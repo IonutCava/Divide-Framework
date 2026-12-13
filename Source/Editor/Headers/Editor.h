@@ -185,7 +185,14 @@ namespace Divide
                 _cancelled &= ~bit;
                 if ( overPreview || anyOwned() )
                 {
-                    (locked || !overPreview ? _cancelled : _owned) |= bit;
+                    if ( locked || !overPreview )
+                    {
+                        _cancelled |= bit;
+                    }
+                    else
+                    {
+                        _owned |= bit;
+                    }
                 }
                 return ((_owned | _cancelled) & bit) != 0u;
             }
@@ -525,6 +532,7 @@ namespace Divide
 
     protected:
         I64 _framedPreviewGUID{ -1 };
+        bool _previewLayoutInitialized{ false };
 
     private:
         Time::ProfileTimer& _editorUpdateTimer;

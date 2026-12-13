@@ -1257,8 +1257,7 @@ namespace Divide
         const auto dragSelectEnd = [this]( const InputParams params )
         {
             const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
-            const bool wasDragging = _dragSelectData[idx]._isDragging;
-            if ( endDragSelection( idx, true ) && wasDragging )
+            if ( endDragSelection( idx, true ) )
             {
                 onSelectionGestureComplete( idx, _dragSelectData[idx]._simulationPaused );
             }
@@ -2633,6 +2632,10 @@ namespace Divide
         constexpr F32 DRAG_SELECTION_THRESHOLD_PX_SQ = 9.f;
 
         DragSelectData& data = _dragSelectData[idx];
+        if ( !data._isDragging )
+        {
+            return false;
+        }
 
         _linesPrimitive->clearBatch();
         _context.kernel().unlockInputFromConsumer(Kernel::InputConsumerType::Scene);

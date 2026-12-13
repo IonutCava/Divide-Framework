@@ -345,6 +345,7 @@ namespace Divide
             "[Docking][Data]\nDockSpace ID=0x00001000 Pos=0,0 Size=1000,700 Split=Y\n"
             "  DockNode ID=0x00001001 Parent=0x00001000 SizeRef=1000,500 CentralNode=1\n"
             "  DockNode ID=0x00001002 Parent=0x00001000 SizeRef=1000,198\n");
+        const bool alreadyMigrated = GENERATE(false, true);
         ImGuiID previewDock = 0u;
         for (U8 frame = 0u; frame < 3u; ++frame)
         {
@@ -352,7 +353,8 @@ namespace Divide
             ImGui::SetNextWindowSize(ImVec2(1000.f, 700.f));
             ImGui::Begin("Editor test", nullptr, ImGuiWindowFlags_NoDocking);
             DockedWindow::BuildDefaultLayoutIfNeeded(0x1000u, ImVec2(1000.f, 700.f),
-                {"Content", "Output", "Solution", "PostFX", "Properties", "Preview", "Scene", "Diagnostics"});
+                {"Content", "Output", "Solution", "PostFX", "Properties", "Preview", "Scene", "Diagnostics",
+                 !alreadyMigrated && frame == 0u});
             ImGui::DockSpace(0x1000u);
             ImGui::End();
             for (const char* name : {"Scene", "Output", "Content", "Preview"})
@@ -365,6 +367,12 @@ namespace Divide
             const ImGuiWindow* output = ImGui::FindWindowByName("Output");
             CHECK(ImGui::FindWindowByName("Scene")->DockId == 0x1001u);
             CHECK(preview->DockId != content->DockId);
+            if (alreadyMigrated)
+            {
+                CHECK(preview->DockId == 0x1001u);
+                ImGui::Render();
+                continue;
+            }
             CHECK(preview->DockId != 0x1001u);
             if (frame > 0u)
             {

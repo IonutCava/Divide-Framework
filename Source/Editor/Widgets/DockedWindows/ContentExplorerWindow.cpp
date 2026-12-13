@@ -435,7 +435,8 @@ namespace Divide {
                                     Attorney::EditorGeneralWidget::showStatusMessage( _parent, "Could not spawn mesh", Time::SecondsToMilliseconds<F32>( 3 ), true );
                                 }
                             }
-                            else
+                            else if ( _selectedMesh != &file ||
+                                      (previewMeshNode() == nullptr && !_requestedPreview && _pendingPreviewMesh == INVALID_HANDLE<Mesh>) )
                             {
                                 clearMeshPreview();
                                 _selectedMesh = &file;

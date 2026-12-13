@@ -407,9 +407,12 @@ namespace Divide
         DIVIDE_ASSERT( scene != nullptr );
         Attorney::ProjectManagerProject::waitForSaveTask( parent() );
 
-        if ( scene == getActiveScene() )
+        if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            parent().platformContext().editor().clearNodePreview();
+            if ( scene == getActiveScene() )
+            {
+                parent().platformContext().editor().clearNodePreview();
+            }
         }
         parent().platformContext().gui().onUnloadScene( scene );
         Attorney::SceneProjectManager::onRemoveActive( scene );
@@ -433,7 +436,10 @@ namespace Divide
         }
 
         parent().platformContext().gui().onChangeScene( scene );
-        parent().platformContext().editor().onChangeScene( scene );
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            parent().platformContext().editor().onChangeScene( scene );
+        }
     }
 
     bool ProjectManager::OnStartup( PlatformContext& context )

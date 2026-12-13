@@ -1048,6 +1048,7 @@ namespace Divide
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
 
+            static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->clearMeshPreview();
             _context.config().save();
             playerState.overrideCamera( nullptr );
             sceneGizmoEnabled( false );
@@ -1337,8 +1338,10 @@ namespace Divide
             _dockedWindows[to_base( WindowType::Properties )]->descriptor().name.c_str(),
             _dockedWindows[to_base( WindowType::NodePreview )]->descriptor().name.c_str(),
             _dockedWindows[to_base( WindowType::SceneView )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::Diagnostics )]->descriptor().name.c_str()
+            _dockedWindows[to_base( WindowType::Diagnostics )]->descriptor().name.c_str(),
+            !_previewLayoutInitialized
         } );
+        _previewLayoutInitialized = true;
         ImGui::DockSpace( dockspace_id, ImVec2( 0.0f, 0.0f ), ImGuiDockNodeFlags_PassthruCentralNode );
         style.WindowMinSize.x = originalSize;
 
@@ -1588,7 +1591,9 @@ namespace Divide
             static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->frameEnded();
             const auto* preview = static_cast<NodePreviewWindow*>( _dockedWindows[to_base( WindowType::NodePreview )].get() );
             const vec2<U16> size = preview->previewSize();
-            if ( preview->visible() && size.x > 0 && size.y > 0 && size != _nodePreviewRTHandle._rt->getResolution() )
+            const ImGuiIO& io = _imguiContexts[to_base( ImGuiContextType::Editor )]->IO;
+            if ( preview->visible() && !io.MouseDown[ImGuiMouseButton_Left] &&
+                 size.x > 0 && size.y > 0 && size != _nodePreviewRTHandle._rt->getResolution() )
             {
                 _nodePreviewRTHandle._rt->resize( size.x, size.y );
                 ResizePerspectiveCamera( *_nodePreviewCamera, to_F32( size.x ) / size.y );
@@ -1892,6 +1897,16 @@ namespace Divide
             return;
         }
 
+        Attorney::GizmoEditor::updateSelections( _gizmo.get(), nodes );
+        if ( nodes.empty() )
+        {
+            // Pause and unrelated node removal reset scene selection, not the asset browser.
+            if ( previewMeshNode() == nullptr )
+            {
+                _previewNodeGUID = -1;
+            }
+            return;
+        }
         if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
         {
             explorer->clearMeshPreview();
@@ -1904,7 +1919,6 @@ namespace Divide
                 _previewNodeGUID = node->getGUID();
             }
         }
-        Attorney::GizmoEditor::updateSelections( _gizmo.get(), nodes );
     }
 
     void Editor::copyPlayerCamToEditorCam() noexcept
@@ -3195,6 +3209,7 @@ namespace Divide
 
         pt.ensureChild("editor").ensureChild("showMemEditor").setValue(_showMemoryEditor);
         pt.ensureChild("editor").ensureChild("showSampleWindow").setValue(_showSampleWindow);
+        pt.ensureChild("editor").ensureChild("previewLayoutInitialized").setValue(_previewLayoutInitialized);
         pt.ensureChild("editor").ensureChild("theme").setText( EditorTheme::NAMES[_currentTheme] );
         pt.ensureChild("editor").ensureChild("uiScalePercent").setValue( _uiScalePercent );
         pt.ensureChild("editor").ensureChild("textEditor").setText(_externalTextEditorPath.string());
@@ -3255,6 +3270,7 @@ namespace Divide
             const XML::Node pt = document.root();
             _showMemoryEditor = pt.child("editor").child("showMemEditor").value(false);
             _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
+            _previewLayoutInitialized = pt.child("editor").child("previewLayoutInitialized").value(false);
             _currentTheme = EditorTheme::FromName( pt.child("editor").child("theme").textOr( EditorTheme::NAMES[_currentTheme] ) );
             _uiScalePercent = EditorUIScale::ClampPercent( pt.child("editor").child("uiScalePercent").value( EditorUIScale::DEFAULT_PERCENT ) );
             _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );

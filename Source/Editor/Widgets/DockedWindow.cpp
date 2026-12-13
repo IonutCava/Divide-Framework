@@ -72,7 +72,7 @@ namespace Divide {
             const ImGuiWindowSettings* previewSettings = ImGui::FindWindowSettingsByID(ImHashStr(windows._nodePreview));
             const ImGuiWindowSettings* sceneSettings = ImGui::FindWindowSettingsByID(ImHashStr(windows._scene));
             const bool previewSharesScene = previewSettings != nullptr && sceneSettings != nullptr && previewSettings->DockId != 0u && previewSettings->DockId == sceneSettings->DockId;
-            if (previewSettings == nullptr || previewSharesScene)
+            if (windows._migratePreview && (previewSettings == nullptr || previewSharesScene))
             {
                 const ImGuiWindowSettings* content = ImGui::FindWindowSettingsByID(ImHashStr(windows._content));
                 const ImGuiWindowSettings* output = ImGui::FindWindowSettingsByID(ImHashStr(windows._output));
