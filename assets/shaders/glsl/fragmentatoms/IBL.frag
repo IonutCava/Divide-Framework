@@ -192,18 +192,26 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV, in float NdotV, in vec3 positionW,
               in uint probeID, in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients)
 {
-    if (probeID == SKY_LIGHT_LAYER_IDX && getWorldAO(positionDx, positionDy) < 1.f)
-    {
-        return getIBLAmbient(material);
-    }
-
     const float occlusion = getIndirectOcclusion(material);
-    const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, normalWV, positionW, probeID);
-    const vec3 prefiltered = textureLod(texEnvPrefiltered, reflectionLookup, (material._roughness * REFLECTION_PROBE_MIP_COUNT)).rgb;
-    const vec3 reflectedRadiance = ApplySSR(material._roughness, prefiltered * occlusion);
-
     // Don't know. Shinnier => more reflective?
     const float kD = material._specular.a / MAX_SHININESS;
+
+    // Under sky-probe cover, flat ambient stands in for reflected radiance so a missed/disabled SSR
+    // cannot keep the sky sample. Uncovered surfaces and local probes still use the probe fallback.
+    vec3 reflectedRadiance = dvd_AmbientColour.rgb;
+    if (probeID != SKY_LIGHT_LAYER_IDX || getWorldAO(positionDx, positionDy) >= 1.f)
+    {
+        const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, normalWV, positionW, probeID);
+        reflectedRadiance = textureLod(texEnvPrefiltered, reflectionLookup, (material._roughness * REFLECTION_PROBE_MIP_COUNT)).rgb;
+    }
+    reflectedRadiance = ApplySSR(material._roughness, reflectedRadiance * occlusion);
+
+    if (probeID == SKY_LIGHT_LAYER_IDX && getWorldAO(positionDx, positionDy) < 1.f)
+    {
+        // World AO still suppresses probe irradiance, but reflective materials keep SSR.
+        return getIBLAmbient(material) + easeInQuint(kD) * reflectedRadiance;
+    }
+
 #if defined(SHADING_MODE_BLINN_PHONG)
     const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
     const vec3 irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;

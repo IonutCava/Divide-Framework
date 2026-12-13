@@ -37,11 +37,14 @@ consistent before publishing a new layout. CPU copies may be discarded when
 runtime updates do not need them.
 
 Geometry cache files sit directly in the geometry cache folder. A model in a
-sub-folder of `assets/models/` gets a flat cache name from
-`Import::FlatGeometryCacheFileName`: path separators become `_-` and each
-literal underscore becomes `__`, so `a/b.gltf` and `a_b.gltf` cannot share a
-`.DVDGeom` or `.DVDAnim` file (`loadMeshDataFromFile`). A warm load also
-refuses a cache whose stored model name or path does not match the request.
+sub-folder of `assets/models/` gets a flat cache stem from
+`Import::FlatGeometryCacheFileName`: a fixed-length digest of the source cache
+key, so nested paths stay distinct without exceeding filesystem name limits
+(`loadMeshDataFromFile`). A warm load refuses a geometry or animation cache
+whose stored model name or path does not match the request, and
+`Import::AnimationCacheMatches` validates the companion `DVDAnim` identity
+header. If geometry loads warm but the matching `DVDAnim` is missing or
+mismatched, `loadMesh` forces a cold Assimp reimport instead of aborting.
 
 The cache holds the imported materials as well as the geometry. Bump the
 geometry cache version when a change to `DVDConverter` alters what an import
@@ -210,7 +213,6 @@ Known gaps. A model that needs one of these is drawn without it:
 | `EXT_meshopt_compression`, KTX2/BasisU, WebP | No decoder | A meshopt decode before Assimp, which has none; a KTX2 and a WebP path in `ImageTools` |
 | Block compression | Textures are stored as BC7 in the DDS cache, which is close to the source but not identical | Nothing planned |
 
-
 ### Alpha mode of other formats
 
 Formats other than glTF do not say how alpha is meant (`Import::AlphaMode::FROM_CONTENT`),
@@ -255,10 +257,12 @@ slots. Rules that are easy to get wrong:
      (`assets/models/glTF-Sample-Assets/Models/<Name>/glTF/`).
   3. `assets/textures/<path as the model authored it>`.
   4. By file name alone in `assets/textures/<model folder>/`, where the model
-     folder is the folder that holds the model file.
+     folder is the folder that holds the model file
+     (`assets/models/damagedhelmet/` reads `assets/textures/damagedhelmet/`).
 
   Steps 3 and 4 also try the `png`, `jpg`, `jpeg`, `tga` and `dds` extensions.
-  A texture that no step finds leaves its slot empty and logs
+  A same-named file directly in `assets/textures/` therefore wins over the
+  model folder. A texture that no step finds leaves its slot empty and logs
   `MATERIAL_TEXTURE_NOT_FOUND`.
 - **glTF metallic-roughness:** Assimp publishes the packed texture as
   `aiTextureType_GLTF_METALLIC_ROUGHNESS`. It is bound to the metalness slot

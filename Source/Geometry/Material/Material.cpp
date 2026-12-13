@@ -1045,11 +1045,6 @@ namespace Divide
         DIVIDE_ASSERT( properties().shadingMode() != ShadingMode::COUNT, "Material computeShader error: Invalid shading mode specified!" );
         std::array<ModuleDefines, to_base( ShaderType::COUNT )> moduleDefines = {};
 
-        if ( _context->context().config().rendering.MSAASamples > 0u )
-        {
-            shaderDescriptor._globalDefines.emplace_back( "MSAA_SCREEN_TARGET", true );
-        }
-
         if ( isShadowPass )
         {
             shaderDescriptor._globalDefines.emplace_back( "SHADOW_PASS", true );

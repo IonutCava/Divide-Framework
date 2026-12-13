@@ -38,11 +38,7 @@ struct PBRMaterial
 #endif //!NO_FOG
 #else//!MAIN_DISPLAY_PASS
 #if !defined(PRE_PASS)
-#if defined(MSAA_SCREEN_TARGET)
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2DMS texSceneNormals;
-#else//MSAA_SCREEN_TARGET
 DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
-#endif //MSAA_SCREEN_TARGET
 #endif //PRE_PASS
 #endif //!MAIN_DISPLAY_PASS
 
@@ -86,12 +82,7 @@ DESCRIPTOR_SET_RESOURCE(PER_PASS, 4) uniform sampler2D texSSAO;
 #endif //NO_SSAO
 
 #if !defined(PRE_PASS)
-
-#if defined(MSAA_SCREEN_TARGET)
-#define sampleTexSceneNormals() texelFetch(texSceneNormals, ivec2(gl_FragCoord.xy), gl_SampleID)
-#else  //MSAA_SCREEN_TARGET
 #define sampleTexSceneNormals() SampleScreenTexture(texSceneNormals)
-#endif //MSAA_SCREEN_TARGET
 #endif //!PRE_PASS
 
 #if defined(USE_CUSTOM_TEXTURE_OMR)
