@@ -636,12 +636,12 @@ namespace Divide
         const auto editorToPlayer = cameras.access(false);
         if (button(!play && playerToEditor == SceneViewCamera::PoseAccess::WRITABLE, ICON_FK_GAMEPAD " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_CAMERA_RETRO, CopyTooltip(play, playerToEditor, true)))
         {
-            cameras.copy(true, true);
+            Attorney::EditorSceneViewWindow::copySceneViewCamera(_parent, true);
         }
         ImGui::SameLine();
         if (button(!play && editorToPlayer == SceneViewCamera::PoseAccess::WRITABLE, ICON_FK_CAMERA_RETRO " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_GAMEPAD, CopyTooltip(play, editorToPlayer, false)))
         {
-            cameras.copy(false, true);
+            Attorney::EditorSceneViewWindow::copySceneViewCamera(_parent, false);
         }
         ImGui::SameLine();
         const auto linkAccess = play ? playerToEditor : editorToPlayer;

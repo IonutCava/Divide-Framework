@@ -148,6 +148,8 @@ editor camera. Step advances the simulation without switching views. See
   the first gameplay camera; otherwise the first player follows the editor.
   Link copies position and orientation only. Reset, closing the editor and
   changing scene turn Link off.
+- While stopped, a copy or Link update that moves the first player's camera
+  marks the scene as unsaved, because the saved scene stores that pose.
 - Neither action changes camera controls, targets or modes. Scene overrides
   are read-only: the controls do not write through to the hidden base camera.
   Scripted and target-driven cameras cannot be destinations.

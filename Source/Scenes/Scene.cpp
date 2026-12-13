@@ -1823,7 +1823,7 @@ namespace Divide
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            const Editor& editor = _context.editor();
+            Editor& editor = _context.editor();
             if ( idx == 0u )
             {
                 editor.syncLinkedCameras( *view );

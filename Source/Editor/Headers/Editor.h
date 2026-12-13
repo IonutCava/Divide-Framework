@@ -139,6 +139,13 @@ namespace Divide
             DRIVEN
         };
 
+        enum class CopyResult : U8
+        {
+            REFUSED = 0,
+            UNCHANGED,
+            CHANGED
+        };
+
         struct CameraPair
         {
             Camera* _editor = nullptr;
@@ -146,8 +153,9 @@ namespace Divide
             bool _overridden = false;
 
             [[nodiscard]] PoseAccess access( bool toEditor ) const noexcept;
-            bool copy( bool toEditor, bool includeLens ) const;
-            void syncFrom( const Camera& view ) const;
+            CopyResult copy( bool toEditor, bool includeLens ) const;
+            /// Copies from the given camera onto the other one of the pair, returning REFUSED if the view belongs to neither
+            CopyResult syncFrom( const Camera& view ) const;
         };
 
         /// The player whose camera the scene view shows is the one the last render pass used,
@@ -373,7 +381,8 @@ namespace Divide
         {
             return inEditMode() ? _editorCamera : nullptr;
         }
-        void syncLinkedCameras( const Camera& view ) const;
+        void syncLinkedCameras( const Camera& view );
+        void copySceneViewCamera( bool toEditor );
         [[nodiscard]] inline bool simulationPaused() const noexcept;
         [[nodiscard]] inline SimulationState simulationState() const noexcept;
         void setSimulationState( SimulationState state );
@@ -624,6 +633,11 @@ namespace Divide
             static void cameraLinkEnabled( Editor& editor, const bool state ) noexcept
             {
                 editor._cameraLinkEnabled = state;
+            }
+
+            static void copySceneViewCamera( Editor& editor, const bool toEditor )
+            {
+                editor.copySceneViewCamera( toEditor );
             }
 
             static void setEditorCamLookAt( Editor& editor, const float3& eye, const float3& fwd, const float3& up ) noexcept

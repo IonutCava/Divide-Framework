@@ -45,13 +45,13 @@ namespace Divide
         player.setEye( 4.f, 5.f, 6.f );
         player.setOrientation( CameraOrientation( 45.f, 10.f, 0.f ) );
         SceneViewCamera::CameraPair cameras{ &editor };
-        CHECK_FALSE( cameras.copy( true, true ) );
+        CHECK( cameras.copy( true, true ) == SceneViewCamera::CopyResult::REFUSED );
         cameras._gameplay = &player;
-        CHECK_FALSE( cameras.copy( true, true ) );
+        CHECK( cameras.copy( true, true ) == SceneViewCamera::CopyResult::REFUSED );
         CHECK( editor.snapshot()._eye == float3( 1.f, 2.f, 3.f ) );
 
         editor.mode( Camera::Mode::FREE_FLY );
-        REQUIRE( cameras.copy( true, true ) );
+        REQUIRE( cameras.copy( true, true ) == SceneViewCamera::CopyResult::CHANGED );
         CHECK( editor.snapshot()._eye == player.snapshot()._eye );
         CHECK( editor.snapshot()._orientation._elements == player.snapshot()._orientation._elements );
     }
@@ -87,6 +87,22 @@ namespace Divide
         destination.setEye( 7.f, 8.f, 9.f );
         cameras.syncFrom( destination );
         CHECK( source.snapshot()._eye == float3( 7.f, 8.f, 9.f ) );
+    }
+
+    TEST_CASE( "Camera Link reports a change only when the destination pose moves", "[editor][camera][render_smoke]" )
+    {
+        Camera editor( "Editor", Camera::Mode::FREE_FLY );
+        Camera gameplay( "Gameplay", Camera::Mode::FREE_FLY );
+        Camera unrelated( "Unrelated", Camera::Mode::FREE_FLY );
+        editor.setEye( 1.f, 2.f, 3.f );
+        editor.updateLookAt();
+
+        const SceneViewCamera::CameraPair cameras{ &editor, &gameplay };
+        CHECK( cameras.syncFrom( editor ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( cameras.syncFrom( editor ) == SceneViewCamera::CopyResult::UNCHANGED );
+        CHECK( cameras.syncFrom( gameplay ) == SceneViewCamera::CopyResult::UNCHANGED );
+        CHECK( cameras.syncFrom( unrelated ) == SceneViewCamera::CopyResult::REFUSED );
+        CHECK( SceneViewCamera::CameraPair{ &editor, &gameplay, true }.syncFrom( editor ) == SceneViewCamera::CopyResult::REFUSED );
     }
 
     TEST_CASE( "Camera Link refuses to write scripted or target-driven cameras", "[editor][camera][render_smoke]" )

@@ -846,6 +846,10 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     const Rect<I32> mainViewport{0, 0, to_I32(backBufferRT->getWidth()), to_I32(backBufferRT->getHeight())};
     
     if (_prevViewport != mainViewport || _prevPlayerCount != viewCount) {
+        for (U8 i = _prevPlayerCount; i < viewCount; ++i)
+        {
+            _platformContext.gfx().invalidatePreviousDepthHistory(i);
+        }
         ComputeViewports(mainViewport, _targetViewports, viewCount);
         _prevViewport.set(mainViewport);
         _prevPlayerCount = viewCount;
