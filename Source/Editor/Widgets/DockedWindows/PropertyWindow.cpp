@@ -1554,6 +1554,7 @@ namespace Divide
                     material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
                 };
                 changed = processField( tempField ) || changed;
+                stateBlock._zBias = zBias;
             }
             {
                 EditorComponentField tempField = {};
@@ -1570,6 +1571,7 @@ namespace Divide
                     material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
                 };
                 changed = processField( tempField ) || changed;
+                stateBlock._zUnits = zUnits;
             }
 
             ImGui::Text( "Tessellation control points: %d", stateBlock._tessControlPoints );
