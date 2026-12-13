@@ -52,41 +52,25 @@ namespace Divide
             return t * t * (3.f - 2.f * t);
         }
 
-        [[nodiscard]] bool IsWithinWaterFootprintCPU( const WaterBodyData& water, const float3& vertexW ) noexcept
+        struct UnderwaterBody
         {
-            const float4& extents = water._extents;
-            const float4& position = water._positionW;
-            return extents.x > 0.f && extents.y > 0.f && extents.z > 0.f &&
-                   std::abs( vertexW.x - position.x ) <= extents.x * 0.5f &&
-                   std::abs( vertexW.z - position.z ) <= extents.z * 0.5f;
-        }
+            F32 _surfaceY{ 0.f };
+            F32 _depth{ 0.f };
+        };
 
-        // GetWaterDetails (waterData.cmn) with the same per-body macro; only the footprint test is mirrored here.
-        [[nodiscard]] float2 GetWaterDetailsCPU( const std::initializer_list<WaterBodyData> waterBodies,
-                                                 const float3& vertexW,
-                                                 const F32 defaultShoreWidth = UNDERWATER_SHORELINE_WIDTH,
-                                                 const F32 shallowFade = UNDERWATER_SHALLOW_FADE ) noexcept
+        // Folds each body that covers the sample through UNDERWATER_ACCUMULATE_BODY; x is the blend, y the shallow factor.
+        [[nodiscard]] float2 AccumulateUnderwater( const std::initializer_list<UnderwaterBody> bodies,
+                                                   const F32 y,
+                                                   const F32 shoreWidth = UNDERWATER_SHORELINE_WIDTH ) noexcept
         {
             F32 blendWeight = 0.f;
             F32 shallowFactor = 1.f;
-            for ( const WaterBodyData& water : waterBodies )
+            for ( const UnderwaterBody& body : bodies )
             {
-                if ( IsWithinWaterFootprintCPU( water, vertexW ) )
-                {
-                    const F32 shoreWidth = water._extents.w > 0.f ? water._extents.w : defaultShoreWidth;
-                    UNDERWATER_ACCUMULATE_BODY( blendWeight, shallowFactor, water._positionW.y, water._extents.y, vertexW.y, shoreWidth, shallowFade );
-                }
+                UNDERWATER_ACCUMULATE_BODY( blendWeight, shallowFactor, body._surfaceY, body._depth, y, shoreWidth, UNDERWATER_SHALLOW_FADE );
             }
 
             return float2{ WaterTestSaturate( blendWeight ), WaterTestSaturate( shallowFactor ) };
-        }
-
-        [[nodiscard]] float2 GetWaterDetailsCPU( const WaterBodyData& water,
-                                                 const float3& vertexW,
-                                                 const F32 defaultShoreWidth = UNDERWATER_SHORELINE_WIDTH,
-                                                 const F32 shallowFade = UNDERWATER_SHALLOW_FADE ) noexcept
-        {
-            return GetWaterDetailsCPU( { water }, vertexW, defaultShoreWidth, shallowFade );
         }
 
         [[nodiscard]] WaterBodyData MakeTestWaterBody( const float3& positionW,
@@ -236,97 +220,87 @@ namespace Divide
         CHECK_FALSE( PointInsideWater( inactive, float3{ 0.f, -1.f, 0.f } ) );
     }
 
-    TEST_CASE( "GetWaterDetailsCPU clamps to the water volume and fades shallow to deep", "[water][render_smoke]" )
+    TEST_CASE( "Underwater blend covers the water volume and fades shallow to deep", "[water][render_smoke]" )
     {
-        const WaterBodyData water = MakeTestWaterBody( float3{ 0.f, 0.f, 0.f }, 100.f, 50.f, 80.f );
+        const UnderwaterBody water{ 0.f, 50.f };
 
-        const float2 dry = GetWaterDetailsCPU( water, float3{ 0.f, 2.f, 0.f } );
+        const float2 dry = AccumulateUnderwater( { water }, 2.f );
         CHECK( dry.x == Catch::Approx( 0.f ).margin( 0.001f ) );
         CHECK( dry.y == Catch::Approx( 1.f ).margin( 0.001f ) );
 
-        const float2 atBottom = GetWaterDetailsCPU( water, float3{ 0.f, -50.f, 0.f } );
-        CHECK( atBottom.x == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( AccumulateUnderwater( { water }, -50.f ).x == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( AccumulateUnderwater( { water }, -50.f - UNDERWATER_SHORELINE_WIDTH * 0.5f ).x == Catch::Approx( 0.5f ).margin( 0.001f ) );
+        CHECK( AccumulateUnderwater( { water }, -52.f ).x == Catch::Approx( 0.f ).margin( 0.001f ) );
 
-        const float2 belowBottomBand = GetWaterDetailsCPU( water, float3{ 0.f, -50.f - UNDERWATER_SHORELINE_WIDTH * 0.5f, 0.f } );
-        CHECK( belowBottomBand.x == Catch::Approx( 0.5f ).margin( 0.001f ) );
-
-        const float2 belowBottom = GetWaterDetailsCPU( water, float3{ 0.f, -52.f, 0.f } );
-        CHECK( belowBottom.x == Catch::Approx( 0.f ).margin( 0.001f ) );
-
-        const float2 deep = GetWaterDetailsCPU( water, float3{ 0.f, -UNDERWATER_SHALLOW_FADE, 0.f } );
+        const float2 deep = AccumulateUnderwater( { water }, -UNDERWATER_SHALLOW_FADE );
         CHECK( deep.x == Catch::Approx( 1.f ).margin( 0.001f ) );
         CHECK( deep.y == Catch::Approx( 0.f ).margin( 0.001f ) );
 
-        const float2 mid = GetWaterDetailsCPU( water, float3{ 0.f, -10.f, 0.f } );
+        const float2 mid = AccumulateUnderwater( { water }, -10.f );
         CHECK( mid.x == Catch::Approx( 1.f ).margin( 0.001f ) );
         CHECK( mid.y == Catch::Approx( 0.5f ).margin( 0.001f ) );
 
-        const float2 nearSurface = GetWaterDetailsCPU( water, float3{ 0.f, -0.1f, 0.f } );
+        const float2 nearSurface = AccumulateUnderwater( { water }, -0.1f );
         CHECK( nearSurface.x == Catch::Approx( 1.f ).margin( 0.001f ) );
         CHECK( nearSurface.y == Catch::Approx( 0.995f ).margin( 0.01f ) );
 
-        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, 0.f, 0.f } ).x == Catch::Approx( 1.f ).margin( 0.001f ) );
-        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, UNDERWATER_SHORELINE_WIDTH, 0.f } ).x == Catch::Approx( 0.f ).margin( 0.001f ) );
+        CHECK( AccumulateUnderwater( { water }, 0.f ).x == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( AccumulateUnderwater( { water }, UNDERWATER_SHORELINE_WIDTH ).x == Catch::Approx( 0.f ).margin( 0.001f ) );
 
-        const float2 shoreline = GetWaterDetailsCPU( water, float3{ 0.f, UNDERWATER_SHORELINE_WIDTH * 0.5f, 0.f } );
+        const float2 shoreline = AccumulateUnderwater( { water }, UNDERWATER_SHORELINE_WIDTH * 0.5f );
         CHECK( shoreline.x == Catch::Approx( 0.5f ).margin( 0.001f ) );
         CHECK( shoreline.y == Catch::Approx( 1.f ).margin( 0.001f ) );
 
         // Shallow fade is capped by body depth when the pool is shallower than UNDERWATER_SHALLOW_FADE.
-        const WaterBodyData shallowPool = MakeTestWaterBody( float3{ 0.f, 0.f, 0.f }, 40.f, 5.f, 40.f );
-        const float2 shallowBottom = GetWaterDetailsCPU( shallowPool, float3{ 0.f, -4.9f, 0.f } );
+        const float2 shallowBottom = AccumulateUnderwater( { UnderwaterBody{ 0.f, 5.f } }, -4.9f );
         CHECK( shallowBottom.x == Catch::Approx( 1.f ).margin( 0.001f ) );
         CHECK( shallowBottom.y == Catch::Approx( 1.f - 4.9f / 5.f ).margin( 0.01f ) );
 
-        // Per-body extents.w overrides the default shore width; a wider shore moves the mid-band.
-        const WaterBodyData wideShore = MakeTestWaterBody( float3{ 0.f, 0.f, 0.f }, 100.f, 50.f, 80.f, 1.5f );
-        const float2 wideMid = GetWaterDetailsCPU( wideShore, float3{ 0.f, 0.75f, 0.f } );
-        CHECK( wideMid.x == Catch::Approx( 0.5f ).margin( 0.001f ) );
-        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, 0.75f, 0.f }, 1.5f ).x == Catch::Approx( 0.5f ).margin( 0.001f ) );
+        // A wider shore moves the mid-band.
+        CHECK( AccumulateUnderwater( { water }, 0.75f, 1.5f ).x == Catch::Approx( 0.5f ).margin( 0.001f ) );
     }
 
-    TEST_CASE( "GetWaterDetailsCPU fades out below the water bottom without a seam", "[water][render_smoke]" )
+    TEST_CASE( "Underwater blend fades out below the water bottom without a seam", "[water][render_smoke]" )
     {
         // Default WaterPlane dimensions give a 1 m deep body.
-        const WaterBodyData water = MakeTestWaterBody( float3{ 0.f, 0.f, 0.f }, 100.f, 1.f, 100.f );
+        const UnderwaterBody water{ 0.f, 1.f };
 
-        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, -0.9f, 0.f } ).x == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( AccumulateUnderwater( { water }, -0.9f ).x == Catch::Approx( 1.f ).margin( 0.001f ) );
 
-        const float2 underBottom = GetWaterDetailsCPU( water, float3{ 0.f, -1.25f, 0.f } );
+        const float2 underBottom = AccumulateUnderwater( { water }, -1.25f );
         CHECK( underBottom.x > 0.f );
         CHECK( underBottom.x < 1.f );
 
-        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, -1.f - UNDERWATER_SHORELINE_WIDTH, 0.f } ).x == Catch::Approx( 0.f ).margin( 0.001f ) );
+        CHECK( AccumulateUnderwater( { water }, -1.f - UNDERWATER_SHORELINE_WIDTH ).x == Catch::Approx( 0.f ).margin( 0.001f ) );
 
         // Smoothstep's steepest slope is 1.5 / width, which bounds the change per sample.
         constexpr F32 step = 0.05f;
         constexpr F32 maxStepChange = 1.5f * step / UNDERWATER_SHORELINE_WIDTH + 0.001f;
-        F32 previous = GetWaterDetailsCPU( water, float3{ 0.f, -0.8f, 0.f } ).x;
+        F32 previous = AccumulateUnderwater( { water }, -0.8f ).x;
         for ( I32 i = 1; i <= 44; ++i )
         {
-            const F32 blend = GetWaterDetailsCPU( water, float3{ 0.f, -0.8f - to_F32( i ) * step, 0.f } ).x;
+            const F32 blend = AccumulateUnderwater( { water }, -0.8f - to_F32( i ) * step ).x;
             CHECK( blend <= previous + 0.0001f );
             CHECK( previous - blend <= maxStepChange );
             previous = blend;
         }
     }
 
-    TEST_CASE( "GetWaterDetailsCPU stays continuous where water bodies of different depth overlap", "[water][render_smoke]" )
+    TEST_CASE( "Underwater blend stays continuous where water bodies of different depth overlap", "[water][render_smoke]" )
     {
-        const WaterBodyData lake = MakeTestWaterBody( float3{ 0.f, 0.f, 0.f }, 100.f, 50.f, 100.f );
-        const WaterBodyData shelf = MakeTestWaterBody( float3{ 10.f, 0.f, 0.f }, 40.f, 1.f, 40.f );
-        const std::initializer_list<WaterBodyData> bodies{ lake, shelf };
+        const UnderwaterBody lake{ 0.f, 50.f };
+        const UnderwaterBody shelf{ 0.f, 1.f };
 
         // Inside the shelf's bottom fade band the shelf barely contributes, so the lake's shallow factor dominates.
-        const float2 inShelfFade = GetWaterDetailsCPU( bodies, float3{ 0.f, -1.70f, 0.f } );
+        const float2 inShelfFade = AccumulateUnderwater( { lake, shelf }, -1.70f );
         CHECK( inShelfFade.x == Catch::Approx( 1.f ).margin( 0.001f ) );
         CHECK( inShelfFade.y == Catch::Approx( 1.f - 1.70f / UNDERWATER_SHALLOW_FADE ).margin( 0.02f ) );
 
         constexpr F32 step = 0.01f;
-        F32 previous = GetWaterDetailsCPU( bodies, float3{ 0.f, -0.5f, 0.f } ).y;
+        F32 previous = AccumulateUnderwater( { lake, shelf }, -0.5f ).y;
         for ( I32 i = 1; i <= 200; ++i )
         {
-            const F32 shallow = GetWaterDetailsCPU( bodies, float3{ 0.f, -0.5f - to_F32( i ) * step, 0.f } ).y;
+            const F32 shallow = AccumulateUnderwater( { lake, shelf }, -0.5f - to_F32( i ) * step ).y;
             CHECK( std::abs( shallow - previous ) <= 0.05f );
             previous = shallow;
         }
