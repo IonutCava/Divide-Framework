@@ -74,6 +74,11 @@ struct aiMesh;
 struct aiScene;
 struct aiMaterial;
 
+namespace Assimp
+{
+    class Importer;
+}
+
 namespace Divide {
     enum class GeometryFormat : U8;
 
@@ -96,6 +101,9 @@ namespace DVDConverter {
 
     [[nodiscard]] U32 PopulateNodeData(aiNode* node, MeshNodeData& target, const aiMatrix4x4& axisCorrectionBasis);
     [[nodiscard]] bool Load(PlatformContext& context, Import::ImportData& target);
+    /// Applies the importer settings Load uses and returns its post-processing steps, so tests import the same way.
+    /// The normals step is not included: Load picks flat or smooth normals after reading the file (detail::UseFlatNormals).
+    [[nodiscard]] U32 ConfigureImporter(Assimp::Importer& importer);
     [[nodiscard]] bool NormalizeScene(const aiScene& scene, const float3& rotationDegrees, F32 scale);
 
     namespace detail{
@@ -159,6 +167,11 @@ namespace DVDConverter {
                                            std::string_view authoredName,
                                            ResourcePath& pathOut,
                                            string& nameOut);
+
+        /// True for the Assimp shading models (aiShadingMode) that are converted to metallic-roughness.
+        [[nodiscard]] bool IsLegacyShadingModel(I32 shadingModel) noexcept;
+        /// The engine shading mode for an Assimp shading model. False for a model the importer does not know.
+        [[nodiscard]] bool AssimpShadingMode(I32 shadingModel, ShadingMode& shadingModeOut) noexcept;
 
         void LoadSubMeshMaterial(Import::MaterialData& material,
                                  const aiScene* source,

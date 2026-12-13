@@ -152,7 +152,8 @@ namespace Divide {
             PROPERTY_RW(FColour4, baseColour, DefaultColours::WHITE);
             PROPERTY_RW(FColour3, emissive, DefaultColours::BLACK);
             PROPERTY_RW(FColour3, ambient, DefaultColours::BLACK);
-            PROPERTY_RW(FColour4, specular, DefaultColours::BLACK);
+            /// Specular-glossiness F0. Unused by the other shading modes.
+            PROPERTY_RW(FColour3, specular, DefaultColours::BLACK);
             PROPERTY_RW(SpecularGlossiness, specGloss);
             PROPERTY_RW(F32, metallic, 0.0f);
             PROPERTY_RW(F32, roughness, 1.0f);
@@ -246,8 +247,8 @@ namespace Divide {
         /// The alpha mode a glTF material states: "MASK", "BLEND", anything else is opaque
         [[nodiscard]] AlphaMode AlphaModeFromGLTF( std::string_view alphaMode ) noexcept;
 
-        /// Geometry and animation caches sit in one flat folder. Escape so a path separator and a literal
-        /// underscore in the source name cannot produce the same file name (a/b.gltf vs a_b.gltf).
+        /// Geometry and animation caches sit in one flat folder. The stem is a fixed-length digest of the
+        /// source cache key so nested paths stay distinct without exceeding filesystem name limits.
         [[nodiscard]] string FlatGeometryCacheFileName( const ImportData& data );
 
         /// On-disk `DVDGeom` header version from `MeshImporter.cpp`. Tests and callers that write cache
