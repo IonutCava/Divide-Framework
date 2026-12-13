@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/MorphStressTest/glTF-Binary/MorphStressTest.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-18.535136" y="6.67638" z="-3.524915" />
+        <orientation x="0" y="-55.085942" z="0" />
+        <scale x="0.363803" y="0.363803" z="0.363803" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

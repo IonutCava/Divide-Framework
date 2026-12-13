@@ -11,14 +11,14 @@
 - Backend code (GL/VK translation, pools, allocators): go as low-level as needed while staying readable. Use flat arrays/SoA, handles instead of pointers, linear/frame allocators, and switch-based dispatch over virtuals.
 - Pre-size bounded view records as contiguous values and create lane executors at initialization, not during recording. Reuse existing memory pools/arenas for genuinely dynamic storage; pool growth and synchronization are not free. Use the existing `Attorney` pattern for private/protected access, including tests. See `AGENTS.md` and the rendering guide for allocation exceptions.
 - User-facing APIs (CommandBuffer, bindless handles, geometry pool): keep them as human-friendly as possible, with POD commands stored contiguously, predictable branches, `[[likely]]`/`[[unlikely]]` on hot branches and cache-coherent iteration.
-- Industry patterns to borrow, where they fit:
-  - **Sort-key draw buckets** (Bitsquid/Stingray, "Order your graphics draw calls around"): a 64-bit key of pass, pipeline, material/bindless set, geometry pool and depth, followed by a radix sort.
-  - **GPU-driven rendering** (Ubisoft AC Unity, Frostbite, UE5 Nanite-lite subset): per-instance data in one SSBO, compute culling writing indirect args plus a draw count, `vkCmdDrawIndexedIndirectCount`/`glMultiDrawElementsIndirectCount`.
-  - **Bindless:** a global descriptor heap with stable indices and deferred free (Doom Eternal, Traverse Research "Bindless Rendering", UE5 / The Forge). Material data indexes textures; no per-draw descriptor writes.
-  - **Unified geometry buffer:** one large VB/IB per vertex format with an offset allocator (Sebastian Aaltonen's OffsetAllocator), as in UE5, Godot 4.x and Wicked Engine.
-  - **Parallel command recording:** per-thread command pools/secondary buffers and a fixed per-pass ordering index (Frostbite frame graph, simplified; no full render graph needed).
-  - **Frame-linear allocators** for command data and transient uploads (Naughty Dog's fiber/frame allocators, simplified).
-  - **Shadow caching:** update static cascades and point/spot shadow maps only when lights or casters move, or amortize one cascade per frame (common in UE/Unity HDRP).
+- Patterns to borrow, where they fit:
+  - **Sort-key draw buckets:** a 64-bit key of pass, pipeline, material/bindless set, geometry pool and depth, followed by a radix sort.
+  - **GPU-driven rendering:** per-instance data in one SSBO, compute culling writing indirect args plus a draw count, `vkCmdDrawIndexedIndirectCount`/`glMultiDrawElementsIndirectCount`.
+  - **Bindless:** a global descriptor heap with stable indices and deferred free. Material data indexes textures; no per-draw descriptor writes.
+  - **Unified geometry buffer:** one large VB/IB per vertex format with an offset allocator (Sebastian Aaltonen's OffsetAllocator).
+  - **Parallel command recording:** per-thread command pools/secondary buffers and a fixed per-pass ordering index (a simplified frame graph; no full render graph needed).
+  - **Frame-linear allocators** for command data and transient uploads.
+  - **Shadow caching:** update static cascades and point/spot shadow maps only when lights or casters move, or amortize one cascade per frame.
   - **Reflection/refraction LOD:** low-detail scene list (no grass, lower LOD, reduced resolution) for water/planar reflection passes.
 - Every proposed borrowing is optional and is adopted only if profiling shows it pays.
 
