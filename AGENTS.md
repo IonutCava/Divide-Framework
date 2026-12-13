@@ -46,7 +46,7 @@
 - Ask the user when requirements or a specific implementation are unclear. If the user is unavailable, follow established industry practice, such as Godot or Unreal Engine conventions, and state the assumption.
 - For new features that need reusable utility code (such as easing functions or conversion macros), submit the utility code in its own PR. Base the feature work and PR on the utility PR's branch; after the utility PR merges, update the feature PR to target the normal target branch.
 - Write the contract before the code. Parallel agents merge cleanly only against shared, written decisions. Put contracts in the relevant `docs/architecture/` guide or in `docs/decisions/`, and change the contract in the same commit as the code that implements it.
-- Make tests the specification. Where a feature has an enumerable surface, add coverage guards so "did we cover everything" becomes a test that fails and names what is missing. Trivial or purely utilitarian changes can skip this.
+- Make tests the specification for core engine functionality; [Build and validation](#build-and-validation) says what gets unit tests. Where such a feature has an enumerable surface, add coverage guards so "did we cover everything" becomes a test that fails and names what is missing. Trivial or purely utilitarian changes can skip this.
 - Validate large features in a dedicated scene or project with purpose-built actors and assets, for example a physics scene with physics test actors, or overlapping translucent nodes for OIT correctness. Existing feature scenes include `Projects/Rendering Experiments/Scenes/TestPBR`, `Projects/Rendering Experiments/Scenes/TestLegacyMaterials` (Blinn-Phong conversion), `Projects/Rendering Experiments/Scenes/TestReflections`, `Projects/Rendering Experiments/Scenes/LightEngine` (Forward+ light clustering), and `Projects/Rendering Experiments/Scenes/TestOIT` (overlapping translucent panels for weighted OIT). If a dedicated scene is not practical, use `Projects/Games/Scenes/WarScene` as the catch-all test scene and add the nodes and elements the feature needs.
 - Analyse the scene you are working in fully before judging results. Know its dynamic elements, such as moving or randomly coloured lights, animation, and weather, so that expected per-run variation is not mistaken for a regression and does not send an agent into a retry loop.
 - Treat the smoke harness (`Tools/FrameworkSmokeTest.ps1`, see [Rendering smoke diagnosis](docs/architecture/rendering.md#framework-smoke-diagnosis)) as the agent's hands, eyes, and ears. Agents may extend it as needed, for example with input injection or screenshots, to test functionality and performance.
@@ -83,7 +83,17 @@
 
 - Builds must be warning-free on every platform and compiler. Only vendored third-party code is exempt.
 - Treat every GPU validation message as a failure, including OpenGL debug output and performance warnings.
-- Engine unit tests use Catch2 under `Source/UnitTests`. Add focused tests for new engine behavior. Do not add external-tool-driven test harnesses or tests for build scripts and CI orchestration.
+- Engine unit tests use Catch2 under `Source/UnitTests`. Add unit tests only for core engine functionality: math, pipelines, construction and destruction, OS abstractions, and the like. Do not add unit tests for visual correctness, game logic, or a specific GUI element and its effect, such as an editor button for one action. Do test the general GUI framework: adding, removing, and reparenting elements, and so on. Check visual results with the smoke harness and captures instead. Do not add external-tool-driven test harnesses or tests for build scripts and CI orchestration.
+  - Also skip unit tests for:
+    - Tuning constants and configuration defaults. A range check on a constant only restates its value.
+    - Third-party behaviour. Test the engine's own translation or policy on top of SDL, Jolt, Assimp, pugixml, and the like, not the library.
+    - Trivial accessors and plain data structures: getters, setters, and default member values.
+    - Anything that needs a real device or window, such as GPU backend calls, swapchain behaviour, cursor capture, and audio output. The smoke harness covers those.
+    - Specific content, such as "scene X loads" or "asset Y imports". A smoke run on the scene covers that.
+    - Wall-clock performance. Timing assertions are flaky under load; keep budgets in performance smoke runs.
+    - Editor workflows and debug tools: menu flows, one-off windows, and debug visualisations.
+    - Tests that mirror the implementation. A test that repeats the code's own formula or table only fails when someone edits both.
+  - Keep these covered: serialization round trips (XML, saves, caches) and cache version handling; file system wrappers; the task pool and threading primitives; resource handles and lifetime; scene graph and ECS structure operations; command buffer and pipeline state logic; shader reflection parsing; coverage guards for script bindings; and the deterministic simulation step.
 - Start with targeted checks and expand only when their results require it. Report which checks ran; local success does not establish success on other platforms or in CI.
 - For runtime failures, inspect `Logs/errors.log` and `Logs/console.log` before concluding the cause.
 - Platform CI workflows are `.github/workflows/Windows.yml`, `.github/workflows/Linux.yml`, and `.github/workflows/MacOS.yml`.
