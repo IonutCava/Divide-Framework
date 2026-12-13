@@ -106,29 +106,28 @@ namespace Import
         return BYTE_BUFFER_VERSION;
     }
 
-    bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation )
+    bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation, ByteBuffer& outBuffer )
     {
-        ByteBuffer tempBuffer;
         const string saveFileName = Util::StringFormat( "{}.{}", FlatGeometryCacheFileName( data ), g_parsedAssetAnimationExt );
-        if ( !tempBuffer.loadFromFile( cacheLocation, saveFileName ) )
+        if ( !outBuffer.loadFromFile( cacheLocation, saveFileName ) )
         {
             return false;
         }
 
         // Legacy/short payloads must return false without tripping ByteBuffer bounds on a U64 read.
-        if ( tempBuffer.bufferSize() < sizeof( U64 ) )
+        if ( outBuffer.bufferSize() < sizeof( U64 ) )
         {
             return false;
         }
 
         U64 signature = 0u;
-        tempBuffer >> signature;
+        outBuffer >> signature;
         if ( signature != _ID( "DVDAnimId" ) )
         {
             return false;
         }
 
-        if ( tempBuffer.bufferSize() < sizeof( decltype( BYTE_BUFFER_VERSION ) ) )
+        if ( outBuffer.bufferSize() < sizeof( decltype( BYTE_BUFFER_VERSION ) ) )
         {
             return false;
         }
@@ -136,12 +135,18 @@ namespace Import
         auto animCacheVer = decltype( BYTE_BUFFER_VERSION ){ 0 };
         Str<256> cachedName{};
         ResourcePath cachedPath{};
-        tempBuffer >> animCacheVer;
-        tempBuffer >> cachedName;
-        tempBuffer >> cachedPath;
+        outBuffer >> animCacheVer;
+        outBuffer >> cachedName;
+        outBuffer >> cachedPath;
         return animCacheVer == BYTE_BUFFER_VERSION &&
                cachedName == data.modelName() &&
                cachedPath == data.modelPath();
+    }
+
+    bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation )
+    {
+        ByteBuffer unused;
+        return AnimationCacheMatches( data, cacheLocation, unused );
     }
 
     bool ImportData::saveToFile([[maybe_unused]] PlatformContext& context, const ResourcePath& path, const std::string_view fileName)
@@ -458,20 +463,33 @@ namespace Import
         }
 
         // Geometry cache keeps only an animation count; Assimp skeleton/clips live in DVDAnim or a cold import.
-        // A warm geom hit with a missing/mismatched anim cache must cold-reimport instead of aborting.
-        if ( tempMeshData._animationCount > 0u &&
-             tempMeshData.loadedFromFile() &&
-             !Import::AnimationCacheMatches( tempMeshData, Paths::g_geometryCacheLocation ) )
+        // Load+validate the anim cache once here and retain it. A warm geom hit without a usable snapshot
+        // must cold-reimport before geometry is published on the mesh.
+        ByteBuffer animationCacheBuffer;
+        bool haveAnimationCache = false;
+        if ( tempMeshData._animationCount > 0u )
         {
-            const string cacheStem = Import::FlatGeometryCacheFileName( tempMeshData );
-            const FileError removeAnim = deleteFile( Paths::g_geometryCacheLocation,
-                                                     Util::StringFormat( "{}.{}", cacheStem, g_parsedAssetAnimationExt ) );
-            DIVIDE_UNUSED( removeAnim );
-
-            tempMeshData = Import::ImportData( mesh->assetLocation(), mesh->assetName() );
-            if ( !MeshImporter::loadMeshDataFromFile( context, tempMeshData, true ) )
+            const bool cacheEnabled = context.config().debug.cache.enabled &&
+                                      context.config().debug.cache.geometry;
+            if ( cacheEnabled )
             {
-                return false;
+                haveAnimationCache = Import::AnimationCacheMatches( tempMeshData,
+                                                                    Paths::g_geometryCacheLocation,
+                                                                    animationCacheBuffer );
+            }
+
+            if ( tempMeshData.loadedFromFile() && !haveAnimationCache )
+            {
+                const string cacheStem = Import::FlatGeometryCacheFileName( tempMeshData );
+                const FileError removeAnim = deleteFile( Paths::g_geometryCacheLocation,
+                                                         Util::StringFormat( "{}.{}", cacheStem, g_parsedAssetAnimationExt ) );
+                DIVIDE_UNUSED( removeAnim );
+
+                tempMeshData = Import::ImportData( mesh->assetLocation(), mesh->assetName() );
+                if ( !MeshImporter::loadMeshDataFromFile( context, tempMeshData, true ) )
+                {
+                    return false;
+                }
             }
         }
 
@@ -538,28 +556,13 @@ namespace Import
             DIVIDE_ASSERT(animator != nullptr);
 
             // Animation payload versioning is handled internally; the outer header binds the file to this model.
-            ByteBuffer tempBuffer;
-
             const string saveFileName = Util::StringFormat( "{}.{}", FlatGeometryCacheFileName( tempMeshData ), g_parsedAssetAnimationExt );
-            bool loadedAnimationCache = false;
-            if (context.config().debug.cache.enabled  &&
-                context.config().debug.cache.geometry &&
-                Import::AnimationCacheMatches( tempMeshData, Paths::g_geometryCacheLocation ) &&
-                tempBuffer.loadFromFile(Paths::g_geometryCacheLocation, saveFileName ))
+            if ( haveAnimationCache )
             {
-                U64 signature = 0u;
-                tempBuffer >> signature;
-                auto animCacheVer = decltype(BYTE_BUFFER_VERSION){0};
-                Str<256> cachedName{};
-                ResourcePath cachedPath{};
-                tempBuffer >> animCacheVer;
-                tempBuffer >> cachedName;
-                tempBuffer >> cachedPath;
-                animator->load(context, tempBuffer);
-                loadedAnimationCache = true;
+                // Header already consumed during the retained preflight validation.
+                animator->load(context, animationCacheBuffer);
             }
-
-            if (!loadedAnimationCache)
+            else
             {
                 // Warm geom without Assimp clips is handled above by forcing a cold reimport.
                 DIVIDE_ASSERT( !tempMeshData.loadedFromFile() );

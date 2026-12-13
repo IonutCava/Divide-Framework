@@ -618,11 +618,17 @@ namespace Divide
                 return colourInputField<FColour4>( parent, field );
             }
             FColour4 val = field.get<FColour4>();
-            const auto setter = [val/*by value*/, &field]( const FColour4& col )
+            // Capture stable setter pieces by value: release-frame undo outlives this field.
+            const auto setter = [data = field._data, dataSetter = field._dataSetter, userData = field._userData]( const FColour4& col )
             {
-                if ( col != val )
+                if ( dataSetter != nullptr )
                 {
-                    field.set( col );
+                    dataSetter( &col, userData );
+                    return true;
+                }
+                if ( data != nullptr )
+                {
+                    *static_cast<FColour4*>( data ) = col;
                     return true;
                 }
                 return false;
@@ -638,11 +644,17 @@ namespace Divide
                 return colourInputField<FColour3>( parent, field );
             }
             FColour3 val = field.get<FColour3>();
-            const auto setter = [val/*by value*/, &field]( const FColour3& col )
+            // Capture stable setter pieces by value: release-frame undo outlives this field.
+            const auto setter = [data = field._data, dataSetter = field._dataSetter, userData = field._userData]( const FColour3& col )
             {
-                if ( col != val )
+                if ( dataSetter != nullptr )
                 {
-                    field.set( col );
+                    dataSetter( &col, userData );
+                    return true;
+                }
+                if ( data != nullptr )
+                {
+                    *static_cast<FColour3*>( data ) = col;
                     return true;
                 }
                 return false;

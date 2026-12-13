@@ -137,11 +137,12 @@ namespace
                 tempField._data = &fogColour;
                 tempField._format = "%.6f";
                 tempField._range = { 0.0f, 1.0f };
-                tempField._dataSetter = [&](const void* colour, [[maybe_unused]] void* user_data) noexcept
+                // Capture the scene-state pointer by value: undo outlives this stack frame.
+                tempField._dataSetter = [sceneState = activeSceneState.get()](const void* colour, [[maybe_unused]] void* user_data) noexcept
                 {
-                    FogDetails details = activeSceneState->renderState().fogDetails();
+                    FogDetails details = sceneState->renderState().fogDetails();
                     details._colourAndDensity.rgb = *static_cast<const FColour3*>(colour);
-                    activeSceneState->renderState().fogDetails(details);
+                    sceneState->renderState().fogDetails(details);
                 };
                 Util::PushNarrowLabelWidth();
                 sceneChanged = Util::colourInput3(_parent, tempField) || sceneChanged;

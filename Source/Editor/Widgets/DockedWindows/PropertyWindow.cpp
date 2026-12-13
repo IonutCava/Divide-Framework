@@ -636,9 +636,9 @@ namespace Divide
                             tempField._data = &bleedBias;
                             tempField._format = "%.6f";
                             tempField._range = { 0.0f, 1.0f };
-                            tempField._dataSetter = [&activeSceneState]( const void* bias, [[maybe_unused]] void* user_data) noexcept
+                            tempField._dataSetter = [sceneState = activeSceneState.get()]( const void* bias, [[maybe_unused]] void* user_data) noexcept
                             {
-                                activeSceneState->lightBleedBias( *static_cast<const F32*>(bias) );
+                                sceneState->lightBleedBias( *static_cast<const F32*>(bias) );
                             };
                             sceneChanged = processField( tempField ) || sceneChanged;
                         }
@@ -652,9 +652,9 @@ namespace Divide
                             tempField._data = &shadowVariance;
                             tempField._range = { 1e-9f, 0.99999f };
                             tempField._format = "%.2e";
-                            tempField._dataSetter = [&activeSceneState]( const void* variance, [[maybe_unused]] void* user_data) noexcept
+                            tempField._dataSetter = [sceneState = activeSceneState.get()]( const void* variance, [[maybe_unused]] void* user_data) noexcept
                             {
-                                activeSceneState->minShadowVariance( *static_cast<const F32*>(variance) );
+                                sceneState->minShadowVariance( *static_cast<const F32*>(variance) );
                             };
                             sceneChanged = processField( tempField ) || sceneChanged;
                         }
@@ -1524,10 +1524,11 @@ namespace Divide
                     bool val = colourWrite.b[i] == 1;
                     if ( ImGui::Checkbox( names[i], &val ) )
                     {
-                        RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !val, val, "Colour Mask", [&stateBlock, material, i]( const bool& oldVal )
+                        const RenderStagePass tempPass = currentStagePass;
+                        RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !val, val, "Colour Mask", [stateBlock, material, i, tempPass]( const bool& oldVal ) mutable
                                                    {
                                                        stateBlock._colourWrite.b[i] = oldVal;
-                                                       material->setRenderStateBlock( stateBlock, currentStagePass._stage, currentStagePass._passType, currentStagePass._variant );
+                                                       material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
                                                    } );
                         colourWrite.b[i] = val ? 1 : 0;
                         stateBlock._colourWrite = colourWrite;
@@ -1547,7 +1548,7 @@ namespace Divide
                 tempField._data = &zBias;
                 tempField._range = { 0.0f, 1000.0f };
                 const RenderStagePass tempPass = currentStagePass;
-                tempField._dataSetter = [material, &stateBlock, tempPass]( const void* data, [[maybe_unused]] void* user_data)
+                tempField._dataSetter = [material, stateBlock, tempPass]( const void* data, [[maybe_unused]] void* user_data) mutable
                 {
                     stateBlock._zBias = *static_cast<const F32*>(data);
                     material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1563,7 +1564,7 @@ namespace Divide
                 tempField._data = &zUnits;
                 tempField._range = { 0.0f, 65536.0f };
                 const RenderStagePass tempPass = currentStagePass;
-                tempField._dataSetter = [material, &stateBlock, tempPass]( const void* data, [[maybe_unused]] void* user_data)
+                tempField._dataSetter = [material, stateBlock, tempPass]( const void* data, [[maybe_unused]] void* user_data) mutable
                 {
                     stateBlock._zUnits = *static_cast<const F32*>(data);
                     material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1591,7 +1592,7 @@ namespace Divide
                             cullUndo._oldVal = to_I32( cMode );
                             cullUndo._newVal = to_I32( mode );
                             const RenderStagePass tempPass = currentStagePass;
-                            cullUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
+                            cullUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
                                 stateBlock._cullMode = static_cast<CullMode>(data);
                                 material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1628,7 +1629,7 @@ namespace Divide
                             fillUndo._oldVal = to_I32( fMode );
                             fillUndo._newVal = to_I32( mode );
                             const RenderStagePass tempPass = currentStagePass;
-                            fillUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
+                            fillUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
                                 stateBlock._fillMode = static_cast<FillMode>(data);
                                 material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1653,7 +1654,7 @@ namespace Divide
             if ( ImGui::InputScalar( "Stencil mask", ImGuiDataType_U32, &stencilReadMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilMask, stencilReadMask, "Stencil mask", [material, &stateBlock, tempPass]( const U32& oldVal )
+                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilMask, stencilReadMask, "Stencil mask", [material, stateBlock, tempPass]( const U32& oldVal ) mutable
                                           {
                                               stateBlock._stencilMask = oldVal;
                                               material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1666,7 +1667,7 @@ namespace Divide
             if ( ImGui::InputScalar( "Stencil write mask", ImGuiDataType_U32, &stencilWriteMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilWriteMask, stencilWriteMask, "Stencil write mask", [material, &stateBlock, tempPass]( const U32& oldVal )
+                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilWriteMask, stencilWriteMask, "Stencil write mask", [material, stateBlock, tempPass]( const U32& oldVal ) mutable
                                           {
                                               stateBlock._stencilWriteMask = oldVal;
                                               material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1692,7 +1693,7 @@ namespace Divide
                             depthUndo._oldVal = to_I32( stateBlock._zFunc );
                             depthUndo._newVal = to_I32( func );
                             const RenderStagePass tempPass = currentStagePass;
-                            depthUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
+                            depthUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
                                 stateBlock._zFunc = static_cast<ComparisonFunction>(data);
                                 material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1722,7 +1723,7 @@ namespace Divide
             if ( ImGui::InputScalar( "Stencil reference mask", ImGuiDataType_U32, &stencilRef, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilRef, stencilRef, "Stencil reference mask", [material, &stateBlock, tempPass]( const U32& oldVal )
+                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilRef, stencilRef, "Stencil reference mask", [material, stateBlock, tempPass]( const U32& oldVal ) mutable
                                           {
                                               stateBlock._stencilRef = oldVal;
                                               material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1747,7 +1748,7 @@ namespace Divide
                             stencilUndo._oldVal = to_I32( sFailOp );
                             stencilUndo._newVal = to_I32( op );
                             const RenderStagePass tempPass = currentStagePass;
-                            stencilUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
+                            stencilUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
                                 stateBlock._stencilFailOp = static_cast<StencilOperation>(data);
                                 material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1782,7 +1783,7 @@ namespace Divide
                             stencilUndo._oldVal = to_I32( sZFailOp );
                             stencilUndo._newVal = to_I32( op );
                             const RenderStagePass tempPass = currentStagePass;
-                            stencilUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
+                            stencilUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
                                 stateBlock._stencilZFailOp = static_cast<StencilOperation>(data);
                                 material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1818,7 +1819,7 @@ namespace Divide
                             stencilUndo._oldVal = to_I32( sPassOp );
                             stencilUndo._newVal = to_I32( op );
                             const RenderStagePass tempPass = currentStagePass;
-                            stencilUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
+                            stencilUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
                                 stateBlock._stencilPassOp = static_cast<StencilOperation>(data);
                                 material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1854,7 +1855,7 @@ namespace Divide
                             stencilUndo._oldVal = to_I32( sFunc );
                             stencilUndo._newVal = to_I32( mode );
                             const RenderStagePass tempPass = currentStagePass;
-                            stencilUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
+                            stencilUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
                                 stateBlock._stencilFunc = static_cast<ComparisonFunction>(data);
                                 material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1877,7 +1878,7 @@ namespace Divide
             if ( ImGui::Checkbox( "CCW front face", &frontFaceCCW ) )
             {
                 const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !frontFaceCCW, frontFaceCCW, "CCW front face", [material, &stateBlock, tempPass]( const bool& oldVal )
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !frontFaceCCW, frontFaceCCW, "CCW front face", [material, stateBlock, tempPass]( const bool& oldVal ) mutable
                                            {
                                                stateBlock._frontFaceCCW = oldVal;
                                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1891,7 +1892,7 @@ namespace Divide
             if ( ImGui::Checkbox( "Scissor test", &scissorEnabled ) )
             {
                 const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !scissorEnabled, scissorEnabled, "Scissor test", [material, &stateBlock, tempPass]( const bool& oldVal )
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !scissorEnabled, scissorEnabled, "Scissor test", [material, stateBlock, tempPass]( const bool& oldVal ) mutable
                                            {
                                                stateBlock._scissorTestEnabled = oldVal;
                                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1905,7 +1906,7 @@ namespace Divide
             if ( ImGui::Checkbox( "Depth test", &depthTestEnabled ) )
             {
                 const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !depthTestEnabled, depthTestEnabled, "Depth test", [material, &stateBlock, tempPass]( const bool& oldVal )
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !depthTestEnabled, depthTestEnabled, "Depth test", [material, stateBlock, tempPass]( const bool& oldVal ) mutable
                                            {
                                                stateBlock._depthTestEnabled = oldVal;
                                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1919,7 +1920,7 @@ namespace Divide
             if ( ImGui::Checkbox( "Depth write", &depthWriteEnabled ) )
             {
                 const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !depthWriteEnabled, depthWriteEnabled, "Depth write", [material, &stateBlock, tempPass]( const bool& oldVal )
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !depthWriteEnabled, depthWriteEnabled, "Depth write", [material, stateBlock, tempPass]( const bool& oldVal ) mutable
                                            {
                                                stateBlock._depthWriteEnabled = oldVal;
                                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -1932,7 +1933,7 @@ namespace Divide
             if ( ImGui::Checkbox( "Stencil test", &stencilEnabled ) )
             {
                 const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !stencilEnabled, stencilEnabled, "Stencil test", [material, &stateBlock, tempPass]( const bool& oldVal )
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !stencilEnabled, stencilEnabled, "Stencil test", [material, stateBlock, tempPass]( const bool& oldVal ) mutable
                                            {
                                                stateBlock._stencilEnabled = oldVal;
                                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
@@ -2252,7 +2253,7 @@ namespace Divide
                     tempField._readOnly = readOnly;
                     tempField._data = &shininess;
                     tempField._range = { 0.0f, Material::MAX_SHININESS };
-                    tempField._dataSetter = [&material]( const void* s, [[maybe_unused]] void* user_data)
+                    tempField._dataSetter = [material]( const void* s, [[maybe_unused]] void* user_data)
                     {
                         material->properties().shininess( *static_cast<const F32*>(s) );
                     };

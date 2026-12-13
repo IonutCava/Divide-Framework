@@ -191,6 +191,9 @@ namespace Divide {
         /// True when `cacheLocation` holds a `DVDAnim` whose `DVDAnimId` header matches `data`'s model
         /// name, path, and geometry cache byte-buffer version.
         [[nodiscard]] bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation );
+        /// Load the animation cache into `outBuffer`, validate the identity header, and leave the read
+        /// cursor past that header so a successful buffer can feed `SceneAnimator::load` without a reread.
+        [[nodiscard]] bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation, ByteBuffer& outBuffer );
     };
 
     FWD_DECLARE_MANAGED_CLASS(Material);
