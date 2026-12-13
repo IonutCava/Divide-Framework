@@ -5,7 +5,8 @@
 Models from the [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets)
 repository, used by `Projects/Rendering Experiments/Scenes/TestGLTF` to test glTF import and
 shading. `Sponza` is also the engine's standard architecture model (`Projects/Games/Scenes/WarScene`,
-the editor's Debug Objects menu).
+the editor's Debug Objects menu), and `DamagedHelmet` is TestPBR's textured
+metallic-roughness reference.
 
 - Source commit: `e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`.
 - 134 models, 614 files, 525 MB.

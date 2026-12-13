@@ -1337,13 +1337,15 @@ material test scene. Its contract:
   1 m pitch, linear base colour (0.6, 0.02, 0.02). Metallic rises with the row
   from 0 at the bottom to 1 at the top; roughness rises with the column from 0
   on the left to 1 on the right.
-- **Helmet:** `DamagedHelmet` (`assets/models/damagedhelmet/`), the glTF
-  reference model for base colour, normal, packed metallic-roughness, occlusion
-  and emissive textures. Its import sidecar stands it upright. It is not
-  under the repository's MIT licence: see its `LICENSE.md` (non-commercial
-  use only). The model authors an emissive factor of one, which stays below
-  the bloom threshold, so the submesh node
-  (`nodes/DamagedHelmet_DamagedHelmet_0.xml`) overrides the material's
+- **Helmet:** `DamagedHelmet`, the glTF reference model for base colour,
+  normal, packed metallic-roughness, occlusion and emissive textures. It is
+  the same file TestGLTF loads
+  (`assets/models/glTF-Sample-Assets/Models/DamagedHelmet/glTF/`), and is not
+  under the repository's MIT licence: see that model's `LICENSE.md`
+  (non-commercial use only). The submesh node
+  (`nodes/DamagedHelmet_DamagedHelmet_0.xml`) turns it 90 degrees about X to
+  stand it upright. The model authors an emissive factor of one, which stays
+  below the bloom threshold, so the same node overrides the material's
   emissive colour with 12 to make the display glow as in the reference
   renders of the model.
 - **Specular anti-aliasing rows:** above the helmet, two rows of five mirror
