@@ -178,6 +178,7 @@ void RenderPassManager::startRenderTasks(const RenderParams& params, TaskPool& p
 
     _stageSchedule.prepare();
     const bool measureStageRecording = RenderSmokeTest::PerfModeRequested();
+    RenderingComponent::CountDisplayLoDs( measureStageRecording );
     for ( U8 i = 0u; i < to_base( RenderStage::COUNT ); ++i )
     {
         _renderPassData[i]._workTask = CreateTask( parentTask,

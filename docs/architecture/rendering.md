@@ -96,7 +96,9 @@ specific question and compare repeated runs against a non-instrumented baseline.
 
 For LoD questions, `[PerfMetrics] lodLevels` gives the per-frame mean of
 display-stage nodes at each drawn LoD level, for all nodes and for each counter
-group. A subsystem registers a named group with
+group, summed over players when several views render. Only perf mode counts
+them, since the shared counters add atomic increments to every display node's
+preparation. A subsystem registers a named group with
 `RenderingComponent::RegisterLoDCounterGroup()` and tags its nodes with
 `RenderingComponent::lodCounterGroup()`; vegetation registers `trees` for its
 tree nodes. The rendering component only sees the group index, and at most
@@ -112,7 +114,8 @@ The `LOD_LEVELS` material debug view (editor debug menu, or smoke
 `-MaterialDebugView LOD_LEVELS`) tints surfaces by `VAR._LoDLevel`: LoD 0 green,
 1 yellow, 2 orange, 3 red. For ordinary nodes that is the display stage's drawn
 level, which `RenderPassExecutor` writes into the transform data
-(`dvd_LoDLevel`); stages record in parallel, so it can lag by a frame. Grass
+(`dvd_LoDLevel`); stages record in parallel, so it can lag by a frame, and with
+several players it is the last player's level. Grass
 reports its per-instance level and terrain its tessellation ring.
 
 For scene startup, separate cold and warm resource loading from steady-state

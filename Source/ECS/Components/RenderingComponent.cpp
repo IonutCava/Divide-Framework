@@ -52,6 +52,7 @@ namespace Divide
         std::array<AtomicLoDCounts, RenderingComponent::MAX_LOD_COUNTER_GROUPS> g_displayLoDGroupNodes{};
         std::array<string, RenderingComponent::MAX_LOD_COUNTER_GROUPS> g_lodCounterGroupNames{};
         std::atomic<U8> g_lodCounterGroupCount{ 0u };
+        std::atomic_bool g_countDisplayLoDs{ false };
         Mutex g_lodCounterGroupLock;
         std::atomic<U32> g_renderPackageCount{ 0u };
 
@@ -545,6 +546,11 @@ namespace Divide
         return clampedLevel;
     }
 
+    void RenderingComponent::CountDisplayLoDs( const bool state ) noexcept
+    {
+        g_countDisplayLoDs.store( state, std::memory_order_relaxed );
+    }
+
     RenderingComponent::DisplayLoDCounts RenderingComponent::ConsumeDisplayLoDCounts() noexcept
     {
         DisplayLoDCounts counts{};
@@ -753,10 +759,13 @@ namespace Divide
                     if ( renderStagePass._stage == RenderStage::DISPLAY )
                     {
                         _displayLoDLevel.store( drawnLevel, std::memory_order_relaxed );
-                        g_displayLoDNodes[drawnLevel].fetch_add( 1u, std::memory_order_relaxed );
-                        if ( _lodCounterGroup < MAX_LOD_COUNTER_GROUPS )
+                        if ( g_countDisplayLoDs.load( std::memory_order_relaxed ) ) [[unlikely]]
                         {
-                            g_displayLoDGroupNodes[_lodCounterGroup][drawnLevel].fetch_add( 1u, std::memory_order_relaxed );
+                            g_displayLoDNodes[drawnLevel].fetch_add( 1u, std::memory_order_relaxed );
+                            if ( _lodCounterGroup < MAX_LOD_COUNTER_GROUPS )
+                            {
+                                g_displayLoDGroupNodes[_lodCounterGroup][drawnLevel].fetch_add( 1u, std::memory_order_relaxed );
+                            }
                         }
                     }
                 }

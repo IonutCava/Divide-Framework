@@ -192,6 +192,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     [[nodiscard]] inline   U8 displayLoDLevel() const noexcept { return _displayLoDLevel.load(std::memory_order_relaxed); }
     /// Levels past a mesh's last one repeat its index range, so they draw the first level with that range.
     [[nodiscard]] static   U8 DrawnLoDLevel(std::span<const std::pair<size_t, size_t>> lodIndexOffsets, U8 lodLevel) noexcept;
+    /// Counting is off by default: it adds shared atomic increments to every display node's preparation.
+                  static   void CountDisplayLoDs(bool state) noexcept;
     [[nodiscard]] static   DisplayLoDCounts ConsumeDisplayLoDCounts() noexcept;
     /// Registers a named group of nodes whose drawn LoD levels are counted apart, or returns the existing group of
     /// that name. Returns NO_LOD_COUNTER_GROUP once MAX_LOD_COUNTER_GROUPS groups exist.
