@@ -5,8 +5,8 @@
 Models from the [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets)
 repository, used by `Projects/Rendering Experiments/Scenes/TestGLTF` to test glTF import and
 shading. `Sponza` is also the engine's standard architecture model (`Projects/Games/Scenes/WarScene`,
-the editor's Debug Objects menu) and `DamagedHelmet` is used by
-`Projects/Rendering Experiments/Scenes/TestPBR`.
+the editor's Debug Objects menu), and `DamagedHelmet` is TestPBR's textured
+metallic-roughness reference.
 
 - Source commit: `e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`.
 - 138 models, 632 files, 536 MB.
@@ -86,8 +86,7 @@ resolve here: see the upstream page of the model.
 ## Which variant is stored
 
 Each model is stored once. It is the `.glb` when upstream provides one (104 models) and the plain
-`.gltf` otherwise (31 models). `DamagedHelmet` stays a plain `.gltf` because the TestPBR scene
-documents its texture files. `BrainStem`, `CesiumMan`, `Duck` are stored as their Draco-compressed variant
+`.gltf` otherwise (31 models). `BrainStem`, `CesiumMan`, `Duck` are stored as their Draco-compressed variant
 (`glTF-Draco/`), so the scene covers the Draco decoder: a skinned model, a large one and a small
 one. Other upstream variants (KTX2/BasisU, meshopt, WebP, embedded base64, quantized) are not
 stored: the engine has no decoder for the compressed ones, and the rest would show the same model

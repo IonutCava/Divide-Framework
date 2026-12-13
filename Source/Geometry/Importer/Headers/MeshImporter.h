@@ -92,7 +92,8 @@ namespace Divide {
             { 13u, "glTF second UV set and per-texture transforms" },
             { 14u, "#184: merge of #183" },
             { 15u, "#184: CodeRabbit fixes for UV sets, transforms, and cache markers" },
-            { 16u, "glTF KHR_materials_specular and KHR_materials_ior factors" },
+            { 16u, "#184: merge of #183 with #185's legacy material conversion" },
+            { 18u, "glTF KHR_materials_specular and KHR_materials_ior factors (17 is #191's transmission)" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
@@ -199,7 +200,8 @@ namespace Divide {
             PROPERTY_RW(FColour4, baseColour, DefaultColours::WHITE);
             PROPERTY_RW(FColour3, emissive, DefaultColours::BLACK);
             PROPERTY_RW(FColour3, ambient, DefaultColours::BLACK);
-            PROPERTY_RW(FColour4, specular, DefaultColours::BLACK);
+            /// Specular-glossiness F0. Unused by the other shading modes.
+            PROPERTY_RW(FColour3, specular, DefaultColours::BLACK);
             /// glTF KHR_materials_specular colour factor. It may exceed 1: the F0 formula clamps the product, not the colour
             PROPERTY_RW(FColour3, dielectricSpecularColour, FColour3(1.f, 1.f, 1.f));
             /// glTF KHR_materials_specular strength factor: scales the dielectric F0 and F90
