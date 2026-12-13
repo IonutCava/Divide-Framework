@@ -598,6 +598,9 @@ Alpha-tested materials:
   normals, like blended transparency.
 - Must not force early fragment tests in their colour shader. Forced early tests
   write depth before the alpha test can discard the fragment.
+- Test coverage before fetching colour. `material.glsl` reads only the alpha
+  source, discards, and then samples the albedo, because most of a foliage card
+  is cut out.
 - Use alpha-to-coverage on multisampled targets: the display stage with screen
   MSAA, and CSM or spot shadow maps with shadow MSAA. `alphaTestCoverage()` in
   `fragmentatoms/alphaTest.frag` sharpens alpha around the cutoff and is a plain

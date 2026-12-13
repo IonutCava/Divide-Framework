@@ -109,6 +109,12 @@ namespace Divide {
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
 
+        /// True when the opacity map is the albedo image under the same wrap modes, so the albedo's alpha channel can replace it.
+        /// The caller must still confirm the loaded albedo texture has an alpha channel with transparency (AlbedoAlphaCanReplaceOpacity).
+        [[nodiscard]] bool OpacityRepeatsAlbedo(const MaterialData& material) noexcept;
+        /// True when a loaded albedo of this base format, block-compressed included, carries alpha the material reads as opacity.
+        [[nodiscard]] bool AlbedoAlphaCanReplaceOpacity(GFXImageFormat albedoBaseFormat, bool albedoHasTransparency) noexcept;
+
         struct SubMeshVertex
         {
             float3 position = {0.f, 0.f, 0.f };

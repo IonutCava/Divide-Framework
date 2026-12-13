@@ -30,6 +30,17 @@ ownership, and acquire a separate reference when another object must retain it.
 Texture assignment consumes an owned reference and releases the previous one
 when a slot changes.
 
+`MeshImporter::loadSubMeshMaterial` skips an opacity map that names the same
+image, folder and wrap modes as the albedo map (`Import::OpacityRepeatsAlbedo`)
+when the loaded albedo's base format, block-compressed formats included, has
+four channels and the texture has transparency (`Import::AlbedoAlphaCanReplaceOpacity`). The material then
+reads opacity from the albedo alpha, so the image is neither loaded a second
+time as linear data nor sampled twice per fragment.
+
+The geometry cache has no source-change check yet. Bump `BYTE_BUFFER_VERSION`
+in `MeshImporter.cpp` when an edited mesh asset or an importer change must
+reach checkouts that already hold a cache.
+
 `VertexBuffer::commitData()` compacts the CPU layout to the attributes in use.
 Full layout changes replace the GPU buffers; incremental changes update them.
 Keep attribute-presence metadata, material layouts, indices, and LoD partitions
