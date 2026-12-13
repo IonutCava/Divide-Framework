@@ -68,7 +68,7 @@ namespace Divide {
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
         /// Bump when the geometry cache layout changes
-        constexpr U16 GEOMETRY_CACHE_VERSION = 8u;
+        constexpr U16 GEOMETRY_CACHE_VERSION = 9u;
 
         namespace detail
         {
@@ -88,7 +88,6 @@ namespace Divide {
             // Only Albedo/Diffuse should be sRGB
             // Normals, specular, etc should be in linear space
             PROPERTY_RW(bool, srgb, false);
-            PROPERTY_RW(bool, useDDSCache, false);
             PROPERTY_RW(bool, isNormalMap, false);
             PROPERTY_RW(bool, alphaForTransparency, false);
             PROPERTY_RW(TextureWrap, wrapU, TextureWrap::REPEAT);
