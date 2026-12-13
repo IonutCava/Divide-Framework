@@ -18,6 +18,8 @@ layout(early_fragment_tests) in;
 void main (void) {
     const vec4 positionDx = dFdx(VAR._vertexW);
     const vec4 positionDy = dFdy(VAR._vertexW);
+    // Before any alpha discard: Specular AA needs defined screen-space derivatives.
+    const float normalDerivativesSq = vertexNormalDerivativesSq();
     NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
 
     const vec3 texCoord = vec3( VAR._texCoord, 0 );
@@ -42,7 +44,7 @@ void main (void) {
     const vec3 normalWV = decals._normalWV;
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
-    const PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV,
+    const PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq,
                                                         decals._roughness, decals._metalness, decals._occlusion, decals._emissive);
     const vec3 iblNormalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
     const vec2 iblBRDFCoords = vec2(NdotV, material._roughness);

@@ -574,7 +574,7 @@ void main(void) {
     normalWV = decals._normalWV;
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
-    const PBRMaterial material = initMaterialProperties(materialData, decalAlbedo, VAR._texCoord, normalWV, NdotV,
+    const PBRMaterial material = initMaterialProperties(materialData, decalAlbedo, VAR._texCoord, normalWV, NdotV, vertexNormalDerivativesSq(),
                                                         decals._roughness, decals._metalness, decals._occlusion, decals._emissive);
     const IBLGradients gradients = IBL_GRADIENTS(vec3(0.f), vec2(0.f));
     colourOut = getPixelColour(vec4(decalAlbedo, 1.f), materialData, normalWV, material, viewVec, gradients, positionDx, positionDy);
