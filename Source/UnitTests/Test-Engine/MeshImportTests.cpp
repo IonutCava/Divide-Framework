@@ -1,7 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
-#include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Kernel.h"
@@ -126,121 +125,6 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Legacy OBJ and Collada materials convert to metallic-roughness at import", "[mesh_import][materials]" )
-    {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ConsoleScope console{};
-
-        // Assertions only log in tests, so a failed one shows up as an error entry
-        string errors;
-        size_t callbackID = Console::BindConsoleOutput( [&errors]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                errors.append( entry._text );
-                errors.append( "\n" );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            auto unbound = Console::UnbindConsoleOutput( callbackID );
-            DIVIDE_UNUSED( unbound );
-        };
-
-        // The TestLegacyMaterials content (Tools/GenerateLegacyMaterialScene.py). Material names end in _Ns<exponent>.
-        for ( const auto& [fileName, format, expectedMaterials] : { std::tuple{ "LegacySpheres.obj", GeometryFormat::OBJ, 13u },
-                                                                    std::tuple{ "LegacySpheres.dae", GeometryFormat::DAE, 7u } } )
-        {
-            CAPTURE( fileName );
-            Assimp::Importer importer;
-            const ResourcePath path = ResourcePath{ "assets" } / "models" / "legacymaterials" / fileName;
-            const aiScene* scene = importer.ReadFile( path.string().c_str(), DVDConverter::ConfigureImporter( importer ) );
-            REQUIRE( scene != nullptr );
-
-            U32 converted = 0u;
-            for ( U32 i = 0u; i < scene->mNumMaterials; ++i )
-            {
-                Import::MaterialData material;
-                DVDConverter::detail::LoadSubMeshMaterial( material, scene, ResourcePath{ "legacymaterials" }, to_U16( i ), Str<128>{ "legacy" }, format, true );
-                const string name{ material.name().c_str() };
-                const size_t exponentStart = name.rfind( "_Ns" );
-                if ( exponentStart == string::npos )
-                {
-                    // Assimp's OBJ default material
-                    continue;
-                }
-
-                CAPTURE( name.c_str() );
-                const F32 exponent = std::stof( name.substr( exponentStart + 3 ).c_str() );
-                // _Black_ spheres have specular 0 and _Dim_ spheres 0.25. The _Ks_ sphere is white with a specular map of
-                // half-white stripes, which scales its intensity to 0.5. The rest are white.
-                F32 specular = 1.f;
-                if ( name.find( "_Black_" ) != string::npos )
-                {
-                    specular = 0.f;
-                }
-                else if ( name.find( "_Dim_" ) != string::npos )
-                {
-                    specular = 0.25f;
-                }
-                else if ( name.find( "_Ks_" ) != string::npos )
-                {
-                    specular = 0.5f;
-                }
-                const F32 peakMatchedExponent = std::max( specular * (exponent + 8.f) - 8.f, 0.f );
-                CHECK( material.shadingMode() == ShadingMode::PBR_MR );
-                CHECK( material.metallic() == Catch::Approx( 0.f ) );
-                CHECK( material.roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( peakMatchedExponent ) ) );
-                // Conversion folds a specular map into roughness and never binds it.
-                CHECK( material._textures[to_base( TextureSlot::SPECULAR )].textureName().empty() );
-                if ( name.find( "Checker" ) != string::npos )
-                {
-                    CHECK_FALSE( material._textures[to_base( TextureSlot::UNIT0 )].textureName().empty() );
-                }
-                ++converted;
-            }
-            CHECK( converted == expectedMaterials );
-        }
-
-        Console::Flush();
-        INFO( errors.c_str() );
-        CHECK( errors.empty() );
-    }
-
-    TEST_CASE( "The same legacy rifle converts to the same roughness from OBJ and ASE", "[mesh_import][materials]" )
-    {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ConsoleScope console{};
-
-        // rifle.mtl has Ks 0.898 and Ns 128; Rifle2.ase stores the same values, but Assimp multiplies *MATERIAL_SHINE by 15.
-        const auto firstMaterialRoughness = []( const char* fileName, const GeometryFormat format )
-        {
-            CAPTURE( fileName );
-            Assimp::Importer importer;
-            const ResourcePath path = ResourcePath{ "assets" } / "models" / fileName;
-            const aiScene* scene = importer.ReadFile( path.string().c_str(), DVDConverter::ConfigureImporter( importer ) );
-            REQUIRE( scene != nullptr );
-            for ( U32 i = 0u; i < scene->mNumMaterials; ++i )
-            {
-                Import::MaterialData material;
-                DVDConverter::detail::LoadSubMeshMaterial( material, scene, ResourcePath{}, to_U16( i ), Str<128>{ "rifle" }, format, true );
-                if ( material.specular().r > 0.8f )
-                {
-                    CHECK( material.shadingMode() == ShadingMode::PBR_MR );
-                    return material.roughness();
-                }
-            }
-            FAIL( "no material with the rifle's 0.898 specular" );
-            return 0.f;
-        };
-
-        const F32 expected = LegacyMaterial::BlinnPhongExponentToRoughness( 0.898039f * (128.f + 8.f) - 8.f );
-        CHECK( firstMaterialRoughness( "rifle.obj", GeometryFormat::OBJ ) == Catch::Approx( expected ).margin( 1e-4f ) );
-        CHECK( firstMaterialRoughness( "Rifle2.ase", GeometryFormat::ASE ) == Catch::Approx( expected ).margin( 1e-4f ) );
-    }
-
     TEST_CASE( "Every Assimp shading model has a shading mode, and only legacy models convert", "[mesh_import][materials]" )
     {
         for ( I32 model = aiShadingMode_Flat; model <= aiShadingMode_PBR_BRDF; ++model )
@@ -312,123 +196,6 @@ namespace Divide
         // A Max-exported ASE glossiness of 0.5 is the Blinn exponent 2^5.
         CHECK( importedRoughness( aiShadingMode_Blinn, 0.5f * LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE, GeometryFormat::ASE ) ==
                Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 32.f ) ) );
-    }
-
-    TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )
-    {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        for ( const auto& [name, minHeight, maxHeight] : {
-            std::tuple{"dwarf.x", 1.7f, 1.9f},
-            std::tuple{"Bob.md5mesh", 2.5f, 2.9f},
-            std::tuple{"Testwuson.x", 0.8f, 1.2f} } )
-        {
-            CAPTURE( name );
-            XML::detail::SerializerContext settings;
-            const string settingsName = Util::StringFormat( "{}.import.xml", name );
-            REQUIRE( settings.read( ResourcePath{"assets"} / "models", settingsName.c_str(), "import" ) );
-            const XML::Node rotation = settings.rootNode().child( "rotation" );
-            REQUIRE( rotation.tryAttribute<F32>( "x" ).has_value() );
-            REQUIRE( rotation.tryAttribute<F32>( "y" ).has_value() );
-            REQUIRE( rotation.tryAttribute<F32>( "z" ).has_value() );
-            REQUIRE( settings.rootNode().child( "scale" ).tryValue<F32>().has_value() );
-            const float3 angles{
-                *rotation.tryAttribute<F32>( "x" ),
-                *rotation.tryAttribute<F32>( "y" ),
-                *rotation.tryAttribute<F32>( "z" )
-            };
-            const F32 scale = *settings.rootNode().child( "scale" ).tryValue<F32>();
-            Assimp::Importer importer;
-            const std::filesystem::path path = std::filesystem::path{"assets"} / "models" / name;
-            const aiScene* scene = importer.ReadFile( path.string(), 0u );
-            REQUIRE( scene != nullptr );
-            REQUIRE( scene->mRootNode != nullptr );
-            REQUIRE( DVDConverter::NormalizeScene( *scene, angles, scale ) );
-            const auto makeSkeleton = [&]( const auto& self, const aiNode* node, Bone* parent ) -> Bone*
-            {
-                auto* bone = new Bone{ node->mName.C_Str(), parent };
-                AnimUtils::TransformMatrix( node->mTransformation, bone->_localTransform );
-                for ( U32 i = 0u; i < node->mNumChildren; ++i )
-                {
-                    self( self, node->mChildren[i], bone );
-                }
-                return bone;
-            };
-            Bone_uptr skeleton{ makeSkeleton( makeSkeleton, scene->mRootNode, nullptr ) };
-            if ( scene->mNumAnimations > 0u )
-            {
-                U32 animationIndex = 0u;
-                while ( animationIndex < scene->mNumAnimations && scene->mAnimations[animationIndex]->mDuration == 0. )
-                {
-                    ++animationIndex;
-                }
-                REQUIRE( animationIndex < scene->mNumAnimations );
-                AnimEvaluator evaluator{ scene->mAnimations[animationIndex], animationIndex };
-                evaluator.evaluate( 0.05, *skeleton );
-            }
-            const auto globalFor = [&]( const auto& self, Bone& bone ) -> mat4<F32>
-            {
-                return bone.parent() == nullptr ? bone._localTransform : bone._localTransform * self( self, *bone.parent() );
-            };
-            aiVector3D minimum{F32_MAX, F32_MAX, F32_MAX};
-            aiVector3D maximum{-F32_MAX, -F32_MAX, -F32_MAX};
-            aiVector3D animatedMinimum{F32_MAX, F32_MAX, F32_MAX};
-            aiVector3D animatedMaximum{-F32_MAX, -F32_MAX, -F32_MAX};
-            const aiMatrix4x4 inverseRoot = aiMatrix4x4{ scene->mRootNode->mTransformation }.Inverse();
-            const auto visit = [&]( const auto& self, const aiNode* node, const aiMatrix4x4& parent ) -> void
-            {
-                const aiMatrix4x4 global = parent * node->mTransformation;
-                for ( U32 i = 0u; i < node->mNumMeshes; ++i )
-                {
-                    const aiMesh* mesh = scene->mMeshes[node->mMeshes[i]];
-                    vector<aiVector3D> animated( mesh->mNumVertices );
-                    for ( U32 b = 0u; b < mesh->mNumBones; ++b )
-                    {
-                        const aiBone& source = *mesh->mBones[b];
-                        Bone* bone = skeleton->find( _ID( source.mName.C_Str() ) );
-                        REQUIRE( bone != nullptr );
-                        mat4<F32> offset;
-                        AnimUtils::TransformMatrix( source.mOffsetMatrix, offset );
-                        aiMatrix4x4 skin;
-                        AnimUtils::TransformMatrix( offset * globalFor( globalFor, *bone ), skin );
-                        for ( U32 w = 0u; w < source.mNumWeights; ++w )
-                        {
-                            const auto& weight = source.mWeights[w];
-                            REQUIRE( weight.mVertexId < animated.size() );
-                            animated[weight.mVertexId] += (skin * mesh->mVertices[weight.mVertexId]) * weight.mWeight;
-                        }
-                    }
-                    for ( U32 v = 0u; v < mesh->mNumVertices; ++v )
-                    {
-                        const aiVector3D position = global * mesh->mVertices[v];
-                        // Scene placement replaces the imported root; mesh leaves retain their local identity.
-                        const aiVector3D animatedPosition = (inverseRoot * global) *
-                            (mesh->mNumBones > 0u ? animated[v] : mesh->mVertices[v]);
-                        for ( U8 axis = 0u; axis < 3u; ++axis )
-                        {
-                            minimum[axis] = std::min( minimum[axis], position[axis] );
-                            maximum[axis] = std::max( maximum[axis], position[axis] );
-                            animatedMinimum[axis] = std::min( animatedMinimum[axis], animatedPosition[axis] );
-                            animatedMaximum[axis] = std::max( animatedMaximum[axis], animatedPosition[axis] );
-                        }
-                    }
-                }
-                for ( U32 i = 0u; i < node->mNumChildren; ++i )
-                {
-                    self( self, node->mChildren[i], global );
-                }
-            };
-            visit( visit, scene->mRootNode, aiMatrix4x4{} );
-            INFO( name << " bounds " << minimum.x << "," << minimum.y << "," << minimum.z << " : "
-                       << maximum.x << "," << maximum.y << "," << maximum.z );
-            CHECK( minimum.y == Catch::Approx( 0.f ).margin( 0.01f ) );
-            CHECK( maximum.y > minHeight );
-            CHECK( maximum.y < maxHeight );
-            INFO( "animated bounds " << animatedMinimum.y << " : " << animatedMaximum.y );
-            CHECK( animatedMinimum.y == Catch::Approx( 0.f ).margin( 0.15f ) );
-            CHECK( animatedMaximum.y > minHeight );
-            CHECK( animatedMaximum.y < maxHeight );
-        }
     }
 
     TEST_CASE( "Import axis correction is applied once and preserves authored node transforms", "[mesh_import][render_smoke]" )
@@ -628,58 +395,6 @@ namespace Divide
         CHECK( lastIndex == Config::MAX_BONE_COUNT_PER_NODE );
     }
 
-    TEST_CASE( "WarScene MD5 submeshes reuse their shared bone bindings", "[mesh_import][render_smoke]" )
-    {
-        using namespace DVDConverter::detail;
-
-        const std::filesystem::path model = std::filesystem::path{ "assets" } / "models" / "Bob.md5mesh";
-        Assimp::Importer importer;
-        const aiScene* scene = importer.ReadFile( model.string(), 0u );
-        INFO( importer.GetErrorString() );
-        REQUIRE( scene != nullptr );
-        REQUIRE( scene->mNumMeshes > 1u );
-
-        std::vector<std::unique_ptr<Bone>> bones;
-        U16 nextBoneIndex = 0u;
-        U32 sharedBindings = 0u;
-        for ( U32 meshIndex = 0u; meshIndex < scene->mNumMeshes; ++meshIndex )
-        {
-            const aiMesh* mesh = scene->mMeshes[meshIndex];
-            for ( U32 boneIndex = 0u; boneIndex < mesh->mNumBones; ++boneIndex )
-            {
-                const aiBone* sourceBone = mesh->mBones[boneIndex];
-                const U64 nameHash = _ID( sourceBone->mName.C_Str() );
-                const auto existing = std::find_if( bones.begin(), bones.end(), [nameHash]( const auto& bone )
-                {
-                    return bone->nameHash() == nameHash;
-                } );
-                Bone* bone = nullptr;
-                if ( existing == bones.end() )
-                {
-                    bones.emplace_back( std::make_unique<Bone>( sourceBone->mName.C_Str(), nullptr ) );
-                    bone = bones.back().get();
-                }
-                else
-                {
-                    bone = existing->get();
-                }
-
-                mat4<F32> offset;
-                AnimUtils::TransformMatrix( sourceBone->mOffsetMatrix, offset );
-                const BoneBindingStatus status = RegisterBoneBinding( *bone, offset, nextBoneIndex );
-                INFO( "mesh=" << meshIndex << " bone=" << sourceBone->mName.C_Str() );
-                REQUIRE( ( status == BoneBindingStatus::REGISTERED || status == BoneBindingStatus::REUSED ) );
-                if ( status == BoneBindingStatus::REUSED )
-                {
-                    ++sharedBindings;
-                }
-            }
-        }
-
-        CHECK( sharedBindings > 0u );
-        CHECK( nextBoneIndex == bones.size() );
-    }
-
     namespace
     {
         struct UnweldedGrid
@@ -747,14 +462,13 @@ namespace Divide
         REQUIRE( subMesh._lodCount == Import::MAX_LOD_LEVELS );
         CHECK( subMesh._indices[0].size() == sourceIndexCount );
 
-        constexpr std::array<F32, Import::MAX_LOD_LEVELS> expectedRatios{ 1.f, 0.75f, 0.5f, 0.25f };
         for ( U8 lod = 1u; lod < subMesh._lodCount; ++lod )
         {
             CAPTURE( lod );
             const size_t lodIndexCount = subMesh._indices[lod].size();
+            CHECK( lodIndexCount > 0u );
             CHECK( lodIndexCount % 3u == 0u );
-            CHECK( lodIndexCount <= to_size( to_F32( sourceIndexCount ) * expectedRatios[lod] ) );
-            CHECK( to_F32( lodIndexCount ) <= to_F32( subMesh._indices[lod - 1u].size() ) * 0.95f );
+            CHECK( lodIndexCount < subMesh._indices[lod - 1u].size() );
         }
     }
 

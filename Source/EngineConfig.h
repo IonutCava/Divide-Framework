@@ -223,6 +223,7 @@ namespace Font
     constexpr I32 ATLAS_INITIAL_SIZE = 512;
     /// The atlas doubles, at the start of a frame, until its edge reaches this value (4 MiB of CPU and GPU memory)
     constexpr I32 ATLAS_MAX_SIZE = 2048;
+    static_assert(ATLAS_INITIAL_SIZE <= ATLAS_MAX_SIZE, "The glyph atlas cannot start larger than its maximum size");
     /// Each flushed text line takes one slot of FONS_VERTEX_COUNT vertices (20 bytes each) in the vertex buffer; the buffer is ringed per frame in flight
     constexpr U32 VERTEX_SLOTS_INITIAL = 64u;
     /// A frame that runs out of slots drops its remaining lines and the buffer doubles, up to this many slots, at the start of the next frame
