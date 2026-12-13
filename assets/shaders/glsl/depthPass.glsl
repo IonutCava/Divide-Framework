@@ -8,13 +8,14 @@
 #endif //USE_ALPHA_DISCARD
 
 void main() {
+    const float normalDerivativesSq = vertexNormalDerivativesSq();
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
 #if defined(USE_ALPHA_DISCARD)
     if (getAlpha(data, vec3(VAR._texCoord, 0)) < ALPHA_DISCARD_THRESHOLD) {
         discard;
     }
 #endif //USE_ALPHA_DISCARD
-    writeGBuffer(data);
+    writeGBuffer(data, normalDerivativesSq);
 }
 
 -- Fragment.Shadow

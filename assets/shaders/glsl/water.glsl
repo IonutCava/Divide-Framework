@@ -67,7 +67,7 @@ void main()
     const IBLGradients gradients = IBL_GRADIENTS(vec3(0.f), vec2(0.f));
 #if defined(MAIN_DISPLAY_PASS)
 #if defined(OIT_PASS) || defined(TRANSPARENCY_PASS)
-    const float waterRoughness = getRoughness(data, VAR._texCoord, 0.f);
+    const float waterRoughness = getRoughness(data, VAR._texCoord, 0.f, vertexNormalDerivativesSq());
 #else
     const float waterRoughness = sampleTexSceneNormals().b;
 #endif
@@ -125,7 +125,7 @@ void main()
     if (_underwater == 1)
     {
         const vec4 baseColour = dvd_BaseColour(data);
-        const PBRMaterial material = initMaterialProperties(data, baseColour.rgb, VAR._texCoord, normalWV, NdotV);
+        const PBRMaterial material = initMaterialProperties(data, baseColour.rgb, VAR._texCoord, normalWV, NdotV, vertexNormalDerivativesSq());
         writeScreenColour(getPixelColour(baseColour, data, normalWV, material, viewWV, gradients, positionDx, positionDy), vec3(0.f), normalWV);
         return;
     }
@@ -135,7 +135,7 @@ void main()
 #endif
 #else
     const vec4 baseColour = dvd_BaseColour(data);
-    const PBRMaterial material = initMaterialProperties(data, baseColour.rgb, VAR._texCoord, normalWV, NdotV);
+    const PBRMaterial material = initMaterialProperties(data, baseColour.rgb, VAR._texCoord, normalWV, NdotV, vertexNormalDerivativesSq());
     writeScreenColour(getPixelColour(baseColour, data, normalWV, material, viewWV, gradients, positionDx, positionDy), vec3(0.f), normalWV);
     return;
 #endif
@@ -143,7 +143,7 @@ void main()
 #if defined(MAIN_DISPLAY_PASS)
     if (dvd_MaterialDebugFlag != DEBUG_NONE)
     {
-        const PBRMaterial material = initMaterialProperties(data, surfaceColour, VAR._texCoord, normalWV, NdotV);
+        const PBRMaterial material = initMaterialProperties(data, surfaceColour, VAR._texCoord, normalWV, NdotV, vertexNormalDerivativesSq());
         vec3 debugColour;
         if (getDebugColour(material, data, VAR._texCoord, normalWV, positionDx, positionDy, gradients, debugColour))
         {
