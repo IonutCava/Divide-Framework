@@ -410,7 +410,7 @@ bool Sky::load( PlatformContext& context )
     const AttributeMap attributes = skyPtr->geometryBuffer()->generateAttributeMap();
 
     skyMatPtr->updatePriorirty( Material::UpdatePriority::High );
-    skyMatPtr->properties().shadingMode( ShadingMode::BLINN_PHONG );
+    skyMatPtr->properties().shadingMode( ShadingMode::PBR_MR );
     skyMatPtr->properties().roughness( 0.01f );
     skyMatPtr->setPipelineLayout( PrimitiveTopology::TRIANGLE_STRIP, attributes);
     skyMatPtr->computeRenderStateCBK( []( [[maybe_unused]] Material* material, const RenderStagePass stagePass, RenderStateBlock& blockInOut)
