@@ -2356,6 +2356,10 @@ namespace Divide
                     }
                     tempField._data = &metallic;
                     tempField._range = { 0.0f, 1.0f };
+                    tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<F32*>(dataOut) = material->properties().metallic();
+                    };
                     tempField._dataSetter = [material]( const void* m, [[maybe_unused]] void* user_data)
                     {
                         material->properties().metallic( *static_cast<const F32*>(m) );
@@ -2390,6 +2394,10 @@ namespace Divide
                     }
                     tempField._data = &roughness;
                     tempField._range = { 0.0f, 1.0f };
+                    tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<F32*>(dataOut) = material->properties().roughness();
+                    };
                     tempField._dataSetter = [material]( const void* r, [[maybe_unused]] void* user_data)
                     {
                         material->properties().roughness( *static_cast<const F32*>(r) );
@@ -2423,6 +2431,10 @@ namespace Divide
                     }
                     tempField._data = &occlusion;
                     tempField._range = { 0.0f, 1.0f };
+                    tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<F32*>(dataOut) = material->properties().occlusion();
+                    };
                     tempField._dataSetter = [material]( const void* m, [[maybe_unused]] void* user_data)
                     {
                         material->properties().occlusion( *static_cast<const F32*>(m) );
@@ -2454,6 +2466,10 @@ namespace Divide
                 tempField._readOnly = readOnly;
                 tempField._data = &parallax;
                 tempField._range = { 0.0f, 1.0f };
+                tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                {
+                    *static_cast<F32*>(dataOut) = material->properties().parallaxFactor();
+                };
                 tempField._dataSetter = [material]( const void* p, [[maybe_unused]] void* user_data)
                 {
                     material->properties().parallaxFactor( *static_cast<const F32*>(p) );
