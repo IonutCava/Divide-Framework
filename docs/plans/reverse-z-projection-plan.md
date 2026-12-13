@@ -139,7 +139,7 @@ Per-team x-ray views, and stencil resolve or sampling for post-processing, come 
 **Verify.**
 
 - [x] `Divide-Test-Engine` passes; the build is warning-free. Evidence: 947 test cases pass locally (Windows, MSVC Debug); no new MSVC warnings; clang-cl 22 syntax check of every changed `.cpp` reports no warnings on added lines.
-- [ ] Quick smoke on WarScene, TestReflections, LightEngine and TestDepthPrecision, Vulkan. One WarScene run with `-Backend OpenGL`.
+- [x] Quick smoke on WarScene, TestReflections, LightEngine and TestDepthPrecision, Vulkan. One WarScene run with `-Backend OpenGL`. Evidence (2026-12-13): all five `RESULT status=success presents=121` with empty `errors.log` on Vulkan; the OpenGL `errors.log` holds only the context-creation fallback lines. The TestDepthPrecision still frame already shows the 900 m pair's back quad winning over the front one under forward depth.
 - [ ] Captures of TestDepthPrecision and TestPBR with a camera script and `-FreezeSimulation`, taken on `master` and on this PR, compared with `-ReferenceDirectory`, match within tolerance. This is the proof that the helper layer changed nothing. Scenes with content that is random per run, such as WarScene, are compared by eye instead.
 
 **Merge.**
