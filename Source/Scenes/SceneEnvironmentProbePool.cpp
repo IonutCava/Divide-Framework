@@ -29,7 +29,7 @@ namespace {
     constexpr bool s_AlwaysProcessFullProbeRefreshPerFrame = false;
 
     NO_DESTROY Mutex s_queueLock;
-    constexpr U16 s_IrradianceTextureSize = 64u;
+    constexpr U16 s_IrradianceTextureSize = 32u;
     constexpr U16 s_LUTTextureSize = 128u;
 
     NO_DESTROY eastl::queue<U16> s_computationQueue;
@@ -281,6 +281,12 @@ RenderTargetHandle SceneEnvironmentProbePool::PrefilteredTarget() noexcept {
 
 RenderTargetHandle SceneEnvironmentProbePool::IrradianceTarget() noexcept {
     return s_irradiance;
+}
+
+U32 SceneEnvironmentProbePool::RoughnessMipCount(const U16 probeResolution) noexcept
+{
+    const U32 lastMip = to_U32(std::log2(std::max<U16>(probeResolution, 2u)));
+    return lastMip > Config::REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS ? lastMip - Config::REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS : 1u;
 }
 
 RenderTargetHandle SceneEnvironmentProbePool::BRDFLUTTarget() noexcept {
@@ -537,11 +543,12 @@ void SceneEnvironmentProbePool::PrefilterEnvMap(const U16 layerID, GFX::CommandB
     fastData.data[0]._vec[0].xyz.set(fWidth, fWidth, to_F32(layerID));
 
     const F32 maxMipLevel = to_F32(std::log2(fWidth));
+    const F32 roughnessMipCount = to_F32(RoughnessMipCount(width));
     for (F32 mipLevel = 0u; mipLevel <= maxMipLevel; ++mipLevel) 
     {
         destinationImage._subRange._mipLevels = { to_U8(mipLevel), 1u };
 
-        const F32 roughness = mipLevel / maxMipLevel;
+        const F32 roughness = std::min(mipLevel / roughnessMipCount, 1.f);
         fastData.data[0]._vec[1].xy.set(mipLevel, roughness);
         GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut)->_fastData = fastData;
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);

@@ -267,7 +267,7 @@ namespace Divide
             std::string_view _code;
             std::string_view _reason;
         };
-        static constexpr std::array<AuditedLine, 14> auditedLines{ {
+        static constexpr std::array<AuditedLine, 13> auditedLines{ {
             { "baseVertexShaders.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipelines do not depth test" },
             { "EdgeDetection.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipeline does not depth test" },
             { "SMAA.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipelines do not depth test" },
@@ -280,8 +280,7 @@ namespace Divide
             { "common/lightInput.cmn", "// Cluster depth slice from window-space depth (gl_FragCoord.z)", "comment" },
             { "FXAA.glsl", ", 0.0, 1.0);", "geometry-stage full-screen quad; the FXAA pipeline does not load it and uses the 2D state block, which does not depth test" },
             { "blur.glsl", ", 0.0, 1.0);", "geometry-stage full-screen quad for the shadow blur pipelines, which use the 2D state block and do not depth test" },
-            { "grass.glsl", "gl_Position = vec4(2.f, 2.f, 2.f, 1.f);", "moves culled blades outside the clip volume in x and y, so depth does not matter" },
-            { "ScreenSpaceReflections.glsl", "if (roughness < 0.99999f)", "roughness cut-off, not a depth value" }
+            { "grass.glsl", "gl_Position = vec4(2.f, 2.f, 2.f, 1.f);", "moves culled blades outside the clip volume in x and y, so depth does not matter" }
         } };
         static constexpr std::array<std::string_view, 6> rawDepthTokens{
             "gl_FragCoord.z", "gl_FragDepth", "gl_Position.z", "Z_TEST_SIGMA", "INV_Z_TEST_SIGMA", "0.9999"
