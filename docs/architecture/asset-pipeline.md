@@ -155,7 +155,7 @@ slots. Rules that are easy to get wrong:
   3. `assets/textures/<path as the model authored it>`.
   4. By file name alone in `assets/textures/<model folder>/`, where the model
      folder is the folder that holds the model file
-     (`assets/models/damagedhelmet/` reads `assets/textures/damagedhelmet/`).
+     (`assets/models/legacymaterials/` reads `assets/textures/legacymaterials/`).
 
   Steps 3 and 4 also try the `png`, `jpg`, `jpeg`, `tga` and `dds` extensions.
   A same-named file directly in `assets/textures/` therefore wins over the
