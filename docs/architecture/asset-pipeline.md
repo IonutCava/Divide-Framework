@@ -134,7 +134,8 @@ remove an isolated alpha-tested card, and skips submeshes under
   does; existing sidecars keep their cache names. A hash of the card settings
   joins the geometry cache name.
 - Cards are found on a position-only weld: connected components, with
-  components whose boxes intersect merged into one card group. A group of at
+  components whose triangles intersect (crossed quads) merged into one card
+  group; overlapping boxes alone do not merge. A group of at
   most `maxCardTriangles` triangles is a card; the rest is structure.
 - Cards are ranked once by area times a factor from a hash of their quantised
   centroid. LoD `k` keeps the first `ceil(ratio_k x cardCount)` cards, so each

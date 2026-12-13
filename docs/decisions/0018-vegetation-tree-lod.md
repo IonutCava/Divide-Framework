@@ -105,9 +105,15 @@ Before any card LoD code, a throwaway branch (never merged) measures:
 - the saving when every tree node whose box's nearest point is past 90 m draws
   only the first half, then the first quarter, of each leaf submesh's index
   range (no scaling), on Vulkan MSAA 4 with the setup above;
-- the connected-component histogram (triangles per component, after a
-  position-only weld) of every submesh of `tree_mango_01.fbx`,
-  `tree_mango_02.fbx` and `birch_13m.obj`.
+- the card-group histogram (triangles per group, after the position-only weld
+  and the merge of intersecting components described below) of every submesh of
+  `tree_mango_01.fbx`, `tree_mango_02.fbx` and `birch_13m.obj`.
+
+Both the gate and the budgets run at two eyes: the scene's default eye
+(`WarScene.xml`) and a second eye near the centre of a chunk, set with
+`-CameraScript`. With nearest-point selection the chunk holding the viewer and
+its neighbours stay at LoD 0, so the saving depends on where the eye sits in its
+chunk.
 
 The results are written into this record, and the card parameters below
 (`maxCardTriangles`, the ratios, the first distance) are fixed from them. If
@@ -124,26 +130,41 @@ follow-up decision covers far-tree impostors instead.
   coarser level never reaches a tree nearer than its distance.
 - **Distances are vegetation data.** The terrain descriptor's `<vegetation>`
   element gains `treeLoDDistances` (metres, three increasing values, default
-  from the measurement gate). `SceneNodeRenderState` gains optional LoD
-  distances that replace the scene's `lodThresholds` for one node; vegetation
-  sets them on its tree nodes. The per-stage adjustment in
+  from the measurement gate). `RenderingComponent` gains optional LoD
+  distances, beside `lockLoD`, that replace the scene's `lodThresholds` for its
+  node; vegetation sets them on its tree nodes. They live on the component, not
+  on `SceneNodeRenderState`, because that state belongs to the shared `SubMesh`
+  resource, and a hand-placed copy of the same model must keep the scene's
+  distances. Both LoD sites honour them: `RenderingComponent`'s package LoD and
+  the LoD check in `SceneGraphNode`'s range culling. The per-stage adjustment in
   `SceneRenderState::lodThresholds` applies to them unchanged, so reflection,
   refraction and shadows keep today's policy. Each vegetation node shows the
   distances in the editor and applies edits at runtime, like the camera-push
   settings; `ReadVegetationTuning()` and `ClampVegetationTuning()` validate them.
 - **One LoD scale for every node.** All LoD distances, the scene's and the
-  trees', are multiplied by `lodDistanceScale x tan(referenceFov / 2) /
-  tan(fov / 2)`, where `lodDistanceScale` is a new rendering setting in
-  `Configuration` (default 1, the per-tier knob) and the reference vertical
-  field of view is a new constant in `EngineConfig.h`. A narrow-field camera
-  then keeps finer levels further out, and lower tiers scale without editing a
-  shared terrain descriptor. At the default setting and the reference field of
-  view nothing changes.
+  trees', are multiplied by `lodDistanceScale`, a new rendering setting in
+  `Configuration` (default 1, the per-tier knob), so lower tiers scale without
+  editing a shared terrain descriptor. Outside the shadow stage they are also
+  multiplied by `tan(authoredFov / 2) / tan(fov / 2)`, where `fov` is the
+  player camera's field of view (the camera `RenderingComponent` already
+  measures LoD from) and `authoredFov` is the field of view the scene authors
+  for that camera (`<FoV>` in the scene XML, 77.8 on WarScene). Both are the
+  horizontal value `Configuration` stores. A zoomed camera then keeps finer
+  levels further out, and at the authored field of view and the default
+  setting nothing changes in any scene. Shadows skip the field-of-view term:
+  their LoD does not depend on zoom, and `ShadowStaticCacheKey` does not track
+  it.
 - **Cached passes follow edits.** Changing `treeLoDDistances` or
   `lodDistanceScale` invalidates the static shadow layers and World AO, which
   are otherwise keyed on visibility distances and a snapped eye
-  (`ShadowPassState.h`). Between edits, cached layers lag the live LoD by at
-  most one snapped eye cell, as every other node's LoD already does.
+  (`ShadowStaticCacheKey` in `ShadowPassState.h`). Between edits, cached layers
+  lag the live LoD by at most one snapped eye cell, as every other node's LoD
+  already does.
+
+- **`tree.glsl` keeps the node's LoD.** Today it overwrites `VAR._LoDLevel`
+  with the cull shader's wind flag (`data.z`). The flag moves to its own
+  variable, so the LoD the debug view and the shaders see is the partition the
+  node drew.
 
 **Import (card LoDs).** The importer gains a LoD path for meshes built from
 separate alpha-tested cards (foliage, but also hair cards or debris), opted
@@ -167,8 +188,10 @@ into per asset.
 - **Cards are found on positions, not on welded vertices.** The importer welds
   on position, normal, tangent, texture coordinates and weights, so a separate
   position-only pass builds the connected components of a listed submesh.
-  Components whose boxes intersect (crossed quads) are merged into one card
-  group, so they are kept or dropped together. A group with at most
+  Components whose triangles intersect (crossed quads) are merged into one
+  card group, so they are kept or dropped together. Overlapping boxes alone do
+  not merge: neighbouring crown cards overlap, and chaining them would turn a
+  whole canopy into one group with no cards. A group with at most
   `maxCardTriangles` triangles is a card; the rest is structure.
 - **Selection is nested and deterministic.** Cards are ranked once by area
   times a factor from a hash of their quantised centroid (0.5 to 1), so thinning
@@ -215,22 +238,33 @@ piece 1 measurements and captures show it is worth its cost (see Delivery).
   instance position, rising linearly across the transition width. The result
   is deterministic for a camera position, needs no per-frame state, and never
   writes an instance twice.
-- **Compaction is bucketed per (chunk, species) range.** The non-occlusion
-  variant counts visible instances per band in shared memory, takes a prefix
-  sum, then writes each band contiguously from the range's start in
-  `Tree_draw_data`. The occlusion variant compacts the whole range in place in
-  order, so the bands stay contiguous and in band order, and rewrites the band
-  starts from the per-band survivor counts. The instance buffers keep their
-  size.
+- **Compaction is bucketed and ordered.** Today a round takes its slots from
+  `atomicAdd`, which does not keep order. Both variants replace it with a rank:
+  each 64-wide round (`WORK_GROUP_SIZE`) builds a survivor mask per band and
+  takes each survivor's slot from the band's running total plus the `bitCount`
+  of the lower mask bits. The non-occlusion variant sweeps the range twice:
+  first to count per band and take a prefix sum, then to write each band
+  contiguously from the range's start. The occlusion variant compacts the whole
+  range in place with the same rank, so bands stay contiguous and in band
+  order, and rewrites the band starts from the per-band survivor counts. The
+  instance region keeps its size.
 - **Bucket headers live in the bound buffer.** `Tree_draw_data`, which
   `RenderingComponent` already binds per draw, gains a header of one
   `(start, count)` pair per bucket: `MAX_LOD_LEVELS` band buckets plus one
-  whole-range bucket per (chunk, species), written by the cull shader. A node's
-  instance data offset is its bucket index; `tree.glsl` reads the pair, offsets
-  into the instance region, and collapses any instance at or past the count, so
-  a draw whose instance count was not patched cannot read the next bucket. No
-  new binding, and no change to `RenderingComponent`, `RenderPassExecutor` or
-  the count patch. `baseInstance` already carries the indirection index
+  whole-range bucket per (chunk, species), written by the cull shader. The
+  header fills the first whole `VegetationData` elements (48 bytes each) of
+  the buffer, so every `treeBase` in `Vegetation.cpp` shifts by that many
+  elements and the buffer grows by the header alone. The header is written in
+  the same dispatches as the instances, and the buffer range the draws lock
+  covers it. A node's instance data offset is its bucket index; `tree.glsl`
+  reads the pair, offsets into the instance region, and collapses any instance
+  at or past the count, so a draw whose instance count was not patched cannot
+  read the next bucket. No new binding.
+- **Counts are per bucket.** `Tree_visible_counts` grows from one element per
+  (chunk, species) to one per bucket, and each node points its indirect count
+  at its own bucket through `RenderingComponent::setInstanceCountSource`, so a
+  band draw runs only its band's instances. `RenderPassExecutor` and the count
+  patch do not change. `baseInstance` already carries the indirection index
   (`INDIRECT_DATA_IDX` in `nodeBufferedInput.cmn`), so it cannot carry a band
   offset.
 - **Only card submeshes split.** The `Trees_chunk_{}_species_{}` `Mesh` node
@@ -239,26 +273,35 @@ piece 1 measurements and captures show it is worth its cost (see Delivery).
   reading its band bucket. Every other submesh (trunks, branches) keeps one node
   that reads the whole-range bucket with today's nearest-point LoD, since its
   levels differ far less. On WarScene that adds three nodes per leaf submesh.
-- **Range culling is generic.** `RenderingComponent` gains a minimum range
-  tested against the farthest point of the node's box, next to the existing
-  maximum range against the nearest point. A band node gets its band's range,
-  widened by the transition width, so bands that cannot hold a tree are not
-  prepared. The viewer's chunk can overlap every band; farther chunks overlap
-  one or two.
+- **Range culling is generic.** `RenderingComponent`'s range is one pair
+  tested in every stage: the maximum against the box's nearest point and the
+  existing minimum (`setMinRenderRange`) against the same point. Band nodes need
+  a minimum against the farthest point instead, since the viewer's own chunk
+  holds trees of every band, so `RenderingComponent` gains that second minimum
+  beside the existing one, whose meaning does not change. A band node's range
+  is the union of its band across the stage adjustments (from the band's near
+  edge to three times its far edge, for shadows), widened by the transition
+  width, so no stage loses trees; in a stage where the band is empty, its
+  bucket count is zero. The viewer's chunk can overlap every band; farther
+  chunks overlap one or two.
 - **Wind has its own distance.** `<vegetation>` gains `treeWindDistance`
   (default a third of `treeVisibility`, today's value). The cull shader keeps
   writing the wind flag from it, and `Vegetation.cpp` uses it for point and
   spot shadow refresh, so sway no longer depends on the band or on how many
   levels a species has.
-- **Popping has a limit.** Each `treeLoDDistances` value is no closer than the
-  distance at which the median card of the level it starts is
-  `cardSwitchPixels` tall (a vegetation value, default 6) at the reference
-  field of view and 1080 lines. Along the camera track, the masked per-frame
-  image difference at a frame where trees change band stays within twice the
-  median difference of the surrounding frames.
 - The debug view tints each band node by its band; selecting a band node in the
   editor highlights only that band's trees, and the set changes as the viewer
   moves.
+
+### Popping limit (both pieces)
+
+Each `treeLoDDistances` value is no closer than the distance at which the median
+card of the level it starts is `cardSwitchPixels` tall (a vegetation value,
+default 6) at the authored field of view and 1080 lines. Along a camera track
+across the LoD distances, the masked per-frame image difference
+(`Tools/SmokeFrameDiff.ps1`) at a frame where trees change level stays within
+twice the median difference of the surrounding frames. With piece 1 a whole
+node changes level at once, so the limit gates PR-2 as well as PR-3.
 
 ### Rejected alternatives
 
@@ -286,8 +329,8 @@ piece 1 measurements and captures show it is worth its cost (see Delivery).
 
 ## Budgets
 
-Reference: WarScene, Release, RX 9070 XT, 1920x1080, reference camera, the
-measurement setup above, against master after PR #229.
+Reference: WarScene, Release, RX 9070 XT, 1920x1080, the measurement setup
+above, at both gate eyes, against master after PR #229.
 
 **Piece 1 (card LoDs):**
 
@@ -307,7 +350,7 @@ measurement setup above, against master after PR #229.
 | Tree cull and occlusion compute (`Cull Vegetation`, `Occlude Vegetation` scopes) | at most +0.05 ms GPU across all stages |
 | CPU frame time (whole frame, all stages) | at most +0.2 ms |
 | CPU memory for band nodes | at most 8 MB, from the per-node size measured in PR-1; report the node count |
-| VRAM | instance buffers unchanged; bucket headers 64 chunks x 4 species x 5 buckets x 8 B = 10 KB |
+| VRAM | instance region unchanged; bucket headers 64 chunks x 4 species x 5 buckets x 8 B = 10 KB, counts 5 KB |
 
 If piece 1 saves less than 0.5 ms on Vulkan MSAA 4, piece 2 does not start and a
 follow-up decision covers far-tree impostors.
@@ -322,19 +365,22 @@ follow-up decision covers far-tree impostors.
   - sidecar parsing: a sidecar with only `<cardLoD>` produces the same geometry
     and cache name as no sidecar; card settings change the cache name;
     existing sidecars keep their cache names;
-  - LoD selection with per-node distances, the per-stage adjustment and the LoD
-    scale, including the field-of-view term;
+  - LoD selection with per-node distances at both LoD sites, the per-stage
+    adjustment and the LoD scale, including the field-of-view term, its absence
+    in the shadow stage and identity at the authored field of view;
   - piece 2: band selection as a C++ function shared in meaning with the GLSL
     (exact edges, the transition ramp, clamping to the species' LoD count, the
-    same answer for the same position), bucket index and header math, and a
-    coverage guard that every band of every card submesh has a node;
+    same answer for the same position), the ordered rank, bucket index and
+    header math, the union range, and a coverage guard that every band of every
+    card submesh has a node;
     `TerrainTests.cpp` covers the new vegetation values.
 - **Inspection:**
   - `MaterialDebugFlag::LOD_LEVELS`, a new debug view that tints every node by
     its LoD level, usable from the editor and the smoke harness's
     `-MaterialDebugView`. `RenderPassExecutor` writes the LoD the node's
     package selected into the transform data; today it writes
-    `getLoDLevel(RenderStage::DISPLAY)`, which is the lock level;
+    `getLoDLevel(RenderStage::DISPLAY)`, which is the lock level. `tree.glsl`
+    stops overwriting it with the wind flag (see piece 1);
   - tree node counts per LoD level, and the per-node CPU size, in the
     `[PerfMetrics]` log, readable by the smoke harness; piece 2 adds per-band
     visible tree counts.
@@ -351,7 +397,8 @@ follow-up decision covers far-tree impostors.
 
 1. **Measurement gate:** the throwaway branch above; results recorded here.
 2. **PR-1 (utility):** `MaterialDebugFlag::LOD_LEVELS` with the selected LoD in
-   the transform data, and the LoD and node-size counters.
+   the transform data, the wind flag moved off `VAR._LoDLevel` in `tree.glsl`,
+   and the LoD and node-size counters.
 3. **PR-2:** piece 1 — card LoDs in the importer, the three WarScene sidecars,
    nearest-point selection and `treeLoDDistances` for tree nodes, the LoD scale,
    cached-pass invalidation, and a geometry cache version bump.
@@ -363,8 +410,9 @@ follow-up decision covers far-tree impostors.
 ## Consequences
 
 - Piece 1 adds no nodes or draws; tree nodes measure LoD like the grass node.
-- Every node's LoD distances scale with the field of view and
-  `lodDistanceScale`; at the defaults nothing changes.
+- Every node's LoD distances scale with `lodDistanceScale` and, outside
+  shadows, with the camera's field of view against the scene's authored one;
+  at the defaults nothing changes.
 - Piece 2, if it ships, adds three nodes per leaf submesh per chunk, up to four
   draws per leaf submesh in the viewer's chunk, and one header read per vertex
   in `tree.glsl`.

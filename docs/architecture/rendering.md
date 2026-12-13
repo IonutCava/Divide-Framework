@@ -948,12 +948,16 @@ Piece 1, selection per tree node:
   never reaches a tree nearer than its distance.
 - Their distances come from the terrain descriptor's `<vegetation>` attribute
   `treeLoDDistances` (metres, three increasing values), editable per vegetation
-  node at runtime, through optional per-node LoD distances on
-  `SceneNodeRenderState`. The per-stage adjustment in
-  `SceneRenderState::lodThresholds` applies to them as to the scene's
-  `lodThresholds`.
+  node at runtime, through optional LoD distances on the node's
+  `RenderingComponent`, honoured by its package LoD and by `SceneGraphNode`'s
+  range culling. The per-stage adjustment in `SceneRenderState::lodThresholds`
+  applies to them as to the scene's `lodThresholds`.
 - Every node's LoD distances are multiplied by `lodDistanceScale` (rendering
-  configuration, default 1) and by `tan(referenceFov / 2) / tan(fov / 2)`.
+  configuration, default 1) and, outside the shadow stage, by
+  `tan(authoredFov / 2) / tan(fov / 2)`, the player camera's field of view
+  against the scene's authored one.
+- `tree.glsl` keeps the node's LoD in `VAR._LoDLevel`; the wind flag moves to
+  its own variable.
 - Editing `treeLoDDistances` or `lodDistanceScale` invalidates the static shadow
   layers and World AO.
 
@@ -964,18 +968,22 @@ Piece 2, per-tree bands, ships only if piece 1's measurements justify it:
   adjustment, clamped to its species' LoD count minus one. Near a band edge a
   hash of the instance position dithers the choice across `treeLoDTransition`.
   The same camera position always gives the same bands.
-- The cull shader writes the bands contiguously, in order, from the start of
-  the (chunk, species) range in `Tree_draw_data`, and writes one
-  `(start, count)` header per bucket (each band, plus the whole range) at the
-  front of that buffer. The occlusion pass compacts the whole range in order and
+- The cull shader ranks survivors with a per-round mask and `bitCount` instead
+  of `atomicAdd`, writes the bands contiguously, in order, from the start of the
+  (chunk, species) range in `Tree_draw_data`, and writes one `(start, count)`
+  header per bucket (each band, plus the whole range) in the first elements of
+  that buffer. The occlusion pass compacts the whole range in order and
   rewrites the headers. An instance is written at most once.
+- `Tree_visible_counts` holds one count per bucket; each node's indirect count
+  reads its own bucket through `setInstanceCountSource`.
 - Card submeshes get one child node per band, `..._lod_{}`, with the LoD locked
   to the band; other submeshes keep one node reading the whole-range bucket. A
   node's instance data offset is its bucket index; `tree.glsl` resolves it
   through the header and collapses instances at or past the header count. The
   generic draw path stays unaware of bands.
-- A generic minimum range against the farthest point of a node's box culls band
-  nodes that cannot hold a tree of their band.
+- A generic minimum range against the farthest point of a node's box, beside
+  the existing nearest-point minimum, culls band nodes that cannot hold a tree
+  of their band in any stage.
 - Wind sway stops at `treeWindDistance` (default a third of `treeVisibility`),
   independent of bands.
 
