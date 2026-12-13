@@ -414,12 +414,18 @@ namespace Import
         dataOut << to_U32(_magFilter);
         dataOut << to_U32(_mipSampling);
         dataOut << to_U32(_operation);
+        dataOut << _uvTransform._offset;
+        dataOut << _uvTransform._scale;
+        dataOut << _uvTransform._rotation;
+        dataOut << to_U8( _uvTransform._space );
+        dataOut << _uvSet;
         return true;
     }
 
     bool TextureEntry::deserialize(ByteBuffer& dataIn)
     {
         U32 data = 0u;
+        U8 space = 0u;
         dataIn >> _textureName;
         dataIn >> _texturePath;
         dataIn >> _srgb;
@@ -432,6 +438,11 @@ namespace Import
         dataIn >> data; _magFilter = static_cast<TextureFilter>(data);
         dataIn >> data; _mipSampling = static_cast<TextureMipSampling>(data);
         dataIn >> data; _operation = static_cast<TextureOperation>(data);
+        dataIn >> _uvTransform._offset;
+        dataIn >> _uvTransform._scale;
+        dataIn >> _uvTransform._rotation;
+        dataIn >> space; _uvTransform._space = static_cast<UVTransformSpace>(space);
+        dataIn >> _uvSet;
         return true;
     }
 };
@@ -749,10 +760,22 @@ namespace Import
     {
         // Material names repeat between models ("Material", "Default") and inside one model: the model file and the
         // material's index make the resource unique, while submeshes that use the same material still share it.
+        // Resolved UV sets participate too: a shared Assimp material can fall back per primitive when only some meshes
+        // carry the sampled set, and those resolved mappings must not share one runtime material.
+        size_t materialIdentity = importData.index();
+        for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
+        {
+            const Import::TextureEntry& tex = importData._textures[i];
+            if ( !tex.textureName().empty() )
+            {
+                Util::Hash_combine( materialIdentity, i, tex.uvSet() );
+            }
+        }
+
         ResourceDescriptor<Material> materialDescriptor( importData.name().c_str() );
         materialDescriptor.assetLocation( mesh.assetLocation() );
         materialDescriptor.assetName( mesh.assetName() );
-        materialDescriptor.ID( importData.index() );
+        materialDescriptor.ID( to_U32( materialIdentity ) );
 
         bool wasInCache = false;
         Handle<Material> tempMaterialHandle = CreateResource( materialDescriptor, wasInCache );
@@ -844,9 +867,11 @@ namespace Import
                                          CreateResource( texture, taskCounter ),
                                          textureSampler,
                                          tex.operation());
+                tempMaterial->setTextureUVMapping(static_cast<TextureSlot>(i), tex.uvSet(), tex.uvTransform());
             }
         }
 
+        tempMaterial->captureImportedUVMappings();
         return tempMaterialHandle;
     }
 } //namespace Divide

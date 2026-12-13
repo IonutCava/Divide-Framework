@@ -91,6 +91,37 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   sampled normal and `occlusionTexture.strength` blends the occlusion texture
   towards 1. Both reach the shader unclamped, in `NodeMaterialData::_factors`
   with the alpha cutoff.
+- **UV sets:** each texture samples the set its `texCoord` names. A material
+  keeps a set index per texture slot (`Material::setTextureUVMapping`) and the
+  importer reads the second set (`TEXCOORD_1`) only when one of a submesh's
+  textures samples it (`Import::SamplesUVSet`), into its own vertex stream
+  (`AttribLocation::TEXCOORD1`, `VertexBuffer::getTexCoords1`). A mesh that
+  never samples the second set stores no second UV and builds its shaders
+  without `USE_SECOND_UV`. A texture that names set 2 or higher, or a set the
+  mesh does not have, logs `MATERIAL_TEXTURE_UV_SET_MISSING` and samples the
+  first set (`ResolveUVSets`, `Material::MAX_UV_SETS` is 2).
+- **Texture transforms:** `KHR_texture_transform` is applied per texture in
+  the fragment shader, not baked into the UVs: Assimp's
+  `aiProcess_TransformUVCoords` is off, because it can bake only one transform
+  per UV set. `UVTransformFromAssimpGLTF` recovers
+  the authored offset, rotation and scale from Assimp's encoding and
+  `ToAffine` turns them into the glTF `T * R * S` matrix, in the engine's
+  flipped V. The matrices live in the material's extension block (see
+  [Material extension blocks](rendering.md#material-extension-blocks)); a
+  material without a transform has no block and builds its shaders without
+  `USE_TEXTURE_TRANSFORM`. Other formats keep Assimp's own transform
+  semantics (`UVTransformFromAssimp` stores them in `UVTransformSpace::AssimpBake`
+  so `ToAffine` matches Assimp's `S * R` bake exactly, including non-uniform
+  scale with rotation, and folds wrap-dependent whole-unit translations when
+  rotation is zero). A non-uniform scale with rotation has no exact
+  `KHR_texture_transform` form for the editor, so import logs
+  `MATERIAL_TEXTURE_UV_TRANSFORM_SHEAR` while still drawing the Assimp bake.
+  Missing tangents are generated from the normal map's UV set after that
+  slot's transform (`GenerateTangents`), so the tangent frame matches
+  `SLOT_UV`. A material saved to XML writes a slot's `uvSet` and `uvTransform`
+  (with its `space`) when they differ from the imported baseline
+  (`captureImportedUVMappings`), including explicit resets to set 0 and the
+  identity transform.
 - **Vertex colours:** `COLOR_0` multiplies the base colour, alpha included.
   Colours are stored as 16-bit unsigned normalised values
   (`VertexBuffer::PackColour`): 8 and 16-bit colours are kept exactly and float
@@ -136,8 +167,9 @@ Known gaps. A model that needs one of these is drawn without it:
 
 | Feature | State | What closing it takes |
 |---|---|---|
-| Second UV set (`TEXCOORD_1`) | Every texture uses the first set; an occlusion texture on the second set is skipped with a warning | A second UV attribute and a set index per texture slot |
-| `KHR_texture_transform` | Baked into the UVs by Assimp, so textures that share a UV set must share one transform | A transform per texture slot |
+| Third and later UV sets (`TEXCOORD_2` and up) | Textures that name them sample the first set | Raise `Material::MAX_UV_SETS` and add a vertex stream per set |
+| `texCoord` inside `KHR_texture_transform` | Ignored: Assimp 6.0.5 does not read it, so the texture keeps the top-level `texCoord`. No sample model sets a different value | Read the extension's `texCoord` in the importer |
+| Height maps with a UV set or transform | Parallax (`fragmentatoms/parallax.frag`) samples the height map with the first set, untransformed. glTF has no height map, so no glTF model is affected | Route the parallax UVs through the slot's set and transform |
 | Point and line primitives | Removed at import (`g_removeLinesAndPoints`) | A topology per submesh through the geometry, culling and pipeline paths |
 | Morph targets, node animation, `KHR_animation_pointer` | Rest pose only | Blend shapes in the vertex pipeline; node tracks driving scene nodes |
 | Cameras, `KHR_lights_punctual` | Not imported | Create camera and light nodes from the Assimp scene |
@@ -178,7 +210,7 @@ slots. Rules that are easy to get wrong:
 
 - **Texture lookup** (`DVDConverter::detail::FindTextureFile`), in this order:
   1. An image stored inside the model file (glTF binary, FBX). It is written
-     to `Cache/Geometry/embedded/<model file name>-<hash of the model path>/<index>.<type>`
+     to `Cache/geometry/embedded/<lowercase model file name>-<hash of the model path>/<index>.<type>`
      (`EmbeddedImageDirectory`; short, because the texture cache mirrors
      the path and Windows limits its length) so the
      texture loader and the DDS cache read an ordinary file. The type comes
@@ -216,9 +248,7 @@ slots. Rules that are easy to get wrong:
   `aiTextureType_LIGHTMAP`. It is accepted as occlusion only for glTF
   materials, because other formats use that type for real lightmaps. The
   shader reads the red channel, so the occlusion and metallic-roughness slots
-  may share one image. Import keeps only the first UV set, so an occlusion
-  texture on the second set is skipped with an `OCCLUSION_UV_SET` warning
-  rather than sampled with the wrong coordinates.
+  may share one image.
 - **Emissive:** the material's emissive colour multiplies its emissive
   texture (see [Material inputs](rendering.md#material-inputs)), so
   `Import::EmissiveFactor`
@@ -378,7 +408,7 @@ dropped; this is a known blind spot of the size and time check.
 - Vegetation placement caches store the hash of the terrain heightfield and the
   grass and tree density maps.
 - Content explorer previews cook through the same cache, so browsing a large
-  folder adds an entry per image to `Cache/TextureData_v<N>`.
+  folder adds an entry per image to `Cache/texturedata`.
 - `debug.cache.geometry` and `debug.cache.vegetation` off: the model or the
   placement is built again and its cache entry replaced. Shaders already work
   this way: `ShaderProgram::SaveToCache` writes whether or not the switch is on.
@@ -476,13 +506,17 @@ A scene switch does not cancel anything: queued conversions keep filling the
 cache for later loads, and nothing waits for them.
 `ImageTools::OnStartup` re-enables writes.
 
-Texture caches live in `Cache/TextureData_v<N>`, where `N` is
-`Config::TextureCache::VERSION` in `Source/EngineConfig.h`. Bump it when cached
-data changes encoding or existing caches must be regenerated. The engine never
-reads older `Cache/TextureData*` folders, so they can be deleted by hand.
+Texture caches live in the lowercase `Cache/texturedata` root.
+`cache.version` records `Config::TextureCache::VERSION` from
+`Source/EngineConfig.h`; startup clears cache files when the stamp is missing or
+stale, preserves `.keep` marker files, then writes the stamp atomically. DDS,
+uncompressed texture and alpha-metadata identities also include this version,
+so entries from an older version cannot be reused if cleanup fails. Bump it when
+cached data changes encoding or existing caches must be regenerated. Old
+`Cache/TextureData_v<N>` folders are not read and may be deleted by hand.
 Build cache folders with `ImageTools::DDSCache::CacheDirectory`: it maps
-absolute and `..` source directories to keys inside the versioned root, so no
-cache file is written beside its source.
+absolute and `..` source directories to lowercase keys inside the cache root,
+so no cache file is written beside its source.
 
 All layers in a file-backed texture must have compatible formats, dimensions,
 and mip chains. Read-only manual chains allocate only supplied levels.

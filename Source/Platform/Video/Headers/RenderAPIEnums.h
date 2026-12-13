@@ -228,6 +228,7 @@ enum class AttribLocation : U8 {
     BONE_INDICE = 6,
     WIDTH = 7,
     GENERIC = 8,
+    TEXCOORD1 = 9,
     COUNT
 };
 
@@ -235,7 +236,7 @@ namespace Names {
     static constexpr const char* attribLocation[] = {
         "POSITION", "TEXCOORD", "NORMAL", "TANGENT",
         "COLOR", "BONE_WEIGHT", "BONE_INDICE", "WIDTH",
-        "GENERIC", "NONE"
+        "GENERIC", "TEXCOORD1", "NONE"
     };
 };
 

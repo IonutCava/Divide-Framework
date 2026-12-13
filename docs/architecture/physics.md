@@ -387,7 +387,7 @@ no cache ID in `RigidBodyComponent` or scene XML.
 - **Memory.** Equal keys share one `JPH::ShapeRefC`. `PhysicsJolt::destroyPhysicsScene` schedules
   eviction for the next frame start, after scene-graph teardown has released body references.
   `closePhysicsAPI` destroys the cache before `JPH::UnregisterTypes` and the factory are torn down.
-- **Disk.** `Paths::g_collisionMeshCacheLocation` (`Cache/CollisionMeshes`), one
+- **Disk.** `Paths::g_collisionMeshCacheLocation` (`Cache/collisionmeshes`), one
   `<key>.jshape` file per shape: a 48-byte header (magic, format version, signature, key,
   payload size, payload checksum) followed by `Shape::SaveWithChildren` data. Files are written
   to a temporary sibling and renamed, so readers never see a partial file.
@@ -399,7 +399,7 @@ no cache ID in `RigidBodyComponent` or scene XML.
   Any mismatch, including a Jolt upgrade or configuration change, logs one warning, recooks,
   and overwrites the file; the body is never failed by the cache. A failed disk write logs once and
   the shape stays memory-only. Stale files for old keys are not deleted; clear
-  `Cache/CollisionMeshes` to reclaim space.
+  `Cache/collisionmeshes` to reclaim space.
 - **Threading.** Not thread-safe; touched only from the frame-start body-creation path.
 
 Unit coverage lives in `PhysicsTests.cpp` (`[cache]`), using

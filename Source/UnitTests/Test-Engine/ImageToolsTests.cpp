@@ -2241,8 +2241,9 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Texture cache folders stay inside the versioned cache root", "[image_data][dds_cache]" )
+    TEST_CASE( "Texture cache folders are lowercase and stay inside the cache root", "[image_data][dds_cache]" )
     {
+        platformInitRunListener::PlatformInit();
         const std::filesystem::path root = Paths::Textures::g_metadataLocation.fileSystemPath().lexically_normal();
         const auto cacheFolder = []( const std::filesystem::path& source )
         {
@@ -2254,7 +2255,11 @@ namespace Divide
             return !relative.empty() && *relative.begin() != "..";
         };
 
-        CHECK( cacheFolder( "assets/miscimages/skyboxes" ) == ( root / "assets/miscimages/skyboxes" ).lexically_normal() );
+        CHECK( root.filename() == "texturedata" );
+        CHECK( Paths::g_geometryCacheLocation.fileSystemPath().filename() == "geometry" );
+        CHECK( Paths::g_terrainCacheLocation.fileSystemPath().filename() == "terrain" );
+        CHECK( Paths::g_collisionMeshCacheLocation.fileSystemPath().filename() == "collisionmeshes" );
+        CHECK( cacheFolder( "assets/MiscImages/SkyBoxes" ) == ( root / "assets/miscimages/skyboxes" ).lexically_normal() );
 
         const std::filesystem::path absolute = getTemporaryDirectory().fileSystemPath() / "textures";
         REQUIRE( absolute.is_absolute() );
@@ -2262,6 +2267,42 @@ namespace Divide
         CHECK( cacheFolder( absolute ) != cacheFolder( "textures" ) );
 
         CHECK( isInsideRoot( cacheFolder( "../../outside/textures" ) ) );
+    }
+
+    TEST_CASE( "Texture cache version stamps invalidate only unrecognized cache roots", "[image_data][dds_cache]" )
+    {
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath cacheRoot{ getTemporaryDirectory().fileSystemPath() / ( "divide-texture-cache-" + std::to_string( suffix ) ) };
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( cacheRoot );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        REQUIRE( writeFile( cacheRoot, "stale.dds", "stale", 5u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( cacheRoot, "cache.keep", "keep", 4u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( cacheRoot, ".keep", "keep", 4u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( ImageTools::DDSCache::ValidateCacheVersion( cacheRoot ) == FileError::NONE );
+        CHECK_FALSE( fileExists( cacheRoot, "stale.dds" ) );
+        CHECK( fileExists( cacheRoot, "cache.keep" ) );
+        CHECK( fileExists( cacheRoot, ".keep" ) );
+
+        string stamp;
+        REQUIRE( readFile( cacheRoot, "cache.version", FileType::BINARY, stamp ) == FileError::NONE );
+        CHECK( stamp == Util::StringFormat( "DIVIDE_TEXTURE_CACHE {}\n", Config::TextureCache::VERSION ) );
+
+        REQUIRE( writeFile( cacheRoot, "preserved.dds", "valid", 5u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( ImageTools::DDSCache::ValidateCacheVersion( cacheRoot ) == FileError::NONE );
+        CHECK( fileExists( cacheRoot, "preserved.dds" ) );
+
+        const string staleStamp = Util::StringFormat( "DIVIDE_TEXTURE_CACHE {}\n", Config::TextureCache::VERSION - 1u );
+        REQUIRE( writeFile( cacheRoot, "cache.version", staleStamp.data(), staleStamp.size(), FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( cacheRoot, "stale.dds", "stale", 5u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( ImageTools::DDSCache::ValidateCacheVersion( cacheRoot ) == FileError::NONE );
+        CHECK_FALSE( fileExists( cacheRoot, "preserved.dds" ) );
+        CHECK_FALSE( fileExists( cacheRoot, "stale.dds" ) );
+        CHECK( fileExists( cacheRoot, "cache.keep" ) );
+        CHECK( fileExists( cacheRoot, ".keep" ) );
     }
     TEST_CASE( "Source hashes change with any single bit of the input", "[image_data][cooked_assets]" )
     {

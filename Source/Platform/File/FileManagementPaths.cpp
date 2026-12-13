@@ -92,9 +92,9 @@ ErrorCode Paths::initPaths()
     g_localisationPath = ResourcePath( "Localisation" );
     g_cacheLocation    = ResourcePath( "Cache" );
 
-    g_terrainCacheLocation       = g_cacheLocation / "Terrain";
-    g_geometryCacheLocation      = g_cacheLocation / "Geometry";
-    g_collisionMeshCacheLocation = g_cacheLocation / "CollisionMeshes";
+    g_terrainCacheLocation       = g_cacheLocation / "terrain";
+    g_geometryCacheLocation      = g_cacheLocation / "geometry";
+    g_collisionMeshCacheLocation = g_cacheLocation / "collisionmeshes";
 
     g_modelsLocation    = g_assetsLocation / "models";
     g_shadersLocation   = g_assetsLocation / "shaders";
@@ -140,7 +140,7 @@ ErrorCode Paths::initPaths()
 
     Editor::g_saveLocation        = ResourcePath("Editor");
 
-    Textures::g_metadataLocation = g_cacheLocation / Util::StringFormat( "TextureData_v{}", Config::TextureCache::VERSION );
+    Textures::g_metadataLocation = g_cacheLocation / "texturedata";
     Textures::g_ddsExtension = "dds";
 
     Shaders::g_cacheLocation     = g_cacheLocation / "Shaders";

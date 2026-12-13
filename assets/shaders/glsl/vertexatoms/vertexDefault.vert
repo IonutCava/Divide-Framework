@@ -16,6 +16,9 @@ layout(location = ATTRIB_TANGENT)     in float inTangentData;
 #if (!defined(DEPTH_PASS) || defined(USE_VERTEX_COLOUR)) && defined(HAS_COLOR_ATTRIBUTE)
 layout(location = ATTRIB_COLOR)       in vec4 inColourData;
 #endif //(!DEPTH_PASS || USE_VERTEX_COLOUR) && HAS_COLOR_ATTRIBUTE
+#if defined(USE_SECOND_UV)
+layout(location = ATTRIB_TEXCOORD1)   in vec2 inTexCoord1Data;
+#endif //USE_SECOND_UV
 #if defined(USE_GPU_SKINNING)
 #if defined(HAS_BONE_WEIGHT_ATTRIBUTE)
 layout(location = ATTRIB_BONE_WEIGHT) in vec4 inBoneWeightData;

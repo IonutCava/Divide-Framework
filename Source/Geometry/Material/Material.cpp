@@ -251,7 +251,12 @@ namespace Divide
         }
     }; //namespace TypeUtil
 
+    // NodeMaterialData keeps one UV set bit per texture slot in the top 16 bits of _textureOperations.w
+    static_assert( to_base( TextureSlot::COUNT ) <= 16u );
+    static_assert( to_base( TextureSlot::COUNT ) <= MaterialExtensions::MAX_TRANSFORM_SLOTS );
+
     bool Material::s_shadersDirty = false;
+    MaterialExtensionPool Material::s_extensionPool;
 
     void Material::OnStartup()
     {
@@ -261,6 +266,12 @@ namespace Divide
     void Material::OnShutdown()
     {
         s_shadersDirty = false;
+        s_extensionPool.clear();
+    }
+
+    MaterialExtensionPool& Material::ExtensionPool() noexcept
+    {
+        return s_extensionPool;
     }
 
     void Material::RecomputeShaders()
@@ -391,6 +402,9 @@ namespace Divide
                     texInfo._sampler,
                     texInfo._operation,
                     texInfo._useInGeometryPasses );
+                cloneMat->setTextureUVMapping( static_cast<TextureSlot>(i), texInfo._uvSet, texInfo._uvTransform );
+                cloneMat->_textures[i]._importedUvSet = texInfo._importedUvSet;
+                cloneMat->_textures[i]._importedUvTransform = texInfo._importedUvTransform;
             }
         }
 
@@ -446,6 +460,10 @@ namespace Divide
         {
             ret |= to_base( MaterialUpdateResult::NEW_CULL );
             properties()._cullUpdated = false;
+        }
+        if ( _extensionsDirty.exchange( false, std::memory_order_acq_rel ) )
+        {
+            updateExtensionBlock();
         }
         if ( properties()._needsNewShader || s_shadersDirty )
         {
@@ -558,6 +576,7 @@ namespace Divide
         texInfo._srgb = texture != INVALID_HANDLE<Texture> ? Get(texture)->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB : false;
         texInfo._useInGeometryPasses = texture != INVALID_HANDLE<Texture> ? useInGeometryPasses : false;
         texInfo._ptr = texture;
+        _extensionsDirty.store( true, std::memory_order_release );
 
         if ( textureUsageSlot == TextureSlot::METALNESS ||
              textureUsageSlot == TextureSlot::ROUGHNESS )
@@ -622,6 +641,82 @@ namespace Divide
                 properties()._transparencyUpdated = true;
             }
         }
+    }
+
+    void Material::setTextureUVMapping( const TextureSlot textureUsageSlot, const U8 uvSet, const UVTransform& transform )
+    {
+        LockGuard<SharedMutex> lock( _textureLock );
+        setTextureUVMappingLocked( textureUsageSlot, uvSet, transform );
+    }
+
+    void Material::setTextureUVMappingLocked( const TextureSlot textureUsageSlot, const U8 uvSet, const UVTransform& transform )
+    {
+        TextureInfo& texInfo = _textures[to_base( textureUsageSlot )];
+        const U8 clampedSet = uvSet < MAX_UV_SETS ? uvSet : 0u;
+        if ( texInfo._uvSet == clampedSet && texInfo._uvTransform == transform )
+        {
+            return;
+        }
+
+        const bool usedTransforms = usesTextureTransforms();
+        const bool usedSecondSet = usesSecondUVSet();
+
+        texInfo._uvSet = clampedSet;
+        texInfo._uvTransform = transform;
+        _extensionsDirty.store( true, std::memory_order_release );
+        // Static alpha-tested shadows key on coverage revision; a transform change can leave shader flags unchanged
+        _coverageRevision.fetch_add( 1u, std::memory_order_relaxed );
+
+        if ( usedTransforms != usesTextureTransforms() || usedSecondSet != usesSecondUVSet() )
+        {
+            properties()._needsNewShader = true;
+        }
+    }
+
+    void Material::captureImportedUVMappings()
+    {
+        LockGuard<SharedMutex> lock( _textureLock );
+        for ( TextureInfo& texInfo : _textures )
+        {
+            texInfo._importedUvSet = texInfo._uvSet;
+            texInfo._importedUvTransform = texInfo._uvTransform;
+        }
+    }
+
+    bool Material::usesTextureTransforms() const noexcept
+    {
+        return std::ranges::any_of( _textures, []( const TextureInfo& texInfo ) noexcept
+        {
+            return texInfo._ptr != INVALID_HANDLE<Texture> && !texInfo._uvTransform.isIdentity();
+        } );
+    }
+
+    bool Material::usesSecondUVSet() const noexcept
+    {
+        return std::ranges::any_of( _textures, []( const TextureInfo& texInfo ) noexcept
+        {
+            return texInfo._ptr != INVALID_HANDLE<Texture> && texInfo._uvSet == 1u;
+        } );
+    }
+
+    void Material::updateExtensionBlock()
+    {
+        std::array<UVTransform, to_base( TextureSlot::COUNT )> transforms{};
+        std::array<bool, to_base( TextureSlot::COUNT )> hasTexture{};
+        {
+            SharedLock<SharedMutex> r_lock( _textureLock );
+            for ( size_t i = 0u; i < _textures.size(); ++i )
+            {
+                transforms[i] = _textures[i]._uvTransform;
+                hasTexture[i] = _textures[i]._ptr != INVALID_HANDLE<Texture>;
+            }
+        }
+
+        vector<float4> block;
+        MaterialExtensions::BuildBlock( transforms, hasTexture, block );
+
+        const U32 newOffset = block.empty() ? 0u : s_extensionPool.acquire( block );
+        s_extensionPool.release( _extensionOffset.exchange( newOffset, std::memory_order_acq_rel ) );
     }
 
     void Material::reportShaderFailure( ShaderProgramInfo& info, const RenderStagePass stagePass, const ResourceState state )
@@ -1057,6 +1152,19 @@ namespace Divide
         {
             shaderDescriptor._globalDefines.emplace_back( "USE_VERTEX_COLOUR", true );
         }
+        {
+            SharedLock<SharedMutex> r_lock( _textureLock );
+            if ( usesTextureTransforms() )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "USE_TEXTURE_TRANSFORM", true );
+            }
+            // A set the mesh lacks is sampled from the first one: the define stays off and the shader ignores the set mask
+            if ( usesSecondUVSet() &&
+                 _shaderAttributes._attributes[to_base( AttribLocation::TEXCOORD1 )]._dataType != GFXDataFormat::COUNT )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "USE_SECOND_UV", true );
+            }
+        }
 
         if ( hasTransparency() )
         {
@@ -1281,6 +1389,7 @@ namespace Divide
         {
             DestroyResource(tex._ptr);
         }
+        s_extensionPool.release( _extensionOffset.exchange( 0u, std::memory_order_acq_rel ) );
 
         for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
         {
@@ -1676,7 +1785,8 @@ namespace Divide
                                                0u,
                                                0u );
         dataOut._data.w = bestProbeID;
-        dataOut._factors.set( properties().normalScale(), properties().occlusionStrength(), properties().alphaCutoff(), 0.f );
+        dataOut._factors.set( properties().normalScale(), properties().occlusionStrength(), properties().alphaCutoff(),
+                              std::bit_cast<F32>( _extensionOffset.load( std::memory_order_acquire ) ) );
 
         const TextureInfo& albedoTexture = _textures[to_base( TextureSlot::UNIT0 )];
         const TextureInfo& opacityTexture = _textures[to_base( TextureSlot::OPACITY )];
@@ -1695,7 +1805,12 @@ namespace Divide
                                                             useOpacityAlphaChannel ? 1.f : 0.f,
                                                             properties().specGloss().x,
                                                             properties().specGloss().y );
-        dataOut._textureOperations.w = Util::PACK_UNORM4x8( properties().receivesShadows() ? 1.f : 0.f, 0.f, 0.f, 0.f );
+        U32 uvSetMask = 0u;
+        for ( size_t i = 0u; i < _textures.size(); ++i )
+        {
+            uvSetMask |= (_textures[i]._uvSet == 1u ? 1u : 0u) << i;
+        }
+        dataOut._textureOperations.w = Util::PACK_UNORM4x8( properties().receivesShadows() ? 1.f : 0.f, 0.f, 0.f, 0.f ) | (uvSetMask << 16u);
     }
 
     void Material::AddMissingCommonMaterialBindings( DescriptorSet& descriptor, const ImageView& fallback, const SamplerDescriptor sampler )
@@ -1990,6 +2105,27 @@ namespace Divide
                 }
                 textureNode.ensureChild("Sampler").ensureChild("id").setValue(previousHashValues[samplerHash]);
                 textureNode.ensureChild("UseForGeometry").setValue(_textures[to_base( usage )]._useInGeometryPasses);
+
+                const TextureInfo& texInfo = _textures[to_base( usage )];
+                // Absent values inherit the imported mapping on load. Write defaults when they override that baseline.
+                if ( texInfo._uvSet != texInfo._importedUvSet )
+                {
+                    textureNode.ensureChild( "uvSet" ).setValue( texInfo._uvSet );
+                }
+                if ( !(texInfo._uvTransform == texInfo._importedUvTransform) )
+                {
+                    const XML::Node transformNode = textureNode.ensureChild( "uvTransform" );
+                    const XML::Node offsetNode = transformNode.ensureChild( "offset" );
+                    offsetNode.setAttribute( "u", texInfo._uvTransform._offset.x );
+                    offsetNode.setAttribute( "v", texInfo._uvTransform._offset.y );
+                    const XML::Node scaleNode = transformNode.ensureChild( "scale" );
+                    scaleNode.setAttribute( "u", texInfo._uvTransform._scale.x );
+                    scaleNode.setAttribute( "v", texInfo._uvTransform._scale.y );
+                    transformNode.ensureChild( "rotationDegrees" ).setValue( RotationDegrees( texInfo._uvTransform ) );
+                    transformNode.ensureChild( "space" ).setText( texInfo._uvTransform._space == UVTransformSpace::AssimpBake
+                                                                      ? "assimpBake"
+                                                                      : "gltf" );
+                }
             }
         }
     }
@@ -2025,6 +2161,29 @@ namespace Divide
                     LockGuard<SharedMutex> w_lock( _textureLock );
 
                     const bool useInGeometryPasses = textureNode.child("UseForGeometry").value<bool>(_textures[to_base( usage )]._useInGeometryPasses);
+
+                    // Absent values keep what the material has, so an imported transform is not rounded through degrees
+                    UVTransform uvTransform = _textures[to_base( usage )]._uvTransform;
+                    const XML::Node transformNode = textureNode.child( "uvTransform" );
+                    const XML::Node offsetNode = transformNode.child( "offset" );
+                    const XML::Node scaleNode = transformNode.child( "scale" );
+                    uvTransform._offset.x = offsetNode.attribute<F32>( "u", uvTransform._offset.x );
+                    uvTransform._offset.y = offsetNode.attribute<F32>( "v", uvTransform._offset.y );
+                    uvTransform._scale.x = scaleNode.attribute<F32>( "u", uvTransform._scale.x );
+                    uvTransform._scale.y = scaleNode.attribute<F32>( "v", uvTransform._scale.y );
+                    // Degrees do not round-trip every radian value: keep the current rotation when the file holds its own degrees
+                    if ( const std::optional<F32> rotationDegrees = transformNode.child( "rotationDegrees" ).tryValue<F32>();
+                         rotationDegrees && *rotationDegrees != RotationDegrees( uvTransform ) )
+                    {
+                        uvTransform._rotation = to_F32( to_D64( *rotationDegrees ) * M_PI / 180.0 );
+                    }
+                    // Absent space keeps the current space so AssimpBake imports stay AssimpBake when only numbers change
+                    if ( const std::string_view space = transformNode.child( "space" ).textOr( {} ); !space.empty() )
+                    {
+                        uvTransform._space = Util::CompareIgnoreCase( space, "assimpBake" ) ? UVTransformSpace::AssimpBake
+                                                                                             : UVTransformSpace::GLTF;
+                    }
+                    setTextureUVMappingLocked( usage, textureNode.child( "uvSet" ).value<U8>( _textures[to_base( usage )]._uvSet ), uvTransform );
                     const U32 index = textureNode.child("Sampler").child("id").value<U32>(0);
                     const auto& it = previousSamplers.find( index );
 
