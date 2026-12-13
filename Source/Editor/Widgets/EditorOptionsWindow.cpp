@@ -25,7 +25,15 @@ namespace Divide {
     void EditorOptionsWindow::draw(bool& open)
     {
         if (!open) {
+            _openDialog = false;
+            _wasOpen = false;
             return;
+        }
+
+        if (!_wasOpen)
+        {
+            _externalTextEditorPathDraft = Attorney::EditorOptionsWindow::externalTextEditorPath( _context.editor() ).string().c_str();
+            _wasOpen = true;
         }
 
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
@@ -79,9 +87,8 @@ namespace Divide {
 
         ImGui::Separator();
 
-        std::string externalTextEditorPath = Attorney::EditorOptionsWindow::externalTextEditorPath(_context.editor()).string().c_str();
         ImGui::Text( "Text Editor:" ); ImGui::SameLine();
-        if (ImGui::InputText("##Text Editor:", &externalTextEditorPath, ImGuiInputTextFlags_ReadOnly))
+        if (ImGui::InputText("##Text Editor:", &_externalTextEditorPathDraft, ImGuiInputTextFlags_ReadOnly))
         {
         }
 
@@ -99,6 +106,9 @@ namespace Divide {
         if (Util::CancelButton("Cancel", ImVec2(120, 0)))
         {
             open = false;
+            _openDialog = false;
+            _wasOpen = false;
+            _externalTextEditorPathDraft = Attorney::EditorOptionsWindow::externalTextEditorPath( _context.editor() ).string().c_str();
             DIVIDE_ASSERT(_changeCount <= _context.editor().UndoStackSize());
             for (U16 i = 0; i < _changeCount; ++i)
             {
@@ -114,8 +124,10 @@ namespace Divide {
         if (Util::ConfirmButton(ICON_FK_FLOPPY_O" Save", ImVec2(120, 0)))
         {
             open = false;
+            _openDialog = false;
+            _wasOpen = false;
             _changeCount = 0u;
-            Attorney::EditorOptionsWindow::externalTextEditorPath( _context.editor(), ResourcePath{ externalTextEditorPath.c_str() } );
+            Attorney::EditorOptionsWindow::externalTextEditorPath( _context.editor(), ResourcePath{ _externalTextEditorPathDraft } );
             if (!_context.editor().saveToXML())
             {
                 Attorney::EditorGeneralWidget::showStatusMessage(_context.editor(), "Save failed!", Time::SecondsToMilliseconds<F32>(3.0f), true);
@@ -132,7 +144,12 @@ namespace Divide {
         if (_openDialog)
         {
             Util::CenterNextWindow();
-            externalTextEditorPath = _fileOpenDialog.chooseFileDialog(openDialog, nullptr, nullptr, "Choose text editor", ImVec2(-1, -1), ImGui::GetMainViewport()->WorkPos);
+            const char* selectedPath = _fileOpenDialog.chooseFileDialog(openDialog, nullptr, nullptr, "Choose text editor", ImVec2(-1, -1), ImGui::GetMainViewport()->WorkPos);
+            if (selectedPath != nullptr && selectedPath[0] != '\0')
+            {
+                _externalTextEditorPathDraft = selectedPath;
+                _openDialog = false;
+            }
 
             if (_fileOpenDialog.hasUserJustCancelledDialog())
             {
