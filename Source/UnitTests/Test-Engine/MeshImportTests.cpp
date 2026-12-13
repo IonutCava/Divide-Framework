@@ -665,15 +665,19 @@ namespace Divide
         Import::ImportData nested{ modelPath, "folder/mesh.gltf" };
         Import::ImportData underscored{ modelPath, "folder_mesh.gltf" };
         Import::ImportData nestedBackslash{ modelPath, "folder\\mesh.gltf" };
+        Import::ImportData longUnderscores{ modelPath, string( 125u, '_' ) + ".fbx" };
 
         const string nestedFlat = Import::FlatGeometryCacheFileName( nested );
         const string underscoredFlat = Import::FlatGeometryCacheFileName( underscored );
         const string backslashFlat = Import::FlatGeometryCacheFileName( nestedBackslash );
+        const string longFlat = Import::FlatGeometryCacheFileName( longUnderscores );
 
-        CHECK( nestedFlat == "folder_-mesh.gltf" );
-        CHECK( underscoredFlat == "folder__mesh.gltf" );
-        CHECK( backslashFlat == "folder_-mesh.gltf" );
+        CHECK( nestedFlat.size() == 16u );
+        CHECK( underscoredFlat.size() == 16u );
+        CHECK( longFlat.size() == 16u );
         CHECK( nestedFlat != underscoredFlat );
+        CHECK( nestedFlat != backslashFlat );
+        CHECK( Util::StringFormat( "{}.DVDAnim", longFlat ).size() < 255u );
 
         nested._cacheName = "folder/mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";
         underscored._cacheName = "folder_mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";

@@ -180,8 +180,8 @@ namespace Divide {
             bool _useDualQuatAnimation{true};
         };
 
-        /// Geometry and animation caches sit in one flat folder. Escape so a path separator and a literal
-        /// underscore in the source name cannot produce the same file name (a/b.gltf vs a_b.gltf).
+        /// Geometry and animation caches sit in one flat folder. The stem is a fixed-length digest of the
+        /// source cache key so nested paths stay distinct without exceeding filesystem name limits.
         [[nodiscard]] string FlatGeometryCacheFileName( const ImportData& data );
 
         /// On-disk `DVDGeom` header version from `MeshImporter.cpp`. Tests and callers that write cache

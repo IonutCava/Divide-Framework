@@ -246,6 +246,7 @@ inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const 
     }
 
     ImGui::PushID(name);
+    const FColour4 previous = col;
     const bool ret = ImGui::ColorEdit4("", col._v, ImGuiColorEditFlags_DefaultOptions_);
     ImGui::PopID();
 
@@ -258,7 +259,7 @@ inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const 
 
     if (!readOnly && ret)
     {
-        RegisterUndo<FColour4, true>(parent, PushConstantType::FCOLOUR4, col, col, name, dataSetter);
+        RegisterUndo<FColour4, true>(parent, PushConstantType::FCOLOUR4, previous, col, name, dataSetter);
     }
         
     return readOnly ? false : (ret ? dataSetter(col) : false);
@@ -281,6 +282,7 @@ inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const 
     }
 
     ImGui::PushID(name);
+    const FColour3 previous = col;
     const bool ret = ImGui::ColorEdit3("", col._v, flags);
     ImGui::PopID();
 
@@ -293,7 +295,8 @@ inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const 
 
     if (!readOnly && ret)
     {
-        RegisterUndo<FColour3, true>(parent, PushConstantType::FCOLOUR3, col, col, name, dataSetter);
+        // Capture the pre-edit colour on activation; col alone is already modified after ColorEdit3.
+        RegisterUndo<FColour3, true>(parent, PushConstantType::FCOLOUR3, previous, col, name, dataSetter);
     }
 
     return readOnly ? false : (ret ? dataSetter(col) : false);
@@ -371,9 +374,11 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
     if (!field._onUndoRedo)
     {
         const bool valueEdited = ret.wasChanged || ret.wasDeactivated || ret.wasReset;
-        if (IsSlider || (valueEdited && !FieldValueUnchanged(val, previous)))
+        // SeparateActivate keeps the starting value across the edit. Call through deactivation even when
+        // the release frame itself did not change the value (step buttons).
+        if (IsSlider || ret.wasChanged || ret.wasDeactivatedAfterEdit || ret.wasReset)
         {
-            RegisterUndo<FieldDataType, IsSlider>(parent, field._basicType, previous, val, label,
+            RegisterUndo<FieldDataType, true>(parent, field._basicType, previous, val, label,
                 [data = field._data, setter = field._dataSetter, userData = field._userData](const FieldDataType& value)
                 {
                     if (setter != nullptr)

@@ -96,25 +96,9 @@ namespace Import
     string FlatGeometryCacheFileName( const ImportData& data )
     {
         // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
+        // A reversible encoding of separators grows past NAME_MAX for long paths; a digest stays fixed-width.
         const string name = data._cacheName.empty() ? string{ data.modelName().c_str() } : data._cacheName;
-        string flat;
-        flat.reserve( name.size() * 2u );
-        for ( const char c : name )
-        {
-            if ( c == '_' )
-            {
-                flat.append( "__" );
-            }
-            else if ( c == '/' || c == '\\' )
-            {
-                flat.append( "_-" );
-            }
-            else
-            {
-                flat.push_back( c );
-            }
-        }
-        return flat;
+        return Util::StringFormat( "{:016x}", _ID( name.c_str() ) );
     }
 
     U16 GeometryCacheByteBufferVersion() noexcept
@@ -496,17 +480,36 @@ namespace Import
             SceneAnimator* animator = mesh->getAnimator();
             DIVIDE_ASSERT(animator != nullptr);
 
-            // Animation versioning is handled internally.
+            // Animation payload versioning is handled internally; the outer header binds the file to this model.
             ByteBuffer tempBuffer;
 
             const string saveFileName = Util::StringFormat( "{}.{}", FlatGeometryCacheFileName( tempMeshData ), g_parsedAssetAnimationExt );
+            bool loadedAnimationCache = false;
             if (context.config().debug.cache.enabled  &&
                 context.config().debug.cache.geometry &&
                 tempBuffer.loadFromFile(Paths::g_geometryCacheLocation, saveFileName ))
             {
-                animator->load(context, tempBuffer);
+                U64 signature = 0u;
+                tempBuffer >> signature;
+                if ( signature == _ID( "DVDAnimId" ) )
+                {
+                    auto animCacheVer = decltype(BYTE_BUFFER_VERSION){0};
+                    Str<256> cachedName{};
+                    ResourcePath cachedPath{};
+                    tempBuffer >> animCacheVer;
+                    tempBuffer >> cachedName;
+                    tempBuffer >> cachedPath;
+                    if ( animCacheVer == BYTE_BUFFER_VERSION &&
+                         cachedName == tempMeshData.modelName() &&
+                         cachedPath == tempMeshData.modelPath() )
+                    {
+                        animator->load(context, tempBuffer);
+                        loadedAnimationCache = true;
+                    }
+                }
             }
-            else
+
+            if (!loadedAnimationCache)
             {
                 if (!tempMeshData.loadedFromFile())
                 {
@@ -516,8 +519,13 @@ namespace Import
 
                     DIVIDE_EXPECTED_CALL( animator->init(context, MOV(tempMeshData._skeleton)) );
 
-                    animator->save(context, tempBuffer);
-                    if (!tempBuffer.dumpToFile(Paths::g_geometryCacheLocation, saveFileName ))
+                    ByteBuffer saveBuffer;
+                    saveBuffer << _ID( "DVDAnimId" );
+                    saveBuffer << BYTE_BUFFER_VERSION;
+                    saveBuffer << tempMeshData.modelName();
+                    saveBuffer << tempMeshData.modelPath();
+                    animator->save(context, saveBuffer);
+                    if (!saveBuffer.dumpToFile(Paths::g_geometryCacheLocation, saveFileName ))
                     {
                         //handle error
                         DIVIDE_UNEXPECTED_CALL();

@@ -2122,7 +2122,7 @@ namespace Divide
                 const bool multipliesTexture = fromTexture && material->getTextureInfo( TextureSlot::EMISSIVE )._operation != TextureOperation::NONE;
                 // The emissive colour may exceed one. The picker and the integer display would clamp it back to one.
                 constexpr ImGuiColorEditFlags emissiveFlags = ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoOptions;
-                if ( Util::colourInput3( _parent, "[Emissive]", emissive, readOnly, emissiveFlags, [&material]( const FColour3& col )
+                if ( Util::colourInput3( _parent, "[Emissive]", emissive, readOnly, emissiveFlags, [material]( const FColour3& col )
                                          {
                                              material->properties().emissive( FColour3{ std::max( col.r, 0.f ), std::max( col.g, 0.f ), std::max( col.b, 0.f ) } ); return true;
                                          } ) )
