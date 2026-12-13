@@ -270,10 +270,6 @@ namespace Divide
         /// Serialization: load from the root of the node's XML file
         void loadFromXML( const XML::Node& pt );
 
-    protected:
-        /// Returns the number of nodes visited by the walk
-        U32 updateCollisions( const SceneGraphNode& parentNode, IntersectionContainer& intersections, Mutex& intersectionsLock ) const;
-
       private:
         /// Process any events that might of queued up during the ECS Update stages
         void processEvents();
@@ -404,10 +400,6 @@ namespace Divide
             static bool loadCache( SceneGraphNode* node, ByteBuffer& inputBuffer )
             {
                 return node->loadCache( inputBuffer );
-            }
-            static U32 updateCollisions( const SceneGraphNode& node, const SceneGraphNode& parentNode, IntersectionContainer& intersections, Mutex& intersectionsLock )
-            {
-                return node.updateCollisions( parentNode, intersections, intersectionsLock );
             }
             friend class Divide::SceneGraph;
         };

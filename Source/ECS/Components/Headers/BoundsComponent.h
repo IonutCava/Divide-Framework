@@ -57,7 +57,9 @@ BEGIN_COMPONENT_EXT1(Bounds, ComponentType::BOUNDS, GUIDWrapper)
         /// Call it from the node's scene update or the main thread; the bounds system applies it at its next update.
         void setWorldBoundsOverride(const BoundingBox& worldBounds) noexcept { _worldBoundsOverride.set(worldBounds); }
 
-        PROPERTY_RW(bool, collisionsEnabled, true);
+        void collisionsEnabled(bool enabled);
+
+        PROPERTY_R(bool, collisionsEnabled, true);
         PROPERTY_RW(bool, showAABB, false);
         PROPERTY_RW(bool, showOBB, false);
         PROPERTY_RW(bool, showBS, false);

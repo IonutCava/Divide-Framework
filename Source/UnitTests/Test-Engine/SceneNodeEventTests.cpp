@@ -7,6 +7,7 @@
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Graphs/Headers/SceneNodeNotifications.h"
 #include "Graphs/Headers/SceneGraphIntersection.h"
+#include "Graphs/Headers/SceneGraphCollisionBroadphase.h"
 
 #include <limits>
 
@@ -681,5 +682,194 @@ namespace Divide
         CHECK_FALSE( notifications.has( NodeNotification::MOVED ) );
         CHECK_FALSE( notifications.has( NodeNotification::POSE_INTERPOLATES ) );
         CHECK( notifications._spatialRequests == 2u );
+    }
+
+    namespace
+    {
+        struct BroadphaseTestBounds
+        {
+            I64 _guid = -1;
+            BoundingBox _box{};
+            BoundingSphere _sphere{};
+            bool _hasRigidBody = false;
+            bool _collisionsEnabled = true;
+            bool _isStatic = false;
+
+            BroadphaseTestBounds( const I64 guid, const float3& minPt, const float3& maxPt,
+                                  const bool hasRigidBody = true, const bool collisionsEnabled = true, const bool isStatic = false )
+                : _guid( guid )
+                , _box( minPt, maxPt )
+                , _hasRigidBody( hasRigidBody )
+                , _collisionsEnabled( collisionsEnabled )
+                , _isStatic( isStatic )
+            {
+                _sphere.fromBoundingBox( _box );
+            }
+
+            [[nodiscard]] const BoundingBox& getBoundingBox() const noexcept { return _box; }
+            [[nodiscard]] const BoundingSphere& getBoundingSphere() const noexcept { return _sphere; }
+        };
+
+        void SyncBroadphaseNode( SceneGraphCollisionBroadphase<BroadphaseTestBounds>& broadphase, BroadphaseTestBounds& node )
+        {
+            if ( node._hasRigidBody && node._collisionsEnabled )
+            {
+                broadphase.registerOrUpdate( node._guid, &node, node._isStatic );
+            }
+            else
+            {
+                broadphase.unregister( node._guid );
+            }
+        }
+    }
+
+    TEST_CASE( "Collision broadphase detects overlapping rigid-body pairs and excludes self and static-static pairs", "[scene_graph][collision]" )
+    {
+        SceneGraphCollisionBroadphase<BroadphaseTestBounds> broadphase;
+
+        BroadphaseTestBounds dynamicA{ 1, float3{ 0.f, 0.f, 0.f }, float3{ 2.f, 2.f, 2.f }, true, true, false };
+        BroadphaseTestBounds dynamicOverlapping{ 2, float3{ 1.f, 1.f, 1.f }, float3{ 3.f, 3.f, 3.f }, true, true, false };
+        BroadphaseTestBounds dynamicDisjoint{ 3, float3{ 10.f, 0.f, 0.f }, float3{ 12.f, 2.f, 2.f }, true, true, false };
+        BroadphaseTestBounds staticOverlapping{ 4, float3{ -1.f, -1.f, -1.f }, float3{ 0.5f, 0.5f, 0.5f }, true, true, true };
+        BroadphaseTestBounds staticOther{ 5, float3{ -0.9f, -0.9f, -0.9f }, float3{ -0.2f, -0.2f, -0.2f }, true, true, true };
+
+        SyncBroadphaseNode( broadphase, dynamicA );
+        SyncBroadphaseNode( broadphase, dynamicOverlapping );
+        SyncBroadphaseNode( broadphase, dynamicDisjoint );
+        SyncBroadphaseNode( broadphase, staticOverlapping );
+        SyncBroadphaseNode( broadphase, staticOther );
+
+        fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
+        const U32 visitedDynamic = broadphase.query( dynamicA._guid, dynamicA.getBoundingSphere(), dynamicA.getBoundingBox(), false, hits );
+        CHECK( visitedDynamic == 4u );
+        REQUIRE( hits.size() == 2u );
+        CHECK( std::find( hits.begin(), hits.end(), &dynamicOverlapping ) != hits.end() );
+        CHECK( std::find( hits.begin(), hits.end(), &staticOverlapping ) != hits.end() );
+        CHECK( std::find( hits.begin(), hits.end(), &dynamicA ) == hits.end() );
+        CHECK( std::find( hits.begin(), hits.end(), &dynamicDisjoint ) == hits.end() );
+
+        // Static query skips static candidates (staticOther) and only visits dynamic candidates.
+        hits.clear();
+        const U32 visitedStatic = broadphase.query( staticOverlapping._guid, staticOverlapping.getBoundingSphere(), staticOverlapping.getBoundingBox(), true, hits );
+        CHECK( visitedStatic == 3u );
+        REQUIRE( hits.size() == 1u );
+        CHECK( hits[0] == &dynamicA );
+
+        // Switching staticOther to dynamic makes it visible to staticOverlapping.
+        staticOther._isStatic = false;
+        broadphase.updateStaticState( staticOther._guid, false );
+        hits.clear();
+        const U32 visitedAfterUsageChange = broadphase.query( staticOverlapping._guid, staticOverlapping.getBoundingSphere(), staticOverlapping.getBoundingBox(), true, hits );
+        CHECK( visitedAfterUsageChange == 4u );
+        REQUIRE( hits.size() == 2u );
+        CHECK( std::find( hits.begin(), hits.end(), &staticOther ) != hits.end() );
+    }
+
+    TEST_CASE( "Collision broadphase handles node addition, removal, and collision toggling without visiting non-collidable nodes", "[scene_graph][collision]" )
+    {
+        SceneGraphCollisionBroadphase<BroadphaseTestBounds> broadphase;
+
+        // Populate many non-rigid-body and collision-disabled nodes that must never enter or be visited by the broadphase.
+        vector<BroadphaseTestBounds> nonCollidable;
+        nonCollidable.reserve( 200u );
+        for ( I64 i = 0; i < 100; ++i )
+        {
+            nonCollidable.emplace_back( 1000 + i, float3{ 0.f, 0.f, 0.f }, float3{ 2.f, 2.f, 2.f }, false, true, false );
+            SyncBroadphaseNode( broadphase, nonCollidable.back() );
+        }
+        for ( I64 i = 0; i < 100; ++i )
+        {
+            nonCollidable.emplace_back( 2000 + i, float3{ 0.f, 0.f, 0.f }, float3{ 2.f, 2.f, 2.f }, true, false, false );
+            SyncBroadphaseNode( broadphase, nonCollidable.back() );
+        }
+        CHECK( broadphase.size() == 0u );
+
+        BroadphaseTestBounds bodyA{ 10, float3{ 0.f, 0.f, 0.f }, float3{ 2.f, 2.f, 2.f }, true, true, false };
+        BroadphaseTestBounds bodyB{ 11, float3{ 1.f, 0.f, 0.f }, float3{ 3.f, 2.f, 2.f }, true, true, false };
+        BroadphaseTestBounds bodyC{ 12, float3{ 1.5f, 0.f, 0.f }, float3{ 3.5f, 2.f, 2.f }, true, true, false };
+        SyncBroadphaseNode( broadphase, bodyA );
+        SyncBroadphaseNode( broadphase, bodyB );
+        SyncBroadphaseNode( broadphase, bodyC );
+        CHECK( broadphase.size() == 3u );
+
+        fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
+        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 2u );
+        CHECK( hits.size() == 2u );
+
+        // Disable collisions on bodyB (middle entry: exercises swap-and-pop index maintenance).
+        bodyB._collisionsEnabled = false;
+        SyncBroadphaseNode( broadphase, bodyB );
+        CHECK( broadphase.size() == 2u );
+        CHECK_FALSE( broadphase.contains( bodyB._guid ) );
+        CHECK( broadphase.contains( bodyC._guid ) );
+
+        hits.clear();
+        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 1u );
+        REQUIRE( hits.size() == 1u );
+        CHECK( hits[0] == &bodyC );
+
+        // Re-enable collisions on bodyB.
+        bodyB._collisionsEnabled = true;
+        SyncBroadphaseNode( broadphase, bodyB );
+        CHECK( broadphase.size() == 3u );
+
+        hits.clear();
+        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 2u );
+        CHECK( hits.size() == 2u );
+
+        // Remove bodyC (destruction / RigidBodyComponent removal).
+        broadphase.unregister( bodyC._guid );
+        CHECK( broadphase.size() == 2u );
+        CHECK_FALSE( broadphase.contains( bodyC._guid ) );
+
+        hits.clear();
+        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 1u );
+        REQUIRE( hits.size() == 1u );
+        CHECK( hits[0] == &bodyB );
+
+        broadphase.clear();
+        CHECK( broadphase.size() == 0u );
+        hits.clear();
+        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 0u );
+        CHECK( hits.empty() );
+    }
+
+    TEST_CASE( "Collision broadphase supports concurrent read queries across worker threads", "[scene_graph][collision][threading]" )
+    {
+        SceneGraphCollisionBroadphase<BroadphaseTestBounds> broadphase;
+        constexpr size_t bodyCount = 32u;
+        vector<BroadphaseTestBounds> bodies;
+        bodies.reserve( bodyCount );
+        for ( size_t i = 0u; i < bodyCount; ++i )
+        {
+            const F32 offset = to_F32( i ) * 0.5f;
+            bodies.emplace_back( to_I64( i + 1u ), float3{ offset, 0.f, 0.f }, float3{ offset + 1.f, 1.f, 1.f }, true, true, false );
+            SyncBroadphaseNode( broadphase, bodies.back() );
+        }
+
+        std::atomic_bool mismatch{ false };
+        std::array<std::thread, 4u> workers;
+        for ( size_t t = 0u; t < workers.size(); ++t )
+        {
+            workers[t] = std::thread( [&, t]
+            {
+                fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
+                for ( U32 iter = 0u; iter < 200u; ++iter )
+                {
+                    const BroadphaseTestBounds& body = bodies[(t + iter) % bodyCount];
+                    hits.clear();
+                    const U32 visited = broadphase.query( body._guid, body.getBoundingSphere(), body.getBoundingBox(), false, hits );
+                    if ( visited != to_U32( bodyCount - 1u ) || hits.empty() )
+                    {
+                        mismatch.store( true, std::memory_order_relaxed );
+                    }
+                }
+            } );
+        }
+        for ( std::thread& worker : workers )
+        {
+            worker.join();
+        }
+        CHECK_FALSE( mismatch.load() );
     }
 }
