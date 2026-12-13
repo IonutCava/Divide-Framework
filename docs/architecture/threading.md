@@ -323,7 +323,9 @@ normal deferred mode, INFO entries remain queued until an explicit or periodic
 flush. WARNING and ERROR entries request a flush on print; `PRINT_IMMEDIATE`
 retains immediate behavior for INFO.
 
-The console lock preserves producer order while entries are enqueued. Output
+Deferred producers enqueue without the console lock. Each producer is FIFO;
+tickets order entries within a drained batch, not across flushes if a producer
+is suspended between taking a ticket and publishing its entry. Output
 from a callback waits until the current dispatch completes. Callbacks may
 unbind themselves; an unbind from another thread waits for an in-flight
 callback. Do not wait in a callback for work that needs the console lock or

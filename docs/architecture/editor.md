@@ -225,7 +225,10 @@ The compact monospace log shows severity counts for retained entries, independen
 of the search and severity filters. Clearing or overwriting entries updates the counts.
 Auto-scroll follows new messages only while the view is at the bottom. Scroll up
 to read earlier output, then return to the bottom or re-enable auto-scroll to
-follow again. History is still bounded by the configured entry limit.
+follow again. When history rolls over, keep the same text at the same height
+by compensating for visible rows lost above it, including multiline entries.
+Filtered entries take no space. If the text itself expires, clamp to the oldest
+remaining row. History, filters and scroll state belong to each output window.
 Displayed lines use the active theme's text, paused, danger, and accent colours;
 the scrolling region uses the theme's frame background for contrast.
 Queued and displayed lines are `OutputLogQueue::Entry` values with
