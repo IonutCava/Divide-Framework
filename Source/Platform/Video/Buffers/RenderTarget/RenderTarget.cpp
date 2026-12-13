@@ -57,14 +57,14 @@ bool RenderTarget::create()
 
     const auto updateAttachment = [&](const RTAttachmentDescriptor& attDesc)
     {
-        U8 attachmentIdx = RT_DEPTH_ATTACHMENT_IDX;
+        U8 attachmentIdx = to_U8( RT_DEPTH_ATTACHMENT_IDX );
         switch (attDesc._type)
         {
             case RTAttachmentType::DEPTH:
             case RTAttachmentType::DEPTH_STENCIL:
             {
                 DIVIDE_ASSERT(attDesc._slot == RTColourAttachmentSlot::SLOT_0 );
-                attachmentIdx = RT_DEPTH_ATTACHMENT_IDX;
+                attachmentIdx = to_U8( RT_DEPTH_ATTACHMENT_IDX );
             } break;
             case RTAttachmentType::COLOUR:
             {

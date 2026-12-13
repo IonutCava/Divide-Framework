@@ -632,7 +632,9 @@ sampler by both the main pass and post-processing.
 `RenderTarget::create()` reuses each slot's `RTAttachment` object when it
 recreates the target, so targets that borrow another target's attachments, such
 as OIT borrowing `SCREEN`'s, keep valid pointers across resizes and MSAA
-changes.
+changes. The textures inside are still recreated, so `GFXDevice` debug views of
+render-target attachments set `DebugView::_attachmentSource` and read the
+current texture and sampler from it every frame instead of keeping a handle.
 
 ## Clustered lighting
 
