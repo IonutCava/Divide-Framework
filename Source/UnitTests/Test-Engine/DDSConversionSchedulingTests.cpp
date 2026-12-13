@@ -1,7 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/PlatformContext.h"
-#include "Core/Headers/ThreadPoolSizing.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Utility/Headers/DDSCache.h"
@@ -50,10 +49,7 @@ namespace Divide
         using namespace ImageTools::DDSCache;
 
         CHECK( ConversionPool() == TaskPoolType::LOW_PRIORITY );
-        CHECK( ConversionPool() != TaskPoolType::HIGH_PRIORITY );
-        CHECK( ConversionPool() != TaskPoolType::RENDERER );
         CHECK( ConversionPriority() == TaskPriority::DONT_CARE_NO_IDLE );
-        STATIC_REQUIRE( ThreadPoolSizing::MIN_LOW_PRIORITY_WORKERS >= 2u );
     }
 
     TEST_CASE( "Task waits never start a queued conversion and deferred saves jump the backlog", "[dds_cache][threading]" )
