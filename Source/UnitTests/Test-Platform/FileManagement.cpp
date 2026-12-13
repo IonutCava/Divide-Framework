@@ -242,6 +242,11 @@ TEST_CASE( "Paths resolve against the working directory without losing native na
     CHECK( absolutePath.fileSystemPath().is_absolute() );
     CHECK( absolutePath == workingDirectory / "relative" / "file.txt" );
 
+    ResourcePath canonicalPath;
+    REQUIRE( getCanonicalPath( workingDirectory, canonicalPath ) == FileError::NONE );
+    CHECK( canonicalPath.fileSystemPath().is_absolute() );
+    CHECK( pathsAreEquivalent( canonicalPath, workingDirectory ) );
+
     CHECK( ResourcePath{ "a/b/c" }.getRelative( ResourcePath{ "a" } ) == ResourcePath{ "b/c" } );
 
     // U+65E5 has no mapping in the Windows ANSI code pages, so a narrow string round trip would throw there

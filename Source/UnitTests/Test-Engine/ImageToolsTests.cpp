@@ -890,9 +890,13 @@ namespace Divide
             REQUIRE( WriteBitmap( directory / "warm.bmp", MakeBitmap( 32u, false, 16u ) ) );
             REQUIRE( setPathLastWriteTime( path / "warm.bmp", fileSystemTimeNow() - 3600 ) == FileError::NONE );
 
+            ImageTools::ResetSourceWholeFileReadBytes();
             ImageTools::ImageData cold;
             REQUIRE( load( cold, "warm.bmp" ) );
             REQUIRE( cold.format() == GFXImageFormat::BC7 );
+            U64 coldBytes = 0u;
+            REQUIRE( fileSize( path / "warm.bmp", coldBytes ) == FileError::NONE );
+            CHECK( ImageTools::SourceWholeFileReadBytes() == to_size( coldBytes ) );
             SourceIndex::Flush();
             SourceIndex::Reset();
 

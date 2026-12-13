@@ -127,7 +127,10 @@ cook, tools and tests use it.
   of slices.
 - With `debug.cache.enabled` or `debug.cache.textureDDS` off, every load skips
   the cache read, cooks again, replaces the entry and loads the written result.
-  A compressed load waits for its cook; it never uploads the source.
+  A compressed load waits for its cook; it never uploads the source. A failed
+  forced replace does not load a previous entry under the same key. When a
+  reference size is set, the cook resizes before encoding and keys the entry by
+  those dimensions.
 - When a compressed cook is not yet cached and the load does not wait for it,
   the texture uses the decoded, uncompressed source until the cooked file
   exists. A failed cook is logged and falls back to the same data.
@@ -137,13 +140,18 @@ cook, tools and tests use it.
 `SourceIndex::ContentHash` (`Utility/Headers/SourceIndex.h`) returns the content
 hash of a source file. `Cache/SourceIndex_v<N>.bin` maps each source path
 (relative to the working directory when it lies under it) to its size,
-modification time and hash. When the size and time still match, the stored hash
-is used without reading the file; otherwise the file is read once, hashed
-and recorded, and the texture cook decodes from those same bytes. Each entry
-stores its path and a lookup whose path differs is a miss. The index is written
-every `Config::SourceIndex::FLUSH_INTERVAL` new entries and at shutdown
-(`Texture::OnShutdown` calls `SourceIndex::Flush`, which does nothing when
-nothing is unsaved), through a per-process temporary file and a rename.
+modification time and hash. Path keys use `getCanonicalPath` so symlink-crossing
+`..` segments stay distinct; when resolution fails the caller's path is kept
+without lexically collapsing `..`. When the size and time still match, the
+stored hash is used without reading the file; otherwise the file is read once,
+hashed and recorded, and the texture cook keys and encodes from those same
+bytes (a cook re-hashes the bytes it encodes if they differ from the index
+hit). Each entry stores its path and a lookup whose path differs is a miss.
+The index is written every `Config::SourceIndex::FLUSH_INTERVAL` new entries
+and at shutdown (`Texture::OnShutdown` calls `SourceIndex::Flush`, which does
+nothing when nothing is unsaved), through a per-process temporary file and a
+rename; a failed publish deletes that attempt's temporary. Persistence is
+best-effort and releases the writer slot on failure.
 `Config::SourceIndex::VERSION` names its layout. `SourceIndex::HashBytes` is a
 local splitmix64-style 64-bit hash. A file replaced by one of the same size with
 its modification time preserved keeps its old hash until the index entry is
@@ -151,15 +159,19 @@ dropped; this is a known blind spot of the size and time check.
 
 - Geometry (`Import::ImportData`, `.DVDGeom`) and animation (`.DVDAnim`) caches
   store a combined hash of every file Assimp opened during the import
-  (`RecordingIOSystem` in `DVDConverter.cpp`: the model, an OBJ's `.mtl`, a
-  glTF's buffers). The geometry header lists those files relative to the model
-  directory, and `ImportData::hashSourceFiles` hashes exactly that list on load.
-  A different hash, or a file that cannot be read, is a cache miss. Geometry
+  (`RecordingIOSystem` in `DVDConverter.cpp` serves a frozen byte snapshot and
+  hashes those bytes: the model, an OBJ's `.mtl`, a glTF's buffers) plus
+  texture-resolution probes (`tex:` entries for paths `loadTexture` looked up,
+  including misses). The geometry header lists those files relative to the
+  model directory (texture deps are absolute paths with a `tex:` prefix), and
+  `ImportData::hashSourceFiles` hashes exactly that list on load. A different
+  hash, or an Assimp source that cannot be read, is a cache miss. Geometry
   that has animations loads from its cache only when the animation cache exists
   with the same hash; that validated buffer is handed to the animator, so the
   file is read once. Otherwise the model is imported again, geometry included.
-- Vegetation placement caches store the hash of the terrain heightfield and the
-  grass and tree density maps.
+- Vegetation placement caches store the hash of the loaded heightfield snapshot
+  (`Terrain::_heightfieldContentHash`) and the loaded grass and tree density-map
+  texels, not a later disk rehash.
 - Content explorer previews cook through the same cache, so browsing a large
   folder adds an entry per image to `Cache/TextureData_v<N>`.
 - `debug.cache.geometry` and `debug.cache.vegetation` off: the model or the
@@ -183,7 +195,8 @@ hidden `[perf]` test "Mip generation time for one 2048 x 2048 alpha-tested
 layer" for a measurement.
 
 Authored `.dds` files bypass the cache until profiles land (plan PR-2). `ImageData::loadDDS` reads them with
-`basist::dds_transcoder` and brings them to the engine's lower-left origin:
+`basist::dds_transcoder` and, when `ImportOptions::_applyImageOrigin` is true, brings them to the engine's
+lower-left origin (`FlipRows`); `_applyImageOrigin = false` keeps the authored row order:
 
 - BC1 to BC5 files keep their stored blocks and levels. Block rows are
   reordered and the rows inside each block are flipped, which is lossless when

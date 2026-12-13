@@ -127,7 +127,7 @@ enum class BlockFormat : U8;
 
 /// The DDS cache file for a source image: "<source name>.<encoding key>.dds". The key covers the cook settings, the profile version
 /// and the source's content hash (SourceIndex::ContentHash). See docs/architecture/asset-pipeline.md.
-[[nodiscard]] string DDSCacheFileName( std::string_view sourceName, const ImportOptions& options, bool srgb, bool sourceHasAlpha, U64 sourceHash );
+[[nodiscard]] string DDSCacheFileName( std::string_view sourceName, const ImportOptions& options, bool srgb, bool sourceHasAlpha, U64 sourceHash, U16 refWidth = 0u, U16 refHeight = 0u );
 /// The cache file of an uncompressed cook (16-bit, HDR and requested non-byte formats): "<source name>.<encoding key>.dvdtex".
 /// The key includes `_alphaChannelTransparency` because grey-plus-alpha resize filtering depends on it.
 [[nodiscard]] string UncompressedCacheFileName( std::string_view sourceName, bool srgb, bool flipRows, bool alphaChannelTransparency, GFXDataFormat requestedFormat, U16 refWidth, U16 refHeight, U64 sourceHash );
@@ -224,7 +224,7 @@ struct ImageData final : NonCopyable
     /// flipped with a level that ends in a partial block row; those decode to RGBA8, and a resize keeps only the first level.
     /// BC7 files that must be flipped are re-encoded. See docs/architecture/asset-pipeline.md.
     /// alphaIsOpacity selects alpha-weighted resizing; data in alpha is resized as an independent channel.
-    [[nodiscard]] bool loadDDS(bool srgb, bool alphaIsOpacity, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
+    [[nodiscard]] bool loadDDS(bool srgb, bool alphaIsOpacity, bool flipRows, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
     /// Reads an uncompressed cook written by writeUncompressedCache
     [[nodiscard]] bool loadUncompressedCache( const ResourcePath& path, std::string_view name );
     [[nodiscard]] bool writeUncompressedCache( const ResourcePath& filePath, size_t layerIndex ) const;

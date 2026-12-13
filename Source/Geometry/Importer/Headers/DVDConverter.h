@@ -125,7 +125,8 @@ namespace DVDConverter {
                                  U16 materialIndex,
                                  const Str<128>& materialName,
                                  GeometryFormat format,
-                                 bool convertHeightToBumpMap);
+                                 bool convertHeightToBumpMap,
+                                 Import::ImportData* sourceDependencies = nullptr);
 
         void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target);
     }; //namespace Detail

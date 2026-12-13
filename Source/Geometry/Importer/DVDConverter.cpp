@@ -10,10 +10,13 @@
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Utility/Headers/Localization.h"
+#include "Utility/Headers/SourceIndex.h"
 
 #include <assimp/DefaultIOSystem.h>
 #include <assimp/DefaultLogger.hpp>
 #include <assimp/Importer.hpp>
+#include <assimp/IOStream.hpp>
+#include <assimp/IOSystem.hpp>
 #include <assimp/Logger.hpp>
 #include <assimp/LogStream.hpp>
 #include <assimp/GltfMaterial.h>
@@ -258,6 +261,74 @@ detail::BoneBindingStatus detail::RegisterBoneBinding( Bone& bone, const mat4<F3
                                                                  : BoneBindingStatus::CONFLICT;
 }
 
+/// Serves Assimp a frozen byte snapshot so the recorded content hash matches the imported geometry
+class SnapshotIOStream final : public Assimp::IOStream
+{
+public:
+    explicit SnapshotIOStream( vector<U8> bytes )
+        : _bytes( MOV( bytes ) )
+    {
+    }
+
+    size_t Read( void* pvBuffer, size_t pSize, size_t pCount ) override
+    {
+        if ( pSize == 0u || pCount == 0u )
+        {
+            return 0u;
+        }
+        const size_t want = pSize * pCount;
+        const size_t have = _bytes.size() - _pos;
+        const size_t n = std::min( want, have );
+        if ( n > 0u )
+        {
+            std::memcpy( pvBuffer, _bytes.data() + _pos, n );
+            _pos += n;
+        }
+        return n / pSize;
+    }
+
+    size_t Write( const void*, size_t, size_t ) override
+    {
+        return 0u;
+    }
+
+    aiReturn Seek( size_t pOffset, aiOrigin pOrigin ) override
+    {
+        size_t next = _pos;
+        switch ( pOrigin )
+        {
+            case aiOrigin_SET: next = pOffset; break;
+            case aiOrigin_CUR: next = _pos + pOffset; break;
+            case aiOrigin_END: next = _bytes.size() + pOffset; break;
+            default: return aiReturn_FAILURE;
+        }
+        if ( next > _bytes.size() )
+        {
+            return aiReturn_FAILURE;
+        }
+        _pos = next;
+        return aiReturn_SUCCESS;
+    }
+
+    size_t Tell() const override
+    {
+        return _pos;
+    }
+
+    size_t FileSize() const override
+    {
+        return _bytes.size();
+    }
+
+    void Flush() override
+    {
+    }
+
+private:
+    vector<U8> _bytes;
+    size_t _pos{ 0u };
+};
+
 class RecordingIOSystem final : public Assimp::IOSystem
 {
 public:
@@ -278,36 +349,89 @@ public:
 
     void Close( Assimp::IOStream* stream ) override
     {
+        if ( stream == nullptr )
+        {
+            return;
+        }
+        if ( dynamic_cast<SnapshotIOStream*>( stream ) != nullptr )
+        {
+            delete stream;
+            return;
+        }
         _system.Close( stream );
     }
 
     Assimp::IOStream* Open( const char* file, const char* mode = "rb" ) override
     {
-        Assimp::IOStream* stream = _system.Open( file, mode );
-        if ( stream != nullptr && mode != nullptr && mode[0] == 'r' )
+        if ( mode == nullptr || mode[0] != 'r' )
         {
-            const std::filesystem::path opened = std::filesystem::path{ file }.lexically_normal();
-            std::filesystem::path relative = opened.lexically_relative( _modelDirectory );
-            if ( relative.empty() )
-            {
-                relative = opened;
-            }
+            return _system.Open( file, mode );
+        }
 
-            const string entry{ relative.generic_string().c_str() };
-            if ( eastl::find( _files.begin(), _files.end(), entry ) == _files.end() )
+        const ResourcePath absolute{ file };
+        U64 size = 0u;
+        if ( fileSize( absolute, size ) != FileError::NONE )
+        {
+            return nullptr;
+        }
+
+        vector<U8> bytes( to_size( size ) );
+        if ( size > 0u )
+        {
+            size_t sizeRead = bytes.size();
+            std::filesystem::path parent = absolute.fileSystemPath().parent_path();
+            if ( parent.empty() )
             {
-                _files.push_back( entry );
+                parent = ".";
+            }
+            const ResourcePath directory{ parent.generic_string() };
+            const string name{ absolute.fileSystemPath().filename().string().c_str() };
+            if ( readFile( directory, name, FileType::BINARY, reinterpret_cast<Byte*>( bytes.data() ), sizeRead ) != FileError::NONE ||
+                 sizeRead != bytes.size() )
+            {
+                return nullptr;
             }
         }
-        return stream;
+
+        const std::filesystem::path opened = std::filesystem::path{ file }.lexically_normal();
+        std::filesystem::path relative = opened.lexically_relative( _modelDirectory );
+        if ( relative.empty() )
+        {
+            relative = opened;
+        }
+
+        const string entry{ relative.generic_string().c_str() };
+        if ( eastl::find( _files.begin(), _files.end(), entry ) == _files.end() )
+        {
+            _files.push_back( entry );
+            _hashes.push_back( SourceIndex::HashBytes( bytes.data(), bytes.size() ) );
+        }
+
+        return new SnapshotIOStream( MOV( bytes ) );
     }
 
     [[nodiscard]] vector<string>& files() noexcept { return _files; }
+    [[nodiscard]] const vector<U64>& hashes() const noexcept { return _hashes; }
+
+    [[nodiscard]] U64 combinedHash() const noexcept
+    {
+        U64 combined = 0u;
+        for ( const U64 fileHash : _hashes )
+        {
+            if ( fileHash == 0u )
+            {
+                return 0u;
+            }
+            combined = combined == 0u ? fileHash : (combined ^ fileHash) * prime_64_const;
+        }
+        return combined;
+    }
 
 private:
     Assimp::DefaultIOSystem _system;
     std::filesystem::path _modelDirectory;
     vector<string> _files;
+    vector<U64> _hashes;
 };
 
 U32 PopulateNodeData(aiNode* node, MeshNodeData& target, const aiMatrix4x4& axisCorrectionBasis)
@@ -377,6 +501,7 @@ bool Load(PlatformContext& context, Import::ImportData& target)
     const string modelPath = (filePath / fileName).string();
     const aiScene* aiScenePointer = importer.ReadFile( modelPath.c_str(), to_U32(ppSteps) );
     target._sourceFiles = MOV( recorder->files() );
+    target._sourceHash = recorder->combinedHash();
 
     if (!aiScenePointer)
     {
@@ -531,7 +656,8 @@ bool Load(PlatformContext& context, Import::ImportData& target)
                                     to_U16(currentMesh->mMaterialIndex),
                                     Str<128>(subMeshTemp.name().c_str()) + "_material",
                                     format,
-                                    true);
+                                    true,
+                                    &target);
     }
 
     detail::BuildGeometryBuffers(context, target);
@@ -845,7 +971,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                          const U16 materialIndex,
                          const Str<128>& materialName,
                          const GeometryFormat format,
-                         bool convertHeightToBumpMap)
+                         bool convertHeightToBumpMap,
+                         Import::ImportData* sourceDependencies)
 {
 
     const aiMaterial* mat = source->mMaterials[materialIndex];
@@ -1018,13 +1145,14 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                                  _aiTextureMapMode_Force32Bit,
                                  _aiTextureMapMode_Force32Bit };
 
-    const auto loadTexture = [&material, &modelDirectoryName](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
+    const auto loadTexture = [&material, &modelDirectoryName, sourceDependencies](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
     {
         DIVIDE_ASSERT(name.length > 0);
         constexpr const char* g_backupImageExtensions[] =
         {
             "png", "jpg", "jpeg", "tga", "dds"
         };
+        constexpr const char* g_textureDependencyPrefix = "tex:";
 
         ResourcePath filePath = Paths::g_texturesLocation;
         string fileName(name.C_Str());
@@ -1041,6 +1169,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                 c += 'a' - 'A';
             }
         }
+        const string primaryName = fileName;
         const auto originalExtension = getExtension(fileName);
 
         bool found = fileExists(filePath / fileName);
@@ -1062,7 +1191,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         if (!found)
         {
             filePath = Paths::g_texturesLocation / modelDirectoryName;
-            fileName = stripExtension(fileName).append(originalExtension);
+            fileName = stripExtension(primaryName).append(originalExtension);
 
             found = fileExists(filePath / fileName);
             if (!found)
@@ -1078,6 +1207,26 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                         break;
                     }
                 }
+            }
+        }
+
+        // Record the resolved path, or the primary candidate when missing, so a later texture create invalidates the cache
+        if ( sourceDependencies != nullptr )
+        {
+            const ResourcePath dependencyPath = found ? filePath / fileName
+                                                      : Paths::g_texturesLocation / primaryName;
+            const string entry = string{ g_textureDependencyPrefix } + dependencyPath.string();
+            if ( eastl::find( sourceDependencies->_sourceFiles.begin(), sourceDependencies->_sourceFiles.end(), entry ) == sourceDependencies->_sourceFiles.end() )
+            {
+                sourceDependencies->_sourceFiles.push_back( entry );
+                U64 textureHash = 0u;
+                if ( found )
+                {
+                    (void)SourceIndex::ContentHash( dependencyPath, textureHash );
+                }
+                sourceDependencies->_sourceHash = sourceDependencies->_sourceHash == 0u
+                    ? (_ID( entry.c_str() ) ^ textureHash)
+                    : (sourceDependencies->_sourceHash ^ _ID( entry.c_str() ) ^ textureHash) * prime_64_const;
             }
         }
 

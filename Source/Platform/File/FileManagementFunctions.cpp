@@ -386,6 +386,19 @@ FileError getAbsolutePath(const ResourcePath& path, ResourcePath& absoluteOut)
     return FileError::NONE;
 }
 
+FileError getCanonicalPath(const ResourcePath& path, ResourcePath& canonicalOut)
+{
+    std::error_code ec;
+    std::filesystem::path canonicalPath = std::filesystem::weakly_canonical(path.fileSystemPath(), ec);
+    if (ec)
+    {
+        return FileError::FILE_READ_ERROR;
+    }
+
+    canonicalOut = ResourcePath{ MOV(canonicalPath) };
+    return FileError::NONE;
+}
+
 bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs)
 {
     std::error_code ec;

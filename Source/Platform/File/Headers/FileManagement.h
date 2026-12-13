@@ -209,6 +209,8 @@ struct DirectoryEntry
 
 /// The path made absolute against the working directory, without resolving symlinks. Windows also collapses "." and ".." segments; other platforms keep them
 [[nodiscard]] FileError getAbsolutePath(const ResourcePath& path, ResourcePath& absoluteOut);
+/// Absolute path with existing symlinks resolved (`weakly_canonical`). Existing path prefixes are resolved; missing trailing components are kept.
+[[nodiscard]] FileError getCanonicalPath(const ResourcePath& path, ResourcePath& canonicalOut);
 /// True if both paths name the same existing file or directory
 [[nodiscard]] bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs);
 

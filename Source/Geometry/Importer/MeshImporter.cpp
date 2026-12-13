@@ -30,8 +30,14 @@ namespace {
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
 
+    constexpr std::string_view g_textureDependencyPrefix = "tex:";
+
     [[nodiscard]] ResourcePath SourceFilePath( const ResourcePath& modelPath, const string& relativeFile )
     {
+        if ( relativeFile.starts_with( g_textureDependencyPrefix ) )
+        {
+            return ResourcePath{ relativeFile.substr( g_textureDependencyPrefix.size() ) };
+        }
         return ResourcePath{ (std::filesystem::path{ modelPath.string() } / relativeFile.c_str()).generic_string() };
     }
 
@@ -485,18 +491,30 @@ namespace Import
         }
 
         U64 combined = 0u;
+        bool haveRequiredFile = false;
         for ( const string& file : _sourceFiles )
         {
+            const bool textureDependency = file.starts_with( g_textureDependencyPrefix );
             U64 fileHash = 0u;
-            if ( !SourceIndex::ContentHash( SourceFilePath( _modelPath, file ), fileHash ) || fileHash == 0u )
+            const bool hashed = SourceIndex::ContentHash( SourceFilePath( _modelPath, file ), fileHash ) && fileHash != 0u;
+            if ( textureDependency )
+            {
+                // Missing textures still participate so creating them later invalidates the cache
+                const U64 pathID = _ID( file.c_str() );
+                const U64 mixed = pathID ^ (hashed ? fileHash : 0u);
+                combined = combined == 0u ? mixed : (combined ^ pathID ^ (hashed ? fileHash : 0u)) * prime_64_const;
+                continue;
+            }
+            if ( !hashed )
             {
                 return false;
             }
+            haveRequiredFile = true;
             combined = combined == 0u ? fileHash : (combined ^ fileHash) * prime_64_const;
         }
 
         hashOut = combined;
-        return combined != 0u;
+        return haveRequiredFile && combined != 0u;
     }
 
     bool MeshImporter::loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut )
@@ -550,7 +568,8 @@ namespace Import
 
             if (DVDConverter::Load(context, dataOut))
             {
-                if (!dataOut.hashSourceFiles( dataOut._sourceHash ))
+                // _sourceHash is the Assimp snapshot hash from Load; do not rehash the files (they may have changed)
+                if ( dataOut._sourceHash == 0u || dataOut._sourceFiles.empty() )
                 {
                     Console::errorfn( "Source files of mesh '{}' cannot be hashed. The geometry cache will not be written", dataOut.modelName() );
                     dataOut._sourceHash = 0u;

@@ -50,7 +50,19 @@ namespace
     [[nodiscard]] string IndexKey( const ResourcePath& file )
     {
         const ResourcePath working = getWorkingDirectory();
-        std::filesystem::path path = file.fileSystemPath().lexically_normal();
+        ResourcePath resolved;
+        std::filesystem::path path;
+        // Prefer the resolved file so symlink-crossing ".." paths stay distinct. When resolution fails, keep the
+        // caller's path without lexically collapsing ".." (that collapse can equate different files on Linux).
+        if ( getCanonicalPath( file, resolved ) == FileError::NONE )
+        {
+            path = resolved.fileSystemPath();
+        }
+        else
+        {
+            path = file.fileSystemPath();
+        }
+
         if ( !working.empty() && path.is_absolute() )
         {
             const std::filesystem::path relative = path.lexically_relative( working.fileSystemPath() );
@@ -197,14 +209,28 @@ namespace
 
         if ( writeFile( directory, tempName, bytes.data(), bytes.size(), FileType::BINARY ) != FileError::NONE )
         {
+            const FileError removeError = deleteFile( directory, tempName );
+            if ( removeError != FileError::NONE && removeError != FileError::FILE_NOT_FOUND )
+            {
+                // Best-effort cleanup of a partial temporary; the previous index is untouched
+            }
             return false;
         }
 
         const std::string finalName = indexPath.fileSystemPath().filename().string();
-        return moveFile( directory, tempName, directory, finalName ) == FileError::NONE;
+        if ( moveFile( directory, tempName, directory, finalName ) != FileError::NONE )
+        {
+            const FileError removeError = deleteFile( directory, tempName );
+            if ( removeError != FileError::NONE && removeError != FileError::FILE_NOT_FOUND )
+            {
+                // Best-effort cleanup; leave the previous index in place
+            }
+            return false;
+        }
+        return true;
     }
 
-    /// One writer at a time. Lookup lock is not held across disk I/O.
+    /// One writer at a time. Lookup lock is not held across disk I/O. Persistence is best-effort: a throw releases the slot.
     void RunFlush( const bool requireInterval )
     {
         hashMap<U64, Entry> snapshot;
@@ -233,11 +259,29 @@ namespace
             }
 
             s_flushRunning = true;
-            snapshot = s_entries;
-            flushGeneration = s_entryGeneration;
+            try
+            {
+                snapshot = s_entries;
+                flushGeneration = s_entryGeneration;
+            }
+            catch ( ... )
+            {
+                s_flushRunning = false;
+                lock.unlock();
+                s_flushCV.notify_all();
+                return;
+            }
         }
 
-        const bool wrote = WriteIndexSnapshot( snapshot );
+        bool wrote = false;
+        try
+        {
+            wrote = WriteIndexSnapshot( snapshot );
+        }
+        catch ( ... )
+        {
+            wrote = false;
+        }
 
         {
             LockGuard<Mutex> lock( s_indexLock );
@@ -310,7 +354,12 @@ bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
     if ( size > 0u )
     {
         size_t sizeRead = bytes.size();
-        const ResourcePath directory{ file.fileSystemPath().parent_path().generic_string() };
+        std::filesystem::path parent = file.fileSystemPath().parent_path();
+        if ( parent.empty() )
+        {
+            parent = ".";
+        }
+        const ResourcePath directory{ parent.generic_string() };
         const string name{ file.fileSystemPath().filename().string().c_str() };
         if ( readFile( directory, name, FileType::BINARY, reinterpret_cast<Byte*>( bytes.data() ), sizeRead ) != FileError::NONE ||
              sizeRead != bytes.size() )
