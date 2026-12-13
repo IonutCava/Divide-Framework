@@ -60,9 +60,9 @@
 ## Game development
 
 - Advance game state only in the fixed simulation step (`FIXED_UPDATE_RATE_US` in `Source/Core/Headers/LoopTimingData.h`, driven by `Source/Core/Kernel.cpp`). Rendering reads simulation state and never changes it. Keep gameplay logic runnable without a GPU or window so it can be tested headless.
-- Design gameplay input so it can be recorded and replayed. A deterministic simulation plus recorded input makes bugs reproducible from a file, and a saved replay with asserted end state is a regression test.
+- Design gameplay input so it can be recorded and replayed. A deterministic simulation plus recorded input makes bugs reproducible from a file, and a saved replay with asserted end state is a regression test. Such tests belong to the game project that owns the logic, not to the engine's unit tests; see [Build and validation](#build-and-validation).
 - Ship every new system with a way to inspect it: a debug visualization, counters the smoke harness can read, such as counts, timings, and memory, and an editor view where it fits.
-- State a frame-time and memory budget in each feature's contract, per hardware tier where scaling applies, and verify it with the smoke harness or a performance test.
+- State a frame-time and memory budget in each feature's contract, per hardware tier where scaling applies, and verify it with the smoke harness.
 - Follow the [world conventions](docs/decisions/0001-world-conventions.md) for units, up axis, handedness, and position precision. Record any new convention in `docs/decisions/` before code depends on it.
 - Keep gameplay tuning in data, such as scene XML or scripts, rather than compiled constants. Make tuning values editable in the editor and reloadable at runtime where practical.
 - Start game-specific code in the game project. Promote it to `Source/` only when a second game or scene needs it.
@@ -90,9 +90,9 @@
     - Trivial accessors and plain data structures: getters, setters, and default member values.
     - Anything that needs a real device or window, such as GPU backend calls, swapchain behaviour, cursor capture, and audio output. The smoke harness covers those.
     - Specific content, such as "scene X loads" or "asset Y imports". A smoke run on the scene covers that.
-    - Wall-clock performance. Timing assertions are flaky under load; keep budgets in performance smoke runs.
+    - Wall-clock performance. Timing assertions are flaky under load; check budgets with the smoke harness.
     - Editor workflows and debug tools: menu flows, one-off windows, and debug visualisations.
-    - Tests that mirror the implementation. A test that repeats the code's own formula or table only fails when someone edits both.
+    - Tests that mirror the implementation. A test that repeats the code's own formula or table passes whenever the two copies agree, bug included, and only forces every edit to be made twice. Coverage guards are the exception: they exist to name what an enumerable surface is missing.
   - Keep these covered: serialization round trips (XML, saves, caches) and cache version handling; file system wrappers; the task pool and threading primitives; resource handles and lifetime; scene graph and ECS structure operations; command buffer and pipeline state logic; shader reflection parsing; coverage guards for script bindings; and the deterministic simulation step.
 - Start with targeted checks and expand only when their results require it. Report which checks ran; local success does not establish success on other platforms or in CI.
 - For runtime failures, inspect `Logs/errors.log` and `Logs/console.log` before concluding the cause.
