@@ -746,7 +746,7 @@ namespace Divide
 
         Application app;
         PlatformContext context{ app };
-        TaskPool& pool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+        TaskPool& pool = context.taskPool( ImageTools::DDSCache::ConversionPool() );
         REQUIRE( pool.init( 1u ) );
         SCOPE_EXIT
         {
