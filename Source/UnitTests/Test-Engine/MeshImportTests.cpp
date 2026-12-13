@@ -16,6 +16,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 
 #include <assimp/Importer.hpp>
+#include <assimp/material.h>
 #include <assimp/scene.h>
 
 namespace Divide
@@ -337,6 +338,144 @@ namespace Divide
         CHECK( unreadable == 0u );
         data._sourceFiles.clear();
         CHECK_FALSE( data.hashSourceFiles( unreadable ) );
+    }
+
+    TEST_CASE( "Texture fallback probes record missed higher-priority paths", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-fallback-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( texturesRoot );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        Paths::g_texturesLocation = texturesRoot;
+        SCOPE_EXIT
+        {
+            Paths::g_texturesLocation = previousTextures;
+        };
+
+        REQUIRE( writeFile( texturesRoot, "albedo.png", "png-bytes", 9u, FileType::BINARY ) == FileError::NONE );
+
+        auto* material = new aiMaterial{};
+        aiString diffuseName{ "albedo.jpg" };
+        REQUIRE( material->AddProperty( &diffuseName, AI_MATKEY_TEXTURE( aiTextureType_DIFFUSE, 0 ) ) == AI_SUCCESS );
+        aiColor4D diffuse{ 1.f, 1.f, 1.f, 1.f };
+        REQUIRE( material->AddProperty( &diffuse, 1, AI_MATKEY_COLOR_DIFFUSE ) == AI_SUCCESS );
+        const aiTextureOp diffuseOp = aiTextureOp_Multiply;
+        REQUIRE( material->AddProperty( &diffuseOp, 1, AI_MATKEY_TEXOP_DIFFUSE( 0 ) ) == AI_SUCCESS );
+
+        aiScene scene{};
+        scene.mMaterials = new aiMaterial*[1]{ material };
+        scene.mNumMaterials = 1u;
+
+        Import::ImportData deps( texturesRoot, "model.obj" );
+        deps._sourceFiles = { "model.obj" };
+        deps._sourceHash = 0xA5A5A5A5A5A5A5A5ull;
+
+        Import::MaterialData imported{};
+        DVDConverter::detail::LoadSubMeshMaterial( imported,
+                                                   &scene,
+                                                   ResourcePath{ "modelDir" },
+                                                   0u,
+                                                   "fallback_mat",
+                                                   GeometryFormat::OBJ,
+                                                   false,
+                                                   &deps );
+
+        const auto hasTexSuffix = [&]( const std::string_view suffix )
+        {
+            for ( const string& entry : deps._sourceFiles )
+            {
+                if ( entry.starts_with( "tex:" ) && entry.ends_with( suffix ) )
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        INFO( "sourceFiles=" << deps._sourceFiles.size() );
+        for ( const string& entry : deps._sourceFiles )
+        {
+            UNSCOPED_INFO( entry.c_str() );
+        }
+        CHECK( hasTexSuffix( "albedo.jpg" ) );
+        CHECK( hasTexSuffix( "albedo.png" ) );
+        CHECK( deps._sourceHash != 0u );
+        CHECK( deps._sourceHash != 0xA5A5A5A5A5A5A5A5ull );
+    }
+
+    TEST_CASE( "A zero Assimp source hash survives texture dependency mixing", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-hash0-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( texturesRoot );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        Paths::g_texturesLocation = texturesRoot;
+        SCOPE_EXIT
+        {
+            Paths::g_texturesLocation = previousTextures;
+        };
+
+        REQUIRE( writeFile( texturesRoot, "albedo.png", "png-bytes", 9u, FileType::BINARY ) == FileError::NONE );
+
+        auto* material = new aiMaterial{};
+        aiString diffuseName{ "albedo.png" };
+        REQUIRE( material->AddProperty( &diffuseName, AI_MATKEY_TEXTURE( aiTextureType_DIFFUSE, 0 ) ) == AI_SUCCESS );
+        aiColor4D diffuse{ 1.f, 1.f, 1.f, 1.f };
+        REQUIRE( material->AddProperty( &diffuse, 1, AI_MATKEY_COLOR_DIFFUSE ) == AI_SUCCESS );
+        const aiTextureOp diffuseOp = aiTextureOp_Multiply;
+        REQUIRE( material->AddProperty( &diffuseOp, 1, AI_MATKEY_TEXOP_DIFFUSE( 0 ) ) == AI_SUCCESS );
+
+        aiScene scene{};
+        scene.mMaterials = new aiMaterial*[1]{ material };
+        scene.mNumMaterials = 1u;
+
+        Import::ImportData deps( texturesRoot, "model.obj" );
+        deps._sourceFiles = { "model.obj" };
+        deps._sourceHash = 0u; // Assimp open-mismatch / unreadable snapshot
+
+        Import::MaterialData imported{};
+        DVDConverter::detail::LoadSubMeshMaterial( imported,
+                                                   &scene,
+                                                   ResourcePath{ "modelDir" },
+                                                   0u,
+                                                   "hash0_mat",
+                                                   GeometryFormat::OBJ,
+                                                   false,
+                                                   &deps );
+
+        const auto hasTexSuffix = [&]( const std::string_view suffix )
+        {
+            for ( const string& entry : deps._sourceFiles )
+            {
+                if ( entry.starts_with( "tex:" ) && entry.ends_with( suffix ) )
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        INFO( "sourceFiles=" << deps._sourceFiles.size() );
+        for ( const string& entry : deps._sourceFiles )
+        {
+            UNSCOPED_INFO( entry.c_str() );
+        }
+        CHECK( hasTexSuffix( "albedo.png" ) );
+        CHECK( deps._sourceHash == 0u );
     }
 
     TEST_CASE( "A geometry cache is rejected when its sources changed or its animation cache is missing", "[mesh_import][cooked_assets]" )

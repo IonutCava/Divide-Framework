@@ -166,16 +166,18 @@ dropped; this is a known blind spot of the size and time check.
   texture-resolution probes (`tex:` entries for paths `loadTexture` looked up,
   including misses). A second Assimp open of the same path that sees different
   bytes clears that file's hash so the cook key cannot keep the first open's
-  value. Missing texture probes record the primary path and each backup
-  extension under both the global textures root and the model textures root, so
-  a later `.png` beside a missing `.jpg` invalidates the cache. The geometry
-  header lists those files relative to the model directory (texture deps are
-  absolute paths with a `tex:` prefix), and `ImportData::hashSourceFiles` hashes
-  exactly that list on load. A different hash, or an Assimp source that cannot
-  be read, is a cache miss. Geometry that has animations loads from its cache
-  only when the animation cache exists with the same hash; that validated buffer
-  is handed to the animator, so the file is read once. Otherwise the model is
-  imported again, geometry included.
+  value; texture dependency mixing never reseeds a zero Assimp hash, so the
+  geometry cache is not written after that mismatch. Texture probes record every
+  higher-priority miss before the selected fallback (and every candidate when
+  nothing resolves) under both the global textures root and the model textures
+  root, so adding a preferred `albedo.jpg` beside a cooked `albedo.png` fallback
+  invalidates the cache. The geometry header lists those files relative to the
+  model directory (texture deps are absolute paths with a `tex:` prefix), and
+  `ImportData::hashSourceFiles` hashes exactly that list on load. A different
+  hash, or an Assimp source that cannot be read, is a cache miss. Geometry that
+  has animations loads from its cache only when the animation cache exists with
+  the same hash; that validated buffer is handed to the animator, so the file is
+  read once. Otherwise the model is imported again, geometry included.
 - Vegetation placement caches store the hash of the loaded heightfield snapshot
   (`Terrain::_heightfieldContentHash`) and the loaded grass and tree density-map
   texels, not a later disk rehash.

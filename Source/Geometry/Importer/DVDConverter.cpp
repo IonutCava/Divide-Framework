@@ -1181,48 +1181,50 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             }
         }
         const string primaryName = fileName;
-        const auto originalExtension = getExtension(fileName);
+        const string stem = stripExtension( primaryName );
 
-        bool found = fileExists(filePath / fileName);
-        if (!found)
+        vector<ResourcePath> missedProbes;
+        bool found = false;
+        const auto tryProbe = [&]( const ResourcePath& candidate ) -> bool
         {
-            //Try backup extensions
-            string fileNameStem = stripExtension(fileName);
-            for (const char* ext : g_backupImageExtensions)
+            if ( fileExists( candidate ) )
             {
-                fileName = fileNameStem + "." + ext;
-
-                if (fileExists(filePath / fileName))
+                filePath = ResourcePath{ candidate.fileSystemPath().parent_path().generic_string() };
+                fileName = candidate.fileSystemPath().filename().string().c_str();
+                found = true;
+                return true;
+            }
+            missedProbes.push_back( candidate );
+            return false;
+        };
+        const auto tryRoot = [&]( const ResourcePath& root )
+        {
+            if ( tryProbe( root / primaryName ) )
+            {
+                return;
+            }
+            for ( const char* ext : g_backupImageExtensions )
+            {
+                const string candidate = stem + "." + ext;
+                if ( candidate == primaryName )
                 {
-                    found = true;
-                    break;
+                    continue;
+                }
+                if ( tryProbe( root / candidate ) )
+                {
+                    return;
                 }
             }
-        }
-        if (!found)
+        };
+
+        tryRoot( Paths::g_texturesLocation );
+        if ( !found )
         {
-            filePath = Paths::g_texturesLocation / modelDirectoryName;
-            fileName = stripExtension(primaryName).append(originalExtension);
-
-            found = fileExists(filePath / fileName);
-            if (!found)
-            {
-                //Try backup extensions
-                string fileNameStem = stripExtension(fileName);
-                for (const char* ext : g_backupImageExtensions)
-                {
-                    fileName = fileNameStem + "." + ext;
-                    if (fileExists(filePath / fileName)) 
-                    {
-                        found = true;
-                        break;
-                    }
-                }
-            }
+            tryRoot( Paths::g_texturesLocation / modelDirectoryName );
         }
 
-        // Record the resolved path, or every missing probe (primary + backup extensions under both roots),
-        // so a later create at any of those paths invalidates the cache
+        // Record missed higher-priority probes first, then the selected path (or every miss when none resolve),
+        // so creating a preferred name later invalidates the cook key
         if ( sourceDependencies != nullptr )
         {
             const auto recordTextureDependency = [&]( const ResourcePath& dependencyPath, const bool present )
@@ -1239,32 +1241,21 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                 {
                     (void)SourceIndex::ContentHash( dependencyPath, textureHash );
                 }
-                sourceDependencies->_sourceHash = sourceDependencies->_sourceHash == 0u
-                    ? (_ID( entry.c_str() ) ^ textureHash)
-                    : (sourceDependencies->_sourceHash ^ _ID( entry.c_str() ) ^ textureHash) * prime_64_const;
+                // Never seed a zero Assimp snapshot hash from texture deps (preserves open-mismatch invalidate)
+                if ( sourceDependencies->_sourceHash != 0u )
+                {
+                    sourceDependencies->_sourceHash =
+                        (sourceDependencies->_sourceHash ^ _ID( entry.c_str() ) ^ textureHash) * prime_64_const;
+                }
             };
 
+            for ( const ResourcePath& missed : missedProbes )
+            {
+                recordTextureDependency( missed, false );
+            }
             if ( found )
             {
                 recordTextureDependency( filePath / fileName, true );
-            }
-            else
-            {
-                const string stem = stripExtension( primaryName );
-                const auto recordMissingRoot = [&]( const ResourcePath& root )
-                {
-                    recordTextureDependency( root / primaryName, false );
-                    for ( const char* ext : g_backupImageExtensions )
-                    {
-                        const string candidate = stem + "." + ext;
-                        if ( candidate != primaryName )
-                        {
-                            recordTextureDependency( root / candidate, false );
-                        }
-                    }
-                };
-                recordMissingRoot( Paths::g_texturesLocation );
-                recordMissingRoot( Paths::g_texturesLocation / modelDirectoryName );
             }
         }
 
