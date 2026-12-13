@@ -425,9 +425,7 @@ holds data, a reference-size resize filters it without alpha weighting and
 keeps alpha linear in sRGB images (`STBIR_RGBA_NO_AW`). Both GPU backends generate only the levels an
 upload leaves missing and keep a supplied full chain, so alpha-tested foliage
 keeps its coverage at a distance on every load path. The
-cost is CPU filtering on the loading thread for those images only; see the
-hidden `[perf]` test "Mip generation time for one 2048 x 2048 alpha-tested
-layer" for a measurement.
+cost is CPU filtering on the loading thread for those images only.
 
 Authored `.dds` files bypass the cache until profiles land (plan PR-2). `ImageData::loadDDS` reads them with
 `basist::dds_transcoder` and brings them to the engine's lower-left origin:
@@ -631,8 +629,8 @@ largest body blend, and the shallow factor takes the smallest body factor after
 weighting each by its body's blend, so the result stays continuous across band
 edges. The curves and this per-body step (`UNDERWATER_ACCUMULATE_BODY`) live in
 `assets/shaders/glsl/common/underwaterBlend.cmn`, a macro-only header that
-`Source/UnitTests/Test-Engine/WaterTests.cpp` also includes. The tests mirror
-only the footprint test.
+`Source/UnitTests/Test-Engine/WaterTests.cpp` also includes. The tests call that
+step directly and do not mirror the shader's footprint test or body traversal.
 
 Tuning lives in data. The terrain descriptor serializes `underwaterShorelineWidth`
 (default 0.75 m), `underwaterShallowFade` (default 20 m), and `underwaterTileScale`,
