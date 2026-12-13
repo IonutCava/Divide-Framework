@@ -671,12 +671,13 @@ namespace Divide
         SECTION( "A missing or mismatched animation cache is refused by AnimationCacheMatches" )
         {
             Import::ImportData data( path, "model.obj" );
+            const string animFileName = Util::StringFormat( "{}.DVDAnim", Import::FlatGeometryCacheFileName( data ) );
             CHECK_FALSE( Import::AnimationCacheMatches( data, path ) );
 
             ByteBuffer legacyPayload;
             legacyPayload << to_U16( 1u );
             legacyPayload << cachedHash;
-            REQUIRE( legacyPayload.dumpToFile( path, "model.obj.DVDAnim" ) );
+            REQUIRE( legacyPayload.dumpToFile( path, animFileName ) );
             CHECK_FALSE( Import::AnimationCacheMatches( data, path ) );
 
             ByteBuffer matching;
@@ -684,7 +685,7 @@ namespace Divide
             matching << Import::GeometryCacheByteBufferVersion();
             matching << Str<256>{ "model.obj" };
             matching << path;
-            REQUIRE( matching.dumpToFile( path, "model.obj.DVDAnim" ) );
+            REQUIRE( matching.dumpToFile( path, animFileName ) );
             CHECK( Import::AnimationCacheMatches( data, path ) );
         }
     }
