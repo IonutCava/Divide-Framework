@@ -13,11 +13,11 @@ uniform vec4 stillRect;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDiffuse0;
 
 // Largest up or down sway of a wing tip, in image heights
-#define TIP_SWAY 0.012f
+#define TIP_SWAY 0.0168f
 // Where along a wing the sway starts and where it is complete: radians around the still region, 0 below it, PI above it
 #define TIP_SWAY_FROM 1.73f
 #define TIP_SWAY_TO 2.83f
-// The lower feathers sway and lick this much of what the upper tips do
+// The outer ends of the lower feathers sway this much of what the upper tips do, and their licks grow with it
 #define LOWER_TIPS 0.8f
 // Distance from the centre line between the wings over which the sway fades in, in image heights
 #define CENTRE_FADE 0.06f
@@ -94,9 +94,10 @@ void main()
                              max( upperTips, lowerTips ) *
                              smoothstep( 0.f, CENTRE_FADE, across );
     const float tongue = angle * 1.2f + length( q ) * 2.f + side * 5.f;
-    const float sway = splashNoise( vec2( t * 1.1f, tongue ) ) - 0.5f +
-                       0.4f * (splashNoise( vec2( t * 2.3f + 7.f, tongue * 1.7f + 3.f ) ) - 0.5f);
-    const vec2 source = uv + vec2( 0.f, 2.f * swayAmount * sway );
+    // Two noise layers of weight 1 and 0.4, each in [-0.5, 0.5]: dividing by 0.7 brings the sum to [-1, 1]
+    const float sway = (splashNoise( vec2( t * 1.1f, tongue ) ) - 0.5f +
+                        0.4f * (splashNoise( vec2( t * 2.3f + 7.f, tongue * 1.7f + 3.f ) ) - 0.5f)) / 0.7f;
+    const vec2 source = uv + vec2( 0.f, swayAmount * sway );
 
     vec3 colour = textureGrad( texDiffuse0, source, footprintX, footprintY ).rgb;
 
@@ -112,8 +113,8 @@ void main()
                              smoothstep( 0.35f, 0.85f, flicker );
     if ( lickLength > 0.f )
     {
-        // Look straight down, as far as the lick is long. The nearest pixel that is more flame than this one
-        // reaches up to here. A lick only ever adds flame, and it thins out toward its end.
+        // Look straight down, as far as the lick is long. The pixel below that is most clearly more flame than
+        // this one reaches up to here, and nearer pixels count for more. A lick only ever adds flame.
         const float base = wingMask( colour );
         float weight = 0.f;
         vec3 lick = colour;

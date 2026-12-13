@@ -309,10 +309,11 @@ namespace Startup
 
     /// Splash artwork, in the images folder. `SPLASH_STILL_RECT` describes its layout.
     constexpr char SPLASH_IMAGE_NAME[] = "divideSplash.jpg";
-    /// The part of the splash artwork that the flame effect never touches (the title): centre x, centre y, half width and
-    /// half height in image UVs, with v pointing up.
-    constexpr F32 SPLASH_STILL_RECT[4] = { 0.5f, 0.525f, 0.345f, 0.12f };
-    /// Scales the splash flame effect (flame licks and burning pulse on the image's colourful regions). 0 draws the image unchanged.
+    /// The part of the splash artwork that the flame effect never moves (the title): centre x, centre y, half width and
+    /// half height in image UVs, with v pointing up. The centre x is also the line between the two wings, so the
+    /// rectangle is wider than the title, which sits slightly right of that line.
+    constexpr F32 SPLASH_STILL_RECT[4] = { 0.5f, 0.525f, 0.36f, 0.12f };
+    /// Scales the splash flame effect (tip sway, flame licks and burning pulse). 0 draws the image unchanged.
     constexpr F32 SPLASH_FLAME_STRENGTH = 1.f;
     /// The splash animation clock wraps after this many seconds so the shader's float time stays precise.
     constexpr U32 SPLASH_ANIMATION_WRAP_S = 600u;

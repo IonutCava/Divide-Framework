@@ -290,20 +290,25 @@ scene loads) all call it, and it calls `GUISplash::render()` once per presented 
   stays precise. After ten minutes of splash, the animation phase resets.
 - **Artwork:** `Config::Startup::SPLASH_IMAGE_NAME` (`divideSplash.jpg`, 1152 x 864, no baked text) from the images
   folder. `SPLASH_STILL_RECT` describes its layout and reaches the shader as the `stillRect` uniform: the centre and
-  half size of the title, in image UVs with v pointing up. Replacing the artwork means updating both.
+  half size of a rectangle that contains the title, in image UVs with v pointing up. Its centre x is also the line
+  between the two wings; the title sits slightly right of that line, so the rectangle is wider than the title.
+  Replacing the artwork means updating both.
   The `None` and `NRI` backends draw `divideSplash.bmp` (the same artwork at 576 x 432) as their static backdrop.
-  The images folder keeps the other variants of the artwork, which nothing loads at the moment:
-  `divideSplashMobile.jpg` (427 x 320) and `divideSplashMobileCustom.jpg` (400 x 300) without text, `divideLogo.png`
-  (1224 x 864) and `divideLogoHeader.png` (113 x 80) with a transparent background, and `divideLogo.jpg`,
-  `divideLogo.bmp` (576 x 432) and `divideLogoMobile.jpg` (90 x 68) with "LOADING ..." and the website baked in.
+  The images folder keeps the other variants of the artwork. The engine loads none of them at the moment:
+  - `divideSplashMobile.jpg` (427 x 320) and `divideSplashMobileCustom.jpg` (400 x 300): no text.
+  - `divideLogo.png` (1224 x 864) and `divideLogoHeader.png` (113 x 80): transparent background.
+  - `divideLogo.jpg` (1152 x 864): "LOADING ..." and the website address baked in.
+  - `divideLogo.bmp` (576 x 432): the website address baked in.
+  - `divideLogoMobile.jpg` (90 x 68): no text. It is the Doxygen project logo (`PROJECT_LOGO` in
+    `ToolConfig/Doxyfile`).
 - **Flames:** the splash draws with its own fragment shader, `splash.glsl` (`-- Fragment`), not `fbPreview`. The
   logo's two wings (orange and yellow on the left, cyan and blue on the right) burn like fire while the title and
   the body of the wings stay where they are:
   - **Wing mask:** per pixel, the sRGB saturation (`max - min` of the channels) through a smoothstep. Neutral
     pixels (white, grey, black) are not flame. The mask comes from the image itself, so any splash artwork with
     coloured regions works without an authored mask.
-  - **Tip sway:** the last stretch of each wing drifts up and down by at most `TIP_SWAY` (0.012 image heights, under
-    4 pixels in the default window). The wings wrap around the title, so the angle around the still rectangle's
+  - **Tip sway:** the last stretch of each wing drifts up and down by at most `TIP_SWAY` (0.0168 image heights, about
+    5 pixels in the default window). The wings wrap around the title, so the angle around the still rectangle's
     centre, mirrored left to right, says how far along a wing a pixel is: 0 at the root below the title, pi above
     it. The sway starts at `TIP_SWAY_FROM` and is complete at `TIP_SWAY_TO`, so a tongue moves as if hinged where
     it leaves the wing. The lower feathers fan out sideways below the title, so there the sway grows with the
@@ -313,15 +318,16 @@ scene loads) all call it, and it calls `GUISplash::render()` once per presented 
     piece and nothing travels along it. It fades to zero toward the still rectangle and the centre line between
     the wings. Without it the tips read as a still picture with flames stuck on top.
   - **Flame licks:** flame grows upward out of the wings' edges and tips and falls back. A pixel looks straight
-    down from its (swayed) sample position over its current lick length (`LICK_TAPS` samples); the nearest sample
-    that is more flame than the pixel itself is blended over it, thinner the further away it is. A lick therefore
+    down from its (swayed) sample position over its current lick length (`LICK_TAPS` samples). Each sample is
+    weighted by how much more flame it is than the pixel itself, less the further away it is, and the sample with
+    the largest weight is blended over the pixel. A lick therefore
     only ever adds flame above an edge and never reshapes the artwork. Larger warps were tried and rejected: gated
     by the wing mask they pin the outlines and read as noise scrolling over a still picture, and as wide bends
     travelling along the wings they read as the whole logo wobbling.
-  - **Lick length:** at most `LICK_LENGTH` (0.015 image heights, under 5 pixels in the default window) near the top of the
-    image, `LOWER_TIPS` of that on the outer ends of the lower feathers and about a third of it around the root
-    at the bottom centre. It is zero inside
-    `stillRect` and reaches full length `STILL_FADE` away from it, so no lick is ever drawn over the title. The
+  - **Lick length:** at most `LICK_LENGTH` (0.015 image heights, under 5 pixels in the default window) near the top of
+    the image, a little less (0.87 of it) on the outer ends of the lower feathers and about a third of it around
+    the root at the bottom centre. It is zero inside `stillRect` and reaches full length `STILL_FADE` away from it,
+    so no lick is ever drawn over the title. The
     length follows a flicker pattern of narrow, tall value-noise cells in two layers that rise at different
     speeds. Their overlap changes all the time, so licks flare up and die in place rather than slide along an edge.
   - **Burning pulse:** each masked pixel, licks included, throbs between an ember colour and a hot flame colour in
