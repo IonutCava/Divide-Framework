@@ -212,13 +212,6 @@ class Material final : public CachedResource {
             return metalnessChannels > 2u && !hasRoughnessTexture;
         }
 
-        /// A colour metalness texture without a separate roughness texture is a packed metallic-roughness map.
-        /// The channel count alone cannot tell: the DDS cache stores a single-channel map in a colour block format.
-        [[nodiscard]] static constexpr bool UsesPackedMetallicRoughness( const U8 metalnessChannels, const bool hasRoughnessTexture ) noexcept
-        {
-            return metalnessChannels > 2u && !hasRoughnessTexture;
-        }
-
         struct Overrides {
             friend class Divide::Material;
 
