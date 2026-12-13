@@ -105,9 +105,9 @@ Before any card LoD code, a throwaway branch (never merged) measures:
 - the saving when every tree node whose box's nearest point is past 90 m draws
   only the first half, then the first quarter, of each leaf submesh's index
   range (no scaling), on Vulkan MSAA 4 with the setup above;
-- the card-group histogram (triangles per group, after the position-only weld
-  and the merge of intersecting components described below) of every submesh of
-  `tree_mango_01.fbx`, `tree_mango_02.fbx` and `birch_13m.obj`.
+- the card histogram (triangles per connected component after a position-only
+  weld) of every submesh of `tree_mango_01.fbx`, `tree_mango_02.fbx` and
+  `birch_13m.obj`.
 
 Both the gate and the budgets run at two eyes: the scene's default eye
 (`WarScene.xml`) and a second eye near the centre of a chunk, set with
@@ -119,6 +119,69 @@ The results are written into this record, and the card parameters below
 (`maxCardTriangles`, the ratios, the first distance) are fixed from them. If
 the quarter-range run saves less than 0.5 ms, card LoDs stop here and a
 follow-up decision covers far-tree impostors instead.
+
+#### Gate results (2026-12-13)
+
+Release, Vulkan, MSAA 4, RX 9070 XT, 1920x1080, PR #229 merged with master at
+`0fb1819684`; `tree_material` median of the 64-frame blocks for frames 192 to
+576, runs back to back. Leaf submeshes were recognised as alpha-tested tree
+submeshes, which also caught the birch bark.
+
+| Eye | Thinned from | Baseline | Half | Quarter |
+|---|---|---|---|---|
+| Default (785, 65, 190), 17 m from a chunk edge | 90 m | 4.26 ms | 2.97 ms (-1.29) | 2.43 ms (-1.83) |
+| Chunk centre (896, 65, 128) | 90 m | 4.57 ms | 3.11 ms (-1.46) | 2.53 ms (-2.03) |
+| Default | 165 m | 4.25 ms | 2.96 ms (-1.29) | 2.44 ms (-1.81) |
+| Default | 330 m | 4.24 ms | | 4.08 ms (-0.17) |
+
+Repeated runs agree within 0.02 ms. At the default eye no chunk's nearest
+point lies between 90 and 165 m, so both distances thin the same nodes, and
+nearly all of the cost sits in chunks whose nearest point is under 330 m.
+
+Frozen Debug captures (`-FreezeSimulation -CaptureRange 120-122`) at the
+default eye, compared with `Tools/SmokeFrameDiff.ps1` (threshold 8) against a
+baseline run:
+
+| Run | Pixels changed |
+|---|---|
+| Second baseline (noise floor) | 0.08% |
+| Half from 165 m | 0.74% |
+| Quarter from 90 m or 165 m | 1.43% |
+| Quarter from 330 m | 0.03% |
+
+Every change is in canopies past 165 m (plus birch bark). At 165 m the thinning
+is visible: distant crowns turn sparse and birch trunks show through.
+
+Card histogram, LoD 0 leaf submeshes:
+
+| Submesh | Triangles | Components | In components of at most 8 / 16 / 32 triangles |
+|---|---|---|---|
+| `birch_13m.obj` leaves | 552 | 276 two-triangle quads | 100% / 100% / 100% |
+| `tree_mango_01.fbx` leaves | 1659 | 185 | 68% / 78% / 96% |
+| `tree_mango_02.fbx` leaves | 3328 | 365 | 60% / 74% / 100% |
+
+- Mango leaves are sprigs of up to 32 triangles, so the WarScene sidecars use
+  `maxCardTriangles="32"`.
+- No two cards share a centroid within 5% of their size, so the assets have no
+  crossed quads. Merging components whose triangles intersect chains each
+  canopy into one group (leaves pass through each other), so cards are plain
+  components and nothing is merged.
+- The median card is about 0.8 m on the 9.8 m birch and 1.6 to 1.8 m on the 10
+  to 13 m mangos (`treeMesh` scales in the terrain descriptor), which reaches
+  `cardSwitchPixels` (6) at about 165 m for birch and 330 to 350 m for mango.
+
+**What the gate does not answer.** Truncating the index range drops coverage
+as well as triangles: distant canopies cover fewer pixels, and part of the
+saving, and all of the visible thinning, comes from that. Card LoDs keep the
+canopy's area by scaling the kept cards, so they save only the quad and
+triangle overhead of many small cards. Their saving lies between zero and the
+figures above, and the popping limit, read literally, moves mango's first
+distance to about 330 m, where even the truncated gate saves 0.17 ms. Before
+PR-2, a second throwaway step prototypes the card selection and area scaling of
+piece 1 in the importer, without sidecars, tests or editor work, and measures
+time and captures at 165 m and 330 m. If the saving with coverage kept is under
+0.5 ms at the distance the captures accept, card LoDs stop and the impostor
+decision follows.
 
 ### 1. Card LoDs, selected per tree node from its nearest point
 
@@ -179,7 +242,7 @@ into per asset.
 
   ```xml
   <import version="1">
-      <cardLoD materials="tree_mango_leaves_mat" ratios="0.5 0.25 0.125" maxCardTriangles="8" maxCardScale="3" structureMinIndices="0"/>
+      <cardLoD materials="tree_mango_leaves_mat" ratios="0.5 0.25 0.125" maxCardTriangles="32" maxCardScale="3" structureMinIndices="0"/>
   </import>
   ```
 
@@ -187,12 +250,12 @@ into per asset.
   `birch_13m.obj`, with values from the measurement gate.
 - **Cards are found on positions, not on welded vertices.** The importer welds
   on position, normal, tangent, texture coordinates and weights, so a separate
-  position-only pass builds the connected components of a listed submesh.
-  Components whose triangles intersect (crossed quads) are merged into one
-  card group, so they are kept or dropped together. Overlapping boxes alone do
-  not merge: neighbouring crown cards overlap, and chaining them would turn a
-  whole canopy into one group with no cards. A group with at most
-  `maxCardTriangles` triangles is a card; the rest is structure.
+  position-only pass builds the connected components of a listed submesh. A
+  component with at most `maxCardTriangles` triangles is a card; the rest is
+  structure. Components are not merged: merging by box overlap or by triangle
+  intersection chains a whole canopy into one component (see the gate
+  results), and the shipped assets have no crossed quads. An asset with
+  crossed quads thins each quad on its own.
 - **Selection is nested and deterministic.** Cards are ranked once by area
   times a factor from a hash of their quantised centroid (0.5 to 1), so thinning
   is spatially even and favours large cards. LoD `k` keeps the first
@@ -216,7 +279,7 @@ into per asset.
   every other submesh of an opted-in asset (trunks), uses
   `meshopt_simplifyWithAttributes` as today, but with `structureMinIndices`
   replacing `g_minIndexCountForAutoLoD` and the card ratios as targets.
-- **Missing cards are visible, not silent.** The importer logs card, group and
+- **Missing cards are visible, not silent.** The importer logs card and
   structure counts per opted-in submesh, and warns once when a listed submesh
   yields no cards (for example leaves welded to twigs).
 - Assets without the element import exactly as today.
@@ -358,8 +421,7 @@ follow-up decision covers far-tree impostors.
 ## Verification
 
 - **Unit tests** (Catch2, `Source/UnitTests`):
-  - card extraction: position-only components, merging of intersecting
-    components, `maxCardTriangles`; nested selection (`LoD k+1` is a subset of
+  - card extraction: position-only components and `maxCardTriangles`; nested selection (`LoD k+1` is a subset of
     `LoD k`); determinism; card area equal to LoD 0 within 1% below the cap and
     `Ak x maxCardScale^2` at it; bounds enclosing every level's vertices;
   - sidecar parsing: a sidecar with only `<cardLoD>` produces the same geometry
@@ -396,6 +458,8 @@ follow-up decision covers far-tree impostors.
 ## Delivery
 
 1. **Measurement gate:** the throwaway branch above; results recorded here.
+   Then the coverage-preserving prototype, also throwaway, with its results
+   recorded here.
 2. **PR-1 (utility):** `MaterialDebugFlag::LOD_LEVELS` with the selected LoD in
    the transform data, the wind flag moved off `VAR._LoDLevel` in `tree.glsl`,
    and the LoD and node-size counters.

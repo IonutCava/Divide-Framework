@@ -133,10 +133,9 @@ remove an isolated alpha-tested card, and skips submeshes under
   cache name and skips `NormalizeScene`, so it imports exactly as no sidecar
   does; existing sidecars keep their cache names. A hash of the card settings
   joins the geometry cache name.
-- Cards are found on a position-only weld: connected components, with
-  components whose triangles intersect (crossed quads) merged into one card
-  group; overlapping boxes alone do not merge. A group of at
-  most `maxCardTriangles` triangles is a card; the rest is structure.
+- Cards are found on a position-only weld: a connected component of at most
+  `maxCardTriangles` triangles is a card; the rest is structure. Components are
+  never merged.
 - Cards are ranked once by area times a factor from a hash of their quantised
   centroid. LoD `k` keeps the first `ceil(ratio_k x cardCount)` cards, so each
   coarser LoD is a subset of the finer one, and the result is the same on every
@@ -147,7 +146,7 @@ remove an isolated alpha-tested card, and skips submeshes under
   partitions. Submesh bounds are recomputed over every level's vertices.
 - Structure, and the other submeshes of an opted-in asset, keep the simplifier,
   with `structureMinIndices` in place of `g_minIndexCountForAutoLoD`.
-- The importer logs card, group and structure counts and the achieved coverage
+- The importer logs card and structure counts and the achieved coverage
   per opted-in submesh, and warns once when a listed submesh yields no cards.
 - Assets without `<cardLoD>` import as before.
 
