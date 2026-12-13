@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/SimpleMorph/glTF/SimpleMorph.gltf</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-17.178539" y="6.64" z="-8.310315" />
+        <orientation x="0" y="-30.921728" z="0" />
+        <scale x="1.5" y="1.5" z="1.5" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

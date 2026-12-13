@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/TransmissionThinwallTestGrid/glTF-Binary/TransmissionThinwallTestGrid.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="8.252452" y="-0.039301" z="-8.192944" />
+        <orientation x="180" y="-76.868502" z="180" />
+        <scale x="0.079283" y="0.079283" z="0.079283" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

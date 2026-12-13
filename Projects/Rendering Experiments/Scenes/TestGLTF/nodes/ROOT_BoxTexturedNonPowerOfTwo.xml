@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/BoxTexturedNonPowerOfTwo/glTF-Binary/BoxTexturedNonPowerOfTwo.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="4.264864" y="0.49033" z="-2.724915" />
+        <orientation x="-90" y="-61.032502" z="0" />
+        <scale x="1.06066" y="1.06066" z="1.06066" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

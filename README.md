@@ -164,6 +164,7 @@ Vendored library revisions, licenses, and local patches are listed in
     * IconFontCppHeaders: https://github.com/juliettef/IconFontCppHeaders
 * Asset Management:
     * Open-Asset-Importer-Library: https://github.com/assimp/assimp
+    * Draco (glTF mesh decompression in Assimp): https://github.com/google/draco
     * STB: https://github.com/nothings/stb
     * meshoptimizer: https://github.com/zeux/meshoptimizer
     * Basis Universal (block compression and DDS reading): https://github.com/BinomialLLC/basis_universal
