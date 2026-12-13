@@ -75,10 +75,8 @@ serves every one. Cold runs have two problems:
   any scene draw, such as the sky, was submitted, so most programs and
   pipelines are still missing when the scene is shown.
 
-Unreal (PSO precaching and bundled PSO caches), Unity (PSO tracing and
-`GraphicsStateCollection`) and Godot (pipeline compilations) all converge on
-the same shape: record what a scene needs, replay it during loading, and keep
-the first on-screen frames free of compilation.
+The fix has a well-known shape: record what a scene needs, replay it during
+loading, and keep the first on-screen frames free of compilation.
 
 ## Decision
 

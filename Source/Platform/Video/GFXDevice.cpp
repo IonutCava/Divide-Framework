@@ -813,7 +813,7 @@ namespace Divide
             normalAttachment._slot = RTColourAttachmentSlot::SLOT_0;
             normalAttachment._texDescriptor._mipMappingState = MipMappingState::OFF ;
             AddImageUsageFlag( normalAttachment._texDescriptor, ImageUsage::SHADER_READ );
-            normalAttachment._sampler = defaultSamplerMips;
+            normalAttachment._sampler = defaultSampler;
             screenDesc._msaaSamples = 0u;
             screenDesc._name = "Normals Resolved";
             screenDesc._attachments = { normalAttachment };
@@ -2168,6 +2168,18 @@ namespace Divide
         _queuedShadowSampleChange[to_base( type )] = sampleCount;
     }
 
+    RTAttachment* GFXDevice::displayNormalsAttachment() const
+    {
+        const RenderTarget* screenTarget = _rtPool->getRenderTarget( RenderTargetNames::SCREEN );
+        const bool useResolvedNormals = screenTarget->getSampleCount() > 0u;
+        const RenderTarget* normalsSource = useResolvedNormals
+            ? _rtPool->getRenderTarget( RenderTargetNames::NORMALS_RESOLVED )
+            : screenTarget;
+        return normalsSource->getAttachment(
+            RTAttachmentType::COLOUR,
+            useResolvedNormals ? RTColourAttachmentSlot::SLOT_0 : ScreenTargets::NORMALS );
+    }
+
     void GFXDevice::setScreenMSAASampleCountInternal( U8 sampleCount )
     {
         CLAMP( sampleCount, U8_ZERO, DisplayManager::MaxMSAASamples() );
@@ -3206,10 +3218,17 @@ namespace Divide
     {
         if ( _debugViews.beginDefaultViewInitialization() )
         {
+            const auto attachmentSource = []( const RTAttachment* attachment ) -> DebugView::AttachmentSource
+            {
+                return [attachment]()
+                {
+                    return attachment;
+                };
+            };
+
             DebugView_ptr HiZ = std::make_shared<DebugView>();
             HiZ->_shader = _renderTargetDraw;
-            HiZ->_texture = renderTargetPool().getRenderTarget( RenderTargetNames::UTILS.HI_Z )->getAttachment( RTAttachmentType::COLOUR )->texture();
-            HiZ->_sampler = renderTargetPool().getRenderTarget( RenderTargetNames::UTILS.HI_Z )->getAttachment( RTAttachmentType::COLOUR )->_descriptor._sampler;
+            HiZ->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::UTILS.HI_Z )->getAttachment( RTAttachmentType::COLOUR ) );
             HiZ->_name = "Hierarchical-Z";
             HiZ->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.f );
             HiZ->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
@@ -3220,16 +3239,17 @@ namespace Divide
 
             DebugView_ptr DepthPreview = std::make_shared<DebugView>();
             DepthPreview->_shader = _previewDepthMapShader;
-            DepthPreview->_texture = renderTargetPool().getRenderTarget( RenderTargetNames::SCREEN )->getAttachment( RTAttachmentType::DEPTH )->texture();
-            DepthPreview->_sampler = renderTargetPool().getRenderTarget( RenderTargetNames::SCREEN )->getAttachment( RTAttachmentType::DEPTH )->_descriptor._sampler;
+            DepthPreview->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::SCREEN )->getAttachment( RTAttachmentType::DEPTH ) );
             DepthPreview->_name = "Depth Buffer";
             DepthPreview->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
             DepthPreview->_shaderData.set( _ID( "_zPlanes" ), PushConstantType::VEC2, float2( Camera::s_minNearZ, _context.config().runtime.cameraViewDistance ) );
 
             DebugView_ptr NormalPreview = std::make_shared<DebugView>();
             NormalPreview->_shader = _renderTargetDraw;
-            NormalPreview->_texture = renderTargetPool().getRenderTarget( RenderTargetNames::NORMALS_RESOLVED )->getAttachment( RTAttachmentType::COLOUR )->texture();
-            NormalPreview->_sampler = renderTargetPool().getRenderTarget( RenderTargetNames::NORMALS_RESOLVED )->getAttachment( RTAttachmentType::COLOUR )->_descriptor._sampler;
+            NormalPreview->_attachmentSource = [this]()
+            {
+                return displayNormalsAttachment();
+            };
             NormalPreview->_name = "Normals";
             NormalPreview->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
             NormalPreview->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 1u );
@@ -3241,8 +3261,7 @@ namespace Divide
 
             DebugView_ptr VelocityPreview = std::make_shared<DebugView>();
             VelocityPreview->_shader = _renderTargetDraw;
-            VelocityPreview->_texture = renderTargetPool().getRenderTarget( RenderTargetNames::SCREEN )->getAttachment( RTAttachmentType::COLOUR, ScreenTargets::VELOCITY )->texture();
-            VelocityPreview->_sampler = renderTargetPool().getRenderTarget( RenderTargetNames::SCREEN )->getAttachment( RTAttachmentType::COLOUR, ScreenTargets::VELOCITY )->_descriptor._sampler;
+            VelocityPreview->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::SCREEN )->getAttachment( RTAttachmentType::COLOUR, ScreenTargets::VELOCITY ) );
             VelocityPreview->_name = "Velocity Map";
             VelocityPreview->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
             VelocityPreview->_shaderData.set( _ID( "scaleAndBias" ), PushConstantType::UINT, 1u );
@@ -3255,8 +3274,7 @@ namespace Divide
 
             DebugView_ptr SSAOPreview = std::make_shared<DebugView>();
             SSAOPreview->_shader = _renderTargetDraw;
-            SSAOPreview->_texture = renderTargetPool().getRenderTarget( RenderTargetNames::SSAO_RESULT )->getAttachment( RTAttachmentType::COLOUR )->texture();
-            SSAOPreview->_sampler = renderTargetPool().getRenderTarget( RenderTargetNames::SSAO_RESULT )->getAttachment( RTAttachmentType::COLOUR )->_descriptor._sampler;
+            SSAOPreview->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::SSAO_RESULT )->getAttachment( RTAttachmentType::COLOUR ) );
             SSAOPreview->_name = "SSAO Map";
             SSAOPreview->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
             SSAOPreview->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
@@ -3267,8 +3285,7 @@ namespace Divide
             
             DebugView_ptr BloomPreview = std::make_shared<DebugView>();
             BloomPreview->_shader = _renderTargetDraw;
-            BloomPreview->_texture = renderTargetPool().getRenderTarget(RenderTargetNames::BLOOM_RESULT)->getAttachment(RTAttachmentType::COLOUR)->texture();
-            BloomPreview->_sampler = renderTargetPool().getRenderTarget(RenderTargetNames::BLOOM_RESULT)->getAttachment(RTAttachmentType::COLOUR)->_descriptor._sampler;
+            BloomPreview->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::BLOOM_RESULT )->getAttachment( RTAttachmentType::COLOUR ) );
             BloomPreview->_name = "BLOOM Map";
             BloomPreview->_shaderData.set(_ID("lodLevel"), PushConstantType::FLOAT, 0.0f);
             BloomPreview->_shaderData.set(_ID("channelsArePacked"), PushConstantType::UINT, 0u);
@@ -3279,8 +3296,7 @@ namespace Divide
 
             DebugView_ptr AlphaAccumulationHigh = std::make_shared<DebugView>();
             AlphaAccumulationHigh->_shader = _renderTargetDraw;
-            AlphaAccumulationHigh->_texture = renderTargetPool().getRenderTarget( RenderTargetNames::OIT )->getAttachment( RTAttachmentType::COLOUR, ScreenTargets::ALBEDO )->texture();
-            AlphaAccumulationHigh->_sampler = renderTargetPool().getRenderTarget( RenderTargetNames::OIT )->getAttachment( RTAttachmentType::COLOUR, ScreenTargets::ALBEDO )->_descriptor._sampler;
+            AlphaAccumulationHigh->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::OIT )->getAttachment( RTAttachmentType::COLOUR, ScreenTargets::ALBEDO ) );
             AlphaAccumulationHigh->_name = "Alpha Accumulation High";
             AlphaAccumulationHigh->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
             AlphaAccumulationHigh->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
@@ -3291,8 +3307,7 @@ namespace Divide
 
             DebugView_ptr AlphaRevealageHigh = std::make_shared<DebugView>();
             AlphaRevealageHigh->_shader = _renderTargetDraw;
-            AlphaRevealageHigh->_texture = renderTargetPool().getRenderTarget( RenderTargetNames::OIT )->getAttachment( RTAttachmentType::COLOUR, ScreenTargets::NORMALS )->texture();
-            AlphaRevealageHigh->_sampler = renderTargetPool().getRenderTarget( RenderTargetNames::OIT )->getAttachment( RTAttachmentType::COLOUR, ScreenTargets::NORMALS )->_descriptor._sampler;
+            AlphaRevealageHigh->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::OIT )->getAttachment( RTAttachmentType::COLOUR, ScreenTargets::NORMALS ) );
             AlphaRevealageHigh->_name = "Alpha Revealage High";
             AlphaRevealageHigh->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
             AlphaRevealageHigh->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
@@ -3404,6 +3419,19 @@ namespace Divide
             }
 
             const DebugView_ptr& view = views[i];
+
+            if ( view->_attachmentSource )
+            {
+                const RTAttachment* attachment = view->_attachmentSource();
+                view->_texture = attachment->texture();
+                view->_sampler = attachment->_descriptor._sampler;
+            }
+
+            // The preview shader reads a sampler2D; multisampled attachments that skip auto-resolve (OIT under MSAA) cannot be shown.
+            if ( Get( view->_texture )->descriptor()._msaaSamples > 0u )
+            {
+                continue;
+            }
 
             if ( view->_cycleMips )
             {
