@@ -168,24 +168,61 @@ Card histogram, LoD 0 leaf submeshes:
   components and nothing is merged.
 - The median card is about 0.8 m on the 9.8 m birch and 1.6 to 1.8 m on the 10
   to 13 m mangos (`treeMesh` scales in the terrain descriptor), which reaches
-  `cardSwitchPixels` (6) at about 165 m for birch and 330 to 350 m for mango.
+  6 pixels at the authored field of view at about 165 m for birch and 330 to
+  350 m for mango.
 
-**What the gate does not answer.** Truncating the index range drops coverage
-as well as triangles: distant canopies cover fewer pixels, and part of the
-saving, and all of the visible thinning, comes from that. Card LoDs keep the
-canopy's area by scaling the kept cards, so they save only the quad and
-triangle overhead of many small cards. Their saving lies between zero and the
-figures above, and the popping limit, read literally, moves mango's first
-distance to about 330 m, where even the truncated gate saves 0.17 ms. Before
-PR-2, a second throwaway step prototypes the card selection and area scaling of
-piece 1 in the importer, without sidecars, tests or editor work, and measures
-time and captures at 165 m and 330 m. If the saving with coverage kept is under
-0.5 ms at the distance the captures accept, card LoDs stop and the impostor
-decision follows.
+Truncating the index range drops coverage as well as triangles, so these
+figures do not show what card LoDs, which keep the canopy's area, would save.
 
-### 1. Card LoDs, selected per tree node from its nearest point
+#### Card LoD prototype results (2026-12-13)
 
-**Selection.**
+A second throwaway step built the card LoDs of piece 1 in the importer (plain
+position-weld components of at most 32 triangles, ratios 0.5, 0.25 and 0.125,
+area-preserving scale capped at 3, appended vertices, bounds over every level)
+for the three leaf submeshes, with no sidecars, tests or editor work. The
+import log reported 100% card coverage on every level; the scale reached 1.24,
+1.66 and 2.24 on birch and at most 1.76 on mango, and LoD 3 kept 13 to 22% of
+the leaf triangles. The three tree caches grew by 343 KB in total. Same setup
+as the gate:
+
+| Eye | Selection | `tree_material` | Change |
+|---|---|---|---|
+| Default | baseline (today's meshes, box centre) | 4.25 to 4.26 ms | |
+| Default | card LoDs, nearest point, from 165, 250, 330 m | 3.79 to 3.85 ms | -0.41 to -0.47 |
+| Default | card LoDs, nearest point, from 330, 400, 450 m | 4.66 ms | +0.40 |
+| Default | card LoDs, box centre, scene `lodThresholds` | 2.15 ms | **-2.11** |
+| Chunk centre | baseline | 4.56 ms | |
+| Chunk centre | card LoDs, nearest point, from 165 m | 4.68 ms | +0.12 |
+| Chunk centre | card LoDs, nearest point, from 330 m | 4.91 ms | +0.35 |
+
+Frozen Debug captures at the default eye, against a baseline (noise floor
+0.08%):
+
+- Box-centre selection changes 14.4% of pixels. Far canopies keep their
+  density, with rounder crowns that merge a little; trees near the viewer in
+  chunks whose centre is far also drop to LoD 3 and turn visibly clumpy.
+- Nearest-point selection from 165 m changes 3.9%. Far canopies look almost
+  unchanged, and most of the difference is near trees moving from today's
+  simplifier level back to LoD 0.
+
+Conclusions:
+
+- Area-preserving cards remove most of the cost without thinning the canopy:
+  quad and triangle overhead, not covered area, dominates the scope.
+- Selection per tree node cannot deliver it. Nearest-point selection keeps
+  whole 256 m chunks at LoD 0 and gives back today's simplifier saving near the
+  viewer; box-centre selection makes near trees coarse. Only per-tree selection
+  keeps near trees fine while far trees go coarse, so piece 2 is required, and
+  the WarScene sidecars ship with it.
+- The static captures show no visible thinning from 165 m, so the first
+  distance comes from the camera-track popping test, not from the card pixel
+  size alone (see Popping limit).
+
+### 1. Card LoDs
+
+**Selection.** The prototype shows that this selection alone does not lower the
+cost (see the results above). It stays the rule for submeshes without card
+levels, such as trunks, which keep one node per (chunk, species) under piece 2.
 
 - **Tree nodes measure from the nearest point.** Vegetation sets
   `useBoundsCenterForLoD(false)` on every tree node, as it already does on the
@@ -284,12 +321,12 @@ into per asset.
   yields no cards (for example leaves welded to twigs).
 - Assets without the element import exactly as today.
 
-### 2. Per-tree LoD bands (conditional)
+### 2. Per-tree LoD bands
 
-Selection per node still makes every tree of a node use the level of its
-nearest point, so the chunk containing the viewer and its neighbours stay at
-LoD 0 out to their far edges. Piece 2 selects per tree. It ships only if the
-piece 1 measurements and captures show it is worth its cost (see Delivery).
+Selection per node makes every tree of a node use the level of its nearest
+point, so the chunk containing the viewer and its neighbours stay at LoD 0 out
+to their far edges, and the prototype measured no gain from card LoDs that way.
+Piece 2 selects per tree and carries the saving.
 
 - **The viewer decides per tree.** The cull shader assigns band `b`, the number
   of scaled `treeLoDDistances` not greater than the tree's horizontal distance
@@ -358,19 +395,22 @@ piece 1 measurements and captures show it is worth its cost (see Delivery).
 
 ### Popping limit (both pieces)
 
-Each `treeLoDDistances` value is no closer than the distance at which the median
-card of the level it starts is `cardSwitchPixels` tall (a vegetation value,
-default 6) at the authored field of view and 1080 lines. Along a camera track
-across the LoD distances, the masked per-frame image difference
-(`Tools/SmokeFrameDiff.ps1`) at a frame where trees change level stays within
-twice the median difference of the surrounding frames. With piece 1 a whole
-node changes level at once, so the limit gates PR-2 as well as PR-3.
+Along a camera track across the LoD distances, the masked per-frame image
+difference (`Tools/SmokeFrameDiff.ps1`) at a frame where trees change level
+stays within twice the median difference of the surrounding frames. The
+distance at which the median card of a level is 6 pixels tall at the authored
+field of view and 1080 lines (about 165 m for birch and 330 m for mango) is the
+starting value for the search, not a floor: the static captures already
+accept 165 m for both.
 
 ### Rejected alternatives
 
-- **Per-tree selection first.** With the existing meshes it only adds near
-  LoD 0 draws, so it raises the cost; it is justified only after coarser
-  levels exist.
+- **Card LoDs selected per tree node.** Measured: nearest-point selection
+  saves at most 0.47 ms and costs up to 0.40 ms more at other distances or
+  eyes; box-centre selection saves 2.11 ms but makes trees next to the viewer
+  coarse.
+- **Per-tree selection without card LoDs.** With the existing meshes it only
+  adds near LoD 0 draws, so it raises the cost.
 - **Several commands on one node, each with its own count and instance
   offset.** `glResources.cpp` forbids multi-draw with instancing,
   `retrieveDrawCommands` applies one LoD range to every command of a package,
@@ -395,28 +435,24 @@ node changes level at once, so the limit gates PR-2 as well as PR-3.
 Reference: WarScene, Release, RX 9070 XT, 1920x1080, the measurement setup
 above, at both gate eyes, against master after PR #229.
 
-**Piece 1 (card LoDs):**
+**Piece 1 (card LoDs in the importer):** no runtime change on its own, since
+WarScene's sidecars ship with piece 2. Card LoD vertices and indices stay under
+1 MB of VRAM for WarScene's trees (the prototype added 343 KB of cache).
+
+**Pieces 1 and 2 together (per-tree bands with WarScene's sidecars):**
 
 | Item | Budget |
 |---|---|
-| `tree_material`, Vulkan MSAA 4 | **at least 1.0 ms lower**, target 2.5 ms |
+| `tree_material`, Vulkan MSAA 4 | **at least 1.0 ms lower** at both eyes, target 2.5 ms (the box-centre prototype reached 2.15 ms) |
 | `tree_material`, OpenGL MSAA 4 and Vulkan MSAA 0 | lower than master; report the figures |
 | Shadow, reflection and refraction scopes with tree draws | not higher than master |
-| CPU frame time | unchanged within noise (no new nodes) |
-| VRAM | card LoD vertices and indices under 1 MB for WarScene's trees |
-
-**Piece 2 (per-tree bands), on top of piece 1:**
-
-| Item | Budget |
-|---|---|
-| `tree_material`, Vulkan MSAA 4 | at least 0.3 ms lower than after piece 1, or the band-edge seams that piece 1 captures show are removed |
 | Tree cull and occlusion compute (`Cull Vegetation`, `Occlude Vegetation` scopes) | at most +0.05 ms GPU across all stages |
 | CPU frame time (whole frame, all stages) | at most +0.2 ms |
 | CPU memory for band nodes | at most 8 MB, from the per-node size measured in PR-1; report the node count |
 | VRAM | instance region unchanged; bucket headers 64 chunks x 4 species x 5 buckets x 8 B = 10 KB, counts 5 KB |
 
-If piece 1 saves less than 0.5 ms on Vulkan MSAA 4, piece 2 does not start and a
-follow-up decision covers far-tree impostors.
+If the two pieces together save less than 0.5 ms on Vulkan MSAA 4, a follow-up
+decision covers far-tree impostors.
 
 ## Verification
 
@@ -457,27 +493,29 @@ follow-up decision covers far-tree impostors.
 
 ## Delivery
 
-1. **Measurement gate:** the throwaway branch above; results recorded here.
-   Then the coverage-preserving prototype, also throwaway, with its results
-   recorded here.
+1. **Measurement gate and card LoD prototype:** throwaway, never merged;
+   results recorded here.
 2. **PR-1 (utility):** `MaterialDebugFlag::LOD_LEVELS` with the selected LoD in
    the transform data, the wind flag moved off `VAR._LoDLevel` in `tree.glsl`,
    and the LoD and node-size counters.
-3. **PR-2:** piece 1 — card LoDs in the importer, the three WarScene sidecars,
-   nearest-point selection and `treeLoDDistances` for tree nodes, the LoD scale,
-   cached-pass invalidation, and a geometry cache version bump.
-4. **PR-3, only if justified:** piece 2, with its measured justification
-   (remaining near-chunk cost or captured seams) in its description.
+3. **PR-2:** piece 1's importer side — card LoDs, sidecar parsing, the unit
+   tests and a geometry cache version bump. No WarScene sidecars yet, so no
+   runtime change.
+4. **PR-3:** piece 2 with piece 1's selection — per-tree bands, nearest-point
+   selection for the other submeshes, `treeLoDDistances`, the LoD scale,
+   cached-pass invalidation, `treeWindDistance`, and the three WarScene
+   sidecars. The budget above applies here.
 5. **Follow-up, only if needed:** cross-fade at band edges or far-tree
    impostors, each with its own decision.
 
 ## Consequences
 
-- Piece 1 adds no nodes or draws; tree nodes measure LoD like the grass node.
+- Piece 1 adds no nodes or draws; tree nodes without card levels measure LoD
+  like the grass node.
 - Every node's LoD distances scale with `lodDistanceScale` and, outside
   shadows, with the camera's field of view against the scene's authored one;
   at the defaults nothing changes.
-- Piece 2, if it ships, adds three nodes per leaf submesh per chunk, up to four
+- Piece 2 adds three nodes per leaf submesh per chunk, up to four
   draws per leaf submesh in the viewer's chunk, and one header read per vertex
   in `tree.glsl`.
 - `rendering.md` (vegetation culling) and `asset-pipeline.md` describe the

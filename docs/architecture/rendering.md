@@ -941,11 +941,13 @@ this is implemented. Today a tree node picks one LoD for every instance of its
 (chunk, species) from the distance to its box centre, and the cull shader's
 `data.z` distance flag only stops wind.
 
-Piece 1, selection per tree node:
+Selection shared by both pieces:
 
-- Tree nodes measure LoD from their box's nearest point
-  (`useBoundsCenterForLoD(false)`), like the grass node, so a coarser level
-  never reaches a tree nearer than its distance.
+- Tree submeshes without card levels (trunks) measure LoD from their box's
+  nearest point (`useBoundsCenterForLoD(false)`), like the grass node, so a
+  coarser level never reaches a tree nearer than its distance. Card submeshes
+  select per tree (below): the decision's prototype measured no gain from card
+  LoDs selected per node.
 - Their distances come from the terrain descriptor's `<vegetation>` attribute
   `treeLoDDistances` (metres, three increasing values), editable per vegetation
   node at runtime, through optional LoD distances on the node's
@@ -961,7 +963,7 @@ Piece 1, selection per tree node:
 - Editing `treeLoDDistances` or `lodDistanceScale` invalidates the static shadow
   layers and World AO.
 
-Piece 2, per-tree bands, ships only if piece 1's measurements justify it:
+Per-tree bands, for submeshes with card levels:
 
 - The cull shader assigns each instance a band from its horizontal distance to
   `VegetationRangeEye()` and the scaled distances, with the per-stage
