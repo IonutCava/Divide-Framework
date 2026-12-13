@@ -20,6 +20,15 @@ that do the import and cooking work (assimp, meshoptimizer, basisu, glslang and 
 the Debug runtime and its iterator debugging level, so the Debug engine still links against them, but stepping into
 them in a debugger is less precise. Every other port keeps vcpkg's unoptimised Debug flags.
 
+MSVC iterator debugging (`_ITERATOR_DEBUG_LEVEL=2`, the Debug default) takes a process-wide lock (`std::_Lockit`) on
+many container operations. Asset import runs on several threads, so in a Debug build those threads queue on that lock;
+adding asset-loader workers makes cold imports slower, not faster. The
+`windows-msvc-editor-instrumentation-no-iterator-debug` configure preset (`DIVIDE_DEBUG_ITERATORS=OFF`) builds Debug
+without iterator debugging. Every library a Debug build links must use the same level, so the option also switches the
+vcpkg ports to `Source/CMakeHelpers/OverlayTriplets/x64-windows-no-iterator-debug.cmake`, which installs into its own
+build folder. Debug keeps `/Od`, the Debug runtime and assertions; only the out-of-range and invalidated-iterator
+checks of standard containers are gone. Use the default presets to chase container misuse.
+
 ## Geometry flow and ownership
 
 `MeshImporter` loads a compatible cache when available. Otherwise, Assimp data

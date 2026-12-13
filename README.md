@@ -57,6 +57,9 @@ Jolt follows the same AVX/Intel and SSE4.2/Rosetta selection.
 - Debug and RelWithDebInfo presets embed compiler debug information in object files
   (`/Z7`) to avoid long compiler PDB paths. Objects and libraries may be larger;
   the linker can still produce PDBs for debugging.
+- `windows-msvc-editor-instrumentation-no-iterator-debug` builds Debug without MSVC iterator debugging,
+  for faster multithreaded asset loading. It uses its own vcpkg triplet, so its first configure builds every
+  dependency again.
 - Engine / Game builds:
    - Open the root folder in Visual Studio (with CMake tools installed).
    - Select the desired preset from the Build Preset dropdown.

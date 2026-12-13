@@ -13,6 +13,7 @@ option(SHOW_CONSOLE_WINDOW "Show the console window and Win32 builds and direct 
 option(ENABLE_MIMALLOC "Use mimalloc to override malloc/free calls" OFF)
 option(ENABLE_OPTICK_PROFILER "Enable Optick instrumentation" OFF)
 option(ENABLE_DYNAMIC_DEOPTIMISATION "Enable Dynamic Deoptimisation" OFF)
+option(DIVIDE_DEBUG_ITERATORS "Keep MSVC iterator debugging (_ITERATOR_DEBUG_LEVEL=2) in Debug builds" ON)
 set(DIVIDE_VECTOR_EXTENSION_SET "AVX2" CACHE STRING "Required SIMD extension set (AUTO, SSE42, AVX, AVX2, AVX512, NEON). Unsupported requested x86 levels fail configuration.")
 set_property(CACHE DIVIDE_VECTOR_EXTENSION_SET PROPERTY STRINGS "AUTO" "SSE42" "AVX" "AVX2" "AVX512" "NEON")
 
@@ -124,6 +125,12 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 set(VCPKG_OVERLAY_PORTS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayPorts")
 set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayTriplets")
+# Every library a Debug build links must agree on _ITERATOR_DEBUG_LEVEL, so the vcpkg ports switch triplet with the engine.
+if (WINDOWS_OS_BUILD AND NOT DIVIDE_DEBUG_ITERATORS)
+    set(VCPKG_TARGET_TRIPLET "x64-windows-no-iterator-debug" CACHE STRING "" FORCE)
+elseif (VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-no-iterator-debug")
+    set(VCPKG_TARGET_TRIPLET "x64-windows" CACHE STRING "" FORCE)
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/ValidateSIMDRequest.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/ConfigureDependencies.cmake")
@@ -247,6 +254,9 @@ if( MSVC_COMPILER OR CLANG_MSVC_FRONTEND )
     add_compile_definitions( _DISABLE_VECTOR_ANNOTATION )
     add_compile_definitions( _DISABLE_OPTIONAL_ANNOTATION )
     add_compile_definitions( _CRT_SECURE_NO_WARNINGS )
+    if ( NOT DIVIDE_DEBUG_ITERATORS )
+        add_compile_definitions( $<$<CONFIG:Debug>:_ITERATOR_DEBUG_LEVEL=0> )
+    endif()
 
     add_compile_options(
         $<$<COMPILE_LANGUAGE:C,CXX>:/Zm256>
