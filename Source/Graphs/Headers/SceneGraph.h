@@ -55,11 +55,13 @@ namespace XML
 struct Ray;
 struct SGNRayResult;
 class PhysicsRayQueryScratch;
+class RigidBodyComponent;
 
 namespace Attorney
 {
     class SceneGraphSGN;
     class SceneGraphBoundsComponent;
+    class SceneGraphRigidBodyComponent;
 };
 
 struct SceneGraphNodeDescriptor;
@@ -86,6 +88,7 @@ class SceneGraph final : NonCopyable,
 
     friend class Attorney::SceneGraphSGN;
     friend class Attorney::SceneGraphBoundsComponent;
+    friend class Attorney::SceneGraphRigidBodyComponent;
 
    public:
     explicit SceneGraph(Scene& parentScene);
@@ -203,6 +206,7 @@ class SceneGraph final : NonCopyable,
     [[nodiscard]] U32 updateCollisions(const SceneGraphNode& node, BoundsComponent& boundsA);
     void updateCollisionRegistration(const SceneGraphNode& node);
     void unregisterCollisionNode(I64 guid);
+    void unregisterCollisionSubtree(const SceneGraphNode& node);
     void updateCollisionUsageContext(I64 guid, bool isStatic);
 
     static void HandleIntersection( const IntersectionRecord& intersection );
@@ -305,6 +309,11 @@ class SceneGraphSGN
         sceneGraph->unregisterCollisionNode(guid);
     }
 
+    static void onNodeCollisionSubtreeRemoved(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node)
+    {
+        sceneGraph->unregisterCollisionSubtree(node);
+    }
+
     static void onNodeCollisionUsageChanged(Divide::SceneGraph* sceneGraph, const I64 guid, const bool isStatic)
     {
         sceneGraph->updateCollisionUsageContext(guid, isStatic);
@@ -320,7 +329,22 @@ class SceneGraphBoundsComponent
         sceneGraph->updateCollisionRegistration(node);
     }
 
+    static void onNodeCollisionSubtreeRemoved(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node)
+    {
+        sceneGraph->unregisterCollisionSubtree(node);
+    }
+
     friend class Divide::BoundsComponent;
+};
+
+class SceneGraphRigidBodyComponent
+{
+    static void onNodeCollisionRemoved(Divide::SceneGraph* sceneGraph, const I64 guid)
+    {
+        sceneGraph->unregisterCollisionNode(guid);
+    }
+
+    friend class Divide::RigidBodyComponent;
 };
 
 };  // namespace Attorney

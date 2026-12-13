@@ -400,6 +400,32 @@ namespace Divide
             }
             return true;
         }
+
+        [[nodiscard]] bool IsAncestorOrDescendant( const SceneGraphNode* a, const SceneGraphNode* b ) noexcept
+        {
+            if ( a == nullptr || b == nullptr )
+            {
+                return false;
+            }
+
+            for ( const SceneGraphNode* curr = b->parent(); curr != nullptr; curr = curr->parent() )
+            {
+                if ( curr == a )
+                {
+                    return true;
+                }
+            }
+
+            for ( const SceneGraphNode* curr = a->parent(); curr != nullptr; curr = curr->parent() )
+            {
+                if ( curr == b )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     void SceneGraph::updateCollisionRegistration( const SceneGraphNode& node )
@@ -429,6 +455,21 @@ namespace Divide
     void SceneGraph::unregisterCollisionNode( const I64 guid )
     {
         _collisionBroadphase.unregister( guid );
+    }
+
+    void SceneGraph::unregisterCollisionSubtree( const SceneGraphNode& node )
+    {
+        _collisionBroadphase.unregister( node.getGUID() );
+
+        const auto& children = node.getChildren();
+        SharedLock<SharedMutex> r_lock( children._lock );
+        for ( U32 i = 0u; i < children._count; ++i )
+        {
+            if ( const SceneGraphNode* child = children._data[i] )
+            {
+                unregisterCollisionSubtree( *child );
+            }
+        }
     }
 
     void SceneGraph::updateCollisionUsageContext( const I64 guid, const bool isStatic )
@@ -839,8 +880,10 @@ namespace Divide
         const BoundsComponent* obj2 = intersection._intersectedObject2;
         if ( obj1 != nullptr && obj2 != nullptr )
         {
-            // Check for child / parent relation
-            if ( obj1->parentSGN()->isRelated( obj2->parentSGN() ) )
+            const SceneGraphNode* sgn1 = obj1->parentSGN();
+            const SceneGraphNode* sgn2 = obj2->parentSGN();
+            // Check for child / parent relation (fallback to parent walk if relationship cache is not yet valid)
+            if ( sgn1->isRelated( sgn2 ) || IsAncestorOrDescendant( sgn1, sgn2 ) )
             {
                 return;
             }
