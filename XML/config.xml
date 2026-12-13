@@ -258,7 +258,7 @@
 				<staticCaching>true</staticCaching>
 				<softShadows>true</softShadows>
 				<shadowMapResolution>2048</shadowMapResolution>
-				<MSAASamples>0</MSAASamples>
+				<MSAASamples>2</MSAASamples>
 				<enableBlurring>true</enableBlurring>
 				<maxAnisotropicFilteringLevel>2</maxAnisotropicFilteringLevel>
 				<splitLambda>0.899999976</splitLambda>
