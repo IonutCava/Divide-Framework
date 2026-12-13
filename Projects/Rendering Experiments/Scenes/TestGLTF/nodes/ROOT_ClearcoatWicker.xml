@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/ClearcoatWicker/glTF-Binary/ClearcoatWicker.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-5.735136" y="0.479805" z="0.875085" />
+        <orientation x="0" y="-75.135502" z="0" />
+        <scale x="1.060492" y="1.060492" z="1.060492" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
