@@ -380,7 +380,7 @@ namespace Import
         dataIn >> tempColourRGBA; baseColour(tempColourRGBA);
         dataIn >> tempColourRGB;  emissive(tempColourRGB);
         dataIn >> tempColourRGB;  ambient(tempColourRGB);
-        dataIn >> tempColourRGBA; specular(tempColourRGBA);
+        dataIn >> tempColourRGB;  specular(tempColourRGB);
         dataIn >> tempSG; specGloss(tempSG);
         dataIn >> temp2; metallic(temp2);
         dataIn >> temp2; roughness(temp2);
@@ -794,8 +794,7 @@ namespace Import
         tempMaterial->properties().skinningMode(skinningMode);
         tempMaterial->properties().emissive(importData.emissive());
         tempMaterial->properties().ambient(importData.ambient());
-        tempMaterial->properties().specular(importData.specular().rgb);
-        tempMaterial->properties().shininess(importData.specular().a);
+        tempMaterial->properties().specular(importData.specular());
         tempMaterial->properties().specGloss(importData.specGloss());
         tempMaterial->properties().metallic(importData.metallic());
         tempMaterial->properties().roughness(importData.roughness());

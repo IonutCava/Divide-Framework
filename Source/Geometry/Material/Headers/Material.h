@@ -140,8 +140,6 @@ class Material final : public CachedResource {
     friend class Attorney::MaterialTestAccess;
 
   public:
-    static constexpr F32 MAX_SHININESS = 255.f;
-
     using SpecularGlossiness = float2;
     using ComputeShaderCBK = DELEGATE_STD<ShaderProgramDescriptor, Material*, RenderStagePass>;
     using ComputeRenderStateCBK = DELEGATE_STD<void, Material*, RenderStagePass, RenderStateBlock&>;
@@ -182,7 +180,6 @@ class Material final : public CachedResource {
         PROPERTY_RW(FColour3, emissive, DefaultColours::BLACK);
         PROPERTY_RW(FColour3, ambient, DefaultColours::BLACK);
         PROPERTY_RW(SpecularGlossiness, specGloss);
-        PROPERTY_RW(F32, shininess, 0.f);
         PROPERTY_RW(F32, metallic, 0.f);
         PROPERTY_RW(F32, roughness, 0.5f);
         PROPERTY_RW(F32, occlusion, 1.0f);
@@ -353,6 +350,9 @@ class Material final : public CachedResource {
     [[nodiscard]] F32 getMetallic(bool& hasTextureOverride, Handle<Texture>& textureOut) const noexcept;
     [[nodiscard]] F32 getRoughness(bool& hasTextureOverride, Handle<Texture>& textureOut) const noexcept;
     [[nodiscard]] F32 getOcclusion(bool& hasTextureOverride, Handle<Texture>& textureOut) const noexcept;
+    /// True when the shaders ignore the material factor for this slot because its bound texture replaces it.
+    /// A factor the shaders combine with the texture (or use as a fallback) stays live and editable.
+    [[nodiscard]] bool textureReplacesFactor(TextureSlot slot) const noexcept;
     [[nodiscard]] const TextureInfo& getTextureInfo(TextureSlot usage) const;
     [[nodiscard]] const RenderStateBlock& getOrCreateRenderStateBlock(RenderStagePass renderStagePass);
     [[nodiscard]] Handle<Texture> getTexture(TextureSlot textureUsage) const;
