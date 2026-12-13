@@ -257,8 +257,9 @@ yet fails a run when they are missed.
   grows per frame: the active-body, write-back and wake arrays are reused members of
   `PhysicsJolt`. Caps and temp-allocator size are logged on the PerfMetrics line
   (`bodyCap`, `pairCap`, `contactCap`, `tempAllocatorMiB`).
-- **Scene-graph collision walks:** `SceneGraph::onNodeSpatialChange` walks the graph
-  (`SceneGraphNode::updateCollisions`) only for a node with a rigid body and collisions enabled,
+- **Scene-graph collision queries:** `SceneGraph::onNodeSpatialChange` queries the
+  contiguous collidable rigid-body broadphase (`SceneGraph::updateCollisions` /
+  `SceneGraphCollisionBroadphase`) only for a node with a rigid body and collisions enabled,
   at most once per node per fixed step. Shader readiness never reaches it; see
   [Node event notifications](scene-loading.md#node-event-notifications) and the
   `[PerfMetrics] sceneGraph` line (`collisionWalks`, `collisionNodesVisited`).
@@ -277,7 +278,7 @@ yet fails a run when they are missed.
   pinned to the node instead of falling).
 - **Validation scene:** `Projects/Feature Tests/Scenes/TestPhysics` uses
   greybox primitives. Materials are matte (`metallic` 0, `roughness` 1) so `ApplySSR`
-  fades fully to the surface colour and the floor/stacks stay readable:
+  fades out fully and the floor/stacks stay readable:
   - a wide static quad ramp under the dynamic-body field; bodies slide or roll off
     its low edge onto the asymmetric terrain basin
   - a kinematic platform with three dynamic boxes stacked onto it
