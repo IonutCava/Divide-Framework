@@ -15,6 +15,11 @@ Engine-owned asset paths under `assets/` use lowercase directory names and exten
 - `Source/Platform/Video/Textures/Texture.cpp` loads and creates textures.
 - `Source/Utility/ImageTools.cpp` decodes images and manages texture caches.
 
+On Windows, `Source/CMakeHelpers/OverlayTriplets/x64-windows.cmake` builds the Debug configuration of the vcpkg ports
+that do the import and cooking work (assimp, meshoptimizer, basisu, glslang and spirv-tools) with `/O2`. They keep
+the Debug runtime and its iterator debugging level, so the Debug engine still links against them, but stepping into
+them in a debugger is less precise. Every other port keeps vcpkg's unoptimised Debug flags.
+
 ## Geometry flow and ownership
 
 `MeshImporter` loads a compatible cache when available. Otherwise, Assimp data

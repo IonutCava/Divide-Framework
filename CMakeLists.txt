@@ -123,6 +123,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 set(VCPKG_OVERLAY_PORTS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayPorts")
+set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayTriplets")
 
 include("${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/ValidateSIMDRequest.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/ConfigureDependencies.cmake")
