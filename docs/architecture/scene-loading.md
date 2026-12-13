@@ -285,19 +285,71 @@ scene loads) all call it, and it calls `GUISplash::render()` once per presented 
   time: `Kernel::warmup()` freezes game time (`_timingData.freezeGameTime`), so a game-time input would stop
   advancing during exactly the frames where a loading animation must move. The splash window has no scene to
   tick, so app time is the only clock available.
-- **Use:** `GUISplash` stores the value (`elapsedAppTimeUS()`) and feeds it to `SplashPulseMultiplier()`.
-- **Pulse:** the splash brightness follows a raised cosine, 1 at time zero, `1 - amplitude` at half a period and
-  back to 1 after a full period, so the image is never brighter than the source and the pulse starts and ends
-  on the unmodified logo. The result goes to the `multiplier` push constant of the existing `fbPreview` fragment
-  shader (applied after linearisation); no shader changed. On a screen that does not encode to sRGB the shader skips
-  linearisation and the multiplier scales sRGB-encoded values, so `SplashPulseMultiplier()` raises it to 1/2.2 there
-  and both swapchain formats show the same depth. The conversion only runs while the pulse is active. Period and amplitude default to
-  `Config::Startup::SPLASH_PULSE_PERIOD_MS` (1200) and `SPLASH_PULSE_AMPLITUDE` (0.5) in `EngineConfig.h`; a zero
-  period or amplitude keeps the splash static. They are compile-time defaults; the configuration XML has no
-  splash section. The curve is covered by
-  `[splash][pulse]` in `SplashRevealTests.cpp`. A tint colour is not implemented: `fbPreview` has no per-channel
-  multiplier, so a tint needs a new uniform and shader change.
-- **Cost:** the call adds one clock read, one cosine and a push-constant store per frame and allocates nothing.
+- **Use:** `GUISplash` stores the value (`elapsedAppTimeUS()`) and turns it into animation seconds with
+  `SplashAnimationSeconds()`, which wraps at `Config::Startup::SPLASH_ANIMATION_WRAP_S` (600) so the float
+  stays precise. After ten minutes of splash, the animation phase resets.
+- **Artwork:** `Config::Startup::SPLASH_IMAGE_NAME` (`divideSplash.jpg`, 1152 x 864, no baked text) from the images
+  folder. `SPLASH_STILL_RECT` describes its layout and reaches the shader as the `stillRect` uniform: the centre and
+  half size of a rectangle that contains the title, in image UVs with v pointing up. Its centre x is also the line
+  between the two wings; the title sits slightly right of that line, so the rectangle is wider than the title.
+  Replacing the artwork means updating both.
+  The `None` and `NRI` backends draw `divideSplash.bmp` (the same artwork at 576 x 432) as their static backdrop.
+  The images folder keeps the other variants of the artwork. The engine loads none of them at the moment:
+  - `divideSplashMobile.jpg` (427 x 320) and `divideSplashMobileCustom.jpg` (400 x 300): no text.
+  - `divideLogo.png` (1224 x 864) and `divideLogoHeader.png` (113 x 80): transparent background.
+  - `divideLogo.jpg` (576 x 432): "LOADING ..." and the website address baked in.
+  - `divideLogo.bmp` (576 x 432): the website address baked in.
+  - `divideLogoMobile.jpg` (90 x 68): no text. It is the Doxygen project logo (`PROJECT_LOGO` in
+    `ToolConfig/Doxyfile`).
+- **Flames:** the splash draws with its own fragment shader, `splash.glsl` (`-- Fragment`), not `fbPreview`. The
+  logo's two wings (orange and yellow on the left, cyan and blue on the right) burn like fire while the title and
+  the body of the wings stay where they are:
+  - **Wing mask:** per pixel, the sRGB saturation (`max - min` of the channels) through a smoothstep. Neutral
+    pixels (white, grey, black) are not flame. The mask comes from the image itself, so any splash artwork with
+    coloured regions works without an authored mask.
+  - **Tip sway:** the last stretch of each wing drifts up and down by at most `TIP_SWAY` (0.0168 image heights, about
+    5 pixels in the default window). The wings wrap around the title, so the angle around the still rectangle's
+    centre, mirrored left to right, says how far along a wing a pixel is: 0 at the root below the title, pi above
+    it. The sway starts at `TIP_SWAY_FROM` and is complete at `TIP_SWAY_TO`, so a tongue moves as if hinged where
+    it leaves the wing. The lower feathers fan out sideways below the title, so there the sway grows with the
+    distance from the centre line instead and reaches `LOWER_TIPS` (0.8) of the upper tips' amount at their outer
+    ends. It is a vertical offset of the sampled position, applied to background pixels too, so the
+    outlines move. Its value is value noise over time that barely changes over space: a tongue moves as one
+    piece and nothing travels along it. It fades to zero toward the still rectangle and the centre line between
+    the wings. Without it the tips read as a still picture with flames stuck on top.
+  - **Flame licks:** flame grows upward out of the wings' edges and tips and falls back. A pixel looks straight
+    down from its (swayed) sample position over its current lick length (`LICK_TAPS` samples). Each sample is
+    weighted by how much more flame it is than the pixel itself, less the further away it is, and the sample with
+    the largest weight is blended over the pixel. A lick therefore
+    only ever adds flame above an edge and never reshapes the artwork. Larger warps were tried and rejected: gated
+    by the wing mask they pin the outlines and read as noise scrolling over a still picture, and as wide bends
+    travelling along the wings they read as the whole logo wobbling.
+  - **Lick length:** at most `LICK_LENGTH` (0.015 image heights, under 5 pixels in the default window) near the top of
+    the image, a little less (0.87 of it) on the outer ends of the lower feathers and about a third of it around
+    the root at the bottom centre. It is zero inside `stillRect` and reaches full length `STILL_FADE` away from it,
+    so no lick is ever drawn over the title. The
+    length follows a flicker pattern of narrow, tall value-noise cells in two layers that rise at different
+    speeds. Their overlap changes all the time, so licks flare up and die in place rather than slide along an edge.
+  - **Burning pulse:** each masked pixel, licks included, throbs between an ember colour and a hot flame colour in
+    its own hue: deep red-orange to hot yellow on warm pixels, deep blue to pale cyan on cool pixels. Warmth fades
+    smoothly with `red - blue`, so the palettes blend where the artwork already blends the wings. Fine rising
+    noise, a little coarse noise and a slow beat drive the heat. The burn uses the pixel's value, modulates it
+    with heat, and blends up to 60% of the burn colour into the pixel.
+  - **Filtering:** the artwork is larger than the default splash window, so the sampler is trilinear and the shader
+    picks the mip from the pixel's own footprint (`textureGrad`), for the lick samples too.
+  - **Output:** the shader then linearises like `fbPreview` unless `skipLinearisation` is set (screen without sRGB
+    encoding), so both swapchain formats look the same.
+- **Strength:** `Config::Startup::SPLASH_FLAME_STRENGTH` (1) scales every effect; 0 draws the image unchanged. It is
+  a compile-time default; the configuration XML has no splash section. The splash has no brightness pulse; the flame
+  effect replaced it.
+- **Verification:** the splash has no unit tests. A smoke run covers the splash frames and the handoff to the
+  scene. The effect itself is verified by capturing the splash window during a load: the wing tips and the pixels
+  above the wings' edges change between frames, and the neutral pixels of the title never do.
+- **Cost:** two push-constant stores per frame on the CPU and no allocations for the animation. Per pixel the shader
+  reads the texture once and evaluates four value-noise samples; pixels with a lick in progress add `LICK_TAPS` (6)
+  texture reads, and colourful pixels add three noise samples for the heat. The GPU budget is 0.1 ms for the
+  default 400 x 300 splash window. The animation adds no persistent buffers or textures.
+- **Handoff:** see [Startup splash handoff](#startup-splash-handoff) for the window opacity and reveal sequence.
 - **Progress:** not provided. `Scene::_loadingTasks` counts requests in flight, with no total, so a 0..1
   fraction would be a guess. Add a progress argument next to `elapsedAppTimeUS` once a loader reports a real
   total, and document its semantics (including "unknown") here.
@@ -383,11 +435,12 @@ for the contract and its budget. Smoke runs log `SCENE_LOAD_DEFERRED_DELETES` af
 `Kernel::startSplashScreen()` shows a small, undecorated splash window while the
 rest of startup runs. `Kernel::warmup()` then owns the handoff:
 
-1. `Kernel::restoreMainWindowGeometry()` restores the window's decoration,
-   dimensions, position, type and maximize state while the splash is still up.
-   A resize request alone is not proof the final size has settled (fullscreen
-   and maximize can apply asynchronously), so the splash stays visible through
-   the resize.
+1. Where supported, `Kernel::hideMainWindowForHandoff()` sets the window opacity
+   to zero. `Kernel::restoreMainWindowGeometry()` then restores decoration,
+   dimensions, position, type and maximize state. Fullscreen and maximize can
+   apply asynchronously, so warmup checks the drawable size before revealing
+   the scene. Keeping the window mapped lets the maximize and resize proceed.
+   If the platform rejects opacity changes, the window stays visible during resize.
 2. `Kernel::warmupSplashUntilSceneReady()` runs warmup frames. Each frame still
    renders the scene to warm shaders and resources, but `Kernel::presentToScreen()`
    re-presents the splash at the current drawable size and
@@ -401,15 +454,18 @@ rest of startup runs. `Kernel::warmup()` then owns the handoff:
    `RenderPassManager::getLastTotalBinSize(RenderStage::DISPLAY)` counts visible
    nodes with draw commands, excluding UI, background blits and debug draws.
    Draw submission is a readiness proxy, not proof of visible pixels. The
-   selected frame goes through the normal presentation path; the splash is
-   released only after that presentation succeeds.
+   selected frame goes through the normal presentation path. After presentation
+   succeeds, the kernel restores the previous opacity and releases the splash.
+   On Vulkan this is a queued present. A compositor can restore visibility
+   before it displays the queued frame.
 4. If no scene frame is ready within `SPLASH_REVEAL_TIMEOUT_MS`, warmup stops
-   waiting synchronously and logs a warning, but the splash remains visible.
+   waiting synchronously, logs a warning and restores the window opacity.
+   The splash remains active.
    The main loop keeps checking for a ready scene frame and performs the handoff
    once one is presented, so an empty or broken scene does not reveal a blank
    clear-colour frame or block the application loop indefinitely.
 
-`GUISplash::render()` draws `divideLogo.jpg` aspect-preserving in the temporary
+`GUISplash::render()` draws `divideSplash.jpg` aspect-preserving in the temporary
 windowed splash, with its surrounding letterbox/pillarbox cleared to the
 background colour. When the restored window is fullscreen, it clears the display
 to the editor's `ImGuiCol_WindowBg` colour, or a neutral charcoal before the
@@ -505,7 +561,7 @@ may cost (`Source/Graphs/Headers/SceneNodeNotifications.h`):
   processes a node once per step, because each step is a distinct simulated pose.
 - A ready shader moves nothing. `SceneGraph::onNodeShaderReady` refreshes world AO, probes and
   the shadow volume of a shadow caster (the node now draws into shadow maps built without it),
-  and nothing else: no collision walk (`SceneGraphNode::updateCollisions`), no
+  and nothing else: no collision query (`SceneGraph::updateCollisions`), no
   `Scene::onNodeSpatialChange` dirty-flush or editor gizmo refresh. Hundreds of shaders arriving
   after load must not cost spatial work.
 - The pass changes no graph structure and loads nothing; it only records invalidations that
@@ -566,7 +622,7 @@ The scene sun's position comes only from scene data, never from the wall clock. 
 - `TransformSystem` resolves parent transforms before descendants and propagates changes to affected bounds. `BoundsSystem` publishes synchronized snapshots for concurrent readers.
 - Nodes whose geometry is placed per instance rather than by their transform can replace their scene-node bounds with `BoundsComponent::setWorldBoundsOverride()`. Set it from the node's scene update or the main thread; `BoundsSystem` applies it at the next ECS update, so culling sees it from the following frame.
 - Reparenting must preserve world transforms when the new parent has a valid transform. Use the deferred removal queue for node destruction; do not destroy nodes from event callbacks.
-- Bounds intersection records, which feed `RigidBodyComponent::onCollision` through `SceneGraph::HandleIntersection`, are gathered only when both nodes have a `RigidBodyComponent`. Each gather walks the whole graph from the root, and the first update after a load moves every node, so do not widen the filter without a spatial acceleration structure.
+- Bounds intersection records, which feed `RigidBodyComponent::onCollision` through `SceneGraph::HandleIntersection`, are gathered through `SceneGraphCollisionBroadphase` over active collidable rigid-body nodes (reachable from the root through ancestors with collision-enabled `BoundsComponent`s). Dynamic rigid bodies initiate broadphase queries on `SPATIAL_CHANGED`; static rigid bodies are tested as targets without initiating duplicate queries.
 - Shadow and visibility systems consume bounds changes, including the last published bounds when a node is removed. Finish updates before concurrent readers use the new bounds.
 - Check project selection and the relevant XML files before debugging a scene that does not load. Report missing or invalid resources instead of silently substituting another scene or asset.
 

@@ -950,11 +950,6 @@ namespace Divide
         DIVIDE_ASSERT( properties().shadingMode() != ShadingMode::COUNT, "Material computeShader error: Invalid shading mode specified!" );
         std::array<ModuleDefines, to_base( ShaderType::COUNT )> moduleDefines = {};
 
-        if ( _context->context().config().rendering.MSAASamples > 0u )
-        {
-            shaderDescriptor._globalDefines.emplace_back( "MSAA_SCREEN_TARGET", true );
-        }
-
         if ( isShadowPass )
         {
             shaderDescriptor._globalDefines.emplace_back( "SHADOW_PASS", true );
@@ -1617,6 +1612,29 @@ namespace Divide
             textureOut = _textures[to_base( TextureSlot::OCCLUSION )]._ptr;
         }
         return properties().occlusion();
+    }
+
+    bool Material::textureReplacesFactor( const TextureSlot slot ) const noexcept
+    {
+        const TextureInfo& info = _textures[to_base( slot )];
+        if ( info._ptr == INVALID_HANDLE<Texture> || info._operation == TextureOperation::NONE )
+        {
+            return false;
+        }
+
+        switch ( slot )
+        {
+            // getTextureOMR: a separate texture overwrites the factor, a packed one scales it
+            case TextureSlot::METALNESS:
+            case TextureSlot::ROUGHNESS: return !properties().usePackedOMR();
+            case TextureSlot::OCCLUSION: return true;
+            // getSpecular applies the texture operation to the factor
+            case TextureSlot::SPECULAR: return info._operation == TextureOperation::REPLACE;
+            // Emissive multiplies its texture, and base colour alpha can still drive translucency under REPLACE
+            default: break;
+        }
+
+        return false;
     }
 
     void Material::getData( const U32 bestProbeID, NodeMaterialData& dataOut )

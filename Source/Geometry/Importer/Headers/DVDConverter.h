@@ -126,6 +126,11 @@ namespace DVDConverter {
                                      vector<Import::SubMeshVertex>& vertices,
                                      Import::SubMeshData& subMeshData);
 
+        /// True for the Assimp shading models (aiShadingMode) that are converted to metallic-roughness.
+        [[nodiscard]] bool IsLegacyShadingModel(I32 shadingModel) noexcept;
+        /// The engine shading mode for an Assimp shading model. False for a model the importer does not know.
+        [[nodiscard]] bool AssimpShadingMode(I32 shadingModel, ShadingMode& shadingModeOut) noexcept;
+
         void LoadSubMeshMaterial(Import::MaterialData& material,
                                  const aiScene* source,
                                  const ResourcePath& modelDirectoryName,

@@ -4,6 +4,7 @@
 #include "Utility/Headers/XMLNode.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
+#include "UnitTests/Test-Engine/ConsoleScope.h"
 
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
@@ -960,6 +961,22 @@ namespace Divide
         CHECK( Roughness( FColour3{ 1.f, 1.f, 1.f }, 0.f ) == Catch::Approx( 1.f ) );
     }
 
+    TEST_CASE( "ASE shininess reads AC3D exponents directly and 3ds Max glossiness through its Blinn exponent", "[materials][mesh_import]" )
+    {
+        using namespace LegacyMaterial;
+
+        // Assimp hands over *MATERIAL_SHINE multiplied by ASSIMP_ASE_SHININESS_SCALE.
+        CHECK( AseShininessToExponent( 128.f * ASSIMP_ASE_SHININESS_SCALE ) == Catch::Approx( 128.f ) );
+        CHECK( AseShininessToExponent( 12.8f * ASSIMP_ASE_SHININESS_SCALE ) == Catch::Approx( 12.8f ) );
+        CHECK( AseShininessToExponent( 0.5f * ASSIMP_ASE_SHININESS_SCALE ) == Catch::Approx( 32.f ) );
+        CHECK( AseShininessToExponent( 1.f * ASSIMP_ASE_SHININESS_SCALE ) == Catch::Approx( 1024.f ) );
+        CHECK( AseShininessToExponent( 0.f ) == Catch::Approx( 0.f ) );
+        CHECK( AseShininessToExponent( -3.f ) == Catch::Approx( 0.f ) );
+
+        // A mid-gloss Max material keeps a visible highlight instead of turning nearly fully rough.
+        CHECK( BlinnPhongExponentToRoughness( AseShininessToExponent( 0.5f * ASSIMP_ASE_SHININESS_SCALE ) ) < 0.6f );
+    }
+
     TEST_CASE( "A dimmer Blinn-Phong highlight converts to a rougher surface with the same peak", "[materials][pbr]" )
     {
         using namespace LegacyMaterial;
@@ -1009,14 +1026,31 @@ namespace Divide
         CHECK( loaded.properties().metallic() == Catch::Approx( 0.f ) );
         CHECK( loaded.properties().roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 100.f ) ) );
 
-        // A black specular colour had no highlight.
+        // A black specular colour without a map had no highlight, so the saved roughness and metallic stand.
+        // Engine-owned nodes such as water saved their tuned values this way.
         xmlMaterial.ensureChild( "specular" ).setAttribute( "r", 0.f );
         xmlMaterial.ensureChild( "specular" ).setAttribute( "g", 0.f );
         xmlMaterial.ensureChild( "specular" ).setAttribute( "b", 0.f );
+        Material tuned{ ResourceDescriptor<Material>{ "legacy-xml-tuned-test" } };
+        tuned.loadFromXML( xmlMaterial );
+        CHECK( tuned.properties().shadingMode() == ShadingMode::PBR_MR );
+        CHECK( tuned.properties().roughness() == Catch::Approx( 0.2f ) );
+        CHECK( tuned.properties().metallic() == Catch::Approx( 0.5f ) );
+
+        // Without a saved roughness, no highlight converts to a matte surface.
+        XML::Document unsavedRoughness;
+        const XML::Node noRoughnessMaterial = unsavedRoughness.root().appendChild( "Material" );
+        noRoughnessMaterial.appendChild( "version" ).setValue( xmlMaterial.child( "version" ).value<size_t>( 0u ) );
+        noRoughnessMaterial.appendChild( "shadingMode" ).setText( LegacyMaterial::BLINN_PHONG_NAME );
+        noRoughnessMaterial.appendChild( "specular" ).setAttribute( "r", 0.f );
+        noRoughnessMaterial.child( "specular" ).setAttribute( "g", 0.f );
+        noRoughnessMaterial.child( "specular" ).setAttribute( "b", 0.f );
+        noRoughnessMaterial.child( "specular" ).setAttribute( "a", 25.5f );
         Material matte{ ResourceDescriptor<Material>{ "legacy-xml-matte-test" } };
-        matte.loadFromXML( xmlMaterial );
+        matte.loadFromXML( noRoughnessMaterial );
         CHECK( matte.properties().shadingMode() == ShadingMode::PBR_MR );
         CHECK( matte.properties().roughness() == Catch::Approx( 1.f ) );
+        CHECK( matte.properties().metallic() == Catch::Approx( 0.f ) );
 
         // Saving writes the converted material and drops the shininess.
         XML::Document saved;
@@ -1044,6 +1078,54 @@ namespace Divide
         Material blackWithMap{ ResourceDescriptor<Material>{ "legacy-xml-black-specular-map-test" } };
         blackWithMap.loadFromXML( xmlMaterial );
         CHECK( blackWithMap.properties().roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 46.f ) ) );
+    }
+
+    TEST_CASE( "An unreadable saved legacy specular map warns once and leaves the intensity unscaled", "[materials]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ConsoleScope console{};
+
+        // The decode cache lives for the whole process, so the map name must be unique to this test.
+        static constexpr std::string_view missingMap = "legacy_specular_missing_warn_once_test.png";
+        U32 warnings = 0u;
+        size_t callbackID = Console::BindConsoleOutput( [&warnings]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::WARNING && std::string_view{ entry._text.c_str(), entry._text.length() }.find( missingMap ) != std::string_view::npos )
+            {
+                ++warnings;
+            }
+        } );
+        SCOPE_EXIT
+        {
+            auto unbound = Console::UnbindConsoleOutput( callbackID );
+            DIVIDE_UNUSED( unbound );
+        };
+
+        XML::Document tree;
+        const XML::Node xmlMaterial = tree.root().appendChild( "Material" );
+        {
+            XML::Document versionSource;
+            const XML::Node savedMaterial = versionSource.root().appendChild( "Material" );
+            Material{ ResourceDescriptor<Material>{ "legacy-xml-version-source" } }.saveToXML( savedMaterial );
+            xmlMaterial.appendChild( "version" ).setValue( savedMaterial.child( "version" ).value<size_t>( 0u ) );
+        }
+        xmlMaterial.appendChild( "shadingMode" ).setText( LegacyMaterial::BLINN_PHONG_NAME );
+        xmlMaterial.appendChild( "specular" ).setAttribute( "r", 1.f );
+        xmlMaterial.child( "specular" ).setAttribute( "g", 1.f );
+        xmlMaterial.child( "specular" ).setAttribute( "b", 1.f );
+        xmlMaterial.child( "specular" ).setAttribute( "a", 25.5f );
+        xmlMaterial.appendChild( "texture" ).appendChild( "SPECULAR" ).appendChild( "name" ).setText( missingMap );
+        xmlMaterial.child( "texture" ).child( "SPECULAR" ).appendChild( "path" ).setText( "assets/textures/legacymaterials" );
+
+        for ( U8 load = 0u; load < 2u; ++load )
+        {
+            Material material{ ResourceDescriptor<Material>{ "legacy-xml-missing-specular-map-test" } };
+            material.loadFromXML( xmlMaterial );
+            CHECK( material.properties().roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 100.f ) ) );
+        }
+        Console::Flush();
+        CHECK( warnings == 1u );
     }
 
     TEST_CASE( "Specular-glossiness materials keep their specular colour and glossiness through XML", "[materials]" )
@@ -1367,6 +1449,41 @@ namespace Divide
         CHECK( material.setTexture( TextureSlot::UNIT0, INVALID_HANDLE<Texture>, sampler, TextureOperation::REPLACE, true ) );
         CHECK( material.coverageRevision() == revision );
         CHECK_FALSE( material.properties().needsNewShader() );
+    }
+
+    TEST_CASE( "A material factor counts as replaced only when the shaders ignore it", "[materials][editor]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "factor-replacement-test" } };
+        for ( U8 slot = 0u; slot < to_U8( TextureSlot::COUNT ); ++slot )
+        {
+            CAPTURE( slot );
+            CHECK_FALSE( material.textureReplacesFactor( static_cast<TextureSlot>( slot ) ) );
+        }
+
+        for ( const TextureSlot slot : { TextureSlot::METALNESS, TextureSlot::ROUGHNESS, TextureSlot::OCCLUSION } )
+        {
+            CAPTURE( to_base( slot ) );
+            MaterialTestAccess::SetTexturePresence( material, slot, true );
+            material.setTextureOperation( slot, TextureOperation::NONE );
+            CHECK_FALSE( material.textureReplacesFactor( slot ) );
+            material.setTextureOperation( slot, TextureOperation::REPLACE );
+            CHECK( material.textureReplacesFactor( slot ) );
+        }
+
+        MaterialTestAccess::SetTexturePresence( material, TextureSlot::SPECULAR, true );
+        material.setTextureOperation( TextureSlot::SPECULAR, TextureOperation::MULTIPLY );
+        CHECK_FALSE( material.textureReplacesFactor( TextureSlot::SPECULAR ) );
+        material.setTextureOperation( TextureSlot::SPECULAR, TextureOperation::REPLACE );
+        CHECK( material.textureReplacesFactor( TextureSlot::SPECULAR ) );
+
+        // Emissive multiplies its texture, and base colour alpha can still drive translucency.
+        for ( const TextureSlot slot : { TextureSlot::EMISSIVE, TextureSlot::UNIT0 } )
+        {
+            CAPTURE( to_base( slot ) );
+            MaterialTestAccess::SetTexturePresence( material, slot, true );
+            material.setTextureOperation( slot, TextureOperation::REPLACE );
+            CHECK_FALSE( material.textureReplacesFactor( slot ) );
+        }
     }
 
     TEST_CASE( "Resource snapshots survive asynchronous completion and deallocation", "[resources][threading][startup]" )

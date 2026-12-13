@@ -265,6 +265,7 @@ namespace Divide
     class DisplayWindow;
     class ShaderProgram;
     class PropertyWindow;
+    class RenderingComponent;
     class SceneGraphNode;
     class SceneViewWindow;
     class PlatformContext;
@@ -510,6 +511,7 @@ namespace Divide
         [[nodiscard]] bool isNodeInView( const SceneGraphNode& node ) const noexcept;
 
         void onRemoveComponent( const EditorComponent& comp ) const;
+        void clearUndoForOwner( I64 ownerGUID ) const;
 
         [[nodiscard]] const ProjectIDs& getProjectList() const noexcept;
         [[nodiscard]] const SceneEntries& getSceneList() const noexcept;
@@ -568,6 +570,7 @@ namespace Divide
         SamplerDescriptor _editorSampler{};
 
         string         _lastOpenSceneName{ "" };
+        I64            _activeSceneUndoGUID{ -1 };
         U32            _stepQueue = 1u;
         F32            _queuedDPIValue = -1.f;
         F32            _monitorDPIScale = 1.f;
@@ -1005,7 +1008,13 @@ namespace Divide
                 editor.onRemoveComponent( comp );
             }
 
+            static void clearUndoForOwner( const Editor& editor, const I64 ownerGUID )
+            {
+                editor.clearUndoForOwner( ownerGUID );
+            }
+
             friend class Divide::EditorComponent;
+            friend class Divide::RenderingComponent;
         };
     } //namespace Attorney
 

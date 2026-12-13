@@ -242,6 +242,79 @@ namespace Divide
         CHECK( firstMaterialRoughness( "Rifle2.ase", GeometryFormat::ASE ) == Catch::Approx( expected ).margin( 1e-4f ) );
     }
 
+    TEST_CASE( "Every Assimp shading model has a shading mode, and only legacy models convert", "[mesh_import][materials]" )
+    {
+        for ( I32 model = aiShadingMode_Flat; model <= aiShadingMode_PBR_BRDF; ++model )
+        {
+            CAPTURE( model );
+            ShadingMode mode = ShadingMode::COUNT;
+            REQUIRE( DVDConverter::detail::AssimpShadingMode( model, mode ) );
+            switch ( model )
+            {
+                case aiShadingMode_Flat:
+                case aiShadingMode_NoShading:
+                    CHECK( mode == ShadingMode::FLAT );
+                    CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+                case aiShadingMode_Toon:
+                    CHECK( mode == ShadingMode::TOON );
+                    CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+                case aiShadingMode_PBR_BRDF:
+                    CHECK( mode == ShadingMode::PBR_MR );
+                    CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+                default:
+                    CHECK( mode == ShadingMode::PBR_MR );
+                    CHECK( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+            }
+        }
+
+        ShadingMode unknown = ShadingMode::COUNT;
+        CHECK_FALSE( DVDConverter::detail::AssimpShadingMode( aiShadingMode_PBR_BRDF + 1, unknown ) );
+        CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( aiShadingMode_PBR_BRDF + 1 ) );
+    }
+
+    TEST_CASE( "Legacy shininess reaches the conversion as the exponent for every format, rescaled only for ASE", "[mesh_import][materials]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ConsoleScope console{};
+
+        const auto importedRoughness = []( const I32 shadingModel, const F32 shininess, const GeometryFormat format )
+        {
+            aiScene scene;
+            scene.mNumMaterials = 1u;
+            scene.mMaterials = new aiMaterial*[1u];
+            scene.mMaterials[0] = new aiMaterial();
+            const aiColor3D white{ 1.f, 1.f, 1.f };
+            scene.mMaterials[0]->AddProperty( &shadingModel, 1, AI_MATKEY_SHADING_MODEL );
+            scene.mMaterials[0]->AddProperty( &white, 1, AI_MATKEY_COLOR_SPECULAR );
+            scene.mMaterials[0]->AddProperty( &shininess, 1, AI_MATKEY_SHININESS );
+
+            Import::MaterialData material;
+            DVDConverter::detail::LoadSubMeshMaterial( material, &scene, ResourcePath{}, 0u, Str<128>{ "synthetic" }, format, true );
+            CHECK( material.shadingMode() == ShadingMode::PBR_MR );
+            CHECK( material.metallic() == Catch::Approx( 0.f ) );
+            return material.roughness();
+        };
+
+        const F32 expected = LegacyMaterial::BlinnPhongExponentToRoughness( 64.f );
+        for ( U8 format = 0u; format < to_U8( GeometryFormat::COUNT ); ++format )
+        {
+            CAPTURE( format );
+            const GeometryFormat geometryFormat = static_cast<GeometryFormat>( format );
+            const F32 shininess = geometryFormat == GeometryFormat::ASE ? 64.f * LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE : 64.f;
+            CHECK( importedRoughness( aiShadingMode_Phong, shininess, geometryFormat ) == Catch::Approx( expected ) );
+            CHECK( importedRoughness( aiShadingMode_Blinn, shininess, geometryFormat ) == Catch::Approx( expected ) );
+        }
+
+        // A Max-exported ASE glossiness of 0.5 is the Blinn exponent 2^5.
+        CHECK( importedRoughness( aiShadingMode_Blinn, 0.5f * LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE, GeometryFormat::ASE ) ==
+               Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 32.f ) ) );
+    }
+
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
@@ -806,15 +879,19 @@ namespace Divide
         Import::ImportData nested{ modelPath, "folder/mesh.gltf" };
         Import::ImportData underscored{ modelPath, "folder_mesh.gltf" };
         Import::ImportData nestedBackslash{ modelPath, "folder\\mesh.gltf" };
+        Import::ImportData longUnderscores{ modelPath, string( 125u, '_' ) + ".fbx" };
 
         const string nestedFlat = Import::FlatGeometryCacheFileName( nested );
         const string underscoredFlat = Import::FlatGeometryCacheFileName( underscored );
         const string backslashFlat = Import::FlatGeometryCacheFileName( nestedBackslash );
+        const string longFlat = Import::FlatGeometryCacheFileName( longUnderscores );
 
-        CHECK( nestedFlat == "folder_-mesh.gltf" );
-        CHECK( underscoredFlat == "folder__mesh.gltf" );
-        CHECK( backslashFlat == "folder_-mesh.gltf" );
+        CHECK( nestedFlat.size() == 16u );
+        CHECK( underscoredFlat.size() == 16u );
+        CHECK( longFlat.size() == 16u );
         CHECK( nestedFlat != underscoredFlat );
+        CHECK( nestedFlat != backslashFlat );
+        CHECK( Util::StringFormat( "{}.DVDAnim", longFlat ).size() < 255u );
 
         nested._cacheName = "folder/mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";
         underscored._cacheName = "folder_mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";
@@ -903,5 +980,56 @@ namespace Divide
         const string staleStem = "folder_-mesh.stale.gltf";
         REQUIRE( staleVersion.dumpToFile( cacheDir, Util::StringFormat( "{}.DVDGeom", staleStem ) ) );
         assertRejected( nestedName, nestedPath, staleStem );
+    }
+
+    TEST_CASE( "Animation caches refuse mismatched identity and legacy files without DVDAnimId", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath cacheDir = getTemporaryDirectory() /
+                                      Util::StringFormat( "divide-mesh-anim-cache-{}", suffix );
+        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( cacheDir );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        const ResourcePath modelPath{ "assets/models" };
+        const Str<256> modelName{ "animated.fbx" };
+        Import::ImportData identity{ modelPath, modelName };
+        const string stem = Import::FlatGeometryCacheFileName( identity );
+        const string animFile = Util::StringFormat( "{}.DVDAnim", stem );
+
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer legacyPayload;
+        legacyPayload << U32{ 1u };
+        REQUIRE( legacyPayload.dumpToFile( cacheDir, animFile ) );
+        // Short legacy payloads must miss cleanly (no ByteBuffer bounds abort on a U64 signature read).
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer tooShortForSignature;
+        tooShortForSignature << U8{ 0u };
+        REQUIRE( tooShortForSignature.dumpToFile( cacheDir, animFile ) );
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer wrongModel;
+        wrongModel << _ID( "DVDAnimId" );
+        wrongModel << Import::GeometryCacheByteBufferVersion();
+        wrongModel << Str<256>{ "other.fbx" };
+        wrongModel << modelPath;
+        REQUIRE( wrongModel.dumpToFile( cacheDir, animFile ) );
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer matching;
+        matching << _ID( "DVDAnimId" );
+        matching << Import::GeometryCacheByteBufferVersion();
+        matching << modelName;
+        matching << modelPath;
+        REQUIRE( matching.dumpToFile( cacheDir, animFile ) );
+        CHECK( Import::AnimationCacheMatches( identity, cacheDir ) );
     }
 }

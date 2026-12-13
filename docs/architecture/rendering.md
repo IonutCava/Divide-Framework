@@ -577,7 +577,15 @@ contract:
    visible sample once and skips samples that alpha-tested geometry covers.
 5. Translucent pass: weighted, blended OIT, or sorted forward blending when the
    view has no OIT target. Weighted OIT weights fragments by linear view depth
-   (McGuire and Bavoil 2013, eq. 8) so nearer layers dominate.
+   (McGuire and Bavoil 2013, eq. 8) so nearer layers dominate. Accumulation
+   draws set the OIT coverage stencil bit on every sample they cover
+   (`RenderPassExecutor::ConfigureOITCoverageMark`), and the full-screen
+   composite runs only where that bit is set
+   (`RenderPassExecutor::ConfigureOITCompositeStencilTest`). The OIT pass owns
+   its stencil state, so material stencil settings do not apply to it.
+   `Projects/Rendering Experiments/Scenes/TestOIT` is the validation scene:
+   overlapping panels at staggered depths, a faint panel, a translucent sphere
+   cutting into an opaque block, and an opaque occluder in front of a panel.
 
 `RenderQueue::PopulateQueueParams::ForPass` maps each `RenderBinContent` to its
 bins. Shadow passes draw every bin in one depth pass. The alpha-tested and
@@ -1125,10 +1133,14 @@ roughness = (roughness⁴ + kernel) ^ (1/4)
   0.15, and more at a lower resolution. Enable it on thin, small or distant
   shiny geometry, not on a surface that has to stay a mirror.
 - **Vertex normal only.** `applySpecularAA` (`fragmentatoms/materialData.frag`)
-  takes the derivatives of the interpolated vertex normal. A normal map's
-  derivatives change from pixel to pixel and show up as noise in the
-  roughness. The result therefore steps at triangle edges on coarse meshes,
-  and it does nothing for highlights that come from normal-map detail.
+  takes the squared screen-space derivatives of the interpolated vertex
+  normal (`vertexNormalDerivativesSq`). Callers compute that value before any
+  conditional discard: GLSL leaves derivatives undefined after a nonuniform
+  discard, which would break the filter at alpha-test and transparency mask
+  boundaries. A normal map's derivatives change from pixel to pixel and show
+  up as noise in the roughness, so they stay excluded. The result therefore
+  steps at triangle edges on coarse meshes, and it does nothing for highlights
+  that come from normal-map detail.
 - **One roughness for every reader.** The display pre-pass writes the widened
   roughness to the G-buffer, so the opaque display pass and SSR read the same
   value. Colour passes that shade from the material instead apply the same
@@ -1223,7 +1235,9 @@ Fdez-Agüera 2019: single-scattered specular from the prefiltered radiance, and
 the energy single scattering loses on rough surfaces returned through the
 irradiance term. Do not add `getIBLAmbient` on top of probe lighting. The flat
 ambient colour is the stand-in for bounced light only where no probe data
-applies: under world-AO cover and when IBL is compiled out.
+applies: under world-AO cover and when IBL is compiled out. `FLAT` materials
+take no indirect light at all, so they look the same under cover and in the
+open.
 
 The sky probe holds the sky alone. Nothing bounces light off scene geometry
 (no GI), so surfaces facing the ground receive the sky's below-horizon colour
