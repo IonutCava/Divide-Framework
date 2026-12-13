@@ -1122,10 +1122,14 @@ roughness = (roughness⁴ + kernel) ^ (1/4)
   0.15, and more at a lower resolution. Enable it on thin, small or distant
   shiny geometry, not on a surface that has to stay a mirror.
 - **Vertex normal only.** `applySpecularAA` (`fragmentatoms/materialData.frag`)
-  takes the derivatives of the interpolated vertex normal. A normal map's
-  derivatives change from pixel to pixel and show up as noise in the
-  roughness. The result therefore steps at triangle edges on coarse meshes,
-  and it does nothing for highlights that come from normal-map detail.
+  takes the squared screen-space derivatives of the interpolated vertex
+  normal (`vertexNormalDerivativesSq`). Callers compute that value before any
+  conditional discard: GLSL leaves derivatives undefined after a nonuniform
+  discard, which would break the filter at alpha-test and transparency mask
+  boundaries. A normal map's derivatives change from pixel to pixel and show
+  up as noise in the roughness, so they stay excluded. The result therefore
+  steps at triangle edges on coarse meshes, and it does nothing for highlights
+  that come from normal-map detail.
 - **One roughness for every reader.** The display pre-pass writes the widened
   roughness to the G-buffer, so the opaque display pass and SSR read the same
   value. Colour passes that shade from the material instead apply the same

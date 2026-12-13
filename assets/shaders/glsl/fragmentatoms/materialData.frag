@@ -167,17 +167,25 @@ float SpecularToRoughness(in vec3 specular, in float power) {
 
 #if defined(USE_SPECULAR_AA)
 // Uses the interpolated vertex normal: the derivatives of a normal map change from pixel to pixel and show up as noise.
-float applySpecularAA(in float roughness) {
+// Call before any conditional discard: GLSL makes derivatives undefined after a nonuniform discard.
+float vertexNormalDerivativesSq()
+{
     const vec3 normalWV = normalize(VAR._normalWV);
     const vec3 dNdx = dFdx(normalWV);
     const vec3 dNdy = dFdy(normalWV);
-    return FilterRoughness(roughness, dot(dNdx, dNdx) + dot(dNdy, dNdy));
+    return dot(dNdx, dNdx) + dot(dNdy, dNdy);
+}
+
+float applySpecularAA(in float roughness, in float normalDerivativesSq)
+{
+    return FilterRoughness(roughness, normalDerivativesSq);
 }
 #else //USE_SPECULAR_AA
-#define applySpecularAA(roughness) roughness
+#define vertexNormalDerivativesSq() 0.f
+#define applySpecularAA(roughness, normalDerivativesSq) roughness
 #endif //USE_SPECULAR_AA
 
-float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVariation) {
+float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVariation, in float normalDerivativesSq) {
     float roughness = 0.f;
 
 #if defined(SHADING_MODE_BLINN_PHONG)
@@ -190,10 +198,10 @@ float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVaria
     roughness = mix(OMR.b, 1.f, normalVariation);
 #endif //SHADING_MODE_BLINN_PHONG
 
-    return applySpecularAA(roughness);
+    return applySpecularAA(roughness, normalDerivativesSq);
 }
 
-PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV) {
+PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV, in float normalDerivativesSq) {
     PBRMaterial material;
     material._emissive = getEmissiveColour(matData, vec3(uv, 0));
     material._specular = getSpecular(matData, vec3(uv, 0));
@@ -208,9 +216,9 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     material._roughness = sampleTexSceneNormals().b;
 #else
 #if defined(SHADING_MODE_BLINN_PHONG)
-    material._roughness = applySpecularAA(SpecularToRoughness(material._specular.rgb, material._specular.a));
+    material._roughness = applySpecularAA(SpecularToRoughness(material._specular.rgb, material._specular.a), normalDerivativesSq);
 #else //SHADING_MODE_BLINN_PHONG
-    material._roughness = applySpecularAA(OMR.b);
+    material._roughness = applySpecularAA(OMR.b, normalDerivativesSq);
 #endif //SHADING_MODE_BLINN_PHONG
 #endif
 
