@@ -34,6 +34,7 @@ void main() {
     const int sampleCount = textureSamples(normalsDataTex);
 
     vec3 avgNormalData = vec3(0.f);
+    vec3 fallbackNormal = vec3(0.f, 0.f, 1.f);
     float avgRoughness = 0.f;
     float coveredSamples = 0.f;
     for (int s = 0; s < sampleCount; ++s)
@@ -41,14 +42,21 @@ void main() {
         const vec3 normalsIn = texelFetch(normalsDataTex, C, s).rgb;
         if (dot(normalsIn, normalsIn) > 0.f)
         {
-            avgNormalData += unpackNormal(normalsIn.rg);
+            const vec3 unpackedNormal = unpackNormal(normalsIn.rg);
+            if (coveredSamples == 0.f)
+            {
+                fallbackNormal = unpackedNormal;
+            }
+            avgNormalData += unpackedNormal;
             avgRoughness += normalsIn.b;
             coveredSamples += 1.f;
         }
     }
     if (coveredSamples > 0.f)
     {
-        _normalDataOut.rg = packNormal(normalize(avgNormalData));
+        const float normalLenSq = dot(avgNormalData, avgNormalData);
+        const vec3 resolvedNormal = normalLenSq > 1e-8f ? (avgNormalData * inversesqrt(normalLenSq)) : fallbackNormal;
+        _normalDataOut.rg = packNormal(resolvedNormal);
         _normalDataOut.b = Saturate(avgRoughness / coveredSamples);
     }
     else
