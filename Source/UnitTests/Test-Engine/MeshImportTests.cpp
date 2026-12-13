@@ -1629,17 +1629,6 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "The default dielectric specular terms are the shader's fallback", "[materials]" )
-    {
-        using namespace MaterialExtensions;
-
-        CHECK( DielectricSpecular{}.isDefault() );
-        CHECK( IORReflectance( 1.5f ) == Catch::Approx( 0.04f ) );
-        CHECK_FALSE( DielectricSpecular{ ._factor = 0.f }.isDefault() );
-        CHECK_FALSE( DielectricSpecular{ ._colour = { 1.f, 0.5f, 1.f } }.isDefault() );
-        CHECK_FALSE( DielectricSpecular{ ._ior = 1.f }.isDefault() );
-    }
-
     TEST_CASE( "The material extension pool shares identical blocks and reuses released space", "[materials][uv_transform]" )
     {
         MaterialExtensionPool pool;

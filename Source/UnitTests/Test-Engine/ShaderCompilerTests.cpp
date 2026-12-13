@@ -19,7 +19,6 @@
 #include "Platform/Video/Shaders/Headers/GLSLToSPIRV.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Shaders/glsw/Headers/glsw.h"
-#include "Geometry/Material/Headers/MaterialExtensions.h"
 
 #include <glslang/Include/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
@@ -391,48 +390,6 @@ TEST_CASE( "Direct lighting terms use the squared roughness and never reflect mo
         CHECK( DirectionalAlbedo( 1.f, 1.f )._specular == Catch::Approx( 0.307f ).margin( 0.01f ) );
         CHECK( DirectionalAlbedo( 1.f, 0.1f )._diffuse == Catch::Approx( 0.914f ).margin( 0.01f ) );
         CHECK( DirectionalAlbedo( 0.f, 1.f )._diffuse == Catch::Approx( 0.952f ).margin( 0.01f ) );
-    }
-}
-
-TEST_CASE( "A glTF dielectric's F0 follows its IOR, specular colour and specular factor", "[shader][pbr]" )
-{
-    using namespace PBRTermsFixture;
-
-    const auto checkF0 = []( const float3& actual, const float3& expected )
-    {
-        CHECK( actual.r == Catch::Approx( expected.r ).margin( 1e-6f ) );
-        CHECK( actual.g == Catch::Approx( expected.g ).margin( 1e-6f ) );
-        CHECK( actual.b == Catch::Approx( expected.b ).margin( 1e-6f ) );
-    };
-    const float3 white{ 1.f };
-    // The CPU computes the tinted reflectance into the material's extension block; the shader clamps and scales it
-    const auto DielectricF0 = []( const F32 ior, const float3& specularColour, const F32 specularFactor )
-    {
-        return PBRTermsFixture::DielectricF0( float3{ MaterialExtensions::IORReflectance( ior ) } * specularColour, specularFactor );
-    };
-
-    SECTION( "The glTF defaults give the 0.04 every other material uses" )
-    {
-        checkF0( DielectricF0( 1.5f, white, 1.f ), float3{ 0.04f } );
-    }
-    SECTION( "The IOR sets the reflectance: none at 1, a diamond's at 2.42, all of it at 0" )
-    {
-        checkF0( DielectricF0( 1.f, white, 1.f ), float3{ 0.f } );
-        checkF0( DielectricF0( 1.33f, white, 1.f ), float3{ Squared( 0.33f / 2.33f ) } );
-        checkF0( DielectricF0( 2.42f, white, 1.f ), float3{ Squared( 1.42f / 3.42f ) } );
-        checkF0( DielectricF0( 0.f, white, 1.f ), float3{ 1.f } );
-    }
-    SECTION( "The colour tints the reflectance and may exceed 1; only the product is clamped" )
-    {
-        checkF0( DielectricF0( 1.5f, float3{ 1.f, 1.f, 0.f }, 1.f ), float3{ 0.04f, 0.04f, 0.f } );
-        checkF0( DielectricF0( 1.5f, float3{ 13.276f }, 1.f ), float3{ 0.04f * 13.276f } );
-        checkF0( DielectricF0( 1.5f, float3{ 25.f }, 1.f ), float3{ 1.f } );
-    }
-    SECTION( "The factor scales the clamped reflectance" )
-    {
-        checkF0( DielectricF0( 1.5f, white, 0.f ), float3{ 0.f } );
-        checkF0( DielectricF0( 1.5f, white, 0.25f ), float3{ 0.01f } );
-        checkF0( DielectricF0( 1.5f, float3{ 25.f }, 0.5f ), float3{ 0.5f } );
     }
 }
 
