@@ -892,18 +892,20 @@ namespace Divide
                 gl_severity = "Info";
             }
 
+            const bool onMainThread = ( userParam == nullptr && Runtime::isMainThread() );
             std::string fullScope = "GL";
-            if ( userParam == nullptr && Runtime::isMainThread() )
+            gl46core::GLuint activeProgram = 0u;
+            gl46core::GLuint activePipeline = 0u;
+            if ( onMainThread )
             {
                 for ( U8 i = 0u; i < GFXDevice::s_debugScopeDepth; ++i )
                 {
                     fullScope.append( "::" );
                     fullScope.append( GFXDevice::s_debugScope[i]._name );
                 }
+                activeProgram = GL_API::GetStateTracker()._activeShaderProgramHandle;
+                activePipeline = GL_API::GetStateTracker()._activeShaderPipelineHandle;
             }
-            // Print the message and the details
-            const gl46core::GLuint activeProgram = GL_API::GetStateTracker()._activeShaderProgramHandle;
-            const gl46core::GLuint activePipeline = GL_API::GetStateTracker()._activeShaderPipelineHandle;
 
             const bool isPipeline = activeProgram == 0u;
 

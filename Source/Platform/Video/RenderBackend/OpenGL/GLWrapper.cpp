@@ -324,9 +324,12 @@ namespace Divide
         }, false );
 
         // OpenGL has a nifty error callback system, available in every build configuration if required
+        s_stateTracker._enabledAPIDebugging = &config.debug.renderer.enableRenderAPIDebugging;
+        s_stateTracker._assertOnAPIError = &config.debug.renderer.assertOnRenderAPIError;
+
         if constexpr ( Config::ENABLE_GPU_VALIDATION )
         {
-            if ( (config.debug.renderer.enableRenderAPIDebugging || config.debug.renderer.enableRenderAPIBestPractices) )
+            if ( config.debug.renderer.enableRenderAPIDebugging )
             {
                 gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT );
                 if ( config.debug.renderer.enableSynchronousRenderAPIDebugging || config.debug.renderer.assertOnRenderAPIError )
@@ -753,9 +756,6 @@ namespace Divide
         {
             GLUtil::SetObjectLabel( gl46core::GL_VERTEX_ARRAY, _dummyVAO, "GENERIC_VAO" );
         }
-
-        s_stateTracker._enabledAPIDebugging = &config.debug.renderer.enableRenderAPIDebugging;
-        s_stateTracker._assertOnAPIError = &config.debug.renderer.assertOnRenderAPIError;
 
         if ( config.debug.renderer.useSPIRVForOpenGL )
         {
@@ -2090,7 +2090,7 @@ namespace Divide
         if constexpr( Config::ENABLE_GPU_VALIDATION )
         {
             const Configuration& config = _context.context().config();
-            if ( config.debug.renderer.enableRenderAPIDebugging || config.debug.renderer.enableRenderAPIBestPractices )
+            if ( config.debug.renderer.enableRenderAPIDebugging )
             {
                 gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT );
                 if ( config.debug.renderer.enableSynchronousRenderAPIDebugging || config.debug.renderer.assertOnRenderAPIError )

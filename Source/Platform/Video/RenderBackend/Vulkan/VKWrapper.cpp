@@ -1694,7 +1694,7 @@ namespace Divide
         }
 
         s_hasDebugMarkerSupport = false;
-        if ( Config::ENABLE_GPU_VALIDATION && (config.debug.renderer.enableRenderAPIDebugging || config.debug.renderer.enableRenderAPIBestPractices) )
+        if ( Config::ENABLE_GPU_VALIDATION && config.debug.renderer.enableRenderAPIDebugging )
         {
             if ( systemInfo.is_extension_available( VK_EXT_DEBUG_UTILS_EXTENSION_NAME ) )
             {
