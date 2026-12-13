@@ -297,7 +297,7 @@ scene loads) all call it, and it calls `GUISplash::render()` once per presented 
   The images folder keeps the other variants of the artwork. The engine loads none of them at the moment:
   - `divideSplashMobile.jpg` (427 x 320) and `divideSplashMobileCustom.jpg` (400 x 300): no text.
   - `divideLogo.png` (1224 x 864) and `divideLogoHeader.png` (113 x 80): transparent background.
-  - `divideLogo.jpg` (1152 x 864): "LOADING ..." and the website address baked in.
+  - `divideLogo.jpg` (576 x 432): "LOADING ..." and the website address baked in.
   - `divideLogo.bmp` (576 x 432): the website address baked in.
   - `divideLogoMobile.jpg` (90 x 68): no text. It is the Doxygen project logo (`PROJECT_LOGO` in
     `ToolConfig/Doxyfile`).
