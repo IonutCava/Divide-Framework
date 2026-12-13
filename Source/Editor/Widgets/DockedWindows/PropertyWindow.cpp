@@ -2242,7 +2242,7 @@ namespace Divide
                                                      strengthEdit.wasReset,
                                                      colourBefore,
                                                      colourAfter,
-                                                     [this, material]( const FColour3& oldColour, const FColour3& newColour )
+                                                     [this, material, undoOwnerGUID]( const FColour3& oldColour, const FColour3& newColour )
                                                      {
                                                          if ( COMPARE( oldColour, newColour ) )
                                                          {

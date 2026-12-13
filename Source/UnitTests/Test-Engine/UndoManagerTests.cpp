@@ -201,9 +201,10 @@ namespace Divide
 
     TEST_CASE("Component-owned material undo entries are discarded on owner clear", "[editor][undo]")
     {
-        // Mirrors Editor::onRemoveComponent for PropertyWindow material temp fields:
-        // Metallic and similar entries stamp the EditorComponent GUID so removal
-        // clears them before the material instance is destroyed.
+        // Mirrors Editor::onRemoveComponent / clearUndoForOwner for PropertyWindow
+        // material temp fields: Metallic and similar entries stamp the
+        // EditorComponent GUID so component removal and material re-instantiate
+        // clear them before the material instance is destroyed.
         UndoManager history(4u);
         F32 metallic = 0.25f;
         F32 kept = 0.5f;

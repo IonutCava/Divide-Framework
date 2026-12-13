@@ -78,8 +78,12 @@ to `Scene::getGUID()`; `Editor::onChangeScene` calls
 touch freed `SceneState`. Material PropertyWindow temp fields (metallic,
 roughness, occlusion, parallax, colours, and other material-capturing undo
 entries) use the owning `EditorComponent` GUID the same way so component
-removal clears them before the material instance is destroyed. Preserve the
-field's full value, setter, and notifications when adding undo support.
+removal clears them before the material instance is destroyed.
+`RenderingComponent::instantiateMaterial` also clears that GUID via
+`Attorney::EditorEditorComponent::clearUndoForOwner` before replacing a
+previous material instance (first instantiate with no prior handle skips this).
+Preserve the field's full value, setter, and notifications when adding undo
+support.
 
 ## Viewport picking (planned)
 

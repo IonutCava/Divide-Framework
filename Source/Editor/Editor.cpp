@@ -2885,6 +2885,11 @@ namespace Divide
         }
     }
 
+    void Editor::clearUndoForOwner( const I64 ownerGUID ) const
+    {
+        _undoManager->removeEntriesForOwner( ownerGUID );
+    }
+
     void Editor::saveNode( const SceneGraphNode* sgn ) const
     {
         if ( Attorney::ProjectManagerEditor::saveNode( _context.kernel().projectManager().get(), sgn ) )
