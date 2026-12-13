@@ -1189,7 +1189,12 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             (isGLTFMaterial && AI_SUCCESS == mat->GetTexture(aiTextureType_LIGHTMAP, 0, &tName, &mapping, &uvInd, &blend, &op, mode)))
         {
             if (tName.length > 0) {
-                loadTexture(TextureSlot::OCCLUSION, detail::aiTextureOperationTable[op], tName, mode);
+                // Import keeps only UV0. Sampling UV1 occlusion with UV0 would darken the wrong surface.
+                if (uvInd != 0u) {
+                    Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "OCCLUSION_UV_SET");
+                } else {
+                    loadTexture(TextureSlot::OCCLUSION, detail::aiTextureOperationTable[op], tName, mode);
+                }
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "OCCLUSION");
             }
