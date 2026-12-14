@@ -61,7 +61,7 @@ namespace Divide
         [[nodiscard]] static bool writeSceneCache( std::string_view sceneName, ByteBuffer& data );
 
         static bool saveNodeToXML( Scene* activeScene, const SceneGraphNode* node );
-        static bool loadNodeFromXML( Scene* activeScene, SceneGraphNode* node );
+        static bool loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, bool rebaseDefault );
     };
 
     enum class RenderStage : U8;
@@ -361,7 +361,7 @@ namespace Divide
         void currentPlayerPass( PlayerIndex idx );
         BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
         bool saveNode( const SceneGraphNode* targetNode ) const;
-        bool loadNode( SceneGraphNode* targetNode ) const;
+        bool loadNode( SceneGraphNode* targetNode, bool rebaseDefault ) const;
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
         /// With asyncSceneLoad the startup scene loads on a loader thread: the caller keeps the main thread
         /// presenting and applies the result with pollSceneLoad(). Otherwise the load finishes before this returns.
@@ -517,9 +517,9 @@ namespace Divide
                 return mgr->saveNode( targetNode );
             }
 
-            static bool loadNode( const Divide::ProjectManager* mgr, SceneGraphNode* targetNode )
+            static bool loadNode( const Divide::ProjectManager* mgr, SceneGraphNode* targetNode, const bool rebaseDefault )
             {
-                return mgr->loadNode( targetNode );
+                return mgr->loadNode( targetNode, rebaseDefault );
             }
 
             static Camera* playerCamera( const Divide::ProjectManager* mgr, bool skipOverride = false ) noexcept

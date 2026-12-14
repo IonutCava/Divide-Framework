@@ -648,6 +648,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 {
                     _timingData.accumulator( FIXED_UPDATE_RATE_US );
                     editorStepPresent = true;
+                    Attorney::EditorKernel::onSimulationStepTicked( _platformContext.editor() );
                 }
             }
 

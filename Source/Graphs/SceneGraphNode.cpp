@@ -1369,16 +1369,25 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnaps
     }
 }
 
-void SceneGraphNode::loadFromXML(const ResourcePath& sceneLocation)
+bool SceneGraphNode::loadFromXML(const ResourcePath& sceneLocation, bool& transformLoadedOut)
 {
+    transformLoadedOut = false;
+
     const ResourcePath targetFile{ Util::MakeFileNameSafe( Util::StringFormat( "{}_{}", parent()->name(), name()) ) + ".xml" };
     const ResourcePath savePath = sceneLocation / Paths::g_nodesSaveLocation / targetFile;
 
     XML::Document document;
-    if (XML::readXML(savePath, document))
+    if (!XML::readXML(savePath, document))
     {
-        loadFromXML(document.root());
+        return false;
     }
+
+    loadFromXML(document.root());
+    // Same guard as EditorComponent::loadFromXML: an empty component element loads nothing
+    transformLoadedOut = serialize() &&
+                         get<TransformComponent>() != nullptr &&
+                         document.root().child(TypeUtil::ComponentTypeToString(ComponentType::TRANSFORM)).firstChild().valid();
+    return true;
 }
 
 void SceneGraphNode::loadFromXML(const XML::Node& pt)

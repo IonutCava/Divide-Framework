@@ -2054,6 +2054,16 @@ namespace Divide
         });
     }
 
+    namespace
+    {
+        void CheckNear(const float3& actual, const float3& expected, const F32 margin)
+        {
+            CHECK(actual.x == Catch::Approx(expected.x).margin(margin));
+            CHECK(actual.y == Catch::Approx(expected.y).margin(margin));
+            CHECK(actual.z == Catch::Approx(expected.z).margin(margin));
+        }
+    }
+
     TEST_CASE( "A simulation reset puts a fallen dynamic body back on its node", "[physics][jolt][simulation_reset]" )
     {
         platformInitRunListener::PlatformInit();

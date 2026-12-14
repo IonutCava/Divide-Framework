@@ -434,10 +434,11 @@ namespace Divide
                 else if ( i == 4u )
                 {
                     _resetConfirmRequested = true;
+                    _resetSceneGUID = Attorney::EditorSceneViewWindow::activeSceneGUID( _parent );
                 }
                 else
                 {
-                    Attorney::EditorSceneViewWindow::editorStepQueue( _parent, i == 2u ? 2u : TICKS_PER_SECOND + 1u );
+                    Attorney::EditorSceneViewWindow::editorStepQueue( _parent, i == 2u ? 1u : TICKS_PER_SECOND );
                 }
             }
             if ( i == 3u && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
@@ -691,14 +692,16 @@ namespace Divide
             ImGui::Spacing();
 
             const F32 buttonWidth = ImGui::GetFontSize() * 8.f;
-            bool close = ImGui::IsKeyPressed(ImGuiKey_Escape);
+            // A scene switch while the dialog is open cancels it, so Confirm can only reset the scene it was opened for
+            bool close = ImGui::IsKeyPressed(ImGuiKey_Escape) ||
+                         _resetSceneGUID != Attorney::EditorSceneViewWindow::activeSceneGUID(_parent);
             if (Util::CancelButton("Cancel", ImVec2(buttonWidth, 0)))
             {
                 close = true;
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if (Util::ConfirmButton(ICON_FK_UNDO " Reset", ImVec2(buttonWidth, 0)))
+            if (!close && Util::ConfirmButton(ICON_FK_UNDO " Reset", ImVec2(buttonWidth, 0)))
             {
                 _parent.setSimulationState(SimulationState::STOPPED);
                 close = true;

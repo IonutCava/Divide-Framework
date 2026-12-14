@@ -1129,6 +1129,8 @@ namespace Divide
                 {
                     scene->beginSimulation();
                 }
+                // Steps only count in the edit states, so leftover ones would otherwise run after the next Pause
+                _stepQueue = 0u;
                 _simulationState = SimulationState::PLAYING;
             } break;
             case SimulationState::PAUSED:
@@ -1179,8 +1181,23 @@ namespace Divide
         _stepQueue = steps;
     }
 
+    void Editor::onSimulationStepTicked() noexcept
+    {
+        if ( _stepQueue > 0u )
+        {
+            --_stepQueue;
+        }
+    }
+
     void Editor::onNodeTransformEdited( const SceneGraphNode& node, const U32 partsMask ) const
     {
+        // Every editor transform write (fields, gizmo, their undo and redo) ends here. While playing, values are
+        // simulated and revert on Stop, so nothing may become a default
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
         Scene* scene = activeSceneOrNull();
         if ( scene != nullptr )
         {
@@ -1760,11 +1777,6 @@ namespace Divide
 
 
             } while(spawn && !_queuedModelSpawns.empty());
-        }
-
-        if ( running() && _stepQueue > 0 )
-        {
-            --_stepQueue;
         }
 
         return true;
@@ -3216,7 +3228,8 @@ namespace Divide
 
     void Editor::loadNode( SceneGraphNode* sgn ) const
     {
-        if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(), sgn ) )
+        // Outside Play the reload is an editor edit, so a loaded transform becomes the node's simulation default
+        if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(), sgn, _simulationState != SimulationState::PLAYING ) )
         {
             showStatusMessage( Util::StringFormat( "Reloaded node [ {} ] from file!",
                                                    sgn->name().c_str() ),

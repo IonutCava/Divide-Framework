@@ -215,6 +215,40 @@ namespace Divide
                                   std::string_view{ "--smokeRun=attempt" },
                                   std::string_view{ "--smokeResetSimulationAt=soon" } };
         CHECK( ParseOptions( invalid, options, error ) == ParseResult::ERROR );
+
+        const std::array zero{ std::string_view{ "--vulkanSmokeTest" },
+                               std::string_view{ "--smokeOutput=C:\\smoke" },
+                               std::string_view{ "--smokeRun=attempt" },
+                               std::string_view{ "--smokeResetSimulationAt=0" } };
+        CHECK( ParseOptions( zero, options, error ) == ParseResult::ERROR );
+
+        const std::array lastPresent{ std::string_view{ "--vulkanSmokeTest" },
+                                      std::string_view{ "--smokeOutput=C:\\smoke" },
+                                      std::string_view{ "--smokeRun=attempt" },
+                                      std::string_view{ "--smokeFrames=61" },
+                                      std::string_view{ "--smokeResetSimulationAt=60" } };
+        CHECK( ParseOptions( lastPresent, options, error ) == ParseResult::ENABLED );
+
+        const std::array atTarget{ std::string_view{ "--vulkanSmokeTest" },
+                                   std::string_view{ "--smokeOutput=C:\\smoke" },
+                                   std::string_view{ "--smokeRun=attempt" },
+                                   std::string_view{ "--smokeFrames=61" },
+                                   std::string_view{ "--smokeResetSimulationAt=61" } };
+        CHECK( ParseOptions( atTarget, options, error ) == ParseResult::ERROR );
+
+        const std::array pausedEditor{ std::string_view{ "--vulkanSmokeTest" },
+                                       std::string_view{ "--smokeOutput=C:\\smoke" },
+                                       std::string_view{ "--smokeRun=attempt" },
+                                       std::string_view{ "--smokeEditorPaused" },
+                                       std::string_view{ "--smokeResetSimulationAt=30" } };
+        CHECK( ParseOptions( pausedEditor, options, error ) == ParseResult::ERROR );
+
+        const std::array cameraScript{ std::string_view{ "--vulkanSmokeTest" },
+                                       std::string_view{ "--smokeOutput=C:\\smoke" },
+                                       std::string_view{ "--smokeRun=attempt" },
+                                       std::string_view{ "--smokeCameraScript=orbit" },
+                                       std::string_view{ "--smokeResetSimulationAt=30" } };
+        CHECK( ParseOptions( cameraScript, options, error ) == ParseResult::ERROR );
     }
 
     TEST_CASE( "Render smoke options select a named project and scene", "[render_smoke][options]" )

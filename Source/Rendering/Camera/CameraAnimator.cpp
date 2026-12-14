@@ -759,7 +759,11 @@ namespace Divide
 
     void CameraAnimator::ResetCamera( Camera& camera )
     {
-        // Apply everything queued so far so a Play requested before the reset cannot start after it
+        const I64 cameraGUID = camera.getGUID();
+
+        // Queued work for this camera is cancelled, so a Play requested before the reset cannot start after it and a
+        // queued Stop cannot run a RESTORE end action. Other cameras' requests are applied now, in queue order, exactly
+        // as the next Update would apply them; putting them back in the queue could reorder them behind newer requests.
         g_requestBatch.clear();
         {
             Request request{};
@@ -769,9 +773,19 @@ namespace Divide
                 request = {};
             }
         }
+        erase_if( g_requestBatch, [cameraGUID]( const Request& request )
+        {
+            if ( request._type == RequestType::PLAY && request._cameraGUID == cameraGUID )
+            {
+                ClearPendingPlay( request._id );
+                const bool ret = ConsumePendingStop( request._id );
+                DIVIDE_UNUSED( ret );
+                return true;
+            }
+            return request._type == RequestType::STOP_CAMERA && request._cameraGUID == cameraGUID;
+        } );
         ProcessRequestBatch();
 
-        const I64 cameraGUID = camera.getGUID();
         erase_if( g_playbacks, [&camera, cameraGUID]( const Playback& playback )
         {
             if ( playback._cameraGUID != cameraGUID )

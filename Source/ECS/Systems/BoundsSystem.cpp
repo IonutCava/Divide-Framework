@@ -41,7 +41,11 @@ namespace Divide
             _renderBS   = renderState.isEnabledOption(SceneRenderState::RenderOptions::RENDER_BSPHERES);
         }
 
+        flagChangedBounds();
+    }
 
+    void BoundsSystem::flagChangedBounds()
+    {
         for (BoundsComponent* bComp : _componentCache)
         {
             if (bComp->_boundsChanges.changed(Attorney::SceneNodeBoundsSystem::boundsChangeRevision(bComp->parentSGN()->getNode())))
@@ -64,6 +68,12 @@ namespace Divide
         {
             _beforeBoundsUpdate(_beforeBoundsContext);
         }
+
+        refreshReferenceBounds();
+    }
+
+    void BoundsSystem::refreshReferenceBounds()
+    {
         // This is fast and does not need to run in parallel
         for (BoundsComponent* bComp : _componentCache)
         {
@@ -161,6 +171,8 @@ namespace Divide
     void BoundsSystem::resolveDirtyBounds()
     {
         refreshComponentCache();
+        flagChangedBounds();
+        refreshReferenceBounds();
         updateDirtyBounds(false);
     }
 

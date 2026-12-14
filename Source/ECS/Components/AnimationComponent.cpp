@@ -187,6 +187,7 @@ bool AnimationComponent::playAnimation(U32 pAnimIndex)
     _animationIndex = pAnimIndex;  // only set this after the checks for good data and the object was actually inserted
     resetTimers(0.0);
     _animationStateChanged = true;
+    _animationChangeIsLocal = false;
     return true;
 }
 

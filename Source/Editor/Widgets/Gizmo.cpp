@@ -242,7 +242,10 @@ namespace Divide
             const SceneGraphNode* node = data.second.back();
             DIVIDE_ASSERT( node != nullptr );
             TransformComponent* tComp = node->get<TransformComponent>();
-            tComp->setTransform( data.first.back() );
+            // Only the operation's parts: the others may have changed since (a Stop restores them, for example)
+            TransformValues values = Attorney::TransformComponentGizmo::pendingLocalValues( *tComp );
+            CopyTransformParts( values, data.first.back(), changedParts );
+            tComp->setTransform( values );
             Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node, changedParts );
         };
     }
@@ -298,7 +301,9 @@ namespace Divide
                     TransformComponent* tComp = node->get<TransformComponent>();
                     if ( tComp != nullptr )
                     {
-                        tComp->setTransform( data.first[i] );
+                        TransformValues values = Attorney::TransformComponentGizmo::pendingLocalValues( *tComp );
+                        CopyTransformParts( values, data.first[i], changedParts );
+                        tComp->setTransform( values );
                         Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node, changedParts );
                     }
                 }

@@ -1242,9 +1242,9 @@ namespace Divide
         return LoadSave::saveNodeToXML( activeProject()->getActiveScene(), targetNode );
     }
 
-    bool ProjectManager::loadNode( SceneGraphNode* targetNode ) const
+    bool ProjectManager::loadNode( SceneGraphNode* targetNode, const bool rebaseDefault ) const
     {
-        return LoadSave::loadNodeFromXML( activeProject()->getActiveScene(), targetNode );
+        return LoadSave::loadNodeFromXML( activeProject()->getActiveScene(), targetNode, rebaseDefault );
     }
 
     
@@ -1636,9 +1636,9 @@ namespace Divide
         return Attorney::SceneLoadSave::saveNodeToXML( activeScene, node );
     }
 
-    bool LoadSave::loadNodeFromXML( Scene* activeScene, SceneGraphNode* node )
+    bool LoadSave::loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, const bool rebaseDefault )
     {
-        return Attorney::SceneLoadSave::loadNodeFromXML( activeScene, node );
+        return Attorney::SceneLoadSave::loadNodeFromXML( activeScene, node, rebaseDefault );
     }
 
     bool LoadSave::serializeSceneCache( Scene* activeScene, ByteBuffer& dataOut )

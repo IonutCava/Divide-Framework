@@ -229,6 +229,8 @@ namespace Divide
         if ( _simulationBaseline.active() )
         {
             _simulationResetPending = true;
+            // A Play queued since the last reset is cancelled; a Play after this Stop queues it again
+            _simulationBeginPending = false;
         }
     }
 
@@ -305,16 +307,24 @@ namespace Divide
         _sceneGraph->GetECSManager().onSimulationReset();
         _context.pfx().resetSimulationState();
         _sceneGraph->GetECSManager().resolveTransformsNow();
+        // Water slots otherwise follow node notifications in the next scene update, after the underwater checks below
+        for ( const SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_WATER ) )
+        {
+            if ( node != nullptr )
+            {
+                upsertWaterBodySlot( *node );
+            }
+        }
 
         const SimulationBaseline::SceneDefaults& defaults = _simulationBaseline.sceneDefaults();
         setTimeOfDay( defaults._timeOfDay );
         setSunDate( defaults._sunDate );
         setDayNightCycleTimeFactor( defaults._dayNightSpeedFactor );
 
-        const U8 currentPlayerCount = playerCount();
         for ( const SimulationBaseline::PlayerCameraDefault& cameraDefault : _simulationBaseline.playerCameras() )
         {
-            if ( cameraDefault._playerIndex < currentPlayerCount && _scenePlayers[cameraDefault._playerIndex] != nullptr )
+            // Removing a player leaves its slot empty, so the player count is not an index bound
+            if ( cameraDefault._playerIndex < _scenePlayers.size() && _scenePlayers[cameraDefault._playerIndex] != nullptr )
             {
                 Camera* cam = _scenePlayers[cameraDefault._playerIndex]->camera();
                 // Synchronous and camera-scoped: no RESTORE end action may overwrite the pose set below
@@ -452,9 +462,19 @@ namespace Divide
         return sceneGraph()->saveNodeToXML( node );
     }
 
-    bool Scene::loadNodeFromXML( SceneGraphNode* node ) const
+    bool Scene::loadNodeFromXML( SceneGraphNode* node, const bool rebaseDefault )
     {
-        return sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node );
+        bool transformLoaded = false;
+        if ( !sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node, transformLoaded ) )
+        {
+            return false;
+        }
+
+        if ( rebaseDefault && transformLoaded )
+        {
+            rebaseSimulationDefault( *node, to_U32( TransformType::ALL ) );
+        }
+        return true;
     }
 
     bool Scene::saveXML( XML::SaveSnapshot& snapshotOut ) const
@@ -499,18 +519,32 @@ namespace Divide
             {
                 const Camera* camera = playerCamera( i, true );
 
-                const auto& defaults = _simulationBaseline.playerCameras();
-                const auto saved = std::ranges::find( defaults, i, &SimulationBaseline::PlayerCameraDefault::_playerIndex );
+                // While a baseline is active, save the pose Stop restores
                 CameraPose savedPose{};
-                const bool useDefault = _simulationBaseline.active() && saved != defaults.end();
-                if ( useDefault )
+                bool poseReplaced = false;
+                if ( _simulationBaseline.active() )
                 {
-                    savedPose._orientation = saved->_orientation;
-                    savedPose._eye = saved->_eye;
-                    savedPose._zPlanes = saved->_zPlanes;
-                    savedPose._fov = saved->_fov;
+                    for ( const SimulationBaseline::PlayerCameraDefault& cameraDefault : _simulationBaseline.playerCameras() )
+                    {
+                        if ( cameraDefault._playerIndex == i )
+                        {
+                            savedPose = CaptureCameraPose( *camera );
+                            savedPose._orientation = cameraDefault._orientation;
+                            savedPose._eye = cameraDefault._eye;
+                            savedPose._zPlanes = cameraDefault._zPlanes;
+                            savedPose._fov = cameraDefault._fov;
+                            poseReplaced = true;
+                            break;
+                        }
+                    }
                 }
-                if ( useDefault || CameraAnimator::GetPrePlaybackPose( *camera, savedPose ) )
+                // Otherwise a camera track may be mid-flight; save the pose it had before the playback started
+                if ( !poseReplaced )
+                {
+                    poseReplaced = CameraAnimator::GetPrePlaybackPose( *camera, savedPose );
+                }
+
+                if ( poseReplaced )
                 {
                     Camera savedCamera{ camera->resourceName().c_str(), camera->mode() };
                     savedCamera.fromCamera( *camera );
