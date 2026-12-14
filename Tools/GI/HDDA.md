@@ -1,17 +1,24 @@
 # Hierarchical voxel comparison
 
-Use [the shared views and region definitions](README.md). The reference is the [mesh SDF branch](https://github.com/IonutCava/Divide-Framework/tree/45cd2f2ba97b9cf5c90598dc174e6b965bdf70da). Keep the reference checkout and measurement roots separate. Both use the original sun shadows with volumetric scattering and god rays disabled.
+Use [the shared views and region definitions](README.md). For the shadow refresh, start both tracers at the same updated commit. The SDF run takes only the tracer files from the [mesh SDF reference](https://github.com/IonutCava/Divide-Framework/tree/45cd2f2ba97b9cf5c90598dc174e6b965bdf70da). The sun shadow filter, point shadow cameras and world AO must stay identical. Volumetric scattering and god rays are disabled. The original captures under gi260 and gi261 are used only for the explicitly labelled before cards.
+
+For the SDF run, create a disposable local branch at the updated voxel commit, then import these files into that branch and commit them before capture. Return to the voxel branch for the voxel run.
+
+```powershell
+git restore --source=45cd2f2ba97b9cf5c90598dc174e6b965bdf70da -- Source/Geometry/Importer/GIPrototype.inl Source/Managers/RenderPassManager.cpp Source/Rendering/Headers/GIPrototype.h Source/Rendering/Renderer.cpp assets/shaders/glsl/common/giUpdate.cmn assets/shaders/glsl/giPrototype.glsl
+```
 
 ## Matched captures
 
 Run in PowerShell 7 in the repository root with the instrumented editor prerequisites. Use a clean shell, one renderer at a time and a separate root per configuration. Keep each root across retries. Check actual GPU UUID, result, validation messages and the images as in the fixture guide.
 
 ```powershell
-$root = 'H:/t3/gi261'
+$root = 'H:/t3/gi261/shadows/voxel' # use the sibling sdf directory for the reference
 ./Tools/GI/Capture.ps1 -Root "$root/t3" -Tier 3 -Backend Vulkan -View cold,control,window,cornell,canopy,travel,day,flight
 $state = Get-Content "$root/t3/cold-Vulkan/state.json" -Raw | ConvertFrom-Json
 $gpu = (Select-String '^GPU uuid=([a-fA-F0-9]{32}) ' "$($state.attempt)/events.log").Matches[0].Groups[1].Value
 ./Tools/GI/Capture.ps1 -Root "$root/t3" -Tier 3 -Backend OpenGL -ExpectedGPU $gpu -View cold,control -StopAfter 59
+./Tools/GI/Capture.ps1 -Root "$root/t3" -Tier 3 -Backend OpenGL -ExpectedGPU $gpu -View cornell,window
 ./Tools/GI/Capture.ps1 -Root "$root/motion" -Tier 3 -Backend OpenGL -ExpectedGPU $gpu -View travel -StopAfter 149
 ./Tools/GI/Capture.ps1 -Root "$root/motion" -Tier 3 -Backend OpenGL -ExpectedGPU $gpu -View flight -StopAfter 189
 $env:DVD_GI_VIS = '1'
@@ -19,13 +26,19 @@ $env:DVD_GI_VIS = '1'
 $env:DVD_GI_VIS = $null
 $env:DVD_GI_NO_CSM = '1'
 ./Tools/GI/Capture.ps1 -Root "$root/sun" -Tier 3 -Backend Vulkan -View canopy
+if ((Split-Path $root -Leaf) -eq 'sdf')
+{
+    ./Tools/GI/Capture.ps1 -Root "$root/nocsm" -Tier 0 -Backend Vulkan -View cornell,window
+}
 $env:DVD_GI_OPAQUE = '1'
 ./Tools/GI/Capture.ps1 -Root "$root/opaque" -Tier 3 -Backend Vulkan -View canopy
 $env:DVD_GI_OPAQUE = $env:DVD_GI_NO_CSM = $null
-./Tools/GI/Compare.ps1 -Root $root -Baseline H:/t3/gi260 -Cycles H:/t3/gi259/cycles
+# Also record t0 under the SDF root using tier 0 and the same Vulkan views.
+# Run this after capturing both sets from the updated branches.
+./Tools/GI/Compare.ps1 -Output H:/t3/gi261/shadows/index.html
 ```
 
-For the window investigation run window at High with `DVD_GI_NO_BLOOM=1` in dry. Repeat with one extra override per root. Use `DVD_GI_VIS=1` for dryvis, `DVD_GI_NEAREST=1` for nearest, `DVD_GI_NO_SUN=1` for nosun, `DVD_GI_BOUNCE=0` for one and tier 0 for offdry. For hemisphere, keep the single-bounce setting and set `DVD_GI_WALL_TEST=1`. This compile-time diagnostic discards positive Z probe rays for the entire scene, with the original divisor. It is meaningful only on the inward-facing jamb. It intentionally loses energy and is unsuitable as a general fix. Set `$env:DVD_GI_NO_BLOOM = $null` to restore bloom, clear the other overrides, and rerun Compare.ps1 after collecting these captures. The gallery samples the room wall to the left of the opening, ending before the bright reveal.
+For the voxel window investigation run window at High with `DVD_GI_NO_BLOOM=1` in dry. Repeat with one extra override per root. Use `DVD_GI_VIS=1` for dryvis, `DVD_GI_NEAREST=1` for nearest, `DVD_GI_NO_SUN=1` for nosun, `DVD_GI_BOUNCE=0` for one and tier 0 for offdry. For hemisphere, keep the single-bounce setting and set `DVD_GI_WALL_TEST=1`. This compile-time diagnostic discards positive Z probe rays for the entire scene, with the original divisor. It is meaningful only on the inward-facing jamb. It intentionally loses energy and is unsuitable as a general fix. Set `$env:DVD_GI_NO_BLOOM = $null` to restore bloom, clear the other overrides, and rerun Compare.ps1 after collecting these captures. The gallery samples the room wall to the left of the opening, ending before the bright reveal.
 
 ## Attribution
 

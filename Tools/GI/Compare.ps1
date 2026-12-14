@@ -1,14 +1,23 @@
 # Copyright (c) 2026 DIVIDE-Studio
 #requires -Version 7
 param(
-    [string]$Root = 'H:\t3\gi261',
-    [string]$Baseline = 'H:\t3\gi260',
-    [string]$Cycles = 'H:\t3\gi259\cycles'
+    [string]$Root = 'H:\t3\gi261\shadows\voxel',
+    [string]$Baseline = 'H:\t3\gi261\shadows\sdf',
+    [string]$PreviousVoxel = 'H:\t3\gi261',
+    [string]$PreviousSDF = 'H:\t3\gi260',
+    [string]$Cycles = 'H:\t3\gi259\cycles',
+    [string]$Output = (Join-Path $Root 'index.html')
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 function Get-GIImage([string]$run, [string]$view, [string]$api, [int]$frame)
 {
+    if ($run.StartsWith('old-'))
+    {
+        $Root = $PreviousVoxel
+        $Baseline = $PreviousSDF
+        $run = $run.Substring(4)
+    }
     if ($run.StartsWith('sdf-'))
     {
         $Root = $Baseline
@@ -136,11 +145,11 @@ $noise = @(
     Measure-GIControl sdf-vis 'SDF + visibility'
     Measure-GIControl vis 'Voxel + visibility'
 )
-$sections = foreach ($view in 'cold','control','window','cornell','canopy','atrium','war','day','travel','flight')
+$sections = foreach ($view in 'cornell','window','cold','control','canopy','atrium','war','day','travel','flight')
 {
     $frame = if ($view -in 'cold','control') { 60 } else { 0 }
     if ($view -eq 'flight') { $frame = 190 }
-    $refRun = if ($view -eq 'flight') { 'sdf-cut' } else { 'sdf-t3' }
+    $refRun = 'sdf-t3'
     $cards = @(
         Show-GICard 'Off' (Get-GIImage sdf-t0 $view Vulkan $frame)
         Show-GICard 'SDF High' (Get-GIImage $refRun $view Vulkan $frame)
@@ -148,6 +157,7 @@ $sections = foreach ($view in 'cold','control','window','cornell','canopy','atri
         Show-GICard 'Cycles' "$Cycles/$view.png"
         Show-GICard 'SDF + visibility' (Get-GIImage sdf-vis $view Vulkan $frame)
         Show-GICard 'Voxel + visibility' (Get-GIImage vis $view Vulkan $frame)
+        Show-GICard 'SDF High / OpenGL' (Get-GIImage sdf-t3 $view OpenGL $frame)
         Show-GICard 'Voxel High / OpenGL' (Get-GIImage t3 $view OpenGL $frame)
         Show-GICard 'Off / no CSM' (Get-GIImage sdf-nocsm $view Vulkan $frame)
         if ($view -eq 'canopy')
@@ -159,7 +169,22 @@ $sections = foreach ($view in 'cold','control','window','cornell','canopy','atri
             }
         }
     )
-    if ($cards.Count -gt 1 -and (Get-GIImage t3 $view Vulkan $frame)) { "<section><h2>$view</h2><div>$cards</div></section>" }
+    if ($cards.Count -gt 1 -and (Get-GIImage t3 $view Vulkan $frame)) { "<section id='$view'><h2>$view</h2><div>$cards</div></section>" }
+    if ($view -in 'cornell','window')
+    {
+        $pairs = foreach ($run in 'sdf-t0','sdf-t3','t3')
+        {
+            $label = switch ($run) { 'sdf-t0' { 'GI off' } 'sdf-t3' { 'SDF High' } 't3' { 'Voxel High' } }
+            $old = Get-GIImage "old-$run" $view Vulkan 0
+            $new = Get-GIImage $run $view Vulkan 0
+            if ($old -and $new)
+            {
+                Show-GICard "$label / before" $old
+                Show-GICard "$label / updated" $new
+            }
+        }
+        if ($pairs) { "<section id='$view-controls'><h2>$view / shadow changes</h2><div class='pairs'>$pairs</div></section>" }
+    }
     if ($view -eq 'window' -and (Get-GIImage dry window Vulkan 0))
     {
         $cases = [ordered]@{
@@ -209,9 +234,10 @@ $sections = foreach ($view in 'cold','control','window','cornell','canopy','atri
         }
         $motion = foreach ($i in $times)
         {
-            $ref = if ($view -eq 'flight' -and $i -le 210) { 'sdf-cut' } else { 'sdf-t3' }
+            $ref = 'sdf-t3'
             Show-GICard "SDF $i" (Get-GIImage $ref $view Vulkan $i)
             Show-GICard "Voxel $i" (Get-GIImage t3 $view Vulkan $i)
+            Show-GICard "SDF OpenGL $i" (Get-GIImage sdf-motion $view OpenGL $i)
             Show-GICard "Voxel OpenGL $i" (Get-GIImage motion $view OpenGL $i)
         }
         if ($motion -and (Get-GIImage t3 $view Vulkan 10)) { "<section><h2>$view / matched sequence</h2><div>$motion</div></section>" }
@@ -219,14 +245,14 @@ $sections = foreach ($view in 'cold','control','window','cornell','canopy','atri
 }
 @"
 <!doctype html><meta charset="utf-8"><title>Voxel HDDA / Divide</title>
-<style>table{border-collapse:collapse;margin-bottom:24px;font-variant-numeric:tabular-nums}td,th{padding:7px 12px;border-bottom:1px solid #424651;text-align:right}th:first-child{text-align:left}article{min-width:0}body{font:16px system-ui;color:#eceff5;background:#16191e;margin:3vw}h2{text-transform:capitalize}div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:16px}img{width:100%}section{border-top:1px solid #424651;margin-top:16px}p{color:#b4cfeb}</style>
+<style>.pairs{grid-template-columns:repeat(2,minmax(0,1fr))}a{color:#83e7ff}table{border-collapse:collapse;margin-bottom:24px;font-variant-numeric:tabular-nums}td,th{padding:7px 12px;border-bottom:1px solid #424651;text-align:right}th:first-child{text-align:left}article{min-width:0}body{font:16px system-ui;color:#eceff5;background:#16191e;margin:3vw}h2{text-transform:capitalize}div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:16px}img{width:100%}section{border-top:1px solid #424651;margin-top:16px}p{color:#b4cfeb}</style>
 <h1>Diffuse GI / Mesh distance fields and hierarchical voxels</h1>
-<p><a style="color:#83e7ff" href="#rim">Inspect the window rim</a></p>
-<p>High on Vulkan unless labelled. Both tracers use the original sun shadows. Sun and opaque compare partial and opaque foliage with cascaded shadows disabled.</p>
+<p><a href="#cornell-controls">Cornell before and after</a> / <a href="#window-controls">Window before and after</a> / <a href="#rim">Window rim</a> / <a href="#cold">Hidden light</a> / <a href="#noise">Noise</a></p>
+<p>High on Vulkan unless labelled. Both tracers use the same updated sun shadows, point shadows and world AO. Only cards marked before use the original shaders. Sun and opaque compare partial and opaque foliage with cascaded shadows disabled.</p>
 <p>Volumetrics and god rays off. Compare the left wall against the screened right wall. Cold and control use present 60. Open locally for original PNGs.</p>
 <p>Use Control for noise with the light held off. Compare Cornell and Window with sun shadow cascades (CSM) disabled to distinguish direct shadow errors. Check Canopy with the same direct light and different bounce settings. The far city centre lies outside the probe volume.</p>
-<section><h2>Fixed camera noise</h2>
+$($sections -join [Environment]::NewLine)
+<section id="noise"><h2>Fixed camera noise</h2>
 <p>Mean per-pixel standard deviation of display luma (0-255), sampled every ninth pixel at presents 60 through 150 in steps of ten. Lower means steadier. Includes all sources of temporal variation.</p>
 <table cellpadding="6"><tr><th>Vulkan control</th><th>Exposed</th><th>Screened</th><th>Full frame</th></tr>$noise</table></section>
-$($sections -join [Environment]::NewLine)
-"@ | Set-Content "$Root/index.html" -Encoding utf8
+"@ | Set-Content -LiteralPath $Output -Encoding utf8
