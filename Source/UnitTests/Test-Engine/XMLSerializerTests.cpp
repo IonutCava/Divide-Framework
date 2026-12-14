@@ -250,9 +250,58 @@ namespace Divide
         const SamplerDescriptor loaded = XMLParser::loadFromXML( node );
         CHECK( loaded == source );
 
-        const SamplerDescriptor defaults = XMLParser::loadFromXML( XML::Node{} );
-        CHECK( defaults._wrapU == TextureWrap::REPEAT );
-        CHECK( defaults._minFilter == TextureFilter::LINEAR );
+        SECTION( "Missing elements and unknown names load as the defaults" )
+        {
+            platformInitRunListener::PlatformInit();
+            CHECK( XMLParser::loadFromXML( XML::Node{} ) == SamplerDescriptor{} );
+            CHECK( XMLParser::loadFromXML( saved.root().appendChild( "EmptySampler" ) ) == SamplerDescriptor{} );
+
+            XML::Document unknown{};
+            REQUIRE( unknown.parse( "<Sampler><Filter min=\"BLURRY\" mag=\"\" sampling=\"SOMETIMES\" /><Map U=\"WRAP\" V=\"REPEAT\" />"
+                                    "<comparisonFunction>ERROR</comparisonFunction><borderColour r=\"0\" g=\"0\" b=\"0\" a=\"1\" />"
+                                    "<customBorderColour r=\"7\" /></Sampler>",
+                                    XML::Whitespace::TRIM, "unknown sampler names" ) );
+            SamplerDescriptor expected{};
+            expected._customBorderColour.r = 7u;
+            CHECK( XMLParser::loadFromXML( unknown.root().child( "Sampler" ) ) == expected );
+        }
+
+        SECTION( "Comparison and custom colour elements are written only while they are in use" )
+        {
+            SamplerDescriptor plain{};
+            plain._customBorderColour = UColour4{ 12u, 34u, 56u, 78u };
+            XMLParser::saveToXML( plain, node );
+            CHECK_FALSE( node.child( "comparisonFunction" ).valid() );
+            CHECK_FALSE( node.child( "customBorderColour" ).valid() );
+            CHECK( node.child( "borderColour" ).text() == "TRANSPARENT_BLACK_INT" );
+            CHECK( XMLParser::loadFromXML( node ) == SamplerDescriptor{} );
+        }
+
+        SECTION( "A float custom border colour round trips" )
+        {
+            SamplerDescriptor custom{};
+            custom._borderColour = TextureBorderColour::CUSTOM_F32;
+            custom._customBorderColour = UColour4{ 255u, 128u, 0u, 200u };
+            XML::Document document{};
+            const XML::Node customNode = document.root().appendChild( "Sampler" );
+            XMLParser::saveToXML( custom, customNode );
+            CHECK( XMLParser::loadFromXML( customNode ) == custom );
+        }
+    }
+
+    TEST_CASE( "Custom border colours fall back to the nearest built-in colour of the same type", "[xml][texture]" )
+    {
+        CHECK( NearestBuiltInBorderColour( TextureBorderColour::OPAQUE_WHITE_F32, UColour4{ 0u, 0u, 0u, 0u } ) == TextureBorderColour::OPAQUE_WHITE_F32 );
+
+        CHECK( NearestBuiltInBorderColour( TextureBorderColour::CUSTOM_F32, UColour4{ 255u, 255u, 255u, 127u } ) == TextureBorderColour::TRANSPARENT_BLACK_F32 );
+        CHECK( NearestBuiltInBorderColour( TextureBorderColour::CUSTOM_F32, UColour4{ 200u, 180u, 160u, 255u } ) == TextureBorderColour::OPAQUE_WHITE_F32 );
+        CHECK( NearestBuiltInBorderColour( TextureBorderColour::CUSTOM_F32, UColour4{ 255u, 0u, 0u, 255u } ) == TextureBorderColour::OPAQUE_BLACK_F32 );
+
+        CHECK( NearestBuiltInBorderColour( TextureBorderColour::CUSTOM_INT, UColour4{ 255u, 255u, 255u, 0u } ) == TextureBorderColour::TRANSPARENT_BLACK_INT );
+        CHECK( NearestBuiltInBorderColour( TextureBorderColour::CUSTOM_INT, UColour4{ 1u, 1u, 1u, 1u } ) == TextureBorderColour::OPAQUE_WHITE_INT );
+        CHECK( NearestBuiltInBorderColour( TextureBorderColour::CUSTOM_INT, UColour4{ 0u, 1u, 1u, 1u } ) == TextureBorderColour::OPAQUE_WHITE_INT );
+        CHECK( NearestBuiltInBorderColour( TextureBorderColour::CUSTOM_INT, UColour4{ 0u, 0u, 0u, 1u } ) == TextureBorderColour::OPAQUE_BLACK_INT );
+        CHECK( NearestBuiltInBorderColour( TextureBorderColour::CUSTOM_INT, UColour4{ 255u, 0u, 0u, 255u } ) == TextureBorderColour::OPAQUE_BLACK_INT );
     }
 
     TEST_CASE( "Configuration keys load in any case", "[xml][configuration]" )
