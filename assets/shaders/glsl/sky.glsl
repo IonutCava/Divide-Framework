@@ -69,7 +69,6 @@ DESCRIPTOR_SET_RESOURCE( PER_DRAW, 9 ) uniform sampler2DArray curl;
 #define _time_scale 1.f
 #define _time_offset 0.f
 
-// the maximal dimness of a dot ( 0.0->1.0   0.0 = all dots bright,  1.0 = maximum variation )
 float SimplexPolkaDot3D(in vec3 P, in float density)
 {
     // simplex math constants
@@ -79,7 +78,6 @@ float SimplexPolkaDot3D(in vec3 P, in float density)
     const vec3 SIMPLEX_CORNER_POS = vec3(0.5f);
     const float SIMPLEX_PYRAMID_HEIGHT = 0.70710678118654752440084436210485;	// sqrt( 0.5 )	height of simplex pyramid.
 
-    // calculate the simplex vector and index math (sqrt( 0.5 ) height of simplex pyramid.)
     const vec3 Pn = P * SIMPLEX_PYRAMID_HEIGHT; // scale space so we can have an approx feature size of 1.0  ( optional )
 
     // Find the vectors to the corners of our simplex pyramid
@@ -134,7 +132,7 @@ float SimplexPolkaDot3D(in vec3 P, in float density)
 
     // scale to a 0.0->1.0 range.  2.0 / sqrt( 0.75 )
 #   define INV_SIMPLEX_TRI_HALF_EDGELEN 2.3094010767585030580365951220078f
-    const float radius = INV_SIMPLEX_TRI_HALF_EDGELEN;///(1.15-density);
+    const float radius = INV_SIMPLEX_TRI_HALF_EDGELEN;
 
     v1234_x *= radius;
     v1234_y *= radius;
@@ -209,7 +207,7 @@ vec3 atmosphere( in vec3 eye_dir )
     float sunAngularDiameterCos2 = cos( SUN_SIZE * dvd_SunDiskSize * 0.5 );
     float sundisk = smoothstep( sunAngularDiameterCos, sunAngularDiameterCos2, cos_theta );
     vec3 L0 = (sun_energy * 1900.0 * extinction) * sundisk * dvd_sunColour.xyz;
-    // Note: Add nightime here: L0 += night_sky * extinction
+    // Note: Add nighttime here: L0 += night_sky * extinction
 
     vec3 color = (Lin + L0) * 0.04;
     color = pow( color, vec3( 1.f / (1.2 + (1.2 * sun_fade)) ) );
@@ -441,7 +439,6 @@ vec3 computeClouds(in vec3 rayDirection, in float lerpValue)
         const vec3 start = camPos + rayDirection * intersectSphere(camPos, rayDirection, sky_b_radius);
         const vec3 end = camPos + rayDirection * intersectSphere(camPos, rayDirection, sky_t_radius);
 
-        // Take fewer steps towards horizon
 #if 0
         const float steps = mix( dvd_RaySteps, dvd_RaySteps * 0.4f, 1.f - Saturate( dot( rayDirection, UP_DIR ) + 0.35f) );
 #else
@@ -491,9 +488,8 @@ void main()
     sunDirection = -GetSunFWDDirection();
 #endif //!USE_GLOBAL_INIT
 
-    // Guess work based on what "look right"
+    // Guess work based on what "looks right"
     const float lerpValue = Saturate(2.95f * (-sunDirection.y + 0.15f));
-    //const float lerpValue = dvd_sunAltitude * 0.5f + 0.5f; //Saturate(2.95f * (-sunDirection.y + 0.15f));
     const vec3 rayDirection = normalize(VAR._vertexW.xyz - dvd_CameraPosition);
 
 #if defined(MAIN_DISPLAY_PASS)

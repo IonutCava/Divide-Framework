@@ -96,7 +96,6 @@ class AIManager final : public SceneComponent
         }
         return nullptr;
     }
-    /// Add a NavMesh
     Navigation::NavigationMesh* addNavMesh( PlatformContext& context, Navigation::DivideRecast& recastInterface, Scene& parentScene, AIEntity::PresetAgentRadius radius );
     void navMeshReady(AIEntity::PresetAgentRadius radius);
     /// Swaps in an already built and ready candidate and rebinds the crowds to it.
@@ -120,7 +119,6 @@ class AIManager final : public SceneComponent
         }
         return nullptr;
     }
-    /// Remove a NavMesh
 
     inline void setSceneCallback(const DELEGATE<void>& callback)
     {
@@ -150,7 +148,6 @@ class AIManager final : public SceneComponent
                    GFX::MemoryBarrierCommand& memCmdInOut,
                    bool forceAll = true);
     bool isDebugDraw() const noexcept { return _navMeshDebugDraw; }
-    /// Toggle debug draw for all NavMeshes
     void toggleNavMeshDebugDraw(bool state);
     bool navMeshDebugDraw() const noexcept { return _navMeshDebugDraw; }
 
@@ -158,9 +155,7 @@ class AIManager final : public SceneComponent
 
     bool running() const noexcept { return _running; }
 
-    /// Register an AI Team
     AITeam* registerTeam( U32 id );
-    /// Unregister an AI Team
     bool unregisterTeam( U32 id);
 
   protected:

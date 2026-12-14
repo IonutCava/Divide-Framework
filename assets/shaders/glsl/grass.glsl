@@ -37,7 +37,6 @@ vec2 grassWindSway(in vec3 rootW, in vec3 vertexW, in float bend) {
 void main() {
     VegetationData data = GrassData(VEGETATION_INSTANCE_INDEX);
     if (data.data.z < 0.f) {
-        //gl_CullDistance[0] = -1.0f;
         gl_Position = vec4(2.f, 2.f, 2.f, 1.f);
         return;
     }

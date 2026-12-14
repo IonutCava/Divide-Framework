@@ -88,8 +88,12 @@ runs:
       working-directory: ci-source
       run: |
         if ! command -v gdb; then
-          sudo apt-get update -qq
-          sudo apt-get install -y gdb
+          apt_parts="$(mktemp -d)"
+          trap 'rm -rf "$apt_parts"' EXIT
+          find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'microsoft*' -exec cp {} "$apt_parts" \;
+          apt_options=(-o "Dir::Etc::SourceParts=$apt_parts")
+          sudo apt-get "${apt_options[@]}" update -qq
+          sudo apt-get "${apt_options[@]}" install -y gdb
         fi
         while IFS= read -r executable; do
           echo "::group::Startup diagnostics: $executable"

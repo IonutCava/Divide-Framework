@@ -217,7 +217,7 @@ bool SpirvHelper::GLSLtoSPV( const Divide::ShaderType shader_type, const char* p
     if ( !shader.parse( &Resources, 100, false, messages ) )
     {
         PrintError();
-        return false;  // something didn't work
+        return false;
     }
     else
     {
@@ -639,7 +639,6 @@ bool SpirvHelper::BuildReflectionData( const Divide::ShaderType shader_type, con
             if ( refl_binding.set == Divide::to_base(Divide::DescriptorSetUsage::PER_DRAW) && refl_binding.accessed == 0u )
             {
                 STUBBED("ToDo: Figure out why refl_binding::accessed reports 0 in certain cases even though the binding is used (e.g. texScreen in FXAA.glsl). -Ionut");
-                //continue;
             }
 
             if ( refl_binding.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER )

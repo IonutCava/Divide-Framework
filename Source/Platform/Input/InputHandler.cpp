@@ -62,7 +62,6 @@ namespace {
 
 bool InputHandler::onSDLEvent(SDL_Event event)
 {
-    // Find the window that sent the event
     DisplayWindow* eventWindow = _app.windowManager().getWindowByID(GetEventWindowID(event));
     if (eventWindow == nullptr)
     {
