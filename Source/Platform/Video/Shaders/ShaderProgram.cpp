@@ -960,7 +960,7 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "___CUSTOM_DEFINES___" );
         AppendToShaderHeader(ShaderType::COUNT, "___ENGINE_DEFINE_LIST___");
 
-        constexpr float Z_TEST_SIGMA = 0.00001f;// 1.f / U8_MAX;
+        constexpr float Z_TEST_SIGMA = 0.00001f;
         // ToDo: Automate adding of buffer bindings by using, for example, a TypeUtil::bufferBindingToString -Ionut
         AppendToShaderHeader( ShaderType::COUNT, "#define ALPHA_DISCARD_THRESHOLD " + Util::to_string( Config::ALPHA_DISCARD_THRESHOLD ) + "f" );
         AppendToShaderHeader( ShaderType::COUNT, "#define Z_TEST_SIGMA " + Util::to_string( Z_TEST_SIGMA ) + "f" );
@@ -1159,7 +1159,6 @@ namespace Divide
 
         s_generatedHeaderHash.store( generatedHeaderHash );
 
-        // Check initialization status for GLSL and glsl-optimizer
         return glswState == 1;
     }
 
@@ -1225,7 +1224,6 @@ namespace Divide
 
     ShaderModule* ShaderModule::GetShaderLocked( const std::string_view name )
     {
-        // Try to find the shader
         const ShaderMap::iterator it = s_shaderNameMap.find( _ID( name ) );
         if ( it != std::end( s_shaderNameMap ) )
         {
@@ -1336,7 +1334,6 @@ namespace Divide
     {
         // Our GPU Arena will clean up the memory, but we should still destroy these
         _uniformBlockBuffers.clear();
-        // Unregister the program from the manager
         DIVIDE_EXPECTED_CALL( UnregisterShaderProgram( this ) );
 
         return true;
@@ -1519,7 +1516,6 @@ namespace Divide
 
         SharedLock<SharedMutex> lock( s_programLock );
 
-        // Find the shader program
         for ( ShaderProgram* program : s_shaderPrograms )
         {
             if ( program == nullptr )
@@ -1533,11 +1529,9 @@ namespace Divide
             {
                 // We process every partial match. So add it to the recompilation queue
                 QueueRecompile( program );
-                // Mark as found
                 state = true;
             }
         }
-        // If no shaders were found, show an error
         if ( !state )
         {
             Console::errorfn( LOCALE_STR( "ERROR_RECOMPILE_NOT_FOUND" ), name );
@@ -2875,7 +2869,6 @@ namespace Divide
 
     void ShaderProgram::EraseAtom( const U64 atomHash )
     {
-        // Clear the atom from the cache
         LockGuard<Mutex> w_lock( s_atomLock );
         EraseAtomLocked(atomHash);
     }

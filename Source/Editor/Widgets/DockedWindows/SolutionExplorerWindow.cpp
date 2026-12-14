@@ -349,7 +349,6 @@ namespace Divide {
         }
         ImGui::Separator();
 
-        // Calculate and show framerate
         static F32 max_ms_per_frame = 0;
 
         static F32 ms_per_frame[g_maxEntryCount] = { 0 };

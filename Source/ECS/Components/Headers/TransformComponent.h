@@ -80,8 +80,6 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
         {
             UNIFORM = 0u,
             NON_UNIFORM
-            //PROPAGATE_TO_LEAFS_ALL,
-            //PROPAGATE_TO_LEAFS_NON_UNIFORM
         };
 
         enum class RotationMode: U8
@@ -154,26 +152,17 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
      void setDirection(const float3& fwdDirection, const float3& upDirection = WORLD_Y_AXIS);
      void setTransform(const TransformValues& values);
 
-     /// Return the position
      [[nodiscard]] const float3& getWorldPosition() const;
-     /// Return the local position
      [[nodiscard]] const float3& getLocalPosition() const;
 
-     /// Return the derived forward direction
      [[nodiscard]] float3 getFwdVector() const;
-     /// Return the derived up direction
      [[nodiscard]] float3 getUpVector() const;
-     /// Return the derived right direction
      [[nodiscard]] float3 getRightVector() const;
 
-     /// Return the scale factor
      [[nodiscard]] const float3& getWorldScale() const;
-     /// Return the local scale factor
      [[nodiscard]] const float3& getLocalScale() const;
 
-     /// Return the orientation quaternion
      [[nodiscard]] const quatf& getWorldOrientation() const;
-     /// Return the local orientation quaternion
      [[nodiscard]] const quatf& getLocalOrientation() const;
 
      void setTransforms(const mat4<F32>& transform);

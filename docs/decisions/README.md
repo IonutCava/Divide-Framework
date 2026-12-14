@@ -20,7 +20,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0016 · Rendering coordinates and colour](0016-rendering-conventions.md)
 - [0017 · Input and mouse ownership](0017-input-ownership.md)
 - [0018 · Render recording and submission order](0018-render-ordering.md)
-- [0019 · Simulation reset (Play, Pause and Stop)](0019-simulation-reset.md)
+- [0020 · Simulation reset (Play, Pause and Stop)](0020-simulation-reset.md)
 
 ## Recording a decision
 

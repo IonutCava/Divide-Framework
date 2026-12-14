@@ -355,17 +355,6 @@ namespace Divide
         {
             const TransformComponent* tComp = _selectedNodes.front().tComp;
             _workMatrix = tComp->getWorldMatrix();
-            /*SceneGraphNode* parent = tComp->parentSGN()->parent();
-            if ( parent != nullptr )
-            {
-               _workMatrix.getInverse( _localToWorldMatrix );
-            }
-            const BoundsComponent* bComp = tComp->parentSGN()->get<BoundsComponent>();
-            if ( bComp != nullptr )
-            {
-                const float3& boundsCenter = bComp->getBoundingSphere().getCenter();
-                _workMatrix.setTranslation(boundsCenter);
-            }*/
         }
         else
         {
