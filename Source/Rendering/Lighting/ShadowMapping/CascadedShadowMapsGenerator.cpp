@@ -63,6 +63,7 @@ namespace Divide
             geomModule._defines.emplace_back( "layerOffsetWrite int(PushData0[1].w)" );
 
             fragModule._defines.emplace_back( "LAYERED" );
+            fragModule._defines.emplace_back( "CSM_MOMENT_BLUR" );
             fragModule._defines.emplace_back( "layer uint(PushData0[0].x)" );
             fragModule._defines.emplace_back( "size PushData0[0].yz" );
             fragModule._defines.emplace_back( "kernelSize int(PushData0[0].w)" );
