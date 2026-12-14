@@ -122,8 +122,12 @@ set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
-set(VCPKG_OVERLAY_PORTS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayPorts")
-set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayTriplets")
+# Caller-supplied overlays come first so they can override the project's. vcpkg writes these lists back to the cache,
+# so drop the duplicate a reconfigure appends.
+list(APPEND VCPKG_OVERLAY_PORTS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayPorts")
+list(REMOVE_DUPLICATES VCPKG_OVERLAY_PORTS)
+list(APPEND VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayTriplets")
+list(REMOVE_DUPLICATES VCPKG_OVERLAY_TRIPLETS)
 # Every library a Debug build links must agree on _ITERATOR_DEBUG_LEVEL, so the vcpkg ports switch triplet with the engine.
 if (WINDOWS_OS_BUILD AND NOT DIVIDE_DEBUG_ITERATORS)
     set(VCPKG_TARGET_TRIPLET "x64-windows-no-iterator-debug" CACHE STRING "" FORCE)
