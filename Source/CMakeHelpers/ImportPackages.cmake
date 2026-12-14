@@ -109,7 +109,6 @@ set(EXTERNAL_LIBS
     glslang::glslang
     glslang::glslang-default-resource-limits
     glslang::SPIRV
-    #glslang::SPVRemapper
     Jolt::Jolt
     unofficial::luau::Luau.VM
     unofficial::luau::Luau.Compiler

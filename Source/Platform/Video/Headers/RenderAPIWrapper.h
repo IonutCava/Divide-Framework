@@ -274,7 +274,6 @@ struct DebugScope
 /// Maximum GPU timestamps per frame for per-command-buffer GPU timing (one before each submitted command buffer plus one after the last).
 constexpr U32 GPU_PASS_TIMESTAMP_CAPACITY = 512u;
 
-/// Renderer Programming Interface
 NOINITVTABLE_CLASS(RenderAPIWrapper) : NonCopyable
 {
 public:

@@ -37,7 +37,7 @@ struct Light
 DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 9, std430) coherent ACCESS_R buffer dvd_LightBlock
 {
     Light dvd_LightSource[];
-    //RenderDoc: vec3 colour; float cosOuterCone; vec3 positionWV; float range; vec3 directionWV; float spotAngle; int lightType; int castsShadows; ivec2 null;
+    //RenderDoc: vec3 colour; float cosOuterCone; vec3 positionWV; float range; vec3 directionWV; float cosInnerCone; int lightType; int shadowIndex; int spotConeSlantHeightBits; int reserved;
 };
 
 vec4 getPositionAndRangeForLight(in Light source)
@@ -66,7 +66,6 @@ vec4 getPositionAndRangeForLight(in Light source)
     {
         return source._positionWV;
     }
-    //else if (source._TYPE == LIGHT_DIRECTIONAL)
     {
         return vec4(source._directionWV.xyz * source._positionWV.w * -1.f, 2.f);
     }
@@ -99,7 +98,14 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 11, std430)  COMP_ONLY_W buffer lightGr
 #define _offset x
 #define _countPoint y
 #define _countSpot z
-#define _unused w
+// Decal count of the cluster, with DECAL_OVERFLOW_BIT set when more decals overlapped than its slice holds
+#define _decals w
+
+#define DECAL_OVERFLOW_BIT 0x80000000u
+#define DecalCount(G)      ((G)._decals & ~DECAL_OVERFLOW_BIT)
+#define DecalOverflowed(G) (((G)._decals & DECAL_OVERFLOW_BIT) != 0u)
+// Each cluster's decal slice follows the light index region of the stage's index buffer
+#define DecalSliceStart(CLUSTER) ((CLUSTERS_X * CLUSTERS_Y * CLUSTERS_Z) * MAX_LIGHTS_PER_CLUSTER + (CLUSTER) * MAX_DECALS_PER_CLUSTER)
 
 struct VolumeTileAABB
 {
