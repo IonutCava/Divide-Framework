@@ -47,6 +47,8 @@ struct Configuration final : XML::IXMLSerializable {
         {
             bool enableRenderAPIDebugging = false;
             bool enableRenderAPIBestPractices = false;
+            bool enableRenderAPISyncValidation = false;
+            bool enableSynchronousRenderAPIDebugging = false;
             bool enableRenderAPIDebugGrouping = false;
             bool enableVMADebugLogging = false;
             bool assertOnRenderAPIError = false;

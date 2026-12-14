@@ -120,6 +120,11 @@ namespace Divide::RenderSmokeTest
         bool _freezeSimulation{ false };
         // Scene music stays off in smoke runs unless explicitly requested.
         bool _music{ false };
+        // Effective render API validation features. Perf mode clears all three; sync validation is Vulkan-only and
+        // synchronous debug output is OpenGL-only, so the other backend always records them as off.
+        bool _apiBestPractices{ true };
+        bool _apiSyncValidation{ true };
+        bool _apiSyncDebugOutput{ false };
         MidFrameAllocMode _midFrameAllocs{ MidFrameAllocMode::OFF };
     };
 
@@ -304,7 +309,10 @@ namespace Divide::RenderSmokeTest
             CAMERA_SCRIPT = 1u << 11u,
             FREEZE_SIMULATION = 1u << 12u,
             FRAME_CAPTURE = 1u << 13u,
-            MUSIC = 1u << 14u
+            MUSIC = 1u << 14u,
+            API_BEST_PRACTICES = 1u << 15u,
+            API_SYNC_VALIDATION = 1u << 16u,
+            API_SYNC_DEBUG_OUTPUT = 1u << 17u
         };
 
         // Written once by Configure() before the engine starts any other thread, then only read.
@@ -335,6 +343,9 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] inline bool FreezeSimulationRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::FREEZE_SIMULATION ); }
     [[nodiscard]] inline bool FrameCaptureRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::FRAME_CAPTURE ); }
     [[nodiscard]] inline bool MusicRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::MUSIC ); }
+    [[nodiscard]] inline bool APIBestPracticesRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::API_BEST_PRACTICES ); }
+    [[nodiscard]] inline bool APISyncValidationRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::API_SYNC_VALIDATION ); }
+    [[nodiscard]] inline bool APISyncDebugOutputRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::API_SYNC_DEBUG_OUTPUT ); }
     [[nodiscard]] inline U8 RequestedMSAASamples() noexcept { return RuntimeOptions::g_msaaSamples.load( std::memory_order_relaxed ); }
     [[nodiscard]] inline bool MidFrameAllocsActive() noexcept
     {
