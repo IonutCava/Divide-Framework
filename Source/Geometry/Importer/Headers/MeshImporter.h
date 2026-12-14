@@ -94,6 +94,8 @@ namespace Divide {
             { 15u, "#184: CodeRabbit fixes for UV sets, transforms, and cache markers" },
             { 16u, "#184: merge of #183 with #185's legacy material conversion" },
             { 18u, "glTF KHR_materials_specular and KHR_materials_ior factors (17 is #191's transmission)" },
+            { 19u, "#183: skin imported vertices before generating tangents (20 is a local integration build, 21 is #191)" },
+            { 22u, "#187: merge of #183's skinning fix" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.

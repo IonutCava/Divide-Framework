@@ -1133,6 +1133,57 @@ namespace Divide
         CHECK( unpacked.x < -0.98f );
     }
 
+    TEST_CASE( "A vertex split for opposite tangent handedness keeps its bone indices and weights", "[mesh_import]" )
+    {
+        Import::ImportData importData( ResourcePath{}, "" );
+        importData._skeleton = std::make_unique<Bone>( "lower", nullptr );
+        importData._skeleton->_boneID = 0u;
+        Bone* upperBone = new Bone( "upper", importData._skeleton.get() );
+        upperBone->_boneID = 1u;
+
+        // Two triangles share the edge (1,0)-(0,1); the second mirrors U, so both shared corners need a split.
+        aiMesh mesh;
+        mesh.mNumVertices = 4u;
+        mesh.mVertices = new aiVector3D[4u]{ { 0.f, 0.f, 0.f }, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 1.f, 1.f, 0.f } };
+        mesh.mNormals = new aiVector3D[4u]{ { 0.f, 0.f, 1.f }, { 0.f, 0.f, 1.f }, { 0.f, 0.f, 1.f }, { 0.f, 0.f, 1.f } };
+        mesh.mTextureCoords[0] = new aiVector3D[4u]{ { 0.f, 0.f, 0.f }, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.f, 0.f, 0.f } };
+        mesh.mNumUVComponents[0] = 2u;
+        mesh.mNumFaces = 2u;
+        mesh.mFaces = new aiFace[2u];
+        constexpr U32 faceIndices[2][3]{ { 0u, 1u, 2u }, { 1u, 3u, 2u } };
+        for ( U32 f = 0u; f < 2u; ++f )
+        {
+            mesh.mFaces[f].mNumIndices = 3u;
+            mesh.mFaces[f].mIndices = new unsigned int[3u]{ faceIndices[f][0], faceIndices[f][1], faceIndices[f][2] };
+        }
+
+        // The lower vertices (y = 0) follow "lower", the upper ones "upper"
+        mesh.mNumBones = 2u;
+        mesh.mBones = new aiBone*[2u];
+        constexpr const char* boneNames[2]{ "lower", "upper" };
+        constexpr U32 boneVertices[2][2]{ { 0u, 1u }, { 2u, 3u } };
+        for ( U32 b = 0u; b < 2u; ++b )
+        {
+            mesh.mBones[b] = new aiBone();
+            mesh.mBones[b]->mName = aiString( boneNames[b] );
+            mesh.mBones[b]->mNumWeights = 2u;
+            mesh.mBones[b]->mWeights = new aiVertexWeight[2u]{ { boneVertices[b][0], 1.f }, { boneVertices[b][1], 1.f } };
+        }
+
+        Import::SubMeshData subMesh{};
+        DVDConverter::detail::LoadSubMeshGeometry( &mesh, subMesh, importData );
+
+        // Both shared corners were split, and the copies survive the weld because their tangents differ
+        REQUIRE( subMesh._vertices.size() == 6u );
+        for ( const Import::SubMeshVertex& vertex : subMesh._vertices )
+        {
+            CAPTURE( vertex.position.x, vertex.position.y );
+            CHECK( vertex.weightCount == 1u );
+            CHECK( vertex.weights.x == 1.f );
+            CHECK( vertex.indices.x == (vertex.position.y > 0.5f ? 1u : 0u) );
+        }
+    }
+
     TEST_CASE( "Only glTF primitives without bones get flat normals", "[mesh_import]" )
     {
         using DVDConverter::detail::UseFlatNormals;
