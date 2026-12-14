@@ -1944,7 +1944,10 @@ namespace Divide
         }
 
         static const float3 CameraDirections[] = { WORLD_X_AXIS,  WORLD_X_NEG_AXIS, WORLD_Y_AXIS,  WORLD_Y_NEG_AXIS,  WORLD_Z_AXIS,  WORLD_Z_NEG_AXIS };
-        static const float3 CameraUpVectors[] =  { WORLD_Y_AXIS,  WORLD_Y_AXIS,     WORLD_Z_AXIS,  WORLD_Z_NEG_AXIS,  WORLD_Y_AXIS,  WORLD_Y_AXIS     };
+        // Point shadows sample the unmodified light-to-fragment direction. Cube samplers
+        // increase t towards -Y on the four side faces. Environment captures keep their own basis.
+        const float3 sideUp = params._stagePass._stage == RenderStage::SHADOW ? WORLD_Y_NEG_AXIS : WORLD_Y_AXIS;
+        const float3 CameraUpVectors[] = { sideUp, sideUp, WORLD_Z_AXIS, WORLD_Z_NEG_AXIS, sideUp, sideUp };
         constexpr const char* PassNames[] =         { "CUBEMAP_X+",  "CUBEMAP_X-",     "CUBEMAP_Y+",  "CUBEMAP_Y-",      "CUBEMAP_Z+",  "CUBEMAP_Z-"     };
 
         DIVIDE_ASSERT( cubeMapTarget->getWidth() == cubeMapTarget->getHeight());
