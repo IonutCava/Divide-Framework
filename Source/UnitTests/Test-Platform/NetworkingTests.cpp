@@ -70,7 +70,14 @@ namespace Divide::Networking
                     ConnectionCounts counts;
                     for (const Connection_ptr& connection : _deqConnections)
                     {
-                        (connection && connection->isConnected() ? counts._connected : counts._dropped) += 1u;
+                        if (connection && connection->isConnected())
+                        {
+                            ++counts._connected;
+                        }
+                        else
+                        {
+                            ++counts._dropped;
+                        }
                     }
                     return counts;
                 });
