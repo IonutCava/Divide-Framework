@@ -187,7 +187,8 @@ class Material final : public CachedResource {
         PROPERTY_R(BumpMethod, bumpMethod, BumpMethod::NONE);
 
         PROPERTY_R(bool, receivesShadows, true);
-        /// Decal layers this material accepts (docs/architecture/decals.md, "Receiver mask"). Skinned materials default to none.
+        /// Decal layers this material accepts; a decal applies when its definition shares a bit. Skinned materials default to none
+        /// because world-space projections slide on animated meshes; an explicit mask overrides that.
         PROPERTY_R(U8, decalLayerMask, Config::Decals::DEFAULT_LAYER_MASK);
         PROPERTY_R(bool, isStatic, false);
         PROPERTY_R(bool, isInstanced, false);
@@ -274,7 +275,6 @@ class Material final : public CachedResource {
     [[nodiscard]] U64 coverageRevision() const noexcept { return _coverageRevision.load(std::memory_order_relaxed); }
     static bool Clone(Handle<Material> src, Handle<Material>& dst, std::string_view nameSuffix, bool allowXMLOverrides = false);
 
-    /// Return a new instance of this material with the name composed of the base material's name and the give name suffix (clone calls CreateResource internally!).
     [[nodiscard]] bool load(PlatformContext& context) override;
     [[nodiscard]] bool unload() override;
     /// Returns a bit mask composed of UpdateResult flags
@@ -315,7 +315,6 @@ class Material final : public CachedResource {
     /// e.g. a RenderPassType::COUNT will use the block in the specified stage+variant combo but for all of the passes
     void setRenderStateBlock(const RenderStateBlock& renderStateBlock, RenderStage stage, RenderPassType pass, RenderStagePass::VariantType variant = RenderStagePass::VariantType::COUNT);
 
-    // Returns the material's hash value (just for the uploadable data)
     void getData(U32 bestProbeID, NodeMaterialData& dataOut);
 
     [[nodiscard]] FColour4 getBaseColour(bool& hasTextureOverride, Handle<Texture>& textureOut) const noexcept;

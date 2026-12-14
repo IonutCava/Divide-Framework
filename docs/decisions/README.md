@@ -1,16 +1,29 @@
-# Decisions
+# Architecture decisions
 
-This folder records durable architectural decisions and contracts that several
-agents or contributors must build against.
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-- Write the decision before the code that depends on it, and update it in the
-  same commit as any code that changes it.
-- Use one file per decision, named `NNNN-short-title.md` with a zero-padded,
-  increasing number.
-- Each record states the context, the decision, and its consequences. Mark
-  whether the behavior is implemented or planned, and reference only existing
-  source paths and symbols.
-- Supersede a decision by adding a new record that links to the old one rather
-  than rewriting history.
-- Subsystem behavior that is already implemented belongs in
-  [`docs/architecture/`](../architecture/index.md).
+Use these records for the reasons behind a choice. For current behaviour, follow the [component map](../architecture/index.md) to the source and tests. Planned decisions describe intent only.
+
+- [0001 · World conventions](0001-world-conventions.md)
+- [0002 · Physics step coupling](0002-physics-step-coupling.md)
+- [0003 · Frame arena lifetime](0003-frame-arena-lifetime.md)
+- [0004 · XML backend](0004-xml-backend.md)
+- [0005 · EASTL versus the standard library](0005-eastl-versus-std.md)
+- [0006 · Luau scripting runtime](0006-luau-scripting-runtime.md)
+- [0007 · Clustered forward decals](0007-clustered-decals.md)
+- [0008 · Stencil buffer](0008-stencil-buffer.md)
+- [0009 · Parallax occlusion mapping](0009-parallax-occlusion-mapping.md)
+- [0010 · Cooked assets](0010-cooked-assets.md)
+- [0011 · glTF as the asset convention reference](0011-gltf-asset-conventions.md)
+- [0013 · Legacy materials and physically based shading](0013-legacy-material-conversion.md)
+- [0014 · Shader and pipeline warm-up](0014-shader-pipeline-warmup.md)
+- [0015 · Selection and picking](0015-selection-picking.md)
+- [0016 · Rendering coordinates and colour](0016-rendering-conventions.md)
+- [0017 · Input and mouse ownership](0017-input-ownership.md)
+- [0018 · Render recording and submission order](0018-render-ordering.md)
+
+## Recording a decision
+
+- Record a durable choice when a future contributor might reasonably choose differently without the context. Explain the constraint, choice and trade-off. Link to the owning code when it exists.
+- Mark planned work explicitly. Keep proposed APIs, task lists, measurements and implementation walkthroughs out of the record.
+- Use the next increasing `NNNN-short-title.md` and link it here. Leave gaps alone. Supersede a decision with a linked record and retain the original rationale.

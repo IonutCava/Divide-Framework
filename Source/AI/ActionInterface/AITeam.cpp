@@ -101,7 +101,6 @@ frame_vector<AIEntity*> AITeam::getFrameEntityList() const {
 }
 
 bool AITeam::update(TaskPool& parentPool, const U64 deltaTimeUS) {
-    // Crowds
     {
         SharedLock<SharedMutex> r1_lock(_crowdMutex);
         for (AITeamCrowd::value_type& it : _aiTeamCrowd) {
@@ -120,7 +119,6 @@ bool AITeam::update(TaskPool& parentPool, const U64 deltaTimeUS) {
         {
             if (!Attorney::AIEntityAITeam::update(*entities[i], deltaTimeUS))
             {
-                //print error;
                 NOP();
             }
         }
@@ -152,7 +150,6 @@ bool AITeam::processInput(TaskPool& parentPool, const U64 deltaTimeUS) {
         {
             if (!Attorney::AIEntityAITeam::processInput(*entities[i], deltaTimeUS))
             {
-                //print error;
                 NOP();
             }
         }
@@ -174,7 +171,6 @@ bool AITeam::processData(TaskPool& parentPool, const U64 deltaTimeUS) {
         {
             if (!Attorney::AIEntityAITeam::processData(*entities[i], deltaTimeUS))
             {
-                //print error;
                 NOP();
             }
         }
@@ -205,7 +201,6 @@ bool AITeam::addTeamMember(AIEntity* entity) {
     return true;
 }
 
-// Removes an entity from this list
 bool AITeam::removeTeamMember(AIEntity* entity) {
     if (!entity) {
         return false;

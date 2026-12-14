@@ -3,7 +3,14 @@
 #ifndef _DECALS_FRAG_
 #define _DECALS_FRAG_
 
-// The per-fragment decal loop. See docs/architecture/decals.md, "Channel order".
+// The per-fragment decal loop. It runs after getAlbedo and getNormalWV, before NdotV, oldest decal first.
+// The decal normal blends over the receiver normal immediately. Every other channel folds into an affine pair
+// (scale, bias), result = base * scale + bias, that initMaterialProperties applies after reading the material's own
+// values and before deriving the BRDF inputs:
+//   alpha blend: scale *= 1 - a, bias = bias * (1 - a) + d * a
+//   multiply:    k = mix(1, d, a), scale *= k, bias *= k
+//   add:         bias += d * a
+// a = opacity * channel strength * angle fade * distance fade * lifetime fade.
 // Shaders opt out with NO_DECALS; decals are also compiled out when the feature is disabled (MAX_DECALS_PER_CLUSTER 0).
 
 #include "decalMath.cmn"

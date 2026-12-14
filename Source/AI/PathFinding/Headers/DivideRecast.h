@@ -95,7 +95,7 @@ class DivideRecast {
      *
      * Return codes:
      *  PATH_ERROR_NONE                    Found path
-     *  PATH_ERROR_NO_NEAREST_POLY         Couldn't find polygon nearest to start
+     *  PATH_ERROR_NO_NEAREST_POLY_START   Couldn't find polygon nearest to start
     *point
      *  PATH_ERROR_NO_NEAREST_POLY_END     Couldn't find polygon nearest to end
     *point
@@ -117,18 +117,12 @@ class DivideRecast {
     /**
     * The ID number identifying the target for the path at specified slot. Targets
     *have
-    * no meaning for OgreRecast but you can use them to give them their own
+    * no meaning for Recast but you can use them to give them their own
     *meanings.
     * Returns 0 when a faulty pathSlot is given.
     **/
     I32 getTarget(I32 pathSlot) noexcept;
-    /**
-    * Returns a random point on the navmesh.
-    **/
     bool getRandomNavMeshPoint(const NavigationMesh& navMesh, float3& resultPt) const;
-    /**
-    * Returns a random point on the navmesh contained withing the specified circle
-    **/
     bool getRandomPointAroundCircle(const NavigationMesh& navMesh,
                                     const float3& centerPosition, F32 radius,
                                     const float3& extents, float3& resultPt,

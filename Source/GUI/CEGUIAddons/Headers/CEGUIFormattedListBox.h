@@ -39,17 +39,14 @@ namespace CEGUI {
 ///! A ListboxItem based class that can do horizontal text formatting.
 class FormattedListboxTextItem final : public ListboxTextItem {
    public:
-    ///! Constructor
     FormattedListboxTextItem(
         const String& text, const Colour& col,
         HorizontalTextFormatting format = HTF_LEFT_ALIGNED,
         uint item_id = 0, void* item_data = nullptr,
         bool disabled = false, bool auto_delete = true);
 
-    ///! Destructor.
     ~FormattedListboxTextItem() override;
 
-    ///! Return the current formatting set.
     HorizontalTextFormatting getFormatting() const noexcept;
     /**!
         Set the formatting.  You should call Listbox::handleUpdatedItemData
@@ -64,11 +61,8 @@ class FormattedListboxTextItem final : public ListboxTextItem {
     void draw(GeometryBuffer& buffer, const Rectf& targetRect, float alpha, const Rectf* clipper) const override;
 
    protected:
-    ///! Helper to create a FormattedRenderedString of an appropriate type.
     void setupStringFormatter() const;
-    ///! Current formatting set
     HorizontalTextFormatting d_formatting;
-    ///! Class that renders RenderedString with some formatting.
     mutable FormattedRenderedString* d_formattedRenderedString;
     ///! Tracks target area for rendering so we can reformat when needed
     mutable Sizef d_formattingAreaSize;

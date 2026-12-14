@@ -250,7 +250,6 @@ bool PostAAPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, [[
             GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
         }
     } else {
-        // Apply FXAA/SMAA to the specified render target
         GFX::BeginRenderPassCommand beginRenderPassCmd;
         beginRenderPassCmd._target = output._targetID;
         beginRenderPassCmd._descriptor = _screenOnlyDraw;

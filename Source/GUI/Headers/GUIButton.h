@@ -103,7 +103,6 @@ class GUIButton final : public GUIElementBase<GUIType::GUI_BUTTON>
     bool onEvent(Event event, const CEGUI::EventArgs& /*e*/);
 
    protected:
-    /// A pointer to a function to call if the button is pressed
     std::array<ButtonCallback, to_base(Event::COUNT)> _callbackFunction;
     std::array<Handle<AudioDescriptor>, to_base(Event::COUNT)> _eventSound;
     std::array<CEGUI::Event::Connection, to_base(Event::COUNT)> _connections;

@@ -61,15 +61,13 @@ public:
     void idle();
     // Processes a queue element on the spot
     void process(ShaderQueueElement& element);
-    // Push a process request at the front of the queue
     void addToQueueFront(const ShaderQueueElement& element);
-    // Push a process request at the end of the queue
     void addToQueueBack(const ShaderQueueElement& element);
     void cancel( ShaderProgramInfo& shaderInfo );
     void waitForPendingLoads() const;
-    // Process the first entry in the queue immediately.
-    // This is called in a loop in the 'update' call, but can be user called as well if the shader is needed immediately
-    // Return true if the queue wasn't empty
+    // Starts queued shader loads until the queue is empty or MAX_SHADER_LOADS_IN_FLIGHT loads are running.
+    // idle() calls this; call it directly when the shaders are needed immediately
+    // Returns true if at least one entry was processed
     [[nodiscard]] bool stepQueue();
 
 private:
