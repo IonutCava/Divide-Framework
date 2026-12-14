@@ -79,6 +79,7 @@ class VKDevice final : NonCopyable, NonMovable
         [[nodiscard]] VKQueue getQueue( QueueType type ) const noexcept;
 
         PROPERTY_R_IW(size_t, vulkanMinorVersion, 0u);
+        PROPERTY_R_IW(U32, maxCustomBorderColourSamplers, 0u);
         PROPERTY_R_IW(bool, supportsMaintenance7, false);
         PROPERTY_R_IW(bool, supportsDynamicExtension3, false);
         PROPERTY_R_IW(bool, supportsCustomBorderColours, false);

@@ -14,4 +14,4 @@ Read only the current layout in [SamplerDescriptor](../../Source/Platform/Video/
 
 ## Consequences
 
-Convert scene XML from an older sampler layout once; the loader does not interpret it. Format-less custom borders need image views with the identity swizzle. Each distinct custom-border sampler descriptor counts against the device's custom border sampler limit. See the [round-trip tests](../../Source/UnitTests/Test-Engine/XMLSerializerTests.cpp).
+Convert scene XML from an older sampler layout once; the loader does not interpret it. Format-less custom borders need image views with the identity swizzle. Each distinct custom-border sampler descriptor counts against the device's custom border sampler limit; past it, and for packed 16-bit BGR(A) views that format-less custom borders cannot read, Vulkan also uses the nearest built-in colour. See the [round-trip tests](../../Source/UnitTests/Test-Engine/XMLSerializerTests.cpp).

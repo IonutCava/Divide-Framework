@@ -6,6 +6,11 @@
 #include "Platform/Video/RenderBackend/Vulkan/Headers/VKWrapper.h"
 
 namespace Divide {
+    namespace
+    {
+        std::atomic<U32> g_customBorderSamplerCount{ 0u };
+    } //namespace
+
     VkSampler vkSamplerObject::Construct(const SamplerDescriptor& descriptor)
     {
         VkSamplerCustomBorderColorCreateInfoEXT customBorderColour{};
@@ -54,14 +59,27 @@ namespace Divide {
         }
 
         TextureBorderColour borderColour = descriptor._borderColour;
-        if ( IsCustomBorderColour( borderColour ) && !VK_API::GetStateTracker()._device->supportsCustomBorderColours() )
+        if ( IsCustomBorderColour( borderColour ) )
         {
-            static std::atomic_bool s_fallbackLogged{ false };
-            if ( !s_fallbackLogged.exchange( true ) )
+            const VKDevice& device = *VK_API::GetStateTracker()._device;
+            if ( !device.supportsCustomBorderColours() )
             {
-                Console::warnfn( "Vulkan: this device cannot sample custom border colours without a format; samplers use the nearest built-in border colour instead." );
+                static std::atomic_bool s_fallbackLogged{ false };
+                if ( !s_fallbackLogged.exchange( true ) )
+                {
+                    Console::warnfn( "Vulkan: this device cannot sample custom border colours without a format; samplers use the nearest built-in border colour instead." );
+                }
+                borderColour = NearestBuiltInBorderColour( borderColour, descriptor._customBorderColour );
             }
-            borderColour = NearestBuiltInBorderColour( borderColour, descriptor._customBorderColour );
+            else if ( g_customBorderSamplerCount.load() >= device.maxCustomBorderColourSamplers() )
+            {
+                static std::atomic_bool s_limitLogged{ false };
+                if ( !s_limitLogged.exchange( true ) )
+                {
+                    Console::warnfn( "Vulkan: reached the device limit of {} custom border colour samplers; further samplers use the nearest built-in border colour instead.", device.maxCustomBorderColourSamplers() );
+                }
+                borderColour = NearestBuiltInBorderColour( borderColour, descriptor._customBorderColour );
+            }
         }
 
         switch ( borderColour )
@@ -97,14 +115,47 @@ namespace Divide {
             samplerInfo.pNext = &customBorderColour;
         }
 
-        VkSampler ret;
-        vkCreateSampler(VK_API::GetStateTracker()._device->getVKDevice(), &samplerInfo, nullptr, &ret);
+        VkSampler ret = VK_NULL_HANDLE;
+        const VkResult result = vkCreateSampler(VK_API::GetStateTracker()._device->getVKDevice(), &samplerInfo, nullptr, &ret);
+        if ( result != VK_SUCCESS )
+        {
+            static std::atomic_bool s_failureLogged{ false };
+            if ( !s_failureLogged.exchange( true ) )
+            {
+                Console::errorfn( "Vulkan: failed to create sampler {}: {}", GetHash( descriptor ), VKErrorString( result ) );
+            }
+            return VK_NULL_HANDLE;
+        }
+
+        if ( IsCustomBorderColour( borderColour ) )
+        {
+            g_customBorderSamplerCount.fetch_add( 1u );
+        }
 
         if constexpr ( Config::ENABLE_GPU_VALIDATION )
         {
             Debug::SetObjectName( VK_API::GetStateTracker()._device->getVKDevice(), (uint64_t)ret, VK_OBJECT_TYPE_SAMPLER, Util::StringFormat( "SAMPLER_{}", GetHash(descriptor) ).c_str() );
         }
         return ret;
+    }
+
+    void vkSamplerObject::ResetCustomBorderSamplerCount() noexcept
+    {
+        g_customBorderSamplerCount.store( 0u );
+    }
+
+    bool vkSamplerObject::SupportsFormatlessCustomBorder( const VkFormat viewFormat ) noexcept
+    {
+        switch ( viewFormat )
+        {
+            case VK_FORMAT_B4G4R4A4_UNORM_PACK16:
+            case VK_FORMAT_B5G6R5_UNORM_PACK16:
+            case VK_FORMAT_A1B5G5R5_UNORM_PACK16:
+            case VK_FORMAT_B5G5R5A1_UNORM_PACK16:
+                return false;
+            default:
+                return true;
+        }
     }
 
     void vkSamplerObject::Destruct(VkSampler& handle)

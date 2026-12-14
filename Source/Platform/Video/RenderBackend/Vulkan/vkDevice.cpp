@@ -441,8 +441,16 @@ namespace Divide
                 vkGetPhysicalDeviceFeatures2( _physicalDevice.physical_device, &features );
                 if ( customBorderColourFeatures.customBorderColors == VK_TRUE && customBorderColourFeatures.customBorderColorWithoutFormat == VK_TRUE )
                 {
+                    VkPhysicalDeviceCustomBorderColorPropertiesEXT customBorderColourProperties{};
+                    customBorderColourProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_PROPERTIES_EXT;
+                    VkPhysicalDeviceProperties2 properties{};
+                    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+                    properties.pNext = &customBorderColourProperties;
+                    vkGetPhysicalDeviceProperties2( _physicalDevice.physical_device, &properties );
+
                     customBorderColourFeatures.pNext = nullptr;
                     supportsCustomBorderColours(true);
+                    maxCustomBorderColourSamplers(customBorderColourProperties.maxCustomBorderColorSamplers);
                     deviceBuilder.add_pNext(&customBorderColourFeatures);
                 }
             }

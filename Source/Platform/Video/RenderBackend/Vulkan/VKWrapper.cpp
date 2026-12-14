@@ -2243,6 +2243,7 @@ namespace Divide
                 vkSamplerObject::Destruct( sampler.second );
             }
             s_samplerMap.clear();
+            vkSamplerObject::ResetCustomBorderSamplerCount();
         }
 
         LockManager::Clear();
@@ -2637,11 +2638,32 @@ namespace Divide
                     descriptor._subRange = imageSampler._image._subRange;
 
                     size_t samplerHash = imageSampler._samplerHash;
+                    VkSampler sampler = VK_NULL_HANDLE;
+                    if ( IsCustomBorderColour( imageSampler._sampler._borderColour ) && !vkSamplerObject::SupportsFormatlessCustomBorder( descriptor._format ) )
+                    {
+                        SamplerDescriptor builtInBorder = imageSampler._sampler;
+                        builtInBorder._borderColour = NearestBuiltInBorderColour( builtInBorder._borderColour, builtInBorder._customBorderColour );
+                        samplerHash = SamplerDescriptor::INVALID_SAMPLER_HASH;
+                        sampler = GetSamplerHandle( builtInBorder, samplerHash );
+                    }
+                    else
+                    {
+                        sampler = GetSamplerHandle( imageSampler._sampler, samplerHash );
+                    }
+
+                    // A failed sampler is never cached, so later resolves retry it. Until then, bind the default sampler.
+                    const bool samplerCreated = sampler != VK_NULL_HANDLE;
+                    if ( !samplerCreated )
+                    {
+                        size_t defaultHash = SamplerDescriptor::INVALID_SAMPLER_HASH;
+                        sampler = GetSamplerHandle( SamplerDescriptor{}, defaultHash );
+                    }
+
                     slotOut._type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                    slotOut._imageInfo = vk::descriptorImageInfo( GetSamplerHandle( imageSampler._sampler, samplerHash ),
+                    slotOut._imageInfo = vk::descriptorImageInfo( sampler,
                                                                   vkTex->getImageView( descriptor ),
                                                                   VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL );
-                    if ( stableRevision != 0u )
+                    if ( stableRevision != 0u && samplerCreated )
                     {
                         _stableImageBindingCache.Store( stableRevision, cacheSlot,
                                                         { slotOut._type, slotOut._imageInfo } );
@@ -4616,13 +4638,21 @@ namespace Divide
                 // Cache miss. Create the sampler object now.
                 // Create and store the newly created sample object. VK_API is responsible for deleting these!
                 const VkSampler samplerHandler = vkSamplerObject::Construct( sampler );
-                emplace( s_samplerMap, cached_hash, samplerHandler );
-                cached_handle = samplerHandler;
+                if ( samplerHandler != VK_NULL_HANDLE )
+                {
+                    emplace( s_samplerMap, cached_hash, samplerHandler );
+                    cached_handle = samplerHandler;
+                }
             }
             else
             {
                 cached_handle = it->second;
             }
+        }
+
+        if ( cached_handle == VK_NULL_HANDLE )
+        {
+            cached_hash = 0u;
         }
 
         return cached_handle;
