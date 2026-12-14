@@ -72,7 +72,6 @@ namespace Divide::AI::Navigation
             HashValue(hash, config.getVertsPerPoly());
             HashValue(hash, config.getDetailSampleDist());
             HashValue(hash, config.getDetailSampleMaxError());
-            HashValue(hash, BORDER_PADDING);
             HashValue(hash, TILE_BORDER_PADDING);
             return hash;
         }

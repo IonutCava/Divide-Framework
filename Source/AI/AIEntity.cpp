@@ -33,9 +33,6 @@ AIEntity::AIEntity( NPC* parent, const float3& currentPosition, std::string_view
       _agentID(-1),
       _detourCrowd(nullptr),
       _agent(nullptr),
-      _distanceToTarget(-1.f),
-      _previousDistanceToTarget(-1.f),
-      _moveWaitTimer(0ULL),
       _stopped(false)
 {
     _currentPosition.set(currentPosition);
@@ -222,7 +219,7 @@ bool AIEntity::update(const U64 deltaTimeUS) {
     if (_unitRef) {
         _unitRef->update(deltaTimeUS);
     }
-    updatePosition(deltaTimeUS);
+    updatePosition();
 
     return true;
 }
@@ -329,43 +326,10 @@ bool AIEntity::setPosition(const float3& position) {
     return true;
 }
 
-void AIEntity::updatePosition(const U64 deltaTimeUS)
+void AIEntity::updatePosition()
 {
     if (isAgentLoaded() && getAgent()->active)
     {
-        _previousDistanceToTarget = _distanceToTarget;
-        _distanceToTarget = _currentPosition.distanceSquared(_destination);
-        const F32 distanceDelta = std::abs(_previousDistanceToTarget - _distanceToTarget);
-
-        // if we are walking but did not change distance in a while
-        if (distanceDelta < DESTINATION_RADIUS_SQ)
-        {
-            _moveWaitTimer += deltaTimeUS;
-
-            if (Time::MicrosecondsToSeconds<F32>(_moveWaitTimer) > 5.f)
-            {
-                // DISABLED FOR NOW!
-                if constexpr(false)
-                {
-                    _moveWaitTimer = 0;
-                    stop();
-                    if (_detourCrowd)
-                    {
-                        float3 result;
-                        const bool isPointOnNavMesh = _detourCrowd->getNavMesh().getClosestPosition(_currentPosition, float3(5), DESTINATION_RADIUS_F, result);
-
-                        DIVIDE_ASSERT(isPointOnNavMesh, "AIEntity::updatePosition error: Invalid NavMesh position returned!");
-                        if (!_unitRef->moveTo(result, deltaTimeUS))
-                        {
-                            DIVIDE_UNEXPECTED_CALL();
-                        }
-                    }
-                    return;
-                }
-            }
-        } else {
-            _moveWaitTimer = 0;
-        }
         _currentPosition.set(getAgent()->npos);
         _currentVelocity.set(getAgent()->nvel);
     }

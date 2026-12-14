@@ -196,9 +196,6 @@ namespace Divide::Networking
             // be tracking it somehow
             onClientDisconnect(client);
 
-            // Off you go now, bye bye!
-            client.reset();
-
             // Then physically remove it from the container
             _deqConnections.erase(std::remove(_deqConnections.begin(), _deqConnections.end(), client), _deqConnections.end());
         }
