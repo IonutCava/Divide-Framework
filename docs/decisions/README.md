@@ -21,6 +21,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0017 · Input and mouse ownership](0017-input-ownership.md)
 - [0018 · Render recording and submission order](0018-render-ordering.md)
 - [0022 · Sampler descriptors in XML](0022-sampler-xml.md)
+- [0024 · Render API validation levels](0024-render-api-validation.md)
 
 ## Recording a decision
 

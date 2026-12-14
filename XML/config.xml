@@ -7,7 +7,9 @@
 		<enableAllocationTracking>false</enableAllocationTracking>
 		<renderer>
 			<enableRenderAPIDebugging>true</enableRenderAPIDebugging>
-			<enableRenderAPIBestPractices>true</enableRenderAPIBestPractices>
+			<enableRenderAPIBestPractices>false</enableRenderAPIBestPractices>
+			<enableRenderAPISyncValidation>false</enableRenderAPISyncValidation>
+			<enableSynchronousRenderAPIDebugging>false</enableSynchronousRenderAPIDebugging>
 			<enableRenderAPIDebugGrouping>true</enableRenderAPIDebugGrouping>
 			<enableVMADebugLogging>false</enableVMADebugLogging>
 			<assertOnRenderAPIError>false</assertOnRenderAPIError>
