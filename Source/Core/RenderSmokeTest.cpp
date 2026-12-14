@@ -243,6 +243,18 @@ namespace Divide::RenderSmokeTest
                      : "--smokeCameraScript expects a built-in name (orbit) or a .camtrack file";
             return false;
         }
+
+        [[nodiscard]] bool ParseOnOffOption( const std::string_view argument, const std::string_view prefix, bool& seen, bool& valueOut ) noexcept
+        {
+            const std::string_view value = argument.substr( prefix.size() );
+            if ( seen || ( value != "on" && value != "off" ) )
+            {
+                return false;
+            }
+            seen = true;
+            valueOut = value == "on";
+            return true;
+        }
     }
 
     ParseResult ParseOptions( const std::span<const std::string_view> arguments, Options& optionsOut, std::string& errorOut,
@@ -264,6 +276,9 @@ namespace Divide::RenderSmokeTest
         bool hasResetSimulation = false;
         bool hasCaptureEvery = false;
         bool hasCaptureRange = false;
+        bool hasBestPractices = false;
+        bool hasSyncValidation = false;
+        bool hasSyncDebugOutput = false;
         bool incompatible = compatibility._disableRenderAPIDebugging || compatibility._disableEditor;
 
         for ( const std::string_view argument : arguments )
@@ -498,6 +513,33 @@ namespace Divide::RenderSmokeTest
                 }
                 options._music = true;
             }
+            else if ( argument.starts_with( "--smokeBestPractices=" ) )
+            {
+                sawOption = true;
+                if ( !ParseOnOffOption( argument, "--smokeBestPractices=", hasBestPractices, options._apiBestPractices ) )
+                {
+                    errorOut = "Invalid or duplicate --smokeBestPractices option (expected on or off)";
+                    return ParseResult::ERROR;
+                }
+            }
+            else if ( argument.starts_with( "--smokeSyncValidation=" ) )
+            {
+                sawOption = true;
+                if ( !ParseOnOffOption( argument, "--smokeSyncValidation=", hasSyncValidation, options._apiSyncValidation ) )
+                {
+                    errorOut = "Invalid or duplicate --smokeSyncValidation option (expected on or off)";
+                    return ParseResult::ERROR;
+                }
+            }
+            else if ( argument.starts_with( "--smokeSyncDebugOutput=" ) )
+            {
+                sawOption = true;
+                if ( !ParseOnOffOption( argument, "--smokeSyncDebugOutput=", hasSyncDebugOutput, options._apiSyncDebugOutput ) )
+                {
+                    errorOut = "Invalid or duplicate --smokeSyncDebugOutput option (expected on or off)";
+                    return ParseResult::ERROR;
+                }
+            }
             else if ( argument == "--smokeMidFrameAllocs" || argument.starts_with( "--smokeMidFrameAllocs=" ) )
             {
                 sawOption = true;
@@ -648,6 +690,40 @@ namespace Divide::RenderSmokeTest
         {
             errorOut = "--smokeDisableBindingCache requires --smokePerfMode";
             return ParseResult::ERROR;
+        }
+
+        if ( options._perfMode && ( hasBestPractices || hasSyncValidation || hasSyncDebugOutput ) )
+        {
+            errorOut = "--smokePerfMode disables render API validation and cannot be combined with "
+                       "--smokeBestPractices, --smokeSyncValidation or --smokeSyncDebugOutput";
+            return ParseResult::ERROR;
+        }
+
+        if ( hasSyncValidation && options._backend != Backend::VULKAN )
+        {
+            errorOut = "--smokeSyncValidation requires Vulkan";
+            return ParseResult::ERROR;
+        }
+
+        if ( hasSyncDebugOutput && options._backend != Backend::OPENGL )
+        {
+            errorOut = "--smokeSyncDebugOutput requires OpenGL";
+            return ParseResult::ERROR;
+        }
+
+        if ( options._perfMode )
+        {
+            options._apiBestPractices = false;
+            options._apiSyncValidation = false;
+            options._apiSyncDebugOutput = false;
+        }
+        if ( options._backend != Backend::VULKAN )
+        {
+            options._apiSyncValidation = false;
+        }
+        if ( options._backend != Backend::OPENGL )
+        {
+            options._apiSyncDebugOutput = false;
         }
 
         if ( options._midFrameAllocs != MidFrameAllocMode::OFF )
@@ -1452,6 +1528,9 @@ namespace Divide::RenderSmokeTest
                                      bit( options._serialViewRecording, OptionBit::SERIAL_VIEW_RECORDING ) |
                                      bit( options._perfMode && options._disableBindingCache, OptionBit::BINDING_CACHE_DISABLED ) |
                                      bit( options._music, OptionBit::MUSIC ) |
+                                     bit( options._apiBestPractices, OptionBit::API_BEST_PRACTICES ) |
+                                     bit( options._apiSyncValidation, OptionBit::API_SYNC_VALIDATION ) |
+                                     bit( options._apiSyncDebugOutput, OptionBit::API_SYNC_DEBUG_OUTPUT ) |
                                      bit( options._midFrameAllocs == MidFrameAllocMode::REPORT, OptionBit::MID_FRAME_ALLOCS_REPORT ) |
                                      bit( options._midFrameAllocs == MidFrameAllocMode::GATE, OptionBit::MID_FRAME_ALLOCS_GATE ) |
                                      bit( !options._cameraScript.empty(), OptionBit::CAMERA_SCRIPT ) |
@@ -1465,12 +1544,16 @@ namespace Divide::RenderSmokeTest
         {
             std::snprintf( msaaText, sizeof( msaaText ), "%u", to_U32( state._options._msaaSamples ) );
         }
-        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s", state._options._runID.c_str(), state._options._targetPresents,
+        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s bestPractices=%u syncValidation=%u syncDebugOutput=%u",
+              state._options._runID.c_str(), state._options._targetPresents,
               state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
               state._options._project.empty() ? "<default>" : state._options._project.c_str(),
               state._options._scene.empty() ? "<first>" : state._options._scene.c_str(),
               state._options._music ? 1u : 0u,
-              msaaText );
+              msaaText,
+              state._options._apiBestPractices ? 1u : 0u,
+              state._options._apiSyncValidation ? 1u : 0u,
+              state._options._apiSyncDebugOutput ? 1u : 0u );
         if ( state._options._supervisorGate )
         {
 #if defined(IS_WINDOWS_BUILD)
