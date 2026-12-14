@@ -16,6 +16,9 @@ namespace Divide
     {
         ShaderBuffer* _lights = nullptr;
         ShaderBuffer* _scene = nullptr;
+        /// This view's visible decal slots for the decal cull; null when the view receives no decals
+        ShaderBuffer* _decals = nullptr;
+        U32 _decalCount = 0u;
     };
 
     template<typename Count, typename Capacity>

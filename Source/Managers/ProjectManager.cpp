@@ -27,6 +27,7 @@
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
+#include "Rendering/Decals/Headers/DecalPool.h"
 
 #include "Scenes/Headers/ScenePool.h"
 #include "Scenes/Headers/SceneInput.h"
@@ -1339,15 +1340,21 @@ namespace Divide
         }
     }
 
-    LightDataBinding ProjectManager::prepareLightData( const RenderStage stage, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut )
+    LightDataBinding ProjectManager::prepareLightData( const RenderStagePass stagePass, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
+        const RenderStage stage = stagePass._stage;
         if ( stage != RenderStage::SHADOW )
         {
-            LightPool* pool = activeProject()->getActiveScene()->lightPool().get();
+            Scene* scene = activeProject()->getActiveScene();
+            LightPool* pool = scene->lightPool().get();
             pool->sortLightData( stage, cameraSnapshot );
-            return pool->uploadLightData( stage, cameraSnapshot, memCmdInOut );
+            LightDataBinding binding = pool->uploadLightData( stage, cameraSnapshot, memCmdInOut );
+            const Decals::ViewBinding decals = scene->decalPool()->prepareView( stage, stagePass._variant, cameraSnapshot, memCmdInOut );
+            binding._decals = decals._visibleList;
+            binding._decalCount = decals._visibleCount;
+            return binding;
         }
         return {};
     }
