@@ -20,7 +20,7 @@ foreach ($name in $View)
 {
     $scene = switch ($name)
     {
-        'atrium' { 'TestGLTF' }
+        'atrium' { 'GIAtrium' }
         'war' { 'WarScene' }
         { $_ -in 'city','flight' } { 'GICity' }
         default { 'GIGreybox' }

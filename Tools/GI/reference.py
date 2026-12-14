@@ -127,7 +127,7 @@ else:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(Path.cwd() / 'assets/models/glTF-Sample-Assets/Models/Sponza/glTF/Sponza.gltf'))
     setup()
-    for view, project in [('atrium', 'Rendering Experiments/TestGLTF'), ('war', 'Games/WarScene')]:
+    for view, project in [('atrium', 'Rendering Experiments/GIAtrium'), ('war', 'Games/WarScene')]:
         import xml.etree.ElementTree as ET
         group, scene = project.split('/')
         node = Path('Projects') / group / 'Scenes' / scene / 'nodes/ROOT_Sponza.xml'
