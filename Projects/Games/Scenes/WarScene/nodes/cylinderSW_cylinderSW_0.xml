@@ -151,13 +151,11 @@
             <Sampler index="1">
                 <Filter min="LINEAR" mag="LINEAR" sampling="LINEAR" />
                 <Map U="REPEAT" V="REPEAT" W="REPEAT" />
-                <useRefCompare>false</useRefCompare>
-                <comparisonFunction>LEQUAL</comparisonFunction>
                 <anisotropy>255</anisotropy>
                 <minLOD>-1000</minLOD>
                 <maxLOD>1000</maxLOD>
                 <biasLOD>0</biasLOD>
-                <borderColour r="0" g="0" b="0" a="1" />
+                <borderColour>TRANSPARENT_BLACK_INT</borderColour>
             </Sampler>
         </SamplerDescriptors>
     </Material>
