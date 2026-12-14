@@ -68,13 +68,12 @@ char* ParseRow(char* buf, const char* const bufEnd, char* row, const I32 len) no
 I32 ParseFace(char* row, I32* data, const I32 n, const I32 vcnt) noexcept {
     I32 j = 0;
     while (*row != '\0') {
-        // Skip initial white space
         while (*row != '\0' && (*row == ' ' || *row == '\t')) {
             row++;
         }
 
         const char* s = row;
-        // Find vertex delimiter and terminated the string there for conversion.
+        // Find vertex delimiter and terminate the string there for conversion.
         while (*row != '\0' && *row != ' ' && *row != '\t') {
             if (*row == '/') {
                 *row = '\0';
@@ -120,10 +119,8 @@ bool LoadMeshFile(NavModelData& outData, const ResourcePath& filePath, const cha
     I32 face[32] = {};
     F32 x, y, z;
     while (src < srcEnd) {
-        // Parse one row
         row[0] = '\0';
         src = ParseRow(src, srcEnd, row, to_I32( std::size( row ) ));
-        // Skip comments
         if (row[0] == '#')
             continue;
 
@@ -153,7 +150,6 @@ bool LoadMeshFile(NavModelData& outData, const ResourcePath& filePath, const cha
 
     delete[] buf;
 
-    // Calculate normals.
     outData._normals.resize(outData._triangleCount * 3);
 
     for (I32 i = 0; i < to_I32(outData._triangleCount) * 3; i += 3) {
@@ -250,7 +246,7 @@ NavModelData MergeModels(NavModelData& a,
         memcpy(mergedData._triangles.data(), a.getTris(), aFaceSize * sizeof(I32));
 
         const I32 bFaceSize = b.getTriCount() * 3;
-        I32* bFacePt = mergedData._triangles.data() + a.getTriCount() * 3;  // i like pointing at faces
+        I32* bFacePt = mergedData._triangles.data() + a.getTriCount() * 3;
         memcpy(bFacePt, b.getTris(), bFaceSize * sizeof(I32));
 
         for (U32 i = 0; i < to_U32(bFaceSize); i++) {
@@ -479,7 +475,7 @@ bool CaptureSceneSnapshot(const BoundingBox& box, NavSceneSnapshot& outSnapshot,
 
     const NavigationComponent* navComp = sgn->get<NavigationComponent>();
     if (navComp &&
-        navComp->navigationContext() != NavigationComponent::NavigationContext::NODE_IGNORE &&  // Ignore if specified
+        navComp->navigationContext() != NavigationComponent::NavigationContext::NODE_IGNORE &&
         box.getHeight() > 0.05f)  // Skip small objects
     {
         const SceneNodeType nodeType = sgn->getNode().type();
@@ -501,7 +497,6 @@ bool CaptureSceneSnapshot(const BoundingBox& box, NavSceneSnapshot& outSnapshot,
         SamplePolyAreas areaType = SamplePolyAreas::SAMPLE_AREA_OBSTACLE;
         if (Is3DObject(nodeType))
         {
-            // Check if we need to override detail level
             if (navComp && !navComp->navMeshDetailOverride() && sgn->usageContext() == NodeUsageContext::NODE_STATIC)
             {
                 level = MeshDetailLevel::BOUNDINGBOX;

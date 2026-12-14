@@ -13,10 +13,7 @@ GUIMessageBox::GUIMessageBox(const std::string_view name,
 {
     if (parent != nullptr)
     {
-        // Get a local pointer to the CEGUI Window Manager, Purely for convenience
-        // to reduce typing
         CEGUI::WindowManager* pWindowManager = CEGUI::WindowManager::getSingletonPtr();
-        // load the messageBox Window from the layout file
         _msgBoxWindow = pWindowManager->loadLayoutFromFile("messageBox.layout");
         _msgBoxWindow->setName(CEGUI::String(title.data(), title.length()) + "_MesageBox");
         _msgBoxWindow->setTextParsingEnabled(false);

@@ -51,7 +51,6 @@ namespace Divide {
         DIVIDE_ASSERT(worldMatrix.isColOrthogonal()); // We cannot convert transform an AABB to OBB if it gets sheared in the process.
 
         fromBoundingBox(aabb);
-        //transform(worldMatrix);
         _position = worldMatrix.transformCoord(_position);
         _axis[0]  = Normalized(worldMatrix * float4(_axis[0], 0.f));
         _axis[1]  = Normalized(worldMatrix * float4(_axis[1], 0.f));
