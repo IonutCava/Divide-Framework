@@ -95,6 +95,7 @@ void SceneAnimator::release(const bool releaseAnimations)
     _maximumAnimationFrames = 0u;
     _flatSkeleton.clear();
     _clips.clear();
+    _bindLocalTransforms.clear();
     _jointBounds = {};
     _skeletonBuildStats = {};
 
@@ -129,11 +130,11 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
 
     // The bake below evaluates clips into the bone tree. Each clip starts from the bind pose, so a joint one clip
     // animates and the next does not keeps its bind transform, like the flat clips; the bind pose is restored afterwards too.
-    vector<mat4<F32>> bindLocalTransforms;
+    _bindLocalTransforms.clear();
     if (_skeleton != nullptr)
     {
-        bindLocalTransforms.reserve(_skeleton->hierarchyDepth() + 1u);
-        CollectLocalTransforms(*_skeleton, bindLocalTransforms);
+        _bindLocalTransforms.reserve(_skeleton->hierarchyDepth() + 1u);
+        CollectLocalTransforms(*_skeleton, _bindLocalTransforms);
     }
 
     constexpr D64 timeStep = 1. / ANIMATION_TICKS_PER_SECOND;
@@ -147,7 +148,7 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
         if (_skeleton != nullptr)
         {
             size_t transformIndex = 0u;
-            RestoreLocalTransforms(*_skeleton, bindLocalTransforms, transformIndex);
+            RestoreLocalTransforms(*_skeleton, _bindLocalTransforms, transformIndex);
         }
 
         AnimEvaluator* crtAnimation = _animations[i].get();
@@ -192,7 +193,7 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
     if (_skeleton != nullptr)
     {
         size_t transformIndex = 0u;
-        RestoreLocalTransforms(*_skeleton, bindLocalTransforms, transformIndex);
+        RestoreLocalTransforms(*_skeleton, _bindLocalTransforms, transformIndex);
     }
 
     Console::d_printfn(LOCALE_STR("LOAD_ANIMATIONS_END"), _skeletonDepthCache);
@@ -314,9 +315,13 @@ const vector<Line>& SceneAnimator::skeletonLines(const U32 animationIndex, const
     if (lines.empty() && _skeleton != nullptr)
     {
         lines.reserve(boneCount());
-        // The pose baked into frame N, so the lines match the skinned mesh
+        // The pose baked into frame N, evaluated from the bind pose like the bake, so the lines match the skinned mesh
+        size_t transformIndex = 0u;
+        RestoreLocalTransforms(*_skeleton, _bindLocalTransforms, transformIndex);
         calculate(animationIndex, (frameIndex + 1u) / D64(ANIMATION_TICKS_PER_SECOND));
         CreateSkeleton(_skeleton, MAT4_IDENTITY, lines);
+        transformIndex = 0u;
+        RestoreLocalTransforms(*_skeleton, _bindLocalTransforms, transformIndex);
     }
 
     return lines;

@@ -156,6 +156,8 @@ class SceneAnimator
     Animation::Skeleton _flatSkeleton;
     Animation::JointBounds _jointBounds;
     vector<Animation::AnimationClip> _clips;
+    /// Bone tree local transforms in the bind pose, depth first. Every evaluation into the tree starts from them.
+    vector<mat4<F32>> _bindLocalTransforms;
     Animation::SkeletonBuildStats _skeletonBuildStats;
     /// Frame count of the longest registered animation
     U32 _maximumAnimationFrames = 0u;

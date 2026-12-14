@@ -474,6 +474,20 @@ namespace Divide
                 CHECK( baked[bone].compare( expected[bone], MATRIX_TOLERANCE ) );
             }
         }
+
+        // Skeleton lines are built lazily from the shared bone tree; the full clip's pose must not leak into the partial clip's lines
+        const U32 lastFrame = partialClip.frameCount( 0u ) - 1u;
+        const vector<Line> fullClipLines = bothClips.skeletonLines( 0u, bothClips.frameCount( 0u ) / 2u );
+        REQUIRE_FALSE( fullClipLines.empty() );
+        const vector<Line> lines = bothClips.skeletonLines( 1u, lastFrame );
+        const vector<Line> expectedLines = partialClip.skeletonLines( 0u, lastFrame );
+        REQUIRE( lines.size() == expectedLines.size() );
+        for ( size_t i = 0u; i < lines.size(); ++i )
+        {
+            INFO( "line " << i );
+            CHECK( lines[i]._positionStart.compare( expectedLines[i]._positionStart, 1e-3f ) );
+            CHECK( lines[i]._positionEnd.compare( expectedLines[i]._positionEnd, 1e-3f ) );
+        }
     }
 
     TEST_CASE( "Sampling wraps looping clips and clamps the others", "[animation]" )
