@@ -140,7 +140,7 @@ class SceneAnimator
 
     [[nodiscard]] U8 boneCount() const noexcept;
 
-    /// The flat skeleton and sampled clips of docs/architecture/animation.md. Not used for rendering yet.
+    /// The flat skeleton and sampled clips of decision 0012. Not used for rendering yet.
     [[nodiscard]] const Animation::Skeleton& skeleton() const noexcept { return _flatSkeleton; }
     [[nodiscard]] const vector<Animation::AnimationClip>& clips() const noexcept { return _clips; }
     [[nodiscard]] const Animation::JointBounds& jointBounds() const noexcept { return _jointBounds; }

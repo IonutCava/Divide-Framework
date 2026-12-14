@@ -59,7 +59,7 @@ namespace Divide
     {
         const SimpleTime noon{ 12u, 0u };
 
-        // Declination depends only on the date, not on the machine's time zone.
+        // The machine's time zone moves the instant by at most 14 hours, which changes the declination by less than the margin.
         const auto declination = []( const SimpleDate date, const SimpleTime time )
         {
             return SunPosition::CalculateSunPosition( MakeSunDateTime( date, time ), 51.4545f, -2.5879f ).declination;
@@ -68,6 +68,45 @@ namespace Divide
         CHECK( declination( SimpleDate{ 21u, 6u }, noon ) == Catch::Approx( 23.44f ).margin( 0.5f ) );
         CHECK( declination( SimpleDate{ 21u, 12u }, noon ) == Catch::Approx( -23.44f ).margin( 0.5f ) );
         CHECK( declination( SimpleDate{ 20u, 3u }, noon ) == Catch::Approx( 0.f ).margin( 0.5f ) );
+    }
+
+    TEST_CASE( "Sunrise, noon and sunset are clock times at every longitude and latitude", "[sun][determinism]" )
+    {
+        const SimpleTime noon{ 12u, 0u };
+
+        const auto minutesOfDay = []( const SimpleTime time )
+        {
+            return to_I32( time._hour ) * 60 + to_I32( time._minutes );
+        };
+
+        // The times are in the machine's time zone, so a place far east or west of it has them on the day before or after.
+        // The polar latitudes cover a day with no sunrise and a day with no sunset.
+        for ( const SimpleDate date : { SimpleDate{ 21u, 6u }, SimpleDate{ 21u, 12u } } )
+        {
+            const std::tm dateTime = MakeSunDateTime( date, noon );
+
+            for ( I32 hourAngle = -12; hourAngle <= 12; ++hourAngle )
+            {
+                const F32 longitude = to_F32( hourAngle ) * 15.f;
+                const I32 equatorNoon = minutesOfDay( SunPosition::CalculateSunPosition( dateTime, 0.f, longitude ).noonTime );
+
+                for ( const F32 latitude : { -80.f, 0.f, 51.4545f, 80.f } )
+                {
+                    const SunInfo info = SunPosition::CalculateSunPosition( dateTime, latitude, longitude );
+
+                    CAPTURE( to_U32( date._month ), latitude, longitude );
+                    for ( const SimpleTime time : { info.sunriseTime, info.noonTime, info.sunsetTime } )
+                    {
+                        CHECK( to_U32( time._hour ) < 24u );
+                        CHECK( to_U32( time._minutes ) < 60u );
+                    }
+
+                    // Solar noon depends on the longitude and the date, never on the latitude
+                    const I32 noonDrift = std::abs( minutesOfDay( info.noonTime ) - equatorNoon );
+                    CHECK( ( noonDrift <= 1 || noonDrift >= 1439 ) );
+                }
+            }
+        }
     }
 } // namespace Divide
 

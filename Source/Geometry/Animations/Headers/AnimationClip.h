@@ -17,7 +17,8 @@ namespace Divide::Animation
 
     /// Returns the regular key grid rate; a terminal key at the clip duration may be off-grid. Returns 0 if no grid is found.
     [[nodiscard]] F32 DetectKeyGridRate( const AnimEvaluator& source ) noexcept;
-    /// Applies the sample rate rule in docs/architecture/animation.md to a key grid rate (0 means no grid)
+    /// Sample rate for a key grid rate (0 means no grid): the smallest multiple of the grid at or above MIN_SAMPLE_RATE_HZ,
+    /// or the grid divided down to MAX_SAMPLE_RATE_HZ or below, clamped to both limits so every key stays a sample
     [[nodiscard]] F32 ChooseSampleRate( F32 keyGridRateHz ) noexcept;
     /// Samples sit at whole multiples of the sample period, plus a last sample at the duration when it falls between them
     [[nodiscard]] U32 SampleCountFor( D64 durationSeconds, F32 sampleRateHz ) noexcept;
