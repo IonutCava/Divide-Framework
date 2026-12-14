@@ -328,7 +328,6 @@ void CEGUIRenderer::setDisplaySize(const Sizef& sz)
     {
         _displaySize = sz;
 
-        // update the default target's area
         Rectf area(_defaultTarget->getArea());
         area.setSize(sz);
         _defaultTarget->setArea(area);

@@ -252,7 +252,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
     SceneGraphNode* _vegetationGrassNode = nullptr;
     TerrainDescriptor _descriptor;
-    //0 - normal, 1 - wireframe, 2 - normals
+    // Indexed by WireframeMode
     std::array<Handle<ShaderProgram>, to_base(WireframeMode::COUNT)> _terrainColourShader;
     std::array<Handle<ShaderProgram>, to_base(WireframeMode::COUNT)> _terrainPrePassShader;
 
