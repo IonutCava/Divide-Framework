@@ -1,4 +1,4 @@
-# 0019 · Load-time asset workers
+# 0023 · Load-time asset workers
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 

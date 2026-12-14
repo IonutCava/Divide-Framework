@@ -16,7 +16,7 @@ namespace Divide::ThreadPoolSizing
     constexpr U32 MIN_HIGH_PRIORITY_WORKERS = 4u;
     constexpr U32 MIN_ASSET_WORKERS = 4u;
     constexpr U32 MAX_ASSET_WORKERS = 8u;
-    /// Startup and scene loads run the asset pool on up to half the hardware threads, capped here. See decision 0019.
+    /// Startup and scene loads run the asset pool on up to half the hardware threads, capped here. See decision 0023.
     constexpr U32 MAX_LOAD_ASSET_WORKERS = 16u;
 
     struct Counts
