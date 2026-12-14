@@ -676,7 +676,7 @@ TEST_CASE("Mat Vec Multiply Tests", "[math_matrix_test]")
 
 TEST_CASE( "Mat4 transforms 2D and 3D points as points with w = 1", "[math_matrix_test]" )
 {
-    // No two entries match, so a result built from the wrong entry cannot pass
+    // The rotation and translation rows hold twelve different values, so a result built from the wrong entry cannot pass
     const mat4<F32> affineF({  1.f,  2.f,  3.f, 0.f,
                                4.f,  5.f,  6.f, 0.f,
                                7.f,  8.f,  9.f, 0.f,
