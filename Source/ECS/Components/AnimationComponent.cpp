@@ -213,10 +213,13 @@ bool AnimationComponent::playPreviousAnimation() noexcept
 
 const vector<Line>& AnimationComponent::skeletonLines() const
 {
-    DIVIDE_ASSERT(_animator != nullptr);
+    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() )
+    {
+        static const vector<Line> s_noLines{};
+        return s_noLines;
+    }
 
-    const D64 animTimeStamp = Time::MillisecondsToSeconds<D64>(std::max(_currentTimeStamp, 0.0));
-    return  _animator->skeletonLines( _animationIndex, animTimeStamp, !_playInReverse);
+    return _animator->skeletonLines( _animationIndex, renderedFrameIndex() );
 }
 
 ShaderBuffer* AnimationComponent::getBoneBuffer() const

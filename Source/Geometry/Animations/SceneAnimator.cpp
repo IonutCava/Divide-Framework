@@ -290,14 +290,13 @@ U8 SceneAnimator::boneIndexByNameHash(const U64 nameHash) const
     return bone != nullptr ? bone->_boneID : Bone::INVALID_BONE_IDX;
 }
 
-const vector<Line>& SceneAnimator::skeletonLines(const U32 animationIndex, const D64 dt, bool forward)
+const vector<Line>& SceneAnimator::skeletonLines(const U32 animationIndex, const U32 frameIndex)
 {
     DIVIDE_ASSERT( animationIndex < _animations.size() );
 
     static const vector<Line> s_noLines{};
 
     LineMap& frameSlots = _skeletonLines[animationIndex];
-    const size_t frameIndex = to_size(std::max(_animations[animationIndex]->frameIndexAt(dt, forward)._curr, 0));
     if (frameIndex >= frameSlots.size())
     {
         return s_noLines;

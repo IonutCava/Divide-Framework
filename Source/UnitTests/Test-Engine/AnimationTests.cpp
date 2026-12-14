@@ -138,30 +138,27 @@ namespace Divide
             CHECK(component.frameTicked());
         }
 
-        SECTION("Component pause and resume track the frame actually rendered")
+        SECTION("Component pause and resume hold the rendered frame")
         {
             component.playAnimations(false);
             system.Update(0.f);
-            CHECK(component.frameTicked());
-            system.Update(0.f);
             CHECK_FALSE(component.frameTicked());
+            CHECK(component.renderedFrameIndex() == 3u);
             component.playAnimations(true);
             system.Update(0.f);
-            CHECK(component.frameTicked());
-            system.Update(0.f);
             CHECK_FALSE(component.frameTicked());
+            CHECK(component.renderedFrameIndex() == 3u);
         }
 
-        SECTION("Global pause and resume track the frame actually rendered")
+        SECTION("Global pause and resume hold the rendered frame")
         {
             system.toggleAnimationState(false);
             system.Update(0.f);
-            CHECK(component.frameTicked());
-            system.Update(0.f);
             CHECK_FALSE(component.frameTicked());
+            CHECK(component.renderedFrameIndex() == 3u);
             system.toggleAnimationState(true);
             system.Update(0.f);
-            CHECK(component.frameTicked());
+            CHECK_FALSE(component.frameTicked());
         }
 
         SECTION("Timer reset preserves the previous observed frame")

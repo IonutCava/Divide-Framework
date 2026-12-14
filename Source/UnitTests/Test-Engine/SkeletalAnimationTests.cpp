@@ -855,22 +855,18 @@ namespace Divide
             REQUIRE( evaluator.frameCount() > 0u );
             longestClip = std::max( longestClip, evaluator.frameCount() );
 
-            const D64 durationSeconds = evaluator.duration() / evaluator.ticksPerSecond();
-            for ( U32 frame = 0u; frame <= evaluator.frameCount(); ++frame )
+            for ( U32 frame = 0u; frame < evaluator.frameCount(); ++frame )
             {
                 INFO( "clip " << clip << " frame " << frame );
-                const D64 time = durationSeconds * frame / evaluator.frameCount();
-                CHECK_FALSE( animator.skeletonLines( clip, time, true ).empty() );
-                CHECK_FALSE( animator.skeletonLines( clip, time, false ).empty() );
+                CHECK_FALSE( animator.skeletonLines( clip, frame ).empty() );
             }
+            CHECK( animator.skeletonLines( clip, evaluator.frameCount() ).empty() );
         }
         CHECK( animator.getMaxAnimationFrames() == longestClip );
 
         // Consecutive frames get their own pose, so the first two frames do not share lines
-        const AnimEvaluator& firstClip = animator.animationByIndex( 0u );
-        const D64 frameSeconds = firstClip.duration() / firstClip.ticksPerSecond() / firstClip.frameCount();
-        const vector<Line> frame0 = animator.skeletonLines( 0u, 0.0, true );
-        const vector<Line> frame1 = animator.skeletonLines( 0u, frameSeconds * 1.5, true );
+        const vector<Line> frame0 = animator.skeletonLines( 0u, 0u );
+        const vector<Line> frame1 = animator.skeletonLines( 0u, 1u );
         REQUIRE( frame0.size() == frame1.size() );
         bool moved = false;
         for ( size_t i = 0u; i < frame0.size(); ++i )
@@ -905,6 +901,8 @@ namespace Divide
 
         REQUIRE( component.playAnimation( 1u ) );
         CHECK( component.getBoneBuffer() == animator.animationByIndex( 1u ).boneBuffer() );
+        CHECK( component.renderedFrameIndex() == 0u );
+        CHECK( component.skeletonLines().size() == animator.skeletonLines( 1u, 0u ).size() );
         REQUIRE( component.playAnimation( 0u ) );
         CHECK( component.getBoneBuffer() == animator.animationByIndex( 0u ).boneBuffer() );
 
@@ -913,6 +911,8 @@ namespace Divide
         clipless.setAnimator( &empty );
         CHECK_FALSE( clipless.playAnimation( 0u ) );
         CHECK( clipless.getBoneBuffer() == nullptr );
+        CHECK( clipless.renderedFrameIndex() == 0u );
+        CHECK( clipless.skeletonLines().empty() );
     }
 
 } // namespace Divide

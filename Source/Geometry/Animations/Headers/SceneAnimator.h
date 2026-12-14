@@ -126,7 +126,7 @@ class SceneAnimator
 
     [[nodiscard]] Bone* boneByNameHash(U64 nameHash) const;
     [[nodiscard]] U8 boneIndexByNameHash(U64 nameHash) const;
-    [[nodiscard]] const vector<Line>& skeletonLines(U32 animationIndex, D64 dt, bool forward);
+    [[nodiscard]] const vector<Line>& skeletonLines(U32 animationIndex, U32 frameIndex);
 
     /// Returns the frame count of the longest registered animation
     [[nodiscard]] U32 getMaxAnimationFrames() const noexcept;

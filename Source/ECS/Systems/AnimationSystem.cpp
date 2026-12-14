@@ -57,7 +57,7 @@ namespace Divide {
                 }
             }
 
-            const I32 currentFrame = playing ? std::max(comp->_frameIndex._curr, 0) : 0;
+            const U32 currentFrame = comp->renderedFrameIndex();
             comp->_frameTicked = currentFrame != comp->_lastObservedFrameIndex;
             comp->_lastObservedFrameIndex = currentFrame;
         }
