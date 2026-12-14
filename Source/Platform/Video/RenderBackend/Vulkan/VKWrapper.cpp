@@ -2082,6 +2082,13 @@ namespace Divide
         s_stateTracker._assertOnAPIError = &config.debug.renderer.assertOnRenderAPIError;
         s_stateTracker._enabledAPIDebugging = &config.debug.renderer.enableRenderAPIDebugging;
 
+        // Bindings whose sampler fails to create fall back to the default sampler, so it must always exist.
+        size_t defaultSamplerHash = SamplerDescriptor::INVALID_SAMPLER_HASH;
+        if ( GetSamplerHandle( SamplerDescriptor{}, defaultSamplerHash ) == VK_NULL_HANDLE )
+        {
+            return ErrorCode::VK_DEVICE_CREATE_FAILED;
+        }
+
         return ErrorCode::NO_ERR;
     }
 
@@ -2556,6 +2563,7 @@ namespace Divide
         };
 
         // Resolves a single binding into a VK descriptor. Returns false if nothing should be written for this slot.
+        bool samplerFallbackBound = false;
         const auto resolveSlot = [&]( const DescriptorSetBinding& srcBinding,
                                       const DescriptorSetUsage usage,
                                       const DescriptorSetBindingType layoutBindingType,
@@ -2651,12 +2659,13 @@ namespace Divide
                         sampler = GetSamplerHandle( imageSampler._sampler, samplerHash );
                     }
 
-                    // A failed sampler is never cached, so later resolves retry it. Until then, bind the default sampler.
+                    // A failed sampler is never cached. Bind the default sampler, created at init, and keep the set pending so the next bind retries.
                     const bool samplerCreated = sampler != VK_NULL_HANDLE;
                     if ( !samplerCreated )
                     {
                         size_t defaultHash = SamplerDescriptor::INVALID_SAMPLER_HASH;
                         sampler = GetSamplerHandle( SamplerDescriptor{}, defaultHash );
+                        samplerFallbackBound = true;
                     }
 
                     slotOut._type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -2790,6 +2799,7 @@ namespace Divide
 
                 PROFILE_SCOPE( "Push per draw descriptors", Profiler::Category::Graphics );
                 boundState._perDraw.beginUpdate( pipeline._vkPipelineLayout );
+                samplerFallbackBound = false;
 
                 for ( U8 i = 0u; i < entry._set->_bindingCount; ++i )
                 {
@@ -2845,6 +2855,10 @@ namespace Divide
                 }
 
                 boundState._perDraw.finishUpdate( s_perDrawDescriptorVersion );
+                if ( samplerFallbackBound )
+                {
+                    ++s_perDrawDescriptorVersion;
+                }
                 continue;
             }
 
@@ -2861,6 +2875,7 @@ namespace Divide
             PROFILE_TAG( "Usage IDX", usageIdx );
 
             VKDescriptorSlotStates desiredSlots{};
+            samplerFallbackBound = false;
             for ( U8 i = 0u; i < entry._set->_bindingCount; ++i )
             {
                 const DescriptorSetBinding& srcBinding = entry._set->_bindings[i];
@@ -2895,7 +2910,7 @@ namespace Divide
                     DIVIDE_GPU_ASSERT( foundDynamicBinding );
                 }
             }
-            cache._pendingUpdate = false;
+            cache._pendingUpdate = samplerFallbackBound;
 
             if ( cache._set != VK_NULL_HANDLE && cache._slots == desiredSlots )
             {
