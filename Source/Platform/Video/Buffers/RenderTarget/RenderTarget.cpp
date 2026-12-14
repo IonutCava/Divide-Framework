@@ -57,37 +57,35 @@ bool RenderTarget::create()
 
     const auto updateAttachment = [&](const RTAttachmentDescriptor& attDesc)
     {
-        U32 slotIdx = 0u;
+        U8 attachmentIdx = to_U8( RT_DEPTH_ATTACHMENT_IDX );
         switch (attDesc._type)
         {
             case RTAttachmentType::DEPTH:
             case RTAttachmentType::DEPTH_STENCIL:
             {
                 DIVIDE_ASSERT(attDesc._slot == RTColourAttachmentSlot::SLOT_0 );
-                slotIdx = RT_DEPTH_ATTACHMENT_IDX;
+                attachmentIdx = to_U8( RT_DEPTH_ATTACHMENT_IDX );
             } break;
             case RTAttachmentType::COLOUR:
             {
-                slotIdx = to_U32(attDesc._slot);
+                attachmentIdx = to_base(attDesc._slot);
             } break;
             default:
                 DIVIDE_UNEXPECTED_CALL();
         };
 
-        // Reuse existing RTAttachment slots in place so render targets that share attachments via
-        // ExternalRTAttachmentDescriptor (e.g. OIT referencing SCREEN) keep valid pointers across resize().
-        RTAttachment_uptr& slot = _attachments[slotIdx];
-        if (slot != nullptr)
+        RTAttachment_uptr& slotPtr = _attachments[attachmentIdx];
+        if (slotPtr != nullptr)
         {
-            Console::d_printfn(LOCALE_STR("WARNING_REPLACING_RT_ATTACHMENT"), getGUID(), getAttachmentName(attDesc._type), to_base(attDesc._slot));
-            slot->reset(attDesc);
+            // Reuse the RTAttachment object in-place so external attachment references (e.g. OIT -> SCREEN) stay valid across resize and MSAA switches.
+            slotPtr->reset(attDesc);
         }
         else
         {
-            slot = std::make_unique<RTAttachment>(*this, attDesc);
+            slotPtr = std::make_unique<RTAttachment>(*this, attDesc);
         }
 
-        return slot.get();
+        return slotPtr.get();
     };
 
     for (const InternalRTAttachmentDescriptor& attDesc : _descriptor._attachments)

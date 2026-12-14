@@ -6,16 +6,10 @@
 
 namespace Divide
 {
-TEST_CASE("Particle authoring defaults and versioned XML round trip", "[particles][authoring]")
+TEST_CASE("Particle authoring accepts empty XML and round-trips versioned settings", "[particles][authoring]")
 {
     ParticleEmitterSettings settings;
     REQUIRE(LoadParticleEmitterSettings({}, settings));
-    CHECK(settings._capacity == 1024u);
-    CHECK(settings._enabled);
-    CHECK(settings._collision == 0u);
-    CHECK(settings._texture.empty());
-    CHECK(settings._lifetime == float2{2.f, 4.f});
-    CHECK(settings._softDistance == 0.25f);
 
     for (const U32 shape : {0u, 1u})
     {

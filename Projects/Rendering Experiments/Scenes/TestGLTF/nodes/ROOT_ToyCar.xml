@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/ToyCar/glTF-Binary/ToyCar.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="11.855652" y="0.193224" z="-8.747988" />
+        <orientation x="0" y="-68.237045" z="0" />
+        <scale x="14.390992" y="14.390992" z="14.390992" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
