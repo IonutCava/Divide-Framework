@@ -1,0 +1,72 @@
+// Copyright (c) 2026 DIVIDE-Studio
+// Throwaway probe grid shared by SDF and subsequent tracer experiments.
+float giSpacing(int level)
+{
+    return level == 0 ? .5 : level == 1 ? 2.0 : 8.0;
+}
+
+int giSlot(ivec3 cell, int level, int n)
+{
+    ivec3 q = (cell % n + n) % n;
+    return q.x + n * (q.y + n * (q.z + level * n));
+}
+
+uint giKey(ivec3 cell)
+{
+    // The fixture paths span less than 1024 cells per axis at each level.
+    uvec3 q = uvec3(cell) & uvec3(1023u);
+    return 1u + (q.x | (q.y << 10u) | (q.z << 20u));
+}
+
+#ifdef FRAG_SHADER
+vec3 giDiffuse(vec3 p, vec3 normal, vec3 fallback)
+{
+    uvec4 info = giProbes[0];
+    int n = int(info.x);
+    if (n == 0) return fallback;
+    vec3 eye = uintBitsToFloat(giProbes[1].xyz);
+    for (int level = 0; level < 3; ++level)
+    {
+        float stepSize = giSpacing(level);
+        vec3 coord = (p + normal * (stepSize * .35)) / stepSize - .5;
+        ivec3 base = ivec3(floor(coord));
+        ivec3 lo = ivec3(floor(eye / stepSize)) - n/2;
+        if (any(lessThan(base,lo)) || any(greaterThanEqual(base,lo+n-1))) continue;
+        vec3 f = fract(coord);
+        if (info.w != 0u)
+        {
+            // Low cost bound. One tap loses smooth interpolation and can hit a solid cell.
+            ivec3 cell = base + ivec3(step(vec3(.5),f));
+            uvec4 nearest = giProbes[int(info.y)+giSlot(cell,level,n)];
+            return nearest.w == giKey(cell) ? uintBitsToFloat(nearest.xyz) : fallback;
+        }
+        vec3 sum = vec3(0);
+        float total = 0;
+        for (int i = 0; i < 8; ++i)
+        {
+            ivec3 corner = ivec3(i&1,(i>>1)&1,i>>2);
+            ivec3 cell = base + corner;
+            uvec4 sampleData = giProbes[int(info.y)+giSlot(cell,level,n)];
+            if (sampleData.w != giKey(cell)) continue;
+            vec3 w = mix(1.0-f,f,vec3(corner));
+            float weight = w.x*w.y*w.z * clamp(.55+dot(vec3(corner)-f,normal),.02,1.0);
+            if (info.z != 0u)
+            {
+                uvec3 depths = giProbes[int(info.z)+giSlot(cell,level,n)].xyz;
+                vec3 delta = f-vec3(corner)-normal*.15;
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    vec2 pair = unpackHalf2x16(depths[axis]);
+                    float depth = delta[axis] > 0. ? pair.x : pair.y;
+                    weight *= 1.-smoothstep(depth+.04,depth+.18,abs(delta[axis]));
+                }
+            }
+            sum += uintBitsToFloat(sampleData.xyz) * weight;
+            total += weight;
+        }
+        if (total > .001) return sum/total;
+        if (info.z != 0u) return fallback;
+    }
+    return fallback;
+}
+#endif

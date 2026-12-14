@@ -89,9 +89,10 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT( PER_PASS, 10, std430 ) COMP_ONLY_W buffer lightI
     uint globalLightIndexList[];
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 11, std430)  COMP_ONLY_W buffer lightGridSSBO
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 11, std430)  COMP_ONLY_RW buffer lightGridSSBO
 {
     uvec4 lightGrid[CLUSTERS_X * CLUSTERS_Y * CLUSTERS_Z];
+    uvec4 giProbes[];
 };
 
 #define LightGrid uvec4

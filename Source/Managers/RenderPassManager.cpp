@@ -387,6 +387,22 @@ void RenderPassManager::render(const RenderParams& params)
             // Per-pass GPU timings and GL pipeline statistics only run while stats are requested; frame GPU time is always measured.
             _context.queryPerformanceStats( true );
             _context.queryGPUScopeTimings( RenderSmokeTest::GPUScopeTimingsRequested() );
+            // Store only a short window. Timestamps arrive asynchronously, so compare stable blocks.
+            static std::array<F32, 32> samples{};
+            const U32 present = RenderSmokeTest::PresentCount();
+            if ( RenderSmokeTest::SceneReady() )
+            {
+                samples[present % samples.size()] = _context.getPerformanceMetrics()._gpuTimeInMS;
+                if ( present % samples.size() == samples.size()-1u )
+                {
+                    D64 sum = 0;
+                    for ( const F32 ms : samples )
+                    {
+                        sum += ms;
+                    }
+                    Console::printfn( "[GI] frameEnd={} gpuMeanMS={:.4f} peakMS={:.4f}", present+1u, sum/samples.size(), *std::max_element( samples.begin(), samples.end() ) );
+                }
+            }
             ++_stageRecordingFrames;
             if ( GFXDevice::FrameCount() % PERF_METRICS_LOG_INTERVAL == 0u )
             {
@@ -563,6 +579,10 @@ void RenderPassManager::logPerfMetrics()
             const GPUPassTimingTable::Entry& entry = passTimings._entries[order[i]];
             const D64 avgMS = entry._totalMS / passTimings._frameCount;
             totalMS += avgMS;
+            if ( entry._name.find( "GI SDF" ) != string::npos )
+            {
+                Console::printfn( "[GI] GPU probe scope frames={} ms={:.4f}", passTimings._frameCount, avgMS );
+            }
             if ( i < PERF_METRICS_TOP_GPU_PASSES )
             {
                 passList.append( Util::StringFormat( "[{}]={:.2f} ", entry._name.c_str(), avgMS ) );

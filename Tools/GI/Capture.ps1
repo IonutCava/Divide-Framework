@@ -5,9 +5,17 @@ param(
     [Parameter(Mandatory)][ValidateSet('Vulkan','OpenGL')][string]$Backend,
     [Parameter(Mandatory)][ValidateSet('atrium','war','city','cold','control','cornell','window','canopy','travel','day','flight','reveal')][string[]]$View,
     [string]$ExpectedGPU = '',
+    [ValidateRange(0,3)][int]$Tier = [int]$env:DVD_GI,
+    [switch]$Perf,
+    [switch]$Scopes,
+    [switch]$At1440,
+    [string]$Adapter = '',
     [int]$StopAfter = 0
 )
 $ErrorActionPreference = 'Stop'
+$env:DVD_GI = "$Tier"
+$env:DVD_GI_1440 = if ($At1440) { '1' } else { $null }
+$env:DVD_GI_GPU = if ($Adapter) { $Adapter } else { $null }
 foreach ($name in $View)
 {
     $scene = switch ($name)
@@ -27,12 +35,17 @@ foreach ($name in $View)
         '-DiagnosticPresents',$count,'-RenderTimeoutSeconds',600,'-SkipUnitTests',
         '-CameraScript',"$PSScriptRoot/$name.camtrack",'-CameraStepUS',16667,'-FreezeSimulation'
     )
+    if ($Perf)
+    {
+        $options += @('-Configuration','Release','-PerfMode')
+        if ($Scopes) { $options += '-GpuScopeTimings' }
+    }
     if ($Backend -eq 'OpenGL')
     {
         if (!$ExpectedGPU) { throw 'Pass the UUID from the Vulkan events.log' }
         $options += @('-ExpectedGPU',$ExpectedGPU)
     }
-    elseif ($sequence)
+    elseif ($sequence -and !$Perf)
     {
         $options += @('-CaptureRange',"1-$count",'-CaptureEvery',10)
     }

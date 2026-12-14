@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/Terrain.h"
+#include "Rendering/Headers/GIPrototype.h"
 
 #include "Headers/TerrainChunk.h"
 #include "Headers/TerrainDescriptor.h"
@@ -907,6 +908,13 @@ bool Terrain::loadResources( PlatformContext& context )
         }
     } );
 
+    if ( GIPrototype::Tier() && RenderSmokeTest::Scene() == "WarScene" )
+    {
+        for ( U32 i = 0; i < 65536u; ++i )
+        {
+            GIPrototype::Data().heights[i] = getVertFromGlobal( 621.f + to_F32( i % 256 ), -80.f + to_F32( i / 256 ), false )._position.y;
+        }
+    }
     ++_collisionHeightRevision;
     Console::printfn( LOCALE_STR( "TERRAIN_LOAD_END" ), resourceName() );
     return true;

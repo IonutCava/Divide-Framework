@@ -20,6 +20,9 @@
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
 #include <bit>
+#include "Rendering/Headers/GIPrototype.h"
+#include "Utility/Headers/ImageTools.h"
+#include "GIPrototype.inl"
 
 namespace Divide {
 
@@ -567,6 +570,7 @@ namespace Import
             }
         }
 
+        GIPrototype::ImportField( tempMeshData );
         const AttributeMap attributes = tempMeshData._vertexBuffer->generateAttributeMap();
 
         Attorney::MeshImporter::geometryBuffer(*mesh, tempMeshData._vertexBuffer);

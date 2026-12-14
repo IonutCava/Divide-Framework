@@ -126,6 +126,7 @@ void main()
     cluster._countSpot = spotCount;
     cluster._decals = 0u;
     lightGrid[tileIndex] = cluster;
+    if (tileIndex == 0u) giProbes[0] = uvec4(0);
 }
 
 --Compute.Decals

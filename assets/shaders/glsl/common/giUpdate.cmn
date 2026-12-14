@@ -1,0 +1,113 @@
+// Copyright (c) 2026 DIVIDE-Studio
+// Tracer inputs: march, sdf, GI_CELL and GI_GRID. Probe history and shading stay here.
+float visibility(vec3 p, vec3 dir, float limit)
+{
+    vec3 h,c;
+    float tr;
+    return march(p,dir,limit,h,c,tr) ? 0. : tr;
+}
+
+vec3 shade(vec3 hit, vec3 incoming, vec3 colour, int previous, int level, bool history)
+{
+    vec3 e = vec3(GI_CELL,0,0);
+    vec3 g = vec3(sdf(hit+e.xyy)-sdf(hit-e.xyy),sdf(hit+e.yxy)-sdf(hit-e.yxy),sdf(hit+e.yyx)-sdf(hit-e.yyx));
+    vec3 normal = dot(g,g) > 1e-5 ? normalize(g) : -incoming;
+    if (dot(normal,incoming)>0.) normal = -normal;
+    vec3 p = hit + normal*GI_CELL*1.3;
+    vec3 incident = vec3(0);
+    uint count = DIRECTIONAL_LIGHT_COUNT + POINT_LIGHT_COUNT + SPOT_LIGHT_COUNT;
+    for (uint j=0u; j<min(count,12u); ++j)
+    {
+        Light l = dvd_LightSource[j];
+        if (l._TYPE != LIGHT_DIRECTIONAL && l._options.w == 0) continue;
+        vec3 dir;
+        float limit = 96., scale = 1.;
+        vec3 axis = mat3(PushData0)*l._directionWV.xyz;
+        if (l._TYPE == LIGHT_DIRECTIONAL)
+        {
+            if (PushData1[3].y > 0.) continue;
+            dir = -axis;
+        }
+        else
+        {
+            vec3 delta = (PushData0 * vec4(l._positionWV.xyz,1.)).xyz - p;
+            limit = max(.001,length(delta));
+            if (limit >= l._positionWV.w) continue;
+            dir = delta / limit;
+            scale = pow(1.-limit/l._positionWV.w,2.) / (1.+.12*limit*limit);
+            if (l._TYPE == LIGHT_SPOT) scale *= smoothstep(l._colour.w,l._directionWV.w,dot(-dir,axis));
+        }
+        float ndl = max(0.,dot(normal,dir))*scale;
+        if (ndl > 0.) incident += l._colour.rgb * ndl * visibility(p,dir,limit);
+    }
+    if (history && PushData1[2].y > 0.)
+    {
+        ivec3 nearCell = ivec3(floor(p / giSpacing(level)));
+        uvec4 old = giProbes[previous+giSlot(nearCell,level,GI_GRID)];
+        if (old.w == giKey(nearCell)) incident += uintBitsToFloat(old.xyz)*.65;
+    }
+    return colour*incident;
+}
+
+layout(local_size_x=64) in;
+void main()
+{
+    int id = int(gl_GlobalInvocationID.x);
+    int n = GI_GRID;
+    int frame = int(PushData1[0].w);
+    int count = n*n*n;
+    int level = id/count;
+    int current = 2 + (frame&1)*3*count;
+    int previous = 2 + (1-(frame&1))*3*count;
+    vec3 eye = PushData1[0].xyz;
+    int depthBase = PushData1[2].z > 0. ? 2+6*count : 0;
+    if (id == 0)
+    {
+        giProbes[0] = uvec4(n,current,depthBase,uint(PushData1[3].z));
+        giProbes[1] = uvec4(floatBitsToUint(eye),0);
+    }
+    float spacing = giSpacing(level);
+    ivec3 cell = ivec3(floor(eye/spacing)) - n/2 + ivec3(id%n,id/n%n,id/n/n%n);
+    vec3 p = (vec3(cell)+.5)*spacing;
+    int slot = giSlot(cell,level,n);
+    if (sdf(p) < GI_CELL*.1)
+    {
+        giProbes[current+slot] = uvec4(0);
+        return;
+    }
+    if (depthBase != 0)
+    {
+        // Six short visibility tests, independent of lighting. Rebuild on every update for this experiment.
+        uvec4 distances = uvec4(0);
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            vec3 direction = vec3(0);
+            direction[axis] = 1.;
+            vec3 pos, rgb;
+            float tr;
+            float a = march(p,direction,spacing*1.5,pos,rgb,tr) ? distance(p,pos)/spacing : 2.;
+            float b = march(p,-direction,spacing*1.5,pos,rgb,tr) ? distance(p,pos)/spacing : 2.;
+            distances[axis] = packHalf2x16(vec2(a,b));
+        }
+        giProbes[depthBase+slot] = distances;
+    }
+    int rays = clamp(int(PushData1[2].x),1,64);
+    vec3 sum = vec3(0);
+    for (int k=0; k<rays; ++k)
+    {
+        float y = 2.*(float(k)+.5)/float(rays)-1.;
+        float angle = 2.399963*(float(k)+float(frame%64)*.618) + float(slot%17);
+        vec3 r = vec3(cos(angle),0,sin(angle))*sqrt(1.-y*y)+vec3(0,y,0);
+        vec3 h,c;
+        float tr;
+        if (march(p,r,64.,h,c,tr)) sum += tr*shade(h,r,c,previous,level,frame>0);
+        else if (y>0. && DIRECTIONAL_LIGHT_COUNT>0u) sum += tr*vec3(.32,.39,.5)*clamp(dvd_LightSource[0]._colour.r*.125,0.,1.);
+    }
+    vec3 value = sum / float(rays);
+    if (frame>0)
+    {
+        uvec4 old = giProbes[previous+slot];
+        if (old.w == giKey(cell)) value = mix(uintBitsToFloat(old.xyz),value,.15);
+    }
+    giProbes[current+slot] = uvec4(floatBitsToUint(value),giKey(cell));
+}

@@ -1215,6 +1215,24 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         {
             config.debug.renderer.enableRenderAPIBestPractices = false;
         }
+        if ( SDL_getenv( "DVD_GI" ) )
+        {
+            config.rendering.postFX.volumetricScattering.enabled = false;
+            config.rendering.postFX.godRays.enabled = false;
+            if ( SDL_getenv( "DVD_GI_NO_CSM" ) )
+            {
+                config.rendering.shadowMapping.csm.enabled = false;
+            }
+            if ( SDL_getenv( "DVD_GI_1440" ) )
+            {
+                config.runtime.resolution.set( 2560, 1440 );
+            }
+            if ( const char* gpu = SDL_getenv( "DVD_GI_GPU" ) )
+            {
+                config.runtime.preferredGPU = gpu;
+            }
+            Console::printfn( "[GI] resolution={}x{} volumetrics=off godRays=off", config.runtime.resolution.width, config.runtime.resolution.height );
+        }
         config.audio.enableMusic = RenderSmokeTest::MusicRequested();
         if ( const U8 msaaSamples = RenderSmokeTest::RequestedMSAASamples(); msaaSamples != RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG )
         {

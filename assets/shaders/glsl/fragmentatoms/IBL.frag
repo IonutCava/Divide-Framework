@@ -28,6 +28,10 @@
 
 #include "shadowMapping.frag"
 #include "iblComposition.cmn"
+#if defined(MAIN_DISPLAY_PASS)
+#include "lightInput.cmn"
+#include "giProbes.cmn"
+#endif
 
 //Global sky light layer index: SKY_LIGHT_LAYER_IDX
 // eg: vec4 skyIrradiance = texture(texEnvIrradiance, vec4(coords, SKY_LIGHT_LAYER_IDX));
@@ -181,6 +185,9 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
         reflectedRadiance = textureLod(texEnvPrefiltered, reflectionLookup, material._roughness * REFLECTION_PROBE_MIP_COUNT).rgb;
     }
 
+#if defined(MAIN_DISPLAY_PASS)
+    irradiance = giDiffuse(positionW,normalize(mat3(dvd_InverseViewMatrix)*normalWV),irradiance);
+#endif
     const float occlusion = getIndirectOcclusion(material);
     // A screen-space hit already traced visibility, so occlusion only applies to the probe radiance it replaces.
     reflectedRadiance = ApplySSR(material._roughness, reflectedRadiance * getSpecularOcclusion(NdotV, occlusion, material._roughness));
@@ -198,12 +205,20 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 {
     if (probeID == SKY_LIGHT_LAYER_IDX && getWorldAO(positionDx, positionDy) < 1.f)
     {
+#if defined(MAIN_DISPLAY_PASS)
+        return giDiffuse(positionW,normalize(mat3(dvd_InverseViewMatrix)*normalWV),dvd_AmbientColour.rgb) * material._diffuseColour * getIndirectOcclusion(material);
+#else
         return getIBLAmbient(material);
+#endif
     }
 
     const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
     const vec3 irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
+#if defined(MAIN_DISPLAY_PASS)
+    return giDiffuse(positionW,normalW,irradiance) * material._diffuseColour * getIndirectOcclusion(material);
+#else
     return irradiance * material._diffuseColour * getIndirectOcclusion(material);
+#endif
 }
 
 #endif //SHADING_MODE_PBR

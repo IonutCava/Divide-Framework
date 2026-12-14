@@ -632,6 +632,7 @@ namespace Divide
                 temp._position.set( isDir ? VECTOR3_ZERO : (viewMatrix * float4( light->positionCache(), 1.0f )).xyz, light->range() );
                 temp._direction.set( isOmni ? VECTOR3_ZERO : (viewMatrix * float4( light->directionCache(), 0.0f )).xyz, isSpot ? std::cos( Angle::to_RADIANS( spot->coneCutoffAngle() ) ) : 0.f );
                 // The shadow slot (y) is assigned by the shadow pass, which may still be recording: see patchShadowIndices.
+                temp._options.w = light->castsShadows() ? 1 : 0;
                 temp._options.xyz = { typeIndex, -1,
                                       isSpot ? std::bit_cast<I32>( spot->coneSlantHeight() ) : 0 };
 

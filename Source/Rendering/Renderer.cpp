@@ -2,8 +2,10 @@
 // Copyright (c) 2009-2026 Ionut Cava
 
 #include "Headers/Renderer.h"
+#include "Headers/GIPrototype.h"
 
 #include "Core/Headers/Kernel.h"
+#include "Core/Time/Headers/ProfileTimer.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
@@ -65,6 +67,19 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
         pipelineDescriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
         _lightResetCounterPipelineCmd._pipeline = _context.gfx().newPipeline(pipelineDescriptor);
     }
+    if ( GIPrototype::Tier() )
+    {
+        ShaderProgramDescriptor program{};
+        computeDescriptor._sourceFile = "giPrototype.glsl";
+        computeDescriptor._variant = "";
+        program._modules.push_back( computeDescriptor );
+        _giShader = CreateResource( ResourceDescriptor<ShaderProgram>( "GIPrototype", program ) );
+        PipelineDescriptor descriptor{};
+        descriptor._shaderProgramHandle = _giShader;
+        descriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
+        _giPipeline._pipeline = _context.gfx().newPipeline( descriptor );
+        computeDescriptor._sourceFile = "lightCull.glsl";
+    }
     _decalsPerCluster = config.rendering.decals.enabled ? to_U32( config.rendering.decals.decalsPerCluster ) : 0u;
     if ( _decalsPerCluster > 0u )
     {
@@ -124,6 +139,7 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
         bufferDescriptor._elementCount = numClusters;
         bufferDescriptor._elementSize = sizeof(uint4);
         for (U8 i = 0u; i < to_base(RenderStage::COUNT) - 1; ++i) {
+            bufferDescriptor._elementCount = numClusters + 2u + ( i == to_U8( RenderStage::DISPLAY ) && GIPrototype::Tier() ? (2u + GIPrototype::Setting( "DVD_GI_VIS", 0u ) % 2u) * GIPrototype::Count() : 0u );
             Util::StringFormatTo( bufferDescriptor._name, "LIGHT_GRID_SSBO_{}", TypeUtil::RenderStageToString(static_cast<RenderStage>(i)));
             _lightDataPerStage[i]._lightGridBuffer = _context.gfx().newShaderBuffer(bufferDescriptor);
         }
@@ -171,6 +187,7 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
 
 Renderer::~Renderer()
 {
+    DestroyResource( _giShader );
     DestroyResource( _lightCullComputeShader );
     DestroyResource( _lightCounterResetComputeShader );
     DestroyResource( _lightBuildClusteredAABBsComputeShader );
@@ -361,6 +378,62 @@ void Renderer::prepareLighting(const RenderStage stage,
             };
 
             GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+        }
+
+        if ( stage == RenderStage::DISPLAY && !independentView && GIPrototype::Tier() &&
+             RenderSmokeTest::SceneReady() && GIPrototype::Data().ready.load() )
+        {
+            auto& world = GIPrototype::Data();
+            const auto& scene = RenderSmokeTest::Scene();
+            const bool war = scene == "WarScene";
+            const U32 style = war ? 1u : scene == "GIGreybox" ? 2u : scene == "GICity" ? 3u : 0u;
+            if ( !_giField )
+            {
+                Time::ProfileTimer timer;
+                timer.start();
+                auto& cells = world.cells;
+                U32 trees = 0;
+                if ( war )
+                {
+                    for ( size_t i = 0; i < world.heights.size(); ++i )
+                    {
+                        const bool tree = std::atomic_ref<U8>( world.trees[i] ).load() != 0;
+                        trees += tree;
+                        cells.push_back( (std::bit_cast<U32>( world.heights[i] ) & ~1u) | to_U32( tree ) );
+                    }
+                }
+                ShaderBufferDescriptor desc{};
+                desc._name = "Prototype SDF";
+                desc._usageType = BufferUsageType::UNBOUND_BUFFER;
+                desc._updateFrequency = BufferUpdateFrequency::ONCE;
+                desc._elementSize = sizeof(U32);
+                desc._elementCount = to_U32( cells.size() );
+                desc._initialData = { cells.data(), cells.size() * sizeof(U32) };
+                _giField = _context.gfx().newShaderBuffer( desc );
+                timer.stop();
+                Console::printfn( "[GI] tier={} trees={} resident={} composeUploadMS={}", GIPrototype::Tier(), trees, cells.size()*4 + (GIPrototype::Count()*(2u + GIPrototype::Setting( "DVD_GI_VIS", 0u ) % 2u)+2)*16, Time::MicrosecondsToMilliseconds<F32>(timer.get()) );
+            }
+            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "GI SDF Probes";
+            GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_bufferLocks.emplace_back( BufferLock
+            {
+                ._range = { 0u, U32_MAX },
+                ._type = BufferSyncUsage::GPU_WRITE_TO_GPU_WRITE,
+                ._buffer = data._lightGridBuffer->getBufferImpl()
+            });
+            auto bind = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+            bind->_usage = DescriptorSetUsage::PER_DRAW;
+            Set( AddBinding( bind->_set, 13u, ShaderStageVisibility::COMPUTE )._data, _giField.get() );
+            GFX::EnqueueCommand( bufferInOut, _giPipeline );
+            auto& pc = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
+            pc.data[0] = cameraSnapshot._invViewMatrix;
+            pc.data[1]._vec[0].set( cameraSnapshot._eye, to_F32( _giStep++ ) );
+            pc.data[1]._vec[1].set( to_F32( world.dimension ), world.cellSize * (war ? 0.03f : style == 0u ? 0.016f : 1.f), to_F32(style), to_F32(GIPrototype::Grid()) );
+            pc.data[1]._vec[2].set( to_F32( GIPrototype::Setting( "DVD_GI_RAYS", 4u * GIPrototype::Tier() ) ), to_F32( GIPrototype::Setting( "DVD_GI_BOUNCE", 1u ) ), to_F32( GIPrototype::Setting( "DVD_GI_VIS", 0u ) % 2u ), 0.f );
+            pc.data[1]._vec[3].set( to_F32( GIPrototype::Setting( "DVD_GI_OPAQUE", 0u ) ),
+                                    to_F32( GIPrototype::Setting( "DVD_GI_NO_SUN", 0u ) ),
+                                    to_F32( GIPrototype::Setting( "DVD_GI_NEAREST", 0u ) ), 0.f );
+            GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = { GIPrototype::Count()/64u, 1u, 1u };
+            GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
         }
 
         {

@@ -2,6 +2,7 @@
 // Copyright (c) 2009-2026 Ionut Cava
 
 #include "Headers/Vegetation.h"
+#include "Rendering/Headers/GIPrototype.h"
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
@@ -762,6 +763,18 @@ namespace Divide
 
         if ( !instance->_treeCandidates.empty() )
         {
+            if ( GIPrototype::Tier() && RenderSmokeTest::Scene() == "WarScene" )
+            {
+                for ( const auto& tree : instance->_treeCandidates )
+                {
+                    const I32 x = to_I32( tree._positionAndScale.x - 621.f );
+                    const I32 z = to_I32( tree._positionAndScale.z + 80.f );
+                    if ( x >= 0 && x < 256 && z >= 0 && z < 256 )
+                    {
+                        std::atomic_ref<U8>( GIPrototype::Data().trees[x + z * 256] ).store( 1u );
+                    }
+                }
+            }
             auto current = instance->_treeCandidates.begin();
             for ( size_t meshIndex = 0u; meshIndex < _treeMeshNames.size(); ++meshIndex )
             {

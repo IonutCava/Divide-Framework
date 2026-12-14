@@ -92,6 +92,10 @@ class Renderer final : public PlatformContextComponent {
     GFX::BindPipelineCommand _lightResetCounterPipelineCmd;
     GFX::BindPipelineCommand _lightBuildClusteredAABBsPipelineCmd;
     GFX::BindPipelineCommand _decalCullPipelineCmd;
+    Handle<ShaderProgram> _giShader = INVALID_HANDLE<ShaderProgram>;
+    GFX::BindPipelineCommand _giPipeline;
+    ShaderBuffer_uptr _giField;
+    U32 _giStep = 0u;
     U32 _decalsPerCluster{ 0u };
 };
 

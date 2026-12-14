@@ -1,6 +1,6 @@
 # Diffuse GI comparison inputs
 
-Throwaway branch only. Start each candidate from the same fixture commit. There is no GI implementation here. The only engine hook is [UpdateComparisonLights](../../Source/Managers/ProjectManager.cpp) alongside the smoke camera. The branch also disables adaptive exposure in [config.xml](../../XML/config.xml) for every run. Keep the config and project files unchanged between candidates.
+This branch adds the [mesh field experiment](SDF.md) to the shared fixtures. Start each candidate from the same fixture commit. The shared light hook is [UpdateComparisonLights](../../Source/Managers/ProjectManager.cpp) alongside the smoke camera. The branch also disables adaptive exposure in [config.xml](../../XML/config.xml) for every run. Keep the config and project files unchanged between candidates.
 
 ## Reproduce a run
 
