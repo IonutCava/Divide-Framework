@@ -1,5 +1,5 @@
 # Copyright (c) 2026 DIVIDE-Studio
-# Example smoke camera track; see docs/architecture/cameras.md#smoke-camera-tracks.
+# Example smoke camera track. See .github/skills/divide-visual-debug/SKILL.md.
 # Rise 20 m above the start position while turning to look down at a point 25 m ahead,
 # then circle a quarter turn around that point. Positions are (right, up, forward) metres
 # from the start eye because of "frame start".
