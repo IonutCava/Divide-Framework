@@ -242,6 +242,13 @@ namespace Divide
                                        std::string_view{ "--smokeEditorPaused" },
                                        std::string_view{ "--smokeResetSimulationAt=30" } };
         CHECK( ParseOptions( pausedEditor, options, error ) == ParseResult::ERROR );
+
+        const std::array cameraScript{ std::string_view{ "--vulkanSmokeTest" },
+                                       std::string_view{ "--smokeOutput=C:\\smoke" },
+                                       std::string_view{ "--smokeRun=attempt" },
+                                       std::string_view{ "--smokeCameraScript=orbit" },
+                                       std::string_view{ "--smokeResetSimulationAt=30" } };
+        CHECK( ParseOptions( cameraScript, options, error ) == ParseResult::ERROR );
     }
 
     TEST_CASE( "Render smoke options select a named project and scene", "[render_smoke][options]" )

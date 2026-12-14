@@ -1058,6 +1058,13 @@ namespace Divide
 
     void Editor::onNodeTransformEdited( const SceneGraphNode& node, const U32 partsMask ) const
     {
+        // Every editor transform write (fields, gizmo, their undo and redo) ends here. While playing, values are
+        // simulated and revert on Stop, so nothing may become a default
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
         Scene* scene = activeSceneOrNull();
         if ( scene != nullptr )
         {

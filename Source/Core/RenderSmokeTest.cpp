@@ -711,6 +711,12 @@ namespace Divide::RenderSmokeTest
                 errorOut = "--smokeResetSimulationAt cannot be combined with --smokeEditorPaused";
                 return ParseResult::ERROR;
             }
+            // The reset restores the player camera, so the script's timeline and the capture metadata would stop matching the image
+            if ( hasCameraScript )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeCameraScript";
+                return ParseResult::ERROR;
+            }
         }
 
         if ( hasCaptureEvery || hasCaptureRange )

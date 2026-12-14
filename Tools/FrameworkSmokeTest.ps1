@@ -128,6 +128,10 @@ if ($ResetSimulationAt -gt 0 -and $EditorPaused)
 {
     throw '-ResetSimulationAt cannot be combined with -EditorPaused: a Stopped editor has no simulation to reset.'
 }
+if ($ResetSimulationAt -gt 0 -and $CameraScript)
+{
+    throw '-ResetSimulationAt cannot be combined with -CameraScript: the reset restores the player camera the script drives.'
+}
 if ($CameraStepUS -gt 0 -and -not $CameraScript)
 {
     throw '-CameraStepUS requires -CameraScript.'

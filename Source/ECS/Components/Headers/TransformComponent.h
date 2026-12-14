@@ -43,9 +43,11 @@ class PhysicsAPIWrapper;
 class PhysicsCharacter;
 class SceneScriptBindings;
 class Scene;
+class Gizmo;
 
 namespace Attorney {
     class TransformComponentScene;
+    class TransformComponentGizmo;
     class TransformComponentSGN;
     class TransformComponentPhysics;
     class TransformComponentScript;
@@ -71,6 +73,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     friend class Attorney::TransformComponentPhysics;
     friend class Attorney::TransformComponentScript;
     friend class Attorney::TransformComponentScene;
+    friend class Attorney::TransformComponentGizmo;
 
     public:
         enum class ScalingMode : U8
@@ -293,6 +296,16 @@ namespace Attorney
             return comp.pendingLocalValues();
         }
         friend class Divide::Scene;
+    };
+
+    class TransformComponentGizmo
+    {
+        /// Undo merges into the values setTransform() wrote last, which TransformSystem may not have resolved yet
+        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        {
+            return comp.pendingLocalValues();
+        }
+        friend class Divide::Gizmo;
     };
 
 } //namespace Attorney

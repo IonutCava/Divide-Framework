@@ -243,7 +243,7 @@ namespace Divide
             DIVIDE_ASSERT( node != nullptr );
             TransformComponent* tComp = node->get<TransformComponent>();
             // Only the operation's parts: the others may have changed since (a Stop restores them, for example)
-            TransformValues values = tComp->getLocalValues();
+            TransformValues values = Attorney::TransformComponentGizmo::pendingLocalValues( *tComp );
             CopyTransformParts( values, data.first.back(), changedParts );
             tComp->setTransform( values );
             Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node, changedParts );
@@ -301,7 +301,7 @@ namespace Divide
                     TransformComponent* tComp = node->get<TransformComponent>();
                     if ( tComp != nullptr )
                     {
-                        TransformValues values = tComp->getLocalValues();
+                        TransformValues values = Attorney::TransformComponentGizmo::pendingLocalValues( *tComp );
                         CopyTransformParts( values, data.first[i], changedParts );
                         tComp->setTransform( values );
                         Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node, changedParts );

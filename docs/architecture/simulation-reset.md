@@ -265,7 +265,11 @@ parent change succeeds, through an opt-in flag on
 `SceneGraphNode::setParent()`; simulation and game callers never set it. The
 editor does not offer reparenting while playing: reset restores local
 transforms, not parents, so Stop could not undo it. The property window's
-transform controls are read-only while playing for the same reason.
+transform controls are read-only while playing for the same reason, and undo
+and redo (shortcuts and the Edit menu) work only in the edit states. As a last
+guard, `Editor::onNodeTransformEdited()` never rebases while playing. Gizmo
+undo and redo merge the operation's parts into the node's pending local
+transform, so an unresolved earlier write is not lost.
 Simulation code (physics write-back, scripts, AI, game code) never calls
 `rebaseSimulationDefault()`.
 
@@ -309,9 +313,11 @@ Desktop tier, not yet measured:
 `ProjectManager::frameStarted()` once that many scene presents have happened,
 then begins the simulation again. `RenderSmokeTest::ResetSimulationAtPresent()`
 returns the value. The present must be greater than 0 and less than the run's
-present target, so at least one frame follows the reset, and the flag cannot
-be combined with `--smokeEditorPaused` (a Stopped editor has no baseline to
-reset). Both the engine and the PowerShell runner reject other values. The run's `console.log` then holds the `[SimulationReset]`
+present target, so at least one frame follows the reset. The flag cannot be
+combined with `--smokeEditorPaused` (a Stopped editor has no baseline to
+reset) or with `--smokeCameraScript` (the reset restores the player camera the
+script drives, so the script time in capture metadata would no longer match
+the image). Both the engine and the PowerShell runner reject other values. The run's `console.log` then holds the `[SimulationReset]`
 line. The flag does not yet compare the scene with its start state.
 
 ## Implemented and planned

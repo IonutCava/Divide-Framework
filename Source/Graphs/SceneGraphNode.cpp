@@ -1393,9 +1393,10 @@ bool SceneGraphNode::loadFromXML(const ResourcePath& sceneLocation, bool& transf
     }
 
     loadFromXML(document.root());
+    // Same guard as EditorComponent::loadFromXML: an empty component element loads nothing
     transformLoadedOut = serialize() &&
                          get<TransformComponent>() != nullptr &&
-                         document.root().child(TypeUtil::ComponentTypeToString(ComponentType::TRANSFORM)).valid();
+                         document.root().child(TypeUtil::ComponentTypeToString(ComponentType::TRANSFORM)).firstChild().valid();
     return true;
 }
 
