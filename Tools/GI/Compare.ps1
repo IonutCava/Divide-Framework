@@ -178,7 +178,7 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
         Show-GICard 'SDF High' (Get-GIImage $refRun $view Vulkan $frame)
         Show-GICard 'Voxel High' (Get-GIImage t3 $view Vulkan $frame)
         Show-GICard 'Cycles' "$Cycles/$view.png"
-        Show-GICard 'Voxel / panel GI off' (Get-GIImage darkpanel $view Vulkan $frame)
+        if ($view -eq 'cornell') { Show-GICard 'Voxel / panel GI off' (Get-GIImage darkpanel $view Vulkan $frame) }
         Show-GICard 'Voxel / sky off' (Get-GIImage nosky $view Vulkan $frame)
         Show-GICard 'Voxel / visibility off' (Get-GIImage novis $view Vulkan $frame)
         Show-GICard 'Voxel / spatial filter off' (Get-GIImage nofilter $view Vulkan $frame)

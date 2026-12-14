@@ -126,8 +126,8 @@ void main()
     int count = n*n*n;
     int level = id/count;
     int probes = int(gl_NumWorkGroups.x * gl_WorkGroupSize.x);
-    int current = 2 + (frame&1)*3*probes;
-    int previous = 2 + (1-(frame&1))*3*probes;
+    int current = 4 + (frame&1)*3*probes;
+    int previous = 4 + (1-(frame&1))*3*probes;
     vec3 eye = PushData1[0].xyz;
     // Quantise once so scrolling and sampling agree at cell boundaries.
 #ifdef GI_FIXED_GRID
@@ -139,11 +139,22 @@ void main()
     uint options = uint(PushData1[2].z);
     bool visibilityEnabled = (options & 1u) != 0u;
     bool spatial = (options & 2u) != 0u;
+    // Track world-space sunlight separately so camera motion alone does not
+    // reduce convergence. No group reads this frame's sun record.
+    vec4 sun = vec4(0);
+    if (DIRECTIONAL_LIGHT_COUNT > 0u)
+    {
+        Light l = dvd_LightSource[0];
+        sun = vec4(mat3(PushData0)*l._directionWV.xyz, length(l._colour.rgb));
+    }
+    vec4 lastSun = frame > 0 ? uintBitsToFloat(giProbes[3-(frame&1)]) : sun;
+    bool movingSun = distance(sun.xyz,lastSun.xyz) > .001 || abs(sun.w-lastSun.w) > .01;
     if (id == 0)
     {
         uint flags = uint(PushData1[3].z > 0.) | (visibilityEnabled ? 2u : 0u);
         giProbes[0] = uvec4(PushData1[2].w > 0. ? 0 : n,current,probes/count,flags);
         giProbes[1] = uvec4(floatBitsToUint(eye),heading);
+        giProbes[2+(frame&1)] = floatBitsToUint(sun);
     }
     float spacing = giSpacing(level);
     ivec3 cell = ivec3(floor(giCentre(eye,forward,n,spacing) + .5)) - n/2 + ivec3(id%n,id/n%n,id/n/n%n);
@@ -235,7 +246,8 @@ void main()
     // New cells converge without inheriting unrelated history after a cut.
     mat3 oldPositive, oldNegative;
     if (valid) giHistory(previous,level,cell,src,depth,spatial,oldPositive,oldNegative);
-    uint age = valid ? min(40u,1u + ((giProbes[src+2].w >> 16u) & 255u)) : 1u;
+    uint maxAge = movingSun ? uint(max(2,8/period)) : 40u;
+    uint age = valid ? min(maxAge,1u + ((giProbes[src+2].w >> 16u) & 255u)) : 1u;
     uint meta[3] = uint[3](key, packUnorm4x8(vec4(depth[0],depth[1])),
                           packUnorm4x8(vec4(depth[2],0,signal)) | (age << 16u));
     for (int axis=0; axis<3; ++axis)

@@ -29,8 +29,8 @@ namespace Divide::GIPrototype
 
     inline U32 ProbeBufferElements()
     {
-        // Two header words, then two histories of three uint4s per ambient cube.
-        return 2u + 2u * 3u * Count();
+        // Two display headers, one sun record per history and three uint4s per cube.
+        return 4u + 2u * 3u * Count();
     }
 
     struct World
