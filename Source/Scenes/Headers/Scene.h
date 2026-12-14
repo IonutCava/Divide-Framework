@@ -365,7 +365,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool saveXML(XML::SaveSnapshot& snapshotOut) const;
 
         [[nodiscard]]         bool saveNodeToXML(const SceneGraphNode* node) const;
-        [[nodiscard]]         bool loadNodeFromXML(SceneGraphNode* node) const;
+        /// rebaseDefault: editor reloads outside Play make a loaded transform the node's simulation default
+        [[nodiscard]]         bool loadNodeFromXML(SceneGraphNode* node, bool rebaseDefault);
         [[nodiscard]] virtual bool loadXML();
 
         [[nodiscard]] virtual bool load();
@@ -603,8 +604,8 @@ class SceneLoadSave {
         return scene->saveNodeToXML(node);
     }
 
-    static bool loadNodeFromXML(Scene* scene, SceneGraphNode* node) {
-        return scene->loadNodeFromXML(node);
+    static bool loadNodeFromXML(Scene* scene, SceneGraphNode* node, const bool rebaseDefault) {
+        return scene->loadNodeFromXML(node, rebaseDefault);
     }  
     
     static bool saveXML(const Scene* scene, XML::SaveSnapshot& snapshotOut) {

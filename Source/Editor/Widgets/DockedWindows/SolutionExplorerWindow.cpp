@@ -80,17 +80,20 @@ namespace Divide {
 
             ImGui::Text(Util::StringFormat("{} [{}]", getIconForNode(sgn), sgn->name()).c_str());
             ImGui::Separator();
-            if (isSubMesh) {
+            // Reset restores local transforms, not parents, so a reparent made while playing could not be undone by Stop
+            const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
+            const bool reparentBlocked = isSubMesh || simulationPlaying;
+            if (reparentBlocked) {
                 ImGui::BeginDisabled();
             }
             if (ImGui::Selectable(ICON_FK_USERS" Change Parent")) {
                 _childNode = sgn;
                 _reparentSelectRequested = true;
             }
-            if (isSubMesh) {
+            if (reparentBlocked) {
                 ImGui::EndDisabled();
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Can't re-parent sub-meshes!");
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                    ImGui::SetTooltip(isSubMesh ? "Can't re-parent sub-meshes!" : "Pause or stop the simulation to re-parent nodes");
                 }
             }
             if (ImGui::Selectable(ICON_FK_CHILD"  Add Child")) {
@@ -763,9 +766,18 @@ namespace Divide {
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if (Util::ConfirmButton("Yes", ImVec2(120, 0)))
+            // Play may have started after the request was made
+            const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
+            ImGui::BeginDisabled(simulationPlaying);
+            const bool confirmed = Util::ConfirmButton("Yes", ImVec2(120, 0));
+            ImGui::EndDisabled();
+            if (simulationPlaying && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             {
-                _childNode->setParent(_tempParent, true, _parent.simulationState() != SimulationState::PLAYING);
+                ImGui::SetTooltip("Pause or stop the simulation to re-parent nodes");
+            }
+            if (confirmed)
+            {
+                _childNode->setParent(_tempParent, true, true);
                 _childNode = nullptr;
                 _tempParent = nullptr;
                 Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());

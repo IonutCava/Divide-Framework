@@ -140,7 +140,9 @@ namespace Divide
         ImGuiWindow* window = ImGui::GetCurrentWindow();
         const ImRect bb( window->DC.CursorPos, ImVec2( window->DC.CursorPos.x + wndSz.x, window->DC.CursorPos.y + wndSz.y ) );
         ImGui::ItemSize( bb );
-        if ( ImGui::ItemAdd( bb, ImGui::GetID("##nodePreviewRect") ) )
+        // Only a submitted image publishes bounds, so a skipped or clipped draw leaves no stale border geometry
+        _imageMin = _imageMax = ImVec2( 0.f, 0.f );
+        if ( wndSz.x > 0.f && wndSz.y > 0.f && ImGui::ItemAdd( bb, ImGui::GetID("##nodePreviewRect") ) )
         {
             Texture* texPtr = Get(tex);
             const I32 w = to_I32( texPtr->width() );

@@ -60,6 +60,9 @@ public:
     void resolveDirtyBounds();
 
 private:
+    void flagChangedBounds();
+    /// Captures changed source bounds as reference boxes, then lets parents aggregate their children's boxes
+    void refreshReferenceBounds();
     void updateDirtyBounds(bool collectDebugDraw);
 
     friend class Attorney::BoundsSystemSceneGraph;

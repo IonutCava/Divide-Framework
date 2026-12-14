@@ -697,6 +697,22 @@ namespace Divide::RenderSmokeTest
             return ParseResult::ERROR;
         }
 
+        if ( hasResetSimulation )
+        {
+            // The run must reach the reset and present at least one frame after it
+            if ( options._resetSimulationAtPresent == 0u || options._resetSimulationAtPresent >= options._targetPresents )
+            {
+                errorOut = "--smokeResetSimulationAt must be greater than 0 and less than --smokeFrames";
+                return ParseResult::ERROR;
+            }
+            // A Stopped editor has no simulation baseline, so there would be nothing to reset
+            if ( options._pausedEditor )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeEditorPaused";
+                return ParseResult::ERROR;
+            }
+        }
+
         if ( hasCaptureEvery || hasCaptureRange )
         {
             FrameCaptureRange& range = options._frameCapture;

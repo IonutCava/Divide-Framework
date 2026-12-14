@@ -1263,9 +1263,11 @@ namespace Divide
 
         Util::PushNarrowLabelWidth();
         bool ret = false;
-        const bool transformReadOnly = readOnly || transform->editorLockPosition();
-        const bool rotationReadOnly = readOnly || transform->editorLockRotation();
-        const bool scaleReadOnly = readOnly || transform->editorLockScale();
+        // Stopped and Paused are the edit states; while playing, transforms are simulated values
+        const bool playing = !_parent.simulationPaused();
+        const bool transformReadOnly = readOnly || playing || transform->editorLockPosition();
+        const bool rotationReadOnly = readOnly || playing || transform->editorLockRotation();
+        const bool scaleReadOnly = readOnly || playing || transform->editorLockScale();
 
         const TransformValues transformValues = transform->getLocalValues();
         float3 pos = transformValues._translation;
@@ -1344,6 +1346,7 @@ namespace Divide
             Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::SCALE ) );
         }
 
+        ImGui::BeginDisabled( playing );
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
         {
             const TransformComponent::ScalingMode newMode = nonUniformScalingEnabled ? TransformComponent::ScalingMode::NON_UNIFORM : TransformComponent::ScalingMode::UNIFORM;
@@ -1407,6 +1410,7 @@ namespace Divide
             Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::ALL ) );
             ret = true;
         }
+        ImGui::EndDisabled();
         Util::PopNarrowLabelWidth();
         return ret;
     }

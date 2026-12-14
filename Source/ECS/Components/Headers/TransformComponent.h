@@ -63,6 +63,9 @@ enum class TransformType : U8 {
 };
 DIVIDE_ENUM_FLAGS(TransformType);
 
+/// Copies the parts named by transformTypeMask (TransformType bits) from source to target, leaving the other parts as they are
+void CopyTransformParts(TransformValues& target, const TransformValues& source, U32 transformTypeMask) noexcept;
+
 BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     friend class Attorney::TransformComponentSGN;
     friend class Attorney::TransformComponentPhysics;

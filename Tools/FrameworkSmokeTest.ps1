@@ -120,6 +120,14 @@ if ($ResetSimulationAt -gt 0 -and $DiagnosticPresents -eq 0)
 {
     throw '-ResetSimulationAt is restricted to diagnostic runs; full acceptance runs the simulation uninterrupted.'
 }
+if ($ResetSimulationAt -gt 0 -and $ResetSimulationAt -ge $DiagnosticPresents)
+{
+    throw '-ResetSimulationAt must be less than -DiagnosticPresents so at least one frame follows the reset.'
+}
+if ($ResetSimulationAt -gt 0 -and $EditorPaused)
+{
+    throw '-ResetSimulationAt cannot be combined with -EditorPaused: a Stopped editor has no simulation to reset.'
+}
 if ($CameraStepUS -gt 0 -and -not $CameraScript)
 {
     throw '-CameraStepUS requires -CameraScript.'

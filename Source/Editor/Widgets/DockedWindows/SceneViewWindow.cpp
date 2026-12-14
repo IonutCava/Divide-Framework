@@ -7,6 +7,7 @@
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 
 #include "Core/Headers/Application.h"
+#include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
@@ -110,6 +111,24 @@ namespace Divide
             const F32 regionMax = window->ContentRegionRect.Max.x - window->Pos.x - inset;
             const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x + ImGui::GetStyle().ItemSpacing.x * 4.f;
             ImGui::SameLine( std::max( regionMin + (regionMax - regionMin - width) * fraction, previousEnd ) );
+        }
+
+        // Aligns the next section with AlignSection when it fits after the previous item. Otherwise the section wraps to a new
+        // row, so narrow windows keep every control reachable. Returns the top of the row the section goes on (window coordinates).
+        [[nodiscard]] F32 PlaceSection( const F32 width, const F32 fraction, const F32 rowTop, const F32 rowHeight )
+        {
+            const ImGuiWindow* window = ImGui::GetCurrentWindow();
+            const F32 regionMax = window->ContentRegionRect.Max.x - window->Pos.x - ToolbarInset();
+            const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x + ImGui::GetStyle().ItemSpacing.x * 4.f;
+            if ( previousEnd + width <= regionMax )
+            {
+                AlignSection( width, fraction );
+                return rowTop;
+            }
+
+            const F32 nextRowTop = rowTop + rowHeight + ImGui::GetStyle().ItemSpacing.y;
+            ImGui::SetCursorPosY( nextRowTop );
+            return nextRowTop;
         }
 
         // Places the next item vertically centred on a row that starts at rowTop (window coordinates).
@@ -275,13 +294,14 @@ namespace Divide
             {
                 ImGui::BeginDisabled();
             }
-            const bool pressed = ImGui::InvisibleButton( id, size );
+            const bool pressed = ImGui::InvisibleButton( id, size, ImGuiButtonFlags_EnableNav );
             const ImVec2 min = ImGui::GetItemRectMin();
             const ImVec2 max = ImGui::GetItemRectMax();
             const ImGuiCol background = ImGui::IsItemActive() ? ImGuiCol_ButtonActive : ImGui::IsItemHovered() ? ImGuiCol_ButtonHovered : ImGuiCol_Button;
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             drawList->AddRectFilled( min, max, ImGui::GetColorU32( background ), style.FrameRounding );
             drawList->AddRect( min, max, ImGui::GetColorU32( ImGuiCol_Border ), style.FrameRounding );
+            ImGui::RenderNavCursor( ImRect( min, max ), ImGui::GetItemID() );
             const F32 textTop = min.y + (size.y - titleSize.y - detailTextSize.y) * 0.5f;
             drawList->AddText( font, fontSize, ImVec2( min.x + (size.x - titleSize.x) * 0.5f, textTop ), ImGui::GetColorU32( ImGuiCol_Text ), title );
             drawList->AddText( font, detailSize, ImVec2( min.x + (size.x - detailTextSize.x) * 0.5f, textTop + titleSize.y ), ImGui::GetColorU32( ImGuiCol_TextDisabled ), detail );
@@ -297,7 +317,7 @@ namespace Divide
         bool PlayToggle( const bool playing, const F32 height )
         {
             const F32 width = height * 1.9f;
-            const bool pressed = ImGui::InvisibleButton( "##SimulationPlayToggle", ImVec2( width, height ) );
+            const bool pressed = ImGui::InvisibleButton( "##SimulationPlayToggle", ImVec2( width, height ), ImGuiButtonFlags_EnableNav );
             const ImVec2 min = ImGui::GetItemRectMin();
             const F32 radius = height * 0.5f;
             ImVec4 track = playing ? Util::ThemeColours::Playing : Util::ThemeColours::Danger;
@@ -308,6 +328,7 @@ namespace Divide
 
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             drawList->AddRectFilled( min, ImVec2( min.x + width, min.y + height ), ImGui::GetColorU32( track ), radius );
+            ImGui::RenderNavCursor( ImRect( min, ImVec2( min.x + width, min.y + height ) ), ImGui::GetItemID() );
             const ImVec2 knobCentre( playing ? min.x + width - radius : min.x + radius, min.y + radius );
             drawList->AddCircleFilled( knobCentre, radius - 2.f, ImGui::GetColorU32( ImVec4( 0.94f, 0.95f, 0.97f, 1.f ) ) );
 
@@ -440,16 +461,16 @@ namespace Divide
         const bool play = simulationState == SimulationState::PLAYING;
         const ImGuiStyle& style = ImGui::GetStyle();
         const F32 fontSize = ImGui::GetFontSize();
-        const F32 rowTop = ImGui::GetCursorPosY();
+        F32 rowTop = ImGui::GetCursorPosY();
         const F32 rowHeight = fontSize * 1.78f + style.FramePadding.y * 1.2f;
         const F32 frameHeight = ImGui::GetFrameHeight();
 
-        const U32 targetFrameRate = _parent.context().app().timer().targetFrameRate();
-        if (targetFrameRate != _stepSecondFrames)
+        // The simulation advances in fixed ticks, whatever the presentation frame rate
+        if (_stepSecondTicks != TICKS_PER_SECOND)
         {
-            _stepSecondFrames = targetFrameRate;
-            _stepSecondDetail = Util::StringFormat("{} frames", targetFrameRate);
-            _stepSecondTooltip = Util::StringFormat("Advance the simulation by one second ({} frames at the target frame rate). Available while paused or stopped.", targetFrameRate);
+            _stepSecondTicks = TICKS_PER_SECOND;
+            _stepSecondDetail = Util::StringFormat("{} ticks", TICKS_PER_SECOND);
+            _stepSecondTooltip = Util::StringFormat("Advance the simulation by one second ({} fixed simulation ticks). Available while paused or stopped.", TICKS_PER_SECOND);
         }
 
         ImGui::BeginGroup();
@@ -457,17 +478,17 @@ namespace Divide
         CentreOnRow(rowTop, rowHeight, rowHeight);
         if (TwoLineButton("##StepFrame", ICON_FK_STEP_FORWARD " +1 frame", "single step", !play, "Advance the simulation by one frame. Available while paused or stopped.", rowHeight))
         {
-            Attorney::EditorSceneViewWindow::editorStepQueue(_parent, 2);
+            Attorney::EditorSceneViewWindow::editorStepQueue(_parent, 1u);
         }
         ImGui::SameLine();
         CentreOnRow(rowTop, rowHeight, rowHeight);
         if (TwoLineButton("##StepSecond", ICON_FK_FAST_FORWARD " +1 s", _stepSecondDetail.c_str(), !play, _stepSecondTooltip.c_str(), rowHeight))
         {
-            Attorney::EditorSceneViewWindow::editorStepQueue(_parent, targetFrameRate + 1);
+            Attorney::EditorSceneViewWindow::editorStepQueue(_parent, TICKS_PER_SECOND);
         }
         ImGui::EndGroup();
 
-        AlignSection(_sectionWidths[to_base(Section::SIMULATION_CENTRE)], 0.5f);
+        rowTop = PlaceSection(_sectionWidths[to_base(Section::SIMULATION_CENTRE)], 0.5f, rowTop, rowHeight);
         ImGui::BeginGroup();
         CentreOnRow(rowTop, rowHeight, frameHeight);
         if (PlayToggle(play, frameHeight))
@@ -481,12 +502,13 @@ namespace Divide
         ImGui::EndGroup();
         _sectionWidths[to_base(Section::SIMULATION_CENTRE)] = ImGui::GetItemRectSize().x;
 
-        AlignSection(_sectionWidths[to_base(Section::SIMULATION_RIGHT)], 1.f);
+        rowTop = PlaceSection(_sectionWidths[to_base(Section::SIMULATION_RIGHT)], 1.f, rowTop, rowHeight);
         ImGui::BeginGroup();
         CentreOnRow(rowTop, rowHeight, frameHeight);
         if (OutlineButton(ICON_FK_UNDO " Reset", Util::ThemeColours::Danger, simulationState != SimulationState::STOPPED, "Reset the simulation: every node returns to its default state. Editor changes are kept."))
         {
             _resetConfirmRequested = true;
+            _resetSceneGUID = Attorney::EditorSceneViewWindow::activeSceneGUID(_parent);
         }
         ImGui::EndGroup();
         _sectionWidths[to_base(Section::SIMULATION_RIGHT)] = ImGui::GetItemRectSize().x;
@@ -668,14 +690,16 @@ namespace Divide
             ImGui::Spacing();
 
             const F32 buttonWidth = ImGui::GetFontSize() * 8.f;
-            bool close = ImGui::IsKeyPressed(ImGuiKey_Escape);
+            // A scene switch while the dialog is open cancels it, so Confirm can only reset the scene it was opened for
+            bool close = ImGui::IsKeyPressed(ImGuiKey_Escape) ||
+                         _resetSceneGUID != Attorney::EditorSceneViewWindow::activeSceneGUID(_parent);
             if (Util::CancelButton("Cancel", ImVec2(buttonWidth, 0)))
             {
                 close = true;
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if (Util::ConfirmButton(ICON_FK_UNDO " Reset", ImVec2(buttonWidth, 0)))
+            if (!close && Util::ConfirmButton(ICON_FK_UNDO " Reset", ImVec2(buttonWidth, 0)))
             {
                 _parent.setSimulationState(SimulationState::STOPPED);
                 close = true;

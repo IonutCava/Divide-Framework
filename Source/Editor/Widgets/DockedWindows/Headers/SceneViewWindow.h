@@ -68,8 +68,10 @@ namespace Divide {
         string _stepSecondDetail;
         string _stepSecondTooltip;
         std::array<F32, to_base( Section::COUNT )> _sectionWidths{};
+        /// The scene a pending Reset was requested for; a scene change cancels the request
+        I64 _resetSceneGUID{ -1 };
         F32 _transformToolbarHeight{ 0.f };
-        U32 _stepSecondFrames{ 0u };
+        U32 _stepSecondTicks{ 0u };
         bool _resetConfirmRequested{ false };
     };
 } //namespace Divide

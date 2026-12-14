@@ -997,6 +997,8 @@ namespace Divide
                 {
                     scene->beginSimulation();
                 }
+                // Steps only count in the edit states, so leftover ones would otherwise run after the next Pause
+                _stepQueue = 0u;
                 _simulationState = SimulationState::PLAYING;
             } break;
             case SimulationState::PAUSED:
@@ -1044,6 +1046,14 @@ namespace Divide
         }
 
         _stepQueue = steps;
+    }
+
+    void Editor::onSimulationStepTicked() noexcept
+    {
+        if ( _stepQueue > 0u )
+        {
+            --_stepQueue;
+        }
     }
 
     void Editor::onNodeTransformEdited( const SceneGraphNode& node, const U32 partsMask ) const
@@ -1623,11 +1633,6 @@ namespace Divide
             } while(spawn && !_queuedModelSpawns.empty());
         }
 
-        if ( running() && _stepQueue > 0 )
-        {
-            --_stepQueue;
-        }
-
         return true;
     }
 
@@ -1968,21 +1973,26 @@ namespace Divide
     /// Key pressed: return true if input was consumed
     bool Editor::onKeyInternal( Input::KeyEvent& argInOut )
     {
-        if ( !hasFocus() || !simulationPaused() )
+        if ( !hasFocus() )
         {
             return false;
         }
         const bool isPressed = argInOut._state == Input::InputState::PRESSED;
+        // Gizmo and undo shortcuts edit the scene, so they only work in the edit states; UI navigation works in all of them
+        const bool editing = simulationPaused();
 
-        const bool gizmoConsumed = isPressed ? _gizmo->onKeyDown(argInOut) : _gizmo->onKeyUp(argInOut);
-        if (gizmoConsumed)
+        if ( editing )
         {
-            return true;
+            const bool gizmoConsumed = isPressed ? _gizmo->onKeyDown(argInOut) : _gizmo->onKeyUp(argInOut);
+            if (gizmoConsumed)
+            {
+                return true;
+            }
         }
 
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
         bool ret = false;
-        if ( isPressed )
+        if ( isPressed && editing )
         {
             if (io.KeyCtrl)
             {
@@ -3050,7 +3060,8 @@ namespace Divide
 
     void Editor::loadNode( SceneGraphNode* sgn ) const
     {
-        if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(), sgn ) )
+        // Outside Play the reload is an editor edit, so a loaded transform becomes the node's simulation default
+        if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(), sgn, _simulationState != SimulationState::PLAYING ) )
         {
             showStatusMessage( Util::StringFormat( "Reloaded node [ {} ] from file!",
                                                    sgn->name().c_str() ),

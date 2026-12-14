@@ -40,18 +40,28 @@ The decisions behind this guide are in
   resumes.
 - A step button pressed while Stopped begins the simulation and leaves the
   editor Paused.
-- Stop calls `Scene::requestSimulationReset()` and clears the step queue.
+- Stop calls `Scene::requestSimulationReset()` and clears the step queue, and
+  so does Play.
+  It also cancels a begin that an earlier Play queued behind a pending reset,
+  so the editor never ends up Stopped with a baseline.
+- A queued step is used up when `Kernel` runs the fixed tick for it, not at
+  frame end, so a frame that skips the scene update (a minimised window)
+  keeps the step.
 - The scene view has two toolbars, each split into left, centre and right
   sections. The top one is the simulation: step buttons on the left (one
-  frame, and one second at the application timer's target frame rate), the
+  fixed tick, and one second of fixed ticks, `TICKS_PER_SECOND`), the
   Play toggle and a state chip in the centre, and Reset on the far right,
   away from Play so it is hard to press by accident. The toggle switches
   between Playing and Paused. Reset asks for confirmation, then stops. The
   step buttons work only while Paused or Stopped, and Reset only while
-  Playing or Paused. The bottom toolbar holds the editing tools: select and
-  gizmo tools with Local/World on the left, axis and snapping in the centre,
-  and the camera buttons and grid toggle on the right. Editing tools are
-  locked while Playing. A border around the viewport shows the state: red
+  Playing or Paused. Sections that do not fit the window's width wrap to a
+  new row, so Reset stays reachable. A Reset confirmation belongs to the
+  scene it was opened for and closes if another scene becomes active. The
+  bottom toolbar holds the editing tools: select and gizmo tools with
+  Local/World on the left, axis and snapping in the centre, and the camera
+  buttons and grid toggle on the right. Editing tools are locked while
+  Playing. Keyboard navigation reaches every toolbar control and works in
+  every state; the gizmo and undo shortcuts work only in the edit states. A border around the viewport shows the state: red
   when Stopped, amber when Paused, green when Playing. The colours live in
   `Util::ThemeColours` (`Source/Editor/Headers/Utils.h`).
 - The editor starts Stopped. A smoke run that starts the simulation unpaused
@@ -207,8 +217,10 @@ bodies are resynchronised in the same frame:
 6. The baseline's `Stats` are logged once and the baseline ends.
 
 After a reset each rigid body's pose equals its node's pending world pose, its
-velocities are zero, and its bookkeeping is as if it had just been created
-there. The next tick's sync and write-back must not move it or treat the
+collider matches the node's restored world scale, its velocities are zero, and
+its bookkeeping is as if it had just been created there. A terrain collider
+goes through the validated terrain sync, which suspends it rather than moving
+it to an invalid pose. The next tick's sync and write-back must not move it or treat the
 restore as simulated motion of an ancestor.
 
 ## Seams between systems
@@ -245,10 +257,15 @@ Editor code reports every transform edit with
 `Scene::rebaseSimulationDefault()`: gizmo manipulation (the mask follows the
 gizmo operation, and so do its undo and redo setters), the property window's
 position, rotation and scale fields and their undo and redo setters, and nodes
-the editor creates (spawned models, primitives and particle emitters). An
-editor reparent made while not playing rebases the node's whole local transform
-after the deferred parent change succeeds, through an opt-in flag on
-`SceneGraphNode::setParent()`; simulation and game callers never set it.
+the editor creates (spawned models, primitives and particle emitters). Loading
+a node from its file outside Play rebases the whole local transform when the
+file holds one (`Scene::loadNodeFromXML()` with `rebaseDefault`). An
+editor reparent rebases the node's whole local transform after the deferred
+parent change succeeds, through an opt-in flag on
+`SceneGraphNode::setParent()`; simulation and game callers never set it. The
+editor does not offer reparenting while playing: reset restores local
+transforms, not parents, so Stop could not undo it. The property window's
+transform controls are read-only while playing for the same reason.
 Simulation code (physics write-back, scripts, AI, game code) never calls
 `rebaseSimulationDefault()`.
 
@@ -291,7 +308,10 @@ Desktop tier, not yet measured:
 `Tools/FrameworkSmokeTest.ps1`, diagnostic runs only) requests a reset from
 `ProjectManager::frameStarted()` once that many scene presents have happened,
 then begins the simulation again. `RenderSmokeTest::ResetSimulationAtPresent()`
-returns the value. The run's `console.log` then holds the `[SimulationReset]`
+returns the value. The present must be greater than 0 and less than the run's
+present target, so at least one frame follows the reset, and the flag cannot
+be combined with `--smokeEditorPaused` (a Stopped editor has no baseline to
+reset). Both the engine and the PowerShell runner reject other values. The run's `console.log` then holds the `[SimulationReset]`
 line. The flag does not yet compare the scene with its start state.
 
 ## Implemented and planned

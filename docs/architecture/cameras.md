@@ -96,12 +96,13 @@ XML); the animator does not embed scene-specific keyframes.
   the next frame. `Update` and the queries are main-thread only and reflect the
   last update.
 - `CameraAnimator::ResetCamera( Camera& )` is the synchronous, main-thread
-  counterpart of `StopCamera`, used by the simulation reset. It first applies
-  every queued request (so a `Play` requested before the reset cannot start
-  after it), then drops only that camera's playbacks without applying their
-  end action, so `RESTORE` cannot overwrite the pose the caller sets next, and
-  hands back the camera mode. Playbacks on other cameras, such as the editor
-  camera, keep running.
+  counterpart of `StopCamera`, used by the simulation reset. It cancels that
+  camera's queued `Play` and `StopCamera` requests (so a `Play` requested
+  before the reset cannot start after it) and applies every other queued
+  request in queue order, as the next `Update` would. It then drops only that camera's playbacks
+  without applying their end action, so `RESTORE` cannot overwrite the pose the
+  caller sets next, and hands back the camera mode. Playbacks on other cameras,
+  such as the editor camera, keep running.
 - Request values are validated at the public boundary, before any numeric
   conversion. Non-finite (NaN or infinite) `_speed`, `_duration` or `Seek`
   seconds are rejected and logged: `Play` returns `INVALID_CAMERA_PLAYBACK` and

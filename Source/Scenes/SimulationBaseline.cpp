@@ -135,19 +135,7 @@ void SimulationBaseline::rebaseTransform( const I64 nodeGUID, const U32 transfor
         return;
     }
 
-    TransformValues& stored = _transforms[it->second];
-    if ( (transformPartsMask & to_U32( TransformType::TRANSLATION )) != 0u )
-    {
-        stored._translation = live._translation;
-    }
-    if ( (transformPartsMask & to_U32( TransformType::ROTATION )) != 0u )
-    {
-        stored._orientation = live._orientation;
-    }
-    if ( (transformPartsMask & to_U32( TransformType::SCALE )) != 0u )
-    {
-        stored._scale = live._scale;
-    }
+    CopyTransformParts( _transforms[it->second], live, transformPartsMask );
 }
 
 void SimulationBaseline::forgetTransform( const I64 nodeGUID ) noexcept

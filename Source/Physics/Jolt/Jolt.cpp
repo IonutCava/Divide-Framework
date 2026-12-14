@@ -1858,8 +1858,20 @@ namespace Divide
 
         void resetSimulationState() override
         {
+            if (!isValid())
+            {
+                return;
+            }
+
+            if (_terrainCollider)
+            {
+                // The validated sync suspends an invalid restored pose instead of moving the heightfield to it
+                syncShapeFromSceneNode();
+                return;
+            }
+
             TransformValues nodeWorld{};
-            if (!isValid() || _terrainCollider || !pendingNodeWorld(nodeWorld))
+            if (!pendingNodeWorld(nodeWorld))
             {
                 return;
             }
@@ -1874,6 +1886,11 @@ namespace Divide
             if (_motionType != JPH::EMotionType::Static)
             {
                 bodyInterface.SetLinearAndAngularVelocity(_bodyID, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+            }
+            if (_group != PhysicsGroup::GROUP_IGNORE && _sceneActive && getParent().parentSGN() != nullptr)
+            {
+                pushNodeShape(bodyInterface, nodeWorld._scale);
+                updateWorldMembership(bodyInterface);
             }
             recordSyncState();
         }
@@ -2968,6 +2985,9 @@ namespace Divide
             }
         };
         TestNode _testNode;
+
+        /// Jolt's own position, not the cached _lastPosition
+        [[nodiscard]] float3 joltPosition() const { return fromJoltVec3(_character->GetPosition()); }
 #endif
 
         [[nodiscard]] bool isSupported() const noexcept { return _character->IsSupported(); }
@@ -4993,9 +5013,11 @@ namespace Divide
             result._velocityBeforeReset = controller->velocity();
             result._groundStateBeforeReset = controller->groundState();
 
-            character->_testNode._local._translation = setup._start;
+            // The start is a world position; the node stores it relative to its parent
+            const float3 startLocal = setup._start - character->_testNode.parentWorld()._translation;
+            character->_testNode._local._translation = startLocal;
             character->resetSimulationState();
-            result._positionAfterReset = character->position();
+            result._positionAfterReset = character->joltPosition();
             result._velocityAfterReset = controller->velocity();
             result._groundStateAfterReset = controller->groundState();
             result._groundNormalAfterReset = controller->groundNormal();
@@ -5006,8 +5028,8 @@ namespace Divide
             character->syncPoseFromSceneNode();
             result._teleportsAfterReset = character->_testNode._teleports - teleportsBefore;
             character->writeBack();
-            result._nodeAfterReset = character->_testNode._local._translation;
-            result._writeBackMovedNodeAfterReset = !(result._nodeAfterReset == setup._start);
+            result._nodeAfterReset = character->_testNode.parentWorld()._translation + character->_testNode._local._translation;
+            result._writeBackMovedNodeAfterReset = !(character->_testNode._local._translation == startLocal);
         }
 
         if (setup._teleport)
@@ -5271,6 +5293,13 @@ namespace Divide
             backend.frameEndedInternal(setup._tickUS);
         };
 
+        if (setup._ticksAfterReset == 0u)
+        {
+            for (U32 i = 0u; i < bodyCount; ++i)
+            {
+                result._bodies[i]._referenceAfterRun = position(i);
+            }
+        }
         for (U32 tickIndex = 1u; tickIndex <= setup._ticksBeforeReset; ++tickIndex)
         {
             tick();

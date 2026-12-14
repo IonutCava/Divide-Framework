@@ -88,6 +88,7 @@ namespace Divide
         class EditorSolutionExplorerWindow;
         class EditorRenderPassExecutor;
         class EditorEditorComponent;
+        class EditorKernel;
     }
 
     namespace GFX
@@ -95,6 +96,7 @@ namespace Divide
         class CommandBuffer;
     }
     class Scene;
+    class Kernel;
     class Camera;
     class Texture;
     class LightPool;
@@ -174,6 +176,7 @@ namespace Divide
         friend class Attorney::EditorSolutionExplorerWindow;
         friend class Attorney::EditorRenderPassExecutor;
         friend class Attorney::EditorEditorComponent;
+        friend class Attorney::EditorKernel;
 
         struct QueueModelSpawn;
 
@@ -294,6 +297,7 @@ namespace Divide
         void toggleInternal(bool state);
         void setSimulationPaused( bool paused );
         void queueSimulationSteps( U32 steps );
+        void onSimulationStepTicked() noexcept;
         void onNodeTransformEdited( const SceneGraphNode& node, U32 partsMask ) const;
         void onSceneDefaultEdited( SceneDefaultsField field );
         [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
@@ -489,6 +493,12 @@ namespace Divide
             static void editorStepQueue( Editor& editor, const U32 steps )
             {
                 editor.queueSimulationSteps( steps );
+            }
+
+            /// GUID of the scene the editor last switched to, or -1
+            [[nodiscard]] static I64 activeSceneGUID( const Editor& editor ) noexcept
+            {
+                return editor._activeSceneUndoGUID;
             }
 
             static FColour3& nodePreviewBGColour( Editor& editor ) noexcept
@@ -832,6 +842,17 @@ namespace Divide
 
             friend class Divide::EditorComponent;
             friend class Divide::RenderingComponent;
+        };
+
+        class EditorKernel
+        {
+            /// A queued editor step is used up only when a fixed tick actually runs for it
+            static void onSimulationStepTicked( Editor& editor ) noexcept
+            {
+                editor.onSimulationStepTicked();
+            }
+
+            friend class Divide::Kernel;
         };
     } //namespace Attorney
 
