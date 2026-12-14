@@ -259,7 +259,7 @@ private:
     bool _uniformContextFenceFailed{false};
     std::array<vector<gl46core::GLsync>, Config::MAX_FRAMES_IN_FLIGHT> _uniformContextFences;
 
-    bool _supportsParallelShaderCompilation{false};
+    void (*_setShaderCompilerThreads)(gl46core::GLuint) = nullptr;
     bool _meshShadersSupported{false};
     PushConstantsStruct _lastPushConstants{};
     gl46core::GLuint _dummyVAO{ GL_NULL_HANDLE };
