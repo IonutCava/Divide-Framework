@@ -31,7 +31,6 @@ namespace Divide {
         }
     }
 
-    /// Load a shader by name, source code and stage
     vkShaderEntry vkShader::LoadShader(GFXDevice& context,
                                        vkShaderProgram* parent,
                                        const U32 targetGeneration,
@@ -102,7 +101,6 @@ namespace Divide {
             }
             _multiDrawCompatible = !usesDrawIndex;
 
-            //create a new shader module, using the buffer we loaded
             const VkShaderModuleCreateInfo createInfo = vk::shaderModuleCreateInfo(data._sourceCodeSpirV.size() * sizeof(SpvWord), data._sourceCodeSpirV.data());
 
             VK_CHECK(vkCreateShaderModule(VK_API::GetStateTracker()._device->getVKDevice(), &createInfo, nullptr, &_handle));

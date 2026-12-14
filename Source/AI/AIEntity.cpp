@@ -299,7 +299,6 @@ bool AIEntity::setPosition(const float3& position) {
         return false;
     }
 
-    // Find position on NavMesh
     float3 result;
     const bool isPointOnNavMesh = _detourCrowd->getNavMesh().getClosestPosition(position,
                                                                                 float3(5),
@@ -350,7 +349,6 @@ bool AIEntity::updateDestination(const float3& destination, const bool updatePre
         return true;
     }
 
-    // Find position on navmesh
     float3 result;
     bool isPointOnNavMesh =
         _detourCrowd->getNavMesh().getRandomPositionInCircle(destination,
