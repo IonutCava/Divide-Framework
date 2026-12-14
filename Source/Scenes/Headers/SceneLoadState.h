@@ -7,7 +7,7 @@
 namespace Divide
 {
     /// Lifecycle of one asynchronous scene load. The main thread requests it and consumes the result;
-    /// a loader thread reports completion. See docs/architecture/scene-loading.md#asynchronous-scene-loading.
+    /// a loader thread reports completion.
     enum class SceneLoadPhase : U8
     {
         IDLE = 0u,
