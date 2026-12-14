@@ -121,7 +121,12 @@ set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
-set(VCPKG_OVERLAY_PORTS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayPorts")
+# Caller-supplied overlays come first so they can override the project's. vcpkg writes these lists back to the cache,
+# so drop the duplicate a reconfigure appends.
+list(APPEND VCPKG_OVERLAY_PORTS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayPorts")
+list(REMOVE_DUPLICATES VCPKG_OVERLAY_PORTS)
+list(APPEND VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayTriplets")
+list(REMOVE_DUPLICATES VCPKG_OVERLAY_TRIPLETS)
 
 include("${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/ValidateSIMDRequest.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/ConfigureDependencies.cmake")
