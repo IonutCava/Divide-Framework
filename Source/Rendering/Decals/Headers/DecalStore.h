@@ -56,7 +56,8 @@ namespace Decals
         [[nodiscard]] bool updateDefinition( U16 index, const Definition& definition ) noexcept;
         [[nodiscard]] U32 definitionCount() const noexcept { return _definitionCount; }
 
-        /// Returns INVALID_SLOT when the authored slots are full or the placement names an unknown definition
+        /// Returns INVALID_SLOT when the authored slots are full, the placement names an unknown definition, or its size
+        /// is not finite and positive on every axis. update() rejects the same placements and keeps the previous record.
         [[nodiscard]] U32 addAuthored( const Placement& placement ) noexcept;
         [[nodiscard]] bool update( U32 slot, const Placement& placement ) noexcept;
         [[nodiscard]] bool remove( U32 slot ) noexcept;

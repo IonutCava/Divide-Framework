@@ -176,6 +176,35 @@ TEST_CASE( "Decal store rejects unknown definitions and reuses freed slots", "[d
     CHECK( store->liveCount() == 2u );
 }
 
+TEST_CASE( "Decal store rejects placements whose size is not finite and positive", "[decals]" )
+{
+    const auto store = std::make_unique<DecalStore>();
+    REQUIRE( store->addDefinition( {} ) == 0u );
+
+    const std::array<float3, 4> invalidSizes{
+        float3( 1.f, 1.f, 0.f ),
+        float3( 1.f, -1.f, 1.f ),
+        float3( std::numeric_limits<F32>::quiet_NaN(), 1.f, 1.f ),
+        float3( 1.f, 1.f, std::numeric_limits<F32>::infinity() )
+    };
+
+    const Placement valid = PlacementAt( float3( 2.f, 0.f, 0.f ) );
+    const U32 slot = store->addAuthored( valid );
+    REQUIRE( slot != INVALID_SLOT );
+    const RecordGPU before = store->record( slot );
+
+    for ( const float3& size : invalidSizes )
+    {
+        Placement placement = PlacementAt( VECTOR3_ZERO );
+        placement._size = size;
+        CHECK( store->addAuthored( placement ) == INVALID_SLOT );
+        CHECK_FALSE( store->update( slot, placement ) );
+    }
+
+    CHECK( store->liveCount() == 1u );
+    CHECK( std::memcmp( &store->record( slot ), &before, sizeof( RecordGPU ) ) == 0 );
+}
+
 TEST_CASE( "Decal store fills every authored slot and stops", "[decals]" )
 {
     const auto store = std::make_unique<DecalStore>();

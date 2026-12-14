@@ -37,14 +37,14 @@ None of this exists in source yet. Every file marked "Create" is new. Every othe
 - Check a box only when its evidence exists: a file, a log line, a test run or a SHA.
 - Budgets in this plan are targets to verify, not measurements.
 
-## Why clustered, and what the industry does
+## Why clustered
 
-| Technique | Used by | Fit here |
-|---|---|---|
-| Clustered forward decals. Decal boxes share the light cluster grid, and the surface shader loops over them. | id Tech 6 and 7 (Doom 2016, Doom Eternal), Call of Duty: Infinite Warfare, Wicked Engine, Unity HDRP for transparent receivers | **Chosen.** The grid, its compute culling and the per-fragment lookup already exist in `Source/Rendering/Renderer.cpp`, `lightCull.glsl` and `lightInput.cmn`. No extra geometry passes or screen targets are needed, and it works with MSAA and with translucent receivers. |
-| DBuffer. Decal boxes are rasterised into extra targets after the depth pre-pass, and surface shaders sample them. | Unreal Engine, Frostbite, Unity HDRP for opaque receivers | Rejected. It needs three more screen-sized targets, and VRAM is the guarded resource. It needs a pass per view and special handling under MSAA. It cannot reach OIT or sorted translucent receivers. |
-| Deferred screen-space decals. Boxes are blended into a G-buffer. | Older deferred engines | Not applicable. Lighting is forward and there is no G-buffer. |
-| Mesh decals. Authored geometry floats just above the surface. | Star Citizen, and most engines as a complement | Out of scope. An ordinary alpha-blended material already does this. |
+| Technique | Fit here |
+|---|---|
+| Clustered forward decals. Decal boxes share the light cluster grid, and the surface shader loops over them. | **Chosen.** The grid, its compute culling and the per-fragment lookup already exist in `Source/Rendering/Renderer.cpp`, `lightCull.glsl` and `lightInput.cmn`. No extra geometry passes or screen targets are needed, and it works with MSAA and with translucent receivers. |
+| DBuffer. Decal boxes are rasterised into extra targets after the depth pre-pass, and surface shaders sample them. | Rejected. It needs three more screen-sized targets, and VRAM is the guarded resource. It needs a pass per view and special handling under MSAA. It cannot reach OIT or sorted translucent receivers. |
+| Deferred screen-space decals. Boxes are blended into a G-buffer. | Not applicable. Lighting is forward and there is no G-buffer. |
+| Mesh decals. Authored geometry floats just above the surface. | Out of scope. An ordinary alpha-blended material already does this. |
 
 ## Design
 
@@ -62,7 +62,7 @@ None of this exists in source yet. Every file marked "Create" is new. Every othe
 - A **decal definition** is the shared look: texture layers, per-channel blend strengths, angle fade, fade distance, parallax settings, sort priority and receiver mask.
 - A **decal instance** is one placed box: transform, tint, opacity, UV sub-rectangle, lifetime and a definition index.
 
-**Channels and blending.** These follow the DBuffer conventions artists know from Unreal and HDRP.
+**Channels and blending.** These follow common DBuffer conventions.
 
 | Channel | Blend |
 |---|---|
