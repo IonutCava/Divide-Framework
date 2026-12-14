@@ -145,24 +145,20 @@
             <Sampler index="1">
                 <Filter min="LINEAR" mag="LINEAR" sampling="LINEAR" />
                 <Map U="REPEAT" V="REPEAT" W="REPEAT" />
-                <useRefCompare>false</useRefCompare>
-                <comparisonFunction>LEQUAL</comparisonFunction>
                 <anisotropy>4</anisotropy>
                 <minLOD>-1000</minLOD>
                 <maxLOD>1000</maxLOD>
                 <biasLOD>0</biasLOD>
-                <borderColour r="0" g="0" b="0" a="1" />
+                <borderColour>TRANSPARENT_BLACK_INT</borderColour>
             </Sampler>
             <Sampler index="2">
                 <Filter min="NEAREST" mag="NEAREST" sampling="NONE" />
                 <Map U="CLAMP_TO_EDGE" V="CLAMP_TO_EDGE" W="CLAMP_TO_EDGE" />
-                <useRefCompare>false</useRefCompare>
-                <comparisonFunction>LEQUAL</comparisonFunction>
                 <anisotropy>255</anisotropy>
                 <minLOD>-1000</minLOD>
                 <maxLOD>1000</maxLOD>
                 <biasLOD>0</biasLOD>
-                <borderColour r="0" g="0" b="0" a="1" />
+                <borderColour>TRANSPARENT_BLACK_INT</borderColour>
             </Sampler>
         </SamplerDescriptors>
     </Material>
