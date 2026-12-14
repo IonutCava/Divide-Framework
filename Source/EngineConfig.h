@@ -214,6 +214,8 @@ namespace Physics
     constexpr U32 PLAY_TOOL_MAX_SPAWNED_NODES = 2048u;
     /// Fixed steps a spawned node may wait for its body before the tool stops trying to launch it
     constexpr U8 PLAY_TOOL_MAX_LAUNCH_ATTEMPTS = 60u;
+    /// Frames a spawned node may wait for its body before it stops holding a slot of the physics world's capacity
+    constexpr U8 PLAY_TOOL_MAX_BODY_WAIT_FRAMES = 4u;
     constexpr F32 PLAY_TOOL_GRENADE_RADIUS = 0.15f;
     constexpr F32 PLAY_TOOL_GRENADE_FUSE_SECONDS = 3.f;
     constexpr F32 PLAY_TOOL_EXPLOSION_RADIUS = 8.f;

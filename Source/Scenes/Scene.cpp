@@ -1331,7 +1331,10 @@ namespace Divide
             const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
             if ( physicsToolsOwnMouse( idx ) )
             {
-                _physicsPlayTools->player( idx ).poke( int2( params._coords.x, params._coords.y ) );
+                if ( !_physicsPlayTools->simulationPaused() )
+                {
+                    _physicsPlayTools->player( idx ).poke( int2( params._coords.x, params._coords.y ) );
+                }
                 return;
             }
             if ( !lockCameraToPlayerMouse( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ), true ) )
@@ -1511,7 +1514,13 @@ namespace Divide
         {
             if constexpr ( Config::Build::ENABLE_EDITOR )
             {
-                _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).toggleEnabled();
+                const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
+                PhysicsPlayTools::PlayerState& player = _physicsPlayTools->player( idx );
+                player.toggleEnabled();
+                if ( player._enabled && !lockCameraToPlayerMouse( idx, false ) )
+                {
+                    NOP();
+                }
             }
         };
         const auto physicsToolsToggleMode = [this]( const InputParams params )

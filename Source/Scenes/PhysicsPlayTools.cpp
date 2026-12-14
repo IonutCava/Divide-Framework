@@ -51,6 +51,7 @@ namespace Divide
             _pokeRequested = false;
             _pendingWheel = 0;
             _pendingSpawn = SpawnShape::COUNT;
+            _spawnAwaitingReplacement = false;
         }
     }
 
@@ -348,7 +349,7 @@ namespace Divide
     {
         for (SpawnedNode& spawned : _spawned)
         {
-            if (spawned._guid == -1 || spawned._launched)
+            if (spawned._guid == -1)
             {
                 continue;
             }
@@ -358,6 +359,11 @@ namespace Divide
             {
                 spawned = {};
                 --_spawnedCount;
+                continue;
+            }
+
+            if (spawned._launched)
+            {
                 continue;
             }
 
@@ -412,6 +418,12 @@ namespace Divide
     {
         if (slot._guid != -1)
         {
+            const SceneGraphNode* node = _parentScene.sceneGraph()->findNodeByGUID(slot._guid);
+            const RigidBodyComponent* rigidBody = node != nullptr ? node->get<RigidBodyComponent>() : nullptr;
+            if (rigidBody != nullptr && rigidBody->hasActiveCollider())
+            {
+                ++_queuedRemovalBodies;
+            }
             DIVIDE_UNUSED(_parentScene.sceneGraph()->removeNode(slot._guid));
             --_spawnedCount;
         }
@@ -437,25 +449,87 @@ namespace Divide
         return *oldest;
     }
 
-    void PhysicsPlayTools::spawn(const PlayerIndex idx, const SpawnShape shape)
+    bool PhysicsPlayTools::releaseOldestSpawn()
     {
-        float3 origin, direction;
-        if (!cursorRay(idx, _players[idx]._cursor, origin, direction))
+        SpawnedNode* oldest = nullptr;
+        for (SpawnedNode& slot : _spawned)
         {
-            return;
+            if (slot._guid != -1 && (oldest == nullptr || slot._serial < oldest->_serial))
+            {
+                oldest = &slot;
+            }
         }
 
-        bool simulationPaused = _parentScene.context().pfx().simulationSpeed() <= 0.f;
+        if (oldest == nullptr)
+        {
+            return false;
+        }
+
+        releaseSpawnSlot(*oldest);
+        return true;
+    }
+
+    bool PhysicsPlayTools::simulationPaused() const
+    {
+        bool paused = _parentScene.context().pfx().simulationSpeed() <= 0.f;
         if constexpr (Config::Build::ENABLE_EDITOR)
         {
             const Editor& editor = _parentScene.context().editor();
-            simulationPaused = simulationPaused || (editor.running() && editor.simulationPaused());
+            paused = paused || (editor.running() && editor.simulationPaused());
+        }
+        return paused;
+    }
+
+    U32 PhysicsPlayTools::countBodiesAwaited()
+    {
+        U32 count = 0u;
+        for (SpawnedNode& slot : _spawned)
+        {
+            if (slot._guid == -1 || !slot._awaitingBody)
+            {
+                continue;
+            }
+
+            const SceneGraphNode* node = _parentScene.sceneGraph()->findNodeByGUID(slot._guid);
+            const RigidBodyComponent* rigidBody = node != nullptr ? node->get<RigidBodyComponent>() : nullptr;
+            if (rigidBody == nullptr || rigidBody->hasActiveCollider() || ++slot._bodyWaitFrames > Config::Physics::PLAY_TOOL_MAX_BODY_WAIT_FRAMES)
+            {
+                slot._awaitingBody = false;
+                continue;
+            }
+            ++count;
+        }
+        return count;
+    }
+
+    bool PhysicsPlayTools::spawn(const PlayerIndex idx, const SpawnShape shape, U32& freeBodies)
+    {
+        bool& awaitingReplacementOut = _players[idx]._spawnAwaitingReplacement;
+        const bool awaitingReplacement = std::exchange(awaitingReplacementOut, false);
+
+        float3 origin, direction;
+        if (!cursorRay(idx, _players[idx]._cursor, origin, direction))
+        {
+            return false;
         }
 
-        const PhysicsBodyCounts bodies = _parentScene.context().pfx().bodyCounts();
-        if (bodies._bodies >= bodies._bodyCap)
+        const bool simulationPaused = this->simulationPaused();
+
+        // Removed nodes keep their bodies until frame end, so a full world waits a frame for a queued removal,
+        // removing the oldest spawned node if no queued removal is left unpromised
+        if (freeBodies == 0u)
         {
-            return;
+            if (awaitingReplacement || _parentScene.context().pfx().bodyCounts()._bodyCap == 0u)
+            {
+                return false;
+            }
+            if (_queuedRemovalBodies == _reservedRemovals && !(releaseOldestSpawn() && _queuedRemovalBodies > _reservedRemovals))
+            {
+                return false;
+            }
+            ++_reservedRemovals;
+            awaitingReplacementOut = true;
+            return true;
         }
 
         SpawnedNode& slot = acquireSpawnSlot();
@@ -515,31 +589,41 @@ namespace Divide
         SceneGraphNode* node = _parentScene.sceneGraph()->getRoot()->addChildNode(nodeDescriptor);
         if (node == nullptr)
         {
-            return;
+            return false;
         }
 
         node->get<TransformComponent>()->setPosition(position);
         node->get<RigidBodyComponent>()->physicsCollisionGroup(PhysicsGroup::GROUP_DYNAMIC);
 
+        --freeBodies;
         ++_spawnedCount;
         slot._guid = node->getGUID();
+        slot._awaitingBody = true;
         slot._serial = serial;
         slot._launchVelocity = simulationPaused ? VECTOR3_ZERO : direction * Config::Physics::PLAY_TOOL_SPAWN_SPEED;
         slot._launched = simulationPaused;
         slot._grenade = shape == SpawnShape::GRENADE;
         slot._fuseUS = slot._grenade ? Time::SecondsToMicroseconds<U64>(Config::Physics::PLAY_TOOL_GRENADE_FUSE_SECONDS) : 0u;
+        return false;
     }
 
     void PhysicsPlayTools::frameStarted()
     {
+        // Last frame's removals left the world at its end
+        _queuedRemovalBodies = 0u;
+        _reservedRemovals = 0u;
         removeExploded();
+
+        const U32 bodiesAwaited = countBodiesAwaited();
+        const PhysicsBodyCounts bodies = _parentScene.context().pfx().bodyCounts();
+        const U32 bodiesUsed = bodies._bodies + bodiesAwaited;
+        U32 freeBodies = bodies._bodyCap > bodiesUsed ? bodies._bodyCap - bodiesUsed : 0u;
 
         for (U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
         {
             PlayerState& state = _players[i];
-            if (state._pendingSpawn != SpawnShape::COUNT)
+            if (state._pendingSpawn != SpawnShape::COUNT && !spawn(i, state._pendingSpawn, freeBodies))
             {
-                spawn(i, state._pendingSpawn);
                 state._pendingSpawn = SpawnShape::COUNT;
             }
         }
@@ -590,7 +674,15 @@ namespace Divide
 
         if (!_hudCreated)
         {
-            DIVIDE_UNUSED(gui->addText(g_hudTextName, pixelPosition(20, 60), Font::DIVIDE_DEFAULT, UColour4(255, 255, 255, 255), text, true, 18u));
+            // Bottom-left: WarScene and DefaultScene put their diagnostics at the top left
+            DIVIDE_UNUSED(gui->addText(g_hudTextName,
+                                       RelativePosition2D{ ._x = RelativeValue{ ._offset = 20.f },
+                                                           ._y = RelativeValue{ ._scale = 1.f, ._offset = -80.f } },
+                                       Font::DIVIDE_DEFAULT,
+                                       UColour4(255, 255, 255, 255),
+                                       text,
+                                       true,
+                                       18u));
             _hudCreated = true;
             return;
         }
