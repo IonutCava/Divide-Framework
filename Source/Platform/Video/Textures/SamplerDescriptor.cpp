@@ -6,127 +6,139 @@
 
 namespace Divide
 {
-    namespace TypeUtil
+    namespace
     {
-        static const char* TextureBorderColourToString(const TextureBorderColour colour) noexcept
+        template<typename Enum>
+        [[nodiscard]] Enum ParseSamplerEnum( const std::optional<std::string_view> name, const char* const* names, const Enum fallback, const std::string_view field )
         {
-            return Names::textureBorderColour[to_base(colour)];
-        }
-
-        static TextureBorderColour StringToTextureBorderColour(const string& colour)
-        {
-            for (U8 i = 0; i < to_U8(TextureBorderColour::COUNT); ++i)
+            if ( !name.has_value() )
             {
-                if (strcmp(colour.c_str(), Names::textureBorderColour[i]) == 0)
+                return fallback;
+            }
+
+            for ( U8 i = 0u; i < to_U8( Enum::COUNT ); ++i )
+            {
+                if ( *name == names[i] )
                 {
-                    return static_cast<TextureBorderColour>(i);
+                    return static_cast<Enum>( i );
                 }
             }
 
-            return TextureBorderColour::COUNT;
+            const std::string_view fallbackName = fallback == Enum::COUNT ? "none" : names[to_base( fallback )];
+            Console::warnfn( "Sampler XML: unknown {} '{}', using {}.", field, *name, fallbackName );
+            return fallback;
         }
 
-        static const char* WrapModeToString(const TextureWrap wrapMode) noexcept
+        [[nodiscard]] std::optional<std::string_view> ChildText( const XML::Node& node, const std::string_view name )
         {
-            return Names::textureWrap[to_base(wrapMode)];
+            const XML::Node child = node.child( name );
+            return child.valid() ? std::optional<std::string_view>{ child.text() } : std::nullopt;
+        }
+    } //namespace
+
+    TextureBorderColour NearestBuiltInBorderColour( const TextureBorderColour colour, const UColour4 customColour ) noexcept
+    {
+        if ( !IsCustomBorderColour( colour ) )
+        {
+            return colour;
         }
 
-        static TextureWrap StringToWrapMode(const string& wrapMode)
+        if ( colour == TextureBorderColour::CUSTOM_F32 )
         {
-            for (U8 i = 0; i < to_U8(TextureWrap::COUNT); ++i)
+            if ( customColour.a < 128u )
             {
-                if (strcmp(wrapMode.c_str(), Names::textureWrap[i]) == 0)
-                {
-                    return static_cast<TextureWrap>(i);
-                }
+                return TextureBorderColour::TRANSPARENT_BLACK_F32;
             }
 
-            return TextureWrap::COUNT;
+            const U32 channelSum = to_U32( customColour.r ) + customColour.g + customColour.b;
+            return channelSum >= 3u * 128u ? TextureBorderColour::OPAQUE_WHITE_F32 : TextureBorderColour::OPAQUE_BLACK_F32;
         }
 
-        static const char* TextureFilterToString(const TextureFilter filter) noexcept
+        // Integer built-ins are 0 or 1 per channel, so any non-zero channel is nearest to 1.
+        if ( customColour.a == 0u )
         {
-            return Names::textureFilter[to_base(filter)];
+            return TextureBorderColour::TRANSPARENT_BLACK_INT;
         }
 
-        static TextureFilter StringToTextureFilter(const string& filter)
-        {
-            for (U8 i = 0; i < to_U8(TextureFilter::COUNT); ++i)
-            {
-                if (strcmp(filter.c_str(), Names::textureFilter[i]) == 0)
-                {
-                    return static_cast<TextureFilter>(i);
-                }
-            }
-
-            return TextureFilter::COUNT;
-        }
-
-        static const char* TextureMipSamplingToString(TextureMipSampling sampling) noexcept
-        {
-            return Names::textureMipSampling[to_base(sampling)];
-        }
-
-        static TextureMipSampling StringToTextureMipSampling(const string& sampling)
-        {
-            for (U8 i = 0; i < to_U8(TextureMipSampling::COUNT); ++i)
-            {
-                if (strcmp(sampling.c_str(), Names::textureMipSampling[i]) == 0)
-                {
-                    return static_cast<TextureMipSampling>(i);
-                }
-            }
-
-            return TextureMipSampling::COUNT;
-        }
-    } //namespace TypeUtil
+        const U32 litChannels = to_U32( customColour.r > 0u ) + to_U32( customColour.g > 0u ) + to_U32( customColour.b > 0u );
+        return litChannels >= 2u ? TextureBorderColour::OPAQUE_WHITE_INT : TextureBorderColour::OPAQUE_BLACK_INT;
+    }
 
     namespace XMLParser
     {
-        void saveToXML(const SamplerDescriptor& sampler, const XML::Node& node)
+        void saveToXML( const SamplerDescriptor& sampler, const XML::Node& node )
         {
-            node.ensureChild("Filter").setAttribute("min", TypeUtil::TextureFilterToString(sampler._minFilter));
-            node.ensureChild("Filter").setAttribute("mag", TypeUtil::TextureFilterToString(sampler._magFilter));
-            node.ensureChild("Filter").setAttribute("sampling", TypeUtil::TextureMipSamplingToString(sampler._mipSampling));
-            node.ensureChild("Map").setAttribute("U", TypeUtil::WrapModeToString(sampler._wrapU));
-            node.ensureChild("Map").setAttribute("V", TypeUtil::WrapModeToString(sampler._wrapV));
-            node.ensureChild("Map").setAttribute("W", TypeUtil::WrapModeToString(sampler._wrapW));
-            node.ensureChild("comparisonFunction").setText(TypeUtil::ComparisonFunctionToString(sampler._depthCompareFunc));
-            node.ensureChild("anisotropy").setValue(to_U32(sampler._anisotropyLevel));
-            node.ensureChild("minLOD").setValue(sampler._lod._min);
-            node.ensureChild("maxLOD").setValue(sampler._lod._max);
-            node.ensureChild("biasLOD").setValue(sampler._lod._bias);
-            node.ensureChild("borderColour").setText(TypeUtil::TextureBorderColourToString(sampler._borderColour));
-            node.ensureChild("customBorderColour").setAttribute("r", sampler._customBorderColour.r);
-            node.ensureChild("customBorderColour").setAttribute("g", sampler._customBorderColour.g);
-            node.ensureChild("customBorderColour").setAttribute("b", sampler._customBorderColour.b);
-            node.ensureChild("customBorderColour").setAttribute("a", sampler._customBorderColour.a);
+            const XML::Node filter = node.ensureChild( "Filter" );
+            filter.setAttribute( "min", Names::textureFilter[to_base( sampler._minFilter )] );
+            filter.setAttribute( "mag", Names::textureFilter[to_base( sampler._magFilter )] );
+            filter.setAttribute( "sampling", Names::textureMipSampling[to_base( sampler._mipSampling )] );
+
+            const XML::Node map = node.ensureChild( "Map" );
+            map.setAttribute( "U", Names::textureWrap[to_base( sampler._wrapU )] );
+            map.setAttribute( "V", Names::textureWrap[to_base( sampler._wrapV )] );
+            map.setAttribute( "W", Names::textureWrap[to_base( sampler._wrapW )] );
+
+            if ( sampler._depthCompareFunc != ComparisonFunction::COUNT )
+            {
+                node.ensureChild( "comparisonFunction" ).setText( Names::compFunctionNames[to_base( sampler._depthCompareFunc )] );
+            }
+            else
+            {
+                node.removeChild( node.child( "comparisonFunction" ) );
+            }
+
+            node.ensureChild( "anisotropy" ).setValue( to_U32( sampler._anisotropyLevel ) );
+            node.ensureChild( "minLOD" ).setValue( sampler._lod._min );
+            node.ensureChild( "maxLOD" ).setValue( sampler._lod._max );
+            node.ensureChild( "biasLOD" ).setValue( sampler._lod._bias );
+            node.ensureChild( "borderColour" ).setText( Names::textureBorderColour[to_base( sampler._borderColour )] );
+
+            if ( IsCustomBorderColour( sampler._borderColour ) )
+            {
+                const XML::Node custom = node.ensureChild( "customBorderColour" );
+                custom.setAttribute( "r", sampler._customBorderColour.r );
+                custom.setAttribute( "g", sampler._customBorderColour.g );
+                custom.setAttribute( "b", sampler._customBorderColour.b );
+                custom.setAttribute( "a", sampler._customBorderColour.a );
+            }
+            else
+            {
+                node.removeChild( node.child( "customBorderColour" ) );
+            }
         }
 
-        SamplerDescriptor loadFromXML(const XML::Node& node)
+        SamplerDescriptor loadFromXML( const XML::Node& node )
         {
-            SamplerDescriptor sampler = {};
-            sampler._minFilter = TypeUtil::StringToTextureFilter(string{ node.child("Filter").attribute("min").value_or(TypeUtil::TextureFilterToString(TextureFilter::LINEAR)) });
-            sampler._magFilter = TypeUtil::StringToTextureFilter(string{ node.child("Filter").attribute("mag").value_or(TypeUtil::TextureFilterToString(TextureFilter::LINEAR)) });
-            sampler._mipSampling = TypeUtil::StringToTextureMipSampling(string{ node.child("Filter").attribute("sampling").value_or(TypeUtil::TextureMipSamplingToString(TextureMipSampling::LINEAR)) });
-            sampler._wrapU = TypeUtil::StringToWrapMode(string{ node.child("Map").attribute("U").value_or(TypeUtil::WrapModeToString(TextureWrap::REPEAT)) });
-            sampler._wrapV = TypeUtil::StringToWrapMode(string{ node.child("Map").attribute("V").value_or(TypeUtil::WrapModeToString(TextureWrap::REPEAT)) });
-            sampler._wrapW = TypeUtil::StringToWrapMode(string{ node.child("Map").attribute("W").value_or(TypeUtil::WrapModeToString(TextureWrap::REPEAT)) });
-            sampler._depthCompareFunc = TypeUtil::StringToComparisonFunction(string{ node.child("comparisonFunction").textOr("LEQUAL") }.c_str());
-            sampler._anisotropyLevel = node.child("anisotropy").value(U8{ 255u });
-            sampler._lod._min = node.child("minLOD").value(-1000.f);
-            sampler._lod._max = node.child("maxLOD").value(1000.f);
-            sampler._lod._bias = node.child("biasLOD").value(0.f);
-            sampler._borderColour = TypeUtil::StringToTextureBorderColour(string{ node.child("borderColour").textOr(TypeUtil::TextureBorderColourToString(TextureBorderColour::OPAQUE_BLACK_F32)) });
+            const SamplerDescriptor defaults{};
+            SamplerDescriptor sampler = defaults;
+
+            const XML::Node filter = node.child( "Filter" );
+            sampler._minFilter = ParseSamplerEnum( filter.attribute( "min" ), Names::textureFilter, defaults._minFilter, "min filter" );
+            sampler._magFilter = ParseSamplerEnum( filter.attribute( "mag" ), Names::textureFilter, defaults._magFilter, "mag filter" );
+            sampler._mipSampling = ParseSamplerEnum( filter.attribute( "sampling" ), Names::textureMipSampling, defaults._mipSampling, "mip sampling" );
+
+            const XML::Node map = node.child( "Map" );
+            sampler._wrapU = ParseSamplerEnum( map.attribute( "U" ), Names::textureWrap, defaults._wrapU, "U wrap" );
+            sampler._wrapV = ParseSamplerEnum( map.attribute( "V" ), Names::textureWrap, defaults._wrapV, "V wrap" );
+            sampler._wrapW = ParseSamplerEnum( map.attribute( "W" ), Names::textureWrap, defaults._wrapW, "W wrap" );
+
+            sampler._depthCompareFunc = ParseSamplerEnum( ChildText( node, "comparisonFunction" ), Names::compFunctionNames, defaults._depthCompareFunc, "comparison function" );
+            sampler._anisotropyLevel = node.child( "anisotropy" ).value( defaults._anisotropyLevel );
+            sampler._lod._min = node.child( "minLOD" ).value( defaults._lod._min );
+            sampler._lod._max = node.child( "maxLOD" ).value( defaults._lod._max );
+            sampler._lod._bias = node.child( "biasLOD" ).value( defaults._lod._bias );
+            sampler._borderColour = ParseSamplerEnum( ChildText( node, "borderColour" ), Names::textureBorderColour, defaults._borderColour, "border colour" );
+
+            const XML::Node custom = node.child( "customBorderColour" );
             sampler._customBorderColour = UColour4
             {
-                node.child("customBorderColour").attribute("r", U8_ZERO),
-                node.child("customBorderColour").attribute("g", U8_ZERO),
-                node.child("customBorderColour").attribute("b", U8_ZERO),
-                node.child("customBorderColour").attribute("a", U8_ONE)
+                custom.attribute( "r", defaults._customBorderColour.r ),
+                custom.attribute( "g", defaults._customBorderColour.g ),
+                custom.attribute( "b", defaults._customBorderColour.b ),
+                custom.attribute( "a", defaults._customBorderColour.a )
             };
 
             return sampler;
         }
-    } //namespace XMLPareset
+    } //namespace XMLParser
 } //namespace Divide
