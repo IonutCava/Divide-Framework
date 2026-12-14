@@ -1,1 +1,7 @@
+* text=auto eol=lf
+
+# cmd.exe misparses labels and line continuations in LF batch files.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
 .github/workflows/*.lock.yml linguist-generated=true
