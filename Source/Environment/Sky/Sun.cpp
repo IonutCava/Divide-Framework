@@ -48,7 +48,7 @@ namespace {
             dfo = -dfo;	// Southern hemisphere
         }
 
-        const Angle::RADIANS_D fo = std::min(std::tan(declin + dfo) * std::tan(Angle::to_RADIANS(lat)), 1.0);// to avoid overflow //
+        const Angle::RADIANS_D fo = std::clamp(std::tan(declin + dfo) * std::tan(Angle::to_RADIANS(lat)), -1.0, 1.0);// to avoid overflow //
         return std::asin(fo) + M_PI_DIV_2;
     }
 
@@ -160,11 +160,11 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     //   Get the days to J2000
     //   h is UT in decimal hours
     //   FNday only works between 1901 to 2099 - see Meeus chapter 7
-    const D64 jd = [year, h, m, day]() noexcept
+    const D64 jd = [year, UT, m, day]() noexcept
                    {
                        const I32 luku = -7 * (year + (m + 9) / 12) / 4 + 275 * m / 9 + day;
                        // type casting necessary on PC DOS and TClite to avoid overflow
-                       return to_D64(luku + year * 367) - 730530.0 + h / 24.0;
+                       return to_D64(luku + year * 367) - 730530.0 + UT / 24.0;
                    }();
 
     //   Use FNsun to find the ecliptic longitude of the Sun
@@ -212,9 +212,21 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
         altmax = 180.0 - altmax; //to express as degrees from the N horizon
     }
 
-    noont -= 24. * (noont > 24. ? 1. : 0.);
-    riset -= 24. * (riset > 24. ? 1. : 0.);
-    settm -= 24. * (settm > 24. ? 1. : 0.);
+    // The times are in the machine's time zone, so a place far east or west of it has them on the day before or after
+    const auto wrapToDay = [](const D64 hours) noexcept
+    {
+        D64 wrapped = std::fmod(hours, 24.0);
+        if (wrapped < 0.0)
+        {
+            wrapped += 24.0;
+        }
+        // A tiny negative remainder rounds up to exactly 24
+        return wrapped < 24.0 ? wrapped : 0.0;
+    };
+
+    noont = wrapToDay(noont);
+    riset = wrapToDay(riset);
+    settm = wrapToDay(settm);
 
     const auto calcTime = [](const D64 dhr) noexcept
     {
