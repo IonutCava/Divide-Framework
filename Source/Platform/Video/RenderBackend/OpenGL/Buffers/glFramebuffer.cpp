@@ -56,17 +56,18 @@ namespace Divide
             gl46core::glGenerateTextureMipmap( static_cast<glTexture*>(Get(att->resolvedTexture()))->textureHandle() );
         }
 
-        // Find the appropriate binding point
         U32 binding = to_U32( gl46core::GL_COLOR_ATTACHMENT0 ) + to_base( slot );
+        U8 attachmentIdx = to_base( slot );
         if ( type == RTAttachmentType::DEPTH || type == RTAttachmentType::DEPTH_STENCIL )
         {
             binding = type == RTAttachmentType::DEPTH ? to_U32( gl46core::GL_DEPTH_ATTACHMENT ) : to_U32( gl46core::GL_DEPTH_STENCIL_ATTACHMENT );
+            attachmentIdx = to_U8( RT_DEPTH_ATTACHMENT_IDX );
             // Most of these aren't even valid, but hey, doesn't hurt to check
             _isLayeredDepth = SupportsZOffsetTexture( Get(att->resolvedTexture())->descriptor()._texType );
         }
 
         att->binding( binding );
-        _attachmentState[to_base(slot)] = {};
+        _attachmentState[attachmentIdx] = {};
 
         return true;
     }
@@ -114,7 +115,6 @@ namespace Divide
             ._attState = state
         };
 
-        // Compare with old state
         if ( bState != _attachmentState[attachmentIdx] )
         {
             const auto binding = static_cast<gl46core::GLenum>(attachment->binding());
@@ -221,7 +221,6 @@ namespace Divide
             toggleAttachment( i, AttachmentState::STATE_ENABLED, 0u, { ._layer = latyeredSubRange, ._cubeFace = 0u } );
         }
 
-        // Setup draw buffers
         prepareBuffers( {} );
 
         return checkStatus();
@@ -502,7 +501,6 @@ namespace Divide
             _statusCheckQueued = false;
         }
 
-        // Set the viewport
         _context.setViewport( 0, 0, to_I32( getWidth() ), to_I32( getHeight() ) );
 
         clear( clearPolicy );
@@ -744,7 +742,6 @@ namespace Divide
         {
             PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-            // check FB status
             const gl46core::GLenum status = gl46core::glCheckNamedFramebufferStatus( handle, gl46core::GL_FRAMEBUFFER );
             if ( status == gl46core::GL_FRAMEBUFFER_COMPLETE )
             {

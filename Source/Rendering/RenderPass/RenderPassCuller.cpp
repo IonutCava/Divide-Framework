@@ -111,7 +111,7 @@ namespace Divide
         PostCullNodes( params, cullFlags, FilterMask( context ), nodesOut );
     }
 
-    /// This method performs the visibility check on the given node and all of its children and adds them to the RenderQueue
+    /// This method performs the visibility check on the given node and all of its children and adds the visible ones to nodes
     void RenderPassCuller::FrustumCullNode( SceneGraphNode* currentNode, const NodeCullParams& params, U16 cullFlags, U8 recursionLevel, VisibleNodeList<>& nodes )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );

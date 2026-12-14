@@ -99,9 +99,7 @@ namespace Divide {
         const bool isIndexBuffer = bufferParams._usageType == BufferUsageType::INDEX_BUFFER;
         const VkAccessFlags2 dstAccessMask = isIndexBuffer ? VK_ACCESS_INDEX_READ_BIT : VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
 
-        // Calculate the size of the data that needs updating
         const size_t dataCurrentSizeInBytes = elementCountRange * bufferParams._elementSize;
-        // Calculate the offset in the buffer in bytes from which to start writing
         size_t offsetInBytes = elementCountOffset * bufferParams._elementSize;
         const size_t bufferSizeInBytes = bufferParams._elementCount * bufferParams._elementSize;
         DIVIDE_GPU_ASSERT(offsetInBytes + dataCurrentSizeInBytes <= bufferSizeInBytes);
