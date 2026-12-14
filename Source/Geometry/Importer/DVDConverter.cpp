@@ -887,41 +887,7 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
         subMeshData._useAttribute[to_base( AttribLocation::COLOR )] = true;
     }
 
-    if (source->mTangents != nullptr)
-    {
-        for (U32 j = 0u; j < source->mNumVertices; ++j)
-        {
-            const aiVector3D& sourceTangent = source->mTangents[j];
-            const float3 tangent = UnitOrFallback( float3{ sourceTangent.x, sourceTangent.y, sourceTangent.z }, WORLD_X_AXIS );
-            F32 handedness = 1.f;
-            if ( source->mBitangents != nullptr )
-            {
-                const aiVector3D& bitangent = source->mBitangents[j];
-                handedness = TangentHandedness( vertices[j].normal, tangent, float3{ bitangent.x, bitangent.y, bitangent.z } );
-            }
-            vertices[j].tangent.set( tangent.x, tangent.y, tangent.z, handedness );
-        }
-        subMeshData._useAttribute[to_base( AttribLocation::TANGENT )] = true;
-    }
-    else
-    {
-        const Import::TextureEntry& normalMap = subMeshData._material._textures[to_base( TextureSlot::NORMALMAP )];
-        const U8 tangentUVSet = (!normalMap.textureName().empty() && normalMap.uvSet() == 1u &&
-                                 subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )])
-                                    ? 1u
-                                    : 0u;
-        if ( (tangentUVSet == 0u && subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD )]) ||
-             (tangentUVSet == 1u && subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )]) )
-        {
-            GenerateTangents( vertices, input_indices, tangentUVSet, normalMap.uvTransform() );
-            subMeshData._useAttribute[to_base( AttribLocation::TANGENT )] = true;
-        }
-        else
-        {
-            Console::d_printfn(LOCALE_STR("SUBMESH_NO_TANGENT"), subMeshData.name().c_str());
-        }
-    }
-
+    // Skin before tangent generation: a corner split for opposite handedness copies the vertex, weights included
     if (source->mNumBones > 0u && target._skeleton != nullptr)
     {
         if (source->mNumBones >= Config::MAX_BONE_COUNT_PER_NODE )
@@ -960,6 +926,41 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
 
         subMeshData._useAttribute[to_base( AttribLocation::BONE_INDICE )] = true;
         subMeshData._useAttribute[to_base( AttribLocation::BONE_WEIGHT )] = true;
+    }
+
+    if (source->mTangents != nullptr)
+    {
+        for (U32 j = 0u; j < source->mNumVertices; ++j)
+        {
+            const aiVector3D& sourceTangent = source->mTangents[j];
+            const float3 tangent = UnitOrFallback( float3{ sourceTangent.x, sourceTangent.y, sourceTangent.z }, WORLD_X_AXIS );
+            F32 handedness = 1.f;
+            if ( source->mBitangents != nullptr )
+            {
+                const aiVector3D& bitangent = source->mBitangents[j];
+                handedness = TangentHandedness( vertices[j].normal, tangent, float3{ bitangent.x, bitangent.y, bitangent.z } );
+            }
+            vertices[j].tangent.set( tangent.x, tangent.y, tangent.z, handedness );
+        }
+        subMeshData._useAttribute[to_base( AttribLocation::TANGENT )] = true;
+    }
+    else
+    {
+        const Import::TextureEntry& normalMap = subMeshData._material._textures[to_base( TextureSlot::NORMALMAP )];
+        const U8 tangentUVSet = (!normalMap.textureName().empty() && normalMap.uvSet() == 1u &&
+                                 subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )])
+                                    ? 1u
+                                    : 0u;
+        if ( (tangentUVSet == 0u && subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD )]) ||
+             (tangentUVSet == 1u && subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )]) )
+        {
+            GenerateTangents( vertices, input_indices, tangentUVSet, normalMap.uvTransform() );
+            subMeshData._useAttribute[to_base( AttribLocation::TANGENT )] = true;
+        }
+        else
+        {
+            Console::d_printfn(LOCALE_STR("SUBMESH_NO_TANGENT"), subMeshData.name().c_str());
+        }
     }
 
     OptimiseSubMeshGeometry( input_indices, vertices, subMeshData );
