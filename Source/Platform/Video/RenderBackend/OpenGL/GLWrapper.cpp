@@ -497,11 +497,20 @@ namespace Divide
         // Maximum number of colour attachments per framebuffer
         GLUtil::getGLValue( gl46core::GL_MAX_COLOR_ATTACHMENTS, deviceInformation._maxRTColourAttachments );
 
-        if ( SDL_GL_ExtensionSupported("GL_ARB_parallel_shader_compile") )
+        _setShaderCompilerThreads = nullptr;
+        if ( SDL_GL_ExtensionSupported( "GL_KHR_parallel_shader_compile" ) )
         {
-            _supportsParallelShaderCompilation = true;
+            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsKHR;
+            deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_KHR );
+        }
+        else if ( SDL_GL_ExtensionSupported( "GL_ARB_parallel_shader_compile" ) )
+        {
+            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsARB;
             deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_ARB );
-            gl::glMaxShaderCompilerThreadsARB( deviceInformation._shaderCompilerThreads );
+        }
+        if ( _setShaderCompilerThreads != nullptr )
+        {
+            _setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
         }
         Console::printfn( LOCALE_STR( "GL_SHADER_THREADS" ), deviceInformation._shaderCompilerThreads );
 
@@ -1819,7 +1828,7 @@ namespace Divide
 
                         case PrimitiveTopology::MESHLET:
                         {
-                            gl::glDrawMeshTasksNV( 0u, crtCmd->_workGroupSize.x );
+                            gl::glDrawMeshTasksEXT( crtCmd->_workGroupSize.x, crtCmd->_workGroupSize.y, crtCmd->_workGroupSize.z );
                             _context.registerDrawCalls( 1u );
                         } break;
                         default:
@@ -2088,9 +2097,9 @@ namespace Divide
             gl46core::glDebugMessageCallback( (gl46core::GLDEBUGPROC)GLUtil::DebugCallback, GLUtil::s_glSecondaryContext );
         }
 
-        if ( _supportsParallelShaderCompilation )
+        if ( _setShaderCompilerThreads != nullptr )
         {
-            gl::glMaxShaderCompilerThreadsARB( 0xFFFFFFFF );
+            _setShaderCompilerThreads( 0xFFFFFFFF );
         }
     }
 
