@@ -76,7 +76,9 @@ void giHistory(int previous, int level, ivec3 cell, int src, vec2 depth[3],
     {
         int axis = i / 2;
         int signBit = i & 1;
-        if (depth[axis][signBit] < .5) continue;
+        // At a surface, filter along its plane. A neighbour farther out can
+        // see past a jamb even when the two probes have a clear line of sight.
+        if (depth[axis][signBit] < .5 || depth[axis][1-signBit] < .32) continue;
         ivec3 neighbour = cell;
         neighbour[axis] += 1 - 2*signBit;
         int tap = previous + giSlot(neighbour,level,GI_GRID);
