@@ -37,7 +37,7 @@ $run = @{
 
 ## API validation
 
-Smoke runs pin three [render API validation](../../../docs/decisions/0019-render-api-validation.md) features instead of reading them from `XML/config.xml`. Change them for one run:
+Smoke runs pin three [render API validation](../../../docs/decisions/0024-render-api-validation.md) features instead of reading them from `XML/config.xml`. Change them for one run:
 
 | Supervisor | Direct mode | Default | Notes |
 |---|---|---|---|
