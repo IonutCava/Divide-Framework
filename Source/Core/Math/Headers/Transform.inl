@@ -155,17 +155,17 @@ inline void Transform::setScaleZ(const F32 amount) noexcept
 /// Increase the scaling factor on the X axis by the specified factor
 inline void Transform::scaleX(const F32 amount) noexcept
 {
-    scale(float3(amount,  _scale.y, _scale.z));
+    scale(float3(amount, 1.f, 1.f));
 }
 /// Increase the scaling factor on the Y axis by the specified factor
 inline void Transform::scaleY(const F32 amount) noexcept
 {
-    scale(float3(_scale.x, amount, _scale.z));
+    scale(float3(1.f, amount, 1.f));
 }
 /// Increase the scaling factor on the Z axis by the specified factor
 inline void Transform::scaleZ(const F32 amount) noexcept
 {
-    scale(float3(_scale.x, _scale.y, amount));
+    scale(float3(1.f, 1.f, amount));
 }
 /// Rotate on the X axis (Axis-Angle used) by the specified angle
 inline void Transform::rotateX(const Angle::DEGREES_F angle) noexcept

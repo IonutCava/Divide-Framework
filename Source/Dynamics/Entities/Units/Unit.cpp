@@ -56,7 +56,7 @@ bool Unit::moveTo(const float3& targetPosition, const U64 deltaTimeUS)
 
     // 'moveSpeed' m/s = '0.001 * moveSpeed' m / ms
     // distance = timeDif * 0.001 * moveSpeed
-    F32 moveDistance = std::min(to_F32(_moveSpeed * timeDif), 0.f);
+    F32 moveDistance = std::max(to_F32(_moveSpeed * timeDif), 0.f);
 
     bool returnValue = COMPARE_TOLERANCE(moveDistance, Metric::Centi(1.0f));
 

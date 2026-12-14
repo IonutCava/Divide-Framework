@@ -3930,7 +3930,7 @@ namespace Divide
         auto readTextureCmd = GFX::EnqueueCommand<GFX::ReadTextureCommand>( bufferInOut );
         readTextureCmd->_texture = screenRT->getAttachment(RTAttachmentType::COLOUR, ScreenTargets::ALBEDO )->texture();
         readTextureCmd->_pixelPackAlignment._alignment = 1u;
-        readTextureCmd->_callback = [fileName]( const ImageReadbackData& data )
+        readTextureCmd->_callback = [name = string{ fileName }]( const ImageReadbackData& data )
         {
             if ( !data._data.empty() )
             {
@@ -3944,7 +3944,7 @@ namespace Divide
                 // Save to file
                 DIVIDE_EXPECTED_CALL
                 (
-                    ImageTools::SaveImage( ResourcePath( Util::StringFormat( "{}/{}_Date_{}.png", Paths::g_screenshotPath, fileName, CurrentDateTimeString().c_str() )),
+                    ImageTools::SaveImage( ResourcePath( Util::StringFormat( "{}/{}_Date_{}.png", Paths::g_screenshotPath, name, CurrentDateTimeString().c_str() )),
                                            data._width,
                                            data._height,
                                            data._numComponents,
