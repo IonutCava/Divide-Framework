@@ -427,6 +427,10 @@ namespace Divide
     vector<I64> VK_API::s_reloadedShaders;
     SharedMutex VK_API::s_samplerMapLock;
     VK_API::SamplerObjectMap VK_API::s_samplerMap{};
+    namespace
+    {
+        std::atomic<U32> s_samplerGeneration{ 0u };
+    } //namespace
     VK_API::DepthFormatInformation VK_API::s_depthFormatInformation;
 
     VkPipeline PipelineBuilder::build_pipeline( VkDevice device, VkPipelineCache pipelineCache, const bool graphics )
@@ -1690,13 +1694,16 @@ namespace Divide
         }
 
         s_hasDebugMarkerSupport = false;
-        if ( Config::ENABLE_GPU_VALIDATION && (config.debug.renderer.enableRenderAPIDebugging || config.debug.renderer.enableRenderAPIBestPractices) )
+        if ( Config::ENABLE_GPU_VALIDATION && config.debug.renderer.enableRenderAPIDebugging )
         {
             if ( systemInfo.is_extension_available( VK_EXT_DEBUG_UTILS_EXTENSION_NAME ) )
             {
                 builder.enable_extension( VK_EXT_DEBUG_UTILS_EXTENSION_NAME );
-                builder.add_validation_feature_enable( VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT );
-                if (config.debug.renderer.enableRenderAPIBestPractices )
+                if ( config.debug.renderer.enableRenderAPISyncValidation )
+                {
+                    builder.add_validation_feature_enable( VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT );
+                }
+                if ( config.debug.renderer.enableRenderAPIBestPractices )
                 {
                     builder.add_validation_feature_enable( VK_VALIDATION_FEATURE_ENABLE_BEST_PRACTICES_EXT );
                 }
@@ -2082,6 +2089,13 @@ namespace Divide
         s_stateTracker._assertOnAPIError = &config.debug.renderer.assertOnRenderAPIError;
         s_stateTracker._enabledAPIDebugging = &config.debug.renderer.enableRenderAPIDebugging;
 
+        // Bindings whose sampler fails to create fall back to the default sampler, so it must always exist.
+        size_t defaultSamplerHash = SamplerDescriptor::INVALID_SAMPLER_HASH;
+        if ( GetSamplerHandle( SamplerDescriptor{}, defaultSamplerHash ) == VK_NULL_HANDLE )
+        {
+            return ErrorCode::VK_DEVICE_CREATE_FAILED;
+        }
+
         return ErrorCode::NO_ERR;
     }
 
@@ -2243,6 +2257,8 @@ namespace Divide
                 vkSamplerObject::Destruct( sampler.second );
             }
             s_samplerMap.clear();
+            s_samplerGeneration.fetch_add( 1u );
+            vkSamplerObject::ResetCustomBorderSamplerCount();
         }
 
         LockManager::Clear();
@@ -2555,6 +2571,7 @@ namespace Divide
         };
 
         // Resolves a single binding into a VK descriptor. Returns false if nothing should be written for this slot.
+        bool samplerFallbackBound = false;
         const auto resolveSlot = [&]( const DescriptorSetBinding& srcBinding,
                                       const DescriptorSetUsage usage,
                                       const DescriptorSetBindingType layoutBindingType,
@@ -2637,11 +2654,33 @@ namespace Divide
                     descriptor._subRange = imageSampler._image._subRange;
 
                     size_t samplerHash = imageSampler._samplerHash;
+                    VkSampler sampler = VK_NULL_HANDLE;
+                    if ( IsCustomBorderColour( imageSampler._sampler._borderColour ) && !vkSamplerObject::SupportsFormatlessCustomBorder( descriptor._format ) )
+                    {
+                        SamplerDescriptor builtInBorder = imageSampler._sampler;
+                        builtInBorder._borderColour = NearestBuiltInBorderColour( builtInBorder._borderColour, builtInBorder._customBorderColour );
+                        samplerHash = SamplerDescriptor::INVALID_SAMPLER_HASH;
+                        sampler = GetSamplerHandle( builtInBorder, samplerHash );
+                    }
+                    else
+                    {
+                        sampler = GetSamplerHandle( imageSampler._sampler, samplerHash );
+                    }
+
+                    // A failed sampler is never cached. Bind the default sampler, created at init, and keep the set pending so the next bind retries.
+                    const bool samplerCreated = sampler != VK_NULL_HANDLE;
+                    if ( !samplerCreated )
+                    {
+                        size_t defaultHash = SamplerDescriptor::INVALID_SAMPLER_HASH;
+                        sampler = GetSamplerHandle( SamplerDescriptor{}, defaultHash );
+                        samplerFallbackBound = true;
+                    }
+
                     slotOut._type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                    slotOut._imageInfo = vk::descriptorImageInfo( GetSamplerHandle( imageSampler._sampler, samplerHash ),
+                    slotOut._imageInfo = vk::descriptorImageInfo( sampler,
                                                                   vkTex->getImageView( descriptor ),
                                                                   VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL );
-                    if ( stableRevision != 0u )
+                    if ( stableRevision != 0u && samplerCreated )
                     {
                         _stableImageBindingCache.Store( stableRevision, cacheSlot,
                                                         { slotOut._type, slotOut._imageInfo } );
@@ -2768,6 +2807,7 @@ namespace Divide
 
                 PROFILE_SCOPE( "Push per draw descriptors", Profiler::Category::Graphics );
                 boundState._perDraw.beginUpdate( pipeline._vkPipelineLayout );
+                samplerFallbackBound = false;
 
                 for ( U8 i = 0u; i < entry._set->_bindingCount; ++i )
                 {
@@ -2823,6 +2863,10 @@ namespace Divide
                 }
 
                 boundState._perDraw.finishUpdate( s_perDrawDescriptorVersion );
+                if ( samplerFallbackBound )
+                {
+                    ++s_perDrawDescriptorVersion;
+                }
                 continue;
             }
 
@@ -2839,6 +2883,7 @@ namespace Divide
             PROFILE_TAG( "Usage IDX", usageIdx );
 
             VKDescriptorSlotStates desiredSlots{};
+            samplerFallbackBound = false;
             for ( U8 i = 0u; i < entry._set->_bindingCount; ++i )
             {
                 const DescriptorSetBinding& srcBinding = entry._set->_bindings[i];
@@ -2873,7 +2918,7 @@ namespace Divide
                     DIVIDE_GPU_ASSERT( foundDynamicBinding );
                 }
             }
-            cache._pendingUpdate = false;
+            cache._pendingUpdate = samplerFallbackBound;
 
             if ( cache._set != VK_NULL_HANDLE && cache._slots == desiredSlots )
             {
@@ -4581,8 +4626,17 @@ namespace Divide
     {
         thread_local size_t cached_hash = 0u;
         thread_local VkSampler cached_handle = VK_NULL_HANDLE;
+        thread_local U32 cached_generation = 0u;
 
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        // An in-process restart destroys every sampler, so drop handles cached before it.
+        const U32 generation = s_samplerGeneration.load();
+        if ( cached_generation != generation )
+        {
+            cached_generation = generation;
+            cached_hash = 0u;
+        }
 
         if ( samplerHashInOut == SamplerDescriptor::INVALID_SAMPLER_HASH )
         {
@@ -4616,13 +4670,21 @@ namespace Divide
                 // Cache miss. Create the sampler object now.
                 // Create and store the newly created sample object. VK_API is responsible for deleting these!
                 const VkSampler samplerHandler = vkSamplerObject::Construct( sampler );
-                emplace( s_samplerMap, cached_hash, samplerHandler );
-                cached_handle = samplerHandler;
+                if ( samplerHandler != VK_NULL_HANDLE )
+                {
+                    emplace( s_samplerMap, cached_hash, samplerHandler );
+                    cached_handle = samplerHandler;
+                }
             }
             else
             {
                 cached_handle = it->second;
             }
+        }
+
+        if ( cached_handle == VK_NULL_HANDLE )
+        {
+            cached_hash = 0u;
         }
 
         return cached_handle;

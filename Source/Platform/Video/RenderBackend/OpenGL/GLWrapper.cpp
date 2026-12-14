@@ -48,6 +48,10 @@ namespace Divide
     std::atomic_uint GL_API::s_fenceSyncCounter[GL_API::s_LockFrameLifetime]{};
     SharedMutex GL_API::s_samplerMapLock;
     NO_DESTROY GL_API::SamplerObjectMap GL_API::s_samplerMap{};
+    namespace
+    {
+        std::atomic<U32> s_samplerGeneration{ 0u };
+    } //namespace
     std::unique_ptr<glHardwareQueryPool> GL_API::s_hardwareQueryPool = nullptr;
     NO_DESTROY GLTextureBindQueue GL_API::s_TexBindQueue;
     Mutex GL_API::s_pendingTextureDeletionLock;
@@ -321,14 +325,20 @@ namespace Divide
             return (glbinding::ProcAddress)SDL_GL_GetProcAddress( proc );
         }, false );
 
+        s_stateTracker._enabledAPIDebugging = &config.debug.renderer.enableRenderAPIDebugging;
+        s_stateTracker._assertOnAPIError = &config.debug.renderer.assertOnRenderAPIError;
+
         // OpenGL has a nifty error callback system, available in every build configuration if required
         if constexpr ( Config::ENABLE_GPU_VALIDATION )
         {
-            if ( (config.debug.renderer.enableRenderAPIDebugging || config.debug.renderer.enableRenderAPIBestPractices) )
+            if ( config.debug.renderer.enableRenderAPIDebugging )
             {
-                // GL_DEBUG_OUTPUT_SYNCHRONOUS is essential for debugging gl commands in the IDE
                 gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT );
-                gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT_SYNCHRONOUS );
+                if ( config.debug.renderer.enableSynchronousRenderAPIDebugging || config.debug.renderer.assertOnRenderAPIError )
+                {
+                    gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT_SYNCHRONOUS );
+                    s_stateTracker._synchronousDebugOutput = true;
+                }
                 gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_MARKER,     gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
                 gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PUSH_GROUP, gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
                 gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_POP_GROUP,  gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
@@ -748,9 +758,6 @@ namespace Divide
             GLUtil::SetObjectLabel( gl46core::GL_VERTEX_ARRAY, _dummyVAO, "GENERIC_VAO" );
         }
 
-        s_stateTracker._enabledAPIDebugging = &config.debug.renderer.enableRenderAPIDebugging;
-        s_stateTracker._assertOnAPIError = &config.debug.renderer.assertOnRenderAPIError;
-
         if ( config.debug.renderer.useSPIRVForOpenGL )
         {
             glShader::ProbeSPIRVSupport();
@@ -795,6 +802,7 @@ namespace Divide
                 glSamplerObject::Destruct( sampler._glHandle );
             }
             s_samplerMap.clear();
+            s_samplerGeneration.fetch_add( 1u );
         }
 
         ProcessPendingTextureDeletions();
@@ -2079,13 +2087,26 @@ namespace Divide
         // Enable OpenGL debug callbacks for this context as well
         if constexpr( Config::ENABLE_GPU_VALIDATION )
         {
-            gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT );
-            gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT_SYNCHRONOUS );
-            gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_MARKER,     gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
-            gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PUSH_GROUP, gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
-            gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_POP_GROUP,  gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
-            // Debug callback in a separate thread requires a flag to distinguish it from the main thread's callbacks
-            gl46core::glDebugMessageCallback( (gl46core::GLDEBUGPROC)GLUtil::DebugCallback, GLUtil::s_glSecondaryContext );
+            const Configuration& config = _context.context().config();
+            if ( config.debug.renderer.enableRenderAPIDebugging )
+            {
+                gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT );
+                if ( config.debug.renderer.enableSynchronousRenderAPIDebugging || config.debug.renderer.assertOnRenderAPIError )
+                {
+                    gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT_SYNCHRONOUS );
+                }
+                gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_MARKER,     gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PUSH_GROUP, gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_POP_GROUP,  gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                if ( !config.debug.renderer.enableRenderAPIBestPractices )
+                {
+                    gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_DEPRECATED_BEHAVIOR, gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                    gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PORTABILITY,         gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                    gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PERFORMANCE,         gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                }
+                // Debug callback in a separate thread requires a flag to distinguish it from the main thread's callbacks
+                gl46core::glDebugMessageCallback( (gl46core::GLDEBUGPROC)GLUtil::DebugCallback, GLUtil::s_glSecondaryContext );
+            }
         }
 
         if ( _supportsParallelShaderCompilation )
@@ -2756,8 +2777,17 @@ namespace Divide
     {
         thread_local size_t cached_hash = 0u;
         thread_local gl46core::GLuint cached_handle = GL_NULL_HANDLE;
+        thread_local U32 cached_generation = 0u;
 
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        // An in-process restart destroys every sampler, so drop handles cached before it.
+        const U32 generation = s_samplerGeneration.load();
+        if ( cached_generation != generation )
+        {
+            cached_generation = generation;
+            cached_hash = 0u;
+        }
 
         if ( samplerHashInOut == SamplerDescriptor::INVALID_SAMPLER_HASH )
         {
