@@ -13,6 +13,10 @@
     (((T) - (MEAN)) * ((T) - (MEAN)) > (MIN_VARIANCE) && (T) > (MEAN) \
         ? ((VARIANCE) + ((T) - (MEAN)) * ((T) - (MEAN))) / ((T) - (MEAN)) : 0.f)
 
+// Keep the limit continuous at variance = gap squared, where the wide estimate is twice the gap.
+#define SOFT_SHADOW_LOCAL_LIMIT(WIDE, LOCAL, GAP) min((WIDE), max((LOCAL), 2.f * (GAP)))
+#define SOFT_SHADOW_LOCAL_WEIGHT(VISIBILITY) clamp(1.f - 2.f * (VISIBILITY), 0.f, 1.f)
+
 // Penumbra width in metres for an occluder DISTANCE_M metres in front of the receiver, clamped to MAX_METRES.
 #define SOFT_SHADOW_PENUMBRA_METRES(WIDTH_PER_METRE, DISTANCE_M, MAX_METRES) \
     ((WIDTH_PER_METRE) * (DISTANCE_M) < (MAX_METRES) ? (WIDTH_PER_METRE) * (DISTANCE_M) : (MAX_METRES))
