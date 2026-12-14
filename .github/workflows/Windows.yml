@@ -99,8 +99,11 @@ jobs:
           build-type: ${{ matrix.build-type }}
           configuration: ${{ matrix.configuration }}
       - name: Cancel the run after a failure
-        if: failure()
-        uses: ./.github/actions/cancel-run-on-failure
+        if: failure() || cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
 
   build_clang:
     needs: info_job
@@ -134,8 +137,11 @@ jobs:
           build-type: ${{ matrix.build-type }}
           configuration: ${{ matrix.configuration }}
       - name: Cancel the run after a failure
-        if: failure()
-        uses: ./.github/actions/cancel-run-on-failure
+        if: failure() || cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
 
   build_msvc_asan_ubsan:
     needs: info_job
@@ -166,8 +172,11 @@ jobs:
           build-preset: windows-msvc-debug-editor-asan-ubsan
           test-preset: test-windows-msvc-debug-editor-asan-ubsan
       - name: Cancel the run after a failure
-        if: failure()
-        uses: ./.github/actions/cancel-run-on-failure
+        if: failure() || cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
 
   build_clang_asan_ubsan:
     needs: info_job
@@ -199,8 +208,11 @@ jobs:
           test-preset: test-windows-clang-profile-editor-asan-ubsan
           run-tests: false # Skip tests for clang ASAN+UBSAN build as it currently fails
       - name: Cancel the run after a failure
-        if: failure()
-        uses: ./.github/actions/cancel-run-on-failure
+        if: failure() || cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
 
   validate_instrumented:
     name: Windows - MSVC Debug/editor instrumentation validation
@@ -242,8 +254,11 @@ jobs:
           ctest --preset test-windows-msvc-debug-editor-instrumentation
           if ($LASTEXITCODE -ne 0) { throw "Validation tests failed: $LASTEXITCODE" }
       - name: Cancel the run after a failure
-        if: failure()
-        uses: ./.github/actions/cancel-run-on-failure
+        if: failure() || cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
 
   output_job:
     needs: [info_job, build_msvc, build_clang, build_msvc_asan_ubsan, build_clang_asan_ubsan, validate_instrumented]
