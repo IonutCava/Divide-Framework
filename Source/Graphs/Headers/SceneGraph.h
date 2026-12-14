@@ -125,7 +125,7 @@ class SceneGraph final : NonCopyable,
     [[nodiscard]] U64 structureRevision() const noexcept { return _structureRevision.load(std::memory_order_acquire); }
     void invalidateStructure() noexcept { _structureRevision.fetch_add(1u, std::memory_order_release); }
 
-    /// Scratch is caller-owned temporary physics query storage, reused across calls (see docs/architecture/physics.md)
+    /// Scratch is caller-owned temporary physics query storage, reused across calls.
     bool intersect(const SGNIntersectionParams& params, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const;
 
     SceneGraphNode* createSceneGraphNode(PlatformContext& context, SceneGraph* sceneGraph, const SceneGraphNodeDescriptor& descriptor);

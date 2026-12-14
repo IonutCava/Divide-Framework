@@ -1105,7 +1105,6 @@ namespace Divide
              _textures[to_base( TextureSlot::NORMALMAP )]._ptr != INVALID_HANDLE<Texture> &&
              properties().bumpMethod() != BumpMethod::NONE )
         {
-            // Bump mapping?
             shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
         }
 
@@ -1576,7 +1575,6 @@ namespace Divide
                 if ( IsShadowPass( renderStagePass ) ) //SHADOW
                 {
                     ret._colourWrite.b[2] = ret._colourWrite.b[3] = false;
-                    //ret.setZBias(1.1f, 4.f);
                 }
                 else if ( IsZPrePass( renderStagePass ) ) //Z-PRE_PASS
                 {

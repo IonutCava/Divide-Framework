@@ -67,7 +67,7 @@ struct NodeMaterialData
     //w = Probe lookup index + 1 (0 = sky cubemap)
     uvec4 _data;
     //x = 4x8U: tex op Unit0, tex op Unit1, tex op Specular, Emissive
-    //y = 4x8U: tex op Occlusion, tex op Metalness, tex op Roughness, tex op Opcaity
+    //y = 4x8U: tex op Occlusion, tex op Metalness, tex op Roughness, tex op Opacity
     //z = 4x8U: use albedo texture alpha channel, use opacity map alpha channel, specular Factor, gloss Factor
     //w = 2x8u + 16u: receives shadows, reserved, UV set mask (bit per texture slot: 1 = second UV set)
     uvec4 _textureOperations;
@@ -103,8 +103,6 @@ struct NodeMaterialData
 #define dvd_UseOpacityAlphaChannel(materialData) (uint(unpackUnorm4x8(materialData._textureOperations.z).y) == 1u)
 #define dvd_SpecularGloss(materialData) unpackUnorm4x8(materialData._textureOperations.z).zw
 #define dvd_ReceivesShadows(materialData) (uint(unpackUnorm4x8(materialData._textureOperations.w).x) == 1u)
-// Decal layers the material accepts, one bit per layer (docs/architecture/decals.md, "Receiver mask")
-#define dvd_DecalReceiverMask(materialData) uint(unpackUnorm4x8(materialData._textureOperations.w).y * 255.f + 0.5f)
 #define dvd_ParallaxFactor(X) dvd_Materials[X]._emissiveAndParallax.a
 
 #endif //FRAG_SHADER

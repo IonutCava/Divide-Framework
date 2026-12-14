@@ -62,9 +62,7 @@ class GUIConsoleCommandParser final : public CommandParser, public PlatformConte
     void handleInvalidCommand(const string& args);
 
    private:
-    /// Help text for every command
     hashMap<U64, const char*> _commandHelp;
-    /// used for sound playback
     Handle<AudioDescriptor> _sound{INVALID_HANDLE<AudioDescriptor>};
 };
 

@@ -191,7 +191,7 @@ class Material final : public CachedResource {
         /// Alpha below this is cut away by an alpha-tested material (glTF alphaCutoff)
         PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
         /// glTF KHR_materials_transmission factor. Above 0 the material blends: the background shows through, tinted by
-        /// the base colour, and the diffuse term fades. There is no refraction (docs/architecture/rendering.md, "Transmission fallback")
+        /// the base colour, and the diffuse term fades. There is no refraction (docs/decisions/0011-gltf-asset-conventions.md)
         PROPERTY_R(F32, transmission, 0.f);
 
         PROPERTY_R(BumpMethod, bumpMethod, BumpMethod::NONE);
@@ -297,7 +297,6 @@ class Material final : public CachedResource {
     [[nodiscard]] U64 coverageRevision() const noexcept { return _coverageRevision.load(std::memory_order_relaxed); }
     static bool Clone(Handle<Material> src, Handle<Material>& dst, std::string_view nameSuffix, bool allowXMLOverrides = false);
 
-    /// Return a new instance of this material with the name composed of the base material's name and the give name suffix (clone calls CreateResource internally!).
     [[nodiscard]] bool load(PlatformContext& context) override;
     [[nodiscard]] bool unload() override;
     /// Returns a bit mask composed of UpdateResult flags
@@ -345,7 +344,6 @@ class Material final : public CachedResource {
     /// e.g. a RenderPassType::COUNT will use the block in the specified stage+variant combo but for all of the passes
     void setRenderStateBlock(const RenderStateBlock& renderStateBlock, RenderStage stage, RenderPassType pass, RenderStagePass::VariantType variant = RenderStagePass::VariantType::COUNT);
 
-    // Returns the material's hash value (just for the uploadable data)
     void getData(U32 bestProbeID, NodeMaterialData& dataOut);
 
     [[nodiscard]] FColour4 getBaseColour(bool& hasTextureOverride, Handle<Texture>& textureOut) const noexcept;

@@ -93,7 +93,6 @@ void ByteBuffer::readSkipToMarker(const T( &pattern )[N])
     if (!found)
     {
         Byte temp{};
-        // Consume a byte at a time until we reach the end.
         while (!bufferEmpty())
         {
             read<Byte>(temp);

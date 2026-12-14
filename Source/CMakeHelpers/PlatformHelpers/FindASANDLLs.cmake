@@ -91,7 +91,6 @@ function(find_and_append_runtime OUT_LIST CANDIDATE)
 
     if (DLL_PATH AND EXISTS "${DLL_PATH}")
         list(APPEND ${OUT_LIST} "${DLL_PATH}")
-        # expose updated list to caller
         set(${OUT_LIST} "${${OUT_LIST}}" PARENT_SCOPE)
     endif()
 endfunction()

@@ -35,7 +35,6 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "CXXConfig.h"
 
-// As of November 2025
 #if !DIVIDE_HAS_CXX23
 #error "Divide Framework requires C++23 support as a minimum!"
 #endif 
@@ -74,6 +73,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cerrno>
 #include <charconv>
 #include <chrono>
@@ -161,7 +161,7 @@ DISABLE_GCC_WARNING_POP()
 #undef VKAPI_PTR
 #endif //VKAPI_PTR
 
-// Let's face it. This will never get fixed
+// MemoryPool.tcc reads memoryPool.freeSlots instead of the freeSlots_ member
 #define freeSlots freeSlots_
 #include <StackAlloc.h>
 #include <C-11/MemoryPool.h>

@@ -190,7 +190,6 @@ NOINITVTABLE_CLASS(Texture) : public CachedResource, public GraphicsResource
         [[nodiscard]] static bool GetUpdateLayout( const TextureDescriptor& descriptor, const vec3<U16>& range,
                                                   const PixelAlignment& alignment, TextureUpdateLayout& layout ) noexcept;
 
-        /// Change the number of MSAA samples for this current texture
         void setSampleCount( U8 newSampleCount );
 
         [[nodiscard]] ImageView getView() const noexcept;
@@ -204,7 +203,6 @@ NOINITVTABLE_CLASS(Texture) : public CachedResource, public GraphicsResource
         [[nodiscard]] virtual ImageReadbackData readData(U16 mipLevel, const PixelAlignment& pixelPackAlignment) const = 0;
 
         PROPERTY_R( TextureDescriptor, descriptor );
-        /// Get the number of mips
         PROPERTY_R( U16, mipCount, 1u );
         /// Texture width as returned by STB/DDS loader
         PROPERTY_R( U16, width, 0u );
@@ -224,9 +222,7 @@ NOINITVTABLE_CLASS(Texture) : public CachedResource, public GraphicsResource
         bool load( PlatformContext& context ) override;
         bool postLoad() override;
      protected:
-        /// Use STB to load a file into a Texture Object
         bool loadFile( const ResourcePath& path, std::string_view name, ImageTools::ImageData& fileData, TextureTransparencyInfo& transparency );
-        /// Load texture data using the specified file name
         bool loadInternal();
 
         void validateDescriptor( bool makeImmutable, U16 suppliedMipCount );

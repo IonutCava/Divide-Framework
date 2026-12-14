@@ -72,7 +72,6 @@ namespace Divide {
 
         void setBlending(const BlendingSettings& blendingProperties);
         void resetBlending() { setBlending(_blendPropertiesGlobal); setBlendColour({ 0u, 0u, 0u, 0u }); }
-        /// Set the blending properties for the specified draw buffer
         void setBlending( gl46core::GLuint drawBufferIdx, const BlendingSettings& blendingProperties);
         void resetBlending(const gl46core::GLuint drawBufferIdx) { setBlending(drawBufferIdx, _blendProperties[drawBufferIdx]); }
         void setBlendColour(const UColour4& blendColour);
@@ -182,8 +181,8 @@ namespace Divide {
         PixelAlignment _packAlignment{};
         PixelAlignment _unpackAlignment{};
 
-        gl46core::GLuint _activeShaderProgramHandle{ 0u }; //GLUtil::_invalidObjectID;
-        gl46core::GLuint _activeShaderPipelineHandle{ 0u };//GLUtil::_invalidObjectID;
+        gl46core::GLuint _activeShaderProgramHandle{ 0u };
+        gl46core::GLuint _activeShaderPipelineHandle{ 0u };
         bool _alphaToCoverageEnabled{ false };
         BlendingSettings _blendPropertiesGlobal;
         gl46core::GLboolean _blendEnabledGlobal{ gl46core::GL_FALSE };

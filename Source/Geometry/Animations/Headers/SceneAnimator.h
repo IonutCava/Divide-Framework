@@ -80,25 +80,22 @@ class SceneAnimator
     /// This must be called to fill the SceneAnimator with valid data
     [[nodiscard]] bool init(PlatformContext& context, Bone_uptr&& skeleton);
 
-    /// Frees all memory and initializes everything to a default state
     void release(bool releaseAnimations);
     void save(PlatformContext& context, ByteBuffer& dataOut) const;
     void load(PlatformContext& context, ByteBuffer& dataIn);
 
-    /// Lets the caller know if there is a skeleton present
     [[nodiscard]] bool hasSkeleton() const noexcept;
 
     /// This function will adjust the current animations speed by a percentage.
     /// So, passing 100, would do nothing, passing 50, would decrease the speed
     /// by half, and 150 increase it by 50%
     void adjustAnimationSpeedBy(const U32 animationIndex, const D64 percent);
-    /// This will set the animation speed
     void adjustAnimationSpeedTo(const U32 animationIndex, const D64 ticksPerSecond);
 
     /// Get the animation speed... in ticks per second
     [[nodiscard]] D64 animationSpeed(const U32 animationIndex) const;
 
-    /// Get the transforms needed to pass to the vertex shader.
+    /// The frame index of the animation at time dt.
     /// This will wrap the dt value passed, so it is safe to pass 50000000 as a valid number
     [[nodiscard]] AnimEvaluator::FrameIndex frameIndexForTimeStamp(const U32 animationIndex, const D64 dt, const bool forward) const;
 
@@ -116,20 +113,16 @@ class SceneAnimator
 
     [[nodiscard]] U32 animationID(const string& animationName);
     
-    /// GetBoneTransform will return the matrix of the bone given its name and the time.
+    /// Returns the matrix of the bone given its name hash and the time.
     /// Be careful with this to make sure and send the correct dt. If the dt is
     /// different from what the model is currently at, the transform will be off
     [[nodiscard]] const mat4<F32>& boneTransform(const U32 animationIndex, const D64 dt, const bool forward, const U64 boneNameHash);
 
-    /// Same as above, except takes the index
     [[nodiscard]] const mat4<F32>& boneTransform(const U32 animationIndex, const D64 dt, const bool forward, const U8 bIndex);
 
-    /// Get the bone's global transform
     [[nodiscard]] const mat4<F32>& boneOffsetTransform(const U64 boneNameHash);
 
     [[nodiscard]] Bone* boneByNameHash(U64 nameHash) const;
-    /// GetBoneIndex will return the index of the bone given its name.
-    /// The index can be used to index directly into the vector returned from GetTransform
     [[nodiscard]] U8 boneIndexByNameHash(U64 nameHash) const;
     [[nodiscard]] const vector<Line>& skeletonLines(U32 animationIndex, D64 dt, bool forward);
 
@@ -164,12 +157,9 @@ class SceneAnimator
     Animation::SkeletonBuildStats _skeletonBuildStats;
     /// Frame count of the longest registered animation
     U32 _maximumAnimationFrames = 0u;
-    /// Root node of the internal scene structure
     Bone_uptr _skeleton = nullptr;
     U8        _skeletonDepthCache = 0u;
-    /// A vector that holds each animation
     vector<AnimEvaluator_uptr> _animations;
-    /// find animations quickly
     hashMap<U64, U32> _animationNameToID;
     mat4<F32> _boneTransformCache;
     LineCollection _skeletonLines;

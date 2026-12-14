@@ -38,17 +38,12 @@
 /*
 DIVIDE-Engine: 21.10.2010 (Ionut Cava)
 
-A SubMesh is a geometry wrapper used to build a mesh. Just like a mesh, it can
-be rendered locally or across
-the server or disabled from rendering alltogheter.
+A SubMesh is a geometry wrapper used to build a mesh.
 
-Objects created from this class have theyr position in relative space based on
+Objects created from this class have their position in relative space based on
 the parent mesh position.
 (Same for scale,rotation and so on).
 
-The SubMesh is composed of a VB object that contains vertx,normal and textcoord
-data, a vector of materials,
-and a name.
 */
 
 #include "Mesh.h"

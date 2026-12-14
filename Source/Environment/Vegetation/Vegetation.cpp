@@ -1465,7 +1465,7 @@ namespace Divide
             if ( point.x > -chunkSize.x && point.x < chunkSize.x &&
                  point.y > -chunkSize.y && point.y < chunkSize.y )
             {
-                // [-chunkSize * 0.5f, chunkSize * 0.5f] to [0, chunkSize]
+                // [-chunkSize, chunkSize] to [0, chunkSize]
                 point = (point + chunkSize) * 0.5f;
                 point += chunkPos;
                 return true;
@@ -1753,7 +1753,6 @@ namespace Divide
 
                 DIVIDE_ASSERT( scale > EPSILON_F32 );
 
-                //vert._position.y = (((0.0f*heightExtent) + vert._position.y) - ((0.0f*scale) + vert._position.y)) + vert._position.y;
                 VegetationData entry = {};
                 entry._positionAndScale.set( vert._position, scale );
                 quatf modelRotation;

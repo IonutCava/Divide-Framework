@@ -265,22 +265,18 @@ namespace Divide
         [[nodiscard]] bool resetSelection( PlayerIndex idx, const bool resetIfLocked );
         void setSelected( PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive );
         void onNodeDestroy( Scene* parentScene, SceneGraphNode* node );
-        /// cull the SceneGraph against the current view frustum. 
         void cullSceneGraph( const NodeCullParams& cullParams, const U16 cullFlags, VisibleNodeList<>& nodesOut );
         /// Searches the scenegraph for the specified nodeGUID and, if found, adds it (and its children) to nodesOut, followed by the sky if requested
         void findNode( const float3& cameraEye, const I64 nodeGUID, bool includeSky, VisibleNodeList<>& nodesOut );
         /// init default culling values like max cull distance and other scene related states
         void initDefaultCullValues( RenderStage stage, NodeCullParams& cullParamsInOut ) noexcept;
-        /// get the full list of reflective nodes
         void getSortedReflectiveNodes( const Camera* camera, bool inView, VisibleNodeList<>& nodesOut ) const;
-        /// get the full list of refractive nodes
         void getSortedRefractiveNodes( const Camera* camera, bool inView, VisibleNodeList<>& nodesOut ) const;
 
         const VisibleNodeList<>& getRenderedNodeList() const noexcept;
 
         void onChangeFocus( bool hasFocus );
 
-        /// Check if the scene was loaded properly
         [[nodiscard]] bool loadComplete() const noexcept;
         /// A scene of the active project is loading on a loader thread (or its result waits for the main thread).
         [[nodiscard]] bool sceneLoadInFlight() const noexcept;
@@ -338,18 +334,10 @@ namespace Divide
         ProjectIDs& init( );
         void initPostLoadState( bool openEditor ) noexcept;
 
-        // Add a new player to the simulation
         void addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode );
-        // Removes the specified player from the active simulation
-        // Returns true if the player was previously registered
-        // On success, player pointer will be reset
         void removePlayerInternal( Scene* parentScene, SceneGraphNode* playerNode );
 
-        // Add a new player to the simulation
         void addPlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
-        // Removes the specified player from the active simulation
-        // Returns true if the player was previously registered
-        // On success, player pointer will be reset
         void removePlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
         void getNodesInScreenRect( const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut, vector<SGNRayResult>& rayHitsOut, PhysicsRayQueryScratch& rayScratch ) const;
 
@@ -362,7 +350,7 @@ namespace Divide
         void drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         void postRender( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         void debugDraw( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
-        [[nodiscard]] LightDataBinding prepareLightData( RenderStage stage, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut );
+        [[nodiscard]] LightDataBinding prepareLightData( RenderStagePass stagePass, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut );
         [[nodiscard]] Camera* playerCamera( bool skipOverride = false ) const noexcept;
         [[nodiscard]] Camera* playerCamera( PlayerIndex idx, bool skipOverride = false ) const noexcept;
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
@@ -604,9 +592,9 @@ namespace Divide
                 mgr->initDefaultCullValues( stage, cullParamsInOut );
             }
 
-            [[nodiscard]] static LightDataBinding prepareLightData( Divide::ProjectManager* mgr, const RenderStage stage, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut )
+            [[nodiscard]] static LightDataBinding prepareLightData( Divide::ProjectManager* mgr, const RenderStagePass stagePass, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut )
             {
-                return mgr->prepareLightData( stage, cameraSnapshot, memCmdInOut );
+                return mgr->prepareLightData( stagePass, cameraSnapshot, memCmdInOut );
             }
 
             static void debugDraw( Divide::ProjectManager* mgr, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
@@ -637,6 +625,11 @@ namespace Divide
             static LightPool& lightPool( Divide::ProjectManager* mgr )
             {
                 return *mgr->activeProject()->getActiveScene()->lightPool();
+            }
+
+            static DecalPool& decalPool( Divide::ProjectManager* mgr )
+            {
+                return *mgr->activeProject()->getActiveScene()->decalPool();
             }
 
             static  SceneRenderState& renderState( Divide::ProjectManager* mgr ) noexcept
