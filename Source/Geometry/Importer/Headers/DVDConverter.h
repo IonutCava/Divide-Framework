@@ -123,7 +123,8 @@ namespace DVDConverter {
 
         /// Fills missing tangents from the given UV set after applying the normal texture's UV transform.
         /// Authored tangents are left untouched by the caller. May append split vertices and rewrite indices when
-        /// adjacent faces need opposite handedness on a shared corner.
+        /// adjacent faces need opposite handedness on a shared corner. A split vertex copies the corner, skin weights
+        /// included, so the caller must skin the vertices first.
         void GenerateTangents( vector<Import::SubMeshVertex>& vertices,
                                vector<U32>& indices,
                                U8 uvSet,
