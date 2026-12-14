@@ -46,7 +46,6 @@ namespace Divide {
 
 class Texture;
 
-/// A Particle emitter scene node. Nothing smarter to say, sorry :"> - Ionut
 namespace Attorney
 {
     class ParticleEmitterTestAccess;
@@ -122,7 +121,6 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
         U64 _frame = U64_MAX;
     };
 
-    /// preprocess particles here
     void sceneUpdate(U64 deltaTimeUS,
                      SceneGraphNode* sgn,
                      SceneState& sceneState) override;

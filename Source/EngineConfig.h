@@ -422,11 +422,11 @@ constexpr U16 TARGET_FRAME_RATE = 60;
 /// Maximum number of active frames until we start waiting on a fence/sync
 constexpr U8 MAX_FRAMES_IN_FLIGHT = 3u;
 
-/// Application update rate divisor (how many many times should we update our state per second)
+/// Application update rate divisor: state updates per second = TARGET_FRAME_RATE / TICK_DIVISOR
 /// e.g. For TARGET_FRAME_RATE = 60, TICK_DIVISOR = 2 => update at 30Hz, render at 60Hz.
 constexpr U8 TICK_DIVISOR = 2u;
 
-/// The minimum threshold needed for a threaded loop to use sleep. Update intervals bellow this threshold will not use sleep!
+/// The minimum threshold needed for a threaded loop to use sleep. Update intervals below this threshold will not use sleep!
 constexpr U16 MIN_SLEEP_THRESHOLD_MS = 5u;
 
 /// Minimum required RAM size (in bytes) for the current build. We will probably fail to initialise if this is too low.

@@ -70,7 +70,7 @@ namespace Divide
                 constexpr U16 offsetDir = 0u;
                 constexpr U16 offsetPoint = offsetDir + (Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) + 1u/*world AO*/;
                 constexpr U16 offsetSpot = offsetPoint + Config::Lighting::MAX_SHADOW_CASTING_POINT_LIGHTS * 6;
-                const U16 lightIndex = renderStagePass._index; // Just a value that gets increment by one for each light we process
+                const U16 lightIndex = renderStagePass._index; // Just a value that gets incremented by one for each light we process
                 const U8 lightPass = to_base( renderStagePass._pass );   // Either cube face index or CSM split number
 
                 switch ( to_base( renderStagePass._variant ) )

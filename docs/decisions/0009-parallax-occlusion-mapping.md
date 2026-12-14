@@ -2,7 +2,7 @@
 
 # 0009. Parallax occlusion mapping
 
-Status: planned. Implementation lands in the PRs of [the parallax occlusion mapping plan](../plans/parallax-occlusion-mapping-plan.md). The full contract is in [Parallax occlusion mapping](../architecture/parallax.md).
+Planned. Only `ParallaxOcclusionUV` exists today; the decisions below describe intent.
 
 ## Context
 

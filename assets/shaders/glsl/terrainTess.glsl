@@ -89,8 +89,6 @@ float SphereToScreenSpaceTessellation(in vec3 w0, in vec3 w1, in float diameter,
 
     vec3 clip0 = Homogenize(dvd_ProjectionMatrix * view0); // to clip space + projection
     vec3 clip1 = Homogenize(dvd_ProjectionMatrix * view1); // to clip space + projection
-    //clip0.xy = clip0.xy * 0.5f + 0.5f;       // to NDC (DX11 sample skipped this)
-    //clip1.xy = clip1.xy * 0.5f + 0.5f;       // to NDC (DX11 sample skipped this)
     clip0.xy *= dvd_ScreenDimensions;          // to pixels
     clip1.xy *= dvd_ScreenDimensions;          // to pixels
 
@@ -197,7 +195,6 @@ void main(void)
 #if MAX_TESS_LEVEL > 1
             const mat4 worldViewMat = dvd_ViewMatrix * worldMat;
             const float sideLen = max(abs(gl_in[1].gl_Position.x - gl_in[0].gl_Position.x), abs(gl_in[1].gl_Position.x - gl_in[2].gl_Position.x));
-            // Outer tessellation level
             gl_TessLevelOuter[0] = SphereToScreenSpaceTessellation(gl_in[0].gl_Position.xyz, gl_in[1].gl_Position.xyz, sideLen, worldViewMat);
             gl_TessLevelOuter[1] = SphereToScreenSpaceTessellation(gl_in[3].gl_Position.xyz, gl_in[0].gl_Position.xyz, sideLen, worldViewMat);
             gl_TessLevelOuter[2] = SphereToScreenSpaceTessellation(gl_in[2].gl_Position.xyz, gl_in[3].gl_Position.xyz, sideLen, worldViewMat);
@@ -246,11 +243,9 @@ void main(void)
                 }
             }
 #else //MAX_TESS_LEVEL > 1
-            // Outer tessellation level
             gl_TessLevelOuter[0] = gl_TessLevelOuter[1] = gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = 1.0f;
 #endif //MAX_TESS_LEVEL > 1
 
-            // Inner tessellation level
             gl_TessLevelInner[0] = 0.5f * (gl_TessLevelOuter[0] + gl_TessLevelOuter[3]);
             gl_TessLevelInner[1] = 0.5f * (gl_TessLevelOuter[2] + gl_TessLevelOuter[1]);
         }
@@ -258,7 +253,6 @@ void main(void)
 
     barrier();
 
-    // Pass the patch verts along
     gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
     // The VS displaces y for LOD calculations.  We drop it here so as not to displace twice in the DS.
     gl_out[gl_InvocationID].gl_Position.y = 0.0f;

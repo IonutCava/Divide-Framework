@@ -272,7 +272,6 @@ namespace Divide
             if ( previousStyle != entry.textLabelStyleHash() )
             {
                 const TextLabelStyle& textLabelStyle = TextLabelStyle::get( entry.textLabelStyleHash() );
-                // Retrieve the font from the font cache
                 ApplyFontStyle( _fonsContext->_impl, textLabelStyle, getFont( TextLabelStyle::fontName( textLabelStyle.font() ) ) );
                 previousStyle = entry.textLabelStyleHash();
             }
@@ -350,7 +349,6 @@ namespace Divide
 
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Render GUI";
 
-        //Set a 2D camera for rendering
         GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut )->_cameraSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D )->snapshot();
 
         GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = viewport;
@@ -696,14 +694,12 @@ namespace Divide
             rp->setResourceGroupDirectory( "schemas", CEGUIInstallSharePath + "xml_schemas/" );
             rp->setResourceGroupDirectory( "animations", CEGUIInstallSharePath + "animations/" );
 
-            // set the default resource groups to be used
             CEGUI::ImageManager::setImagesetDefaultResourceGroup( "imagesets" );
             CEGUI::Font::setDefaultResourceGroup( "fonts" );
             CEGUI::Scheme::setDefaultResourceGroup( "schemes" );
             CEGUI::WidgetLookManager::setDefaultResourceGroup( "looknfeels" );
             CEGUI::WindowManager::setDefaultResourceGroup( "layouts" );
             CEGUI::ScriptModule::setDefaultResourceGroup( "lua_scripts" );
-            // setup default group for validation schemas
             CEGUI::XMLParser* parser = CEGUI::System::getSingleton().getXMLParser();
             if ( parser->isPropertyPresent( "SchemaDefaultResourceGroup" ) )
             {
@@ -780,7 +776,6 @@ namespace Divide
 
             if ( _ceguiRenderer != nullptr )
             {
-                // Close CEGUI
                 try
                 {
                     CEGUI::System::destroy();
@@ -953,9 +948,7 @@ namespace Divide
         {
             _fontCache.first = fontName;
             const U64 fontNameHash = _ID( fontName.c_str() );
-            // Search for the requested font by name
             const auto& it = _fonts.find( fontNameHash );
-            // If we failed to find it, it wasn't loaded yet
             if ( it == std::cend( _fonts ) )
             {
                 // Fonts are stored in the general asset directory -> in the GUI
@@ -969,7 +962,6 @@ namespace Divide
                 {
                     Console::errorfn( LOCALE_STR( "ERROR_FONT_FILE" ), fontName.c_str() );
                 }
-                // Save the font in the font cache
                 hashAlg::insert( _fonts, fontNameHash, _fontCache.second );
 
             }
@@ -979,7 +971,6 @@ namespace Divide
             }
         }
 
-        // Return the font
         return _fontCache.second;
     }
 
