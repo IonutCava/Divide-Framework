@@ -190,7 +190,7 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
     )
     if ($cards.Count -gt 1 -and (Get-GIImage t3 $view Vulkan $frame))
     {
-        $title = if ($view -eq 'day') { 'Day / noon (present 120)' } else { $view }
+        $title = if ($view -eq 'day') { 'Day / near noon (11:56, present 120)' } else { $view }
         "<section id='$view'><h2>$title</h2><div>$cards</div>"
         if ($view -eq 'cornell') { Show-CornellColour }
         '</section>'
@@ -246,7 +246,7 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
         $motion = foreach ($i in $times)
         {
             $ref = 'sdf-t3'
-            $stamp = if ($view -eq 'day') { '≈ {0:hh\:mm} (present {1})' -f [TimeSpan]::FromMinutes(240 + 4*$i),$i } else { $i }
+            $stamp = if ($view -eq 'day') { '≈ {0:hh\:mm} (present {1})' -f [TimeSpan]::FromMinutes(240 + 4*($i-1)),$i } else { $i }
             Show-GICard "SDF $stamp" (Get-GIImage $ref $view Vulkan $i)
             Show-GICard "Voxel $stamp" (Get-GIImage t3 $view Vulkan $i)
             Show-GICard "SDF OpenGL $i" (Get-GIImage sdf-motion $view OpenGL $i)
