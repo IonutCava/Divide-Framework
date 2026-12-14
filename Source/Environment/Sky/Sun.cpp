@@ -160,11 +160,11 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     //   Get the days to J2000
     //   h is UT in decimal hours
     //   FNday only works between 1901 to 2099 - see Meeus chapter 7
-    const D64 jd = [year, h, m, day]() noexcept
+    const D64 jd = [year, UT, m, day]() noexcept
                    {
                        const I32 luku = -7 * (year + (m + 9) / 12) / 4 + 275 * m / 9 + day;
                        // type casting necessary on PC DOS and TClite to avoid overflow
-                       return to_D64(luku + year * 367) - 730530.0 + h / 24.0;
+                       return to_D64(luku + year * 367) - 730530.0 + UT / 24.0;
                    }();
 
     //   Use FNsun to find the ecliptic longitude of the Sun

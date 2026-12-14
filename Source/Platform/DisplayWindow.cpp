@@ -592,6 +592,7 @@ bool DisplayWindow::setDimensions(U16 width, U16 height)
         case WindowType::FULLSCREEN_WINDOWED: //fall-through
             changeType(WindowType::WINDOW);
             SDL_SyncWindow(_sdlWindow);
+            [[fallthrough]];
         case WindowType::WINDOW: [[fallthrough]];
         default:
         {

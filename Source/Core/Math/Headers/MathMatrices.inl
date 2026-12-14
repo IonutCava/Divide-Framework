@@ -1823,7 +1823,7 @@ namespace SSE
     template<ValidMathType U>
     FORCE_INLINE vec2<U> mat4<T>::operator*( const vec2<U> v ) const noexcept
     {
-        const T x = m[0][0] * v.x + m[1][1] * v.y + m[3][0];
+        const T x = m[0][0] * v.x + m[1][0] * v.y + m[3][0];
         const T y = m[0][1] * v.x + m[1][1] * v.y + m[3][1];
 
         return
@@ -1874,7 +1874,7 @@ namespace SSE
     template<ValidMathType U>
     FORCE_INLINE vec3<U> mat4<T>::transform(const vec3<U>& v) const noexcept
     {
-        return this * v;
+        return *this * v;
     }
 
     // Same as mat4 * vec3 but will normalize the result back so that W is always 1. More general case of transform. Slower.
