@@ -589,9 +589,10 @@ bool DisplayWindow::setDimensions(U16 width, U16 height)
                 error = true;
             }
         } break;
-        case WindowType::FULLSCREEN_WINDOWED: //fall-through
+        case WindowType::FULLSCREEN_WINDOWED:
             changeType(WindowType::WINDOW);
             SDL_SyncWindow(_sdlWindow);
+            [[fallthrough]];
         case WindowType::WINDOW: [[fallthrough]];
         default:
         {
