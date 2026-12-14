@@ -162,7 +162,6 @@ namespace Divide
 
     void InfinitePlane::buildDrawCommands( SceneGraphNode* sgn, GenericDrawCommandContainer& cmdsOut )
     {
-        //infinite plane
         VertexBuffer* planeBuffer = Get(_plane)->geometryBuffer();
 
         GenericDrawCommand& cmd = cmdsOut.emplace_back();

@@ -227,7 +227,6 @@ namespace Divide
                     PROFILE_SCOPE( "RenderPass - Reflection", Profiler::Category::Scene );
                     static VisibleNodeList<> s_Nodes;
                     //Update classic reflectors (e.g. mirrors, water, etc)
-                    //Get list of reflective nodes from the scene manager
                     mgr->getSortedReflectiveNodes( camera, true, s_Nodes );
 
                     // While in budget, update reflections
@@ -275,7 +274,6 @@ namespace Divide
                 GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Refraction Pass";
 
                 PROFILE_SCOPE( "RenderPass - Refraction", Profiler::Category::Scene );
-                // Get list of refractive nodes from the scene manager
                 const ProjectManager* mgr = _parent.parent().projectManager().get();
                 Camera* camera = Attorney::ProjectManagerCameraAccessor::displayCamera( mgr );
                 {

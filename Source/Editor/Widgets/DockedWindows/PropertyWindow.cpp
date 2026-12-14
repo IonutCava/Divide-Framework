@@ -83,7 +83,6 @@ namespace Divide
             {
                 predicate( baseMaterial, instanceRoot );
 
-                //ToDo: Not thread safe 
                 instanceRoot->lockInstancesForRead();
                 const auto& instances = instanceRoot->getInstancesLocked();
                 for ( Handle<Material> mat : instances )
@@ -2692,7 +2691,6 @@ namespace Divide
                             reflectUndo._oldVal = to_I32(reflectorType);
                             reflectUndo._newVal = to_I32(mode);
                             reflectUndo._ownerGUID = undoOwnerGUID;
-                            //const RenderStagePass tempPass = currentStagePass;
                             reflectUndo._dataSetter = [material](const I32& data)
                             {
                                 material->properties().reflectorType(static_cast<ReflectorType>(data));
@@ -2732,7 +2730,6 @@ namespace Divide
                             refractUndo._oldVal = to_I32(refractorType);
                             refractUndo._newVal = to_I32(mode);
                             refractUndo._ownerGUID = undoOwnerGUID;
-                            //const RenderStagePass tempPass = currentStagePass;
                             refractUndo._dataSetter = [material](const I32& data)
                             {
                                 material->properties().refractorType(static_cast<RefractorType>(data));

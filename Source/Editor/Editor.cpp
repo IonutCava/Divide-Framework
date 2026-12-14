@@ -128,13 +128,11 @@ namespace Divide
 #if defined(ENABLE_MIMALLOC)
         FORCE_INLINE void* MallocWrapper( const size_t size, [[maybe_unused]] void* user_data ) noexcept
         {
-            // PlatformContext* user_data;
             return mi_new( size );
         }
 
         FORCE_INLINE void FreeWrapper( void* ptr, [[maybe_unused]] void* user_data ) noexcept
         {
-            // PlatformContext* user_data;
             mi_free( ptr );
         }
 
@@ -267,8 +265,7 @@ namespace Divide
 
         font_cfg.MergeMode = false;
         font_cfg.SizePixels = fontSizeBold;
-        font_cfg.GlyphOffset.y = 0.f; // 1.0f * IM_TRUNC(font_cfg.SizePixels / fontSizeBold);  // Add +1
-        // offset per fontSize units
+        font_cfg.GlyphOffset.y = 0.f;
         io.Fonts->AddFontFromFileTTF( textFontBoldPath.c_str(), fontSizeBold, &font_cfg );
 
         // Append the log font without changing the regular or bold font slots.
@@ -1245,12 +1242,6 @@ namespace Divide
             sceneGizmoEnabled( true );
             activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
             static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->init();
-            /*const Selections& selections = activeScene->getCurrentSelection();
-            if (selections._selectionCount == 0)
-            {
-                SceneGraphNode* root = activeScene->sceneGraph().getRoot();
-                _context.kernel().projectManager()->setSelected(0, { &root });
-            }*/
       
             if ( !_axisGizmo )
             {
@@ -1629,22 +1620,21 @@ namespace Divide
             _infiniteGridPrimitive->getCommandBuffer( bufferInOut, memCmdInOut );
         }
 
-        // Debug axis form the axis arrow gizmo in the corner of the screen
+        // Debug axis: the axis arrow gizmo in the corner of the screen
         // This is toggleable, so check if it's actually requested
         if ( sceneGizmoEnabled() && _axisGizmo )
         {
-            // Apply the inverse view matrix so that it cancels out in the shader
-            // Submit the draw command, rendering it in a tiny viewport in the lower right corner
             const auto& rt = _context.gfx().renderTargetPool().getRenderTarget( target );
             const U16 windowWidth = rt->getWidth();
-            //const U16 windowHeight = rt->getHeight();
 
             // We need to transform the gizmo so that it always remains axis aligned
             // Create a world matrix using a look at function with the eye position
             // backed up from the camera's view direction
             const mat4<F32>& viewMatrix = cameraSnapshot._viewMatrix;
+            // Apply the inverse view matrix so that it cancels out in the shader
             const mat4<F32> worldMatrix( Camera::LookAt( -viewMatrix.getForwardVec() * 5, VECTOR3_ZERO, viewMatrix.getUpVec() ) * cameraSnapshot._invViewMatrix );
 
+            // Submit the draw command, rendering it in a tiny viewport in the lower right corner
             constexpr I32 viewportDim = 256;
             constexpr I32 viewportPadding = 6;
 
@@ -2960,7 +2950,6 @@ namespace Divide
 
             if ( nonDefaultColours )
             {
-                // Reset draw data
                 ImGui::GetWindowDrawList()->AddCallback( toggleColours, &defaultData );
             }
 
@@ -3421,15 +3410,15 @@ namespace Divide
             io.ConfigDockingTransparentPayload = true;
             io.ConfigViewportsNoAutoMerge = false;
 
-            io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable; // Enable Multi-Viewport / Platform Windows
-            io.ConfigFlags |= ImGuiConfigFlags_DockingEnable; // Enable Docking
+            io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+            io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
             io.BackendFlags |= ImGuiBackendFlags_HasMouseHoveredViewport;
             io.BackendFlags |= ImGuiBackendFlags_RendererHasViewports;
             io.BackendFlags |= ImGuiBackendFlags_PlatformHasViewports; // We can create multi-viewports on the Platform side (optional)
         }
 
-        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard; // Enable Keyboard Controls
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
         io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors;
         io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;

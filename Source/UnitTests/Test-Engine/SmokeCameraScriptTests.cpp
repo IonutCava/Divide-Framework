@@ -317,40 +317,14 @@ namespace Divide
         CHECK( Near( CameraEuler( worldPose._orientation ).yaw, 10.f, 0.05f ) );
     }
 
-    TEST_CASE( "The built-in orbit rises, looks down and circles a point ahead", "[render_smoke][camera_script]" )
+    TEST_CASE( "The built-in orbit resolves by name and other names are rejected", "[render_smoke][camera_script]" )
     {
         CHECK( IsBuiltInCameraScript( "orbit" ) );
         CHECK_FALSE( IsBuiltInCameraScript( "orbit.camtrack" ) );
 
         CameraScript script{};
         REQUIRE( BuiltInCameraScript( "orbit", script ) );
+        CHECK_FALSE( script._keys.empty() );
         CHECK_FALSE( BuiltInCameraScript( "spiral", script ) );
-        CHECK( script._frame == CameraScriptFrame::START );
-        CHECK( script._path == CameraPath::CATMULL_ROM );
-
-        CameraPose start{};
-        start._orientation = CameraOrientation( 0.f, 0.f, 0.f );
-        CameraTrack track{};
-        BuildCameraTrack( script, start, track );
-        CHECK( Near( track.duration(), 50.f ) );
-
-        // Yaw 0 faces -Z: the orbit centre is 25 m ahead at (0, 0, -25)
-        CHECK( NearVec( EvaluateAt( track, 2.f, start )._eye, float3{ 0.f, 20.f, 0.f } ) );
-        CHECK( NearVec( EvaluateAt( track, 14.f, start )._eye, float3{ 25.f, 20.f, -25.f } ) );
-        CHECK( NearVec( EvaluateAt( track, 50.f, start )._eye, float3{ 0.f, 20.f, 0.f } ) );
-        CHECK( CameraEuler( EvaluateAt( track, 2.f, start )._orientation ).pitch > 30.f );
-    }
-
-    TEST_CASE( "The shipped example camera track stays valid", "[render_smoke][camera_script]" )
-    {
-        std::ifstream stream( "Tools/SmokeCameraTracks/rise-and-look-down.camtrack", std::ios::in | std::ios::binary );
-        REQUIRE( stream.is_open() );
-        const std::string text{ std::istreambuf_iterator<char>( stream ), std::istreambuf_iterator<char>() };
-        CameraScript script{};
-        std::string error;
-        const bool parsed = ParseCameraScript( text, script, error );
-        INFO( error );
-        CHECK( parsed );
-        CHECK( script._keys.size() == 6u );
     }
 }

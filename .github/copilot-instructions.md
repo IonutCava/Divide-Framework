@@ -2,10 +2,10 @@
 
 Read and follow [`AGENTS.md`](../AGENTS.md) for shared project conventions, documentation, and validation guidance.
 
-For files covered by `.github/instructions/*.instructions.md`, follow the applicable task-scoped guidance and linked architecture guides.
+Follow applicable `.github/instructions/*.instructions.md` files. Use the [component map](../docs/architecture/index.md) to find source and [task guides](../AGENTS.md#task-guides) for procedures.
 
-## Cost-conscious engine workflow
+## Agent selection
 
-Use the `architect` agent once for a coding task only when the root cause is unclear or the work crosses systems, has significant lifetime, concurrency, data-flow, or API implications, or needs a design decision. This applies across engine areas such as rendering, audio, physics, input, gameplay, and asset processing.
+Use the [architect](agents/architect.agent.md) once when the cause is unclear, a design choice is needed or the change has significant cross-system, lifetime, concurrency, data-flow or API implications.
 
-For clear, localized changes, skip the separate planning pass and implement directly. When using the architect, ask for a concise, evidence-based spec with relevant paths, root cause, implementation steps, and focused validation. Hand that spec and only the necessary context to the `backend-worker` agent. Do not add parallel agents or duplicate review passes unless they address an independent question or a concrete blocker.
+Implement clear, local changes directly. When using the architect, give its spec and only the necessary context to the [implementer](agents/backend-worker.agent.md). Keep the required independent review. Add parallel agents or extra reviews only for an independent question or a concrete blocker.

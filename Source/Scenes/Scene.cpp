@@ -23,6 +23,7 @@
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
+#include "Rendering/Decals/Headers/DecalPool.h"
 
 #include "Utility/Headers/XMLParser.h"
 
@@ -112,6 +113,7 @@ namespace Divide
         _input = std::make_unique<SceneInput>( *this );
         _aiManager = std::make_unique<AI::AIManager>( *this, _context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
         _lightPool = std::make_unique<LightPool>( *this, _context );
+        _decalPool = std::make_unique<DecalPool>( *this, _context );
         _envProbePool = std::make_unique<SceneEnvironmentProbePool>( *this );
         _GUI = std::make_unique<SceneGUIElements>( *this, _context.gui() );
         _physicsPlayTools = std::make_unique<PhysicsPlayTools>( *this );
@@ -559,7 +561,6 @@ namespace Divide
 
         sceneGraph()->saveToXML( assetsFile, snapshotOut );
 
-        //save music
         {
             //ToDo: Save music data :)
             XML::FileSnapshot& file = snapshotOut._files.emplace_back();
@@ -836,8 +837,13 @@ namespace Divide
                             model.assetName( modelName.c_str() );
                             model.flag( true );
                             const Handle<Mesh> handle = CreateResource( model, _loadingTasks );
-
                             ResourcePtr<Mesh> meshPtr = Get(handle);
+                            if ( meshPtr == nullptr )
+                            {
+                                // A failed load releases the handle and has already reported why. The scene loads without this node.
+                                Console::errorfn( LOCALE_STR( "ERROR_SCENE_MODEL_NOT_LOADED" ), sceneNode.name, modelName );
+                                break;
+                            }
                             nodeStatic = meshPtr->animationCount() == 0u;
                             meshPtr->loadFromXML( nodeTree );
 
@@ -1091,7 +1097,6 @@ namespace Divide
     SceneGraphNode* Scene::addSky( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
     {
         ResourceDescriptor<Sky> skyDescriptor( ("DefaultSky_" + nodeName).c_str() );
-        //skyDescriptor.ID(2);
 
         //ToDo: Double check that this diameter is correct, otherwise fall back to default of "2"
         skyDescriptor.ID( to_U32( std::floor( _loadCameraFarPlane * 2 ) ) );
@@ -1350,23 +1355,23 @@ namespace Divide
         const auto povNavigation = [this]( const InputParams params )
         {
             if ( params._povMask & to_base( Input::JoystickPovDirection::UP ) )
-            {  // Going up
+            {
                 state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveFB.push( {255u, MoveDirection::POSITIVE} );
             }
             if ( params._povMask & to_base( Input::JoystickPovDirection::DOWN ) )
-            {  // Going down
+            {
                 state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveFB.push( { 255u, MoveDirection::NEGATIVE} );
             }
             if ( params._povMask & to_base( Input::JoystickPovDirection::RIGHT ) )
-            {  // Going right
+            {
                 state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveLR.push( { 255u, MoveDirection::POSITIVE} );
             }
             if ( params._povMask & to_base( Input::JoystickPovDirection::LEFT ) )
-            {  // Going left
+            {
                 state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveLR.push( { 255u, MoveDirection::NEGATIVE} );
             }
             if ( params._povMask == to_base( Input::JoystickPovDirection::CENTERED ) )
-            {  // stopped/centered out
+            {
                 state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveLR.push( { 255u, MoveDirection::NONE } );
                 state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveFB.push( { 255u, MoveDirection::NONE } );
             }
@@ -1639,7 +1644,6 @@ namespace Divide
 
     bool Scene::load()
     {
-        // Load the main scene from XML
         _sceneGraph->load();
 
         if ( !loadXML() )
@@ -1750,7 +1754,6 @@ namespace Divide
 
         _context.pfx().destroyPhysicsScene( *this );
 
-        /// Unload SceneGraph
         _xmlSceneGraphRootNode = {};
         _flashLight.fill( nullptr );
         _sceneGraph->unload();
@@ -1873,7 +1876,6 @@ namespace Divide
         }
         if ( !_context.sfx().playMusic( 0 ) )
         {
-            //DIVIDE_UNEXPECTED_CALL();
             NOP();
         }
 
@@ -1915,7 +1917,6 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
-        // Limit max player count
         if ( playerCount() == Config::MAX_LOCAL_PLAYER_COUNT )
         {
             return;
@@ -2504,19 +2505,16 @@ namespace Divide
                 if ( isDawn )
                 {
                     _dayNightData._sunLight->setDiffuseColour( Lerp( sunsetOrange, sunColour, std::abs(sunAltitude / twilightDegrees ) ) );
-                    //sunDirection *= -1.f;
                 }
                 // Dusk
                 else if ( isDusk )
                 {
                     _dayNightData._sunLight->setDiffuseColour( Lerp( sunsetOrange, moonColour, std::abs( sunAltitude / twilightDegrees ) ) );
-                    //sunDirection *= -1.f;
                 }
                 // Night
                 else if ( isNight )
                 {
                     _dayNightData._sunLight->setDiffuseColour( moonColour );
-                    //sunDirection *= -1.f;
                 }
                 // Day
                 else
@@ -2604,7 +2602,6 @@ namespace Divide
                                                               renderingResolution.height
                                                           } );
 
-        // see if we select another one
         _sceneSelectionCandidates.resize( 0 );
 
         SGNIntersectionParams intersectionParams = {};
@@ -2808,7 +2805,6 @@ namespace Divide
 
     bool Scene::findSelection( const PlayerIndex idx, const bool clearOld, const bool recursive)
     {
-        // Clear old selection
         if ( clearOld )
         {
             if ( !_parent.parent().resetSelection( idx, false ) )

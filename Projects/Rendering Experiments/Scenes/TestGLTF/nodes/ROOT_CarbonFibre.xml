@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/CarbonFibre/glTF-Binary/CarbonFibre.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-4.535136" y="0.49033" z="-8.324915" />
+        <orientation x="0" y="-66.083128" z="0" />
+        <scale x="1.06066" y="1.06066" z="1.06066" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

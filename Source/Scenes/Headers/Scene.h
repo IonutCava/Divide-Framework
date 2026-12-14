@@ -84,6 +84,7 @@ struct ResourceDescriptorBase;
 FWD_DECLARE_MANAGED_CLASS(Mesh);
 FWD_DECLARE_MANAGED_CLASS(Player);
 FWD_DECLARE_MANAGED_CLASS(LightPool);
+FWD_DECLARE_MANAGED_CLASS(DecalPool);
 FWD_DECLARE_MANAGED_CLASS(SceneGraph);
 FWD_DECLARE_MANAGED_CLASS(SceneInput);
 FWD_DECLARE_MANAGED_CLASS(SceneGUIElements);
@@ -202,9 +203,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] inline const Project& parent() const noexcept { return _parent; }
 
 #pragma region Logic Loop
-        /// Get all input commands from the user
         virtual void processInput(PlayerIndex idx, U64 gameDeltaTimeUS, U64 appDeltaTimeUS );
-        /// Update the scene based on the inputs
         virtual void processTasks( U64 gameDeltaTimeUS, U64 appDeltaTimeUS );
         virtual void processGUI(U64 gameDeltaTimeUS, U64 appDeltaTimeUS);
         /// The application has lost or gained focus
@@ -321,6 +320,7 @@ class Scene : public Resource, public PlatformContextComponent {
         PROPERTY_R(AI::AIManager_uptr, aiManager);
         PROPERTY_R(SceneGUIElements_uptr, GUI);
         PROPERTY_R(LightPool_uptr, lightPool);
+        PROPERTY_R(DecalPool_uptr, decalPool);
         PROPERTY_R(SceneInput_uptr, input);
         PROPERTY_R(SceneEnvironmentProbePool_uptr, envProbePool);
         /// Play-mode grab, drag, poke and spawn tool (editor builds)
@@ -357,9 +357,7 @@ class Scene : public Resource, public PlatformContextComponent {
         virtual void onNodeDestroyInternal(SceneGraphNode& node);
         void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, U64 xmlLoadPath);
 
-        /// Draw debug entities
         virtual void debugDraw(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
-        /// Draw custom ui elements
         virtual void drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         /// Return true if input was consumed
         [[nodiscard]] virtual bool mouseMoved(const Input::MouseMoveEvent& arg);

@@ -41,7 +41,7 @@ The decisions behind this guide are in
 - A step button pressed while Stopped begins the simulation and leaves the
   editor Paused.
 - Stop calls `Scene::requestSimulationReset()` and clears the step queue.
-- The [Scene View toolbar](editor.md#scene-view-toolbar) offers Play, Pause,
+- The [Scene View toolbar](../../Source/Editor/Widgets/DockedWindows/SceneViewWindow.cpp) offers Play, Pause,
   fixed-tick stepping and Reset. Reset asks for confirmation and is disabled
   while stopped. Editing tools are locked while playing.
 - The editor starts Stopped. A smoke run that starts the simulation unpaused
