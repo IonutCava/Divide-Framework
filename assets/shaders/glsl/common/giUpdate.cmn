@@ -85,7 +85,15 @@ void giHistory(int previous, int level, ivec3 cell, int src, vec2 depth[3],
         // The opposite trace must also reach this probe. Depth is in two-cell units.
         vec4 back = unpackUnorm4x8(giProbes[tap + 1 + axis/2].w);
         if (back[(axis%2)*2 + 1-signBit] < .5) continue;
-        float weight = .095;
+        // Don't smooth sideways across an opening just because its neighbours
+        // can see one another. Compare the four transverse ray lengths.
+        vec4 xy = unpackUnorm4x8(giProbes[tap+1].w);
+        vec2 dz = unpackUnorm4x8(giProbes[tap+2].w).xy;
+        vec2 gap = vec2(0.);
+        if (axis != 0) gap = max(gap,abs(xy.xy-depth[0]));
+        if (axis != 1) gap = max(gap,abs(xy.zw-depth[1]));
+        if (axis != 2) gap = max(gap,abs(dz-depth[2]));
+        float weight = .16 * (1. - smoothstep(.15,.6,max(gap.x,gap.y)));
         for (int a=0; a<3; ++a)
         {
             uvec4 data = giProbes[tap+a];
@@ -202,7 +210,7 @@ void main()
     // New cells converge without inheriting unrelated history after a cut.
     mat3 oldPositive, oldNegative;
     if (valid) giHistory(previous,level,cell,src,depth,useDepth,oldPositive,oldNegative);
-    uint age = valid ? min(18u,1u + ((giProbes[src+2].w >> 16u) & 255u)) : 1u;
+    uint age = valid ? min(14u,1u + ((giProbes[src+2].w >> 16u) & 255u)) : 1u;
     uint meta[3] = uint[3](key, packUnorm4x8(vec4(depth[0],depth[1])),
                           packUnorm4x8(vec4(depth[2],0,signal)) | (age << 16u));
     for (int axis=0; axis<3; ++axis)
