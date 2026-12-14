@@ -66,23 +66,33 @@ namespace Divide {
             _context.editor().infiniteGridScale(10.1f - gridLineWidth);
         }
 
-        static UndoEntry<I32> undo = {};
         const I32 crtThemeIdx = Attorney::EditorOptionsWindow::getTheme(_context.editor());
-        I32 selection = crtThemeIdx;
-        if (ImGui::Combo("Editor Theme", &selection, EditorTheme::NAMES.data(), EditorTheme::COUNT))
+        const auto changeTheme = [this, crtThemeIdx](const I32 newTheme)
         {
-            Attorney::EditorOptionsWindow::setTheme(_context.editor(), selection);
+            if (newTheme == crtThemeIdx)
+            {
+                return;
+            }
 
+            Attorney::EditorOptionsWindow::setTheme(_context.editor(), newTheme);
+
+            UndoEntry<I32> undo = {};
             undo._type = PushConstantType::INT;
             undo._name = "Theme Selection";
             undo._oldVal = crtThemeIdx;
-            undo._newVal = selection;
+            undo._newVal = newTheme;
             undo._dataSetter = [this](const I32& data)
             {
                 Attorney::EditorOptionsWindow::setTheme(_context.editor(), data);
             };
             _context.editor().registerUndoEntry(undo);
             ++_changeCount;
+        };
+
+        I32 selection = crtThemeIdx;
+        if (ImGui::Combo("Editor Theme", &selection, EditorTheme::NAMES.data(), EditorTheme::COUNT))
+        {
+            changeTheme(selection);
         }
 
         ImGui::Separator();
@@ -136,8 +146,7 @@ namespace Divide {
         ImGui::SameLine();
         if (ImGui::Button("Defaults", ImVec2(120, 0)))
         {
-            _changeCount = 0u;
-            Attorney::EditorOptionsWindow::setTheme(_context.editor(), EditorTheme::SYSTEM);
+            changeTheme(EditorTheme::SYSTEM);
         }
         ImGui::End();
 
