@@ -63,7 +63,6 @@ namespace Divide
 
         TextureDescriptor texDescriptor{};
         texDescriptor._textureOptions._isNormalMap = true;
-        texDescriptor._textureOptions._useDDSCache = true;
         texDescriptor._textureOptions._outputSRGB = false;
         texDescriptor._textureOptions._alphaChannelTransparency = false;
 
@@ -117,7 +116,6 @@ namespace Divide
 
     PostFX::~PostFX()
     {
-        // Destroy our post processing system
         Console::printfn( LOCALE_STR( "STOP_POST_FX" ) );
         DestroyResource(_screenBorder);
         DestroyResource(_noise);
@@ -201,7 +199,8 @@ namespace Divide
         }
         {
             DescriptorSetBinding& binding = AddBinding( cmd->_set, 5u, ShaderStageVisibility::FRAGMENT );
-            Set( binding._data, _preRenderBatch.ssrTexture( getFilterState( FilterType::FILTER_SS_REFLECTIONS ) ), defaultSampler );
+            const RTAttachment* ssrDataAtt = rtPool.getRenderTarget( RenderTargetNames::SSR_RESULT )->getAttachment( RTAttachmentType::COLOUR );
+            Set( binding._data, _preRenderBatch.ssrTexture( getFilterState( FilterType::FILTER_SS_REFLECTIONS ) ), ssrDataAtt->_descriptor._sampler );
         }
         {
             DescriptorSetBinding& binding = AddBinding( cmd->_set, 4u, ShaderStageVisibility::FRAGMENT );
@@ -343,7 +342,6 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        // Update states
         if ( getFilterState( FilterType::FILTER_NOISE ) )
         {
             _noiseTimer += Time::MicrosecondsToMilliseconds<D64>( deltaTimeUSGame );
@@ -417,8 +415,6 @@ namespace Divide
         _fadeOutComplete = MOV( onComplete );
     }
 
-    // clear any fading effect currently active over the specified time interval
-    // set durationMS to instantly clear the fade effect
     void PostFX::setFadeIn( const D64 durationMS, DELEGATE<void> onComplete )
     {
         _targetFadeTimeMS = durationMS;

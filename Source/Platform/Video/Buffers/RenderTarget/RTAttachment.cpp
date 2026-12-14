@@ -28,6 +28,17 @@ Handle<Texture> RTAttachment::texture() const
     return _resolvedTexture;
 }
 
+void RTAttachment::reset(const RTAttachmentDescriptor& descriptor) noexcept
+{
+    DestroyResource(_resolvedTexture);
+    DestroyResource(_renderTexture);
+    _descriptor = descriptor;
+    _renderUsage = {};
+    _resolveUsage = {};
+    _binding = 0u;
+    _changed = false;
+}
+
 void RTAttachment::setTexture( const Handle<Texture> renderTexture, const Handle<Texture> resolveTexture ) noexcept
 {
     DIVIDE_ASSERT( renderTexture != INVALID_HANDLE<Texture>);
@@ -35,17 +46,6 @@ void RTAttachment::setTexture( const Handle<Texture> renderTexture, const Handle
     _renderTexture = renderTexture;
     _resolvedTexture = resolveTexture;
     changed(true);
-}
-
-void RTAttachment::reset( const RTAttachmentDescriptor& descriptor ) noexcept
-{
-    DestroyResource( _resolvedTexture );
-    DestroyResource( _renderTexture );
-    _descriptor = descriptor;
-    _renderUsage = {};
-    _resolveUsage = {};
-    _binding = 0u;
-    _changed = false;
 }
 
 RenderTarget& RTAttachment::parent() noexcept

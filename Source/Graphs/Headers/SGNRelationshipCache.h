@@ -60,7 +60,6 @@ public:
     void invalidate() noexcept;
     bool rebuild();
 
-    // this will issue a rebuild if the cache is invalid
     [[nodiscard]] RelationshipType classifyNode(I64 GUID) const noexcept;
     [[nodiscard]] bool validateRelationship(I64 guid, RelationshipType type) const noexcept;
 

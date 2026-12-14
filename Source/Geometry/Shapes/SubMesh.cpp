@@ -22,7 +22,6 @@ SubMesh::SubMesh( const ResourceDescriptor<SubMesh>& descriptor )
 {
 }
 
-/// After we loaded our mesh, we need to add submeshes as children nodes
 void SubMesh::postLoad(SceneGraphNode* sgn)
 {
     if ( _boneCount > 0u )
@@ -94,7 +93,6 @@ void SyncAnimationForAllChildren(SceneGraphNode* parentNode, const D64 parentTim
     }
 }
 
-/// update possible animations
 void SubMesh::onAnimationChange(SceneGraphNode* sgn, const U32 newIndex, const bool applyToAllSiblings, const bool playInReverse)
 {
     computeBBForAnimation(sgn, newIndex);
@@ -147,7 +145,6 @@ void SubMesh::buildBoundingBoxesForAnim([[maybe_unused]] const Task& parentTask,
 
     for (const BoneMatrices& matrices : currentAnimation)
     {
-        // loop through all vertex weights of all bones
         for (U32 j = 0u; j < partitionCount; ++j)
         {
             const U32 idx = parentVB->getIndex(j + partitionOffset);
@@ -173,7 +170,6 @@ void SubMesh::updateBB(const U32 animIndex)
 
 void SubMesh::computeBBForAnimation(SceneGraphNode* const sgn, const U32 animIndex)
 {
-    // Attempt to get the map of BBs for the current animation
     LockGuard<SharedMutex> w_lock(_bbStateLock);
     const BoundingBoxState state = _boundingBoxesState[animIndex];
 

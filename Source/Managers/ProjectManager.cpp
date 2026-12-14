@@ -28,6 +28,7 @@
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
+#include "Rendering/Decals/Headers/DecalPool.h"
 
 #include "Scenes/Headers/ScenePool.h"
 #include "Scenes/Headers/SceneInput.h"
@@ -557,7 +558,6 @@ namespace Divide
         {
             LightPool::DestroyStaticData();
             Console::printfn( LOCALE_STR( "STOP_SCENE_MANAGER" ) );
-            // Console::printfn(Locale::Get("SCENE_MANAGER_DELETE"));
             _recast.reset();
             _init = false;
         }
@@ -846,7 +846,6 @@ namespace Divide
                 {
                     if ( node->parent() != nullptr )
                     {
-                        // Already selected. Skip.
                         if ( node->parent()->hasFlag( SceneGraphNode::Flags::SELECTED ) )
                         {
                             return false;
@@ -895,7 +894,7 @@ namespace Divide
             }
             else
             {
-                // This is gonna hurt.The raycast failed, but the node might still be visible
+                // This is gonna hurt. The raycast failed, but the node might still be visible
                 const OBB& obb = node._node->get<BoundsComponent>()->getOBB();
                 for ( U8 p = 0; p < 8; ++p )
                 {
@@ -985,7 +984,6 @@ namespace Divide
 
         Scene* activeScene = activeProject()->getActiveScene();
         DIVIDE_ASSERT( activeScene->getState() == ResourceState::RES_LOADED );
-        // Update internal timers
         _elapsedGameTime += deltaGameTimeUS;
         _elapsedGameTimeMS = Time::MicrosecondsToMilliseconds<U32>( _elapsedGameTime );
         _elapsedAppTime += deltaAppTimeUS;
@@ -1006,8 +1004,6 @@ namespace Divide
 
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, (sunAltitude / sunAltitudeMax), sunAzimuth);
         sceneData->appData( _elapsedGameTimeMS, _elapsedAppTimeMS, gfx.materialDebugFlag() );
-
-        //_sceneData->skyColour(horizonColour, zenithColour);
 
         FogDetails fog = activeScene->state()->renderState().fogDetails();
         fog._colourSunScatter.rgb = sunColour;
@@ -1101,7 +1097,6 @@ namespace Divide
 
     void ProjectManager::drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
-        //Set a 2D camera for rendering
         GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut)->_cameraSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D )->snapshot();
         GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = targetViewport;
 
@@ -1337,15 +1332,21 @@ namespace Divide
         }
     }
 
-    LightDataBinding ProjectManager::prepareLightData( const RenderStage stage, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut )
+    LightDataBinding ProjectManager::prepareLightData( const RenderStagePass stagePass, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
+        const RenderStage stage = stagePass._stage;
         if ( stage != RenderStage::SHADOW )
         {
-            LightPool* pool = activeProject()->getActiveScene()->lightPool().get();
+            Scene* scene = activeProject()->getActiveScene();
+            LightPool* pool = scene->lightPool().get();
             pool->sortLightData( stage, cameraSnapshot );
-            return pool->uploadLightData( stage, cameraSnapshot, memCmdInOut );
+            LightDataBinding binding = pool->uploadLightData( stage, cameraSnapshot, memCmdInOut );
+            const Decals::ViewBinding decals = scene->decalPool()->prepareView( stage, stagePass._variant, cameraSnapshot, memCmdInOut );
+            binding._decals = decals._visibleList;
+            binding._decalCount = decals._visibleCount;
+            return binding;
         }
         return {};
     }

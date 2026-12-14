@@ -170,7 +170,6 @@ struct WindowDescriptor;
 
 enum class ErrorCode : I8;
 
-// Platform specific window
 class DisplayWindow final : public GUIDWrapper,
                             public PlatformContextComponent,
                             public SDLEventListener {
@@ -243,7 +242,7 @@ public:
     [[nodiscard]] bool setDimensions(U16 width, U16 height);
     [[nodiscard]] bool setDimensions(vec2<U16> dimensions);
 
-    /// Centering is also easier via SDL
+    /// Centering is easier via SDL
     void centerWindowPosition();
 
     void bringToFront() const noexcept;
