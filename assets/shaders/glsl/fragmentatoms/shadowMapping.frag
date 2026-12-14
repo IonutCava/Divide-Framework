@@ -65,7 +65,7 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, 6) uniform samplerCubeArray  cubeDepthMaps;
 #if !defined(DISABLE_SHADOW_MAPPING_CSM)
 // Mip-filtered moments over the pixel's footprint, widened to at least widthUV along each of its principal axes
 // (eigenvectors of [a b; b c]) so anisotropic filtering never narrows the requested width on the minor axis.
-vec2 sampleMomentsOverWidth(in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float widthUV)
+vec2 sampleMomentsOverWidth(in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float widthUV, out bool widened)
 {
     const float a = uvDx.x * uvDx.x + uvDy.x * uvDy.x;
     const float b = uvDx.x * uvDx.y + uvDy.x * uvDy.y;
@@ -74,7 +74,8 @@ vec2 sampleMomentsOverWidth(in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float
     const float axisSpread = sqrt(Squared(0.5f * (a - c)) + b * b);
     const float minorSq = halfTrace - axisSpread;
     const float widthSq = Squared(widthUV);
-    if (widthSq <= minorSq)
+    widened = widthSq > minorSq;
+    if (!widened)
     {
         return textureGrad(layeredDepthMaps, coords, uvDx, uvDy).rg;
     }
@@ -93,9 +94,27 @@ float directionalPenumbraMetres(in vec4 softness, in vec3 coords, in vec2 uvDx, 
                                 in float depthPerMetre, in float uvPerMetre, in float maxPenumbraMetres, in float minVariance)
 {
     const float searchMetres = SOFT_SHADOW_PENUMBRA_METRES(softness.x, softness.y, maxPenumbraMetres);
-    const vec2 moments = sampleMomentsOverWidth(coords, uvDx, uvDy, searchMetres * uvPerMetre);
+    bool widened;
+    const vec2 moments = sampleMomentsOverWidth(coords, uvDx, uvDy, searchMetres * uvPerMetre, widened);
     const float variance = max(moments.y - Squared(moments.x), minVariance);
-    const float blockerMetres = min(SOFT_SHADOW_BLOCKER_DISTANCE(moments.x, variance, receiverDepth, minVariance) / depthPerMetre, softness.y);
+    const float blockerDepth = SOFT_SHADOW_BLOCKER_DISTANCE(moments.x, variance, receiverDepth, minVariance);
+    float blockerMetres = min(blockerDepth / depthPerMetre, softness.y);
+    // Depths behind the receiver can drive the search mean up to the receiver and inflate V / d.
+    // Where variance dominates, check for a nearer blocker in the pixel's own footprint.
+    const float gap = receiverDepth - moments.x;
+    if (widened && blockerDepth > 0.f && variance > Squared(gap))
+    {
+        const vec2 localMoments = textureGrad(layeredDepthMaps, coords, uvDx, uvDy).rg;
+        const float localVariance = max(localMoments.y - Squared(localMoments.x), minVariance);
+        const float localDepth = SOFT_SHADOW_BLOCKER_DISTANCE(localMoments.x, localVariance, receiverDepth, minVariance);
+        if (localDepth > 0.f)
+        {
+            const float limitMetres = SOFT_SHADOW_LOCAL_LIMIT(blockerMetres, localDepth / depthPerMetre, gap / depthPerMetre);
+            const float localVisibility = localVariance / (localVariance + Squared(receiverDepth - localMoments.x));
+            const float weight = SOFT_SHADOW_LOCAL_WEIGHT(localVisibility);
+            blockerMetres = mix(blockerMetres, limitMetres, CSM_BLEND_SMOOTH_WEIGHT(weight));
+        }
+    }
     return SOFT_SHADOW_PENUMBRA_METRES(softness.x, blockerMetres, maxPenumbraMetres);
 }
 
@@ -130,7 +149,8 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
             const float uvPerMetre = CSM_UV_PER_METRE(lightVP);
             penumbraMetres = directionalPenumbraMetres(softness, coords, uvDx, uvDy, currentDepth, sqrt(dot(depthGradient, depthGradient)),
                                                        uvPerMetre, maxPenumbraMetres, minVariance);
-            moments = sampleMomentsOverWidth(coords, uvDx, uvDy, penumbraMetres * uvPerMetre);
+            bool widened;
+            moments = sampleMomentsOverWidth(coords, uvDx, uvDy, penumbraMetres * uvPerMetre, widened);
         }
         else
         {

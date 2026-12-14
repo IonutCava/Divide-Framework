@@ -104,19 +104,54 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
 
 layout(location = 0) out vec4 _outColour;
 
+#if defined(CSM_MOMENT_BLUR)
+#include "csmShadow.cmn"
+
+vec3 weightedMoments(in int tap, in vec2 centre, in float spacingSq, in float gaussian)
+{
+    const vec2 moments = texture(texScreen, COORDS(tap)).rg;
+    // A resolved silhouette can have high variance even on a flat caster.
+    const float stepSq = CSM_BLUR_STEP_SQ(centre.y, moments.y - moments.x * moments.x, spacingSq);
+    const float delta = CSM_BLUR_DEPTH_DELTA(moments.x, centre.x);
+    const float offset = float(tap - 3);
+    const float width = CSM_BLUR_DEPTH_WIDTH(float(textureSize(texScreen, 0).x));
+    const float weight = gaussian * CSM_BLUR_WEIGHT(delta * delta, stepSq, offset * offset, width * width * spacingSq);
+    return vec3(moments, 1.f) * weight;
+}
+#endif
+
 void main(void)
 {
-    if (_blurred == 1) {
-        _outColour  = texture(texScreen, COORDS(0)) * 0.015625f; //(1.0  / 64.0);
-        _outColour += texture(texScreen, COORDS(1)) * 0.09375f;  //(6.0  / 64.0);
-        _outColour += texture(texScreen, COORDS(2)) * 0.234375f; //(15.0 / 64.0);
-        _outColour += texture(texScreen, COORDS(3)) * 0.3125f;   //(20.0 / 64.0);
-        _outColour += texture(texScreen, COORDS(4)) * 0.234375f; //(15.0 / 64.0);
-        _outColour += texture(texScreen, COORDS(5)) * 0.09375f;  //(6.0  / 64.0);
-        _outColour += texture(texScreen, COORDS(6)) * 0.015625f; //(1.0  / 64.0);
-    } else {
+    if (_blurred != 1)
+    {
         _outColour = texture(texScreen, COORDS(0));
+        return;
     }
+
+#if defined(CSM_MOMENT_BLUR)
+    const vec2 centre = texture(texScreen, COORDS(3)).rg;
+    // Later cascades sample fractions of a texel, including when refreshed individually.
+    const vec2 spacing = (COORDS(4).xy - COORDS(3).xy) * vec2(textureSize(texScreen, 0).xy);
+    const float spacingSq = dot(spacing, spacing);
+    const vec2 depthVariance = vec2(centre.x, centre.y - centre.x * centre.x);
+    // Keep the centre unconditionally so an isolated caster retains both moments.
+    vec3 sum = vec3(centre, 1.f) * 20.f;
+    sum += weightedMoments(2, depthVariance, spacingSq, 15.f);
+    sum += weightedMoments(4, depthVariance, spacingSq, 15.f);
+    sum += weightedMoments(1, depthVariance, spacingSq, 6.f);
+    sum += weightedMoments(5, depthVariance, spacingSq, 6.f);
+    sum += weightedMoments(0, depthVariance, spacingSq, 1.f);
+    sum += weightedMoments(6, depthVariance, spacingSq, 1.f);
+    _outColour = vec4(sum.xy / sum.z, 0.f, 1.f);
+#else
+    _outColour  = texture(texScreen, COORDS(0)) * 0.015625f;
+    _outColour += texture(texScreen, COORDS(1)) * 0.09375f;
+    _outColour += texture(texScreen, COORDS(2)) * 0.234375f;
+    _outColour += texture(texScreen, COORDS(3)) * 0.3125f;
+    _outColour += texture(texScreen, COORDS(4)) * 0.234375f;
+    _outColour += texture(texScreen, COORDS(5)) * 0.09375f;
+    _outColour += texture(texScreen, COORDS(6)) * 0.015625f;
+#endif
 }
 
 --Fragment.Generic
