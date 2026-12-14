@@ -208,8 +208,6 @@ bool WarScene::load() {
     const bool loadState = Scene::load();
     setDayNightCycleTimeFactor(24);
 
-    string currentName;
-
     _sceneReady = true;
     if (loadState) {
         ResourceDescriptor<AudioDescriptor> selectionSound("agentSelection");
@@ -415,7 +413,6 @@ void WarScene::postLoadMainThread() {
         cam->speedFactor().move = 0.02f;
         cam->speedFactor().turn = 0.01f;
     }
-
 
     addGuiTimer( TimerClass::APP_TIME,
                  Time::SecondsToMicroseconds( 0.25),

@@ -183,12 +183,6 @@ namespace Divide::Networking
         return _socket.is_open() && !_closeRequested;
     }
 
-    // Prime the connection to wait for incoming messages
-    void Connection::startListening()
-    {
-
-    }
-
     void Connection::send(const NetworkPacket& p)
     {
         boost::asio::post

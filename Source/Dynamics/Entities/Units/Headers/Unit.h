@@ -74,8 +74,10 @@ class Unit : public GUIDWrapper {
 
     explicit Unit(UnitType type);
 
-    /// moveTo makes the unit follow a path from it's current position to the
-    /// targets position
+    /// moveTo moves the unit in a straight line towards the target by at most its movement speed
+    /// times the elapsed time, never past it, and returns true once the unit is within its movement
+    /// tolerance of the target. The target is a world position, but the step is applied to the node's
+    /// local translation, so the node must not sit under a rotated or scaled parent
     [[nodiscard]] virtual bool moveTo(const float3& targetPosition, const U64 deltaTimeUS );
     [[nodiscard]] virtual bool moveToX(F32 targetPosition, const U64 deltaTimeUS );
     [[nodiscard]] virtual bool moveToY(F32 targetPosition, const U64 deltaTimeUS );
@@ -101,7 +103,7 @@ class Unit : public GUIDWrapper {
     /// Set the unit's acceleration in metres per second squared
     virtual void setAcceleration(const F32 acceleration) {
         _acceleration = acceleration;
-        CLAMP<F32>(_moveSpeed, 0.0f, 100.0f);
+        CLAMP<F32>(_acceleration, 0.0f, 100.0f);
     }
     [[nodiscard]] virtual F32 getMovementSpeed() const { return _moveSpeed; }
     [[nodiscard]] virtual F32 getAcceleration() const { return _acceleration; }

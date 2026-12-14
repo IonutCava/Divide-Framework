@@ -306,8 +306,6 @@ void AddTriangle(NavModelData* modelData,
     modelData->_triangleCount++;
 }
 
-const float3 g_borderOffset(BORDER_PADDING);
-
 namespace {
 template <typename VertexT, typename PositionFn>
 bool AddTransformedGeometryImpl(NavModelData& outData,

@@ -80,8 +80,6 @@ namespace Networking
 
             bool isConnected() const;
 
-            void startListening();
-
             // ASYNC - Send a message, connections are one-to-one so no need to specifiy the target, for a client, the target is the server and vice versa
             void send(const NetworkPacket& p);
 

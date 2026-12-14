@@ -47,7 +47,6 @@ constexpr auto MAX_PATHVERT = 512;  ///< most verts in a path
 
 namespace Divide {
 namespace AI {
-constexpr F32 BORDER_PADDING = -3;
 namespace Navigation {
 /// These are just sample areas to use consistent values across the samples.
 /// The use should specify these base on his needs.

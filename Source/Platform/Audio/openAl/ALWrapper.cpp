@@ -16,13 +16,24 @@ ErrorCode OpenAL_API::initAudioAPI() noexcept {
     ALCdevice* device = alcOpenDevice(nullptr);  // select the "preferred device"
     if (device) {
         ALCcontext* alContext = alcCreateContext(device, nullptr);
-        alcMakeContextCurrent(alContext);
+        if (alContext != nullptr && alcMakeContextCurrent(alContext) == ALC_FALSE)
+        {
+            alcDestroyContext(alContext);
+        }
     }
     alGetError();  // clear error code
+    if (alcGetCurrentContext() == nullptr)
+    {
+        if (device)
+        {
+            alcCloseDevice(device);
+        }
+        return ErrorCode::OAL_INIT_ERROR;
+    }
     alGenBuffers(MAX_SOUND_BUFFERS, buffers);
     const ALenum error = alGetError();
-    if (error != AL_NO_ERROR) {
-        return ErrorCode::OAL_INIT_ERROR;
+    if (error == AL_NO_ERROR) {
+        return ErrorCode::NO_ERR;
     }
     // Clear Error Code (so we can catch any new errors)
     alGetError();

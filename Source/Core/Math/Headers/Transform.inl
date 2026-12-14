@@ -138,15 +138,15 @@ inline void Transform::setScaleZ(const F32 amount) noexcept
 
 inline void Transform::scaleX(const F32 amount) noexcept
 {
-    scale(float3(amount,  _scale.y, _scale.z));
+    scale(float3(amount, 1.f, 1.f));
 }
 inline void Transform::scaleY(const F32 amount) noexcept
 {
-    scale(float3(_scale.x, amount, _scale.z));
+    scale(float3(1.f, amount, 1.f));
 }
 inline void Transform::scaleZ(const F32 amount) noexcept
 {
-    scale(float3(_scale.x, _scale.y, amount));
+    scale(float3(1.f, 1.f, amount));
 }
 inline void Transform::rotateX(const Angle::DEGREES_F angle) noexcept
 {

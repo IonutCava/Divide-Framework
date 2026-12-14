@@ -188,8 +188,6 @@ namespace Divide::Networking
             // be tracking it somehow
             onClientDisconnect(client);
 
-            client.reset();
-
             _deqConnections.erase(std::remove(_deqConnections.begin(), _deqConnections.end(), client), _deqConnections.end());
         }
     }

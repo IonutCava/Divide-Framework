@@ -673,6 +673,44 @@ TEST_CASE("Mat Vec Multiply Tests", "[math_matrix_test]")
     CHECK_EQUAL(input2, result4);
 }
 
+TEST_CASE( "Mat4 transforms 2D and 3D points as points with w = 1", "[math_matrix_test]" )
+{
+    // The rotation and translation rows hold twelve different values, so a result built from the wrong entry cannot pass
+    const mat4<F32> affineF({  1.f,  2.f,  3.f, 0.f,
+                               4.f,  5.f,  6.f, 0.f,
+                               7.f,  8.f,  9.f, 0.f,
+                              10.f, 11.f, 12.f, 1.f });
+    const mat4<I32> affineI({  1,  2,  3, 0,
+                               4,  5,  6, 0,
+                               7,  8,  9, 0,
+                              10, 11, 12, 1 });
+
+    CHECK_EQUAL( affineF * vec2<F32>( 2.f, 3.f ), vec2<F32>( 24.f, 30.f ) );
+    CHECK_EQUAL( affineI * vec2<I32>( 2, 3 ), vec2<I32>( 24, 30 ) );
+
+    CHECK_EQUAL( affineF.transform( vec3<F32>( 2.f, 3.f, 4.f ) ), vec3<F32>( 52.f, 62.f, 72.f ) );
+    CHECK_EQUAL( affineI.transform( vec3<I32>( 2, 3, 4 ) ), vec3<I32>( 52, 62, 72 ) );
+}
+
+TEST_CASE( "Transform single-axis scaling leaves the other axes alone", "[math_matrix_test]" )
+{
+    Transform transform;
+    transform.setScale( float3( 2.f, 3.f, 4.f ) );
+    float3 scale;
+
+    transform.scaleX( 5.f );
+    transform.getScale( scale );
+    CHECK_EQUAL( scale, float3( 10.f, 3.f, 4.f ) );
+
+    transform.scaleY( 0.5f );
+    transform.getScale( scale );
+    CHECK_EQUAL( scale, float3( 10.f, 1.5f, 4.f ) );
+
+    transform.scaleZ( 2.f );
+    transform.getScale( scale );
+    CHECK_EQUAL( scale, float3( 10.f, 1.5f, 8.f ) );
+}
+
 TEST_CASE( "Euler rotations follow the right-hand rule about Y, X and Z", "[math_matrix_test]" )
 {
     // setRotation takes (pitch, yaw, roll); a positive quarter turn keeps its axis and carries the

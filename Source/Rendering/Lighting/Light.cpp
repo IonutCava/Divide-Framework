@@ -49,9 +49,7 @@ namespace Divide
         _shadowProperties._lightDetails.z = 0.005f;
         _shadowProperties._lightDetails.w = 1.0f;
 
-        if ( !_parentPool.addLight( *this ) )
-        {
-        }
+        DIVIDE_EXPECTED_CALL( _parentPool.addLight( *this ) );
 
         for ( U8 i = 0u; i < 6u; ++i )
         {

@@ -150,7 +150,7 @@ class AIEntity final : public GUIDWrapper {
     /**
      * Update current position of this character to the current position of its agent.
     **/
-    void updatePosition(U64 deltaTimeUS);
+    void updatePosition();
     /**
      * Set destination member variable directly without updating the agent state.
      * Usually you should call updateDestination() externally, unless you are controlling
@@ -199,9 +199,6 @@ class AIEntity final : public GUIDWrapper {
     float3 _destination;
     float3 _currentPosition;
     float3 _currentVelocity;
-    F32 _distanceToTarget;
-    F32 _previousDistanceToTarget;
-    U64 _moveWaitTimer;
     bool _stopped;
 };
 
