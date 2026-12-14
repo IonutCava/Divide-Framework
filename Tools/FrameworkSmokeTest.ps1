@@ -62,7 +62,9 @@ param(
     [ValidateSet('Debug', 'Release')]
     [string] $Configuration = 'Debug',
     [ValidateRange(0, 2147483647)]
-    [int] $MaxAttempts = 25
+    [int] $MaxAttempts = 25,
+    [ValidatePattern('\A[0-9a-fA-F]{32}\z')]
+    [string] $RecoveryGPU
 )
 
 Set-StrictMode -Version Latest
@@ -199,6 +201,7 @@ if ($script:Root.Contains('"') -or $script:Root.Contains('%') -or $script:Repo.C
 [IO.Directory]::CreateDirectory($script:Root) | Out-Null
 $script:StatePath = Join-Path $script:Root 'state.json'
 $script:Timeline = Join-Path $script:Root 'timeline.log'
+$script:gpuSlot = $null
 $script:ReportedDiagnosticsAttempt = ''
 $script:ReportedGPU = $false
 $script:ReportedSPIRVSupport = $false
@@ -837,11 +840,113 @@ exit $LASTEXITCODE
         }
     }
 
-    function Assert-NoConflictingRenderer([string] $Executable)
+    function Enter-SmokeGpuQueue([switch] $Recovery)
+    {
+        if ($null -ne $script:gpuSlot) { return }
+
+        # One queue per Windows account, shared across worktrees and both graphics APIs.
+        $directory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Divide\SmokeQueue'
+        [IO.Directory]::CreateDirectory($directory) | Out-Null
+        $ticketPath = Join-Path $directory ('{0:D19}-{1}.wait' -f [DateTime]::UtcNow.Ticks, $PID)
+        $ticket = [IO.FileStream]::new($ticketPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write,
+                                       [IO.FileShare]::Read, 1, [IO.FileOptions]::DeleteOnClose)
+        try
+        {
+            $lastPosition = 0
+            while ($true)
+            {
+                # Closing the ticket (including process termination) removes it from the queue.
+                $line = [IO.Directory]::GetFiles($directory, '*.wait')
+                [Array]::Sort($line, [StringComparer]::Ordinal)
+                $position = [Array]::IndexOf($line, $ticketPath) + 1
+                if ($position -eq 0) { throw 'The GPU queue ticket disappeared.' }
+                if ($position -ne $lastPosition)
+                {
+                    Write-Timeline "Waiting for the smoke GPU slot (position $position, PID $PID)."
+                    $lastPosition = $position
+                }
+                if ($position -gt 1)
+                {
+                    # DeleteOnClose can leave a ticket after a power loss. An exclusive open
+                    # cannot succeed while the original waiter still owns its handle.
+                    try
+                    {
+                        [IO.FileStream]::new($line[0], [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite,
+                                             [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose).Dispose()
+                    }
+                    catch [IO.IOException]
+                    {
+                        if (($_.Exception.HResult -band 0xffff) -notin @(2, 32)) { throw }
+                    }
+                }
+                else
+                {
+                    # The exclusive handle also covers equal timestamps and wall-clock changes.
+                    try
+                    {
+                        $script:gpuSlot = [IO.File]::Open((Join-Path $directory 'gpu.lock'), [IO.FileMode]::OpenOrCreate,
+                                                          [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+                    }
+                    catch [IO.IOException]
+                    {
+                        if (($_.Exception.HResult -band 0xffff) -ne 32) { throw }
+                    }
+                    if ($null -ne $script:gpuSlot)
+                    {
+                        # A failed probe must not let the next checkout resume rendering.
+                        $pending = Join-Path $directory 'recovery.pending'
+                        if ([IO.File]::Exists($pending))
+                        {
+                            $owner = [IO.File]::ReadAllText($pending)
+                            if (-not $Recovery -or $owner -ne $script:Root)
+                            {
+                                throw "GPU recovery is incomplete. Resume the supervisor at '$owner' before rendering."
+                            }
+                        }
+                        # Older supervisors and manually launched editors cannot take a ticket.
+                        $gpuProcesses = @('Divide-Framework', 'VulkanRecoveryProbe')
+                        if (Get-Process -Name $gpuProcesses -ErrorAction SilentlyContinue)
+                        {
+                            Write-Timeline 'Waiting for an existing Divide renderer to exit. It will not be stopped.'
+                            while (Get-Process -Name $gpuProcesses -ErrorAction SilentlyContinue)
+                            {
+                                Start-Sleep -Milliseconds 750
+                            }
+                        }
+                        Write-Timeline "Acquired the smoke GPU slot (PID $PID)."
+                        return
+                    }
+                }
+                Start-Sleep -Milliseconds 500
+            }
+        }
+        finally { $ticket.Dispose() }
+    }
+
+    function Set-SmokeGpuOwner
+    {
+        # Publish before launch. If the supervisor is killed, only this investigation
+        # can classify the interrupted attempt and run any required recovery probe.
+        $pending = Join-Path ([IO.Path]::GetDirectoryName($script:gpuSlot.Name)) 'recovery.pending'
+        if (-not [IO.File]::Exists($pending))
+        {
+            $temporary = "$pending.$PID.tmp"
+            [IO.File]::WriteAllText($temporary, $script:Root)
+            [IO.File]::Move($temporary, $pending)
+        }
+    }
+
+    function Clear-SmokeGpuOwner
+    {
+        [IO.File]::Delete((Join-Path ([IO.Path]::GetDirectoryName($script:gpuSlot.Name)) 'recovery.pending'))
+    }
+
+    function Assert-NoConflictingRenderer([string] $Executable, [switch] $ThisCheckoutOnly)
     {
         $expected = [IO.Path]::GetFileName($Executable)
         $matches = @(Get-CimInstance Win32_Process | Where-Object {
-            $_.ExecutablePath -and [IO.Path]::GetFileName($_.ExecutablePath) -eq $expected
+            $_.ExecutablePath -and [IO.Path]::GetFileName($_.ExecutablePath) -eq $expected -and
+                (-not $ThisCheckoutOnly -or $_.ExecutablePath.StartsWith($script:Repo + '\', [StringComparison]::OrdinalIgnoreCase))
         })
         if ($matches.Count -gt 0)
         {
@@ -1434,9 +1539,15 @@ exit $LASTEXITCODE
         $script:State.phase = 'waiting_for_recovery'
         $script:State.gpu = $GPU
         Save-State
-        if ($GPU -notmatch '^[0-9a-f]{32}$' -or -not [IO.File]::Exists($Probe))
+        Enter-SmokeGpuQueue -Recovery
+        Set-SmokeGpuOwner
+        if ($GPU -notmatch '\A[0-9a-f]{32}\z')
         {
-            throw 'Cannot verify GPU recovery without the selected device UUID and the recovery probe.'
+            throw 'The interrupted run did not record the GPU. Confirm its UUID from the device logs and resume this root with -RecoveryGPU.'
+        }
+        if (-not [IO.File]::Exists($Probe))
+        {
+            throw "Restore the missing recovery probe at '$Probe' from the same build and resume this root."
         }
         $delay = 3
         $probeNumber = 0
@@ -1455,6 +1566,7 @@ exit $LASTEXITCODE
             if (-not $result.TimedOut -and $result.ExitCode -eq 0 -and $stdout -match '(?m)^PROBE_RECOVERED\s*$')
             {
                 $script:State.recoveryVerifiedForAttempt = $Attempt
+                Clear-SmokeGpuOwner
                 Save-State
                 Write-Timeline "GPU $GPU completed a fresh-device fence probe."
                 return
@@ -2253,12 +2365,21 @@ exit $LASTEXITCODE
     }
     if (-not $PreflightOnly)
     {
-        Assert-NoConflictingRenderer (Join-Path $script:Repo 'Divide-Framework.exe')
+        Assert-NoConflictingRenderer (Join-Path $script:Repo 'Divide-Framework.exe') -ThisCheckoutOnly
     }
 
+    if ($RecoveryGPU)
+    {
+        if ($script:State.phase -ne 'waiting_for_recovery' -or $Backend -ne 'Vulkan' -or $script:State.gpu)
+        {
+            throw '-RecoveryGPU only supplies a missing UUID for a pending Vulkan recovery.'
+        }
+        $script:State.gpu = $RecoveryGPU.ToLowerInvariant()
+        Write-Timeline "Using the supplied GPU UUID $($script:State.gpu) for the pending fence probe."
+    }
     if ($script:State.phase -eq 'waiting_for_recovery')
     {
-        if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer }
+        if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer -ThisCheckoutOnly }
         Wait-GPURecovery $script:State.gpu $script:State.probe $script:State.attempt
         if ($script:State.recoveryContinuation -eq 'interrupted')
         {
@@ -2289,7 +2410,7 @@ exit $LASTEXITCODE
             $script:State.recoveryRequiredForAttempt -eq $script:State.attempt -or
             $script:State.deviceFailureAccountedAttempt -eq $script:State.attempt)
         {
-            if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer }
+            if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer -ThisCheckoutOnly }
             $progress = Get-Progress $script:State.attempt
             if ($progress.GPU) { $script:State.gpu = $progress.GPU }
             if ($previousDeviceLoss -and $script:State.deviceFailureAccountedAttempt -ne $script:State.attempt)
@@ -2314,9 +2435,9 @@ exit $LASTEXITCODE
             exit 87
         }
     }
-    if ($script:State.phase -eq 'preflight')
+    if ($script:State.phase -in @('preflight', 'queued'))
     {
-        if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer }
+        if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer -ThisCheckoutOnly }
         if (-not $script:State.attempt -or
             [IO.File]::Exists((Join-Path $script:State.attempt 'renderer\launch.json')))
         {
@@ -2334,17 +2455,21 @@ exit $LASTEXITCODE
         {
             throw 'An interrupted preflight helper is still running; inspect it before continuing.'
         }
+        $cancelledWait = $script:State.phase -eq 'queued'
+        if ($cancelledWait) { $script:State.attempts-- }
         $stalledContinuation = $script:State.stalledNonDeviceAttempt -and $script:State.stalledNonDeviceAttempt -eq $script:State.attempt
         $script:State.phase = if ($stalledContinuation) { 'stopped_no_progress' } else { 'needs_fix' }
         $script:State.stalledNonDeviceAttempt = ''
         Save-State
-        Write-Timeline 'The interrupted preflight was preserved; no renderer was launched and its iteration remains counted.'
+        if ($cancelledWait) { Write-Timeline 'Preserved the cancelled queue wait without charging a renderer attempt.' }
+        else { Write-Timeline 'The interrupted preflight was preserved; no renderer was launched and its iteration remains counted.' }
     }
     if ($script:State.phase -in @('running', 'building', 'testing'))
     {
-        if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer }
+        if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer -ThisCheckoutOnly }
         if ($script:State.phase -eq 'running')
         {
+            Enter-SmokeGpuQueue -Recovery
             $progress = Get-Progress $script:State.attempt
             if ($progress.GPU) { $script:State.gpu = $progress.GPU }
             if (-not [IO.Directory]::Exists((Join-Path $script:State.attempt 'logs-after')))
@@ -2374,6 +2499,7 @@ exit $LASTEXITCODE
                 Save-State
                 Wait-GPURecovery $script:State.gpu $script:State.probe $script:State.attempt
             }
+            else { Clear-SmokeGpuOwner }
             Complete-InterruptedAttempt
             exit 86
         }
@@ -2414,12 +2540,14 @@ exit $LASTEXITCODE
         if ($script:State.recoveryRequiredForAttempt -and
             $script:State.recoveryRequiredForAttempt -ne $script:State.recoveryVerifiedForAttempt)
         {
-            if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer }
+            if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer -ThisCheckoutOnly }
             $progress = Get-Progress $script:State.recoveryRequiredForAttempt
             if ($progress.GPU) { $script:State.gpu = $progress.GPU }
             $script:State.recoveryContinuation = 'stopped_no_progress'
             Save-State
             Wait-GPURecovery $script:State.gpu $script:State.probe $script:State.recoveryRequiredForAttempt
+            $script:gpuSlot.Dispose()
+            $script:gpuSlot = $null
             $script:State.phase = 'stopped_no_progress'
             Save-State
             Write-Timeline 'GPU recovery was verified; the approved diagnostic may continue.'
@@ -2630,7 +2758,7 @@ int main(int argc, char** argv)
 
     $engine = Get-TargetMetadata $buildDirectory 'Divide-Framework'
     $tests = if ($SkipUnitTests) { $null } else { Get-TargetMetadata $buildDirectory 'Divide-Test-Engine' }
-    Assert-NoConflictingRenderer $engine.Executable
+    Assert-NoConflictingRenderer $engine.Executable -ThisCheckoutOnly
     $script:State.probe = $probe
     $script:State.renderer = $engine.Executable
     $script:State.phase = 'testing'
@@ -2692,6 +2820,9 @@ int main(int argc, char** argv)
     }
     else { Write-Timeline 'Unit tests are deferred until the framework smoke test passes.' }
 
+    $script:State.phase = 'queued'
+    Save-State
+    Enter-SmokeGpuQueue
     Assert-NoConflictingRenderer $engine.Executable
     $smokeMode = if ($Backend -eq 'OpenGL') { '--frameworkSmokeTest=OpenGL' } else { '--frameworkSmokeTest=Vulkan' }
     $arguments = @($smokeMode, '--smokeWindowCapture', '--smokeSupervisorGate',
@@ -2750,6 +2881,7 @@ int main(int argc, char** argv)
     }
     $script:State.phase = 'running'
     Save-State
+    Set-SmokeGpuOwner
     Write-Timeline "Launching protected $Backend renderer $runID."
     try
     {
@@ -2766,6 +2898,7 @@ int main(int argc, char** argv)
     $failure = Read-KeyValues (Join-Path $attempt 'failure.txt')
     if (Confirm-Result $attempt $runID $processResult)
     {
+        Clear-SmokeGpuOwner
         [IO.File]::Move((Join-Path $attempt 'editor.pending.png'), (Join-Path $attempt 'editor.png'))
         $script:State.phase = if ($DiagnosticPresents -gt 0) { 'needs_fix' } else { 'success' }
         $script:State.stalledNonDeviceAttempt = ''
@@ -2840,6 +2973,7 @@ int main(int argc, char** argv)
                  }
     $script:State.phase = if ($approvedStalledNonDevice) { 'stopped_no_progress' } else { 'needs_fix' }
     if ($approvedStalledNonDevice) { $script:State.stalledNonDeviceAttempt = '' }
+    if (-not $needsRecovery) { Clear-SmokeGpuOwner }
     $script:State.recoveryRequiredForAttempt = if ($needsRecovery) { $attempt } else { '' }
     if ($needsRecovery -and $approvedStalledNonDevice) { $script:State.recoveryContinuation = 'stopped_no_progress' }
     $allocExcess = if ($null -ne $allocFailure) { $allocFailure.ExcessVector } else { $null }
@@ -2869,6 +3003,7 @@ int main(int argc, char** argv)
 }
 finally
 {
+    if ($null -ne $script:gpuSlot) { $script:gpuSlot.Dispose() }
     $globalLock.Dispose()
     $lock.Dispose()
 }
