@@ -82,7 +82,6 @@ namespace ImGui {
                     if (io.MouseWheel < 0) { zoom /= zoomStep; if (zoom < zoomMin) zoom = zoomMin; }
                     else { zoom *= zoomStep; if (zoom > zoomMax) zoom = zoomMax; }
                     rv = true;
-
                 }
                 else {
                     const bool scrollDown = io.MouseWheel <= 0;
@@ -150,7 +149,6 @@ namespace ImGui {
 
         ImVec2 uv0((zoomCenter.x - uvExtension.x * .5f), (zoomCenter.y - uvExtension.y * .5f));
         ImVec2 uv1((zoomCenter.x + uvExtension.x * .5f), (zoomCenter.y + uvExtension.y * .5f));
-
 
         ImVec2 startPos = bb.Min, endPos = bb.Max;
         startPos.x += remainingWndSize.x * .5f;

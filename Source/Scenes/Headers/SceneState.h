@@ -36,8 +36,6 @@
 #include "Scenes/Headers/SceneComponent.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
 
-
-
 namespace Divide {
 
 FWD_DECLARE_MANAGED_CLASS(AudioDescriptor);
@@ -210,6 +208,8 @@ struct SceneStatePerPlayer {
 
 using WaterBodyDataContainer = std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT>;
 
+/// Everything that makes each scene unique: background music, wind, shadow tuning, physics settings,
+/// per-player camera movement and the render state (visibility ranges, fog, bounding box and skeleton display).
 class SceneState : public SceneComponent {
    public:
     /// Background music map : trackName - track

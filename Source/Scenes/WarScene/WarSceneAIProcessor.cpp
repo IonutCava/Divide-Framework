@@ -474,7 +474,7 @@ bool WarSceneAIProcessor::preAction(const ActionType type, const WarSceneAction*
                 invalidateCurrentPlan();
                 return false;
             }
-            DIVIDE_ASSERT( _globalWorkingMemory._flagsAtBase[ownTeamID].value() == true);
+            DIVIDE_ASSERT(_globalWorkingMemory._flagsAtBase[ownTeamID].value() == true);
         } break;
         case ActionType::RETURN_TO_BASE: {
             PRINT("Starting return to base action");
@@ -590,7 +590,6 @@ bool WarSceneAIProcessor::checkCurrentActionComplete(const GOAPAction& planStep)
 
     const U32 ownTeamID = currentTeam->teamID();
     const U32 enemyTeamID = 1 - ownTeamID;
-
 
     bool state = false;
     switch (type) {

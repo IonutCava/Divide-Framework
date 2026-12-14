@@ -95,6 +95,8 @@ namespace
                             descriptor._primitiveTopology,
                             descriptor._alphaToCoverage);
 
+        // Depth bias, depth and stencil state, scissor, cull mode, front face, rasterizer discard and primitive restart
+        // are Vulkan dynamic states (see VKWrapper.cpp), so pipelines that differ only in them share one PSO.
         const RenderStateBlock& block = descriptor._stateBlock;
         Util::Hash_combine( hash,
                             to_U32( block._fillMode ),

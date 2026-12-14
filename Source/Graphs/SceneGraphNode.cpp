@@ -794,6 +794,7 @@ void SceneGraphNode::invalidateAggregateBounds()
         [](SceneGraphNode& node) { Attorney::SceneNodeBoundsSystem::setBoundsChanged(node.getNode()); });
 }
 
+// Runs on worker threads: SceneGraph::sceneUpdate calls this for many nodes in parallel.
 void SceneGraphNode::sceneUpdate(const U64 deltaTimeUS, SceneState& sceneState)
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );

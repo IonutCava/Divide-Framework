@@ -187,7 +187,6 @@ bool WarScene::initializeAI(bool /*continueOnErrors*/) {
     {
         return true;
     }
-
 }
 
 void WarScene::onNodeDestroyInternal(SceneGraphNode& node)

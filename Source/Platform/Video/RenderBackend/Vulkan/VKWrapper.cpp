@@ -1547,7 +1547,6 @@ namespace Divide
             _shaderReloadsToProcess.clear();
         }
 
-
         GetStateTracker().setDefaultState();
         return true;
     }
