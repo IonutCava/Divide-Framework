@@ -46,6 +46,7 @@ class EditorOptionsWindow final : public PlatformContextComponent, NonMovable {
 
  private:
     ImGuiFs::Dialog _fileOpenDialog;
+    std::string _externalTextEditorPathDraft;
     I32 _initialTheme = 0;
     I32 _initialUIScalePercent = 100;
     bool _sessionOpen = false;
