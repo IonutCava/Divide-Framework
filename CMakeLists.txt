@@ -12,7 +12,7 @@ option(SHOW_CONSOLE_WINDOW "Show the console window and Win32 builds and direct 
 option(ENABLE_MIMALLOC "Use mimalloc to override malloc/free calls" OFF)
 option(ENABLE_OPTICK_PROFILER "Enable Optick instrumentation" OFF)
 option(ENABLE_DYNAMIC_DEOPTIMISATION "Enable Dynamic Deoptimisation" OFF)
-option(DIVIDE_DEBUG_ITERATORS "Keep MSVC iterator debugging (_ITERATOR_DEBUG_LEVEL=2) in Debug builds" ON)
+option(DIVIDE_DEBUG_ITERATORS "Use MSVC iterator debugging (_ITERATOR_DEBUG_LEVEL=2) in Debug builds instead of standard library hardening" OFF)
 set(DIVIDE_VECTOR_EXTENSION_SET "AVX2" CACHE STRING "Required SIMD extension set (AUTO, SSE42, AVX, AVX2, AVX512, NEON). Unsupported requested x86 levels fail configuration.")
 set_property(CACHE DIVIDE_VECTOR_EXTENSION_SET PROPERTY STRINGS "AUTO" "SSE42" "AVX" "AVX2" "AVX512" "NEON")
 
@@ -258,7 +258,9 @@ if( MSVC_COMPILER OR CLANG_MSVC_FRONTEND )
     add_compile_definitions( _DISABLE_OPTIONAL_ANNOTATION )
     add_compile_definitions( _CRT_SECURE_NO_WARNINGS )
     if ( NOT DIVIDE_DEBUG_ITERATORS )
-        add_compile_definitions( $<$<CONFIG:Debug>:_ITERATOR_DEBUG_LEVEL=0> )
+        # Hardening keeps the bounds checks on std::array, span, string_view and string, which are most of our standard
+        # containers (the rest are EASTL), without iterator debugging's ABI change or its global lock.
+        add_compile_definitions( $<$<CONFIG:Debug>:_ITERATOR_DEBUG_LEVEL=0> $<$<CONFIG:Debug>:_MSVC_STL_HARDENING=1> )
     endif()
 
     add_compile_options(
