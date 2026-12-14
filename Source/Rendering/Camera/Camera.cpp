@@ -368,12 +368,9 @@ namespace Divide
         {
             PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
-            if (/*trans->changedLastFrame() ||*/ true )
-            {
-                vec3<Angle::DEGREES_F> newTargetOrientation = Angle::to_DEGREES(_targetTransform->getWorldOrientation().getEuler());
-                newTargetOrientation.yaw = M_PI_f - newTargetOrientation.yaw;
-                setRotation(newTargetOrientation);
-            }
+            vec3<Angle::DEGREES_F> newTargetOrientation = Angle::to_DEGREES(_targetTransform->getWorldOrientation().getEuler());
+            newTargetOrientation.yaw = M_PI_f - newTargetOrientation.yaw;
+            setRotation(newTargetOrientation);
 
             _minRadius = std::max( _minRadius, 0.01f );
             if ( _minRadius > _maxRadius )
