@@ -145,6 +145,13 @@ void AnimationComponent::setAnimator(SceneAnimator* animator)
 
     }
 
+    // Skinning shaders expect a bone buffer from the first draw, which can come before the first fixed tick
+    if ( _animator != nullptr && _animationIndex == U32_MAX )
+    {
+        auto ret = playAnimation( 0u );
+        DIVIDE_UNUSED( ret );
+    }
+
     enabled(_animator != nullptr);
 }
 

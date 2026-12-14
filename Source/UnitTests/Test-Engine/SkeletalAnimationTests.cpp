@@ -911,13 +911,16 @@ namespace Divide
         component.setAnimator( &animator );
         component.playAnimations( false );
 
-        // A component that starts paused has selected no clip yet
-        CHECK( component.getBoneBuffer() == nullptr );
+        // The first clip is selected on load, so a draw before the first fixed tick still binds a bone buffer
+        CHECK( component.animationIndex() == 0u );
+        CHECK( component.getBoneBuffer() == animator.animationByIndex( 0u ).boneBuffer() );
 
         REQUIRE( component.playAnimation( 1u ) );
         CHECK( component.getBoneBuffer() == animator.animationByIndex( 1u ).boneBuffer() );
         CHECK( component.renderedFrameIndex() == 0u );
         CHECK( component.skeletonLines().size() == animator.skeletonLines( 1u, 0u ).size() );
+        component.setAnimator( &animator );
+        CHECK( component.animationIndex() == 1u );
         REQUIRE( component.playAnimation( 0u ) );
         CHECK( component.getBoneBuffer() == animator.animationByIndex( 0u ).boneBuffer() );
 
