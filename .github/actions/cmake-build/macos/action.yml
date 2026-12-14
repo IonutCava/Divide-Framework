@@ -39,6 +39,34 @@ runs:
       run: |
         # Ensure Homebrew is up to date and install tools required by some vcpkg ports (e.g. gperf)
         brew update
+
+        # Intel runners get no autoconf-archive bottle, so Homebrew builds it from source, and its GNU download host
+        # often times out from CI. Seed Homebrew's download cache from GNU mirrors first. Homebrew still verifies the
+        # checksum, and if every mirror fails it falls back to its own download as before.
+        if [ "$(uname -m)" = "x86_64" ]; then
+          formula_json=$(brew info --json=v2 autoconf-archive)
+          source_url=$(jq -r '.formulae[0].urls.stable.url' <<< "$formula_json")
+          source_sha=$(jq -r '.formulae[0].urls.stable.checksum' <<< "$formula_json")
+          source_file=$(basename "$source_url")
+          cached_source=$(brew --cache --build-from-source autoconf-archive)
+          mkdir -p "$(dirname "$cached_source")"
+          for mirror in \
+            https://ftpmirror.gnu.org/autoconf-archive \
+            https://mirrors.kernel.org/gnu/autoconf-archive \
+            https://mirrors.ocf.berkeley.edu/gnu/autoconf-archive \
+            https://mirror.csclub.uwaterloo.ca/gnu/autoconf-archive \
+            "$(dirname "$source_url")"; do
+            if curl -fsSL --retry 2 --connect-timeout 15 --max-time 120 -o "$cached_source.part" "$mirror/$source_file" \
+              && echo "$source_sha  $cached_source.part" | shasum -a 256 -c - > /dev/null; then
+              mv "$cached_source.part" "$cached_source"
+              echo "Seeded $source_file from $mirror"
+              break
+            fi
+            echo "::warning::Could not fetch $source_file from $mirror"
+          done
+          rm -f "$cached_source.part"
+        fi
+
         brew install autoconf autoconf-archive automake libtool bison
         brew link --force bison
 
