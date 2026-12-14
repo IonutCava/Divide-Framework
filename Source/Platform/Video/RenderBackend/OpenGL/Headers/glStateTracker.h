@@ -149,6 +149,8 @@ namespace Divide {
 
         bool* _enabledAPIDebugging{nullptr};
         bool* _assertOnAPIError{nullptr};
+        /// The debug callback may attribute main-context messages to the current scope and program only when delivery is synchronous
+        bool _synchronousDebugOutput{false};
 
       public:
           struct BindConfigEntry
