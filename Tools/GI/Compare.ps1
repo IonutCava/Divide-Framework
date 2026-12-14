@@ -179,6 +179,10 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
         Show-GICard 'Voxel High' (Get-GIImage t3 $view Vulkan $frame)
         Show-GICard 'Cycles' "$Cycles/$view.png"
         if ($view -eq 'cornell') { Show-GICard 'Voxel / panel GI off' (Get-GIImage darkpanel $view Vulkan $frame) }
+        Show-GICard 'SDF / neutral canopy GI' (Get-GIImage sdf-neutral $view Vulkan $frame)
+        Show-GICard 'Voxel / neutral canopy GI' (Get-GIImage neutral $view Vulkan $frame)
+        Show-GICard 'SDF / porous canopy' (Get-GIImage sdf-porous $view Vulkan $frame)
+        Show-GICard 'Voxel / porous canopy' (Get-GIImage porous $view Vulkan $frame)
         Show-GICard 'Voxel / sky off' (Get-GIImage nosky $view Vulkan $frame)
         Show-GICard 'Voxel / visibility off' (Get-GIImage novis $view Vulkan $frame)
         Show-GICard 'Voxel / spatial filter off' (Get-GIImage nofilter $view Vulkan $frame)
@@ -274,7 +278,7 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
 <style>a{color:#83e7ff}table{border-collapse:collapse;margin-bottom:24px;font-variant-numeric:tabular-nums}td,th{padding:7px 12px;border-bottom:1px solid #424651;text-align:right}th:first-child{text-align:left}article{min-width:0}body{font:16px system-ui;color:#eceff5;background:#16191e;margin:3vw}h2{text-transform:capitalize}div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:16px}img{width:100%}section{border-top:1px solid #424651;margin-top:16px}p{color:#b4cfeb}@media(min-width:760px){.sweep{grid-template-columns:repeat(2,minmax(0,1fr))}}section{overflow-x:auto}</style>
 <h1>Diffuse GI / Mesh distance fields and hierarchical voxels</h1>
 <p><a href="#cornell">Cornell</a> / <a href="#atrium-Vulkan">Sponza atrium</a> / <a href="#day">Day</a> / <a href="#window">Window</a> / <a href="#rim">Window rim</a> / <a href="#cold">Hidden light</a> / <a href="#noise">Noise</a></p>
-<p>High on Vulkan unless labelled. Both tracers use directional probes, blended grids, temporal filtering and visibility checks unless labelled otherwise. Sun and opaque compare partial and opaque foliage with cascaded shadows disabled.</p>
+<p>High on Vulkan unless labelled. Both tracers use directional probes, blended grids, temporal filtering and visibility checks unless labelled otherwise. The greybox crown is solid in Divide and Cycles. Neutral canopy GI preserves its luminance and removes colour only at probe hits. Porous canopy samples gaps. Sun and opaque compare those coverage modes with cascaded shadows disabled.</p>
 <p>Off keeps the engine's ambient lighting. Both tracers use the same probe ray directions, so sampling patterns can match. Cornell uses a point light and a warm emitting panel. Panel GI off removes the panel's contribution to probes while keeping its visible material. Sky off removes only the light returned by rays that miss.</p>
 <p>Divide uses fixed exposure 3.273 with auto-exposure, bloom, volumetrics and god rays off. Atrium contains only Sponza, the sky and the sun. Cycles uses its own display transform. Cold and control use present 60. Open locally for original PNGs.</p>
 <p>Use Control for noise with the light held off. Check Canopy with the same direct light and different bounce settings. The far city centre lies outside the probe volume.</p>

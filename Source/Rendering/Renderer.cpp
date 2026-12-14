@@ -441,9 +441,11 @@ void Renderer::prepareLighting(const RenderStage stage,
             const U32 options = (GIPrototype::Setting( "DVD_GI_VIS", 1u ) ? 1u : 0u) |
                                 (GIPrototype::Setting( "DVD_GI_SPATIAL", 1u ) ? 2u : 0u) |
                                 (GIPrototype::Setting( "DVD_GI_EMISSION", 1u ) ? 4u : 0u) |
-                                (GIPrototype::Setting( "DVD_GI_SKY", 1u ) ? 8u : 0u);
+                                (GIPrototype::Setting( "DVD_GI_SKY", 1u ) ? 8u : 0u) |
+                                (GIPrototype::Setting( "DVD_GI_NEUTRAL", 0u ) ? 16u : 0u);
             pc.data[1]._vec[2].set( to_F32( GIPrototype::Setting( "DVD_GI_RAYS", 4u * GIPrototype::Tier() ) ), to_F32( GIPrototype::Setting( "DVD_GI_BOUNCE", 1u ) ), to_F32( options ), 0.f );
-            pc.data[1]._vec[3].set( to_F32( GIPrototype::Setting( "DVD_GI_OPAQUE", 0u ) ),
+            // The greybox crown is a solid mesh in the scene and reference.
+            pc.data[1]._vec[3].set( to_F32( GIPrototype::Setting( "DVD_GI_OPAQUE", style == 2u ? 1u : 0u ) ),
                                     to_F32( GIPrototype::Setting( "DVD_GI_NO_SUN", 0u ) ),
                                     to_F32( GIPrototype::Setting( "DVD_GI_NEAREST", 0u ) ),
                                     to_F32( GIPrototype::Setting( "DVD_GI_PERIOD", 1u ) ) );

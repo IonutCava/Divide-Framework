@@ -25,6 +25,7 @@ $env:DVD_GI_VIS = $env:DVD_GI_SPATIAL = '0'
 ./Tools/GI/Capture.ps1 -Root "$root/open" -Tier 3 -Backend Vulkan -View cold,control
 $env:DVD_GI_VIS = $env:DVD_GI_SPATIAL = $null
 $env:DVD_GI_NO_CSM = '1'
+$env:DVD_GI_OPAQUE = '0'
 ./Tools/GI/Capture.ps1 -Root "$root/sun" -Tier 3 -Backend Vulkan -View canopy
 if ((Split-Path $root -Leaf) -eq 'sdf')
 {
@@ -46,6 +47,8 @@ Use one override per row starting from High. Clear it before the next row. Each 
 | nosky | `DVD_GI_SKY=0` | canopy, window, cornell |
 | novis | `DVD_GI_VIS=0` | window, control |
 | nofilter | `DVD_GI_SPATIAL=0` | window, control |
+| neutral | `DVD_GI_NEUTRAL=1` | canopy, window |
+| porous | `DVD_GI_OPAQUE=0` | canopy |
 
 For the voxel window investigation reuse the High and Off views. Clear overrides between runs. Use the open settings above with `DVD_GI_NEAREST=1` for nearest, `DVD_GI_NO_SUN=1` for nosun, `DVD_GI_BOUNCE=0` for one. For hemisphere, keep the single-bounce setting and set `DVD_GI_WALL_TEST=1`. This compile-time diagnostic discards positive Z probe rays for the entire scene, with the original divisor. It is meaningful only on the inward-facing jamb. It intentionally loses energy and is unsuitable as a general fix. Clear all overrides and rerun Compare.ps1 after collecting these captures. The gallery samples the room wall to the left of the opening, ending before the bright reveal.
 

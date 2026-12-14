@@ -5,7 +5,7 @@ float visibility(vec3 p, vec3 dir, float limit)
     vec3 h;
     int surface;
     float tr;
-    return march(p,dir,limit,h,surface,tr) ? 0. : tr;
+    return march(p,dir,limit,h,surface,tr,-1.) ? 0. : tr;
 }
 
 vec3 shade(vec3 hit, vec3 incoming, vec3 colour, int previous, int level, bool history)
@@ -198,8 +198,8 @@ void main()
             vec3 pos;
             int surface;
             float tr;
-            if (march(p,direction,spacing*1.5,pos,surface,tr)) depth[axis].x = distance(p,pos)/(2.*spacing);
-            if (march(p,-direction,spacing*1.5,pos,surface,tr)) depth[axis].y = distance(p,pos)/(2.*spacing);
+            if (march(p,direction,spacing*1.5,pos,surface,tr,-1.)) depth[axis].x = distance(p,pos)/(2.*spacing);
+            if (march(p,-direction,spacing*1.5,pos,surface,tr,-1.)) depth[axis].y = distance(p,pos)/(2.*spacing);
         }
     }
 
@@ -226,9 +226,15 @@ void main()
         int surface;
         float tr;
         vec3 light = vec3(0);
-        if (march(p,r,64.,h,surface,tr))
+        float leafSample = fract(phase*.41421356 + float(k)*.61803399);
+        if (march(p,r,64.,h,surface,tr,leafSample))
         {
-            light = shade(h,r,giAlbedo(surface),previous,level,frame>0 && !relight);
+            vec3 albedo = giAlbedo(surface);
+            if ((options & 16u) != 0u && giFoliage(surface,h))
+            {
+                albedo = vec3(dot(albedo,vec3(.2126,.7152,.0722)));
+            }
+            light = shade(h,r,albedo,previous,level,frame>0 && !relight);
             // Emission is outgoing radiance, independent of the diffuse BRDF.
             if ((options & 4u) != 0u) light += giEmission(surface);
             light *= tr;

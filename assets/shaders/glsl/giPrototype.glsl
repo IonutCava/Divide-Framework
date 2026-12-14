@@ -123,7 +123,7 @@ vec3 entryNormal(vec3 hit, vec3 incoming)
     return normal;
 }
 
-bool march(vec3 origin, vec3 ray, float limit, out vec3 hit, out int surface, out float throughput)
+bool march(vec3 origin, vec3 ray, float limit, out vec3 hit, out int surface, out float throughput, float sampleLeaf)
 {
     throughput = 1.;
     vec3 start = gridPoint(origin);
@@ -182,8 +182,7 @@ bool march(vec3 origin, vec3 ray, float limit, out vec3 hit, out int surface, ou
         }
         if (occupied)
         {
-            if (!giFoliage(surface,hit) || PushData1[3].x>0.) return true;
-            throughput *= .48;
+            if (giStopAtSurface(surface,hit,sampleLeaf,throughput)) return true;
             t += 2.;
         }
         else t = max(t+epsilon,nextT);
