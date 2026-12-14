@@ -233,7 +233,7 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
             Show-GICard 'Voxel Low' (Get-GIImage igpu1 $view Vulkan 0)
             Show-GICard 'Voxel Low, reduced sampling' (Get-GIImage tune $view Vulkan 0)
         )
-        if ($low.Count -gt 1 -and (Get-GIImage igpu1 $view Vulkan 0)) { "<section><h2>$view integrated Vulkan / 1080p Release</h2><div>$low</div></section>" }
+        if ((Get-GIImage sdf-igpu1 $view Vulkan 0) -and (Get-GIImage igpu1 $view Vulkan 0) -and (Get-GIImage igpu0 $view Vulkan 0)) { "<section><h2>$view integrated Vulkan / 1080p Release</h2><div>$low</div></section>" }
     }
     if ($view -in 'cold','travel','day','flight')
     {
