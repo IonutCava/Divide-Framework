@@ -26,17 +26,20 @@ namespace Divide {
     {
         if (!open) {
             _openDialog = false;
-            _wasOpen = false;
+            _sessionOpen = false;
             return;
         }
 
-        if (!_wasOpen)
-        {
-            _externalTextEditorPathDraft = Attorney::EditorOptionsWindow::externalTextEditorPath( _context.editor() ).string().c_str();
-            _wasOpen = true;
-        }
-
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
+
+        // Changes apply live but stay out of the global undo stack until Save, so Cancel restores the opening
+        // values directly and never undoes unrelated editor edits
+        if (!_sessionOpen)
+        {
+            _initialTheme = Attorney::EditorOptionsWindow::getTheme(_context.editor());
+            _externalTextEditorPathDraft = Attorney::EditorOptionsWindow::externalTextEditorPath( _context.editor() ).string().c_str();
+            _sessionOpen = true;
+        }
 
         const U32 flags = ImGuiWindowFlags_NoResize |
                           ImGuiWindowFlags_NoCollapse |
@@ -66,33 +69,10 @@ namespace Divide {
             _context.editor().infiniteGridScale(10.1f - gridLineWidth);
         }
 
-        const I32 crtThemeIdx = Attorney::EditorOptionsWindow::getTheme(_context.editor());
-        const auto changeTheme = [this, crtThemeIdx](const I32 newTheme)
-        {
-            if (newTheme == crtThemeIdx)
-            {
-                return;
-            }
-
-            Attorney::EditorOptionsWindow::setTheme(_context.editor(), newTheme);
-
-            UndoEntry<I32> undo = {};
-            undo._type = PushConstantType::INT;
-            undo._name = "Theme Selection";
-            undo._oldVal = crtThemeIdx;
-            undo._newVal = newTheme;
-            undo._dataSetter = [this](const I32& data)
-            {
-                Attorney::EditorOptionsWindow::setTheme(_context.editor(), data);
-            };
-            _context.editor().registerUndoEntry(undo);
-            ++_changeCount;
-        };
-
-        I32 selection = crtThemeIdx;
+        I32 selection = Attorney::EditorOptionsWindow::getTheme(_context.editor());
         if (ImGui::Combo("Editor Theme", &selection, EditorTheme::NAMES.data(), EditorTheme::COUNT))
         {
-            changeTheme(selection);
+            Attorney::EditorOptionsWindow::setTheme(_context.editor(), selection);
         }
 
         ImGui::Separator();
@@ -116,18 +96,9 @@ namespace Divide {
         if (Util::CancelButton("Cancel", ImVec2(120, 0)))
         {
             open = false;
+            Attorney::EditorOptionsWindow::setTheme(_context.editor(), _initialTheme);
             _openDialog = false;
-            _wasOpen = false;
-            _externalTextEditorPathDraft = Attorney::EditorOptionsWindow::externalTextEditorPath( _context.editor() ).string().c_str();
-            DIVIDE_ASSERT(_changeCount <= _context.editor().UndoStackSize());
-            for (U16 i = 0; i < _changeCount; ++i)
-            {
-                if (!_context.editor().Undo())
-                {
-                    NOP();
-                }
-            }
-            _changeCount = 0u;
+            _sessionOpen = false;
         }
         ImGui::SetItemDefaultFocus();
         ImGui::SameLine();
@@ -135,8 +106,21 @@ namespace Divide {
         {
             open = false;
             _openDialog = false;
-            _wasOpen = false;
-            _changeCount = 0u;
+            _sessionOpen = false;
+            const I32 savedTheme = Attorney::EditorOptionsWindow::getTheme(_context.editor());
+            if (savedTheme != _initialTheme)
+            {
+                UndoEntry<I32> entry = {};
+                entry._type = PushConstantType::INT;
+                entry._name = "Theme Selection";
+                entry._oldVal = _initialTheme;
+                entry._newVal = savedTheme;
+                entry._dataSetter = [this](const I32& value)
+                {
+                    Attorney::EditorOptionsWindow::setTheme(_context.editor(), value);
+                };
+                _context.editor().registerUndoEntry(entry);
+            }
             Attorney::EditorOptionsWindow::externalTextEditorPath( _context.editor(), ResourcePath{ _externalTextEditorPathDraft } );
             if (!_context.editor().saveToXML())
             {
@@ -146,7 +130,7 @@ namespace Divide {
         ImGui::SameLine();
         if (ImGui::Button("Defaults", ImVec2(120, 0)))
         {
-            changeTheme(EditorTheme::SYSTEM);
+            Attorney::EditorOptionsWindow::setTheme(_context.editor(), EditorTheme::SYSTEM);
         }
         ImGui::End();
 
