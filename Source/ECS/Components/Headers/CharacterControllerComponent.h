@@ -11,7 +11,7 @@ namespace Divide
 class CharacterControllerSystem;
 
 /// Moves its node by collision sweeps. The engine moves and collides; game code owns movement policy and writes velocity()
-/// from the fixed simulation step. See docs/architecture/physics.md#character-controller.
+/// from the fixed simulation step.
 BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
     public:
         CharacterControllerComponent(SceneGraphNode* parentSGN, PlatformContext& context);

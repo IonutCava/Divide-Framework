@@ -1492,14 +1492,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             material.emissive(FColour3(emissive.r, emissive.g, emissive.b));
         }
     }
-    { // Load ambient colour
-        material.ambient(FColour3(0.f, 0.f, 0.f));
-        aiColor4D ambient;
-        if (AI_SUCCESS == aiGetMaterialColor(mat, AI_MATKEY_COLOR_AMBIENT, &ambient)) {
-            // Don't use this. Set it manually in the editor!
-            //material.ambient(FColour3(ambient.r, ambient.g, ambient.b));
-        }
-    }
+    // The imported ambient colour is ignored on purpose: ambient is set manually in the editor
+    material.ambient(FColour3(0.f, 0.f, 0.f));
     // Assimp stores the Phong exponent in AI_MATKEY_SHININESS, except that its ASE loader multiplies the file's value.
     // A missing exponent converts to a fully rough surface.
     F32 legacyExponent = 0.f, legacySpecularStrength = 1.f;

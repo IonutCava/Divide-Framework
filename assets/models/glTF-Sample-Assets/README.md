@@ -116,8 +116,7 @@ shown wrongly. Add a model here, with its node in the TestGLTF scene, when its r
 | `SpecularSilkPouf` | It requires `KHR_materials_sheen` and `KHR_materials_specular`: there is no sheen lobe; the specular strength and colour factors are not read. |
 | `SpecularTest` | Assimp 6.0.5 imports its `KHR_materials_specular` colour texture at an index that fails Assimp's own scene validation, which Debug builds run, so the import is rejected there. |
 
-Included models can still use a feature the engine lacks; they are drawn without it (see the known
-gaps in `docs/architecture/asset-pipeline.md`, "glTF import"). `ChairDamaskPurplegold`,
+Included models can still use a feature the engine lacks; they are drawn without it. `ChairDamaskPurplegold`,
 `CompareSheen`, `GlamVelvetSofa`, `SheenChair`, `SheenCloth` and `ToyCar` use `KHR_materials_sheen`
 and are drawn without the sheen lobe. `GlamVelvetSofa`, `SheenChair` and `SheenCloth` are here for
 their per-texture UV transforms, which the engine draws.
