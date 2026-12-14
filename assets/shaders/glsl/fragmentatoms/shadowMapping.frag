@@ -38,15 +38,24 @@ float getWorldAO(in vec4 positionDx, in vec4 positionDy)
     const vec3 faceCross = cross(positionDx.xyz, positionDy.xyz);
     const vec3 toViewer = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz : dvd_CameraPosition - VAR._vertexW.xyz;
     const vec3 faceNormal = dot(faceCross, toViewer) < 0.f ? -faceCross : faceCross;
-    const float upFacing = faceNormal.y / max(length(faceNormal), 1e-20f);
+    const vec3 normalW = faceNormal / max(length(faceNormal), 1e-20f);
+    const float upFacing = normalW.y;
     const float depthPerMetre = length(vec3(dvd_WorldAOVPMatrix[0].z, dvd_WorldAOVPMatrix[1].z, dvd_WorldAOVPMatrix[2].z));
     const float currentDepth = lookupCoords.z - WORLD_AO_DEPTH_BIAS_FOR_FACING(upFacing) * depthPerMetre;
-    const vec4 aoDx = dvd_WorldAOVPMatrix * positionDx;
-    const vec4 aoDy = dvd_WorldAOVPMatrix * positionDy;
-    const vec2 uvDx = (aoDx.xy - lookupCoords.xy * aoDx.w) / aoCoords.w;
-    const vec2 uvDy = (aoDy.xy - lookupCoords.xy * aoDy.w) / aoCoords.w;
-    const vec2 moments = textureGrad( layeredDepthMaps, vec3( lookupCoords.xy, WORLD_AO_LAYER_INDEX ), uvDx, uvDy ).rg;
-    return IsInFrustum( lookupCoords ) ? chebyshevUpperBound( moments, currentDepth, dvd_MinVariance ) : 1.f;
+    // Move one texel along the projected normal to sample the visible side of a wall at roof edges.
+    const vec2 resolution = vec2(textureSize(layeredDepthMaps, 0).xy);
+    const float uvPerMetre = max(length(dvd_WorldAOVPMatrix[0].xy), 1e-20f);
+    const vec2 uv = lookupCoords.xy + (dvd_WorldAOVPMatrix * vec4(normalW, 0.f)).xy / (uvPerMetre * resolution);
+    if (!IsInFrustum(vec3(uv, lookupCoords.z)))
+    {
+        return 1.f;
+    }
+
+    // Interpolate sky visibility instead of averaging the heights of neighbouring roof and ground texels.
+    const vec4 depths = textureGather(layeredDepthMaps, vec3(uv, WORLD_AO_LAYER_INDEX), 0);
+    const vec4 visible = step(vec4(currentDepth), depths);
+    const vec2 f = fract(uv * resolution - 0.5f);
+    return mix(mix(visible.w, visible.z, f.x), mix(visible.x, visible.y, f.x), f.y);
 }
 #else //DISABLE_WORLD_AO
 #define getWorldAO(DX, DY) 1.f

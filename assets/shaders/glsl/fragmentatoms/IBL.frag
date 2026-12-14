@@ -176,13 +176,14 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     // Overhead geometry hides the sky. Until local probes or GI cover those places, the flat ambient term stands in.
     vec3 irradiance = dvd_AmbientColour.rgb;
     vec3 reflectedRadiance = dvd_AmbientColour.rgb;
-    if (probeID != SKY_LIGHT_LAYER_IDX || getWorldAO(positionDx, positionDy) >= 1.f)
+    const float visibility = probeID == SKY_LIGHT_LAYER_IDX ? getWorldAO(positionDx, positionDy) : 1.f;
+    if (visibility > 0.f)
     {
         const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
         const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, normalWV, positionW, probeID);
 
-        irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
-        reflectedRadiance = textureLod(texEnvPrefiltered, reflectionLookup, material._roughness * REFLECTION_PROBE_MIP_COUNT).rgb;
+        irradiance = mix(irradiance, textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb, visibility);
+        reflectedRadiance = mix(reflectedRadiance, textureLod(texEnvPrefiltered, reflectionLookup, material._roughness * REFLECTION_PROBE_MIP_COUNT).rgb, visibility);
     }
 
 #if defined(MAIN_DISPLAY_PASS)
@@ -203,22 +204,17 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV, in float NdotV, in vec3 positionW,
               in uint probeID, in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients)
 {
-    if (probeID == SKY_LIGHT_LAYER_IDX && getWorldAO(positionDx, positionDy) < 1.f)
-    {
-#if defined(MAIN_DISPLAY_PASS)
-        return giDiffuse(positionW,normalize(mat3(dvd_InverseViewMatrix)*normalWV),dvd_AmbientColour.rgb) * material._diffuseColour * getIndirectOcclusion(material);
-#else
-        return getIBLAmbient(material);
-#endif
-    }
-
+    const float visibility = probeID == SKY_LIGHT_LAYER_IDX ? getWorldAO(positionDx, positionDy) : 1.f;
     const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
-    const vec3 irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
+    vec3 irradiance = dvd_AmbientColour.rgb;
+    if (visibility > 0.f)
+    {
+        irradiance = mix(irradiance, textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb, visibility);
+    }
 #if defined(MAIN_DISPLAY_PASS)
-    return giDiffuse(positionW,normalW,irradiance) * material._diffuseColour * getIndirectOcclusion(material);
-#else
-    return irradiance * material._diffuseColour * getIndirectOcclusion(material);
+    irradiance = giDiffuse(positionW,normalW,irradiance);
 #endif
+    return irradiance * material._diffuseColour * getIndirectOcclusion(material);
 }
 
 #endif //SHADING_MODE_PBR
