@@ -427,6 +427,10 @@ namespace Divide
     vector<I64> VK_API::s_reloadedShaders;
     SharedMutex VK_API::s_samplerMapLock;
     VK_API::SamplerObjectMap VK_API::s_samplerMap{};
+    namespace
+    {
+        std::atomic<U32> s_samplerGeneration{ 0u };
+    } //namespace
     VK_API::DepthFormatInformation VK_API::s_depthFormatInformation;
 
     VkPipeline PipelineBuilder::build_pipeline( VkDevice device, VkPipelineCache pipelineCache, const bool graphics )
@@ -2250,6 +2254,7 @@ namespace Divide
                 vkSamplerObject::Destruct( sampler.second );
             }
             s_samplerMap.clear();
+            s_samplerGeneration.fetch_add( 1u );
             vkSamplerObject::ResetCustomBorderSamplerCount();
         }
 
@@ -4618,8 +4623,17 @@ namespace Divide
     {
         thread_local size_t cached_hash = 0u;
         thread_local VkSampler cached_handle = VK_NULL_HANDLE;
+        thread_local U32 cached_generation = 0u;
 
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        // An in-process restart destroys every sampler, so drop handles cached before it.
+        const U32 generation = s_samplerGeneration.load();
+        if ( cached_generation != generation )
+        {
+            cached_generation = generation;
+            cached_hash = 0u;
+        }
 
         if ( samplerHashInOut == SamplerDescriptor::INVALID_SAMPLER_HASH )
         {
