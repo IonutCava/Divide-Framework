@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/Fox/glTF-Binary/Fox.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="14" y="0" z="1" />
+        <orientation x="0" y="-57" z="0" />
+        <scale x="0.012" y="0.012" z="0.012" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

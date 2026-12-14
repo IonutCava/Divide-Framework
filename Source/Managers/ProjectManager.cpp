@@ -1055,12 +1055,78 @@ namespace Divide
         }
     }
 
+    // Throwaway GI fixture. Drive stimuli from the same clock as the smoke camera.
+    static void UpdateComparisonLights( Scene& scene )
+    {
+        using namespace RenderSmokeTest;
+        const std::string& track = CameraScriptSource();
+        if ( !SceneReady() || ( track.find( "GI/" ) == std::string::npos && track.find( "GI\\" ) == std::string::npos ) )
+        {
+            return;
+        }
+
+        const U32 frame = PresentCount();
+        const bool sweep = track.ends_with( "day.camtrack" );
+        const bool pulse = track.ends_with( "cold.camtrack" ) || track.ends_with( "reveal.camtrack" );
+        if ( sweep && frame <= 240u )
+        {
+            const U32 minutes = 4u * 60u + frame * 4u;
+            scene.setTimeOfDay( SimpleTime{ to_U8( minutes / 60u ), to_U8( minutes % 60u ) } );
+            if ( auto* sun = scene.dayNightData()._sunLight )
+            {
+                const F32 elevation = std::sin( ( to_F32( frame ) - 30.f ) * 0.017453293f );
+                sun->intensity( 8.f * std::max( 0.f, elevation ) );
+            }
+        }
+        else if ( frame == 0u )
+        {
+            if ( auto* sun = scene.dayNightData()._sunLight )
+            {
+                sun->sgn()->get<TransformComponent>()->setDirection( Normalized( float3{ 0.25f, -1.f, 0.16f } ) );
+                sun->intensity( 8.f );
+                sun->setDiffuseColour( FColour3{ 1.f, 1.f, 1.f } );
+            }
+        }
+
+        if ( scene.resourceName() == "GIGreybox" )
+        {
+            if ( pulse && ( frame == 30u || frame == 120u ) )
+            {
+                scene.lightPool()->forEachLight( LightType::SPOT, [frame]( Light* light )
+                {
+                    light->intensity( frame == 30u ? 16.f : 0.f );
+                    Console::printfn( "GI fixture after {} presents, spot intensity {}", frame, light->intensity() );
+                } );
+            }
+            if ( sweep && frame % 60u == 0u )
+            {
+                if ( const auto* sun = scene.dayNightData()._sunLight )
+                {
+                    const float3 dir = sun->directionCache();
+                    Console::printfn( "GI fixture after {} presents, cached sun {} {} {}, intensity {}", frame, dir.x, dir.y, dir.z, sun->intensity() );
+                }
+            }
+            if ( track.ends_with( "travel.camtrack" ) )
+            {
+                if ( SceneGraphNode* fox = scene.sceneGraph()->findNode( _ID( "Fox" ) ) )
+                {
+                    if ( frame % 30u == 0u )
+                    {
+                        Console::printfn( "GI fixture after {} presents, Fox world X {}", frame, fox->get<TransformComponent>()->getWorldPosition().x );
+                    }
+                    fox->get<TransformComponent>()->setPosition( 8.f + 2.f * std::sin( to_F32( frame ) * 0.04f ), 0.f, 1.f );
+                }
+            }
+        }
+    }
+
     void ProjectManager::updateCameraAnimations( const U64 deltaSimTimeUS, const U64 deltaAppTimeUS, const bool simulationPaused )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         if ( RenderSmokeTest::CameraScriptRequested() ) [[unlikely]]
         {
+            UpdateComparisonLights( *activeProject()->getActiveScene() );
             RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? playerCamera( 0u, false ) : nullptr );
         }
 

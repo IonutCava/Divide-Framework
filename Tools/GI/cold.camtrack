@@ -1,0 +1,6 @@
+# Copyright (c) 2026 DIVIDE-Studio
+camtrack 1
+frame world
+path LINEAR
+key 0 eye 0 1.5 0 look 0 1.5 -4 fov 55
+key 5 eye 0 1.5 0 look 0 1.5 -4 fov 55
