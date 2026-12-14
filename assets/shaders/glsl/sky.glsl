@@ -379,6 +379,74 @@ vec3 U2Tone( const vec3 x )
     return ((x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F)) - E / F;
 }
 
+float lunarCrater( in vec2 offset, in float radius, in float pixel )
+{
+    const float d = length( offset ) - radius;
+    const float width = max( pixel, 0.35f * radius );
+    const float rim = 1.f - smoothstep( 0.f, width, abs( d ) );
+    const float bowl = 1.f - smoothstep( -width, 0.f, d );
+    return (0.55f * rim - 0.35f * bowl) * Saturate( radius / pixel );
+}
+
+float lunarSurface( in vec2 uv, in float pixel )
+{
+    const float z = sqrt( max( 0.f, 1.f - dot( uv, uv ) ) );
+    const vec3 normal = vec3( uv, z );
+    // Sample the existing volume on a hemisphere. Explicit LOD keeps the limb and reflections filtered.
+#if !defined(NO_ATMOSPHERE)
+    const float lod = log2( float( textureSize( perlworlnoise, 0 ).x ) * pixel / max( z, 0.25f ) );
+    const vec3 rock = textureLod( perlworlnoise, normal * 0.5f, lod - 1.f ).gba - 0.65f;
+    const float grain = textureLod( perlworlnoise, normal * 2.f, lod + 1.f ).g - 0.65f;
+#else
+    const vec3 rock = vec3( 0.f );
+    const float grain = 0.f;
+#endif
+
+    // Broad, connected western plains and smaller eastern basins, with broken shorelines.
+    const vec2 p = uv + 0.32f * rock.xy + 0.15f * grain;
+    float basin = length( (p - vec2( -0.55f,  0.16f )) * vec2( 1.f, 0.66f ) ) - 0.26f;
+    basin = min( basin, length( p - vec2( -0.26f,  0.48f ) ) - 0.31f );
+    basin = min( basin, length( p - vec2( -0.35f, -0.25f ) ) - 0.16f );
+    basin = min( basin, length( p - vec2(  0.23f,  0.39f ) ) - 0.20f );
+    basin = min( basin, length( p - vec2(  0.39f,  0.13f ) ) - 0.21f );
+    basin = min( basin, length( p - vec2(  0.62f, -0.10f ) ) - 0.14f );
+    basin = min( basin, length( p - vec2(  0.76f,  0.30f ) ) - 0.10f );
+    const float highlands = smoothstep( -0.04f - pixel, 0.04f + pixel, basin );
+    float albedo = mix( 0.38f, 1.f, highlands ) + dot( rock, vec3( 0.3f, 0.4f, 0.5f ) ) + grain;
+    albedo += lunarCrater( uv - vec2( -0.14f, -0.68f ), 0.046f, pixel );
+    albedo += lunarCrater( uv - vec2( -0.34f,  0.16f ), 0.055f, pixel );
+    albedo += lunarCrater( uv - vec2( -0.61f,  0.14f ), 0.027f, pixel );
+    return max( 0.15f, albedo ) * (0.54f + 0.46f * z + 0.12f * uv.y);
+}
+
+vec3 drawMoon( in vec3 sky, in vec3 rayDirection )
+{
+    // Mean angular diameter from Earth, 2 asin(1737.4 / 384400). Reserve 0.15 for true scale.
+    const float angularRadius = radians( 0.518f ) * 0.5f * (dvd_MoonScale / 0.15f);
+    // distanceToMoon measures a chord between two unit directions.
+    const float radius = 2.f * sin( 0.5f * angularRadius );
+    const vec3 centre = -sunDirection;
+    const float distanceToMoon = length( rayDirection - centre );
+    const float pixel = max( 0.00001f, max( length( dFdx( rayDirection ) ), length( dFdy( rayDirection ) ) ) );
+    const float horizon = smoothstep( 0.f, 0.04f, rayDirection.y );
+    const float haze = 1.f - smoothstep( 0.f, 0.18f, rayDirection.y );
+    const vec3 tint = dvd_MoonColour * mix( vec3( 1.f ), vec3( 0.78f, 0.52f, 0.32f ), haze );
+    const float gap = max( 0.f, distanceToMoon / radius - 1.f );
+    const vec3 halo = tint * (0.18f * exp( -4.f * gap ) + 0.08f * exp( -0.9f * gap ));
+    const float coverage = horizon * (1.f - smoothstep( radius - 0.6f * pixel, radius + 0.6f * pixel, distanceToMoon ));
+    if ( coverage > 0.f )
+    {
+        // Rotate the world XZ plane from zenith to the moon without a pole singularity overhead.
+        const float projection = (rayDirection.y + dot( rayDirection, centre )) / (1.f + centre.y);
+        const float projectedRadius = radius * sqrt( 1.f - 0.25f * radius * radius );
+        const vec2 uv = (rayDirection.xz - centre.xz * projection) / projectedRadius;
+        const float albedo = lunarSurface( uv, pixel / projectedRadius );
+        const vec3 disc = tint * 5.f * max( 0.1f, 1.25f * albedo - 0.2f );
+        sky = mix( sky, disc, coverage );
+    }
+    return sky + halo * horizon;
+}
+
 vec3 nightColour(in vec3 rayDirection, in float lerpValue)
 {
     vec3 skyColour = dvd_NightSkyColour;
@@ -390,22 +458,11 @@ vec3 nightColour(in vec3 rayDirection, in float lerpValue)
 
     const float star = SimplexPolkaDot3D(rayDirection * 100.f, 0.15f) + SimplexPolkaDot3D(rayDirection * 150.f, 0.25f) * 0.7f;
 
-    const vec3 ret = skyColour + 
+    const vec3 ret = skyColour +
                      max(0.f, (star - smoothstep(0.2f, 0.95f, 0.5f - 0.5f * rayDirection.y))) +
                      skyColour * (1.f - smoothstep(-0.1f, 0.45f, rayDirection.y));
 
-
-    //Need to add a little bit of atmospheric effects, both for when the moon is high and for the end when color comes into the sky
-    //For moon halo
-    const vec3 moonpos = -sunDirection;
-    const vec3 moonposNorm = normalize(moonpos);
-    const float d = length(rayDirection - moonposNorm);
-
-    const vec3 moonColour = vec3(smoothstep(1.0f - (dvd_MoonScale), 1.f, dot(rayDirection, moonposNorm))) +
-                            0.4f * exp(-4.f * d) * dvd_MoonColour +
-                            0.2f * exp(-2.f * d);
-
-    return U2Tone(ret + moonColour);
+    return U2Tone( lerpValue > 0.f && dvd_MoonScale > 0.f ? drawMoon( ret, rayDirection ) : ret );
 }
 
 vec3 dayColour(in vec3 rayDirection, in float lerpValue)
