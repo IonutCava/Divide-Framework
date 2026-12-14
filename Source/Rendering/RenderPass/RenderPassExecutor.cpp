@@ -1816,7 +1816,7 @@ namespace Divide
         const CameraSnapshot& camSnapshot = camera->snapshot();
         if ( params._refreshLightData )
         {
-            _lightDataBinding = Attorney::ProjectManagerRenderPass::prepareLightData( _parent.parent().projectManager().get(), _stage, camSnapshot, memCmdInOut );
+            _lightDataBinding = Attorney::ProjectManagerRenderPass::prepareLightData( _parent.parent().projectManager().get(), params._stagePass, camSnapshot, memCmdInOut );
         }
         doCustomPass( playerIdx, camSnapshot, camera->getFrustum(), params, _lightDataBinding, bufferInOut, memCmdInOut, false );
     }
@@ -2040,7 +2040,7 @@ namespace Divide
 #   pragma region TRANSPARENCY_PASS
         if ( drawTranslucents && hasTranslucentNodes )
         {
-            // If doIOTPass is false, use forward pass shaders (i.e. MAIN_PASS again for transparents)
+            // If doOITPass is false, use forward pass shaders (i.e. MAIN_PASS again for transparents)
             if ( doOITPass )
             {
                 params._stagePass._passType = RenderPassType::OIT_PASS;

@@ -36,10 +36,10 @@ namespace Divide
             { "Material::loadRenderStatesFromXML", "Material render states round-trip through indexed State elements" },
             { "Material::saveRenderStatesToXML", "Material render states round-trip through indexed State elements" },
             { "Material::saveToXML", "Material render states round-trip through indexed State elements" },
-            { "ParticleEmitter::loadFromXML", "Particle authoring defaults and versioned XML round trip" },
-            { "ParticleEmitter::saveToXML", "Particle authoring defaults and versioned XML round trip" },
-            { "ParticleEmitterSettings::LoadParticleEmitterSettings", "Particle authoring defaults and versioned XML round trip" },
-            { "ParticleEmitterSettings::SaveParticleEmitterSettings", "Particle authoring defaults and versioned XML round trip" },
+            { "ParticleEmitter::loadFromXML", "Particle authoring accepts empty XML and round-trips versioned settings" },
+            { "ParticleEmitter::saveToXML", "Particle authoring accepts empty XML and round-trips versioned settings" },
+            { "ParticleEmitterSettings::LoadParticleEmitterSettings", "Particle authoring accepts empty XML and round-trips versioned settings" },
+            { "ParticleEmitterSettings::SaveParticleEmitterSettings", "Particle authoring accepts empty XML and round-trips versioned settings" },
             { "PhysicsSceneSettings::LoadPhysicsSceneSettings", "Scene physics settings survive a save and load" },
             { "PhysicsSceneSettings::SavePhysicsSceneSettings", "Scene physics settings survive a save and load" },
             { "RenderStateBlock::LoadFromXML", "Render state block stencil state round-trips through XML" },
@@ -80,7 +80,7 @@ namespace Divide
         };
 
         // Scene and node saves, and node reloads, run only from the editor. They are checked by saving WarScene
-        // from the editor and diffing the files, the live check in docs/plans/xml-pugixml-port-plan.md.
+        // from the editor and diffing the files.
         constexpr std::string_view EditorSaveChecks[]
         {
             "Box3D::saveToXML",

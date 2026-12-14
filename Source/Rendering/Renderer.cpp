@@ -10,6 +10,7 @@
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
+#include "Rendering/Decals/Headers/DecalTypes.h"
 
 #include "Managers/Headers/ProjectManager.h"
 
@@ -64,6 +65,20 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
         pipelineDescriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
         _lightResetCounterPipelineCmd._pipeline = _context.gfx().newPipeline(pipelineDescriptor);
     }
+    _decalsPerCluster = config.rendering.decals.enabled ? to_U32( config.rendering.decals.decalsPerCluster ) : 0u;
+    if ( _decalsPerCluster > 0u )
+    {
+        ShaderProgramDescriptor cullDescriptor = {};
+        computeDescriptor._variant = "Decals";
+        cullDescriptor._modules.push_back( computeDescriptor );
+
+        _decalCullComputeShader = CreateResource( ResourceDescriptor<ShaderProgram>( "decalCull", cullDescriptor ) );
+
+        PipelineDescriptor pipelineDescriptor = {};
+        pipelineDescriptor._shaderProgramHandle = _decalCullComputeShader;
+        pipelineDescriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
+        _decalCullPipelineCmd._pipeline = _context.gfx().newPipeline( pipelineDescriptor );
+    }
     {
         computeDescriptor._sourceFile = "lightBuildClusteredAABBs.glsl";
         computeDescriptor._variant = "";
@@ -87,11 +102,12 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
     bufferDescriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
     bufferDescriptor._updateFrequency = BufferUpdateFrequency::ONCE;
 
-    { //Light Index Buffer
+    { //Light Index Buffer, followed by one decal slice per cluster in the stages that receive decals
         const U32 totalLights = numClusters * to_U32(config.rendering.numLightsPerCluster);
-        bufferDescriptor._elementCount = totalLights;
         bufferDescriptor._elementSize = sizeof(U32);
         for (U8 i = 0u; i < to_base(RenderStage::COUNT) - 1; ++i) {
+            const bool decalSlices = Decals::StageHasDecalSlices( static_cast<RenderStage>(i) );
+            bufferDescriptor._elementCount = totalLights + (decalSlices ? numClusters * _decalsPerCluster : 0u);
             Util::StringFormatTo( bufferDescriptor._name, "LIGHT_INDEX_SSBO_{}", TypeUtil::RenderStageToString(static_cast<RenderStage>(i)));
             _lightDataPerStage[i]._lightIndexBuffer = _context.gfx().newShaderBuffer(bufferDescriptor);
         }
@@ -158,6 +174,7 @@ Renderer::~Renderer()
     DestroyResource( _lightCullComputeShader );
     DestroyResource( _lightCounterResetComputeShader );
     DestroyResource( _lightBuildClusteredAABBsComputeShader );
+    DestroyResource( _decalCullComputeShader );
 }
 
 void Renderer::prepareLighting(const RenderStage stage,
@@ -306,6 +323,45 @@ void Renderer::prepareLighting(const RenderStage stage,
             Config::Lighting::ClusteredForward::CLUSTERS_Y / Config::Lighting::ClusteredForward::CLUSTERS_Y_THREADS,
             Config::Lighting::ClusteredForward::CLUSTERS_Z / Config::Lighting::ClusteredForward::CLUSTERS_Z_THREADS
         };
+
+        if ( lightData._decals != nullptr && lightData._decalCount > 0u && _decalsPerCluster > 0u && Decals::StageHasDecalSlices( stage ) )
+        {
+            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Renderer Cull Decals";
+
+            auto memCmd = GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut );
+            memCmd->_bufferLocks.emplace_back( BufferLock
+            {
+                ._range = { 0u, U32_MAX },
+                ._type = BufferSyncUsage::GPU_WRITE_TO_GPU_WRITE,
+                ._buffer = data._lightGridBuffer->getBufferImpl()
+            });
+            memCmd->_bufferLocks.emplace_back( BufferLock
+            {
+                ._range = { 0u, U32_MAX },
+                ._type = BufferSyncUsage::GPU_WRITE_TO_GPU_WRITE,
+                ._buffer = data._lightIndexBuffer->getBufferImpl()
+            });
+
+            {
+                auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+                cmd->_usage = DescriptorSetUsage::PER_DRAW;
+                DescriptorSetBinding& binding = AddBinding( cmd->_set, 13u, ShaderStageVisibility::COMPUTE );
+                Set( binding._data, lightData._decals, { 0u, lightData._decalCount } );
+            }
+
+            GFX::EnqueueCommand( bufferInOut, _decalCullPipelineCmd );
+            PushConstantsStruct& pushConstants = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
+            pushConstants.data[0] = cameraSnapshot._invViewMatrix;
+            pushConstants.data[1]._vec[0].x = to_F32( lightData._decalCount );
+            GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut )->_workGroupSize =
+            {
+                Config::Lighting::ClusteredForward::CLUSTERS_X / Config::Lighting::ClusteredForward::CLUSTERS_X_THREADS,
+                Config::Lighting::ClusteredForward::CLUSTERS_Y / Config::Lighting::ClusteredForward::CLUSTERS_Y_THREADS,
+                Config::Lighting::ClusteredForward::CLUSTERS_Z / Config::Lighting::ClusteredForward::CLUSTERS_Z_THREADS
+            };
+
+            GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+        }
 
         {
             auto memCmd = GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut );

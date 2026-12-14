@@ -27,14 +27,10 @@ module.exports = async function schedule({ github, context, core }) {
         }
         targets = [pullTarget(pull)];
     } else {
+        // Scheduled runs validate master only. Its commit status for the SHA below skips the
+        // run when master has not changed. Pull requests are validated on demand (workflow_dispatch).
         const { data: master } = await github.rest.repos.getBranch({ ...repo, branch: 'master' });
-        const pulls = await github.paginate(github.rest.pulls.list, {
-            ...repo, state: 'open', per_page: 100
-        });
-        targets = [
-            { name: 'master', sha: master.commit.sha },
-            ...pulls.map(pullTarget)
-        ];
+        targets = [{ name: 'master', sha: master.commit.sha }];
     }
     let dispatchFailed = false;
     if (manual && !targets[0].trusted) {

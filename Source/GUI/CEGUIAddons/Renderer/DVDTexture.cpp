@@ -86,7 +86,6 @@ void DVDTexture::loadFromFile(const String& filename, const String& resourceGrou
     // implemented and that knowledge is relied upon in an unhealthy way; this
     // should be addressed at some stage.
 
-    // load file to memory via resource provider
     RawDataContainer texFile;
     System::getSingleton().getResourceProvider()->loadRawDataContainer(filename, texFile, resourceGroup);
 
@@ -96,7 +95,6 @@ void DVDTexture::loadFromFile(const String& filename, const String& resourceGrou
 
     Texture* res = sys->getImageCodec().load(texFile, this);
 
-    // unload file data buffer
     System::getSingleton().getResourceProvider()->unloadRawDataContainer(texFile);
 
     DIVIDE_ASSERT(res, (sys->getImageCodec().getIdentifierString() + " failed to load image '" + filename + "'.").c_str());
@@ -108,7 +106,6 @@ void DVDTexture::loadFromMemory(const void* buffer, const Sizef& buffer_size, Pi
 
     setTextureSize_impl(buffer_size, pixel_format);
 
-    // store size of original data we are loading
     _dataSize = buffer_size;
     updateCachedScaleValues();
 
@@ -155,7 +152,6 @@ void DVDTexture::setTextureSize_impl(const Sizef& sz, PixelFormat format)
 
     _size = sz;
 
-    // make sure size is within boundaries
     if (maxSize < 0.f)
     {
         maxSize = float(GFXDevice::GetDeviceInformation()._maxTextureSize);
