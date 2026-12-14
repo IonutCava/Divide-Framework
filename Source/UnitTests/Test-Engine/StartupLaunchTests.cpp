@@ -338,6 +338,32 @@ namespace Divide
         CHECK( enabled.debug.enableAllocationTracking );
     }
 
+    TEST_CASE( "Render API validation flags round-trip via config.xml", "[startup_launch][configuration]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        TempProject temp;
+        const ResourcePath directory{ temp._root.string() };
+
+        constexpr std::string_view emptyConfig{ "<config></config>" };
+        REQUIRE( writeFile( directory, "config.xml", emptyConfig.data(), emptyConfig.size(), FileType::TEXT ) == FileError::NONE );
+        Configuration config;
+        REQUIRE( XML::loadFromXML( config, directory, "config.xml" ) );
+        config.debug.renderer.enableRenderAPIDebugging = true;
+        config.debug.renderer.enableRenderAPIBestPractices = true;
+        config.debug.renderer.enableRenderAPISyncValidation = true;
+        config.debug.renderer.enableSynchronousRenderAPIDebugging = true;
+        config.changed( true );
+        config.save();
+
+        Configuration reloaded;
+        REQUIRE( XML::loadFromXML( reloaded, directory, "config.xml" ) );
+        CHECK( reloaded.debug.renderer.enableRenderAPIDebugging );
+        CHECK( reloaded.debug.renderer.enableRenderAPIBestPractices );
+        CHECK( reloaded.debug.renderer.enableRenderAPISyncValidation );
+        CHECK( reloaded.debug.renderer.enableSynchronousRenderAPIDebugging );
+    }
+
     TEST_CASE( "A scene override applies to the initial selection and is strict", "[startup_launch]" )
     {
         const std::array<std::string_view, 3> scenes{ "Alpha", "Default", "TestPBR" };
