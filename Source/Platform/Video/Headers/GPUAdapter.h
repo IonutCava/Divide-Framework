@@ -140,7 +140,7 @@ namespace Divide
         return true;
     }
 
-    /// Resolves the saved GPU choice against the adapter list. See docs/architecture/gpu-resources.md#gpu-selection.
+    /// Resolves the saved GPU choice against the adapter list.
     [[nodiscard]] inline GPUAdapterChoice PickGPUAdapter( const std::span<const GPUAdapterInfo> adapters,
                                                           const std::string_view preferredUUID,
                                                           const std::string_view preferredName ) noexcept
