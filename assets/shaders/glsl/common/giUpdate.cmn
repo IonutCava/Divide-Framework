@@ -32,21 +32,70 @@ vec3 shade(vec3 hit, vec3 incoming, vec3 colour, int previous, int level, bool h
         {
             vec3 delta = (PushData0 * vec4(l._positionWV.xyz,1.)).xyz - p;
             limit = max(.001,length(delta));
-            if (limit >= l._positionWV.w) continue;
             dir = delta / limit;
-            scale = pow(1.-limit/l._positionWV.w,2.) / (1.+.12*limit*limit);
-            if (l._TYPE == LIGHT_SPOT) scale *= smoothstep(l._colour.w,l._directionWV.w,dot(-dir,axis));
+            scale = l._TYPE == LIGHT_SPOT ? spotAttenuation(l,limit,dot(-dir,normalize(axis)))
+                                          : pointAttenuation(limit,l._positionWV.w);
         }
         float ndl = max(0.,dot(normal,dir))*scale;
-        if (ndl > 0.) incident += l._colour.rgb * ndl * visibility(p,dir,limit);
+        if (ndl > 0.) incident += l._colour.rgb * (ndl * INV_M_PI) * visibility(p,dir,limit);
     }
     if (history && PushData1[2].y > 0.)
     {
         ivec3 nearCell = ivec3(floor(p / giSpacing(level)));
-        uvec4 old = giProbes[previous+giSlot(nearCell,level,GI_GRID)];
-        if (old.w == giKey(nearCell)) incident += uintBitsToFloat(old.xyz)*.65;
+        int index = previous + giSlot(nearCell,level,GI_GRID);
+        uvec4 old = giProbes[index];
+        vec3 toProbe = (vec3(nearCell)+.5)*giSpacing(level) - hit;
+        if (old.w == giKey(nearCell) && dot(toProbe,normal) > 0.)
+        {
+            incident += giIrradiance(old,giProbes[index+1],giProbes[index+2],normal) * .65;
+        }
     }
     return colour*incident;
+}
+
+uvec4 giPackAxis(vec3 positive, vec3 negative, uint metadata)
+{
+    return uvec4(packHalf2x16(positive.rg),packHalf2x16(negative.rg),
+                 packHalf2x16(vec2(positive.b,negative.b)),metadata);
+}
+
+// Filter only across open edges of this level. Reading the completed history
+// keeps neighbouring workgroups independent, including during a scroll.
+void giHistory(int previous, int level, ivec3 cell, int src, vec2 depth[3],
+               bool spatial, out mat3 positive, out mat3 negative)
+{
+    for (int a=0; a<3; ++a)
+    {
+        uvec4 data = giProbes[src+a];
+        positive[a] = giFace(data,true);
+        negative[a] = giFace(data,false);
+    }
+    if (!spatial) return;
+    float total = 1.;
+    for (int i=0; i<6; ++i)
+    {
+        int axis = i / 2;
+        int signBit = i & 1;
+        if (depth[axis][signBit] < .5) continue;
+        ivec3 neighbour = cell;
+        neighbour[axis] += 1 - 2*signBit;
+        int tap = previous + giSlot(neighbour,level,GI_GRID);
+        if (giProbes[tap].w != giKey(neighbour)) continue;
+
+        // The opposite trace must also reach this probe. Depth is in two-cell units.
+        vec4 back = unpackUnorm4x8(giProbes[tap + 1 + axis/2].w);
+        if (back[(axis%2)*2 + 1-signBit] < .5) continue;
+        float weight = .095;
+        for (int a=0; a<3; ++a)
+        {
+            uvec4 data = giProbes[tap+a];
+            positive[a] += giFace(data,true)*weight;
+            negative[a] += giFace(data,false)*weight;
+        }
+        total += weight;
+    }
+    positive /= total;
+    negative /= total;
 }
 
 layout(local_size_x=64) in;
@@ -57,72 +106,115 @@ void main()
     int frame = int(PushData1[0].w);
     int count = n*n*n;
     int level = id/count;
-    int current = 2 + (frame&1)*3*count;
-    int previous = 2 + (1-(frame&1))*3*count;
+    int probes = int(gl_NumWorkGroups.x * gl_WorkGroupSize.x);
+    int current = 2 + (frame&1)*3*probes;
+    int previous = 2 + (1-(frame&1))*3*probes;
     vec3 eye = PushData1[0].xyz;
-    int depthBase = PushData1[2].z > 0. ? 2+6*count : 0;
+    // Quantise once so scrolling and sampling agree at cell boundaries.
+#ifdef GI_FIXED_GRID
+    uint heading = 0u;
+#else
+    uint heading = packSnorm4x8(vec4(-PushData0[2].xyz,0));
+#endif
+    vec3 forward = unpackSnorm4x8(heading).xyz;
+    bool useDepth = PushData1[2].z > 0.;
     if (id == 0)
     {
-        giProbes[0] = uvec4(PushData1[2].w > 0. ? 0 : n,current,depthBase,uint(PushData1[3].z));
-        giProbes[1] = uvec4(floatBitsToUint(eye),0);
+        uint flags = uint(PushData1[3].z > 0.) | (useDepth ? 2u : 0u);
+        giProbes[0] = uvec4(PushData1[2].w > 0. ? 0 : n,current,probes/count,flags);
+        giProbes[1] = uvec4(floatBitsToUint(eye),heading);
     }
     float spacing = giSpacing(level);
-    ivec3 cell = ivec3(floor(eye/spacing)) - n/2 + ivec3(id%n,id/n%n,id/n/n%n);
+    ivec3 cell = ivec3(floor(giCentre(eye,forward,n,spacing) + .5)) - n/2 + ivec3(id%n,id/n%n,id/n/n%n);
     vec3 p = (vec3(cell)+.5)*spacing;
     int slot = giSlot(cell,level,n);
+    int dst = current+slot;
+    int src = previous+slot;
     int period = clamp(int(PushData1[3].w),1,8);
-    if (frame > 0 && period > 1 && (slot + frame) % period != 0)
+    uint key = giKey(cell);
+    bool valid = frame > 0 && giProbes[src].w == key;
+    // Drop stale indirect light on a large punctual-light change. The direction
+    // of a smoothly moving sun should not continuously invalidate the grid.
+    float power = 0.;
+    uint end = min(12u,DIRECTIONAL_LIGHT_COUNT + POINT_LIGHT_COUNT + SPOT_LIGHT_COUNT);
+    for (uint j=DIRECTIONAL_LIGHT_COUNT; j<end; ++j)
     {
-        uvec4 cached = giProbes[previous+slot];
-        if (cached.w == giKey(cell))
-        {
-            giProbes[current+slot] = cached;
-            return;
-        }
+        Light l = dvd_LightSource[j];
+        if (l._options.w != 0) power += max(l._colour.r,max(l._colour.g,l._colour.b));
+    }
+    float signal = clamp(log2(1.+power)/16.,0.,1.);
+    bool relight = valid && abs(unpackUnorm4x8(giProbes[src+2].w).w - signal) > .03;
+    valid = valid && !relight;
+    if (valid && period > 1 && (slot/3 + frame) % period != 0)
+    {
+        for (int a=0; a<3; ++a) giProbes[dst+a] = giProbes[src+a];
+        return;
     }
     if (sdf(p) < GI_CELL*.1)
     {
-        giProbes[current+slot] = uvec4(0);
+        giProbes[dst] = uvec4(0);
         return;
     }
-    if (depthBase != 0)
+    vec2 depth[3];
+    for (int axis = 0; axis < 3; ++axis)
     {
-        // Six short visibility tests, independent of lighting. Rebuild on every update for this experiment.
-        uvec4 distances = uvec4(0);
-        for (int axis = 0; axis < 3; ++axis)
+        depth[axis] = vec2(1);
+        if (useDepth)
         {
             vec3 direction = vec3(0);
             direction[axis] = 1.;
             vec3 pos, rgb;
             float tr;
-            float a = march(p,direction,spacing*1.5,pos,rgb,tr) ? distance(p,pos)/spacing : 2.;
-            float b = march(p,-direction,spacing*1.5,pos,rgb,tr) ? distance(p,pos)/spacing : 2.;
-            distances[axis] = packHalf2x16(vec2(a,b));
+            if (march(p,direction,spacing*1.5,pos,rgb,tr)) depth[axis].x = distance(p,pos)/(2.*spacing);
+            if (march(p,-direction,spacing*1.5,pos,rgb,tr)) depth[axis].y = distance(p,pos)/(2.*spacing);
         }
-        giProbes[depthBase+slot] = distances;
     }
+
+    // Integrate six cosine-weighted hemispheres from one stratified ray set.
     int rays = clamp(int(PushData1[2].x),1,64);
-    vec3 sum = vec3(0);
+    mat3 positive = mat3(0);
+    mat3 negative = mat3(0);
+    vec3 mean = vec3(0);
+    vec3 posWeight = vec3(0), negWeight = vec3(0);
+    float phase = float(frame/period) + float(key & 1023u);
+    vec2 jitter = fract(phase * vec2(.754877666,.569840291));
     for (int k=0; k<rays; ++k)
     {
-        float y = 2.*(float(k)+.5)/float(rays)-1.;
-        float angle = 2.399963*(float(k)+float(frame%64)*.618) + float(slot%17);
-        vec3 r = vec3(cos(angle),0,sin(angle))*sqrt(1.-y*y)+vec3(0,y,0);
+        float y = 2.*(float(k)+jitter.x)/float(rays)-1.;
+        float angle = 2.399963*float(k) + 6.2831853*jitter.y;
+        vec3 r = vec3(cos(angle),0,sin(angle))*sqrt(max(0.,1.-y*y))+vec3(0,y,0);
+        vec3 wp = max(r,vec3(0)), wn = max(-r,vec3(0));
+        posWeight += wp;
+        negWeight += wn;
 #ifdef GI_WINDOW_HEMISPHERE
-        // Diagnostic for the inward-facing window jamb only. Keep the same
-        // ray set and normalisation, discarding radiance from behind its plane.
         if (r.z > 0.) continue;
 #endif
         vec3 h,c;
         float tr;
-        if (march(p,r,64.,h,c,tr)) sum += tr*shade(h,r,c,previous,level,frame>0);
-        else if (y>0. && DIRECTIONAL_LIGHT_COUNT>0u) sum += tr*vec3(.32,.39,.5)*clamp(dvd_LightSource[0]._colour.r*.125,0.,1.);
+        vec3 light = vec3(0);
+        if (march(p,r,64.,h,c,tr)) light = tr*shade(h,r,c,previous,level,frame>0 && !relight);
+        else if (y>0. && DIRECTIONAL_LIGHT_COUNT>0u) light = tr*vec3(.32,.39,.5)*clamp(dvd_LightSource[0]._colour.r*.125,0.,1.);
+        mean += light;
+        positive += outerProduct(light,wp);
+        negative += outerProduct(light,wn);
     }
-    vec3 value = sum / float(rays);
-    if (frame>0)
+
+    // New cells converge without inheriting unrelated history after a cut.
+    mat3 oldPositive, oldNegative;
+    if (valid) giHistory(previous,level,cell,src,depth,useDepth,oldPositive,oldNegative);
+    uint age = valid ? min(18u,1u + ((giProbes[src+2].w >> 16u) & 255u)) : 1u;
+    uint meta[3] = uint[3](key, packUnorm4x8(vec4(depth[0],depth[1])),
+                          packUnorm4x8(vec4(depth[2],0,signal)) | (age << 16u));
+    for (int axis=0; axis<3; ++axis)
     {
-        uvec4 old = giProbes[previous+slot];
-        if (old.w == giKey(cell)) value = mix(uintBitsToFloat(old.xyz),value,.15);
+        // A sparse update can miss a whole hemisphere. Preserve its estimate.
+        vec3 a = posWeight[axis] > .001 ? positive[axis] / posWeight[axis] : (valid ? oldPositive[axis] : mean/float(rays));
+        vec3 b = negWeight[axis] > .001 ? negative[axis] / negWeight[axis] : (valid ? oldNegative[axis] : mean/float(rays));
+        if (valid)
+        {
+            a = mix(oldPositive[axis],a,1./float(age));
+            b = mix(oldNegative[axis],b,1./float(age));
+        }
+        giProbes[dst+axis] = giPackAxis(a,b,meta[axis]);
     }
-    giProbes[current+slot] = uvec4(floatBitsToUint(value),giKey(cell));
 }

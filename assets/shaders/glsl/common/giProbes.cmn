@@ -1,72 +1,111 @@
 // Copyright (c) 2026 DIVIDE-Studio
-// Throwaway probe grid shared by SDF and subsequent tracer experiments.
+// Shared between the probe update and the main display pass.
 float giSpacing(int level)
 {
-    return level == 0 ? .5 : level == 1 ? 2.0 : 8.0;
+    return .5 * float(1 << level);
+}
+
+vec3 giCentre(vec3 eye, vec3 forward, int n, float spacing)
+{
+    // Leave room for interpolation behind the eye even on the smaller tiers.
+    float lead = min(.3 * float(n), max(0.,float(n/2) - 3.));
+    return eye / spacing + forward * lead;
 }
 
 int giSlot(ivec3 cell, int level, int n)
 {
     ivec3 q = (cell % n + n) % n;
-    return q.x + n * (q.y + n * (q.z + level * n));
+    return 3 * (q.x + n * (q.y + n * (q.z + level * n)));
 }
 
 uint giKey(ivec3 cell)
 {
-    // The fixture paths span less than 1024 cells per axis at each level.
-    uvec3 q = uvec3(cell) & uvec3(1023u);
-    return 1u + (q.x | (q.y << 10u) | (q.z << 20u));
+    // Keep the world address when the grid scrolls. Zero denotes a solid cell.
+    uvec3 q = uvec3(cell);
+    uint h = (2166136261u ^ q.x) * 16777619u;
+    h = (h ^ q.y) * 16777619u;
+    h = (h ^ q.z) * 16777619u;
+    return max(1u, h ^ (h >> 16u));
+}
+
+// Each axis stores the RGB of the positive and negative cosine lobes in FP16.
+// The spare words hold the world key, six axial distances and the history age.
+vec3 giFace(uvec4 axis, bool positive)
+{
+    vec2 rg = unpackHalf2x16(positive ? axis.x : axis.y);
+    vec2 blue = unpackHalf2x16(axis.z);
+    return vec3(rg, positive ? blue.x : blue.y);
+}
+
+vec3 giIrradiance(uvec4 x, uvec4 y, uvec4 z, vec3 normal)
+{
+    vec3 w = normal * normal;
+    return giFace(x,normal.x >= 0.) * w.x + giFace(y,normal.y >= 0.) * w.y + giFace(z,normal.z >= 0.) * w.z;
 }
 
 #ifdef FRAG_SHADER
+float giVisibility(uvec4 y, uvec4 z, vec3 delta)
+{
+    vec4 xy = unpackUnorm4x8(y.w) * 2.;
+    vec2 depthsZ = unpackUnorm4x8(z.w).xy * 2.;
+    vec3 depth = mix(vec3(xy.yw,depthsZ.y), vec3(xy.xz,depthsZ.x), greaterThan(delta,vec3(0)));
+    vec3 open = 1. - smoothstep(depth + .04, depth + .18, abs(delta));
+    return open.x * open.y * open.z;
+}
+
 vec3 giDiffuse(vec3 p, vec3 normal, vec3 fallback)
 {
     uvec4 info = giProbes[0];
     int n = int(info.x);
     if (n == 0) return fallback;
     vec3 eye = uintBitsToFloat(giProbes[1].xyz);
-    for (int level = 0; level < 3; ++level)
+    vec3 forward = unpackSnorm4x8(giProbes[1].w).xyz;
+    vec3 result = vec3(0);
+    float remaining = 1.;
+    for (int level = 0; level < int(info.z); ++level)
     {
-        float stepSize = giSpacing(level);
-        vec3 coord = (p + normal * (stepSize * .35)) / stepSize - .5;
+        float spacing = giSpacing(level);
+        vec3 centre = giCentre(eye,forward,n,spacing);
+        float offset = min(.35, .18 / spacing);
+        vec3 coord = p / spacing + normal * offset - .5;
         ivec3 base = ivec3(floor(coord));
-        ivec3 lo = ivec3(floor(eye / stepSize)) - n/2;
+        ivec3 lo = ivec3(floor(centre + .5)) - n/2;
         if (any(lessThan(base,lo)) || any(greaterThanEqual(base,lo+n-1))) continue;
+
         vec3 f = fract(coord);
-        if (info.w != 0u)
-        {
-            // Low cost bound. One tap loses smooth interpolation and can hit a solid cell.
-            ivec3 cell = base + ivec3(step(vec3(.5),f));
-            uvec4 nearest = giProbes[int(info.y)+giSlot(cell,level,n)];
-            return nearest.w == giKey(cell) ? uintBitsToFloat(nearest.xyz) : fallback;
-        }
         vec3 sum = vec3(0);
-        float total = 0;
-        for (int i = 0; i < 8; ++i)
+        float total = 0.;
+        bool nearest = (info.w & 1u) != 0u;
+        for (int i = 0; i < (nearest ? 1 : 8); ++i)
         {
-            ivec3 corner = ivec3(i&1,(i>>1)&1,i>>2);
+            ivec3 corner = nearest ? ivec3(step(vec3(.5),f)) : ivec3(i&1,(i>>1)&1,i>>2);
             ivec3 cell = base + corner;
-            uvec4 sampleData = giProbes[int(info.y)+giSlot(cell,level,n)];
-            if (sampleData.w != giKey(cell)) continue;
+            int index = int(info.y) + giSlot(cell,level,n);
+            uvec4 x = giProbes[index];
+            if (x.w != giKey(cell)) continue;
+            uvec4 y = giProbes[index+1];
+            uvec4 z = giProbes[index+2];
             vec3 w = mix(1.0-f,f,vec3(corner));
-            float weight = w.x*w.y*w.z * clamp(.55+dot(vec3(corner)-f,normal),.02,1.0);
-            if (info.z != 0u)
+            vec3 delta = vec3(corner) - f + normal * offset;
+            // Reject neighbours behind the receiver, especially across a thin wall.
+            float weight = nearest ? 1. : w.x*w.y*w.z * smoothstep(-.08,.3,dot(delta,normal));
+            if (!nearest && (info.w & 2u) != 0u)
             {
-                uvec3 depths = giProbes[int(info.z)+giSlot(cell,level,n)].xyz;
-                vec3 delta = f-vec3(corner)-normal*.15;
-                for (int axis = 0; axis < 3; ++axis)
-                {
-                    vec2 pair = unpackHalf2x16(depths[axis]);
-                    float depth = delta[axis] > 0. ? pair.x : pair.y;
-                    weight *= 1.-smoothstep(depth+.04,depth+.18,abs(delta[axis]));
-                }
+                weight *= giVisibility(y,z,normal * min(offset,.10) - delta);
             }
-            sum += uintBitsToFloat(sampleData.xyz) * weight;
+            sum += giIrradiance(x,y,z,normal) * weight;
             total += weight;
         }
-        if (total > .001) return sum/total;
-        if (info.z != 0u) return fallback;
+        if (total <= .001) continue;
+
+        // Fade before the trilinear footprint leaves the resident slab.
+        vec3 d = abs(coord + .5 - centre);
+        float margin = float(n/2) - max(d.x,max(d.y,d.z));
+        float blend = smoothstep(1., min(2.5,float(n/2)), margin);
+        result += (sum / total) * (remaining * blend);
+        remaining *= 1. - blend;
+        if (remaining <= .001) break;
     }
-    return fallback;
+    return result + fallback * remaining;
 }
 #endif

@@ -29,10 +29,23 @@ struct Light
     /// x = light type: 0 - directional, 1  - point, 2 - spot, 3 - none
     /// y = shadow index (-1 = no shadows)
     /// z = spot cone slant height (float bits, see SpotConeSlantHeight)
-    /// w = reserved
+    /// w = casts shadows
     ivec4  _options;
 };
 
+float pointAttenuation(float distanceToLight, float radius)
+{
+    return Squared(Saturate(1.f - Squared(distanceToLight) / Squared(max(radius, M_EPSILON))));
+}
+
+float spotAttenuation(Light light, float distanceToLight, float theta)
+{
+    float inner = light._directionWV.w;
+    float outer = light._colour.w;
+    float cone = inner > outer ? Saturate((theta - outer) / (inner - outer)) : step(outer, theta);
+    float radius = mix(SpotConeSlantHeight(light), light._positionWV.w, 1.f - cone);
+    return Saturate(1.f - Squared(distanceToLight) / Squared(max(radius, M_EPSILON))) * cone;
+}
 
 DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 9, std430) coherent ACCESS_R buffer dvd_LightBlock
 {

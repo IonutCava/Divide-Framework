@@ -70,6 +70,10 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
     if ( GIPrototype::Tier() )
     {
         ShaderProgramDescriptor program{};
+        if ( GIPrototype::Setting( "DVD_GI_FIXED", 0u ) )
+        {
+            program._globalDefines.emplace_back( "GI_FIXED_GRID" );
+        }
         if ( GIPrototype::Setting( "DVD_GI_WALL_TEST", 0u ) )
         {
             program._globalDefines.emplace_back( "GI_WINDOW_HEMISPHERE" );
@@ -143,7 +147,7 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
         bufferDescriptor._elementCount = numClusters;
         bufferDescriptor._elementSize = sizeof(uint4);
         for (U8 i = 0u; i < to_base(RenderStage::COUNT) - 1; ++i) {
-            bufferDescriptor._elementCount = numClusters + 2u + ( i == to_U8( RenderStage::DISPLAY ) && GIPrototype::Tier() ? (2u + GIPrototype::Setting( "DVD_GI_VIS", 0u ) % 2u) * GIPrototype::Count() : 0u );
+            bufferDescriptor._elementCount = numClusters + ( i == to_U8( RenderStage::DISPLAY ) && GIPrototype::Tier() ? GIPrototype::ProbeBufferElements() : 2u );
             Util::StringFormatTo( bufferDescriptor._name, "LIGHT_GRID_SSBO_{}", TypeUtil::RenderStageToString(static_cast<RenderStage>(i)));
             _lightDataPerStage[i]._lightGridBuffer = _context.gfx().newShaderBuffer(bufferDescriptor);
         }
@@ -415,7 +419,7 @@ void Renderer::prepareLighting(const RenderStage stage,
                 desc._initialData = { cells.data(), cells.size() * sizeof(U32) };
                 _giField = _context.gfx().newShaderBuffer( desc );
                 timer.stop();
-                Console::printfn( "[GI] tier={} trees={} resident={} composeUploadMS={}", GIPrototype::Tier(), trees, cells.size()*4 + (GIPrototype::Count()*(2u + GIPrototype::Setting( "DVD_GI_VIS", 0u ) % 2u)+2)*16, Time::MicrosecondsToMilliseconds<F32>(timer.get()) );
+                Console::printfn( "[GI] tier={} trees={} resident={} composeUploadMS={}", GIPrototype::Tier(), trees, cells.size()*4 + GIPrototype::ProbeBufferElements()*sizeof(uint4), Time::MicrosecondsToMilliseconds<F32>(timer.get()) );
             }
             GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "GI HDDA Probes";
             GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_bufferLocks.emplace_back( BufferLock
@@ -433,7 +437,7 @@ void Renderer::prepareLighting(const RenderStage stage,
             const float3 eye = GIPrototype::Setting( "DVD_GI_FIXED", 0u ) ? float3{ 0.f, 55.f, 105.f } : cameraSnapshot._eye;
             pc.data[1]._vec[0].set( eye, to_F32( _giStep++ ) );
             pc.data[1]._vec[1].set( to_F32( world.dimension ), world.cellSize * (war ? 0.03f : style == 0u ? 0.016f : 1.f), to_F32(style), to_F32(GIPrototype::Grid()) );
-            pc.data[1]._vec[2].set( to_F32( GIPrototype::Setting( "DVD_GI_RAYS", 4u * GIPrototype::Tier() ) ), to_F32( GIPrototype::Setting( "DVD_GI_BOUNCE", 1u ) ), to_F32( GIPrototype::Setting( "DVD_GI_VIS", 0u ) % 2u ), 0.f );
+            pc.data[1]._vec[2].set( to_F32( GIPrototype::Setting( "DVD_GI_RAYS", 4u * GIPrototype::Tier() ) ), to_F32( GIPrototype::Setting( "DVD_GI_BOUNCE", 1u ) ), to_F32( GIPrototype::Setting( "DVD_GI_VIS", 1u ) % 2u ), 0.f );
             pc.data[1]._vec[3].set( to_F32( GIPrototype::Setting( "DVD_GI_OPAQUE", 0u ) ),
                                     to_F32( GIPrototype::Setting( "DVD_GI_NO_SUN", 0u ) ),
                                     to_F32( GIPrototype::Setting( "DVD_GI_NEAREST", 0u ) ),

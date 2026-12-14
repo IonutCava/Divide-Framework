@@ -1,8 +1,8 @@
 # Copyright (c) 2026 DIVIDE-Studio
 #requires -Version 7
 param(
-    [string]$Root = 'H:\t3\gi261\clean\voxel',
-    [string]$Baseline = 'H:\t3\gi261\clean\sdf',
+    [string]$Root = 'H:\t3\gi261\directional\voxel',
+    [string]$Baseline = 'H:\t3\gi261\directional\sdf',
     [string]$Cycles = 'H:\t3\gi259\cycles',
     [string]$Output = (Join-Path $Root 'index.html')
 )
@@ -160,8 +160,8 @@ $noise = @(
     Measure-GIControl sdf-t0 'Off'
     Measure-GIControl sdf-t3 'SDF'
     Measure-GIControl t3 'Voxel'
-    Measure-GIControl sdf-vis 'SDF + visibility'
-    Measure-GIControl vis 'Voxel + visibility'
+    Measure-GIControl sdf-open 'SDF / visibility off'
+    Measure-GIControl open 'Voxel / visibility off'
 )
 $sections = foreach ($view in 'cornell','window','cold','control','canopy','atrium','war','day','travel','flight')
 {
@@ -174,8 +174,8 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
         Show-GICard 'SDF High' (Get-GIImage $refRun $view Vulkan $frame)
         Show-GICard 'Voxel High' (Get-GIImage t3 $view Vulkan $frame)
         Show-GICard 'Cycles' "$Cycles/$view.png"
-        Show-GICard 'SDF + visibility' (Get-GIImage sdf-vis $view Vulkan $frame)
-        Show-GICard 'Voxel + visibility' (Get-GIImage vis $view Vulkan $frame)
+        Show-GICard 'SDF / visibility off' (Get-GIImage sdf-open $view Vulkan $frame)
+        Show-GICard 'Voxel / visibility off' (Get-GIImage open $view Vulkan $frame)
         Show-GICard 'SDF High / OpenGL' (Get-GIImage sdf-t3 $view OpenGL $frame)
         Show-GICard 'Voxel High / OpenGL' (Get-GIImage t3 $view OpenGL $frame)
         Show-GICard 'Off / no CSM' (Get-GIImage sdf-nocsm $view Vulkan $frame)
@@ -199,7 +199,7 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
     {
         $cases = [ordered]@{
             cycles='Cycles'; 'sdf-t3'='SDF'; t3='Voxel'
-            dryvis='Axial visibility'; nearest='Nearest probe'; nosun='No sun bounce'
+            open='Visibility off'; nearest='Nearest probe'; nosun='No sun bounce'
             one='Single bounce'; hemisphere='Single bounce / room-facing rays only'; 'sdf-t0'='GI off'
         }
         $rows = @()
@@ -265,9 +265,9 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
 <style>a{color:#83e7ff}table{border-collapse:collapse;margin-bottom:24px;font-variant-numeric:tabular-nums}td,th{padding:7px 12px;border-bottom:1px solid #424651;text-align:right}th:first-child{text-align:left}article{min-width:0}body{font:16px system-ui;color:#eceff5;background:#16191e;margin:3vw}h2{text-transform:capitalize}div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:16px}img{width:100%}section{border-top:1px solid #424651;margin-top:16px}p{color:#b4cfeb}@media(min-width:760px){.sweep{grid-template-columns:repeat(2,minmax(0,1fr))}}section{overflow-x:auto}</style>
 <h1>Diffuse GI / Mesh distance fields and hierarchical voxels</h1>
 <p><a href="#cornell">Cornell</a> / <a href="#atrium-Vulkan">Sponza atrium</a> / <a href="#day">Day</a> / <a href="#window">Window</a> / <a href="#rim">Window rim</a> / <a href="#cold">Hidden light</a> / <a href="#noise">Noise</a></p>
-<p>High on Vulkan unless labelled. Both tracers use the same updated sun shadows, point shadows and world AO. Sun and opaque compare partial and opaque foliage with cascaded shadows disabled.</p>
+<p>High on Vulkan unless labelled. Both tracers use directional probes, blended grids, temporal filtering and visibility checks unless labelled otherwise. Sun and opaque compare partial and opaque foliage with cascaded shadows disabled.</p>
 <p>Divide uses fixed exposure 3.273 with auto-exposure, bloom, volumetrics and god rays off. Atrium contains only Sponza, the sky and the sun. Cycles uses its own display transform. Cold and control use present 60. Open locally for original PNGs.</p>
-<p>Use Control for noise with the light held off. Compare Cornell and Window with sun shadow cascades (CSM) disabled to distinguish direct shadow errors. Check Canopy with the same direct light and different bounce settings. The far city centre lies outside the probe volume.</p>
+<p>Use Control for noise with the light held off. Check Canopy with the same direct light and different bounce settings. The far city centre lies outside the probe volume.</p>
 $($sections -join [Environment]::NewLine)
 <section id="noise"><h2>Fixed camera noise</h2>
 <p>Mean per-pixel standard deviation of display luma (0-255), sampled every ninth pixel at presents 60 through 150 in steps of ten. Lower means steadier. Includes all sources of temporal variation.</p>

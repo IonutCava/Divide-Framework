@@ -1,6 +1,6 @@
 # Mesh field experiment
 
-Use the [fixture guide](README.md) for scene setup, camera tracks and region definitions. This branch is disposable. Start the next tracer from the shared fixture commit and bring over the probe code and the comparison settings explicitly. Keep the same light pulse, simulation freeze, exposure and camera tracks. Capture sets include an Off run with the same post effects disabled.
+This records the original mesh-field study. To replay it with directional probes, follow the [matched comparison guide](HDDA.md) instead. Use the [fixture guide](README.md) for scene setup, camera tracks and region definitions. This branch is disposable. Start the next tracer from the shared fixture commit and bring over the probe code and the comparison settings explicitly. Keep the same light pulse, simulation freeze, exposure and camera tracks. Capture sets include an Off run with the same post effects disabled.
 
 ## Reproduction
 

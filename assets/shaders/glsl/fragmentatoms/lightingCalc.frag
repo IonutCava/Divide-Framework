@@ -18,8 +18,6 @@
 #define TanAcosNdL(NdL) (Saturate(sqrt(1.f - Squared(NdL)) / NdL))
 #define GetNdotL(N, L) clamp(dot(N, L), M_EPSILON, 1.f)
 
-#define SpotConeIntensity(theta, cosInner, cosOuter) (((cosInner) > (cosOuter)) ? Saturate(((theta) - (cosOuter)) / ((cosInner) - (cosOuter))) : step((cosOuter), (theta)))
-
 float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
 {
     float ret = 1.f;
@@ -87,8 +85,8 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const int shadowIndex = light._options.y;
         const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierPoint(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
 
-        const float att = Saturate(1.f - (Squared(length(lightDir)) / Squared(light._positionWV.w)));
-        radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, Squared(att) * shadowMultiplier, ndl, ndv, material);
+        const float att = pointAttenuation(length(lightDir), light._positionWV.w);
+        radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, att * shadowMultiplier, ndl, ndv, material);
     }
 
     const uint spotLightCount = grid._countSpot;
@@ -103,14 +101,8 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierSpot(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
 
         const vec3  spotDirectionWV = normalize(light._directionWV.xyz);
-        const float cosOuterConeAngle = light._colour.w;
-        const float cosInnerConeAngle = light._directionWV.w;
-
         const float theta = dot(lightVec, normalize(-spotDirectionWV));
-        const float intensity = SpotConeIntensity(theta, cosInnerConeAngle, cosOuterConeAngle);
-
-        const float radius = mix(SpotConeSlantHeight(light), light._positionWV.w, 1.f - intensity);
-        const float att = Saturate(1.0f - (Squared(length(lightDir)) / Squared(radius))) * intensity;
+        const float att = spotAttenuation(light, length(lightDir), theta);
 
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, att * shadowMultiplier, ndl, ndv, material);
     }
