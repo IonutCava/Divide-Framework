@@ -1440,7 +1440,7 @@ namespace Divide
         PhysicsCharacterSettings settings{};
 
         // Coverage guard: a new PhysicsCharacterSettings member breaks this binding; give it an editor field, a sanitize rule,
-        // an effect test in the [character] cases, and a row in the physics.md tuning table, then add it here.
+        // an effect test in the [character] cases, then add it here.
         [[maybe_unused]] const auto& [radius, height, maxSlope, stepHeight, floorStick, gravityScale, mass, pushStrength, shape, slideOnSteep] = settings;
 
         CHECK_FALSE(SanitizePhysicsCharacterSettings(settings));

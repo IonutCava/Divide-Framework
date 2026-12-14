@@ -316,7 +316,6 @@ bool RenderTarget::initAttachment(RTAttachment* att, const RTAttachmentType type
     {
         ResourcePtr<Texture> attTex = Get(att->texture());
 
-        // Do we need to resize the attachment?
         const bool shouldResize = attTex->width() != getWidth() || attTex->height() != getHeight();
         if (shouldResize)
         {

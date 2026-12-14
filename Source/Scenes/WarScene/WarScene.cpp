@@ -173,7 +173,6 @@ void WarScene::updateSceneStateInternal(const U64 deltaTimeUS) {
             return;
         }
 
-        // renderState().drawDebugLines(true);
         float3 tempDestination;
         UColour4 redLine(255, 0, 0, 128);
         UColour4 blueLine(0, 0, 255, 128);
@@ -207,41 +206,8 @@ void WarScene::updateSceneStateInternal(const U64 deltaTimeUS) {
 }
 
 bool WarScene::load() {
-    // Load scene resources
     const bool loadState = Scene::load();
     setDayNightCycleTimeFactor(24);
-
-    // Add some obstacles
-
-    /*
-    constexpr U32 lightMask = to_base(ComponentType::TRANSFORM) |
-                              to_base(ComponentType::BOUNDS) |
-                              to_base(ComponentType::RENDERING);
-
-    constexpr U32 normalMask = lightMask |
-                           to_base(ComponentType::RIGID_BODY) |
-                           to_base(ComponentType::NAVIGATION) |
-                           to_base(ComponentType::NETWORKING);
-
-    SceneGraphNode* cylinder[5];
-    cylinder[0] = _sceneGraph->findNode("cylinderC");
-    cylinder[1] = _sceneGraph->findNode("cylinderNW");
-    cylinder[2] = _sceneGraph->findNode("cylinderNE");
-    cylinder[3] = _sceneGraph->findNode("cylinderSW");
-    cylinder[4] = _sceneGraph->findNode("cylinderSE");
-
-    for (U8 i = 0; i < 5; ++i) {
-        RenderingComponent* const renderable = cylinder[i]->getChild(0).get<RenderingComponent>();
-        renderable->getMaterialInstance()->setDoubleSided(true);
-        cylinder[i]->getChild(0).getNode().getMaterialTemplate()->setDoubleSided(true);
-    }
-
-    // Make the center cylinder reflective
-    const Material_ptr& matInstance = cylinder[0]->getChild(0).get<RenderingComponent>()->getMaterialInstance();
-    matInstance->roughness(0.f);
-    */
-
-    //state().renderState().generalVisibility(state().renderState().generalVisibility() * 2);
 
     _sceneReady = true;
     if (loadState) {
@@ -455,28 +421,6 @@ void WarScene::postLoadMainThread() {
         cam->speedFactor().turn = 0.01f;
     }
 
-    /*
-    addTaskTimer(TimerClass::GAME_TIME,
-                 Time::SecondsToMicroseconds( 5.0 ),
-                 [this]( [[maybe_unused]] const U64 elapsedTimeUS )
-                 {
-                     for (SceneGraphNode* npc : _armyNPCs[0]) {
-                         assert(npc);
-                         npc->get<UnitComponent>()->getUnit<NPC>()->playNextAnimation();
-                     
-                 } );
-
-    addTaskTimer( TimerClass::GAME_TIME,
-                 Time::SecondsToMicroseconds( 10.0 ),
-                 [this]( [[maybe_unused]] const U64 elapsedTimeUS )
-                 {
-                     for (SceneGraphNode* npc : _armyNPCs[1]) {
-                         assert(npc);
-                         npc->get<UnitComponent>()->getUnit<NPC>()->playNextAnimation();
-                     }
-                 });
-    */
-
     addGuiTimer( TimerClass::APP_TIME,
                  Time::SecondsToMicroseconds( 0.25),
                  [this]( [[maybe_unused]] const U64 elapsedTimeUS )
@@ -582,7 +526,6 @@ void WarScene::onSetActive() {
     if (_selectionSound != INVALID_HANDLE<AudioDescriptor>) {
         _context.sfx().preloadSound(_selectionSound);
     }
-    //playerCamera()->lockToObject(_firstPersonWeapon);
 }
 
 void WarScene::weaponCollision(const RigidBodyComponent& collider) {

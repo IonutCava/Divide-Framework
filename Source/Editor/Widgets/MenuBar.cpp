@@ -189,7 +189,6 @@ namespace Divide
             drawProjectMenu( modifierPressed );
             drawObjectMenu( modifierPressed );
             drawToolsMenu( modifierPressed );
-            //drawWindowsMenu(modifierPressed);
             drawPostFXMenu( modifierPressed );
             drawDebugMenu( modifierPressed );
             drawHelpMenu( modifierPressed );
@@ -2004,7 +2003,6 @@ namespace Divide
             model.assetLocation( Paths::g_modelsLocation );
             model.assetName( "glTF-Sample-Assets/Models/Sponza/glTF/Sponza.gltf" );
             model.flag( true );
-            //model.waitForReady(true);
 
             Handle<Mesh> spawnMesh = CreateResource( model );
             if ( spawnMesh == INVALID_HANDLE<Mesh> )

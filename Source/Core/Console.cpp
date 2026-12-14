@@ -18,10 +18,8 @@ constexpr U32 DEFAULT_FLAGS = to_base( Console::Flags::DECORATE_TIMESTAMP |
                                        Console::Flags::DECORATE_SEVERITY |
                                        Console::Flags::DECORATE_FRAME |
                                        Console::Flags::ENABLE_OUTPUT |
-//#if defined(SHOW_CONSOLE_WINDOW)
                                        Console::Flags::PRINT_TO_STD_CONSOLE |
                                        Console::Flags::FLUSH_ON_PRINT |
-//#endif //SHOW_CONSOLE_WINDOW
                                        Console::Flags::ENABLE_ERROR_STREAM );
 
 std::atomic<U32> Console::s_flags = DEFAULT_FLAGS;
