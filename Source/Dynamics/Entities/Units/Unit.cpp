@@ -42,76 +42,33 @@ void Unit::setParentNode(SceneGraphNode* node) {
 bool Unit::moveTo(const float3& targetPosition, const U64 deltaTimeUS)
 {
     // We should always have a node
-    if (!_node) {
+    if (!_node)
+    {
         return false;
     }
+
     LockGuard<SharedMutex> w_lock(_unitUpdateMutex);
+    TransformComponent* nodeTransformComponent = _node->get<TransformComponent>();
     // We receive move request every frame for now (or every task tick)
     // Start plotting a course from our current position
-    _currentPosition = _node->get<TransformComponent>()->getWorldPosition();
+    _currentPosition = nodeTransformComponent->getWorldPosition();
     _currentTargetPosition = targetPosition;
 
-    // figure out how many milliseconds have elapsed since last move time
-    const D64 timeDif = Time::MicrosecondsToSeconds<D64>( deltaTimeUS );
-
-    // 'moveSpeed' m/s = '0.001 * moveSpeed' m / ms
-    // distance = timeDif * 0.001 * moveSpeed
-    F32 moveDistance = std::max(to_F32(_moveSpeed * timeDif), 0.f);
-
-    bool returnValue = COMPARE_TOLERANCE(moveDistance, Metric::Centi(1.0f));
-
-    if (!returnValue) {
-        F32 xDelta = _currentTargetPosition.x - _currentPosition.x;
-        F32 yDelta = _currentTargetPosition.y - _currentPosition.y;
-        F32 zDelta = _currentTargetPosition.z - _currentPosition.z;
-        bool xTolerance = COMPARE_TOLERANCE(xDelta, _moveTolerance);
-        bool yTolerance = COMPARE_TOLERANCE(yDelta, _moveTolerance);
-        bool zTolerance = COMPARE_TOLERANCE(zDelta, _moveTolerance);
-
-        // Compute the destination point for current frame step
-        float3 interpPosition;
-        if (!yTolerance && !IS_ZERO(yDelta)) {
-            interpPosition.y =
-                _currentPosition.y > _currentTargetPosition.y ? -moveDistance
-                    : moveDistance;
-        }
-        if (!xTolerance || !zTolerance) {
-            // Update target
-            if (IS_ZERO(xDelta)) {
-                interpPosition.z =
-                    _currentPosition.z > _currentTargetPosition.z
-                        ? -moveDistance
-                        : moveDistance;
-            } else if (IS_ZERO(zDelta)) {
-                interpPosition.x =
-                    _currentPosition.x > _currentTargetPosition.x
-                        ? -moveDistance
-                        : moveDistance;
-            } else if (std::fabs(xDelta) > std::fabs(zDelta)) {
-                F32 value = std::fabs(zDelta / xDelta) * moveDistance;
-                interpPosition.z =
-                    _currentPosition.z > _currentTargetPosition.z ? -value
-                        : value;
-                interpPosition.x =
-                    _currentPosition.x > _currentTargetPosition.x
-                        ? -moveDistance
-                        : moveDistance;
-            } else {
-                F32 value = std::fabs(xDelta / zDelta) * moveDistance;
-                interpPosition.x =
-                    _currentPosition.x > _currentTargetPosition.x ? -value
-                        : value;
-                interpPosition.z =
-                    _currentPosition.z > _currentTargetPosition.z
-                        ? -moveDistance
-                        : moveDistance;
-            }
-            // commit transformations
-            _node->get<TransformComponent>()->translate(interpPosition);
-        }
+    const float3 toTarget = _currentTargetPosition - _currentPosition;
+    const F32 distance = toTarget.length();
+    if (distance <= _moveTolerance)
+    {
+        return true;
     }
 
-    return returnValue;
+    const F32 maxStep = to_F32(_moveSpeed * Time::MicrosecondsToSeconds<D64>(deltaTimeUS));
+    const F32 step = std::clamp(maxStep, 0.f, distance);
+    if (step > 0.f)
+    {
+        nodeTransformComponent->translate(toTarget * (step / distance));
+    }
+
+    return distance - step <= _moveTolerance;
 }
 
 /// Move along the X axis
