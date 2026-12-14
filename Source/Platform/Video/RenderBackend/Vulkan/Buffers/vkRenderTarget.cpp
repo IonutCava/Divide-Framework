@@ -432,7 +432,6 @@ namespace Divide
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
 
         thread_local fixed_vector<VkImageMemoryBarrier2, RT_MAX_ATTACHMENT_COUNT * 2, false> memBarriers{};
-        // Helper to get the actual current usage, accounting for external attachments
         auto getCurrentUsage = [](RTAttachment* att, bool isResolve) -> RTUsageTracker::Layout
         {
             if (att->_descriptor._externalAttachment != nullptr)
@@ -442,7 +441,6 @@ namespace Divide
                     ? att->_descriptor._externalAttachment->_resolveUsage._usage
                     : att->_descriptor._externalAttachment->_renderUsage._usage;
             }
-            // Local attachment: use our own state
             return isResolve ? att->_resolveUsage._usage : att->_renderUsage._usage;
         };
 
@@ -476,7 +474,6 @@ namespace Divide
             const bool resolveMSAA = descriptor._autoResolveMSAA && _attachmentsAutoResolve[i];
             const bool sharedTexture = Get(attachment->renderTexture()) == Get(attachment->resolvedTexture());
 
-            // Render image transition (colour)
             if ( currentRenderUsage != targetRenderUsage )
             {
                 const vkTexture::TransitionType targetTransition = toWrite ? vkTexture::TransitionType::SHADER_READ_TO_COLOUR_ATTACHMENT
@@ -515,7 +512,6 @@ namespace Divide
                 }
             }
 
-            // Resolve image transition (colour)
             if (resolveMSAA && !sharedTexture)
             {
                 vkTexture* vkTexResolve = static_cast<vkTexture*>(Get(_attachments[i]->resolvedTexture()));
@@ -578,7 +574,6 @@ namespace Divide
             const bool resolveMSAA = descriptor._autoResolveMSAA && _attachmentsAutoResolve[RT_DEPTH_ATTACHMENT_IDX];
             const bool sharedTexture = Get(attachment->renderTexture()) == Get(attachment->resolvedTexture());
 
-            // Render image transition (depth)
             if ( currentDepthRenderUsage != targetDepthRenderUsage )
             {
                 const vkTexture::TransitionType targetTransition = toWrite ? vkTexture::TransitionType::SHADER_READ_TO_DEPTH_ATTACHMENT
@@ -618,7 +613,6 @@ namespace Divide
                 }
             }
 
-            // Resolve image transition (depth)
             if ( resolveMSAA && !sharedTexture )
             {
                 vkTexture* vkTexResolve = static_cast<vkTexture*>(Get(attachment->resolvedTexture()));

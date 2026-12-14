@@ -9,7 +9,6 @@ constexpr U8 DT_TILECACHE_WALKABLE_AREA = 63;
 DivideRecast::DivideRecast()
     : _filter(std::make_unique<dtQueryFilter>())
 {
-    // Setup the default query filter
     _filter->setIncludeFlags(0xFFFF);  // Include all
     _filter->setExcludeFlags(0);       // Exclude none
     // Area flags for polygons to consider in search, and their cost
@@ -48,7 +47,6 @@ PathErrorCode DivideRecast::FindPath(const NavigationMesh& navMesh,
     I32 nPathCount = 0;
     I32 nVertCount = 0;
 
-    // find the start polygon
     dtStatus status = navQuery.findNearestPoly(pStartPos,
                                                extents,
                                                _filter.get(),
@@ -56,11 +54,9 @@ PathErrorCode DivideRecast::FindPath(const NavigationMesh& navMesh,
                                                StartNearest);
 
     if (status & DT_FAILURE) {
-        // couldn't find a polygon
         return PathErrorCode::PATH_ERROR_NO_NEAREST_POLY_START;
     }
 
-    // find the end polygon
     status = navQuery.findNearestPoly(pEndPos,
                                       extents,
                                       _filter.get(),
@@ -68,7 +64,6 @@ PathErrorCode DivideRecast::FindPath(const NavigationMesh& navMesh,
                                       EndNearest);
 
     if (status & DT_FAILURE) {
-        // couldn't find a polygon
         return PathErrorCode::PATH_ERROR_NO_NEAREST_POLY_END;
     }
 
@@ -82,12 +77,10 @@ PathErrorCode DivideRecast::FindPath(const NavigationMesh& navMesh,
                                MAX_PATHPOLY);
 
     if (status & DT_FAILURE) {
-        // couldn't create a path
         return PathErrorCode::PATH_ERROR_COULD_NOT_CREATE_PATH;
     }
 
     if (nPathCount == 0) {
-        // couldn't find a path
         return PathErrorCode::PATH_ERROR_COULD_NOT_FIND_PATH;
     }
 
@@ -102,16 +95,13 @@ PathErrorCode DivideRecast::FindPath(const NavigationMesh& navMesh,
                                        MAX_PATHVERT);
 
     if (status & DT_FAILURE) {
-        // couldn't create a path
         return PathErrorCode::PATH_ERROR_NO_STRAIGHT_PATH_CREATE;
     }
 
     if (nVertCount == 0) {
-        // couldn't find a path
         return PathErrorCode::PATH_ERROR_NO_STRAIGHT_PATH_FIND;
     }
 
-    // At this point we have our path. Copy it to the path store
     for (I32 nVert = 0, nIndex = 0; nVert < nVertCount; ++nVert) {
         _pathStore[pathSlot].PosX[nVert] = StraightPath[nIndex++];
         _pathStore[pathSlot].PosY[nVert] = StraightPath[nIndex++];

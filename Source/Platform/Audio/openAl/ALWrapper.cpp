@@ -13,15 +13,11 @@ OpenAL_API::OpenAL_API( PlatformContext& context )
 }
 
 ErrorCode OpenAL_API::initAudioAPI() noexcept {
-    // Initialization
     ALCdevice* device = alcOpenDevice(nullptr);  // select the "preferred device"
     if (device) {
         ALCcontext* alContext = alcCreateContext(device, nullptr);
         alcMakeContextCurrent(alContext);
     }
-    // Check for EAX 2.0 support
-    // ALboolean g_bEAX = alIsExtensionPresent("EAX2.0");
-    // Generate Buffers
     alGetError();  // clear error code
     alGenBuffers(MAX_SOUND_BUFFERS, buffers);
     const ALenum error = alGetError();

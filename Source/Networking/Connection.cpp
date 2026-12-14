@@ -35,7 +35,6 @@ namespace Divide::Networking
         // Only clients can connect to servers
         if (_ownerType == Owner::CLIENT)
         {
-            // Request asio attempts to connect to an endpoint
             boost::asio::async_connect
             (
                 _socket,
@@ -241,7 +240,7 @@ namespace Divide::Networking
                     }
                     else
                     {
-                        // ...it didnt, so we are done with this message. Remove it from the outgoing message queue
+                        // ...it didn't, so we are done with this message. Remove it from the outgoing message queue
                         _messagesOut.pop_front();
 
                         // If the queue is not empty, there are more messages to send, so make this happen by issuing the task to send the next header.
@@ -299,7 +298,7 @@ namespace Divide::Networking
                 }
                 else
                 {
-                    // Sending failed, see WriteHeader() equivalent for description :P
+                    // Sending failed, see WriteHeader() equivalent for description
                     Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
                     closeSocket();
                 }
@@ -340,7 +339,7 @@ namespace Divide::Networking
                 }
                 else
                 {
-                    // Reading form the client went wrong, most likely a disconnect
+                    // Reading from the client went wrong, most likely a disconnect
                     // has occurred. Close the socket and let the system tidy it up later.
                     handleReadError(ec, length == 0u);
                 }
@@ -381,7 +380,7 @@ namespace Divide::Networking
     void Connection::addToIncomingMessageQueue()
     {
         // Shove it in queue, converting it to an "owned message", by initialising
-        // with the a shared pointer from this connection object
+        // with a shared pointer from this connection object
         if (_ownerType == Owner::SERVER)
         {
             _messagesIn.push_back({ shared_from_this(), _msgTemporaryIn });
@@ -392,7 +391,7 @@ namespace Divide::Networking
         }
 
         // We must now prime the asio context to receive the next message. It 
-        // wil just sit and wait for bytes to arrive, and the message construction
+        // will just sit and wait for bytes to arrive, and the message construction
         // process repeats itself. Clever huh?
        readHeader();
     }

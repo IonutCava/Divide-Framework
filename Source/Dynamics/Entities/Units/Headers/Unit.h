@@ -83,7 +83,7 @@ class Unit : public GUIDWrapper {
     /// teleportTo instantly places the unit at the desired position
     [[nodiscard]] virtual bool teleportTo(const float3& targetPosition);
 
-    /// Accesors
+    /// Accessors
     /// Get the unit's position in the world
     [[nodiscard]] const float3& getCurrentPosition() const {
         return _currentPosition;
@@ -103,17 +103,13 @@ class Unit : public GUIDWrapper {
         _acceleration = acceleration;
         CLAMP<F32>(_moveSpeed, 0.0f, 100.0f);
     }
-    /// Get the unit's current movement speed
     [[nodiscard]] virtual F32 getMovementSpeed() const { return _moveSpeed; }
-    /// Get the unit's acceleration rate
     [[nodiscard]] virtual F32 getAcceleration() const { return _acceleration; }
     /// Set destination tolerance
     void setMovementTolerance(const F32 movementTolerance) {
         _moveTolerance = std::max(0.1f, movementTolerance);
     }
-    /// Get the units current movement tolerance
     [[nodiscard]] F32 getMovementTolerance() const { return _moveTolerance; }
-    /// Get bound node
     [[nodiscard]] SceneGraphNode* getBoundNode() const { return _node; }
 
     virtual void setAttribute(U32 attributeID, I32 initialValue);

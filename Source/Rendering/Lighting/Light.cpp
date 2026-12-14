@@ -51,7 +51,6 @@ namespace Divide
 
         if ( !_parentPool.addLight( *this ) )
         {
-            //assert?
         }
 
         for ( U8 i = 0u; i < 6u; ++i )

@@ -36,13 +36,7 @@
 #include "Scenes/Headers/SceneComponent.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
 
-/// This class contains all the variables that define each scene's
-/// "unique"-ness:
-/// background music, wind information, visibility settings, camera movement,
-/// BB and Skeleton visibility, fog info, etc
 
-/// Fog information (fog is so game specific, that it belongs in SceneState not
-/// SceneRenderState
 
 namespace Divide {
 

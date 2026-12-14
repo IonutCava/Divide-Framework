@@ -214,7 +214,6 @@ DIVIDE_ENUM_FLAGS(WindowDescriptor::Flags);
 
 struct SizeChangeParams
 {
-    /// Window GUID
     I64 winGUID{ -1 };
     /// The new width and height
     U16 width{ 0u };

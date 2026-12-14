@@ -47,15 +47,12 @@ bool Unit::moveTo(const float3& targetPosition, const U64 deltaTimeUS)
     }
     LockGuard<SharedMutex> w_lock(_unitUpdateMutex);
     // We receive move request every frame for now (or every task tick)
-    // Start plotting a course from our current position
     _currentPosition = _node->get<TransformComponent>()->getWorldPosition();
     _currentTargetPosition = targetPosition;
 
-    // figure out how many milliseconds have elapsed since last move time
+    // figure out how many seconds have elapsed since last move time
     const D64 timeDif = Time::MicrosecondsToSeconds<D64>( deltaTimeUS );
 
-    // 'moveSpeed' m/s = '0.001 * moveSpeed' m / ms
-    // distance = timeDif * 0.001 * moveSpeed
     F32 moveDistance = std::min(to_F32(_moveSpeed * timeDif), 0.f);
 
     bool returnValue = COMPARE_TOLERANCE(moveDistance, Metric::Centi(1.0f));
@@ -76,7 +73,6 @@ bool Unit::moveTo(const float3& targetPosition, const U64 deltaTimeUS)
                     : moveDistance;
         }
         if (!xTolerance || !zTolerance) {
-            // Update target
             if (IS_ZERO(xDelta)) {
                 interpPosition.z =
                     _currentPosition.z > _currentTargetPosition.z
@@ -106,7 +102,6 @@ bool Unit::moveTo(const float3& targetPosition, const U64 deltaTimeUS)
                         ? -moveDistance
                         : moveDistance;
             }
-            // commit transformations
             _node->get<TransformComponent>()->translate(interpPosition);
         }
     }
@@ -114,14 +109,12 @@ bool Unit::moveTo(const float3& targetPosition, const U64 deltaTimeUS)
     return returnValue;
 }
 
-/// Move along the X axis
 bool Unit::moveToX(const F32 targetPosition, const U64 deltaTimeUS )
 {
     if (!_node) {
         return false;
     }
     {
-        /// Update current position
         LockGuard<SharedMutex> w_lock(_unitUpdateMutex);
         _currentPosition = _node->get<TransformComponent>()->getWorldPosition();
     }
@@ -131,14 +124,12 @@ bool Unit::moveToX(const F32 targetPosition, const U64 deltaTimeUS )
                             deltaTimeUS);
 }
 
-/// Move along the Y axis
 bool Unit::moveToY(const F32 targetPosition, const U64 deltaTimeUS )
 {
     if (!_node) {
         return false;
     }
     {
-        /// Update current position
         LockGuard<SharedMutex> w_lock(_unitUpdateMutex);
         _currentPosition = _node->get<TransformComponent>()->getWorldPosition();
     }
@@ -148,14 +139,12 @@ bool Unit::moveToY(const F32 targetPosition, const U64 deltaTimeUS )
                             deltaTimeUS);
 }
 
-/// Move along the Z axis
 bool Unit::moveToZ(const F32 targetPosition, const U64 deltaTimeUS )
 {
     if (!_node) {
         return false;
     }
     {
-        /// Update current position
         LockGuard<SharedMutex> w_lock(_unitUpdateMutex);
         _currentPosition = _node->get<TransformComponent>()->getWorldPosition();
     }
@@ -175,23 +164,19 @@ bool Unit::teleportTo(const float3& targetPosition) {
     /// We receive move request every frame for now (or every task tick)
     /// Check if the current request is already processed
     if (!_currentTargetPosition.compare(targetPosition, 0.00001f)) {
-        /// Update target
         _currentTargetPosition = targetPosition;
     }
     TransformComponent* nodeTransformComponent =
         _node->get<TransformComponent>();
-    /// Start plotting a course from our current position
     _currentPosition = nodeTransformComponent->getWorldPosition();
     /// teleport to desired position
     nodeTransformComponent->setPosition(_currentTargetPosition);
-    /// Update current position
     _currentPosition = nodeTransformComponent->getWorldPosition();
-    /// And check if we arrived
     if (_currentTargetPosition.compare(_currentPosition, 0.0001f)) {
-        return true;  ///< yes
+        return true;
     }
 
-    return false;  ///< no
+    return false;
 }
 
 void Unit::setAttribute(const U32 attributeID, const I32 initialValue) {

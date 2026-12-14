@@ -124,7 +124,6 @@ namespace Divide
         {
             for ( int i = 0; i < nMice && i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
             {
-                //_playerDeviceMap[to_base(Input::InputDeviceType::MOUSE)][i] = mice[i];
             }
             SDL_free(mice);
         }
@@ -132,7 +131,6 @@ namespace Divide
         {
             for (int i = 0; i < nKeyboards && i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
             {
-                //_playerDeviceMap[to_base(Input::InputDeviceType::KEYBOARD)][i] = keyboards[i];
             }
             SDL_free(keyboards);
         }
@@ -141,7 +139,6 @@ namespace Divide
         {
             for (int i = 0; i < nGamepads && i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
             {
-                //_playerDeviceMap[to_base(Input::InputDeviceType::GAMEPAD)][i] = gamepads[i];
             }
             SDL_free(gamepads);
         }
@@ -149,7 +146,6 @@ namespace Divide
         {
             for (int i = 0; i < nJoysticks && i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
             {
-                //_playerDeviceMap[to_base(Input::InputDeviceType::JOYSTICK)][i] = joysticks[i];
             }
             SDL_free(joysticks);
         }
@@ -243,7 +239,6 @@ namespace Divide
             }
 
         next:
-            //Failed modifier test
             NOP();
         }
 

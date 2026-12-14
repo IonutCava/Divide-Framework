@@ -557,7 +557,6 @@ namespace Divide
         {
             LightPool::DestroyStaticData();
             Console::printfn( LOCALE_STR( "STOP_SCENE_MANAGER" ) );
-            // Console::printfn(Locale::Get("SCENE_MANAGER_DELETE"));
             _recast.reset();
             _init = false;
         }
@@ -849,7 +848,6 @@ namespace Divide
                 {
                     if ( node->parent() != nullptr )
                     {
-                        // Already selected. Skip.
                         if ( node->parent()->hasFlag( SceneGraphNode::Flags::SELECTED ) )
                         {
                             return false;
@@ -898,7 +896,7 @@ namespace Divide
             }
             else
             {
-                // This is gonna hurt.The raycast failed, but the node might still be visible
+                // This is gonna hurt. The raycast failed, but the node might still be visible
                 const OBB& obb = node._node->get<BoundsComponent>()->getOBB();
                 for ( U8 p = 0; p < 8; ++p )
                 {
@@ -988,7 +986,6 @@ namespace Divide
 
         Scene* activeScene = activeProject()->getActiveScene();
         DIVIDE_ASSERT( activeScene->getState() == ResourceState::RES_LOADED );
-        // Update internal timers
         _elapsedGameTime += deltaGameTimeUS;
         _elapsedGameTimeMS = Time::MicrosecondsToMilliseconds<U32>( _elapsedGameTime );
         _elapsedAppTime += deltaAppTimeUS;
@@ -1010,7 +1007,6 @@ namespace Divide
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, (sunAltitude / sunAltitudeMax), sunAzimuth);
         sceneData->appData( _elapsedGameTimeMS, _elapsedAppTimeMS, gfx.materialDebugFlag() );
 
-        //_sceneData->skyColour(horizonColour, zenithColour);
 
         FogDetails fog = activeScene->state()->renderState().fogDetails();
         fog._colourSunScatter.rgb = sunColour;
@@ -1104,7 +1100,6 @@ namespace Divide
 
     void ProjectManager::drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
-        //Set a 2D camera for rendering
         GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut)->_cameraSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D )->snapshot();
         GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = targetViewport;
 

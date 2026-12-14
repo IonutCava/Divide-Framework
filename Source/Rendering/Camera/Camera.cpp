@@ -190,7 +190,6 @@ namespace Divide
             return camera->_camera.get();
         }
 
-        // No such luck. Create it ourselves.
         s_cameraPool.emplace_back( std::make_unique<Camera>(cameraName, mode), 1u);
 
         return s_cameraPool.back()._camera.get();
@@ -200,7 +199,7 @@ namespace Divide
     {
         if ( camera == nullptr )
         {
-            return true; //??
+            return true;
         }
 
         const U64 targetHash = _ID( camera->resourceName().c_str() );
@@ -368,7 +367,7 @@ namespace Divide
         {
             PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
-            if (/*trans->changedLastFrame() ||*/ true )
+            if ( true )
             {
                 vec3<Angle::DEGREES_F> newTargetOrientation = Angle::to_DEGREES(_targetTransform->getWorldOrientation().getEuler());
                 newTargetOrientation.yaw = M_PI_f - newTargetOrientation.yaw;
@@ -423,7 +422,6 @@ namespace Divide
         return lookAt( LookAt( eye, target, up ) );
     }
 
-    /// Tell the rendering API to set up our desired PoV
     bool Camera::updateLookAt()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );

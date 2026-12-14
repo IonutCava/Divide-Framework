@@ -474,7 +474,7 @@ bool WarSceneAIProcessor::preAction(const ActionType type, const WarSceneAction*
                 invalidateCurrentPlan();
                 return false;
             }
-            DIVIDE_ASSERT(/*atHome && */_globalWorkingMemory._flagsAtBase[ownTeamID].value() == true);
+            DIVIDE_ASSERT( _globalWorkingMemory._flagsAtBase[ownTeamID].value() == true);
         } break;
         case ActionType::RETURN_TO_BASE: {
             PRINT("Starting return to base action");
@@ -591,8 +591,6 @@ bool WarSceneAIProcessor::checkCurrentActionComplete(const GOAPAction& planStep)
     const U32 ownTeamID = currentTeam->teamID();
     const U32 enemyTeamID = 1 - ownTeamID;
 
-    //SceneGraphNode* currentNode(_entity->getUnitRef()->getBoundNode());
-    //SceneGraphNode* enemyFlag(_globalWorkingMemory._flags[enemyTeamID].value());
 
     bool state = false;
     switch (type) {
@@ -993,7 +991,6 @@ bool WarSceneAIProcessor::update(const U64 deltaTimeUS, [[maybe_unused]] NPC* un
 	constexpr U8 visualSensorUpdateFreq = 10;
     _visualSensorUpdateCounter =
         (_visualSensorUpdateCounter + 1) % (visualSensorUpdateFreq + 1);
-    // Update sensor information
     if (_visualSensor && _visualSensorUpdateCounter == visualSensorUpdateFreq) {
         _visualSensor->update(deltaTimeUS);
     }

@@ -6,7 +6,6 @@
 
 namespace Divide::Networking
 {
-    // Create a server, ready to listen on specified port
     Server::Server(const U16 port)
         : _asioAcceptor(_asioContext, boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v4(), port))
     {
@@ -18,7 +17,6 @@ namespace Divide::Networking
         stop();
     }
 
-    // Starts the server!
     bool Server::start()
     {
         try
@@ -51,7 +49,6 @@ namespace Divide::Networking
         return true;
     }
 
-    // Stops the server!
     void Server::stop()
     {
         _shutdownTimedOut.store(false, std::memory_order_release);
@@ -144,11 +141,9 @@ namespace Divide::Networking
                 // Triggered by incoming connection request
                 if (!ec)
                 {
-                    // Display some useful(?) information
                     std::ostringstream os;
                     os << socket.remote_endpoint();
                     Console::printfn(LOCALE_STR("SERVER_NEW_INCOMING_CONNECTION"), os.str());
-                    // Create a new connection to handle this client 
                     Connection_ptr newconn = std::make_shared<Connection>(Connection::Owner::SERVER, _asioContext, MOV(socket), _messagesIn);
 
                     // Give the user server a chance to deny connection
@@ -180,42 +175,33 @@ namespace Divide::Networking
             });
     }
 
-    // Send a message to a specific client
     void Server::messageClient(Connection_ptr client, const NetworkPacket& msg)
     {
-        // Check client is legitimate...
         if (client && client->isConnected())
         {
-            // ...and post the message via the connection
             client->send(msg);
         }
         else
         {
-            // If we cant communicate with client then we may as 
+            // If we can't communicate with client then we may as 
             // well remove the client - let the server know, it may
             // be tracking it somehow
             onClientDisconnect(client);
 
-            // Off you go now, bye bye!
             client.reset();
 
-            // Then physically remove it from the container
             _deqConnections.erase(std::remove(_deqConnections.begin(), _deqConnections.end(), client), _deqConnections.end());
         }
     }
 
-    // Send message to all clients
     void Server::messageAllClients(const NetworkPacket& msg, Connection_ptr ignoreClient)
     {
         bool invalidClientExists = false;
 
-        // Iterate through all clients in container
         for (auto& client : _deqConnections)
         {
-            // Check client is connected...
             if (client && client->isConnected())
             {
-                // ..it is!
                 if (client != ignoreClient)
                 {
                     client->send(msg);
@@ -223,7 +209,7 @@ namespace Divide::Networking
             }
             else
             {
-                // The client couldnt be contacted, so assume it has
+                // The client couldn't be contacted, so assume it has
                 // disconnected.
                 onClientDisconnect(client);
                 client.reset();
@@ -254,10 +240,8 @@ namespace Divide::Networking
         size_t nMessageCount = 0;
         while (nMessageCount < nMaxMessages && !_messagesIn.empty())
         {
-            // Grab the front message
             auto msg = _messagesIn.pop_front();
 
-            // Pass to message handler
             receiveMessage(msg._remote, msg._msg);
 
             nMessageCount++;

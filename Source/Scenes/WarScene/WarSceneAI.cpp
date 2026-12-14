@@ -184,15 +184,10 @@ bool WarScene::initializeAI(bool /*continueOnErrors*/) {
         }
     });
 
-    //if (addUnits()) 
     {
-        //_sceneGraph->findNode("Soldier1")->setActive(false);
-        //_sceneGraph->findNode("Soldier2")->setActive(false);
-        //_sceneGraph->findNode("Soldier3")->setActive(false);
         return true;
     }
 
-    //return false;
 }
 
 void WarScene::onNodeDestroyInternal(SceneGraphNode& node)
@@ -560,7 +555,6 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
             _infoBox->setMessage(
                 "Navigation mesh building in a background thread!");
         }
-        //_infoBox->show();
         _lastNavMeshBuildTime = currentTime;
         for (U8 i = 0; i < 2; ++i) {
             _faction[i]->clearOrders();
