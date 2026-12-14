@@ -201,6 +201,26 @@ namespace Particles
     constexpr F32 MAX_SOFT_DISTANCE = 100.f;
 } // namespace Particles
 
+namespace Decals
+{
+    /// Instance slots in the decal record buffer, authored and transient together
+    constexpr U32 MAX_ACTIVE_DECALS = 4096u;
+    /// Slots at the end of the record buffer reserved for the runtime-spawned ring
+    constexpr U32 MAX_TRANSIENT_DECALS = 1024u;
+    /// Visible-list capacity of one view
+    constexpr U32 MAX_VISIBLE_DECALS_PER_VIEW = 1024u;
+    /// Upper bound of the per-cluster decal slice
+    constexpr U32 MAX_DECALS_PER_CLUSTER = 32u;
+    /// Visible decals loaded into shared memory per step of the decal cull
+    constexpr U32 CULL_BATCH_SIZE = 128u;
+    /// Entries in the definitions table that follows the records
+    constexpr U32 MAX_DECAL_DEFINITIONS = 256u;
+    constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
+
+    static_assert(MAX_TRANSIENT_DECALS < MAX_ACTIVE_DECALS);
+    static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
+} // namespace Decals
+
 namespace Navigation
 {
     /// Geometry capture with more vertices than this is spread over the high-priority task pool
@@ -212,10 +232,23 @@ namespace Navigation
 namespace TextureCache
 {
     /// Bump when cached texture data changes encoding or must be regenerated; it names the cache folder
-    constexpr U32 VERSION = 3u;
+    constexpr U32 VERSION = 4u;
+    /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
+    constexpr U32 PROFILE_VERSION = 1u;
     /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
     constexpr U32 ENCODE_BATCH_BLOCKS = 4096u;
 } // namespace TextureCache
+
+namespace SourceIndex
+{
+    /// Bump when the source index file layout changes
+    constexpr U32 VERSION = 1u;
+    /// New index entries recorded before the index is written back to disk; it is also written at shutdown
+    constexpr U32 FLUSH_INTERVAL = 64u;
+    /// A file written less than this many seconds before it is hashed is hashed again on every lookup: an edit within the
+    /// file system's timestamp resolution that keeps the size would otherwise reuse the old hash
+    constexpr I64 RACY_WINDOW_SECONDS = 2;
+} // namespace SourceIndex
 
 namespace Font
 {
@@ -223,6 +256,7 @@ namespace Font
     constexpr I32 ATLAS_INITIAL_SIZE = 512;
     /// The atlas doubles, at the start of a frame, until its edge reaches this value (4 MiB of CPU and GPU memory)
     constexpr I32 ATLAS_MAX_SIZE = 2048;
+    static_assert(ATLAS_INITIAL_SIZE <= ATLAS_MAX_SIZE, "The glyph atlas cannot start larger than its maximum size");
     /// Each flushed text line takes one slot of FONS_VERTEX_COUNT vertices (20 bytes each) in the vertex buffer; the buffer is ringed per frame in flight
     constexpr U32 VERTEX_SLOTS_INITIAL = 64u;
     /// A frame that runs out of slots drops its remaining lines and the buffer doubles, up to this many slots, at the start of the next frame
@@ -392,11 +426,11 @@ constexpr U16 TARGET_FRAME_RATE = 60;
 /// Maximum number of active frames until we start waiting on a fence/sync
 constexpr U8 MAX_FRAMES_IN_FLIGHT = 3u;
 
-/// Application update rate divisor (how many many times should we update our state per second)
+/// Application update rate divisor: state updates per second = TARGET_FRAME_RATE / TICK_DIVISOR
 /// e.g. For TARGET_FRAME_RATE = 60, TICK_DIVISOR = 2 => update at 30Hz, render at 60Hz.
 constexpr U8 TICK_DIVISOR = 2u;
 
-/// The minimum threshold needed for a threaded loop to use sleep. Update intervals bellow this threshold will not use sleep!
+/// The minimum threshold needed for a threaded loop to use sleep. Update intervals below this threshold will not use sleep!
 constexpr U16 MIN_SLEEP_THRESHOLD_MS = 5u;
 
 /// Minimum required RAM size (in bytes) for the current build. We will probably fail to initialise if this is too low.

@@ -37,7 +37,6 @@ bool WaitForReady( Resource* res )
             if ( state == ResourceState::RES_THREAD_LOAD_FAILED ||
                  state == ResourceState::RES_LOAD_FAILED )
             {
-                // We failed the load!
                 return false;
             }
 

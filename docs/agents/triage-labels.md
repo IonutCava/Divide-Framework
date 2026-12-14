@@ -1,6 +1,6 @@
 # Triage labels
 
-Use the GitHub label mapped to each triage role.
+Use these labels with the [Divide issue skill](../../.github/skills/divide-issues/SKILL.md).
 
 | Role | GitHub label | Meaning |
 |---|---|---|

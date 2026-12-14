@@ -109,7 +109,6 @@ namespace Divide
         customRNG::srand<Engine>( seed );
     }
 
-    /// Clamps value n between min and max
     template <ValidMathType T>
     constexpr void CLAMP( T& n, const T min, const T max ) noexcept
     {
@@ -308,7 +307,6 @@ namespace Divide
 
     namespace Util
     {
-        // Pack 3 values into 1 float
         inline F32 PACK_VEC3( const F32_SNORM x, const F32_SNORM y, const F32_SNORM z ) noexcept
         {
             DIVIDE_ASSERT( x >= -1.0f && x <= 1.0f );
@@ -327,7 +325,6 @@ namespace Divide
             return to_F32( to_D64( packed ) / to_D64( 1 << 24 ) );
         }
 
-        // UnPack 3 values from 1 float
         inline void UNPACK_VEC3( const F32 src, F32_SNORM& x, F32_SNORM& y, F32_SNORM& z ) noexcept
         {
             x = FRACT( src );

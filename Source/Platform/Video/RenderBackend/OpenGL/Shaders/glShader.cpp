@@ -476,7 +476,6 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
                 gl46core::glGetShaderiv(shader, gl46core::GL_COMPILE_STATUS, &compiled);
                 if (compiled == gl46core::GL_FALSE)
                 {
-                    // error
                     gl46core::GLint logSize = 0;
                     gl46core::glGetShaderiv(shader, gl46core::GL_INFO_LOG_LENGTH, &logSize);
                     string validationBuffer;
@@ -528,7 +527,6 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
             timers[1].start();
         }
 
-        // And check the result
         gl46core::GLboolean linkStatus = gl46core::GL_FALSE;
         gl46core::glGetProgramiv(_handle, gl46core::GL_LINK_STATUS, &linkStatus);
 
@@ -691,7 +689,6 @@ bool glShader::load(const ShaderProgram::ShaderLoadData& data, const U64 binaryK
     return true;
 }
 
-/// Load a shader by name, source code and stage
 glShaderEntry glShader::LoadShader(GFXDevice& context,
                                    glShaderProgram* program,
                                    const std::string_view name,
@@ -726,7 +723,6 @@ glShaderEntry glShader::LoadShader(GFXDevice& context,
     }
 
     {
-        // If we loaded the source code successfully, register it
         LockGuard<SharedMutex> w_lock(ShaderModule::s_shaderNameLock);
         auto& shader_ptr = s_shaderNameMap[ret._fileHash];
         if (shader_ptr == nullptr || shader_ptr->generation() < ret._generation )

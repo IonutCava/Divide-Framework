@@ -74,7 +74,7 @@ void Sphere3D::rebuildInternal()
     const F32 ds = 1.0f / slices;
     const F32 dt = 1.0f / stacks;
     F32 t = 1.0f;
-    U32 index = 0;  /// for the index buffer
+    U32 index = 0;
 
     geometryBuffer()->setVertexCount(stacks * ((slices + 1) * 2));
 

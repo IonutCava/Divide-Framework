@@ -310,7 +310,6 @@ namespace Divide
             }
             else
             {
-                //NOP
             }
         }
 
@@ -319,7 +318,6 @@ namespace Divide
         {
             if consteval
             {
-                //NOP
             }
             else
             {

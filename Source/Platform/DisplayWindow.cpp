@@ -184,7 +184,6 @@ ErrorCode DisplayWindow::init(const WindowDescriptor& descriptor)
 
     _sdlWindow = SDL_CreateWindowWithProperties(props);
 
-    // Check if we have a valid window
     if (_sdlWindow == nullptr)
     {
         Console::errorfn(LOCALE_STR("ERROR_SDL_WINDOW"), SDL_GetError());
@@ -669,9 +668,10 @@ bool DisplayWindow::setDimensions(U16 width, U16 height)
                 error = true;
             }
         } break;
-        case WindowType::FULLSCREEN_WINDOWED: //fall-through
+        case WindowType::FULLSCREEN_WINDOWED:
             changeType(WindowType::WINDOW);
             SDL_SyncWindow(_sdlWindow);
+            [[fallthrough]];
         case WindowType::WINDOW: [[fallthrough]];
         default:
         {

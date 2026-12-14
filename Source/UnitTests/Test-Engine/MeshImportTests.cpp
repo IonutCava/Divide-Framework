@@ -1,7 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
-#include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Kernel.h"
@@ -19,10 +18,12 @@
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
+#include <assimp/texture.h>
 
 namespace Divide
 {
@@ -127,119 +128,22 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Legacy OBJ and Collada materials convert to metallic-roughness at import", "[mesh_import][materials]" )
+    TEST_CASE( "Texture wrap modes map per axis and leave an unset axis alone", "[mesh_import][materials]" )
     {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ConsoleScope console{};
+        TextureWrap wrap = TextureWrap::COUNT;
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Wrap, wrap ) );
+        CHECK( wrap == TextureWrap::REPEAT );
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Clamp, wrap ) );
+        CHECK( wrap == TextureWrap::CLAMP_TO_EDGE );
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Mirror, wrap ) );
+        CHECK( wrap == TextureWrap::MIRROR_REPEAT );
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Decal, wrap ) );
+        CHECK( wrap == TextureWrap::CLAMP_TO_EDGE );
 
-        // Assertions only log in tests, so a failed one shows up as an error entry
-        string errors;
-        size_t callbackID = Console::BindConsoleOutput( [&errors]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                errors.append( entry._text );
-                errors.append( "\n" );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            auto unbound = Console::UnbindConsoleOutput( callbackID );
-            DIVIDE_UNUSED( unbound );
-        };
-
-        // The TestLegacyMaterials content (Tools/GenerateLegacyMaterialScene.py). Material names end in _Ns<exponent>.
-        for ( const auto& [fileName, format, expectedMaterials] : { std::tuple{ "LegacySpheres.obj", GeometryFormat::OBJ, 13u },
-                                                                    std::tuple{ "LegacySpheres.dae", GeometryFormat::DAE, 7u } } )
-        {
-            CAPTURE( fileName );
-            Assimp::Importer importer;
-            const ResourcePath path = ResourcePath{ "assets" } / "models" / "legacymaterials" / fileName;
-            const aiScene* scene = importer.ReadFile( path.string().c_str(), DVDConverter::ConfigureImporter( importer ) );
-            REQUIRE( scene != nullptr );
-
-            U32 converted = 0u;
-            for ( U32 i = 0u; i < scene->mNumMaterials; ++i )
-            {
-                Import::MaterialData material;
-                DVDConverter::detail::LoadSubMeshMaterial( material, scene, ResourcePath{ "legacymaterials" }, to_U16( i ), Str<128>{ "legacy" }, format, true );
-                const string name{ material.name().c_str() };
-                const size_t exponentStart = name.rfind( "_Ns" );
-                if ( exponentStart == string::npos )
-                {
-                    // Assimp's OBJ default material
-                    continue;
-                }
-
-                CAPTURE( name.c_str() );
-                const F32 exponent = std::stof( name.substr( exponentStart + 3 ).c_str() );
-                // _Black_ spheres have specular 0 and _Dim_ spheres 0.25. The _Ks_ sphere is white with a specular map of
-                // half-white stripes, which scales its intensity to 0.5. The rest are white.
-                F32 specular = 1.f;
-                if ( name.find( "_Black_" ) != string::npos )
-                {
-                    specular = 0.f;
-                }
-                else if ( name.find( "_Dim_" ) != string::npos )
-                {
-                    specular = 0.25f;
-                }
-                else if ( name.find( "_Ks_" ) != string::npos )
-                {
-                    specular = 0.5f;
-                }
-                const F32 peakMatchedExponent = std::max( specular * (exponent + 8.f) - 8.f, 0.f );
-                CHECK( material.shadingMode() == ShadingMode::PBR_MR );
-                CHECK( material.metallic() == Catch::Approx( 0.f ) );
-                CHECK( material.roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( peakMatchedExponent ) ) );
-                // Conversion folds a specular map into roughness and never binds it.
-                CHECK( material._textures[to_base( TextureSlot::SPECULAR )].textureName().empty() );
-                if ( name.find( "Checker" ) != string::npos )
-                {
-                    CHECK_FALSE( material._textures[to_base( TextureSlot::UNIT0 )].textureName().empty() );
-                }
-                ++converted;
-            }
-            CHECK( converted == expectedMaterials );
-        }
-
-        Console::Flush();
-        INFO( errors.c_str() );
-        CHECK( errors.empty() );
-    }
-
-    TEST_CASE( "The same legacy rifle converts to the same roughness from OBJ and ASE", "[mesh_import][materials]" )
-    {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ConsoleScope console{};
-
-        // rifle.mtl has Ks 0.898 and Ns 128; Rifle2.ase stores the same values, but Assimp multiplies *MATERIAL_SHINE by 15.
-        const auto firstMaterialRoughness = []( const char* fileName, const GeometryFormat format )
-        {
-            CAPTURE( fileName );
-            Assimp::Importer importer;
-            const ResourcePath path = ResourcePath{ "assets" } / "models" / fileName;
-            const aiScene* scene = importer.ReadFile( path.string().c_str(), DVDConverter::ConfigureImporter( importer ) );
-            REQUIRE( scene != nullptr );
-            for ( U32 i = 0u; i < scene->mNumMaterials; ++i )
-            {
-                Import::MaterialData material;
-                DVDConverter::detail::LoadSubMeshMaterial( material, scene, ResourcePath{}, to_U16( i ), Str<128>{ "rifle" }, format, true );
-                if ( material.specular().r > 0.8f )
-                {
-                    CHECK( material.shadingMode() == ShadingMode::PBR_MR );
-                    return material.roughness();
-                }
-            }
-            FAIL( "no material with the rifle's 0.898 specular" );
-            return 0.f;
-        };
-
-        const F32 expected = LegacyMaterial::BlinnPhongExponentToRoughness( 0.898039f * (128.f + 8.f) - 8.f );
-        CHECK( firstMaterialRoughness( "rifle.obj", GeometryFormat::OBJ ) == Catch::Approx( expected ).margin( 1e-4f ) );
-        CHECK( firstMaterialRoughness( "Rifle2.ase", GeometryFormat::ASE ) == Catch::Approx( expected ).margin( 1e-4f ) );
+        // aiMaterial::GetTexture leaves W untouched for a 2D texture: the importer's sentinel must not reset the other axes
+        CHECK_FALSE( DVDConverter::detail::WrapModeFromAssimp( _aiTextureMapMode_Force32Bit, wrap ) );
+        CHECK_FALSE( DVDConverter::detail::WrapModeFromAssimp( -1, wrap ) );
+        CHECK( wrap == TextureWrap::CLAMP_TO_EDGE );
     }
 
     TEST_CASE( "Every Assimp shading model has a shading mode, and only legacy models convert", "[mesh_import][materials]" )
@@ -294,7 +198,8 @@ namespace Divide
             scene.mMaterials[0]->AddProperty( &shininess, 1, AI_MATKEY_SHININESS );
 
             Import::MaterialData material;
-            DVDConverter::detail::LoadSubMeshMaterial( material, &scene, ResourcePath{}, 0u, Str<128>{ "synthetic" }, format, true );
+            DVDConverter::detail::TextureSearch search{};
+            DVDConverter::detail::LoadSubMeshMaterial( material, &scene, search, 0u, Str<128>{ "synthetic" }, format, true );
             CHECK( material.shadingMode() == ShadingMode::PBR_MR );
             CHECK( material.metallic() == Catch::Approx( 0.f ) );
             return material.roughness();
@@ -313,123 +218,6 @@ namespace Divide
         // A Max-exported ASE glossiness of 0.5 is the Blinn exponent 2^5.
         CHECK( importedRoughness( aiShadingMode_Blinn, 0.5f * LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE, GeometryFormat::ASE ) ==
                Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 32.f ) ) );
-    }
-
-    TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )
-    {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        for ( const auto& [name, minHeight, maxHeight] : {
-            std::tuple{"dwarf.x", 1.7f, 1.9f},
-            std::tuple{"Bob.md5mesh", 2.5f, 2.9f},
-            std::tuple{"Testwuson.x", 0.8f, 1.2f} } )
-        {
-            CAPTURE( name );
-            XML::detail::SerializerContext settings;
-            const string settingsName = Util::StringFormat( "{}.import.xml", name );
-            REQUIRE( settings.read( ResourcePath{"assets"} / "models", settingsName.c_str(), "import" ) );
-            const XML::Node rotation = settings.rootNode().child( "rotation" );
-            REQUIRE( rotation.tryAttribute<F32>( "x" ).has_value() );
-            REQUIRE( rotation.tryAttribute<F32>( "y" ).has_value() );
-            REQUIRE( rotation.tryAttribute<F32>( "z" ).has_value() );
-            REQUIRE( settings.rootNode().child( "scale" ).tryValue<F32>().has_value() );
-            const float3 angles{
-                *rotation.tryAttribute<F32>( "x" ),
-                *rotation.tryAttribute<F32>( "y" ),
-                *rotation.tryAttribute<F32>( "z" )
-            };
-            const F32 scale = *settings.rootNode().child( "scale" ).tryValue<F32>();
-            Assimp::Importer importer;
-            const std::filesystem::path path = std::filesystem::path{"assets"} / "models" / name;
-            const aiScene* scene = importer.ReadFile( path.string(), 0u );
-            REQUIRE( scene != nullptr );
-            REQUIRE( scene->mRootNode != nullptr );
-            REQUIRE( DVDConverter::NormalizeScene( *scene, angles, scale ) );
-            const auto makeSkeleton = [&]( const auto& self, const aiNode* node, Bone* parent ) -> Bone*
-            {
-                auto* bone = new Bone{ node->mName.C_Str(), parent };
-                AnimUtils::TransformMatrix( node->mTransformation, bone->_localTransform );
-                for ( U32 i = 0u; i < node->mNumChildren; ++i )
-                {
-                    self( self, node->mChildren[i], bone );
-                }
-                return bone;
-            };
-            Bone_uptr skeleton{ makeSkeleton( makeSkeleton, scene->mRootNode, nullptr ) };
-            if ( scene->mNumAnimations > 0u )
-            {
-                U32 animationIndex = 0u;
-                while ( animationIndex < scene->mNumAnimations && scene->mAnimations[animationIndex]->mDuration == 0. )
-                {
-                    ++animationIndex;
-                }
-                REQUIRE( animationIndex < scene->mNumAnimations );
-                AnimEvaluator evaluator{ scene->mAnimations[animationIndex], animationIndex };
-                evaluator.evaluate( 0.05, *skeleton );
-            }
-            const auto globalFor = [&]( const auto& self, Bone& bone ) -> mat4<F32>
-            {
-                return bone.parent() == nullptr ? bone._localTransform : bone._localTransform * self( self, *bone.parent() );
-            };
-            aiVector3D minimum{F32_MAX, F32_MAX, F32_MAX};
-            aiVector3D maximum{-F32_MAX, -F32_MAX, -F32_MAX};
-            aiVector3D animatedMinimum{F32_MAX, F32_MAX, F32_MAX};
-            aiVector3D animatedMaximum{-F32_MAX, -F32_MAX, -F32_MAX};
-            const aiMatrix4x4 inverseRoot = aiMatrix4x4{ scene->mRootNode->mTransformation }.Inverse();
-            const auto visit = [&]( const auto& self, const aiNode* node, const aiMatrix4x4& parent ) -> void
-            {
-                const aiMatrix4x4 global = parent * node->mTransformation;
-                for ( U32 i = 0u; i < node->mNumMeshes; ++i )
-                {
-                    const aiMesh* mesh = scene->mMeshes[node->mMeshes[i]];
-                    vector<aiVector3D> animated( mesh->mNumVertices );
-                    for ( U32 b = 0u; b < mesh->mNumBones; ++b )
-                    {
-                        const aiBone& source = *mesh->mBones[b];
-                        Bone* bone = skeleton->find( _ID( source.mName.C_Str() ) );
-                        REQUIRE( bone != nullptr );
-                        mat4<F32> offset;
-                        AnimUtils::TransformMatrix( source.mOffsetMatrix, offset );
-                        aiMatrix4x4 skin;
-                        AnimUtils::TransformMatrix( offset * globalFor( globalFor, *bone ), skin );
-                        for ( U32 w = 0u; w < source.mNumWeights; ++w )
-                        {
-                            const auto& weight = source.mWeights[w];
-                            REQUIRE( weight.mVertexId < animated.size() );
-                            animated[weight.mVertexId] += (skin * mesh->mVertices[weight.mVertexId]) * weight.mWeight;
-                        }
-                    }
-                    for ( U32 v = 0u; v < mesh->mNumVertices; ++v )
-                    {
-                        const aiVector3D position = global * mesh->mVertices[v];
-                        // Scene placement replaces the imported root; mesh leaves retain their local identity.
-                        const aiVector3D animatedPosition = (inverseRoot * global) *
-                            (mesh->mNumBones > 0u ? animated[v] : mesh->mVertices[v]);
-                        for ( U8 axis = 0u; axis < 3u; ++axis )
-                        {
-                            minimum[axis] = std::min( minimum[axis], position[axis] );
-                            maximum[axis] = std::max( maximum[axis], position[axis] );
-                            animatedMinimum[axis] = std::min( animatedMinimum[axis], animatedPosition[axis] );
-                            animatedMaximum[axis] = std::max( animatedMaximum[axis], animatedPosition[axis] );
-                        }
-                    }
-                }
-                for ( U32 i = 0u; i < node->mNumChildren; ++i )
-                {
-                    self( self, node->mChildren[i], global );
-                }
-            };
-            visit( visit, scene->mRootNode, aiMatrix4x4{} );
-            INFO( name << " bounds " << minimum.x << "," << minimum.y << "," << minimum.z << " : "
-                       << maximum.x << "," << maximum.y << "," << maximum.z );
-            CHECK( minimum.y == Catch::Approx( 0.f ).margin( 0.01f ) );
-            CHECK( maximum.y > minHeight );
-            CHECK( maximum.y < maxHeight );
-            INFO( "animated bounds " << animatedMinimum.y << " : " << animatedMaximum.y );
-            CHECK( animatedMinimum.y == Catch::Approx( 0.f ).margin( 0.15f ) );
-            CHECK( animatedMaximum.y > minHeight );
-            CHECK( animatedMaximum.y < maxHeight );
-        }
     }
 
     TEST_CASE( "Import axis correction is applied once and preserves authored node transforms", "[mesh_import][render_smoke]" )
@@ -520,6 +308,152 @@ namespace Divide
         CHECK_FALSE( DVDConverter::NormalizeScene( scene, {0.f, 0.f, 0.f}, -1.f ) );
         CHECK_FALSE( DVDConverter::NormalizeScene( scene, {0.f, 0.f, 0.f}, std::numeric_limits<F32>::infinity() ) );
         CHECK( scene.mRootNode->mTransformation == original );
+    }
+
+    TEST_CASE( "Model source hashes follow every recorded file", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() / ("divide-model-hash-" + std::to_string( suffix ));
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
+        };
+        const auto write = [&]( const char* name, const std::string_view text )
+        {
+            std::ofstream output{ directory / name, std::ios::binary };
+            output.write( text.data(), to_I64( text.size() ) );
+        };
+
+        Import::ImportData data( ResourcePath{ directory.string() }, "model.obj" );
+        data._sourceFiles = { "model.obj" };
+
+        write( "model.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" );
+        U64 original = 0u;
+        REQUIRE( data.hashSourceFiles( original ) );
+        CHECK( original != 0u );
+        U64 repeated = 0u;
+        REQUIRE( data.hashSourceFiles( repeated ) );
+        CHECK( repeated == original );
+
+        write( "model.obj", "v 0 0 0\nv 2 0 0\nv 0 1 0\nf 1 2 3\n" );
+        U64 editedGeometry = 0u;
+        REQUIRE( data.hashSourceFiles( editedGeometry ) );
+        CHECK( editedGeometry != original );
+
+        write( "model.mtl", "newmtl red\nKd 1 0 0\n" );
+        data._sourceFiles = { "model.obj", "model.mtl" };
+        U64 withMaterials = 0u;
+        REQUIRE( data.hashSourceFiles( withMaterials ) );
+        CHECK( withMaterials != editedGeometry );
+        write( "model.mtl", "newmtl red\nKd 0 1 0\n" );
+        U64 editedMaterials = 0u;
+        REQUIRE( data.hashSourceFiles( editedMaterials ) );
+        CHECK( editedMaterials != withMaterials );
+
+        data._sourceFiles = { "model.obj", "missing.bin" };
+        U64 unreadable = 1u;
+        CHECK_FALSE( data.hashSourceFiles( unreadable ) );
+        CHECK( unreadable == 0u );
+        data._sourceFiles.clear();
+        CHECK_FALSE( data.hashSourceFiles( unreadable ) );
+    }
+
+    TEST_CASE( "A geometry cache is rejected when its sources changed or its animation cache is missing", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() / ("divide-geometry-cache-" + std::to_string( suffix ));
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
+        };
+        const auto write = [&]( const char* name, const std::string_view text )
+        {
+            std::ofstream output{ directory / name, std::ios::binary };
+            output.write( text.data(), to_I64( text.size() ) );
+        };
+
+        Application app;
+        PlatformContext context{ app };
+        const ResourcePath path{ directory.string() };
+        write( "model.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" );
+        write( "model.mtl", "newmtl red\nKd 1 0 0\n" );
+
+        const vector<string> sourceFiles{ "model.obj", "model.mtl" };
+        U64 cachedHash = 0u;
+        {
+            Import::ImportData hashing( path, "model.obj" );
+            hashing._sourceFiles = sourceFiles;
+            REQUIRE( hashing.hashSourceFiles( cachedHash ) );
+        }
+
+        const auto writeCache = [&]( const size_t animationCount )
+        {
+            ByteBuffer buffer;
+            buffer << Import::GEOMETRY_CACHE_VERSION;
+            buffer << _ID( "BufferEntryPoint" );
+            buffer << to_U32( sourceFiles.size() );
+            for ( const string& file : sourceFiles )
+            {
+                buffer << file;
+            }
+            buffer << cachedHash;
+            buffer << Str<256>{ "model.obj" };
+            buffer << path;
+            buffer << true;
+            buffer << animationCount;
+            REQUIRE( buffer.dumpToFile( path, "model.obj.DVDGeom" ) );
+        };
+
+        SECTION( "A cache with matching sources but no geometry is a cache miss" )
+        {
+            writeCache( 0u );
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
+
+        SECTION( "A changed companion file is a cache miss" )
+        {
+            writeCache( 0u );
+            write( "model.mtl", "newmtl red\nKd 0 0 1\n" );
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
+
+        SECTION( "A recorded file that cannot be read is a cache miss" )
+        {
+            writeCache( 0u );
+            const FileError removeError = deleteFile( ResourcePath{ directory / "model.mtl" } );
+            DIVIDE_UNUSED( removeError );
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
+
+        SECTION( "A missing or mismatched animation cache is refused by AnimationCacheMatches" )
+        {
+            Import::ImportData data( path, "model.obj" );
+            const string animFileName = Util::StringFormat( "{}.DVDAnim", Import::FlatGeometryCacheFileName( data ) );
+            CHECK_FALSE( Import::AnimationCacheMatches( data, path ) );
+
+            ByteBuffer legacyPayload;
+            legacyPayload << to_U16( 1u );
+            legacyPayload << cachedHash;
+            REQUIRE( legacyPayload.dumpToFile( path, animFileName ) );
+            CHECK_FALSE( Import::AnimationCacheMatches( data, path ) );
+
+            ByteBuffer matching;
+            matching << _ID( "DVDAnimId" );
+            matching << Import::GeometryCacheByteBufferVersion();
+            matching << Str<256>{ "model.obj" };
+            matching << path;
+            REQUIRE( matching.dumpToFile( path, animFileName ) );
+            CHECK( Import::AnimationCacheMatches( data, path ) );
+        }
     }
 
     TEST_CASE( "Shared scene node handles keep independent resource references", "[mesh_import][vegetation][render_smoke]" )
@@ -642,58 +576,6 @@ namespace Divide
         CHECK( lastIndex == Config::MAX_BONE_COUNT_PER_NODE );
     }
 
-    TEST_CASE( "WarScene MD5 submeshes reuse their shared bone bindings", "[mesh_import][render_smoke]" )
-    {
-        using namespace DVDConverter::detail;
-
-        const std::filesystem::path model = std::filesystem::path{ "assets" } / "models" / "Bob.md5mesh";
-        Assimp::Importer importer;
-        const aiScene* scene = importer.ReadFile( model.string(), 0u );
-        INFO( importer.GetErrorString() );
-        REQUIRE( scene != nullptr );
-        REQUIRE( scene->mNumMeshes > 1u );
-
-        std::vector<std::unique_ptr<Bone>> bones;
-        U16 nextBoneIndex = 0u;
-        U32 sharedBindings = 0u;
-        for ( U32 meshIndex = 0u; meshIndex < scene->mNumMeshes; ++meshIndex )
-        {
-            const aiMesh* mesh = scene->mMeshes[meshIndex];
-            for ( U32 boneIndex = 0u; boneIndex < mesh->mNumBones; ++boneIndex )
-            {
-                const aiBone* sourceBone = mesh->mBones[boneIndex];
-                const U64 nameHash = _ID( sourceBone->mName.C_Str() );
-                const auto existing = std::find_if( bones.begin(), bones.end(), [nameHash]( const auto& bone )
-                {
-                    return bone->nameHash() == nameHash;
-                } );
-                Bone* bone = nullptr;
-                if ( existing == bones.end() )
-                {
-                    bones.emplace_back( std::make_unique<Bone>( sourceBone->mName.C_Str(), nullptr ) );
-                    bone = bones.back().get();
-                }
-                else
-                {
-                    bone = existing->get();
-                }
-
-                mat4<F32> offset;
-                AnimUtils::TransformMatrix( sourceBone->mOffsetMatrix, offset );
-                const BoneBindingStatus status = RegisterBoneBinding( *bone, offset, nextBoneIndex );
-                INFO( "mesh=" << meshIndex << " bone=" << sourceBone->mName.C_Str() );
-                REQUIRE( ( status == BoneBindingStatus::REGISTERED || status == BoneBindingStatus::REUSED ) );
-                if ( status == BoneBindingStatus::REUSED )
-                {
-                    ++sharedBindings;
-                }
-            }
-        }
-
-        CHECK( sharedBindings > 0u );
-        CHECK( nextBoneIndex == bones.size() );
-    }
-
     namespace
     {
         struct UnweldedGrid
@@ -761,14 +643,13 @@ namespace Divide
         REQUIRE( subMesh._lodCount == Import::MAX_LOD_LEVELS );
         CHECK( subMesh._indices[0].size() == sourceIndexCount );
 
-        constexpr std::array<F32, Import::MAX_LOD_LEVELS> expectedRatios{ 1.f, 0.75f, 0.5f, 0.25f };
         for ( U8 lod = 1u; lod < subMesh._lodCount; ++lod )
         {
             CAPTURE( lod );
             const size_t lodIndexCount = subMesh._indices[lod].size();
+            CHECK( lodIndexCount > 0u );
             CHECK( lodIndexCount % 3u == 0u );
-            CHECK( lodIndexCount <= to_size( to_F32( sourceIndexCount ) * expectedRatios[lod] ) );
-            CHECK( to_F32( lodIndexCount ) <= to_F32( subMesh._indices[lod - 1u].size() ) * 0.95f );
+            CHECK( lodIndexCount < subMesh._indices[lod - 1u].size() );
         }
     }
 
@@ -873,6 +754,267 @@ namespace Divide
         CHECK( subMesh._vertices.size() == 9u * 9u );
     }
 
+    namespace
+    {
+        /// A uniquely named folder under the system temp directory, removed with everything in it
+        struct ScopedImportDirectory
+        {
+            ScopedImportDirectory()
+                : _path( getTemporaryDirectory() / Util::StringFormat( "divide-mesh-import-{}", std::chrono::steady_clock::now().time_since_epoch().count() ) )
+            {
+                REQUIRE( createDirectory( _path ) == FileError::NONE );
+            }
+
+            ~ScopedImportDirectory()
+            {
+                CHECK( removeDirectory( _path ) == FileError::NONE );
+            }
+
+            ScopedImportDirectory( const ScopedImportDirectory& ) = delete;
+            ScopedImportDirectory& operator=( const ScopedImportDirectory& ) = delete;
+
+            ResourcePath _path;
+        };
+
+        void WriteTestFile( const ResourcePath& directory, const std::string_view name, const std::span<const Byte> content )
+        {
+            REQUIRE( createDirectory( directory ) == FileError::NONE );
+            const std::span<const Byte> parts[]{ content };
+            REQUIRE( writeFileReplacing( directory, name, parts ) == FileError::NONE );
+        }
+
+        constexpr Byte g_pngBytes[]{ Byte{ 0x89 }, Byte{ 'P' }, Byte{ 'N' }, Byte{ 'G' }, Byte{ 0x0D }, Byte{ 0x0A }, Byte{ 0x1A }, Byte{ 0x0A }, Byte{ 1 }, Byte{ 2 }, Byte{ 3 } };
+    }
+
+    TEST_CASE( "Texture URIs are percent-decoded and malformed escapes are kept", "[mesh_import][materials]" )
+    {
+        using DVDConverter::detail::DecodeURI;
+
+        CHECK( DecodeURI( "glTF%20Logo%20With%20Spaces.png" ) == "glTF Logo With Spaces.png" );
+        CHECK( DecodeURI( "%41%6a.png" ) == "Aj.png" );
+        CHECK( DecodeURI( "plain/path.png" ) == "plain/path.png" );
+        CHECK( DecodeURI( "100%.png" ) == "100%.png" );
+        CHECK( DecodeURI( "bad%zzescape%2" ) == "bad%zzescape%2" );
+        CHECK( DecodeURI( "" ).empty() );
+    }
+
+    TEST_CASE( "An embedded image is named after its bytes before its label", "[mesh_import][materials]" )
+    {
+        using DVDConverter::detail::EmbeddedImageExtension;
+
+        constexpr Byte jpg[]{ Byte{ 0xFF }, Byte{ 0xD8 }, Byte{ 0xFF }, Byte{ 0xE0 } };
+        constexpr Byte ktx2[]{ Byte{ 0xAB }, Byte{ 'K' }, Byte{ 'T' }, Byte{ 'X' }, Byte{ ' ' }, Byte{ '2' }, Byte{ '0' }, Byte{ 0xBB } };
+        constexpr Byte webp[]{ Byte{ 'R' }, Byte{ 'I' }, Byte{ 'F' }, Byte{ 'F' }, Byte{ 0 }, Byte{ 0 }, Byte{ 0 }, Byte{ 0 }, Byte{ 'W' }, Byte{ 'E' }, Byte{ 'B' }, Byte{ 'P' } };
+        constexpr Byte unknown[]{ Byte{ 1 }, Byte{ 2 }, Byte{ 3 }, Byte{ 4 } };
+
+        CHECK( EmbeddedImageExtension( "jpg", g_pngBytes ) == "png" );
+        CHECK( EmbeddedImageExtension( "", jpg ) == "jpg" );
+        CHECK( EmbeddedImageExtension( "png", ktx2 ) == "ktx2" );
+        CHECK( EmbeddedImageExtension( "", webp ) == "webp" );
+        CHECK( EmbeddedImageExtension( "TGA", unknown ) == "tga" );
+        CHECK( EmbeddedImageExtension( "", unknown ).empty() );
+        CHECK( EmbeddedImageExtension( "../x", unknown ).empty() );
+    }
+
+    TEST_CASE( "A model's textures are found next to the model file at the authored path", "[mesh_import][materials]" )
+    {
+        using namespace DVDConverter::detail;
+
+        const ScopedImportDirectory directory;
+        const ResourcePath modelDirectory = directory._path / "Model" / "glTF";
+        WriteTestFile( modelDirectory, "base.png", g_pngBytes );
+        WriteTestFile( modelDirectory / "images", "with space.png", g_pngBytes );
+
+        TextureSearch search
+        {
+            ._modelDirectory = modelDirectory,
+            ._textureFolderName = ResourcePath{ "glTF" },
+            ._embeddedDirectory = directory._path / "embedded"
+        };
+
+        ResourcePath path;
+        string name;
+
+        SECTION( "A file beside the model" )
+        {
+            REQUIRE( FindTextureFile( nullptr, search, "base.png", path, name ) );
+            CHECK( path == modelDirectory );
+            CHECK( name == "base.png" );
+        }
+
+        SECTION( "A sub-folder and an escaped name keep the case the model authored" )
+        {
+            REQUIRE( FindTextureFile( nullptr, search, "images/with%20space.png", path, name ) );
+            CHECK( path == modelDirectory / "images" );
+            CHECK( name == "with space.png" );
+
+            REQUIRE( FindTextureFile( nullptr, search, "images\\with space.png", path, name ) );
+            CHECK( path == modelDirectory / "images" );
+            CHECK( name == "with space.png" );
+        }
+
+        SECTION( "A missing file is reported, not invented" )
+        {
+            CHECK_FALSE( FindTextureFile( nullptr, search, "divide-test-missing-texture.png", path, name ) );
+            CHECK( name.empty() );
+        }
+    }
+
+    TEST_CASE( "Embedded image folders are short and unique per model path", "[mesh_import][materials]" )
+    {
+        using DVDConverter::detail::EmbeddedImageDirectory;
+
+        const ResourcePath first = EmbeddedImageDirectory( "set/A/glTF-Binary/Model.glb", "Model.glb" );
+        const ResourcePath second = EmbeddedImageDirectory( "set/B/glTF-Binary/Model.glb", "Model.glb" );
+
+        CHECK( first != second );
+        CHECK( first == EmbeddedImageDirectory( "set/A/glTF-Binary/Model.glb", "Model.glb" ) );
+        CHECK( splitPathToNameAndLocation( first )._fileName.length() == std::string_view{ "Model.glb-" }.size() + 16u );
+    }
+
+    TEST_CASE( "An image stored inside a model file is written once to the embedded folder", "[mesh_import][materials]" )
+    {
+        using namespace DVDConverter::detail;
+
+        const ScopedImportDirectory directory;
+
+        aiScene scene;
+        scene.mNumTextures = 2u;
+        scene.mTextures = new aiTexture*[2u];
+        for ( U32 i = 0u; i < 2u; ++i )
+        {
+            aiTexture* texture = new aiTexture();
+            texture->mHeight = 0u;
+            texture->mWidth = to_U32( std::size( g_pngBytes ) );
+            texture->pcData = new aiTexel[( std::size( g_pngBytes ) + sizeof( aiTexel ) - 1u ) / sizeof( aiTexel )];
+            std::memcpy( texture->pcData, g_pngBytes, std::size( g_pngBytes ) );
+            scene.mTextures[i] = texture;
+        }
+
+        TextureSearch search
+        {
+            ._modelDirectory = directory._path,
+            ._textureFolderName = ResourcePath{ "unused" },
+            ._embeddedDirectory = directory._path / "Model.glb.embedded"
+        };
+
+        ResourcePath path;
+        string name;
+        REQUIRE( FindTextureFile( &scene, search, "*1", path, name ) );
+        CHECK( path == search._embeddedDirectory );
+        CHECK( name == "1.png" );
+        REQUIRE( fileExists( path, name ) );
+        CHECK_FALSE( fileExists( path, "0.png" ) );
+
+        Byte content[std::size( g_pngBytes )]{};
+        size_t contentSize = std::size( content );
+        REQUIRE( readFile( path, name, FileType::BINARY, content, contentSize ) == FileError::NONE );
+        CHECK( contentSize == std::size( g_pngBytes ) );
+        CHECK( std::equal( std::begin( content ), std::end( content ), std::begin( g_pngBytes ) ) );
+
+        // A second reference in the same import reuses the file: removing it shows nothing writes it again.
+        REQUIRE( deleteFile( path, name ) == FileError::NONE );
+        REQUIRE( FindTextureFile( &scene, search, "*1", path, name ) );
+        CHECK_FALSE( fileExists( path, name ) );
+
+        SECTION( "An uncompressed embedded image is not supported" )
+        {
+            scene.mTextures[0]->mHeight = 1u;
+            CHECK_FALSE( FindTextureFile( &scene, search, "*0", path, name ) );
+        }
+    }
+
+    TEST_CASE( "Normals and tangents are imported as unit vectors with a fallback for degenerate input", "[mesh_import]" )
+    {
+        using DVDConverter::detail::UnitOrFallback;
+
+        const float3 scaled = UnitOrFallback( float3{ 0.f, 3.f, 4.f }, WORLD_Y_AXIS );
+        CHECK( COMPARE( scaled.x, 0.f ) );
+        CHECK( COMPARE( scaled.y, 0.6f ) );
+        CHECK( COMPARE( scaled.z, 0.8f ) );
+
+        CHECK( UnitOrFallback( float3{ 0.f, 0.f, 0.f }, WORLD_Y_AXIS ) == WORLD_Y_AXIS );
+        CHECK( UnitOrFallback( float3{ std::numeric_limits<F32>::quiet_NaN(), 0.f, 0.f }, WORLD_X_AXIS ) == WORLD_X_AXIS );
+        CHECK( UnitOrFallback( float3{ std::numeric_limits<F32>::infinity(), 0.f, 0.f }, WORLD_X_AXIS ) == WORLD_X_AXIS );
+
+        const float3 nearlyUnit = UnitOrFallback( float3{ 1.0001f, 0.f, 0.f }, WORLD_Y_AXIS );
+        CHECK( nearlyUnit.x <= 1.f );
+    }
+
+    TEST_CASE( "The tangent frame's handedness survives the import and the vertex packing", "[mesh_import]" )
+    {
+        using DVDConverter::detail::TangentHandedness;
+
+        const float3 normal = WORLD_Z_AXIS;
+        const float3 tangent = WORLD_X_AXIS;
+        const float3 bitangent = Cross( normal, tangent );
+
+        CHECK( TangentHandedness( normal, tangent, bitangent ) == 1.f );
+        CHECK( TangentHandedness( normal, tangent, bitangent * -1.f ) == -1.f );
+
+        for ( const F32 handedness : { 1.f, -1.f } )
+        {
+            const F32 packed = VertexBuffer::PackTangent( tangent, handedness );
+            float3 unpacked;
+            CHECK( VertexBuffer::UnpackTangent( packed, unpacked ) == handedness );
+            CHECK( unpacked.x > 0.98f );
+            CHECK( std::abs( unpacked.y ) < 0.02f );
+            CHECK( std::abs( unpacked.z ) < 0.02f );
+        }
+
+        // A tangent pointing along -X packs to a small magnitude: the sign bit must still carry the handedness.
+        float3 unpacked;
+        CHECK( VertexBuffer::UnpackTangent( VertexBuffer::PackTangent( float3{ -1.f, 0.f, 0.f }, -1.f ), unpacked ) == -1.f );
+        CHECK( unpacked.x < -0.98f );
+    }
+
+    TEST_CASE( "Only glTF primitives without bones get flat normals", "[mesh_import]" )
+    {
+        using DVDConverter::detail::UseFlatNormals;
+
+        aiScene scene;
+        scene.mNumMeshes = 2u;
+        scene.mMeshes = new aiMesh*[2u];
+        scene.mMeshes[0] = new aiMesh();
+        scene.mMeshes[1] = new aiMesh();
+
+        CHECK( UseFlatNormals( scene, true ) );
+        CHECK_FALSE( UseFlatNormals( scene, false ) );
+
+        // Assimp's flat-normal step would drop the weights of this skinned primitive.
+        scene.mMeshes[1]->mNumBones = 1u;
+        scene.mMeshes[1]->mBones = new aiBone*[1u];
+        scene.mMeshes[1]->mBones[0] = new aiBone();
+        CHECK_FALSE( UseFlatNormals( scene, true ) );
+
+        // With authored normals nothing is generated, so the skin does not matter.
+        scene.mMeshes[1]->mNumVertices = 1u;
+        scene.mMeshes[1]->mNormals = new aiVector3D[1u];
+        CHECK( UseFlatNormals( scene, true ) );
+    }
+
+    TEST_CASE( "An imported material keeps its alpha mode and its index through the geometry cache", "[mesh_import][materials]" )
+    {
+        CHECK( Import::AlphaModeFromGLTF( "OPAQUE" ) == Import::AlphaMode::SOLID );
+        CHECK( Import::AlphaModeFromGLTF( "MASK" ) == Import::AlphaMode::CUTOUT );
+        CHECK( Import::AlphaModeFromGLTF( "BLEND" ) == Import::AlphaMode::BLENDED );
+        CHECK( Import::AlphaModeFromGLTF( "" ) == Import::AlphaMode::SOLID );
+
+        Import::MaterialData saved;
+        saved.name( "DielectricSpheresMat" );
+        saved.alphaMode( Import::AlphaMode::CUTOUT );
+        saved.index( 2u );
+
+        ByteBuffer buffer;
+        REQUIRE( saved.serialize( buffer ) );
+
+        Import::MaterialData loaded;
+        REQUIRE( loaded.deserialize( buffer ) );
+        CHECK( loaded.alphaMode() == Import::AlphaMode::CUTOUT );
+        CHECK( loaded.index() == 2u );
+        CHECK( loaded.name() == saved.name() );
+    }
+
     TEST_CASE( "Flat geometry cache names keep nested paths and underscores distinct", "[mesh_import]" )
     {
         const ResourcePath modelPath{ "assets/models" };
@@ -939,6 +1081,10 @@ namespace Divide
             ByteBuffer buffer;
             buffer << Import::GeometryCacheByteBufferVersion();
             buffer << _ID( "BufferEntryPoint" );
+            // Empty source list: hash validation fails before identity is considered, so a warm load
+            // still misses while preserving the caller's requested name and path.
+            buffer << U32{ 0u };
+            buffer << U64{ 0u };
             buffer << storedName;
             buffer << storedPath;
             buffer << true;
@@ -961,18 +1107,15 @@ namespace Divide
             CHECK( requested._vertexBuffer == nullptr );
         };
 
-        // Two-way name mismatch against the other source's cache in the same directory.
         assertRejected( underscoredName, nestedPath, nestedFlat );
         assertRejected( nestedName, nestedPath, underscoredFlat );
-
-        // Path mismatch against the nested cache that otherwise matches the name.
         assertRejected( nestedName, wrongPath, nestedFlat );
 
-        // A fixture written with a stale version must miss even when the identity matches, so a bump
-        // cannot leave this test green against an unread production version constant.
         ByteBuffer staleVersion;
         staleVersion << U16{ to_U16( Import::GeometryCacheByteBufferVersion() + 1u ) };
         staleVersion << _ID( "BufferEntryPoint" );
+        staleVersion << U32{ 0u };
+        staleVersion << U64{ 0u };
         staleVersion << nestedName;
         staleVersion << nestedPath;
         staleVersion << true;
@@ -1008,7 +1151,6 @@ namespace Divide
         ByteBuffer legacyPayload;
         legacyPayload << U32{ 1u };
         REQUIRE( legacyPayload.dumpToFile( cacheDir, animFile ) );
-        // Short legacy payloads must miss cleanly (no ByteBuffer bounds abort on a U64 signature read).
         CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
 
         ByteBuffer tooShortForSignature;

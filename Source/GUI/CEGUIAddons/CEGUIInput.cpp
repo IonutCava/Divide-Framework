@@ -324,7 +324,7 @@ bool CEGUIInput::onTextInputInternal(Input::TextInputEvent& argInOut)
     Uint32 codePoint = 0u;
     while ((codePoint = SDL_StepUTF8(&argInOut._utf8Text, NULL)) != 0)
     {
-        if (codePoint == SDL_INVALID_UNICODE_CODEPOINT) // invalid code point
+        if (codePoint == SDL_INVALID_UNICODE_CODEPOINT)
         {
             Console::errorfn(LOCALE_STR("ERROR_CEGUI_UTF_CONVERSION"));
         }

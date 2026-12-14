@@ -54,11 +54,8 @@ class PhysicsSceneInterface : public SceneComponent,
     virtual bool isInit() const = 0;
     /// Called on interface destruction
     virtual void release() = 0;
-    /// Custom physics idle calls
     virtual void idle() = 0;
-    /// Custom process step
     virtual void frameStarted( U64 deltaTimeGameUS ) = 0;
-    /// Physics update callback for custom behavior
     virtual void frameEnded( U64 deltaTimeGameUS ) = 0;
 };
 

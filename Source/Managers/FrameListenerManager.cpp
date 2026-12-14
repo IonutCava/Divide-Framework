@@ -11,7 +11,6 @@ FrameListenerManager::FrameListenerManager()
     _listeners.reserve(g_reservedListeners);
 }
 
-/// Register a new Frame Listener to be processed every frame
 void FrameListenerManager::registerFrameListener(FrameListener* listener, const U32 callOrder) {
     PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
@@ -36,7 +35,6 @@ void FrameListenerManager::registerFrameListener(FrameListener* listener, const 
 
 }
 
-/// Remove an existent Frame Listener from our collection
 void FrameListenerManager::removeFrameListener(FrameListener* const listener) {
     PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
@@ -55,7 +53,7 @@ void FrameListenerManager::removeFrameListener(FrameListener* const listener) {
 
 /// For each listener, notify of current event and check results
 /// If any Listener returns false, the whole manager returns false for this specific step
-/// If the manager returns false at any step, the application exists
+/// If the manager returns false at any step, the application exits
 bool FrameListenerManager::frameEvent(const FrameEvent& evt) {
     DIVIDE_ASSERT(Runtime::isMainThread());
 

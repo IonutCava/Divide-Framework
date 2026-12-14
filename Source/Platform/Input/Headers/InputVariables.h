@@ -110,15 +110,11 @@ class TriangleVariable final : public LimitedVariable {
         if (dValue > _dMaxValue) {
             dValue = _dMaxValue;
             _dDeltaValue = -_dDeltaValue;
-            // cout << "Decreasing variable towards " << _dMinValue << endl;
         } else if (dValue < _dMinValue) {
             dValue = _dMinValue;
             _dDeltaValue = -_dDeltaValue;
-            // cout << "Increasing variable towards " << _dMaxValue << endl;
         }
         setValue(dValue);
-        // cout << "TriangleVariable::update : delta=" << _dDeltaValue << ",
-        // value=" << dValue << endl;
     }
 };
 
@@ -130,16 +126,12 @@ typedef void (*EffectVariablesApplier)(MapVariables& mapVars, OIS::Effect* pEffe
 
 class VariableEffect {
    protected:
-    // Effect description
     const char* _pszDesc;
 
-    // The associate OIS effect
     OIS::Effect* _pEffect{};
 
-    // The effect variables.
     MapVariables _mapVariables;
 
-    // The effect variables applier function.
     EffectVariablesApplier _pfApplyVariables;
 
     // True if the effect is currently being played.
@@ -182,7 +174,6 @@ class VariableEffect {
                 iterVars->second->update();
             }
 
-            // Apply the updated variable values to the effect.
             _pfApplyVariables(_mapVariables, _pEffect);
         }
     }
