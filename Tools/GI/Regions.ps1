@@ -11,7 +11,14 @@ $regions = switch ($View)
 {
     { $_ -in 'cold','control' } { @{ exposed = .19,.44,.32,.64; screened = .68,.44,.81,.64 } }
     'reveal' { @{ reflector = .44,.42,.56,.58 } }
-    'cornell' { @{ redSide = .35,.32,.42,.38; greenSide = .58,.32,.65,.38 } }
+    'cornell' {
+        @{
+            redSide = .35,.32,.42,.38; greenSide = .58,.32,.65,.38
+            leftWall = .35,.40,.42,.45; rightWall = .58,.40,.65,.45
+            tallBox = .38,.53,.45,.68; shortBox = .56,.73,.65,.84
+            leftShadow = .327,.62,.35,.69; rightShadow = .704,.855,.727,.886
+        }
+    }
     'canopy' { @{ shade = .34,.84,.43,.90; sun = .06,.85,.15,.92 } }
     'window' { @{ inside = .19,.4,.26,.63; outside = .36,.48,.42,.56 } }
     { $_ -in 'atrium','war' } { @{ blue = .19,.36,.24,.51; red = .69,.46,.74,.58 } }
