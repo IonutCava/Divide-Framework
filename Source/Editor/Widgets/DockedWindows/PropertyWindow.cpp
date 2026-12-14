@@ -1268,6 +1268,9 @@ namespace Divide
         const bool transformReadOnly = readOnly || playing || transform->editorLockPosition();
         const bool rotationReadOnly = readOnly || playing || transform->editorLockRotation();
         const bool scaleReadOnly = readOnly || playing || transform->editorLockScale();
+        const ImGuiInputTextFlags positionFlags = transformReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
+        const ImGuiInputTextFlags rotationFlags = rotationReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
+        const ImGuiInputTextFlags scaleFlags = scaleReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
 
         const TransformValues transformValues = transform->getLocalValues();
         float3 pos = transformValues._translation;
@@ -1275,7 +1278,7 @@ namespace Divide
         float3 scale = transformValues._scale;
 
         const vec3<Angle::DEGREES_F> oldRot = rot;
-        if ( Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, transformReadOnly ).wasChanged )
+        if ( Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, positionFlags ).wasChanged )
         {
             ret = true;
             RegisterUndo<float3, false>( _parent,
@@ -1291,7 +1294,7 @@ namespace Divide
             transform->setPosition( pos );
             Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::TRANSLATION ) );
         }
-        if ( Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationReadOnly ).wasChanged )
+        if ( Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationFlags ).wasChanged )
         {
             ret = true;
             RegisterUndo<vec3<Angle::DEGREES_F>, false>( _parent,
@@ -1313,11 +1316,11 @@ namespace Divide
         bool scaleChanged = false;
         if ( nonUniformScalingEnabled )
         {
-            scaleChanged = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Scale", scale._v, scaleReadOnly, 1.f ).wasChanged;
+            scaleChanged = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Scale", scale._v, scaleFlags, 1.f ).wasChanged;
         }
         else
         {
-            if ( Util::DrawVec<F32, 1, true>( ImGuiDataType_Float, "Scale", scale._v, scaleReadOnly, 1.f ).wasChanged )
+            if ( Util::DrawVec<F32, 1, true>( ImGuiDataType_Float, "Scale", scale._v, scaleFlags, 1.f ).wasChanged )
             {
                 scaleChanged = true;
                 scale.z = scale.y = scale.x;
