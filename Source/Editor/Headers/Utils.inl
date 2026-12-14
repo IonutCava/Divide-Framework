@@ -388,7 +388,6 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
 
     DIVIDE_ASSERT(min <= max);
 
-    // Validate bool flags vs input flags
     DIVIDE_ASSERT(!field._readOnly || (flags & ImGuiInputTextFlags_ReadOnly));
     DIVIDE_ASSERT(!field._hexadecimal || (flags & ImGuiInputTextFlags_CharsHexadecimal));
 

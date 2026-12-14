@@ -255,7 +255,7 @@ float ComputeBlendFactorForIntersection(in float iterationCount,
             ? 1.f - (max(0.f, maxDimension - screenFade) / (1.f - screenFade))
             : (maxDimension < 1.f ? 1.f : 0.f);
     }
-    {// Fade ray hits base on how much they face the camera
+    {// Fade ray hits based on how much they face the camera
         if (eyeFadeEnd > eyeFadeStart) {
             const float eyeDirection = clamp(vsRayDirection.z, eyeFadeStart, eyeFadeEnd);
             alpha *= 1.f - ((eyeDirection - eyeFadeStart) / (eyeFadeEnd - eyeFadeStart));
@@ -267,7 +267,6 @@ float ComputeBlendFactorForIntersection(in float iterationCount,
         alpha *= 1.f - smoothstep(0.8f * maxDistance, maxDistance, distance(vsRayOrigin, hitPoint));
     }
 
-    //return Saturate(alpha);
     return alpha;
 }
 

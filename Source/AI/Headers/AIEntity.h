@@ -98,9 +98,7 @@ class AIEntity final : public GUIDWrapper {
     [[nodiscard]] bool isAgentLoaded() const noexcept { return _agentID >= 0; }
     /// Update the crowding system
     void resetCrowd();
-    /// The height of the agent for this character.
     [[nodiscard]] F32 getAgentHeight() const noexcept;
-    /// The radius of the agent for this character.
     [[nodiscard]] F32 getAgentRadius() const noexcept;
     /// The radius category of this character
     [[nodiscard]] PresetAgentRadius getAgentRadiusCategory() const noexcept { return _agentRadiusCategory; }
@@ -111,11 +109,8 @@ class AIEntity final : public GUIDWrapper {
       * destination is close to the previous (eg. when chasing a moving entity).
      **/
     [[nodiscard]] bool updateDestination(const float3& destination, bool updatePreviousPath = false);
-    /// The destination set for this agent.
     [[nodiscard]] const float3& getDestination() const noexcept;
-    /// Returns true when this agent has reached its set destination.
     [[nodiscard]] bool destinationReached() const;
-    /// Place agent at new position.
     [[nodiscard]] bool setPosition(const float3& position);
     /// The current position of the agent.
     /// Is only up to date once update() has been called in a frame.
@@ -138,9 +133,7 @@ class AIEntity final : public GUIDWrapper {
      * or the border of the navmesh (which is usually a wall or object).
     **/
     void setVelocity(const float3& velocity);
-    /// Manually control the character moving it forward.
     void moveForward();
-    /// Manually control the character moving it backwards.
     void moveBackwards();
     /// Stop any movement this character is currently doing.
     /// This means losing the requested velocity or target destination.
@@ -148,9 +141,7 @@ class AIEntity final : public GUIDWrapper {
     /// The current velocity (speed and direction) this character is traveling
     /// at.
     [[nodiscard]] float3 getVelocity() const noexcept;
-    /// The current speed this character is traveling at.
     [[nodiscard]] F32 getSpeed() const noexcept { return getVelocity().length(); }
-    /// Returns true if this character is moving.
     [[nodiscard]] bool isMoving() const noexcept { return !_stopped || !IS_ZERO(getSpeed()); }
 
     [[nodiscard]] string toString() const;
@@ -164,7 +155,7 @@ class AIEntity final : public GUIDWrapper {
      * Set destination member variable directly without updating the agent state.
      * Usually you should call updateDestination() externally, unless you are controlling
      * the agents directly and need to update the corresponding character class to reflect
-     * the change in state (see OgreRecastApplication friendship).
+     * the change in state.
     **/
     void setDestination(const float3& destination) noexcept;
 
@@ -191,7 +182,7 @@ class AIEntity final : public GUIDWrapper {
     SensorMap _sensorList;
     NPC* _unitRef;
     /// PathFinding
-    /// ID of mAgent within the crowd.
+    /// ID of _agent within the crowd.
     I32 _agentID;
     /// Crowd in which the agent of this character is.
     Navigation::DivideDtCrowd* _detourCrowd;
@@ -202,13 +193,12 @@ class AIEntity final : public GUIDWrapper {
     /**
      * The current destination set for this agent.
      * Take care in properly setting this variable, as it is only updated properly when
-     * using Character::updateDestination() to set an individual destination for this character.
+     * using updateDestination() to set an individual destination for this character.
      * After updating the destination of all agents this variable should be set externally using  setDestination().
     **/
     float3 _destination;
     float3 _currentPosition;
     float3 _currentVelocity;
-    /// True if this character is stopped.
     bool _stopped;
 };
 

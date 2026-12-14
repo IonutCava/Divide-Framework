@@ -199,7 +199,6 @@ bool Application::onSDLEvent(const SDL_Event event) noexcept
         case SDL_EVENT_RENDER_TARGETS_RESET:
         {
             Console::warnfn( LOCALE_STR( "ERROR_APPLICATION_RENDER_TARGET_RESET" ) );
-            //RequestShutdown( false );
         } break;
         case SDL_EVENT_RENDER_DEVICE_RESET:
         {
