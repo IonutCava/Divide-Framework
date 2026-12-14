@@ -5,7 +5,7 @@ namespace Divide
 {
     struct ResourcePath;
 
-    /// Content hashes of cook sources. See docs/architecture/asset-pipeline.md, "Cache identity".
+    /// Content hashes of cook sources.
     namespace SourceIndex
     {
         /// Deterministic 64-bit hash of a byte range. It detects edits; it does not resist forgery.

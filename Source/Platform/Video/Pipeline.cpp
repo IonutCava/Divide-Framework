@@ -95,26 +95,10 @@ namespace
                             descriptor._primitiveTopology,
                             descriptor._alphaToCoverage);
 
+        // Depth bias, depth and stencil state, scissor, cull mode, front face, rasterizer discard and primitive restart
+        // are Vulkan dynamic states (see VKWrapper.cpp), so pipelines that differ only in them share one PSO.
         const RenderStateBlock& block = descriptor._stateBlock;
         Util::Hash_combine( hash,
-                            //to_U32( FLOOR( block._zBias * 1000.0f + 0.5f ) ),        //VK_DYNAMIC_STATE_DEPTH_BIAS
-                            //to_U32( FLOOR( block._zUnits * 1000.0f + 0.5f ) ),       //VK_DYNAMIC_STATE_DEPTH_BIAS
-                            //to_U32( block._cullMode ),                               //VK_DYNAMIC_STATE_CULL_MODE
-                            //block._frontFaceCCW,                                     //VK_DYNAMIC_STATE_FRONT_FACE 
-                            //block._depthTestEnabled,                                 //VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE 
-                            //block._depthWriteEnabled,                                //VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE
-                            //to_U32( block._zFunc ),                                  //VK_DYNAMIC_STATE_DEPTH_COMPARE_OP
-                            //block._scissorTestEnabled,                               //VK_DYNAMIC_STATE_SCISSOR
-                            //block._stencilEnabled,                                   //VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE
-                            //block._stencilRef,                                       //VK_DYNAMIC_STATE_STENCIL_REFERENCE
-                            //block._stencilMask,                                      //VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK
-                            //block._stencilWriteMask,                                 //VK_DYNAMIC_STATE_STENCIL_WRITE_MASK
-                            //to_U32( block._stencilFailOp ),                          //VK_DYNAMIC_STATE_STENCIL_OP 
-                            //to_U32( block._stencilZFailOp ),                         //VK_DYNAMIC_STATE_STENCIL_OP 
-                            //to_U32( block._stencilPassOp ),                          //VK_DYNAMIC_STATE_STENCIL_OP 
-                            //to_U32( block._stencilFunc ),                            //VK_DYNAMIC_STATE_STENCIL_OP 
-                            //block._rasterizationEnabled,                             //VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE
-                            //block._primitiveRestartEnabled,                          //VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE
                             to_U32( block._fillMode ),
                             block._tessControlPoints );
 
