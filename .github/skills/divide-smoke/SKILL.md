@@ -35,6 +35,21 @@ $run = @{
 - For full acceptance run `.\Tools\FrameworkSmokeTest.ps1 @run -MinimumPresents 300` without diagnostic switches. Confirm `success` in `state.json`. Use `-Revalidate` to repeat after changing a previously accepted build.
 - For an OpenGL comparison use a separate root, `-Backend OpenGL` and `-ExpectedGPU` with the 32 hexadecimal digits after `GPU uuid=` in the Vulkan attempt's `events.log`. Keep the scene, camera, resolution and settings matched.
 
+## API validation
+
+Smoke runs pin three [render API validation](../../../docs/decisions/0024-render-api-validation.md) features instead of reading them from `XML/config.xml`. Change them for one run:
+
+| Supervisor | Direct mode | Default | Notes |
+|---|---|---|---|
+| `-BestPractices On\|Off` | `--smokeBestPractices=on\|off` | on | `Off` needs `-DiagnosticPresents` |
+| `-SyncValidation On\|Off` | `--smokeSyncValidation=on\|off` | on | Vulkan only; `Off` needs `-DiagnosticPresents` |
+| `-SyncDebugOutput On\|Off` | `--smokeSyncDebugOutput=on\|off` | off | OpenGL only |
+
+- Full acceptance keeps best practices and synchronization validation on. None of these combine with `-PerfMode`, which turns all API validation off. Direct mode also rejects duplicates, values other than `on` or `off`, and an option for the other backend.
+- For a quicker Vulkan check with core validation only, add `-BestPractices Off -SyncValidation Off` to a diagnostic run. Such a run does not count as the pre-PR quick smoke, which keeps the defaults.
+- The `START` line in `events.log` and `environment.json` record what the run used as `bestPractices`, `syncValidation` and `syncDebugOutput`; a feature that does not apply to the backend is recorded as off. `assertOnRenderAPIError` from `config.xml` still makes OpenGL output synchronous, which `syncDebugOutput` does not show.
+- `--disableRenderAPIDebugging` turns all render API validation off for an ordinary launch; smoke runs reject it.
+
 ## Failure and recovery
 
 Read the first failure in `timeline.log`, the attempt's `events.log`, `failure.txt` and debugger output where present. Check `Logs/errors.log` and `Logs/console.log`. Keep evidence local. Diagnose before retrying, and compare the first failure and present count with the previous attempt.

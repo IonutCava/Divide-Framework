@@ -3,6 +3,7 @@
 #include "Headers/glResources.h"
 #include "Headers/glHardwareQuery.h"
 
+#include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/GLWrapper.h"
 #include "Utility/Headers/Localization.h"
@@ -427,13 +428,13 @@ namespace Divide
                 case GFXImageFormat::DXT3_RGBA: ret._format = ret._internalFormat = packing == GFXImagePacking::NORMALIZED_SRGB ? gl::GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT : gl::GL_COMPRESSED_RGBA_S3TC_DXT3_EXT; break; //BC2  
                 case GFXImageFormat::DXT5_RGBA: ret._format = ret._internalFormat = packing == GFXImagePacking::NORMALIZED_SRGB ? gl::GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT : gl::GL_COMPRESSED_RGBA_S3TC_DXT5_EXT; break; //BC3  
                 case GFXImageFormat::BC3n:      ret._format = ret._internalFormat = gl::GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;         break;
-                case GFXImageFormat::BC4s:      ret._format = ret._internalFormat = gl::GL_COMPRESSED_SIGNED_RED_RGTC1_EXT;       break;
-                case GFXImageFormat::BC4u:      ret._format = ret._internalFormat = gl::GL_COMPRESSED_RED_RGTC1_EXT;              break;
-                case GFXImageFormat::BC5s:      ret._format = ret._internalFormat = gl::GL_COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT; break;
-                case GFXImageFormat::BC5u:      ret._format = ret._internalFormat = gl::GL_COMPRESSED_RED_GREEN_RGTC2_EXT;        break;
-                case GFXImageFormat::BC6s:      ret._format = ret._internalFormat = gl::GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT;      break;
-                case GFXImageFormat::BC6u:      ret._format = ret._internalFormat = gl::GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT;    break;
-                case GFXImageFormat::BC7:       ret._format = ret._internalFormat = packing == GFXImagePacking::NORMALIZED_SRGB ? gl::GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM_ARB : gl::GL_COMPRESSED_RGBA_BPTC_UNORM; break; //BC7
+                case GFXImageFormat::BC4s:      ret._format = ret._internalFormat = gl46core::GL_COMPRESSED_SIGNED_RED_RGTC1;           break;
+                case GFXImageFormat::BC4u:      ret._format = ret._internalFormat = gl46core::GL_COMPRESSED_RED_RGTC1;                  break;
+                case GFXImageFormat::BC5s:      ret._format = ret._internalFormat = gl46core::GL_COMPRESSED_SIGNED_RG_RGTC2;            break;
+                case GFXImageFormat::BC5u:      ret._format = ret._internalFormat = gl46core::GL_COMPRESSED_RG_RGTC2;                   break;
+                case GFXImageFormat::BC6s:      ret._format = ret._internalFormat = gl46core::GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT;      break;
+                case GFXImageFormat::BC6u:      ret._format = ret._internalFormat = gl46core::GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT;    break;
+                case GFXImageFormat::BC7:       ret._format = ret._internalFormat = packing == GFXImagePacking::NORMALIZED_SRGB ? gl46core::GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM : gl46core::GL_COMPRESSED_RGBA_BPTC_UNORM; break; //BC7
 
                 default: break;
             }
@@ -889,25 +890,35 @@ namespace Divide
                 gl_severity = "Info";
             }
 
+            // Asynchronous output can arrive after the generating command returned (KHR_debug 5.5.7), even on the main thread,
+            // so the current scope and program only identify the source when delivery is synchronous.
+            const bool attributable = userParam == nullptr && GL_API::GetStateTracker()._synchronousDebugOutput && Runtime::isMainThread();
             std::string fullScope = "GL";
-            for ( U8 i = 0u; i < GFXDevice::s_debugScopeDepth; ++i )
+            string boundObject = userParam == nullptr ? "unknown (async callback)" : "n/a (worker context)";
+            if ( attributable )
             {
-                fullScope.append( "::" );
-                fullScope.append( GFXDevice::s_debugScope[i]._name );
+                for ( U8 i = 0u; i < GFXDevice::s_debugScopeDepth; ++i )
+                {
+                    fullScope.append( "::" );
+                    fullScope.append( GFXDevice::s_debugScope[i]._name );
+                }
+                const gl46core::GLuint activeProgram = GL_API::GetStateTracker()._activeShaderProgramHandle;
+                const gl46core::GLuint activePipeline = GL_API::GetStateTracker()._activeShaderPipelineHandle;
+                boundObject = activeProgram == 0u ? Util::StringFormat<string>( "Pipeline : {}", activePipeline )
+                                                  : Util::StringFormat<string>( "Program : {}", activeProgram );
             }
-            const gl46core::GLuint activeProgram = GL_API::GetStateTracker()._activeShaderProgramHandle;
-            const gl46core::GLuint activePipeline = GL_API::GetStateTracker()._activeShaderPipelineHandle;
+            else if ( userParam == nullptr )
+            {
+                fullScope.append( "::<async callback>" );
+            }
 
-            const bool isPipeline = activeProgram == 0u;
-
-            const string outputError = Util::StringFormat<string>("[{} Thread][Source: {}][Type: {}][ID: {}][Severity: {}][Bound {} : {}][DebugGroup: {}][Message: {}]",
+            const string outputError = Util::StringFormat<string>("[{} Context][Source: {}][Type: {}][ID: {}][Severity: {}][Bound {}][DebugGroup: {}][Message: {}]",
                                                                   userParam == nullptr ? "Main" : "Worker",
                                                                   gl_source,
                                                                   gl_type,
                                                                   id,
                                                                   gl_severity,
-                                                                  isPipeline ? "Pipeline" : "Program",
-                                                                  isPipeline ? activePipeline : activeProgram,
+                                                                  boundObject,
                                                                   fullScope,
                                                                   message );
 
