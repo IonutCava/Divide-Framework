@@ -65,9 +65,7 @@ private:
         bool clip{false};
     };
 
-    //! type of container that tracks BatchInfos.
     using BatchList = Divide::vector<BatchInfo>;
-    //! type of container used to queue the geometry
     using VertexList = Divide::vector<DVDVertex>;
 
 public:
@@ -101,7 +99,6 @@ public:
 protected:
     //! perform batch management operations prior to adding new geometry.
     void performBatchManagement();
-    //! update cached matrix
     void updateMatrix() const;
     //! recreates the Divide specific geometry buffer. Usually called if "initialDataSize" is larger than the current buffer size
     void recreateBuffer(Divide::Byte* initialData, size_t intialDataSize);
@@ -109,33 +106,19 @@ protected:
 protected:
     //! CEGUIRenderer that owns the GeometryBuffer.
     CEGUIRenderer* _owner{nullptr};
-    //! last texture that was set as active
     DVDTexture* _activeTexture{nullptr};
-    //! list of texture batches added to the geometry buffer
     BatchList _batches;
-    //! container where added geometry is stored.
     VertexList _vertices;
-    //! rectangular clip region
     Rectf _clipRect{0, 0, 0, 0};
-    //! whether clipping will be active for the current batch
     bool _clippingActive{true};
-    //! translation vector
     Vector3f _translation{0.f, 0.f, 0.f};
-    //! rotation quaternion
     Quaternion _rotation{Quaternion::IDENTITY};
-    //! pivot point for rotation
     Vector3f _pivot{0.f, 0.f, 0.f};
-    //! RenderEffect that will be used by the GeometryBuffer
     RenderEffect* _effect{nullptr};
-    //! Size of the buffer that is currently in use
     uint _bufferSize{0u};
-    //! Sampler hash to use if the current batch needs a texture bound
     Divide::SamplerDescriptor _sampler{};
-    //! Divide specific geometry buffer
     Divide::GPUBuffer_uptr _gvd;
-    //! model matrix cache - we use double because gluUnproject takes double
     mutable glm::mat4 _matrix;
-    //! true when d_matrix is valid and up to date
     mutable bool _matrixValid{false};
 };
 

@@ -64,6 +64,7 @@ namespace Divide {
         WORLD_AO,
         SHADOW_PENUMBRA,
         VOLUMETRIC_SCATTERING,
+        DECAL_HEATMAP,
         LOD_LEVELS,
         COUNT
     };
@@ -98,6 +99,7 @@ namespace Divide {
             "WORLD_AO",
             "SHADOW_PENUMBRA",
             "VOLUMETRIC_SCATTERING",
+            "DECAL_HEATMAP",
             "LOD_LEVELS",
             "NONE"
         };

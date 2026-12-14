@@ -18,6 +18,7 @@
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Utility/Headers/ImageTools.h"
 
 namespace Divide
 {
@@ -892,17 +893,16 @@ namespace Divide
         CHECK( loaded.properties().overrides().alphaTested() );
     }
 
-    TEST_CASE( "Specular anti-aliasing is opt-in, rebuilds the shader when toggled and survives XML round trips", "[materials][shader]" )
+    TEST_CASE( "Specular anti-aliasing rebuilds the shader when toggled and survives XML round trips", "[materials][shader]" )
     {
         Material material{ ResourceDescriptor<Material>{ "specular-aa-test" } };
+        material.properties().specularAntiAliasing( false );
         auto ret = material.update( 0u );
         DIVIDE_UNUSED( ret );
         const auto needsNewShader = [&material]()
         {
             return ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u;
         };
-
-        CHECK_FALSE( material.properties().specularAntiAliasing() );
 
         material.properties().specularAntiAliasing( true );
         CHECK( needsNewShader() );
@@ -1059,13 +1059,27 @@ namespace Divide
         CHECK( savedMaterial.child( "shadingMode" ).text() == "PBR_MR" );
         CHECK_FALSE( savedMaterial.child( "specular" ).attribute( "a" ).has_value() );
 
-        // A saved specular map scales the intensity by its mean and is not loaded. The stripes average 0.5,
+        // A saved specular map scales the intensity by its mean and is not loaded. This map averages 0.5,
         // so white specular at exponent 100 converts to exponent 0.5 * 108 - 8 = 46.
+        // The decode cache lives for the whole process and keys on the path, so the map goes in a fresh directory.
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath mapDirectory{ ( getTemporaryDirectory().fileSystemPath() / ( "divide-legacy-specular-" + std::to_string( suffix ) ) ).string() };
+        REQUIRE( createDirectory( mapDirectory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( mapDirectory );
+            DIVIDE_UNUSED( removeError );
+        };
+        constexpr std::array<Byte, 8u> halfMeanTexels{ {
+            Byte{ 0u },   Byte{ 0u },   Byte{ 0u },   Byte{ 255u },
+            Byte{ 255u }, Byte{ 255u }, Byte{ 255u }, Byte{ 255u } } };
+        REQUIRE( ImageTools::SaveImage( mapDirectory / "half_mean_specular.png", 2u, 1u, 4u, 4u, false, halfMeanTexels.data(), ImageTools::SaveImageFormat::PNG ) );
+
         xmlMaterial.ensureChild( "specular" ).setAttribute( "r", 1.f );
         xmlMaterial.ensureChild( "specular" ).setAttribute( "g", 1.f );
         xmlMaterial.ensureChild( "specular" ).setAttribute( "b", 1.f );
-        xmlMaterial.ensureChild( "texture" ).ensureChild( "SPECULAR" ).ensureChild( "name" ).setText( "legacy_specular_stripes.png" );
-        xmlMaterial.ensureChild( "texture" ).ensureChild( "SPECULAR" ).ensureChild( "path" ).setText( "assets/textures/legacymaterials" );
+        xmlMaterial.ensureChild( "texture" ).ensureChild( "SPECULAR" ).ensureChild( "name" ).setText( "half_mean_specular.png" );
+        xmlMaterial.ensureChild( "texture" ).ensureChild( "SPECULAR" ).ensureChild( "path" ).setText( mapDirectory.fileSystemPath().string() );
         Material mapped{ ResourceDescriptor<Material>{ "legacy-xml-specular-map-test" } };
         mapped.loadFromXML( xmlMaterial );
         CHECK( mapped.properties().roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 46.f ) ) );

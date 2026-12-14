@@ -84,8 +84,6 @@ namespace Divide {
             samplerInfo.pNext = &customBorderColour;
         }
 
-        //samplerInfo.unnormalizedCoordinates = false;
-
         VkSampler ret;
         vkCreateSampler(VK_API::GetStateTracker()._device->getVKDevice(), &samplerInfo, nullptr, &ret);
 

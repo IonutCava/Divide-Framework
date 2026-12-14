@@ -57,35 +57,35 @@ bool RenderTarget::create()
 
     const auto updateAttachment = [&](const RTAttachmentDescriptor& attDesc)
     {
-        bool printWarning = false;
-
-        RTAttachment* att = nullptr;
+        U8 attachmentIdx = to_U8( RT_DEPTH_ATTACHMENT_IDX );
         switch (attDesc._type)
         {
             case RTAttachmentType::DEPTH:
             case RTAttachmentType::DEPTH_STENCIL:
             {
                 DIVIDE_ASSERT(attDesc._slot == RTColourAttachmentSlot::SLOT_0 );
-                printWarning = _attachments[RT_DEPTH_ATTACHMENT_IDX] != nullptr;
-                _attachments[RT_DEPTH_ATTACHMENT_IDX] = std::make_unique<RTAttachment>(*this, attDesc);
-                att = _attachments[RT_DEPTH_ATTACHMENT_IDX].get();
+                attachmentIdx = to_U8( RT_DEPTH_ATTACHMENT_IDX );
             } break;
             case RTAttachmentType::COLOUR:
             {
-                printWarning = _attachments[to_base(attDesc._slot)] != nullptr;
-                _attachments[to_base(attDesc._slot)] = std::make_unique<RTAttachment>(*this, attDesc);
-                att = _attachments[to_base(attDesc._slot)].get();
+                attachmentIdx = to_base(attDesc._slot);
             } break;
             default:
                 DIVIDE_UNEXPECTED_CALL();
         };
 
-        if (printWarning)
+        RTAttachment_uptr& slotPtr = _attachments[attachmentIdx];
+        if (slotPtr != nullptr)
         {
-            Console::d_printfn(LOCALE_STR("WARNING_REPLACING_RT_ATTACHMENT"), getGUID(), getAttachmentName(attDesc._type), to_base(attDesc._slot));
+            // Reuse the RTAttachment object in-place so external attachment references (e.g. OIT -> SCREEN) stay valid across resize and MSAA switches.
+            slotPtr->reset(attDesc);
+        }
+        else
+        {
+            slotPtr = std::make_unique<RTAttachment>(*this, attDesc);
         }
 
-        return att;
+        return slotPtr.get();
     };
 
     for (InternalRTAttachmentDescriptor& attDesc : _descriptor._attachments)
@@ -303,7 +303,6 @@ bool RenderTarget::initAttachment(RTAttachment* att, const RTAttachmentType type
     {
         ResourcePtr<Texture> attTex = Get(att->texture());
 
-        // Do we need to resize the attachment?
         const bool shouldResize = attTex->width() != getWidth() || attTex->height() != getHeight();
         if (shouldResize)
         {

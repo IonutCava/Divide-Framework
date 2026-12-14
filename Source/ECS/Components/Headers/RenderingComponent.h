@@ -172,7 +172,6 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     explicit RenderingComponent(SceneGraphNode* parentSGN, PlatformContext& context);
     ~RenderingComponent() override;
 
-    /// Returns true if the specified render option is enabled
     [[nodiscard]] bool renderOptionEnabled(RenderOptions option) const noexcept;
                   void toggleRenderOption(RenderOptions option, bool state, bool recursive = true);
 
@@ -188,7 +187,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                   inline void unlockLoD(const RenderStage stage)         noexcept { _lodLockLevels[to_base(stage)] = { false, U8_ZERO }; }
     [[nodiscard]]          U8 getLoDLevel(RenderStage renderStage) const noexcept;
     [[nodiscard]]          U8 getLoDLevel(const F32 distSQtoCenter, RenderStage renderStage, vec4<U16> lodThresholds);
-    /// The LoD level the display stage last drew: the selected level, clamped to the mesh's own levels.
+    /// The LoD level the display stage last drew: the selected level, clamped to the mesh's own levels. With several players, the last view prepared wins.
     [[nodiscard]] inline   U8 displayLoDLevel() const noexcept { return _displayLoDLevel.load(std::memory_order_relaxed); }
     /// Levels past a mesh's last one repeat its index range, so they draw the first level with that range.
     [[nodiscard]] static   U8 DrawnLoDLevel(std::span<const std::pair<size_t, size_t>> lodIndexOffsets, U8 lodLevel) noexcept;
@@ -276,8 +275,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                                      const RenderStagePass& renderStagePass,
                                      GFX::MemoryBarrierCommand& postDrawMemCmd);
 
-    // This returns false if the node is not reflective, otherwise it generates a new reflection cube map
-    // and saves it in the appropriate material slot
+    // Returns true when the reflection callback rendered a new planar or cube reflection into the material
     [[nodiscard]] bool updateReflection(ReflectorType reflectorType,
                                         U16 reflectionIndex,
                                         bool inBudget,

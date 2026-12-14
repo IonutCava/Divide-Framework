@@ -56,13 +56,9 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     void setAnimator(SceneAnimator* animator);
 
-    /// Select an animation by name
     bool playAnimation(const string& name);
-    /// Select an animation by index
     bool playAnimation(U32 pAnimIndex);
-    /// Select next available animation
     bool playNextAnimation() noexcept;
-    /// Select previous available animation
     bool playPreviousAnimation() noexcept;
 
     [[nodiscard]] I32 frameCount(U32 animationID) const;
@@ -107,7 +103,6 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     I32 _lastObservedFrameIndex = 0;
     /// Current animation timestamp for the current SGN
     D64 _currentTimeStamp = -1.0;
-    /// Previous animation index
     /// Parent time stamp (e.g. Mesh). 
     /// Should be identical for all nodes of the same level with the same parent
     PROPERTY_R(D64, parentTimeStamp, 0.);

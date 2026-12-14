@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/GlassVaseFlowers/glTF-Binary/GlassVaseFlowers.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-1.682734" y="6.64" z="6.960761" />
+        <orientation x="180" y="-83.602993" z="180" />
+        <scale x="5.772969" y="5.772969" z="5.772969" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

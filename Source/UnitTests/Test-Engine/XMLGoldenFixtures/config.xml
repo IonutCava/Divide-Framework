@@ -106,6 +106,12 @@
 			<includeDynamicObjects>false</includeDynamicObjects>
 		</reflection>
 		<numLightsPerCluster>100</numLightsPerCluster>
+		<decals>
+			<enabled>true</enabled>
+			<decalsPerCluster>32</decalsPerCluster>
+			<visibleCap>1024</visibleCap>
+			<parallaxQuality>2</parallaxQuality>
+		</decals>
 		<enableFog>true</enableFog>
 		<fogDensity>0.0700000003</fogDensity>
 		<fogScatter>0.00700000022</fogScatter>
