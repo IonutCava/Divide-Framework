@@ -59,7 +59,7 @@ namespace Divide
     {
         const SimpleTime noon{ 12u, 0u };
 
-        // Declination depends only on the date, not on the machine's time zone.
+        // The machine's time zone moves the instant by at most 14 hours, which changes the declination by less than the margin.
         const auto declination = []( const SimpleDate date, const SimpleTime time )
         {
             return SunPosition::CalculateSunPosition( MakeSunDateTime( date, time ), 51.4545f, -2.5879f ).declination;

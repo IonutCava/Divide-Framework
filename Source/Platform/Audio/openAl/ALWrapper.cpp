@@ -17,14 +17,19 @@ ErrorCode OpenAL_API::initAudioAPI() noexcept {
     ALCdevice* device = alcOpenDevice(nullptr);  // select the "preferred device"
     if (device) {
         ALCcontext* alContext = alcCreateContext(device, nullptr);
-        alcMakeContextCurrent(alContext);
+        if (alContext != nullptr && alcMakeContextCurrent(alContext) == ALC_FALSE)
+        {
+            alcDestroyContext(alContext);
+        }
     }
     // Check for EAX 2.0 support
     // ALboolean g_bEAX = alIsExtensionPresent("EAX2.0");
     // Generate Buffers
     alGetError();  // clear error code
-    if (alcGetCurrentContext() == nullptr) {
-        if (device) {
+    if (alcGetCurrentContext() == nullptr)
+    {
+        if (device)
+        {
             alcCloseDevice(device);
         }
         return ErrorCode::OAL_INIT_ERROR;
