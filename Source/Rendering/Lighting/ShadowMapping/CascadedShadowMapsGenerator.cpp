@@ -290,7 +290,7 @@ namespace Divide
                 }
             }
 
-            //Position the view matrix looking down the center of the frustum with an arbitrary light direction
+            //Position the view matrix looking down the center of the frustum along the light direction
             const float3 lightPosition = frustumCenter - light.directionCache() * (light.csmNearClipOffset() + casterDepthExtension - minExtents.z);
             const mat4<F32> lightViewMatrix = lightCam->lookAt( lightPosition, frustumCenter, WORLD_Y_AXIS );
 

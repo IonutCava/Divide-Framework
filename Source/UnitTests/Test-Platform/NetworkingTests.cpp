@@ -57,7 +57,68 @@ namespace Divide::Networking
                 return false;
             }
 
+            struct ConnectionCounts
+            {
+                size_t _connected = 0u;
+                size_t _dropped = 0u;
+            };
+
+            [[nodiscard]] std::optional<ConnectionCounts> connectionCounts(const std::chrono::milliseconds timeout)
+            {
+                return onContextThread<ConnectionCounts>(timeout, [this]()
+                {
+                    ConnectionCounts counts;
+                    for (const Connection_ptr& connection : _deqConnections)
+                    {
+                        if (connection && connection->isConnected())
+                        {
+                            ++counts._connected;
+                        }
+                        else
+                        {
+                            ++counts._dropped;
+                        }
+                    }
+                    return counts;
+                });
+            }
+
+            // Returns how many dropped clients were messaged
+            [[nodiscard]] std::optional<size_t> messageDroppedClients(const NetworkPacket& packet, const std::chrono::milliseconds timeout)
+            {
+                return onContextThread<size_t>(timeout, [this, packet]()
+                {
+                    vector<Connection_ptr> dropped;
+                    for (const Connection_ptr& connection : _deqConnections)
+                    {
+                        if (connection && !connection->isConnected())
+                        {
+                            dropped.push_back(connection);
+                        }
+                    }
+                    for (const Connection_ptr& connection : dropped)
+                    {
+                        messageClient(connection, packet);
+                    }
+                    return dropped.size();
+                });
+            }
+
         protected:
+            // The context thread owns the connection list, so it is read and changed only there
+            template<typename Result, typename Fn>
+            [[nodiscard]] std::optional<Result> onContextThread(const std::chrono::milliseconds timeout, Fn fn)
+            {
+                auto promise = std::make_shared<std::promise<Result>>();
+                std::future<Result> result = promise->get_future();
+                boost::asio::post(_asioContext, [promise, fn = MOV(fn)]() mutable { promise->set_value(fn()); });
+                if (result.wait_for(timeout) != std::future_status::ready)
+                {
+                    return std::nullopt;
+                }
+                return result.get();
+            }
+
             bool onClientConnect(Connection_ptr client) override
             {
                 _connectionCount.fetch_add(1u, std::memory_order_release);
@@ -480,6 +541,57 @@ namespace Divide::Networking
 
         CHECK(server.shutdownTimedOut());
         CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{ 1 });
+    }
+
+    TEST_CASE("Messaging a dropped client removes only that client from the server", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        server.setShutdownTimeout(std::chrono::milliseconds{ 500 });
+        const auto endpoint = server.endpoint();
+        REQUIRE(server.start());
+
+        using boost::asio::ip::tcp;
+        boost::asio::io_context peerContext;
+        tcp::socket stayingPeer(peerContext);
+        tcp::socket leavingPeer(peerContext);
+        boost::system::error_code error;
+        stayingPeer.connect(endpoint, error);
+        REQUIRE_FALSE(error);
+        leavingPeer.connect(endpoint, error);
+        REQUIRE_FALSE(error);
+        REQUIRE(server.waitForConnections(2u, std::chrono::seconds{ 2 }));
+
+        // A FIN with the receive side left open: closing a socket that still holds the unread accept packet would send a reset
+        leavingPeer.shutdown(tcp::socket::shutdown_send, error);
+        REQUIRE_FALSE(error);
+
+        constexpr std::chrono::milliseconds timeout = std::chrono::seconds{ 2 };
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        std::optional<LoopbackServer::ConnectionCounts> counts = server.connectionCounts(timeout);
+        while (counts.has_value() && counts->_dropped == 0u && std::chrono::steady_clock::now() < deadline)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+            counts = server.connectionCounts(timeout);
+        }
+        REQUIRE(counts.has_value());
+        REQUIRE(counts->_connected == 1u);
+        REQUIRE(counts->_dropped == 1u);
+
+        const std::optional<size_t> messaged = server.messageDroppedClients(NetworkPacket{ OPCodes::MSG_NOP }, timeout);
+        REQUIRE(messaged.has_value());
+        CHECK(*messaged == 1u);
+
+        counts = server.connectionCounts(timeout);
+        REQUIRE(counts.has_value());
+        CHECK(counts->_connected == 1u);
+        CHECK(counts->_dropped == 0u);
+
+        stayingPeer.shutdown(tcp::socket::shutdown_send, error);
+        server.stop();
+        CHECK_FALSE(server.shutdownTimedOut());
     }
 
     TEST_CASE("Heartbeat startup belongs to each client", "[networking_tests]")

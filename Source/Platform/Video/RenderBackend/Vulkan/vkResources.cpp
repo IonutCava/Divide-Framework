@@ -641,7 +641,6 @@ namespace Divide
             return;
         }
 
-        // prepare pre-copy barriers
         for (size_t i = 0u; i < _transferBatchedCount; ++i)
         {
             VkBufferMemoryBarrier2 b = vk::bufferMemoryBarrier2();
@@ -680,7 +679,6 @@ namespace Divide
 
             if (!found)
             {
-                // initialize new slot
                 PerBufferCopies& entry = _copyRequests[_copyRequestsCount++];
                 entry._srcBuffer = tr.srcBuffer;
                 entry._dstBuffer = tr.dstBuffer;

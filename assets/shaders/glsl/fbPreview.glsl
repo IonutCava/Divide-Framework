@@ -53,7 +53,6 @@ void main()
         }
     }
 
-    // Writing directly to a non-sRGB screen: keep sRGB encoded content as-is
     if (skipLinearisation == 0u && channelsArePacked == 0u &&
         normalizeOutput == 0u && scaleAndBias == 0u) {
         _colourOut.rgb = ToLinear( _colourOut.rgb );

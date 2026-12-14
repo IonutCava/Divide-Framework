@@ -41,14 +41,14 @@ namespace Divide
 /// When "CreateResource" is called, the resource is in "RES_UNKNOWN" state.
 /// Once it has been instantiated it will move to the "RES_CREATED" state.
 /// Calling "load" on a non-created resource will fail.
-/// After "load" is called, the resource is move to the "RES_LOADING" state
+/// After "load" is called, the resource moves to the "RES_LOADING" state
 /// Nothing can be done to the resource when it's in "RES_LOADING" state!
 /// Once loading is complete, preferably in another thread,
 /// the resource state will become "RES_THREAD_LOADED"
 /// Asynchronous loads call postLoad() on the main thread; synchronous loads call
 /// it on the caller. A successful postLoad() sets the state to RES_LOADED.
 /// Calling "unload" is only available for "RES_LOADED" state resources.
-/// Calling this method will set the state to "RES_LOADING"
+/// Calling this method will set the state to "RES_UNLOADING"
 /// Once unloading is complete, the resource will become "RES_CREATED".
 /// It will still exist, but won't contain any data.
 /// RES_UNKNOWN and RES_CREATED are safe to delete
@@ -136,7 +136,7 @@ namespace Divide
         PROPERTY_RW( ResourcePath, assetLocation ); ///< Can't be fixed size due to the need to handle array textures, cube maps, etc
         PROPERTY_RW( Str<256>, assetName );     ///< Resource instance name (for lookup)
         PROPERTY_RW( Str<256>, resourceName );
-        PROPERTY_RW( uint3, data, VECTOR3_ZERO ); ///< general data
+        PROPERTY_RW( uint3, data, VECTOR3_ZERO );
         PROPERTY_RW( U32, enumValue, 0u );
         PROPERTY_RW( U32, ID, 0u );
         PROPERTY_RW( P32, mask ); ///< 4 bool values representing  ... anything ...
