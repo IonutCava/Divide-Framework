@@ -1,0 +1,42 @@
+---
+name: divide-visual-debug
+description: Diagnose a Divide rendering regression with scene and editor screenshots, deterministic camera sequences, masked frame comparisons or a RenderDoc capture of a specific draw.
+---
+
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+
+# Diagnose a rendering change
+
+Start with [a scene smoke](../divide-smoke/SKILL.md). Check `scene.png` for the game image and `editor.png` for layout and overlays. Record the scene, backend, GPU, settings, camera and expected difference. Keep captures outside the checkout.
+
+## Motion or intermittent artefacts
+
+On Windows, use the smoke skill's `$run` settings for a Vulkan diagnostic. Keep timing and allocation experiments separate. Use `orbit` or adapt the [example track](../../../Tools/SmokeCameraTracks/rise-and-look-down.camtrack). The [camera script tests](../../../Source/UnitTests/Test-Engine/SmokeCameraScriptTests.cpp) cover accepted input.
+
+```powershell
+.\Tools\FrameworkSmokeTest.ps1 @run -DiagnosticPresents 120 -CameraScript orbit -CameraStepUS 16667 -FreezeSimulation -CaptureRange 61-120 -CaptureEvery 5
+```
+
+Check the current attempt's `events.log` for the camera and capture times. Check `frame_capture_truncated` in `result.txt`. Freezing game time cannot remove variation introduced at load. Check animated lights, wind, particles and overlays in the actual scene.
+
+After a successful run, compare consecutive captures with [SmokeFrameDiff](../../../Tools/SmokeFrameDiff.ps1). For a before/after comparison, save the first attempt's frames path and pass it as `-ReferenceDirectory` on the second run.
+
+```powershell
+$state = Get-Content -Raw -LiteralPath (Join-Path $run.OutputRoot 'state.json') | ConvertFrom-Json
+$frames = Join-Path $state.attempt 'frames'
+.\Tools\SmokeFrameDiff.ps1 -Directory $frames -Threshold 8
+```
+
+Choose a per-channel threshold and `-MaxChangedFraction` for the symptom. Exclude known dynamic rectangles with `-Mask 'x,y,width,height'`. Inspect outliers with `-HeatmapDirectory`. Report skipped frames, masks and tolerances. A low whole-frame difference can still hide a missing object.
+
+## Clustered decals
+
+Run a Windows diagnostic on `Rendering Experiments / TestDecals` with `-MaterialDebugView DECAL_HEATMAP`. Let the simulation advance. Check the [scene's overlapping decals](../../../Source/Scenes/TestDecals/TestDecals.cpp) for white overflow and follow the moving box. The heat map shows cluster coverage. It cannot verify surface shading.
+
+For a lighting regression, compare matching `LightEngine` captures with simulation frozen and the debug view off. Use `-ReferenceDirectory` and report the tolerance.
+
+## Missing or incorrect draw
+
+1. Use a RenderDoc capture to separate missing geometry, bad input and pipeline state. On Windows Vulkan, add `-RenderDocInjectExe` with the absolute path to `renderdoccmd.exe` to a diagnostic. Injection still needs a capture trigger. Connect RenderDoc to the current attempt's `renderdoc/target.json` identity, verify the PID and GPU, and trigger one frame after scene readiness. For OpenGL use RenderDoc directly.
+2. Find the pass marker and draw. Check indices, offsets, vertex data, bound resources, depth, blending and output targets before and after the event. Follow the first discrepancy into the [rendering map](../../../docs/architecture/index.md#rendering).
+3. Recheck the symptom with the same camera and normal validation. Keep replay data local.
