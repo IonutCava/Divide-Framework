@@ -58,6 +58,11 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Buffers, render targets and adapters | [Buffers](../../Source/Platform/Video/Buffers/) · [GFXRTPool](../../Source/Platform/Video/GFXRTPool.cpp) · [GPUAdapter](../../Source/Platform/Video/Headers/GPUAdapter.h) |
 | Backend-specific work | [Vulkan](../../Source/Platform/Video/RenderBackend/Vulkan/VKWrapper.cpp) · [vkDevice](../../Source/Platform/Video/RenderBackend/Vulkan/vkDevice.cpp) · [OpenGL](../../Source/Platform/Video/RenderBackend/OpenGL/GLWrapper.cpp) |
 
+The [light pool](../../Source/Rendering/Lighting/LightPool.cpp) controls horizon visibility for
+the scene sun across direct lighting, cascaded shadows, volumetric scattering and
+[screen-space rays](../../Source/Rendering/PostFX/CustomOperators/GodRaysPreRenderOperator.cpp).
+Other directional lights retain their authored intensity.
+
 ## Platform and editor
 
 | Looking for | Start here |

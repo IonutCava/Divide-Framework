@@ -145,6 +145,9 @@ class LightPool final : public FrameListener,
     explicit LightPool(Scene& parentScene, PlatformContext& context);
     ~LightPool() override;
 
+    [[nodiscard]] static F32 DirectionalLightVisibility(bool sceneSun, const float3& travelDirection, F32 solarHeight) noexcept;
+    [[nodiscard]] F32 directionalVisibility(const Light& light) const noexcept;
+
     [[nodiscard]] bool addLight(Light& light);
     [[nodiscard]] bool removeLight(const Light& light);
     void toggleLightType(const LightType type)                   noexcept { toggleLightType(type, !lightTypeEnabled(type)); }
@@ -272,6 +275,7 @@ class LightPool final : public FrameListener,
     std::array<bool,              to_base(LightType::COUNT)>   _lightTypeState{};
     ShadowProperties _shadowBufferData;
     ShadowCameraState<mat4<F32>> _directionalShadowCamera;
+    F32 _sunHeight = 0.f;
     U32 _shadowRenderMask = 0u;
     std::array<F32, 2> _shadowVisibilityDistances{};
     std::array<F32, 3> _shadowRangeCameraEye{};

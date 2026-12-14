@@ -358,8 +358,8 @@ namespace Divide
         {
             const LightType lType = light->getLightType();
 
-            // Skip non-shadow casting lights (and free up resources if any are used by it)
-            if ( !light->enabled() || !light->castsShadows() )
+            const F32 visibility = lType == LightType::DIRECTIONAL ? directionalVisibility( *light ) : 1.f;
+            if ( !light->enabled() || !light->castsShadows() || visibility == 0.f )
             {
                 const U16 crtShadowIOffset = light->getShadowArrayOffset();
                 if ( crtShadowIOffset != U16_MAX )
@@ -433,12 +433,11 @@ namespace Divide
                     const F32 coarsestTexelsPerMetre = DirectionalLightComponent::CascadeTexelsPerMetre(propsSource._lightVP[coarsestSplit], csmSettings.shadowMapResolution);
                     propsTarget._softness = DirectionalLightComponent::ShadowSoftness(Angle::DEGREES_F{ sourceAngle }, coarsestTexelsPerMetre);
 
-                    const DirectionalLightComponent& directional = *static_cast<const DirectionalLightComponent*>( light );
-                    propsTarget._scattering = VolumetricScattering::LightScattering( directional.volumetricScattering(),
-                                                                                     directional.getDiffuseColour(),
-                                                                                     directional.intensity(),
-                                                                                     directional.volumetricIntensity() );
-                    propsTarget._direction = { directional.directionCache(), 0.f };
+                    propsTarget._scattering = VolumetricScattering::LightScattering( dirLight->volumetricScattering(),
+                                                                                     dirLight->getDiffuseColour(),
+                                                                                     dirLight->intensity() * visibility,
+                                                                                     dirLight->volumetricIntensity() );
+                    propsTarget._direction = { dirLight->directionCache(), 0.f };
                     if ( propsTarget._scattering.w > 0.f )
                     {
                         ++volumetricScatterLightCount;
@@ -588,6 +587,23 @@ namespace Divide
         return nextPOW2( std::max( 32u, required ) );
     }
 
+    F32 LightPool::DirectionalLightVisibility( const bool sceneSun, const float3& travelDirection, const F32 solarHeight ) noexcept
+    {
+        if ( !sceneSun )
+        {
+            return 1.f;
+        }
+
+        // A rotated parent can put the light lower than the sky's sun, or vice versa.
+        static const F32 fadeHeight = std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ Config::Lighting::SUN_FADE_END_DEGREES } ).value );
+        return std::clamp( std::min( solarHeight, -travelDirection.y ) / fadeHeight, 0.f, 1.f );
+    }
+
+    F32 LightPool::directionalVisibility( const Light& light ) const noexcept
+    {
+        return DirectionalLightVisibility( &light == parentScene().dayNightData()._sunLight, light.directionCache(), _sunHeight );
+    }
+
     U32 LightPool::uploadLightList( const RenderStage stage, const LightList& lights, const mat4<F32>& viewMatrix, ViewLightData& view )
     {
         const U8 stageIndex = to_U8( stage );
@@ -611,12 +627,18 @@ namespace Divide
 
             if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f )
             {
+                const bool isDir = type == LightType::DIRECTIONAL;
+                const F32 visibility = isDir ? directionalVisibility( *light ) : 1.f;
+                if ( visibility == 0.f )
+                {
+                    continue;
+                }
+
                 if ( !TryReserveLightUploadSlot( ret, Config::Lighting::MAX_ACTIVE_LIGHTS_PER_FRAME ) )
                 {
                     break;
                 }
 
-                const bool isDir = type == LightType::DIRECTIONAL;
                 const bool isOmni = type == LightType::POINT;
                 const bool isSpot = type == LightType::SPOT;
                 if ( isSpot )
@@ -627,7 +649,7 @@ namespace Divide
                 LightProperties& temp = view._properties.emplace_back();
                 view._lights.push_back( light );
                 light->getDiffuseColour( tempColour );
-                temp._diffuse.set( tempColour * light->intensity(), isSpot ? std::cos( Angle::to_RADIANS( spot->outerConeCutoffAngle() ) ) : 0.f );
+                temp._diffuse.set( tempColour * ( light->intensity() * visibility ), isSpot ? std::cos( Angle::to_RADIANS( spot->outerConeCutoffAngle() ) ) : 0.f );
                 // Omni and spot lights have a position. Directional lights have this set to (0,0,0)
                 temp._position.set( isDir ? VECTOR3_ZERO : (viewMatrix * float4( light->positionCache(), 1.0f )).xyz, light->range() );
                 temp._direction.set( isOmni ? VECTOR3_ZERO : (viewMatrix * float4( light->directionCache(), 0.0f )).xyz, isSpot ? std::cos( Angle::to_RADIANS( spot->coneCutoffAngle() ) ) : 0.f );
@@ -832,6 +854,11 @@ namespace Divide
     void LightPool::preRenderAllPasses( const Camera* playerCamera )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        if ( parentScene().dayNightData()._sunLight != nullptr )
+        {
+            _sunHeight = std::sin( parentScene().getCurrentSunDetails().altitude.value );
+        }
 
         // Gather under the lock and release it before Parallel_For waits on its helpers.
         _boundsUpdateLights.resize( 0 );

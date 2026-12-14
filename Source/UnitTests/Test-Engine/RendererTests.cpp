@@ -76,6 +76,27 @@ namespace Divide
         };
     }
 
+    TEST_CASE( "Only the scene sun fades at the horizon", "[renderer][shadow][god_rays][volumetric_scattering][render_smoke]" )
+    {
+        const float3 down{ 0.f, -1.f, 0.f };
+        const float3 horizontal{ 0.f, 0.f, -1.f };
+        constexpr F32 day = 0.5f;
+        constexpr F32 night = -0.5f;
+
+        CHECK( LightPool::DirectionalLightVisibility( false, -down, night ) == 1.f );
+        CHECK( LightPool::DirectionalLightVisibility( true, down, day ) == 1.f );
+        CHECK( LightPool::DirectionalLightVisibility( true, down, night ) == 0.f );
+        CHECK( LightPool::DirectionalLightVisibility( true, down, 0.f ) == 0.f );
+        CHECK( LightPool::DirectionalLightVisibility( true, horizontal, day ) == 0.f );
+        CHECK( LightPool::DirectionalLightVisibility( true, -down, day ) == 0.f );
+
+        const F32 oneDegree = Angle::to_RADIANS( Angle::DEGREES_F{ 1.f } ).value;
+        const float3 grazing{ 0.f, -std::sin( oneDegree ), -std::cos( oneDegree ) };
+        CHECK( LightPool::DirectionalLightVisibility( true, down, std::sin( oneDegree ) ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+        CHECK( LightPool::DirectionalLightVisibility( true, grazing, day ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+        CHECK( LightPool::DirectionalLightVisibility( true, grazing, std::sin( oneDegree ) ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+    }
+
     TEST_CASE( "God rays project directional lights to screen UV", "[postfx][god_rays]" )
     {
         const mat4<F32> view = Camera::LookAt( float3{ 0.f, 0.f, 0.f }, float3{ 0.f, 0.f, -1.f }, float3{ 0.f, 1.f, 0.f } );
