@@ -18,6 +18,10 @@ run-name: MacOS Build - ${{ inputs.ci_target }} - ${{ inputs.ci_sha }}
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ci_target || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   info_job:
 
@@ -34,9 +38,9 @@ jobs:
           echo "version=$version" >> $GITHUB_OUTPUT
 
   build:
-    needs: info_job
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
     strategy:
       fail-fast: true
       matrix:

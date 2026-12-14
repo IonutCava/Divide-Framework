@@ -26,6 +26,10 @@ run-name: Linux Build - ${{ inputs.ci_target }} - ${{ inputs.ci_sha }}
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ci_target || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   info_job:
     name: Ubuntu latest - Print Info
@@ -39,7 +43,6 @@ jobs:
       run: clang --version 
 
   build:
-    needs: info_job
     name: ${{ matrix.name }}
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
     strategy:

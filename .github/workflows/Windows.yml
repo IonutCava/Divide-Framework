@@ -31,6 +31,10 @@ run-name: Windows Build - ${{ inputs.ci_target }} - ${{ inputs.ci_sha }}
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ci_target || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   info_job:
     if: ${{ !inputs.validation_only }}
@@ -67,34 +71,30 @@ jobs:
         $clangVersion = (& $clangPath --version | Select-Object -First 1)
         "clang_version=$clangVersion" >> $env:GITHUB_OUTPUT
 
-  plan:
-    name: Windows - Plan
-    runs-on: ubuntu-24.04
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-    steps:
-      - name: Select the build matrix
-        id: plan
-        shell: bash
-        env:
-          VALIDATION_ONLY: ${{ inputs.validation_only }}
-        run: |
-          full='{"include":[{"name":"Windows - msvc editor debug","compiler":"msvc","build-type":"editor","configuration":"debug"},{"name":"Windows - msvc editor release","compiler":"msvc","build-type":"editor","configuration":"release"},{"name":"Windows - msvc editor profile","compiler":"msvc","build-type":"editor","configuration":"profile"},{"name":"Windows - msvc game debug","compiler":"msvc","build-type":"game","configuration":"debug"},{"name":"Windows - msvc game release","compiler":"msvc","build-type":"game","configuration":"release"},{"name":"Windows - msvc game profile","compiler":"msvc","build-type":"game","configuration":"profile"},{"name":"Windows - clang editor debug","compiler":"clang","build-type":"editor","configuration":"debug"},{"name":"Windows - clang editor release","compiler":"clang","build-type":"editor","configuration":"release"},{"name":"Windows - clang game debug","compiler":"clang","build-type":"game","configuration":"debug"},{"name":"Windows - clang game release","compiler":"clang","build-type":"game","configuration":"release"},{"name":"Windows - msvc ASAN+UBSAN (debug/editor)","compiler":"msvc","build-type":"editor","configuration":"debug","configure-preset":"windows-msvc-editor-asan-ubsan","build-preset":"windows-msvc-debug-editor-asan-ubsan","test-preset":"test-windows-msvc-debug-editor-asan-ubsan"},{"name":"Windows - clang ASAN+UBSAN (profile/editor)","compiler":"clang","build-type":"editor","configuration":"profile","configure-preset":"windows-clang-editor-asan-ubsan","build-preset":"windows-clang-profile-editor-asan-ubsan","test-preset":"test-windows-clang-profile-editor-asan-ubsan","run-tests":"false"},{"name":"Windows - MSVC Debug/editor instrumentation validation","compiler":"msvc","kind":"validate"}]}'
-          validation='{"include":[{"name":"Windows - MSVC Debug/editor instrumentation validation","compiler":"msvc","kind":"validate"}]}'
-          if [[ "$VALIDATION_ONLY" == "true" ]]; then
-            echo "matrix=$validation" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=$full" >> "$GITHUB_OUTPUT"
-          fi
-
   build:
-    needs: [plan, info_job]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (inputs.validation_only || needs.info_job.result == 'success') }}
     name: ${{ matrix.name }}
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
     strategy:
       fail-fast: true
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+      # validation_only runs the instrumentation validation leg alone.
+      matrix: >-
+        ${{ fromJSON(inputs.validation_only && '{"include": [
+        {"name": "Windows - MSVC Debug/editor instrumentation validation", "compiler": "msvc", "kind": "validate"}
+        ]}' || '{"include": [
+        {"name": "Windows - msvc editor debug", "compiler": "msvc", "build-type": "editor", "configuration": "debug"},
+        {"name": "Windows - msvc editor release", "compiler": "msvc", "build-type": "editor", "configuration": "release"},
+        {"name": "Windows - msvc editor profile", "compiler": "msvc", "build-type": "editor", "configuration": "profile"},
+        {"name": "Windows - msvc game debug", "compiler": "msvc", "build-type": "game", "configuration": "debug"},
+        {"name": "Windows - msvc game release", "compiler": "msvc", "build-type": "game", "configuration": "release"},
+        {"name": "Windows - msvc game profile", "compiler": "msvc", "build-type": "game", "configuration": "profile"},
+        {"name": "Windows - clang editor debug", "compiler": "clang", "build-type": "editor", "configuration": "debug"},
+        {"name": "Windows - clang editor release", "compiler": "clang", "build-type": "editor", "configuration": "release"},
+        {"name": "Windows - clang game debug", "compiler": "clang", "build-type": "game", "configuration": "debug"},
+        {"name": "Windows - clang game release", "compiler": "clang", "build-type": "game", "configuration": "release"},
+        {"name": "Windows - msvc ASAN+UBSAN (debug/editor)", "compiler": "msvc", "build-type": "editor", "configuration": "debug", "configure-preset": "windows-msvc-editor-asan-ubsan", "build-preset": "windows-msvc-debug-editor-asan-ubsan", "test-preset": "test-windows-msvc-debug-editor-asan-ubsan"},
+        {"name": "Windows - clang ASAN+UBSAN (profile/editor)", "compiler": "clang", "build-type": "editor", "configuration": "profile", "configure-preset": "windows-clang-editor-asan-ubsan", "build-preset": "windows-clang-profile-editor-asan-ubsan", "test-preset": "test-windows-clang-profile-editor-asan-ubsan", "run-tests": "false"},
+        {"name": "Windows - MSVC Debug/editor instrumentation validation", "compiler": "msvc", "kind": "validate"}
+        ]}') }}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
@@ -148,9 +148,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Validation tests failed: $LASTEXITCODE" }
 
   output_job:
-    needs: [info_job, plan, build]
+    needs: [info_job, build]
     if: always()
-    runs-on: windows-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: read
@@ -176,10 +176,9 @@ jobs:
         shell: pwsh
         run: |
           $buildResult = "${{ needs.build.result }}"
-          $planResult = "${{ needs.plan.result }}"
           $infoResult = "${{ needs.info_job.result }}"
 
-          $results = @($buildResult, $planResult)
+          $results = @($buildResult)
           if ("${{ inputs.validation_only }}" -ne "true") {
             $results += @($infoResult)
           }
