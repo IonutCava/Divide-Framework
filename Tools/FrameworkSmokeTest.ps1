@@ -41,6 +41,14 @@ param(
     # Overrides rendering.MSAASamples for this run only; -1 keeps the value from config.xml.
     [ValidateSet(-1, 0, 2, 4, 8, 16)]
     [int] $MSAASamples = -1,
+    # Render API validation features for this run. Smoke pins them instead of reading config.xml; acceptance keeps
+    # best practices and Vulkan synchronization validation on. Synchronous debug output is OpenGL-only.
+    [ValidateSet('On', 'Off')]
+    [string] $BestPractices = 'On',
+    [ValidateSet('On', 'Off')]
+    [string] $SyncValidation = 'On',
+    [ValidateSet('On', 'Off')]
+    [string] $SyncDebugOutput = 'Off',
     [ValidateSet('Off', 'Report', 'Gate')]
     [string] $MidFrameAllocations = 'Off',
     [string] $CameraScript = '',
@@ -134,6 +142,30 @@ if (($CaptureEvery -gt 0 -or $CaptureRange) -and ($Backend -ne 'Vulkan' -or $Per
 {
     throw '-CaptureEvery and -CaptureRange require Vulkan and cannot be combined with -PerfMode or -MidFrameAllocations.'
 }
+$validationOverrides = @('BestPractices', 'SyncValidation', 'SyncDebugOutput') | Where-Object { $PSBoundParameters.ContainsKey($_) }
+if ($PerfMode -and $validationOverrides)
+{
+    throw '-BestPractices, -SyncValidation and -SyncDebugOutput cannot be combined with -PerfMode; it disables API validation.'
+}
+if (($BestPractices -eq 'Off' -or $SyncValidation -eq 'Off') -and $DiagnosticPresents -eq 0)
+{
+    throw '-BestPractices Off and -SyncValidation Off are restricted to diagnostic runs; full acceptance keeps every validation feature on.'
+}
+if ($PSBoundParameters.ContainsKey('SyncValidation') -and $Backend -ne 'Vulkan')
+{
+    throw '-SyncValidation requires -Backend Vulkan.'
+}
+if ($PSBoundParameters.ContainsKey('SyncDebugOutput') -and $Backend -ne 'OpenGL')
+{
+    throw '-SyncDebugOutput requires -Backend OpenGL.'
+}
+$script:ValidationArguments = @()
+if ($PSBoundParameters.ContainsKey('BestPractices')) { $script:ValidationArguments += "--smokeBestPractices=$($BestPractices.ToLowerInvariant())" }
+if ($PSBoundParameters.ContainsKey('SyncValidation')) { $script:ValidationArguments += "--smokeSyncValidation=$($SyncValidation.ToLowerInvariant())" }
+if ($PSBoundParameters.ContainsKey('SyncDebugOutput')) { $script:ValidationArguments += "--smokeSyncDebugOutput=$($SyncDebugOutput.ToLowerInvariant())" }
+$script:EffectiveBestPractices = -not $PerfMode -and $BestPractices -eq 'On'
+$script:EffectiveSyncValidation = -not $PerfMode -and $Backend -eq 'Vulkan' -and $SyncValidation -eq 'On'
+$script:EffectiveSyncDebugOutput = -not $PerfMode -and $Backend -eq 'OpenGL' -and $SyncDebugOutput -eq 'On'
 $script:SmokeWarmupPresents = 60
 $script:MidFrameAllocationsLower = $MidFrameAllocations.ToLowerInvariant()
 $script:TargetPresents = if ($DiagnosticPresents -gt 0) { $DiagnosticPresents } else { $MinimumPresents }
@@ -2625,6 +2657,9 @@ int main(int argc, char** argv)
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
         music = [bool]$Music
         msaaSamples = if ($MSAASamples -ge 0) { $MSAASamples } else { $null }
+        bestPractices = $script:EffectiveBestPractices
+        syncValidation = $script:EffectiveSyncValidation
+        syncDebugOutput = $script:EffectiveSyncDebugOutput
         approvedStalledNonDeviceLoss = $approvedStalledNonDevice
         renderTimeoutSeconds = $RenderTimeoutSeconds
         maxAttempts = $MaxAttempts
@@ -2676,6 +2711,7 @@ int main(int argc, char** argv)
     if ($DisableBindingCache) { $arguments += '--smokeDisableBindingCache' }
     if ($Music) { $arguments += '--smokeMusic' }
     if ($MSAASamples -ge 0) { $arguments += "--smokeMSAASamples=$MSAASamples" }
+    $arguments += $script:ValidationArguments
     if ($MidFrameAllocations -ne 'Off') { $arguments += "--smokeMidFrameAllocs=$script:MidFrameAllocationsLower" }
     if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }
     if ($CameraStepUS -gt 0) { $arguments += "--smokeCameraStepUS=$CameraStepUS" }
