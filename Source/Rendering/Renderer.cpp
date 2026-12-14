@@ -437,7 +437,12 @@ void Renderer::prepareLighting(const RenderStage stage,
             const float3 eye = GIPrototype::Setting( "DVD_GI_FIXED", 0u ) ? float3{ 0.f, 55.f, 105.f } : cameraSnapshot._eye;
             pc.data[1]._vec[0].set( eye, to_F32( _giStep++ ) );
             pc.data[1]._vec[1].set( to_F32( world.dimension ), world.cellSize * (war ? 0.03f : style == 0u ? 0.016f : 1.f), to_F32(style), to_F32(GIPrototype::Grid()) );
-            pc.data[1]._vec[2].set( to_F32( GIPrototype::Setting( "DVD_GI_RAYS", 4u * GIPrototype::Tier() ) ), to_F32( GIPrototype::Setting( "DVD_GI_BOUNCE", 1u ) ), to_F32( GIPrototype::Setting( "DVD_GI_VIS", 1u ) % 2u ), 0.f );
+            // Receiver visibility and history smoothing share depth traces, but can be isolated.
+            const U32 options = (GIPrototype::Setting( "DVD_GI_VIS", 1u ) ? 1u : 0u) |
+                                (GIPrototype::Setting( "DVD_GI_SPATIAL", 1u ) ? 2u : 0u) |
+                                (GIPrototype::Setting( "DVD_GI_EMISSION", 1u ) ? 4u : 0u) |
+                                (GIPrototype::Setting( "DVD_GI_SKY", 1u ) ? 8u : 0u);
+            pc.data[1]._vec[2].set( to_F32( GIPrototype::Setting( "DVD_GI_RAYS", 4u * GIPrototype::Tier() ) ), to_F32( GIPrototype::Setting( "DVD_GI_BOUNCE", 1u ) ), to_F32( options ), 0.f );
             pc.data[1]._vec[3].set( to_F32( GIPrototype::Setting( "DVD_GI_OPAQUE", 0u ) ),
                                     to_F32( GIPrototype::Setting( "DVD_GI_NO_SUN", 0u ) ),
                                     to_F32( GIPrototype::Setting( "DVD_GI_NEAREST", 0u ) ),

@@ -24,6 +24,14 @@ int baseCount()
     return n*(n/2)*n;
 }
 
+int materialTable()
+{
+    int count = baseCount();
+    return count + (count>>3) + (count>>6) + (count>>9);
+}
+
+#include "giSurface.cmn"
+
 vec3 gridDirection(vec3 d)
 {
     if (GI_STYLE == 1) d.xz = mat2(.610684,-.791874,.791874,.610684)*d.xz;
@@ -62,21 +70,18 @@ int emptyWidth(ivec3 v)
     return (mask & childBit(v)) == 0u ? 1 : 0;
 }
 
-float terrainDistance(vec3 p, out vec3 colour, out bool leaf)
+float terrainDistance(vec3 p, out int surface)
 {
-    leaf = false;
+    surface = GI_GROUND;
     ivec2 c = ivec2(floor(p.xz-vec2(621,-80)));
     if (any(lessThan(c,ivec2(0))) || any(greaterThanEqual(c,ivec2(256)))) return 1e6;
-    int count = baseCount();
-    uint column = field[count+(count>>3)+(count>>6)+(count>>9)+c.x+256*c.y];
+    uint column = field[int(field[materialTable()])+c.x+256*c.y];
     float above = p.y-uintBitsToFloat(column&~1u);
     if ((column&1u)!=0u && above>0. && above<9.)
     {
-        leaf = above>4.;
-        colour = leaf ? vec3(.07,.24,.04) : vec3(.19,.08,.03);
+        surface = above>4. ? GI_LEAVES : GI_TRUNK;
         return 0.;
     }
-    colour = vec3(.22,.26,.12);
     return min(above,max(.8,above-9.));
 }
 
@@ -87,9 +92,8 @@ float sdf(vec3 p)
     if (inGrid(v) && field[voxelIndex(v,GI_SIZE)] != 0u) return 0.;
     if (GI_STYLE == 1)
     {
-        vec3 colour;
-        bool leaf;
-        return min(GI_CELL,terrainDistance(p,colour,leaf));
+        int surface;
+        return min(GI_CELL,terrainDistance(p,surface));
     }
     return GI_CELL;
 }
@@ -119,7 +123,7 @@ vec3 entryNormal(vec3 hit, vec3 incoming)
     return normal;
 }
 
-bool march(vec3 origin, vec3 ray, float limit, out vec3 hit, out vec3 albedo, out float throughput)
+bool march(vec3 origin, vec3 ray, float limit, out vec3 hit, out int surface, out float throughput)
 {
     throughput = 1.;
     vec3 start = gridPoint(origin);
@@ -149,7 +153,6 @@ bool march(vec3 origin, vec3 ray, float limit, out vec3 hit, out vec3 albedo, ou
         vec3 q = start+dir*(t/GI_CELL);
         float nextT = t<enter ? enter+epsilon : limit;
         bool occupied = false;
-        bool leaf = false;
         if (t >= enter && t < leave)
         {
             ivec3 v = enteredVoxel(q,dir);
@@ -157,8 +160,7 @@ bool march(vec3 origin, vec3 ray, float limit, out vec3 hit, out vec3 albedo, ou
             if (width == 0)
             {
                 occupied = true;
-                albedo = unpackUnorm4x8(field[voxelIndex(v,GI_SIZE)]).yzw;
-                leaf = GI_STYLE == 2 && albedo.g > albedo.r*2. && hit.x>4. && hit.y>3.;
+                surface = int(field[voxelIndex(v,GI_SIZE)] >> 8u);
             }
             else
             {
@@ -169,20 +171,18 @@ bool march(vec3 origin, vec3 ray, float limit, out vec3 hit, out vec3 albedo, ou
         }
         if (GI_STYLE == 1)
         {
-            vec3 ground;
-            bool treeLeaf;
-            float d = terrainDistance(hit,ground,treeLeaf);
+            int ground;
+            float d = terrainDistance(hit,ground);
             if (d < GI_CELL*.15 && (!occupied || d < 0.))
             {
                 occupied = true;
-                leaf = treeLeaf;
-                albedo = ground;
+                surface = ground;
             }
             nextT = min(nextT,t+max(GI_CELL*.42,d-GI_CELL*.35));
         }
         if (occupied)
         {
-            if (!leaf || PushData1[3].x>0.) return true;
+            if (!giFoliage(surface,hit) || PushData1[3].x>0.) return true;
             throughput *= .48;
             t += 2.;
         }

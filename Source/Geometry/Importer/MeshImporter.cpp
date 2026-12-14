@@ -22,6 +22,7 @@
 #include <bit>
 #include "Rendering/Headers/GIPrototype.h"
 #include "Utility/Headers/ImageTools.h"
+#include "GIMaterials.inl"
 #include "GIPrototype.inl"
 
 namespace Divide {

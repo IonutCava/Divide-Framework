@@ -1,0 +1,35 @@
+// Copyright (c) 2026 DIVIDE-Studio
+// AppendMaterials writes one albedo word and three linear HDR components.
+// Positive IDs refer to submeshes. Terrain columns have no mesh material.
+const int GI_GROUND = -1;
+const int GI_TRUNK = -2;
+const int GI_LEAVES = -3;
+
+int giMaterialIndex(int surface)
+{
+    return materialTable() + 1 + 4 * (surface - 1);
+}
+
+vec3 giAlbedo(int surface)
+{
+    if (surface == GI_GROUND) return vec3(.22,.26,.12);
+    if (surface == GI_TRUNK) return vec3(.19,.08,.03);
+    if (surface == GI_LEAVES) return vec3(.07,.24,.04);
+    if (surface <= 0) return vec3(0);
+    return unpackUnorm4x8(field[giMaterialIndex(surface)]).rgb;
+}
+
+vec3 giEmission(int surface)
+{
+    if (surface <= 0) return vec3(0);
+    int i = giMaterialIndex(surface);
+    return uintBitsToFloat(uvec3(field[i+1],field[i+2],field[i+3]));
+}
+
+bool giFoliage(int surface, vec3 p)
+{
+    if (surface == GI_LEAVES) return true;
+    if (GI_STYLE != 2 || p.x <= 4. || p.y <= 3.) return false;
+    vec3 colour = giAlbedo(surface);
+    return colour.g > colour.r*2.;
+}

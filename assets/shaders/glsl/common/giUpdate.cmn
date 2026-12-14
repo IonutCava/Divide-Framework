@@ -2,9 +2,10 @@
 // Tracer inputs: march, sdf, GI_CELL and GI_GRID. Probe history and shading stay here.
 float visibility(vec3 p, vec3 dir, float limit)
 {
-    vec3 h,c;
+    vec3 h;
+    int surface;
     float tr;
-    return march(p,dir,limit,h,c,tr) ? 0. : tr;
+    return march(p,dir,limit,h,surface,tr) ? 0. : tr;
 }
 
 vec3 shade(vec3 hit, vec3 incoming, vec3 colour, int previous, int level, bool history)
@@ -95,7 +96,9 @@ void giHistory(int previous, int level, ivec3 cell, int src, vec2 depth[3],
         if (axis != 0) gap = max(gap,abs(xy.xy-depth[0]));
         if (axis != 1) gap = max(gap,abs(xy.zw-depth[1]));
         if (axis != 2) gap = max(gap,abs(dz-depth[2]));
-        float weight = .16 * (1. - smoothstep(.15,.6,max(gap.x,gap.y)));
+        // A miss stores 1.0 and the farthest measured hit is 0.75.
+        // Keep those histories separate even at the end of the depth range.
+        float weight = .12 * (1. - smoothstep(.06,.24,max(gap.x,gap.y)));
         for (int a=0; a<3; ++a)
         {
             uvec4 data = giProbes[tap+a];
@@ -127,10 +130,12 @@ void main()
     uint heading = packSnorm4x8(vec4(-PushData0[2].xyz,0));
 #endif
     vec3 forward = unpackSnorm4x8(heading).xyz;
-    bool useDepth = PushData1[2].z > 0.;
+    uint options = uint(PushData1[2].z);
+    bool visibilityEnabled = (options & 1u) != 0u;
+    bool spatial = (options & 2u) != 0u;
     if (id == 0)
     {
-        uint flags = uint(PushData1[3].z > 0.) | (useDepth ? 2u : 0u);
+        uint flags = uint(PushData1[3].z > 0.) | (visibilityEnabled ? 2u : 0u);
         giProbes[0] = uvec4(PushData1[2].w > 0. ? 0 : n,current,probes/count,flags);
         giProbes[1] = uvec4(floatBitsToUint(eye),heading);
     }
@@ -169,14 +174,15 @@ void main()
     for (int axis = 0; axis < 3; ++axis)
     {
         depth[axis] = vec2(1);
-        if (useDepth)
+        if (visibilityEnabled || spatial)
         {
             vec3 direction = vec3(0);
             direction[axis] = 1.;
-            vec3 pos, rgb;
+            vec3 pos;
+            int surface;
             float tr;
-            if (march(p,direction,spacing*1.5,pos,rgb,tr)) depth[axis].x = distance(p,pos)/(2.*spacing);
-            if (march(p,-direction,spacing*1.5,pos,rgb,tr)) depth[axis].y = distance(p,pos)/(2.*spacing);
+            if (march(p,direction,spacing*1.5,pos,surface,tr)) depth[axis].x = distance(p,pos)/(2.*spacing);
+            if (march(p,-direction,spacing*1.5,pos,surface,tr)) depth[axis].y = distance(p,pos)/(2.*spacing);
         }
     }
 
@@ -199,11 +205,22 @@ void main()
 #ifdef GI_WINDOW_HEMISPHERE
         if (r.z > 0.) continue;
 #endif
-        vec3 h,c;
+        vec3 h;
+        int surface;
         float tr;
         vec3 light = vec3(0);
-        if (march(p,r,64.,h,c,tr)) light = tr*shade(h,r,c,previous,level,frame>0 && !relight);
-        else if (y>0. && DIRECTIONAL_LIGHT_COUNT>0u) light = tr*vec3(.32,.39,.5)*clamp(dvd_LightSource[0]._colour.r*.125,0.,1.);
+        if (march(p,r,64.,h,surface,tr))
+        {
+            light = shade(h,r,giAlbedo(surface),previous,level,frame>0 && !relight);
+            // Emission is outgoing radiance, independent of the diffuse BRDF.
+            if ((options & 4u) != 0u) light += giEmission(surface);
+            light *= tr;
+        }
+        else if (y>0. && DIRECTIONAL_LIGHT_COUNT>0u && (options & 8u) != 0u)
+        {
+            // Constant sky approximation for the fixture, dimmed as the sun sets.
+            light = tr*vec3(.09,.105,.125)*clamp(dvd_LightSource[0]._colour.r*.125,0.,1.);
+        }
         mean += light;
         positive += outerProduct(light,wp);
         negative += outerProduct(light,wn);
@@ -211,8 +228,8 @@ void main()
 
     // New cells converge without inheriting unrelated history after a cut.
     mat3 oldPositive, oldNegative;
-    if (valid) giHistory(previous,level,cell,src,depth,useDepth,oldPositive,oldNegative);
-    uint age = valid ? min(14u,1u + ((giProbes[src+2].w >> 16u) & 255u)) : 1u;
+    if (valid) giHistory(previous,level,cell,src,depth,spatial,oldPositive,oldNegative);
+    uint age = valid ? min(40u,1u + ((giProbes[src+2].w >> 16u) & 255u)) : 1u;
     uint meta[3] = uint[3](key, packUnorm4x8(vec4(depth[0],depth[1])),
                           packUnorm4x8(vec4(depth[2],0,signal)) | (age << 16u));
     for (int axis=0; axis<3; ++axis)

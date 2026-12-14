@@ -28,7 +28,7 @@ namespace Divide::GIPrototype
         auto& field = world.cells;
         // Three coarser levels. Each parent has an eight-bit child occupancy mask.
         const U32 words = volume + (volume >> 3u) + (volume >> 6u) + (volume >> 9u);
-        field.reserve( words + (scene == "WarScene" ? 65536u : 0u) );
+        field.reserve( words + 1u + 4u * mesh._subMeshData.size() + (scene == "WarScene" ? 65536u : 0u) );
         field.resize( words, 0u );
         const auto visit = [&]( const auto& self, const MeshNodeData& node, const mat4<F32>& parent ) -> void
         {
@@ -39,17 +39,7 @@ namespace Divide::GIPrototype
                 {
                     continue;
                 }
-                auto c = sub._material.baseColour();
-                const auto& tex = sub._material._textures[to_base(TextureSlot::UNIT0)];
-                FColour3 average;
-                if ( !tex.textureName().empty() && ImageTools::AverageColour( tex.texturePath(), tex.textureName().c_str(), average ) )
-                {
-                    c.r *= average.r * average.r;
-                    c.g *= average.g * average.g;
-                    c.b *= average.b * average.b;
-                }
-                auto pack = []( F32 v ) { return to_U32( std::clamp( v, 0.f, 1.f ) * 255.f ); };
-                const U32 colour = (pack(c.r) << 8u) | (pack(c.g) << 16u) | (pack(c.b) << 24u);
+                const U32 surface = (id + 1u) << 8u;
                 auto pos = [&]( U32 i )
                 {
                     float3 p = parent.transformCoord( mesh._vertexBuffer->getPosition( i ) );
@@ -72,7 +62,7 @@ namespace Divide::GIPrototype
                             const float3 p = start + u * (to_F32(k) / steps);
                             if ( p.x >= 0 && p.x < n && p.y >= 0 && p.y < h && p.z >= 0 && p.z < n )
                             {
-                                field[to_U32(p.x) + n * (to_U32(p.y) + h * to_U32(p.z))] = colour | 1u;
+                                field[to_U32(p.x) + n * (to_U32(p.y) + h * to_U32(p.z))] = surface | 1u;
                             }
                         }
                     }
@@ -84,6 +74,7 @@ namespace Divide::GIPrototype
             }
         };
         visit( visit, mesh._nodeData, MAT4_IDENTITY );
+        AppendMaterials( mesh, field, scene == "WarScene" );
 
         timer.stop();
         const F32 rasterMS = Time::MicrosecondsToMilliseconds<F32>(timer.get());
