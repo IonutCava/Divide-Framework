@@ -1219,6 +1219,11 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         {
             config.rendering.postFX.volumetricScattering.enabled = false;
             config.rendering.postFX.godRays.enabled = false;
+            if ( SDL_getenv( "DVD_GI_NO_BLOOM" ) )
+            {
+                config.rendering.postFX.bloom.enabled = false;
+                Console::printfn( "[GI] bloom=off" );
+            }
             if ( SDL_getenv( "DVD_GI_NO_CSM" ) )
             {
                 config.rendering.shadowMapping.csm.enabled = false;

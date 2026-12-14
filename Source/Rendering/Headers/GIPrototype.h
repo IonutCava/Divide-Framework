@@ -19,7 +19,7 @@ namespace Divide::GIPrototype
 
     inline U32 Grid()
     {
-        return 4u + 4u * Tier();
+        return std::clamp( Setting( "DVD_GI_GRID", 4u + 4u * Tier() ), 4u, 16u ) & ~3u;
     }
 
     inline U32 Count()

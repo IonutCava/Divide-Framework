@@ -579,7 +579,7 @@ void RenderPassManager::logPerfMetrics()
             const GPUPassTimingTable::Entry& entry = passTimings._entries[order[i]];
             const D64 avgMS = entry._totalMS / passTimings._frameCount;
             totalMS += avgMS;
-            if ( entry._name.find( "GI SDF" ) != string::npos )
+            if ( entry._name.find( "GI HDDA" ) != string::npos )
             {
                 Console::printfn( "[GI] GPU probe scope frames={} ms={:.4f}", passTimings._frameCount, avgMS );
             }

@@ -1,6 +1,6 @@
 # Diffuse GI comparison inputs
 
-This branch adds the [mesh field experiment](SDF.md) to the shared fixtures. Start each candidate from the same fixture commit. The shared light hook is [UpdateComparisonLights](../../Source/Managers/ProjectManager.cpp) alongside the smoke camera. The branch also disables adaptive exposure in [config.xml](../../XML/config.xml) for every run. Keep the config and project files unchanged between candidates.
+This branch runs the [hierarchical voxel comparison](HDDA.md). The [mesh field experiment](SDF.md) describes the previous branch. Start each candidate from the same fixture commit. The shared light hook is [UpdateComparisonLights](../../Source/Managers/ProjectManager.cpp) alongside the smoke camera. The branch also disables adaptive exposure in [config.xml](../../XML/config.xml) for every run. Keep the config and project files unchanged between candidates.
 
 ## Reproduce a run
 

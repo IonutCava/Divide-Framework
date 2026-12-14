@@ -1,13 +1,19 @@
 # Copyright (c) 2026 DIVIDE-Studio
 #requires -Version 7
 param(
-    [string]$Root = 'H:\t3\gi260',
+    [string]$Root = 'H:\t3\gi261',
+    [string]$Baseline = 'H:\t3\gi260',
     [string]$Cycles = 'H:\t3\gi259\cycles'
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 function Get-GIImage([string]$run, [string]$view, [string]$api, [int]$frame)
 {
+    if ($run.StartsWith('sdf-'))
+    {
+        $Root = $Baseline
+        $run = $run.Substring(4)
+    }
     $state = "$Root/$run/$view-$api/state.json"
     if (!(Test-Path $state)) { return }
     $path = (Get-Content $state -Raw | ConvertFrom-Json).attempt
@@ -29,11 +35,20 @@ function Get-GIImage([string]$run, [string]$view, [string]$api, [int]$frame)
     }
     return "$path/scene.png"
 }
-function Show-GICard([string]$title,[string]$file)
+function Show-GICard([string]$title,[string]$file,[switch]$Rim)
 {
     if (!$file -or !(Test-Path $file)) { return }
     $image = [Drawing.Image]::FromFile($file)
-    $preview = [Drawing.Bitmap]::new($image,800,450)
+    if ($Rim)
+    {
+        $scale = $image.Width / 1920.0
+        $crop = [Drawing.Rectangle]::new(320*$scale,260*$scale,480*$scale,480*$scale)
+        $preview = $image.Clone($crop,$image.PixelFormat)
+    }
+    else
+    {
+        $preview = [Drawing.Bitmap]::new($image,800,450)
+    }
     $stream = [IO.MemoryStream]::new()
     try
     {
@@ -88,31 +103,80 @@ function Measure-GIControl([string]$run, [string]$label)
         foreach ($frame in $frames) { $frame.Dispose() }
     }
 }
+function Measure-GIRim([string]$file,[string]$label)
+{
+    $image = [Drawing.Bitmap]::new($file)
+    try
+    {
+        $scale = $image.Width / 1920.0
+        $cells = foreach ($x in 410,480,520,550,575,600,615)
+        {
+            $sum = 0.0
+            foreach ($y in 480..599)
+            {
+                foreach ($u in $x..($x+1))
+                {
+                    $p = $image.GetPixel([Math]::Floor($u*$scale),[Math]::Floor($y*$scale))
+                    $sum += .2126*$p.R + .7152*$p.G + .0722*$p.B
+                }
+            }
+            '<td>{0:N1}</td>' -f ($sum/240)
+        }
+        "<tr><th>$label</th>$cells</tr>"
+    }
+    finally
+    {
+        $image.Dispose()
+    }
+}
 $noise = @(
-    Measure-GIControl t0 'Off'
-    Measure-GIControl t3 'High'
-    Measure-GIControl vis 'High + visibility'
-    Measure-GIControl rays48 'High, 48 rays'
+    Measure-GIControl sdf-t0 'Off'
+    Measure-GIControl sdf-t3 'SDF'
+    Measure-GIControl t3 'Voxel'
+    Measure-GIControl sdf-vis 'SDF + visibility'
+    Measure-GIControl vis 'Voxel + visibility'
 )
-$sections = foreach ($view in 'cold','control','cornell','window','canopy','atrium','war','city','day','travel','flight')
+$sections = foreach ($view in 'cold','control','window','cornell','canopy','atrium','war','day','travel','flight')
 {
     $frame = if ($view -in 'cold','control') { 60 } else { 0 }
+    if ($view -eq 'flight') { $frame = 190 }
+    $refRun = if ($view -eq 'flight') { 'sdf-cut' } else { 'sdf-t3' }
     $cards = @(
-        Show-GICard 'Off' (Get-GIImage t0 $view Vulkan $frame)
-        Show-GICard 'High · Vulkan' (Get-GIImage t3 $view Vulkan $frame)
-        Show-GICard 'High · OpenGL' (Get-GIImage t3 $view OpenGL $frame)
-        Show-GICard 'High + visibility' (Get-GIImage vis $view Vulkan $frame)
-        Show-GICard 'High, 48 rays' (Get-GIImage rays48 $view Vulkan $frame)
-        Show-GICard 'No CSM, High' (Get-GIImage sun $view Vulkan $frame)
-        Show-GICard 'No CSM, High without sun bounce' (Get-GIImage sky $view Vulkan $frame)
-        Show-GICard 'No CSM, High with opaque crown' (Get-GIImage opaque $view Vulkan $frame)
-        Show-GICard 'Single bounce' (Get-GIImage single $view Vulkan $frame)
+        Show-GICard 'Off' (Get-GIImage sdf-t0 $view Vulkan $frame)
+        Show-GICard 'SDF High' (Get-GIImage $refRun $view Vulkan $frame)
+        Show-GICard 'Voxel High' (Get-GIImage t3 $view Vulkan $frame)
         Show-GICard 'Cycles' "$Cycles/$view.png"
-        Show-GICard 'CSM disabled · Off' (Get-GIImage nocsm $view Vulkan $frame)
-        Show-GICard 'Medium · Vulkan' (Get-GIImage t2 $view Vulkan $frame)
-        Show-GICard 'Low · Vulkan' (Get-GIImage t1 $view Vulkan $frame)
+        Show-GICard 'SDF + visibility' (Get-GIImage sdf-vis $view Vulkan $frame)
+        Show-GICard 'Voxel + visibility' (Get-GIImage vis $view Vulkan $frame)
+        Show-GICard 'Voxel High / OpenGL' (Get-GIImage t3 $view OpenGL $frame)
+        Show-GICard 'Off / no CSM' (Get-GIImage sdf-nocsm $view Vulkan $frame)
+        if ($view -eq 'canopy')
+        {
+            foreach ($run in 'sun','opaque')
+            {
+                Show-GICard "SDF / $run / no CSM" (Get-GIImage "sdf-$run" $view Vulkan 0)
+                Show-GICard "Voxel / $run / no CSM" (Get-GIImage $run $view Vulkan 0)
+            }
+        }
     )
-    if ($cards.Count -gt 1) { "<section><h2>$view</h2><div>$cards</div></section>" }
+    if ($cards.Count -gt 1 -and (Get-GIImage t3 $view Vulkan $frame)) { "<section><h2>$view</h2><div>$cards</div></section>" }
+    if ($view -eq 'window' -and (Get-GIImage dry window Vulkan 0))
+    {
+        $cases = [ordered]@{
+            cycles='Cycles'; 'sdf-t3'='SDF'; t3='Voxel'; dry='Bloom off'
+            dryvis='Axial visibility'; nearest='Nearest probe'; nosun='No sun bounce'
+            one='Single bounce'; hemisphere='Single bounce / room-facing rays only'; offdry='GI off'
+        }
+        $rows = @()
+        $crops = foreach ($run in $cases.Keys)
+        {
+            $file = if ($run -eq 'cycles') { "$Cycles/window.png" } else { Get-GIImage $run window Vulkan 0 }
+            if (!$file -or !(Test-Path $file)) { continue }
+            $rows += Measure-GIRim $file $cases[$run]
+            Show-GICard $cases[$run] $file -Rim
+        }
+        "<section id='rim'><h2>Left window jamb</h2><p>Read left to right towards the opening. The smooth glow persists without bloom and with axial visibility. Nearest probe sampling turns it into steps. Compare Single bounce with its room-facing control.</p><p>All tests after Voxel disable bloom. The room-facing test removes courtyard-facing directions from Single bounce. The gradient depends on these directions. Removing them also discards valid sky and reflected light and underlights the room. Mean display luma (0-255) at the indicated pixel distance from the opening on the room wall, averaged across two columns and rows 480-599. Cycles uses the same normalised region.</p><table cellpadding='6'><tr><th>Distance</th><th>208</th><th>138</th><th>98</th><th>68</th><th>43</th><th>18</th><th>3</th></tr>$rows</table><div>$crops</div></section>"
+    }
     if ($view -in 'atrium','war')
     {
         foreach ($api in 'Vulkan','OpenGL')
@@ -121,16 +185,19 @@ $sections = foreach ($view in 'cold','control','cornell','window','canopy','atri
                 Show-GICard 'Off' (Get-GIImage perf0 $view $api 0)
                 Show-GICard 'Medium' (Get-GIImage perf2 $view $api 0)
                 Show-GICard 'High' (Get-GIImage perf3 $view $api 0)
-                Show-GICard 'High + visibility' (Get-GIImage perfvis $view $api 0)
+                Show-GICard 'SDF High' (Get-GIImage sdf-perf3 $view $api 0)
+                Show-GICard 'Voxel Medium tuned' (Get-GIImage tune2 $view $api 0)
+                Show-GICard 'Voxel High tuned' (Get-GIImage tune3 $view $api 0)
             )
-            if ($tiers.Count -gt 1) { "<section><h2>$view $api / 1440p Release</h2><div>$tiers</div></section>" }
+            if ($tiers.Count -gt 1 -and (Get-GIImage perf3 $view $api 0)) { "<section><h2>$view $api / 1440p Release</h2><div>$tiers</div></section>" }
         }
         $low = @(
             Show-GICard 'Off' (Get-GIImage igpu0 $view Vulkan 0)
-            Show-GICard 'Low' (Get-GIImage igpu1 $view Vulkan 0)
-            Show-GICard 'Low, reduced sampling' (Get-GIImage tune $view Vulkan 0)
+            Show-GICard 'SDF Low' (Get-GIImage sdf-igpu1 $view Vulkan 0)
+            Show-GICard 'Voxel Low' (Get-GIImage igpu1 $view Vulkan 0)
+            Show-GICard 'Low, reduced sampling (320 presents)' (Get-GIImage tune $view Vulkan 0)
         )
-        if ($low.Count -gt 1) { "<section><h2>$view integrated Vulkan / 1080p Release</h2><div>$low</div></section>" }
+        if ($low.Count -gt 1 -and (Get-GIImage igpu1 $view Vulkan 0)) { "<section><h2>$view integrated Vulkan / 1080p Release</h2><div>$low</div></section>" }
     }
     if ($view -in 'cold','travel','day','flight')
     {
@@ -140,16 +207,22 @@ $sections = foreach ($view in 'cold','control','cornell','window','canopy','atri
             day { 10,60,120,180,240 }
             default { 40,150,180,190 }
         }
-        $run = if ($view -eq 'flight' -and (Test-Path "$Root/cut/flight-Vulkan/state.json")) { 'cut' } else { 't3' }
-        $motion = foreach ($i in $times) { Show-GICard "Present $i" (Get-GIImage $run $view Vulkan $i) }
-        if ($motion) { "<section><h2>$view · Vulkan sequence</h2><div>$motion</div></section>" }
+        $motion = foreach ($i in $times)
+        {
+            $ref = if ($view -eq 'flight' -and $i -le 210) { 'sdf-cut' } else { 'sdf-t3' }
+            Show-GICard "SDF $i" (Get-GIImage $ref $view Vulkan $i)
+            Show-GICard "Voxel $i" (Get-GIImage t3 $view Vulkan $i)
+            Show-GICard "Voxel OpenGL $i" (Get-GIImage motion $view OpenGL $i)
+        }
+        if ($motion -and (Get-GIImage t3 $view Vulkan 10)) { "<section><h2>$view / matched sequence</h2><div>$motion</div></section>" }
     }
 }
 @"
-<!doctype html><meta charset="utf-8"><title>Mesh SDF · Divide</title>
-<style>body{font:16px system-ui;color:#eceff5;background:#16191e;margin:3vw}h2{text-transform:capitalize}div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:16px}img{width:100%}section{border-top:1px solid #424651;margin-top:16px}p{color:#b4cfeb}</style>
-<h1>Diffuse GI · Mesh distance fields</h1>
-<p>Can world probes pick up light behind the camera without leaking through the divider?</p>
+<!doctype html><meta charset="utf-8"><title>Voxel HDDA / Divide</title>
+<style>table{border-collapse:collapse;margin-bottom:24px;font-variant-numeric:tabular-nums}td,th{padding:7px 12px;border-bottom:1px solid #424651;text-align:right}th:first-child{text-align:left}article{min-width:0}body{font:16px system-ui;color:#eceff5;background:#16191e;margin:3vw}h2{text-transform:capitalize}div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:16px}img{width:100%}section{border-top:1px solid #424651;margin-top:16px}p{color:#b4cfeb}</style>
+<h1>Diffuse GI / Mesh distance fields and hierarchical voxels</h1>
+<p><a style="color:#83e7ff" href="#rim">Inspect the window rim</a></p>
+<p>High on Vulkan unless labelled. Both tracers use the original sun shadows. Sun and opaque compare partial and opaque foliage with cascaded shadows disabled.</p>
 <p>Volumetrics and god rays off. Compare the left wall against the screened right wall. Cold and control use present 60. Open locally for original PNGs.</p>
 <p>Use Control for noise with the light held off. Compare Cornell and Window with sun shadow cascades (CSM) disabled to distinguish direct shadow errors. Check Canopy with the same direct light and different bounce settings. The far city centre lies outside the probe volume.</p>
 <section><h2>Fixed camera noise</h2>

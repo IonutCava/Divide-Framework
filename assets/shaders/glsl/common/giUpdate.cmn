@@ -11,7 +11,7 @@ vec3 shade(vec3 hit, vec3 incoming, vec3 colour, int previous, int level, bool h
 {
     vec3 e = vec3(GI_CELL,0,0);
     vec3 g = vec3(sdf(hit+e.xyy)-sdf(hit-e.xyy),sdf(hit+e.yxy)-sdf(hit-e.yxy),sdf(hit+e.yyx)-sdf(hit-e.yyx));
-    vec3 normal = dot(g,g) > 1e-5 ? normalize(g) : -incoming;
+    vec3 normal = dot(g,g) > 1e-5 ? normalize(g) : entryNormal(hit,incoming);
     if (dot(normal,incoming)>0.) normal = -normal;
     vec3 p = hit + normal*GI_CELL*1.3;
     vec3 incident = vec3(0);
@@ -63,13 +63,23 @@ void main()
     int depthBase = PushData1[2].z > 0. ? 2+6*count : 0;
     if (id == 0)
     {
-        giProbes[0] = uvec4(n,current,depthBase,uint(PushData1[3].z));
+        giProbes[0] = uvec4(PushData1[2].w > 0. ? 0 : n,current,depthBase,uint(PushData1[3].z));
         giProbes[1] = uvec4(floatBitsToUint(eye),0);
     }
     float spacing = giSpacing(level);
     ivec3 cell = ivec3(floor(eye/spacing)) - n/2 + ivec3(id%n,id/n%n,id/n/n%n);
     vec3 p = (vec3(cell)+.5)*spacing;
     int slot = giSlot(cell,level,n);
+    int period = clamp(int(PushData1[3].w),1,8);
+    if (frame > 0 && period > 1 && (slot + frame) % period != 0)
+    {
+        uvec4 cached = giProbes[previous+slot];
+        if (cached.w == giKey(cell))
+        {
+            giProbes[current+slot] = cached;
+            return;
+        }
+    }
     if (sdf(p) < GI_CELL*.1)
     {
         giProbes[current+slot] = uvec4(0);
@@ -98,6 +108,11 @@ void main()
         float y = 2.*(float(k)+.5)/float(rays)-1.;
         float angle = 2.399963*(float(k)+float(frame%64)*.618) + float(slot%17);
         vec3 r = vec3(cos(angle),0,sin(angle))*sqrt(1.-y*y)+vec3(0,y,0);
+#ifdef GI_WINDOW_HEMISPHERE
+        // Diagnostic for the inward-facing window jamb only. Keep the same
+        // ray set and normalisation, discarding radiance from behind its plane.
+        if (r.z > 0.) continue;
+#endif
         vec3 h,c;
         float tr;
         if (march(p,r,64.,h,c,tr)) sum += tr*shade(h,r,c,previous,level,frame>0);

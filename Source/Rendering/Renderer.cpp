@@ -70,6 +70,10 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
     if ( GIPrototype::Tier() )
     {
         ShaderProgramDescriptor program{};
+        if ( GIPrototype::Setting( "DVD_GI_WALL_TEST", 0u ) )
+        {
+            program._globalDefines.emplace_back( "GI_WINDOW_HEMISPHERE" );
+        }
         computeDescriptor._sourceFile = "giPrototype.glsl";
         computeDescriptor._variant = "";
         program._modules.push_back( computeDescriptor );
@@ -413,7 +417,7 @@ void Renderer::prepareLighting(const RenderStage stage,
                 timer.stop();
                 Console::printfn( "[GI] tier={} trees={} resident={} composeUploadMS={}", GIPrototype::Tier(), trees, cells.size()*4 + (GIPrototype::Count()*(2u + GIPrototype::Setting( "DVD_GI_VIS", 0u ) % 2u)+2)*16, Time::MicrosecondsToMilliseconds<F32>(timer.get()) );
             }
-            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "GI SDF Probes";
+            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "GI HDDA Probes";
             GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_bufferLocks.emplace_back( BufferLock
             {
                 ._range = { 0u, U32_MAX },
@@ -426,12 +430,18 @@ void Renderer::prepareLighting(const RenderStage stage,
             GFX::EnqueueCommand( bufferInOut, _giPipeline );
             auto& pc = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
             pc.data[0] = cameraSnapshot._invViewMatrix;
-            pc.data[1]._vec[0].set( cameraSnapshot._eye, to_F32( _giStep++ ) );
+            const float3 eye = GIPrototype::Setting( "DVD_GI_FIXED", 0u ) ? float3{ 0.f, 55.f, 105.f } : cameraSnapshot._eye;
+            pc.data[1]._vec[0].set( eye, to_F32( _giStep++ ) );
             pc.data[1]._vec[1].set( to_F32( world.dimension ), world.cellSize * (war ? 0.03f : style == 0u ? 0.016f : 1.f), to_F32(style), to_F32(GIPrototype::Grid()) );
             pc.data[1]._vec[2].set( to_F32( GIPrototype::Setting( "DVD_GI_RAYS", 4u * GIPrototype::Tier() ) ), to_F32( GIPrototype::Setting( "DVD_GI_BOUNCE", 1u ) ), to_F32( GIPrototype::Setting( "DVD_GI_VIS", 0u ) % 2u ), 0.f );
             pc.data[1]._vec[3].set( to_F32( GIPrototype::Setting( "DVD_GI_OPAQUE", 0u ) ),
                                     to_F32( GIPrototype::Setting( "DVD_GI_NO_SUN", 0u ) ),
-                                    to_F32( GIPrototype::Setting( "DVD_GI_NEAREST", 0u ) ), 0.f );
+                                    to_F32( GIPrototype::Setting( "DVD_GI_NEAREST", 0u ) ),
+                                    to_F32( GIPrototype::Setting( "DVD_GI_PERIOD", 1u ) ) );
+            if ( GIPrototype::Setting( "DVD_GI_TRACE_ONLY", 0u ) )
+            {
+                pc.data[1]._vec[2].w = 1.f;
+            }
             GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = { GIPrototype::Count()/64u, 1u, 1u };
             GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
         }
