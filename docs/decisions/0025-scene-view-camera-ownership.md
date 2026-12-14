@@ -1,4 +1,4 @@
-# 0021 · Scene View and gameplay camera ownership
+# 0025 · Scene View and gameplay camera ownership
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
