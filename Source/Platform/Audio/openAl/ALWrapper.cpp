@@ -23,10 +23,16 @@ ErrorCode OpenAL_API::initAudioAPI() noexcept {
     // ALboolean g_bEAX = alIsExtensionPresent("EAX2.0");
     // Generate Buffers
     alGetError();  // clear error code
+    if (alcGetCurrentContext() == nullptr) {
+        if (device) {
+            alcCloseDevice(device);
+        }
+        return ErrorCode::OAL_INIT_ERROR;
+    }
     alGenBuffers(MAX_SOUND_BUFFERS, buffers);
     const ALenum error = alGetError();
-    if (error != AL_NO_ERROR) {
-        return ErrorCode::OAL_INIT_ERROR;
+    if (error == AL_NO_ERROR) {
+        return ErrorCode::NO_ERR;
     }
     // Clear Error Code (so we can catch any new errors)
     alGetError();

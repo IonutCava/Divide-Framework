@@ -16,8 +16,8 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   `supportsRigidActor`, `intersect`). Also defines `RigidBodyShape` and the `PhysicsGroup`
   enum.
 - `Source/Physics/Jolt/Jolt.cpp` and `Headers/Jolt.h`: the Jolt backend. Owns the
-  `JPH::PhysicsSystem`, `JPH::JobSystemThreadPool`, `JPH::TempAllocatorImpl`, the
-  layer/object/broad-phase filter tables, and the contact/activation listeners. Defines
+  `JPH::PhysicsSystem`, `JPH::JobSystemThreadPool`, `JPH::TempAllocatorImpl`, and the
+  layer/object/broad-phase filter tables. Defines
   `PhysicsAssetJolt`, the Jolt-specific `PhysicsAsset` holding the body ID (found
   through the Jolt body's user data).
 - `Source/Physics/None/`: the no-op backend, used when no physics library is selected.
@@ -102,8 +102,8 @@ to dynamic makes it fall under gravity.
   pool, and the temporary allocator, registers two object layers (`NON_MOVING`,
   `MOVING`) with their pair/broad-phase filters, and applies the default
   `PhysicsSceneSettings` (gravity `DEFAULT_GRAVITY`, Y-up, decision 0001). Each scene's settings
-  replace it on activation (see Design decisions). Contact/activation listeners are
-  registered but inert.
+  replace it on activation (see Design decisions). No contact or activation listener is
+  registered.
 - `PXDevice::initPhysicsAPI` stores `simSpeed` (`runtime.simSpeed` in the config) via
   `updateTimeStep`. A speed of 0 pauses the simulation.
 - Physics steps from the Kernel fixed tick (`FIXED_UPDATE_RATE_US`, 30 Hz), not from

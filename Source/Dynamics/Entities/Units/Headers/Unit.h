@@ -101,7 +101,7 @@ class Unit : public GUIDWrapper {
     /// Set the unit's acceleration in metres per second squared
     virtual void setAcceleration(const F32 acceleration) {
         _acceleration = acceleration;
-        CLAMP<F32>(_moveSpeed, 0.0f, 100.0f);
+        CLAMP<F32>(_acceleration, 0.0f, 100.0f);
     }
     /// Get the unit's current movement speed
     [[nodiscard]] virtual F32 getMovementSpeed() const { return _moveSpeed; }
