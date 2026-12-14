@@ -637,7 +637,7 @@ namespace Divide
             ResourceDescriptor<Texture> logoResource( "EditorMenuLogo" );
             logoResource.assetName( "divide.png" );
             logoResource.assetLocation( Paths::g_iconsPath );
-            logoResource._propertyDescriptor._textureOptions._useDDSCache = false;
+            logoResource._propertyDescriptor._textureOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
             _logoIcon = CreateResource( logoResource );
         }
 
