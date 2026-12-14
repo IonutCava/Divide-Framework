@@ -362,7 +362,7 @@ namespace Divide
         void drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         void postRender( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         void debugDraw( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
-        [[nodiscard]] LightDataBinding prepareLightData( RenderStage stage, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut );
+        [[nodiscard]] LightDataBinding prepareLightData( RenderStagePass stagePass, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut );
         [[nodiscard]] Camera* playerCamera( bool skipOverride = false ) const noexcept;
         [[nodiscard]] Camera* playerCamera( PlayerIndex idx, bool skipOverride = false ) const noexcept;
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
@@ -604,9 +604,9 @@ namespace Divide
                 mgr->initDefaultCullValues( stage, cullParamsInOut );
             }
 
-            [[nodiscard]] static LightDataBinding prepareLightData( Divide::ProjectManager* mgr, const RenderStage stage, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut )
+            [[nodiscard]] static LightDataBinding prepareLightData( Divide::ProjectManager* mgr, const RenderStagePass stagePass, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut )
             {
-                return mgr->prepareLightData( stage, cameraSnapshot, memCmdInOut );
+                return mgr->prepareLightData( stagePass, cameraSnapshot, memCmdInOut );
             }
 
             static void debugDraw( Divide::ProjectManager* mgr, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
@@ -637,6 +637,11 @@ namespace Divide
             static LightPool& lightPool( Divide::ProjectManager* mgr )
             {
                 return *mgr->activeProject()->getActiveScene()->lightPool();
+            }
+
+            static DecalPool& decalPool( Divide::ProjectManager* mgr )
+            {
+                return *mgr->activeProject()->getActiveScene()->decalPool();
             }
 
             static  SceneRenderState& renderState( Divide::ProjectManager* mgr ) noexcept
