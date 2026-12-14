@@ -8,7 +8,6 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 
-// Jolt includes
 // Disable common warnings triggered by Jolt, you can use JPH_SUPPRESS_WARNING_PUSH / JPH_SUPPRESS_WARNING_POP to store and restore the warning state
 JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/RegisterTypes.h>
@@ -25,7 +24,6 @@ JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaleHelpers.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
-#include <Jolt/Physics/Body/BodyActivationListener.h>
 #include <Jolt/Physics/Body/BodyManager.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
@@ -70,7 +68,6 @@ namespace
 
 static void TraceImpl(const char* inFMT, ...)
 {
-    // Format the message
     va_list list;
     va_start(list, inFMT);
     char buffer[2048];
@@ -82,7 +79,6 @@ static void TraceImpl(const char* inFMT, ...)
 
 #ifdef JPH_ENABLE_ASSERTS
 
-// Callback for asserts, connect this to your own assert handler if you have one
 static bool AssertFailedImpl(const char* inExpression, const char* inMessage, const char* inFile, JPH::uint inLine)
 {
     DIVIDE_UNEXPECTED_CALL_MSG(Divide::Util::StringFormat("[{}:{}] : ( {} ) - {}", inFile, inLine, inExpression, (inMessage != nullptr ? inMessage : "")).c_str());
@@ -284,43 +280,6 @@ namespace Divide
                 JPH_ASSERT(false);
                 return false;
             }
-        }
-    };
-
-    // An example contact listener
-    class MyContactListener : public JPH::ContactListener
-    {
-    public:
-        // See: ContactListener
-        virtual JPH::ValidateResult	OnContactValidate([[maybe_unused]] const JPH::Body& inBody1, [[maybe_unused]] const JPH::Body& inBody2, [[maybe_unused]] JPH::RVec3Arg inBaseOffset, [[maybe_unused]] const JPH::CollideShapeResult& inCollisionResult) override
-        {
-            // Allows you to ignore a contact before it is created (using layers to not make objects collide is cheaper!)
-            return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
-        }
-
-        virtual void OnContactAdded([[maybe_unused]] const JPH::Body& inBody1, [[maybe_unused]] const JPH::Body& inBody2, [[maybe_unused]] const JPH::ContactManifold& inManifold, [[maybe_unused]] JPH::ContactSettings& ioSettings) override
-        {
-        }
-
-        virtual void OnContactPersisted([[maybe_unused]] const JPH::Body& inBody1, [[maybe_unused]] const JPH::Body& inBody2, [[maybe_unused]] const JPH::ContactManifold& inManifold, [[maybe_unused]] JPH::ContactSettings& ioSettings) override
-        {
-        }
-
-        virtual void OnContactRemoved([[maybe_unused]] const JPH::SubShapeIDPair& inSubShapePair) override
-        {
-        }
-    };
-
-    // An example activation listener
-    class MyBodyActivationListener : public JPH::BodyActivationListener
-    {
-    public:
-        virtual void OnBodyActivated([[maybe_unused]] const JPH::BodyID& inBodyID, [[maybe_unused]] JPH::uint64 inBodyUserData) override
-        {
-        }
-
-        virtual void OnBodyDeactivated([[maybe_unused]] const JPH::BodyID& inBodyID, [[maybe_unused]] JPH::uint64 inBodyUserData) override
-        {
         }
     };
 
@@ -766,8 +725,6 @@ namespace Divide
         BPLayerInterfaceImpl broad_phase_layer_interface;
         ObjectVsBroadPhaseLayerFilterImpl object_vs_broadphase_layer_filter;
         ObjectLayerPairFilterImpl object_vs_object_layer_filter;
-        MyBodyActivationListener body_activation_listener;
-        MyContactListener contact_listener;
 
         JPH::RVec3 toJoltVec3(const float3& value)
         {
@@ -2863,7 +2820,7 @@ namespace Divide
         JPH::RegisterDefaultAllocator();
 
         // Create a factory, this class is responsible for creating instances of classes based on their name or hash and is mainly used for deserialization of saved data.
-        // It is not directly used in this example but still required.
+        // It is not directly used here but still required.
         _factory = std::make_unique<JPH::Factory>();
         JPH::Factory::sInstance = _factory.get();
 
@@ -2885,10 +2842,6 @@ namespace Divide
         _physicsSystem = std::make_unique<JPH::PhysicsSystem>();
 
         _physicsSystem->Init(_maxBodies, cNumBodyMutexes, _maxBodyPairs, _maxContactConstraints, broad_phase_layer_interface, object_vs_broadphase_layer_filter, object_vs_object_layer_filter);
-
-        _physicsSystem->SetBodyActivationListener(&body_activation_listener);
-
-        _physicsSystem->SetContactListener(&contact_listener);
 
         // Per-scene settings replace this default as each scene becomes active
         applySceneSettings(PhysicsSceneSettings{});
@@ -2932,7 +2885,6 @@ namespace Divide
         return true;
     }
 
-    /// Process results
     void PhysicsJolt::frameStartedInternal(const U64 deltaTimeGameUS )
     {
         if (_shapeCacheReleasePending && _shapeCache != nullptr)

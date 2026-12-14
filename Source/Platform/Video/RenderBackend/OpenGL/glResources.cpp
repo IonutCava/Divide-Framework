@@ -510,7 +510,7 @@ namespace Divide
             if ( internalFormat != gl46core::GL_NONE )
             {
                 // We could collapse multiple of these into a generic glMultiDrawElementsBaseVertex and pass 1 or 0 to the required parameters for the exceptions
-                // but those exceptions are the common case and I don't know what kind of bookeeping the driver does for multi-draw calls so a few if-checks and we 
+                // but those exceptions are the common case and I don't know what kind of bookkeeping the driver does for multi-draw calls so a few if-checks and we 
                 // handle all that app-side. Also, the simpler the command, the larger the chance it is very well optimised by now and extremely supported by tools -Ionut
 
                 if ( useIndirectBuffer )
@@ -731,7 +731,6 @@ namespace Divide
                     {
                         if ( entry._hash == hash )
                         {
-                            // Return the OpenGL handle for the sampler object matching the specified hash value
                             idx = entry._idx;
                             break;
                         }
@@ -788,7 +787,6 @@ namespace Divide
             DIVIDE_UNEXPECTED_CALL();
         }
 
-        /// Print OpenGL specific messages
         void DebugCallback( const gl46core::GLenum source,
                             const gl46core::GLenum type,
                             const gl46core::GLuint id,

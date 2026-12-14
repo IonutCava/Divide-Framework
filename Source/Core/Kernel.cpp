@@ -106,7 +106,7 @@ Kernel::Kernel(const EngineCommandLine& commandLine, Application& parentApp)
     _flushToScreenTimer.addChildTimer(_postRenderTimer);
     _sceneUpdateTimer.addChildTimer(_sceneUpdateLoopTimer);
 
-    _projectManager    = std::make_unique<ProjectManager>(*this); // Scene Manager
+    _projectManager    = std::make_unique<ProjectManager>(*this);
     _renderPassManager = std::make_unique<RenderPassManager>(*this, _platformContext.gfx());
 }
 
@@ -293,12 +293,10 @@ void Kernel::onLoop()
             FileWatcherManager::update();
         }
 
-        // Update internal timer
         _platformContext.app().timer().update();
 
         keepAlive(true);
 
-        // Update time at every render loop
         _timingData.update( Time::App::ElapsedMicroseconds(), FIXED_UPDATE_RATE_US );
 
         FrameEvent evt = {};
@@ -381,7 +379,6 @@ void Kernel::onLoop()
             {
                 Time::ScopedTimer timer3(_frameTimer);
 
-                // Launch the FRAME_STARTED event
 #if DVD_ALLOCATION_TRACKING
                 frameStartedOk = frameListenerMgr().createAndProcessEvent(FrameEventType::FRAME_EVENT_STARTED, evt);
                 if ( !frameStartedOk )
@@ -429,7 +426,6 @@ void Kernel::onLoop()
                 }
 #endif
 
-                // Process the current frame
                 if (!mainLoopScene(evt))
                 {
                     keepAlive(false);
@@ -588,7 +584,6 @@ void Kernel::onLoop()
 
         if (deltaMilliseconds < targetFrameTime)
         {
-            //Sleep the remaining frame time 
             SetThreadPriority(ThreadPriority::ABOVE_NORMAL);
             std::this_thread::sleep_for(std::chrono::milliseconds(to_I32(targetFrameTime - deltaMilliseconds)));
             SetThreadPriority(ThreadPriority::NORMAL);
@@ -668,13 +663,11 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                     _sceneUpdateLoopTimer.start();
                 }
 
-                // Flush any pending threaded callbacks
                 for (U8 i = 0u; i < to_U8(TaskPoolType::COUNT); ++i)
                 {
                     Attorney::MainThreadTaskPool::flushCallbackQueue(_platformContext.taskPool(static_cast<TaskPoolType>(i)));
                 }
 
-                // Update scene based on input
                 {
                     PROFILE_SCOPE("Process input", Profiler::Category::IO );
                     for (U8 i = 0u; i < playerCount; ++i) {
@@ -683,7 +676,6 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                     }
                 }
 
-                // process all scene events
                 {
                     PROFILE_SCOPE("Process scene events", Profiler::Category::IO );
                     _projectManager->activeProject()->getActiveScene()->processTasks( evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
@@ -691,7 +683,6 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
                 // Update the scene state based on current time (e.g. animation matrices)
                 _projectManager->updateSceneState( evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
-                // Update visual effect timers as well
                 Attorney::GFXDeviceKernel::update(_platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
 
                 _timingData.updateLoops(_timingData.updateLoops() + 1u);
@@ -730,7 +721,6 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
     // Update windows and get input events
     SDLEventManager::pollEvents();
 
-    // Update the graphical user interface
     _platformContext.gui().update( evt._time._game._deltaTimeUS );
 
     if constexpr(Config::Build::ENABLE_EDITOR)
@@ -814,10 +804,7 @@ static void ComputeViewports(const Rect<I32>& mainViewport, vector<Rect<I32>>& t
 
     const U8 rowCount = to_U8(rows.size());
 
-    // Calculate and set viewport dimensions
-    // The number of columns is valid for the width;
     const I32 playerWidth = width / columnCount;
-    // The number of rows is valid for the height;
     const I32 playerHeight = height / to_I32(rowCount);
 
     for (U8 i = 0u; i < rowCount; ++i) {
@@ -841,7 +828,6 @@ static void ComputeViewports(const Rect<I32>& mainViewport, vector<Rect<I32>>& t
         }
     }
 
-    // Update the system viewports
     U8 idx = 0u;
     for (const ViewportRow& row : rows) {
         for (const Rect<I32>& viewport : row) {
@@ -1161,7 +1147,6 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     g_printTimer = g_printTimerBase;
 
-    // Load info from XML files
     Configuration& config = _platformContext.config();
     loadFromXML( config, Paths::g_xmlDataLocation, entryPoint.c_str() );
 
@@ -1301,7 +1286,6 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     Camera::InitPool();
     initError = _platformContext.gfx().initRenderingAPI(_commandLine._argc, _commandLine._argv, renderingAPI);
 
-    // If we could not initialize the graphics device, exit
     if (initError != ErrorCode::NO_ERR)
     {
         return initError;
@@ -1329,7 +1313,6 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     }
 
     initError = _platformContext.gfx().postInitRenderingAPI(config.runtime.resolution);
-    // If we could not initialize the graphics device, exit
     if (initError != ErrorCode::NO_ERR)
     {
         return initError;
@@ -1380,7 +1363,6 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     Script::OnStartup();
     ProjectManager::OnStartup(_platformContext);
-    // Initialize GUI with our current resolution
     initError = _platformContext.gui().init(_platformContext);
     if ( initError != ErrorCode::NO_ERR )
     {

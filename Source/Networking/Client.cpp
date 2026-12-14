@@ -28,17 +28,14 @@ namespace Divide::Networking
     {
         try
         {
-            // Resolve hostname/ip-address into tangiable physical address
+            // Resolve hostname/ip-address into tangible physical address
             boost::asio::ip::tcp::resolver resolver(_context);
             boost::asio::ip::tcp::resolver::results_type endpoints = resolver.resolve(host, std::to_string(port));
 
-            // Create connection
             _connection = std::make_unique<Connection>(Connection::Owner::CLIENT, _context, boost::asio::ip::tcp::socket(_context), _messagesIn);
 
-            // Tell the connection object to connect to server
             _connection->connectToServer(endpoints);
 
-            // Start Context Thread
             _contextThread = std::thread
             (
                 [&]()
@@ -96,7 +93,6 @@ namespace Divide::Networking
             _connection->closeNow();
         }
 
-        // Destroy the connection object
         _connection.reset();
     }
 

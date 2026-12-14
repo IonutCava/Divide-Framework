@@ -47,7 +47,6 @@ class PlatformContext;
 FWD_DECLARE_MANAGED_CLASS(PostFX);
 FWD_DECLARE_MANAGED_CLASS(ShaderBuffer);
 
-/// TiledForwardShading
 class Renderer final : public PlatformContextComponent {
    public:
     Renderer(PlatformContext& context, std::atomic_uint& loadTasks);
@@ -86,11 +85,14 @@ class Renderer final : public PlatformContextComponent {
     Handle<ShaderProgram> _lightCullComputeShader = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _lightCounterResetComputeShader = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _lightBuildClusteredAABBsComputeShader = INVALID_HANDLE<ShaderProgram>;
+    Handle<ShaderProgram> _decalCullComputeShader = INVALID_HANDLE<ShaderProgram>;
     PostFX_uptr _postFX;
 
     GFX::BindPipelineCommand _lightCullPipelineCmd;
     GFX::BindPipelineCommand _lightResetCounterPipelineCmd;
     GFX::BindPipelineCommand _lightBuildClusteredAABBsPipelineCmd;
+    GFX::BindPipelineCommand _decalCullPipelineCmd;
+    U32 _decalsPerCluster{ 0u };
 };
 
 

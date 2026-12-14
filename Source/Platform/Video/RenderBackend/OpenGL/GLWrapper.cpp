@@ -168,7 +168,6 @@ namespace Divide
             return BufferBindConfig::operator==(rhs) &&
                    _handle == rhs._handle &&
                    _offset == rhs._offset;
-                   //&& _buffer == rhs._buffer; //Same handle results in same buffer
         }
 
         void CheckSmokeGLError( const char* operation )
@@ -309,7 +308,6 @@ namespace Divide
     {
     }
 
-    /// Try and create a valid OpenGL context taking in account the specified resolution and command line arguments
     ErrorCode GL_API::initRenderingAPI( [[maybe_unused]] I32 argc, [[maybe_unused]] char** argv, Configuration& config )
     {
         const DisplayWindow& window = *_context.context().app().windowManager().mainWindow();
@@ -336,7 +334,6 @@ namespace Divide
                 {
                     gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT_SYNCHRONOUS );
                 }
-                // hard-wire our debug callback function with OpenGL's implementation
                 gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_MARKER,     gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
                 gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PUSH_GROUP, gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
                 gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_POP_GROUP,  gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
@@ -726,7 +723,6 @@ namespace Divide
 
         s_textureViewCache.init( 256 );
 
-        // Initialize our query pool
         s_hardwareQueryPool->init(
             {
                 { gl46core::GL_TIME_ELAPSED, 9 },
@@ -776,7 +772,6 @@ namespace Divide
         _performanceQueries[to_base( GlobalQueryTypes::GPU_TIME )]                      = std::make_unique<glHardwareQueryRing>( _context, gl46core::GL_TIME_ELAPSED,                       ringLength );
 
         _deviceInitialized = true;
-        // That's it. Everything should be ready for draw calls
         Console::printfn( LOCALE_STR( "START_OGL_API_OK" ) );
         return ErrorCode::NO_ERR;
     }
@@ -796,7 +791,6 @@ namespace Divide
             _dummyVAO = GL_NULL_HANDLE;
         }
 
-        // Destroy sampler objects
         {
             for ( auto& sampler : s_samplerMap )
             {
@@ -854,7 +848,6 @@ namespace Divide
         return _runPipelineStatQueries ? 0u : to_base( GlobalQueryTypes::GPU_TIME );
     }
 
-    /// Prepare the GPU for rendering a frame
     bool GL_API::drawToWindow( DisplayWindow& window )
     {
         GLUtil::ValidateSDL( SDL_GL_MakeCurrent( window.getRawWindow(), window.userData()._glContext ) );
@@ -1689,7 +1682,6 @@ namespace Divide
 
                 if ( s_stateTracker._activeShaderProgram == nullptr )
                 {
-                    // Should we skip the upload?
                     dumpLogs();
                     break;
                 }
@@ -2775,7 +2767,6 @@ namespace Divide
         }
     }
 
-    /// Return the OpenGL sampler object's handle for the given hash value
     gl46core::GLuint GL_API::GetSamplerHandle( const SamplerDescriptor sampler, size_t& samplerHashInOut )
     {
         thread_local size_t cached_hash = 0u;
@@ -2803,7 +2794,6 @@ namespace Divide
             {
                 if ( sampler._hash == cached_hash )
                 {
-                    // Return the OpenGL handle for the sampler object matching the specified hash value
                     cached_handle = sampler._glHandle;
                     return cached_handle;
                 }
@@ -2816,7 +2806,6 @@ namespace Divide
         {
             if ( sampler._hash == cached_hash )
             {
-                // Return the OpenGL handle for the sampler object matching the specified hash value
                 cached_handle = sampler._glHandle;
                 return cached_handle;
             }
