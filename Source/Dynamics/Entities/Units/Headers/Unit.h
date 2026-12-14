@@ -74,8 +74,10 @@ class Unit : public GUIDWrapper {
 
     explicit Unit(UnitType type);
 
-    /// moveTo makes the unit follow a path from it's current position to the
-    /// targets position
+    /// moveTo moves the unit in a straight line towards the target by at most its movement speed
+    /// times the elapsed time, never past it, and returns true once the unit is within its movement
+    /// tolerance of the target. The target is a world position, but the step is applied to the node's
+    /// local translation, so the node must not sit under a rotated or scaled parent
     [[nodiscard]] virtual bool moveTo(const float3& targetPosition, const U64 deltaTimeUS );
     [[nodiscard]] virtual bool moveToX(F32 targetPosition, const U64 deltaTimeUS );
     [[nodiscard]] virtual bool moveToY(F32 targetPosition, const U64 deltaTimeUS );
@@ -83,7 +85,7 @@ class Unit : public GUIDWrapper {
     /// teleportTo instantly places the unit at the desired position
     [[nodiscard]] virtual bool teleportTo(const float3& targetPosition);
 
-    /// Accesors
+    /// Accessors
     /// Get the unit's position in the world
     [[nodiscard]] const float3& getCurrentPosition() const {
         return _currentPosition;
@@ -101,19 +103,15 @@ class Unit : public GUIDWrapper {
     /// Set the unit's acceleration in metres per second squared
     virtual void setAcceleration(const F32 acceleration) {
         _acceleration = acceleration;
-        CLAMP<F32>(_moveSpeed, 0.0f, 100.0f);
+        CLAMP<F32>(_acceleration, 0.0f, 100.0f);
     }
-    /// Get the unit's current movement speed
     [[nodiscard]] virtual F32 getMovementSpeed() const { return _moveSpeed; }
-    /// Get the unit's acceleration rate
     [[nodiscard]] virtual F32 getAcceleration() const { return _acceleration; }
     /// Set destination tolerance
     void setMovementTolerance(const F32 movementTolerance) {
         _moveTolerance = std::max(0.1f, movementTolerance);
     }
-    /// Get the units current movement tolerance
     [[nodiscard]] F32 getMovementTolerance() const { return _moveTolerance; }
-    /// Get bound node
     [[nodiscard]] SceneGraphNode* getBoundNode() const { return _node; }
 
     virtual void setAttribute(U32 attributeID, I32 initialValue);

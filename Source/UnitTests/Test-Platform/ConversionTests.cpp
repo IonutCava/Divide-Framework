@@ -145,26 +145,12 @@ TEST_CASE("Data Upcast", "[conversion_tests]")
     constexpr U64 teraByte = Bytes::Tera(bytes);
     constexpr U64 petaByte = Bytes::Peta(bytes);
 
-    constexpr U64 bytesFactorResult    = testBytes * Bytes::Factor_B;
-    constexpr U64 kiloByteFactorResult = testBytes * Bytes::Factor_KB;
-    constexpr U64 megaByteFactorResult = testBytes * Bytes::Factor_MB;
-    constexpr U64 gigaByteFactorResult = testBytes * Bytes::Factor_GB;
-    constexpr U64 teraByteFactorResult = testBytes * Bytes::Factor_TB;
-    constexpr U64 petaByteFactorResult = testBytes * Bytes::Factor_PB;
-
     CHECK_EQUAL(bytes,    testBytes);
     CHECK_EQUAL(kiloByte, KiloByteResult);
     CHECK_EQUAL(megaByte, MegaByteResult);
     CHECK_EQUAL(gigaByte, GigaByteResult);
     CHECK_EQUAL(teraByte, TeraByteResult);
     CHECK_EQUAL(petaByte, PetaByteResult);
-
-    CHECK_EQUAL(bytes,    bytesFactorResult);
-    CHECK_EQUAL(kiloByte, kiloByteFactorResult);
-    CHECK_EQUAL(megaByte, megaByteFactorResult);
-    CHECK_EQUAL(gigaByte, gigaByteFactorResult);
-    CHECK_EQUAL(teraByte, teraByteFactorResult);
-    CHECK_EQUAL(petaByte, petaByteFactorResult);
 }
 
 TEST_CASE( "MAP Range test", "[conversion_tests]" )

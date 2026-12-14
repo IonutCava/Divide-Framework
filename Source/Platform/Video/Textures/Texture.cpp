@@ -10,6 +10,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Utility/Headers/DDSCache.h"
 #include "Utility/Headers/Localization.h"
+#include "Utility/Headers/SourceIndex.h"
 
 namespace Divide
 {
@@ -80,6 +81,8 @@ namespace Divide
 
     void Texture::OnShutdown() noexcept
     {
+        SourceIndex::Flush();
+
         for ( Handle<Texture>& texture : s_defaultTextures )
         {
             if ( texture != INVALID_HANDLE<Texture> )
@@ -340,7 +343,6 @@ namespace Divide
         return true;
     }
 
-    /// Load texture data using the specified file name
     bool Texture::loadInternal()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
@@ -370,13 +372,11 @@ namespace Divide
             string currentTextureFile;
             while ( Util::GetLine( textureFileList, currentTextureFile, ',' ) )
             {
-                // Skip invalid entries
                 if ( currentTextureFile.empty() )
                 {
                     continue;
                 }
 
-                // Attempt to load the current entry
                 if ( !loadFile( currentTextureFullPath, Util::Trim(currentTextureFile), dataStorage, transparency ) )
                 {
                     return false;
@@ -523,7 +523,6 @@ namespace Divide
         DIVIDE_ASSERT( !IsCompressed( _descriptor._baseFormat ) );
         // We can't manually specify data for msaa textures.
         DIVIDE_ASSERT( _descriptor._msaaSamples == 0u || data.empty());
-        // We need a depth of at least 1 and at least 1 layer
         DIVIDE_ASSERT(dimensions.depth > 0u && _descriptor._layerCount > 0u);
 
         // ImageData uses a layer per cube face so we need to adjust the layer count accordingly

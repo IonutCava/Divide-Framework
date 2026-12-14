@@ -1002,7 +1002,6 @@ namespace Divide
              _textures[to_base( TextureSlot::NORMALMAP )]._ptr != INVALID_HANDLE<Texture> &&
              properties().bumpMethod() != BumpMethod::NONE )
         {
-            // Bump mapping?
             shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
         }
 
@@ -1429,7 +1428,6 @@ namespace Divide
                 if ( IsShadowPass( renderStagePass ) ) //SHADOW
                 {
                     ret._colourWrite.b[2] = ret._colourWrite.b[3] = false;
-                    //ret.setZBias(1.1f, 4.f);
                 }
                 else if ( IsZPrePass( renderStagePass ) ) //Z-PRE_PASS
                 {
@@ -1644,9 +1642,9 @@ namespace Divide
                                                CLAMPED_01( properties().metallic() ),
                                                CLAMPED_01( properties().roughness() ),
                                                (properties().doubleSided() ? 1.f : 0.f) );
-        dataOut._data.y = Util::PACK_UNORM4x8( specColour.r,
-                                               specColour.g,
-                                               specColour.b,
+        dataOut._data.y = Util::PACK_UNORM4x8( CLAMPED_01( specColour.r ),
+                                               CLAMPED_01( specColour.g ),
+                                               CLAMPED_01( specColour.b ),
                                                properties().usePackedOMR() ? 1.f : 0.f );
         dataOut._data.z = Util::PACK_UNORM4x8( to_U8( properties().bumpMethod() ),
                                                to_U8( properties().shadingMode() ),

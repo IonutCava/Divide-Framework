@@ -57,7 +57,7 @@ NOINITVTABLE_CLASS(AIProcessor) : NonCopyable
     /// Register a specific action. This only holds a reference to the action itself and does not create a local copy!
     virtual void registerAction(const GOAPAction& action);
     virtual void registerActionSet(const GOAPActionSet& actionSet);
-    /// Register a specific action. This only holds a reference to the action itself and does not create a local copy!
+    /// Register a specific goal. Stores a copy of it.
     void registerGoal(const GOAPGoal& goal);
     void registerGoalList(const GOAPGoalList& goalList);
 

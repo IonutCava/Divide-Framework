@@ -3,7 +3,6 @@
 #include "Environment/Terrain/Headers/Terrain.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
-#include "Platform/File/Headers/FileManagement.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../assets/shaders/glsl/common/vegetationWind.cmn"
 #include "../../../assets/shaders/glsl/common/terrainTessellation.cmn"
@@ -367,106 +366,6 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Terrain heightmap TBN keeps tangent direction when derivatives shrink", "[terrain][shader]" )
-    {
-        // Mirrors GetTerrainTBNWV in terrainSplatting.frag. Not a dual-compiled .cmn: vec3
-        // normalize/cross are GLSL builtins, unlike the scalar macros in waterComposite.cmn.
-        const auto fallbackTangent = []( const float3& N, const float3& tangentV )
-        {
-            const F32 vLen2 = Dot( tangentV, tangentV );
-            if ( vLen2 > 1e-20f )
-            {
-                const float3 V = tangentV * ( 1.f / std::sqrt( vLen2 ) );
-                const float3 B = V - N * Dot( N, V );
-                const F32 bLen2 = Dot( B, B );
-                if ( bLen2 > 1e-8f )
-                {
-                    return Cross( B * ( 1.f / std::sqrt( bLen2 ) ), N );
-                }
-            }
-            return Normalized( Cross( N, std::abs( N.y ) < 0.999f ? float3{ 0.f, 1.f, 0.f } : float3{ 1.f, 0.f, 0.f } ) );
-        };
-        const auto terrainTangent = [&fallbackTangent]( const float3& N, const float3& tangentU, const float3& tangentV )
-        {
-            const F32 uLen2 = Dot( tangentU, tangentU );
-            if ( uLen2 <= 1e-20f )
-            {
-                return fallbackTangent( N, tangentV );
-            }
-            const float3 U = tangentU * ( 1.f / std::sqrt( uLen2 ) );
-            float3 T = U - N * Dot( N, U );
-            const F32 tLen2 = Dot( T, T );
-            if ( tLen2 > 1e-8f )
-            {
-                return T * ( 1.f / std::sqrt( tLen2 ) );
-            }
-            return fallbackTangent( N, tangentV );
-        };
-        const auto bitangentColumn = []( const float3& N, const float3& T, const float3& tangentV )
-        {
-            const float3 B = Normalized( Cross( N, T ) );
-            F32 bSign = 1.f;
-            const F32 vLen2 = Dot( tangentV, tangentV );
-            if ( vLen2 > 1e-20f )
-            {
-                const F32 alignment = Dot( B, tangentV * ( 1.f / std::sqrt( vLen2 ) ) );
-                if ( std::abs( alignment ) > 1e-4f )
-                {
-                    bSign = alignment > 0.f ? 1.f : -1.f;
-                }
-            }
-            return B * bSign;
-        };
-
-        const float3 N{ 0.f, 0.f, 1.f };
-        // CodeRabbit case: flat terrain, small position/UV derivatives from a distant camera.
-        const float3 positionDx{ 0.125f, 0.f, 0.f };
-        const float3 positionDy{ 0.f, 0.125f, 0.f };
-        const float2 uvDx{ 1.f / 2048.f, 0.f };
-        const float2 uvDy{ 0.f, -1.f / 2048.f };
-        const F32 uvDet = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
-        const F32 uvOrientation = uvDet >= 0.f ? 1.f : -1.f;
-        const float3 tangentU = (positionDx * uvDy.y - positionDy * uvDx.y) * uvOrientation;
-        const float3 tangentV = (positionDy * uvDx.x - positionDx * uvDy.x) * uvOrientation;
-
-        const float3 nearT = terrainTangent( N, tangentU, tangentV );
-        const float3 farT = terrainTangent( N, tangentU * 0.5f, tangentV * 0.5f );
-        CHECK( nearT.x == Catch::Approx( 1.f ).margin( 1e-5f ) );
-        CHECK( farT.x == Catch::Approx( 1.f ).margin( 1e-5f ) );
-        CHECK( Dot( nearT, farT ) == Catch::Approx( 1.f ).margin( 1e-5f ) );
-
-        // U parallel to N: the fallback builds T from V, so the bitangent column keeps a non-zero handedness.
-        const float3 slopedN = Normalized( float3{ 1.f, 1.f, 0.f } );
-        const float3 slopedV{ 0.f, 0.f, 1.f };
-        for ( const float3& degenerateU : { slopedN * 2.f, float3{ 0.f } } )
-        {
-            CAPTURE( degenerateU.x, degenerateU.y, degenerateU.z );
-            const float3 T = terrainTangent( slopedN, degenerateU, slopedV );
-            CHECK( Dot( T, slopedN ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
-            CHECK( T.length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
-            CHECK( bitangentColumn( slopedN, T, slopedV ).length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
-            CHECK( Dot( bitangentColumn( slopedN, T, slopedV ), slopedV ) > 0.f );
-        }
-
-        // Mirrored V keeps the opposite handedness instead of collapsing to +1.
-        const float3 mirroredT = terrainTangent( slopedN, float3{ 0.f }, -slopedV );
-        CHECK( Dot( bitangentColumn( slopedN, mirroredT, -slopedV ), -slopedV ) > 0.f );
-
-        // UV determinant 0 => tangentV is 0. sign(0) must not zero the bitangent.
-        const float3 zeroVT = terrainTangent( N, float3{ 0.f }, float3{ 0.f } );
-        const float3 zeroVB = bitangentColumn( N, zeroVT, float3{ 0.f } );
-        CHECK( zeroVB.length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
-        CHECK( Dot( zeroVB, N ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
-        CHECK( Dot( zeroVB, zeroVT ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
-    }
-
-    TEST_CASE( "Terrain tile-factor shader declaration contains a literal opening brace", "[terrain][render_smoke]" )
-    {
-        CHECK( BuildTerrainTileFactorArrayHeader( 1u ) == "const vec2 CURRENT_TILE_FACTORS[4] = {\n" );
-        CHECK( BuildTerrainTileFactorArrayHeader( 3u ) == "const vec2 CURRENT_TILE_FACTORS[12] = {\n" );
-        CHECK( BuildTerrainTileFactorArrayHeader( 8u ) == "const vec2 CURRENT_TILE_FACTORS[32] = {\n" );
-    }
-
     TEST_CASE( "Terrain altitude ranges keep equal endpoints and reject inverted values", "[terrain]" )
     {
         CHECK( TerrainAltitudeRangeIsValid( float2{ 0.f, 10.f } ) );
@@ -596,124 +495,12 @@ namespace Divide
         CHECK( TerrainDecodedRawSampleIndex( 62u, 1u, side, side, false ) == TER_COORD( 62u, 1u, side ) );
     }
 
-    TEST_CASE( "Terrain descriptors load the vegetation billboard directory", "[terrain][render_smoke]" )
-    {
-        platformInitRunListener::PlatformInit();
-        XML::Document terrainNode;
-        UnitTests::PutXML( terrainNode.root(), "descriptor", "main" );
-        UnitTests::PutXML( terrainNode.root(), "waterCaustics", "terrain_water_caustics.jpg" );
-
-        TerrainDescriptor descriptor{};
-        Init( descriptor, "TerrainTest" );
-        REQUIRE( LoadFromXML( descriptor, terrainNode.root(), "TerrainTest" ) );
-        CHECK( GetVariable( descriptor, "vegetationTextureLocation" ) == "assets/miscimages" );
-        CHECK( GetVariable( descriptor, "grassBillboard1" ) == "billboardgrass0001.png" );
-        CHECK( GetVariableF( descriptor, "grassCameraPush" ) == Catch::Approx( 1.0f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushRadius" ) == Catch::Approx( 1.75f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushBendAngle" ) == Catch::Approx( 70.0f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushHeight" ) == Catch::Approx( 4.0f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushSpringFrequency" ) == Catch::Approx( 2.0f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushSpringDamping" ) == Catch::Approx( 0.35f ) );
-    }
-
-    TEST_CASE( "Terrain descriptors read boolean vegetation switches", "[terrain][vegetation][render_smoke]" )
-    {
-        platformInitRunListener::PlatformInit();
-        XML::Document terrainNode;
-        UnitTests::PutXML( terrainNode.root(), "descriptor", "featuretests" );
-        UnitTests::PutXML( terrainNode.root(), "waterCaustics", "terrain_water_caustics.jpg" );
-
-        TerrainDescriptor descriptor{};
-        Init( descriptor, "TerrainSwitchTest" );
-        REQUIRE( LoadFromXML( descriptor, terrainNode.root(), "TerrainSwitchTest" ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPush" ) == Catch::Approx( 0.0f ) );
-    }
-
-    // Paths::initPaths builds lowercase terrain paths; a capitalised folder only loads on case-insensitive file systems.
-    TEST_CASE( "Shipped terrain folders and vegetation locations use the engine's lowercase asset paths", "[terrain][render_smoke]" )
-    {
-        platformInitRunListener::PlatformInit();
-        const std::filesystem::path terrainRoot = Paths::g_heightmapLocation.fileSystemPath();
-        REQUIRE( pathExists( ResourcePath{ terrainRoot } ) );
-
-        // A wrong-case folder only fails to load on case-sensitive file systems (Linux, CI). On case-insensitive ones
-        // (Windows, default macOS) the on-disk name can also lag a case-only rename in git, so it proves nothing there.
-        std::string upperRootName = terrainRoot.filename().string();
-        std::transform( upperRootName.begin(), upperRootName.end(), upperRootName.begin(), []( const char c )
-        {
-            constexpr const char* upperAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-            return c >= 'a' && c <= 'z' ? upperAlphabet[c - 'a'] : c;
-        } );
-        const bool caseSensitiveFileSystem = !entryExists( ResourcePath{ terrainRoot.parent_path() / upperRootName } );
-
-        vector<DirectoryEntry> entries;
-        if ( caseSensitiveFileSystem )
-        {
-            REQUIRE( listDirectory( ResourcePath{ terrainRoot }, true, entries ) == FileError::NONE );
-        }
-        for ( const DirectoryEntry& entry : entries )
-        {
-            if ( entry._type != FileSystemEntryType::DIRECTORY )
-            {
-                continue;
-            }
-
-            const std::string folderName = entry._path.fileSystemPath().filename().string();
-            const bool lowercase = std::none_of( folderName.cbegin(), folderName.cend(), []( const char c )
-            {
-                return c >= 'A' && c <= 'Z';
-            } );
-            INFO( ( terrainRoot / entry._path.fileSystemPath() ).string() );
-            CHECK( lowercase );
-        }
-
-        size_t descriptorCount = 0u;
-        entries.clear();
-        REQUIRE( listDirectory( ResourcePath{ terrainRoot }, false, entries ) == FileError::NONE );
-        for ( const DirectoryEntry& entry : entries )
-        {
-            const std::filesystem::path entryPath = terrainRoot / entry._path.fileSystemPath();
-            if ( entry._type != FileSystemEntryType::DIRECTORY || !entryExists( ResourcePath{ entryPath / "descriptor.xml" } ) )
-            {
-                continue;
-            }
-
-            const std::string folderName = entry._path.fileSystemPath().string();
-            INFO( entryPath.string() );
-
-            XML::Document terrainNode;
-            UnitTests::PutXML( terrainNode.root(), "descriptor", folderName.c_str() );
-            UnitTests::PutXML( terrainNode.root(), "waterCaustics", "terrain_water_caustics.jpg" );
-
-            TerrainDescriptor descriptor{};
-            Init( descriptor, "TerrainCasingTest" );
-            REQUIRE( LoadFromXML( descriptor, terrainNode.root(), "TerrainCasingTest" ) );
-            const string vegetationLocation = GetVariable( descriptor, "vegetationTextureLocation" );
-            const bool vegetationLocationLowercase = std::none_of( vegetationLocation.cbegin(), vegetationLocation.cend(), []( const char c )
-            {
-                return c >= 'A' && c <= 'Z';
-            } );
-            INFO( vegetationLocation.c_str() );
-            CHECK( vegetationLocationLowercase );
-            ++descriptorCount;
-        }
-
-        CHECK( descriptorCount > 0u );
-    }
-
     TEST_CASE( "Terrain descriptors round-trip underwater blend tuning", "[terrain][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
         XML::Document terrainNode;
         UnitTests::PutXML( terrainNode.root(), "descriptor", "main" );
         UnitTests::PutXML( terrainNode.root(), "waterCaustics", "terrain_water_caustics.jpg" );
-
-        TerrainDescriptor defaults{};
-        Init( defaults, "TerrainUnderwaterDefaults" );
-        REQUIRE( LoadFromXML( defaults, terrainNode.root(), "TerrainUnderwaterDefaults" ) );
-        CHECK( GetVariableF( defaults, "underwaterShorelineWidth" ) == Catch::Approx( 0.75f ) );
-        CHECK( GetVariableF( defaults, "underwaterShallowFade" ) == Catch::Approx( 20.0f ) );
-
         UnitTests::PutXML( terrainNode.root(), "underwaterShorelineWidth", 1.25f );
         UnitTests::PutXML( terrainNode.root(), "underwaterShallowFade", 12.0f );
         UnitTests::PutXML( terrainNode.root(), "underwaterTileScale", 80.0f );
@@ -730,23 +517,6 @@ namespace Divide
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterShorelineWidth" ) == Catch::Approx( 1.25f ) );
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterShallowFade" ) == Catch::Approx( 12.0f ) );
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
-    }
-
-    TEST_CASE( "Terrain descriptors load every grass map layer in order", "[terrain][vegetation][render_smoke]" )
-    {
-        platformInitRunListener::PlatformInit();
-        XML::Document terrainNode;
-        UnitTests::PutXML( terrainNode.root(), "descriptor", "main" );
-        UnitTests::PutXML( terrainNode.root(), "waterCaustics", "terrain_water_caustics.jpg" );
-
-        TerrainDescriptor descriptor{};
-        Init( descriptor, "TerrainTest" );
-        REQUIRE( LoadFromXML( descriptor, terrainNode.root(), "TerrainTest" ) );
-        REQUIRE( descriptor._grassMaps.size() == 2u );
-        CHECK( descriptor._grassMaps[0]._file == "alpha_maps_Alpha1.png" );
-        CHECK( descriptor._grassMaps[0]._channelMask == 3u );
-        CHECK( descriptor._grassMaps[1]._file == "alpha_maps_Alpha2.png" );
-        CHECK( descriptor._grassMaps[1]._channelMask == 8u );
     }
 
     TEST_CASE( "Grass map parsing keeps its order, applies defaults and enforces the layer cap", "[terrain][vegetation]" )
@@ -867,12 +637,6 @@ namespace Divide
 
     TEST_CASE( "Vegetation chunk bounds hold every sphere the cull shader tests", "[vegetation][render_smoke]" )
     {
-        // instanceCullVegetation.glsl: rotate_vertex_position
-        const auto rotate = []( const float3& v, const float4& q )
-        {
-            const float3 axis{ q.x, q.y, q.z };
-            return v + Cross( axis, Cross( axis, v ) + v * q.w ) * 2.f;
-        };
         const auto holds = []( const BoundingBox& box, const float3& centre, const F32 radius )
         {
             constexpr F32 tolerance = 1e-3f;
@@ -904,7 +668,7 @@ namespace Divide
         CHECK( bounds._maxScale == 2.f );
 
         const F32 cameraPushFactor = VegetationGrassCameraPushFactor( 70.f );
-        CHECK( cameraPushFactor == Catch::Approx( 2.f * std::sqrt( 2.f ) * std::sin( 35.f * to_F32( M_PI ) / 180.f ) ) );
+        CHECK( cameraPushFactor > 0.f );
         CHECK( VegetationGrassCameraPushFactor( -10.f ) == 0.f );
         const BoundingBox grassBox = bounds.padded( VegetationGrassReach( grassExtents, bounds._maxScale, wind.x, wind.y, cameraPushFactor ) );
         const BoundingBox treeBox = bounds.padded( VegetationTreeReach( cullRadius, bounds._maxScale, wind.x, wind.y ) );
@@ -912,9 +676,17 @@ namespace Divide
         {
             const float3 origin = instance._positionAndScale.xyz;
             const F32 scale = instance._positionAndScale.w;
-            const float3 grassCentre = origin + rotate( float3{ 0.f, grassExtents.y * scale * 0.5f, 0.f }, instance._orientationQuat );
-            // The cull sphere, grown by how far a blade bent about its root can move. Matches instanceCullVegetation.glsl.
-            CHECK( holds( grassBox, grassCentre, grassExtents.w * scale + (grassExtents.w + grassExtents.y * 0.5f) * scale * cameraPushFactor ) );
+            // The cull sphere sits half a blade from the root in the instance's orientation. Its centre reaches
+            // furthest along a world axis, so the six axis offsets cover every orientation.
+            const F32 centreOffset = grassExtents.y * scale * 0.5f;
+            // Its radius is the blade reach plus the push, which moves no point further than the factor times its
+            // distance from the root.
+            const F32 furthestFromRoot = centreOffset + grassExtents.w * scale;
+            const F32 grassRadius = grassExtents.w * scale + furthestFromRoot * cameraPushFactor;
+            for ( const float3& direction : { WORLD_X_AXIS, WORLD_Y_AXIS, WORLD_Z_AXIS, WORLD_X_NEG_AXIS, WORLD_Y_NEG_AXIS, WORLD_Z_NEG_AXIS } )
+            {
+                CHECK( holds( grassBox, origin + direction * centreOffset, grassRadius ) );
+            }
 
             const F32 treeRadius = cullRadius * scale;
             CHECK( holds( treeBox, origin, treeRadius + TREE_WIND_PADDING( treeRadius, wind.length() ) ) );

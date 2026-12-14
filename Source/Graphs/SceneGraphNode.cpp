@@ -77,15 +77,15 @@ void SceneGraphNode::AddSGNComponentInternal(SGNComponent* comp)
     }
 
     if (comp->type() == ComponentType::TRANSFORM)
-    {   //Ewww
+    {
         Hacks._transformComponentCache = (TransformComponent*)comp;
     }
     if (comp->type() == ComponentType::BOUNDS)
-    {   //Ewww x2
+    {
         Hacks._boundsComponentCache = (BoundsComponent*)comp;
     }
     if (comp->type() == ComponentType::RENDERING)
-    {   //Ewww x3
+    {
         Hacks._renderingComponent = (RenderingComponent*)comp;
     }
     if (comp->type() == ComponentType::BOUNDS || comp->type() == ComponentType::RIGID_BODY)
@@ -232,7 +232,6 @@ SceneGraphNode::SceneGraphNode( PlatformContext& context, SceneGraph* sceneGraph
     }
 }
 
-/// If we are destroying the current graph node
 SceneGraphNode::~SceneGraphNode()
 {
     Console::printfn( LOCALE_STR( "REMOVE_SCENEGRAPH_NODE" ), name().c_str(), _node->resourceName().c_str() );
@@ -249,7 +248,6 @@ SceneGraphNode::~SceneGraphNode()
                 _sceneGraph->destroySceneGraphNode( _children._data[i] );
             }
             _children._data.clear();
-            //_children._count.store(0u);
         }
     }
 
@@ -296,7 +294,6 @@ void SceneGraphNode::changeUsageContext(const NodeUsageContext& newContext)
     }
 }
 
-/// Change current SceneGraphNode's parent
 void SceneGraphNode::setParent(SceneGraphNode* parent, const bool defer)
 {
     if (parent == nullptr)
@@ -366,7 +363,6 @@ void SceneGraphNode::setParentInternal()
         Console::errorfn("Cannot reparent scene node {}: its current parent does not contain it", name().c_str());
         return;
     }
-    // Set the parent pointer to the new parent
     _parent = newParent;
     
     {// Add ourselves in the new parent's children map
@@ -406,10 +402,8 @@ void SceneGraphNode::setParentInternal()
     }
 }
 
-/// Add a new SceneGraphNode to the current node's child list based on a SceneNode
 SceneGraphNode* SceneGraphNode::addChildNode( SceneGraphNode* sgn)
 {
-    // Set the current node as the new node's parent
     sgn->setParent(this);
 
     if ( sgn->_node->getState() == ResourceState::RES_LOADED)
@@ -421,7 +415,6 @@ SceneGraphNode* SceneGraphNode::addChildNode( SceneGraphNode* sgn)
         setFlag(Flags::LOADING);
     }
 
-    // return the newly created node
     return sgn;
 }
 
@@ -801,7 +794,7 @@ void SceneGraphNode::invalidateAggregateBounds()
         [](SceneGraphNode& node) { Attorney::SceneNodeBoundsSystem::setBoundsChanged(node.getNode()); });
 }
 
-// Please call in MAIN THREAD! Nothing is thread safe here (for now) -Ionut
+// Runs on worker threads: SceneGraph::sceneUpdate calls this for many nodes in parallel.
 void SceneGraphNode::sceneUpdate(const U64 deltaTimeUS, SceneState& sceneState)
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -1070,8 +1063,6 @@ namespace
 /// Add a new SceneGraphNode to the current node's child list based on a SceneNode
 SceneGraphNode* SceneGraphNode::addChildNode( const SceneGraphNodeDescriptor& descriptor )
 {
-    // Create a new SceneGraphNode with the SceneNode's info
-    // We need to name the new SceneGraphNode
     // If we did not supply a custom name use the SceneNode's name
 
     SceneGraphNode* sceneGraphNode = _sceneGraph->createSceneGraphNode( _context, _sceneGraph, descriptor );
@@ -1087,7 +1078,6 @@ FrustumCollision SceneGraphNode::stateCullNode(const NodeCullParams& params,
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-    // Early out for inactive nodes
     if (!hasFlag(SceneGraphNode::Flags::ACTIVE))
     {
         return FrustumCollision::FRUSTUM_OUT;

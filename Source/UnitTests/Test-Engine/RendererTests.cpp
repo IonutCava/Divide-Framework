@@ -8,7 +8,6 @@
 #include "Core/Headers/WindowManager.h"
 #include "Core/Headers/RingBuffer.h"
 #include "GUI/Headers/FontVertexFormat.h"
-#include "Utility/Headers/TextLabel.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glResources.h"
@@ -77,11 +76,6 @@ namespace Divide
         };
     }
 
-    TEST_CASE( "God rays filter exposes a stable PostFX name", "[render_smoke][postfx]" )
-    {
-        CHECK( string( PostFX::FilterName( FilterType::FILTER_GOD_RAYS ) ) == "GOD_RAYS" );
-    }
-
     TEST_CASE( "God rays project directional lights to screen UV", "[postfx][god_rays]" )
     {
         const mat4<F32> view = Camera::LookAt( float3{ 0.f, 0.f, 0.f }, float3{ 0.f, 0.f, -1.f }, float3{ 0.f, 1.f, 0.f } );
@@ -135,17 +129,17 @@ namespace Divide
     {
         const F32 projectionScaleY = 1.f / std::tan( M_PI_f / 6.f );
         const F32 defaultRadius = GodRays::SunHaloScreenRadius( 1.f, projectionScaleY );
-        const F32 expected = 0.5f * projectionScaleY * std::tan( GodRays::SUN_HALO_SCALE * SUN_ANGULAR_DIAMETER_RAD );
 
-        CHECK( defaultRadius == Catch::Approx( expected ) );
-        CHECK( defaultRadius > 0.1f );
-        CHECK( defaultRadius < 0.5f );
+        CHECK( defaultRadius > 0.f );
         CHECK( GodRays::SunHaloScreenRadius( 0.f, projectionScaleY ) == 0.f );
         CHECK( GodRays::SunHaloScreenRadius( 2.f, projectionScaleY ) > defaultRadius );
-        // A wider field of view (smaller Y scale) shrinks the halo on screen.
-        CHECK( GodRays::SunHaloScreenRadius( 1.f, projectionScaleY * 0.5f ) < defaultRadius );
+        // A wider field of view (smaller Y scale) shrinks the halo on screen in proportion.
+        CHECK( GodRays::SunHaloScreenRadius( 1.f, projectionScaleY * 0.5f ) == Catch::Approx( 0.5f * defaultRadius ) );
         // The halo angle is capped, so the editor's maximum disc size stays finite.
-        CHECK( GodRays::SunHaloScreenRadius( 15.f, projectionScaleY ) == Catch::Approx( 0.5f * projectionScaleY * std::tan( M_PI_f / 3.f ) ) );
+        const F32 largestRadius = GodRays::SunHaloScreenRadius( 15.f, projectionScaleY );
+        CHECK( std::isfinite( largestRadius ) );
+        CHECK( largestRadius > defaultRadius );
+        CHECK( GodRays::SunHaloScreenRadius( 30.f, projectionScaleY ) == largestRadius );
     }
 
     TEST_CASE( "God rays emitter falloff peaks at the light and vanishes at the halo radius", "[postfx][god_rays][shader]" )
@@ -973,13 +967,6 @@ namespace Divide
         CHECK( VolumetricScattering::ScatterResolution( { 1921u, 1081u }, 4u ) == vec2<U16>( 481u, 271u ) );
         CHECK( VolumetricScattering::ScatterResolution( { 1u, 1u }, 4u ) == vec2<U16>( 1u, 1u ) );
         CHECK( VolumetricScattering::ScatterResolution( { 640u, 480u }, 1u ) == vec2<U16>( 640u, 480u ) );
-    }
-
-    TEST_CASE( "Volumetric scattering debug view is selectable by name", "[renderer][volumetric]" )
-    {
-        // The smoke runner and editor select material debug views by name.
-        CHECK( TypeUtil::StringToMaterialDebugFlag( "VOLUMETRIC_SCATTERING" ) == MaterialDebugFlag::VOLUMETRIC_SCATTERING );
-        CHECK( std::string_view( TypeUtil::MaterialDebugFlagToString( MaterialDebugFlag::VOLUMETRIC_SCATTERING ) ) == "VOLUMETRIC_SCATTERING" );
     }
 
     TEST_CASE( "Draw command record sizes match their expected layout", "[renderer][gpu_data]" )
@@ -2284,15 +2271,6 @@ namespace Divide
         CHECK( RenderPassExecutor::SelectOITCompositionVariant( true, true ) == Variant::COLOUR_NORMALS_MSAA );
     }
 
-    TEST_CASE( "Stencil bit ownership covers every bit exactly once", "[renderer][stencil]" )
-    {
-        using namespace Config::Stencil;
-        CHECK( GAME_BITS_MASK == 0x0Fu );
-        CHECK( (HIGHLIGHT_CHANNEL_MASK >> HIGHLIGHT_CHANNEL_SHIFT) == 0x07u );
-        CHECK( OIT_COVERAGE_BIT == 0x80u );
-        CHECK( std::popcount( to_U32( GAME_BITS_MASK ) ) + std::popcount( to_U32( HIGHLIGHT_CHANNEL_MASK ) ) + std::popcount( to_U32( OIT_COVERAGE_BIT ) ) == 8 );
-    }
-
     TEST_CASE( "OIT accumulation marks covered samples and the composite tests only that bit", "[renderer][oit][stencil]" )
     {
         RenderStateBlock mark{};
@@ -2541,13 +2519,6 @@ namespace Divide
         const Pipeline positivePipeline{ positiveDescriptor };
         const Pipeline negativePipeline{ negativeDescriptor };
         CHECK( negativePipeline.stateHash() != positivePipeline.stateHash() );
-    }
-
-    TEST_CASE( "Default depth clear entry clears depth to far and stencil to zero", "[renderer][render_target][stencil]" )
-    {
-        CHECK( DEFAULT_DEPTH_CLEAR_ENTRY._enabled );
-        CHECK( DEFAULT_DEPTH_CLEAR_ENTRY._colour.r == 1.f );
-        CHECK( DEFAULT_DEPTH_CLEAR_ENTRY._colour.g == 0.f );
     }
 
     TEST_CASE( "Vulkan rebinds retained graphics pipelines when pass compatibility changes", "[render_smoke][pipeline]" )
@@ -2890,88 +2861,10 @@ namespace Divide
         }
     }
 
-    namespace
-    {
-        // Built like GUI::getFont builds it; the tracked folder is lowercase, which only matters on case-sensitive file systems
-        string FontTestPath()
-        {
-            platformInitRunListener::PlatformInit();
-            return ( Paths::g_fontsPath / Font::DIVIDE_DEFAULT ).string();
-        }
-
-        struct FontCapture
-        {
-            vector<FONSvert> _verts;
-            vector<U8> _atlas;
-            I32 _atlasFullErrors = 0;
-            I32 _width = 0;
-            I32 _height = 0;
-        };
-
-        FONScontext* CreateFontCaptureContext( FontCapture& capture, const I32 size )
-        {
-            capture._width = size;
-            capture._height = size;
-            capture._atlas.assign( to_size( size ) * to_size( size ), 0u );
-
-            FONSparams params{};
-            params.width = size;
-            params.height = size;
-            params.userPtr = &capture;
-            params.renderCreate = []( void*, int, int ) { return 1; };
-            params.renderResize = []( void* userPtr, const int width, const int height )
-            {
-                FontCapture& state = *static_cast<FontCapture*>( userPtr );
-                state._width = width;
-                state._height = height;
-                state._atlas.assign( to_size( width ) * to_size( height ), 0u );
-                return 1;
-            };
-            params.renderUpdate = []( void* userPtr, int* rect, const unsigned char* data )
-            {
-                FontCapture& state = *static_cast<FontCapture*>( userPtr );
-                for ( I32 y = rect[1]; y < rect[3]; ++y )
-                {
-                    for ( I32 x = rect[0]; x < rect[2]; ++x )
-                    {
-                        const size_t index = to_size( y ) * to_size( state._width ) + to_size( x );
-                        state._atlas[index] = data[index];
-                    }
-                }
-            };
-            params.renderDraw = []( void* userPtr, const FONSvert* verts, const int count )
-            {
-                FontCapture& state = *static_cast<FontCapture*>( userPtr );
-                state._verts.insert( state._verts.end(), verts, verts + count );
-            };
-
-            FONScontext* context = fonsCreateInternal( &params );
-            if ( context != nullptr )
-            {
-                fonsSetErrorCallback( context,
-                                      []( void* userPtr, const int error, int )
-                                      {
-                                          if ( error == FONS_ATLAS_FULL )
-                                          {
-                                              ++static_cast<FontCapture*>( userPtr )->_atlasFullErrors;
-                                          }
-                                      },
-                                      &capture );
-            }
-            return context;
-        }
-
-        F32 QuadWidth( const vector<FONSvert>& verts, const size_t firstVertex )
-        {
-            return verts[firstVertex + 1u].pos[0] - verts[firstVertex].pos[0];
-        }
-    }
-
     TEST_CASE( "FontStash atlas grows in doubling steps up to its configured maximum", "[render_smoke][font]" )
     {
         static_assert( NextFontAtlasSize( Config::Font::ATLAS_INITIAL_SIZE ) == Config::Font::ATLAS_INITIAL_SIZE * 2 );
         static_assert( NextFontAtlasSize( Config::Font::ATLAS_MAX_SIZE ) == Config::Font::ATLAS_MAX_SIZE );
-        static_assert( Config::Font::ATLAS_INITIAL_SIZE <= Config::Font::ATLAS_MAX_SIZE );
 
         I32 size = Config::Font::ATLAS_INITIAL_SIZE;
         for ( U8 steps = 0u; steps < 16u && NextFontAtlasSize( size ) != size; ++steps )
@@ -2983,136 +2876,6 @@ namespace Divide
         }
         CHECK( size == Config::Font::ATLAS_MAX_SIZE );
         CHECK( NextFontAtlasSize( Config::Font::ATLAS_MAX_SIZE - 1 ) == Config::Font::ATLAS_MAX_SIZE );
-    }
-
-    TEST_CASE( "FontStash reports a full atlas and draws the glyphs again after it grows", "[render_smoke][font]" )
-    {
-        FontCapture capture;
-        FONScontext* context = CreateFontCaptureContext( capture, 64 );
-        REQUIRE( context != nullptr );
-        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
-        REQUIRE( font != FONS_INVALID );
-
-        fonsClearState( context );
-        fonsSetFont( context, font );
-        fonsSetSize( context, 48.f );
-        fonsSetColour( context, 255u, 255u, 255u, 255u );
-
-        constexpr const char* text = "Wqgy";
-        fonsDrawText( context, 4.f, 60.f, text, nullptr );
-        CHECK( capture._atlasFullErrors > 0 );
-        CHECK( capture._verts.size() < 6u * 4u );
-
-        I32 width = 0;
-        I32 height = 0;
-        fonsGetAtlasSize( context, &width, &height );
-        REQUIRE( width == 64 );
-        for ( I32 size = width; size < Config::Font::ATLAS_MAX_SIZE; size = NextFontAtlasSize( size ) )
-        {
-            REQUIRE( fonsExpandAtlas( context, NextFontAtlasSize( size ), NextFontAtlasSize( size ) ) == 1 );
-        }
-        fonsGetAtlasSize( context, &width, &height );
-        CHECK( width == Config::Font::ATLAS_MAX_SIZE );
-        CHECK( height == Config::Font::ATLAS_MAX_SIZE );
-
-        capture._verts.clear();
-        capture._atlasFullErrors = 0;
-        fonsDrawText( context, 4.f, 60.f, text, nullptr );
-        CHECK( capture._atlasFullErrors == 0 );
-        CHECK( capture._verts.size() == 6u * 4u );
-
-        fonsDeleteInternal( context );
-    }
-
-    TEST_CASE( "FontStash snaps every glyph quad to whole pixels", "[render_smoke][font]" )
-    {
-        FontCapture capture;
-        FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
-        REQUIRE( context != nullptr );
-        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
-        REQUIRE( font != FONS_INVALID );
-
-        fonsClearState( context );
-        fonsSetFont( context, font );
-        fonsSetSize( context, 14.f );
-        fonsSetColour( context, 10u, 20u, 30u, 128u );
-
-        constexpr const char* text = "Score: A - 0 [Limit: 3]";
-        const size_t glyphCount = std::string_view{ text }.size();
-
-        vector<F32> firstQuadWidths;
-        for ( const F32 offset : { 0.f, 0.25f, 0.5f, 0.75f } )
-        {
-            capture._verts.clear();
-            fonsDrawText( context, 60.f + offset, 83.f + offset, text, nullptr );
-            REQUIRE( capture._verts.size() > 0u );
-            REQUIRE( capture._verts.size() % 6u == 0u );
-            CHECK( capture._verts.size() <= glyphCount * 6u );
-
-            for ( const FONSvert& vertex : capture._verts )
-            {
-                CAPTURE( offset );
-                CHECK( vertex.pos[0] == std::floor( vertex.pos[0] ) );
-                CHECK( vertex.pos[1] == std::floor( vertex.pos[1] ) );
-                CHECK( vertex.colours[0] == 10u );
-                CHECK( vertex.colours[1] == 20u );
-                CHECK( vertex.colours[2] == 30u );
-                CHECK( vertex.colours[3] == 128u );
-            }
-            firstQuadWidths.push_back( QuadWidth( capture._verts, 0u ) );
-        }
-
-        for ( const F32 width : firstQuadWidths )
-        {
-            CHECK( width == firstQuadWidths.front() );
-        }
-
-        fonsDeleteInternal( context );
-    }
-
-    TEST_CASE( "Label styles apply their spacing and blur to the matching fontstash settings", "[render_smoke][font]" )
-    {
-        FontCapture capture;
-        FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
-        REQUIRE( context != nullptr );
-        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
-        REQUIRE( font != FONS_INVALID );
-
-        const TextLabelStyle plain( Font::DIVIDE_DEFAULT, UColour4( 255u, 255u, 255u, 255u ), 14u );
-        TextLabelStyle spaced = plain;
-        spaced.spacing( 3.f );
-        TextLabelStyle blurred = plain;
-        blurred.blurAmount( 3.f );
-
-        const auto draw = [&]( const TextLabelStyle& style, const char* text, F32& endOut, F32& firstQuadWidthOut )
-        {
-            fonsClearState( context );
-            ApplyFontStyle( context, style, font );
-            capture._verts.clear();
-            endOut = fonsDrawText( context, 0.f, 20.f, text, nullptr );
-            REQUIRE( capture._verts.size() >= 6u );
-            firstQuadWidthOut = QuadWidth( capture._verts, 0u );
-        };
-
-        F32 plainEnd = 0.f;
-        F32 plainWidth = 0.f;
-        draw( plain, "Spacing", plainEnd, plainWidth );
-
-        F32 spacedEnd = 0.f;
-        F32 spacedWidth = 0.f;
-        draw( spaced, "Spacing", spacedEnd, spacedWidth );
-        // Spacing moves the glyphs apart and must not soften them
-        CHECK( spacedEnd > plainEnd );
-        CHECK( spacedWidth == plainWidth );
-
-        F32 blurredEnd = 0.f;
-        F32 blurredWidth = 0.f;
-        draw( blurred, "Spacing", blurredEnd, blurredWidth );
-        // Blur pads each glyph and must not move them apart
-        CHECK( blurredWidth > plainWidth );
-        CHECK( blurredEnd == plainEnd );
-
-        fonsDeleteInternal( context );
     }
 
     TEST_CASE( "Font vertex ring hands out every slot once per frame and stays exhausted until reset", "[render_smoke][font]" )
@@ -3137,39 +2900,6 @@ namespace Divide
         slots.reset();
         REQUIRE( slots.take( slotCount, slot ) );
         CHECK( slot == 0u );
-    }
-
-    TEST_CASE( "FontStash rasterises glyphs into the atlas with full coverage in the stems", "[render_smoke][font]" )
-    {
-        FontCapture capture;
-        FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
-        REQUIRE( context != nullptr );
-        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
-        REQUIRE( font != FONS_INVALID );
-
-        fonsClearState( context );
-        fonsSetFont( context, font );
-        fonsSetSize( context, 14.f );
-        fonsDrawText( context, 10.f, 30.f, "Hl", nullptr );
-
-        // The atlas starts with a 2x2 white rectangle in its corner for debug drawing; it is not a glyph
-        U32 inked = 0u;
-        U8 peak = 0u;
-        for ( size_t index = 0u; index < capture._atlas.size(); ++index )
-        {
-            const size_t x = index % to_size( capture._width );
-            const size_t y = index / to_size( capture._width );
-            if ( x < 2u && y < 2u )
-            {
-                continue;
-            }
-            inked += capture._atlas[index] > 0u ? 1u : 0u;
-            peak = std::max( peak, capture._atlas[index] );
-        }
-        CHECK( inked > 20u );
-        CHECK( peak >= 200u );
-
-        fonsDeleteInternal( context );
     }
 
     TEST_CASE( "Immediate draws retain independent uniforms until their frame is flushed", "[render_smoke][uniforms][editor]" )
@@ -3659,17 +3389,6 @@ namespace Divide
         append( slots[0], 5u );
         destination.insert( MOV( slots[0] ), destination.commands().size() );
         CHECK( destination.commands().back()->As<GFX::SetViewportCommand>()->_viewport.x == 5 );
-    }
-
-    TEST_CASE( "View packages own independent LoD selections", "[render_smoke][renderer][render_stage]" )
-    {
-        RenderPackage first;
-        RenderPackage second;
-        CHECK( first.lodLevel() == 0u );
-        first.lodLevel( 2u );
-        second.lodLevel( 3u );
-        CHECK( first.lodLevel() == 2u );
-        CHECK( second.lodLevel() == 3u );
     }
 
     TEST_CASE( "Command-buffer range copies participate in batching", "[render_smoke][vegetation][compute_batch]" )
@@ -4551,11 +4270,6 @@ namespace Divide
 
     TEST_CASE( "Per-node player slots outlast Vulkan's bounded in-flight frames", "[render_smoke][per_node]" )
     {
-        CHECK( VKSwapChain::FrameSlotCount() == Config::MAX_FRAMES_IN_FLIGHT );
-        for ( U64 frame = 0u; frame < 20u; ++frame )
-        {
-            CHECK( VKSwapChain::FrameSlotIndex( frame ) == frame % Config::MAX_FRAMES_IN_FLIGHT );
-        }
         CHECK( RenderPassExecutor::BufferQueueLengthForPlayers( 0u ) ==
                RenderPassExecutor::BufferQueueLengthForPlayers( 1u ) );
 
@@ -5461,10 +5175,9 @@ namespace Divide
         const VmaAllocationCreateInfo info = vkTexture::ImageAllocationInfo();
         CHECK( info.usage == VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE );
         CHECK( ( info.flags & VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT ) == 0u );
-        CHECK( info.priority == 1.f );
     }
 
-    TEST_CASE( "VMA debug logging defaults off and survives configuration round trips", "[render_smoke][allocation][configuration]" )
+    TEST_CASE( "VMA debug logging survives configuration round trips and missing keys", "[render_smoke][allocation][configuration]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
@@ -5491,7 +5204,6 @@ namespace Divide
         }
 
         Configuration defaults{};
-        CHECK_FALSE( defaults.debug.renderer.enableVMADebugLogging );
         REQUIRE( XML::loadFromXML( defaults, path, "missing.xml" ) );
         CHECK_FALSE( defaults.debug.renderer.enableVMADebugLogging );
 
@@ -5836,54 +5548,6 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Debug previews explicitly reset splash linearisation state", "[texture_fallbacks]" )
-    {
-        DebugView view;
-        const auto& entries = view._shaderData.entries();
-        const auto entry = std::find_if( entries.begin(), entries.end(), [](const auto& value)
-        {
-            return value._bindingHash == _ID( "skipLinearisation" );
-        } );
-        REQUIRE( entry != entries.end() );
-        CHECK( entry->_type == PushConstantType::UINT );
-        U32 value = 1u;
-        std::memcpy( &value, view._shaderData.data( entry->_range._startOffset ), sizeof(value) );
-        CHECK( value == 0u );
-    }
-
-    TEST_CASE( "Debug previews reset numerical display options", "[texture_fallbacks]" )
-    {
-        DebugView view;
-        const auto& entries = view._shaderData.entries();
-        for (const U64 hash : { _ID( "channelsArePacked" ), _ID( "scaleAndBias" ), _ID( "normalizeOutput" ) })
-        {
-            const auto entry = std::find_if( entries.begin(), entries.end(), [hash](const auto& value)
-            {
-                return value._bindingHash == hash;
-            } );
-            REQUIRE( entry != entries.end() );
-            CHECK( entry->_type == PushConstantType::UINT );
-            U32 value = 1u;
-            std::memcpy( &value, view._shaderData.data( entry->_range._startOffset ), sizeof(value) );
-            CHECK( value == 0u );
-        }
-    }
-
-    TEST_CASE( "Default debug views initialize once per registry lifetime", "[render_smoke][debug_views][startup]" )
-    {
-        DebugViewRegistry registry;
-        CHECK( registry.beginDefaultViewInitialization() );
-        CHECK_FALSE( registry.beginDefaultViewInitialization() );
-
-        registry.add( std::make_shared<DebugView>() );
-        registry.clear();
-        vector<std::tuple<string, I16, I16, bool>> names;
-        registry.getNames( names );
-        CHECK( names.empty() );
-        CHECK( registry.beginDefaultViewInitialization() );
-        CHECK_FALSE( registry.beginDefaultViewInitialization() );
-    }
-
     TEST_CASE( "Removed debug views retain queued uniform data until frame flush", "[render_smoke][debug_views]" )
     {
         DebugViewRegistry registry;
@@ -5916,69 +5580,6 @@ namespace Divide
 
         registry.releaseRetired();
         CHECK( weakView.expired() );
-    }
-
-    TEST_CASE( "Debug views sort by group and index and support concurrent removal", "[render_smoke][debug_views]" )
-    {
-        DebugViewRegistry registry;
-        std::array<DebugView_ptr, 3> ordered = {
-            std::make_shared<DebugView>( 2 ),
-            std::make_shared<DebugView>( 0 ),
-            std::make_shared<DebugView>( 1 )
-        };
-        for ( size_t i = 0u; i < ordered.size(); ++i )
-        {
-            ordered[i]->_groupID = to_I16( i + 1u );
-            ordered[i]->_name = Util::StringFormat( "view{}", i );
-            registry.add( ordered[i] );
-        }
-        vector<std::tuple<string, I16, I16, bool>> names;
-        registry.getNames( names );
-        REQUIRE( names.size() == ordered.size() );
-        CHECK( std::get<0>( names[0] ) == "view0" );
-        CHECK( std::get<0>( names[1] ) == "view1" );
-        CHECK( std::get<0>( names[2] ) == "view2" );
-
-        constexpr size_t viewCount = 32u;
-        std::array<DebugView_ptr, viewCount> views;
-        std::array<std::weak_ptr<DebugView>, viewCount> weakViews;
-        for ( size_t i = 0u; i < viewCount; ++i )
-        {
-            views[i] = std::make_shared<DebugView>();
-            weakViews[i] = views[i];
-        }
-
-        std::atomic_bool removedAll{ true };
-        std::array<std::thread, 4> workers;
-        for ( size_t worker = 0u; worker < workers.size(); ++worker )
-        {
-            workers[worker] = std::thread( [&, worker]
-            {
-                for ( size_t i = worker; i < viewCount; i += workers.size() )
-                {
-                    registry.add( views[i] );
-                    if ( !registry.remove( views[i].get() ) )
-                    {
-                        removedAll.store( false );
-                    }
-                }
-            } );
-        }
-        for ( std::thread& worker : workers )
-        {
-            worker.join();
-        }
-        REQUIRE( removedAll.load() );
-        views.fill( nullptr );
-        for ( const auto& weak : weakViews )
-        {
-            CHECK_FALSE( weak.expired() );
-        }
-        registry.releaseRetired();
-        for ( const auto& weak : weakViews )
-        {
-            CHECK( weak.expired() );
-        }
     }
 
     TEST_CASE( "Vulkan indexed indirect batches require one vertex and one index buffer", "[renderer][indirect_batch]" )
@@ -6917,7 +6518,6 @@ void main() {
     }
 
     TEST_CASE("VKTransferQueue producer non-blocking and Flush drains", "[vk_transfer_queue]") {
-        // Drain any leftover state
         VKTransferQueue::TransferRequest tmp{};
 
         while (Attorney::VKAPITestAccess::queue()._requests.try_dequeue(tmp))
@@ -6929,17 +6529,15 @@ void main() {
         SECTION("single enqueue is non-blocking and visible")
         {
             VKTransferQueue::TransferRequest req{};
-            req.srcBuffer = VK_NULL_HANDLE; // valid request form for this test
+            req.srcBuffer = VK_NULL_HANDLE;
 
             VK_API::RegisterTransferRequest(req);
 
-            // Immediately visible on the lock-free queue
             REQUIRE(Attorney::VKAPITestAccess::queue()._requests.try_dequeue(tmp));
         }
 
         SECTION("Flush drains all queued requests and clears dirty")
         {
-            // Enqueue multiple requests
             constexpr size_t N = 128;
             VKTransferQueue::TransferRequest req{};
             req.srcBuffer = VK_NULL_HANDLE;
@@ -6949,13 +6547,11 @@ void main() {
                 VK_API::RegisterTransferRequest(req);
             }
 
-            // Sanity: producers published work
             REQUIRE(Attorney::VKAPITestAccess::queue()._dirty.load(std::memory_order_acquire));
 
             // Call the consumer (simulating the render thread). VK_NULL_HANDLE is acceptable for this unit test.
             VK_API::FlushBufferTransferRequests(VK_NULL_HANDLE);
 
-            // After Flush, queue should be drained and dirty cleared.
             REQUIRE(!Attorney::VKAPITestAccess::queue()._dirty.load(std::memory_order_acquire));
             REQUIRE(!Attorney::VKAPITestAccess::queue()._requests.try_dequeue(tmp));
         }

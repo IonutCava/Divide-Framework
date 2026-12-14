@@ -32,7 +32,6 @@ namespace Divide
         }
     }
 
-    // Processes a queue element on the spot
     void ShaderComputeQueue::process( ShaderQueueElement& element )
     {
         LockGuard<SharedMutex> lock( _queueLock );

@@ -52,28 +52,29 @@ namespace Divide
 
         enum class ImageOutputFormat : U8 
         {
-            BC1, //Will be BC1n for normal maps
+            BC1,
             BC1a,
             BC2,
-            BC3,//Will be BC3n for normal maps
+            BC3,
             BC4,
             BC5,
             BC6,
             BC7,
             BC3_RGBM, //Not supported
-            AUTO,  // BC7 for textures, BC5 for normal maps, BC4 single channel images
+            AUTO,  // BC7
+            UNCOMPRESSED, // As authored, at the source's precision. No block compression
             COUNT
         };
 
         struct ImportOptions
         {
-            bool _useDDSCache{true};
             bool _waitForDDSConversion{false}; ///<If false, we will load the src image and convert to DDS in the background. If true, we will wait for the conversion first and load that instead
             bool _skipMipMaps{false};
             bool _isNormalMap{false};
             bool _fastCompression{false};
             bool _outputSRGB{false};
             bool _alphaChannelTransparency{true}; ///< If false, the alpha channel represents arbitrary data (e.g. in splatmaps)
+            bool _applyImageOrigin{true}; ///< If false, the file's row order is kept whatever the renderer's image origin is, for data that is not an image (e.g. volume slices stored in a strip)
             MipMapFilter _mipFilter{MipMapFilter::KAISER};
             ImageOutputFormat _outputFormat{ImageOutputFormat::AUTO};
         };
@@ -85,7 +86,6 @@ namespace Divide
             PNG,
             BMP,
             TGA,
-            //HDR, //< Use special function for this!
             JPG,
             COUNT
         };

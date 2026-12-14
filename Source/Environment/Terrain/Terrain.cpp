@@ -232,7 +232,6 @@ bool Terrain::load( PlatformContext& context )
 
     TextureDescriptor& noiseMediumDescriptor = textureNoiseMedium._propertyDescriptor;
     noiseMediumDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-    noiseMediumDescriptor._textureOptions._useDDSCache = true;
     noiseMediumDescriptor._textureOptions._alphaChannelTransparency = false;
     noiseMediumDescriptor._textureOptions._isNormalMap = false;
 
@@ -374,28 +373,24 @@ bool Terrain::load( PlatformContext& context )
     albedoDescriptor._layerCount = to_U16(textures[to_base( TextureUsageType::ALBEDO_ROUGHNESS)].size());
     albedoDescriptor._textureOptions._alphaChannelTransparency = false; //roughness
     albedoDescriptor._textureOptions._isNormalMap = false;
-    albedoDescriptor._textureOptions._useDDSCache = true;
 
     TextureDescriptor& blendMapDescriptor = textureBlendMap._propertyDescriptor;
     blendMapDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
     blendMapDescriptor._layerCount = to_U16(splatTextures.size());
     blendMapDescriptor._textureOptions._alphaChannelTransparency = false; //splat lookup
     blendMapDescriptor._textureOptions._isNormalMap = false;
-    blendMapDescriptor._textureOptions._useDDSCache = true;
 
     TextureDescriptor& normalDescriptor = textureNormalMaps._propertyDescriptor;
     normalDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
     normalDescriptor._layerCount = to_U16(textures[to_base( TextureUsageType::NORMAL)].size());
     normalDescriptor._textureOptions._alphaChannelTransparency = false; //not really needed
     normalDescriptor._textureOptions._isNormalMap = true;
-    normalDescriptor._textureOptions._useDDSCache = false;
 
     TextureDescriptor& extraDescriptor = textureExtraMaps._propertyDescriptor;
     extraDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
     extraDescriptor._layerCount = extraMapCount;
     extraDescriptor._textureOptions._alphaChannelTransparency = false; //who knows what we pack here?
     extraDescriptor._textureOptions._isNormalMap = false;
-    extraDescriptor._textureOptions._useDDSCache = true;
 
     ResourceDescriptor<Material> terrainMaterialDescriptor("terrainMaterial_" + name);
     Handle<Material> terrainMaterialHandle = CreateResource(terrainMaterialDescriptor);
@@ -463,7 +458,7 @@ bool Terrain::load( PlatformContext& context )
     heightMapDescriptor._packing = GFXImagePacking::UNNORMALIZED;
     heightMapDescriptor._mipMappingState = MipMappingState::OFF;
     heightMapDescriptor._textureOptions._alphaChannelTransparency = false;
-    heightMapDescriptor._textureOptions._useDDSCache = false;
+    heightMapDescriptor._textureOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
 
     terrainMaterial->properties().isStatic(true);
     terrainMaterial->properties().isInstanced(true);
@@ -778,7 +773,6 @@ bool Terrain::loadResources( PlatformContext& context )
 
         _physicsVerts.resize( to_size( terrainWidth ) * terrainHeight );
 
-        // scale and translate all heights by half to convert from 0-255 (0-65335) to -127 - 128 (-32767 - 32768)
         const F32 altitudeRange = maxAltitude - minAltitude;
 
         const F32 bXRange = bMax.x - bMin.x;
@@ -896,7 +890,6 @@ bool Terrain::loadResources( PlatformContext& context )
         }
     }
 
-    // Then compute quadtree and all additional terrain-related structures
     postBuild(context);
 
     createVegetation(context );
@@ -1121,9 +1114,9 @@ void Terrain::postLoad(SceneGraphNode* sgn)
 
         EditorComponentField toggleBoundsField = {};
         toggleBoundsField._name = "Toggle Quadtree Bounds";
-        toggleBoundsField._range = { toggleBoundsField._name.length() * 10.0f, 20.0f };//dimensions
+        toggleBoundsField._range = { toggleBoundsField._name.length() * 10.0f, 20.0f };
         toggleBoundsField._type = EditorComponentFieldType::BUTTON;
-        toggleBoundsField._readOnly = false; //disabled/enabled
+        toggleBoundsField._readOnly = false;
         _editorComponent->registerField(MOV(toggleBoundsField));
 
         auto& sMgr = pContext.kernel().projectManager();

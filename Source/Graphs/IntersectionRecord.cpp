@@ -28,7 +28,6 @@ IntersectionRecord::IntersectionRecord(float3 hitPos,
 {
 }
 
-/// Creates a new intersection record indicating whether there was a hit or not and the object which was hit.
 IntersectionRecord::IntersectionRecord(BoundsComponent* hitObject)  noexcept :
     _intersectedObject1(hitObject),
     _intersectedObject2(nullptr),

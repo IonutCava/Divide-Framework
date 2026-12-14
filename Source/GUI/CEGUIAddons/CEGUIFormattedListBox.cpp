@@ -8,9 +8,8 @@ FormattedListboxTextItem::FormattedListboxTextItem(
     const String& text, const Colour& col, const HorizontalTextFormatting format,
     const uint item_id, void* const item_data, const bool disabled,
     const bool auto_delete)
-    :  // initialise base class
+    :
       ListboxTextItem(text, item_id, item_data, disabled, auto_delete),
-      // initialise subclass fields
       d_formatting(format),
       d_formattedRenderedString(nullptr),
       d_formattingAreaSize(0, 0) {
@@ -42,10 +41,8 @@ void FormattedListboxTextItem::setFormatting(
 Sizef FormattedListboxTextItem::getPixelSize() const {
     if (!d_owner) return Sizef(0, 0);
 
-    // reparse text if we need to.
     if (!d_renderedStringValid) parseTextString();
 
-    // create formatter if needed
     if (!d_formattedRenderedString) setupStringFormatter();
 
     // get size of render area from target Window, to see if we need to reformat
@@ -65,10 +62,8 @@ void FormattedListboxTextItem::draw(GeometryBuffer& buffer,
                                     const Rectf& targetRect,
                                     const float alpha,
                                     const Rectf* clipper) const {
-    // reparse text if we need to.
     if (!d_renderedStringValid) parseTextString();
 
-    // create formatter if needed
     if (!d_formattedRenderedString) setupStringFormatter();
 
     // get size of render area from target Window, to see if we need to reformat
@@ -80,7 +75,6 @@ void FormattedListboxTextItem::draw(GeometryBuffer& buffer,
         d_formattingAreaSize = area_sz;
     }
 
-    // draw selection imagery
     if (d_selected && d_selectBrush != nullptr)
         d_selectBrush->render(buffer, targetRect, clipper,
                               getModulateAlphaColourRect(d_selectCols, alpha));
@@ -89,18 +83,15 @@ void FormattedListboxTextItem::draw(GeometryBuffer& buffer,
     const ColourRect final_colours(
         getModulateAlphaColourRect(ColourRect(0xFFFFFFFF), alpha));
 
-    // draw the formatted text
     d_formattedRenderedString->draw(d_owner, buffer, targetRect.getPosition(),
                                     &final_colours, clipper);
 }
 
 //----------------------------------------------------------------------------//
 void FormattedListboxTextItem::setupStringFormatter() const {
-    // delete any existing formatter
     CEGUI_DELETE_AO d_formattedRenderedString;
     d_formattedRenderedString = nullptr;
 
-    // create new formatter of whichever type...
     switch (d_formatting)
     {
         default:
