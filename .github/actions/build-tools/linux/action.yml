@@ -15,8 +15,15 @@ runs:
     - name: Install native prerequisites
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y \
+        # GitHub-hosted runners sometimes ship a packages.microsoft.com apt source
+        # that returns 403 and fails `apt-get update` for unrelated packages.
+        # Skip it for this step only, so persistent self-hosted runners keep their sources.
+        apt_parts="$(mktemp -d)"
+        trap 'rm -rf "$apt_parts"' EXIT
+        find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'microsoft*' -exec cp {} "$apt_parts" \;
+        apt_options=(-o "Dir::Etc::SourceParts=$apt_parts")
+        sudo apt-get "${apt_options[@]}" update
+        sudo apt-get "${apt_options[@]}" install -y \
           build-essential clang lld python3 \
           libxi-dev libx11-dev libxft-dev libxext-dev \
           libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev \

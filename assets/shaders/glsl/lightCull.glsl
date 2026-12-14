@@ -124,6 +124,98 @@ void main()
     cluster._offset = offset;
     cluster._countPoint = pointCount;
     cluster._countSpot = spotCount;
-    cluster._unused = 0u;
+    cluster._decals = 0u;
     lightGrid[tileIndex] = cluster;
+}
+
+--Compute.Decals
+
+// Writes each cluster's decal slice and count after the light cull. The visible list is sorted lowest priority and
+// oldest first, so walking it backwards keeps the newest and highest-priority decals when a slice fills up.
+
+#include "lightInput.cmn"
+#include "decalInput.cmn"
+#include "decalMath.cmn"
+
+#define GROUP_SIZE (CLUSTERS_X_THREADS * CLUSTERS_Y_THREADS * CLUSTERS_Z_THREADS)
+#define dvd_ViewToWorld PushData0
+#define dvd_DecalVisibleCount uint(PushData1[0].x)
+
+DESCRIPTOR_SET_RESOURCE_LAYOUT( PER_DRAW, 13, std430 ) COMP_ONLY_R buffer decalVisibleSSBO
+{
+    uint dvd_VisibleDecals[];
+};
+
+// 80 bytes per entry: the view-to-decal rows, then the view-space bounds with the record slot in the max bound's w
+shared vec4 sharedDecalRows[DECAL_CULL_BATCH_SIZE * 3];
+shared vec4 sharedDecalMin[DECAL_CULL_BATCH_SIZE];
+shared vec4 sharedDecalMax[DECAL_CULL_BATCH_SIZE];
+
+layout( local_size_x = CLUSTERS_X_THREADS, local_size_y = CLUSTERS_Y_THREADS, local_size_z = CLUSTERS_Z_THREADS ) in;
+void main()
+{
+    // Uniform across the dispatch, so the barriers inside the batch loop are in uniform control flow
+    const uint visibleCount = dvd_DecalVisibleCount;
+    const uint numBatches = (visibleCount + DECAL_CULL_BATCH_SIZE - 1u) / DECAL_CULL_BATCH_SIZE;
+    const uint tileIndex = gl_GlobalInvocationID.x +
+                           gl_GlobalInvocationID.y * CLUSTERS_X +
+                           gl_GlobalInvocationID.z * (CLUSTERS_X * CLUSTERS_Y);
+
+    const VolumeTileAABB cell = lightClusterAABBs[tileIndex];
+    const uint sliceStart = DecalSliceStart( tileIndex );
+
+    uint count = 0u;
+    bool overflow = false;
+    for ( uint batch = numBatches; batch > 0u; --batch )
+    {
+        const uint batchStart = (batch - 1u) * DECAL_CULL_BATCH_SIZE;
+        const uint batchSize = min( uint( DECAL_CULL_BATCH_SIZE ), visibleCount - batchStart );
+
+        for ( uint i = gl_LocalInvocationIndex; i < batchSize; i += GROUP_SIZE )
+        {
+            const uint slot = dvd_VisibleDecals[batchStart + i];
+            const DecalRecord record = dvd_Decals[slot];
+            // A row applied to a world-space point equals the row times the view-to-world matrix applied to the view-space point
+            const vec4 row0 = record._worldToDecal[0] * dvd_ViewToWorld;
+            const vec4 row1 = record._worldToDecal[1] * dvd_ViewToWorld;
+            const vec4 row2 = record._worldToDecal[2] * dvd_ViewToWorld;
+            const DecalBounds bounds = DecalBoxBounds( row0, row1, row2 );
+
+            sharedDecalRows[i * 3u + 0u] = row0;
+            sharedDecalRows[i * 3u + 1u] = row1;
+            sharedDecalRows[i * 3u + 2u] = row2;
+            sharedDecalMin[i] = vec4( bounds._min, 0.f );
+            sharedDecalMax[i] = vec4( bounds._max, float( slot ) );
+        }
+
+        barrier();
+
+        for ( uint i = batchSize; i > 0u; --i )
+        {
+            const uint entry = i - 1u;
+            DecalBounds bounds;
+            bounds._min = sharedDecalMin[entry].xyz;
+            bounds._max = sharedDecalMax[entry].xyz;
+            if ( DecalOverlapsAABB( cell.minPoint.xyz, cell.maxPoint.xyz, bounds,
+                                    sharedDecalRows[entry * 3u + 0u],
+                                    sharedDecalRows[entry * 3u + 1u],
+                                    sharedDecalRows[entry * 3u + 2u] ) )
+            {
+                if ( count < MAX_DECALS_PER_CLUSTER )
+                {
+                    globalLightIndexList[sliceStart + count] = uint( sharedDecalMax[entry].w );
+                    ++count;
+                }
+                else
+                {
+                    overflow = true;
+                }
+            }
+        }
+
+        // Every thread must finish reading before the next batch overwrites the shared entries
+        barrier();
+    }
+
+    lightGrid[tileIndex]._decals = count | (overflow ? DECAL_OVERFLOW_BIT : 0u);
 }
