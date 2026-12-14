@@ -25,7 +25,6 @@ JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaleHelpers.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
-#include <Jolt/Physics/Body/BodyActivationListener.h>
 #include <Jolt/Physics/Body/BodyManager.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
@@ -284,43 +283,6 @@ namespace Divide
                 JPH_ASSERT(false);
                 return false;
             }
-        }
-    };
-
-    // An example contact listener
-    class MyContactListener : public JPH::ContactListener
-    {
-    public:
-        // See: ContactListener
-        virtual JPH::ValidateResult	OnContactValidate([[maybe_unused]] const JPH::Body& inBody1, [[maybe_unused]] const JPH::Body& inBody2, [[maybe_unused]] JPH::RVec3Arg inBaseOffset, [[maybe_unused]] const JPH::CollideShapeResult& inCollisionResult) override
-        {
-            // Allows you to ignore a contact before it is created (using layers to not make objects collide is cheaper!)
-            return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
-        }
-
-        virtual void OnContactAdded([[maybe_unused]] const JPH::Body& inBody1, [[maybe_unused]] const JPH::Body& inBody2, [[maybe_unused]] const JPH::ContactManifold& inManifold, [[maybe_unused]] JPH::ContactSettings& ioSettings) override
-        {
-        }
-
-        virtual void OnContactPersisted([[maybe_unused]] const JPH::Body& inBody1, [[maybe_unused]] const JPH::Body& inBody2, [[maybe_unused]] const JPH::ContactManifold& inManifold, [[maybe_unused]] JPH::ContactSettings& ioSettings) override
-        {
-        }
-
-        virtual void OnContactRemoved([[maybe_unused]] const JPH::SubShapeIDPair& inSubShapePair) override
-        {
-        }
-    };
-
-    // An example activation listener
-    class MyBodyActivationListener : public JPH::BodyActivationListener
-    {
-    public:
-        virtual void OnBodyActivated([[maybe_unused]] const JPH::BodyID& inBodyID, [[maybe_unused]] JPH::uint64 inBodyUserData) override
-        {
-        }
-
-        virtual void OnBodyDeactivated([[maybe_unused]] const JPH::BodyID& inBodyID, [[maybe_unused]] JPH::uint64 inBodyUserData) override
-        {
         }
     };
 
@@ -766,8 +728,6 @@ namespace Divide
         BPLayerInterfaceImpl broad_phase_layer_interface;
         ObjectVsBroadPhaseLayerFilterImpl object_vs_broadphase_layer_filter;
         ObjectLayerPairFilterImpl object_vs_object_layer_filter;
-        MyBodyActivationListener body_activation_listener;
-        MyContactListener contact_listener;
 
         JPH::RVec3 toJoltVec3(const float3& value)
         {
@@ -2907,10 +2867,6 @@ namespace Divide
         _physicsSystem = std::make_unique<JPH::PhysicsSystem>();
 
         _physicsSystem->Init(_maxBodies, cNumBodyMutexes, _maxBodyPairs, _maxContactConstraints, broad_phase_layer_interface, object_vs_broadphase_layer_filter, object_vs_object_layer_filter);
-
-        _physicsSystem->SetBodyActivationListener(&body_activation_listener);
-
-        _physicsSystem->SetContactListener(&contact_listener);
 
         // Per-scene settings replace this default as each scene becomes active
         applySceneSettings(PhysicsSceneSettings{});

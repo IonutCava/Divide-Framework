@@ -3,8 +3,7 @@
 next to metallic-roughness and specular-glossiness reference spheres, plus existing repository models as a sanity check.
 
 Usage: python Tools/GenerateLegacyMaterialScene.py
-Uses the Python standard library alone. The contract is in docs/architecture/rendering.md
-(TestLegacyMaterials test scene) and docs/decisions/0013-legacy-material-conversion.md.
+Uses the Python standard library alone. See docs/decisions/0013-legacy-material-conversion.md.
 """
 import math
 import shutil
