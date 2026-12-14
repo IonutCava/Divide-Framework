@@ -333,6 +333,7 @@ namespace Divide
                 if ( config.debug.renderer.enableSynchronousRenderAPIDebugging || config.debug.renderer.assertOnRenderAPIError )
                 {
                     gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT_SYNCHRONOUS );
+                    s_stateTracker._synchronousDebugOutput = true;
                 }
                 gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_MARKER,     gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
                 gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PUSH_GROUP, gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );

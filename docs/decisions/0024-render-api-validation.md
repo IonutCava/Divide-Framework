@@ -14,7 +14,7 @@ Debug builds must stay interactive, but full render API validation made them unu
 
 [Smoke runs](../../Source/Core/RenderSmokeTest.cpp) pin the three features instead of following `config.xml`, with both validation features on unless a diagnostic run turns them off; the [smoke guide](../../.github/skills/divide-smoke/SKILL.md#api-validation) lists the options. Full acceptance and the pre-PR quick smoke keep both validation features on.
 
-With synchronous output off, the driver may call [`GLUtil::DebugCallback`](../../Source/Platform/Video/RenderBackend/OpenGL/glResources.cpp) from its own thread. The callback reads main-thread state, such as the debug scope stack and the bound program, only on the main thread with the main context, and reports it as unknown otherwise.
+With synchronous output off, the driver may call [`GLUtil::DebugCallback`](../../Source/Platform/Video/RenderBackend/OpenGL/glResources.cpp) from its own thread. Even on the main thread, asynchronous output can arrive after the call that raised it. The callback therefore reads main-thread state, such as the debug scope stack and the bound program, only for the main context with synchronous output on and on the main thread, and reports it as unknown otherwise.
 
 ## Consequences
 

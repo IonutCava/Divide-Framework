@@ -890,10 +890,12 @@ namespace Divide
                 gl_severity = "Info";
             }
 
-            const bool onMainThread = ( userParam == nullptr && Runtime::isMainThread() );
+            // Asynchronous output can arrive after the generating command returned (KHR_debug 5.5.7), even on the main thread,
+            // so the current scope and program only identify the source when delivery is synchronous.
+            const bool attributable = userParam == nullptr && GL_API::GetStateTracker()._synchronousDebugOutput && Runtime::isMainThread();
             std::string fullScope = "GL";
             string boundObject = userParam == nullptr ? "unknown (async callback)" : "n/a (worker context)";
-            if ( onMainThread )
+            if ( attributable )
             {
                 for ( U8 i = 0u; i < GFXDevice::s_debugScopeDepth; ++i )
                 {
