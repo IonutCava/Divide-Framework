@@ -418,6 +418,12 @@ namespace Divide
     {
         if (slot._guid != -1)
         {
+            const SceneGraphNode* node = _parentScene.sceneGraph()->findNodeByGUID(slot._guid);
+            const RigidBodyComponent* rigidBody = node != nullptr ? node->get<RigidBodyComponent>() : nullptr;
+            if (rigidBody != nullptr && rigidBody->hasActiveCollider())
+            {
+                ++_queuedRemovalBodies;
+            }
             DIVIDE_UNUSED(_parentScene.sceneGraph()->removeNode(slot._guid));
             --_spawnedCount;
         }
@@ -474,7 +480,29 @@ namespace Divide
         return paused;
     }
 
-    bool PhysicsPlayTools::spawn(const PlayerIndex idx, const SpawnShape shape)
+    U32 PhysicsPlayTools::countBodiesAwaited()
+    {
+        U32 count = 0u;
+        for (SpawnedNode& slot : _spawned)
+        {
+            if (slot._guid == -1 || !slot._awaitingBody)
+            {
+                continue;
+            }
+
+            const SceneGraphNode* node = _parentScene.sceneGraph()->findNodeByGUID(slot._guid);
+            const RigidBodyComponent* rigidBody = node != nullptr ? node->get<RigidBodyComponent>() : nullptr;
+            if (rigidBody == nullptr || rigidBody->hasActiveCollider() || ++slot._bodyWaitFrames > Config::Physics::PLAY_TOOL_MAX_BODY_WAIT_FRAMES)
+            {
+                slot._awaitingBody = false;
+                continue;
+            }
+            ++count;
+        }
+        return count;
+    }
+
+    bool PhysicsPlayTools::spawn(const PlayerIndex idx, const SpawnShape shape, U32& freeBodies)
     {
         bool& awaitingReplacementOut = _players[idx]._spawnAwaitingReplacement;
         const bool awaitingReplacement = std::exchange(awaitingReplacementOut, false);
@@ -487,12 +515,21 @@ namespace Divide
 
         const bool simulationPaused = this->simulationPaused();
 
-        // Removed nodes keep their bodies until frame end, so a full world spawns one frame after removing the oldest
-        const PhysicsBodyCounts bodies = _parentScene.context().pfx().bodyCounts();
-        if (bodies._bodies >= bodies._bodyCap)
+        // Removed nodes keep their bodies until frame end, so a full world waits a frame for a queued removal,
+        // removing the oldest spawned node if no queued removal is left unpromised
+        if (freeBodies == 0u)
         {
-            awaitingReplacementOut = !awaitingReplacement && bodies._bodyCap > 0u && releaseOldestSpawn();
-            return awaitingReplacementOut;
+            if (awaitingReplacement || _parentScene.context().pfx().bodyCounts()._bodyCap == 0u)
+            {
+                return false;
+            }
+            if (_queuedRemovalBodies == _reservedRemovals && !(releaseOldestSpawn() && _queuedRemovalBodies > _reservedRemovals))
+            {
+                return false;
+            }
+            ++_reservedRemovals;
+            awaitingReplacementOut = true;
+            return true;
         }
 
         SpawnedNode& slot = acquireSpawnSlot();
@@ -558,8 +595,10 @@ namespace Divide
         node->get<TransformComponent>()->setPosition(position);
         node->get<RigidBodyComponent>()->physicsCollisionGroup(PhysicsGroup::GROUP_DYNAMIC);
 
+        --freeBodies;
         ++_spawnedCount;
         slot._guid = node->getGUID();
+        slot._awaitingBody = true;
         slot._serial = serial;
         slot._launchVelocity = simulationPaused ? VECTOR3_ZERO : direction * Config::Physics::PLAY_TOOL_SPAWN_SPEED;
         slot._launched = simulationPaused;
@@ -570,12 +609,20 @@ namespace Divide
 
     void PhysicsPlayTools::frameStarted()
     {
+        // Last frame's removals left the world at its end
+        _queuedRemovalBodies = 0u;
+        _reservedRemovals = 0u;
         removeExploded();
+
+        const U32 bodiesAwaited = countBodiesAwaited();
+        const PhysicsBodyCounts bodies = _parentScene.context().pfx().bodyCounts();
+        const U32 bodiesUsed = bodies._bodies + bodiesAwaited;
+        U32 freeBodies = bodies._bodyCap > bodiesUsed ? bodies._bodyCap - bodiesUsed : 0u;
 
         for (U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
         {
             PlayerState& state = _players[i];
-            if (state._pendingSpawn != SpawnShape::COUNT && !spawn(i, state._pendingSpawn))
+            if (state._pendingSpawn != SpawnShape::COUNT && !spawn(i, state._pendingSpawn, freeBodies))
             {
                 state._pendingSpawn = SpawnShape::COUNT;
             }

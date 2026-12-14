@@ -128,6 +128,9 @@ namespace Divide
             /// Spawn order; the smallest is the oldest
             U32 _serial = 0u;
             U8 _launchAttempts = 0u;
+            U8 _bodyWaitFrames = 0u;
+            /// Created this frame or recently; its body may not exist yet but will take a slot of the world's capacity
+            bool _awaitingBody = false;
             bool _launched = false;
             bool _grenade = false;
             bool _exploded = false;
@@ -138,8 +141,11 @@ namespace Divide
         void beginGrab(PlayerIndex idx, PlayerState& state);
         void applyPoke(PlayerIndex idx, PlayerState& state);
         void updateGrab(PlayerIndex idx, PlayerState& state, F32 deltaTimeSec);
-        /// Returns true when the spawn waits for a replaced node's body to leave a full physics world
-        [[nodiscard]] bool spawn(PlayerIndex idx, SpawnShape shape);
+        /// Returns true when the spawn waits for a removed node's body to leave a full physics world.
+        /// freeBodies is the world capacity not yet used or promised to a spawn this frame.
+        [[nodiscard]] bool spawn(PlayerIndex idx, SpawnShape shape, U32& freeBodies);
+        /// Spawned nodes whose bodies may not exist yet; they count against the world's capacity
+        [[nodiscard]] U32 countBodiesAwaited();
         void launchSpawned();
         void tickGrenades(U64 deltaTimeUS);
         /// Removes exploded grenades; structural, so it runs at frame start
@@ -171,6 +177,10 @@ namespace Divide
         HudKey _hudKey{};
         U32 _spawnCounter = 0u;
         U32 _spawnedCount = 0u;
+        /// Bodies of nodes removed this frame; they leave the world at frame end
+        U32 _queuedRemovalBodies = 0u;
+        /// Queued removals already promised to a spawn waiting for the next frame
+        U32 _reservedRemovals = 0u;
         /// Bodies and characters the last grenade pushed; U32_MAX before the first explosion
         U32 _lastExplosionBodies = U32_MAX;
         bool _hudCreated = false;

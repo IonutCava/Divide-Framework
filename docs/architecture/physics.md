@@ -779,9 +779,12 @@ contact. The count shown on screen leaves out the grenade's own body.
 
 At most `PLAY_TOOL_MAX_SPAWNED_NODES` (2048) spawned nodes exist per scene; when all are in
 use, the oldest is removed to make room. When the physics world is at its body capacity
-(`physics.maxBodies` in `config.xml`, 4096 by default), a spawn removes the oldest spawned
-node and waits one frame for its body to be destroyed at frame end; with no spawned node to
-replace, the spawn is skipped. The None backend reports no capacity, so it spawns nothing. A thrown spawn whose body never appears stops being retried after
+(`physics.maxBodies` in `config.xml`, 4096 by default), a spawn waits one frame for a body
+whose removal is already queued, such as an exploded grenade, and removes the oldest spawned
+node when no queued removal is left; removed bodies leave the world at frame end. Each queued
+removal serves one spawn, and spawned nodes whose bodies do not exist yet count against the
+capacity, so spawns from several players in one frame never exceed it. With no spawned node
+to replace, the spawn is skipped. The None backend reports no capacity, so it spawns nothing. A thrown spawn whose body never appears stops being retried after
 `PLAY_TOOL_MAX_LAUNCH_ATTEMPTS` fixed steps. Spawned nodes are never saved with the scene.
 
 **On-screen text.** A white `GUIText` at the bottom left of the screen always shows whether the
