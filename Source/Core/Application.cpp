@@ -150,12 +150,6 @@ AppStepResult Application::step()
     if ( mainLoopActive() )
     {
         PROFILE_FRAME( "Main Thread" );
-        if ( _systemThemeChanged.load( std::memory_order_relaxed ) &&
-             _systemThemeChanged.exchange( false, std::memory_order_relaxed ) &&
-             _kernel->platformContext().hasEditor() )
-        {
-            Attorney::EditorApplication::systemTheme( _kernel->platformContext().editor(), SDL_GetSystemTheme() );
-        }
         Attorney::KernelApplication::onLoop(_kernel.get() );
     }
     else
@@ -207,7 +201,11 @@ bool Application::onSDLEvent(const SDL_Event event) noexcept
         } break;
         case SDL_EVENT_SYSTEM_THEME_CHANGED:
         {
-            _systemThemeChanged.store( true, std::memory_order_relaxed );
+            // Polled on the main thread before the editor update, so the new palette applies this frame
+            if ( _kernel != nullptr && _kernel->platformContext().hasEditor() )
+            {
+                Attorney::EditorApplication::systemTheme( _kernel->platformContext().editor(), SDL_GetSystemTheme() );
+            }
         } break;
         case SDL_EVENT_LOW_MEMORY:
         {
