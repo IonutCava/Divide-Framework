@@ -55,7 +55,7 @@ namespace Decals
     };
 }
 
-/// Scene-owned decal storage and uploads. Placement goes through store(); see docs/architecture/decals.md.
+/// Scene-owned decal storage and uploads. Placement goes through store().
 class DecalPool final : public SceneComponent,
                         public PlatformContextComponent
 {

@@ -18,7 +18,7 @@ namespace Divide
 
 namespace Divide::ImageTools
 {
-    /// Block formats the encoder can write. See docs/architecture/asset-pipeline.md, "Block compression and the DDS cache".
+    /// Block formats the encoder can write.
     enum class BlockFormat : U8
     {
         BC1 = 0,

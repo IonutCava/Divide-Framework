@@ -3,7 +3,7 @@
 #ifndef _SOFT_SHADOWS_CMN_
 #define _SOFT_SHADOWS_CMN_
 
-// Variance soft shadows (VSSM). See docs/architecture/rendering.md, "Soft directional shadows (VSSM)".
+// Variance soft shadows (VSSM).
 
 // Mean occluder distance in front of receiver depth T, from filtered moments with mean MEAN and variance VARIANCE.
 // Chebyshev's bound gives the lit fraction p = V / (V + d^2) with d = T - MEAN. The occluders' mean depth is

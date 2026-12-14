@@ -8,7 +8,7 @@ namespace Divide
 {
     /// What the scene graph has to be told about a node after its queued events have been drained.
     /// A node drains all of its events together, so these accumulate into a mask and are applied
-    /// once per drain instead of once per event. See docs/architecture/scene-loading.md#node-event-notifications.
+    /// once per drain instead of once per event.
     enum class NodeNotification : U8
     {
         NONE = 0u,

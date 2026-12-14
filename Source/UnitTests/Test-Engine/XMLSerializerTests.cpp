@@ -80,7 +80,7 @@ namespace Divide
         };
 
         // Scene and node saves, and node reloads, run only from the editor. They are checked by saving WarScene
-        // from the editor and diffing the files, the live check in docs/plans/xml-pugixml-port-plan.md.
+        // from the editor and diffing the files.
         constexpr std::string_view EditorSaveChecks[]
         {
             "Box3D::saveToXML",
