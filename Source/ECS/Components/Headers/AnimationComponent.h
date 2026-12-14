@@ -87,7 +87,6 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     POINTER_R(SceneAnimator, animator, nullptr);
     /// Current animation index for the current SGN
     PROPERTY_R(U32, animationIndex, U32_MAX);
-    PROPERTY_RW(U32, previousAnimationIndex, U32_MAX);
 
     PROPERTY_RW(bool, applyAnimationChangeToAllMeshes, true);
 

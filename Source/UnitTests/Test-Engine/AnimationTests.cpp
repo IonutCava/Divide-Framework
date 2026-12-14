@@ -73,6 +73,27 @@ namespace Divide
         }
     }
 
+    TEST_CASE("A playing component whose animator has no clips updates without a clip", "[animation]")
+    {
+        platformInitRunListener::PlatformInit();
+
+        Application app;
+        PlatformContext context{ app };
+        ECS::ECSEngine engine;
+        SceneAnimator animator{ false };
+        AnimationComponent component{ nullptr, context };
+        AnimationSystem system{ engine, context };
+
+        component.setAnimator(&animator);
+        Attorney::AnimationSystemTestAccess::SetComponents(system, { &component });
+
+        system.PreUpdate(16.f);
+        REQUIRE(component.animationIndex() == U32_MAX);
+        system.Update(16.f);
+        CHECK(component.frameIndex()._curr == 0);
+        CHECK(component.getBoneBuffer() == nullptr);
+    }
+
     TEST_CASE("Animation updates report changes to the rendered frame", "[animation][render_smoke]")
     {
         platformInitRunListener::PlatformInit();

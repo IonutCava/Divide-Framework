@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
+#include "ECS/Components/Headers/AnimationComponent.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
@@ -828,6 +829,90 @@ namespace Divide
                 CHECK( cpu[p].compare( baked[p], MATRIX_TOLERANCE ) );
             }
         }
+    }
+
+    TEST_CASE( "A freshly initialised animator sizes skeleton lines to every clip frame", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._partialClips = true;
+        GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+        REQUIRE( animator.animations().size() == 2u );
+
+        U32 longestClip = 0u;
+        for ( U32 clip = 0u; clip < animator.animations().size(); ++clip )
+        {
+            const AnimEvaluator& evaluator = animator.animationByIndex( clip );
+            REQUIRE( evaluator.frameCount() > 0u );
+            longestClip = std::max( longestClip, evaluator.frameCount() );
+
+            const D64 durationSeconds = evaluator.duration() / evaluator.ticksPerSecond();
+            for ( U32 frame = 0u; frame <= evaluator.frameCount(); ++frame )
+            {
+                INFO( "clip " << clip << " frame " << frame );
+                const D64 time = durationSeconds * frame / evaluator.frameCount();
+                CHECK_FALSE( animator.skeletonLines( clip, time, true ).empty() );
+                CHECK_FALSE( animator.skeletonLines( clip, time, false ).empty() );
+            }
+        }
+        CHECK( animator.getMaxAnimationFrames() == longestClip );
+
+        // Consecutive frames get their own pose, so the first two frames do not share lines
+        const AnimEvaluator& firstClip = animator.animationByIndex( 0u );
+        const D64 frameSeconds = firstClip.duration() / firstClip.ticksPerSecond() / firstClip.frameCount();
+        const vector<Line> frame0 = animator.skeletonLines( 0u, 0.0, true );
+        const vector<Line> frame1 = animator.skeletonLines( 0u, frameSeconds * 1.5, true );
+        REQUIRE( frame0.size() == frame1.size() );
+        bool moved = false;
+        for ( size_t i = 0u; i < frame0.size(); ++i )
+        {
+            moved = moved || !frame0[i]._positionEnd.compare( frame1[i]._positionEnd, 1e-4f );
+        }
+        CHECK( moved );
+    }
+
+    TEST_CASE( "The bone buffer follows the selected clip, even while paused", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._partialClips = true;
+        GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        AnimationComponent component{ nullptr, context };
+        component.setAnimator( &animator );
+        component.playAnimations( false );
+
+        // A component that starts paused has selected no clip yet
+        CHECK( component.getBoneBuffer() == nullptr );
+
+        REQUIRE( component.playAnimation( 1u ) );
+        CHECK( component.getBoneBuffer() == animator.animationByIndex( 1u ).boneBuffer() );
+        REQUIRE( component.playAnimation( 0u ) );
+        CHECK( component.getBoneBuffer() == animator.animationByIndex( 0u ).boneBuffer() );
+
+        SceneAnimator empty{ false };
+        AnimationComponent clipless{ nullptr, context };
+        clipless.setAnimator( &empty );
+        CHECK_FALSE( clipless.playAnimation( 0u ) );
+        CHECK( clipless.getBoneBuffer() == nullptr );
     }
 
 } // namespace Divide

@@ -92,6 +92,7 @@ void SceneAnimator::release(const bool releaseAnimations)
     _skeletonLines.clear();
     _skeletonLinesContainer.clear();
     _skeletonDepthCache = U8_ZERO;
+    _maximumAnimationFrames = 0u;
     _flatSkeleton.clear();
     _clips.clear();
     _jointBounds = {};
@@ -165,8 +166,9 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
             ++frameCount;
         }
 
-        _maximumAnimationFrames = std::max(crtAnimation->frameCount(), _maximumAnimationFrames);
-        _skeletonLines[i].resize(_maximumAnimationFrames, -1);
+        Attorney::AnimEvaluatorSceneAnimator::frameCount(*crtAnimation, frameCount);
+        _maximumAnimationFrames = std::max(frameCount, _maximumAnimationFrames);
+        _skeletonLines[i].resize(frameCount, -1);
 
         if ( useDualQuaternion() )
         {
@@ -185,8 +187,6 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
                 }
             }
         }
-
-        Attorney::AnimEvaluatorSceneAnimator::frameCount(*crtAnimation, frameCount);
     }
 
     if (_skeleton != nullptr)
@@ -294,9 +294,16 @@ const vector<Line>& SceneAnimator::skeletonLines(const U32 animationIndex, const
 {
     DIVIDE_ASSERT( animationIndex < _animations.size() );
 
-    const I32 frameIndex = std::max(_animations[animationIndex]->frameIndexAt(dt, forward)._curr - 1, 0);
+    static const vector<Line> s_noLines{};
 
-    I32& vecIndex = _skeletonLines[animationIndex][frameIndex];
+    LineMap& frameSlots = _skeletonLines[animationIndex];
+    const size_t frameIndex = to_size(std::max(_animations[animationIndex]->frameIndexAt(dt, forward)._curr, 0));
+    if (frameIndex >= frameSlots.size())
+    {
+        return s_noLines;
+    }
+
+    I32& vecIndex = frameSlots[frameIndex];
 
     if (vecIndex == -1)
     {
@@ -308,7 +315,8 @@ const vector<Line>& SceneAnimator::skeletonLines(const U32 animationIndex, const
     if (lines.empty() && _skeleton != nullptr)
     {
         lines.reserve(boneCount());
-        calculate(animationIndex, dt);
+        // The pose baked into frame N, so the lines match the skinned mesh
+        calculate(animationIndex, (frameIndex + 1u) / D64(ANIMATION_TICKS_PER_SECOND));
         CreateSkeleton(_skeleton, MAT4_IDENTITY, lines);
     }
 

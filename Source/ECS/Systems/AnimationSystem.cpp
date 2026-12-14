@@ -51,14 +51,9 @@ namespace Divide {
                 comp->_currentTimeStamp = comp->_parentTimeStamp;
                 const D64 timeStampSec = Time::MillisecondsToSeconds<D64>(comp->_currentTimeStamp);
 
-                if (playing)
+                if (playing && comp->animationIndex() != U32_MAX)
                 {
                     comp->_frameIndex = animator->frameIndexForTimeStamp(comp->animationIndex(), timeStampSec, !comp->playInReverse());
-
-                    if (comp->animationIndex() != comp->previousAnimationIndex() && comp->animationIndex() != U32_MAX)
-                    {
-                        comp->previousAnimationIndex(comp->animationIndex());
-                    }
                 }
             }
 

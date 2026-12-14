@@ -221,8 +221,12 @@ const vector<Line>& AnimationComponent::skeletonLines() const
 
 ShaderBuffer* AnimationComponent::getBoneBuffer() const
 {
-    const AnimEvaluator& anim = getAnimationByIndex( std::min( _previousAnimationIndex, to_U32(_animator->animations().size()) ) );
-    return anim.boneBuffer();
+    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() )
+    {
+        return nullptr;
+    }
+
+    return _animator->animationByIndex( _animationIndex ).boneBuffer();
 }
 
 I32 AnimationComponent::frameCount(const U32 animationID) const
