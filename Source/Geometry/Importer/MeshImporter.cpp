@@ -270,12 +270,12 @@ namespace Import
             {
                 if (!subMesh.serialize(tempBuffer))
                 {
-                    //handle error
+                    return false;
                 }
             }
             if (!_nodeData.serialize(tempBuffer))
             {
-                //handle error
+                return false;
             }
 
             // Animations are handled by the SceneAnimator I/O

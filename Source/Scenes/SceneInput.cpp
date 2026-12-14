@@ -118,42 +118,6 @@ namespace Divide
     SceneInput::SceneInput( Scene& parentScene )
         : _parentScene( parentScene )
     {
-        int nMice = 0, nKeyboards = 0, nGamepads = 0, nJoysticks = 0;
-
-        if (SDL_MouseID* mice = SDL_GetMice(&nMice); mice != nullptr && nMice > 0)
-        {
-            for ( int i = 0; i < nMice && i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
-            {
-                //_playerDeviceMap[to_base(Input::InputDeviceType::MOUSE)][i] = mice[i];
-            }
-            SDL_free(mice);
-        }
-        if (SDL_KeyboardID* keyboards = SDL_GetKeyboards(&nKeyboards); keyboards != nullptr && nKeyboards > 0)
-        {
-            for (int i = 0; i < nKeyboards && i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
-            {
-                //_playerDeviceMap[to_base(Input::InputDeviceType::KEYBOARD)][i] = keyboards[i];
-            }
-            SDL_free(keyboards);
-        }
-
-        if (SDL_JoystickID* gamepads = SDL_GetGamepads(&nGamepads); gamepads != nullptr && nGamepads > 0)
-        {
-            for (int i = 0; i < nGamepads && i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
-            {
-                //_playerDeviceMap[to_base(Input::InputDeviceType::GAMEPAD)][i] = gamepads[i];
-            }
-            SDL_free(gamepads);
-        }
-        if (SDL_JoystickID* joysticks = SDL_GetJoysticks(&nJoysticks); joysticks != nullptr && nJoysticks > 0)
-        {
-            for (int i = 0; i < nJoysticks && i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
-            {
-                //_playerDeviceMap[to_base(Input::InputDeviceType::JOYSTICK)][i] = joysticks[i];
-            }
-            SDL_free(joysticks);
-        }
-
         for ( auto& players : _playerDeviceMap )
         {
             players.fill(Input::InputEvent::INVALID_DEVICE_INDEX);
