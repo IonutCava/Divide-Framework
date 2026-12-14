@@ -81,28 +81,20 @@ DivideDtCrowd::~DivideDtCrowd() {
 
 void DivideDtCrowd::update(const U64 deltaTimeUS) {
     if (_snapshot == nullptr || !_crowd) return;
-    // TimeVal startTime = getPerfTime();
     _crowd->update(Time::MicrosecondsToSeconds<F32>(deltaTimeUS), &_agentDebug);
-    // TimeVal endTime = getPerfTime();
-    // Update agent trails
     for (I32 i = 0; i < _crowd->getAgentCount(); ++i) {
         const dtCrowdAgent* ag = _crowd->getAgent(i);
 
         if (!ag->active) continue;
 
         AgentTrail* trail = &_trails[i];
-        // Update agent movement trail.
         trail->htrail = (trail->htrail + 1) % AGENT_MAX_TRAIL;
         dtVcopy(&trail->trail[trail->htrail * 3], ag->npos);
     }
     _agentDebug.vod->normalizeSamples();
-    // m_crowdSampleCount.addSample((float)_crowd->getVelocitySampleCount());
-    // m_crowdTotalTime.addSample(getPerfDeltaTimeUsec(startTime, endTime) /
-    // 1000.0f);
 }
 
 I32 DivideDtCrowd::addAgent(const float3& position, const F32 maxSpeed, const F32 acceleration) {
-    // Define parameters for agent in crowd
     dtCrowdAgentParams ap;
     memset(&ap, 0, sizeof ap);
     ap.radius = to_F32(getAgentRadius());
@@ -111,7 +103,6 @@ I32 DivideDtCrowd::addAgent(const float3& position, const F32 maxSpeed, const F3
     ap.maxSpeed = maxSpeed;
     ap.collisionQueryRange = ap.radius * 12.0f;
     ap.pathOptimizationRange = ap.radius * 30.0f;
-    // Set update flags according to config
     ap.updateFlags = 0;
     if (_anticipateTurns) ap.updateFlags |= DT_CROWD_ANTICIPATE_TURNS;
     if (_optimizeVis) ap.updateFlags |= DT_CROWD_OPTIMIZE_VIS;
@@ -129,7 +120,6 @@ I32 DivideDtCrowd::addAgent(const float3& position, const F32 maxSpeed, const F3
         // or remove this behaviour?
         if (_targetRef) _crowd->requestMoveTarget(idx, _targetRef, _targetPos);
 
-        // Init trail
         AgentTrail* trail = &_trails[idx];
         for (U32 i = 0; i < AGENT_MAX_TRAIL; ++i)
             dtVcopy(&trail->trail[i * 3], p);
@@ -191,8 +181,7 @@ void DivideDtCrowd::setMoveTarget(const float3& position, const bool adjust) {
     const F32* ext = _crowd->getQueryExtents();
     const F32* p = &position.x;
     navquery.findNearestPoly(p, ext, filter, &_targetRef, _targetPos);
-    // Adjust target using tiny local search. (instead of recalculating full
-    // path)
+    // Steer straight at the target with a velocity request instead of planning a new path
     if (adjust) {
         for (I32 i = 0; i < _crowd->getAgentCount(); ++i) {
             const dtCrowdAgent* ag = _crowd->getAgent(i);

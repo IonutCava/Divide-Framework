@@ -66,12 +66,10 @@ public:
         float4 _lightDetails{0.f, -1.f, 0.f, 1.f};
         /// light's position in world space. w - csm split distances (or whatever else might be needed)
         std::array<float4, 6> _lightPosition{};
-        /// light viewProjection matrices
         std::array<mat4<F32>, 6> _lightVP{};
         bool _dirty = false;
     };
 
-    /// Create a new light assigned to the specified slot with the specified range
     explicit Light(SceneGraphNode* sgn, F32 range, LightType type, LightPool& parentPool);
     virtual ~Light() override;
 
@@ -81,13 +79,10 @@ public:
     void setDiffuseColour(const UColour3& newDiffuseColour) noexcept;
     void setDiffuseColour(const FColour3& newDiffuseColour) noexcept;
 
-    /// Light state (on/off)
     void toggleEnabled() noexcept;
 
-    /// Get the light type. (see LightType enum)
     [[nodiscard]] const LightType& getLightType() const noexcept;
 
-    /// Get the distance squared from this light to the specified position
     [[nodiscard]] F32 distanceSquared(const float3& pos) const noexcept;
 
     [[nodiscard]] const ShadowProperties& getShadowProperties() const noexcept;
@@ -111,9 +106,7 @@ public:
     PROPERTY_R_IW(BoundingSphere, boundingVolume);
     PROPERTY_R(float3, positionCache);
     PROPERTY_R(float3, directionCache);
-    /// Does this light cast shadows?
     PROPERTY_RW(bool, castsShadows);
-    /// Turn the light on/off
     PROPERTY_RW(bool, enabled);
     /// Light range used for attenuation computation. Range = radius (not diameter!)
   protected:
@@ -125,7 +118,6 @@ public:
     PROPERTY_RW(F32, intensity, 1.f);
     /// Index used to look up shadow properties in shaders
     PROPERTY_R_IW(I32, shadowPropertyIndex, -1);
-    /// A generic ID used to identify the light more easily
     PROPERTY_RW(U32, tag, 0u);
 
     PROPERTY_RW(bool, staticShadowsDirty, true);

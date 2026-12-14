@@ -224,7 +224,7 @@ namespace Divide
         {
             setDebugLightLocked( nullptr );
         }
-        _lights[to_U32( light.getLightType() )].erase( it );  // remove it from the map
+        _lights[to_U32( light.getLightType() )].erase( it );
         _totalLightCount -= 1u;
         return true;
     }

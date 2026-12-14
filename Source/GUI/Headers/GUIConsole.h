@@ -54,9 +54,7 @@ class GUIConsole final : public PlatformContextComponent {
     explicit GUIConsole(GUI& parent, PlatformContext& context);
     ~GUIConsole() override;
 
-    /// Hide or show the console
     void setVisible(bool visible);
-    /// Return true if console is visible, false if is hidden
     bool isVisible() const;
 
     void update(U64 deltaTimeUS);
@@ -65,7 +63,7 @@ class GUIConsole final : public PlatformContextComponent {
     void printText(const Console::OutputEntry& entry);
 
    protected:
-    void RegisterHandlers();  ///< Register our handler functions
+    void RegisterHandlers();
     bool Handle_TextSubmitted(const CEGUI::EventArgs& e);  ///< Handle when we press Enter after typing
     bool Handle_TextInput(const CEGUI::EventArgs& e);  ///< A key is pressed in the console input editbox
 
@@ -77,26 +75,18 @@ class GUIConsole final : public PlatformContextComponent {
 
    protected:
     GUI& _parent;
-    /// used to check if the console is ready
     bool _init;
     bool _closing;
     Console::EntryType _lastMsgType;
     CEGUI::String _lastMsg;
-    /// pointer to the editBox to reduce typing and casting
     CEGUI::Editbox* _editBox;
-    /// pointer to the listbox that will contain all of the text we output to
-    /// the console
     CEGUI::Listbox* _outputWindow;
-    /// pointer to the command parser instance used
     std::unique_ptr<GUIConsoleCommandParser> _cmdParser;
-    /// This will be a pointer to the ConsoleRoot Window.
     CEGUI::Window* _consoleWindow;
     /// Used to check the text we are typing so that we don't close the console
     /// in the middle of a sentence/command
     CEGUI::String _inputBuffer;
-    /// Used to manage the input history
     std::deque<CEGUI::String> _inputHistory;
-    /// Used to cycle through history
     I16 _inputHistoryIndex;
     
     moodycamel::ConcurrentQueue<Console::OutputEntry> _outputBuffer;

@@ -255,7 +255,6 @@ void SceneEnvironmentProbePool::OnShutdown(GFXDevice& context) {
         DIVIDE_UNEXPECTED_CALL();
     }
 
-    // Remove old views
     if (!s_debugViews.empty()) {
         for (const DebugView_ptr& view : s_debugViews) {
             context.removeDebugView(view.get());

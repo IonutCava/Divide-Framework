@@ -177,7 +177,6 @@ void Object3D::buildDrawCommands(SceneGraphNode* sgn, GenericDrawCommandContaine
     SceneNode::buildDrawCommands(sgn, cmdsOut);
 }
 
-// Create a list of triangles from the vertices + indices lists based on primitive type
 bool Object3D::computeTriangleList(const U16 partitionID, const bool force)
 {
     if ( _geometryBuffer == nullptr )

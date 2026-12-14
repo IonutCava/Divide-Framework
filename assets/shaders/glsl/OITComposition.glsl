@@ -23,13 +23,11 @@ layout(location = TARGET_ALBEDO)   out vec4 _colourOut;
 layout(location = TARGET_NORMALS)  out vec4 _normalsOut;
 #endif
 
-// calculate floating point numbers equality accurately
 bool isApproximatelyEqual( in float a, in float b )
 {
     return abs( a - b ) <= (abs( a ) < abs( b ) ? abs( b ) : abs( a )) * M_EPSILON;
 }
 
-// get the max value between three values
 float max3( vec3 v )
 {
     return max( max( v.x, v.y ), v.z );
@@ -48,7 +46,6 @@ void main()
     {
         discard;
     }
-    // fragment color
     vec4 accumulation = texelFetch(accumTexture, C, SampleID);
     // suppress overflow
     if ( isinf( max3( abs( accumulation.rgb ) ) ) )

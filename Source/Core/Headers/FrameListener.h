@@ -33,7 +33,7 @@
 #ifndef DVD_FRAME_LISTENER_H_
 #define DVD_FRAME_LISTENER_H_
 
-/// As you might of guessed it, it's the same system used in Ogre3D
+/// As you might have guessed it, it's the same system used in Ogre3D
 /// (http://www.ogre3d.org/docs/api/html/OgreFrameListener_8h_source.html)
 /// I decided to use something that people already know and are comfortable with
 ///-Ionut
@@ -63,13 +63,11 @@ struct FrameEvent {
 };
 
 class FrameListenerManager;
-/// FrameListener class.
-/// Has 3 events, associated with the start of rendering a frame,
-/// the end of rendering and the end of buffer swapping after frames
-/// All events have timers associated with them for update timing
+/// Receives an event at each stage of a frame (see FrameEventType), from the start
+/// of the frame to its end
+/// All events carry the app and game frame timings
 class FrameListener : public GUIDWrapper {
    public:
-    /// Either give it a name
     explicit FrameListener(const Str<64>& name, FrameListenerManager& parent, U32 callOrder);
     virtual ~FrameListener() override;
 
@@ -80,22 +78,22 @@ class FrameListener : public GUIDWrapper {
    protected:
     friend class FrameListenerManager;
     void setCallOrder(const U32 order) noexcept { _callOrder = order; }
-    /// Adapter patern instead of pure interface for the same reason as the Ogre
+    /// Adapter pattern instead of pure interface for the same reason as the Ogre
     /// boys pointed out:
     /// Implement what you need without filling classes with dummy functions
-    /// frameStarted is calld at the beggining of a new frame before processing
+    /// frameStarted is called at the beginning of a new frame before processing
     /// the logic aspect of a scene
     [[nodiscard]] virtual bool frameStarted([[maybe_unused]] const FrameEvent& evt) { return true; }
-    /// framePreRenderStarted is called when we need to start processing the visual aspect of a scene
+    /// framePreRender is called when we need to start processing the visual aspect of a scene
     [[nodiscard]] virtual bool framePreRender([[maybe_unused]] const FrameEvent& evt) { return true; }
     /// frameSceneRenderStarted is called right before rendering the scene for the current player starts
     [[nodiscard]] virtual bool frameSceneRenderStarted([[maybe_unused]] const FrameEvent& evt) { return true; }
     /// frameSceneRenderEnded is called immediately after scene rendering for the current player has ended but before any blitting operations
     [[nodiscard]] virtual bool frameSceneRenderEnded([[maybe_unused]] const FrameEvent& evt) { return true; }
-    /// frameRendering Queued is called after all the frame setup/rendering but
+    /// frameRenderingQueued is called after all the frame setup/rendering but
     /// before the call to SwapBuffers
     [[nodiscard]] virtual bool frameRenderingQueued([[maybe_unused]] const FrameEvent& evt) { return true; }
-    /// framePostRenderStarted is called after the main rendering calls are
+    /// framePostRender is called after the main rendering calls are
     /// finished (e.g. use this for debug calls)
     [[nodiscard]] virtual bool framePostRender([[maybe_unused]] const FrameEvent& evt) { return true; }
     /// frameEnded is called after the buffers have been swapped
@@ -106,7 +104,7 @@ class FrameListener : public GUIDWrapper {
 
    private:
     FrameListenerManager& _mgr;
-    /// If multiple frame listeners are handling the same event, this call ordervariable is used for sorting
+    /// If multiple frame listeners are handling the same event, this call order variable is used for sorting
     U32 _callOrder{0u};
 };
 

@@ -1,5 +1,5 @@
 # Copyright (c) 2026 DIVIDE-Studio
-set(SSE4A_OPT OFF) #We don't even bother with SSE4a
+set(SSE4A_OPT OFF)
 set(BMI2_OPT OFF) #Zen1/Zen2 are reaaaally slow with PDEP/PEXT. Keeping this off for AVX2
 set(AVX512F_OPT OFF)
 set(AVX512VL_OPT OFF)
@@ -21,7 +21,6 @@ set(EXTENSIONS "")
 # Function to detect if we're targeting Rosetta 2 (x86_64 on Apple Silicon)
 function(detect_rosetta2_target)
     if(MAC_OS_BUILD AND CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
-        # Check if we're running on Apple Silicon
         execute_process(
             COMMAND sysctl -n machdep.cpu.brand_string
             OUTPUT_VARIABLE CPU_BRAND
@@ -41,7 +40,6 @@ function(detect_rosetta2_target)
 endfunction()
 
 function (Toggle_Available_Vector_Extensions)
-    # First detect if we're targeting Rosetta 2
     detect_rosetta2_target()
 
     # If targeting Rosetta 2, override with safe extensions
@@ -57,7 +55,6 @@ function (Toggle_Available_Vector_Extensions)
         OptimizeForArchitecture()
     endif()
 
-    # Only process detected extensions if not overridden by Rosetta 2
     if(NOT ROSETTA2_TARGET)
         foreach(flag ${_enable_vector_unit_list})
             string(TOUPPER "${flag}" flag)
@@ -113,7 +110,6 @@ function (Toggle_Available_Vector_Extensions)
     set(AVAILABLE_F16C_OPT ${F16C_OPT})
     set(AVAILABLE_NEON_OPT ${NEON_OPT})
 
-    # Determine available extension set with cascading
     if(NOT ROSETTA2_TARGET)
         if ( AVX512F_OPT OR AVX512VL_OPT OR AVX512DQ_OPT )
             set(AVX2_OPT ON)
@@ -214,7 +210,6 @@ function (Toggle_Available_Vector_Extensions)
         _enable_requested_extension(AVX_OPT "AVX2")
         _enable_requested_extension(F16C_OPT "AVX2")
         _enable_requested_extension(BMI1_OPT "AVX2")
-        #_enable_requested_extension(BMI2_OPT "AVX2") #Pef issues on Zen1 and Zen2
         _enable_requested_extension(FMA_OPT "AVX2")
         _enable_requested_extension(SSE42_OPT "AVX2")
         _enable_requested_extension(SSE41_OPT "AVX2")

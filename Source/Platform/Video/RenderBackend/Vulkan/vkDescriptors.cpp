@@ -11,7 +11,6 @@ namespace Divide {
 
     DescriptorLayoutCache::~DescriptorLayoutCache()
     {
-        //delete every descriptor layout held
         for (const auto& pair : _layoutCache)
         {
             vkDestroyDescriptorSetLayout(_device, pair.second, nullptr);
@@ -155,7 +154,6 @@ namespace Divide {
 
         {
             PROFILE_SCOPE( "Allocate", Profiler::Category::Graphics);
-            //allocate descriptor
             if ( !alloc->Allocate( layoutIn, set ) )
             {
                 return false;
@@ -164,7 +162,6 @@ namespace Divide {
         {
             PROFILE_SCOPE( "Update", Profiler::Category::Graphics);
 
-            //write descriptor
             for ( VkWriteDescriptorSet& w : writes )
             {
                 w.dstSet = set;

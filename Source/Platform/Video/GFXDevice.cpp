@@ -551,8 +551,6 @@ namespace Divide
         return err;
     }
 
-    /// Create a display context using the selected API and create all of the needed
-    /// primitives needed for frame rendering
     ErrorCode GFXDevice::initRenderingAPI( const I32 argc, char** argv, const RenderAPI API )
     {
         ClearDebugMessages();
@@ -562,13 +560,11 @@ namespace Divide
         
         if ( hardwareState == ErrorCode::NO_ERR )
         {
-            // Initialize the rendering API
             hardwareState = _api->initRenderingAPI( argc, argv, config );
         }
 
         if ( hardwareState != ErrorCode::NO_ERR )
         {
-            // Validate initialization
             return hardwareState;
         }
 
@@ -736,7 +732,6 @@ namespace Divide
 
         _shaderComputeQueue = std::make_unique<ShaderComputeQueue>();
 
-        // Create general purpose render state blocks
         _defaultStateNoDepthTest._depthTestEnabled = false;
 
         _state2DRendering._cullMode = CullMode::NONE;
@@ -1199,7 +1194,7 @@ namespace Divide
             ShaderProgramDescriptor shaderDescriptor = {};
             shaderDescriptor._modules.push_back( compModule );
 
-            // Initialized our HierarchicalZ construction shader (takes a depth attachment and down-samples it for every mip level)
+            // Initialize our HierarchicalZ construction shader (takes a depth attachment and down-samples it for every mip level)
             ResourceDescriptor<ShaderProgram> descriptor1( "HiZConstruct", shaderDescriptor );
             descriptor1.waitForReady( false );
             _hIZConstructProgram = CreateResource( descriptor1, loadTasks );
@@ -1443,7 +1438,6 @@ namespace Divide
             }
         }
         {
-            // Create general purpose render state blocks
             RenderStateBlock primitiveStateBlock{};
 
             PipelineDescriptor pipelineDesc;
@@ -1496,7 +1490,6 @@ namespace Divide
 
         _sceneData = std::make_unique<SceneShaderData>( *this );
 
-        // Everything is ready from the rendering point of view
         return ErrorCode::NO_ERR;
     }
 
@@ -1538,7 +1531,6 @@ namespace Divide
         _debugSpheres.reset();
         _debugViews.clear();
 
-        // Delete the renderer implementation
         Console::printfn( LOCALE_STR( "CLOSING_RENDERER" ) );
         _renderer.reset( nullptr );
 
@@ -1561,7 +1553,6 @@ namespace Divide
         _imShaders.reset();
         _gfxBuffers.reset( true, true );
         _sceneData.reset();
-        // Close the shader manager
         _shaderComputeQueue.reset();
         DIVIDE_EXPECTED_CALL( ShaderProgram::OnShutdown() );
 
@@ -1570,7 +1561,6 @@ namespace Divide
         ShaderProgram::DestroyStaticData();
         DIVIDE_ASSERT( ShaderProgram::ShaderProgramCount() == 0 );
         _uniformUploadArena.reset();
-        // Close the rendering API
         _api->closeRenderingAPI();
         _api.reset();
         ShaderCache::LogStats();
@@ -1609,9 +1599,7 @@ namespace Divide
         _api->idle( fast );
 
         _shaderComputeQueue->idle();
-        // Pass the idle call to the post processing system
         _renderer->idle( deltaTimeUSGame );
-        // And to the shader manager
         ShaderProgram::Idle( context(), fast );
     }
 
@@ -1948,7 +1936,6 @@ namespace Divide
             isValidFB = IsCubeTexture( Get(cubeMapTarget->getAttachment( RTAttachmentType::DEPTH )->texture())->descriptor()._texType );
         }
 
-        // Make sure we have a proper render target to draw to
         if ( !isValidFB )
         {
             // Future formats must be added later (e.g. cube map arrays)
@@ -1981,7 +1968,6 @@ namespace Divide
                 ._cubeFace = i
             };
 
-            // Draw to the current cubemap face
             params._targetDescriptorPrePass._writeLayers[RT_DEPTH_ATTACHMENT_IDX] = layer;
             params._targetDescriptorPrePass._writeLayers[to_base( RTColourAttachmentSlot::SLOT_0 )] = layer;
             params._targetDescriptorMainPass._writeLayers[RT_DEPTH_ATTACHMENT_IDX] = layer;
@@ -1989,9 +1975,7 @@ namespace Divide
 
             // Set a 90 degree horizontal FoV perspective projection
             camera->setProjection( 1.f, Angle::to_VerticalFoV( Angle::DEGREES_F( 90.f ), 1.f ), zPlanes );
-            // Point our camera to the correct face
             camera->lookAt( pos, pos + (CameraDirections[i] * zPlanes.max), CameraUpVectors[i] );
-            // Pass our render function to the renderer
             passMgr->doCustomPass( camera, params, commandsInOut, memCmdInOut );
 
             if ( viewProjectionOut != nullptr )
@@ -2030,7 +2014,6 @@ namespace Divide
             // We don't have a colour attachment, so we require a cube map depth attachment
             isValidFB = hasDepth && IsArrayTexture( Get(depthAttachment->texture())->descriptor()._texType );
         }
-        // Make sure we have a proper render target to draw to
         if ( !isValidFB )
         {
             // Future formats must be added later (e.g. cube map arrays)
@@ -2053,12 +2036,9 @@ namespace Divide
             params._targetDescriptorMainPass._writeLayers[RT_DEPTH_ATTACHMENT_IDX]._layer._offset = layer;
             params._targetDescriptorMainPass._writeLayers[to_base( RTColourAttachmentSlot::SLOT_0 )]._layer._offset = layer;
 
-            // Point our camera to the correct face
             camera->lookAt( pos, pos + (i == 0 ? WORLD_Z_NEG_AXIS : WORLD_Z_AXIS) * zPlanes.y );
             // Set a 180 degree vertical FoV perspective projection
             camera->setProjection( to_F32( aspect ), Angle::to_VerticalFoV( Angle::DEGREES_F( 180.0f ), aspect ), zPlanes );
-            // And generated required matrices
-            // Pass our render function to the renderer
             params._stagePass._pass = static_cast<RenderStagePass::PassIndex>(i);
 
             passMgr->doCustomPass( camera, params, bufferInOut, memCmdInOut );
@@ -2276,7 +2256,6 @@ namespace Divide
             Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->updateLookAt();
         }
 
-        // Update render targets with the new resolution
         _rtPool->getRenderTarget( RenderTargetNames::BACK_BUFFER )->resize( w, h );
         _rtPool->getRenderTarget( RenderTargetNames::SCREEN )->resize( w, h );
         _rtPool->getRenderTarget( RenderTargetNames::NORMALS_RESOLVED )->resize( w, h );
@@ -2298,7 +2277,6 @@ namespace Divide
         _rtPool->getRenderTarget( RenderTargetNames::BLOOM_RESULT )->resize( w / 2, h / 2);
         _rtPool->getRenderTarget( RenderTargetNames::GOD_RAYS_RESULT )->resize( w / 2, h / 2);
 
-        // Update post-processing render targets and buffers
         _renderer->updateResolution( w, h );
         _renderingResolution.set( w, h );
 
@@ -2345,7 +2323,7 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         // Put the viewport update here as it is the most common source of gpu data invalidation and not always
-        // needed for rendering (e.g. changed by RenderTarget::End())
+        // needed for rendering
 
         const float4 tempViewport{ activeViewport() };
         if ( _gpuBlock._camData.dvd_ViewPort != tempViewport )
@@ -2830,7 +2808,6 @@ namespace Divide
                     PROFILE_SCOPE( "SET_CAMERA", Profiler::Category::Graphics );
 
                     const GFX::SetCameraCommand* crtCmd = cmd->As<GFX::SetCameraCommand>();
-                    // Tell the Rendering API to draw from our desired PoV
                     renderFromCamera( crtCmd->_cameraSnapshot );
                 } break;
                 case GFX::CommandType::PUSH_CAMERA:
@@ -3210,7 +3187,6 @@ namespace Divide
     {
         constexpr I32 padding = 5;
 
-        // Early out if we didn't request the preview
         if constexpr( Config::ENABLE_GPU_VALIDATION )
         {
             GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Render Debug Views";
@@ -3677,7 +3653,7 @@ namespace Divide
                 linePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
 
-            linePrimitive->forceWireframe( data._descriptor.wireframe ); //? Uhm, not gonna do much -Ionut
+            linePrimitive->forceWireframe( data._descriptor.wireframe );
             linePrimitive->fromLines( data._descriptor );
             linePrimitive->getCommandBuffer( data._descriptor.worldMatrix, bufferInOut, memCmdInOut );
         }
@@ -3923,7 +3899,7 @@ namespace Divide
         return *_shaderComputeQueue;
     }
 
-    /// Extract the pixel data from the main render target's first colour attachment and save it as a TGA image
+    /// Extract the pixel data from the main render target's first colour attachment and save it as a PNG image
     void GFXDevice::screenshot( const std::string_view fileName, GFX::CommandBuffer& bufferInOut ) const
     {
         const RenderTarget* screenRT = _rtPool->getRenderTarget( RenderTargetNames::BACK_BUFFER );
@@ -3935,13 +3911,11 @@ namespace Divide
             if ( !data._data.empty() )
             {
                 DIVIDE_ASSERT(data._bpp > 0u && data._numComponents > 0u);
-                // Make sure we have a valid target directory
                 if ( createDirectory( Paths::g_screenshotPath ) != FileError::NONE )
                 {
                     NOP();
                 }
 
-                // Save to file
                 DIVIDE_EXPECTED_CALL
                 (
                     ImageTools::SaveImage( ResourcePath( Util::StringFormat( "{}/{}_Date_{}.png", Paths::g_screenshotPath, name, CurrentDateTimeString().c_str() )),

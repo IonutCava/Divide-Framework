@@ -45,8 +45,8 @@ namespace GFX {
 
 class ByteBuffer;
 /// Vertex Buffer interface class to allow API-independent implementation of data
-/// This class does NOT represent an API-level VB, such as: GL_ARRAY_BUFFER / D3DVERTEXBUFFER
-/// It is only a "buffer" for "vertex info" abstract of implementation. (e.g.: OGL uses a vertex array object for this)
+/// This class does NOT represent an API-level VB, such as: GL_ARRAY_BUFFER or a VkBuffer
+/// It is only a "buffer" for "vertex info" abstract of implementation.
 class VertexBuffer final : public GUIDWrapper, public GraphicsResource
 {
    public:

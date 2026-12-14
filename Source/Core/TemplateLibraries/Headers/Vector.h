@@ -164,7 +164,7 @@ namespace Divide
         eastl::vector<T, A1> ret;
         ret.reserve( data.size() - indicesToDelete.size() );
 
-        // new we can assume there is at least 1 element to delete. copy blocks at a time.
+        // now we can assume there is at least 1 element to delete. copy blocks at a time.
         typename eastl::vector<T, A1>::const_iterator itBlockBegin = eastl::cbegin( data );
         for ( size_t it : indicesToDelete )
         {

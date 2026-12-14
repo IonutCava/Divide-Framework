@@ -73,7 +73,6 @@ struct SizeChangeParams;
 
 FWD_DECLARE_MANAGED_STRUCT( DVDFONSContext );
 
-/// Graphical User Interface
 class GUI final : public GUIInterface,
                   public KernelComponent,
                   public FrameListener,
@@ -86,7 +85,6 @@ class GUI final : public GUIInterface,
         explicit GUI( Kernel& parent );
         ~GUI() override;
 
-        /// Create the GUI
         [[nodiscard]] ErrorCode init( PlatformContext& context );
         void destroy();
 
@@ -104,25 +102,18 @@ class GUI final : public GUIInterface,
         void onUnloadScene( Scene* scene );
         /// Main update call. Used to tick gui elements (cursors, animations, etc)
         void update( U64 deltaTimeUS );
-        /// Find a return a gui element by name
         template <typename T> requires std::is_base_of_v<GUIElement, T>
         [[nodiscard]] T* getSceneGUIElementImpl( const I64 sceneID, const U64 elementName ) { return static_cast<T*>(getSceneGUIElementImpl( sceneID, elementName, T::Type )); }
-        /// Find a return a gui element by ID
         template <typename T> requires std::is_base_of_v<GUIElement, T>
         [[nodiscard]] T* getSceneGUIElementImpl( const I64 sceneID, const I64 elementID ) { return static_cast<T*>(getSceneGUIElementImpl( sceneID, elementID, T::Type )); }
-        /// Get a reference to our console window
         [[nodiscard]] GUIConsole& getConsole() noexcept { return *_console; }
-        /// Get a const reference to our console window
         [[nodiscard]] const GUIConsole& getConsole() const noexcept { return *_console; }
         /// Get a pointer to the root sheet that CEGUI renders into
         [[nodiscard]] CEGUI::Window* rootSheet() const noexcept { return _rootSheet; }
-        /// Return a pointer to the default, general purpose message box
         [[nodiscard]] GUIMessageBox* getDefaultMessageBox() const noexcept { return _defaultMsgBox.get(); }
-        /// Mouse cursor forced to a certain position
         void setCursorPosition( I32 x, I32 y );
         /// Provides direct access to the CEGUI context. Used by plugins  (e.g. GUIConsole, GUIInput, etc)
         [[nodiscard]] CEGUI::GUIContext* getCEGUIContext() noexcept;
-        /// Toggle debug cursor rendering on or off.
         void showDebugCursor( bool state );
         /// Debug cursor state. The debug cursor is a the cursor as it's know internally to CEGUI (based on its internal position and state)
         PROPERTY_R( bool, showDebugCursor, false );
@@ -151,9 +142,7 @@ class GUI final : public GUIInterface,
     private:
         //// Try to find the requested FontStash font in the font cache. Load on cache miss.
         [[nodiscard]] I32 getFont( const Str<64>& fontName );
-        /// Internal lookup of a GUIElement by name
         [[nodiscard]] GUIElement* getSceneGUIElementImpl( I64 sceneID, U64 elementName, GUIType type ) const;
-        /// Internal lookup of a GUIElement by ID
         [[nodiscard]] GUIElement* getSceneGUIElementImpl( I64 sceneID, I64 elementID, GUIType type ) const;
         /// Used to recreate and re-register the default message box if needed (usually on scene change)
         void recreateDefaultMessageBox();
@@ -162,27 +151,24 @@ class GUI final : public GUIInterface,
         friend class SceneGUIElements;
         /// The root window into which CEGUI anchors all of its elements
         CEGUI::Window* _rootSheet{nullptr};
-        /// The CEGUI context as returned by the library upon creation
         CEGUI::GUIContext* _ceguiContext{nullptr};
 
     private:
-        /// Set to true when the GUI has finished loading
         bool _init{false};
         /// Used to implement key repeat
         CEGUIInput _ceguiInput;  
-        /// Used to render CEGUI to a texture; We want to port this to the Divide::GFX interface.
+        /// Renders CEGUI through the Divide GFX interface.
         CEGUI::CEGUIRenderer* _ceguiRenderer{ nullptr };
         /// Used to render CEGUI elements into. We blit this on top of our scene target.
         CEGUI::DVDTextureTarget* _renderTextureTarget{nullptr};
         /// Our custom in-game console (for logs and commands. A la Quake's ~-console)
         std::unique_ptr<GUIConsole> _console;
-        /// Pointer to a default message box used for general purpose messages
         std::unique_ptr<GUIMessageBox> _defaultMsgBox;
         /// Each scene has its own gui elements! (0 = global). We keep a pointer to the scene but we really shouldn't. Scene should feed itself into GUI.
         Scene* _activeScene{nullptr};
         /// All the GUI elements created per scene
         GUIMapPerScene _guiStack{};
-        /// A lock to protect access to _guiStack
+        /// Guards _guiStack
         mutable SharedMutex _guiStackLock{};
         /// We use Font Stash (https://github.com/memononen/fontstash) for rendering basic text on the screen. This is our own Divide::GFX based context object used for rendering.
         DVDFONSContext_uptr _fonsContext;
@@ -190,9 +176,7 @@ class GUI final : public GUIInterface,
         hashMap<U64, I32> _fonts;
         /// A cache of the last requested font by name to avoid a lookup in the fonts map
         hashAlg::pair<Str<64>, I32> _fontCache = { "", -1 };
-        /// The text rendering pipeline we used to draw Font Stash text
         Pipeline* _textRenderPipeline{nullptr};
-        /// The text rendering shaderProgram we used to draw Font Stash text
         Handle<ShaderProgram> _textRenderShader = INVALID_HANDLE<ShaderProgram>;
         Handle<ShaderProgram> _ceguiRenderShader = INVALID_HANDLE<ShaderProgram>;
     };

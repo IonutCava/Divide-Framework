@@ -44,9 +44,7 @@ GUIConsoleCommandParser::GUIConsoleCommandParser(PlatformContext& context)
 }
 
 bool GUIConsoleCommandParser::processCommand(const string& commandString) {
-    // Be sure we have a string longer than 0
     if (commandString.length() >= 1) {
-        // Check if the first letter is a 'command' operator
         if (commandString.at(0) == '/') {
             const string::size_type commandEnd = commandString.find(' ', 1);
             string command = commandString.substr(1, commandEnd - 1);
@@ -55,15 +53,12 @@ bool GUIConsoleCommandParser::processCommand(const string& commandString) {
             if (commandString != commandArgs) {
                 commandArgs.clear();
             }
-            // convert command to lower case
             for (auto& it : command) {
                 it = static_cast<char>(tolower(it));
             }
             if (_commands.find(_ID(command.c_str())) != std::end(_commands)) {
-                // we have a valid command
                 _commands[_ID(command.c_str())](commandArgs);
             } else {
-                // invalid command
                 _commands[_ID("invalidcommand")](command);
             }
         } else {
@@ -126,13 +121,11 @@ void GUIConsoleCommandParser::handlePlaySoundCommand(const string& args) {
 
         const FileNameAndPath data = splitPathToNameAndLocation(filename);
 
-        // The file is valid, so create a descriptor for it
         ResourceDescriptor<AudioDescriptor> sound("consoleFilePlayback");
         sound.assetName(data._fileName);
         sound.assetLocation(data._path);
         _sound = CreateResource(sound);
         if (filename.string().find("music") != string::npos) {
-            // play music
             _context.sfx().playMusic(_sound);
         } else {
             // play sound but stop music first if it's playing

@@ -617,10 +617,8 @@ namespace Divide
         const U16 mipStart = targetMip == ALL_MIPS ? 0u : targetMip;
         const U16 mipEnd   = targetMip == ALL_MIPS ? numMips : (mipStart + numMips);
 
-        // Ensure _mipData is per-layer vector of per-mip entries
         _mipData.resize(numLayers);
 
-        // Compute per-mip sizes including alignment
         for ( size_t layer = 0u; layer < numLayers; ++layer )
         {
             auto& mips = _mipData[layer];
@@ -633,13 +631,11 @@ namespace Divide
                 const U16 mipW = std::max<U16>(1u, _width >> m);
                 const U16 mipH = std::max<U16>(1u, _height >> m);
 
-                // bytes per row for this mip (honoring alignment)
                 const size_t mipRowBytes = to_size(mipW) * to_size(bpp_dest) * pixelUnpackAlignment._alignment;
 
                 // full per-layer mip size = rowBytes * height * depthSlices (depth for 3D, 1 for 2D arrays)
                 const size_t mipLayerSize = mipRowBytes * to_size(mipH) * to_size(_depth);
 
-                // record per-mip metadata
                 mip._dimensions = { mipW, mipH, _depth };
                 mip._size = mipLayerSize;
             }
@@ -679,7 +675,6 @@ namespace Divide
             memcpy( stagingBuffer->_allocInfo.pMappedData, data, totalSizeTarget );
             FlushStagingBuffer( *stagingBuffer, totalSizeTarget );
 
-            // Upload selected mips/layers from staging buffer
             VK_API::GetStateTracker().IMCmdContext( QueueType::GRAPHICS )->flushCommandBuffer( [&]( VkCommandBuffer cmdBuffer, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const bool isDedicatedQueue )
             {
                 PROFILE_VK_EVENT_AUTO_AND_CONTEXT(cmdBuffer);
@@ -973,7 +968,6 @@ namespace Divide
                     copyRegion.imageExtent.height = mip->_dimensions.height;
                     copyRegion.imageExtent.depth = mip->_dimensions.depth;
 
-                    //copy the buffer into the image
                     VK_PROFILE(vkCmdCopyBufferToImage, cmdBuffer, stagingBuffer->_buffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion);
                     dataOffset += mip->_size;
                 }

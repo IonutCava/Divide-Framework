@@ -116,7 +116,6 @@ namespace Divide
 
     PostFX::~PostFX()
     {
-        // Destroy our post processing system
         Console::printfn( LOCALE_STR( "STOP_POST_FX" ) );
         DestroyResource(_screenBorder);
         DestroyResource(_noise);
@@ -343,7 +342,6 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        // Update states
         if ( getFilterState( FilterType::FILTER_NOISE ) )
         {
             _noiseTimer += Time::MicrosecondsToMilliseconds<D64>( deltaTimeUSGame );
@@ -417,8 +415,6 @@ namespace Divide
         _fadeOutComplete = MOV( onComplete );
     }
 
-    // clear any fading effect currently active over the specified time interval
-    // set durationMS to instantly clear the fade effect
     void PostFX::setFadeIn( const D64 durationMS, DELEGATE<void> onComplete )
     {
         _targetFadeTimeMS = durationMS;

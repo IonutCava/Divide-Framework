@@ -150,10 +150,10 @@ namespace XML
         PushConstantType _basicType = PushConstantType::COUNT;
         EditorComponentFieldType _type = EditorComponentFieldType::COUNT;
         // Use this to configure smaller data sizes for integers only (signed or unsigned) like:
-        // U8: (PushConstantType::UINT, _byteCount=BYTE)
-        // I16: (PushConstantType::INT, _byteCount=WORD)
+        // U8: (PushConstantType::UINT, _basicTypeSize = BYTE)
+        // I16: (PushConstantType::INT, _basicTypeSize = WORD)
         // etc
-        // byteCount of 3 is currently NOT supported
+        // _basicTypeSize of 3 is currently NOT supported
         PushConstantSize _basicTypeSize = PushConstantSize::DWORD;
 
         bool _readOnly = false;

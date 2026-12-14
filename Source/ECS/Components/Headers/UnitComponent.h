@@ -42,7 +42,6 @@ BEGIN_COMPONENT(Unit, ComponentType::UNIT)
 public:
     UnitComponent(SceneGraphNode* parentSGN, PlatformContext& context);
 
-    // This call will take ownership of the specified pointer!
     bool setUnit(const Unit_ptr& unit);
 
     template <typename T = Unit> requires std::is_base_of_v<Unit, T>

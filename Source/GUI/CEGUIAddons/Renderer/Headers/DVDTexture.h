@@ -78,20 +78,8 @@ public:
         set the size of the internal texture.
 
     \param sz
-        size for the internal texture, in pixels.
-
-    \note
-        Depending upon the hardware capabilities, the actual final size of the
-        texture may be larger than what is specified when calling this function.
-        The texture will never be smaller than what you request here.  To
-        discover the actual size, call getSize.
-
-    \exception RendererException
-        thrown if the hardware is unable to support a texture large enough to
-        fulfill the requested size.
-
-    \return
-        Nothing.
+        size for the internal texture, in pixels. Asserts if either side
+        exceeds the device's maximum texture size.
     */
     void setTextureSize(const Sizef& sz);
 
@@ -104,17 +92,12 @@ private:
     friend void CEGUIRenderer::destroyTexture(Texture&);
     friend void CEGUIRenderer::destroyTexture(const String&);
 
-    //! Basic constructor.
     DVDTexture( CEGUIRenderer& owner, const String& name);
-    //! Constructor that creates a Texture from an image file.
     DVDTexture( CEGUIRenderer& owner, const String& name, const String& filename, const String& resourceGroup);
-    //! Constructor that creates a Texture with a given size.
     DVDTexture( CEGUIRenderer& owner, const String& name, const Sizef& size);
-    //! Constructor that wraps an existing GL texture.
     DVDTexture( CEGUIRenderer& owner, const String& name, const Divide::Handle<Divide::Texture> tex, const Sizef& size);
     ~DVDTexture();
 
-    //! generate the DVD texture and set some initial options.
     void generateDVDTexture();
     //! updates cached scale value used to map pixels to texture co-ords.
     void updateCachedScaleValues();
@@ -124,7 +107,6 @@ private:
     [[nodiscard]] size_t getBufferSize();
 
 private:
-    //! Size of the texture.
     Sizef _size{1.f,1.f};
     //! original size of pixel data loaded into texture
     Sizef _dataSize{0, 0};
@@ -132,15 +114,10 @@ private:
     Vector2f _texelScaling{0.f, 0.f};
     //! CEGUIRenderer that created and owns this DVDTexture
     CEGUIRenderer& _owner;
-    //! The name given for this texture.
     const String _name;
-    //! Texture format
     PixelFormat _format;
-    //! Whether Texture format is a compressed format
     bool _isCompressed{false};
-    //! The Divide texture used for storing this DVDTexture's data
     Divide::Handle<Divide::Texture> _texture{Divide::INVALID_HANDLE<Divide::Texture>};
-    //! A Divide sampler hash used for sampling from this texture in shaders
     Divide::SamplerDescriptor _sampler{};
 };
 

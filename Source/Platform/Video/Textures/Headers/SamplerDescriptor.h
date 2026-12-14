@@ -62,7 +62,6 @@ struct SamplerDescriptor
     /// Used with custom border colours
     UColour4 _customBorderColour { DefaultColours::BLACK_U8 };
     SamplerLOD _lod{};
-    /// Texture filtering mode
     TextureFilter _minFilter { TextureFilter::LINEAR };
     TextureFilter _magFilter { TextureFilter::LINEAR };
     TextureMipSampling _mipSampling { TextureMipSampling::LINEAR };

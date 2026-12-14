@@ -92,35 +92,28 @@ class NavigationMesh;
 class DivideDtCrowd final : public NonCopyable {
    public:
     /**
-      * Initialize a detour crowd that will manage agents on the specified
-      * recast navmesh. It does not matter how this navmesh is constructed
-      * (either with OgreRecast directly or with DetourTileCache).
-      * Parameters such as agent dimensions will be taken from the specified
-      * recast component.
+      * Initialize a detour crowd that will manage agents on the specified navmesh.
+      * Agent dimensions are taken from the navmesh configuration.
       **/
     DivideDtCrowd(NavigationMesh* navMesh);
     ~DivideDtCrowd();
     /// Add an agent to the crowd: Returns ID of created agent
     /// (-1 if maximum agents is already created)
     [[nodiscard]] I32 addAgent(const float3& position, F32 maxSpeed, F32 acceleration);
-    /// Retrieve agent with specified ID from the crowd.
     [[nodiscard]] const dtCrowdAgent* getAgent(const I32 id) const { return _crowd->getAgent(id); }
-    /// Remove agent with specified ID from the crowd.
     void removeAgent(I32 idx);
     /**
       * Set global destination or target for all agents in the crowd.
-      * Setting adjust to true will try to adjust the current calculated path
-      * of the agents slightly to end at the new destination, avoiding the need
-      * to calculate a completely new path. This only works if the destination is
-      * close to the previously set one, for example when chasing a moving entity.
+      * Setting adjust to true steers the agents straight at the new destination with a velocity
+      * request instead of planning a new path. Use it only when the destination is close to the
+      * previously set one, for example when chasing a moving entity.
       **/
     void setMoveTarget(const float3& position, bool adjust);
     /**
       * Set target or destination for an individual agent.
-      * Setting adjust to true will try to adjust the current calculated path
-      * of the agent slightly to end at the new destination, avoiding the need
-      * to calculate a completely new path. This only works if the destination is
-      * close to the previously set one, for example when chasing a moving entity.
+      * Setting adjust to true steers the agent straight at the new destination with a velocity
+      * request instead of planning a new path. Use it only when the destination is close to the
+      * previously set one, for example when chasing a moving entity.
       **/
     void setMoveTarget(I32 agentID, const float3& position, bool adjust);
     /**
@@ -140,8 +133,7 @@ class DivideDtCrowd final : public NonCopyable {
       *     speed       is the (max) speed the agent can travel at
       * Returns the calculated velocity.
       *
-      * This function can be used together with requestMoveVelocity to achieve the functionality
-      * of adjustMoveTarget function.
+      * setMoveTarget pairs it with requestMoveVelocity when adjust is set.
       **/
     [[nodiscard]] static float3 calcVel(const float3& position, const float3& target, D64 speed);
     [[nodiscard]] static F32 getDistanceToGoal(const dtCrowdAgent* agent, F32 maxRange);
@@ -171,11 +163,8 @@ class DivideDtCrowd final : public NonCopyable {
     [[nodiscard]] F32 getAgentRadius() const  noexcept { return Attorney::NavigationMeshCrowd::getConfigParams(*_recast).getAgentRadius(); }
     /// The number of (active) agents in this crowd.
     [[nodiscard]] I32 getNbAgents() const noexcept { return _activeAgents; }
-    /// Get the navigation mesh associated with this crowd
     [[nodiscard]] const NavigationMesh& getNavMesh() const noexcept { return *_recast; }
-    /// Check if the navMesh is valid
     [[nodiscard]] bool isValidNavMesh() const;
-    /// The maximum number of agents that are allowed in this crowd.
     [[nodiscard]] I32 getMaxNbAgents() const { return _crowd->getAgentCount(); }
     /// Get all (active) agents in this crowd.
                   void getActiveAgents( vector<dtCrowdAgent*>& agentsOut ) const;
@@ -194,20 +183,19 @@ class DivideDtCrowd final : public NonCopyable {
     dtPolyRef _targetRef = 0u;
     /// The latest set target or destination position.
     F32 _targetPos[3]{0.f, 0.f, 0.f};
-    /// Max pathlength for calculated paths.
+    /// Positions kept in each agent's movement trail.
     static constexpr I32 AGENT_MAX_TRAIL = 64;
     /// Max number of agents allowed in this crowd.
     static constexpr I32 MAX_AGENTS = 128;
-    /// Stores the calculated paths for each agent in the crowd.
+    /// Ring buffer of each agent's recent positions.
     struct AgentTrail {
         F32 trail[AGENT_MAX_TRAIL * 3];
         I32 htrail;
     };
     AgentTrail _trails[MAX_AGENTS];
-    /// Debug info object used in the original recast/detour demo, not used in
-    /// this application.
+    /// Debug data filled by every crowd update.
     dtCrowdAgentDebugInfo _agentDebug;
-    /// Parameters for obstacle avoidance of DetourCrowd steering.
+    /// Obstacle avoidance samples recorded through _agentDebug.
     dtObstacleAvoidanceDebugData* _vod = nullptr;
     /// Agent configuration parameters
     bool _anticipateTurns = true;
@@ -227,8 +215,7 @@ class DivideDtCrowd final : public NonCopyable {
       *     target      is the target destination to reach
       *     speed       is the (max) speed the agent can travel at
       *
-      * This function can be used together with requestMoveVelocity to achieve the functionality
-      * of the old adjustMoveTarget function.
+      * setMoveTarget pairs it with requestMoveVelocity when adjust is set.
       **/
     static void calcVel(F32* velocity, const F32* position, const F32* target, F32 speed);
 

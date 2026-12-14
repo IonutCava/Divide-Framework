@@ -1,5 +1,4 @@
-﻿// ProjectManager.cpp : Defines the entry point for the application.
-
+﻿
 #include "ProjectManager.h"
 #include "SceneLaunch.h"
 
@@ -576,8 +575,8 @@ int main( int, char** )
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     // Enable Keyboard Controls
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 
     // Setup Dear ImGui style
     ImGui::StyleColorsDark();
@@ -658,7 +657,6 @@ int main( int, char** )
 
     constexpr uint8_t iconImageSize = 32u;
     constexpr uint8_t logoImageSize = 116u;
-    //constexpr uint8_t projectImageSize = 128u;
 
     ImageDB imageDB;
     Image* divideLogo = loadImage( g_iconsPath / ICONS[1], renderer, imageDB ).lock().get();
@@ -882,8 +880,6 @@ int main( int, char** )
             static bool use_work_area = true;
             static ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
 
-            // We demonstrate using the full viewport area or the work area (without menu-bars, task-bars etc.)
-            // Based on your use case you may want one or the other.
             const ImGuiViewport* viewport = ImGui::GetMainViewport();
             ImGui::SetNextWindowPos( use_work_area ? viewport->WorkPos : viewport->Pos );
             ImGui::SetNextWindowSize( use_work_area ? viewport->WorkSize : viewport->Size );

@@ -130,22 +130,17 @@ namespace XML
 
         /// Copies all of the internal data from the specified camera to the current one
         void fromCamera( const Camera& camera );
-        /// Sets the internal snapshot data (eye, orientation, etc) to match the specified value
         void fromSnapshot( const CameraSnapshot& snapshot );
         /// Return true if the cached camera state wasn't up-to-date
         bool updateLookAt();
         /// Specify a reflection plane that alters the final view matrix to be a mirror of the internal lookAt matrix
         void setReflection( const Plane<F32>& reflectionPlane ) noexcept;
-        /// Clears the reflection plane specified (if any)
         void clearReflection() noexcept;
         [[nodiscard]] const Plane<F32>& reflectionPlane() const noexcept { return _reflectionPlane; }
         /// Sets the camera's view matrix to specify the specified value by extracting the eye position, orientation and other data from it 
         const mat4<F32>& lookAt( const mat4<F32>& viewMatrix );
-        /// Sets the camera's position, target and up directions
         const mat4<F32>& lookAt( const float3& eye, const float3& target, const float3& up );
-        /// Sets the camera to point at the specified target point
         const mat4<F32>& lookAt( const float3& target );
-        /// Sets the camera to point at the specified target point from the specified eye position
         const mat4<F32>& lookAt( const float3& eye, const float3& target );
         /// Sets the camera's Yaw angle.
         /// This creates a new orientation quaternion for the camera and extracts the Euler angles
@@ -154,19 +149,14 @@ namespace XML
         void setPitch( const Angle::DEGREES_F angle ) noexcept;
         /// Sets the camera's Roll angle. Yaw and Pitch are previous extracted values
         void setRoll( const Angle::DEGREES_F angle ) noexcept;
-        /// Sets the camera's eye position
         void setEye(const F32 right, const F32 up, const F32 forward) noexcept;
-        /// Sets the camera's eye position
         void setEye( const float3& position ) noexcept;
-        /// Sets the camera's orientation
         void setRotation( const quatf& q ) noexcept;
         /// Sets the camera's orientation directly, without converting through Euler angles
         void setOrientation( const quatf& q ) noexcept;
-        /// Sets the camera's orientation
         void setRotation( const Angle::DEGREES_F yaw, const Angle::DEGREES_F pitch, const Angle::DEGREES_F roll = 0.0f ) noexcept;
         /// Rotates the camera (changes its orientation) by the specified quaternion (_orientation *= q)
         void rotate( const quatf& q );
-        /// Sets the camera's orientation to match the specified yaw, pitch and roll values;
         /// Creates a quaternion based on the specified Euler angles and calls "rotate" to change the orientation
         void rotate( Angle::DEGREES_F yaw, Angle::DEGREES_F pitch, Angle::DEGREES_F roll ) noexcept;
         /// Creates a quaternion based on the specified axis-angle and calls "rotate" to change the orientation
@@ -175,23 +165,16 @@ namespace XML
         /// Because the camera is facing the -Z axis, a positive angle will create a positive Yaw
         /// behind the camera and a negative one in front of the camera (so we invert the angle - left will turn left when facing -Z)
         void rotateYaw( Angle::DEGREES_F angle );
-        /// Change camera's roll.
         void rotateRoll( Angle::DEGREES_F angle );
-        /// Change camera's pitch
         void rotatePitch( Angle::DEGREES_F angle );
 
-        /// Moves the camera by the specified offsets in each direction
         void move( F32 strafe, F32 height, F32 forward ) noexcept;
-        /// Moves the camera forward or backwards
         void moveForward( const F32 factor ) noexcept;
-        /// Moves the camera left or right
         void moveStrafe( const F32 factor ) noexcept;
-        /// Moves the camera up or down
         void moveUp( const F32 factor ) noexcept;
         /// The specified axis will not be affected by orientation when computing rotation
         void setGlobalAxis(const bool yaw, const bool pitch, const bool roll) noexcept;
         bool zoom( F32 zoomFactor ) noexcept;
-        /// Set the camera's rotation to match the specified euler angles
         void setRotation( const vec3<Angle::DEGREES_F>& euler ) noexcept;
         void setAspectRatio( F32 ratio ) noexcept;
         void setVerticalFoV( Angle::DEGREES_F verticalFoV ) noexcept;
@@ -221,7 +204,6 @@ namespace XML
         [[nodiscard]] bool removeUpdateListener( U32 id );
         [[nodiscard]] U32  addUpdateListener( const CameraListener& f );
 
-        /// Returns the internal camera snapshot data (eye, orientation, etc)
         [[nodiscard]] const CameraSnapshot&     snapshot()             const noexcept;
         /// Returns the horizontal field of view, calculated from the vertical FoV and aspect ratio
         [[nodiscard]] Angle::DEGREES_F          getHorizontalFoV()     const noexcept;
@@ -270,7 +252,6 @@ namespace XML
         [[nodiscard]] static mat4<F32> FrustumMatrix( F32 left, F32 right, F32 bottom, F32 top, F32 nearVal, F32 farVal ) noexcept;
 
     protected:
-        /// Extract the frustum associated with our current PoV
         bool updateFrustum();
         bool updateViewMatrix() noexcept;
         bool updateProjection() noexcept;

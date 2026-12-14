@@ -306,7 +306,6 @@ namespace Divide::AI::Navigation
         constexpr F32 maxF32Setting = 1.0e6f;
         constexpr I32 maxI32Setting = 1'000'000;
 
-        // Load all key-value pairs for the "Rasterization" section
         candidate.setCellSize( readF32( "Rasterization", "fCellSize", defaults.getCellSize(), 1.0e-3f, maxF32Setting ) );
         candidate.setCellHeight( readF32( "Rasterization", "fCellHeight", defaults.getCellHeight(), 1.0e-3f, maxF32Setting ) );
         const I32 tileSize = readI32( "Rasterization", "iTileSize", defaults.getTileSize(), 16, 128 );
@@ -318,19 +317,15 @@ namespace Divide::AI::Navigation
         {
             Console::warnfn( "NavMesh config: invalid value for [Rasterization] iTileSize; using default." );
         }
-        // Load all key-value pairs for the "Agent" section
         candidate.setAgentHeight( readF32( "Agent", "fAgentHeight", defaults.getAgentHeight(), 1.0e-3f, maxF32Setting ) );
         candidate.setAgentRadius( readF32( "Agent", "fAgentRadius", defaults.getAgentRadius(), 0.f, maxF32Setting ) );
         candidate.setAgentMaxClimb( readF32( "Agent", "fAgentMaxClimb", defaults.getAgentMaxClimb(), 0.f, maxF32Setting ) );
         candidate.setAgentMaxSlope( readF32( "Agent", "fAgentMaxSlope", defaults.getAgentMaxSlope(), 0.f, 90.f, true ) );
-        // Load all key-value pairs for the "Region" section
         candidate.setRegionMergeSize( readI32( "Region", "fMergeSize", defaults.getRegionMergeSize(), 0, NavigationMeshConfig::MAX_REGION_SIZE, true ) );
         candidate.setRegionMinSize( readI32( "Region", "fMinSize", defaults.getRegionMinSize(), 0, NavigationMeshConfig::MAX_REGION_SIZE, true ) );
-        // Load all key-value pairs for the "Polygonization" section
         candidate.setEdgeMaxLen( readI32( "Polygonization", "fEdgeMaxLength", defaults.getEdgeMaxLen(), 0, maxI32Setting, true ) );
         candidate.setEdgeMaxError( readF32( "Polygonization", "fEdgeMaxError", defaults.getEdgeMaxError(), 0.f, maxF32Setting ) );
         candidate.setVertsPerPoly( readI32( "Polygonization", "iVertsPerPoly", defaults.getVertsPerPoly(), 3, DT_VERTS_PER_POLYGON ) );
-        // Load all key-value pairs for the "DetailMesh" section
         candidate.setDetailSampleDist( readF32( "DetailMesh", "fDetailSampleDist", defaults.getDetailSampleDist(), 0.f, maxF32Setting ) );
         candidate.setDetailSampleMaxError( readF32( "DetailMesh", "fDetailSampleMaxError", defaults.getDetailSampleMaxError(), 0.f, maxF32Setting ) );
         candidate.setKeepInterResults( charToBool( ini.GetValue( "DetailMesh", "bKeepInterResults", "false" ) ) );
@@ -522,7 +517,6 @@ namespace Divide::AI::Navigation
 
         Console::printfn( LOCALE_STR( "NAV_MESH_GENERATION_START" ), _buildNodeName.c_str() );
 
-        // Check for no geometry
         if ( !data.getVertCount() || !data.getTriCount() )
         {
             return GenerationResult::FAILED;
@@ -887,9 +881,7 @@ namespace Divide::AI::Navigation
             return false;
         }
 
-        // Reset build times gathering.
         ctx->resetTimers();
-        // Start the build process.
         ctx->startTimer( RC_TIMER_TOTAL );
         ctx->log( RC_LOG_PROGRESS, "Building navigation:" );
         ctx->log( RC_LOG_PROGRESS, " - %d x %d cells", cfg.width, cfg.height );
@@ -997,7 +989,6 @@ namespace Divide::AI::Navigation
             return false;
         }
 
-        // Show performance stats.
         ctx->stopTimer( RC_TIMER_TOTAL );
         duLogBuildTimes( *ctx, ctx->getAccumulatedTime( RC_TIMER_TOTAL ) );
         ctx->log( RC_LOG_PROGRESS, ">> Polymesh: %d vertices  %d polygons",

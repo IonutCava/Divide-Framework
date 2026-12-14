@@ -21,7 +21,6 @@ void FrameRateHandler::tick(const U64 deltaTimeUS) noexcept {
         _minFPS = std::min(_framerate, _minFPS);
     }
 
-    // Min/max frame rate
     if (++_frameCount > FRAME_AVG_RESET_COUNT) {
         _averageFPS = 0.0f;
         _frameCount = 0;

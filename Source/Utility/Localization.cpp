@@ -71,10 +71,8 @@ ErrorCode LanguageData::changeLanguage(const std::string_view newLanguage)
 
         for (const auto& section: sections)
         {
-            // Load all key-value pairs for the current section
             const CSimpleIni::TKeyVal* keyValue = languageFile.GetSection(section.pItem);
     
-            // And add all pairs to the language table
             CSimpleIni::TKeyVal::const_iterator keyValuePairIt = keyValue->begin();
             for (; keyValuePairIt != keyValue->end(); ++keyValuePairIt)
             {
@@ -155,12 +153,10 @@ void Idle()
     }
 }
 
-// Although the language can be set at compile time, in-game options may support language changes
 ErrorCode ChangeLanguage(const char* newLanguage)
 {
     DIVIDE_ASSERT(detail::g_data != nullptr);
 
-    // Set the new language code (override old data)
     return detail::g_data->changeLanguage(newLanguage);
 }
 

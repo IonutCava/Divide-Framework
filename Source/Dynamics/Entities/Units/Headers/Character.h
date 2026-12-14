@@ -105,15 +105,12 @@ class Character : public Unit {
       * and collision testing).
       **/
     virtual void update(U64 deltaTimeUS);
-    /// Set the current position of this charater
     virtual void setPosition(const float3& newPosition);
-    /// Update character velocity
     virtual void setVelocity(const float3& newVelocity);
-    /// The current position of this character
     [[nodiscard]] virtual float3 getPosition() const;
     /// The direction in which the character is currently looking.
     [[nodiscard]] virtual float3 getLookingDirection();
-    /// Rotate the character to look at another character
+    /// Rotate the character to face targetPos
     virtual void lookAt(const float3& targetPos);
 
     [[nodiscard]] const float3& getRelativeLookingDirection() const noexcept { return _lookingDirection; }

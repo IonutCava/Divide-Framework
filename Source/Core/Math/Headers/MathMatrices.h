@@ -270,7 +270,7 @@ class mat3 {
 
     // m0 m1 m2
     // m3 m4 m5
-    // m7 m8 m9
+    // m6 m7 m8
    public:
     mat3() noexcept;
     template<typename U>
@@ -509,7 +509,7 @@ class mat4 {
     template<typename U>
     explicit mat4(const Plane<U>& reflectionPlane) noexcept;
 
-    // Assumes y, = 0, w = 1
+    // Assumes z = 0, w = 1
     template<ValidMathType U>
     [[nodiscard]] vec2<U> operator*(const vec2<U>  v) const noexcept;
     // Assumes w = 1

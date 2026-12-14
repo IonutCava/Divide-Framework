@@ -75,7 +75,6 @@ namespace Divide
     {
         GetECSEngine().SendEvent<E>( FWD( eventArgs )... );
     }
-    /// Sends a global event with dispatched happening immediately. Avoid using often. Bad for performance.
     template<class E, class... ARGS>
     void SceneGraphNode::SendAndDispatchEvent( ARGS&&... eventArgs ) const
     {

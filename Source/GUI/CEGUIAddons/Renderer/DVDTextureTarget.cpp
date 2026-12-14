@@ -144,7 +144,7 @@ void DVDTextureTarget::initialiseRenderTexture()
 
 void DVDTextureTarget::resizeRenderTexture()
 {
-    // Some drivers (hint: Intel) segfault when glTexImage2D is called with
+    // Some drivers (hint: Intel) segfault when a texture is created with
     // any of the dimensions being 0. The downside of this workaround is very
     // small. We waste a tiny bit of VRAM on cards with sane drivers and
     // prevent insane drivers from crashing CEGUI.

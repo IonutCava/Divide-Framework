@@ -42,7 +42,6 @@ TEST_CASE( "Command-line flag search shares argument matching", "[string_tests][
     CHECK_FALSE( Util::FindCommandLineArgument( 5, arguments, "" ) );
 }
 
-//TEST_FAILURE_INDENT(4);
 // We are using third party string libraries (STL, Boost, EASTL) that went through proper testing
 // This list of tests only verifies utility functions
 

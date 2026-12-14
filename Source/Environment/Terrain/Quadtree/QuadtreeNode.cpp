@@ -47,9 +47,7 @@ void QuadtreeNode::build(const U8 depth,
     }
     else
     {
-        // Create 4 children
 
-        // Compute children bounding boxes
         const float3& center = _boundingBox.getCenter();
         _children[to_base(ChildPosition::CHILD_NW)] = std::make_unique<QuadtreeNode>(_parent);
         _children[to_base(ChildPosition::CHILD_NW)]->setBoundingBox(BoundingBox(_boundingBox._min, center));
@@ -63,7 +61,6 @@ void QuadtreeNode::build(const U8 depth,
         _children[to_base(ChildPosition::CHILD_SE)] = std::make_unique<QuadtreeNode>(_parent);
         _children[to_base(ChildPosition::CHILD_SE)]->setBoundingBox(BoundingBox(center, _boundingBox._max));
 
-        // Compute children positions
         vec2<U16> tNewHMpos[4];
         tNewHMpos[to_base(ChildPosition::CHILD_NW)] = pos + vec2<U16>(0, 0);
         tNewHMpos[to_base(ChildPosition::CHILD_NE)] = pos + vec2<U16>(newsize.x, 0);

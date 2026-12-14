@@ -43,16 +43,13 @@ namespace Networking
     class Server
     {
     public:
-        // Create a server, ready to listen on specified port
         Server(U16 port);
         virtual ~Server();
 
         [[nodiscard]] bool start();
         void stop();
 
-        // Send a message to a specific client
         void messageClient(Connection_ptr client, const NetworkPacket& msg);
-        // Send message to all clients
         void messageAllClients(const NetworkPacket& msg, Connection_ptr ignoreClient = nullptr);
 
         // Force server to respond to incoming messages

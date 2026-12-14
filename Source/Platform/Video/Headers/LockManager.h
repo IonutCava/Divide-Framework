@@ -113,11 +113,11 @@ namespace Divide {
         virtual bool waitForLockedRangeLocked(const SyncObject_uptr& sync, const BufferRange<>& testRange, const BufferLockInstance& lock);
 
     protected:
-        mutable Mutex _bufferLockslock; // :D
+        mutable Mutex _bufferLockslock;
         fixed_vector<BufferLockInstance, 64, true> _bufferLocks;
         fixed_vector<BufferLockInstance, 64, true> _swapLocks;
 
-        static Mutex s_bufferLockLock; // :D
+        static Mutex s_bufferLockLock;
         static BufferLockPool s_bufferLockPool;
     };
 

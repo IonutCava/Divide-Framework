@@ -165,10 +165,9 @@ void main()
 
     // Add some distance based fog to the water to hide reflection/refraction artifacts where no geometry is rendered
     const float fogDensity = smoothstep(_fogStartEndDistances.x, _fogStartEndDistances.y, length(VAR._vertexWV));
-    //const float fogDensity = smoothstep(1.1f, 2.1f, fragDepth);
     outColour.rgb = mix(outColour.rgb, _waterDistanceFogColour, fogDensity);
 
-    // Guess work based on what "look right"
+    // Guess work based on what "looks right"
     const vec3 sunDirection = -GetSunFWDDirection();
     const float lerpValue = Saturate(2.95f * (-sunDirection.y + 0.15f));
     const vec3 lightDirection = mix(sunDirection, -sunDirection, lerpValue);

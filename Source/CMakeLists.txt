@@ -58,7 +58,7 @@ list(APPEND COMMON_NON_MSVC_THIRD_PARTY_COMPILE_OPTIONS -Wno-parentheses
 list(APPEND CLANG_DIVIDE_COMPILE_OPTIONS -Wno-macro-redefined         -Wno-clang-cl-pch
                                          -Wno-old-style-cast          -Wno-format-nonliteral
                                          -Wno-c++98-compat            -Wno-c++98-compat-pedantic
-                                         -Wno-global-constructors #Really now?
+                                         -Wno-global-constructors
                                          # Every switch carries a default label (-Wswitch-default), including switches that already cover every enumerator
                                          -Wno-covered-switch-default
                                          $<$<NOT:$<PLATFORM_ID:Darwin>>:-Wno-cast-function-type-strict>
@@ -105,10 +105,10 @@ if( MSVC_COMPILER OR CLANG_MSVC_FRONTEND )
 
    # Bit of a long one, but this is what happens when projects don't get built with /Wall.
    list(APPEND DIVIDE_COMPILE_OPTIONS /Wall
-                                      /wd4355 #'this' used in base member initializer list. Yup, I know ...
+                                      /wd4355 #'this' used in base member initializer list
                                       /wd4599 #pch mismatch ...
-                                      /wd4605 #some defines don't really need to be in the PCH and command line at the same time. Some due, sure, but this causes more problems than it solves
-                                      /wd4668 #sometimes we don't actually define preoprocessor macros and want them to be interpreted as 0
+                                      /wd4605 #some defines don't really need to be in the PCH and command line at the same time. Some do, sure, but this causes more problems than it solves
+                                      /wd4668 #sometimes we don't actually define preprocessor macros and want them to be interpreted as 0
                                       $<$<CONFIG:Release>:/wd4711> # automatic inline expansion warning
    )
 
@@ -120,10 +120,10 @@ if( MSVC_COMPILER OR CLANG_MSVC_FRONTEND )
 
    list(APPEND PCH_COMPILE_OPTIONS /bigobj
                                    /wd4005 #_WIN32_WINNT redefinition
-                                   /wd4100 #unreferecend format parameter
+                                   /wd4100 #unreferenced formal parameter
                                    /wd4201 #nonstandard extension used: nameless struct/union
                                    /wd4310 #cast truncates constant value
-                                   /wd4624 #destructor was implicitly defines as deleted
+                                   /wd4624 #destructor was implicitly defined as deleted
                                    /wd5031 #pragma push/pop mismatch triggering in some EASTL headers as they split push and pop in separate headers for some things
                                    /wd4996 
     )
@@ -214,8 +214,7 @@ target_link_libraries( ${APP_EXE_DIVIDE} PUBLIC ${COMMON_LIBS}
 
 
 if ( RUN_ASAN OR RUN_UBSAN )
-    # Force re-evaluation of imported targets to use sanitizer flags
-    # This is necessary because vcpkg-built libraries may have been built without sanitizers
+    # Added because vcpkg-built Jolt may lack sanitizer instrumentation; whether this property still helps is unverified
     if( TARGET Jolt::Jolt )
         set_property(TARGET Jolt::Jolt PROPERTY IMPORTED_LINK_INTERFACE_LANGUAGES CXX)
     endif()
@@ -250,7 +249,6 @@ if( BUILD_TESTING_INTERNAL )
     include(Catch)
 
 
-    # Disable automatic Catch2 test discovery when building with sanitizers on Windows with clang-cl
     if( CLANG_MSVC_FRONTEND AND (RUN_ASAN OR RUN_UBSAN) )
         message(WARNING "Skipping Catch2 test discovery on Windows with clang-cl and sanitizers enabled (RUN_ASAN/RUN_UBSAN). Tests must be run explicitly in CI or locally.")
         set(CATCH_DISCOVER_TESTS_ENABLED OFF)

@@ -639,21 +639,11 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
 
         const ImageView screenImage = Get(screenAtt->texture())->getView();
 
-        // ToDo: This can be changed to a simple sampler instead, thus avoiding this layout change
-        /*GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_textureLayoutChanges.emplace_back(TextureLayoutChange
-        {
-            ._targetView = screenImage,
-            ._sourceLayout = ImageUsage::SHADER_READ,
-            ._targetLayout = ImageUsage::SHADER_READ_WRITE
-        });*/
-
         GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _pipelineLumCalcHistogram;
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
         cmd->_usage = DescriptorSetUsage::PER_DRAW;
         {
-            //DescriptorSetBinding& binding = AddBinding( cmd->_set, 12u, ShaderStageVisibility::COMPUTE );
-            //Set(binding._data, screenImage, ImageUsage::SHADER_READ_WRITE);
             DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::COMPUTE );
             Set(binding._data, screenImage, screenAtt->_descriptor._sampler);
         }
@@ -679,14 +669,6 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
             ._type = BufferSyncUsage::GPU_WRITE_TO_GPU_WRITE,
             ._buffer = _histogramBuffer->getBufferImpl()
         });
-
-        // ToDo: This can be changed to a simple sampler instead, thus avoiding this layout change
-        /*memCmd->_textureLayoutChanges.emplace_back(TextureLayoutChange
-        {
-            ._targetView = screenImage,
-            ._sourceLayout = ImageUsage::SHADER_READ_WRITE,
-            ._targetLayout = ImageUsage::SHADER_READ
-        });*/
 
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
     }

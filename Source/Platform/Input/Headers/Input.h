@@ -72,16 +72,16 @@ namespace Input {
 
     struct MouseAxis
     {
-        F32 abs{0};
-        F32 rel{0};
+        F32 abs{0}; // Position relative to the window
+        F32 rel{0}; // Motion since the previous event
     };
 
     struct MouseWheel
     {
-        F32 xAmount{0.f};
-        F32 yAmount{0.f};
-        I32 xTicks{0};
-        I32 yTicks{0};
+        F32 xAmount{0.f}; // Horizontal scroll, positive to the right
+        F32 yAmount{0.f}; // Vertical scroll, positive away from the user
+        I32 xTicks{0};    // xAmount accumulated to whole scroll ticks
+        I32 yTicks{0};    // yAmount accumulated to whole scroll ticks
     };
 
     struct MouseState

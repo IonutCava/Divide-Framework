@@ -125,7 +125,6 @@ class SceneNode : public CachedResource
     virtual ~SceneNode() override;
 
     /// Perform any pre-draw operations POST-command build
-    /// If the node isn't ready for rendering and should be skipped this frame, the return value is false
     virtual void prepareRender(SceneGraphNode* sgn,
                                RenderingComponent& rComp,
                                RenderPackage& pkg,
@@ -194,7 +193,6 @@ class SceneNode : public CachedResource
     Handle<Material> _materialTemplate = INVALID_HANDLE<Material>;
     AttributeMap _geometryAttributes;
 
-    /// The various states needed for rendering
     SceneNodeRenderState _renderState;
 
     /// Bounds are local unless boundsInWorldSpace() is overridden.

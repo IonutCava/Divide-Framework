@@ -76,7 +76,6 @@ template<typename Descriptor, typename AudioPtr, typename LoadFn, typename Relea
     return audioInOut != nullptr;
 }
 
-/// Audio Programming Interface
 NOINITVTABLE_CLASS(AudioAPIWrapper) : public PlatformContextComponent, public FrameListener
 {
    public:

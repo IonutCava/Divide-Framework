@@ -438,7 +438,7 @@ public:  // GPU interface
     /// Applied at the start of the next frame, so a frame never sees the flag change halfway through.
     void queueMaterialDebugFlag(MaterialDebugFlag flag) noexcept;
 
-    /// Save a screenshot in TGA format
+    /// Save a screenshot in PNG format
     void screenshot(std::string_view fileName, GFX::CommandBuffer& bufferInOut ) const;
 
     ShaderComputeQueue& shaderComputeQueue() noexcept;
@@ -495,7 +495,6 @@ public:  // Accessors and Mutators
     static void ClearDebugMessages();
 
 public:
-    /// Create and return a new framebuffer.
     [[nodiscard]] RenderTarget_uptr newRenderTarget( const RenderTargetDescriptor& descriptor );
 
     /// Create and return a new immediate mode emulation primitive.
@@ -507,9 +506,6 @@ public:
 
     [[nodiscard]] VertexBuffer_uptr newVB(const VertexBuffer::Descriptor& descriptor);
 
-    /// Create and return a new shader buffer. 
-    /// The OpenGL implementation creates either an 'Uniform Buffer Object' if unbound is false
-    /// or a 'Shader Storage Block Object' otherwise
     [[nodiscard]] ShaderBuffer_uptr     newShaderBuffer(const ShaderBufferDescriptor& descriptor);
     [[nodiscard]] UniformUploadArena& uniformUploadArena() noexcept { return *_uniformUploadArena; }
     void reportUniformUploadFailure( std::string_view shaderName, std::string_view blockName, UniformUploadResult result ) noexcept;

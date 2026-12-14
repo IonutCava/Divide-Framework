@@ -108,7 +108,6 @@ void main()
     float a = uv.y;
 
 
-    // Output to screen
     vec2 res = integrateBRDF(a, mu);
 
     // Scale and Bias for F0 (as per Karis 2014)

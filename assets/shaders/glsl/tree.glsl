@@ -66,7 +66,6 @@ void main(void){
     setClipPlanes();
 #endif
 
-    //Compute the final vert position
     const vec4 clipPosition = dvd_ProjectionMatrix * VAR._vertexWV;
     gl_Position = clipPosition;
 #if defined(HAS_VELOCITY)

@@ -186,7 +186,6 @@ namespace Divide
 
         LockGuard<Mutex> w_lock( s_bufferLockLock );
 
-        // Attempt reuse
         for ( size_t i = 0u; i < s_bufferLockPool.size(); ++i )
         {
             BufferLockPoolEntry& syncObject = s_bufferLockPool[i];

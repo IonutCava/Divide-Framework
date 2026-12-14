@@ -71,14 +71,11 @@ FWD_DECLARE_MANAGED_CLASS(LanguageData);
 
 /// Reset everything and load the specified language file.
 ErrorCode Init(const char* newLanguage = DEFAULT_LANG);
-/// clear the language table
 void Clear() noexcept;
-/// perform maintenance tasks
 void Idle();
 /// Although the language can be set at compile time, in-game options may support
 /// language changes
 ErrorCode ChangeLanguage(const char* newLanguage);
-/// Set a function to be called on each language change
 void SetChangeLanguageCallback(const DELEGATE<void, std::string_view /*new language*/>& cbk);
 /// Query the current language code to detect changes
 const Str<64>& CurrentLanguage() noexcept;

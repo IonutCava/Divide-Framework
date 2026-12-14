@@ -40,7 +40,6 @@ namespace Divide {
 
 FWD_DECLARE_MANAGED_CLASS(glBufferImpl);
 
-/// Base class for shader uniform blocks
 class glShaderBuffer final : public ShaderBuffer {
     public:
         glShaderBuffer(GFXDevice& context, const ShaderBufferDescriptor& descriptor);

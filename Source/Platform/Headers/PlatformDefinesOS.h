@@ -51,7 +51,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #define DIVIDE_USE_FALLBACK_ASSUME_MACRO 1
 
-// Everyone agreed on this one. Yay!
+// Every supported compiler accepts __restrict
 #ifndef RESTRICT
 #define RESTRICT __restrict
 #endif //RESTRICT

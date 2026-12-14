@@ -21,7 +21,7 @@ float NeumannVisibility(in float NdotV, in float NdotL)
 
 //-------------------- DISTRIBUTION-------------------------------------------------
 // Beckmann Distribution
-//   roughness    = the roughness of the pixel
+//   roughnessSq  = the roughness of the pixel, squared
 //   NdotH        = the dot product of the normal and the half vector
 float BeckmannDistribution(in float roughnessSq, in float NdotH)
 {
@@ -60,7 +60,6 @@ float CustomLambertianDiffuse(in float roughness, in float NdotV, in float NdotL
 //   specular  = the rgb specular color value of the pixel
 //   VdotH     = the dot product of the camera view direction and the half vector 
 vec3 SchlickFresnel(in vec3 specular, in float VdotH) {
-    //return mix(specular, vec3(1.f), pow(1.f - VdotH, 5.f));
     return specular + (vec3(1.f) - specular) * pow(1.f - VdotH, 5.f);
 }
 
@@ -72,7 +71,7 @@ vec3 SchlickGaussianFresnel(in vec3 specular, in float VdotH) {
     return specular + (vec3(1.f) - specular) * sphericalGaussian;
 }
 
-// Schlick Gaussian Fresnel
+// Schlick Fresnel with a fixed index of refraction
 //   specular  = the rgb specular color value of the pixel
 //   LdotH     = the dot product of the light direction and the half vector 
 vec3 SchlickFresnelCustom(in vec3 specular, in float LdotH) {
@@ -86,33 +85,13 @@ vec3 SchlickFresnelCustom(in vec3 specular, in float LdotH) {
 
 //----------------------------------------------------------------------------------
 
-//Fresnel
-//  specular  = the rgb specular color value of the pixel
-//  VdotH     = the dot product of the camera view direction and the half vector 
-
-//Distribution
-//   roughnessSq  = the roughnessSq of the pixel squared
-//   NdotH        = the dot product of the normal and the half vector
-
-//Diffuse
-//   diffuseColor = the rgb color value of the pixel
-//   roughness    = the roughness of the pixel
-//   NdotV        = the normal dot with the camera view direction
-//   NdotL        = the normal dot with the light direction
-//   VdotH        = the camera view direction dot with the half vector
-
-//Visibility
-//   roughness    = the roughness of the pixel
-//   NdotL        = the dot product of the normal and direction to the light
-//   NdotV        = the dot product of the normal and the camera view direction
-
 //Return the PBR BRDF value
 //   L  = normalised lightDir
 //   V  = view direction
 //   N  = surface normal of the pixel
 //   lightColour = the colour of the light we're computing the BRDF factors for
 //   lightAttenuation = attenuation factor to multiply the light's colour by (includes shadow, distance fade, etc)
-//   ndl       = dot(normal,lightVec) [M_EPSILON,1.0f]
+//   NdotL     = dot(normal,lightVec) [M_EPSILON,1.0f]
 //   material = material value for the target pixel (base colour, OMR, spec value, etc)
 vec3 GetBRDF(in vec3 L,
              in vec3 V,

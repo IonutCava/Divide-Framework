@@ -68,7 +68,6 @@ class QuadtreeNode
    public:
      QuadtreeNode(Quadtree* parent) noexcept;
 
-    /// recursive node building function
     void build(U8 depth,
                vec2<U16> pos,
                vec2<U16> HMsize,
@@ -95,11 +94,11 @@ class QuadtreeNode
     PROPERTY_R_IW(U32, targetChunkDimension, 0u);
 
    private:
-    BoundingBox _boundingBox;                   ///< Node BoundingBox
-    BoundingSphere _boundingSphere;             ///< Node BoundingSphere
+    BoundingBox _boundingBox;
+    BoundingSphere _boundingSphere;
     Quadtree* _parent = nullptr;
-    std::array<QuadtreeNode_uptr, 4> _children; ///< Node children
-    TerrainChunk_uptr _terrainChunk;            ///< Terrain Chunk contained in node
+    std::array<QuadtreeNode_uptr, 4> _children;
+    TerrainChunk_uptr _terrainChunk;
     U8 _LoD = 0u;
     bool _drawBBoxes = false;
 };

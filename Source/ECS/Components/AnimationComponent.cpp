@@ -66,7 +66,7 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     resyncTimersField._name = "Resync All Siblings";
     resyncTimersField._range = { to_F32(resyncTimersField._name.length()) * 10, 20.0f };//dimensions
     resyncTimersField._type = EditorComponentFieldType::BUTTON;
-    resyncTimersField._readOnly = false; //disabled/enabled
+    resyncTimersField._readOnly = false;
     _editorComponent.registerField(MOV(resyncTimersField));
 
     _editorComponent.onChangedCbk([this]([[maybe_unused]] std::string_view field)
@@ -156,7 +156,6 @@ void AnimationComponent::resetTimers(const D64 parentTimeStamp) noexcept
     _frameTicked = false;
 }
 
-/// Select an animation by name
 bool AnimationComponent::playAnimation(const string& name)
 {
     if (!_animator)
@@ -167,7 +166,6 @@ bool AnimationComponent::playAnimation(const string& name)
     return playAnimation(_animator->animationID(name));
 }
 
-/// Select an animation by index
 bool AnimationComponent::playAnimation(U32 pAnimIndex)
 {
     if (!_animator || _animator->animations().empty())
@@ -192,7 +190,6 @@ bool AnimationComponent::playAnimation(U32 pAnimIndex)
     return true;
 }
 
-/// Select next available animation
 bool AnimationComponent::playNextAnimation() noexcept
 {
     return playAnimation((_animationIndex + 1u) % _animator->animations().size());
@@ -219,7 +216,6 @@ const vector<Line>& AnimationComponent::skeletonLines() const
     DIVIDE_ASSERT(_animator != nullptr);
 
     const D64 animTimeStamp = Time::MillisecondsToSeconds<D64>(std::max(_currentTimeStamp, 0.0));
-    // update possible animation
     return  _animator->skeletonLines( _animationIndex, animTimeStamp, !_playInReverse);
 }
 

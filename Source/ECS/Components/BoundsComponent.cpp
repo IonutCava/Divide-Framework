@@ -88,7 +88,7 @@ BoundsComponent::BoundsComponent(SceneGraphNode* sgn, PlatformContext& context)
     recomputeBoundsField._name = "Recompute Bounds";
     recomputeBoundsField._range = { to_F32(recomputeBoundsField._name.length()) * 10, 20.0f };//dimensions
     recomputeBoundsField._type = EditorComponentFieldType::BUTTON;
-    recomputeBoundsField._readOnly = false; //disabled/enabled
+    recomputeBoundsField._readOnly = false;
     _editorComponent.registerField(MOV(recomputeBoundsField));
 
     _editorComponent.onChangedCbk([this](const std::string_view field)

@@ -8,7 +8,6 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 
-// Jolt includes
 // Disable common warnings triggered by Jolt, you can use JPH_SUPPRESS_WARNING_PUSH / JPH_SUPPRESS_WARNING_POP to store and restore the warning state
 JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/RegisterTypes.h>
@@ -69,7 +68,6 @@ namespace
 
 static void TraceImpl(const char* inFMT, ...)
 {
-    // Format the message
     va_list list;
     va_start(list, inFMT);
     char buffer[2048];
@@ -81,7 +79,6 @@ static void TraceImpl(const char* inFMT, ...)
 
 #ifdef JPH_ENABLE_ASSERTS
 
-// Callback for asserts, connect this to your own assert handler if you have one
 static bool AssertFailedImpl(const char* inExpression, const char* inMessage, const char* inFile, JPH::uint inLine)
 {
     DIVIDE_UNEXPECTED_CALL_MSG(Divide::Util::StringFormat("[{}:{}] : ( {} ) - {}", inFile, inLine, inExpression, (inMessage != nullptr ? inMessage : "")).c_str());
@@ -2823,7 +2820,7 @@ namespace Divide
         JPH::RegisterDefaultAllocator();
 
         // Create a factory, this class is responsible for creating instances of classes based on their name or hash and is mainly used for deserialization of saved data.
-        // It is not directly used in this example but still required.
+        // It is not directly used here but still required.
         _factory = std::make_unique<JPH::Factory>();
         JPH::Factory::sInstance = _factory.get();
 
@@ -2888,7 +2885,6 @@ namespace Divide
         return true;
     }
 
-    /// Process results
     void PhysicsJolt::frameStartedInternal(const U64 deltaTimeGameUS )
     {
         if (_shapeCacheReleasePending && _shapeCache != nullptr)

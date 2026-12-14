@@ -150,7 +150,6 @@ class Plane {
         _distance = _normal.dot(point);
     }
 
-    /// Comparison operator
     bool operator==(const Plane& rhs) const noexcept {
         return COMPARE(rhs._distance, _distance) && rhs._normal == _normal;
     }

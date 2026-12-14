@@ -121,7 +121,7 @@ EnvironmentProbeComponent::EnvironmentProbeComponent(SceneGraphNode* sgn, Platfo
     EditorComponentField updateProbeNowButton = {};
     updateProbeNowButton._name = "Update Now";
     updateProbeNowButton._type = EditorComponentFieldType::BUTTON;
-    updateProbeNowButton._readOnly = false; //disabled/enabled
+    updateProbeNowButton._readOnly = false;
     editorComponent().registerField(MOV(updateProbeNowButton));
 
     editorComponent().onChangedCbk([this](std::string_view field) {
@@ -157,7 +157,6 @@ SceneGraphNode* EnvironmentProbeComponent::findNodeToIgnore() const noexcept
                 return parent;
             }
 
-            // Keep walking up
             parent = parent->parent();
         }
     }
