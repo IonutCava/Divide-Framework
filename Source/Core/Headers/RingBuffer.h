@@ -95,7 +95,7 @@ public:
         const U16 ret = queueIndex();
         const U16 length = queueLength();
 
-        // Prevent division by zero and clarify behavior for small buffer sizes
+        // Prevent division by zero for empty and single-entry buffers
         if (length <= 1) {
             return ret;
         }
