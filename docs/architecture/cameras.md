@@ -172,9 +172,19 @@ with `setFilterState` does not notify off while the camera override remains.
 When the playback ends, the override is cleared. The configuration is never
 written, because the editor saves it.
 
-While a playback drives a player camera, `Scene::saveXML` writes the camera's
-pre-playback pose, so autosave cannot store a mid-flight pose. This matters for
-reference cameras such as WarScene's `Player_Cam_0`.
+`Scene::saveXML` picks each player camera's saved pose in this order:
+
+1. While a simulation baseline is active and holds a `PlayerCameraDefault` for
+   that player, the baseline pose (eye, orientation, field of view and clip
+   planes; depth of field comes from the live camera). A scene saved while
+   playing or paused is then the same as one saved after Stop. See
+   [Simulation reset](simulation-reset.md).
+2. Otherwise, while a playback drives the camera, its pre-playback pose
+   (`CameraAnimator::GetPrePlaybackPose`), so autosave cannot store a
+   mid-flight pose.
+3. Otherwise, the live pose.
+
+This matters for reference cameras such as WarScene's `Player_Cam_0`.
 
 ## Smoke camera tracks
 
