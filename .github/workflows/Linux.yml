@@ -38,33 +38,80 @@ jobs:
     - name: Print CLANG version
       run: clang --version 
 
-  build_gcc:
+  build:
     needs: info_job
-    name: Ubuntu latest - gcc ${{ matrix.build-type }} ${{ matrix.configuration }}
-    permissions:
-      contents: read
-      actions: write
+    name: ${{ matrix.name }}
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
     strategy:
       fail-fast: true
       matrix:
-        build-type: [editor, game]
-        configuration: [debug, release, profile]
+        include:
+          - name: Ubuntu latest - gcc editor debug
+            compiler: gcc
+            build-type: editor
+            configuration: debug
+          - name: Ubuntu latest - gcc editor release
+            compiler: gcc
+            build-type: editor
+            configuration: release
+          - name: Ubuntu latest - gcc editor profile
+            compiler: gcc
+            build-type: editor
+            configuration: profile
+          - name: Ubuntu latest - gcc game debug
+            compiler: gcc
+            build-type: game
+            configuration: debug
+          - name: Ubuntu latest - gcc game release
+            compiler: gcc
+            build-type: game
+            configuration: release
+          - name: Ubuntu latest - gcc game profile
+            compiler: gcc
+            build-type: game
+            configuration: profile
+          - name: Ubuntu latest - clang editor debug
+            compiler: clang
+            build-type: editor
+            configuration: debug
+          - name: Ubuntu latest - clang editor release
+            compiler: clang
+            build-type: editor
+            configuration: release
+          - name: Ubuntu latest - clang game debug
+            compiler: clang
+            build-type: game
+            configuration: debug
+          - name: Ubuntu latest - clang game release
+            compiler: clang
+            build-type: game
+            configuration: release
+          - name: Ubuntu - clang ASAN+UBSAN (debug/editor)
+            compiler: clang
+            build-type: editor
+            configuration: debug
+            configure-preset: linux-clang-editor-asan-ubsan
+            build-preset: linux-clang-debug-editor-asan-ubsan
+            test-preset: test-linux-clang-debug-editor-asan-ubsan
+            large-packages: 'false'
+          - name: Ubuntu - gcc ASAN+UBSAN (debug/editor)
+            compiler: gcc
+            build-type: editor
+            configuration: debug
+            configure-preset: linux-gcc-editor-asan-ubsan
+            build-preset: linux-gcc-debug-editor-asan-ubsan
+            test-preset: test-linux-gcc-debug-editor-asan-ubsan
+            large-packages: 'true'
     timeout-minutes: 240
     steps:
       - name: Free Disk Space (Ubuntu)
         uses: jlumbroso/free-disk-space@main
         with:
-          # this might remove tools that are actually needed,
-          # if set to "true" but frees about 6 GB
           tool-cache: false
-          
-          # all of these default to true, but feel free to set to
-          # "false" if necessary for your workflow
           android: true
           dotnet: true
           haskell: true
-          large-packages: false
+          large-packages: ${{ matrix.large-packages || 'false' }}
           docker-images: true
           swap-storage: true
 
@@ -75,165 +122,20 @@ jobs:
 
       - uses: ./.github/actions/build-setup/linux
         with:
-          compiler: gcc
+          compiler: ${{ matrix.compiler }}
           runner_type: ${{ github.event.inputs.runner_type || 'GitHub' }}
 
       - uses: ./.github/actions/cmake-build/linux
         with:
-          compiler: gcc
+          compiler: ${{ matrix.compiler }}
           build-type: ${{ matrix.build-type }}
           configuration: ${{ matrix.configuration }}
-      - name: Cancel the run after a failure
-        if: failure() || cancelled()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
-
-  build_clang:
-    needs: info_job
-    name: Ubuntu latest - clang ${{ matrix.build-type }} ${{ matrix.configuration }}
-    permissions:
-      contents: read
-      actions: write
-    runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
-    strategy:
-      fail-fast: true
-      matrix:
-        build-type: [editor, game]
-        configuration: [debug, release]
-    timeout-minutes: 240
-    steps:
-      - name: Free Disk Space (Ubuntu)
-        uses: jlumbroso/free-disk-space@main
-        with:
-          tool-cache: false
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: false
-          docker-images: true
-          swap-storage: true
-
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - uses: ./.github/actions/build-setup/linux
-        with:
-          compiler: clang
-          runner_type: ${{ github.event.inputs.runner_type || 'GitHub' }}
-
-      - uses: ./.github/actions/cmake-build/linux
-        with:
-          compiler: clang
-          build-type: ${{ matrix.build-type }}
-          configuration: ${{ matrix.configuration }}
-      - name: Cancel the run after a failure
-        if: failure() || cancelled()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
-
-  build_clang_asan_ubsan:
-    needs: info_job
-    name: Ubuntu - clang ASAN+UBSAN (debug/editor)
-    permissions:
-      contents: read
-      actions: write
-    runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 240
-    steps:
-      - name: Free Disk Space (Ubuntu)
-        uses: jlumbroso/free-disk-space@main
-        with:
-          tool-cache: false
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: false
-          docker-images: true
-          swap-storage: true
-
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - uses: ./.github/actions/build-setup/linux
-        with:
-          compiler: clang
-          runner_type: ${{ github.event.inputs.runner_type || 'GitHub' }}
-
-      - uses: ./.github/actions/cmake-build/linux
-        with:
-          compiler: clang
-          build-type: editor
-          configuration: debug
-          configure-preset: linux-clang-editor-asan-ubsan
-          build-preset: linux-clang-debug-editor-asan-ubsan
-          test-preset: test-linux-clang-debug-editor-asan-ubsan
-      - name: Cancel the run after a failure
-        if: failure() || cancelled()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
-
-  build_gcc_asan_ubsan:
-    needs: info_job
-    name: Ubuntu - gcc ASAN+UBSAN (debug/editor)
-    permissions:
-      contents: read
-      actions: write
-    runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 240
-    steps:
-      - name: Free Disk Space (Ubuntu)
-        uses: jlumbroso/free-disk-space@main
-        with:
-          # this might remove tools that are actually needed,
-          # if set to "true" but frees about 6 GB
-          tool-cache: false
-
-          # all of these default to true, but feel free to set to
-          # "false" if necessary for your workflow
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: true
-
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - uses: ./.github/actions/build-setup/linux
-        with:
-          compiler: gcc
-          runner_type: ${{ github.event.inputs.runner_type || 'GitHub' }}
-
-      - uses: ./.github/actions/cmake-build/linux
-        with:
-          compiler: gcc
-          build-type: editor
-          configuration: debug
-          configure-preset: linux-gcc-editor-asan-ubsan
-          build-preset: linux-gcc-debug-editor-asan-ubsan
-          test-preset: test-linux-gcc-debug-editor-asan-ubsan
-      - name: Cancel the run after a failure
-        if: failure() || cancelled()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
+          configure-preset: ${{ matrix.configure-preset }}
+          build-preset: ${{ matrix.build-preset }}
+          test-preset: ${{ matrix.test-preset }}
 
   output_job:
-    needs: [info_job, build_gcc, build_clang, build_clang_asan_ubsan, build_gcc_asan_ubsan]
+    needs: [info_job, build]
     if: always()
     runs-on: ubuntu-24.04
     permissions:
@@ -258,7 +160,7 @@ jobs:
       - name: Retrieve results
         id: results
         run: |
-          results="${{ needs.info_job.result }} ${{ needs.build_gcc.result }} ${{ needs.build_clang.result }} ${{ needs.build_clang_asan_ubsan.result }} ${{ needs.build_gcc_asan_ubsan.result }}"
+          results="${{ needs.info_job.result }} ${{ needs.build.result }}"
           if [[ "$results" == *failure* ]]; then
             echo "status=Build failed" >> $GITHUB_OUTPUT
           elif [[ "$results" == *cancelled* ]]; then

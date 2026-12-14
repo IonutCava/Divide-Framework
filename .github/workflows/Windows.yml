@@ -67,89 +67,34 @@ jobs:
         $clangVersion = (& $clangPath --version | Select-Object -First 1)
         "clang_version=$clangVersion" >> $env:GITHUB_OUTPUT
 
-  build_msvc:
-    needs: info_job
-    name: Windows - msvc ${{ matrix.build-type }} ${{ matrix.configuration }}
-    permissions:
-      contents: read
-      actions: write
+  plan:
+    name: Windows - Plan
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Select the build matrix
+        id: plan
+        shell: bash
+        env:
+          VALIDATION_ONLY: ${{ inputs.validation_only }}
+        run: |
+          full='{"include":[{"name":"Windows - msvc editor debug","compiler":"msvc","build-type":"editor","configuration":"debug"},{"name":"Windows - msvc editor release","compiler":"msvc","build-type":"editor","configuration":"release"},{"name":"Windows - msvc editor profile","compiler":"msvc","build-type":"editor","configuration":"profile"},{"name":"Windows - msvc game debug","compiler":"msvc","build-type":"game","configuration":"debug"},{"name":"Windows - msvc game release","compiler":"msvc","build-type":"game","configuration":"release"},{"name":"Windows - msvc game profile","compiler":"msvc","build-type":"game","configuration":"profile"},{"name":"Windows - clang editor debug","compiler":"clang","build-type":"editor","configuration":"debug"},{"name":"Windows - clang editor release","compiler":"clang","build-type":"editor","configuration":"release"},{"name":"Windows - clang game debug","compiler":"clang","build-type":"game","configuration":"debug"},{"name":"Windows - clang game release","compiler":"clang","build-type":"game","configuration":"release"},{"name":"Windows - msvc ASAN+UBSAN (debug/editor)","compiler":"msvc","build-type":"editor","configuration":"debug","configure-preset":"windows-msvc-editor-asan-ubsan","build-preset":"windows-msvc-debug-editor-asan-ubsan","test-preset":"test-windows-msvc-debug-editor-asan-ubsan"},{"name":"Windows - clang ASAN+UBSAN (profile/editor)","compiler":"clang","build-type":"editor","configuration":"profile","configure-preset":"windows-clang-editor-asan-ubsan","build-preset":"windows-clang-profile-editor-asan-ubsan","test-preset":"test-windows-clang-profile-editor-asan-ubsan","run-tests":"false"},{"name":"Windows - MSVC Debug/editor instrumentation validation","compiler":"msvc","kind":"validate"}]}'
+          validation='{"include":[{"name":"Windows - MSVC Debug/editor instrumentation validation","compiler":"msvc","kind":"validate"}]}'
+          if [[ "$VALIDATION_ONLY" == "true" ]]; then
+            echo "matrix=$validation" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=$full" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: [plan, info_job]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (inputs.validation_only || needs.info_job.result == 'success') }}
+    name: ${{ matrix.name }}
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
     strategy:
       fail-fast: true
-      matrix:
-        build-type: [editor, game]
-        configuration: [debug, release, profile]
-
-    timeout-minutes: 180
-
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - uses: ./.github/actions/build-setup/windows
-        with:
-          compiler: msvc
-          runner_type: ${{ github.event.inputs.runner_type || 'GitHub' }}
-
-      - uses: ./.github/actions/cmake-build/windows
-        with:
-          compiler: msvc
-          build-type: ${{ matrix.build-type }}
-          configuration: ${{ matrix.configuration }}
-      - name: Cancel the run after a failure
-        if: failure() || cancelled()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
-
-  build_clang:
-    needs: info_job
-    name: Windows - clang ${{ matrix.build-type }} ${{ matrix.configuration }}
-    permissions:
-      contents: read
-      actions: write
-    runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
-    strategy:
-      fail-fast: true
-      matrix:
-        build-type: [editor, game]
-        configuration: [debug, release]
-
-    timeout-minutes: 180
-
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - uses: ./.github/actions/build-setup/windows
-        with:
-          compiler: clang
-          runner_type: ${{ github.event.inputs.runner_type || 'GitHub' }}
-
-      - uses: ./.github/actions/cmake-build/windows
-        with:
-          compiler: clang
-          build-type: ${{ matrix.build-type }}
-          configuration: ${{ matrix.configuration }}
-      - name: Cancel the run after a failure
-        if: failure() || cancelled()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
-
-  build_msvc_asan_ubsan:
-    needs: info_job
-    name: Windows - msvc ASAN+UBSAN (debug/editor)
-    permissions:
-      contents: read
-      actions: write
-    runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
@@ -159,109 +104,51 @@ jobs:
 
       - uses: ./.github/actions/build-setup/windows
         with:
-          compiler: msvc
+          compiler: ${{ matrix.compiler }}
           runner_type: ${{ github.event.inputs.runner_type || 'GitHub' }}
 
-      - name: ASAN+UBSAN build (via cmake-build/windows action)
+      - name: Build and test
+        if: ${{ matrix.kind != 'validate' }}
         uses: ./.github/actions/cmake-build/windows
         with:
-          compiler: msvc
-          build-type: editor
-          configuration: debug
-          configure-preset: windows-msvc-editor-asan-ubsan
-          build-preset: windows-msvc-debug-editor-asan-ubsan
-          test-preset: test-windows-msvc-debug-editor-asan-ubsan
-      - name: Cancel the run after a failure
-        if: failure() || cancelled()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
+          compiler: ${{ matrix.compiler }}
+          build-type: ${{ matrix.build-type }}
+          configuration: ${{ matrix.configuration }}
+          configure-preset: ${{ matrix.configure-preset }}
+          build-preset: ${{ matrix.build-preset }}
+          test-preset: ${{ matrix.test-preset }}
+          run-tests: ${{ matrix.run-tests || 'true' }}
 
-  build_clang_asan_ubsan:
-    needs: info_job
-    name: Windows - clang ASAN+UBSAN (profile/editor)
-    permissions:
-      contents: read
-      actions: write
-    runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - uses: ./.github/actions/build-setup/windows
-        with:
-          compiler: clang
-          runner_type: ${{ github.event.inputs.runner_type || 'GitHub' }}
-
-      - name: ASAN+UBSAN build (via cmake-build/windows action)
-        uses: ./.github/actions/cmake-build/windows
-        with:
-          compiler: clang
-          build-type: editor
-          configuration: profile
-          configure-preset: windows-clang-editor-asan-ubsan
-          build-preset: windows-clang-profile-editor-asan-ubsan
-          test-preset: test-windows-clang-profile-editor-asan-ubsan
-          run-tests: false # Skip tests for clang ASAN+UBSAN build as it currently fails
-      - name: Cancel the run after a failure
-        if: failure() || cancelled()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
-
-  validate_instrumented:
-    name: Windows - MSVC Debug/editor instrumentation validation
-    permissions:
-      contents: read
-      actions: write
-    runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/build-setup/windows
-        with:
-          compiler: msvc
-          runner_type: ${{ github.event.inputs.runner_type || 'GitHub' }}
       - name: Configure instrumented validation
+        if: ${{ matrix.kind == 'validate' }}
         shell: pwsh
         working-directory: ci-source
         run: |
           cmake --preset windows-msvc-editor-instrumentation -DBUILD_TESTING_INTERNAL=ON -DRUN_TESTING_INTERNAL=OFF
           if ($LASTEXITCODE -ne 0) { throw "Validation configure failed: $LASTEXITCODE" }
       - name: Save dependency binaries before compiling the engine
+        if: ${{ matrix.kind == 'validate' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ env.DIVIDE_VCPKG_BINARY_CACHE }}
           key: ${{ env.DIVIDE_VCPKG_CACHE_KEY }}
       - name: Build instrumented validation
+        if: ${{ matrix.kind == 'validate' }}
         shell: pwsh
         working-directory: ci-source
         run: |
           cmake --build --preset windows-msvc-debug-editor-instrumentation --parallel 2
           if ($LASTEXITCODE -ne 0) { throw "Validation build failed: $LASTEXITCODE" }
       - name: Run instrumented unit tests
+        if: ${{ matrix.kind == 'validate' }}
         shell: pwsh
         working-directory: ci-source
         run: |
           ctest --preset test-windows-msvc-debug-editor-instrumentation
           if ($LASTEXITCODE -ne 0) { throw "Validation tests failed: $LASTEXITCODE" }
-      - name: Cancel the run after a failure
-        if: failure() || cancelled()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || echo "::warning::Could not cancel run ${{ github.run_id }}"
 
   output_job:
-    needs: [info_job, build_msvc, build_clang, build_msvc_asan_ubsan, build_clang_asan_ubsan, validate_instrumented]
+    needs: [info_job, plan, build]
     if: always()
     runs-on: windows-latest
     permissions:
@@ -288,16 +175,13 @@ jobs:
         id: results
         shell: pwsh
         run: |
-          $msvcResult = "${{ needs.build_msvc.result }}"
-          $clangResult = "${{ needs.build_clang.result }}"
-          $msvcAsanResult = "${{ needs.build_msvc_asan_ubsan.result }}"
-          $clangAsanResult = "${{ needs.build_clang_asan_ubsan.result }}"
+          $buildResult = "${{ needs.build.result }}"
+          $planResult = "${{ needs.plan.result }}"
           $infoResult = "${{ needs.info_job.result }}"
 
-          $validationResult = "${{ needs.validate_instrumented.result }}"
-          $results = @($validationResult)
+          $results = @($buildResult, $planResult)
           if ("${{ inputs.validation_only }}" -ne "true") {
-            $results += @($msvcResult, $clangResult, $msvcAsanResult, $clangAsanResult, $infoResult)
+            $results += @($infoResult)
           }
           if ($results -contains "failure") {
             $status = "Build or Info job failed"
@@ -317,7 +201,7 @@ jobs:
           echo "Status: ${{ steps.results.outputs.status }}" >> $env:GITHUB_STEP_SUMMARY
           echo "MSVC Version: ${{ needs.info_job.outputs.msvc_version }}" >> $env:GITHUB_STEP_SUMMARY
           echo "Clang Version: ${{ needs.info_job.outputs.clang_version }}" >> $env:GITHUB_STEP_SUMMARY
-          echo "Instrumented validation: ${{ needs.validate_instrumented.result }}" >> $env:GITHUB_STEP_SUMMARY
+          echo "Builds: ${{ needs.build.result }}" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Fail workflow on cancelled/failed dependency jobs
         if: ${{ steps.results.outputs.status != 'Success' }}
