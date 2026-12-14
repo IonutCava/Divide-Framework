@@ -321,10 +321,10 @@ namespace Divide
             return (glbinding::ProcAddress)SDL_GL_GetProcAddress( proc );
         }, false );
 
-        // OpenGL has a nifty error callback system, available in every build configuration if required
         s_stateTracker._enabledAPIDebugging = &config.debug.renderer.enableRenderAPIDebugging;
         s_stateTracker._assertOnAPIError = &config.debug.renderer.assertOnRenderAPIError;
 
+        // OpenGL has a nifty error callback system, available in every build configuration if required
         if constexpr ( Config::ENABLE_GPU_VALIDATION )
         {
             if ( config.debug.renderer.enableRenderAPIDebugging )

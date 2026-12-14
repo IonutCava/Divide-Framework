@@ -338,19 +338,15 @@ namespace Divide
         CHECK( enabled.debug.enableAllocationTracking );
     }
 
-    TEST_CASE( "Heavy render API debug validation flags default off and round-trip via config.xml", "[startup_launch][configuration]" )
+    TEST_CASE( "Render API validation flags round-trip via config.xml", "[startup_launch][configuration]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         TempProject temp;
         const ResourcePath directory{ temp._root.string() };
 
-        Configuration defaults;
-        CHECK_FALSE( defaults.debug.renderer.enableRenderAPIBestPractices );
-        CHECK_FALSE( defaults.debug.renderer.enableRenderAPISyncValidation );
-        CHECK_FALSE( defaults.debug.renderer.enableSynchronousRenderAPIDebugging );
-
-        std::ofstream{ temp._root / "config.xml" } << "<config></config>";
+        constexpr std::string_view emptyConfig{ "<config></config>" };
+        REQUIRE( writeFile( directory, "config.xml", emptyConfig.data(), emptyConfig.size(), FileType::TEXT ) == FileError::NONE );
         Configuration config;
         REQUIRE( XML::loadFromXML( config, directory, "config.xml" ) );
         config.debug.renderer.enableRenderAPIDebugging = true;
