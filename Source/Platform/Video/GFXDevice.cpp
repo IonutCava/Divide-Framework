@@ -46,6 +46,7 @@
 #include "Platform/Video/RenderBackend/Vulkan/Headers/VKWrapper.h"
 
 #include "Headers/CommandBufferPool.h"
+#include "Rendering/Decals/Headers/DecalTypes.h"
 
 #include <cstdlib>
 
@@ -300,6 +301,7 @@ namespace Divide
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 7,  DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::FRAGMENT );             // PROBE_DATA;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 8,  DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::ALL );                  // SCENE_DATA;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 9,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );             // LIGHT_SHADOW;
+        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 10, DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::COMPUTE_AND_FRAGMENT ); // DECAL_RECORDS;
 
         _api->initDescriptorSets();
 
@@ -610,6 +612,19 @@ namespace Divide
         {
             config.rendering.numLightsPerCluster = numLightsPerCluster;
             config.changed( true );
+        }
+        {
+            Configuration::Rendering::Decals& decals = config.rendering.decals;
+            const U8 decalsPerCluster = to_U8( Decals::ResolveDecalsPerCluster( decals.decalsPerCluster ) );
+            const U16 visibleCap = to_U16( Decals::ResolveVisibleCap( decals.visibleCap ) );
+            const U8 parallaxQuality = std::min( decals.parallaxQuality, U8{ 2u } );
+            if ( decalsPerCluster != decals.decalsPerCluster || visibleCap != decals.visibleCap || parallaxQuality != decals.parallaxQuality )
+            {
+                decals.decalsPerCluster = decalsPerCluster;
+                decals.visibleCap = visibleCap;
+                decals.parallaxQuality = parallaxQuality;
+                config.changed( true );
+            }
         }
         const U16 reflectionProbeRes = to_U16( nextPOW2( CLAMPED( to_U32( config.rendering.reflectionProbeResolution ), 16u, 4096u ) - 1u ) );
         if ( reflectionProbeRes != config.rendering.reflectionProbeResolution )
