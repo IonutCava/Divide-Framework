@@ -63,14 +63,28 @@ Jolt follows the same AVX/Intel and SSE4.2/Rosetta selection.
    - Build and Run as needed.
 - Project Manager:
    - Open the repository root in VS/VSCode and build the `Divide-Project-Manager` target.
-   - Build `Divide-Framework` in the same configuration to launch scenes; the manager starts the engine executable beside it.
+   - This also builds `Divide-Framework` in the same configuration and places it beside the launcher.
    - Alternatively, `RUN.bat` launches the Release manager from `out\build\windows-msvc-editor\bin\Release`, falling back to an existing Debug build. Use `RUN.bat -D` (or `Debug`) to select Debug explicitly.
    - If no suitable executable exists, the script configures `windows-msvc-editor` and builds the manager with the matching build preset. This requires a developer command prompt with CMake and Ninja on `PATH`.
    - The manager includes a separate button to open the framework workspace in VS Code when detected.
-### Linux: 
-- Only tested the VSCode steps outlined above.
-### MacOS: 
-- ToDo
+
+### Linux:
+Install the [native packages used by Linux CI](.github/actions/build-tools/linux/action.yml). From the repository root, build and start the Project Manager with GCC.
+
+```sh
+cmake --preset linux-gcc-editor
+cmake --build --preset linux-gcc-debug-editor --target Divide-Project-Manager
+./out/build/linux-gcc-editor/bin/Debug/Divide-Project-Manager
+```
+
+### macOS:
+Install the Xcode Command Line Tools and the [build tools](.github/actions/build-setup/macos/action.yml) and [vcpkg prerequisites](.github/actions/cmake-build/macos/action.yml) used by macOS CI. Run these commands from the repository root on Apple Silicon. On Intel Macs, replace `arm64` with `x86_64` in all three commands.
+
+```sh
+cmake --preset macos-clang-arm64-editor
+cmake --build --preset macos-clang-arm64-debug-editor --target Divide-Project-Manager
+./out/build/macos-clang-arm64-editor/bin/Debug/Divide-Project-Manager
+```
 
 ## Selecting a project and scene
 
@@ -82,7 +96,7 @@ To bypass the launcher, run the built engine from the repository root with expli
 .\out\build\windows-msvc-editor\bin\Debug\Divide-Framework.exe "--project=<project-name>" "--scene=<scene-name>" --enableEditor
 ```
 
-Replace the placeholders with existing project and scene names. Use `--disableEditor` for Game mode. Project and scene names must match exactly; an explicit missing selection fails instead of loading another target. These overrides apply only to that launch and do not replace saved startup settings. See [Startup selection and launch flags](docs/architecture/scene-loading.md#startup-selection-and-launch-flags) for fallback rules, discovery diagnostics and the shared C++ API.
+Replace the placeholders with existing project and scene names. Use `--disableEditor` for Game mode. Project and scene names must match exactly; an explicit missing selection fails instead of loading another target. These overrides apply only to that launch and do not replace saved startup settings. See [StartupLaunch.cpp](Source/Core/StartupLaunch.cpp) for project and scene selection rules.
 
 ## Features:
 
@@ -92,7 +106,7 @@ Replace the placeholders with existing project and scene names. Use `--disableEd
 
 * C++23
 
-* Windows only (but with functional Linux platform code).
+* [CMake build presets](CMakePresets.json) for Windows, Linux and macOS.
 
 ## Screenshots
 Framework Screenshot
