@@ -41,8 +41,13 @@ namespace Divide {
 
     class vkSamplerObject {
     public:
+        /// Returns VK_NULL_HANDLE if the sampler could not be created.
         static VkSampler Construct(const SamplerDescriptor& descriptor);
         static void Destruct(VkSampler& handle);
+        /// Call once every sampler has been destroyed.
+        static void ResetCustomBorderSamplerCount() noexcept;
+        /// Samplers with a format-less custom border colour must not read packed 16-bit BGR(A) views.
+        [[nodiscard]] static bool SupportsFormatlessCustomBorder(VkFormat viewFormat) noexcept;
     };
 
 };  // namespace Divide
