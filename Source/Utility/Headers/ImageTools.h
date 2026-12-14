@@ -44,7 +44,7 @@ struct LayerData {
 
     /// Storage size in bytes, including any zero-initialized padding.
     size_t _size = 0u;
-    /// with and height
+    /// width, height and depth
     vec3<U16> _dimensions = { 0, 0, 1 };
 };
 
@@ -133,15 +133,12 @@ enum class BlockFormat : U8;
 
 struct ImageData final : NonCopyable
 {
-    /// image origin information
     void requestedFormat(const GFXDataFormat format) noexcept { _requestedDataFormat = format; }
 
-    /// set and get the image's actual data 
     [[nodiscard]] bufferPtr data(const U32 layer, const U8 mipLevel) const
     {
         if (layer < _layers.size() &&  mipLevel < mipCount())
         {
-            // triple data-ception
             return _layers[layer].data(mipLevel);
         }
 
@@ -153,7 +150,6 @@ struct ImageData final : NonCopyable
         return _layers;
     }
 
-    /// image width, height and depth
     [[nodiscard]] const vec3<U16>& dimensions(const U32 layer, const U8 mipLevel = 0u) const
     {
         DIVIDE_ASSERT(mipLevel < mipCount());
@@ -164,13 +160,9 @@ struct ImageData final : NonCopyable
 
     /// get the number of pre-loaded mip maps (same number for each layer)
     [[nodiscard]] U8 mipCount() const { return _layers.empty() ? 0u : _layers.front().mipCount(); }
-    /// get the total number of image layers
     [[nodiscard]] U16 layerCount() const noexcept { return to_U16(_layers.size()); }
-    /// image depth information
     [[nodiscard]] U8 bpp() const noexcept { return _bpp; }
-    /// the filename from which the image is created
     [[nodiscard]] const std::string_view name() const noexcept { return _name; }
-    /// the image format as given by STB
     [[nodiscard]] GFXImageFormat format() const noexcept { return _format; }
 
     [[nodiscard]] GFXDataFormat dataType() const noexcept { return _dataType; }
@@ -192,7 +184,6 @@ struct ImageData final : NonCopyable
     [[nodiscard]] bool loadUncooked( bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name );
     /// Decodes like the first-load upload before a cook finishes, including the mips the options request
     [[nodiscard]] bool loadUncooked( const ImportOptions& options, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name );
-    /// creates this image instance from the specified data
     [[nodiscard]] bool loadFromFile(PlatformContext& context, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
     [[nodiscard]] bool loadFromFile( PlatformContext& context, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name, ImportOptions& options, bool isRetry = false);
 
@@ -241,21 +232,16 @@ struct ImageData final : NonCopyable
     /// Decodes and converts source file bytes into a new layer. This is the processed but uncompressed form of a cook
     [[nodiscard]] bool decodeSource( std::span<const U8> source, const ImportOptions& options, bool srgb, bool flipRows, U16 refWidth, U16 refHeight );
 
-    //Each entry is a separate mip map.
+    // One entry per array layer; each layer holds its own mip chain.
     vector<ImageLayer> _layers{};
     LoadingData _loadingData{};
-    /// the image path
     ResourcePath _path{};
     ResourcePath _decodedPath{};
-    /// the actual image filename
     Str<256> _name{};
-    /// the image format
     GFXImageFormat _format = GFXImageFormat::COUNT;
-    /// the image data type
     GFXDataFormat _dataType = GFXDataFormat::COUNT;
     /// the image requested data type. COUNT == AUTO
     GFXDataFormat _requestedDataFormat = GFXDataFormat::COUNT;
-    /// image's bits per pixel
     U8 _bpp = 0;
 
     enum class SourceDataType : U8

@@ -50,7 +50,6 @@ mat2x4 getBoneTransform(in DualQuaternion[4] quats)
 
     result[0][3] += int(sumWeight < 1.f) * (1.f - sumWeight);
 
-    // Normalise
     const float norm = length(result[0]);
     return result / norm;
 }

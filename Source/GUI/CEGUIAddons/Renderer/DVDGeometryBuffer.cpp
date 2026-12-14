@@ -77,19 +77,16 @@ void DVDGeometryBuffer::draw() const
     GFX::CommandBuffer* cmdBuffer = _owner->cmdBuffer();
     Divide::Rect<I32>& clipRect = GFX::EnqueueCommand<GFX::SetScissorCommand>( *cmdBuffer )->_rect;
 
-    // setup clip region
     clipRect.offsetX = to_I32( _clipRect.left() );
     clipRect.offsetY = to_I32( viewPort.getHeight() - _clipRect.bottom() );
     clipRect.sizeX = to_I32( _clipRect.getWidth() );
     clipRect.sizeY = to_I32( _clipRect.getHeight() );
 
-    // apply the transformations we need to use.
     if (!_matrixValid)
     {
         updateMatrix();
     }
 
-    // Send ModelViewProjection matrix to shader
     const glm::mat4 modelViewProjectionMatrix = _owner->getViewProjectionMatrix() * _matrix;
 
     const int pass_count = _effect ? _effect->getPassCount() : 1;
@@ -101,13 +98,11 @@ void DVDGeometryBuffer::draw() const
 
     for (int pass = 0; pass < pass_count; ++pass)
     {
-        // set up RenderEffect
         if (_effect)
         {
             _effect->performPreRenderFunctions(pass);
         }
 
-        // draw the batches
         for (const BatchInfo& currentBatch : _batches)
         {
             if ( currentBatch.vertexCount == 0u )
@@ -135,7 +130,6 @@ void DVDGeometryBuffer::draw() const
         }
     }
 
-    // clean up RenderEffect
     if (_effect)
     {
         _effect->performPostRenderFunctions();
@@ -146,10 +140,8 @@ void DVDGeometryBuffer::appendGeometry(const Vertex* const vbuff, uint vertex_co
 {
     performBatchManagement();
 
-    // update size of current batch
     _batches.back().vertexCount += vertex_count;
 
-    // buffer these vertices
     DVDVertex vd{};
     const Vertex* vs = vbuff;
     for ( uint i = 0u; i < vertex_count; ++i, ++vs )

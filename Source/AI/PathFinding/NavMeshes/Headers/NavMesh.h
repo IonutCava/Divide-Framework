@@ -137,7 +137,7 @@ struct NavMeshSnapshot
 
 using NavMeshSnapshotPtr = std::shared_ptr<const NavMeshSnapshot>;
 
-class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,public SceneObject */ {
+class NavigationMesh : public GUIDWrapper, public PlatformContextComponent {
     friend class Attorney::NavigationMeshCrowd;
 
    protected:
@@ -171,7 +171,6 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
                        const NavigationMeshLoader::NavSceneSnapshot& sceneSnapshot);
     /// Asks a running build or region rebuild to stop at the next tile boundary.
     void cancelBuild() noexcept { _cancelBuild = true; }
-    /// Save the NavigationMesh to a file.
     bool save(const SceneGraphNode* sgn);
     /// Unload the navmesh reverting the instance to an empty container
     bool unload();
@@ -221,7 +220,6 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
 
     /// Initiates the build process in a separate thread.
     bool buildThreaded();
-    /// Stop the threaded build process;
     void stopThreadedBuild();
     /// Runs the build process synchronously on the calling thread.
     bool buildProcess();
@@ -254,16 +252,12 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     bool saveCaches(const Str<256>& nodeName);
     [[nodiscard]] ResourcePath getCacheFilePath(const SceneGraphNode* sgn, const char* extension) const;
     [[nodiscard]] ResourcePath getCacheFilePath(const Str<256>& nodeName, const char* extension) const;
-    /// Load nav mesh configuration from file
     bool loadConfigFromFile();
     /// Create a unique mesh name using the given root node
     static Str<256> GenerateMeshName(const SceneGraphNode* sgn);
    private:
     Scene& _parentScene;
     NavigationMeshConfig _configParams;
-    /// @name NavigationMesh build
-    /// @{
-    /// Do we build in a separate thread?
     bool _buildThreaded;
     bool _saveIntermediates = false;
     /// @name Intermediate data (build thread only; moved into the snapshot on publication when retained)
@@ -284,7 +278,7 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     /// @}
     std::atomic_bool _cancelBuild = false;
 
-    /// A thread for us to update in.
+    /// Serial of the threaded build whose completion is still wanted; -1 when none or cancelled.
     std::atomic<I64> _buildJobGUID{ -1 };
     I64 _buildSerial = 0;
     /// Guards the published snapshot pointer only. Never held while using or freeing Detour objects.
@@ -303,7 +297,6 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     /// Data file to store this nav mesh in.
     Str<256> _fileName;
     ResourcePath _filePath;
-    /// Configuration file
     string _configFile;
     /// Staged build results, published atomically with the mesh and query
     float3 _tempExtents;
@@ -315,7 +308,6 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     bool _renderConnections;
     RenderMode _renderMode;
     bool _lastDrawBuildingState = false;
-    /// DebugDraw interface
     std::unique_ptr<NavMeshDebugDraw> _debugDrawInterface;
 
     Task* _buildTask = nullptr;

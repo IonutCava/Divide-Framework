@@ -54,10 +54,8 @@ void glShaderProgram::Idle( [[maybe_unused]] PlatformContext& platformContext )
     // if the shader is validated, it isn't retrieved)
     if (status == 0)
     {
-        // Query the size of the log
         gl46core::GLint length = 0;
         gl46core::glGetProgramPipelineiv(s_validationOutputCache._handle, gl46core::GL_INFO_LOG_LENGTH, &length);
-        // If we actually have something in the validation log
         if (length > 1)
         {
             string validationBuffer;
@@ -72,7 +70,6 @@ void glShaderProgram::Idle( [[maybe_unused]] PlatformContext& platformContext )
                 // Use the simple "truncate and inform user" system (a.k.a. add dots and delete the rest)
                 validationBuffer.append(" ... ");
             }
-            // Return the final message, whatever it may contain
             Console::errorfn(LOCALE_STR("GLSL_VALIDATING_PROGRAM"), s_validationOutputCache._handle, s_validationOutputCache._name.c_str(), validationBuffer.c_str());
         }
         else
@@ -185,7 +182,6 @@ ShaderResult glShaderProgram::validatePreBind(const Configuration& config, const
                         break;
                     }
 
-                    // If a shader exists for said stage, attach it
                     gl46core::glUseProgramStages(_glHandle, shader._shader->stageMask(), shader._shader->handle());
                 }
 
@@ -237,19 +233,16 @@ bool glShaderProgram::loadInternal(hashMap<U64, PerFileShaderData>& fileData, co
     return false;
 }
 
-/// Bind this shader program
 ShaderResult glShaderProgram::bind()
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-    // If the shader isn't ready or failed to link, stop here
     const ShaderResult ret = validatePreBind(_context.context().config(), true);
     if (ret != ShaderResult::OK)
     {
         return ret;
     }
 
-    // Set this program as the currently active one
     if (GL_API::GetStateTracker().setActiveShaderPipeline(_glHandle) == GLStateTracker::BindResult::JUST_BOUND)
     {
         // All of this needs to be run on an actual bind operation. If we are already bound, we assume we did all this

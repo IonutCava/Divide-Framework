@@ -86,7 +86,6 @@ void IMPrimitive::reset()
     _pipelines.fill(nullptr);
     _indices.resize(0u);
 
-    // Create general purpose render state blocks
     _basePipelineDescriptor._primitiveTopology = PrimitiveTopology::COUNT;
     _basePipelineDescriptor._vertexFormat = {};
 
@@ -208,7 +207,6 @@ void IMPrimitive::endBatch() noexcept
 
     _basePipelineDescriptor._vertexFormat._vertexBindings.clear();
 
-    // Set positions
     {
         auto& posBuffer = _vertexBuffers[0u];
         if ( !posBuffer )
@@ -236,7 +234,6 @@ void IMPrimitive::endBatch() noexcept
     batchData.m_PositionData.clear();
 
     U8 bufferIdx = 1u;
-    // now upload each attribute array one after another
     for (auto& [index, data] : batchData.m_Attributes)
     {
         DIVIDE_ASSERT(index != 0u);
@@ -306,7 +303,6 @@ void IMPrimitive::endBatch() noexcept
         }
     }
 
-    // Reserve the memory we need and actually construct the index buffer
     _indices.resize(0);
     _indices.reserve(requiredSize);
 
@@ -371,7 +367,6 @@ void IMPrimitive::fromFrustums(const IM::FrustumDescriptor* frustums, size_t cou
     std::array<Line, to_base(FrustumPlane::COUNT) * 2> lines = {};
     std::array<float3, to_base(FrustumPoints::COUNT)> corners = {};
 
-    // Create the object containing all of the lines
     beginBatch(true, to_U32(lines.size() * count) * 2u, 2);
         for (size_t i = 0u; i < count; ++i)
         {
@@ -474,7 +469,6 @@ void IMPrimitive::fromOBBs(const IM::OBBDescriptor* boxes, const size_t count)
 
     std::array<Line, 12> lines = {};
 
-    // Create the object containing all of the lines
     beginBatch(true, 12 * to_U32(count) * 2 * 14, 2);
         for (size_t i = 0u; i < count; ++i)
         {
@@ -505,7 +499,6 @@ void IMPrimitive::fromBoxes(const IM::BoxDescriptor* boxes, const size_t count)
         return;
     }
 
-    // Create the object
     beginBatch(true, to_U32(count * 16u), 1);
         attribute2f( to_base( AttribLocation::GENERIC ), float2( 1.f, 1.f ) );
         for (size_t i = 0u; i < count; ++i)
@@ -515,7 +508,6 @@ void IMPrimitive::fromBoxes(const IM::BoxDescriptor* boxes, const size_t count)
             const float3& min = box.min;
             const float3& max = box.max;
 
-            // Set it's colour
             attribute4f(to_base(AttribLocation::COLOR), Util::ToFloatColour(colour));
             // Draw the bottom loop
             begin(PrimitiveTopology::LINE_STRIP);
@@ -545,7 +537,6 @@ void IMPrimitive::fromBoxes(const IM::BoxDescriptor* boxes, const size_t count)
                 vertex(min.x, max.y, max.z);
             end();
         }
-    // Finish our object
     endBatch();
 }
 
@@ -570,7 +561,6 @@ void IMPrimitive::fromSpheres(const IM::SphereDescriptor* spheres, const size_t 
         const F32 drho = M_PI_f / sphere.stacks;
         const F32 dtheta = 2.f * M_PI_f / sphere.slices;
 
-        // Create the object
         attribute4f(to_base(AttribLocation::COLOR), Util::ToFloatColour(sphere.colour));
         begin(PrimitiveTopology::LINE_STRIP);
             float3 startVert{};
@@ -684,10 +674,8 @@ void IMPrimitive::fromLines(const Line* lines, const size_t count)
 
     // Check if we have a valid list. The list can be programmatically
     // generated, so this check is required
-    // Create the object containing all of the lines
     beginBatch(true, to_U32(count) * 2 * 14, 2);
         fromLinesInternal(lines, count);
-    // Finish our object
     endBatch();
 }
 
@@ -700,9 +688,7 @@ void IMPrimitive::fromLinesInternal(const Line* lines, size_t count)
 
     attribute4f(to_base(AttribLocation::COLOR), Util::ToFloatColour(lines[0]._colourStart));
     attribute2f(to_base(AttribLocation::GENERIC), float2(1.f, 1.f));
-    // Set the mode to line rendering
     begin(PrimitiveTopology::LINES);
-    // Add every line in the list to the batch
     for (size_t i = 0u; i < count; ++i)
     {
         const Line& line = lines[i];

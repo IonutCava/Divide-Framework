@@ -56,7 +56,6 @@ struct AnimationChannel
     vector<aiVectorKey> _scalingKeys;
     U64 _nameKey = 0ULL;
     string _name = "";
-    /** The number of position keys */
     U32 _numPositionKeys = 0u;
     U32 _numRotationKeys = 0u;
     U32 _numScalingKeys = 0u;
@@ -123,14 +122,11 @@ class AnimEvaluator
     [[nodiscard]] inline ShaderBuffer* boneBuffer() const { return _boneBuffer.get(); }
 
    protected:
-    /// Array to return transformations results inside.
     vector<BoneMatrices>   _transformMatrices;
     vector<BoneQuaternions> _transformQuaternions;
 
     vector<uint3> _lastPositions;
-    /// vector that holds all bone channels
     vector<AnimationChannel> _channels;
-    /// GPU buffer to hold bone transforms
     ShaderBuffer_uptr _boneBuffer = nullptr;
     D64 _lastTime = 0.0;
 };

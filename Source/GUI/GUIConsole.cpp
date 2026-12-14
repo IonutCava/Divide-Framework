@@ -56,19 +56,15 @@ void GUIConsole::createCEGUIWindow() {
     if (_init) {
         Console::errorfn(LOCALE_STR("ERROR_CONSOLE_DOUBLE_INIT"));
     }
-    // load the console Window from the layout file
     const string layoutFile(_context.config().gui.consoleLayoutFile);
     _consoleWindow = CEGUI::WindowManager::getSingletonPtr()->loadLayoutFromFile(layoutFile.c_str());
 
     if (_consoleWindow) {
-        // Add the Window to the GUI Root Sheet
         _parent.getCEGUIContext()->getRootWindow()->addChild(_consoleWindow);
         _outputWindow = static_cast<CEGUI::Listbox*>(_consoleWindow->getChild("ChatBox"));
         _editBox = static_cast<CEGUI::Editbox*>(_consoleWindow->getChild("EditBox"));
-        // Now register the handlers for the events (Clicking, typing, etc)
         RegisterHandlers();
     } else {
-        // Loading layout from file, failed, so output an error Message.
         CEGUI::Logger::getSingleton().logEvent(
             "Error: Unable to load the ConsoleWindow from .layout");
         Console::errorfn(LOCALE_STR("ERROR_CONSOLE_LAYOUT_FILE"),
@@ -120,8 +116,6 @@ bool GUIConsole::Handle_TextInput(const CEGUI::EventArgs& e) {
 
 bool GUIConsole::Handle_TextSubmitted(const CEGUI::EventArgs& /*e*/) {
     DIVIDE_ASSERT(_editBox != nullptr);
-    // Since we have that string, lets send it to the TextParser which will
-    // handle it from here
     if (!_cmdParser->processCommand(_inputBuffer.c_str())) {
         printText({"Failed to parse command!", Console::EntryType::ERR});
     }

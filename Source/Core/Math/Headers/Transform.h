@@ -90,14 +90,11 @@ class Transform final : public TransformValues, public ITransform, public GUIDWr
     /// Set all of the internal values to match those of the specified transform
     void clone(const Transform* transform) noexcept;
 
-    /// Set position, scale and rotation based on the specified transform values
     void setValues(const TransformValues& values) noexcept;
 
-    /// Compares 2 transforms
     bool operator==(const Transform& other) const;
     bool operator!=(const Transform& other) const;
 
-    /// Reset transform to identity
     void identity() noexcept;
 };
 

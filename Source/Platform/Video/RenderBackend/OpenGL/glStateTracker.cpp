@@ -17,7 +17,6 @@ namespace Divide
         // GL_NONE returns the count
         FORCE_INLINE gl46core::GLint GetBufferTargetIndex( const gl46core::GLenum target ) noexcept
         {
-            // Select the appropriate index in the array based on the buffer target
             switch ( target )
             {
                 case gl46core::GL_TEXTURE_BUFFER: return 0;
@@ -114,7 +113,6 @@ namespace Divide
         if ( _attributeHash == attributeHash)
         {
             NOP();
-            //DebugBreak();
             return;
         }
 
@@ -172,7 +170,6 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        // Activate the new render state block in an rendering API dependent way
         if (activateStateBlock( stateBlock ))
         {
             return BindResult::JUST_BOUND;
@@ -217,7 +214,6 @@ namespace Divide
             _packAlignment = pixelPackAlignment;
         }
 
-        // We managed to change at least one entry
         return changed;
     }
 
@@ -256,7 +252,6 @@ namespace Divide
         {
             _unpackAlignment = pixelUnpackAlignment;
         }
-        // We managed to change at least one entry
         return changed;
     }
 
@@ -284,7 +279,6 @@ namespace Divide
             }
             else
             {
-                // Update bound map
                 bool newBinding = false;
                 for ( gl46core::GLubyte idx = 0u; idx < samplerCount; ++idx )
                 {
@@ -407,7 +401,6 @@ namespace Divide
 
         if ( IsTextureUnitRangeValid( unitOffset, textureCount, GFXDevice::GetDeviceInformation()._maxTextureUnits ) )
         {
-            // Update bound map
             bool newBinding = false;
             for ( gl46core::GLubyte idx = 0u; idx < textureCount; ++idx )
             {
@@ -486,9 +479,7 @@ namespace Divide
 
         if ( bindings != currentParams )
         {
-            // Bind the specified buffer handle to the desired buffer target
             gl46core::glBindVertexBuffer( location, bufferID, static_cast<gl46core::GLintptr>(offset), static_cast<gl46core::GLsizei>(stride) );
-            // Remember the new binding for future reference
             _vaoBufferData.bindingParams( location, currentParams );
             return BindResult::JUST_BOUND;
         }
@@ -564,7 +555,6 @@ namespace Divide
             }
         }
 
-        // Bind the requested buffer to the appropriate target
         switch ( usage )
         {
             case RenderTarget::Usage::RT_READ_WRITE:
@@ -588,7 +578,6 @@ namespace Divide
                 DIVIDE_UNEXPECTED_CALL();
         };
 
-        // Remember the new binding state for future reference
         _activeFBID[to_U32( usage )] = ID;
 
         return BindResult::JUST_BOUND;
@@ -610,9 +599,7 @@ namespace Divide
             return BindResult::ALREADY_BOUND;
         }
 
-        // Remember the new binding for future reference
         crtBinding = bufferHandle;
-        // Bind the specified buffer handle to the desired buffer target
         glBindBuffer( target, bufferHandle );
         return BindResult::JUST_BOUND;
     }
@@ -674,15 +661,12 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        // Check if we are binding a new program or unbinding all shaders
         // Prevent double bind
         if ( _activeShaderProgramHandle != programHandle )
         {
             DIVIDE_EXPECTED_CALL( setActiveShaderPipeline( 0u ) != GLStateTracker::BindResult::FAILED );
 
-            // Remember the new binding for future reference
             _activeShaderProgramHandle = programHandle;
-            // Bind the new program
             gl46core::glUseProgram( programHandle );
             if ( programHandle == 0u )
             {
@@ -699,15 +683,12 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        // Check if we are binding a new program or unbinding all shaders
         // Prevent double bind
         if ( _activeShaderPipelineHandle != pipelineHandle )
         {
             DIVIDE_EXPECTED_CALL( setActiveProgram( 0u ) != GLStateTracker::BindResult::FAILED );
 
-            // Remember the new binding for future reference
             _activeShaderPipelineHandle = pipelineHandle;
-            // Bind the new pipeline
             gl46core::glBindProgramPipeline( pipelineHandle );
             if ( pipelineHandle == 0u )
             {
@@ -1081,7 +1062,6 @@ namespace Divide
             ret = true;
         }
 
-        // Toggle primitive restart on or off
         if ( _activeState._primitiveRestartEnabled != newBlock._primitiveRestartEnabled )
         {
             newBlock._primitiveRestartEnabled ? gl46core::glEnable( gl46core::GL_PRIMITIVE_RESTART_FIXED_INDEX )
@@ -1113,7 +1093,6 @@ namespace Divide
             ret = true;
         }
 
-        // Check rasterization mode
         if ( _activeState._fillMode != newBlock._fillMode )
         {
             gl46core::glPolygonMode( gl46core::GL_FRONT_AND_BACK, GLUtil::glFillModeTable[to_U32( newBlock._fillMode )] );
@@ -1126,14 +1105,12 @@ namespace Divide
             ret = true;
         }
 
-        // Check the depth function
         if ( _activeState._zFunc != newBlock._zFunc )
         {
             gl46core::glDepthFunc( GLUtil::glCompareFuncTable[to_U32( newBlock._zFunc )] );
             ret = true;
         }
 
-        // Check if we need to change the stencil mask
         if ( _activeState._stencilWriteMask != newBlock._stencilWriteMask )
         {
             gl46core::glStencilMask( newBlock._stencilWriteMask );
@@ -1161,7 +1138,6 @@ namespace Divide
             ret = true;
         }
 
-        // Check and set polygon offset
         if ( !COMPARE( _activeState._zBias, newBlock._zBias ) )
         {
             if ( IS_ZERO( newBlock._zBias ) )
@@ -1179,7 +1155,6 @@ namespace Divide
             ret = true;
         }
 
-        // Check and set colour mask
         if ( _activeState._colourWrite.i != newBlock._colourWrite.i )
         {
             const P32 cWrite = newBlock._colourWrite;

@@ -17,7 +17,6 @@ ErrorCode Engine::Init(Application& app, const EngineCommandLine& commandLine)
 {
     Profiler::RegisterApp(&app);
 
-    // Start our application based on XML configuration.
     // If it fails to start, RunInternal shuts the profiler down and then stops the application
     const ErrorCode errorCode = app.start("config.xml", commandLine);
 
@@ -124,12 +123,10 @@ ErrorCode Engine::RunInternal(const EngineCommandLine& commandLine)
 
         const auto startTime = std::chrono::high_resolution_clock::now();
 
-        // Start the engine
         Application app;
         errorCode = Init( app, commandLine );
         if (errorCode == ErrorCode::NO_ERR)
         {
-            // Step the entire application
             while ( (result = app.step()) == AppStepResult::OK )
             {
                 ++stepCount;

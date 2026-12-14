@@ -103,7 +103,7 @@ template <> struct hash<std::string>
         const char* p = x.c_str();
         uint32_t c = 0u, result = 2166136261U;   // Intentionally uint32_t instead of size_t, so the behavior is the same regardless of size.
 
-        while ((c = static_cast<uint8_t>(*p++)) != 0)     // cast to unsigned 8 bit.
+        while ((c = static_cast<uint8_t>(*p++)) != 0)
         {
             result = result * 16777619 ^ c;
         }

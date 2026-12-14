@@ -34,7 +34,6 @@
 
 
 
-//ToDo: Implement our own version to avoid using STD
 #include "AI/ActionInterface/CustomGOAP/Planner.h"
 #include "AI/ActionInterface/CustomGOAP/Action.h"
 #include "AI/ActionInterface/CustomGOAP/WorldState.h"

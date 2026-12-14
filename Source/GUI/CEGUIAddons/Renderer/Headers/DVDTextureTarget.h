@@ -46,7 +46,6 @@ class CEGUIRenderer;
 class DVDTextureTarget final : public TextureTarget
 {
 public:
-    //! default size of created texture objects
     static constexpr float DEFAULT_SIZE = 128.f;
 
     DVDTextureTarget( CEGUIRenderer& owner, const Sizef resolution);
@@ -74,33 +73,24 @@ public:
 #pragma endregion
 
 private:
-    //! allocate and set up the texture used with the FBO.
     void initialiseRenderTexture();
-    //! resize the texture
     void resizeRenderTexture();
-    //! helper that initialises the cached matrix
     void updateMatrix() const;
-    //! helper to create CEGUI::Texture d_CEGUITexture;
     void createCEGUITexture();
-    //! helper to generate unique texture names
     static String GenerateTextureName();
 
 private:
     //! CEGUIRenderer that created this object
     CEGUIRenderer& _owner;
-    //! holds defined area for the RenderTarget
     Rectf _area{0.f, 0.f, 0.f, 0.f};
     //! saved copy of projection matrix
     mutable glm::mat4 _matrix;
-    //! true if saved matrix is up to date
     mutable bool _matrixValid{false};
-    //! tracks viewing distance (this is set up at the same time as d_matrix)
+    //! tracks viewing distance (this is set up at the same time as _matrix)
     mutable double _viewDistance{0};
-    //! we use this to wrap _texture so it can be used by the core CEGUI lib.
+    //! wraps the render target's colour attachment so the core CEGUI lib can use it.
     DVDTexture* _CEGUITexture{nullptr};
-    //! A Divide sampler hash used for sampling from this texture target
     Divide::SamplerDescriptor _sampler{};
-    //! A handle to a Divide render target used for rendering with this DVDTextureTarget
     Divide::RenderTargetHandle _renderTarget;
     //! Because Divide command buffers are deferred, clearing should be queued instead of instant
     bool _requiresClear{true};

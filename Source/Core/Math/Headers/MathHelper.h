@@ -147,7 +147,6 @@ constexpr I32 SIGN(const T val)
     return (val < 0) ? -1 : (val > 0) ? 1 : 0;
 }
 
-/// Clamps value n between min and max
 template <ValidMathType T>
 constexpr void CLAMP(T& n, T min, T max) noexcept;
 

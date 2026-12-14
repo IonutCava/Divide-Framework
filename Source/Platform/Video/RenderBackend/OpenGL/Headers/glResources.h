@@ -159,7 +159,6 @@ private:
     SharedMutex _lock;
 };
 
-/// Wrapper for glGetIntegerv
 template<typename T = gl46core::GLint>
 void getGLValue( gl46core::GLenum param, T& value, gl46core::GLint index = -1);
 

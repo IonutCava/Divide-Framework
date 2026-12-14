@@ -60,7 +60,6 @@ namespace Divide
         return _data;
     }
 
-    /// Sets the camera to point at the specified target point
     inline const mat4<F32>& Camera::lookAt( const float3& target )
     {
         return lookAt( _data._eye, target );
@@ -76,13 +75,11 @@ namespace Divide
         setRotation( angle, _euler.pitch, _euler.roll );
     }
 
-    /// Sets the camera's Pitch angle. Yaw and Roll are previous extracted values
     inline void Camera::setPitch( const Angle::DEGREES_F angle ) noexcept
     {
         setRotation( _euler.yaw, angle, _euler.roll );
     }
 
-    /// Sets the camera's Roll angle. Yaw and Pitch are previous extracted values
     inline void Camera::setRoll( const Angle::DEGREES_F angle ) noexcept
     {
         setRotation( _euler.yaw, _euler.pitch, angle );
@@ -122,7 +119,6 @@ namespace Divide
         _viewMatrixDirty = true;
     }
 
-    /// Creates a quaternion based on the specified axis-angle and calls "rotate" to change the orientation
     inline void Camera::rotate( const float3& axis, const Angle::DEGREES_F angle )
     {
         rotate(quatf( axis, Angle::to_RADIANS(angle)));
@@ -133,13 +129,11 @@ namespace Divide
         move( 0.0f, 0.0f, factor );
     }
 
-    /// Moves the camera left or right
     inline void Camera::moveStrafe( const F32 factor ) noexcept
     {
         move( factor, 0.0f, 0.0f );
     }
 
-    /// Moves the camera up or down
     inline void Camera::moveUp( const F32 factor ) noexcept
     {
         move( 0.0f, factor, 0.0f );

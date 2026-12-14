@@ -68,7 +68,6 @@ size_t TextLabelStyle::getHash() const {
 const TextLabelStyle& TextLabelStyle::get(const size_t textLabelStyleHash) {
     bool styleFound = false;
     const TextLabelStyle& style = get(textLabelStyleHash, styleFound);
-    // Return the state block's descriptor
     return style;
 }
 
@@ -76,7 +75,6 @@ const TextLabelStyle& TextLabelStyle::get(const size_t textLabelStyleHash, bool&
     styleFound = false;
 
     SharedLock<SharedMutex> r_lock(s_textLableStyleMutex);
-    // Find the render state block associated with the received hash value
     const TextLabelStyleMap::const_iterator it = s_textLabelStyle.find(textLabelStyleHash);
     if (it != std::cend(s_textLabelStyle)) {
         styleFound = true;

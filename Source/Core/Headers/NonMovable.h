@@ -46,8 +46,8 @@ struct NonMovable
     NonMovable& operator=(const NonMovable&) = default;
 
 protected:
-    /*constexpr */ NonMovable() = default;
-    /*virtual*/ ~NonMovable() = default;
+    NonMovable() = default;
+    ~NonMovable() = default;
 };
 
 }  // namespace Divide

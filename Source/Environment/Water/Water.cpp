@@ -443,7 +443,6 @@ namespace Divide
         SceneNode::buildDrawCommands( sgn, cmdsOut );
     }
 
-    /// update water refraction
     bool WaterPlane::updateRefraction( RenderCbkParams& renderParams, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) const
     {
         DIVIDE_ASSERT(renderParams._refractType != RefractorType::COUNT);
@@ -453,7 +452,7 @@ namespace Divide
         }
 
         // If we are above water, process the plane's refraction.
-        // If we are below, we render the scene normally
+        // If we are below, the clip plane is flipped
         const bool underwater = PointUnderwater( renderParams._sgn, renderParams._camera->snapshot()._eye );
         Plane<F32> refractionPlane;
         updatePlaneEquation( renderParams._sgn, refractionPlane, underwater, refrPlaneOffset() );
@@ -515,7 +514,6 @@ namespace Divide
         return true;
     }
 
-    /// Update water reflections
     bool WaterPlane::updateReflection( RenderCbkParams& renderParams, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) const
     {
         DIVIDE_ASSERT(renderParams._reflectType != ReflectorType::COUNT);
@@ -524,7 +522,7 @@ namespace Divide
             return false;
         }
 
-        // If we are above water, process the plane's refraction.
+        // If we are above water, process the plane's reflection.
         // If we are below, we render the scene normally
         const bool underwater = PointUnderwater( renderParams._sgn, renderParams._camera->snapshot()._eye );
         if ( underwater )
@@ -536,7 +534,6 @@ namespace Divide
         Plane<F32> reflectionPlane;
         updatePlaneEquation( renderParams._sgn, reflectionPlane, !underwater, reflPlaneOffset() );
 
-        // Reset reflection cam
         renderParams._camera->updateLookAt();
         _reflectionCam->fromCamera( *renderParams._camera );
         if ( !underwater )

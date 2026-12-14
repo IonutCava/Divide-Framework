@@ -145,16 +145,12 @@ class LightPool final : public FrameListener,
     explicit LightPool(Scene& parentScene, PlatformContext& context);
     ~LightPool() override;
 
-    /// Add a new light to the manager
     [[nodiscard]] bool addLight(Light& light);
-    /// remove a light from the manager
     [[nodiscard]] bool removeLight(const Light& light);
-    /// disable or enable a specific light type
     void toggleLightType(const LightType type)                   noexcept { toggleLightType(type, !lightTypeEnabled(type)); }
     void toggleLightType(const LightType type, const bool state) noexcept { _lightTypeState[to_U32(type)] = state; }
 
     [[nodiscard]] bool lightTypeEnabled(const LightType type) const noexcept { return _lightTypeState[to_U32(type)]; }
-    /// Retrieve the number of active lights in the scene;
     [[nodiscard]] U32 getActiveLightCount(const RenderStage stage, const LightType type) const noexcept { return _activeLightCount[to_base(stage)][to_U32(type)]; }
 
     bool clear() noexcept;
@@ -193,7 +189,6 @@ class LightPool final : public FrameListener,
     void debugLight(Light* light);
     [[nodiscard]] Light* debugLight() const noexcept;
 
-    /// Get the appropriate shadow bind slot for every light's shadow
     [[nodiscard]] static U8 GetShadowBindSlotOffset(const ShadowType type) noexcept {
         return s_shadowLocation[to_U32(type)];
     }

@@ -46,7 +46,6 @@ namespace SSE
 
     inline bool Fneq128( const __m128 a, const __m128 b, const F32 epsilon ) noexcept
     {
-        // epsilon vector
         const auto eps = _mm_set1_ps( epsilon );
         // absolute of difference of a and b
         const auto abd = _mm_andnot_ps( _mm_set1_ps( -0.0f ), _mm_sub_ps( a, b ) );
@@ -54,23 +53,6 @@ namespace SSE
         // returns true if one of the elements in abd is not less than epsilon
         return _mm_movemask_ps( _mm_cmplt_ps( abd, eps ) ) != 0xF;
     }
-
-    //ref: https://www.opengl.org/discussion_boards/showthread.php/159586-my-SSE-code-is-slower-than-normal-why
-    /*inline __m128 DotSimd( const __m128 a, const __m128 b ) noexcept
-    {
-        __m128 r = _mm_mul_ps( a, b );
-        r = _mm_add_ps( _mm_movehl_ps( r, r ), r );
-        r = _mm_add_ss( _mm_shuffle_ps( r, r, 1 ), r );
-
-        return r;
-    }
-
-    inline __m128 SimpleDot( const __m128 a, const __m128 b ) noexcept
-    {
-        a = _mm_mul_ps( a, b );
-        b = _mm_hadd_ps( a, a );
-        return _mm_hadd_ps( b, b );
-    }*/
 
     inline __m128 LoadFloat3(const vec3<Angle::DEGREES_F>& value)
     {
@@ -113,7 +95,6 @@ namespace SSE
     /*
     *  useful vector functions
     */
-    /// general vec2 cross function
     template <ValidMathType T>
     FORCE_INLINE vec2<T> Cross( const vec2<T> v1, const vec2<T> v2 ) noexcept
     {
@@ -184,56 +165,18 @@ namespace SSE
         return vec3<T>( vector ).normalize();
     }
 
-    /// multiply a vector by a value
     template <ValidMathType T>
     FORCE_INLINE vec3<T> operator*( T fl, const vec3<T>& v ) noexcept
     {
         return v * fl;
     }
 
-    /// general vec3 dot product
     template <ValidMathType T>
     FORCE_INLINE T Dot( const vec3<T>& a, const vec3<T>& b ) noexcept
     {
         return a.x * b.x + a.y * b.y + a.z * b.z;
     }
 
-    /*template <>
-    FORCE_INLINE F32 Dot(const float3& a, const float3& b) noexcept
-    {
-        return SSE::Dot(SSE::LoadFloat3(a), SSE::LoadFloat3(b));
-    }
-    template <>
-    FORCE_INLINE Angle::DEGREES_F Dot(const vec3<Angle::DEGREES_F>& a, const vec3<Angle::DEGREES_F>& b) noexcept
-    {
-        return Angle::DEGREES_F{ SSE::Dot(SSE::LoadFloat3(a), SSE::LoadFloat3(b)) };
-    }
-
-    template <>
-    FORCE_INLINE Angle::RADIANS_F Dot(const vec3<Angle::RADIANS_F>& a, const vec3<Angle::RADIANS_F>& b) noexcept
-    {
-        return Angle::RADIANS_F{ SSE::Dot(SSE::LoadFloat3(a), SSE::LoadFloat3(b)) };
-    }
-
-    template<>
-    FORCE_INLINE F32 float3::length() const noexcept
-    {
-        return SSE::Length(SSE::LoadFloat3(*this));
-    }
-
-    template<>
-    FORCE_INLINE Angle::DEGREES_F vec3<Angle::DEGREES_F>::length() const noexcept
-    {
-        return Angle::DEGREES_F{ SSE::Length(SSE::LoadFloat3(*this)) };
-    }
-
-    template<>
-    FORCE_INLINE Angle::RADIANS_F vec3<Angle::RADIANS_F>::length() const noexcept
-    {
-        return Angle::RADIANS_F{ SSE::Length(SSE::LoadFloat3(*this)) };
-    }*/
-
-    /// general vec3 cross function
     template <ValidMathType T>
     FORCE_INLINE vec3<T> Cross( const vec3<T>& v1, const vec3<T>& v2 ) noexcept
     {
@@ -331,7 +274,6 @@ namespace SSE
         };
     }
 
-    /// min/max functions
     template <ValidMathType T>
     FORCE_INLINE vec4<T> Min( const vec4<T>& v1, const vec4<T>& v2 ) noexcept
     {
@@ -400,7 +342,6 @@ namespace SSE
         };
     }
 
-    /// multiply a vector by a value
     template <ValidMathType T>
     FORCE_INLINE vec4<T> operator*( T fl, const vec4<T>& v ) noexcept
     {
@@ -410,21 +351,18 @@ namespace SSE
     /*
     *  vec2 inline definitions
     */
-    /// return the squared distance of the vector
     template <typename T>
     FORCE_INLINE T vec2<T>::lengthSquared() const noexcept
     {
         return Dot( *this, *this );
     }
 
-    /// compute the vector's distance to another specified vector
     template <typename T>
     FORCE_INLINE T vec2<T>::distance( const vec2& v ) const
     {
         return Sqrt<T>( distanceSquared( v ) );
     }
 
-    /// compute the vector's squared distance to another specified vector
     template <typename T>
     FORCE_INLINE T vec2<T>::distanceSquared( const vec2& v ) const noexcept
     {
@@ -432,7 +370,6 @@ namespace SSE
         return Dot( d, d );
     }
 
-    /// convert the vector to unit length
     template <typename T>
     FORCE_INLINE vec2<T>& vec2<T>::normalize() noexcept
     {
@@ -446,20 +383,17 @@ namespace SSE
         return *this;
     }
 
-    /// get the smallest value of X or Y
     template <typename T>
     FORCE_INLINE T vec2<T>::minComponent() const noexcept
     {
         return std::min( x, y );
     }
-    /// get the largest value of X or Y
     template <typename T>
     FORCE_INLINE T vec2<T>::maxComponent() const noexcept
     {
         return std::max( x, y );
     }
 
-    /// compare 2 vectors
     template <typename T>
     template<ValidMathType U>
     FORCE_INLINE bool vec2<T>::compare( const vec2<U> v ) const noexcept
@@ -468,7 +402,6 @@ namespace SSE
             COMPARE( this->y, v.y );
     }
 
-    /// compare 2 vectors using the given tolerance
     template <typename T>
     template<ValidMathType U>
     FORCE_INLINE bool vec2<T>::compare( const vec2<U> v, U epsi ) const noexcept
@@ -486,14 +419,12 @@ namespace SSE
         return v.dot( *this - vA ) / v.dot( v );
     }
 
-    /// get the dot product between this vector and the specified one
     template <typename T>
     FORCE_INLINE T vec2<T>::dot( const vec2& v ) const noexcept
     {
         return this->x * v.x + this->y * v.y;
     }
 
-    /// round both values
     template <typename T>
     FORCE_INLINE void vec2<T>::round()
     {
@@ -530,21 +461,18 @@ namespace SSE
         return (vB - vA) * factor + vA;
     }
 
-    /// lerp between this and the specified vector by the specified amount
     template <typename T>
     FORCE_INLINE void vec2<T>::lerp( const vec2& v, T factor ) noexcept
     {
         set( Lerp( *this, v, factor ) );
     }
 
-    /// lerp between this and the specified vector by the specified amount for each component
     template <typename T>
     FORCE_INLINE void vec2<T>::lerp( const vec2& v, const vec2& factor ) noexcept
     {
         set( Lerp( *this, v, factor ) );
     }
 
-    /// linear interpolation between 2 vectors
     template <typename T, ValidMathType U>
     FORCE_INLINE vec2<T> Lerp( const vec2<T> u, const vec2<T> v, U factor ) noexcept
     {
@@ -562,7 +490,6 @@ namespace SSE
     *  vec3 inline definitions
     */
 
-    /// compare 2 vectors
     template <typename T>
     template<ValidMathType U>
     FORCE_INLINE bool vec3<T>::compare( const vec3<U>& v ) const noexcept
@@ -572,7 +499,6 @@ namespace SSE
                COMPARE( this->z, v.z );
     }
 
-    /// compare 2 vectors within the specified tolerance
     template <typename T>
     template<ValidMathType U>
     FORCE_INLINE bool vec3<T>::compare( const vec3<U>& v, U epsi ) const noexcept
@@ -601,14 +527,12 @@ namespace SSE
     {
         return SQUARED( dot( other ) ) <= SQUARED( epsilon ) * lengthSquared() * other.lengthSquared();
     }
-    /// return the squared distance of the vector
     template <typename T>
     FORCE_INLINE T vec3<T>::lengthSquared() const noexcept
     {
         return Dot( *this, *this );
     }
 
-    /// transform the vector to unit length
     template <typename T>
     FORCE_INLINE vec3<T>& vec3<T>::normalize() noexcept
     {
@@ -616,28 +540,24 @@ namespace SSE
 
         if ( l >= EPSILON_F32 )
         {
-            // multiply by the inverse length
             *this *= 1.f / l;
         }
 
         return *this;
     }
 
-    /// get the smallest value of X, Y or Z
     template <typename T>
     FORCE_INLINE T vec3<T>::minComponent() const noexcept
     {
         return std::min( x, std::min( y, z ) );
     }
 
-    /// get the largest value of X, Y or Z
     template <typename T>
     FORCE_INLINE T vec3<T>::maxComponent() const noexcept
     {
         return std::max( x, std::max( y, z ) );
     }
 
-    /// set this vector to be equal to the cross of the 2 specified vectors
     template <typename T>
     FORCE_INLINE void vec3<T>::cross( const vec3& v1, const vec3& v2 ) noexcept
     {
@@ -646,28 +566,24 @@ namespace SSE
         this->z = v1.x * v2.y - v1.y * v2.x;
     }
 
-    /// set this vector to be equal to the cross between itself and the specified vector
     template <typename T>
     FORCE_INLINE void vec3<T>::cross( const vec3& v2 ) noexcept
     {
         this->cross( *this, v2 );
     }
 
-    /// calculate the dot product between this vector and the specified one
     template <typename T>
     FORCE_INLINE T vec3<T>::dot( const vec3& v ) const noexcept
     {
         return Dot( *this, v );
     }
 
-    /// compute the vector's distance to another specified vector
     template <typename T>
     FORCE_INLINE T vec3<T>::distance( const vec3& v ) const noexcept
     {
         return Sqrt<T>( distanceSquared( v ) );
     }
 
-    /// compute the vector's squared distance to another specified vector
     template <typename T>
     FORCE_INLINE T vec3<T>::distanceSquared( const vec3& v ) const noexcept
     {
@@ -675,7 +591,6 @@ namespace SSE
         return Dot( d, d );
     }
 
-    /// returns the angle in radians between '*this' and 'v'
     template <typename T>
     FORCE_INLINE T vec3<T>::angle( vec3& v ) const
     {
@@ -683,7 +598,6 @@ namespace SSE
         return std::max( angle, EPSILON_F32 );
     }
 
-    /// get the direction vector to the specified point
     template <typename T>
     FORCE_INLINE vec3<T> vec3<T>::direction( const vec3& u ) const noexcept
     {
@@ -696,7 +610,6 @@ namespace SSE
         return direction * dot( direction );
     }
 
-    /// project this vector on the line defined by the 2 points(A, B)
     template <typename T>
     FORCE_INLINE T vec3<T>::projectionOnLine( const vec3& vA, const vec3& vB ) const
     {
@@ -704,7 +617,6 @@ namespace SSE
         return vector.dot( *this - vA ) / vector.dot( vector );
     }
 
-    /// lerp between this and the specified vector by the specified amount
     template <typename T>
     FORCE_INLINE void vec3<T>::lerp( const vec3& v, T factor ) noexcept
     {
@@ -719,7 +631,6 @@ namespace SSE
         set( Lerp( *this, v, factor ) );
     }
 
-    /// rotate this vector on the X axis
     template <typename T>
     FORCE_INLINE void vec3<T>::rotateX( const D64 radians )
     {
@@ -729,7 +640,6 @@ namespace SSE
                                   std::cos( radians ) * this->z);
     }
 
-    /// rotate this vector on the Y axis
     template <typename T>
     FORCE_INLINE void vec3<T>::rotateY( const D64 radians )
     {
@@ -739,7 +649,6 @@ namespace SSE
                                   std::cos( radians ) * this->z);
     }
 
-    /// rotate this vector on the Z axis
     template <typename T>
     FORCE_INLINE void vec3<T>::rotateZ( const D64 radians )
     {
@@ -749,7 +658,6 @@ namespace SSE
                                   std::cos( radians ) * this->y);
     }
 
-    /// round all three values
     template <typename T>
     FORCE_INLINE void vec3<T>::round()
     {
@@ -758,7 +666,6 @@ namespace SSE
              static_cast<T>(std::roundf( this->z )) );
     }
 
-    /// swap the components  of this vector with that of the specified one
     template <typename T>
     FORCE_INLINE void vec3<T>::swap( vec3& iv ) noexcept
     {
@@ -767,7 +674,6 @@ namespace SSE
         std::swap( this->z, iv.z );
     }
 
-    /// swap the components  of this vector with that of the specified one
     template <typename T>
     FORCE_INLINE void vec3<T>::swap( vec3* iv ) noexcept
     {
@@ -793,7 +699,6 @@ namespace SSE
         return vec3( vp1.x - vp2.x, vp1.y - vp2.y, vp1.z - vp2.z );
     }
 
-    /// return the closest point on the line defined by the 2 points (A, B) and this vector
     template <typename T>
     FORCE_INLINE vec3<T> vec3<T>::closestPointOnLine( const vec3& vA, const vec3& vB )
     {
@@ -813,14 +718,12 @@ namespace SSE
         return (vB - vA) * factor + vA;
     }
 
-    /// lerp between the 2 specified vectors by the specified amount
     template <typename T, ValidMathType U>
     FORCE_INLINE vec3<T> Lerp( const vec3<T>& u, const vec3<T>& v, U factor ) noexcept
     {
         return { Lerp( u.x, v.x, factor ), Lerp( u.y, v.y, factor ), Lerp( u.z, v.z, factor ) };
     }
 
-    /// lerp between the 2 specified vectors by the specified amount for each component
     template <ValidMathType T>
     FORCE_INLINE vec3<T> Lerp( const vec3<T>& u, const vec3<T>& v, const vec3<T>& factor ) noexcept
     {
@@ -983,7 +886,6 @@ namespace SSE
         return !SSE::Fneq128( this->_reg._reg, v._reg._reg, epsi );
     }
 
-    /// compare 2 vectors
     template <typename T>
     template<ValidMathType U>
     FORCE_INLINE bool vec4<T>::compare( const vec4<U>& v ) const noexcept
@@ -994,7 +896,6 @@ namespace SSE
                COMPARE( this->w, v.w );
     }
 
-    /// compare this vector with the one specified and see if they match within the specified amount
     template <typename T>
     template<ValidMathType U>
     FORCE_INLINE bool vec4<T>::compare( const vec4<U>& v, const U epsi ) const noexcept
@@ -1004,7 +905,6 @@ namespace SSE
                COMPARE_TOLERANCE( this->z, v.z, epsi ) &&
                COMPARE_TOLERANCE( this->w, v.w, epsi );
     }
-    /// round all four values
     template <typename T>
     FORCE_INLINE void vec4<T>::round() noexcept
     {
@@ -1012,7 +912,6 @@ namespace SSE
              static_cast<T>(std::roundf( this->z )), static_cast<T>(std::roundf( this->w )) );
     }
 
-    /// swap this vector's values with that of the specified vector
     template <typename T>
     FORCE_INLINE void vec4<T>::swap( vec4* iv ) noexcept
     {
@@ -1028,14 +927,12 @@ namespace SSE
         std::swap( this->_reg._reg, iv->_reg._reg );
     }
 
-    /// swap this vector's values with that of the specified vector
     template <typename T>
     FORCE_INLINE void vec4<T>::swap( vec4& iv ) noexcept
     {
         swap( &iv );
     }
 
-    /// general vec4 dot product
     template <ValidMathType T>
     FORCE_INLINE T Dot( const vec4<T>& a, const vec4<T>& b ) noexcept
     {
@@ -1078,28 +975,24 @@ namespace SSE
         return Angle::RADIANS_F{ SSE::Length(this->_reg._reg) };
     }
 
-    /// calculate the dot product between this vector and the specified one
     template <typename T>
     FORCE_INLINE T vec4<T>::dot( const vec4& v ) const noexcept
     {
         return Dot( *this, v );
     }
 
-    /// return the squared distance of the vector
     template <typename T>
     FORCE_INLINE T vec4<T>::lengthSquared() const noexcept
     {
         return Dot( *this, *this );
     }
 
-    /// project this vector onto the given direction
     template <typename T>
     FORCE_INLINE vec4<T> vec4<T>::projectToNorm( const vec4& direction )
     {
         return direction * dot( direction );
     }
 
-    /// transform the vector to unit length
     template <typename T>
     FORCE_INLINE vec4<T>& vec4<T>::normalize() noexcept
     {
@@ -1107,7 +1000,6 @@ namespace SSE
 
         if ( l >= EPSILON_F32 )
         {
-            // multiply by the inverse length
             *this *= 1.f / l;
         }
 
@@ -1140,7 +1032,6 @@ namespace SSE
         return *this;
     }
 
-    /// The current vector is perpendicular to the specified one within epsilon
     template <typename T>
     template<ValidMathType U>
     FORCE_INLINE bool vec4<T>::isPerpendicular( const vec4<U>& other, const F32 epsilon ) const noexcept
@@ -1148,21 +1039,18 @@ namespace SSE
         return SQUARED( dot( other ) ) <= SQUARED( epsilon ) * lengthSquared() * other.lengthSquared();
     }
 
-    /// get the smallest value of X, Y, Z or W
     template <typename T>
     FORCE_INLINE T vec4<T>::minComponent() const noexcept
     {
         return std::min( x, std::min( y, std::min( z, w ) ) );
     }
 
-    /// get the largest value of X, Y, Z or W
     template <typename T>
     FORCE_INLINE T vec4<T>::maxComponent() const noexcept
     {
         return std::max( x, std::max( y, std::min( z, w ) ) );
     }
 
-    /// lerp between this and the specified vector by the specified amount
     template <typename T>
     FORCE_INLINE void vec4<T>::lerp( const vec4& v, T factor ) noexcept
     {
@@ -1176,14 +1064,12 @@ namespace SSE
     {
         set( Lerp( *this, v, factor ) );
     }
-    /// lerp between the 2 vectors by the specified amount
     template <typename T, ValidMathType U>
     FORCE_INLINE vec4<T> Lerp( const vec4<T>& u, const vec4<T>& v, U factor ) noexcept
     {
         return { Lerp( u.x, v.x, factor ), Lerp( u.y, v.y, factor ), Lerp( u.z, v.z, factor ), Lerp( u.w, v.w, factor ) };
     }
 
-    /// lerp between the 2 specified vectors by the specified amount for each component
     template <typename T>
     FORCE_INLINE vec4<T> Lerp( const vec4<T>& u, const vec4<T>& v, const vec4<T>& factor ) noexcept
     {

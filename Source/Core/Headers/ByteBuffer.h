@@ -107,7 +107,6 @@ class ByteBuffer
     template <typename T>
     void put(size_t pos, const T& value);
 
-    /// Appends 'value' to the buffer
     template <typename T>
     ByteBuffer& operator<<(const T& value);
 
@@ -123,7 +122,6 @@ class ByteBuffer
     template <typename T>
     void readSkip();
 
-    /// Moves the read head 'skip' units forward
     void readSkip(size_t skip) noexcept;
 
     /// Reads sizeof(T) data from the buffer and saves it into 'value' but does NOT move the read head forward!
@@ -141,17 +139,16 @@ class ByteBuffer
     /// Reads 'len' bytes of data from the buffer and memcpy's it into dest. Reading moves the read head forward!
     void read(Byte *dest, size_t len);
 
-    /// Reads a packed U32 from the buffer and unpackes it into x,y,z. Reading moves the read head forward!
+    /// Reads a packed U32 from the buffer and unpacks it into x,y,z. Reading moves the read head forward!
     void readPackXYZ(F32& x, F32& y, F32& z);
-    /// Packes x,y and z into a single U32 and appends it to the buffer
+    /// Packs x,y and z into a single U32 and appends it to the buffer
     void appendPackXYZ(F32 x, F32 y, F32 z);
 
     /// Reads a packed U64 from the buffer and returns it. Reading moves the read head forward!
     U64  readPackGUID();
-    /// Packes guid into a multiple I32s and appends them to the buffer
+    /// Appends a mask byte followed by guid's non-zero bytes
     void appendPackGUID(U64 guid);
 
-    /// Appends 'cnt' bytes from 'src' to the buffer
     void append(const Byte *src, size_t cnt);
 
     /// Appends (sizeof(T) * 'cnt') bytes from 'src' to the buffer
@@ -161,20 +158,17 @@ class ByteBuffer
     /// Read the byte at position 'pos' from the buffer without moving the read head
     [[nodiscard]] Byte operator[](size_t pos) const;
 
-    /// Returns the current read head position
     [[nodiscard]] size_t rpos() const noexcept;
-    /// Returns the current read head position
-    /// Returns the current read head position
+    /// Moves the read head to rpos_ and returns it
     [[nodiscard]] size_t rpos(size_t rpos_) noexcept;
-    /// Returns the current write head position
     [[nodiscard]] size_t wpos() const noexcept;
-    /// Returns the current write head position
+    /// Moves the write head to wpos_ and returns it
     [[nodiscard]] size_t wpos(size_t wpos_) noexcept;
     /// Returns the size (in bytes) of the data inside of the buffer (wpos - rpos)
     [[nodiscard]] size_t bufferSize() const noexcept;
     /// Returns true if the read position and the write position are identical
     [[nodiscard]] bool   bufferEmpty() const noexcept;
-    /// Returns the total size (in bytes) of the underlying storage, regardles of wpos and rpos
+    /// Returns the total size (in bytes) of the underlying storage, regardless of wpos and rpos
     [[nodiscard]] size_t storageSize() const noexcept;
     /// Returns true if the underlying storage is empty, regardless of wpos and rpos
     [[nodiscard]] bool   storageEmpty() const noexcept;
@@ -187,7 +181,7 @@ class ByteBuffer
     /// Returns a raw pointer to the underlying storage data. Does NOT depend on the read head position! (use contents() + rpos() for that)
     [[nodiscard]] const Byte* contents() const noexcept;
 
-    /// Overrides existing data in the buffer starting ad position 'pos' by memcpy-ing 'cnt' bytes from 'src'
+    /// Overrides existing data in the buffer starting at position 'pos' by memcpy-ing 'cnt' bytes from 'src'
     void put(size_t pos, const Byte *src, size_t cnt);
 
     /// Saves the entire buffer contents to file. Always appends the version at the end of the file

@@ -99,9 +99,7 @@ class PlatformContext final : private NonCopyable, private NonMovable
  protected:
     struct Network
     {
-        ///client
         std::unique_ptr<Networking::Client> _client;
-        ///server
         std::unique_ptr<Networking::Server> _server;
 
         [[nodiscard]] Networking::Client& client() noexcept { return *_client; }
@@ -175,28 +173,18 @@ class PlatformContext final : private NonCopyable, private NonMovable
     void onThreadCreated(const TaskPoolType type, const size_t threadIndex, const std::thread::id& threadID) const;
 
   private:
-    /// Main application instance
     Application& _app;
-    /// Main app's kernel
     Kernel* _kernel{nullptr};
 
-    /// Task pools
     std::array<std::unique_ptr<TaskPool>, to_base(TaskPoolType::COUNT)> _taskPool;
-    /// User configured settings
     std::unique_ptr<Configuration> _config;
     /// Debugging interface: read only / editable variables
     std::unique_ptr<DebugInterface> _debug;
-    /// Input handler
     std::unique_ptr<Input::InputHandler> _inputHandler;
-    /// Access to the GPU
     std::unique_ptr<GFXDevice> _gfx;
-    /// The graphical user interface
     std::unique_ptr<GUI> _gui;
-    /// Access to the audio device
     std::unique_ptr<SFXDevice> _sfx;
-    /// Access to the physics system
     std::unique_ptr<PXDevice> _pfx;
-    /// Game editor
     std::unique_ptr<Editor> _editor;
 
     std::unique_ptr<Network> _networking;

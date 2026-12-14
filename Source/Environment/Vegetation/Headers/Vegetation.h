@@ -85,7 +85,6 @@ struct VegetationData
     // z - visibility/fade, w - grass camera distance (draw)/tree height
     float4 _data = { 1.0f, 1.0f, 1.0f, 0.0f };
 };
-//RenderDoc: mat4 transform; vec4 posAndIndex; vec4 extentAndRender;
 
 [[nodiscard]] inline BufferRange<> VegetationBufferRange( const U32 chunkIndex, const U32 chunkCapacity, const U32 instanceCount ) noexcept
 {
@@ -278,8 +277,7 @@ struct VegetationWindState
 
 class VegetationInstance;
 
-/// Generates grass on the terrain.
-/// Grass VB's + all resources are stored locally in the class.
+/// Generates grass and trees on the terrain.
 DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
 {
    public:

@@ -63,19 +63,14 @@ namespace Divide
                     // 4: sort matching states by geometry buffers to improve draw batching
                     // 5: finally, sort by distance to camera (front to back)
 
-                    // Sort by shader in all states The sort key is the shader id (for now)
                     if ( a._shaderKey != b._shaderKey )
                     {
                         return a._shaderKey < b._shaderKey;
                     }
-                    // If the shader values are the same, we use the state hash for sorting
-                    // The _stateHash is a CRC value created based on the RenderState.
                     if ( a._stateHash != b._stateHash )
                     {
                         return a._stateHash < b._stateHash;
                     }
-                    // If both the shader are the same and the state hashes match,
-                    // we sort by the secondary key (usually the texture id)
                     if ( a._textureKey != b._textureKey )
                     {
                         return a._textureKey < b._textureKey;
@@ -84,7 +79,6 @@ namespace Divide
                     {
                         return RenderBinGeometrySortKeyLess(a._geometrySortKey, b._geometrySortKey);
                     }
-                    // ... and then finally fallback to front to back
                     return a._distanceToCameraSq < b._distanceToCameraSq;
                 }
 

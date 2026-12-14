@@ -17,7 +17,6 @@ namespace Divide
         firstIndexOffsetCount(INVALID_INDEX_OFFSET);
     }
 
-    /// Specify the structure and data of the given buffer
     BufferLock glGPUBuffer::setBuffer( const SetBufferParams& params )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -98,9 +97,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        // Calculate the size of the data that needs updating
         const size_t dataCurrentSizeInBytes = elementCountRange * _internalBuffer->_params._elementSize;
-        // Calculate the offset in the buffer in bytes from which to start writing
         size_t offsetInBytes = elementCountOffset * _internalBuffer->_params._elementSize;
 
         DIVIDE_GPU_ASSERT(offsetInBytes + dataCurrentSizeInBytes <= _internalBuffer->_params._elementCount * _internalBuffer->_params._elementSize);

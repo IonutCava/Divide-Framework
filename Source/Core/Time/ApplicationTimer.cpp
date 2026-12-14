@@ -15,7 +15,7 @@ namespace
     TimeValue g_frameDelay;
     std::atomic<U64> g_elapsedTimeUs;
 
-    /// Benchmark reset frequency in milliseconds
+    /// Benchmark reset frequency in microseconds
     constexpr U64 g_benchmarkFrequencyUS = MillisecondsToMicroseconds<U64>(500);
 }
 

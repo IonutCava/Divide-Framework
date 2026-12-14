@@ -133,7 +133,7 @@ AnimEvaluator::FrameIndex AnimEvaluator::frameIndexAt(const D64 elapsedTimeS, co
 
         if (duration() > 0.0)
         {
-            // get a [0.f ... 1.f) value by allowing the percent to wrap around 1
+            // wrap the elapsed ticks around the animation duration
             time = std::fmod(elapsedTimeS * ticksPerSecond(), duration());
         }
 
@@ -173,7 +173,6 @@ void AnimEvaluator::evaluate(const D64 dt, Bone& skeleton)
     aiVector3D presentPosition(0, 0, 0);
     aiQuaternion presentRotation(1, 0, 0, 0);
     
-    // calculate the transformations for each animation channel
     const size_t channelCount = _channels.size();
     for (size_t a = 0u; a < channelCount; ++a)
     {
@@ -314,43 +313,29 @@ void AnimEvaluator::save(const AnimEvaluator& evaluator, ByteBuffer& dataOut)
 {
     dataOut << BYTE_BUFFER_VERSION_EVALUATOR;
 
-    // The animation name;
     dataOut << evaluator._name;
-    // the duration
     dataOut << evaluator._duration;
-    // the number of ticks per second
     dataOut << evaluator._ticksPerSecond;
-    // number of animation channels,
     dataOut << to_U32(evaluator._channels.size());
-    // for each channel
     for (const auto& channel : evaluator._channels)
     {
-        // the channel name
         dataOut << channel._name;
         dataOut << channel._nameKey;
-        // the number of position keys
         U32 nsize = to_U32(channel._positionKeys.size());
         dataOut << nsize;
-        // for each position key;
         for (size_t i = 0u; i < nsize; i++)
         {
-            // position key
             dataOut << channel._positionKeys[i].mTime;
-            // position key
             dataOut << channel._positionKeys[i].mValue.x;
             dataOut << channel._positionKeys[i].mValue.y;
             dataOut << channel._positionKeys[i].mValue.z;
         }
 
         nsize = to_U32(channel._rotationKeys.size());
-        // the number of rotation keys
         dataOut << nsize;
-        // for each channel
         for (size_t i = 0u; i < nsize; i++)
         {
-            // rotation key
             dataOut << channel._rotationKeys[i].mTime;
-            // rotation key
             dataOut << channel._rotationKeys[i].mValue.x;
             dataOut << channel._rotationKeys[i].mValue.y;
             dataOut << channel._rotationKeys[i].mValue.z;
@@ -358,14 +343,10 @@ void AnimEvaluator::save(const AnimEvaluator& evaluator, ByteBuffer& dataOut)
         }
 
         nsize = to_U32(channel._scalingKeys.size());
-        // the number of scaling keys
         dataOut << nsize;
-        // for each channel
         for (size_t i = 0u; i < nsize; i++)
         {
-            // scale key
             dataOut << channel._scalingKeys[i].mTime;
-            // scale key
             dataOut << channel._scalingKeys[i].mValue.x;
             dataOut << channel._scalingKeys[i].mValue.y;
             dataOut << channel._scalingKeys[i].mValue.z;
@@ -381,55 +362,40 @@ void AnimEvaluator::load(AnimEvaluator& evaluator, ByteBuffer& dataIn)
     dataIn >> tempVer;
     DIVIDE_EXPECTED_CALL(tempVer == BYTE_BUFFER_VERSION_EVALUATOR);
 
-    // the animation name
     dataIn >> evaluator._name;
-    // the duration
     dataIn >> evaluator._duration;
-    // the number of ticks per second
     dataIn >> evaluator._ticksPerSecond;
-    // the number animation channels
     U32 nsize = 0u;
     dataIn >> nsize;
     evaluator._channels.resize(nsize);
     evaluator._lastPositions.resize(nsize, uint3());
-    // for each channel
     for (AnimationChannel& channel : evaluator._channels)
     {
-        //the channel name
         dataIn >> channel._name;
         dataIn >> channel._nameKey;
-        // the number of position keys
         dataIn >> nsize;
         channel._positionKeys.resize(nsize);
-        // for each position key
         for (size_t i = 0u; i < nsize; i++)
         {
             aiVectorKey& pos = channel._positionKeys[i];
-            // position key
             dataIn >> pos.mTime;
-            // position key
             dataIn >> pos.mValue.x;
             dataIn >> pos.mValue.y;
             dataIn >> pos.mValue.z;
         }
 
-        // the number of rotation keys
         dataIn >> nsize;
         channel._rotationKeys.resize(nsize);
-        // for each rotation key
         for (size_t i = 0u; i < nsize; i++)
         {
             aiQuatKey& rot = channel._rotationKeys[i];
-            // rotation key
             dataIn >> rot.mTime;
-            // rotation key
             dataIn >> rot.mValue.x;
             dataIn >> rot.mValue.y;
             dataIn >> rot.mValue.z;
             dataIn >> rot.mValue.w;
         }
 
-        // the number of scaling keys
         dataIn >> nsize;
         if (nsize > 0u)
         {
@@ -437,13 +403,10 @@ void AnimEvaluator::load(AnimEvaluator& evaluator, ByteBuffer& dataIn)
         }
 
         channel._scalingKeys.resize(nsize);
-        // for each scaling key
         for (size_t i = 0u; i < nsize; i++)
         {
             aiVectorKey& scale = channel._scalingKeys[i];
-            // scale key
             dataIn >> scale.mTime;
-            // scale key
             dataIn >> scale.mValue.x;
             dataIn >> scale.mValue.y;
             dataIn >> scale.mValue.z;

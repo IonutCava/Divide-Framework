@@ -1,5 +1,4 @@
 # Copyright (c) 2026 DIVIDE-Studio
-# CMakeList.txt : Top-level CMake project file, do global configuration and include sub-projects here.
 cmake_minimum_required (VERSION 3.29.2)
 
 include(CMakeDependentOption)
@@ -317,12 +316,10 @@ if( MSVC_COMPILER OR CLANG_MSVC_FRONTEND )
         endif()
     endif()
 
-    # Append function-profiling flag if requested
     if( ENABLE_FUNCTION_PROFILING )
         list(APPEND MSVC_RELWITHDEBINFO_LINK_OPTIONS $<$<CONFIG:RelWithDebInfo>:/PROFILE>)
     endif()
 
-    # Apply options only to application targets defined in APP_BUILD_TARGETS
     foreach(_t IN LISTS APP_BUILD_TARGETS)
         if(TARGET ${_t})
             target_compile_options(${_t} PRIVATE ${MSVC_DEBUG_COMPILE_OPTIONS} ${MSVC_RELEASE_COMPILE_OPTIONS} ${MSVC_RELWITHDEBINFO_COMPILE_OPTIONS})

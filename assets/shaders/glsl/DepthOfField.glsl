@@ -13,33 +13,6 @@ Have fun,
 Martins
 ----------------------
 
-
-changelog:
-
-2.4:
-- physically accurate DoF simulation calculated from "focalDepth" ,"focalLength", "f-stop" and "CoC" parameters.
-- option for artist controlled DoF simulation calculated only from "focalDepth" and individual controls for near and far blur
-- added "circe of confusion" (CoC) parameter in mm to accurately simulate DoF with different camera sensor or film sizes
-- cleaned up the code
-- some optimization
-
-2.3:
-- new and physically little more accurate DoF
-- two extra input variables - focal length and aperture iris diameter
-- added a debug visualization of focus point and focal range
-
-2.1:
-- added an option for pentagonal bokeh shape
-- minor fixes
-
-2.0:
-- variable sample count to increase quality/performance
-- option to blur depth buffer to reduce hard edges
-- option to dither the samples with noise or pattern
-- bokeh chromatic aberration/fringing
-- bokeh bias to bring out bokeh edges
-- image thresholding to bring out highlights when image is out of focus
-
 */
 
 -- Fragment
@@ -53,7 +26,7 @@ layout(location = 0) out vec4 _colourOut;
 //user variables
 
 int samples = FIRST_RING_SAMPLES; //samples on the first ring
-int rings = RING_COUNT; //ring count
+int rings = RING_COUNT;
 
 float CoC = 0.03f;//circle of confusion size in mm (35mm film = 0.03mm)
 
@@ -83,8 +56,8 @@ float feather = 0.4; //pentagon shape feather
 #endif
 
 //------------------------------------------
-float width = size.x; //texture width
-float height = size.y; //texture height
+float width = size.x;
+float height = size.y;
 vec2 texel = vec2(1.0f / width, 1.0f / height);
 
 float znear = _zPlanes.x;
@@ -163,7 +136,7 @@ float bdepth(in vec2 coords) //blurring depth
 }
 #endif
 
-vec3 colourProc(in vec2 coords, in float blur) //processing the sample
+vec3 colourProc(in vec2 coords, in float blur)
 {
     vec3 col = vec3(0.0f);
     
@@ -243,7 +216,7 @@ void main()
     }
     blur = Saturate(blur);
 
-    // calculation of pattern for ditering
+    // calculation of pattern for dithering
     const vec2 noise = rand(VAR._texCoord) * namount * blur;
 
     // getting blur x and y step factor
@@ -254,7 +227,7 @@ void main()
 
     vec3 col = texture(texScreen, VAR._texCoord).rgb;
 
-    if (blur >= 0.05f)  { // Hmm ... there used to be a comment here :-"
+    if (blur >= 0.05f)  {
         float s = 1.0f;
         for (int i = 1; i <= rings; ++i)
         {

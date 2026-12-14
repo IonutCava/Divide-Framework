@@ -39,7 +39,7 @@ namespace Divide {
 
 /// Free slots are reused oldest-first (FIFO), so a freed slot waits behind every other free slot before it is
 /// handed out again. A stale handle only matches a new object after its slot's 8-bit generation wraps, which
-/// now takes about 256 x (free slot count) allocations instead of 256. A nearly full pool can still wrap a busy
+/// takes about 256 x (free slot count) allocations. A nearly full pool can still wrap a busy
 /// slot quickly: handles are not guaranteed to stay stale forever.
 template<typename T, size_t N, bool allowResize>
 class ObjectPool {

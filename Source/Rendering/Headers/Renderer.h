@@ -47,7 +47,6 @@ class PlatformContext;
 FWD_DECLARE_MANAGED_CLASS(PostFX);
 FWD_DECLARE_MANAGED_CLASS(ShaderBuffer);
 
-/// TiledForwardShading
 class Renderer final : public PlatformContextComponent {
    public:
     Renderer(PlatformContext& context, std::atomic_uint& loadTasks);

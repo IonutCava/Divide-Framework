@@ -49,7 +49,7 @@ namespace Divide
         recomputeMatrixField._name = "Recompute World Matrix";
         recomputeMatrixField._range = { recomputeMatrixField._name.length() * 10.0f, 20.0f };//dimensions
         recomputeMatrixField._type = EditorComponentFieldType::BUTTON;
-        recomputeMatrixField._readOnly = false; //disabled/enabled
+        recomputeMatrixField._readOnly = false;
         _editorComponent.registerField(MOV(recomputeMatrixField));
 
         _editorComponent.onChangedCbk([this](const std::string_view field)

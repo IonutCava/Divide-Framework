@@ -686,7 +686,6 @@ ErrorCode WindowManager::applyAPISettingsPostCreate( const PlatformContext& cont
 
     if (api == RenderAPI::OpenGL)
     {
-       // Create a context and make it current
         DIVIDE_ASSERT( targetWindow->userData()._glContext == nullptr );
 
         if ( targetWindow->parentWindow() == nullptr )

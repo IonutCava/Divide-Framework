@@ -53,7 +53,7 @@ vec4 textureNoTile(sampler2D samp, in vec2 uv) {
     ofc.zw = sign(ofc.zw - 0.5f);
     ofd.zw = sign(ofd.zw - 0.5f);
 
-    // uv's, and derivarives (for correct mipmapping)
+    // uv's, and derivatives (for correct mipmapping)
     const vec2 uva = uv * ofa.zw + ofa.xy; const vec2 ddxa = ddx * ofa.zw; const vec2 ddya = ddy * ofa.zw;
     const vec2 uvb = uv * ofb.zw + ofb.xy; const vec2 ddxb = ddx * ofb.zw; const vec2 ddyb = ddy * ofb.zw;
     const vec2 uvc = uv * ofc.zw + ofc.xy; const vec2 ddxc = ddx * ofc.zw; const vec2 ddyc = ddy * ofc.zw;
@@ -93,7 +93,7 @@ vec4 textureNoTile(sampler2DArray samp, in vec3 uvIn, in bool isNormalMap)
     ofc.zw = sign(ofc.zw - 0.5f);
     ofd.zw = sign(ofd.zw - 0.5f);
 
-    // uv's, and derivarives (for correct mipmapping)
+    // uv's, and derivatives (for correct mipmapping)
     vec2 uva = uv * ofa.zw + ofa.xy; vec2 ddxa = ddx * ofa.zw; vec2 ddya = ddy * ofa.zw;
     vec2 uvb = uv * ofb.zw + ofb.xy; vec2 ddxb = ddx * ofb.zw; vec2 ddyb = ddy * ofb.zw;
     vec2 uvc = uv * ofc.zw + ofc.xy; vec2 ddxc = ddx * ofc.zw; vec2 ddyc = ddy * ofc.zw;

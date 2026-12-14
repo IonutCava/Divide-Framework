@@ -160,7 +160,6 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     explicit RenderingComponent(SceneGraphNode* parentSGN, PlatformContext& context);
     ~RenderingComponent() override;
 
-    /// Returns true if the specified render option is enabled
     [[nodiscard]] bool renderOptionEnabled(RenderOptions option) const noexcept;
                   void toggleRenderOption(RenderOptions option, bool state, bool recursive = true);
 
@@ -248,8 +247,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                                      const RenderStagePass& renderStagePass,
                                      GFX::MemoryBarrierCommand& postDrawMemCmd);
 
-    // This returns false if the node is not reflective, otherwise it generates a new reflection cube map
-    // and saves it in the appropriate material slot
+    // Returns true when the reflection callback rendered a new planar or cube reflection into the material
     [[nodiscard]] bool updateReflection(ReflectorType reflectorType,
                                         U16 reflectionIndex,
                                         bool inBudget,

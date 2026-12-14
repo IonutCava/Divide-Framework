@@ -70,12 +70,9 @@ namespace Divide
 
         FrustumClipPlanes _clippingPlanes;
         float3 _minExtents{ 0.f, 0.f, 0.f };
-        // source node is used to determine if the current pass is triggered by a specific node:
-        // e.g. a light node for shadow mapping, a reflector for reflection (or refraction), etc
-        // safe to be set to null
         ShadowCasterBounds* _shadowBoundsFeedback{ nullptr };
         bool* _pendingShaderOut{ nullptr };
-        const SceneGraphNode* _sourceNode{ nullptr };
+        const SceneGraphNode* _sourceNode{ nullptr }; // Node that triggered the pass (a light for shadows, a reflector for reflection or refraction); may be null
         Str<64> _passName{};
         I64 _singleNodeRenderGUID{ -1 };  //-1 = none;
         /// Single node passes only: also draw the scene's sky behind the node
@@ -123,7 +120,6 @@ namespace Divide
         explicit RenderPassManager( Kernel& parent, GFXDevice& context );
         ~RenderPassManager();
 
-        /// Call every render queue's render function in order
         void render( const RenderParams& params );
 
         /// Add a new pass that will run once for each of the RenderStages specified

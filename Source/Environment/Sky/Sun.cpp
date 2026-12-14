@@ -135,7 +135,6 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     const I32 year = dateTime.tm_year + 1900;
     const I32 m = dateTime.tm_mon + 1;
     const I32 day = dateTime.tm_mday;
-    // clock time just now
     const auto h = dateTime.tm_hour + dateTime.tm_min / 60.0;
 
     std::tm tm_copy = dateTime;
@@ -154,12 +153,10 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     const auto tzone = tz->get_info( tp ).offset.count() / 3600.0;
 #endif //IS_MACOS_BUILD
 
-    // year = 1990; m=4; day=19; h=11.99;	// local time
     const auto UT = h - tzone;	// universal time
 
     //   Get the days to J2000
-    //   h is UT in decimal hours
-    //   FNday only works between 1901 to 2099 - see Meeus chapter 7
+    //   Valid only between 1901 and 2099 - see Meeus chapter 7
     const D64 jd = [year, UT, m, day]() noexcept
                    {
                        const I32 luku = -7 * (year + (m + 9) / 12) / 4 + 275 * m / 9 + day;
@@ -167,7 +164,6 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
                        return to_D64(luku + year * 367) - 730530.0 + UT / 24.0;
                    }();
 
-    //   Use FNsun to find the ecliptic longitude of the Sun
     Angle::RADIANS_D delta = 0.0, L = 0.0;
     Angle::DEGREES_D RA = 0.0;
 
@@ -183,7 +179,7 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     const Angle::DEGREES_D SIDTIME = GMST0 + UT + longit / 15.0;
 
     // Hour Angle
-    D64 ha = FNrange(Angle::to_RADIANS(15.0 * SIDTIME - RA));// degrees
+    D64 ha = FNrange(Angle::to_RADIANS(15.0 * SIDTIME - RA));
 
     const D64 x = std::cos(ha) * cos_delta;
     const D64 y = std::sin(ha) * cos_delta;
@@ -194,7 +190,6 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     const D64 azim = FNrange(std::atan2(yhor, xhor) + M_PI);
     const D64 altit = std::asin(zhor);
 
-    // delta = asin(sin(obliq) * sin(lambda));
     const D64 alpha = std::atan2(std::cos(obliq) * std::sin(lambda), std::cos(lambda));
 
     //   Find the Equation of Time in minutes

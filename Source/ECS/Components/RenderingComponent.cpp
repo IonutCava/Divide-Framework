@@ -988,11 +988,9 @@ namespace Divide
 
             if ( _reflectionCallback( params, bufferInOut, memCmdInOut ) )
             {
-                // Grab the updated reflection texture
                 RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget(reflectRTID)->getAttachment(RTAttachmentType::COLOUR);
 
                 LockGuard<SharedMutex> w_lock( _renderPackagesLock );
-                // Grab our internal texture handle and swap our internal texture to the updated one
                 if (reflectorType == ReflectorType::PLANAR)
                 {
                     _reflectionPlanar = { targetAtt->texture(), targetAtt->_descriptor._sampler };
@@ -1004,7 +1002,6 @@ namespace Divide
                     _reflectionPlanar = { INVALID_HANDLE<Texture>, {} };
                 }
 
-                // Inform the shader of our update
                 _materialUpdateMask |= to_base(MaterialUpdateResult::NEW_REFLECTION);
                 _updateReflection = true;
 
@@ -1049,11 +1046,9 @@ namespace Divide
 
             if ( _refractionCallback( params, bufferInOut, memCmdInOut ) )
             {
-                // Grab the updated refraction texture
                 RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget( refractRTID )->getAttachment( RTAttachmentType::COLOUR );
 
                 LockGuard<SharedMutex> w_lock( _renderPackagesLock );
-                // Grab our internal texture handle and swap our internal texture to the updated one
                 if (refractorType == RefractorType::PLANAR)
                 {
                     _refractionPlanar = { targetAtt->texture(), targetAtt->_descriptor._sampler };
@@ -1065,7 +1060,6 @@ namespace Divide
                     _refractionPlanar = { INVALID_HANDLE<Texture>, {} };
                 }
 
-                // Inform the shader of our update
                 _materialUpdateMask |= to_base( MaterialUpdateResult::NEW_REFRACTION );
                 _updateRefraction = true;
 
@@ -1148,7 +1142,6 @@ namespace Divide
         _gfxContext.debugDrawOBB( _parentSGN->getGUID() + 12345, _selectionGizmoDescriptor );
     }
 
-    /// Draw the axis arrow gizmo
     void RenderingComponent::drawDebugAxis()
     {
         if ( _axisGizmoLinesDescriptor._lines.empty() )
@@ -1193,10 +1186,8 @@ namespace Divide
         // Get the animation component of any submesh. They should be synced anyway.
         if ( _parentSGN->HasComponents( ComponentType::ANIMATION ) )
         {
-            // Get the skeleton lines from the submesh's animation component
             _skeletonLinesDescriptor._lines = _parentSGN->get<AnimationComponent>()->skeletonLines();
             _skeletonLinesDescriptor.worldMatrix.set( _parentSGN->get<TransformComponent>()->getWorldMatrix() );
-            // Submit the skeleton lines to the GPU for rendering
             _gfxContext.debugDrawLines( _parentSGN->getGUID() + 213, _skeletonLinesDescriptor );
         }
     }

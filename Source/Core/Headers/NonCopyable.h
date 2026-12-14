@@ -46,8 +46,8 @@ struct NonCopyable
     NonCopyable& operator = (NonCopyable&&) = default;
 
 protected:
-    /*constexpr */ NonCopyable() = default;
-    /*virtual*/ ~NonCopyable() = default;
+    NonCopyable() = default;
+    ~NonCopyable() = default;
 };
 
 }  // namespace Divide

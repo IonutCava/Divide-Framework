@@ -53,7 +53,7 @@ enum class RTColourAttachmentSlot : U8
 enum class RenderAPI : U8 {
     None,       ///< No rendering. Used for testing or server code
     OpenGL,     ///< 4.x+
-    Vulkan,     ///< not supported yet
+    Vulkan,
     NRI_Vulkan, ///< not supported yet
     NRI_D3D12,  ///< not supported yet
     NRI_D3D11,  ///< not supported yet
@@ -143,7 +143,6 @@ namespace Names {
 
 static_assert(std::size(Names::imageUsage) == to_base(ImageUsage::COUNT) + 1);
 
-/// The different types of lights supported
 enum class LightType : U8
 {
     DIRECTIONAL = 0,
@@ -339,7 +338,6 @@ enum class BlendProperty : U8 {
     /// (SRC_ALPHA_SATURATE, GL_ONE)
     /// with polygons sorted from nearest to farthest.
     SRC_ALPHA_SAT,
-    /// Place all properties above this.
     COUNT
 };
 namespace Names {
@@ -366,7 +364,6 @@ enum class BlendOperation : U8 {
     /// data
     /// (image thresholding against a constant colour, for example).
     MAX,
-    /// Place all properties above this.
     COUNT
 };
 
@@ -399,7 +396,6 @@ enum class ComparisonFunction : U8 {
     GEQUAL,
     /// Always passes.
     ALWAYS,
-    /// Place all properties above this.
     COUNT
 };
 
@@ -420,7 +416,6 @@ enum class CullMode : U8 {
     FRONT,
     /// Cull All polygons
     ALL,
-    /// Place all properties above this.
     COUNT
 };
 
@@ -496,7 +491,6 @@ enum class StencilOperation : U8 {
     /// Wraps stencil buffer value to the maximum representable unsigned value
     /// when decrementing a stencil buffer value of zero.
     DECR_WRAP,
-    /// Place all properties above this.
     COUNT
 };
 
@@ -517,7 +511,6 @@ enum class FillMode : U8 {
     WIREFRAME,
     /// The interior of the polygon is filled.
     SOLID,
-    /// Place all properties above this.
     COUNT
 };
 
@@ -641,14 +634,7 @@ enum class GFXImageFormat : U8 {
     BC6s,
     BC6u,
     BC7,
-    BC3_RGBM, //<Not Suppoted yet!
-    //ETC1,
-    //ETC2_R,
-    //ETC2_RG,
-    //ETC2_RGB,
-    //ETC2_RGBA,
-    //ETC2_RGB_A1,
-    //ETC2_RGBM,
+    BC3_RGBM, //<Not Supported yet!
     COUNT,
     DXT1_RGB = BC1,
     DXT1_RGBA = BC1a,
@@ -877,7 +863,6 @@ enum class PushConstantType : U8
     DMAT4,
     FCOLOUR3,
     FCOLOUR4,
-    //MAT_N_x_M,
     COUNT
 };
 

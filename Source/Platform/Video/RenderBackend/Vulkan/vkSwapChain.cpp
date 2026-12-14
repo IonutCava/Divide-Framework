@@ -391,7 +391,6 @@ namespace Divide {
         readFrameTimestamps( frame );
 
         _activeFrame = &frame;
-        // Request an image from the swapchain, waiting until one is available.
         VkResult ret = VK_ERROR_UNKNOWN;
         {
             PROFILE_SCOPE( "Acquire Next Image", Profiler::Category::Graphics );
@@ -483,7 +482,6 @@ namespace Divide {
 
         VkSemaphore imageRenderSemaphore = _renderSemaphores[_swapchainImageIndex];
 
-        // prepare the submission to the queue.
         // we want to wait on the _presentSemaphore, as that semaphore is signaled when the swapchain is ready
         // we will signal the _renderSemaphore, to signal that rendering has finished
        

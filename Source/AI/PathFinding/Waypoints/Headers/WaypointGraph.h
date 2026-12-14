@@ -55,7 +55,6 @@ class WaypointGraph {
 
    private:
     WaypointMap _waypoints;
-    // PathMap     _paths;
 
     U32 _id = 0xFFFFFFFF;
     bool _loop = true;

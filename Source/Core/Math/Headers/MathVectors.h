@@ -320,12 +320,10 @@ namespace Divide
             return this->_v;
         }
 
-        /// swap the components  of this vector with that of the specified one
         void swap( vec2* iv ) noexcept
         {
             std::swap( this->x, iv->x ); std::swap( this->y, iv->y );
         }
-        /// swap the components  of this vector with that of the specified one
         void swap( vec2& iv ) noexcept
         {
             std::swap( this->x, iv.x ); std::swap( this->y, iv.y );
@@ -335,12 +333,10 @@ namespace Divide
         {
             std::memcpy( &_v[0], &v[0], sizeof( T ) * 2 );
         }
-        /// set the 2 components of the vector manually
         void set( T value ) noexcept
         {
             this->set( value, value );
         }
-        /// set the 2 components of the vector manually
         void set( T xIn, T yIn ) noexcept
         {
             this->x = xIn; this->y = yIn;
@@ -350,7 +346,6 @@ namespace Divide
         {
             this->x = static_cast<T>(xIn); this->y = static_cast<T>(yIn);
         }
-        /// set the 2 components of the vector using a source vector
         void set( const vec2& v ) noexcept
         {
             this->set( &v._v[0] );
@@ -365,12 +360,10 @@ namespace Divide
         {
             this->set( v.x, v.y );
         }
-        /// set the 2 components of the vector back to 0
         void reset()
         {
             this->set( T{0} );
         }
-        /// return the vector's length
         [[nodiscard]] T length()        const noexcept
         {
             return Sqrt<T>( lengthSquared() );
@@ -381,28 +374,20 @@ namespace Divide
         {
             return static_cast<T>(std::atan2( this->y, this->x ));
         }
-        /// return the angle defined by the 2 components
+        /// return the angle of the direction from this point to 'v'
         [[nodiscard]] T angle( const vec2& v ) const
         {
             return static_cast<T>(std::atan2( v.y - this->y, v.x - this->x ));
         }
-        /// compute the vector's distance to another specified vector
         [[nodiscard]] T distance( const vec2& v ) const;
-        /// compute the vector's squared distance to another specified vector
         [[nodiscard]] T distanceSquared( const vec2& v ) const noexcept;
-        /// convert the vector to unit length
         [[nodiscard]] vec2& normalize() noexcept;
-        /// get the smallest value of X or Y
         [[nodiscard]] T minComponent() const noexcept;
-        /// get the largest value of X or Y
         [[nodiscard]] T maxComponent() const noexcept;
-        /// round both values
         void round();
-        /// lerp between this and the specified vector by the specified amount
         void lerp( const vec2& v, T factor ) noexcept;
         /// lerp between this and the specified vector by the specified amount for each component
         void lerp( const vec2& v, const vec2& factor ) noexcept;
-        /// calculate the dot product between this vector and the specified one
         [[nodiscard]] T dot( const vec2& v ) const noexcept;
         /// project this vector on the line defined by the 2 points(A, B)
         [[nodiscard]] T projectionOnLine( const vec2& vA, const vec2& vB ) const;
@@ -410,7 +395,6 @@ namespace Divide
         [[nodiscard]] vec2 closestPointOnLine( const vec2& vA, const vec2& vB );
         /// return the closest point on the line segment defined between the 2 points (A, B) and this vector
         [[nodiscard]] vec2 closestPointOnSegment( const vec2& vA, const vec2& vB );
-        /// compare 2 vectors
         template<ValidMathType U>
         [[nodiscard]] bool compare( vec2<U> v ) const noexcept;
         /// compare 2 vectors within the specified tolerance
@@ -446,7 +430,6 @@ namespace Divide
         };
     };
 
-    /// lerp between the 2 specified vectors by the specified amount
     template <typename T, ValidMathType U>
     [[nodiscard]] vec2<T> Lerp( vec2<T> u, vec2<T> v, U factor ) noexcept;
     /// lerp between the 2 specified vectors by the specified amount for each component
@@ -464,7 +447,6 @@ namespace Divide
     [[nodiscard]] T Dot( vec2<T> a, vec2<T> b ) noexcept;
     template <ValidMathType T>
     [[nodiscard]] void OrthoNormalize( vec2<T>& n, vec2<T>& u ) noexcept;
-    /// multiply a vector by a value
     template <ValidMathType T>
     [[nodiscard]] vec2<T> operator*( T fl, vec2<T> v ) noexcept;
     template <ValidMathType T>
@@ -708,12 +690,10 @@ namespace Divide
         {
             std::memcpy( &_v[0], &v[0], 3 * sizeof( T ) );
         }
-        /// set the 3 components of the vector manually
         void set( T value )  noexcept
         {
             x = value; y = value; z = value;
         }
-        /// set the 3 components of the vector manually
         void set( T xIn, T yIn, T zIn ) noexcept
         {
             this->x = xIn; this->y = yIn; this->z = zIn;
@@ -728,7 +708,6 @@ namespace Divide
         {
             std::memcpy( _v, v._v, 2 * sizeof( T ) );
         }
-        /// set the 3 components of the vector using a source vector
         void set( const vec3& v )  noexcept
         {
             std::memcpy( _v, v._v, 3 * sizeof( T ) );
@@ -738,22 +717,18 @@ namespace Divide
         {
             std::memcpy( _v, v._v, 3 * sizeof( T ) );
         }
-        /// set all the components back to 0
         void reset()  noexcept
         {
             std::memset( _v, 0, 3 * sizeof( T ) );
         }
-        /// return the vector's length
         [[nodiscard]] T length() const  noexcept
         {
             return Divide::Sqrt<T>( lengthSquared() );
         }
-        /// return true if length is zero
         [[nodiscard]] bool isZeroLength() const  noexcept
         {
             return lengthSquared() < EPSILON_F32;
         }
-        /// compare 2 vectors
         template<ValidMathType U>
         [[nodiscard]] bool compare( const vec3<U>& v ) const noexcept;
         /// compare 2 vectors within the specified tolerance
@@ -762,23 +737,15 @@ namespace Divide
         /// The current vector is perpendicular to the specified one within epsilon
         template<ValidMathType U>
         [[nodiscard]] bool isPerpendicular( const vec3<U>& other, F32 epsilon = EPSILON_F32 ) const noexcept;
-        /// return the squared distance of the vector
         [[nodiscard]] T lengthSquared() const noexcept;
-        /// calculate the dot product between this vector and the specified one
         [[nodiscard]] T dot( const vec3& v ) const noexcept;
         /// returns the angle in radians between '*this' and 'v'
         [[nodiscard]] T angle( vec3& v ) const;
-        /// compute the vector's distance to another specified vector
         [[nodiscard]] T distance( const vec3& v ) const noexcept;
-        /// compute the vector's squared distance to another specified vector
         [[nodiscard]] T distanceSquared( const vec3& v ) const noexcept;
-        /// transform the vector to unit length
         vec3& normalize() noexcept;
-        /// get the smallest value of X,Y or Z
         [[nodiscard]] T minComponent() const  noexcept;
-        /// get the largest value of X,Y or Z
         [[nodiscard]] T maxComponent() const  noexcept;
-        /// round all three values
         void round();
         /// project this vector on the line defined by the 2 points(A, B)
         [[nodiscard]] T projectionOnLine( const vec3& vA, const vec3& vB ) const;
@@ -792,7 +759,6 @@ namespace Divide
         [[nodiscard]] vec3 direction( const vec3& u ) const noexcept;
         /// project this vector onto the given direction
         [[nodiscard]] vec3 projectToNorm( const vec3<T>& direction ) noexcept;
-        /// lerp between this and the specified vector by the specified amount
         void lerp( const vec3& v, T factor ) noexcept;
         /// lerp between this and the specified vector by the specified amount for
         /// each component
@@ -805,15 +771,10 @@ namespace Divide
         /// set this vector to be equal to the cross between itself and the
         /// specified vector
         void cross( const vec3& v2 ) noexcept;
-        /// rotate this vector on the X axis
         void rotateX( D64 radians );
-        /// rotate this vector on the Y axis
         void rotateY( D64 radians );
-        /// rotate this vector on the Z axis
         void rotateZ( D64 radians );
-        /// swap the components  of this vector with that of the specified one
         void swap( vec3& iv ) noexcept;
-        /// swap the components  of this vector with that of the specified one
         void swap( vec3* iv ) noexcept;
         /// export the vector's components in the first 3 positions of the specified
         /// array
@@ -866,7 +827,6 @@ namespace Divide
         };
     };
 
-    /// lerp between the 2 specified vectors by the specified amount
     template <typename T, ValidMathType U>
     [[nodiscard]] vec3<T> Lerp( const vec3<T>& u, const vec3<T>& v, U factor ) noexcept;
     /// lerp between the 2 specified vectors by the specified amount for each component
@@ -886,10 +846,8 @@ namespace Divide
     [[nodiscard]] vec3<T> Normalize( vec3<T>& vector ) noexcept;
     template <ValidMathType T>
     [[nodiscard]] vec3<T> Normalized( const vec3<T>& vector ) noexcept;
-    /// general vec3 dot product
     template <ValidMathType T>
     [[nodiscard]] T Dot( const vec3<T>& a, const vec3<T>& b ) noexcept;
-    /// general vec3 cross function
     template <ValidMathType T>
     [[nodiscard]] vec3<T> Cross( const vec3<T>& v1, const vec3<T>& v2 ) noexcept;
     template <ValidMathType T>
@@ -1255,12 +1213,10 @@ namespace Divide
         {
             std::memcpy( _v, v, 4 * sizeof( T ) );
         }
-        /// set the 4 components of the vector manually
         void set( T value ) noexcept
         {
             _reg = SimdVector<T>( value );
         }
-        /// set the 4 components of the vector manually
         void set( T xIn, T yIn, T zIn, T wIn ) noexcept
         {
             _reg = SimdVector<T>( xIn, yIn, zIn, wIn );
@@ -1270,7 +1226,6 @@ namespace Divide
         {
             set( static_cast<T>(xIn), static_cast<T>(yIn), static_cast<T>(zIn), static_cast<T>(wIn) );
         }
-        /// set the 4 components of the vector using a source vector
         void set( const vec4& v ) noexcept
         {
             _reg = v._reg;
@@ -1295,44 +1250,32 @@ namespace Divide
         {
             this->set( v1.x, v1.y, v2.x, v2.y );
         }
-        /// set all the components back to 0
         void reset() noexcept
         {
             this->set( T{0} );
         }
-        /// compare 2 vectors
         template<ValidMathType U>
         [[nodiscard]] bool compare( const vec4<U>& v ) const noexcept;
         /// compare 2 vectors within the specified tolerance
         template<ValidMathType U>
         [[nodiscard]] bool compare( const vec4<U>& v, U epsi ) const noexcept;
-        /// swap the components  of this vector with that of the specified one
         void swap( vec4* iv ) noexcept;
-        /// swap the components  of this vector with that of the specified one
         void swap( vec4& iv ) noexcept;
-        /// transform the vector to unit length
         vec4& normalize() noexcept;
         /// The current vector is perpendicular to the specified one within epsilon
         template<ValidMathType U>
         [[nodiscard]] bool isPerpendicular( const vec4<U>& other, F32 epsilon = EPSILON_F32 ) const noexcept;
-        /// get the smallest value of X,Y,Z or W
         [[nodiscard]] T minComponent() const noexcept;
-        /// get the largest value of X,Y,Z or W
         [[nodiscard]] T maxComponent() const noexcept;
-        /// calculate the dot product between this vector and the specified one
         [[nodiscard]] T dot( const vec4& v ) const noexcept;
-        /// return the vector's length
         [[nodiscard]] T length() const  noexcept
         {
             return Sqrt<T>( lengthSquared() );
         }
-        /// return the squared distance of the vector
         [[nodiscard]] T lengthSquared() const noexcept;
         /// project this vector onto the given direction
         [[nodiscard]] vec4 projectToNorm( const vec4<T>& direction );
-        /// round all four values
         void round() noexcept;
-        /// lerp between this and the specified vector by the specified amount
         void lerp( const vec4& v, T factor ) noexcept;
         /// lerp between this and the specified vector by the specified amount for each component
         void lerp( const vec4& v, const vec4& factor ) noexcept;
@@ -1417,7 +1360,6 @@ namespace Divide
     };
 #pragma pack(pop)
 
-    /// lerp between the 2 specified vectors by the specified amount
     template <typename T, ValidMathType U = T>
     [[nodiscard]] vec4<T> Lerp( const vec4<T>& u, const vec4<T>& v, U factor ) noexcept;
     /// lerp between the 2 specified vectors by the specified amount for each component
@@ -1434,7 +1376,6 @@ namespace Divide
     [[nodiscard]] vec4<T> Normalize( vec4<T>& vector ) noexcept;
     template <ValidMathType T>
     [[nodiscard]] vec4<T> Normalized( const vec4<T>& vector ) noexcept;
-    /// multiply a vector by a value
     template <ValidMathType T>
     [[nodiscard]] vec4<T> operator*( T fl, const vec4<T>& v ) noexcept;
     template <ValidMathType T>

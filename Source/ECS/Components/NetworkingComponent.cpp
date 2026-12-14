@@ -19,9 +19,6 @@ NetworkingComponent::NetworkingComponent(SceneGraphNode* parentSGN, PlatformCont
     : BaseComponentType<NetworkingComponent, ComponentType::NETWORKING>(parentSGN, context)
     , _parentClient(context.networking().client())
 {
-    // Register a receive callback with parent:
-    // e.g.: _receive->bind(NetworkingComponent::onNetworkReceive);
-
     s_NetComponents[parentSGN->getGUID()] = this;
 }
 

@@ -88,13 +88,11 @@ class Quaternion
     [[nodiscard]] Quaternion getConjugate() const;
 
     //! Multiplying q1 with q2 applies the rotation q2 to q1
-    //! the constructor takes its arguments as (x, y, z, w)
     Quaternion operator*(const Quaternion& rq) const noexcept;
 
     //! Multiply so that rotations are applied in a left to right order.
     Quaternion& operator*=(const Quaternion& rq) noexcept;
 
-    //! Dividing q1 by q2
     Quaternion operator/(const Quaternion& rq) const;
     Quaternion& operator/=(const Quaternion& rq);
 
@@ -124,12 +122,10 @@ class Quaternion
 
     void slerp(const Quaternion& q0, const Quaternion& q1, F32 t) noexcept;
 
-    //! Convert from Axis Angle
     void fromAxisAngle(const vec3<T>& v, Angle::RADIANS<T> angle) noexcept;
 
     void fromEuler(const vec3<Angle::RADIANS<T>>& v) noexcept;
 
-    //! Convert from Euler Angles
     void fromEuler(Angle::RADIANS<T> pitch, Angle::RADIANS<T> yaw, Angle::RADIANS<T> roll) noexcept;
 
     void lookRotation(vec3<T> forward, vec3<T> up);
@@ -139,11 +135,9 @@ class Quaternion
 
     void fromMatrix(const mat4<T>& viewMatrix) noexcept;
 
-    //! Convert to Matrix
     template<typename U> requires std::is_same_v<U, mat3<T>> || std::is_same_v<U, mat4<T>>
     void getMatrix(U& outMatrix) const noexcept;
 
-    //! Convert to Axis/Angles
     void getAxisAngle(vec3<T>& axis, Angle::RADIANS<T>& angle) const;
 
     vec3<Angle::RADIANS<T>> getEuler() const noexcept;

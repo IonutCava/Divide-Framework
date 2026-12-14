@@ -412,7 +412,7 @@ class NavigationMeshConfig {
     F32 _detailSampleMaxError = 1;
 
     /**
-      * Determines whether intermediary results are stored in OgreRecast class or whether they are
+      * Determines whether intermediary results are kept by NavigationMesh or whether they are
       * removed after navmesh creation.
       **/
     bool _keepInterResults = false;

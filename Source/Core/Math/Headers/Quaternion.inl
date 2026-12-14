@@ -647,7 +647,6 @@ vec3<T> Quaternion<T>::xAxis() const noexcept
     const T& z = Z();
     const T& w = W();
 
-    //T fTx = 2.0f*x;
     const T fTy = 2.0f*y;
     const T fTz = 2.0f*z;
     const T fTwy = fTy*w;

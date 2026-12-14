@@ -65,7 +65,7 @@ vec4 Underwater()
 vec3 ScreenSpaceDither( in vec2 vScreenPos )
 {
     // Iestyn's RGB dither (7 asm instructions) from Portal 2 X360, slightly modified for VR
-    const float iTime = MSToSeconds( dvd_GlobalTimeMS ); //0.f;
+    const float iTime = MSToSeconds( dvd_GlobalTimeMS );
 
     float fDither = dot( vec2( 171.f, 231.f ), vScreenPos + iTime );
     vec3 vDither = vec3( fDither, fDither, fDither );
@@ -151,7 +151,7 @@ void main( void )
         colour = mix( colour, _fadeColour, _fadeStrength );
     }
 
-    colour.rgb += ScreenSpaceDither( gl_FragCoord.xy ); //*16.f;
+    colour.rgb += ScreenSpaceDither( gl_FragCoord.xy );
 
     _colourOut = colour;
 }
