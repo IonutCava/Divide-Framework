@@ -411,6 +411,9 @@ namespace Divide
         VkPhysicalDeviceFaultFeaturesEXT faultFeatures{};
         faultFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
 
+        VkPhysicalDeviceCustomBorderColorFeaturesEXT customBorderColourFeatures{};
+        customBorderColourFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT;
+
         for ( const auto& extension : _physicalDevice.get_extensions() )
         {
             if ( extension == VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME )
@@ -428,6 +431,27 @@ namespace Divide
                     extendedDynamicState3Features.extendedDynamicState3ColorWriteMask = VK_TRUE;
                     supportsDynamicExtension3(true);
                     deviceBuilder.add_pNext(&extendedDynamicState3Features);
+                }
+            }
+            else if ( extension == VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME )
+            {
+                VkPhysicalDeviceFeatures2 features{};
+                features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+                features.pNext = &customBorderColourFeatures;
+                vkGetPhysicalDeviceFeatures2( _physicalDevice.physical_device, &features );
+                if ( customBorderColourFeatures.customBorderColors == VK_TRUE && customBorderColourFeatures.customBorderColorWithoutFormat == VK_TRUE )
+                {
+                    VkPhysicalDeviceCustomBorderColorPropertiesEXT customBorderColourProperties{};
+                    customBorderColourProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_PROPERTIES_EXT;
+                    VkPhysicalDeviceProperties2 properties{};
+                    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+                    properties.pNext = &customBorderColourProperties;
+                    vkGetPhysicalDeviceProperties2( _physicalDevice.physical_device, &properties );
+
+                    customBorderColourFeatures.pNext = nullptr;
+                    supportsCustomBorderColours(true);
+                    maxCustomBorderColourSamplers(customBorderColourProperties.maxCustomBorderColorSamplers);
+                    deviceBuilder.add_pNext(&customBorderColourFeatures);
                 }
             }
             else if ( extension == VK_KHR_MAINTENANCE_7_EXTENSION_NAME )
