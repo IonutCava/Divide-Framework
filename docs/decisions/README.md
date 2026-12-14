@@ -21,6 +21,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0017 · Input and mouse ownership](0017-input-ownership.md)
 - [0018 · Render recording and submission order](0018-render-ordering.md)
 - [0021 · Depth convention](0021-depth-convention.md)
+- [0022 · Sampler descriptors in XML](0022-sampler-xml.md)
 
 ## Recording a decision
 
