@@ -16,7 +16,7 @@ listed and skipped; the run fails when no frame names match.
 
 -Mask x,y,w,h excludes a screen rectangle (repeatable). -HeatmapDirectory writes one grey-scale difference image per
 comparison. -MaxChangedFraction fails the run (exit code 1) when any comparison changes a larger fraction of pixels.
-See docs/architecture/rendering.md#scripted-camera-and-frame-sequences.
+See .github/skills/divide-visual-debug/SKILL.md.
 #>
 [CmdletBinding()]
 param(
