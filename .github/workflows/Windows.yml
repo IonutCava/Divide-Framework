@@ -70,6 +70,9 @@ jobs:
   build_msvc:
     needs: info_job
     name: Windows - msvc ${{ matrix.build-type }} ${{ matrix.configuration }}
+    permissions:
+      contents: read
+      actions: write
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
     strategy:
       fail-fast: true
@@ -95,10 +98,16 @@ jobs:
           compiler: msvc
           build-type: ${{ matrix.build-type }}
           configuration: ${{ matrix.configuration }}
+      - name: Cancel the run after a failure
+        if: failure()
+        uses: ./.github/actions/cancel-run-on-failure
 
   build_clang:
     needs: info_job
     name: Windows - clang ${{ matrix.build-type }} ${{ matrix.configuration }}
+    permissions:
+      contents: read
+      actions: write
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
     strategy:
       fail-fast: true
@@ -124,10 +133,16 @@ jobs:
           compiler: clang
           build-type: ${{ matrix.build-type }}
           configuration: ${{ matrix.configuration }}
+      - name: Cancel the run after a failure
+        if: failure()
+        uses: ./.github/actions/cancel-run-on-failure
 
   build_msvc_asan_ubsan:
-    needs: [info_job, build_msvc, build_clang]
+    needs: info_job
     name: Windows - msvc ASAN+UBSAN (debug/editor)
+    permissions:
+      contents: read
+      actions: write
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
     timeout-minutes: 180
     steps:
@@ -150,10 +165,16 @@ jobs:
           configure-preset: windows-msvc-editor-asan-ubsan
           build-preset: windows-msvc-debug-editor-asan-ubsan
           test-preset: test-windows-msvc-debug-editor-asan-ubsan
+      - name: Cancel the run after a failure
+        if: failure()
+        uses: ./.github/actions/cancel-run-on-failure
 
   build_clang_asan_ubsan:
-    needs: [info_job, build_msvc, build_clang]
+    needs: info_job
     name: Windows - clang ASAN+UBSAN (profile/editor)
+    permissions:
+      contents: read
+      actions: write
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
     timeout-minutes: 180
     steps:
@@ -177,9 +198,15 @@ jobs:
           build-preset: windows-clang-profile-editor-asan-ubsan
           test-preset: test-windows-clang-profile-editor-asan-ubsan
           run-tests: false # Skip tests for clang ASAN+UBSAN build as it currently fails
+      - name: Cancel the run after a failure
+        if: failure()
+        uses: ./.github/actions/cancel-run-on-failure
 
   validate_instrumented:
     name: Windows - MSVC Debug/editor instrumentation validation
+    permissions:
+      contents: read
+      actions: write
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
     timeout-minutes: 180
     steps:
@@ -214,6 +241,9 @@ jobs:
         run: |
           ctest --preset test-windows-msvc-debug-editor-instrumentation
           if ($LASTEXITCODE -ne 0) { throw "Validation tests failed: $LASTEXITCODE" }
+      - name: Cancel the run after a failure
+        if: failure()
+        uses: ./.github/actions/cancel-run-on-failure
 
   output_job:
     needs: [info_job, build_msvc, build_clang, build_msvc_asan_ubsan, build_clang_asan_ubsan, validate_instrumented]

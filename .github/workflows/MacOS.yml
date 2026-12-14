@@ -36,6 +36,9 @@ jobs:
   build_job_x86_64:
     needs: info_job
     name: macOS x86_64 - Clang ${{ matrix.build-type }} ${{ matrix.configuration }}
+    permissions:
+      contents: read
+      actions: write
     runs-on: macos-15-intel
     strategy:
       fail-fast: true
@@ -58,10 +61,16 @@ jobs:
           architecture: x86_64
           build-type: ${{ matrix.build-type }}
           configuration: ${{ matrix.configuration }}
+      - name: Cancel the run after a failure
+        if: failure()
+        uses: ./.github/actions/cancel-run-on-failure
 
   build_job_arm64:
     needs: info_job
     name: macOS arm64 - Clang ${{ matrix.build-type }} ${{ matrix.configuration }}
+    permissions:
+      contents: read
+      actions: write
     runs-on: macos-15
     strategy:
       fail-fast: true
@@ -84,6 +93,9 @@ jobs:
           architecture: arm64
           build-type: ${{ matrix.build-type }}
           configuration: ${{ matrix.configuration }}
+      - name: Cancel the run after a failure
+        if: failure()
+        uses: ./.github/actions/cancel-run-on-failure
 
   output_job:
     needs: [info_job, build_job_x86_64, build_job_arm64]

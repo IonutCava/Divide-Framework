@@ -1,0 +1,14 @@
+# Copyright (c) 2026 DIVIDE-Studio
+name: 'Cancel the workflow run'
+description: 'Cancel the whole workflow run after a job failure. Call with if: failure() and a job that grants actions: write.'
+
+runs:
+  using: composite
+  steps:
+    - name: Cancel the workflow run
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN_ID: ${{ github.run_id }}
+        REPOSITORY: ${{ github.repository }}
+      run: gh run cancel "$RUN_ID" --repo "$REPOSITORY" || true

@@ -41,6 +41,9 @@ jobs:
   build_gcc:
     needs: info_job
     name: Ubuntu latest - gcc ${{ matrix.build-type }} ${{ matrix.configuration }}
+    permissions:
+      contents: read
+      actions: write
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
     strategy:
       fail-fast: true
@@ -80,10 +83,16 @@ jobs:
           compiler: gcc
           build-type: ${{ matrix.build-type }}
           configuration: ${{ matrix.configuration }}
+      - name: Cancel the run after a failure
+        if: failure()
+        uses: ./.github/actions/cancel-run-on-failure
 
   build_clang:
     needs: info_job
     name: Ubuntu latest - clang ${{ matrix.build-type }} ${{ matrix.configuration }}
+    permissions:
+      contents: read
+      actions: write
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
     strategy:
       fail-fast: true
@@ -118,10 +127,16 @@ jobs:
           compiler: clang
           build-type: ${{ matrix.build-type }}
           configuration: ${{ matrix.configuration }}
+      - name: Cancel the run after a failure
+        if: failure()
+        uses: ./.github/actions/cancel-run-on-failure
 
   build_clang_asan_ubsan:
-    needs: [info_job, build_gcc, build_clang]
+    needs: info_job
     name: Ubuntu - clang ASAN+UBSAN (debug/editor)
+    permissions:
+      contents: read
+      actions: write
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
     timeout-minutes: 240
     steps:
@@ -154,10 +169,16 @@ jobs:
           configure-preset: linux-clang-editor-asan-ubsan
           build-preset: linux-clang-debug-editor-asan-ubsan
           test-preset: test-linux-clang-debug-editor-asan-ubsan
+      - name: Cancel the run after a failure
+        if: failure()
+        uses: ./.github/actions/cancel-run-on-failure
 
   build_gcc_asan_ubsan:
-    needs: [info_job, build_gcc, build_clang]
+    needs: info_job
     name: Ubuntu - gcc ASAN+UBSAN (debug/editor)
+    permissions:
+      contents: read
+      actions: write
     runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
     timeout-minutes: 240
     steps:
@@ -195,6 +216,9 @@ jobs:
           configure-preset: linux-gcc-editor-asan-ubsan
           build-preset: linux-gcc-debug-editor-asan-ubsan
           test-preset: test-linux-gcc-debug-editor-asan-ubsan
+      - name: Cancel the run after a failure
+        if: failure()
+        uses: ./.github/actions/cancel-run-on-failure
 
   output_job:
     needs: [info_job, build_gcc, build_clang, build_clang_asan_ubsan, build_gcc_asan_ubsan]
