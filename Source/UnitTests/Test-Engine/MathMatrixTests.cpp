@@ -109,7 +109,6 @@ TEST_CASE( "Mat Union Tests", "[math_matrix_test]" )
         input4.mat[i] = 22.345f * (i + 1);
     }
 
-    // Quick constructor check
     CHECK_EQUAL(input2.element(1, 2), 6);
     // Check that element is just a direct access to m-member
     CHECK_EQUAL(input1.element(1, 0), input1.m[1][0]);

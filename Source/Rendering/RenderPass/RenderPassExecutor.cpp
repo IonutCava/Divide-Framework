@@ -2087,7 +2087,7 @@ namespace Divide
 #   pragma region TRANSPARENCY_PASS
         if ( drawTranslucents && hasTranslucentNodes )
         {
-            // If doIOTPass is false, use forward pass shaders (i.e. MAIN_PASS again for transparents)
+            // If doOITPass is false, use forward pass shaders (i.e. MAIN_PASS again for transparents)
             if ( doOITPass )
             {
                 params._stagePass._passType = RenderPassType::OIT_PASS;

@@ -276,14 +276,12 @@ namespace Import
                     {
                         if (!subMesh.deserialize(tempBuffer))
                         {
-                            //handle error
                             DIVIDE_UNEXPECTED_CALL();
                         }
                     }
 
                     if (!_nodeData.deserialize(tempBuffer))
                     {
-                        //handle error
                         DIVIDE_UNEXPECTED_CALL();
                     }
 
@@ -354,7 +352,6 @@ namespace Import
         {
             if (!texture.serialize(dataOut))
             {
-                //handle error
                 DIVIDE_UNEXPECTED_CALL();
             }
         }
@@ -392,7 +389,6 @@ namespace Import
         {
             if (!texture.deserialize(dataIn))
             {
-                //handle error
                 DIVIDE_UNEXPECTED_CALL();
             }
         }
@@ -665,7 +661,6 @@ namespace Import
                                                                             ? SkinningMode::DUAL_QUAT
                                                                             : SkinningMode::MATRIX;
             
-            // Submesh is created as a resource when added to the SceneGraph
             ResourceDescriptor<SubMesh> subMeshDescriptor( subMeshData.name().c_str() );
             // Submesh names repeat between models: the model file makes the resource unique.
             subMeshDescriptor.assetLocation( mesh->assetLocation() );
@@ -755,7 +750,6 @@ namespace Import
         return true;
     }
 
-    /// Load the material for the current SubMesh
     Handle<Material> MeshImporter::loadSubMeshMaterial( const Mesh& mesh, const Import::MaterialData& importData, const bool loadedFromCache, const SkinningMode skinningMode, std::atomic_uint& taskCounter)
     {
         // Material names repeat between models ("Material", "Default") and inside one model: the model file and the

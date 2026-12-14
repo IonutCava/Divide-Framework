@@ -39,7 +39,6 @@ namespace {
         }
     };
 
-    // Select the kinds of messages you want to receive on this log stream
     constexpr U32 g_severity = Config::Build::IS_DEBUG_BUILD ? Assimp::Logger::VERBOSE : Assimp::Logger::NORMAL;
 
     constexpr bool g_removeLinesAndPoints = true;
@@ -58,8 +57,6 @@ namespace {
 
         AnimUtils::TransformMatrix(pNode->mTransformation, internalNode->_localTransform);
 
-        // continue for all child nodes and assign the created internal nodes as our
-        // children recursively call this function on all children
         for (U32 i = 0u; i < pNode->mNumChildren; ++i)
         {
             CreateBoneTree(pNode->mChildren[i], internalNode);
@@ -194,7 +191,6 @@ namespace detail
         hashMap<U32, ShadingMode> shadingMap;
         shadingMap[aiShadingMode_PBR_BRDF] = ShadingMode::PBR_MR;
         shadingMap[aiShadingMode_NoShading] = ShadingMode::FLAT;
-        //shadingMap[aiShadingMode_Unlit] = ShadingMode::FLAT; //Alias
         shadingMap[aiShadingMode_Toon] = ShadingMode::TOON;
         shadingMap[aiShadingMode_Flat] = ShadingMode::FLAT;
         for (const I32 legacyModel : LEGACY_SHADING_MODELS)
@@ -350,7 +346,6 @@ U32 PopulateNodeData(aiNode* node, MeshNodeData& target, const aiMatrix4x4& axis
 U32 ConfigureImporter(Assimp::Importer& importer)
 {
     importer.SetPropertyInteger(AI_CONFIG_PP_SBP_REMOVE, g_removeLinesAndPoints ? aiPrimitiveType_LINE | aiPrimitiveType_POINT : 0);
-    //importer.SetPropertyInteger(AI_CONFIG_IMPORT_FBX_SEARCH_EMBEDDED_TEXTURES, 1);
     importer.SetPropertyInteger(AI_CONFIG_PP_FD_REMOVE, 1);
     // The area test would drop every triangle of a small, dense mesh: only triangles that repeat a vertex are degenerate.
     importer.SetPropertyBool(AI_CONFIG_PP_FD_CHECKAREA, false);
@@ -369,7 +364,7 @@ U32 ConfigureImporter(Assimp::Importer& importer)
                             assimpFlag( aiProcess_JoinIdenticalVertices ) |
                             assimpFlag( aiProcess_LimitBoneWeights ) |
                             assimpFlag( aiProcess_RemoveRedundantMaterials ) |
-                             //assimpFlag( aiProcess_FixInfacingNormals ) | // Causes issues with backfaces inside the Sponza Atrium model
+                            // aiProcess_FixInfacingNormals is left out: it breaks back faces inside the Sponza Atrium model
                             assimpFlag( aiProcess_SplitLargeMeshes ) |
                             assimpFlag( aiProcess_FindInstances ) |
                             assimpFlag( aiProcess_Triangulate ) |
@@ -1486,7 +1481,6 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
     }
     { // Load emissive colour
         material.emissive(FColour3(0.f, 0.f, 0.f));
-        // Load emissive colour
         aiColor4D emissive;
         if (AI_SUCCESS == aiGetMaterialColor(mat, AI_MATKEY_COLOR_EMISSIVE, &emissive)) {
             material.emissive(FColour3(emissive.r, emissive.g, emissive.b));
@@ -1563,11 +1557,9 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_FOUND"), materialName.c_str(), name.C_Str());
         }
 
-        // if we have a name and an extension
         if (found)
         {
             Import::TextureEntry& texture = material._textures[to_base(usage)];
-            // Load the texture resource
             // Each axis on its own: aiMaterial::GetTexture fills U and V only, so W is never set for a 2D texture
             TextureWrap wrap = TextureWrap::REPEAT;
             if (detail::WrapModeFromAssimp(wrapMode[0], wrap))

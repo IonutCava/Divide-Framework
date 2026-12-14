@@ -207,7 +207,6 @@ namespace Divide
             }
 
         next:
-            //Failed modifier test
             NOP();
         }
 

@@ -74,7 +74,7 @@ bool DecomposeMatrix(const mat4<F32>& transform,
     }
 
     // Compute X scale factor and normalize first row.
-    scaleOut.x = length(Row[0]);// v3Length(Row[0]);
+    scaleOut.x = length(Row[0]);
     Row[0] = glm::detail::scale(Row[0], static_cast<T>(1));
     // Now, compute Y scale and normalize 2nd row.
     scaleOut.y = length(Row[1]);
@@ -172,7 +172,7 @@ bool DecomposeMatrix(const mat4<F32>& transform,
     }
 
     // Compute X scale factor and normalize first row.
-    scaleOut.x = length(Row[0]);// v3Length(Row[0]);
+    scaleOut.x = length(Row[0]);
     Row[0] = glm::detail::scale(Row[0], static_cast<T>(1));
     // Now, compute Y scale and normalize 2nd row.
     scaleOut.y = length(Row[1]);
@@ -230,7 +230,6 @@ bool IntersectCircles(const Circle& cA, const Circle& cB, float2* pointsOut) noe
     const F32 dy = y1 - y0;
 
     /* Determine the straight-line distance between the centers. */
-    //d = sqrt((dy*dy) + (dx*dx));
     const F32 d = hypot(dx, dy); // Suggested by Keith Briggs
 
     /* Check for solvability. */

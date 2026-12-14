@@ -675,7 +675,6 @@ U32 VertexBuffer::firstIndexOffsetCount() const
     return _internalIB ? _internalIB->firstIndexOffsetCount() : 0u;
 }
 
-/// Activate and set all of the required vertex attributes.
 AttributeMap VertexBuffer::generateAttributeMap() const
 {
     return GenerateAttributeMap(_useAttribute);
@@ -800,7 +799,6 @@ void VertexBuffer::computeNormals()
         const U32 idx1 = getIndex(i + 1);
         const U32 idx2 = getIndex(i + 2);
 
-        // get the three vertices that make the faces
         const float3& ia = getPosition(idx0);
         const float3& ib = getPosition(idx1);
         const float3& ic = getPosition(idx2);
@@ -832,7 +830,6 @@ void VertexBuffer::computeTangents()
 
     for (U32 i = 0u; i < indexCount; i += 3)
     {
-        // get the three vertices that make the faces
         const U32 idx0 = getIndex(i + 0);
         if (idx0 == PRIMITIVE_RESTART_INDEX_L || idx0 == PRIMITIVE_RESTART_INDEX_S)
         {
@@ -848,7 +845,6 @@ void VertexBuffer::computeTangents()
         const float3& v1 = getPosition(idx1);
         const float3& v2 = getPosition(idx2);
 
-        // Shortcuts for UVs
         const float2 uv0 = getTexCoord(idx0);
         const float2 uv1 = getTexCoord(idx1);
         const float2 uv2 = getTexCoord(idx2);
@@ -865,7 +861,6 @@ void VertexBuffer::computeTangents()
         tangent.set((deltaPos1 * deltaUV2.y - deltaPos2 * deltaUV1.y) * r);
         tangent.normalize();
         // Set the same tangent for all three vertices of the triangle.
-        // They will be merged later, in vbindexer.cpp
         modifyTangentValue(idx0, tangent);
         modifyTangentValue(idx1, tangent);
         modifyTangentValue(idx2, tangent);

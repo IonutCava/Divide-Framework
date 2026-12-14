@@ -48,7 +48,6 @@ namespace
             line._positionEnd = me.getRow(3).xyz;
         }
 
-        // render all child nodes
         for (const Bone_uptr& bone : piNode->children())
         {
             CreateSkeleton(bone, me, lines);
@@ -90,7 +89,6 @@ void SceneAnimator::release(const bool releaseAnimations)
 {
     _skeleton.reset();
 
-    // this should clean everything up
     _skeletonLines.clear();
     _skeletonLinesContainer.clear();
     _skeletonDepthCache = U8_ZERO;
@@ -101,7 +99,6 @@ void SceneAnimator::release(const bool releaseAnimations)
 
     if (releaseAnimations)
     {
-        // clear all animations
         _animationNameToID.clear();
         _animations.clear();
     }
@@ -266,7 +263,7 @@ void SceneAnimator::calculate(const U32 animationIndex, const D64 pTime)
 
     if (animationIndex >= _animations.size())
     {
-        return;  // invalid animation
+        return;
     }
 
     _animations[animationIndex]->evaluate(pTime, *_skeleton);
@@ -286,7 +283,6 @@ U8 SceneAnimator::boneIndexByNameHash(const U64 nameHash) const
     return bone != nullptr ? bone->_boneID : Bone::INVALID_BONE_IDX;
 }
 
-/// Renders the current skeleton pose at time index dt
 const vector<Line>& SceneAnimator::skeletonLines(const U32 animationIndex, const D64 dt, bool forward)
 {
     DIVIDE_ASSERT( animationIndex < _animations.size() );
@@ -301,14 +297,11 @@ const vector<Line>& SceneAnimator::skeletonLines(const U32 animationIndex, const
         _skeletonLinesContainer.emplace_back();
     }
 
-    // create all the needed points
     vector<Line>& lines = _skeletonLinesContainer[vecIndex];
     if (lines.empty() && _skeleton != nullptr)
     {
         lines.reserve(boneCount());
-        // Construct skeleton
         calculate(animationIndex, dt);
-        // Start with identity transform
         CreateSkeleton(_skeleton, MAT4_IDENTITY, lines);
     }
 
@@ -317,7 +310,6 @@ const vector<Line>& SceneAnimator::skeletonLines(const U32 animationIndex, const
 
 void SceneAnimator::save([[maybe_unused]] PlatformContext& context, ByteBuffer& dataOut) const
 {
-    // first recursively save the skeleton
     if (_skeleton != nullptr)
     {
         saveSkeleton(dataOut, *_skeleton);
@@ -325,7 +317,6 @@ void SceneAnimator::save([[maybe_unused]] PlatformContext& context, ByteBuffer& 
 
     dataOut << BYTE_BUFFER_VERSION_ANIMATOR;
 
-    // the number of animations
     const U32 nsize = to_U32(_animations.size());
     dataOut << nsize;
 
@@ -348,7 +339,6 @@ void SceneAnimator::load(PlatformContext& context, ByteBuffer& dataIn)
     dataIn >> tempVer;
     DIVIDE_EXPECTED_CALL(tempVer == BYTE_BUFFER_VERSION_ANIMATOR);
 
-    // the number of animations
     U32 nsize = 0u;
     dataIn >> nsize;
     _animations.resize(nsize);
@@ -368,19 +358,13 @@ void SceneAnimator::saveSkeleton(ByteBuffer& dataOut, const Bone& parent) const
 {
     dataOut << BYTE_BUFFER_VERSION_SKELETON;
 
-    // the name of the bone
     dataOut << parent.name();
-    // the bone offsets
     dataOut << parent._offsetMatrix;
-    // original bind pose
     dataOut << parent._localTransform;
-    // bone ID
     dataOut << parent._boneID;
 
-    // number of children
     const U32 nsize = to_U32(parent.children().size());
     dataOut << nsize;
-    // continue for all children
     for (const Bone_uptr& child : parent.children())
     {
         saveSkeleton(dataOut, *child);
@@ -394,26 +378,19 @@ Bone* SceneAnimator::loadSkeleton(ByteBuffer& dataIn, Bone* parentIn)
     DIVIDE_EXPECTED_CALL(tempVer == BYTE_BUFFER_VERSION_SKELETON);
 
     string tempString;
-    // the name of the bone
     dataIn >> tempString;
     // create a node and set the parent, in the case this is the root node, it will be null
     Bone* internalNode = new Bone(tempString, parentIn);
 
-    // the bone offsets
     dataIn >> internalNode->_offsetMatrix;
 
-    // original bind pose
     dataIn >> internalNode->_localTransform;
 
-    // bone ID
     dataIn >> internalNode->_boneID;
 
-    // the number of children
     U32 nsize = 0u;
     dataIn >> nsize;
 
-    // recursively call this function on all children
-    // continue for all child nodes and assign the created internal nodes as our children
     for (U32 a = 0u; a < nsize; a++)
     {
         Bone* crtNode = loadSkeleton(dataIn, internalNode);
