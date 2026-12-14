@@ -113,6 +113,8 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
     {
         TextureDescriptor environmentDescriptor{};
         environmentDescriptor._texType = TextureType::TEXTURE_CUBE_ARRAY;
+        environmentDescriptor._dataType = GFXDataFormat::FLOAT_16;
+        environmentDescriptor._packing = GFXImagePacking::UNNORMALIZED;
         environmentDescriptor._layerCount = Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u;
         environmentDescriptor._mipMappingState = MipMappingState::MANUAL;
 
@@ -134,23 +136,13 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
         desc._name = "ReflectionEnvMap";
         desc._resolution.set(reflectRes, reflectRes);
         s_reflection = context.renderTargetPool().allocateRT(desc);
-    }
-    {
-        TextureDescriptor environmentDescriptor{};
-        environmentDescriptor._texType = TextureType::TEXTURE_CUBE_ARRAY;
-        environmentDescriptor._dataType = GFXDataFormat::FLOAT_16;
-        environmentDescriptor._packing = GFXImagePacking::UNNORMALIZED;
-        environmentDescriptor._layerCount = Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u;
-        environmentDescriptor._mipMappingState = MipMappingState::MANUAL;
-        AddImageUsageFlag( environmentDescriptor, ImageUsage::SHADER_WRITE);
 
-        RenderTargetDescriptor desc = {};
+        AddImageUsageFlag( environmentDescriptor, ImageUsage::SHADER_WRITE );
         desc._attachments = 
         {
             InternalRTAttachmentDescriptor{ environmentDescriptor, reflectionSampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 },
         };
         desc._name = "PrefilteredEnvMap";
-        desc._resolution.set(reflectRes, reflectRes);
         s_prefiltered = context.renderTargetPool().allocateRT(desc);
         desc._name = "IrradianceEnvMap";
         desc._resolution.set(s_IrradianceTextureSize, s_IrradianceTextureSize);
