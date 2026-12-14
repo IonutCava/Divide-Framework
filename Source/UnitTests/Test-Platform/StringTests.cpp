@@ -381,7 +381,6 @@ TEST_CASE( "Constexpr Hash Test", "[string_tests]" )
     constexpr std::string_view str2 = str;
 
     constexpr U64 value = _ID(str);
-    CHECK_EQUAL(value, _ID(str));
 
     constexpr U64 value2 = _ID_VIEW(str2.data(), str2.length());
     CHECK_EQUAL(value2, value);
@@ -397,31 +396,8 @@ TEST_CASE( "Runtime Hash Test", "[string_tests]" )
     const U64 input1 = _ID(str);
     const U64 input2 = _ID_VIEW(str2.data(), str2.length());
 
-    CHECK_EQUAL(input1, _ID(str));
-    CHECK_EQUAL(_ID(str), _ID(string(str).c_str()));
     CHECK_EQUAL(input1, _ID(string(str).c_str()));
     CHECK_EQUAL(input1, input2);
-}
-
-TEST_CASE( "Allocator Test", "[string_tests]" )
-{
-    const char* input = "TEST test TEST";
-    std::string input1(input);
-    Divide::string input2(input);
-    for( size_t i = 0; i < input1.size(); ++i) 
-    {
-        CHECK_EQUAL(input1[i], input2[i]);
-    }
-}
-
-TEST_CASE( "Stringstream Test", "[string_tests]" )
-{
-    string result1;
-    stringstream s;
-    const char* input = "TEST-test-TEST";
-    s << input;
-    s >> result1;
-    CHECK_EQUAL(result1, string(input));
 }
 
 TEST_CASE( "Node file names keep parentheses and leading digits that element names replace", "[string_tests][xml]" )

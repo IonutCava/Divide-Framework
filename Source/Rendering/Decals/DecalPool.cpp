@@ -109,7 +109,6 @@ namespace Divide
             textureDescriptor._packing = i == to_base( TextureArray::COLOUR ) ? GFXImagePacking::NORMALIZED_SRGB : GFXImagePacking::NORMALIZED;
             textureDescriptor._mipMappingState = MipMappingState::AUTO;
             textureDescriptor._textureOptions._alphaChannelTransparency = false;
-            textureDescriptor._textureOptions._useDDSCache = false;
 
             ResourceDescriptor<Texture> resource( names[i], textureDescriptor );
             resource.waitForReady( true );
@@ -169,6 +168,7 @@ namespace Divide
             const Byte* const source = static_cast<const Byte*>( _store->gpuData() );
             // Placeholder backends have no buffer to write, so there is nothing to retry
             const bool hasBackingBuffer = _recordBuffer->getBufferImpl() != nullptr;
+            _recordsReady = true;
             for ( U32 i = 0u; i < rangeCount; ++i )
             {
                 const Decals::UploadRange& range = _uploadRanges[i];
@@ -184,6 +184,11 @@ namespace Divide
                 {
                     memCmdInOut._bufferLocks.push_back( lock );
                     _store->acknowledgeUploadRange( ringSlot, range );
+                }
+                else
+                {
+                    // The range stays dirty for this ring copy and is retried the next time the copy is selected
+                    _recordsReady = false;
                 }
             }
         }
@@ -213,7 +218,7 @@ namespace Divide
 
     Decals::ViewBinding DecalPool::prepareView( const RenderStage stage, const RenderStagePass::VariantType variant, const CameraSnapshot& camera, GFX::MemoryBarrierCommand& memCmdInOut )
     {
-        if ( !enabled() || !Decals::StageReceivesDecals( stage, variant ) || _store->liveCount() == 0u )
+        if ( !enabled() || !_recordsReady || !Decals::StageReceivesDecals( stage, variant ) || _store->liveCount() == 0u )
         {
             return {};
         }

@@ -75,7 +75,8 @@ public:
     /// binds the record buffer and the texture arrays (PER_FRAME 10 to 13).
     void prepareFrame( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
-    /// Culls and uploads one view's visible list. Views the view policy excludes get an empty binding.
+    /// Culls and uploads one view's visible list. Views the view policy excludes, and every view while this frame's
+    /// record copy failed to upload, get an empty binding.
     [[nodiscard]] Decals::ViewBinding prepareView( RenderStage stage, RenderStagePass::VariantType variant, const CameraSnapshot& camera, GFX::MemoryBarrierCommand& memCmdInOut );
 
     [[nodiscard]] const Decals::FrameMetrics& lastFrameMetrics() const noexcept { return _lastFrameMetrics; }
@@ -118,6 +119,8 @@ private:
     U64 _lastUploadFrame{ U64_MAX };
     U64 _lastPerfLogPresent{ 0u };
     U32 _visibleCap{ Config::Decals::MAX_VISIBLE_DECALS_PER_VIEW };
+    /// False when a record write for this frame's ring copy failed; views then bind no decals rather than index stale records
+    bool _recordsReady{ true };
 };
 
 FWD_DECLARE_MANAGED_CLASS( DecalPool );
