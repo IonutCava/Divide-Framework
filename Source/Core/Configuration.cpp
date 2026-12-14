@@ -14,6 +14,8 @@ bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileNam
         GET_PARAM(debug.enableAllocationTracking);
         GET_PARAM(debug.renderer.enableRenderAPIDebugging);
         GET_PARAM(debug.renderer.enableRenderAPIBestPractices);
+        GET_PARAM(debug.renderer.enableRenderAPISyncValidation);
+        GET_PARAM(debug.renderer.enableSynchronousRenderAPIDebugging);
         GET_PARAM(debug.renderer.enableRenderAPIDebugGrouping);
         GET_PARAM(debug.renderer.enableVMADebugLogging);
         GET_PARAM(debug.renderer.assertOnRenderAPIError);
@@ -217,6 +219,8 @@ bool Configuration::toXML(const ResourcePath& xmlFilePath, const char* fileName 
     PUT_PARAM(debug.enableAllocationTracking);
     PUT_PARAM(debug.renderer.enableRenderAPIDebugging);
     PUT_PARAM(debug.renderer.enableRenderAPIBestPractices);
+    PUT_PARAM(debug.renderer.enableRenderAPISyncValidation);
+    PUT_PARAM(debug.renderer.enableSynchronousRenderAPIDebugging);
     PUT_PARAM(debug.renderer.enableRenderAPIDebugGrouping);
     PUT_PARAM(debug.renderer.enableVMADebugLogging);
     PUT_PARAM(debug.renderer.assertOnRenderAPIError);
