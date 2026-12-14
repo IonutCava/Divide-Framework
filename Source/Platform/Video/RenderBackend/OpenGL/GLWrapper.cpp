@@ -48,6 +48,10 @@ namespace Divide
     std::atomic_uint GL_API::s_fenceSyncCounter[GL_API::s_LockFrameLifetime]{};
     SharedMutex GL_API::s_samplerMapLock;
     NO_DESTROY GL_API::SamplerObjectMap GL_API::s_samplerMap{};
+    namespace
+    {
+        std::atomic<U32> s_samplerGeneration{ 0u };
+    } //namespace
     std::unique_ptr<glHardwareQueryPool> GL_API::s_hardwareQueryPool = nullptr;
     NO_DESTROY GLTextureBindQueue GL_API::s_TexBindQueue;
     Mutex GL_API::s_pendingTextureDeletionLock;
@@ -795,6 +799,7 @@ namespace Divide
                 glSamplerObject::Destruct( sampler._glHandle );
             }
             s_samplerMap.clear();
+            s_samplerGeneration.fetch_add( 1u );
         }
 
         ProcessPendingTextureDeletions();
@@ -2756,8 +2761,17 @@ namespace Divide
     {
         thread_local size_t cached_hash = 0u;
         thread_local gl46core::GLuint cached_handle = GL_NULL_HANDLE;
+        thread_local U32 cached_generation = 0u;
 
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        // An in-process restart destroys every sampler, so drop handles cached before it.
+        const U32 generation = s_samplerGeneration.load();
+        if ( cached_generation != generation )
+        {
+            cached_generation = generation;
+            cached_hash = 0u;
+        }
 
         if ( samplerHashInOut == SamplerDescriptor::INVALID_SAMPLER_HASH )
         {
