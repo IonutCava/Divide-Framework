@@ -79,13 +79,9 @@ public:
     };
 
 private:
-    //! container type used to hold TextureTargets we create.
     using TextureTargetList = Divide::vector<TextureTarget*>;
-    //! container type used to hold GeometryBuffers created.
     using GeometryBufferList = Divide::vector<DVDGeometryBuffer*>;
-    //! container type used to hold Textures we create.
     using TextureMap = std::map<String, DVDTexture*, StringFastLessCompare CEGUI_MAP_ALLOC( String, DVDTexture* )>;
-    //! container type used to hold our various compiled pipelines needed for rendering
     using PipelineContainer = std::array<Divide::Pipeline*, Divide::to_base( PipelineType::COUNT )>;
 
 public:
@@ -137,37 +133,24 @@ private:
     CEGUIRenderer( Divide::GFXDevice& context, Divide::Handle<Divide::ShaderProgram> shader, CEGUI::Sizef resolution);
     virtual ~CEGUIRenderer() override;
 
-    /// Helper to safely log the creation of a named texture
     static void LogTextureCreation(const String& name);
-    /// Helper to safely log the destruction of a named texture
     static void LogTextureDestruction(const String& name);
 
 private:
-    //! Parent app's graphics context
     Divide::GFXDevice& _context;
     //! Command buffer from the parent app used to queue up rendering commands
     Divide::GFX::CommandBuffer* _bufferInOut{nullptr};
     //! Memory command from the parent app used to protected geometry buffer updates
     Divide::GFX::MemoryBarrierCommand* _memCmdInOut{nullptr};
-    //! String holding the renderer identification text.
     static String s_rendererID;
-    //! What the renderer considers to be the current display size.
     Sizef _displaySize{};
-    //! What the renderer considers to be the current display DPI resolution.
     Vector2f _displayDPI{};
-    //! The default RenderTarget
     RenderTarget* _defaultTarget{nullptr};
-    //! Container used to track texture targets.
     TextureTargetList _textureTargets;
-    //! Container used to track geometry buffers.
     GeometryBufferList _geometryBuffers;
-    //! Container used to track textures.
     TextureMap _textures;
-    //! View projection matrix
     glm::mat4  _viewProjectionMatrix;
-    //! The active RenderTarget
     RenderTarget* _activeRenderTarget{nullptr};
-    //! Container used to store our compiled pipelines
     PipelineContainer _pipelines;
     //! Active pipeline type bound for rendering. Used to index into the "_pipelines" container
     PipelineType _activePipelineType{PipelineType::COUNT};

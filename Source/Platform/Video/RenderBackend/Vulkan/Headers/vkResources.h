@@ -350,7 +350,7 @@ struct VKPerWindowState
 {
     DisplayWindow* _window{ nullptr };
     VKSwapChain_uptr _swapChain{ nullptr };
-    VkSurfaceKHR _surface{ VK_NULL_HANDLE }; // Vulkan window surface
+    VkSurfaceKHR _surface{ VK_NULL_HANDLE };
 
     VkExtent2D _windowExtents{};
     bool _skipEndFrame{ false };
@@ -640,7 +640,6 @@ do                                \
 namespace VKUtil {
     constexpr U8 k_invalidSyncID = U8_MAX;
 
-    ///Note: If internal format is not GL_NONE, an indexed draw is issued!
     void SubmitRenderCommand( const GenericDrawCommand& drawCommand,
                               const VkCommandBuffer commandBuffer,
                               bool indexed = false );

@@ -52,16 +52,16 @@ namespace Divide
 
         enum class ImageOutputFormat : U8 
         {
-            BC1, //Will be BC1n for normal maps
+            BC1,
             BC1a,
             BC2,
-            BC3,//Will be BC3n for normal maps
+            BC3,
             BC4,
             BC5,
             BC6,
             BC7,
             BC3_RGBM, //Not supported
-            AUTO,  // BC7 for textures, BC5 for normal maps, BC4 single channel images
+            AUTO,  // BC7
             UNCOMPRESSED, // As authored, at the source's precision. No block compression
             COUNT
         };
@@ -86,7 +86,6 @@ namespace Divide
             PNG,
             BMP,
             TGA,
-            //HDR, //< Use special function for this!
             JPG,
             COUNT
         };
