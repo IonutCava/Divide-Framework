@@ -34,7 +34,7 @@ Read the matching guide before starting a task below, even if your agent's skill
 - Group constants in [EngineConfig.h](Source/EngineConfig.h) under the subsystem's `Config` namespace. Keep runtime configuration data-only. Use narrowly scoped `class` helpers in `Attorney` for privileged access.
 - Put standard headers in [the PCH](Source/EngineIncludes_pch.h). Include project and third-party headers where used. Avoid heavy dependencies in shared headers.
 - Support Windows, Linux and macOS on x64 and arm64. Guard platform APIs and provide portable alternatives. Preserve OpenGL and Vulkan parity. Reuse `APP_LIB_DIVIDE`, `APP_EXE_DIVIDE`, `APP_EXE_PROJECT_MANAGER` and the shared compiler flag lists.
-- Put opening braces on their own lines, copyright before include guards (`#pragma once` may come first), and a newline at EOF. Use descriptive names. Comment only non-obvious work.
+- Put opening braces on their own lines, copyright before include guards (`#pragma once` may come first), and a newline at EOF. Use LF line endings in every text file except `.bat` and `.cmd`; [.gitattributes](.gitattributes) enforces this. Use descriptive names. Comment only non-obvious work.
 - Reserve `DIVIDE_ASSERT` for programming errors. Use fatal unexpected-call macros only for unrecoverable paths. For broken content, log once, show an obvious placeholder and keep running. Remove temporary validation.
 - Require compatible licensing and attribution for external code and assets.
 
