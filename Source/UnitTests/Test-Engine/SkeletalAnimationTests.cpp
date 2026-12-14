@@ -481,6 +481,7 @@ namespace Divide
         REQUIRE_FALSE( fullClipLines.empty() );
         const vector<Line> lines = bothClips.skeletonLines( 1u, lastFrame );
         const vector<Line> expectedLines = partialClip.skeletonLines( 0u, lastFrame );
+        REQUIRE_FALSE( lines.empty() );
         REQUIRE( lines.size() == expectedLines.size() );
         for ( size_t i = 0u; i < lines.size(); ++i )
         {

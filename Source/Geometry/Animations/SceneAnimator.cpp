@@ -67,6 +67,7 @@ namespace
 
     void RestoreLocalTransforms(Bone& bone, const vector<mat4<F32>>& transforms, size_t& index)
     {
+        DIVIDE_ASSERT(index < transforms.size(), "RestoreLocalTransforms: the bone tree changed after its bind pose was collected");
         bone._localTransform = transforms[index++];
         for (const Bone_uptr& child : bone.children())
         {
