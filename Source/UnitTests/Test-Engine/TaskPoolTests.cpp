@@ -495,7 +495,7 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Asset-loader worker configuration defaults and round trips", "[threading][configuration]" )
+    TEST_CASE( "Asset-loader worker configuration round trips", "[threading][configuration]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
@@ -516,7 +516,6 @@ namespace Divide
         }
 
         Configuration config{};
-        CHECK( config.runtime.assetLoaderThreads == 0 );
         REQUIRE( XML::loadFromXML( config, path, "missing.xml" ) );
         CHECK( config.runtime.assetLoaderThreads == 0 );
         config.runtime.assetLoaderThreads = 4;

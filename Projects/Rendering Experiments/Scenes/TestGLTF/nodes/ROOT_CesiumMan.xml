@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/CesiumMan/glTF-Draco/CesiumMan.gltf</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-8.10349" y="-0.039066" z="-1.927508" />
+        <orientation x="-90" y="-85.643797" z="0" />
+        <scale x="1.26865" y="1.26865" z="1.26865" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
