@@ -22,7 +22,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, 8, std140) uniform dvd_SceneData {
     vec4 dvd_sunColour;
     // x,y,z - direction, w - speed
     vec4 dvd_windDetails;
-    // x - elapsed game time (ms), x - elapsed app time, z - material debug flag, w - unused
+    // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - unused
     vec4 dvd_appData;
     FogDetails dvd_fogDetails;
     WaterBodyData dvd_waterEntities[GLOBAL_WATER_BODIES_COUNT];

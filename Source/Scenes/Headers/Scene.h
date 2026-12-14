@@ -202,9 +202,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] inline const Project& parent() const noexcept { return _parent; }
 
 #pragma region Logic Loop
-        /// Get all input commands from the user
         virtual void processInput(PlayerIndex idx, U64 gameDeltaTimeUS, U64 appDeltaTimeUS );
-        /// Update the scene based on the inputs
         virtual void processTasks( U64 gameDeltaTimeUS, U64 appDeltaTimeUS );
         virtual void processGUI(U64 gameDeltaTimeUS, U64 appDeltaTimeUS);
         /// The application has lost or gained focus
@@ -339,9 +337,7 @@ class Scene : public Resource, public PlatformContextComponent {
         virtual void onNodeDestroyInternal(SceneGraphNode& node);
         void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, U64 xmlLoadPath);
 
-        /// Draw debug entities
         virtual void debugDraw(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
-        /// Draw custom ui elements
         virtual void drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         /// Return true if input was consumed
         [[nodiscard]] virtual bool mouseMoved(const Input::MouseMoveEvent& arg);

@@ -4,7 +4,6 @@
 #include "Managers/Headers/FrameListenerManager.h"
 
 namespace Divide {
-    /// Either give it a name
     FrameListener::FrameListener(const Str<64>& name, FrameListenerManager& parent, const U32 callOrder)
         : GUIDWrapper()
         , _name(name)

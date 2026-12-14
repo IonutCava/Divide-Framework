@@ -262,8 +262,7 @@ struct Configuration final : XML::IXMLSerializable {
             } godRays;
             struct VolumetricScattering
             {
-                // Matches Unreal Engine's volumetric fog view distance: long enough for scene depth, short enough that
-                // distant lit haze does not wash out nearby shafts.
+                // Long enough for scene depth, short enough that distant lit haze does not wash out nearby shafts.
                 F32 maxDistance = 60.f;
                 F32 density = 0.02f;
                 // Henyey-Greenstein g: 0 = isotropic, towards 1 = strong forward scattering (shafts brightest towards the light).
