@@ -19,7 +19,7 @@ Choose the smallest scene that exercises the change. Check its [project data](..
 
 Run the [supervisor](../../../Tools/FrameworkSmokeTest.ps1) from the repository root. Both backends require x64 MSVC and `VULKAN_SDK` with headers and the loader library. Install WinDbg for optional CDB capture. Use one absolute output root outside the checkout per investigation and configuration. Keep the same root through repairs.
 
-Windows supervisors under the same user share a GPU queue across worktrees and backends. Start each normally. Builds and CPU tests can overlap across checkouts. The timeline reports the queue position before the renderer timeout starts. After cancelling a wait, rerun with the same output root. If a GPU recovery is pending, resume the reported investigation first. Standalone renderers do not join the queue.
+Windows supervisors under the same user share a GPU queue across worktrees and backends. Invoke each supervisor directly. A wrapper holding the same GPU lock would deadlock. Builds and CPU tests can overlap across checkouts. The timeline reports the queue position before the renderer timeout starts. After cancelling a wait, rerun with the same output root. If a GPU recovery is pending, resume the reported investigation first. Standalone renderers do not join the queue.
 
 ```powershell
 $root = Join-Path $env:TEMP ("divide-" + [guid]::NewGuid())

@@ -898,7 +898,7 @@ exit $LASTEXITCODE
                         if ([IO.File]::Exists($pending))
                         {
                             $owner = [IO.File]::ReadAllText($pending)
-                            if (-not $Recovery -or $owner -ne $script:Root)
+                            if (-not $Recovery -or -not [string]::Equals($owner, $script:Root, [StringComparison]::OrdinalIgnoreCase))
                             {
                                 throw "GPU recovery is incomplete. Resume the supervisor at '$owner' before rendering."
                             }
@@ -1534,6 +1534,11 @@ exit $LASTEXITCODE
         return $Fallback
     }
 
+    function Test-DeviceFailure([string] $Kind)
+    {
+        return $Kind -in @('device_lost', 'gpu_hang', 'gpu_crash', 'driver_reset', 'render_timeout', 'shutdown_timeout')
+    }
+
     function Wait-GPURecovery([string] $GPU, [string] $Probe, [string] $Attempt)
     {
         $script:State.phase = 'waiting_for_recovery'
@@ -2134,8 +2139,10 @@ exit $LASTEXITCODE
         {
             $reset = Record-DisplayReset $attempt ([IO.File]::GetCreationTimeUtc($launch))
         }
+        $fallback = if ($failure.ContainsKey('kind')) { $failure['kind'] } else { '' }
+        $kind = Get-FailureKind $attempt $fallback
         $allocFailure = $null
-        if (-not $failure.ContainsKey('kind') -and -not $reset -and (Get-FailureKind $attempt '') -ne 'gpu_crash')
+        if (-not $kind -and -not $reset)
         {
             $allocFailure = Get-InterruptedAllocFailure $attempt
             if ($null -eq $allocFailure)
@@ -2160,13 +2167,11 @@ exit $LASTEXITCODE
             return
         }
 
-        $fallback = if ($failure.ContainsKey('kind')) { $failure['kind'] } else { 'driver_reset' }
-        $kind = Get-FailureKind $attempt $fallback
         if ($reset -and $kind -notin @('device_lost', 'gpu_hang', 'gpu_crash', 'driver_reset'))
         {
             $kind = 'driver_reset'
         }
-        $deviceLoss = $kind -in @('device_lost', 'gpu_hang', 'gpu_crash', 'driver_reset')
+        $deviceLoss = Test-DeviceFailure $kind
         $script:State.phase = if ($stalledContinuation) { 'stopped_no_progress' } else { 'needs_fix' }
         if ($stalledContinuation) { $script:State.stalledNonDeviceAttempt = '' }
         $signature = Get-FailureSignature $attempt $kind
@@ -2181,7 +2186,7 @@ exit $LASTEXITCODE
     $script:EventLogWarning = $false
     if ([IO.File]::Exists($script:StatePath))
     {
-        $script:State = Get-Content -LiteralPath $script:StatePath -Raw | ConvertFrom-Json
+        $script:State = Get-Content -LiteralPath $script:StatePath -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($script:State.version -ne 1) { throw 'Unsupported or corrupt supervisor state.' }
     }
     else
@@ -2405,7 +2410,7 @@ exit $LASTEXITCODE
         {
             $previousKind = 'driver_reset'
         }
-        $previousDeviceLoss = $previousKind -in @('device_lost', 'gpu_hang', 'gpu_crash', 'driver_reset', 'render_timeout', 'shutdown_timeout')
+        $previousDeviceLoss = Test-DeviceFailure $previousKind
         if ($previousDeviceLoss -or
             $script:State.recoveryRequiredForAttempt -eq $script:State.attempt -or
             $script:State.deviceFailureAccountedAttempt -eq $script:State.attempt)
@@ -2483,9 +2488,9 @@ exit $LASTEXITCODE
             {
                 $reset = Record-DisplayReset $script:State.attempt ([IO.File]::GetCreationTimeUtc($launch))
             }
-            $hasHardwareFailure = ($failure.ContainsKey('kind') -and $failure['kind'] -in @('device_lost', 'gpu_hang', 'gpu_crash', 'driver_reset')) -or
-                                  ((Get-FailureKind $script:State.attempt '') -eq 'gpu_crash') -or
-                                  $reset
+            $fallback = if ($failure.ContainsKey('kind')) { $failure['kind'] } else { '' }
+            $kind = Get-FailureKind $script:State.attempt $fallback
+            $hasHardwareFailure = $reset -or (Test-DeviceFailure $kind)
             $cleanAllocFailure = $null
             if (-not $hasHardwareFailure -and -not $failure.ContainsKey('kind'))
             {
@@ -2529,14 +2534,8 @@ exit $LASTEXITCODE
     $approvedStalledNonDevice = $false
     if ($script:State.phase -eq 'stopped_no_progress')
     {
-        if (-not $ApproveStalledNonDeviceLoss)
-        {
-            throw 'The loop stopped after three repairs without progress on the same non-device-loss failure.'
-        }
-        if ($PreflightOnly -or $DiagnosticPresents -eq 0)
-        {
-            throw 'The approved non-device-loss continuation permits one diagnostic renderer attempt only.'
-        }
+        # A stop can be saved just before the probe starts. Recover the shared GPU
+        # even when another renderer attempt has not been approved.
         if ($script:State.recoveryRequiredForAttempt -and
             $script:State.recoveryRequiredForAttempt -ne $script:State.recoveryVerifiedForAttempt)
         {
@@ -2550,7 +2549,16 @@ exit $LASTEXITCODE
             $script:gpuSlot = $null
             $script:State.phase = 'stopped_no_progress'
             Save-State
-            Write-Timeline 'GPU recovery was verified; the approved diagnostic may continue.'
+            Write-Timeline 'GPU recovery was verified. The non-device-loss stop remains in effect.'
+            if (-not $ApproveStalledNonDeviceLoss) { exit 87 }
+        }
+        if (-not $ApproveStalledNonDeviceLoss)
+        {
+            throw 'The loop stopped after three repairs without progress on the same non-device-loss failure.'
+        }
+        if ($PreflightOnly -or $DiagnosticPresents -eq 0)
+        {
+            throw 'The approved non-device-loss continuation permits one diagnostic renderer attempt only.'
         }
         $approvedStalledNonDevice = $true
     }
@@ -2879,12 +2887,12 @@ int main(int argc, char** argv)
         Save-State
         throw
     }
-    $script:State.phase = 'running'
-    Save-State
-    Set-SmokeGpuOwner
-    Write-Timeline "Launching protected $Backend renderer $runID."
     try
     {
+        $script:State.phase = 'running'
+        Save-State
+        Set-SmokeGpuOwner
+        Write-Timeline "Launching protected $Backend renderer $runID."
         $renderer = Start-OwnedProcess (Join-Path $attempt 'renderer') $program $arguments $engine.WorkingDirectory
         $processResult = Wait-Renderer $renderer $attempt $debugger $amdCapture $engine.Executable
     }
@@ -2932,7 +2940,7 @@ int main(int argc, char** argv)
                     elseif ($processResult.Reason) { $processResult.Reason }
                     else { 'unexpected_exit' }
     $kind = Get-FailureKind $attempt $fallbackKind
-    $deviceLoss = $kind -in @('device_lost', 'gpu_hang', 'gpu_crash', 'driver_reset', 'render_timeout', 'shutdown_timeout')
+    $deviceLoss = Test-DeviceFailure $kind
     $reset = Record-DisplayReset $attempt $renderer.Started
     if ($reset -and -not $deviceLoss)
     {
