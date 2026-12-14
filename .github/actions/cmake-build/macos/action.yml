@@ -39,6 +39,41 @@ runs:
       run: |
         # Ensure Homebrew is up to date and install tools required by some vcpkg ports (e.g. gperf)
         brew update
+
+        # Intel runners get no autoconf-archive bottle, so Homebrew builds it from source, and its GNU download host
+        # often times out from CI. Seed Homebrew's download cache from GNU mirrors first. Homebrew still verifies the
+        # checksum, and if seeding fails for any reason it downloads the source itself as before.
+        seed_autoconf_archive()
+        {
+          local formula_json source_url source_sha source_file cached_source mirror
+          formula_json=$(brew info --json=v2 autoconf-archive) || return 1
+          source_url=$(jq -r '.formulae[0].urls.stable.url' <<< "$formula_json") || return 1
+          source_sha=$(jq -r '.formulae[0].urls.stable.checksum' <<< "$formula_json") || return 1
+          source_file=$(basename "$source_url")
+          cached_source=$(brew --cache --build-from-source autoconf-archive) || return 1
+          mkdir -p "$(dirname "$cached_source")" || return 1
+          for mirror in \
+            https://ftpmirror.gnu.org/autoconf-archive \
+            https://mirrors.kernel.org/gnu/autoconf-archive \
+            https://mirrors.ocf.berkeley.edu/gnu/autoconf-archive \
+            https://mirror.csclub.uwaterloo.ca/gnu/autoconf-archive \
+            "$(dirname "$source_url")"; do
+            if curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 60 \
+                 -o "$cached_source.part" "$mirror/$source_file" \
+              && echo "$source_sha  $cached_source.part" | shasum -a 256 -c - > /dev/null \
+              && mv "$cached_source.part" "$cached_source"; then
+              echo "Seeded $source_file from $mirror"
+              return 0
+            fi
+            echo "::warning::Could not fetch $source_file from $mirror"
+          done
+          rm -f "$cached_source.part"
+          return 1
+        }
+        if [ "$(uname -m)" = "x86_64" ]; then
+          seed_autoconf_archive || echo "::warning::Could not seed autoconf-archive; Homebrew will download it itself"
+        fi
+
         brew install autoconf autoconf-archive automake libtool bison
         brew link --force bison
 
