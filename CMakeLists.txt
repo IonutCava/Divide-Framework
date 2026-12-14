@@ -129,10 +129,32 @@ list(REMOVE_DUPLICATES VCPKG_OVERLAY_PORTS)
 list(APPEND VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/OverlayTriplets")
 list(REMOVE_DUPLICATES VCPKG_OVERLAY_TRIPLETS)
 # Every library a Debug build links must agree on _ITERATOR_DEBUG_LEVEL, so the vcpkg ports switch triplet with the engine.
-if (WINDOWS_OS_BUILD AND NOT DIVIDE_DEBUG_ITERATORS)
-    set(VCPKG_TARGET_TRIPLET "x64-windows-no-iterator-debug" CACHE STRING "" FORCE)
-elseif (VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-no-iterator-debug")
-    set(VCPKG_TARGET_TRIPLET "x64-windows" CACHE STRING "" FORCE)
+# Only the project's own x64 triplets are switched. With any other triplet the caller chose, iterator debugging stays at
+# the compiler default so the engine still matches its ports.
+set(DIVIDE_ITERATOR_DEBUG_OFF FALSE)
+if (WINDOWS_OS_BUILD)
+    if (VCPKG_TARGET_TRIPLET MATCHES "^x64-windows(-no-iterator-debug)?$" OR
+        (NOT VCPKG_TARGET_TRIPLET AND "$ENV{PROCESSOR_ARCHITECTURE}" STREQUAL "AMD64"))
+        if (DIVIDE_DEBUG_ITERATORS)
+            set(VCPKG_TARGET_TRIPLET "x64-windows" CACHE STRING "" FORCE)
+        else()
+            set(VCPKG_TARGET_TRIPLET "x64-windows-no-iterator-debug" CACHE STRING "" FORCE)
+            set(DIVIDE_ITERATOR_DEBUG_OFF TRUE)
+        endif()
+    elseif (NOT DIVIDE_DEBUG_ITERATORS)
+        message(STATUS "Keeping MSVC iterator debugging: DIVIDE_DEBUG_ITERATORS=OFF needs the x64-windows-no-iterator-debug triplet, not '${VCPKG_TARGET_TRIPLET}'")
+    endif()
+
+    # find_package caches each package's location, so after a triplet switch drop every cached path into another
+    # triplet's install; otherwise a port could link at the other triplet's _ITERATOR_DEBUG_LEVEL.
+    if (VCPKG_TARGET_TRIPLET)
+        get_cmake_property(DIVIDE_CACHED_VARIABLES CACHE_VARIABLES)
+        foreach (DIVIDE_CACHED_VARIABLE IN LISTS DIVIDE_CACHED_VARIABLES)
+            if ("$CACHE{${DIVIDE_CACHED_VARIABLE}}" MATCHES "vcpkg_installed/([^/;]+)" AND NOT CMAKE_MATCH_1 STREQUAL VCPKG_TARGET_TRIPLET)
+                unset(${DIVIDE_CACHED_VARIABLE} CACHE)
+            endif()
+        endforeach()
+    endif()
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/ValidateSIMDRequest.cmake")
@@ -257,7 +279,7 @@ if( MSVC_COMPILER OR CLANG_MSVC_FRONTEND )
     add_compile_definitions( _DISABLE_VECTOR_ANNOTATION )
     add_compile_definitions( _DISABLE_OPTIONAL_ANNOTATION )
     add_compile_definitions( _CRT_SECURE_NO_WARNINGS )
-    if ( NOT DIVIDE_DEBUG_ITERATORS )
+    if ( DIVIDE_ITERATOR_DEBUG_OFF )
         # Hardening keeps the bounds checks on std::array, span, string_view and string, which are most of our standard
         # containers (the rest are EASTL), without iterator debugging's ABI change or its global lock.
         add_compile_definitions( $<$<CONFIG:Debug>:_ITERATOR_DEBUG_LEVEL=0> $<$<CONFIG:Debug>:_MSVC_STL_HARDENING=1> )
