@@ -1,8 +1,8 @@
 # Copyright (c) 2026 DIVIDE-Studio
 #requires -Version 7
 param(
-    [string]$Root = 'H:\t3\gi261\directional\voxel',
-    [string]$Baseline = 'H:\t3\gi261\directional\sdf',
+    [string]$Root = 'H:\t3\gi261\radiance\voxel',
+    [string]$Baseline = 'H:\t3\gi261\radiance\sdf',
     [string]$Cycles = 'H:\t3\gi259\cycles',
     [string]$Output = (Join-Path $Root 'index.html')
 )
@@ -137,6 +137,8 @@ function Show-CornellColour
         'SDF High' = Get-GIImage sdf-t3 cornell Vulkan 0
         'Voxel High' = Get-GIImage t3 cornell Vulkan 0
         'Cycles' = "$Cycles/cornell.png"
+        'Voxel / panel GI off' = Get-GIImage darkpanel cornell Vulkan 0
+        'Voxel / sky off' = Get-GIImage nosky cornell Vulkan 0
     }
     $patches = 'leftWall','rightWall','tallBox','shortBox','leftShadow','rightShadow'
     $rows = foreach ($label in $images.Keys)
@@ -160,6 +162,8 @@ $noise = @(
     Measure-GIControl sdf-t0 'Off'
     Measure-GIControl sdf-t3 'SDF'
     Measure-GIControl t3 'Voxel'
+    Measure-GIControl novis 'Voxel / visibility off'
+    Measure-GIControl nofilter 'Voxel / spatial filter off'
     Measure-GIControl sdf-open 'SDF / visibility and spatial filter off'
     Measure-GIControl open 'Voxel / visibility and spatial filter off'
 )
@@ -174,6 +178,10 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
         Show-GICard 'SDF High' (Get-GIImage $refRun $view Vulkan $frame)
         Show-GICard 'Voxel High' (Get-GIImage t3 $view Vulkan $frame)
         Show-GICard 'Cycles' "$Cycles/$view.png"
+        Show-GICard 'Voxel / panel GI off' (Get-GIImage darkpanel $view Vulkan $frame)
+        Show-GICard 'Voxel / sky off' (Get-GIImage nosky $view Vulkan $frame)
+        Show-GICard 'Voxel / visibility off' (Get-GIImage novis $view Vulkan $frame)
+        Show-GICard 'Voxel / spatial filter off' (Get-GIImage nofilter $view Vulkan $frame)
         Show-GICard 'SDF / visibility and spatial filter off' (Get-GIImage sdf-open $view Vulkan $frame)
         Show-GICard 'Voxel / visibility and spatial filter off' (Get-GIImage open $view Vulkan $frame)
         Show-GICard 'SDF High / OpenGL' (Get-GIImage sdf-t3 $view OpenGL $frame)
@@ -199,6 +207,7 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
     {
         $cases = [ordered]@{
             cycles='Cycles'; 'sdf-t3'='SDF'; t3='Voxel'
+            novis='Visibility off'; nofilter='Spatial filter off'; nosky='Sky off'
             open='Visibility and spatial filter off'; nearest='Nearest probe / visibility and spatial filter off'; nosun='No sun bounce'
             one='Single bounce'; hemisphere='Single bounce / room-facing rays only'; 'sdf-t0'='GI off'
         }
@@ -266,7 +275,7 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
 <h1>Diffuse GI / Mesh distance fields and hierarchical voxels</h1>
 <p><a href="#cornell">Cornell</a> / <a href="#atrium-Vulkan">Sponza atrium</a> / <a href="#day">Day</a> / <a href="#window">Window</a> / <a href="#rim">Window rim</a> / <a href="#cold">Hidden light</a> / <a href="#noise">Noise</a></p>
 <p>High on Vulkan unless labelled. Both tracers use directional probes, blended grids, temporal filtering and visibility checks unless labelled otherwise. Sun and opaque compare partial and opaque foliage with cascaded shadows disabled.</p>
-<p>Off keeps the engine's ambient lighting. Both tracers use the same probe ray directions, so sampling patterns can match. Both Cornell scenes use a point light. The ceiling panel also lights the room in Cycles. Divide's probes currently ignore panel emission.</p>
+<p>Off keeps the engine's ambient lighting. Both tracers use the same probe ray directions, so sampling patterns can match. Cornell uses a point light and a warm emitting panel. Panel GI off removes the panel's contribution to probes while keeping its visible material. Sky off removes only the light returned by rays that miss.</p>
 <p>Divide uses fixed exposure 3.273 with auto-exposure, bloom, volumetrics and god rays off. Atrium contains only Sponza, the sky and the sun. Cycles uses its own display transform. Cold and control use present 60. Open locally for original PNGs.</p>
 <p>Use Control for noise with the light held off. Check Canopy with the same direct light and different bounce settings. The far city centre lies outside the probe volume.</p>
 $($sections -join [Environment]::NewLine)

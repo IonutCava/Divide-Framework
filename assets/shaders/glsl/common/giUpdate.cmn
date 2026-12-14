@@ -72,7 +72,7 @@ void giHistory(int previous, int level, ivec3 cell, int src, vec2 depth[3],
         negative[a] = giFace(data,false);
     }
     if (!spatial) return;
-    float total = 1.;
+    vec3 total = vec3(1);
     for (int i=0; i<6; ++i)
     {
         int axis = i / 2;
@@ -99,16 +99,22 @@ void giHistory(int previous, int level, ivec3 cell, int src, vec2 depth[3],
         // A miss stores 1.0 and the farthest measured hit is 0.75.
         // Keep those histories separate even at the end of the depth range.
         float weight = .12 * (1. - smoothstep(.06,.24,max(gap.x,gap.y)));
+        // Filter each lobe in its tangent plane. Moving the sample origin
+        // along its own axis can carry outdoor radiance through an aperture.
         for (int a=0; a<3; ++a)
         {
+            if (a == axis) continue;
             uvec4 data = giProbes[tap+a];
             positive[a] += giFace(data,true)*weight;
             negative[a] += giFace(data,false)*weight;
+            total[a] += weight;
         }
-        total += weight;
     }
-    positive /= total;
-    negative /= total;
+    for (int a=0; a<3; ++a)
+    {
+        positive[a] /= total[a];
+        negative[a] /= total[a];
+    }
 }
 
 layout(local_size_x=64) in;
