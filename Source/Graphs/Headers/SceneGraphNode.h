@@ -152,13 +152,11 @@ namespace Divide
         explicit SceneGraphNode( PlatformContext& context, SceneGraph* sceneGraph, const SceneGraphNodeDescriptor& descriptor );
         ~SceneGraphNode() override;
 
-        /// Return a reference to the parent graph. Operator= should be disabled
         inline SceneGraph* sceneGraph() noexcept
         {
             return _sceneGraph;
         }
 
-        /// Add child node increments the node's ref counter if the node was already added to the scene graph
         SceneGraphNode* addChildNode( const SceneGraphNodeDescriptor& descriptor );
 
         /// If this function returns true, the node will no longer be part of the scene hierarchy.
@@ -177,7 +175,7 @@ namespace Divide
         /// If this function returns true, at least one node of the specified type was removed.
         bool removeNodesByType( SceneNodeType nodeType );
 
-        /// Changing a node's parent means removing this node from the current parent's child list and appending it to the new parent's list (happens after a full frame)
+        /// Changing a node's parent means removing this node from the current parent's child list and appending it to the new parent's list (queued on the scene graph when defer is true)
         void setParent( SceneGraphNode* parent, bool defer = false );
 
         /// Returns true if the current node is related somehow to the specified target node (see RelationshipType enum for more details)
@@ -217,7 +215,7 @@ namespace Divide
         [[nodiscard]] bool hasFlag( const Flags flag ) const noexcept;
 
         /// Always use the level of redirection needed to reduce virtual function overhead.
-        /// Use getNode<SceneNode> if you need material properties for ex. or getNode<SkinnedSubMesh> for animation transforms
+        /// Use getNode<SceneNode> if you need material properties for ex.
         template <typename T = SceneNode> requires std::is_base_of_v<SceneNode, T>
         T& getNode() noexcept
         {
@@ -230,7 +228,7 @@ namespace Divide
         }
 
         /// Always use the level of redirection needed to reduce virtual function overhead.
-        /// Use getNode<SceneNode> if you need material properties for ex. or getNode<SkinnedSubMesh> for animation transforms
+        /// Use getNode<SceneNode> if you need material properties for ex.
         template <typename T = SceneNode>  requires std::is_base_of_v<SceneNode, T>
         const T& getNode() const noexcept
         {
@@ -307,9 +305,8 @@ namespace Divide
         static void PostLoad( SceneNode* sceneNode, SceneGraphNode* sgn );
         /// This indirect is used to avoid including ECS headers in this file, but we still need the ECS engine for templated methods
         ECS::ECSEngine& GetECSEngine() const noexcept;
-        /// Only called from withing "setParent()" (which is also called from "addChildNode()"). Used to mark the existing relationship cache as invalid.
+        /// Only called from within "setParent()" (which is also called from "addChildNode()"). Used to mark the existing relationship cache as invalid.
         void invalidateRelationshipCache( SceneGraphNode* source = nullptr );
-        /// Changes this node's parent
         void setParentInternal();
 
         bool canDraw( const RenderStagePass& stagePass ) const;

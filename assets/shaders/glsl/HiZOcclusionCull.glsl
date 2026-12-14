@@ -90,7 +90,6 @@ void main()
     }
 
     const NodeTransformData transformData = dvd_Transforms[dvd_IndirectionData[DVD_BASE_INSTANCE - 1u]._transformIdx];
-    // Skip occlusion cull if the flag is set
     if (!dvd_CullNode(transformData))
     {
         if (dvd_countCulledItems == 1u)

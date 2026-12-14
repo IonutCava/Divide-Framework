@@ -115,8 +115,7 @@ shown wrongly. Add a model here, with its node in the TestGLTF scene, when its r
 | `SheenWoodLeatherSofa` | Every texture is WebP (`EXT_texture_webp` is required) and the engine has no WebP decoder. |
 | `SpecularSilkPouf` | It requires `KHR_materials_sheen`: there is no sheen lobe. |
 
-Included models can still use a feature the engine lacks; they are drawn without it (see the known
-gaps in `docs/architecture/asset-pipeline.md`, "glTF import"). `ChairDamaskPurplegold`,
+Included models can still use a feature the engine lacks; they are drawn without it. `ChairDamaskPurplegold`,
 `CompareSheen`, `GlamVelvetSofa`, `SheenChair`, `SheenCloth` and `ToyCar` use `KHR_materials_sheen`
 and are drawn without the sheen lobe. `GlamVelvetSofa`, `SheenChair` and `SheenCloth` are here for
 their per-texture UV transforms, which the engine draws.

@@ -208,7 +208,6 @@ namespace XML
         bool generated = false;
     };
 
-    /// Reads one `node` entry of a scene's assets file and its children
     void ReadSceneNode( const Node& node, SceneNode& nodeOut );
 
 }  // namespace XML

@@ -18,12 +18,10 @@ namespace Divide
         return true;
     }
 
-    /// Process results
     void PhysicsNone::frameStartedInternal([[maybe_unused]] const U64 deltaTimeGameUS)
     {
     }
 
-    /// Update actors
     void PhysicsNone::frameEndedInternal([[maybe_unused]] const U64 deltaTimeGameUS)
     {
     }

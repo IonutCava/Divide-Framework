@@ -104,12 +104,10 @@ namespace Divide
                                                  0.051f );
                 const glm::vec3 offset1 = glm::vec3( 0.f, 0.f, 581.163f );
                 const glm::vec3 offset2 = glm::vec3( 0.f, 0.f, 1245.463f );
-                //const glm::vec3 offset3 = glm::vec3(0.f, 0.f, 2245.863f);
 
                 const F32 perlinNoise = Tileable3dNoise::PerlinNoise( pos, 8, 3 );
                 const F32 perlinNoise2 = Tileable3dNoise::PerlinNoise( pos + offset1, 8, 3 );
                 F32 perlinNoise3 = Tileable3dNoise::PerlinNoise( pos + offset2, 2, 3 );
-                //F32 perlinNoise4 = Tileable3dNoise::PerlinNoise(pos + offset3, 4, 3);
                 perlinNoise3 = std::min( 1.f, (smoothstep( 0.45f, 0.8f, perlinNoise3 ) + smoothstep( 0.25f, 0.45f, perlinNoise3 ) * 0.5f) );
                 data[i + 0] = to_byte( perlinNoise * 128.f + 127.f );
                 data[i + 1] = to_byte( smoothstep( 0.5f, 0.7f, perlinNoise2 ) * 255.f );
@@ -159,7 +157,7 @@ namespace Divide
 
                 const F32 cellFBM0 = cell0 * 0.5f + cell1 * 0.35f + cell2 * 0.15f;
                 const F32 cellFBM1 = cell1 * 0.5f + cell2 * 0.35f + cell3 * 0.15f;
-                const F32 cellFBM2 = cell2 * 0.75f + cell3 * 0.25f; // cellCount=4 -> worleyNoise4 is just noise due to sampling frequency=texel freque. So only take into account 2 frequenciM
+                const F32 cellFBM2 = cell2 * 0.75f + cell3 * 0.25f; // Another octave would reach the texel frequency and alias, so this channel uses two
                 worlNoiseArray[i + 0] = to_byte( cellFBM0 * 255 );
                 worlNoiseArray[i + 1] = to_byte( cellFBM1 * 255 );
                 worlNoiseArray[i + 2] = to_byte( cellFBM2 * 255 );
@@ -185,22 +183,16 @@ namespace Divide
                 const F32 worleyNoise00 = (1.f - Tileable3dNoise::WorleyNoise( pos, 8 ));
                 const F32 worleyNoise01 = (1.f - Tileable3dNoise::WorleyNoise( pos, 32 ));
                 const F32 worleyNoise02 = (1.f - Tileable3dNoise::WorleyNoise( pos, 56 ));
-                //const F32 worleyNoise3 = (1.f - Tileable3dNoise::WorleyNoise(coord, 80));
-                //const F32 worleyNoise4 = (1.f - Tileable3dNoise::WorleyNoise(coord, 104));
-                //const F32 worleyNoise5 = (1.f - Tileable3dNoise::WorleyNoise(coord, 128)); // half the frequency of texel, we should not go further (with cellCount = 32 and texture size = 64)
                                                                                               // PerlinWorley noise as described p.101 of GPU Pro 7
                 const F32 worleyFBM = worleyNoise00 * 0.625f + worleyNoise01 * 0.25f + worleyNoise02 * 0.125f;
                 const F32 PerlWorlNoise = MAP( perlinNoise, 0.f, 1.f, worleyFBM, 1.f );
 
-                //F32 worleyNoise0 = (1.f - Tileable3dNoise::WorleyNoise(coord, 4));
-                //F32 worleyNoise1 = (1.f - Tileable3dNoise::WorleyNoise(coord, 8));
                 const F32 worleyNoise12 = (1.f - Tileable3dNoise::WorleyNoise( pos, 16 ));
-                //F32 worleyNoise3 = (1.f - Tileable3dNoise::WorleyNoise(coord, 32));
                 const F32 worleyNoise14 = (1.f - Tileable3dNoise::WorleyNoise( pos, 64 ));
                 // Three frequency of Worley FBM noise
                 const F32 worleyFBM0 = worleyNoise00 * 0.625f + worleyNoise12 * 0.25f + worleyNoise01 * 0.125f;
                 const F32 worleyFBM1 = worleyNoise12 * 0.625f + worleyNoise01 * 0.25f + worleyNoise14 * 0.125f;
-                const F32 worleyFBM2 = worleyNoise01 * 0.750f + worleyNoise14 * 0.25f; // cellCount=4 -> worleyNoise5 is just noise due to sampling frequency=texel frequency. So only take into account 2 frequencies for FBM
+                const F32 worleyFBM2 = worleyNoise01 * 0.750f + worleyNoise14 * 0.25f; // Another octave would reach the texel frequency and alias, so this channel uses two
                 perlWorlNoiseArray[i + 0] = to_byte( PerlWorlNoise * 255 );
                 perlWorlNoiseArray[i + 1] = to_byte( worleyFBM0 * 255 );
                 perlWorlNoiseArray[i + 2] = to_byte( worleyFBM1 * 255 );

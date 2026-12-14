@@ -182,7 +182,6 @@ namespace Divide
         descriptorBufferFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT;
         descriptorBufferFeatures.descriptorBuffer = VK_TRUE;
         descriptorBufferFeatures.descriptorBufferPushDescriptors = VK_TRUE;
-        // descriptorBufferFeatures.descriptorBufferCaptureReplay = VK_TRUE;
 
         VkPhysicalDeviceBufferDeviceAddressFeatures bufferDeviceAddressFeatures{};
         bufferDeviceAddressFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
@@ -229,14 +228,13 @@ namespace Divide
         vk10features.geometryShader = VK_TRUE;
         vk10features.tessellationShader = VK_TRUE;
         vk10features.multiDrawIndirect = VK_TRUE;
-        vk10features.drawIndirectFirstInstance = VK_TRUE; //???
+        vk10features.drawIndirectFirstInstance = VK_TRUE;
         vk10features.depthClamp = VK_TRUE;
         vk10features.depthBiasClamp = VK_TRUE;
         vk10features.fillModeNonSolid = VK_TRUE;
         vk10features.depthBounds = VK_TRUE;
         vk10features.samplerAnisotropy = VK_TRUE;
         vk10features.sampleRateShading = VK_TRUE;
-        //vk10features.textureCompressionETC2 = VK_TRUE;
         vk10features.textureCompressionBC = VK_TRUE;
         vk10features.shaderClipDistance = VK_TRUE;
         vk10features.shaderCullDistance = VK_TRUE;
@@ -402,7 +400,6 @@ namespace Divide
             _physicalDevice.enable_extensions_if_present( { VK_EXT_DEVICE_FAULT_EXTENSION_NAME } );
         }
 
-        //create the final Vulkan device
         vkb::DeviceBuilder deviceBuilder{ _physicalDevice };
 
         VkPhysicalDeviceExtendedDynamicState3FeaturesEXT extendedDynamicState3Features{};
@@ -447,17 +444,6 @@ namespace Divide
             }
             else if ( extension == VK_EXT_MESH_SHADER_EXTENSION_NAME )
             {
-                /*supportsMeshShaders(true);
-
-                VkPhysicalDeviceMeshShaderFeaturesEXT meshShaderFeatures{};
-                meshShaderFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT;
-                meshShaderFeatures.meshShader = VK_TRUE;
-                meshShaderFeatures.taskShader = VK_TRUE;
-                meshShaderFeatures.multiviewMeshShader = VK_FALSE;
-                meshShaderFeatures.primitiveFragmentShadingRateMeshShader = VK_FALSE;
-                meshShaderFeatures.meshShaderQueries = VK_TRUE;
-
-                deviceBuilder.add_pNext(&meshShaderFeatures);*/
             }
             else if ( extension == VK_EXT_DEVICE_FAULT_EXTENSION_NAME && RenderSmokeTest::Enabled() )
             {
@@ -481,7 +467,6 @@ namespace Divide
             return;
         }
 
-        // Get the VkDevice handle used in the rest of a Vulkan application
         _device = vkbDevice.value();
         RenderSmokeTest::ReportDeviceFaultSupport( _deviceFaultEnabled, _deviceFaultVendorBinary );
 

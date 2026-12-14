@@ -30,7 +30,7 @@
 #include "iblComposition.cmn"
 
 //Global sky light layer index: SKY_LIGHT_LAYER_IDX
-// eg: vec4 skyIrradiance = texture(texEnvIrradiance, vec4(coords, SKY_LIGHT_LAYER_IDX);
+// eg: vec4 skyIrradiance = texture(texEnvIrradiance, vec4(coords, SKY_LIGHT_LAYER_IDX));
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, 0) uniform samplerCubeArray texEnvPrefiltered;
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, 1) uniform samplerCubeArray texEnvIrradiance;
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, 2) uniform sampler2D texBRDFLut;

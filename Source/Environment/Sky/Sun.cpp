@@ -48,7 +48,7 @@ namespace {
             dfo = -dfo;	// Southern hemisphere
         }
 
-        const Angle::RADIANS_D fo = std::min(std::tan(declin + dfo) * std::tan(Angle::to_RADIANS(lat)), 1.0);// to avoid overflow //
+        const Angle::RADIANS_D fo = std::clamp(std::tan(declin + dfo) * std::tan(Angle::to_RADIANS(lat)), -1.0, 1.0);// to avoid overflow //
         return std::asin(fo) + M_PI_DIV_2;
     }
 
@@ -135,7 +135,6 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     const I32 year = dateTime.tm_year + 1900;
     const I32 m = dateTime.tm_mon + 1;
     const I32 day = dateTime.tm_mday;
-    // clock time just now
     const auto h = dateTime.tm_hour + dateTime.tm_min / 60.0;
 
     std::tm tm_copy = dateTime;
@@ -154,20 +153,17 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     const auto tzone = tz->get_info( tp ).offset.count() / 3600.0;
 #endif //IS_MACOS_BUILD
 
-    // year = 1990; m=4; day=19; h=11.99;	// local time
     const auto UT = h - tzone;	// universal time
 
     //   Get the days to J2000
-    //   h is UT in decimal hours
-    //   FNday only works between 1901 to 2099 - see Meeus chapter 7
-    const D64 jd = [year, h, m, day]() noexcept
+    //   Valid only between 1901 and 2099 - see Meeus chapter 7
+    const D64 jd = [year, UT, m, day]() noexcept
                    {
                        const I32 luku = -7 * (year + (m + 9) / 12) / 4 + 275 * m / 9 + day;
                        // type casting necessary on PC DOS and TClite to avoid overflow
-                       return to_D64(luku + year * 367) - 730530.0 + h / 24.0;
+                       return to_D64(luku + year * 367) - 730530.0 + UT / 24.0;
                    }();
 
-    //   Use FNsun to find the ecliptic longitude of the Sun
     Angle::RADIANS_D delta = 0.0, L = 0.0;
     Angle::DEGREES_D RA = 0.0;
 
@@ -183,7 +179,7 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     const Angle::DEGREES_D SIDTIME = GMST0 + UT + longit / 15.0;
 
     // Hour Angle
-    D64 ha = FNrange(Angle::to_RADIANS(15.0 * SIDTIME - RA));// degrees
+    D64 ha = FNrange(Angle::to_RADIANS(15.0 * SIDTIME - RA));
 
     const D64 x = std::cos(ha) * cos_delta;
     const D64 y = std::sin(ha) * cos_delta;
@@ -194,7 +190,6 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     const D64 azim = FNrange(std::atan2(yhor, xhor) + M_PI);
     const D64 altit = std::asin(zhor);
 
-    // delta = asin(sin(obliq) * sin(lambda));
     const D64 alpha = std::atan2(std::cos(obliq) * std::sin(lambda), std::cos(lambda));
 
     //   Find the Equation of Time in minutes
@@ -212,9 +207,21 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
         altmax = 180.0 - altmax; //to express as degrees from the N horizon
     }
 
-    noont -= 24. * (noont > 24. ? 1. : 0.);
-    riset -= 24. * (riset > 24. ? 1. : 0.);
-    settm -= 24. * (settm > 24. ? 1. : 0.);
+    // The times are in the machine's time zone, so a place far east or west of it has them on the day before or after
+    const auto wrapToDay = [](const D64 hours) noexcept
+    {
+        D64 wrapped = std::fmod(hours, 24.0);
+        if (wrapped < 0.0)
+        {
+            wrapped += 24.0;
+        }
+        // A tiny negative remainder rounds up to exactly 24
+        return wrapped < 24.0 ? wrapped : 0.0;
+    };
+
+    noont = wrapToDay(noont);
+    riset = wrapToDay(riset);
+    settm = wrapToDay(settm);
 
     const auto calcTime = [](const D64 dhr) noexcept
     {

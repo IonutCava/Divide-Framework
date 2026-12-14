@@ -39,7 +39,7 @@ namespace Divide
 {
     /// Optional per-material GPU data, stored in one buffer of float4: texture transforms now, other glTF material
     /// extensions (sheen, clearcoat, ...) as later sections. NodeMaterialData::_factors.w holds a block's offset as uint
-    /// bits; offset 0 means the material has no block. Layout contract: docs/architecture/rendering.md, "Material extension blocks".
+    /// bits; offset 0 means the material has no block. The layout below is what SLOT_UV (fragmentatoms/materialData.frag) reads.
     namespace MaterialExtensions
     {
         enum class Feature : U32

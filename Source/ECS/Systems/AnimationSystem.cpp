@@ -53,7 +53,6 @@ namespace Divide {
 
                 if (playing)
                 {
-                    // Update Animations
                     comp->_frameIndex = animator->frameIndexForTimeStamp(comp->animationIndex(), timeStampSec, !comp->playInReverse());
 
                     if (comp->animationIndex() != comp->previousAnimationIndex() && comp->animationIndex() != U32_MAX)
@@ -66,19 +65,6 @@ namespace Divide {
             const I32 currentFrame = playing ? std::max(comp->_frameIndex._curr, 0) : 0;
             comp->_frameTicked = currentFrame != comp->_lastObservedFrameIndex;
             comp->_lastObservedFrameIndex = currentFrame;
-
-            // Resolve IK
-            //if (comp->_resolveIK)
-            //{
-                /// Use CCD to move target joints to target positions
-            //}
-
-            // Resolve ragdoll
-            // if (comp->_resolveRagdoll)
-            //{
-                /// Use a physics actor from RigidBodyComponent to feed new bone positions/orientation
-                /// And read back ragdoll results to update transforms accordingly
-            //}
         }
     }
 
