@@ -26,7 +26,6 @@ uniform float maxRange;
 uniform float fadeStart;
 uniform vec4 sampleKernel[SSAO_SAMPLE_COUNT];
 
-// Input screen texture
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texNoise;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texDepthMap;
 
@@ -113,7 +112,7 @@ void main(void) {
             const vec3 samplePos = fragPos + (sampleVector * SSAO_RADIUS);
             // Project point and calculate NDC.
             // Convert sample XY to texture coordinate space and sample from the
-            // Position texture to obtain the scene depth at that XY coordinate
+            // depth map to obtain the scene depth at that XY coordinate
             const vec3 samplePointNDC = Homogenize(projectionMatrix * vec4(samplePos, 1.f));
             const vec2 samplePointUv = samplePointNDC.xy * 0.5f + 0.5f;
 
@@ -251,7 +250,6 @@ float TestZ(in float depth) {
 }
 
 float BlurFunction(in vec2 uv, in int r, in float center_c, in float center_d, in vec3 center_n, inout float w_total) {
-    //const float d = ViewSpaceZ(texture(texDepthMap, uv).r, invProjectionMatrix);
     const float d = TestZ(texture(texDepthMap, uv).r);
     const float c = texture(texSSAO, uv).r;
     const vec3  n = normalize(unpackNormal(texture(texNormal, uv).rg));
@@ -273,7 +271,6 @@ float BlurFunction(in vec2 uv, in int r, in float center_c, in float center_d, i
 
 void main() {
     const float center_c = texture(texSSAO, VAR._texCoord).r;
-    //const float center_d = ViewSpaceZ(texture(texDepthMap, VAR._texCoord).r, invProjectionMatrix);
     const float center_d = TestZ(texture(texDepthMap, VAR._texCoord).r);
     const vec3  center_n = normalize(unpackNormal(texture(texNormal, VAR._texCoord).rg));
 

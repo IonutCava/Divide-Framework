@@ -1,5 +1,5 @@
 # Copyright (c) 2026 DIVIDE-Studio
-# TestDepthPrecision sweep; see docs/architecture/rendering.md#depth-precision-test-scene.
+# TestDepthPrecision sweep. See .github/skills/divide-visual-debug/SKILL.md.
 # A slow sideways sway and push while looking straight ahead at the quad pairs. The camera moves a few metres at
 # most, so every pair stays on screen, and the small depth changes make pairs that depth cannot separate shimmer.
 # Positions are (right, up, forward) metres from the start eye because of "frame start".

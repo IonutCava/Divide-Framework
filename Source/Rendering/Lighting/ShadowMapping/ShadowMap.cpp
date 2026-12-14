@@ -761,7 +761,6 @@ namespace Divide
             return;
         }
 
-        // Remove old views
         if ( !s_debugViews.empty() )
         {
             for ( const DebugView_ptr& view : s_debugViews )
@@ -773,7 +772,6 @@ namespace Divide
 
         s_shadowPreviewLight = light;
 
-        // Add new views if needed
         if ( light != nullptr && light->castsShadows() )
         {
             const LightType lightType = light->getLightType();

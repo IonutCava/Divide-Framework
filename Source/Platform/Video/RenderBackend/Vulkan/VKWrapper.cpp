@@ -464,7 +464,7 @@ namespace Divide
         if ( vkCreateComputePipelines( device, pipelineCache, 1, &pipelineInfo, nullptr, &newPipeline ) != VK_SUCCESS )
         {
             Console::errorfn( LOCALE_STR( "ERROR_VK_PIPELINE_COMPUTE_FAILED" ) );
-            return VK_NULL_HANDLE; // failed to create graphics pipeline
+            return VK_NULL_HANDLE;
         }
 
         if ( RecordPipelineCreation( pipelineFeedback, startUS, Warmup::ClassifyPipeline( true, false ), _countWarmup ) )
@@ -531,7 +531,7 @@ namespace Divide
         tessellationState.pNext = &tessellationOrigin;
 
         //build the actual pipeline
-        //we now use all of the info structs we have been writing into into this one to create the pipeline
+        //we now use all of the info structs we have been writing into this one to create the pipeline
         VkGraphicsPipelineCreateInfo pipelineInfo = vk::pipelineCreateInfo( _pipelineLayout, VK_NULL_HANDLE );
         pipelineInfo.pDynamicState = &dynamicState;
         pipelineInfo.stageCount = to_U32( _shaderStages.size() );
@@ -565,7 +565,7 @@ namespace Divide
         if ( vkCreateGraphicsPipelines( device, pipelineCache, 1, &pipelineInfo, nullptr, &newPipeline ) != VK_SUCCESS )
         {
             Console::errorfn( LOCALE_STR( "ERROR_VK_PIPELINE_GRAPHICS_FAILED" ) );
-            return VK_NULL_HANDLE; // failed to create graphics pipeline
+            return VK_NULL_HANDLE;
         }
 
         if ( RecordPipelineCreation( pipelineFeedback, startUS, Warmup::ClassifyPipeline( false, _derivedWireframeVariant ), _countWarmup ) )
@@ -713,7 +713,6 @@ namespace Divide
 
         VK_API::PushDebugMessage( _config, cmd, scopeName );
 
-        // Execute the function
         function( cmd, _type, _queueIndex );
 
         VK_API::PopDebugMessage( _config, cmd ) ;
@@ -741,7 +740,6 @@ namespace Divide
             }, true);
         }
 
-        // Create a transient semaphore to signal completion of this immediate submit.
         VkSemaphoreCreateInfo semCreate = vk::semaphoreCreateInfo();
         VkSemaphore submitSemaphore = VK_NULL_HANDLE;
         VK_CHECK(vkCreateSemaphore(_context.getVKDevice(), &semCreate, nullptr, &submitSemaphore));
@@ -1550,8 +1548,6 @@ namespace Divide
             _shaderReloadsToProcess.clear();
         }
 
-        //vkResetCommandPool(_device->getVKDevice(), _device->graphicsCommandPool(), VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT);
-
         GetStateTracker().setDefaultState();
         return true;
     }
@@ -2242,7 +2238,6 @@ namespace Divide
         }
         _shaderReloadsToProcess.clear();
 
-        // Destroy sampler objects
         {
             for ( auto& sampler : s_samplerMap )
             {
@@ -3553,7 +3548,6 @@ namespace Divide
 
                 if ( VK_NULL_HANDLE == request.srcBuffer )
                 {
-                    // no copy required — just a post-copy (or standalone) barrier
                     VkBufferMemoryBarrier2 b = vk::bufferMemoryBarrier2();
                     PrepareTransferRequest(request, false, b);
                     s_processor.addBarrier(b, cmdBuffer);
@@ -3571,10 +3565,8 @@ namespace Divide
             }
         }
 
-        // process any remaining batched transfers
         s_processor.processCurrentBatch( cmdBuffer );
 
-        // final barrier flush (if any)
         s_processor.flushBarriers( cmdBuffer );
     }
 
@@ -4587,7 +4579,6 @@ namespace Divide
         GFXDevice::PopDebugMessage();
     }
 
-    /// Return the Vulkan sampler object's handle for the given hash value
     VkSampler VK_API::GetSamplerHandle( const SamplerDescriptor sampler, size_t& samplerHashInOut )
     {
         thread_local size_t cached_hash = 0u;
@@ -4609,11 +4600,9 @@ namespace Divide
 
         {
             SharedLock<SharedMutex> r_lock( s_samplerMapLock );
-            // If we fail to find the sampler object for the given hash, we print an error and return the default OpenGL handle
             const SamplerObjectMap::const_iterator it = s_samplerMap.find( cached_hash );
             if ( it != std::cend( s_samplerMap ) )
             {
-                // Return the Vulkan handle for the sampler object matching the specified hash value
                 cached_handle = it->second;
                 return cached_handle;
             }
@@ -4627,7 +4616,7 @@ namespace Divide
             if ( it == std::cend( s_samplerMap ) )
             {
                 // Cache miss. Create the sampler object now.
-                // Create and store the newly created sample object. GL_API is responsible for deleting these!
+                // Create and store the newly created sample object. VK_API is responsible for deleting these!
                 const VkSampler samplerHandler = vkSamplerObject::Construct( sampler );
                 emplace( s_samplerMap, cached_hash, samplerHandler );
                 cached_handle = samplerHandler;

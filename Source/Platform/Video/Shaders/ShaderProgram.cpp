@@ -961,7 +961,7 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "___CUSTOM_DEFINES___" );
         AppendToShaderHeader(ShaderType::COUNT, "___ENGINE_DEFINE_LIST___");
 
-        constexpr float Z_TEST_SIGMA = 0.00001f;// 1.f / U8_MAX;
+        constexpr float Z_TEST_SIGMA = 0.00001f;
         // ToDo: Automate adding of buffer bindings by using, for example, a TypeUtil::bufferBindingToString -Ionut
         AppendToShaderHeader( ShaderType::COUNT, "#define ALPHA_DISCARD_THRESHOLD " + Util::to_string( Config::ALPHA_DISCARD_THRESHOLD ) + "f" );
         for ( const std::string_view define : DepthConventionShaderDefines() )
@@ -998,6 +998,10 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define CLUSTERS_Z " + Util::to_string( Config::Lighting::ClusteredForward::CLUSTERS_Z ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define SKY_LIGHT_LAYER_IDX " + Util::to_string( SceneEnvironmentProbePool::SkyProbeLayerIndex() ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_LIGHTS_PER_CLUSTER " + Util::to_string( config.rendering.numLightsPerCluster ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define MAX_DECALS_PER_CLUSTER " + Util::to_string( config.rendering.decals.enabled ? to_U32( config.rendering.decals.decalsPerCluster ) : 0u ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define MAX_ACTIVE_DECALS " + Util::to_string( Config::Decals::MAX_ACTIVE_DECALS ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define MAX_DECAL_DEFINITIONS " + Util::to_string( Config::Decals::MAX_DECAL_DEFINITIONS ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define DECAL_CULL_BATCH_SIZE " + Util::to_string( Config::Decals::CULL_BATCH_SIZE ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_RESOLUTION " + Util::to_string( reflectionProbeRes ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_MIP_COUNT " + Util::to_string( SceneEnvironmentProbePool::RoughnessMipCount( reflectionProbeRes ) ) );
 
@@ -1160,7 +1164,6 @@ namespace Divide
 
         s_generatedHeaderHash.store( generatedHeaderHash );
 
-        // Check initialization status for GLSL and glsl-optimizer
         return glswState == 1;
     }
 
@@ -1226,7 +1229,6 @@ namespace Divide
 
     ShaderModule* ShaderModule::GetShaderLocked( const std::string_view name )
     {
-        // Try to find the shader
         const ShaderMap::iterator it = s_shaderNameMap.find( _ID( name ) );
         if ( it != std::end( s_shaderNameMap ) )
         {
@@ -1337,7 +1339,6 @@ namespace Divide
     {
         // Our GPU Arena will clean up the memory, but we should still destroy these
         _uniformBlockBuffers.clear();
-        // Unregister the program from the manager
         DIVIDE_EXPECTED_CALL( UnregisterShaderProgram( this ) );
 
         return true;
@@ -1520,7 +1521,6 @@ namespace Divide
 
         SharedLock<SharedMutex> lock( s_programLock );
 
-        // Find the shader program
         for ( ShaderProgram* program : s_shaderPrograms )
         {
             if ( program == nullptr )
@@ -1534,11 +1534,9 @@ namespace Divide
             {
                 // We process every partial match. So add it to the recompilation queue
                 QueueRecompile( program );
-                // Mark as found
                 state = true;
             }
         }
-        // If no shaders were found, show an error
         if ( !state )
         {
             Console::errorfn( LOCALE_STR( "ERROR_RECOMPILE_NOT_FOUND" ), name );
@@ -2876,7 +2874,6 @@ namespace Divide
 
     void ShaderProgram::EraseAtom( const U64 atomHash )
     {
-        // Clear the atom from the cache
         LockGuard<Mutex> w_lock( s_atomLock );
         EraseAtomLocked(atomHash);
     }

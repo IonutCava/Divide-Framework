@@ -1566,7 +1566,6 @@ namespace SSE
               zero, zero, one );
     }
 
-    // setScale replaces the main diagonal!
     template<typename T>
     template<typename U>
     void mat3<T>::setScale( U x, U y, U z ) noexcept
@@ -1823,7 +1822,7 @@ namespace SSE
     template<ValidMathType U>
     FORCE_INLINE vec2<U> mat4<T>::operator*( const vec2<U> v ) const noexcept
     {
-        const T x = m[0][0] * v.x + m[1][1] * v.y + m[3][0];
+        const T x = m[0][0] * v.x + m[1][0] * v.y + m[3][0];
         const T y = m[0][1] * v.x + m[1][1] * v.y + m[3][1];
 
         return
@@ -1869,15 +1868,13 @@ namespace SSE
         };
     }
 
-    // Same as mat4 * vec3. Assumes w = 1;
     template<typename T>
     template<ValidMathType U>
     FORCE_INLINE vec3<U> mat4<T>::transform(const vec3<U>& v) const noexcept
     {
-        return this * v;
+        return *this * v;
     }
 
-    // Same as mat4 * vec3 but will normalize the result back so that W is always 1. More general case of transform. Slower.
     template<typename T>
     template<ValidMathType U>
     vec3<U> mat4<T>::transformCoord(const vec3<U>& v) const noexcept
@@ -2076,13 +2073,6 @@ namespace SSE
     template<typename U>
     bool mat4<T>::operator==( const mat4<U>& B ) const noexcept
     {
-        /*
-        // Add a small epsilon value to avoid 0.0 != 0.0
-        if (!COMPARE(elementSum() + EPSILON_F32,
-            B.elementSum() + EPSILON_F32)) {
-            return false;
-        }
-        */
         for ( U8 i = 0u; i <  16u; ++i )
         {
             if ( !COMPARE( mat[i], B.mat[i] ) )
@@ -2098,13 +2088,6 @@ namespace SSE
     template<typename U>
     bool mat4<T>::operator!=( const mat4<U>& B ) const noexcept
     {
-        /*
-        // Add a small epsilon value to avoid 0.0 != 0.0
-        if (!COMPARE(elementSum() + EPSILON_F32,
-            B.elementSum() + EPSILON_F32)) {
-            return true;
-        }
-        */
         for ( U8 i = 0u; i < 16u; ++i )
         {
             if ( !COMPARE( mat[i], B.mat[i] ) )

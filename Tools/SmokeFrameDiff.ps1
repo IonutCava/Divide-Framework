@@ -17,7 +17,7 @@ listed and skipped; the run fails when no frame names match.
 -Mask x,y,w,h excludes a screen rectangle (repeatable). -Region x,y,w,h restricts every comparison to one screen
 rectangle and adds it to the CSV name (frame-diff-x_y_w_h.csv), so one run can be measured per region. -HeatmapDirectory writes one grey-scale difference image per
 comparison. -MaxChangedFraction fails the run (exit code 1) when any comparison changes a larger fraction of pixels.
-See docs/architecture/rendering.md#scripted-camera-and-frame-sequences.
+See .github/skills/divide-visual-debug/SKILL.md.
 #>
 [CmdletBinding()]
 param(
