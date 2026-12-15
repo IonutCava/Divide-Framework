@@ -24,6 +24,7 @@
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
 #include "Scenes/Headers/Scene.h"
 
+#include "ECS/Components/Headers/PointLightComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 
@@ -413,6 +414,9 @@ namespace Divide
                 {
                     PointShadowProperties& propsTarget = _shadowBufferData._pointLights[shadowIndex];
                     propsTarget._details = propsSource._lightDetails;
+                    const auto& point = static_cast<const PointLightComponent&>(*light);
+                    const F32 radius = point.rectangle().active() ? point.rectangle().shadowRadius() : point.shadowSourceRadius();
+                    propsTarget._details.x = shadowSettings.localSoftShadows ? std::max(0.f, radius) : 0.f;
                     propsTarget._position = propsSource._lightPosition[0];
                 } break;
                 case LightType::SPOT:
@@ -420,6 +424,7 @@ namespace Divide
                     SpotShadowProperties& propsTarget = _shadowBufferData._spotLights[shadowIndex];
                     propsTarget._details = propsSource._lightDetails;
                     propsTarget._vpMatrix = propsSource._lightVP[0];
+                    propsTarget._details.x = shadowSettings.localSoftShadows ? std::max(0.f, light->shadowSourceRadius()) : 0.f;
                     propsTarget._position = propsSource._lightPosition[0];
                 } break;
                 case LightType::DIRECTIONAL:
@@ -635,6 +640,19 @@ namespace Divide
                 temp._options.xyz = { typeIndex, -1,
                                       isSpot ? std::bit_cast<I32>( spot->coneSlantHeight() ) : 0 };
 
+                if ( isOmni )
+                {
+                    const auto& point = static_cast<const PointLightComponent&>(*light);
+                    if ( point.rectangle().active() )
+                    {
+                        const float2 halfSize = point.rectangle()._size * 0.5f;
+                        const float3 right = (viewMatrix * float4( point.emitterRight(), 0.f )).xyz;
+                        temp._diffuse.set( tempColour * point.rectangle()._radiance, halfSize.x );
+                        temp._direction.set( (viewMatrix * float4( point.emitterNormal(), 0.f )).xyz, halfSize.y );
+                        temp._options.z = std::bit_cast<I32>( Util::PACK_HALF2x16( right.x, right.y ) );
+                        temp._options.w = std::bit_cast<I32>( right.z );
+                    }
+                }
                 ++lightCount[typeIndex];
             }
         }
@@ -735,9 +753,14 @@ namespace Divide
             _activeLightCount[stageIndex][to_base( LightType::SPOT )],
             0u );
 
-        if ( !sortedLights.empty() )
+        // Preserve the legacy ambient source without turning a direct panel into room-wide fill.
+        const auto ambient = std::find_if( sortedLights.begin(), sortedLights.end(), []( const Light* light )
         {
-            crtData._ambientColour.rgb = { 0.05f * sortedLights.front()->getDiffuseColour() };
+            return light->getLightType() != LightType::POINT || !static_cast<const PointLightComponent*>(light)->rectangle().active();
+        } );
+        if ( ambient != sortedLights.end() )
+        {
+            crtData._ambientColour.rgb = { 0.05f * (*ambient)->getDiffuseColour() };
         }
         else
         {

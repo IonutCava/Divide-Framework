@@ -13,6 +13,7 @@
 #include "Managers/Headers/RenderPassManager.h"
 
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
@@ -21,7 +22,9 @@
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
-#include "ECS/Components/Headers/SpotLightComponent.h"
+#include "ECS/Components/Headers/TransformComponent.h"
+#include "Graphs/Headers/SceneGraphNode.h"
+#include "Rendering/Lighting/Headers/Light.h"
 
 namespace Divide {
 
@@ -171,6 +174,16 @@ SingleShadowMapGenerator::~SingleShadowMapGenerator()
     DestroyResource( _blurDepthMapShader );
 }
 
+void ConfigureSpotShadowCamera(Camera& camera, const float3& position, const quatf& orientation, const F32 farPlane)
+{
+    // Camera stores world-to-view rotation. Invert the light frame as a whole so the
+    // filter's right axis follows the light smoothly through both vertical directions.
+    camera.setEye(position);
+    camera.setOrientation(orientation.getConjugate());
+    camera.setProjection(1.f, 90.f, float2(0.01f, farPlane));
+    camera.updateLookAt();
+}
+
 void SingleShadowMapGenerator::render(const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan)
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -179,14 +192,14 @@ void SingleShadowMapGenerator::render(const Camera& playerCamera, Light& light, 
     const F32 farPlane = light.range() * 1.2f;
 
     auto& shadowCameras = ShadowMap::shadowCameras(ShadowType::SINGLE);
-    const mat4<F32> viewMatrix = shadowCameras[0]->lookAt(lightPos, lightPos + light.directionCache() * farPlane);
-    const mat4<F32> projectionMatrix = shadowCameras[0]->setProjection(1.0f, 90.0f, float2(0.01f, farPlane));
-    shadowCameras[0]->updateLookAt();
+    Camera& camera = *shadowCameras[0];
+    const TransformComponent& transform = *light.sgn()->get<TransformComponent>();
+    ConfigureSpotShadowCamera(camera, lightPos, transform.getWorldOrientation(), farPlane);
 
     mat4<F32> lightVP = light.getShadowVPMatrix(0);
-    mat4<F32>::Multiply(projectionMatrix, viewMatrix, lightVP);
+    mat4<F32>::Multiply(camera.projectionMatrix(), camera.viewMatrix(), lightVP);
     light.setShadowLightPos(0, lightPos);
-    light.setShadowFloatValue(0, shadowCameras[0]->snapshot()._zPlanes.max);
+    light.setShadowFloatValue(0, camera.snapshot()._zPlanes.max);
     light.setShadowVPMatrix(0, ShadowMap::BiasedViewProjection( lightVP ));
 
     RenderPassParams params = {};
@@ -220,7 +233,7 @@ void SingleShadowMapGenerator::render(const Camera& playerCamera, Light& light, 
     {
         const RenderTargetHandle& staticTarget = ShadowMap::getShadowMapCache(_type);
         const ShadowStaticCacheKey key = ShadowMap::StaticCacheKey(
-            config, light, *shadowCameras[0], playerCamera, *_drawBufferDepth._rt, 1u);
+            config, light, camera, playerCamera, *_drawBufferDepth._rt, 1u);
         rebuilt = cache._state.needsRefresh(key, ShadowLayerSelected(refreshPlan._staticMask, 0u));
         if (rebuilt)
         {

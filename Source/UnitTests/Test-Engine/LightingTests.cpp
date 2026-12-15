@@ -8,8 +8,10 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
+#include "Core/Math/Headers/Quaternion.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
+#include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/Lighting/Headers/LightUploadState.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 #include "Rendering/Lighting/Headers/ShadowPassState.h"
@@ -25,6 +27,7 @@
 #include "../../../assets/shaders/glsl/common/softShadows.cmn"
 
 #include <algorithm>
+#include <glm/common.hpp>
 
 namespace Divide
 {
@@ -338,6 +341,121 @@ namespace Divide
             CHECK(transition > 0.f);
             CHECK(transition < 1.f);
         }
+    }
+
+    TEST_CASE("Cube shadow cameras agree with sampler coordinates along every shared edge", "[lighting][shadows][local]")
+    {
+        // Invert the cube sampler's (s,t) coordinates on each face, including all
+        // twelve edges. Off-centre witnesses distinguish mirrored seams.
+        for (const F32 s : { -1.f, 0.25f, 1.f })
+        {
+            for (const F32 t : { -1.f, -0.5f, 1.f })
+            {
+                const std::array<float3, 6> rays
+                {{
+                    { 1.f, -t, -s }, { -1.f, -t, s }, { s, 1.f, t },
+                    { s, -1.f, -t }, { s, -t, 1.f }, { -s, -t, -1.f }
+                }};
+                const std::array directions{ WORLD_X_AXIS, WORLD_X_NEG_AXIS, WORLD_Y_AXIS, WORLD_Y_NEG_AXIS, WORLD_Z_AXIS, WORLD_Z_NEG_AXIS };
+                for (size_t i = 0u; i < directions.size(); ++i)
+                {
+                    CAPTURE(i, s, t);
+                    const mat4<F32> view = Camera::LookAt(VECTOR3_ZERO, directions[i], ShadowCubeUp(directions[i]));
+                    const float4 position = view * float4(rays[i], 1.f);
+                    CHECK(position.x == Catch::Approx(s));
+                    CHECK(position.y == Catch::Approx(t));
+                    CHECK(position.z == Catch::Approx(-1.f));
+                }
+            }
+        }
+    }
+
+    TEST_CASE("Spot shadow projection follows the light through both vertical directions", "[lighting][shadows][local][render_smoke]")
+    {
+        Camera camera{ "spot-shadow-test", Camera::Mode::STATIC };
+        const float3 eye{ 3.f, 7.f, -2.f };
+        const auto checkProjection = [&](const F32 pitch, const F32 yaw, const F32 roll)
+        {
+            CAPTURE(pitch, yaw, roll);
+            const quatf rotation(Angle::to_RADIANS(Angle::DEGREES_F{ pitch }),
+                                 Angle::to_RADIANS(Angle::DEGREES_F{ yaw }),
+                                 Angle::to_RADIANS(Angle::DEGREES_F{ roll }));
+            ConfigureSpotShadowCamera(camera, eye, rotation, 20.f);
+
+            // A centre ray alone cannot reveal a quarter-turn of the sampling pattern.
+            const float3 witness = eye + Rotate(float3{ 1.f, -0.5f, -4.f }, rotation);
+            const mat4<F32> biased = ShadowMap::BiasedViewProjection(mat4<F32>::Multiply(camera.projectionMatrix(), camera.viewMatrix()));
+            const float4 projected = biased * float4(witness, 1.f);
+            REQUIRE(projected.w == Catch::Approx(4.f).margin(1e-4f));
+            CHECK(projected.x / projected.w == Catch::Approx(0.625f).margin(1e-4f));
+            CHECK(projected.y / projected.w == Catch::Approx(0.4375f).margin(1e-4f));
+        };
+
+        for (const F32 pitch : { -90.f, 90.f })
+        {
+            // With the beam vertical, world Z tilts it and world Y spins it in place.
+            for (const F32 tilt : { -8.2f, -8.1f, -0.1f, 0.f, 0.1f, 8.1f, 8.2f })
+            {
+                checkProjection(pitch, 0.f, tilt);
+            }
+            checkProjection(pitch, 90.f, 0.f);
+        }
+        checkProjection(-20.f, 37.f, 15.f);
+    }
+
+    TEST_CASE("Local shadow samples stay continuous across pixel scales and cell edges", "[lighting][shadows][local]")
+    {
+        using std::abs;
+        using std::log2;
+        using std::max;
+        using glm::fract;
+        using glm::mix;
+        using glm::smoothstep;
+        const auto noise = [](const F32 position, const F32 pixelWidth)
+        {
+            using std::exp2;
+            using std::floor;
+            const F32 octave = LOCAL_SHADOW_OCTAVE(pixelWidth * pixelWidth);
+            const F32 wave = LOCAL_SHADOW_ANCHOR(position, octave);
+            return LOCAL_SHADOW_NOISE(wave, octave);
+        };
+
+        for (const F32 position : { -3.137f, 0.183f, 12.34f })
+        {
+            CHECK(std::isfinite(noise(position, 0.f)));
+            for (const F32 width : { 0.03125f, 0.25f, 1.f, 2.f })
+            {
+                const F32 left = noise(position, width * 0.9999f);
+                const F32 right = noise(position, width * 1.0001f);
+                CHECK(left == Catch::Approx(right).margin(1e-5f));
+                CHECK(left == Catch::Approx(noise(2.f * position, 2.f * width * 0.9999f)).margin(1e-5f));
+            }
+        }
+        for (const F32 edge : { -2.f, 0.f, 0.5f, 3.f })
+        {
+            CHECK(LOCAL_SHADOW_WAVE(edge - 1e-4f) == Catch::Approx(LOCAL_SHADOW_WAVE(edge + 1e-4f)).margin(1e-5f));
+        }
+    }
+
+    TEST_CASE("Local penumbrae follow radial blocker distance and stay finite near the source", "[lighting][shadows][local]")
+    {
+        using std::max;
+        using std::min;
+        constexpr F32 floorVariance = SHADOW_HALF_FLOAT_MIN_VARIANCE;
+        CHECK(LOCAL_SHADOW_GAP(0.5f, floorVariance, 0.5f, floorVariance) == 0.f);
+        CHECK(LOCAL_SHADOW_GAP(0.6f, floorVariance, 0.5f, floorVariance) == 0.f);
+        CHECK(LOCAL_SHADOW_GAP(0.499f, floorVariance, 0.5f, floorVariance) == 0.f);
+        CHECK(LOCAL_SHADOW_GAP(0.49f, 0.09f, 0.5f, floorVariance) <= 0.02f);
+        // A 25 cm radius source and blocker at 2 m cast a 25 cm half-shadow at 4 m.
+        CHECK(LOCAL_SHADOW_SCALE(0.2f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(0.25f));
+        CHECK(LOCAL_SHADOW_SCALE(0.1f, 0.2f, 0.25f, 20.f) == Catch::Approx(1.f));
+        // A 5 cm source, blocker at 20 cm and receiver at 4 m need a search
+        // reaching the full 95 cm penumbra on the lit side.
+        const F32 wideScale = LOCAL_SHADOW_SCALE(0.38f, 0.4f, 0.05f, 10.f);
+        CHECK(wideScale * 0.05f == Catch::Approx(0.95f));
+        CHECK(LOCAL_SHADOW_SEARCH(0.4f, 0.05f, 10.f) >= wideScale);
+        CHECK(LOCAL_SHADOW_SCALE(0.f, 0.4f, 0.25f, 10.f) == 0.f);
+        CHECK(LOCAL_SHADOW_SCALE(0.4f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(1.f));
     }
 
     TEST_CASE("Soft shadow blocker distance recovers the occluder from a two-depth filter region", "[lighting][shadows][vssm]")

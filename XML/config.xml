@@ -275,6 +275,8 @@
 				<treeShadowDistance>140</treeShadowDistance>
 				<treeShadowMaxCascade>1</treeShadowMaxCascade>
 			</csm>
+			<localSoftShadows>true</localSoftShadows>
+			<lowQualityLocalShadows>false</lowQualityLocalShadows>
 			<spot>
 				<enabled>true</enabled>
 				<staticCaching>true</staticCaching>

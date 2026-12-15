@@ -24,6 +24,7 @@
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
+#include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 
 #include "Geometry/Material/Headers/Material.h"
@@ -1975,7 +1976,8 @@ namespace Divide
 
             // Set a 90 degree horizontal FoV perspective projection
             camera->setProjection( 1.f, Angle::to_VerticalFoV( Angle::DEGREES_F( 90.f ), 1.f ), zPlanes );
-            camera->lookAt( pos, pos + (CameraDirections[i] * zPlanes.max), CameraUpVectors[i] );
+            const float3 up = params._stagePass._stage == RenderStage::SHADOW ? ShadowCubeUp( CameraDirections[i] ) : CameraUpVectors[i];
+            camera->lookAt( pos, pos + (CameraDirections[i] * zPlanes.max), up );
             passMgr->doCustomPass( camera, params, commandsInOut, memCmdInOut );
 
             if ( viewProjectionOut != nullptr )
@@ -2475,9 +2477,12 @@ namespace Divide
     {
         GFXShaderData::CamData& data = _gpuBlock._camData;
 
-        if ( !COMPARE( data.dvd_lightingTweakValues.z, lightBleedBias ) ||
+        const I32 localSamples = _context.config().rendering.shadowMapping.lowQualityLocalShadows ? 16 : 32;
+        if ( data.dvd_shadowSettings.x != localSamples ||
+             !COMPARE( data.dvd_lightingTweakValues.z, lightBleedBias ) ||
              !COMPARE_TOLERANCE_ACCURATE( data.dvd_lightingTweakValues.w, minShadowVariance, 0.f ) )
         {
+            data.dvd_shadowSettings.x = localSamples;
             data.dvd_lightingTweakValues.zw = { lightBleedBias, minShadowVariance };
             _gpuBlock._camNeedsUpload = true;
         }
