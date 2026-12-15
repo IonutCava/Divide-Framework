@@ -1607,7 +1607,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         REQUIRE( atoms.contains( _ID( "shadowMapping.frag" ) ) );
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
-            for ( const char* defines : { "", "#define DISABLE_SHADOW_MAPPING_SPOT\n", "#define DISABLE_SHADOW_MAPPING_POINT\n",
+            for ( const char* defines : { "", "#define PREFILTERED_SPOT_SHADOWS\n",
+                                          "#define DISABLE_SHADOW_MAPPING_SPOT\n", "#define DISABLE_SHADOW_MAPPING_POINT\n",
                                           "#define DISABLE_SHADOW_MAPPING\n" } )
             {
                 CAPTURE( api, defines );

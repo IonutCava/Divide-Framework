@@ -8,6 +8,7 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
+#include "Core/Math/Headers/MathHelper.h"
 #include "Core/Math/Headers/Quaternion.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
@@ -441,10 +442,10 @@ namespace Divide
     {
         using std::max;
         using std::min;
-        constexpr F32 floorVariance = SHADOW_HALF_FLOAT_MIN_VARIANCE;
+        constexpr F32 floorVariance = LOCAL_SHADOW_MIN_VARIANCE(0.5f, 1e-7f);
         CHECK(LOCAL_SHADOW_GAP(0.5f, floorVariance, 0.5f, floorVariance) == 0.f);
         CHECK(LOCAL_SHADOW_GAP(0.6f, floorVariance, 0.5f, floorVariance) == 0.f);
-        CHECK(LOCAL_SHADOW_GAP(0.499f, floorVariance, 0.5f, floorVariance) == 0.f);
+        CHECK(LOCAL_SHADOW_GAP(0.4998f, floorVariance, 0.5f, floorVariance) == 0.f);
         CHECK(LOCAL_SHADOW_GAP(0.49f, 0.09f, 0.5f, floorVariance) <= 0.02f);
         // A 25 cm radius source and blocker at 2 m cast a 25 cm half-shadow at 4 m.
         CHECK(LOCAL_SHADOW_SCALE(0.2f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(0.25f));
@@ -656,16 +657,43 @@ namespace Divide
         }
     }
 
-    TEST_CASE("Half-float shadow maps keep their variance floor when the scene lowers it", "[lighting][shadows]")
+    TEST_CASE("Half-float radial moments distinguish a thin contact from the receiver itself", "[lighting][shadows][local]")
     {
-        const auto floor = [](const F32 sceneMinVariance)
+        using std::max;
+        using std::min;
+        constexpr F32 scale = LOCAL_SHADOW_MOMENT_SCALE(1.f);
+        for (const F32 depth : { 0.263f, 0.31f, 0.401f, 0.51f, 0.651f, 0.875f })
         {
-            using std::max;
-            return SHADOW_MIN_VARIANCE_HALF_FLOAT(sceneMinVariance);
-        };
-        CHECK(floor(1e-7f) == SHADOW_HALF_FLOAT_MIN_VARIANCE);
-        CHECK(floor(SHADOW_HALF_FLOAT_MIN_VARIANCE) == SHADOW_HALF_FLOAT_MIN_VARIANCE);
-        CHECK(floor(1e-3f) == 1e-3f);
+            CAPTURE(depth);
+            const float2 moments = Util::UNPACK_HALF2x16(Util::PACK_HALF2x16(depth, depth * depth));
+            const F32 floorVariance = LOCAL_SHADOW_MIN_VARIANCE(depth, 1e-7f);
+            const F32 variance = LOCAL_SHADOW_VARIANCE(moments.x, moments.y, scale, floorVariance);
+            CHECK(LOCAL_SHADOW_DELTA(moments.x, depth, LOCAL_SHADOW_DEPTH_STEP) == 0.f);
+            CHECK(LOCAL_SHADOW_GAP(moments.x, variance, depth, floorVariance) == 0.f);
+
+            // A blocker 4 cm ahead of a receiver with a 10 m far plane must be
+            // below the 20% light-bleed threshold even after rounding both moments.
+            const F32 receiver = depth + 0.004f;
+            const F32 delta = LOCAL_SHADOW_DELTA(moments.x, receiver, LOCAL_SHADOW_DEPTH_STEP);
+            const F32 contactFloor = LOCAL_SHADOW_MIN_VARIANCE(receiver, 1e-7f);
+            const F32 contactVariance = LOCAL_SHADOW_VARIANCE(moments.x, moments.y, scale, contactFloor);
+            CHECK(contactVariance / (contactVariance + delta * delta) < 0.2f);
+            CHECK(LOCAL_SHADOW_GAP(moments.x, contactVariance, receiver, contactFloor) > 0.f);
+        }
+
+        // A filtered edge covering equal parts of two distinct surfaces must retain its spread.
+        constexpr F32 floorVariance = LOCAL_SHADOW_MIN_VARIANCE(0.75f, 1e-7f);
+        constexpr F32 second = (0.25f * 0.25f + 0.75f * 0.75f) * 0.5f;
+        CHECK(LOCAL_SHADOW_VARIANCE(0.5f, second, scale, floorVariance) == Catch::Approx(0.0625f).epsilon(0.01f));
+        CHECK(LOCAL_SHADOW_MIN_VARIANCE(0.75f, 1e-3f) == 1e-3f);
+        CHECK(LOCAL_SHADOW_MIN_VARIANCE(0.f, 0.f) > 0.f);
+
+        // A blurred spot can contain genuine variance within the rounding envelope.
+        constexpr F32 filteredFloor = LOCAL_SHADOW_GRAZING_VARIANCE(1e-7f);
+        constexpr F32 mixed = (0.5f * 0.5f + 0.53f * 0.53f) * 0.5f;
+        CHECK(LOCAL_SHADOW_VARIANCE(0.515f, mixed, LOCAL_SHADOW_MOMENT_SCALE(0.f), filteredFloor) == Catch::Approx(0.000225f).margin(1e-7f));
+        CHECK(LOCAL_SHADOW_GRAZING_VARIANCE(1e-3f) == 1e-3f);
+        CHECK(filteredFloor > floorVariance);
     }
 
     TEST_CASE("Spot shadow projection rejects fragments outside the biased clip volume", "[lighting][shadows]")

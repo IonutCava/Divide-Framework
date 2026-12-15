@@ -332,12 +332,33 @@ vec3 localDiscTangent(in vec3 axis, in int spotIndex)
     return vec3(1.f - axis.x * axis.x * k, axis.x, -axis.x * axis.z * k);
 }
 
+float localShadowBound(in float mean, in float variance, in float depth, in float depthStep)
+{
+    const float delta = LOCAL_SHADOW_DELTA(mean, depth, depthStep);
+    const float bound = variance / (variance + Squared(delta));
+    return SHADOW_REDUCE_LIGHT_BLEED(bound, dvd_LightBleedBias);
+}
+
 float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU, in vec3 halfV)
 {
     const float receiver = length(shadow.ray) / shadow.farPlane;
     const float depth = receiver - shadow.bias;
-    const float minVariance = SHADOW_MIN_VARIANCE_HALF_FLOAT(dvd_MinVariance);
-    const float hard = chebyshevUpperBound(centre, depth, minVariance);
+    // Near grazing incidence the footprint spans real depth variation even on a flat
+    // receiver. Retain the original variance and floor there to avoid self-shadowing.
+    const float normalSq = dot(shadow.planeNormal, shadow.planeNormal);
+    const float cosineSq = Squared(dot(shadow.ray, shadow.planeNormal)) / max(normalSq * dot(shadow.ray, shadow.ray), 1e-30f);
+#if defined(PREFILTERED_SPOT_SHADOWS)
+    // The blur mixes real depths before lookup, including at narrow contact edges.
+    const bool prefiltered = shadow.spotIndex >= 0;
+#else
+    const bool prefiltered = false;
+#endif
+    const float correction = prefiltered ? 0.f : smoothstep(0.02f, 0.09f, cosineSq);
+    const float depthStep = prefiltered ? 0.f : LOCAL_SHADOW_DEPTH_STEP;
+    const float momentScale = LOCAL_SHADOW_MOMENT_SCALE(correction);
+    const float minVariance = mix(LOCAL_SHADOW_GRAZING_VARIANCE(dvd_MinVariance), LOCAL_SHADOW_MIN_VARIANCE(receiver, dvd_MinVariance), correction);
+    const float centreVariance = LOCAL_SHADOW_VARIANCE(centre.x, centre.y, momentScale, minVariance);
+    const float hard = localShadowBound(centre.x, centreVariance, depth, depthStep);
     const float radius = shadow.details.x;
     if (radius <= 0.f || receiver <= 1e-6f)
     {
@@ -374,7 +395,7 @@ float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU
         {
             moments = localShadowTap(shadow, (u * grid.x + v * grid.y) * offsetScale, tapDepth, reliability);
         }
-        const float variance = max(moments.y - Squared(moments.x), minVariance);
+        const float variance = LOCAL_SHADOW_VARIANCE(moments.x, moments.y, momentScale, minVariance);
         const float gap = LOCAL_SHADOW_GAP(moments.x, variance, tapDepth, minVariance);
         if (gap > 0.f)
         {
@@ -385,7 +406,7 @@ float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU
             const float radialGap = gap * receiver / max(tapDepth + shadow.bias, 1e-6f);
             const float reach = LOCAL_SHADOW_SCALE(radialGap, receiver, radius, shadow.farPlane);
             const float proximity = i == 4 ? 1.f : smoothstep(0.35f * offsetScale, offsetScale, reach);
-            const float confidence = reliability * proximity * (1.f - chebyshevUpperBound(moments, tapDepth, minVariance));
+            const float confidence = reliability * proximity * (1.f - localShadowBound(moments.x, variance, tapDepth, depthStep));
             gapSum += radialGap * confidence;
             weight += confidence;
         }
@@ -396,7 +417,6 @@ float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU
     }
 
     // Retain the nearest contact on the shadowed side of a mixed footprint.
-    const float centreVariance = max(centre.y - Squared(centre.x), minVariance);
     const float local = LOCAL_SHADOW_GAP(centre.x, centreVariance, depth, minVariance);
     const float gap = mix(gapSum / weight, min(gapSum / weight, local), SOFT_SHADOW_LOCAL_WEIGHT(hard));
     const float scale = LOCAL_SHADOW_SCALE(gap, receiver, radius, shadow.farPlane);
@@ -427,7 +447,8 @@ float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU
         const vec2 moments = localShadowTap(shadow, (u * p.x + v * p.y) * scale, tapDepth, reliability);
         if (tapDepth >= 0.f)
         {
-            visibility += reliability * chebyshevUpperBound(moments, tapDepth, minVariance);
+            const float variance = LOCAL_SHADOW_VARIANCE(moments.x, moments.y, momentScale, minVariance);
+            visibility += reliability * localShadowBound(moments.x, variance, tapDepth, depthStep);
             valid += reliability;
         }
     }
