@@ -43,12 +43,15 @@ uniform float eyeFadeEnd;
 
 layout(location = 0) out vec4 _colourOut;
 
-bool PreviousFrameDepthMatches(in vec2 uv, in float expectedDepth) {
+bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out vec3 colour, inout float confidence)
+{
     if (previousDepthValid == 0u) {
         return false;
     }
 
-    const float previousDepth = textureLod(texPreviousDepth, uv, 0.f).r;
+    const ivec2 size = textureSize(texPreviousDepth, 0);
+    const ivec2 texel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
+    const float previousDepth = texelFetch(texPreviousDepth, texel, 0).r;
     if (previousDepth >= INV_Z_TEST_SIGMA) {
         return false;
     }
@@ -56,7 +59,27 @@ bool PreviousFrameDepthMatches(in vec2 uv, in float expectedDepth) {
     const float expectedViewDepth = ViewDistanceFromDepth(expectedDepth, previousProjectionMatrix);
     const float storedViewDepth = ViewDistanceFromDepth(previousDepth, previousProjectionMatrix);
     const float depthTolerance = max(0.05f, expectedViewDepth * 0.01f);
-    return expectedViewDepth > 0.f && abs(storedViewDepth - expectedViewDepth) <= depthTolerance;
+    if (!(expectedViewDepth > 0.f && abs(storedViewDepth - expectedViewDepth) <= depthTolerance))
+    {
+        return false;
+    }
+
+    colour = textureLod(texScreen, uv, lod).rgb;
+    if (lod > 1.f)
+    {
+        // Use the exact texel that passed the depth test. Even there, MSAA can resolve a background
+        // depth with a mix of background and foreground colour, so check for a nearer silhouette.
+        const vec3 hitColour = texelFetch(texScreen, texel, 0).rgb;
+        const vec4 neighbourDepths = vec4(
+            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(-1, 0)).r,
+            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2( 1, 0)).r,
+            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0, -1)).r,
+            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0,  1)).r);
+        const vec4 distances = ViewDistanceFromDepth(neighbourDepths, previousProjectionMatrix);
+        const float foregroundGap = getSSRForegroundGap(storedViewDepth, distances.x, distances.y, distances.z, distances.w);
+        confidence *= getSSRHistoryConfidence(Luminance(hitColour), Luminance(colour), lod, foregroundGap / depthTolerance);
+    }
+    return true;
 }
 
 #define DistanceSquared(A, B) dot((A-B),(A-B))
@@ -323,12 +346,14 @@ void main() {
                     // with how squarely the surface faces the ray, so a silhouette fades out instead of flickering.
                     const vec3 vsHitNormal = normalize(unpackNormal(textureLod(texNormal, hitUV, 0.f).rg));
                     const float hitFacing = -dot(vsHitNormal, vsReflect);
+                    vec3 ssr;
                     if (hitDepth < INV_Z_TEST_SIGMA && hitFacing > 0.f &&
-                        PreviousFrameUV(prevClip, prevUV) && PreviousFrameDepthMatches(prevUV, prevClip.z / prevClip.w)) {
+                        PreviousFrameUV(prevClip, prevUV) &&
+                        SamplePreviousFrame(prevUV, prevClip.z / prevClip.w, roughness * maxScreenMips, ssr, hitConfidence))
+                    {
                         // The material pass applies this confidence to the unweighted colour.
                         const float blend = ComputeBlendFactorForIntersection(iterations, hitPixel, hitPoint, vsPos, vsReflect) *
                                             smoothstep(0.f, 0.1f, hitFacing) * hitConfidence;
-                        const vec3 ssr = textureLod(texScreen, prevUV, roughness * maxScreenMips).rgb;
                         ambientReflected = ssr;
                         reflBlend = blend;
 #if defined(DEBUG_NAN_VALUES)

@@ -502,6 +502,39 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
     }
 }
 
+TEST_CASE( "Rough screen-space reflections need support from the depth-tested hit", "[shader][ibl][ssr]" )
+{
+    using namespace IBLCompositionFixture;
+
+    SECTION( "Sharp reflections and directly hit emitters keep their confidence" )
+    {
+        CHECK( getSSRHistoryConfidence( 0.01f, 100.f, 0.f, 0.f ) == 1.f );
+        CHECK( getSSRHistoryConfidence( 100.f, 10.f, 4.f, 0.f ) == 1.f );
+        CHECK( getSSRHistoryConfidence( 0.f, 0.f, 4.f, 0.f ) == 1.f );
+        CHECK( getSSRHistoryConfidence( 1.f, 1.5f, 4.f, 0.f ) == 1.f );
+    }
+    SECTION( "A steep continuous plane has no foreground step" )
+    {
+        CHECK( getSSRForegroundGap( 10.f, 9.89f, 10.11f, 9.f, 12.f ) == 0.f );
+        CHECK( getSSRForegroundGap( 10.f, 9.89f, 10.11f, 8.f, 10.f ) == Catch::Approx( 2.f ) );
+    }
+    SECTION( "A nearer silhouette invalidates a mixed texel for rough reflections only" )
+    {
+        CHECK( getSSRHistoryConfidence( 10.f, 10.f, 4.f, 2.f ) == 0.f );
+        CHECK( getSSRHistoryConfidence( 10.f, 10.f, 0.f, 2.f ) == 1.f );
+        CHECK( getSSRHistoryConfidence( 10.f, 10.f, 4.f, -2.f ) == 1.f );
+    }
+    SECTION( "A bright neighbour cannot dominate a dark hit at coarse levels" )
+    {
+        const F32 confidence = getSSRHistoryConfidence( 1.f, 10.f, 4.f, 0.f );
+        CHECK( confidence > 0.f );
+        CHECK( confidence < 1.f );
+        CHECK( getSSRHistoryConfidence( 0.1f, 1.f, 4.f, 0.f ) == Catch::Approx( confidence ) );
+        CHECK( getSSRHistoryConfidence( 1.f, 100.f, 4.f, 0.f ) * 100.f < confidence * 10.f );
+        CHECK( getSSRHistoryConfidence( 0.f, 100.f, 4.f, 0.f ) == 0.f );
+    }
+}
+
 TEST_CASE( "Shader recompile requests queue each program once and replace its pending retry", "[shader]" )
 {
     auto& queued = Attorney::ShaderProgramTestAccess::RecompileQueue();
