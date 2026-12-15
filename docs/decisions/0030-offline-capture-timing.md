@@ -1,4 +1,4 @@
-# 0027 · Offline capture timing
+# 0030 · Offline capture timing
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 

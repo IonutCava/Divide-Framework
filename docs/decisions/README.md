@@ -25,7 +25,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0023 · Load-time asset workers](0023-load-time-asset-workers.md)
 - [0024 · Render API validation levels](0024-render-api-validation.md)
 - [0026 · Cached directional shadow coverage](0026-cached-directional-shadow-coverage.md)
-- [0027 · Offline capture timing](0027-offline-capture-timing.md)
+- [0030 · Offline capture timing](0030-offline-capture-timing.md)
 
 ## Recording a decision
 
