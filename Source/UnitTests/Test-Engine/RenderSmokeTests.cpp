@@ -1242,4 +1242,77 @@ namespace Divide
             }
         }
     }
+
+    TEST_CASE( "Smoke runs pin render API validation features and allow per-run overrides", "[render_smoke][options]" )
+    {
+        using namespace RenderSmokeTest;
+
+        Options options;
+        std::string error;
+        constexpr std::string_view output{ "--smokeOutput=C:\\smoke" };
+        constexpr std::string_view runID{ "--smokeRun=attempt-01" };
+        constexpr std::string_view gpu{ "--smokeExpectedGPU=00000000030000000000000000000000" };
+
+        const std::array vulkanDefaults{ std::string_view{ "--vulkanSmokeTest" }, output, runID };
+        REQUIRE( ParseOptions( vulkanDefaults, options, error ) == ParseResult::ENABLED );
+        CHECK( options._apiBestPractices );
+        CHECK( options._apiSyncValidation );
+        CHECK_FALSE( options._apiSyncDebugOutput );
+
+        const std::array openGLDefaults{ std::string_view{ "--openGLSmokeTest" }, output, runID, gpu };
+        REQUIRE( ParseOptions( openGLDefaults, options, error ) == ParseResult::ENABLED );
+        CHECK( options._apiBestPractices );
+        CHECK_FALSE( options._apiSyncValidation );
+        CHECK_FALSE( options._apiSyncDebugOutput );
+
+        const std::array vulkanCore{ std::string_view{ "--vulkanSmokeTest" }, output, runID,
+                                     std::string_view{ "--smokeBestPractices=off" },
+                                     std::string_view{ "--smokeSyncValidation=off" } };
+        REQUIRE( ParseOptions( vulkanCore, options, error ) == ParseResult::ENABLED );
+        CHECK_FALSE( options._apiBestPractices );
+        CHECK_FALSE( options._apiSyncValidation );
+
+        const std::array openGLSync{ std::string_view{ "--openGLSmokeTest" }, output, runID, gpu,
+                                     std::string_view{ "--smokeBestPractices=off" },
+                                     std::string_view{ "--smokeSyncDebugOutput=on" } };
+        REQUIRE( ParseOptions( openGLSync, options, error ) == ParseResult::ENABLED );
+        CHECK_FALSE( options._apiBestPractices );
+        CHECK( options._apiSyncDebugOutput );
+
+        const std::array perfDefaults{ std::string_view{ "--vulkanSmokeTest" }, output, runID, std::string_view{ "--smokePerfMode" } };
+        REQUIRE( ParseOptions( perfDefaults, options, error ) == ParseResult::ENABLED );
+        CHECK_FALSE( options._apiBestPractices );
+        CHECK_FALSE( options._apiSyncValidation );
+        CHECK_FALSE( options._apiSyncDebugOutput );
+
+        for ( const std::string_view toggle : { std::string_view{ "--smokeBestPractices=on" }, std::string_view{ "--smokeSyncValidation=off" } } )
+        {
+            CAPTURE( toggle );
+            const std::array withPerf{ std::string_view{ "--vulkanSmokeTest" }, output, runID, std::string_view{ "--smokePerfMode" }, toggle };
+            CHECK( ParseOptions( withPerf, options, error ) == ParseResult::ERROR );
+            const std::array duplicate{ std::string_view{ "--vulkanSmokeTest" }, output, runID, toggle, toggle };
+            CHECK( ParseOptions( duplicate, options, error ) == ParseResult::ERROR );
+            const std::array withoutMode{ toggle };
+            CHECK( ParseOptions( withoutMode, options, error ) == ParseResult::ERROR );
+        }
+
+        for ( const std::string_view bad : { std::string_view{ "--smokeBestPractices=" }, std::string_view{ "--smokeBestPractices=true" },
+                                             std::string_view{ "--smokeSyncValidation=On" }, std::string_view{ "--smokeSyncValidation=1" } } )
+        {
+            CAPTURE( bad );
+            const std::array badValue{ std::string_view{ "--vulkanSmokeTest" }, output, runID, bad };
+            CHECK( ParseOptions( badValue, options, error ) == ParseResult::ERROR );
+        }
+
+        const std::array syncValidationOnOpenGL{ std::string_view{ "--openGLSmokeTest" }, output, runID, gpu,
+                                                 std::string_view{ "--smokeSyncValidation=on" } };
+        CHECK( ParseOptions( syncValidationOnOpenGL, options, error ) == ParseResult::ERROR );
+        const std::array syncDebugOutputOnVulkan{ std::string_view{ "--vulkanSmokeTest" }, output, runID,
+                                                  std::string_view{ "--smokeSyncDebugOutput=on" } };
+        CHECK( ParseOptions( syncDebugOutputOnVulkan, options, error ) == ParseResult::ERROR );
+        const std::array openGLSyncWithPerf{ std::string_view{ "--openGLSmokeTest" }, output, runID, gpu,
+                                             std::string_view{ "--smokePerfMode" },
+                                             std::string_view{ "--smokeSyncDebugOutput=off" } };
+        CHECK( ParseOptions( openGLSyncWithPerf, options, error ) == ParseResult::ERROR );
+    }
 }
