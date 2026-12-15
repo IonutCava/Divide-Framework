@@ -863,8 +863,11 @@ namespace Divide
         STATIC_CHECK( alignof(Shadow) >= alignof(mat4<F32>) );
         STATIC_CHECK( sizeof(Point) == 2u * sizeof(float4) );
         STATIC_CHECK( offsetof(Point, _position) == sizeof(float4) );
-        STATIC_CHECK( sizeof(Spot) == 2u * sizeof(float4) + sizeof(mat4<F32>) );
+        STATIC_CHECK( sizeof(Spot) == 5u * sizeof(float4) + sizeof(mat4<F32>) );
         STATIC_CHECK( offsetof(Spot, _vpMatrix) == 2u * sizeof(float4) );
+        STATIC_CHECK( offsetof(Spot, _scattering) == 6u * sizeof(float4) );
+        STATIC_CHECK( offsetof(Spot, _direction) == 7u * sizeof(float4) );
+        STATIC_CHECK( offsetof(Spot, _cone) == 8u * sizeof(float4) );
         // Mirrors CSMShadowProperties in shadowUtils.frag: details, softness, scattering, direction, positions, matrices.
         STATIC_CHECK( sizeof(CSM) == (4u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) +
                                      Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT * sizeof(mat4<F32>) );
@@ -878,7 +881,8 @@ namespace Divide
                       Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS * sizeof(Spot) +
                       Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * sizeof(CSM) );
         STATIC_CHECK( offsetof(Shadow, _worldAOVPMatrix) == offsetof(Shadow, _cameraViewDepthRow) + sizeof(float4) );
-        STATIC_CHECK( sizeof(Shadow) == offsetof(Shadow, _worldAOVPMatrix) + sizeof(mat4<F32>) );
+        STATIC_CHECK( offsetof(Shadow, _scatteringSpotMask) == offsetof(Shadow, _worldAOVPMatrix) + sizeof(mat4<F32>) );
+        STATIC_CHECK( sizeof(Shadow) == offsetof(Shadow, _scatteringSpotMask) + sizeof(uint4) );
 
         alignas(float4) PrefixedGPURecords<Shadow> shadows{};
         for ( auto& shadow : shadows._records )
@@ -897,6 +901,9 @@ namespace Divide
                 CHECK( IsSimdAligned( &spot._details ) );
                 CHECK( IsSimdAligned( &spot._position ) );
                 CHECK( IsSimdAligned( &spot._vpMatrix ) );
+                CHECK( IsSimdAligned( &spot._scattering ) );
+                CHECK( IsSimdAligned( &spot._direction ) );
+                CHECK( IsSimdAligned( &spot._cone ) );
             }
             for ( const auto& csm : shadow._dirLights )
             {
@@ -913,6 +920,19 @@ namespace Divide
                 }
             }
         }
+    }
+
+    TEST_CASE( "Unused shadow slots stop scattering on the next pass", "[renderer][lighting][volumetric]" )
+    {
+        LightPoolTestAccess::ShadowProperties shadow{};
+        shadow._spotLights.back()._scattering = float4{ 1.f };
+        shadow._scatteringSpotMask = 1u << (shadow._spotLights.size() - 1u);
+        shadow._dirLights.front()._scattering = float4{ 1.f };
+
+        shadow.resetScattering();
+        CHECK( shadow._scatteringSpotMask == 0u );
+        CHECK( shadow._spotLights.back()._scattering == VECTOR4_ZERO );
+        CHECK( shadow._dirLights.front()._scattering == VECTOR4_ZERO );
     }
 
     TEST_CASE( "Volumetric scattering only lights shadow slots that opt in", "[renderer][lighting][volumetric]" )

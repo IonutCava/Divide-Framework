@@ -132,6 +132,7 @@ public:
      friend class LightPool;
      void updateCache(const ECS::CustomEvent& event);
      void registerFields(EditorComponent& comp);
+     static void RegisterVolumetricFields(EditorComponent& comp, bool& enabled, F32& intensity);
      virtual void updateBoundingVolume(const Camera* playerCamera);
 
    protected:

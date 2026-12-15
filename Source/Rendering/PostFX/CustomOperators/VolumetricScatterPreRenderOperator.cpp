@@ -94,7 +94,13 @@ VolumetricScatterPreRenderOperator::VolumetricScatterPreRenderOperator(GFXDevice
         _history[1] = _context.renderTargetPool().allocateRT(desc);
     }
 
-    _marchShader = CreateVariant("VolumetricScatterMarch", "March", { ModuleDefine{ "DISABLE_SHADOW_MAPPING_SPOT" }, ModuleDefine{ "DISABLE_SHADOW_MAPPING_POINT" } }, taskCounter);
+    ModuleDefines marchDefines{ { "DISABLE_SHADOW_MAPPING_POINT" } };
+    if (!context.context().config().rendering.shadowMapping.spot.enabled)
+    {
+        // No spot texture is allocated or bound in this configuration.
+        marchDefines.emplace_back("DISABLE_SHADOW_MAPPING_SPOT");
+    }
+    _marchShader = CreateVariant("VolumetricScatterMarch", "March", marchDefines, taskCounter);
     _temporalShader = CreateVariant("VolumetricScatterTemporal", "Temporal", {}, taskCounter);
     _compositeShader = CreateVariant("VolumetricScatterComposite", "Composite", {}, taskCounter);
 
@@ -230,10 +236,9 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     const auto& shadowConfig = _context.context().config().rendering.shadowMapping;
     // Without a shadow pass this frame the shadow block is stale, and there is nothing to march through.
     VolumetricScattering::Counters& counters = VolumetricScattering::GetCounters();
-    const U8 lightCount = LightPool::VolumetricScatterLightCount();
-    counters.lightCount.store(lightCount, std::memory_order_relaxed);
-    if (!shadowConfig.enabled || !shadowConfig.csm.enabled || lightCount == 0u)
+    if (!shadowConfig.enabled || !LightPool::HasVolumetricScatterCandidate())
     {
+        counters.lightCount.store(0u, std::memory_order_relaxed);
         _historyValid = false;
         counters.skippedFrames.fetch_add(1u, std::memory_order_relaxed);
         return false;

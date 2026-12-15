@@ -76,7 +76,7 @@ namespace Divide::VolumetricScattering
     struct Counters
     {
         std::atomic<U64> marchedFrames{ 0u };
-        /// Frames the operator ran but had nothing to march (no CSM shadows or no scattering light)
+        /// Frames the operator ran but had nothing to march (no shadows or no scattering light)
         std::atomic<U64> skippedFrames{ 0u };
         /// Temporal history discarded: first frame, resize, player switch, missed frames or settings change
         std::atomic<U64> historyResets{ 0u };

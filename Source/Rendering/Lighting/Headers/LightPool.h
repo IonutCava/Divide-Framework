@@ -94,6 +94,9 @@ class LightPool final : public FrameListener,
           float4 _details;
           float4 _position;
           mat4<F32> _vpMatrix;
+          float4 _scattering; // xyz = radiance, w = squared bounding sphere radius
+          float4 _direction; // xyz = world-space direction, w = inner cosine
+          float4 _cone; // outer cosine, range, slant height, bounding sphere offset along direction
       };
       struct CSMShadowProperties
       {
@@ -113,6 +116,21 @@ class LightPool final : public FrameListener,
           std::array<CSMShadowProperties, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS> _dirLights{};
           float4 _cameraViewDepthRow{};
           mat4<F32> _worldAOVPMatrix = MAT4_IDENTITY;
+          U32 _scatteringSpotMask = 0u;
+          std::array<U32, 3> _padding{};
+
+          void resetScattering() noexcept
+          {
+              _scatteringSpotMask = 0u;
+              for ( auto& light : _spotLights )
+              {
+                  light._scattering = VECTOR4_ZERO;
+              }
+              for ( auto& light : _dirLights )
+              {
+                  light._scattering = VECTOR4_ZERO;
+              }
+          }
 
           [[nodiscard]] bufferPtr data() const noexcept { return (bufferPtr)_pointLights.data(); }
       };
@@ -223,9 +241,10 @@ class LightPool final : public FrameListener,
     static ShaderBuffer* ShadowBuffer() { return s_shadowBuffer.get(); }
 
   public:
-    /// Directional lights whose shadow slot carried in-scattering in the most recent shadow pass.
-    /// The shadow pass records in parallel with PostFX, so this may lag by one frame; it only gates work.
-    [[nodiscard]] static U8 VolumetricScatterLightCount() noexcept { return s_volumetricScatterLightCount.load(std::memory_order_relaxed); }
+    /// Main thread only. PostFX records after preRenderAllPasses and before shadow slots are assigned.
+    [[nodiscard]] static bool HasVolumetricScatterCandidate() noexcept { return s_hasVolumetricScatterCandidate; }
+    /// Actual contributors in the most recently completed shadow pass, for diagnostics only.
+    [[nodiscard]] static U8 VolumetricScatterLightCount() noexcept;
 
   private:
       void setDebugLightLocked(Light* light);
@@ -293,7 +312,7 @@ class LightPool final : public FrameListener,
     static Handle<Texture>       s_lightIconsTexture;
     static Handle<ShaderProgram> s_lightImpostorShader;
     static ShaderBuffer_uptr s_shadowBuffer;
-    static std::atomic<U8> s_volumetricScatterLightCount;
+    static bool s_hasVolumetricScatterCandidate;
 };
 
 FWD_DECLARE_MANAGED_CLASS(LightPool);
