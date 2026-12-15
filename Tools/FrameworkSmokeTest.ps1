@@ -350,7 +350,24 @@ namespace DivideSmoke
     function Write-Timeline([string] $Message)
     {
         $line = '{0:o} {1}' -f [DateTime]::UtcNow, $Message
-        Add-Content -LiteralPath $script:Timeline -Value $line -Encoding UTF8
+        # Windows PowerShell's Add-Content excludes readers. StreamWriter allows them,
+        # but a reader may itself deny writes. Retry only the open, never a partial line.
+        $encoding = [Text.UTF8Encoding]::new($PSVersionTable.PSVersion.Major -eq 5)
+        for ($retry = 0; ; ++$retry)
+        {
+            try
+            {
+                $writer = [IO.StreamWriter]::new($script:Timeline, $true, $encoding)
+                break
+            }
+            catch [IO.IOException]
+            {
+                if (($_.Exception.HResult -band 0xffff) -ne 32 -or $retry -ge 5) { throw }
+                Start-Sleep -Milliseconds 50
+            }
+        }
+        try { $writer.WriteLine($line) }
+        finally { $writer.Dispose() }
         Write-Host $line
     }
 
