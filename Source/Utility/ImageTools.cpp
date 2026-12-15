@@ -2059,4 +2059,34 @@ bool AverageColour( const ResourcePath& path, const std::string_view name, FColo
     averageOut.set( to_F32( to_D64( sum[0] ) * scale ), to_F32( to_D64( sum[1] ) * scale ), to_F32( to_D64( sum[2] ) * scale ) );
     return true;
 }
+
+bool LoadRGBA8( const ResourcePath& path, const std::string_view name, vector<U8>& pixelsOut, U16& widthOut, U16& heightOut )
+{
+    string content;
+    if ( readFile( path, name, FileType::BINARY, content ) != FileError::NONE || content.empty() )
+    {
+        return false;
+    }
+
+    I32 width = 0, height = 0, components = 0;
+    stbi_uc* pixels = stbi_load_from_memory( reinterpret_cast<const stbi_uc*>(content.data()), to_I32( content.size() ), &width, &height, &components, STBI_rgb_alpha );
+    if ( pixels == nullptr )
+    {
+        return false;
+    }
+    SCOPE_EXIT
+    {
+        stbi_image_free( pixels );
+    };
+
+    if ( width <= 0 || height <= 0 || width > U16_MAX || height > U16_MAX )
+    {
+        return false;
+    }
+
+    widthOut = to_U16( width );
+    heightOut = to_U16( height );
+    pixelsOut.assign( pixels, pixels + to_size( width ) * to_size( height ) * 4u );
+    return true;
+}
 }  // namespace Divide::ImageTools
