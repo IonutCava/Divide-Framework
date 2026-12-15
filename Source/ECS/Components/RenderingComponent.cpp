@@ -291,19 +291,13 @@ namespace Divide
 
     void RenderingComponent::clearDrawPackages( const RenderStage stage, const RenderPassType pass )
     {
-        SharedLock<SharedMutex> r_lock( _renderPackagesLock );
-        auto& packagesPerPassType = _renderPackages[to_base( stage )];
-        auto& packagesPerVariant = packagesPerPassType[to_base( pass )];
-        for ( auto& packagesPerPassIndex : packagesPerVariant )
+        _renderPackages.forEach( [stage, pass]( const RenderStagePass stagePass, RenderPackage& package )
         {
-            for ( auto& packagesPerIndex : packagesPerPassIndex )
+            if ( stagePass._stage == stage && stagePass._passType == pass )
             {
-                for ( const auto& entry : packagesPerIndex._entries )
-                {
-                    Clear( entry->_package );
-                }
+                Clear( package );
             }
-        }
+        });
     }
 
     void RenderingComponent::updateReflectRefractDescriptors(const bool reflectState, const bool refractState )
@@ -315,23 +309,10 @@ namespace Divide
 
     void RenderingComponent::clearDrawPackages()
     {
-        SharedLock<SharedMutex> r_lock( _renderPackagesLock );
-        for ( auto& packagesPerPassType : _renderPackages )
+        _renderPackages.forEach( []( [[maybe_unused]] const RenderStagePass stagePass, RenderPackage& package )
         {
-            for ( auto& packagesPerVariant : packagesPerPassType )
-            {
-                for ( auto& packagesPerPassIndex : packagesPerVariant )
-                {
-                    for ( auto& packagesPerIndex : packagesPerPassIndex )
-                    {
-                        for ( const auto& entry : packagesPerIndex._entries )
-                        {
-                            Clear( entry->_package );
-                        }
-                    }
-                }
-            }
-        }
+            Clear( package );
+        });
     }
 
     bool RenderingComponent::canDraw( const RenderStagePass& renderStagePass )
@@ -905,51 +886,7 @@ namespace Divide
 
     RenderPackage& RenderingComponent::getDrawPackage( const RenderStagePass& renderStagePass )
     {
-        PackagesPerPassType& packagesPerPassType = _renderPackages[to_base( renderStagePass._stage )];
-        PackagesPerVariant& packagesPerVariant = packagesPerPassType[to_base( renderStagePass._passType )];
-        PackagesPerPassIndex& packagesPerPassIndex = packagesPerVariant[to_base( renderStagePass._variant )];
-        PackagesPerIndex& packagesPerIndex = packagesPerPassIndex[to_base( renderStagePass._pass )];
-
-        if ( renderStagePass._index == 0u ) [[likely]]
-        {
-            if ( RenderPackage* defaultPkg = packagesPerIndex._defaultPackage.load( std::memory_order_acquire ); defaultPkg != nullptr ) [[likely]]
-            {
-                return *defaultPkg;
-            }
-        }
-
-        {
-            SharedLock<SharedMutex> r_lock( _renderPackagesLock );
-            for ( const auto& entry : packagesPerIndex._entries )
-            {
-                if ( entry->_index == renderStagePass._index )
-                {
-                    return entry->_package;
-                }
-            }
-        }
-
-        LockGuard<SharedMutex> w_lock( _renderPackagesLock );
-        // check again
-        for ( const auto& entry : packagesPerIndex._entries )
-        {
-            if ( entry->_index == renderStagePass._index )
-            {
-                return entry->_package;
-            }
-        }
-
-        auto entry = std::make_unique<PackageEntry>();
-        entry->_index = renderStagePass._index;
-        RenderPackage& package = entry->_package;
-        packagesPerIndex._entries.emplace_back( MOV(entry) );
-
-        if ( renderStagePass._index == 0u )
-        {
-            packagesPerIndex._defaultPackage.store( &package, std::memory_order_release );
-        }
-
-        return package;
+        return _renderPackages.getOrCreate( renderStagePass );
     }
 
     bool RenderingComponent::updateReflection( const ReflectorType reflectorType,
