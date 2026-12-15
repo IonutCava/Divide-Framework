@@ -1003,7 +1003,7 @@ namespace Divide
         };
         const auto findCache = [&]( const std::string_view name )
         {
-            const std::string prefix = std::string{ name } + ".alpha-3-";
+            const std::string prefix = std::string{ name } + ".alpha-4-";
             vector<DirectoryEntry> entries;
             if ( listDirectory( ResourcePath{ cacheDirectory }, false, entries ) == FileError::NONE )
             {
@@ -1130,10 +1130,9 @@ namespace Divide
         summary.add( 251u );
         CHECK( summary._nonOpaquePixels == 4u );
         CHECK_FALSE( summary.hasTransparency() );
-        summary.add( 250u );
+        summary.add( TextureTransparencyInfo::NON_OPAQUE_ALPHA_MAX );
         CHECK( summary.hasTransparency() );
-        CHECK( summary._partialPixels == 0u );
-        CHECK_FALSE( summary.hasTranslucency() );
+        CHECK( summary._partialPixels == 1u );
 
         TextureTransparencyInfo invisible{};
         for ( U8 i = 0u; i < 5u; ++i )
@@ -1199,6 +1198,13 @@ namespace Divide
             const TextureTransparencyInfo binary = summarise( 100u, 0u, 0u );
             CHECK( binary.hasTransparency() );
             CHECK_FALSE( binary.hasTranslucency() );
+        }
+
+        SECTION( "A uniform near-opaque alpha blends" )
+        {
+            const TextureTransparencyInfo tinted = summarise( 0u, 100u, 240u );
+            CHECK( tinted.hasTransparency() );
+            CHECK( tinted.hasTranslucency() );
         }
 
         SECTION( "Opaque textures are neither" )

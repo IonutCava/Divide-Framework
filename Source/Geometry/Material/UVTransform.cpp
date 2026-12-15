@@ -137,8 +137,8 @@ bool UVTransformFromAssimp( const float2& translation,
     }
 
     float2 foldedTranslation = translation;
-    // Assimp only folds whole-unit translations when there is no rotation left to apply
-    if ( theta == 0.0 )
+    // Assimp folds whole-unit translations only when the source rotation is exactly zero, before it drops small angles
+    if ( rotation == 0.f )
     {
         foldedTranslation.x = FoldAssimpTranslation( translation.x, wrapU );
         foldedTranslation.y = FoldAssimpTranslation( translation.y, wrapV );
