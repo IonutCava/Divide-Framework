@@ -6,6 +6,9 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Environment/Water/Headers/Water.h"
 #include "Scenes/Headers/SceneState.h"
+
+#define WATER_SATURATE(X) WaterTestSaturate((X))
+#define WATER_SMOOTHSTEP(LO, HI, X) WaterTestSmoothStep((LO), (HI), (X))
 #include "../../../assets/shaders/glsl/common/waterComposite.cmn"
 
 #define UNDERWATER_SMOOTHSTEP(EDGE0, EDGE1, X) WaterTestSmoothStep((EDGE0), (EDGE1), (X))
@@ -105,6 +108,34 @@ namespace Divide
             CHECK( WATER_COMPOSITE( 3.f, 3.f, fresnel ) == Catch::Approx( 3.f ) );
             previous = fresnel;
         }
+    }
+
+    TEST_CASE( "Water fog and highlights dim continuously from daylight to moonlight", "[water][render_smoke]" )
+    {
+        const F32 noon = WATER_NIGHT_WEIGHT( 1.f );
+        CHECK( WATER_DAYLIGHT( noon ) == 1.f );
+        CHECK( WATER_MOONLIGHT( noon ) == 0.f );
+
+        const F32 midnight = WATER_NIGHT_WEIGHT( -1.f );
+        CHECK( WATER_DAYLIGHT( midnight ) == 0.f );
+        CHECK( WATER_MOONLIGHT( midnight ) > 0.f );
+        CHECK( WATER_MOONLIGHT( midnight ) < 0.1f );
+
+        // The sky already blends towards day before sunrise. A fully fogged
+        // horizon must stay as dark as the rest of the night until sunrise.
+        REQUIRE( WATER_DAYLIGHT( WATER_NIGHT_WEIGHT( -0.08f ) ) > 0.f );
+        CHECK( WATER_FOG_LIGHT( -0.08f ) == WATER_FOG_LIGHT( -1.f ) );
+        CHECK( WATER_FOG_LIGHT( 0.f ) == WATER_MOONLIGHT( midnight ) );
+        CHECK( WATER_FOG_LIGHT( 0.01f ) > WATER_FOG_LIGHT( 0.f ) );
+        CHECK( WATER_FOG_LIGHT( 0.01f ) < 0.03f );
+        CHECK( WATER_FOG_LIGHT( 0.15f ) == 1.f );
+        CHECK( WATER_FOG_LIGHT( 0.5f ) == 1.f );
+        CHECK( WATER_FOG_LIGHT( 1.f ) == 1.f );
+
+        CHECK( WATER_HIGHLIGHT_WEIGHT( -0.08f, 1.f, 0.3f, 0.007f ) == 0.f );
+        CHECK( WATER_HIGHLIGHT_WEIGHT( 0.08f, -1.f, 0.8f, 0.002f ) == 0.f );
+        CHECK( WATER_HIGHLIGHT_WEIGHT( 1.f, 1.f, 1.f, 0.f ) == 1.f );
+        CHECK( WATER_HIGHLIGHT_WEIGHT( -1.f, -1.f, 0.f, 0.01f ) == 0.01f );
     }
 
     TEST_CASE( "Water wave offsets vanish for flat normals or zero noise", "[water][render_smoke]" )
