@@ -42,7 +42,12 @@ uvec4 screenReceiver(uint flag)
     if (any(greaterThanEqual(tile,size))) return uvec4(0);
     uvec4 data = giProbes[base+1u+tile.y*size.x+tile.x];
     float z = uintBitsToFloat(data.w);
-    return abs(z+VAR._vertexWV.z) < max(.035,z*.005) ? data : uvec4(0);
+    // Reciprocal depth is affine on a triangle. Predict the depth at the
+    // sampled pixel instead of rejecting alternate rows on sloping ground.
+    vec2 slope = vec2(dFdxFine(gl_FragCoord.w),dFdyFine(gl_FragCoord.w));
+    vec2 offset = vec2(tile*2u+1u) + .5 - gl_FragCoord.xy;
+    float inverseZ = gl_FragCoord.w + dot(offset,slope);
+    return abs(inverseZ*z-1.) < max(.035*inverseZ,.005) ? data : uvec4(0);
 }
 
 vec3 screenIrradiance(vec3 world)
