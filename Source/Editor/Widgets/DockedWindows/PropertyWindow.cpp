@@ -2619,7 +2619,7 @@ namespace Divide
                             RegisterUndo<U32, false>( _parent, PushConstantType::UINT, previousDecalMask, newDecalMask, "Decal layers", [material]( const U32& oldVal )
                                                       {
                                                           material->properties().decalLayerMask( to_U8( oldVal ) );
-                                                      } );
+                                                      }, undoOwnerGUID );
                         }
                     }
                     if ( ImGui::IsItemHovered() )
@@ -2633,10 +2633,13 @@ namespace Divide
                     material->properties().decalLayerMask( to_U8( newDecalMask ) );
                     ret = true;
                 }
-                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
-                                {
-                                    matInstance->properties().decalLayerMask( baseMaterial.properties().decalLayerMask() );
-                                } );
+                if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                     {
+                                         matInstance->properties().decalLayerMask( baseMaterial.properties().decalLayerMask() );
+                                     } ) )
+                {
+                    ret = true;
+                }
             }
             ImGui::Text( "[Ignore texture Alpha]" ); ImGui::SameLine();
             if ( ImGui::ToggleButton( "[Ignore texture Alpha]", &ignoreTexAlpha ) && !readOnly )
