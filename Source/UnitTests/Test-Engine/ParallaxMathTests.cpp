@@ -530,6 +530,8 @@ TEST_CASE( "Depth offset, curvature conversion and UV bounds follow their formul
     CHECK( ParallaxDepthOffsetView( 0.5f, 0.2f, float3( 0.6f, 0.f, 0.8f ) ) == Catch::Approx( 0.125f ) );
     CHECK( ParallaxDepthOffsetView( 1.f, 0.2f, float3( 1.f, 0.f, 0.f ) ) == Catch::Approx( 4.f ) );
     CHECK( ParallaxDepthOffsetView( 0.f, 0.2f, float3( 1.f, 0.f, 0.f ) ) == 0.f );
+    // A back-facing z offsets like its mirror image, matching ParallaxShiftUV.
+    CHECK( ParallaxDepthOffsetView( 0.5f, 0.2f, float3( 0.6f, 0.f, -0.8f ) ) == Catch::Approx( 0.125f ) );
 
     // A sphere of radius 1 m with 0.1 m of relief over a surface that spans 1 m of UV.
     const float2 curvature = ParallaxCurvatureToRay( float2( 1.f, 0.5f ), float2( 1.f, 2.f ), 0.1f );
@@ -576,6 +578,16 @@ TEST_CASE( "A ray leaving the UV bounds before it hits is clipped only when the 
     const ParallaxHit leftCell = March( &FlatHalfDepth, cell );
     CHECK( leftCell._clipped );
     CHECK( leftCell._uv.y < 0.25f );
+
+    // One step that ends outside the bounds: the hit at depth 0.5 (u = 0.95) comes before the exit at depth 0.6.
+    const ParallaxHit hitBeforeExit = March( &FlatHalfDepth, MakeRay( float2( 0.7f, 0.5f ), float2( 0.5f, 0.f ), 1, PARALLAX_FLAG_CLIP_UV ) );
+    CHECK_FALSE( hitBeforeExit._clipped );
+    CHECK( hitBeforeExit._t == Catch::Approx( 0.5f ).margin( g_tolerance ) );
+    CHECK( hitBeforeExit._uv.x == Catch::Approx( 0.95f ).margin( g_tolerance ) );
+
+    // One step whose exit at depth 0.25 comes before the hit at depth 0.5 still clips.
+    const ParallaxHit exitBeforeHit = March( &FlatHalfDepth, MakeRay( float2( 0.9f, 0.5f ), shift, 1, PARALLAX_FLAG_CLIP_UV ) );
+    CHECK( exitBeforeHit._clipped );
 }
 
 TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the relief where it does not", "[parallax][math]" )
@@ -617,6 +629,13 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
     const ParallaxHit concaveHit = March( &FlatDepth0p4, concave );
     CHECK_FALSE( concaveHit._clipped );
     CHECK( concaveHit._t < 0.4f );
+
+    // A surface that stays below the ray for the whole march is a miss, not a hit at the last step.
+    ParallaxRay passes = MakeRay( float2( 0.5f, 0.5f ), float2( 1.f, 0.f ), 4, flags );
+    passes._curvature = float2( 0.5f, 0.f );
+    const ParallaxHit misses = March( &FlatDeep, passes );
+    CHECK( misses._clipped );
+    CHECK( misses._t == Catch::Approx( 1.f ) );
 }
 
 TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[parallax][math]" )
