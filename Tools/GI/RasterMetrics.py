@@ -62,10 +62,14 @@ def read(run):
     cost = [sum(t) for t in trace[64:]]
     row.update(total_med=statistics.median(cost),total_p95=percentile(cost,.95),total_max=max(cost))
     if run.name.startswith(('flight-', 'travel-')):
-        for name,lo,hi in [('slow',64,119),('fast',120,179),('cut',179,186),('held',200,290)]:
+        fast_end = 150 if run.name.startswith('travel-') else 180
+        for name,lo,hi in [('slow',64,120),('fast',120,fast_end),('held',200,290)]:
             row[name+'_max'] = max(capture[lo:hi])
             row[name+'_median'] = statistics.median(capture[lo:hi])
-        row['cut_sample'] = max(range(179,186),key=capture.__getitem__)+1
+        # 180 * 16667 us lands 60 us into the track's 1 ms transition.
+        row['cut_181'], row['cut_182'] = capture[180:182]
+        row['cut_max'] = max(capture[180:182])
+        row['cut_sample'] = max(range(180,182),key=capture.__getitem__)+1
     return {k:round(v,5) if isinstance(v,float) else v for k,v in row.items()}
 
 
