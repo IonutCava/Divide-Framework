@@ -130,6 +130,23 @@ function Measure-GIRim([string]$file,[string]$label)
         $image.Dispose()
     }
 }
+function Show-CanopyColour
+{
+    $cases = [ordered]@{
+        'sdf-t0'='Off'; 'sdf-t3'='SDF High'; t3='Voxel High'; cycles='Cycles'
+        'sdf-neutral'='SDF / neutral canopy GI'; neutral='Voxel / neutral canopy GI'
+        'sdf-porous'='SDF / porous canopy'; porous='Voxel / porous canopy'
+    }
+    $rows = foreach ($key in $cases.Keys)
+    {
+        $file = if ($key -eq 'cycles') { "$Cycles/canopy.png" } else { Get-GIImage $key canopy Vulkan 0 }
+        if (!$file -or !(Test-Path $file)) { continue }
+        $shade = & "$PSScriptRoot/Regions.ps1" -View canopy -Image $file | Where-Object Region -eq shade
+        $green = $shade.G - ($shade.R + $shade.B) / 2
+        '<tr><th>{0}</th><td>{1:F1}</td><td>{2:F1}</td><td>{3:F1}</td><td>{4:+0.0;-0.0;0.0}</td></tr>' -f $cases[$key],$shade.R,$shade.G,$shade.B,$green
+    }
+    "<h3>Floor in the canopy shadow</h3><p>Mean display RGB on the floor just left of the trunk, from 0 to 255. Compare each High row with its neutral canopy control to isolate the colour carried by probe rays.</p><table><tr><th>Vulkan / reference</th><th>Red</th><th>Green</th><th>Blue</th><th>Green minus mean of red and blue</th></tr>$rows</table>"
+}
 function Show-CornellColour
 {
     $images = [ordered]@{
@@ -205,6 +222,7 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
         $title = if ($view -eq 'day') { 'Day / near noon (11:56, present 120)' } else { $view }
         "<section id='$view'><h2>$title</h2><div>$cards</div>"
         if ($view -eq 'cornell') { Show-CornellColour }
+        if ($view -eq 'canopy') { Show-CanopyColour }
         '</section>'
     }
     if ($view -eq 'window' -and (Get-GIImage t3 window Vulkan 0))
@@ -274,14 +292,14 @@ $sections = foreach ($view in 'cornell','window','cold','control','canopy','atri
     }
 }
 @"
-<!doctype html><meta charset="utf-8"><title>Voxel HDDA / Divide</title>
+<!doctype html><meta charset="utf-8"><title>Diffuse GI / SDF and Voxel HDDA / Divide</title>
 <style>a{color:#83e7ff}table{border-collapse:collapse;margin-bottom:24px;font-variant-numeric:tabular-nums}td,th{padding:7px 12px;border-bottom:1px solid #424651;text-align:right}th:first-child{text-align:left}article{min-width:0}body{font:16px system-ui;color:#eceff5;background:#16191e;margin:3vw}h2{text-transform:capitalize}div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:16px}img{width:100%}section{border-top:1px solid #424651;margin-top:16px}p{color:#b4cfeb}@media(min-width:760px){.sweep{grid-template-columns:repeat(2,minmax(0,1fr))}}section{overflow-x:auto}</style>
 <h1>Diffuse GI / Mesh distance fields and hierarchical voxels</h1>
-<p><a href="#cornell">Cornell</a> / <a href="#atrium-Vulkan">Sponza atrium</a> / <a href="#day">Day</a> / <a href="#window">Window</a> / <a href="#rim">Window rim</a> / <a href="#cold">Hidden light</a> / <a href="#noise">Noise</a></p>
+<p><a href="#cornell">Cornell</a> / <a href="#canopy">Canopy</a> / <a href="#atrium-Vulkan">Sponza atrium</a> / <a href="#day">Day</a> / <a href="#window">Window</a> / <a href="#rim">Window rim</a> / <a href="#cold">Hidden light</a> / <a href="#noise">Noise</a></p>
 <p>High on Vulkan unless labelled. Both tracers use directional probes, blended grids, temporal filtering and visibility checks unless labelled otherwise. The greybox crown is solid in Divide and Cycles. Neutral canopy GI preserves its luminance and removes colour only at probe hits. Porous canopy samples gaps. Sun and opaque compare those coverage modes with cascaded shadows disabled.</p>
 <p>Off keeps the engine's ambient lighting. Both tracers use the same probe ray directions, so sampling patterns can match. Cornell uses a point light and a warm emitting panel. Panel GI off removes the panel's contribution to probes while keeping its visible material. Sky off removes only the light returned by rays that miss.</p>
 <p>Divide uses fixed exposure 3.273 with auto-exposure, bloom, volumetrics and god rays off. Atrium contains only Sponza, the sky and the sun. Cycles uses its own display transform. Cold and control use present 60. Open locally for original PNGs.</p>
-<p>Use Control for noise with the light held off. Check Canopy with the same direct light and different bounce settings. The far city centre lies outside the probe volume.</p>
+<p>Use Control for noise with the light held off. Compare High with the neutral and porous canopy controls under matching direct light. The no-CSM views have no sun shadow on the floor and clip highlights. The far city centre lies outside the probe volume.</p>
 $($sections -join [Environment]::NewLine)
 <section id="noise"><h2>Fixed camera noise</h2>
 <p>Mean per-pixel standard deviation of display luma (0-255), sampled every ninth pixel at presents 60 through 150 in steps of ten. Lower means steadier. Includes all sources of temporal variation.</p>
