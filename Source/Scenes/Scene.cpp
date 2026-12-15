@@ -2383,22 +2383,19 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         const Camera* crtCamera = playerCamera( idx );
-        const vec2<U16> renderingResolution = _context.gfx().renderingResolution();
-        const float3 direction = crtCamera->unProject( to_F32( aimPos.x ),
-                                                         renderingResolution.height - to_F32( aimPos.y ),
-                                                         {
-                                                              0,
-                                                              0,
-                                                              renderingResolution.width,
-                                                              renderingResolution.height
-                                                          } );
+        const vec2<U16> resolution = _context.gfx().renderingResolution();
+        const Rect<I32> viewport{ 0, 0, resolution.width, resolution.height };
+
+        Ray ray{};
+        float2 range{};
+        SelectionPicker::ScreenPickRay( crtCamera->snapshot(), viewport, { to_F32( aimPos.x ), to_F32( resolution.height - aimPos.y ) }, ray, range );
 
         PickHit hit{};
-        const bool found = _selectionPicker->pickPoint( { crtCamera->snapshot()._eye, direction }, crtCamera->snapshot()._zPlanes, selectionQuery(), hit );
+        const bool found = _selectionPicker->pickPoint( ray, range, selectionQuery(), hit );
 
         clearHoverTarget( idx );
 
-        SceneGraphNode* target = found ? _sceneGraph->findNode( hit._guid ) : nullptr;
+        SceneGraphNode* target = found ? _sceneGraph->findNodeByGUID( hit._guid ) : nullptr;
         if ( target != nullptr )
         {
             _currentHoverTarget[idx] = target->getGUID();
@@ -2689,6 +2686,11 @@ namespace Divide
         constexpr F32 DRAG_SELECTION_THRESHOLD_PX_SQ = 9.f;
 
         DragSelectData& data = _dragSelectData[idx];
+        if ( !data._isDragging )
+        {
+            // Never started, or already ended or cancelled, e.g. by a focus change
+            return false;
+        }
 
         _linesPrimitive->clearBatch();
         _context.kernel().unlockInputFromConsumer(Kernel::InputConsumerType::Scene);
@@ -2724,7 +2726,11 @@ namespace Divide
         _rectPickNodes.resize( 0 );
         for ( const PickHit& hit : _rectPickHits )
         {
-            if ( SceneGraphNode* node = _sceneGraph->findNode( hit._guid ); node != nullptr )
+            if ( _rectPickNodes.size() == Selections::MAX_SELECTIONS )
+            {
+                break;
+            }
+            if ( SceneGraphNode* node = _sceneGraph->findNodeByGUID( hit._guid ); node != nullptr && !node->hasFlag( SceneGraphNode::Flags::SELECTED ) )
             {
                 _rectPickNodes.push_back( node );
             }

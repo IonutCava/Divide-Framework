@@ -41,6 +41,7 @@
 namespace Divide
 {
     class Camera;
+    struct CameraSnapshot;
     class SceneGraph;
     class SceneGraphNode;
 
@@ -105,7 +106,12 @@ namespace Divide
     public:
         explicit SelectionPicker(SceneGraph& sceneGraph) noexcept;
 
-        /// The first eligible node along the ray that no collision shape hides. Returns false when there is none.
+        /// The pick ray through a window point (bottom-left origin) and the ray distances between the camera's near and
+        /// far planes. Orthographic cameras get parallel rays from the near plane.
+        static void ScreenPickRay(const CameraSnapshot& snapshot, const Rect<I32>& viewport, float2 window, Ray& rayOut, float2& rangeOut) noexcept;
+
+        /// The best eligible node by PickHitBefore along the ray, before the first collision shape that hides what is
+        /// behind it. Returns false when there is none.
         [[nodiscard]] bool pickPoint(const Ray& ray, float2 range, const PickQuery& query, PickHit& hitOut);
 
         /// Eligible nodes with at least one visible sample inside `rect`. `viewport` and `rect` are window
@@ -121,6 +127,8 @@ namespace Divide
             std::array<float2, Config::Selection::RECT_SAMPLES_PER_CANDIDATE> _samples;
             SceneGraphNode* _node = nullptr;
             I32 _priority = 0;
+            /// Distance from the eye to the bounding sphere; ranks candidates when there are more than the cap
+            F32 _dist = 0.f;
             U8 _sampleCount = 0u;
         };
 

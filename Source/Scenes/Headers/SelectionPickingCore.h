@@ -129,6 +129,33 @@ namespace Divide
         }
         return -1;
     }
+
+    /// The best hit by PickHitBefore among those `evaluate` accepts before a collision shape that `isOccluder` accepts
+    /// blocks the ray. `evaluate(hit, pickOut)` fills pickOut for an accepted hit. Hits containing the ray origin are
+    /// skipped, and bounds fallbacks never block. Returns false when nothing was accepted.
+    template<typename Evaluate, typename IsOccluder>
+    [[nodiscard]] bool BestVisibleHit(const vector<SGNRayResult>& sortedHits, const Evaluate& evaluate, const IsOccluder& isOccluder, PickHit& bestOut)
+    {
+        bool found = false;
+        for (const SGNRayResult& hit : sortedHits)
+        {
+            if (hit.inside || hit.dist <= 0.f)
+            {
+                continue;
+            }
+            PickHit candidate{};
+            if (evaluate(hit, candidate) && (!found || PickHitBefore(candidate, bestOut)))
+            {
+                bestOut = candidate;
+                found = true;
+            }
+            if (hit.collider && isOccluder(hit))
+            {
+                break;
+            }
+        }
+        return found;
+    }
 } // namespace Divide
 
 #endif //DVD_SELECTION_PICKING_CORE_H_

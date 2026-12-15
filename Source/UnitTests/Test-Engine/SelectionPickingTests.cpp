@@ -76,6 +76,35 @@ namespace Divide
         CHECK(FirstVisibleHit(hits, isTarget, s_neverOccludes) == 1);
     }
 
+    TEST_CASE("Best visible hit prefers priority over distance among unoccluded hits", "[selection]")
+    {
+        const vector<SGNRayResult> hits{ MakeHit(1, 2.f, false, false), MakeHit(2, 5.f, false, true), MakeHit(3, 8.f, false, false) };
+        const auto evaluate = [](const SGNRayResult& hit, PickHit& pickOut)
+        {
+            pickOut = { hit.sgnGUID, hit.dist, hit.sgnGUID == 2 ? 10 : 0 };
+            return true;
+        };
+
+        PickHit best{};
+        REQUIRE(BestVisibleHit(hits, evaluate, s_alwaysOccludes, best));
+        CHECK(best._guid == 2);
+    }
+
+    TEST_CASE("Best visible hit stops at the first occluding collider", "[selection]")
+    {
+        const vector<SGNRayResult> hits{ MakeHit(1, 2.f, false, true), MakeHit(2, 5.f, false, false) };
+        const auto evaluate = [](const SGNRayResult& hit, PickHit& pickOut)
+        {
+            pickOut = { hit.sgnGUID, hit.dist, hit.sgnGUID == 2 ? 10 : 0 };
+            return hit.sgnGUID == 2;
+        };
+
+        PickHit best{};
+        CHECK_FALSE(BestVisibleHit(hits, evaluate, s_alwaysOccludes, best));
+        CHECK(BestVisibleHit(hits, evaluate, s_neverOccludes, best));
+        CHECK(best._guid == 2);
+    }
+
     TEST_CASE("Pick hits order by priority, then distance, then GUID", "[selection]")
     {
         vector<PickHit> hits

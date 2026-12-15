@@ -41,30 +41,21 @@ namespace Divide
             return false;
         }
 
-        /// Matches Camera::unProject, using the snapshot's cached inverse matrices
-        [[nodiscard]] float3 PickRayDirection(const CameraSnapshot& snapshot, const Rect<I32>& viewport, const float2 window) noexcept
-        {
-            const float2 ndc
-            {
-                (window.x - to_F32(viewport.x)) / (to_F32(viewport.z) * 0.5f) - 1.f,
-                (window.y - to_F32(viewport.y)) / (to_F32(viewport.w) * 0.5f) - 1.f
-            };
-            const float2 eyeSpace = (snapshot._invProjectionMatrix * float4{ ndc.x, ndc.y, 0.f, 1.f }).xy;
-            return Normalized((snapshot._invViewMatrix * float4{ eyeSpace.x, eyeSpace.y, -1.f, 0.f }).xyz);
-        }
-
-        /// Window-space box of the OBB's corners. False when a corner is behind the camera, where projection breaks.
+        /// Window-space box of the part of the OBB in front of the near plane. False when none of it is.
         [[nodiscard]] bool ProjectBounds(const CameraSnapshot& snapshot, const Rect<I32>& viewport, const OBB& obb, PickScreenBox& boxOut) noexcept
         {
-            boxOut._min = { F32_MAX, F32_MAX };
-            boxOut._max = { -F32_MAX, -F32_MAX };
+            std::array<float3, 8> viewCorners;
             for (U8 i = 0u; i < 8u; ++i)
             {
-                const float4 clip = snapshot._projectionMatrix * (snapshot._viewMatrix * float4{ obb.cornerPoint(i), 1.f });
-                if (clip.w <= snapshot._zPlanes.x)
-                {
-                    return false;
-                }
+                viewCorners[i] = (snapshot._viewMatrix * float4{ obb.cornerPoint(i), 1.f }).xyz;
+            }
+
+            boxOut._min = { F32_MAX, F32_MAX };
+            boxOut._max = { -F32_MAX, -F32_MAX };
+            bool any = false;
+            const auto addPoint = [&](const float3& viewPoint) noexcept
+            {
+                const float4 clip = snapshot._projectionMatrix * float4{ viewPoint, 1.f };
                 const float2 window
                 {
                     to_F32(viewport.x) + (clip.x / clip.w + 1.f) * 0.5f * to_F32(viewport.z),
@@ -72,8 +63,29 @@ namespace Divide
                 };
                 boxOut._min = { std::min(boxOut._min.x, window.x), std::min(boxOut._min.y, window.y) };
                 boxOut._max = { std::max(boxOut._max.x, window.x), std::max(boxOut._max.y, window.y) };
+                any = true;
+            };
+
+            // Corners in front of the near plane, plus where the segments between front and back corners cross it.
+            // Segments between any two corners stay inside the box, so the extra crossings never widen the result.
+            const F32 nearZ = -snapshot._zPlanes.x;
+            for (U8 i = 0u; i < 8u; ++i)
+            {
+                const bool inFrontI = viewCorners[i].z <= nearZ;
+                if (inFrontI)
+                {
+                    addPoint(viewCorners[i]);
+                }
+                for (U8 j = i + 1u; j < 8u; ++j)
+                {
+                    if (inFrontI != (viewCorners[j].z <= nearZ))
+                    {
+                        const F32 t = (nearZ - viewCorners[i].z) / (viewCorners[j].z - viewCorners[i].z);
+                        addPoint(viewCorners[i] + (viewCorners[j] - viewCorners[i]) * t);
+                    }
+                }
             }
-            return true;
+            return any;
         }
     } // namespace
 
@@ -125,7 +137,7 @@ namespace Divide
 
     bool SelectionPicker::occludes(const I64 guid) const
     {
-        const SceneGraphNode* node = _sceneGraph.findNode(guid);
+        const SceneGraphNode* node = _sceneGraph.findNodeByGUID(guid);
         return node != nullptr && (NON_OCCLUDING_PICK_TYPES & PickTypeBit(node->getNode().type())) == 0u;
     }
 
@@ -139,6 +151,31 @@ namespace Divide
         ++_stats._rays;
     }
 
+    void SelectionPicker::ScreenPickRay(const CameraSnapshot& snapshot, const Rect<I32>& viewport, const float2 window, Ray& rayOut, float2& rangeOut) noexcept
+    {
+        const float2 ndc
+        {
+            (window.x - to_F32(viewport.x)) / (to_F32(viewport.z) * 0.5f) - 1.f,
+            (window.y - to_F32(viewport.y)) / (to_F32(viewport.w) * 0.5f) - 1.f
+        };
+        const float2 viewXY = (snapshot._invProjectionMatrix * float4{ ndc.x, ndc.y, 0.f, 1.f }).xy;
+
+        if (snapshot._isOrthoCamera)
+        {
+            rayOut._origin = (snapshot._invViewMatrix * float4{ viewXY.x, viewXY.y, 0.f, 1.f }).xyz;
+            rayOut._direction = Normalized((snapshot._invViewMatrix * float4{ 0.f, 0.f, -1.f, 0.f }).xyz);
+            rangeOut = snapshot._zPlanes;
+            return;
+        }
+
+        // The near and far planes are view depths; along a ray off the view axis they sit further away
+        const float3 viewDirection = Normalized(float3{ viewXY.x, viewXY.y, -1.f });
+        const F32 depthPerDistance = -viewDirection.z;
+        rayOut._origin = snapshot._eye;
+        rayOut._direction = Normalized((snapshot._invViewMatrix * float4{ viewDirection, 0.f }).xyz);
+        rangeOut = { snapshot._zPlanes.x / depthPerDistance, snapshot._zPlanes.y / depthPerDistance };
+    }
+
     bool SelectionPicker::pickPoint(const Ray& ray, const float2 range, const PickQuery& query, PickHit& hitOut)
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Scene);
@@ -149,27 +186,27 @@ namespace Divide
         hitOut = {};
         castRay(ray, range);
 
-        I32 priority = 0;
-        SceneGraphNode* target = nullptr;
-        const I32 index = FirstVisibleHit(_rayHits,
-            [&](const SGNRayResult& hit)
+        const bool found = BestVisibleHit(_rayHits,
+            [&](const SGNRayResult& hit, PickHit& pickOut)
             {
-                SceneGraphNode* hitNode = _sceneGraph.findNode(hit.sgnGUID);
-                target = hitNode != nullptr ? pointTarget(hitNode, query, priority) : nullptr;
-                return target != nullptr;
+                SceneGraphNode* hitNode = _sceneGraph.findNodeByGUID(hit.sgnGUID);
+                I32 priority = 0;
+                const SceneGraphNode* target = hitNode != nullptr ? pointTarget(hitNode, query, priority) : nullptr;
+                if (target == nullptr)
+                {
+                    return false;
+                }
+                pickOut = { target->getGUID(), hit.dist, priority };
+                return true;
             },
             [&](const SGNRayResult& hit)
             {
                 return occludes(hit.sgnGUID);
-            });
-
-        if (index != -1)
-        {
-            hitOut = { target->getGUID(), _rayHits[index].dist, priority };
-        }
+            },
+            hitOut);
 
         _stats._timeUS += Time::App::ElapsedMicroseconds() - startUS;
-        return index != -1;
+        return found;
     }
 
     bool SelectionPicker::pickRect(const Camera& camera, const Rect<I32>& viewport, const Rect<I32>& rect, const PickQuery& query, vector<PickHit>& hitsOut)
@@ -189,14 +226,8 @@ namespace Divide
             { to_F32(rect.x), to_F32(rect.y) },
             { to_F32(rect.x + rect.z), to_F32(rect.y + rect.w) }
         };
-        const PickScreenBox viewportBox
-        {
-            { to_F32(viewport.x), to_F32(viewport.y) },
-            { to_F32(viewport.x + viewport.z), to_F32(viewport.y + viewport.w) }
-        };
 
-        bool full = false;
-        for (U8 t = 0u; t < to_U8(SceneNodeType::COUNT) && !full; ++t)
+        for (U8 t = 0u; t < to_U8(SceneNodeType::COUNT); ++t)
         {
             const SceneNodeType type = static_cast<SceneNodeType>(t);
             if (query._eligibility == PickEligibility::EDITOR && !TypeAllowed(query._editorExcludedTypes, type))
@@ -222,8 +253,7 @@ namespace Divide
                 PickScreenBox box;
                 if (!ProjectBounds(snapshot, viewport, bounds->getOBB(), box))
                 {
-                    // Partly behind the camera: any point of the viewport may show it
-                    box = viewportBox;
+                    continue;
                 }
 
                 RectCandidate candidate{};
@@ -234,13 +264,20 @@ namespace Divide
                 }
                 candidate._node = node;
                 candidate._priority = priority;
+                candidate._dist = bounds->getBoundingSphere().getDistanceFromPoint(snapshot._eye);
                 _rectCandidates.push_back(candidate);
-                if (_rectCandidates.size() == Config::Selection::MAX_RECT_CANDIDATES)
-                {
-                    full = true;
-                    break;
-                }
             }
+        }
+
+        if (_rectCandidates.size() > Config::Selection::MAX_RECT_CANDIDATES)
+        {
+            // Keep the candidates most likely to be wanted and visible: highest priority, then nearest
+            const auto rectCandidateBefore = [](const RectCandidate& a, const RectCandidate& b) noexcept
+            {
+                return PickHitBefore({ a._node->getGUID(), a._dist, a._priority }, { b._node->getGUID(), b._dist, b._priority });
+            };
+            std::nth_element(_rectCandidates.begin(), _rectCandidates.begin() + Config::Selection::MAX_RECT_CANDIDATES, _rectCandidates.end(), rectCandidateBefore);
+            _rectCandidates.resize(Config::Selection::MAX_RECT_CANDIDATES);
         }
 
         _stats._candidates += to_U32(_rectCandidates.size());
@@ -249,11 +286,14 @@ namespace Divide
         {
             for (U8 s = 0u; s < candidate._sampleCount; ++s)
             {
-                castRay(Ray{ snapshot._eye, PickRayDirection(snapshot, viewport, candidate._samples[s]) }, snapshot._zPlanes);
+                Ray ray{};
+                float2 range{};
+                ScreenPickRay(snapshot, viewport, candidate._samples[s], ray, range);
+                castRay(ray, range);
                 const I32 index = FirstVisibleHit(_rayHits,
                     [&](const SGNRayResult& hit)
                     {
-                        return IsSelfOrDescendant(_sceneGraph.findNode(hit.sgnGUID), candidate._node);
+                        return IsSelfOrDescendant(_sceneGraph.findNodeByGUID(hit.sgnGUID), candidate._node);
                     },
                     [&](const SGNRayResult& hit)
                     {
