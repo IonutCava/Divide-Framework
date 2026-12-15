@@ -63,17 +63,22 @@ size_t Kernel::TotalThreadCount( const TaskPoolType type ) noexcept
     switch ( type )
     {
         default:                          DIVIDE_UNEXPECTED_CALL();
-        case TaskPoolType::ASSET_LOADER:  return g_threadPoolSizes._asset;
+        case TaskPoolType::ASSET_LOADER:  return g_threadPoolSizes._assetLoad;
         case TaskPoolType::RENDERER:      return g_threadPoolSizes._render;
         case TaskPoolType::LOW_PRIORITY:  return g_threadPoolSizes._lowPriority;
         case TaskPoolType::HIGH_PRIORITY: return g_threadPoolSizes._highPriority;
         case TaskPoolType::COUNT:         break;
     }
 
-    return g_threadPoolSizes._asset +
+    return g_threadPoolSizes._assetLoad +
            g_threadPoolSizes._render +
            g_threadPoolSizes._lowPriority +
            g_threadPoolSizes._highPriority;
+}
+
+size_t Kernel::RuntimeAssetLoaderThreadCount() noexcept
+{
+    return g_threadPoolSizes._asset;
 }
 
 Kernel::Kernel(const EngineCommandLine& commandLine, Application& parentApp)
@@ -970,6 +975,12 @@ void Kernel::warmup()
         stopSplashScreen();
     }
 
+    if ( _startupAssetLoad )
+    {
+        _startupAssetLoad = false;
+        _platformContext.endAssetLoad();
+    }
+
     Attorney::ProjectManagerKernel::initPostLoadState( _projectManager.get(), _openEditorAtStartup );
     if ( RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() && _splashScenePresented )
     {
@@ -1156,6 +1167,8 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     {
         config.debug.renderer.enableRenderAPIDebugging = false;
         config.debug.renderer.enableRenderAPIBestPractices = false;
+        config.debug.renderer.enableRenderAPISyncValidation = false;
+        config.debug.renderer.enableSynchronousRenderAPIDebugging = false;
     }
     if (_commandLine._flags._disableAssertOnRenderAPIError)
     {
@@ -1211,12 +1224,12 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
         // The smoke backend switch is explicit; override in memory only (config.xml is not written back).
         config.runtime.targetRenderingAPI = to_U8( vulkan ? RenderAPI::Vulkan : RenderAPI::OpenGL );
-        // Perf mode measures renderer cost without validation layers / GL debug output.
+        // Perf mode measures renderer cost without validation layers / GL debug output; the smoke options pin each
+        // validation feature so a run never depends on the local config.xml.
         config.debug.renderer.enableRenderAPIDebugging = !perfMode;
-        if ( perfMode )
-        {
-            config.debug.renderer.enableRenderAPIBestPractices = false;
-        }
+        config.debug.renderer.enableRenderAPIBestPractices = RenderSmokeTest::APIBestPracticesRequested();
+        config.debug.renderer.enableRenderAPISyncValidation = RenderSmokeTest::APISyncValidationRequested();
+        config.debug.renderer.enableSynchronousRenderAPIDebugging = RenderSmokeTest::APISyncDebugOutputRequested();
         config.audio.enableMusic = RenderSmokeTest::MusicRequested();
         if ( const U8 msaaSamples = RenderSmokeTest::RequestedMSAASamples(); msaaSamples != RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG )
         {
@@ -1238,7 +1251,8 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         : std::thread::hardware_concurrency();
     const I16 requestedAssetWorkers = config.runtime.assetLoaderThreads;
     const U32 assetWorkerCount = requestedAssetWorkers > 0 ? to_U32( requestedAssetWorkers ) : 0u;
-    g_threadPoolSizes = ThreadPoolSizing::Calculate( totalWorkerCount, assetWorkerCount );
+    // Debug builds keep the runtime count during loads: the Debug CRT heap serialises the extra workers and loads get slower
+    g_threadPoolSizes = ThreadPoolSizing::Calculate( totalWorkerCount, assetWorkerCount, !Config::Build::IS_DEBUG_BUILD );
 
     if ( requestedAssetWorkers < 0 )
     {
@@ -1250,7 +1264,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
                          assetWorkerCount, g_threadPoolSizes._asset );
     }
     Console::printfn( LOCALE_STR( "TASK_POOL_SIZES" ),
-                     g_threadPoolSizes._asset, g_threadPoolSizes._render,
+                     g_threadPoolSizes._asset, g_threadPoolSizes._assetLoad, g_threadPoolSizes._render,
                      g_threadPoolSizes._highPriority, g_threadPoolSizes._lowPriority );
 
     _platformContext.pfx().apiID(PXDevice::PhysicsAPI::Jolt);
@@ -1310,6 +1324,9 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         }
 
         WAIT_FOR_CONDITION(threadCounter.load() == 0);
+
+        _platformContext.beginAssetLoad();
+        _startupAssetLoad = true;
     }
 
     initError = _platformContext.gfx().postInitRenderingAPI(config.runtime.resolution);
