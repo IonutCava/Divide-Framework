@@ -18,7 +18,12 @@ function Get-GIImage([string]$run, [string]$view, [string]$api, [int]$frame)
     $valid = (Test-Path "$path/result.txt") -and (Select-String '^status=success$' "$path/result.txt") -and
         !(Select-String '^frame_capture_truncated=1' "$path/result.txt")
     if (!$valid -and (!$frame -or $api -eq 'Vulkan')) { return }
-    if ($frame -and $api -eq 'Vulkan') { return "$path/frames/frame-{0:d6}.png" -f $frame }
+    if ($frame -and $api -eq 'Vulkan')
+    {
+        $sample = "$path/frames/frame-{0:d6}.png" -f $frame
+        if (Test-Path $sample) { return $sample }
+        if (!(Select-String "^presents=$frame$" "$path/result.txt")) { return }
+    }
     if ($frame -and (!$valid -or !(Select-String "^presents=$frame$" "$path/result.txt")))
     {
         # A full OpenGL sweep ends at 150. Find the last successful matching terminal frame.

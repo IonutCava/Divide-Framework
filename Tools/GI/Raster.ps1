@@ -27,9 +27,10 @@ function Show-RasterSection([string]$view,[string]$heading,[int]$frame=0)
     Show-GICard $label $primary
     $glLabel = if ($large) { 'Raster High · OpenGL · scoped run, later sample' } else { 'Raster High · OpenGL' }
     Show-GICard $glLabel (Get-GIImage $target $view OpenGL $frame)
-    Show-GICard 'SDF High · Vulkan' (Get-GIImage "sdf-$match" $view Vulkan $frame)
-    Show-GICard 'Voxel High · Vulkan' (Get-GIImage "voxel-$match" $view Vulkan $frame)
-    Show-GICard 'GI Off · Vulkan' (Get-GIImage $off $view Vulkan $frame)
+    $referenceFrame = if ($large) { 120 } else { $frame }
+    Show-GICard 'SDF High · Vulkan' (Get-GIImage "sdf-$match" $view Vulkan $referenceFrame)
+    Show-GICard 'Voxel High · Vulkan' (Get-GIImage "voxel-$match" $view Vulkan $referenceFrame)
+    Show-GICard 'GI Off · Vulkan' (Get-GIImage $off $view Vulkan $referenceFrame)
     Show-GICard 'Cycles' "$Cycles/$view.png"
     if ($view -eq 'canopy') { Show-GICard 'Raster · neutral canopy GI' (Get-GIImage neutral canopy Vulkan 0) }
     Show-GICard 'Raster · all 54 texels' (Get-GIImage full $view Vulkan $frame)
