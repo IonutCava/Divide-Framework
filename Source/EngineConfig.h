@@ -622,6 +622,13 @@ namespace Scripting {
     constexpr U32 WATCH_RETRY_INTERVAL_MS = 1000u;
 } // namespace Scripting
 
+namespace Audio {
+    /// Fewest channels the SDL mixer mixes in. SDL_mixer's stereo panning writes two channels even on mono output
+    constexpr I32 MIN_MIX_CHANNELS = 2;
+    /// Highest rate the SDL mixer mixes at. FluidSynth renders MIDI at 96 kHz at most
+    constexpr I32 MAX_MIX_FREQUENCY_HZ = 48000;
+} // namespace Audio
+
 namespace DayNight {
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
