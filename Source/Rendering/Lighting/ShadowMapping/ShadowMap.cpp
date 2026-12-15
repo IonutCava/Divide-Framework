@@ -5,6 +5,7 @@
 #include "Headers/CascadedShadowMapsGenerator.h"
 #include "Headers/CubeShadowMapGenerator.h"
 #include "Headers/SingleShadowMapGenerator.h"
+#include "Headers/WorldAOGenerator.h"
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
@@ -267,6 +268,7 @@ namespace Divide
     Mutex ShadowMap::s_shadowMapUsageLock;
     std::array<ShadowMap::LayerLifetimeMask, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMapLifetime;
     std::array<std::unique_ptr<ShadowMapGenerator>, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMapGenerators;
+    std::unique_ptr<WorldAOGenerator> ShadowMap::s_worldAOGenerator;
 
     vector<DebugView_ptr> ShadowMap::s_debugViews;
     std::array<RenderTargetHandle, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMaps;
@@ -358,6 +360,12 @@ namespace Divide
         {
             generator.reset();
         }
+        s_worldAOGenerator.reset();
+        // World AO renders in the shadow stage, which only runs while shadow mapping is enabled.
+        if ( settings.enabled )
+        {
+            s_worldAOGenerator = std::make_unique<WorldAOGenerator>( context );
+        }
 
         for ( U8 i = 0; i < to_U8( ShadowType::COUNT ); ++i )
         {
@@ -385,8 +393,7 @@ namespace Divide
                     shadowMapDescriptor._baseFormat = GFXImageFormat::RG;
                     shadowMapDescriptor._packing = GFXImagePacking::UNNORMALIZED;
                     shadowMapDescriptor._mipMappingState = MipMappingState::MANUAL;
-                    shadowMapDescriptor._layerCount = isCSM ? (Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) + 1u /* world AO*/
-                                                            : Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS;
+                    shadowMapDescriptor._layerCount = isCSM ? CSM_LAYER_COUNT : Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS;
 
                     RenderTargetDescriptor desc = {};
                     desc._resolution.set( to_U16( isCSM ? settings.csm.shadowMapResolution : settings.spot.shadowMapResolution ) );
@@ -404,7 +411,7 @@ namespace Divide
                         shadowMapCacheDescriptor._mipMappingState = MipMappingState::OFF;
 
                         desc._name = isCSM ? "CSM_ShadowMap_StaticCache" : "Single_ShadowMap_StaticCache";
-                        shadowMapCacheDescriptor._layerCount = isCSM ? WORLD_AO_LAYER_INDEX : Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS;
+                        shadowMapCacheDescriptor._layerCount = shadowMapDescriptor._layerCount;
                         TextureDescriptor depthDescriptor{};
                         depthDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
                         depthDescriptor._dataType = GFXDataFormat::UNSIGNED_INT;
@@ -429,7 +436,7 @@ namespace Divide
                         s_shadowMapGenerators[i] = std::make_unique<SingleShadowMapGenerator>( context );
                     }
 
-                    s_shadowMapLifetime[i].resize( isCSM ? WORLD_AO_LAYER_INDEX : shadowMapDescriptor._layerCount );
+                    s_shadowMapLifetime[i].resize( shadowMapDescriptor._layerCount );
                 } break;
                 case ShadowType::CUBEMAP:
                 {
@@ -527,6 +534,7 @@ namespace Divide
         {
             generator.reset();
         }
+        s_worldAOGenerator.reset();
     }
 
     void ShadowMap::reset()
@@ -580,6 +588,13 @@ namespace Divide
             RTAttachment* shadowTexture = sm._rt->getAttachment( RTAttachmentType::COLOUR );
             DescriptorSetBinding& binding = AddBinding( cmd->_set, bindSlot, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, shadowTexture->texture(), shadowTexture->_descriptor._sampler );
+        }
+
+        if ( s_worldAOGenerator != nullptr )
+        {
+            RTAttachment* worldAODepth = s_worldAOGenerator->target()._rt->getAttachment( RTAttachmentType::DEPTH );
+            DescriptorSetBinding& worldAOBinding = AddBinding( cmd->_set, WORLD_AO_BIND_SLOT, ShaderStageVisibility::FRAGMENT );
+            Set( worldAOBinding._data, worldAODepth->texture(), worldAODepth->_descriptor._sampler );
         }
 
         DescriptorSetBinding& binding = AddBinding( cmd->_set, 9u, ShaderStageVisibility::FRAGMENT );
@@ -761,9 +776,10 @@ namespace Divide
         }
     }
 
-    mat4<F32> ShadowMap::generateWorldAO( const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    const WorldAOLevelData& ShadowMap::generateWorldAO( const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
-        return static_cast<CascadedShadowMapsGenerator*>(s_shadowMapGenerators[to_base( ShadowType::CSM )].get())->generateWorldAO( key, bufferInOut, memCmdInOut );
+        DIVIDE_ASSERT( s_worldAOGenerator != nullptr, "World AO needs shadow mapping enabled when the shadow maps are created." );
+        return s_worldAOGenerator->generate( key, bufferInOut, memCmdInOut );
     }
 
     const RenderTargetHandle& ShadowMap::getShadowMap( const LightType type )

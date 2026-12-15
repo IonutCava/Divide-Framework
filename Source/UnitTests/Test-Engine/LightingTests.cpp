@@ -49,18 +49,20 @@ namespace Divide
             ._height = {-10.f, 80.f},
             ._renderMask = 7u
         };
+        const U8 level = to_U8(GENERATE(range(0, to_I32(Config::Lighting::WORLD_AO_LEVEL_COUNT))));
+        const F32 recenterDistance = WorldAORecenterDistance(level);
         WorldAOCacheState cache{};
-        CHECK(cache.needsRefresh(key, false));
+        CHECK(cache.needsRefresh(key, false, recenterDistance));
         cache._key = key;
         cache._valid = true;
-        CHECK_FALSE(cache.needsRefresh(key, false));
-        CHECK(cache.needsRefresh(key, true));
+        CHECK_FALSE(cache.needsRefresh(key, false, recenterDistance));
+        CHECK(cache.needsRefresh(key, true, recenterDistance));
 
         SECTION("Small camera movements preserve the original footprint and matrix")
         {
-            key._center[0] += WorldAOCacheState::RECENTER_DISTANCE - 1.f;
-            key._center[1] -= WorldAOCacheState::RECENTER_DISTANCE - 1.f;
-            CHECK_FALSE(cache.needsRefresh(key, false));
+            key._center[0] += recenterDistance - 1.f;
+            key._center[1] -= recenterDistance - 1.f;
+            CHECK_FALSE(cache.needsRefresh(key, false, recenterDistance));
             CHECK(cache._key._center == std::array<F32, 2>{{100.f, -200.f}});
         }
         SECTION("Each horizontal boundary forces a new footprint")
@@ -70,34 +72,100 @@ namespace Divide
                 for (const F32 sign : {-1.f, 1.f})
                 {
                     auto moved = key;
-                    moved._center[axis] += sign * WorldAOCacheState::RECENTER_DISTANCE;
-                    CHECK(cache.needsRefresh(moved, false));
+                    moved._center[axis] += sign * recenterDistance;
+                    CHECK(cache.needsRefresh(moved, false, recenterDistance));
                 }
             }
         }
-        SECTION("Scene changes cannot reuse another scene's shared layer")
+        SECTION("Scene changes cannot reuse another scene's shared level")
         {
             ++key._sceneGUID;
-            CHECK(cache.needsRefresh(key, false));
+            CHECK(cache.needsRefresh(key, false, recenterDistance));
         }
         SECTION("Geometry and material revisions invalidate coverage")
         {
             ++key._revision;
-            CHECK(cache.needsRefresh(key, false));
+            CHECK(cache.needsRefresh(key, false, recenterDistance));
         }
         SECTION("Height and debug visibility changes invalidate coverage")
         {
             key._height[1] += 1.f;
-            CHECK(cache.needsRefresh(key, false));
+            CHECK(cache.needsRefresh(key, false, recenterDistance));
             key._height = cache._key._height;
             key._renderMask ^= 1u;
-            CHECK(cache.needsRefresh(key, false));
+            CHECK(cache.needsRefresh(key, false, recenterDistance));
         }
         SECTION("Target recreation invalidates an otherwise matching cache")
         {
             cache._valid = false;
-            CHECK(cache.needsRefresh(key, false));
+            CHECK(cache.needsRefresh(key, false, recenterDistance));
         }
+    }
+
+    TEST_CASE("World AO levels are ordered from fine to coarse and recentre on whole texels", "[lighting][shadows][worldAO]")
+    {
+        for (U8 level = 0u; level < Config::Lighting::WORLD_AO_LEVEL_COUNT; ++level)
+        {
+            CAPTURE(level);
+            const F32 texel = WorldAOTexelSize(level);
+            if (level > 0u)
+            {
+                CHECK(WorldAOLevelExtent(level) > WorldAOLevelExtent(level - 1u));
+            }
+
+            const std::array<F32, 2> snapped = WorldAOSnapCenter({1234.567f, -987.654f}, level);
+            for (size_t axis = 0u; axis < 2u; ++axis)
+            {
+                const F32 texels = snapped[axis] / texel;
+                CHECK(texels == Catch::Approx(std::round(texels)).margin(1e-3f));
+            }
+            CHECK(std::abs(snapped[0] - 1234.567f) <= texel * 0.5f + 1e-3f);
+            CHECK(std::abs(snapped[1] + 987.654f) <= texel * 0.5f + 1e-3f);
+            // Snapping a snapped centre is stable, so a still camera keeps its level.
+            CHECK(WorldAOSnapCenter(snapped, level) == snapped);
+        }
+    }
+
+    TEST_CASE("World AO renders one stale level per frame and lets every stale level take its turn", "[lighting][shadows][worldAO]")
+    {
+        constexpr U8 count = Config::Lighting::WORLD_AO_LEVEL_COUNT;
+        constexpr U8 coarsest = count - 1u;
+
+        WorldAOStaleLevels stale{};
+        for (U8 last = 0u; last < count; ++last)
+        {
+            CHECK(WorldAONextLevel(stale, last) == count);
+        }
+
+        for (U8 level = 0u; level < count; ++level)
+        {
+            stale.fill(false);
+            stale[level] = true;
+            for (U8 last = 0u; last < count; ++last)
+            {
+                CHECK(WorldAONextLevel(stale, last) == level);
+            }
+        }
+
+        // A scene that invalidates every level on every frame still refreshes all of them.
+        stale.fill(true);
+        std::array<U8, count> rendered{};
+        U8 last = coarsest;
+        for (U8 frame = 0u; frame < count * 3u; ++frame)
+        {
+            const U8 level = WorldAONextLevel(stale, last);
+            REQUIRE(level < count);
+            CHECK(level != last);
+            ++rendered[level];
+            last = level;
+        }
+        for (const U8 times : rendered)
+        {
+            CHECK(times == 3u);
+        }
+
+        // The first refresh after start-up is the coarsest level, which covers the whole view.
+        CHECK(WorldAONextLevel(stale, to_U8(count - 2u)) == coarsest);
     }
 
     TEST_CASE("Coverage passes exclude vegetation, skinned geometry and terrain independently", "[lighting][shadows][worldAO]")
@@ -225,11 +293,11 @@ namespace Divide
     TEST_CASE("Imported foliage can exclude world AO without changing directional shadows", "[lighting][shadows][worldAO]")
     {
         SceneNodeRenderState state{};
-        const auto variant = static_cast<RenderStagePass::VariantType>(ShadowType::CSM);
-        state.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT, variant, ShadowMap::WORLD_AO_LAYER_INDEX);
-        CHECK_FALSE(state.drawState({RenderStage::SHADOW, RenderPassType::COUNT, ShadowMap::WORLD_AO_LAYER_INDEX, variant}));
-        CHECK_FALSE(state.drawState({RenderStage::SHADOW, RenderPassType::MAIN_PASS, ShadowMap::WORLD_AO_LAYER_INDEX, variant}));
-        CHECK(state.drawState({RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u, variant}));
+        const RenderStagePass worldAO = ShadowMap::WorldAOStagePass();
+        state.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT, worldAO._variant, worldAO._index);
+        CHECK_FALSE(state.drawState(worldAO));
+        CHECK_FALSE(state.drawState({RenderStage::SHADOW, RenderPassType::MAIN_PASS, worldAO._index, worldAO._variant}));
+        CHECK(state.drawState({RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u, static_cast<RenderStagePass::VariantType>(ShadowType::CSM)}));
         CHECK(state.drawState({RenderStage::DISPLAY, RenderPassType::MAIN_PASS}));
         CHECK(state.drawState({RenderStage::REFLECTION, RenderPassType::MAIN_PASS}));
     }
@@ -538,6 +606,42 @@ namespace Divide
         }
     }
 
+    TEST_CASE("World AO probes walls clear of their own face at every level", "[lighting][shadows][worldAO]")
+    {
+        for (U8 level = 0u; level < Config::Lighting::WORLD_AO_LEVEL_COUNT; ++level)
+        {
+            CAPTURE(level);
+            // The four texels around the probe lie within one texel of it. None may reach back to the wall.
+            CHECK(WORLD_AO_PROBE_DISTANCE > WorldAOTexelSize(level));
+        }
+    }
+
+    TEST_CASE("World AO levels hand over gradually near the border of the finer window", "[lighting][shadows][worldAO]")
+    {
+        const auto weight = [](const F32 edge)
+        {
+            using std::clamp;
+            return WORLD_AO_LEVEL_WEIGHT(edge);
+        };
+        CHECK(weight(0.f) == 1.f);
+        CHECK(weight(1.f - WORLD_AO_LEVEL_FADE) == Catch::Approx(1.f));
+        CHECK(weight(1.f - WORLD_AO_LEVEL_FADE * 0.5f) == Catch::Approx(0.5f));
+        CHECK(weight(1.f) == 0.f);
+        CHECK(weight(1.5f) == 0.f);
+
+        F32 previous = weight(0.f);
+        for (F32 edge = 0.f; edge <= 1.f; edge += 0.01f)
+        {
+            CHECK(weight(edge) <= previous);
+            previous = weight(edge);
+        }
+
+        // The camera can sit a recentre distance off the centre of the finest window. The hand-over must begin beyond that,
+        // or a still camera would see the blend at its feet.
+        const F32 cameraEdge = WorldAORecenterDistance(0u) / WorldAOLevelExtent(0u);
+        CHECK(weight(cameraEdge) == 1.f);
+    }
+
     TEST_CASE("Half-float shadow maps keep their variance floor when the scene lowers it", "[lighting][shadows]")
     {
         const auto floor = [](const F32 sceneMinVariance)
@@ -819,6 +923,45 @@ namespace Divide
         CHECK_FALSE(selected->_valid);
     }
 
+    TEST_CASE("World AO has a stage pass variant of its own and keeps its pass slot", "[lighting][shadows][worldAO]")
+    {
+        const RenderStagePass worldAO = ShadowMap::WorldAOStagePass();
+        CHECK(ShadowMap::IsWorldAOPass(worldAO));
+        for (U8 type = 0u; type < to_base(ShadowType::COUNT); ++type)
+        {
+            RenderStagePass lightPass = worldAO;
+            lightPass._variant = static_cast<RenderStagePass::VariantType>(type);
+            CHECK_FALSE(ShadowMap::IsWorldAOPass(lightPass));
+        }
+
+        RenderStagePass lastCascade{ RenderStage::SHADOW, RenderPassType::COUNT,
+                                     to_U16(Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS - 1u),
+                                     static_cast<RenderStagePass::VariantType>(ShadowType::CSM) };
+        lastCascade._pass = static_cast<RenderStagePass::PassIndex>(Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT - 1u);
+        RenderStagePass firstPointFace{ RenderStage::SHADOW, RenderPassType::COUNT, 0u,
+                                        static_cast<RenderStagePass::VariantType>(ShadowType::CUBEMAP) };
+        CHECK(IndexForStage(worldAO) == IndexForStage(lastCascade) + 1u);
+        CHECK(IndexForStage(firstPointFace) == IndexForStage(worldAO) + 1u);
+    }
+
+    TEST_CASE("World AO takes only node types that have a depth-only shadow shader", "[lighting][shadows][worldAO]")
+    {
+        for (U8 i = 0u; i < to_base(SceneNodeType::COUNT); ++i)
+        {
+            const SceneNodeType type = static_cast<SceneNodeType>(i);
+            CAPTURE(i);
+            // Particles, grass, water and sky build their own shadow programs, which write colour.
+            const bool expected = type == SceneNodeType::TYPE_SPHERE_3D || type == SceneNodeType::TYPE_BOX_3D ||
+                                  type == SceneNodeType::TYPE_QUAD_3D || type == SceneNodeType::TYPE_SUBMESH ||
+                                  type == SceneNodeType::TYPE_TERRAIN;
+            CHECK(DrawsInWorldAO(type) == expected);
+            if (DrawsInWorldAO(type))
+            {
+                CHECK(IsShadowCaster(type, true));
+            }
+        }
+    }
+
     TEST_CASE("Nearest CSM cascade excludes World AO and farther splits", "[lighting][shadows]")
     {
         RenderStagePass nearest{ RenderStage::SHADOW, RenderPassType::COUNT, 0u,
@@ -838,7 +981,7 @@ namespace Divide
         CHECK_FALSE(ShadowMap::IsNearestCSMCascade(spot));
     }
 
-    TEST_CASE("Shadow scratch blits preserve cascade and world AO destinations", "[lighting][shadows]")
+    TEST_CASE("Shadow scratch blits preserve cascade destinations", "[lighting][shadows]")
     {
         constexpr U16 splits = Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
         constexpr U16 lightCount = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS;
@@ -856,14 +999,9 @@ namespace Divide
                 CHECK(blit._output._index == 0u);
                 CHECK(blit._layerCount == 1u);
                 CHECK(blit._mipCount == 1u);
-                CHECK(destination < ShadowMap::WORLD_AO_LAYER_INDEX);
+                CHECK(destination < ShadowMap::CSM_LAYER_COUNT);
             }
         }
-
-        const RTBlitEntry worldAO = ShadowMap::ScratchBlit(ShadowMap::WORLD_AO_LAYER_INDEX);
-        CHECK(worldAO._input._layerOffset == 0u);
-        CHECK(worldAO._output._layerOffset == ShadowMap::WORLD_AO_LAYER_INDEX);
-        CHECK(worldAO._layerCount == 1u);
     }
 
     TEST_CASE("Shadow layers retain their owner and can reclaim unused ranges", "[lighting][shadows]")

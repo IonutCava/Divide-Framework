@@ -18,6 +18,7 @@
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Utility/Headers/ImageTools.h"
 
 namespace Divide
@@ -264,8 +265,10 @@ namespace Divide
             ProgramCase{ "baseVertexShaders.glsl", "material.glsl", "", false, false },
             ProgramCase{ "baseVertexShaders.glsl", "depthPass.glsl", "PrePass", true, false },
             ProgramCase{ "baseVertexShaders.glsl", "depthPass.glsl", "Shadow.VSM", false, true },
+            ProgramCase{ "baseVertexShaders.glsl", "depthPass.glsl", "Shadow", false, true },
             ProgramCase{ "tree.glsl", "material.glsl", "", false, false },
-            ProgramCase{ "tree.glsl", "depthPass.glsl", "Shadow.VSM", false, true }
+            ProgramCase{ "tree.glsl", "depthPass.glsl", "Shadow.VSM", false, true },
+            ProgramCase{ "tree.glsl", "depthPass.glsl", "Shadow", false, true }
         };
         for ( const ProgramCase& test : cases )
         {
@@ -1318,6 +1321,8 @@ namespace Divide
         CHECK( usesCoverage( shadowPass( ShadowType::CSM ) ) );
         CHECK_FALSE( usesCoverage( shadowPass( ShadowType::SINGLE ) ) );
         CHECK_FALSE( usesCoverage( shadowPass( ShadowType::CUBEMAP ) ) );
+        // World AO renders into its own single-sampled depth maps, whatever the cascades use.
+        CHECK_FALSE( usesCoverage( ShadowMap::WorldAOStagePass() ) );
 
         config.rendering.MSAASamples = 0u;
         config.rendering.shadowMapping.csm.MSAASamples = 0u;

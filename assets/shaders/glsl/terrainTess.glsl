@@ -570,6 +570,11 @@ void main(void) {
     writeGBuffer(normalWVAndRoughness.xyz, normalWVAndRoughness.w);
 }
 
+--Fragment.Shadow
+
+void main() {
+}
+
 --Fragment.Shadow.VSM
 
 #include "vsm.frag"

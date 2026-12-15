@@ -4,7 +4,6 @@
 #ifndef _SHADOW_MAPPING_FRAG_
 #define _SHADOW_MAPPING_FRAG_
 
-// Can't disable CSM maps as it also contains our worldAO
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, 5) uniform sampler2DArray    layeredDepthMaps;
 
 #include "shadowUtils.frag"
@@ -29,24 +28,60 @@ float chebyshevUpperBound( in vec2 moments, in float distance, in float minVaria
 }
 
 #if !defined(DISABLE_WORLD_AO)
+// One layer per level, finest first: top-down depth of the static scene around the camera.
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, 3) uniform sampler2DArray    worldAODepthMaps;
+
+// Interpolates sky visibility instead of depth: a depth blended across a roof edge belongs to neither side.
+float sampleWorldAOLevel(in int level, in vec2 uv, in float depth)
+{
+    const vec2 texel = uv * WORLD_AO_RESOLUTION - 0.5f;
+    const vec2 base = floor(texel);
+    const vec2 f = texel - base;
+    // Gathered at the corner the four texels share, so the footprint always matches the weights. Order: (0,1) (1,1) (1,0) (0,0).
+    const vec4 depths = textureGather(worldAODepthMaps, vec3((base + 1.f) / WORLD_AO_RESOLUTION, level));
+    const vec4 visible = step(vec4(depth), depths);
+    return mix(mix(visible.w, visible.z, f.x), mix(visible.x, visible.y, f.x), f.y);
+}
+
+// 1 where nothing static stands between the fragment and the sky straight above it, 0 where something does.
 float getWorldAO(in vec4 positionDx, in vec4 positionDy)
 {
-    const vec4 aoCoords = dvd_WorldAOVPMatrix * VAR._vertexW;
-    const vec3 lookupCoords = Homogenize( aoCoords );
     // Geometric normal from the position derivatives, flipped to face the viewer. An orthographic projection
     // (w row of 0, 0, 0, 1) views along the camera's back axis instead of from its position.
     const vec3 faceCross = cross(positionDx.xyz, positionDy.xyz);
     const vec3 toViewer = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz : dvd_CameraPosition - VAR._vertexW.xyz;
     const vec3 faceNormal = dot(faceCross, toViewer) < 0.f ? -faceCross : faceCross;
-    const float upFacing = faceNormal.y / max(length(faceNormal), 1e-20f);
-    const float depthPerMetre = length(vec3(dvd_WorldAOVPMatrix[0].z, dvd_WorldAOVPMatrix[1].z, dvd_WorldAOVPMatrix[2].z));
-    const float currentDepth = lookupCoords.z - WORLD_AO_DEPTH_BIAS_FOR_FACING(upFacing) * depthPerMetre;
-    const vec4 aoDx = dvd_WorldAOVPMatrix * positionDx;
-    const vec4 aoDy = dvd_WorldAOVPMatrix * positionDy;
-    const vec2 uvDx = (aoDx.xy - lookupCoords.xy * aoDx.w) / aoCoords.w;
-    const vec2 uvDy = (aoDy.xy - lookupCoords.xy * aoDy.w) / aoCoords.w;
-    const vec2 moments = textureGrad( layeredDepthMaps, vec3( lookupCoords.xy, WORLD_AO_LAYER_INDEX ), uvDx, uvDy ).rg;
-    return IsInFrustum( lookupCoords ) ? chebyshevUpperBound( moments, currentDepth, dvd_MinVariance ) : 1.f;
+    const vec3 normalW = faceNormal / max(length(faceNormal), 1e-20f);
+    const float depthBias = WORLD_AO_DEPTH_BIAS_FOR_FACING(normalW.y);
+    const vec3 probe = VAR._vertexW.xyz + vec3(normalW.x, 0.f, normalW.z) * WORLD_AO_PROBE_DISTANCE;
+
+    float visibility = 0.f;
+    float remaining = 1.f;
+    for (int level = 0; level < WORLD_AO_LEVEL_COUNT && remaining > 0.f; ++level)
+    {
+        const vec2 details = dvd_WorldAOLevelDetails[level].xy;
+        if (details.x <= 0.f)
+        {
+            continue;
+        }
+
+        const vec3 coords = (dvd_WorldAOVPMatrix[level] * vec4(probe, 1.f)).xyz;
+        const vec2 fromCentre = abs(coords.xy - 0.5f) * 2.f;
+        const float edge = max(fromCentre.x, fromCentre.y);
+        if (edge >= 1.f)
+        {
+            continue;
+        }
+
+        const float weight = level + 1 < WORLD_AO_LEVEL_COUNT ? remaining * WORLD_AO_LEVEL_WEIGHT(edge) : remaining;
+        // An empty texel holds the far plane. Clamp so a fragment below the mapped height range still sees past it.
+        const float depth = min(coords.z - depthBias * details.y, 1.f);
+        visibility += weight * sampleWorldAOLevel(level, coords.xy, depth);
+        remaining -= weight;
+    }
+
+    // Past the last level nothing is known, which counts as open sky.
+    return visibility + remaining;
 }
 #else //DISABLE_WORLD_AO
 #define getWorldAO(DX, DY) 1.f

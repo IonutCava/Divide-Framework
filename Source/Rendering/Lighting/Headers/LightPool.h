@@ -97,7 +97,7 @@ class LightPool final : public FrameListener, public PlatformContextComponent
           std::array<SpotShadowProperties, Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS> _spotLights{};
           DirectionalShadowData _dirLights{};
           float4 _cameraViewDepthRow{};
-          mat4<F32> _worldAOVPMatrix = MAT4_IDENTITY;
+          WorldAOLevelData _worldAO{};
 
           [[nodiscard]] bufferPtr data() const noexcept { return (bufferPtr)_pointLights.data(); }
       };

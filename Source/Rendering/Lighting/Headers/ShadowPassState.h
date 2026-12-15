@@ -93,22 +93,70 @@ namespace Divide
         U32 _renderMask = 0u;
     };
 
+    // Distance from the centre of a world AO level to its edges, in metres.
+    [[nodiscard]] constexpr F32 WorldAOLevelExtent(const U8 level) noexcept
+    {
+        return to_F32(Config::Lighting::WORLD_AO_LEVEL_EXTENTS[level]);
+    }
+
+    [[nodiscard]] constexpr F32 WorldAOTexelSize(const U8 level) noexcept
+    {
+        return 2.f * WorldAOLevelExtent(level) / to_F32(Config::Lighting::WORLD_AO_RESOLUTION);
+    }
+
+    // Camera travel along either horizontal axis that moves a level to a new centre.
+    // A level always covers at least this far around the camera.
+    [[nodiscard]] constexpr F32 WorldAORecenterDistance(const U8 level) noexcept
+    {
+        return WorldAOLevelExtent(level) * 0.5f;
+    }
+
+    // Level centres sit on whole texels, so a recentred level rasterises unmoved geometry onto the same texels.
+    [[nodiscard]] inline std::array<F32, 2> WorldAOSnapCenter(const std::array<F32, 2>& center, const U8 level) noexcept
+    {
+        const F32 texel = WorldAOTexelSize(level);
+        return { std::round(center[0] / texel) * texel, std::round(center[1] / texel) * texel };
+    }
+
     struct WorldAOCacheState
     {
-        static constexpr F32 HORIZONTAL_EXTENT = 500.f;
-        static constexpr F32 RECENTER_DISTANCE = HORIZONTAL_EXTENT * 0.5f;
-
-        [[nodiscard]] bool needsRefresh(const WorldAOCacheKey& key, const bool pendingCasters) const noexcept
+        [[nodiscard]] bool needsRefresh(const WorldAOCacheKey& key, const bool pendingCasters, const F32 recenterDistance) const noexcept
         {
             return !_valid || pendingCasters || key._sceneGUID != _key._sceneGUID ||
                    key._revision != _key._revision || !ShadowValuesEqual(key._height, _key._height, SHADOW_DISTANCE_TOLERANCE) ||
                    key._renderMask != _key._renderMask ||
-                   std::abs(key._center[0] - _key._center[0]) >= RECENTER_DISTANCE ||
-                   std::abs(key._center[1] - _key._center[1]) >= RECENTER_DISTANCE;
+                   std::abs(key._center[0] - _key._center[0]) >= recenterDistance ||
+                   std::abs(key._center[1] - _key._center[1]) >= recenterDistance;
         }
 
         WorldAOCacheKey _key{};
         bool _valid = false;
+    };
+
+    using WorldAOStaleLevels = std::array<bool, Config::Lighting::WORLD_AO_LEVEL_COUNT>;
+
+    // At most one level renders per frame, which bounds the cost of a refresh. Stale levels take turns, starting after
+    // the level rendered last, so a scene that changes every frame cannot starve one of them.
+    // Returns WORLD_AO_LEVEL_COUNT when no level is stale.
+    [[nodiscard]] constexpr U8 WorldAONextLevel(const WorldAOStaleLevels& stale, const U8 lastRendered) noexcept
+    {
+        for (U8 i = 1u; i <= Config::Lighting::WORLD_AO_LEVEL_COUNT; ++i)
+        {
+            const U8 level = to_U8((lastRendered + i) % Config::Lighting::WORLD_AO_LEVEL_COUNT);
+            if (stale[level])
+            {
+                return level;
+            }
+        }
+        return Config::Lighting::WORLD_AO_LEVEL_COUNT;
+    }
+
+    // What shaders need to read each level. A level with a zero texel size has not rendered yet and must be skipped.
+    struct WorldAOLevelData
+    {
+        std::array<mat4<F32>, Config::Lighting::WORLD_AO_LEVEL_COUNT> _viewProjection{};
+        // x = texel size in metres, y = depth range per metre of height, zw unused
+        std::array<float4, Config::Lighting::WORLD_AO_LEVEL_COUNT> _details{};
     };
 
     [[nodiscard]] constexpr F32 CSMOverlapNearFraction(const F32 cameraNear, const F32 clipRange,

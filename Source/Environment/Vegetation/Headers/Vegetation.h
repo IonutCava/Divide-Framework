@@ -258,6 +258,11 @@ struct VegetationWindState
 /// and the nearest CSM cascade. Farther cascades and World AO use the rest pose so they remain cacheable.
 [[nodiscard]] constexpr bool TreeWindAnimatedInPass( const RenderStagePass& stagePass ) noexcept
 {
+    if ( ShadowMap::IsWorldAOPass( stagePass ) )
+    {
+        return false;
+    }
+
     if ( stagePass._stage != RenderStage::SHADOW ||
          stagePass._variant != static_cast<RenderStagePass::VariantType>(ShadowType::CSM) )
     {
@@ -271,8 +276,7 @@ struct VegetationWindState
 [[nodiscard]] constexpr bool TreeShadowEnabledForPass( const RenderStagePass& stagePass, const U8 maxCascade ) noexcept
 {
     if ( stagePass._stage != RenderStage::SHADOW ||
-         stagePass._variant != static_cast<RenderStagePass::VariantType>(ShadowType::CSM) ||
-         stagePass._index == ShadowMap::WORLD_AO_LAYER_INDEX )
+         stagePass._variant != static_cast<RenderStagePass::VariantType>(ShadowType::CSM) )
     {
         return true;
     }
@@ -294,13 +298,14 @@ struct VegetationWindState
         return 0.f;
     }
 
+    if ( ShadowMap::IsWorldAOPass( stagePass ) )
+    {
+        return sceneTreeDistance;
+    }
+
     if ( stagePass._stage == RenderStage::SHADOW &&
          stagePass._variant == static_cast<RenderStagePass::VariantType>(ShadowType::CSM) )
     {
-        if ( stagePass._index == ShadowMap::WORLD_AO_LAYER_INDEX )
-        {
-            return sceneTreeDistance;
-        }
         if ( !TreeShadowEnabledForPass( stagePass, csmMaxCascade ) )
         {
             return 0.f;

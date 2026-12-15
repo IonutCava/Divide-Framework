@@ -445,7 +445,7 @@ namespace Divide
             ._height = _lightingFrame._staticHeightRange,
             ._renderMask = renderMask
         };
-        _shadowBufferData._worldAOVPMatrix = ShadowMap::generateWorldAO( worldAOKey, bufferInOut, memCmdInOut );
+        _shadowBufferData._worldAO = ShadowMap::generateWorldAO( worldAOKey, bufferInOut, memCmdInOut );
         passManager.finishViewBatch( RenderStage::SHADOW, memCmdInOut );
         ShadowMap::finishShadowMaps();
         for ( size_t i = 0u; i < refreshCount; ++i )
