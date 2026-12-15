@@ -4,7 +4,7 @@ Throwaway branch for [the screen-space question](https://github.com/IonutCava/Di
 
 ## Reproduce
 
-Use the [smoke supervisor](../../.github/skills/divide-smoke/SKILL.md) on Windows with a single render at a time. Use PowerShell 7 in the project root. On this branch temporarily use the queued supervisor from `6ab4b57e28` and restore the original when done. Do not nest queues. Keep output outside the checkout. Use the same adapter on both APIs and inspect timeline, logs, events, result, scene and editor images for the selected attempt. All runs here are diagnostics.
+Use the [smoke supervisor](../../.github/skills/divide-smoke/SKILL.md) on Windows with a single render at a time. Use PowerShell 7 in the project root. On this branch temporarily use the queued supervisor from `6ab4b57e28` and restore the original when done. Do not nest queues. Keep output outside the checkout. Use the same adapter on both APIs and inspect timeline, logs, events, result, scene and editor images for the selected attempt. All runs here are diagnostics. Use the [Cycles recipe](README.md#cycles) for the optional Cornell and Window reference PNGs. The timing parser and gallery require the OpenGL 4.6 core profile reported by the test driver.
 
 ```powershell
 $d = 'H:/t3/gi263'
@@ -22,6 +22,8 @@ foreach ($api in 'Vulkan','OpenGL')
     ./Tools/GI/Capture.ps1 -Root "$d/perf" -Tier 3 -Backend $api -ExpectedGPU $gpu -View atrium,war -StopAfter 1440 -At1440 -Perf -Scopes
 }
 python Tools/GI/ScreenMetrics.py "$d/perf" | Set-Content "$d/metrics.csv"
+./Tools/GI/Capture.ps1 -Root "$d/repeatPerf" -Tier 3 -Backend OpenGL -ExpectedGPU $gpu -View atrium -StopAfter 2880 -At1440 -Perf -Scopes
+python Tools/GI/ScreenMetrics.py "$d/repeatPerf" | Set-Content "$d/repeat.csv"
 $env:DVD_GI_SCREEN = '2'
 $env:DVD_GI_CONTACT_ID = '99'
 $env:DVD_GI_SCREEN_DEBUG = '1'
@@ -44,7 +46,7 @@ foreach ($mode in 3,7)
     ./Tools/GI/Capture.ps1 -Root "$d/m$mode" -Tier 3 -Backend OpenGL -ExpectedGPU $gpu -View travel -StopAfter 139
 }
 $env:DVD_GI_SCREEN = $null
-./Tools/GI/Screen.ps1 -Root $d
+./Tools/GI/Screen.ps1 -Root $d -Cycles H:/t3/gi259/cycles
 ```
 
 ## Reading the trials

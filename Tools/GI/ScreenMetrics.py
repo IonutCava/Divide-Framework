@@ -14,6 +14,8 @@ def measure(run):
     assert 'status=success' in result and 'frame_capture_truncated=1' not in result, attempt
     log = (attempt/'logs-after'/'console.log').read_text(errors='replace')
     assert 'mode=8 bytes=14745616' in log and 'tier=3' in log
+    if run.name.endswith('-OpenGL') and '4.6.0 Core Profile Context' not in log:
+        raise ValueError(f'Expected OpenGL 4.6 core at {attempt}')
     delay = 6 if run.name.endswith('-OpenGL') else 3
     prefix = r'\[ (\d+) \] \[ \d+ \] \[ INFO \] \[GI\] '
     cpu = {int(frame):int(step) for frame,step in re.findall(prefix+r'step=(\d+)',log)}

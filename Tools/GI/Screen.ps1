@@ -51,6 +51,25 @@ function Show-Contacts([string]$group,[string]$title)
     }
     '</div>'
 }
+$sources = foreach ($group in 'settled','coverage','world','ids','direct','perf','repeatPerf','m0','m1','m2','m3','m7','repeat')
+{
+    foreach ($state in Get-ChildItem "$Root/$group/*/state.json" -ErrorAction SilentlyContinue)
+    {
+        $path = (Get-Content $state.FullName -Raw | ConvertFrom-Json).attempt
+        if (!(Test-Path "$path/result.txt") -or !(Select-String '^status=success$' "$path/result.txt")) { continue }
+        $api = if ($state.Directory.Name.EndsWith('-OpenGL'))
+        {
+            if (!(Select-String '4.6.0 Core Profile Context' "$path/logs-after/console.log" -Quiet))
+            {
+                throw "Expected an OpenGL 4.6 core profile in $path"
+            }
+            'OpenGL 4.6 core'
+        }
+        else { 'Vulkan' }
+        $head = (Get-Content "$path/head.txt" -Raw).Trim().Substring(0,10)
+        "<tr><td>$group</td><td>$($state.Directory.Name)</td><td>$api</td><td>$(Split-Path $path -Leaf)</td><td>$head</td></tr>"
+    }
+}
 $body = @(
     '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Divide · Screen-space comparison</title>'
     '<style>body{font:16px/1.5 system-ui;background:#14181c;color:#eaeff5;margin:2vw}div{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr))}img{display:block;width:100%}h2{border-top:1px solid #49525c;padding-top:18px}a{color:#84dbe4}table{border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:5px 12px;text-align:right;border-bottom:1px solid #374451}p{margin:.4em 0 1em}article{min-width:0}</style>'
@@ -63,12 +82,17 @@ $body = @(
     '</div>'
     if (Test-Path "$Root/metrics.csv")
     {
-        '<h2>1440p GPU timings</h2><p>Median milliseconds after warmup. Increment includes the main pass relative to world only. Split components already include their own setup. <a href="metrics.csv">All timings</a></p><section style="overflow:auto"><table><tr><th>View</th><th>Mode</th><th>World</th><th>Dispatch</th><th>p95</th><th>Main</th><th>Increment</th></tr>'
+        '<h2>1440p GPU timings · Vulkan and OpenGL 4.6 core</h2><p>Median milliseconds after warmup. Increment includes the main pass relative to world only. Split components already include their own setup. <a href="metrics.csv">All timings</a></p><section style="overflow:auto"><table><tr><th>View</th><th>Mode</th><th>World</th><th>Dispatch</th><th>p95</th><th>Main</th><th>Increment</th></tr>'
         foreach ($r in Import-Csv "$Root/metrics.csv")
         {
             "<tr><td>$($r.scene)</td><td>$($r.mode)</td><td>$($r.world)</td><td>$($r.dispatch)</td><td>$($r.dispatch95)</td><td>$($r.main)</td><td>$($r.delta)</td></tr>"
         }
-        '</table></section><div>'
+        '</table></section>'
+        if (Test-Path "$Root/repeat.csv")
+        {
+            '<p><a href="repeat.csv">Sponza OpenGL repeat · three measured sweeps</a></p>'
+        }
+        '<div>'
         foreach ($view in 'atrium','war')
         {
             foreach ($api in 'Vulkan','OpenGL')
@@ -89,7 +113,7 @@ $body = @(
     }
     if (Test-Path "$Root/m0")
     {
-        foreach ($p in 125,135,145,150,180,181,182,183,190) { Show-Track $p }
+        foreach ($p in 125,135,140,145,150,180,181,182,183,190) { Show-Track $p }
         '<h2>OpenGL · travel at 140</h2><div>'
         foreach ($key in 'm3','m7') { Show-GICard $names[$key] (Get-GIImage $key travel OpenGL 140) }
         '</div>'
@@ -100,6 +124,10 @@ $body = @(
         Show-Contacts ids 'Contact masks · one light at a time'
         Show-Contacts direct 'Direct lighting · one contact mask at a time'
     }
+    '<h2>Capture sources</h2><p>These diagnostics span several prototype commits. Each row identifies the selected attempt.</p>'
+    '<section style="overflow:auto"><table><tr><th>Group</th><th>View</th><th>API</th><th>Attempt</th><th>Commit</th></tr>'
+    $sources
+    '</table></section>'
     if (Test-Path "$Root/validation.csv") { '<p><a href="validation.csv">Run manifest</a></p>' }
     '</html>'
 )
