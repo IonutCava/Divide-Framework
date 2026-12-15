@@ -29,9 +29,10 @@ namespace Divide::GIPrototype
 
     inline U32 ProbeBufferElements()
     {
-        // Two lobe histories, one key and 54 RG32 samples per probe, plus
-        // nine 512²/128² shadow tiles (one sun and eight local cubes).
-        return 4u + 34u * Count() + (512u*512u + 8u*6u*128u*128u)/4u;
+        // Two histories and a header per probe. Two RG32 samples per uint4,
+        // six faces. The inner two cascades use 7x7, the other three use 3x3.
+        const U32 nearCount = (Count()/5u)*2u;
+        return 4u + 34u * Count() + 120u * nearCount + (512u*512u + 8u*6u*128u*128u)/4u;
     }
 
     struct World

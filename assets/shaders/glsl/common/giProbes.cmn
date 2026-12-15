@@ -43,7 +43,6 @@ vec3 giIrradiance(uvec4 x, uvec4 y, uvec4 z, vec3 normal)
     return giFace(x,normal.x >= 0.) * w.x + giFace(y,normal.y >= 0.) * w.y + giFace(z,normal.z >= 0.) * w.z;
 }
 
-#ifdef FRAG_SHADER
 float giVisibility(uvec4 y, uvec4 z, vec3 delta)
 {
     vec4 xy = unpackUnorm4x8(y.w) * 2.;
@@ -53,6 +52,7 @@ float giVisibility(uvec4 y, uvec4 z, vec3 delta)
     return open.x * open.y * open.z;
 }
 
+#ifdef FRAG_SHADER
 vec3 giDiffuse(vec3 p, vec3 normal, vec3 fallback)
 {
     uvec4 info = giProbes[0];

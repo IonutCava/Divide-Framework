@@ -11,7 +11,8 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, 13, std430) COMP_ONLY_R buffer Prototyp
 #define GI_GRID int(PushData1[1].w)
 #define GI_TOTAL (5*GI_GRID*GI_GRID*GI_GRID)
 #define GI_TRIANGLES int(PushData1[1].x)
-#define GI_SHADOW (4+34*GI_TOTAL)
+#define GI_NEAR_COUNT (2*GI_GRID*GI_GRID*GI_GRID)
+#define GI_SHADOW (4+34*GI_TOTAL+120*GI_NEAR_COUNT)
 #define GI_LANE int(gl_LocalInvocationID.x)
 
 int materialTable() { return 0; }
@@ -44,9 +45,22 @@ vec3 faceVector(int face, vec2 uv)
     return face<2 ? v.zxy : face<4 ? v.yzx : v;
 }
 
-vec3 texelDirection(int k)
+// Each near probe has 120 more pairs than a far probe. Slots are
+// contiguous by cascade even as the grid scrolls.
+int captureBase(int slot)
 {
-    return faceVector(k/9,vec2(k%3-1,k/3%3-1)*(2./3.));
+    int probe = slot / 3;
+    return 4 + 6*GI_TOTAL + 28*probe + 120*min(probe,GI_NEAR_COUNT);
+}
+
+int faceWidth(int level)
+{
+    return level<2 ? 7 : 3;
+}
+
+vec2 faceUV(int t, int width)
+{
+    return (vec2(t%width,t/width)+.5)*(2./float(width))-1.;
 }
 
 // Homogeneous edge equations avoid dividing vertices behind the near plane.
@@ -74,7 +88,7 @@ uint giHeading()
 #endif
 }
 
-shared uint zBuffer[54];
+shared uint zBuffer[294];
 void captureProbe()
 {
     int n = GI_GRID;
@@ -83,11 +97,13 @@ void captureProbe()
     float spacing = giSpacing(level);
     vec3 forward = unpackSnorm4x8(giHeading()).xyz;
     ivec3 cell = ivec3(floor(giCentre(PushData1[0].xyz,forward,n,spacing)+.5))-n/2+ivec3(id%n,id/n%n,id/n/n%n);
-    int base = 4 + 6*GI_TOTAL + 28*(giSlot(cell,level,n)/3);
+    int base = captureBase(giSlot(cell,level,n));
     uint key = giKey(cell);
     if (PushData1[0].w>0. && giProbes[base].w==key) return;
     vec3 p = (vec3(cell)+.5)*spacing;
-    if (GI_LANE<54) zBuffer[GI_LANE] = 0xffffffffu;
+    int width = faceWidth(level);
+    int area = width*width;
+    for (int k=GI_LANE; k<6*area; k+=64) zBuffer[k] = 0xffffffffu;
     barrier();
     for (int i=GI_LANE; i<GI_TRIANGLES; i+=64)
     {
@@ -100,36 +116,38 @@ void captureProbe()
         {
             if (outside(facePosition(a,f),facePosition(b,f),facePosition(c,f))) continue;
             mat3 edges = mat3(facePosition(e0,f),facePosition(e1,f),facePosition(e2,f));
-            for (int t=0; t<9; ++t)
+            for (int t=0; t<area; ++t)
             {
-                vec3 v = vec3(vec2(t%3-1,t/3-1)*(2./3.),1.);
+                vec3 v = vec3(faceUV(t,width),1.);
                 vec3 w = v*edges;
                 if (!coverage(w,det)) continue;
                 float d = det/(w.x+w.y+w.z);
                 if (d>.005 && d<64.)
-                    atomicMin(zBuffer[9*f+t],(uint(d*1023.)<<16u)|uint(i));
+                    atomicMin(zBuffer[area*f+t],(uint(d*1023.)<<16u)|uint(i));
             }
         }
     }
     barrier();
     if (GI_LANE==0) giProbes[base] = uvec4(0,0,0,key);
-    if (GI_LANE>=27) return;
-    uvec4 pair = uvec4(0);
-    for (int t=0; t<2; ++t)
+    for (int k=GI_LANE; k<3*area; k+=64)
     {
-        uint winner = zBuffer[GI_LANE*2+t];
-        if (winner==0xffffffffu) continue;
-        int i = int(winner&65535u);
-        vec3 a,b,c;
-        triangleAt(i,p,a,b,c);
-        vec3 normal = normalize(cross(b-a,c-a));
-        if (dot(a,normal)>0.) normal = -normal;
-        // Material index resolves captured colour and HDR emission in the immutable palette.
-        uint surface = field[int(field[0])+10*i+9]&65535u;
-        pair[t*2] = (winner&0xffff0000u)|surface;
-        pair[t*2+1] = packSnorm4x8(vec4(normal,0.));
+        uvec4 pair = uvec4(0);
+        for (int t=0; t<2; ++t)
+        {
+            uint winner = zBuffer[k*2+t];
+            if (winner==0xffffffffu) continue;
+            int i = int(winner&65535u);
+            vec3 a,b,c;
+            triangleAt(i,p,a,b,c);
+            vec3 normal = normalize(cross(b-a,c-a));
+            if (dot(a,normal)>0.) normal = -normal;
+            // Material index resolves captured colour and HDR emission in the immutable palette.
+            uint surface = field[int(field[0])+10*i+9]&65535u;
+            pair[t*2] = (winner&0xffff0000u)|surface;
+            pair[t*2+1] = packSnorm4x8(vec4(normal,0.));
+        }
+        giProbes[base+1+k] = pair;
     }
-    giProbes[base+1+GI_LANE] = pair;
 }
 
 uvec2 captured(int base, int pixel)

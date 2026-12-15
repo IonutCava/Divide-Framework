@@ -30,13 +30,19 @@ vec3 shade(vec3 hit, vec3 normal, vec3 colour, int previous, int level, bool his
     }
     if (history && PushData1[2].y > 0.)
     {
-        ivec3 nearCell = ivec3(floor(p / giSpacing(level)));
+        // Sample on the exposed side. The cell containing an offset hit
+        // can still have its centre inside the surface, discarding the bounce.
+        float spacing = giSpacing(level);
+        ivec3 nearCell = ivec3(floor((hit + normal*min(.5*spacing,.5)) / spacing));
         int index = previous + giSlot(nearCell,level,GI_GRID);
         uvec4 old = giProbes[index];
-        vec3 toProbe = (vec3(nearCell)+.5)*giSpacing(level) - hit;
+        vec3 toProbe = (vec3(nearCell)+.5)*spacing - hit;
         if (old.w == giKey(nearCell) && dot(toProbe,normal) > 0.)
         {
-            incident += giIrradiance(old,giProbes[index+1],giProbes[index+2],normal) * .65;
+            // A hemisphere test alone admits taps on the far side of a thin wall.
+            uvec4 y = giProbes[index+1], z = giProbes[index+2];
+            float open = giVisibility(y,z,-toProbe/spacing);
+            incident += giIrradiance(old,y,z,normal) * (.65*open);
         }
     }
     return colour*incident;
@@ -182,29 +188,33 @@ void main()
         for (int a=0; a<3; ++a) giProbes[dst+a] = giProbes[src+a];
         return;
     }
-    int base = 4 + 6*GI_TOTAL + 28*(slot/3);
+    int base = captureBase(slot);
+    int width = faceWidth(level);
+    int area = width*width;
+    int texels = 6*area;
     vec2 depth[3];
     for (int axis=0; axis<3; ++axis)
     {
         for (int side=0; side<2; ++side)
         {
-            float d = float(captured(base,(2*axis+side)*9+4).x>>16u)/1023.;
+            float d = float(captured(base,(2*axis+side)*area+area/2).x>>16u)/1023.;
             depth[axis][side] = d>0. && d<1.5*spacing ? d/(2.*spacing) : 1.;
         }
     }
 
     // Visit the fixed cubemap with a coprime stride. Correct for the differing
     // solid angles represented by centre and corner samples.
-    int rays = clamp(int(PushData1[2].x),1,54);
+    // Preserve the angular fraction updated per frame on the denser grids.
+    int rays = clamp(int(PushData1[2].x),1,54)*area/9;
     mat3 positive = mat3(0);
     mat3 negative = mat3(0);
     vec3 mean = vec3(0);
     vec3 posWeight = vec3(0), negWeight = vec3(0);
-    int start = ((frame/period)*rays+int(key%54u))%54;
+    int start = ((frame/period)*rays+int(key%uint(texels)))%texels;
     for (int k=0; k<rays; ++k)
     {
-        int pixel = ((start+k)*23)%54;
-        vec3 v = texelDirection(pixel);
+        int pixel = ((start+k)*(width==7 ? 113 : 23))%texels;
+        vec3 v = faceVector(pixel/area,faceUV(pixel%area,width));
         float inv = inversesqrt(dot(v,v));
         vec3 r = v*inv;
         float omega = inv*inv*inv;
