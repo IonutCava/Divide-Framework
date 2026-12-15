@@ -474,6 +474,7 @@ private:
     bool _lightsUploaded = false;
     U32 _lastCommandCount = 0u;
     U32 _lastNodeCount = 0u;
+    U32 _displayLoDView = 0u;
     UniformData _uniforms;
 
     RenderQueue_uptr _renderQueue{nullptr};

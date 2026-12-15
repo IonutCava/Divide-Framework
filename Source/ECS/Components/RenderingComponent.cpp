@@ -53,6 +53,7 @@ namespace Divide
         std::array<string, RenderingComponent::MAX_LOD_COUNTER_GROUPS> g_lodCounterGroupNames{};
         std::atomic<U8> g_lodCounterGroupCount{ 0u };
         std::atomic_bool g_countDisplayLoDs{ false };
+        std::atomic<U32> g_displayLoDView{ 0u };
         Mutex g_lodCounterGroupLock;
         std::atomic<U32> g_renderPackageCount{ 0u };
 
@@ -546,16 +547,34 @@ namespace Divide
         return clampedLevel;
     }
 
-    bool RenderingComponent::drawsInAnyDisplayPass() const
+    void RenderingComponent::countDisplayLoD( const U32 displayView ) noexcept
     {
-        for ( U8 passType = 0u; passType < to_base( RenderPassType::COUNT ); ++passType )
+        if ( !g_countDisplayLoDs.load( std::memory_order_relaxed ) ) [[likely]]
         {
-            if ( drawState( RenderStagePass{ ._stage = RenderStage::DISPLAY, ._passType = static_cast<RenderPassType>(passType) } ) )
-            {
-                return true;
-            }
+            return;
         }
-        return false;
+        if ( _lodCountedView.exchange( displayView, std::memory_order_relaxed ) == displayView )
+        {
+            return;
+        }
+
+        const U8 drawnLevel = _displayLoDLevel.load( std::memory_order_relaxed );
+        g_displayLoDNodes[drawnLevel].fetch_add( 1u, std::memory_order_relaxed );
+        if ( _lodCounterGroup < MAX_LOD_COUNTER_GROUPS )
+        {
+            g_displayLoDGroupNodes[_lodCounterGroup][drawnLevel].fetch_add( 1u, std::memory_order_relaxed );
+        }
+    }
+
+    U32 RenderingComponent::NextDisplayLoDView() noexcept
+    {
+        // Zero is the id a node starts with, so it is never handed out.
+        U32 view = g_displayLoDView.fetch_add( 1u, std::memory_order_relaxed ) + 1u;
+        while ( view == 0u )
+        {
+            view = g_displayLoDView.fetch_add( 1u, std::memory_order_relaxed ) + 1u;
+        }
+        return view;
     }
 
     void RenderingComponent::CountDisplayLoDs( const bool state ) noexcept
@@ -771,14 +790,6 @@ namespace Divide
                     if ( renderStagePass._stage == RenderStage::DISPLAY )
                     {
                         _displayLoDLevel.store( drawnLevel, std::memory_order_relaxed );
-                        if ( g_countDisplayLoDs.load( std::memory_order_relaxed ) && drawsInAnyDisplayPass() ) [[unlikely]]
-                        {
-                            g_displayLoDNodes[drawnLevel].fetch_add( 1u, std::memory_order_relaxed );
-                            if ( _lodCounterGroup < MAX_LOD_COUNTER_GROUPS )
-                            {
-                                g_displayLoDGroupNodes[_lodCounterGroup][drawnLevel].fetch_add( 1u, std::memory_order_relaxed );
-                            }
-                        }
                     }
                 }
             }

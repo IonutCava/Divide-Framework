@@ -1369,6 +1369,10 @@ namespace Divide
                 {
                     if ( Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp, cameraSnapshot, sceneRenderState, stagePass, postDrawMemCmd, false ) )
                     {
+                        if ( _stage == RenderStage::DISPLAY )
+                        {
+                            Attorney::RenderingCompRenderPass::countDisplayLoD( *rComp, _displayLoDView );
+                        }
                         _renderQueue->addNodeToQueue( sgn, stagePass, node._distanceToCameraSq, targetBin, binType );
                     }
                 }
@@ -1966,6 +1970,10 @@ namespace Divide
 
         // We prepare all nodes for the MAIN_PASS rendering. PRE_PASS and OIT_PASS are support passes only. Their order and sorting are less important.
         params._stagePass._passType = RenderPassType::MAIN_PASS;
+        if ( _stage == RenderStage::DISPLAY )
+        {
+            _displayLoDView = RenderingComponent::NextDisplayLoDView();
+        }
         const PreparedNodeData prepared = prepareNodeData( playerIdx, params, camSnapshot, hasInvalidNodes, doPrePass, doOITPass, bufferInOut, memCmdInOut );
 
         // The bins now hold every prepared node, so empty bins mean their passes would draw nothing.

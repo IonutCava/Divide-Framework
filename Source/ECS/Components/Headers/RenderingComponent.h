@@ -193,6 +193,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     [[nodiscard]] static   U8 DrawnLoDLevel(std::span<const std::pair<size_t, size_t>> lodIndexOffsets, U8 lodLevel) noexcept;
     /// Counting is off by default: it adds shared atomic increments to every display node's preparation.
                   static   void CountDisplayLoDs(bool state) noexcept;
+    /// A new id for each display view, so a node admitted by several of its passes counts once.
+    [[nodiscard]] static   U32 NextDisplayLoDView() noexcept;
     [[nodiscard]] static   DisplayLoDCounts ConsumeDisplayLoDCounts() noexcept;
     /// Registers a named group of nodes whose drawn LoD levels are counted apart, or returns the existing group of
     /// that name. Returns NO_LOD_COUNTER_GROUP once MAX_LOD_COUNTER_GROUPS groups exist.
@@ -271,8 +273,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                             const RenderStagePass& renderStagePass,
                             GFX::MemoryBarrierCommand& postDrawMemCmd,
                             bool refreshData);
-    /// Culling tests the whole display stage, so a node whose overrides turn off every display pass is still prepared.
-    [[nodiscard]] bool drawsInAnyDisplayPass() const;
+    /// Called when a display pass admits the node to its queue: culling passes nodes that no pass draws.
+    void countDisplayLoD(U32 displayView) noexcept;
     RenderPackage& prepareDependency(const CameraSnapshot& cameraSnapshot,
                                      const RenderStagePass& renderStagePass,
                                      GFX::MemoryBarrierCommand& postDrawMemCmd);
@@ -354,6 +356,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     U32 _indirectionBufferEntry{ NodeIndirectionData::INVALID_IDX };
     U32 _renderMask{ 0u };
+    std::atomic<U32> _lodCountedView{ 0u };
     U16 _reflectionProbeIndex{ 0u };
 
 
@@ -411,6 +414,11 @@ class RenderingCompRenderPass
                                                  const bool refreshData)
     {
         return renderable.prepareDrawPackage(cameraSnapshot, sceneRenderState, renderStagePass, postDrawMemCmd, refreshData);
+    }
+
+    static void countDisplayLoD(RenderingComponent& renderable, const U32 displayView) noexcept
+    {
+        renderable.countDisplayLoD(displayView);
     }
 
     [[nodiscard]] static bool hasDrawCommands(RenderingComponent& renderable) noexcept
