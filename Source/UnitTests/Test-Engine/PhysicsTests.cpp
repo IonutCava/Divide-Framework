@@ -769,7 +769,7 @@ namespace Divide
         SECTION( "configured values reach the world" )
         {
             context.config().physics.maxBodies = 2048u;
-            context.config().physics.maxBodyPairs = 4096u;
+            context.config().physics.maxBodyPairs = 8192u;
             context.config().physics.maxContactConstraints = 512u;
 
             PhysicsJolt jolt{ context };
@@ -784,7 +784,7 @@ namespace Divide
             REQUIRE( initResult == ErrorCode::NO_ERR );
             const PhysicsBodyCounts counts = jolt.bodyCounts();
             CHECK( counts._bodyCap == 2048u );
-            CHECK( counts._pairCap == 4096u );
+            CHECK( counts._pairCap == 8192u );
             CHECK( counts._contactCap == 512u );
         }
 
@@ -2008,6 +2008,49 @@ namespace Divide
                 CHECK(result._finalPosition.z == Catch::Approx(-2.f).margin(0.01f));
                 CHECK(result._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
             }
+        });
+    }
+
+    TEST_CASE( "Play-mode tool drags and impulses move Jolt bodies", "[physics][jolt][physics_tools]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            const auto result = PhysicsJoltRayTestAccess::probePlayToolDrags(jolt);
+            REQUIRE(result._valid);
+            // 2000 N*s on a 1000 kg box
+            CHECK(result._impulseVelocity.x == Catch::Approx(2.f).margin(0.01f));
+            CHECK(result._impulseVelocity.y == Catch::Approx(0.f).margin(0.01f));
+            // Without gravity compensation the grab point would sag g / w^2 = 1.5 cm
+            CHECK(result._springError < 0.01f);
+            CHECK(result._springOvershoot < 0.1f);
+            CHECK(result._carryError < 0.001f);
+            // 0.4 m in one 60 Hz tick is 24 m/s
+            CHECK(result._carryReleaseSpeed > 20.f);
+            CHECK(result._refusesStatic);
+            CHECK(result._refusesKinematic);
+            CHECK(result._endsWhenRemoved);
+        });
+    }
+
+    TEST_CASE( "Play-mode grenade blasts push dynamic bodies away with distance falloff", "[physics][jolt][physics_tools]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            const auto result = PhysicsJoltRayTestAccess::probeRadialImpulse(jolt);
+            REQUIRE(result._valid);
+            CHECK(result._bodiesPushed == 2u);
+            CHECK(result._pushesOutward);
+            // 20000 N*s * (1 - 2/8) and * (1 - 6/8) on 1000 kg
+            CHECK(result._nearSpeed == Catch::Approx(15.f).margin(0.1f));
+            CHECK(result._farSpeed == Catch::Approx(5.f).margin(0.1f));
+            CHECK(result._outsideSpeed == 0.f);
+            CHECK(result._cappedSpeed == Catch::Approx(1.f).margin(0.01f));
         });
     }
 

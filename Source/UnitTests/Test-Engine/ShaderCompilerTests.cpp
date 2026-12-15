@@ -277,8 +277,10 @@ namespace
 
     namespace IBLCompositionFixture
     {
+        using ivec2 = int2;
         using vec2 = float2;
         using vec3 = float3;
+        using vec4 = float4;
         using std::exp2;
         using std::max;
         using std::min;
@@ -499,6 +501,51 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
         CHECK( getSSRWeight( 1.f, 0.6f ) == Catch::Approx( 0.f ) );
         CHECK( getSSRWeight( 1.f, 1.f ) == Catch::Approx( 0.f ) );
         CHECK( getSSRWeight( 1.f, 0.5f ) < getSSRWeight( 1.f, 0.4f ) );
+    }
+}
+
+TEST_CASE( "Rough screen-space reflections need support from the depth-tested hit", "[shader][ibl][ssr]" )
+{
+    using namespace IBLCompositionFixture;
+
+    SECTION( "Sharp reflections and directly hit emitters keep their confidence" )
+    {
+        CHECK( getSSRHistoryConfidence( 0.01f, 100.f, 0.f, 0.f ) == 1.f );
+        CHECK( getSSRHistoryConfidence( 100.f, 10.f, 4.f, 0.f ) == 1.f );
+        CHECK( getSSRHistoryConfidence( 0.f, 0.f, 4.f, 0.f ) == 1.f );
+        CHECK( getSSRHistoryConfidence( 1.f, 1.5f, 4.f, 0.f ) == 1.f );
+    }
+    SECTION( "A steep continuous plane has no foreground step" )
+    {
+        const int2 texel{ 1, 1 };
+        const int2 size{ 3, 3 };
+        CHECK( getSSRForegroundGap( 10.f, float4{ 9.89f, 10.11f, 9.f, 12.f }, texel, size ) == 0.f );
+        CHECK( getSSRForegroundGap( 10.f, float4{ 9.89f, 10.11f, 8.f, 10.f }, texel, size ) == Catch::Approx( 2.f ) );
+    }
+    SECTION( "Only complete pairs can reveal a foreground step at a history border" )
+    {
+        const int2 size{ 5, 3 };
+        const int2 lastColumn{ 4, 1 };
+        const F32 gap = getSSRForegroundGap( 10.f, float4{ 9.8f, 10.f, 10.f, 10.f }, lastColumn, size );
+        CHECK( getSSRHistoryConfidence( 1.f, 1.f, 2.f, gap / 0.1f ) == 1.f );
+        CHECK( getSSRForegroundGap( 10.f, float4{ 9.8f, 10.f, 8.f, 10.f }, lastColumn, size ) == Catch::Approx( 2.f ) );
+        CHECK( getSSRForegroundGap( 10.f, float4{ 8.f, 10.f, 10.f, 7.f }, int2{ 2, 0 }, size ) == Catch::Approx( 2.f ) );
+        CHECK( getSSRForegroundGap( 10.f, float4{ 10.f, 9.f, 8.f, 10.f }, int2{ 0, 2 }, size ) == 0.f );
+    }
+    SECTION( "A nearer silhouette invalidates a mixed texel for rough reflections only" )
+    {
+        CHECK( getSSRHistoryConfidence( 10.f, 10.f, 4.f, 2.f ) == 0.f );
+        CHECK( getSSRHistoryConfidence( 10.f, 10.f, 0.f, 2.f ) == 1.f );
+        CHECK( getSSRHistoryConfidence( 10.f, 10.f, 4.f, -2.f ) == 1.f );
+    }
+    SECTION( "A bright neighbour cannot dominate a dark hit at coarse levels" )
+    {
+        const F32 confidence = getSSRHistoryConfidence( 1.f, 10.f, 4.f, 0.f );
+        CHECK( confidence > 0.f );
+        CHECK( confidence < 1.f );
+        CHECK( getSSRHistoryConfidence( 0.1f, 1.f, 4.f, 0.f ) == Catch::Approx( confidence ) );
+        CHECK( getSSRHistoryConfidence( 1.f, 100.f, 4.f, 0.f ) * 100.f < confidence * 10.f );
+        CHECK( getSSRHistoryConfidence( 0.f, 100.f, 4.f, 0.f ) == 0.f );
     }
 }
 
