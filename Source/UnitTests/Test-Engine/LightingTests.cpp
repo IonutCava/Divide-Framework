@@ -421,6 +421,23 @@ namespace Divide
         checkProjection(-20.f, 37.f, 15.f);
     }
 
+    TEST_CASE("A slanted contact plane stays fixed as the projected ray crosses a depth texel boundary", "[lighting][shadows][local]")
+    {
+        using glm::fract;
+        // In a camera with a two-pixel focal length, the texels half a pixel
+        // either side of the optical axis see the plane X + depth = 4 here.
+        constexpr F32 leftDepth = 16.f / 3.f;
+        constexpr F32 rightDepth = 16.f / 5.f;
+        for (const F32 pixel : { 99.51f, 99.999f, 100.f, 100.001f, 100.49f })
+        {
+            CAPTURE(pixel);
+            const F32 depth = pixel < 100.f ? leftDepth : rightDepth;
+            const F32 rayX = (pixel - 100.f) * depth / 2.f;
+            const F32 sampleX = rayX - LOCAL_SHADOW_TEXEL_OFFSET(pixel, depth, 2.f);
+            CHECK(sampleX + depth == Catch::Approx(4.f).margin(1e-5f));
+        }
+    }
+
     TEST_CASE("Local shadow samples stay continuous across pixel scales and cell edges", "[lighting][shadows][local]")
     {
         using std::abs;

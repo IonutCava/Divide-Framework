@@ -29,6 +29,10 @@
 #define LOCAL_SHADOW_SCALE(GAP, RECEIVER, RADIUS, FAR_PLANE) \
     min((GAP) / max((RECEIVER) - (GAP), 1e-6f), LOCAL_SHADOW_SEARCH(RECEIVER, RADIUS, FAR_PLANE))
 
+// View-space displacement from a sampled texel centre to the projected ray at the same depth.
+#define LOCAL_SHADOW_TEXEL_OFFSET(PIXEL, DEPTH, FOCAL_PIXELS) \
+    ((fract(PIXEL) - 0.5f) * (DEPTH) / (FOCAL_PIXELS))
+
 // Use the longer pixel edge so a foreshortened surface cannot undersample the pattern.
 // Select inverse pixel width in octaves and cross-fade the two adjacent patterns.
 #define LOCAL_SHADOW_OCTAVE(WIDTH_SQUARED) (-0.5f * log2(max((WIDTH_SQUARED), 1e-10f)))

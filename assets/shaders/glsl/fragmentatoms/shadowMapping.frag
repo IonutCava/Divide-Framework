@@ -342,56 +342,74 @@ float localShadowBound(in float mean, in float variance, in float depth, in floa
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
 #define LOCAL_SHADOW_CONTACT_TRACE
 
-// The opaque prepass stores positive view depth in alpha only for local casters.
-// Fade out at the viewport edge and reject projections outside the clip volume.
-vec4 localCaster(in vec4 clip, out float coverage)
+// Return the displacement from the fetched caster to the query, in world space.
+// Depth belongs to the texel centre even when the projected ray crosses a pixel edge.
+float localCaster(in vec4 clip, in vec3 point, out vec3 normal, out vec3 displacement)
 {
-    coverage = 0.f;
+    normal = displacement = vec3(0.f);
     if (clip.w <= 0.f || clip.z < 0.f || clip.z >= clip.w)
     {
-        return vec4(0.f);
+        return 0.f;
     }
-    const vec2 uv = clip.xy * (0.5f / clip.w) + 0.5f;
     const vec2 size = vec2(textureSize(texSceneNormals, 0));
-    const vec2 border = min(uv, 1.f - uv) * size;
+    const vec2 pixel = (clip.xy * (0.5f / clip.w) + 0.5f) * size;
+    const vec2 border = min(pixel, size - pixel);
     const float edge = min(border.x, border.y);
     if (edge <= 0.f)
     {
-        return vec4(0.f);
+        return 0.f;
     }
-    const vec4 data = texelFetch(texSceneNormals, ivec2(uv * size), 0);
-    coverage = data.a > 0.f ? smoothstep(0.f, 4.f, edge) : 0.f;
-    return data;
+    const vec4 data = texelFetch(texSceneNormals, ivec2(pixel), 0);
+    if (data.a <= 0.f)
+    {
+        return 0.f;
+    }
+    const vec2 focal = vec2(dvd_ProjectionMatrix[0][0], dvd_ProjectionMatrix[1][1]) * size * 0.5f;
+    const vec2 offset = LOCAL_SHADOW_TEXEL_OFFSET(pixel, data.a, focal);
+    normal = mat3(dvd_InverseViewMatrix) * unpackNormal(data.xy);
+    displacement = (point - dvd_CameraPosition) * ((clip.w - data.a) / clip.w)
+                 + mat3(dvd_InverseViewMatrix) * vec3(offset, 0.f);
+    return smoothstep(0.f, 4.f, edge);
 }
 
 // A central shadow map stores only the first blocker seen from the light.
 // Search from the receiver for a second surface hidden behind that blocker.
-vec4 localContactPlane(in LocalShadow shadow, in float gap, in float receiver, in float pixelWidth, out float confidence)
+vec4 localContactPlane(in LocalShadow shadow, in float gap, in float receiver, out float confidence)
 {
-    const float stepMetres = gap * shadow.farPlane / 8.f;
     const vec3 stepWorld = -shadow.ray * (gap / (8.f * receiver));
     const vec4 origin = dvd_ViewProjectionMatrix * VAR._vertexW;
     const vec4 stride = dvd_ViewProjectionMatrix * vec4(stepWorld, 0.f);
+    const vec3 receiverNormal = shadow.planeNormal * inversesqrt(max(dot(shadow.planeNormal, shadow.planeNormal), 1e-30f));
     vec4 plane = vec4(0.f);
     confidence = 0.f;
     for (int i = 1; i <= 5; ++i)
     {
         const vec4 clip = origin + float(i) * stride;
-        float coverage;
-        const vec4 data = localCaster(clip, coverage);
-        const float delta = clip.w - data.a;
-        // Reject self hits and unrelated foreground surfaces more than a step away.
-        const float evidence = coverage * smoothstep(0.25f * pixelWidth, pixelWidth, delta)
-                                        * (1.f - smoothstep(0.95f * stepMetres, 1.5f * stepMetres, delta));
-        const float fraction = (float(i) - clamp(delta / stepMetres, 0.f, 1.f)) / 8.f;
-        const float weight = evidence * (1.f - smoothstep(0.45f, 0.7f, fraction));
-        if (weight > confidence)
+        const vec3 offset = float(i) * stepWorld;
+        vec3 n;
+        vec3 displacement;
+        const float coverage = localCaster(clip, VAR._vertexW.xyz + offset, n, displacement);
+        // A tilted shading normal on the receiver can look like a second wall.
+        // Test separation from the geometric plane, allowing for half-float depth storage.
+        const vec3 toReceiver = displacement - offset;
+        const float separation = abs(dot(toReceiver, receiverNormal));
+        const float distinct = smoothstep(0.0005f * origin.w, 0.001f * origin.w, separation);
+        const float distance = dot(toReceiver, n);
+        const float stepDepth = -dot(stepWorld, n);
+        if (distance > 0.f && stepDepth > 0.f && coverage > 0.f)
         {
-            const vec3 offset = float(i) * stepWorld;
-            const vec3 viewRay = (VAR._vertexW.xyz + offset - dvd_CameraPosition) / clip.w;
-            const vec3 n = mat3(dvd_InverseViewMatrix) * unpackNormal(data.xy);
-            const float distance = dot(delta * viewRay - offset, n);
-            if (distance > 0.f && distance < dot(shadow.ray, n))
+            // Measure penetration in light-ray steps. View depth alone grows arbitrarily
+            // large at grazing angles even when the same wall crosses the segment.
+            const float crossing = distance / stepDepth;
+            const float penetration = float(i) - crossing;
+            // A foreshortened face may fall entirely between probes. Admit the preceding
+            // probe, then fade to the shadow map as the face disappears from view.
+            const float facing = (dot(dvd_CameraPosition - VAR._vertexW.xyz, n) + distance) / origin.w;
+            const float foreshortening = 1.f - smoothstep(0.25f, 0.5f, facing);
+            const float support = smoothstep(-0.03f - foreshortening, 0.03f, penetration) * (1.f - smoothstep(1.f, 1.5f, penetration));
+            const float weight = coverage * distinct * support * (1.f - smoothstep(0.45f, 0.7f, crossing / 8.f))
+                                 * smoothstep(0.02f, 0.205f, facing);
+            if (weight > confidence)
             {
                 plane = vec4(n, distance);
                 confidence = weight;
@@ -403,25 +421,27 @@ vec4 localContactPlane(in LocalShadow shadow, in float gap, in float receiver, i
 
 // A plane alone extends beyond the wall. Require visible caster depth at
 // the intersection with this particular point on the emitter.
-float localContactOcclusion(in vec4 plane, in vec3 ray, in float pixelWidth)
+float localContactOcclusion(in vec4 plane, in vec3 ray, in float pixelWidth, in vec3 offset)
 {
-    const float denom = dot(ray, plane.xyz);
-    if (denom <= plane.w)
+    const float denom = dot(ray + offset, plane.xyz);
+    const float distance = plane.w + dot(offset, plane.xyz);
+    if (distance <= 0.f || distance >= denom)
     {
         return 0.f;
     }
-    const vec4 clip = dvd_ViewProjectionMatrix * vec4(VAR._vertexW.xyz - ray * (plane.w / denom), 1.f);
-    float coverage;
-    const vec4 data = localCaster(clip, coverage);
-    // The projected point can fall on the receiver or a curved silhouette.
-    // Require a locally planar patch before extrapolating a contact.
-    const vec3 n = mat3(dvd_InverseViewMatrix) * unpackNormal(data.xy);
+    const vec3 point = VAR._vertexW.xyz + offset - (ray + offset) * (distance / denom);
+    const vec4 clip = dvd_ViewProjectionMatrix * vec4(point, 1.f);
+    vec3 n;
+    vec3 displacement;
+    const float coverage = localCaster(clip, point, n, displacement);
     const float agreement = smoothstep(0.995f, 0.9999f, dot(n, plane.xyz));
-    return coverage * agreement * (1.f - smoothstep(pixelWidth, 2.5f * pixelWidth, abs(clip.w - data.a)));
+    const float error = abs(dot(displacement, plane.xyz));
+    return coverage * agreement * (1.f - smoothstep(pixelWidth, 2.5f * pixelWidth, error));
 }
 #endif
 
-float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU, in vec3 halfV)
+float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU, in vec3 halfV,
+                            in vec3 dx, in vec3 dy)
 {
     const float receiver = length(shadow.ray) / shadow.farPlane;
     const float depth = receiver - shadow.bias;
@@ -509,10 +529,15 @@ float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU
     const float support = SOFT_SHADOW_LOCAL_WEIGHT(hard) * smoothstep(pixelSq, 9.f * pixelSq, width * width);
     vec4 plane = vec4(0.f);
     float confidence = 0.f;
+    float footprint = 0.f;
     if (!prefiltered && support > 0.f && dvd_ProjectionMatrix[3][3] == 0.f)
     {
-        plane = localContactPlane(shadow, gap, receiver, sqrt(pixelSq), confidence);
+        plane = localContactPlane(shadow, gap, receiver, confidence);
         confidence *= support;
+        // Near the wall base, displaced rays can land on the floor texel instead of
+        // the caster. Collapse to the pixel centre before the footprint straddles it.
+        const float span = abs(dot(dx, plane.xyz)) + abs(dot(dy, plane.xyz));
+        footprint = smoothstep(0.75f, 1.5f, plane.w / max(span, 1e-8f));
     }
 #endif
     float visibility = 0.f;
@@ -524,7 +549,8 @@ float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU
         gridSize = gridSize.yx;
     }
     const vec2 cellSize = 2.f / vec2(gridSize);
-    for (int i = 0; i < gridSize.x * gridSize.y; ++i)
+    const int sampleCount = gridSize.x * gridSize.y;
+    for (int i = 0; i < sampleCount; ++i)
     {
         const ivec2 cell = ivec2(i % gridSize.x, i / gridSize.x);
         // Irrational strides decorrelate neighbouring cells. Mirror alternate
@@ -548,8 +574,11 @@ float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU
 #if defined(LOCAL_SHADOW_CONTACT_TRACE)
             if (confidence > 0.f && sampleVisibility > 0.f)
             {
-                // Translate the ray origin from the light centre to this point on the emitter.
-                sampleVisibility *= 1.f - confidence * localContactOcclusion(plane, shadow.ray - sourceOffset, sqrt(pixelSq));
+                // Odd strides visit each subpixel band once at either sample count.
+                const vec2 stride = sampleCount == 16 ? vec2(7.f, 13.f) : vec2(13.f, 23.f);
+                const vec2 subpixel = fract((float(i) + 0.5f) * stride / float(sampleCount)) - 0.5f;
+                const vec3 receiverOffset = footprint * (dx * subpixel.x + dy * subpixel.y);
+                sampleVisibility *= 1.f - confidence * localContactOcclusion(plane, shadow.ray - sourceOffset, sqrt(pixelSq), receiverOffset);
             }
 #endif
             visibility += reliability * sampleVisibility;
@@ -582,7 +611,7 @@ float getShadowMultiplierSpot(in int shadowIndex, in float TanAcosNdotL, in vec4
     const LocalShadow shadow = LocalShadow(VAR._vertexW.xyz - source.xyz, source.w, crtDetails, cross(positionDx.xyz, positionDy.xyz),
                                            max(dot(positionDx.xyz, positionDx.xyz), dot(positionDy.xyz, positionDy.xyz)),
                                            clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f), shadowIndex);
-    const float ret = localShadowVisibility(shadow, moments, vec3(0.f), vec3(0.f));
+    const float ret = localShadowVisibility(shadow, moments, vec3(0.f), vec3(0.f), positionDx.xyz, positionDy.xyz);
     return Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(ret, crtDetails.w));
 #else
     return 1.f;
@@ -612,7 +641,7 @@ float getShadowMultiplierPoint(in int shadowIndex, in float TanAcosNdotL, in vec
     const LocalShadow shadow = LocalShadow(ray, source.w, crtDetails, planeNormal,
                                            max(dot(positionDx.xyz, positionDx.xyz), dot(positionDy.xyz, positionDy.xyz)),
                                            clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f), -1);
-    const float ret = localShadowVisibility(shadow, moments, halfU, halfV);
+    const float ret = localShadowVisibility(shadow, moments, halfU, halfV, positionDx.xyz, positionDy.xyz);
     return Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(ret, crtDetails.w));
 #else
     return 1.f;
