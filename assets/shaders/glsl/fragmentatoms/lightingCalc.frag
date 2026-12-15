@@ -60,6 +60,22 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
     radianceIn += material._diffuseColour * material._occlusion * (receivesShadows ? getShadowMultiplier(N, positionDx, positionDy) : 1.f);
 #else //SHADING_MODE_FLAT
 
+    uvec4 occluders = uvec4(0);
+#if defined(MAIN_DISPLAY_PASS)
+    // Isolate coverage and the IDs that reach the direct lighting loop.
+    if ((giProbes[0].w & 240u) != 0u)
+    {
+        uvec4 data = screenReceiver(12u);
+        if (data.w == 0u) return vec3(0);
+        uvec4 ids = uvec4(data.yz & 65535u,data.yz >> 16u);
+        return vec3(any(notEqual(ids,uvec4(0))) ? 1. : 0.,unpackUnorm4x8(data.x).w,.025);
+    }
+    if (receivesShadows)
+    {
+        uvec2 pair = screenReceiver(8u).yz;
+        occluders = uvec4(pair & 65535u,pair >> 16u);
+    }
+#endif
     const float ndv = abs(dot(N, V)) + M_EPSILON;
     for ( uint lightIdx = 0u; lightIdx < DIRECTIONAL_LIGHT_COUNT; ++lightIdx )
     {
@@ -67,7 +83,8 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const float ndl = GetNdotL(N, lightVec);
         const int shadowIndex = light._options.y;
-        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
+        float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
+        if (light._options.w != 0 && any(equal(occluders,uvec4(1u + lightIdx)))) shadowMultiplier = 0.;
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, shadowMultiplier, ndl, ndv, material);
     }
 
@@ -83,9 +100,10 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
 
         const float ndl = GetNdotL(N, lightVec);
         const int shadowIndex = light._options.y;
-        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierPoint(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
+        float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierPoint(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
 
         const float att = pointAttenuation(length(lightDir), light._positionWV.w);
+        if (light._options.w != 0 && any(equal(occluders,uvec4(1u + globalLightIndexList[lightIndexOffset + i] + DIRECTIONAL_LIGHT_COUNT)))) shadowMultiplier = 0.;
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, att * shadowMultiplier, ndl, ndv, material);
     }
 
@@ -98,12 +116,13 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
 
         const float ndl = GetNdotL(N, lightVec);
         const int shadowIndex = light._options.y;
-        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierSpot(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
+        float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierSpot(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
 
         const vec3  spotDirectionWV = normalize(light._directionWV.xyz);
         const float theta = dot(lightVec, normalize(-spotDirectionWV));
         const float att = spotAttenuation(light, length(lightDir), theta);
 
+        if (light._options.w != 0 && any(equal(occluders,uvec4(1u + globalLightIndexList[lightIndexOffset + pointLightCount + i] + DIRECTIONAL_LIGHT_COUNT)))) shadowMultiplier = 0.;
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, att * shadowMultiplier, ndl, ndv, material);
     }
 #endif //SHADING_MODE_FLAT

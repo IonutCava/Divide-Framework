@@ -25,6 +25,22 @@ namespace Divide {
 
     namespace
     {
+        U32 ScreenMode()
+        {
+            static const U32 mode = RenderSmokeTest::Enabled() ? GIPrototype::Setting( "DVD_GI_SCREEN", 0u ) : 0u;
+            return (mode >= 7u && mode <= 9u) || mode <= 3u ? mode : 0u;
+        }
+
+        U32 ScreenBase()
+        {
+            return GIPrototype::Tier() ? GIPrototype::ProbeBufferElements() : 2u;
+        }
+
+        U32 ScreenPixels()
+        {
+            return GIPrototype::Setting( "DVD_GI_1440", 0u ) ? 1280u * 720u : 960u * 540u;
+        }
+
         constexpr bool g_rebuildLightGridEachFrame = false;
     }
 
@@ -88,6 +104,28 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
         _giPipeline._pipeline = _context.gfx().newPipeline( descriptor );
         computeDescriptor._sourceFile = "lightCull.glsl";
     }
+    for ( U32 pass = 1u; pass <= 3u; ++pass )
+    {
+        if ( ScreenMode() < 8u && ScreenMode() != pass && !( ScreenMode() == 7u && pass < 3u ) )
+        {
+            continue;
+        }
+        ShaderProgramDescriptor program{};
+        if ( pass & 1u ) program._globalDefines.emplace_back( "SCREEN_INDIRECT" );
+        if ( pass & 2u ) program._globalDefines.emplace_back( "SCREEN_CONTACT" );
+        computeDescriptor._sourceFile = "giScreenPrototype.glsl";
+        computeDescriptor._variant = "";
+        program._modules.push_back( computeDescriptor );
+        auto& shader = _screenShaders[pass - 1u];
+        const char* name = pass == 1u ? "ScreenBounce" : pass == 2u ? "ScreenContact" : "ScreenBoth";
+        shader = CreateResource( ResourceDescriptor<ShaderProgram>( name, program ) );
+        PipelineDescriptor descriptor{};
+        descriptor._shaderProgramHandle = shader;
+        descriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
+        _screenPipelines[pass - 1u]._pipeline = _context.gfx().newPipeline( descriptor );
+        computeDescriptor._sourceFile = "lightCull.glsl";
+        Console::printfn( "[GI] screen={} mode={} bytes={}", name, ScreenMode(), (ScreenPixels()+1u)*sizeof(uint4) );
+    }
     _decalsPerCluster = config.rendering.decals.enabled ? to_U32( config.rendering.decals.decalsPerCluster ) : 0u;
     if ( _decalsPerCluster > 0u )
     {
@@ -148,6 +186,10 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
         bufferDescriptor._elementSize = sizeof(uint4);
         for (U8 i = 0u; i < to_base(RenderStage::COUNT) - 1; ++i) {
             bufferDescriptor._elementCount = numClusters + ( i == to_U8( RenderStage::DISPLAY ) && GIPrototype::Tier() ? GIPrototype::ProbeBufferElements() : 2u );
+            if ( i == to_U8( RenderStage::DISPLAY ) && ScreenMode() )
+            {
+                bufferDescriptor._elementCount += ScreenPixels() + 1u;
+            }
             Util::StringFormatTo( bufferDescriptor._name, "LIGHT_GRID_SSBO_{}", TypeUtil::RenderStageToString(static_cast<RenderStage>(i)));
             _lightDataPerStage[i]._lightGridBuffer = _context.gfx().newShaderBuffer(bufferDescriptor);
         }
@@ -195,6 +237,7 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
 
 Renderer::~Renderer()
 {
+    for ( auto& shader : _screenShaders ) DestroyResource( shader );
     DestroyResource( _giShader );
     DestroyResource( _lightCullComputeShader );
     DestroyResource( _lightCounterResetComputeShader );
@@ -468,6 +511,70 @@ void Renderer::prepareLighting(const RenderStage stage,
             if ( RenderSmokeTest::GPUScopeTimingsRequested() )
             {
                 Console::printfn("[GI] step={} submitUS={}",_giStep-1,submission.get());
+            }
+        }
+
+        if ( stage == RenderStage::DISPLAY && !independentView && ScreenMode() && RenderSmokeTest::SceneReady() )
+        {
+            // Static tracks only. Timings use the GI step, captures the presented-frame clock.
+            constexpr std::array modes = { 0u, 1u, 2u, 3u, 7u };
+            const U32 present = RenderSmokeTest::PresentCount();
+            const U32 mode = ScreenMode() == 8u ? modes[((_giStep - 1u) / 144u) % modes.size()] :
+                             ScreenMode() == 9u ? modes[(present / 60u) % modes.size()] : ScreenMode();
+            const U32 isolate = GIPrototype::Setting( "DVD_GI_CONTACT_ID", 0u );
+            auto& gfx = _context.gfx();
+            auto& pool = gfx.renderTargetPool();
+            auto* screen = pool.getRenderTarget( RenderTargetNames::SCREEN );
+            const U32 width = (screen->getWidth() + 1u) / 2u;
+            const U32 height = (screen->getHeight() + 1u) / 2u;
+            const auto dispatchScreen = [&]( const U32 pass )
+            {
+                GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName =
+                    pass == 1u ? "GI ScreenBounce" : pass == 2u ? "GI ScreenContact" : "GI ScreenBoth";
+                GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_bufferLocks.emplace_back( BufferLock
+                {
+                    ._range = { 0u, U32_MAX },
+                    ._type = BufferSyncUsage::GPU_WRITE_TO_GPU_WRITE,
+                    ._buffer = data._lightGridBuffer->getBufferImpl()
+                });
+                auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+                cmd->_usage = DescriptorSetUsage::PER_DRAW;
+                const auto bindTexture = [&]( const U8 slot, const RTAttachment* attachment )
+                {
+                    Set( AddBinding( cmd->_set, slot, ShaderStageVisibility::COMPUTE )._data, attachment->texture(), attachment->_descriptor._sampler );
+                };
+                bindTexture( 0u, screen->getAttachment( RTAttachmentType::DEPTH ) );
+                bindTexture( 1u, gfx.displayNormalsAttachment() );
+                if ( pass & 1u )
+                {
+                    bindTexture( 2u, pool.getRenderTarget( RenderTargetNames::SCREEN_PREV[0] )->getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO ) );
+                    bindTexture( 3u, pool.getRenderTarget( RenderTargetNames::PREVIOUS_DEPTH[0] )->getAttachment( RTAttachmentType::COLOUR ) );
+                }
+                GFX::EnqueueCommand( bufferInOut, _screenPipelines[pass - 1u] );
+                auto& pc = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
+                const auto& projection = cameraSnapshot._projectionMatrix._vec;
+                if ( pass & 1u )
+                {
+                    mat4<F32>::Multiply( gfx.previousFrameData( 0u )._previousViewProjectionMatrix, cameraSnapshot._invViewMatrix, pc.data[0] );
+                }
+                pc.data[1]._vec[0].set( projection[0].x, projection[1].y, projection[2].z, projection[3].z );
+                pc.data[1]._vec[1].set( to_F32( ScreenBase() ), to_F32( mode ), (pass & 1u) && gfx.previousDepthHistoryValid( 0u ) ? 1.f : 0.f,
+                                        to_F32( isolate == 99u ? (present / 10u) % 8u : isolate ) );
+                pc.data[1]._vec[2].set( to_F32( GIPrototype::Setting( "DVD_GI_SCREEN_DEBUG", 0u ) ), 0.f, 0.f, 0.f );
+                GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut )->_workGroupSize = { (width + 7u)/8u, (height + 7u)/8u, 1u };
+                GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+            };
+            if ( mode && width * height <= ScreenPixels() )
+            {
+                if ( mode == 7u )
+                {
+                    dispatchScreen( 1u );
+                    dispatchScreen( 2u );
+                }
+                else
+                {
+                    dispatchScreen( mode );
+                }
             }
         }
 

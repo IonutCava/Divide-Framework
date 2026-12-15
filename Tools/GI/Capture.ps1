@@ -45,7 +45,7 @@ foreach ($name in $View)
         if (!$ExpectedGPU) { throw 'Pass the UUID from the Vulkan events.log' }
         $options += @('-ExpectedGPU',$ExpectedGPU)
     }
-    elseif ($sequence -and !$Perf)
+    elseif (($sequence -or $env:DVD_GI_SCREEN -eq 9 -or $env:DVD_GI_CONTACT_ID -eq 99) -and !$Perf)
     {
         $options += @('-CaptureRange',"1-$count",'-CaptureEvery',10)
     }

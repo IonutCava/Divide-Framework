@@ -31,6 +31,26 @@
 #if defined(MAIN_DISPLAY_PASS)
 #include "lightInput.cmn"
 #include "giProbes.cmn"
+
+uvec4 screenReceiver(uint flag)
+{
+    uint info = giProbes[0].w;
+    if ((info & flag) == 0u) return uvec4(0);
+    uint base = info >> 8u;
+    uvec2 tile = uvec2(gl_FragCoord.xy)/2u;
+    uvec2 size = giProbes[base].xy;
+    if (any(greaterThanEqual(tile,size))) return uvec4(0);
+    uvec4 data = giProbes[base+1u+tile.y*size.x+tile.x];
+    float z = uintBitsToFloat(data.w);
+    return abs(z+VAR._vertexWV.z) < max(.035,z*.005) ? data : uvec4(0);
+}
+
+vec3 screenIrradiance(vec3 world)
+{
+    if ((giProbes[0].w & 4u) == 0u) return world;
+    vec4 nearField = unpackUnorm4x8(screenReceiver(4u).x);
+    return world*(1.-nearField.a) + exp2(nearField.rgb*4.)-1.;
+}
 #endif
 
 //Global sky light layer index: SKY_LIGHT_LAYER_IDX
@@ -187,7 +207,7 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     }
 
 #if defined(MAIN_DISPLAY_PASS)
-    irradiance = giDiffuse(positionW,normalize(mat3(dvd_InverseViewMatrix)*normalWV),irradiance);
+    irradiance = screenIrradiance(giDiffuse(positionW,normalize(mat3(dvd_InverseViewMatrix)*normalWV),irradiance));
 #endif
     const float occlusion = getIndirectOcclusion(material);
     // A screen-space hit already traced visibility, so occlusion only applies to the probe radiance it replaces.
@@ -212,7 +232,7 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
         irradiance = mix(irradiance, textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb, visibility);
     }
 #if defined(MAIN_DISPLAY_PASS)
-    irradiance = giDiffuse(positionW,normalW,irradiance);
+    irradiance = screenIrradiance(giDiffuse(positionW,normalW,irradiance));
 #endif
     return irradiance * material._diffuseColour * getIndirectOcclusion(material);
 }

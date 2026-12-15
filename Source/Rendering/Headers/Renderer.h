@@ -92,6 +92,8 @@ class Renderer final : public PlatformContextComponent {
     GFX::BindPipelineCommand _lightResetCounterPipelineCmd;
     GFX::BindPipelineCommand _lightBuildClusteredAABBsPipelineCmd;
     GFX::BindPipelineCommand _decalCullPipelineCmd;
+    std::array<Handle<ShaderProgram>, 3> _screenShaders{ INVALID_HANDLE<ShaderProgram>, INVALID_HANDLE<ShaderProgram>, INVALID_HANDLE<ShaderProgram> };
+    std::array<GFX::BindPipelineCommand, 3> _screenPipelines{};
     Handle<ShaderProgram> _giShader = INVALID_HANDLE<ShaderProgram>;
     GFX::BindPipelineCommand _giPipeline;
     ShaderBuffer_uptr _giField;
