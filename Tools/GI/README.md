@@ -1,6 +1,6 @@
 # Diffuse GI comparison inputs
 
-This branch runs the [hierarchical voxel comparison](HDDA.md). The [mesh field experiment](SDF.md) describes the previous branch. Start each candidate from the same fixture commit. The shared light hook is [UpdateComparisonLights](../../Source/Managers/ProjectManager.cpp) alongside the smoke camera. [The GI smoke override](../../Source/Core/Kernel.cpp) locks manual exposure at 3.273 and disables adaptive exposure, bloom, volumetrics and god rays for every tier, including Off. Keep the config and project files unchanged between candidates.
+This throwaway branch runs the [raster probe comparison](RASTER.md). See also the [voxel](HDDA.md) and [distance field](SDF.md) experiments. Start each candidate from the same fixture commit. The shared light hook is [UpdateComparisonLights](../../Source/Managers/ProjectManager.cpp) alongside the smoke camera. [The GI smoke override](../../Source/Core/Kernel.cpp) locks manual exposure at 3.273 and disables adaptive exposure, bloom, volumetrics and god rays for every tier, including Off. Keep the config and project files unchanged between candidates.
 
 ## Reproduce a run
 
