@@ -863,21 +863,87 @@ namespace Divide
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
     }
 
-    TEST_CASE( "An alpha-tested material fed vertex colours cuts on vertex alpha unless a texture supplies alpha", "[materials][transparency][alpha_test]" )
+    TEST_CASE( "Vertex alpha needs the colour path unless a texture or opacity map supplies alpha", "[materials][transparency][alpha_test]" )
     {
         MaterialTestAccess::TransparencyInputs inputs{};
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
 
-        inputs._vertexAlphaCutout = true;
+        inputs._vertexAlpha = true;
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
 
         inputs._hasAlbedo = true;
         inputs._albedoOperation = TextureOperation::MULTIPLY;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
+
         inputs._albedoHasTransparency = true;
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_TEX );
 
         inputs._enabled = false;
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
+    }
+
+    TEST_CASE( "Explicit cutout and blend modes honour vertex alpha; opaque and content-driven modes ignore it", "[materials][transparency][alpha_test]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "vertex-alpha-mode-test" } };
+        material.properties().multipliesByVertexColour( true );
+
+        AttributeMap attributes{};
+        AttributeDescriptor& colour = attributes._attributes[to_base( AttribLocation::COLOR )];
+        colour._componentsPerElement = 4u;
+        colour._dataType = GFXDataFormat::UNSIGNED_SHORT;
+        colour._normalized = true;
+        material.setPipelineLayout( PrimitiveTopology::TRIANGLES, attributes );
+
+        const auto refresh = [&material]()
+        {
+            auto ret = material.update( 0u );
+            DIVIDE_UNUSED( ret );
+        };
+
+        SECTION( "Opaque" )
+        {
+            material.properties().toggleTransparency( false );
+            refresh();
+            CHECK_FALSE( material.hasTransparency() );
+        }
+        SECTION( "Blend" )
+        {
+            material.properties().alphaTested( false );
+            refresh();
+            REQUIRE( material.hasTransparency() );
+            CHECK_FALSE( material.isAlphaTested() );
+        }
+        SECTION( "Cutout" )
+        {
+            material.properties().alphaTested( true );
+            refresh();
+            REQUIRE( material.hasTransparency() );
+            CHECK( material.isAlphaTested() );
+        }
+        SECTION( "Content-driven" )
+        {
+            material.properties().alphaModeFromContent( true );
+            refresh();
+            CHECK_FALSE( material.hasTransparency() );
+        }
+        SECTION( "Vertex colours switched on after the first update" )
+        {
+            material.properties().multipliesByVertexColour( false );
+            material.properties().alphaTested( false );
+            refresh();
+            REQUIRE_FALSE( material.hasTransparency() );
+
+            material.properties().multipliesByVertexColour( true );
+            refresh();
+            CHECK( material.hasTransparency() );
+        }
+        SECTION( "Without a colour stream" )
+        {
+            material.properties().alphaTested( false );
+            material.setPipelineLayout( PrimitiveTopology::TRIANGLES, AttributeMap{} );
+            refresh();
+            CHECK_FALSE( material.hasTransparency() );
+        }
     }
 
     TEST_CASE( "Alpha-tested materials need transparency and write their own depth in the colour pass", "[materials][transparency][alpha_test]" )

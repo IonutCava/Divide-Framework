@@ -416,8 +416,8 @@ class Material final : public CachedResource {
         bool _opacityUsesAlpha{ false };
         bool _opacityHasTranslucency{ false };
         bool _hasTransmission{ false };
-        /// Alpha-tested on purpose and fed vertex colours: vertex alpha alone can cut the surface
-        bool _vertexAlphaCutout{ false };
+        /// An explicit cutout or blend mode fed vertex colours: vertex alpha alone can cut or blend the surface
+        bool _vertexAlpha{ false };
     };
 
     void getSortKeys(RenderStagePass renderStagePass, I64& shaderKey, I64& textureKey, bool& transparencyFlag) const;

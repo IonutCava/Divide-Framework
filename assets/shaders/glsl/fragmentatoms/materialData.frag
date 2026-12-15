@@ -317,6 +317,11 @@ float getMaterialAlpha(in NodeMaterialData data, in vec3 uv)
     {
         return texture(texDiffuse0, SLOT_UV(uv, TEXTURE_SLOT_UNIT0)).a;
     }
+    // A replacing texture discards the base colour, alpha included
+    if (dvd_TexOpUnit0(data) == TEX_REPLACE)
+    {
+        return 1.f;
+    }
 #endif //USE_UNIT0_TEXTURE
     return dvd_BaseColour(data).a;
 }
