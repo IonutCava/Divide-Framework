@@ -9,6 +9,8 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 
+#include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Shapes/Predefined/Headers/Box3D.h"
 #include "Rendering/Camera/Headers/Camera.h"
 
 #include "Graphs/Headers/SceneGraph.h"
@@ -22,6 +24,7 @@
 
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 
 namespace Divide
@@ -46,13 +49,6 @@ namespace
     constexpr const char* g_bindingCheckPitchNode = "BindingCheck_Pitch";
     constexpr const char* g_bindingCheckRollNode = "BindingCheck_Roll";
     constexpr const char* g_bindingCheckDestroyedNode = "BindingCheck_Destroyed";
-    constexpr const char* g_bindingCheckNodes[] =
-    {
-        g_bindingCheckYawNode,
-        g_bindingCheckPitchNode,
-        g_bindingCheckRollNode,
-        g_bindingCheckDestroyedNode
-    };
     // A queued deletion is marked at the next frame end and leaves the graph in the following fixed
     // step's scene update; a frame runs at most a few fixed steps (Kernel's MAX_FRAME_SKIP), so
     // waiting longer than this means removal is broken
@@ -134,12 +130,23 @@ bool LightEngine::load()
         checkNodeDescriptor._componentMask = to_base(ComponentType::TRANSFORM) |
                                              to_base(ComponentType::BOUNDS) |
                                              to_base(ComponentType::NETWORKING);
-        for (const char* name : g_bindingCheckNodes)
+        for (const char* name : { g_bindingCheckYawNode, g_bindingCheckPitchNode })
         {
             checkNodeDescriptor._name = name;
             checkNodeDescriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ checkNodeDescriptor._name } ) );
             _sceneGraph->getRoot()->addChildNode(checkNodeDescriptor)->get<BoundsComponent>()->collisionsEnabled(false);
         }
+
+        // Give two nodes the same geometry and authored material, then animate just one.
+        const Handle<Box3D> box = CreateResource(ResourceDescriptor<Box3D>{ "BindingCheck_Box" });
+        Get(Get(box)->getMaterialTemplate())->properties().emissive(float3(0.25f, 0.5f, 2.f));
+        checkNodeDescriptor._componentMask |= to_base(ComponentType::RENDERING);
+        checkNodeDescriptor._name = g_bindingCheckRollNode;
+        checkNodeDescriptor._nodeHandle = FromSharedHandle(box);
+        _sceneGraph->getRoot()->addChildNode(checkNodeDescriptor)->get<BoundsComponent>()->collisionsEnabled(false);
+        checkNodeDescriptor._name = g_bindingCheckDestroyedNode;
+        checkNodeDescriptor._nodeHandle = FromHandle(box);
+        _sceneGraph->getRoot()->addChildNode(checkNodeDescriptor)->get<BoundsComponent>()->collisionsEnabled(false);
     }
 
     return loadState;
@@ -256,6 +263,19 @@ void LightEngine::runBindingCheckStep()
         if (!script.call(script.findFunction("checkLiveNodes")))
         {
             failBindingCheck("checkLiveNodes raised an error");
+        }
+
+        const SceneGraphNode* node = _sceneGraph->findNodeByGUID(_bindingCheck._destroyedNodeGUID);
+        const RenderingComponent* rendering = node != nullptr ? node->get<RenderingComponent>() : nullptr;
+        if (rendering == nullptr)
+        {
+            failBindingCheck("the emissive check node has no rendering component");
+        }
+        NodeMaterialData data{};
+        rendering->getMaterialData(data);
+        if (data._emissiveAndParallax.xyz() != float3(1.f, 2.f, 8.f))
+        {
+            failBindingCheck("the scripted emission did not reach the node's render data");
         }
 
         // Applied at frame end, so the next steps see the node gone and the rotations committed
