@@ -68,6 +68,19 @@ namespace Divide
             CHECK(results[2].sgnGUID == 2);
         }
 
+        SECTION( "A node keeps its collision-shape hit over a nearer bounds hit" )
+        {
+            vector<SGNRayResult> results
+            {
+                { 1, 4.f, false, false, "sphere bounds" },
+                { 1, 4.2f, false, true, "sphere body" }
+            };
+            FinalizeSceneRayHits(params, results, resolveNode);
+            REQUIRE(results.size() == 1u);
+            CHECK(results[0].collider);
+            CHECK(results[0].dist == 4.2f);
+        }
+
         SECTION( "LOS excludes transforms" )
         {
             params._includeTransformNodes = false;

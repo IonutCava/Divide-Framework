@@ -162,9 +162,10 @@ namespace Divide
 
         if (snapshot._isOrthoCamera)
         {
-            rayOut._origin = (snapshot._invViewMatrix * float4{ viewXY.x, viewXY.y, 0.f, 1.f }).xyz;
+            // Start on the near plane: orthographic near planes may sit behind the eye
+            rayOut._origin = (snapshot._invViewMatrix * float4{ viewXY.x, viewXY.y, -snapshot._zPlanes.x, 1.f }).xyz;
             rayOut._direction = Normalized((snapshot._invViewMatrix * float4{ 0.f, 0.f, -1.f, 0.f }).xyz);
-            rangeOut = snapshot._zPlanes;
+            rangeOut = { 0.f, snapshot._zPlanes.y - snapshot._zPlanes.x };
             return;
         }
 
@@ -209,7 +210,7 @@ namespace Divide
         return found;
     }
 
-    bool SelectionPicker::pickRect(const Camera& camera, const Rect<I32>& viewport, const Rect<I32>& rect, const PickQuery& query, vector<PickHit>& hitsOut)
+    bool SelectionPicker::pickRect(Camera& camera, const Rect<I32>& viewport, const Rect<I32>& rect, const PickQuery& query, vector<PickHit>& hitsOut)
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Scene);
 
@@ -219,8 +220,16 @@ namespace Divide
         hitsOut.clear();
         _rectCandidates.clear();
 
+        // Matrices and frustum must agree even when the camera moved since its last update
+        DIVIDE_UNUSED(camera.updateLookAt());
         const CameraSnapshot& snapshot = camera.snapshot();
         const Frustum& frustum = camera.getFrustum();
+
+        // Bounded top-K: the heap front is the worst kept candidate (lowest priority, then furthest)
+        const auto rectCandidateBefore = [](const RectCandidate& a, const RectCandidate& b) noexcept
+        {
+            return PickHitBefore({ a._node->getGUID(), a._dist, a._priority }, { b._node->getGUID(), b._dist, b._priority });
+        };
         const PickScreenBox rectBox
         {
             { to_F32(rect.x), to_F32(rect.y) },
@@ -265,19 +274,18 @@ namespace Divide
                 candidate._node = node;
                 candidate._priority = priority;
                 candidate._dist = bounds->getBoundingSphere().getDistanceFromPoint(snapshot._eye);
-                _rectCandidates.push_back(candidate);
+                if (_rectCandidates.size() < Config::Selection::MAX_RECT_CANDIDATES)
+                {
+                    _rectCandidates.push_back(candidate);
+                    std::push_heap(_rectCandidates.begin(), _rectCandidates.end(), rectCandidateBefore);
+                }
+                else if (rectCandidateBefore(candidate, _rectCandidates.front()))
+                {
+                    std::pop_heap(_rectCandidates.begin(), _rectCandidates.end(), rectCandidateBefore);
+                    _rectCandidates.back() = candidate;
+                    std::push_heap(_rectCandidates.begin(), _rectCandidates.end(), rectCandidateBefore);
+                }
             }
-        }
-
-        if (_rectCandidates.size() > Config::Selection::MAX_RECT_CANDIDATES)
-        {
-            // Keep the candidates most likely to be wanted and visible: highest priority, then nearest
-            const auto rectCandidateBefore = [](const RectCandidate& a, const RectCandidate& b) noexcept
-            {
-                return PickHitBefore({ a._node->getGUID(), a._dist, a._priority }, { b._node->getGUID(), b._dist, b._priority });
-            };
-            std::nth_element(_rectCandidates.begin(), _rectCandidates.begin() + Config::Selection::MAX_RECT_CANDIDATES, _rectCandidates.end(), rectCandidateBefore);
-            _rectCandidates.resize(Config::Selection::MAX_RECT_CANDIDATES);
         }
 
         _stats._candidates += to_U32(_rectCandidates.size());

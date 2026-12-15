@@ -106,14 +106,19 @@ namespace Divide
 
     /// Index of the first hit along a ray, sorted by distance, that `isTarget` accepts before a collision shape that
     /// `isOccluder` accepts blocks the ray; -1 when there is none. Hits containing the ray origin are skipped, and
-    /// bounds fallbacks never block.
+    /// bounds fallbacks never block. Hits at the occluder's distance still count.
     template<typename IsTarget, typename IsOccluder>
     [[nodiscard]] I32 FirstVisibleHit(const vector<SGNRayResult>& sortedHits, const IsTarget& isTarget, const IsOccluder& isOccluder)
     {
+        F32 occluderDist = F32_MAX;
         const I32 count = to_I32(sortedHits.size());
         for (I32 i = 0; i < count; ++i)
         {
             const SGNRayResult& hit = sortedHits[i];
+            if (hit.dist > occluderDist)
+            {
+                break;
+            }
             if (hit.inside || hit.dist <= 0.f)
             {
                 continue;
@@ -124,7 +129,8 @@ namespace Divide
             }
             if (hit.collider && isOccluder(hit))
             {
-                return -1;
+                // Hits at the same distance as the occluder are coplanar with it and still count
+                occluderDist = hit.dist;
             }
         }
         return -1;
@@ -132,13 +138,19 @@ namespace Divide
 
     /// The best hit by PickHitBefore among those `evaluate` accepts before a collision shape that `isOccluder` accepts
     /// blocks the ray. `evaluate(hit, pickOut)` fills pickOut for an accepted hit. Hits containing the ray origin are
-    /// skipped, and bounds fallbacks never block. Returns false when nothing was accepted.
+    /// skipped, bounds fallbacks never block, and hits at the occluder's distance still count. Returns false when
+    /// nothing was accepted.
     template<typename Evaluate, typename IsOccluder>
     [[nodiscard]] bool BestVisibleHit(const vector<SGNRayResult>& sortedHits, const Evaluate& evaluate, const IsOccluder& isOccluder, PickHit& bestOut)
     {
         bool found = false;
+        F32 occluderDist = F32_MAX;
         for (const SGNRayResult& hit : sortedHits)
         {
+            if (hit.dist > occluderDist)
+            {
+                break;
+            }
             if (hit.inside || hit.dist <= 0.f)
             {
                 continue;
@@ -151,7 +163,7 @@ namespace Divide
             }
             if (hit.collider && isOccluder(hit))
             {
-                break;
+                occluderDist = hit.dist;
             }
         }
         return found;

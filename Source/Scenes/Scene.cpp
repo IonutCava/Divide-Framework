@@ -2681,7 +2681,7 @@ namespace Divide
         _linesPrimitive->fromLines( s_lines.data(), s_lines.size() );
     }
 
-    bool Scene::endDragSelection( const PlayerIndex idx, const bool clearSelection )
+    bool Scene::endDragSelection( const PlayerIndex idx, const bool commit )
     {
         constexpr F32 DRAG_SELECTION_THRESHOLD_PX_SQ = 9.f;
 
@@ -2696,15 +2696,18 @@ namespace Divide
         _context.kernel().unlockInputFromConsumer(Kernel::InputConsumerType::Scene);
 
         data._isDragging = false;
-        if ( data._startDragPos.distanceSquared( data._endDragPos ) < DRAG_SELECTION_THRESHOLD_PX_SQ )
+        if ( !commit )
         {
-            return findSelection( idx, clearSelection, data._simulationPaused );
+            // Cancelled, e.g. by a focus change: leave the selection as it was
+            return false;
         }
 
-        if ( clearSelection )
+        if ( data._startDragPos.distanceSquared( data._endDragPos ) < DRAG_SELECTION_THRESHOLD_PX_SQ )
         {
-            pickDragRectangle( idx, data );
+            return findSelection( idx, true, data._simulationPaused );
         }
+
+        pickDragRectangle( idx, data );
         return data._selectionApplied;
     }
 

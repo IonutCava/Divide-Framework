@@ -105,6 +105,23 @@ namespace Divide
         CHECK(best._guid == 2);
     }
 
+    TEST_CASE("Hits coplanar with an occluder still count", "[selection]")
+    {
+        const vector<SGNRayResult> hits{ MakeHit(1, 3.f, false, true), MakeHit(2, 3.f, false, true), MakeHit(3, 4.f, false, false) };
+
+        CHECK(FirstVisibleHit(hits, [](const SGNRayResult& hit) { return hit.sgnGUID == 2; }, s_alwaysOccludes) == 1);
+        CHECK(FirstVisibleHit(hits, [](const SGNRayResult& hit) { return hit.sgnGUID == 3; }, s_alwaysOccludes) == -1);
+
+        const auto evaluate = [](const SGNRayResult& hit, PickHit& pickOut)
+        {
+            pickOut = { hit.sgnGUID, hit.dist, hit.sgnGUID == 1 ? 0 : 10 };
+            return true;
+        };
+        PickHit best{};
+        REQUIRE(BestVisibleHit(hits, evaluate, s_alwaysOccludes, best));
+        CHECK(best._guid == 2);
+    }
+
     TEST_CASE("Pick hits order by priority, then distance, then GUID", "[selection]")
     {
         vector<PickHit> hits

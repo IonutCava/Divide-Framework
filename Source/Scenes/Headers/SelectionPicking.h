@@ -115,8 +115,9 @@ namespace Divide
         [[nodiscard]] bool pickPoint(const Ray& ray, float2 range, const PickQuery& query, PickHit& hitOut);
 
         /// Eligible nodes with at least one visible sample inside `rect`. `viewport` and `rect` are window
-        /// coordinates with a bottom-left origin. Replaces hitsOut, ordered by PickHitBefore.
-        bool pickRect(const Camera& camera, const Rect<I32>& viewport, const Rect<I32>& rect, const PickQuery& query, vector<PickHit>& hitsOut);
+        /// coordinates with a bottom-left origin. Replaces hitsOut, ordered by PickHitBefore. Updates the camera first.
+        /// Above Config::Selection::MAX_RECT_CANDIDATES, only the highest priority, then nearest, candidates are tested.
+        bool pickRect(Camera& camera, const Rect<I32>& viewport, const Rect<I32>& rect, const PickQuery& query, vector<PickHit>& hitsOut);
 
         [[nodiscard]] const PickStats& stats() const noexcept { return _stats; }
         void resetStats() noexcept { _stats = {}; }
