@@ -773,6 +773,7 @@ namespace Divide
         velocityDescriptor._packing = GFXImagePacking::UNNORMALIZED;
         velocityDescriptor._mipMappingState = MipMappingState::OFF;
 
+        STUBBED( "ToDo: Prevent local shadow leaks when the camera prepass misses an edge-on, hidden or off-screen blocker." );
         //RG - packed normal, B - roughness, A - local caster view depth (zero for non-casters)
         TextureDescriptor normalsDescriptor{};
         normalsDescriptor._dataType = GFXDataFormat::FLOAT_16;
