@@ -157,6 +157,12 @@ class TaskPool final : public GUIDWrapper {
     /// Number of Parallel_For state slots not referenced by a caller or queued helper.
     [[nodiscard]] U32 freeParallelForStateCount() const noexcept;
 
+    /// Workers whose index is at or above the limit park between tasks until it rises. The pool keeps every thread it
+    /// was created with, so a raised limit takes effect without creating threads. Limits below 1 are raised to 1.
+    void activeWorkerLimit( U32 limit ) noexcept;
+    /// Workers allowed to run tasks: the thread count, or the active worker limit when it is lower.
+    [[nodiscard]] U32 activeWorkerCount() const noexcept;
+
     PROPERTY_R( vector<std::thread>, threads );
 
   protected:
@@ -289,6 +295,7 @@ class TaskPool final : public GUIDWrapper {
      std::atomic_size_t _activeThreads{ 0u };
      std::atomic_uint _runningTaskCount{ 0u };
      std::atomic_uint _waiterCount{ 0u };
+     std::atomic_uint _workerLimit{ U32_MAX };
 
      std::atomic_bool _isRunning{ false };
 };

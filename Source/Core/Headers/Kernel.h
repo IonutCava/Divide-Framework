@@ -119,7 +119,9 @@ class Kernel final : public Input::InputAggregatorInterface,
         FORCE_INLINE FrameListenerManager& frameListenerMgr() noexcept { return _frameListenerMgr; }
         FORCE_INLINE PlatformContext& platformContext() noexcept { return _platformContext; }
 
+        /// Threads each pool creates. The asset-loader pool creates its load-time count; RuntimeAssetLoaderThreadCount() of them run outside loads.
         static size_t TotalThreadCount(TaskPoolType type) noexcept;
+        static size_t RuntimeAssetLoaderThreadCount() noexcept;
 
     protected:
         [[nodiscard]] bool onKeyInternal(Input::KeyEvent& argInOut) override;
@@ -204,6 +206,7 @@ class Kernel final : public Input::InputAggregatorInterface,
         EngineCommandLine _commandLine;
 
         bool _openEditorAtStartup{ false };
+        bool _startupAssetLoad{ false };
 
         Rect<I32> _prevViewport = { -1, -1, -1, -1 };
         U8 _prevPlayerCount = 0u;
