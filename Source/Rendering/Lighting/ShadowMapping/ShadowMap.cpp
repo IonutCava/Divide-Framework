@@ -31,6 +31,14 @@
 
 namespace Divide
 {
+    namespace
+    {
+        [[nodiscard]] float3 CascadeUpAxis( const float3& direction ) noexcept
+        {
+            return Cross( direction, WORLD_Y_AXIS ).lengthSquared() <= EPSILON_F32 ? WORLD_Z_AXIS : WORLD_Y_AXIS;
+        }
+    }
+
     float3 ShadowMap::SnapCascadeCenter( const float3& center, const float3& lightDirection, const F32 step ) noexcept
     {
         if ( step <= 0.f || lightDirection.lengthSquared() <= EPSILON_F32 )
@@ -39,11 +47,7 @@ namespace Divide
         }
 
         const float3 forward = Normalized( lightDirection );
-        float3 right = Cross( forward, WORLD_Y_AXIS );
-        if ( right.lengthSquared() <= EPSILON_F32 )
-        {
-            right = Cross( forward, WORLD_Z_AXIS );
-        }
+        float3 right = Cross( forward, CascadeUpAxis( forward ) );
         right.normalize();
         const float3 up = Cross( right, forward );
 
@@ -88,6 +92,59 @@ namespace Divide
 
         const F32 radius = std::ceil( Sqrt<F32>( radiusSq ) * 16.f ) / 16.f;
         return float4( (camera._invViewMatrix * float4( center, 1.f )).xyz, radius );
+    }
+
+    float3 ShadowMap::FitCascadeCamera( Camera& camera, const float4& sliceSphere, const float3& lightDirection,
+                                        const F32 nearOffset, const U32 resolution, const BoundingBox* casters, F32& coverageRadius )
+    {
+        // Changing texel size resamples every leaf shadow. Tighten only after a meaningful zoom,
+        // and leave room for growth without immediately crossing the shrink threshold on reversal.
+        constexpr F32 slack = Config::Lighting::CSM_RADIUS_SLACK;
+        if ( coverageRadius == 0.f || coverageRadius > sliceSphere.w * (1.f + slack) )
+        {
+            coverageRadius = sliceSphere.w;
+        }
+        else if ( coverageRadius < sliceSphere.w )
+        {
+            coverageRadius = sliceSphere.w * (1.f + slack * 0.5f);
+        }
+        const F32 radius = coverageRadius;
+        // Divide the padded map into cells. On a 2048 map a cell moves exactly 128 texels,
+        // preserving derivative quads and the first seven mip levels.
+        // Reserve half a cell for centre snapping and half a texel for rounding the origin.
+        constexpr F32 cellFraction = 1.f / 16.f;
+        const F32 texelFraction = resolution > 1u ? 1.f / resolution : 0.f;
+        const F32 halfWidth = radius / (1.f - cellFraction - texelFraction);
+        const F32 snapStep = 2.f * halfWidth * cellFraction;
+        const float3 center = SnapCascadeCenter( sliceSphere.xyz, lightDirection, snapStep );
+
+        // Keep the margin in depth too, including the positive near clip even for small slices.
+        // Scene fitting may only extend depth towards the light, never change the lateral grid.
+        constexpr F32 nearClip = 0.0001f;
+        const F32 paddedRadius = radius + snapStep * 0.5f;
+        const F32 halfDepth = std::max( halfWidth, paddedRadius + nearClip );
+        // A negative offset moves the eye into the slice. Keep fitted casters in front of it.
+        const F32 availableDepth = halfDepth + std::min( 0.f, nearOffset ) - nearClip;
+        const F32 extension = casters != nullptr ? CascadeCasterDepthExtension( *casters, center, lightDirection, availableDepth, snapStep ) : 0.f;
+        const float3 position = center - lightDirection * (nearOffset + extension + halfDepth);
+        // Build the rotation at the origin. Subtracting distant world positions can rotate
+        // a nearly vertical light or reverse its direction when a signed offset crosses the centre.
+        mat4<F32> lightView = Camera::LookAt( VECTOR3_ZERO, lightDirection, CascadeUpAxis( lightDirection ) );
+        lightView.setTranslation( (lightView * float4{ -position, 0.f }).xyz );
+        const mat4<F32>& view = camera.lookAt( lightView );
+        const float2 clip{ nearClip, 2.f * halfDepth + extension + std::max( 0.f, nearOffset ) };
+        mat4<F32> projection = Camera::Ortho( -halfWidth, halfWidth, -halfWidth, halfWidth, clip.min, clip.max );
+        if ( resolution > 1u )
+        {
+            const mat4<F32> shadowMatrix = mat4<F32>::Multiply( projection, view );
+            const float4 origin = shadowMatrix * float4{ VECTOR3_ZERO, 1.f } * (resolution * 0.5f);
+            float4 roundedOrigin = origin;
+            roundedOrigin.round();
+            projection.translate( float3{ (roundedOrigin.xy - origin.xy) * 2.f / resolution, 0.f } );
+        }
+        camera.setProjection( projection, clip, true );
+        camera.updateLookAt();
+        return position;
     }
 
     F32 ShadowMap::CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,

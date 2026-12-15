@@ -67,8 +67,8 @@ namespace Divide {
     class VertexBuffer;
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
-        /// Bump when the geometry cache layout changes
-        constexpr U16 GEOMETRY_CACHE_VERSION = 12u;
+        /// Bump when the geometry cache layout changes, or when an edited mesh asset must replace caches built from the old file
+        constexpr U16 GEOMETRY_CACHE_VERSION = 13u;
 
         /// How a material's alpha is drawn. Formats that do not say leave it to the material, which reads its colour and textures.
         enum class AlphaMode : U8
@@ -124,6 +124,12 @@ namespace Divide {
             PROPERTY_RW(F32, parallaxFactor, 1.0f);
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
+
+        /// True when the opacity map is the albedo image under the same wrap modes, so the albedo's alpha channel can replace it.
+        /// The caller must still confirm the loaded albedo texture has an alpha channel with transparency (AlbedoAlphaCanReplaceOpacity).
+        [[nodiscard]] bool OpacityRepeatsAlbedo(const MaterialData& material) noexcept;
+        /// True when a loaded albedo of this base format, block-compressed included, carries alpha the material reads as opacity.
+        [[nodiscard]] bool AlbedoAlphaCanReplaceOpacity(GFXImageFormat albedoBaseFormat, bool albedoHasTransparency) noexcept;
 
         /// The emissive colour of an imported material. The shader multiplies an emissive texture by it.
         /// glTF states the factor of its texture explicitly. Other formats often leave the colour black next to an
