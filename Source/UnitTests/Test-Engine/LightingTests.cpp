@@ -421,6 +421,36 @@ namespace Divide
         checkProjection(-20.f, 37.f, 15.f);
     }
 
+    TEST_CASE("A subpixel penumbra does not hide an overlapping blocker from the contact search", "[lighting][shadows][local]")
+    {
+        using glm::mix;
+        using glm::smoothstep;
+        using std::max;
+        using std::min;
+        constexpr F32 receiver = 0.5f;
+        constexpr F32 nearGap = 0.005f;
+        constexpr F32 wideGap = 0.2f;
+        constexpr F32 pixelWidth = 0.02f;
+        const auto searchGap = [receiver](const F32 gap, const F32 wide)
+        {
+            return LOCAL_SHADOW_TRACE_GAP(gap, wide, receiver, LOCAL_SHADOW_CONTACT_WEIGHT(gap, receiver));
+        };
+
+        // A 1 m source radius, a receiver 5 m from the light and a 10 m far plane.
+        CHECK(LOCAL_SHADOW_SCALE(nearGap, receiver, 1.f, 10.f) < pixelWidth);
+        CHECK(LOCAL_SHADOW_SCALE(searchGap(nearGap, wideGap), receiver, 1.f, 10.f) > pixelWidth);
+        CHECK(searchGap(nearGap, nearGap) == Catch::Approx(nearGap));
+        CHECK(searchGap(wideGap, 0.4f) == Catch::Approx(wideGap));
+        CHECK(searchGap(nearGap, 0.8f) <= receiver);
+
+        // Only a nearby intersection may darken the lit half of a penumbra.
+        using std::clamp;
+        CHECK(LOCAL_SHADOW_CONTACT_SUPPORT(0.7f, nearGap, receiver) > 0.f);
+        CHECK(LOCAL_SHADOW_CONTACT_SUPPORT(0.7f, wideGap, receiver) == 0.f);
+        CHECK(LOCAL_SHADOW_CONTACT_SUPPORT(1.f, nearGap, receiver) == 0.f);
+        CHECK(LOCAL_SHADOW_CONTACT_SUPPORT(0.f, wideGap, receiver) == 1.f);
+    }
+
     TEST_CASE("A slanted contact plane stays fixed as the projected ray crosses a depth texel boundary", "[lighting][shadows][local]")
     {
         using glm::fract;

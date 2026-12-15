@@ -519,21 +519,26 @@ float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU
     }
 
     // Retain the nearest contact on the shadowed side of a mixed footprint.
+    const float wideGap = gapSum / weight;
     const float local = LOCAL_SHADOW_GAP(centre.x, centreVariance, depth, minVariance);
-    const float gap = mix(gapSum / weight, min(gapSum / weight, local), SOFT_SHADOW_LOCAL_WEIGHT(hard));
+    const float gap = mix(wideGap, min(wideGap, local), SOFT_SHADOW_LOCAL_WEIGHT(hard));
     const float scale = LOCAL_SHADOW_SCALE(gap, receiver, radius, shadow.farPlane);
 #if defined(LOCAL_SHADOW_CONTACT_TRACE)
     const float pixelSq = max(shadow.pixelWidthSq, 1e-10f);
-    const float width = scale * radius;
-    // Check only shadowed receivers with a penumbra wider than a pixel.
-    const float support = SOFT_SHADOW_LOCAL_WEIGHT(hard) * smoothstep(pixelSq, 9.f * pixelSq, width * width);
+    const float nearWeight = LOCAL_SHADOW_CONTACT_WEIGHT(gap, receiver);
+    const float traceGap = LOCAL_SHADOW_TRACE_GAP(gap, wideGap, receiver, nearWeight);
+    const float width = LOCAL_SHADOW_SCALE(traceGap, receiver, radius, shadow.farPlane) * radius;
+    const float support = smoothstep(pixelSq, 9.f * pixelSq, width * width);
     vec4 plane = vec4(0.f);
     float confidence = 0.f;
     float footprint = 0.f;
-    if (!prefiltered && support > 0.f && dvd_ProjectionMatrix[3][3] == 0.f)
+    if (!prefiltered && hard < 1.f && support > 0.f && dvd_ProjectionMatrix[3][3] == 0.f)
     {
-        plane = localContactPlane(shadow, gap, receiver, confidence);
-        confidence *= support;
+        plane = localContactPlane(shadow, traceGap, receiver, confidence);
+        // Project both distances onto the wall normal. The search range alone
+        // cannot distinguish a nearby wall from an ordinary penumbra.
+        const float lightDistance = max(dot(shadow.ray, plane.xyz), 1e-8f);
+        confidence *= support * LOCAL_SHADOW_CONTACT_SUPPORT(hard, plane.w, lightDistance);
         // Near the wall base, displaced rays can land on the floor texel instead of
         // the caster. Collapse to the pixel centre before the footprint straddles it.
         const float span = abs(dot(dx, plane.xyz)) + abs(dot(dy, plane.xyz));
