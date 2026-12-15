@@ -84,6 +84,7 @@ namespace Divide
             return false;
         }
 
+        _workerLimit.store( U32_MAX, std::memory_order_release );
         _isRunning.store(true);
         _threads.reserve( threadCount );
 
@@ -107,6 +108,13 @@ namespace Divide
                     _activeThreads.fetch_add( 1u ) ;
                     while ( _isRunning.load() )
                     {
+                        const U32 limit = _workerLimit.load( std::memory_order_acquire );
+                        if ( idx >= limit )
+                        {
+                            _workerLimit.wait( limit, std::memory_order_acquire );
+                            continue;
+                        }
+
                         if ( !executeOneTask( false ) )
                         {
                             Memory::OnThreadIdle();
@@ -152,6 +160,17 @@ namespace Divide
             free += slot._refs.load( std::memory_order_acquire ) == 0u ? 1u : 0u;
         }
         return free;
+    }
+
+    void TaskPool::activeWorkerLimit( const U32 limit ) noexcept
+    {
+        _workerLimit.store( std::max( limit, 1u ), std::memory_order_release );
+        _workerLimit.notify_all();
+    }
+
+    U32 TaskPool::activeWorkerCount() const noexcept
+    {
+        return std::min( to_U32( _threads.size() ), _workerLimit.load( std::memory_order_acquire ) );
     }
 
     void TaskPool::shutdown()
@@ -205,6 +224,8 @@ namespace Divide
         waitForAllTasks( true );
 
         _isRunning.store(false);
+        _workerLimit.store( U32_MAX, std::memory_order_release );
+        _workerLimit.notify_all();
 
         WAIT_FOR_CONDITION(_activeThreads.load() == 0u, false);
 
@@ -683,7 +704,7 @@ namespace Divide
             state->_callback = nullptr;
         };
 
-        const U32 helpers = std::min( partitionCount - 1u, to_U32( pool._threads.size() ) );
+        const U32 helpers = std::min( partitionCount - 1u, pool.activeWorkerCount() );
         for ( U32 i = 0u; i < helpers; ++i )
         {
             DIVIDE_EXPECTED_CALL( pool.getQueue( descriptor._priority ).enqueue( TaskPool::PoolTask{ state } ) );

@@ -16,6 +16,8 @@ namespace Divide::ThreadPoolSizing
     constexpr U32 MIN_HIGH_PRIORITY_WORKERS = 4u;
     constexpr U32 MIN_ASSET_WORKERS = 4u;
     constexpr U32 MAX_ASSET_WORKERS = 8u;
+    /// Startup and scene loads run the asset pool on up to half the hardware threads, capped here. See decision 0023.
+    constexpr U32 MAX_LOAD_ASSET_WORKERS = 16u;
 
     struct Counts
     {
@@ -23,6 +25,8 @@ namespace Divide::ThreadPoolSizing
         U32 _render;
         U32 _lowPriority;
         U32 _highPriority;
+        /// Asset-loader threads created and run while a load is in progress; _asset of them run outside loads
+        U32 _assetLoad;
     };
 
     [[nodiscard]] constexpr U32 LowPriorityWorkers( const U32 requestedTotal ) noexcept
@@ -33,7 +37,8 @@ namespace Divide::ThreadPoolSizing
 
     /// Conversion workers above MIN_LOW_PRIORITY_WORKERS come out of the high-priority share, above its floor, so the
     /// thread count the frame pools compete with stays the same and no OS thread priority is needed.
-    [[nodiscard]] constexpr Counts Calculate( const U32 requestedTotal, const U32 requestedAssetWorkers = 0u ) noexcept
+    /// loadBoost sizes _assetLoad above _asset. It is ignored when the asset worker count is requested explicitly.
+    [[nodiscard]] constexpr Counts Calculate( const U32 requestedTotal, const U32 requestedAssetWorkers = 0u, const bool loadBoost = false ) noexcept
     {
         const U32 total = std::max( requestedTotal, MIN_TOTAL_WORKERS );
         const U32 lowPriority = LowPriorityWorkers( requestedTotal );
@@ -41,8 +46,12 @@ namespace Divide::ThreadPoolSizing
         const U32 availableForAssets = std::max( MIN_ASSET_WORKERS, total - reserved - MIN_HIGH_PRIORITY_WORKERS );
         const U32 desiredAssets = requestedAssetWorkers == 0u ? MAX_ASSET_WORKERS : requestedAssetWorkers;
         const U32 assets = std::min( availableForAssets, std::clamp( desiredAssets, MIN_ASSET_WORKERS, MAX_ASSET_WORKERS ) );
+        const U32 loadAssets = loadBoost && requestedAssetWorkers == 0u
+                             ? std::max( assets, std::min( MAX_LOAD_ASSET_WORKERS, requestedTotal / 2u ) )
+                             : assets;
 
         return { assets, RENDER_WORKERS, lowPriority,
-                 std::max( total - reserved - assets - ( lowPriority - MIN_LOW_PRIORITY_WORKERS ), MIN_HIGH_PRIORITY_WORKERS ) };
+                 std::max( total - reserved - assets - ( lowPriority - MIN_LOW_PRIORITY_WORKERS ), MIN_HIGH_PRIORITY_WORKERS ),
+                 loadAssets };
     }
 }

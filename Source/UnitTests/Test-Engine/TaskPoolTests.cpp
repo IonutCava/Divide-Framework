@@ -495,6 +495,134 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Load-time asset workers grow only when boosted and not configured", "[threading][configuration]" )
+    {
+        using namespace ThreadPoolSizing;
+        struct TestCase
+        {
+            U32 _total;
+            U32 _requested;
+            bool _boost;
+            U32 _assetLoad;
+        };
+        constexpr std::array cases{
+            TestCase{ 0u,   0u, true,   4u },
+            TestCase{ 16u,  0u, true,   8u },
+            TestCase{ 24u,  0u, true,  12u },
+            TestCase{ 32u,  0u, true,  16u },
+            TestCase{ 32u,  0u, false,  8u },
+            TestCase{ 32u,  4u, true,   4u },
+            TestCase{ 64u,  0u, true,  16u },
+            TestCase{ 128u, 0u, true,  16u }
+        };
+
+        for ( const TestCase& test : cases )
+        {
+            const Counts boosted = Calculate( test._total, test._requested, test._boost );
+            const Counts runtime = Calculate( test._total, test._requested );
+            INFO( "total=" << test._total << ", requested=" << test._requested << ", boost=" << test._boost );
+            CHECK( boosted._assetLoad == test._assetLoad );
+            CHECK( boosted._assetLoad >= boosted._asset );
+            CHECK( boosted._asset == runtime._asset );
+            CHECK( boosted._highPriority == runtime._highPriority );
+            CHECK( boosted._lowPriority == runtime._lowPriority );
+            CHECK( runtime._assetLoad == runtime._asset );
+        }
+    }
+
+    TEST_CASE( "Parked workers run no tasks until the worker limit rises", "[threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        constexpr U32 threadCount = 4u;
+        std::array<std::thread::id, threadCount> workerIds{};
+        TaskPool pool{ "Worker limit" };
+        REQUIRE( pool.init( threadCount, [&workerIds]( const size_t index, const std::thread::id& id )
+        {
+            workerIds[index] = id;
+        } ) );
+        CHECK( pool.activeWorkerCount() == threadCount );
+
+        pool.activeWorkerLimit( 0u );
+        CHECK( pool.activeWorkerCount() == 1u );
+
+        const auto caller = std::this_thread::get_id();
+        constexpr U32 taskCount = 64u;
+        std::array<std::thread::id, taskCount> ranOn{};
+        {
+            TaskGroup group{ pool };
+            for ( U32 i = 0u; i < taskCount; ++i )
+            {
+                group.enqueue( [&ranOn, i]( const Task& )
+                {
+                    ranOn[i] = std::this_thread::get_id();
+                } );
+            }
+            group.wait();
+        }
+        // A worker parks between tasks, so one that was already dequeuing when the limit dropped may run one task
+        for ( U32 worker = 1u; worker < threadCount; ++worker )
+        {
+            INFO( "worker=" << worker );
+            CHECK( std::ranges::count( ranOn, workerIds[worker] ) <= 1 );
+        }
+        for ( const std::thread::id& id : ranOn )
+        {
+            CHECK( ( id == caller || std::ranges::find( workerIds, id ) != workerIds.end() ) );
+        }
+
+        std::array<std::atomic_uint, 256u> visits{};
+        ParallelForDescriptor descriptor{};
+        descriptor._iterCount = to_U32( visits.size() );
+        descriptor._partitionSize = 8u;
+        Parallel_For( pool, descriptor, [&visits]( const U32 start, const U32 end )
+        {
+            for ( U32 i = start; i < end; ++i )
+            {
+                visits[i].fetch_add( 1u );
+            }
+        } );
+        for ( const auto& visit : visits )
+        {
+            CHECK( visit.load() == 1u );
+        }
+
+        pool.activeWorkerLimit( U32_MAX );
+        CHECK( pool.activeWorkerCount() == threadCount );
+
+        std::atomic_uint started{ 0u };
+        std::atomic_uint finished{ 0u };
+        std::array<std::thread::id, threadCount> concurrentIds{};
+        for ( U32 i = 0u; i < threadCount; ++i )
+        {
+            pool.enqueue( *CreateTask( [&, i]( const Task& )
+            {
+                concurrentIds[i] = std::this_thread::get_id();
+                started.fetch_add( 1u );
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+                while ( started.load() < threadCount && std::chrono::steady_clock::now() < deadline )
+                {
+                    std::this_thread::yield();
+                }
+                finished.fetch_add( 1u );
+            } ) );
+        }
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
+        while ( finished.load() < threadCount && std::chrono::steady_clock::now() < deadline )
+        {
+            std::this_thread::yield();
+        }
+        REQUIRE( finished.load() == threadCount );
+        CHECK( started.load() == threadCount );
+        for ( const std::thread::id& id : workerIds )
+        {
+            CHECK( std::ranges::find( concurrentIds, id ) != concurrentIds.end() );
+        }
+
+        pool.activeWorkerLimit( 1u );
+        pool.shutdown();
+        CHECK( pool.threads().empty() );
+    }
+
     TEST_CASE( "Asset-loader worker configuration round trips", "[threading][configuration]" )
     {
         platformInitRunListener::PlatformInit();
