@@ -1253,7 +1253,7 @@ namespace Divide
         ShadowStaticCacheState projectionCache{};
         projectionCache.complete(projectionKey, false);
         projectionKey._viewProjection[0] = 1.f + SHADOW_MATRIX_TOLERANCE * 0.5f;
-        CHECK_FALSE(projectionCache.needsRefresh(projectionKey, false));
+        CHECK(projectionCache.needsRefresh(projectionKey, false));
         projectionKey._viewProjection[0] = 1.f + SHADOW_MATRIX_TOLERANCE * 2.f;
         CHECK(projectionCache.needsRefresh(projectionKey, false));
 
@@ -1341,7 +1341,7 @@ namespace Divide
     TEST_CASE("Spotlight static bases survive dynamic refresh and retry pending shaders", "[renderer][shadow][spot-cache][render_smoke]")
     {
         std::array<ShadowStaticCacheState, 2> layers{};
-        const ShadowStaticCacheKey key{._owner = 42, ._samples = 0u, ._splitCount = 1u};
+        const ShadowStaticCacheKey key{._owner = 42, ._samples = 0u, ._splitCount = 0u};
         const auto initial = BuildShadowRefreshPlan(1u, 0u, false, false, false);
         CHECK(layers[0].needsRefresh(key, ShadowLayerSelected(initial._staticMask, 0u)));
         layers[0].complete(key, false);
@@ -1361,6 +1361,8 @@ namespace Divide
         ++reassigned._owner;
         CHECK(layers[0].needsRefresh(reassigned, false));
         auto movedLight = key;
+        movedLight._viewProjection[12] = SHADOW_MATRIX_TOLERANCE * 0.5f;
+        CHECK_FALSE(layers[0].needsRefresh(movedLight, false));
         movedLight._viewProjection[12] = 2.f;
         CHECK(layers[0].needsRefresh(movedLight, false));
         auto movedCamera = key;
