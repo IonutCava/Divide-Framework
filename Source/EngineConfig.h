@@ -225,6 +225,18 @@ namespace Physics
     constexpr F32 PLAY_TOOL_EXPLOSION_MAX_SPEED_CHANGE = 40.f;
 } // namespace Physics
 
+namespace Selection
+{
+    /// Rays cast per rectangle-pick candidate: the centre of its projected bounds plus four inset corners
+    constexpr U8 RECT_SAMPLES_PER_CANDIDATE = 5u;
+    /// Candidates a rectangle pick tests before it stops looking for more
+    constexpr U32 MAX_RECT_CANDIDATES = 1024u;
+    /// Fraction of the sampled screen box the corner samples move toward its centre, so they land on the object
+    constexpr F32 RECT_SAMPLE_CORNER_INSET = 0.15f;
+    /// Presents between two selection [PerfMetrics] lines
+    constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 64u;
+} // namespace Selection
+
 namespace Particles
 {
     constexpr U32 MAX_AUTHORED_CAPACITY = 32768u;

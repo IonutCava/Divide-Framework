@@ -888,6 +888,8 @@ Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/ScenePool.h
                            Scenes/Headers/SceneShaderData.h
                            Scenes/Headers/SceneState.h
+                           Scenes/Headers/SelectionPicking.h
+                           Scenes/Headers/SelectionPickingCore.h
                            Scenes/WarScene/AESOPActions/Headers/WarSceneActions.h
                            Scenes/WarScene/Headers/WarScene.h
                            Scenes/WarScene/Headers/WarSceneAIProcessor.h
@@ -901,6 +903,7 @@ set( SCENES_SOURCE Scenes/Scene.cpp
                    Scenes/ScenePool.cpp
                    Scenes/SceneShaderData.cpp
                    Scenes/SceneState.cpp
+                   Scenes/SelectionPicking.cpp
                    Scenes/DefaultScene/DefaultScene.cpp
                    Scenes/LightEngine/LightEngine.cpp
                    Scenes/TestDecals/TestDecals.cpp
@@ -1000,6 +1003,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
+                        UnitTests/Test-Engine/SelectionPickingTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
                         UnitTests/Test-Engine/GPUSelectionTests.cpp
                         UnitTests/Test-Engine/RendererTests.cpp

@@ -339,7 +339,6 @@ namespace Divide
 
         void addPlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
         void removePlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
-        void getNodesInScreenRect( const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut, vector<SGNRayResult>& rayHitsOut, PhysicsRayQueryScratch& rayScratch ) const;
 
         void waitForSaveTask();
 
@@ -443,11 +442,6 @@ namespace Divide
             static void removePlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
             {
                 manager.removePlayer( parentScene, playerNode, queue );
-            }
-
-            static void getNodesInScreenRect( const Divide::ProjectManager& manager, const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut, vector<SGNRayResult>& rayHitsOut, PhysicsRayQueryScratch& rayScratch )
-            {
-                manager.getNodesInScreenRect( screenRect, camera, nodesOut, rayHitsOut, rayScratch );
             }
 
             friend class Divide::Scene;

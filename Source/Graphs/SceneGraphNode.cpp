@@ -715,7 +715,7 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, c
                 const RayResult result = bounds->getOBB().intersect(ray, range.min, range.max);
                 if (result.hit)
                 {
-                    intersections.push_back({ getGUID(), result.dist, result.inside, name().c_str() });
+                    intersections.push_back({ getGUID(), result.dist, result.inside, false, name().c_str() });
                 }
             }
         }

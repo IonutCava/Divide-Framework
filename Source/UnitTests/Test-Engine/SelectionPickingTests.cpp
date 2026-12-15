@@ -1,0 +1,95 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#include "UnitTests/unitTestCommon.h"
+
+#include "Scenes/Headers/SelectionPickingCore.h"
+
+namespace Divide
+{
+    namespace
+    {
+        SGNRayResult MakeHit(const I64 guid, const F32 dist, const bool inside, const bool collider)
+        {
+            return SGNRayResult{ guid, dist, inside, collider, nullptr };
+        }
+
+        const auto s_neverOccludes = [](const SGNRayResult&) noexcept { return false; };
+        const auto s_alwaysOccludes = [](const SGNRayResult&) noexcept { return true; };
+    } // namespace
+
+    TEST_CASE("Rect pick samples the centre and inset corners of the clipped box", "[selection]")
+    {
+        const PickScreenBox box{ { 0.f, 0.f }, { 100.f, 100.f } };
+        const PickScreenBox rect{ { 50.f, 0.f }, { 200.f, 100.f } };
+
+        std::array<float2, 5> points{};
+        const U8 count = RectSamplePoints(box, rect, 0.2f, points);
+
+        CHECK(count == 5u);
+        CHECK(points[0].x == Catch::Approx(75.f));
+        CHECK(points[0].y == Catch::Approx(50.f));
+        CHECK(points[1].x == Catch::Approx(55.f));
+        CHECK(points[1].y == Catch::Approx(10.f));
+        CHECK(points[3].x == Catch::Approx(95.f));
+        CHECK(points[3].y == Catch::Approx(90.f));
+    }
+
+    TEST_CASE("Rect pick returns no samples when the box misses the rectangle", "[selection]")
+    {
+        const PickScreenBox box{ { 0.f, 0.f }, { 10.f, 10.f } };
+        const PickScreenBox rect{ { 20.f, 20.f }, { 30.f, 30.f } };
+
+        std::array<float2, 5> points{};
+        CHECK(RectSamplePoints(box, rect, 0.15f, points) == 0u);
+    }
+
+    TEST_CASE("Rect pick sampling respects the output capacity", "[selection]")
+    {
+        const PickScreenBox box{ { 0.f, 0.f }, { 10.f, 10.f } };
+
+        std::array<float2, 2> points{};
+        CHECK(RectSamplePoints(box, box, 0.15f, points) == 2u);
+        CHECK(points[0].x == Catch::Approx(5.f));
+    }
+
+    TEST_CASE("Visible hit skips hits that contain the ray origin", "[selection]")
+    {
+        const vector<SGNRayResult> hits{ MakeHit(1, 0.f, true, true), MakeHit(2, 5.f, false, true) };
+
+        const I32 index = FirstVisibleHit(hits, [](const SGNRayResult& hit) { return hit.sgnGUID == 2; }, s_alwaysOccludes);
+        CHECK(index == 1);
+    }
+
+    TEST_CASE("Visible hit: bounds fallbacks never occlude", "[selection]")
+    {
+        const vector<SGNRayResult> hits{ MakeHit(1, 2.f, false, false), MakeHit(2, 5.f, false, true) };
+
+        const I32 index = FirstVisibleHit(hits, [](const SGNRayResult& hit) { return hit.sgnGUID == 2; }, s_alwaysOccludes);
+        CHECK(index == 1);
+    }
+
+    TEST_CASE("Visible hit: a nearer collider blocks the target", "[selection]")
+    {
+        const vector<SGNRayResult> hits{ MakeHit(1, 2.f, false, true), MakeHit(2, 5.f, false, true) };
+
+        const auto isTarget = [](const SGNRayResult& hit) { return hit.sgnGUID == 2; };
+        CHECK(FirstVisibleHit(hits, isTarget, s_alwaysOccludes) == -1);
+        CHECK(FirstVisibleHit(hits, isTarget, s_neverOccludes) == 1);
+    }
+
+    TEST_CASE("Pick hits order by priority, then distance, then GUID", "[selection]")
+    {
+        vector<PickHit> hits
+        {
+            PickHit{ 7, 3.f, 0 },
+            PickHit{ 4, 1.f, 0 },
+            PickHit{ 9, 9.f, 5 },
+            PickHit{ 2, 1.f, 0 }
+        };
+        std::sort(hits.begin(), hits.end(), PickHitBefore);
+
+        CHECK(hits[0]._guid == 9);
+        CHECK(hits[1]._guid == 2);
+        CHECK(hits[2]._guid == 4);
+        CHECK(hits[3]._guid == 7);
+    }
+} // namespace Divide

@@ -1,0 +1,134 @@
+/*
+   Copyright (c) 2018-2026 DIVIDE-Studio
+   Copyright (c) 2009-2026 Ionut Cava
+
+   This file is part of DIVIDE Framework.
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software
+   and associated documentation files (the "Software"), to deal in the Software
+   without restriction,
+   including without limitation the rights to use, copy, modify, merge, publish,
+   distribute, sublicense,
+   and/or sell copies of the Software, and to permit persons to whom the
+   Software is furnished to do so,
+   subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED,
+   INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE AND NONINFRINGEMENT.
+   IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+   DAMAGES OR OTHER LIABILITY,
+   WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+   IN CONNECTION WITH THE SOFTWARE
+   OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+ */
+
+#pragma once
+#ifndef DVD_SELECTION_PICKING_CORE_H_
+#define DVD_SELECTION_PICKING_CORE_H_
+
+#include "Graphs/Headers/SceneNodeFwd.h"
+
+namespace Divide
+{
+    /// One selection result. Picks order results by priority (highest first), then distance, then GUID.
+    struct PickHit
+    {
+        I64 _guid = -1;
+        F32 _dist = F32_MAX;
+        I32 _priority = 0;
+
+        [[nodiscard]] bool operator==(const PickHit&) const noexcept = default;
+    };
+
+    [[nodiscard]] inline bool PickHitBefore(const PickHit& a, const PickHit& b) noexcept
+    {
+        if (a._priority != b._priority)
+        {
+            return a._priority > b._priority;
+        }
+        if (a._dist != b._dist)
+        {
+            return a._dist < b._dist;
+        }
+        return a._guid < b._guid;
+    }
+
+    /// Window-space box (bottom-left origin) of a candidate's projected bounds
+    struct PickScreenBox
+    {
+        float2 _min{ 0.f, 0.f };
+        float2 _max{ 0.f, 0.f };
+    };
+
+    /// Screen points to cast rectangle-pick rays through: the centre of the part of `box` inside `rect`, then its
+    /// corners moved toward that centre by `cornerInset` of the half extent. Returns how many points were written.
+    template<size_t N>
+    [[nodiscard]] U8 RectSamplePoints(const PickScreenBox& box, const PickScreenBox& rect, const F32 cornerInset, std::array<float2, N>& pointsOut) noexcept
+    {
+        static_assert(N >= 1u);
+
+        const float2 lo{ std::max(box._min.x, rect._min.x), std::max(box._min.y, rect._min.y) };
+        const float2 hi{ std::min(box._max.x, rect._max.x), std::min(box._max.y, rect._max.y) };
+        if (lo.x > hi.x || lo.y > hi.y)
+        {
+            return 0u;
+        }
+
+        const float2 centre = (lo + hi) * 0.5f;
+        const float2 half = (hi - lo) * (0.5f * (1.f - cornerInset));
+        const std::array<float2, 4> corners
+        {
+            float2{ centre.x - half.x, centre.y - half.y },
+            float2{ centre.x + half.x, centre.y - half.y },
+            float2{ centre.x + half.x, centre.y + half.y },
+            float2{ centre.x - half.x, centre.y + half.y }
+        };
+
+        U8 count = 0u;
+        pointsOut[count++] = centre;
+        for (const float2& corner : corners)
+        {
+            if (count == N)
+            {
+                break;
+            }
+            pointsOut[count++] = corner;
+        }
+        return count;
+    }
+
+    /// Index of the first hit along a ray, sorted by distance, that `isTarget` accepts before a collision shape that
+    /// `isOccluder` accepts blocks the ray; -1 when there is none. Hits containing the ray origin are skipped, and
+    /// bounds fallbacks never block.
+    template<typename IsTarget, typename IsOccluder>
+    [[nodiscard]] I32 FirstVisibleHit(const vector<SGNRayResult>& sortedHits, const IsTarget& isTarget, const IsOccluder& isOccluder)
+    {
+        const I32 count = to_I32(sortedHits.size());
+        for (I32 i = 0; i < count; ++i)
+        {
+            const SGNRayResult& hit = sortedHits[i];
+            if (hit.inside || hit.dist <= 0.f)
+            {
+                continue;
+            }
+            if (isTarget(hit))
+            {
+                return i;
+            }
+            if (hit.collider && isOccluder(hit))
+            {
+                return -1;
+            }
+        }
+        return -1;
+    }
+} // namespace Divide
+
+#endif //DVD_SELECTION_PICKING_CORE_H_
