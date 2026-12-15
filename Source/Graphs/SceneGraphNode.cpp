@@ -1106,7 +1106,8 @@ FrustumCollision SceneGraphNode::stateCullNode(const NodeCullParams& params,
                              rendering != nullptr && rendering->hasTransparency();
     const bool defaultDrawState = !RenderPassCuller::CullGeometryCategory( cullFlags,
         _node->type() == SceneNodeType::TYPE_VEGETATION || hasFlag(Flags::VEGETATION_TREE),
-        HasComponents(ComponentType::ANIMATION), _node->type() == SceneNodeType::TYPE_TERRAIN, translucent );
+        HasComponents(ComponentType::ANIMATION), _node->type() == SceneNodeType::TYPE_TERRAIN, translucent,
+        hasFlag(Flags::VEGETATION_TREE) );
     if ( rendering != nullptr ? !rendering->drawState(params._stagePass, defaultDrawState)
                               : !_node->renderState().drawState(params._stagePass, defaultDrawState) )
     {

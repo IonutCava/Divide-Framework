@@ -275,6 +275,7 @@ namespace Divide
 
         _pendingSceneLoad = PendingSceneLoad{ ._scene = loadingScene, ._previousScene = sceneToUnload, ._unloadPrevious = unloadPrevious };
         DIVIDE_EXPECTED_CALL( _sceneLoad.begin() );
+        parent().platformContext().beginAssetLoad();
 
         if ( !target._loadInSeparateThread )
         {
@@ -338,6 +339,10 @@ namespace Divide
     bool Project::completeSceneLoad()
     {
         DIVIDE_ASSERT( Runtime::isMainThread() );
+        SCOPE_EXIT
+        {
+            parent().platformContext().endAssetLoad();
+        };
 
         const std::optional<bool> success = _sceneLoad.consume();
         DIVIDE_ASSERT( success.has_value() );

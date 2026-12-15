@@ -120,6 +120,11 @@ namespace Divide
                 }
             }
         }
+
+        constexpr U16 trees = to_base(CullOptions::CULL_TREE_NODES);
+        CHECK_FALSE(RenderPassCuller::CullGeometryCategory(trees, true, false, false, false, false));
+        CHECK(RenderPassCuller::CullGeometryCategory(trees, false, false, false, false, true));
+        CHECK_FALSE(RenderPassCuller::CullGeometryCategory(0u, false, false, false, false, true));
     }
 
     TEST_CASE("Generic draw masks resolve defaults and per-instance overrides without changing shared resources", "[rendering][worldAO]")
@@ -301,6 +306,40 @@ namespace Divide
         CHECK(reduce(almostOne, almostOne) == 0.f);
     }
 
+    TEST_CASE("Cascade blur preserves slopes and nearer casters while rejecting distant background", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        using std::max;
+        using std::min;
+        constexpr F32 slope = 0.006f;
+        for (U8 split = 0u; split < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++split)
+        {
+            const F32 spacing = ShadowBlurTexelScale(split);
+            const F32 stepSq = CSM_BLUR_STEP_SQ(0.25f * slope * slope, 0.25f * slope * slope, spacing * spacing);
+            // A flat surface can acquire slightly negative variance from rounding.
+            const F32 flatStepSq = CSM_BLUR_STEP_SQ(-1e-8f, 0.f, spacing * spacing);
+            const F32 width = CSM_BLUR_DEPTH_WIDTH(2048.f) * spacing;
+            const F32 floorSq = width * width;
+            CHECK(CSM_BLUR_WEIGHT(0.f, flatStepSq, 1.f, floorSq) == 1.f);
+            for (const F32 offset : { 1.f, 2.f, 3.f })
+            {
+                const F32 delta = offset * spacing * slope;
+                CHECK(CSM_BLUR_WEIGHT(delta * delta, stepSq, offset * offset, floorSq) == Catch::Approx(1.f));
+                const F32 jump = 0.05f * std::min(offset * spacing, 1.f);
+                CHECK(CSM_BLUR_WEIGHT(jump * jump, flatStepSq, offset * offset, floorSq) == 0.f);
+            }
+            // Two MSAA samples at depths 0.4 and 0.6 resolve to a mean of 0.5 and variance of 0.01.
+            const F32 mixedStepSq = CSM_BLUR_STEP_SQ(0.01f, 0.f, spacing * spacing);
+            const F32 foreground = CSM_BLUR_DEPTH_DELTA(0.4f, 0.5f);
+            const F32 background = CSM_BLUR_DEPTH_DELTA(0.6f, 0.5f);
+            CHECK(CSM_BLUR_WEIGHT(foreground * foreground, mixedStepSq, 1.f, floorSq) == 1.f);
+            CHECK(CSM_BLUR_WEIGHT(background * background, mixedStepSq, 1.f, floorSq) == 0.f);
+            const F32 transition = CSM_BLUR_WEIGHT(2.f * floorSq, stepSq, 1.f, floorSq);
+            CHECK(transition > 0.f);
+            CHECK(transition < 1.f);
+        }
+    }
+
     TEST_CASE("Soft shadow blocker distance recovers the occluder from a two-depth filter region", "[lighting][shadows][vssm]")
     {
         constexpr F32 minVariance = 1e-7f;
@@ -320,6 +359,24 @@ namespace Divide
 
         CHECK(SOFT_SHADOW_BLOCKER_DISTANCE(0.5f, minVariance, 0.5f, minVariance) == 0.f);
         CHECK(SOFT_SHADOW_BLOCKER_DISTANCE(0.5f, minVariance, 0.4f, minVariance) == 0.f);
+    }
+
+    TEST_CASE("Local blockers constrain a search contaminated by depths behind the receiver", "[lighting][shadows][vssm]")
+    {
+        using std::clamp;
+        using std::max;
+        using std::min;
+        // A quarter of the footprint is blocked at 0.4, the remainder is the receiver at 0.6.
+        const F32 clean = SOFT_SHADOW_BLOCKER_DISTANCE(0.55f, 0.0075f, 0.6f, 1e-7f);
+        CHECK(SOFT_SHADOW_LOCAL_LIMIT(clean, 0.2f, 0.05f) == Catch::Approx(clean));
+        // Replace an eighth of the footprint with background at 0.8.
+        const F32 mixed = SOFT_SHADOW_BLOCKER_DISTANCE(0.575f, 0.014375f, 0.6f, 1e-7f);
+        REQUIRE(mixed > clean);
+        CHECK(SOFT_SHADOW_LOCAL_LIMIT(mixed, 0.2f, 0.025f) == Catch::Approx(0.2f));
+        CHECK(SOFT_SHADOW_LOCAL_LIMIT(0.1f, 0.01f, 0.05f) == 0.1f);
+        CHECK(SOFT_SHADOW_LOCAL_WEIGHT(0.f) == 1.f);
+        CHECK(SOFT_SHADOW_LOCAL_WEIGHT(0.5f) == 0.f);
+        CHECK(SOFT_SHADOW_LOCAL_WEIGHT(1.f) == 0.f);
     }
 
     TEST_CASE("Soft shadow blocker search ignores depth noise on lit surfaces", "[lighting][shadows][vssm]")
@@ -1019,6 +1076,7 @@ namespace Divide
         withinAndBeyond([](ShadowStaticCacheKey& key, const F32 delta) { key._viewProjection[13] += delta; }, SHADOW_MATRIX_TOLERANCE);
         withinAndBeyond([](ShadowStaticCacheKey& key, const F32 delta) { key._rangeCameraEye[1] += delta; }, SHADOW_POSITION_TOLERANCE);
         withinAndBeyond([](ShadowStaticCacheKey& key, const F32 delta) { key._visibilityDistances[0] -= delta; }, SHADOW_DISTANCE_TOLERANCE);
+        withinAndBeyond([](ShadowStaticCacheKey& key, const F32 delta) { key._visibilityDistances[2] += delta; }, SHADOW_DISTANCE_TOLERANCE);
 
         ShadowStaticCacheKey otherOwner = base;
         otherOwner._owner = 8;
@@ -1026,6 +1084,9 @@ namespace Divide
         ShadowStaticCacheKey otherRevision = base;
         otherRevision._coverageRevision = 1u;
         CHECK_FALSE(otherRevision == base);
+        ShadowStaticCacheKey otherTreeCascade = base;
+        otherTreeCascade._treeShadowMaxCascade = 2u;
+        CHECK_FALSE(otherTreeCascade == base);
     }
 
     TEST_CASE("Shadow state changes below the tolerance accumulate instead of being lost", "[lighting][shadows]")
