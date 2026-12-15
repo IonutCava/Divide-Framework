@@ -50,6 +50,7 @@ namespace
     constexpr const char* g_bindingCheckRollNode = "BindingCheck_Roll";
     constexpr const char* g_bindingCheckDestroyedNode = "BindingCheck_Destroyed";
     const float3 g_bindingCheckEmission(0.25f, 0.5f, 2.f);
+    constexpr F32 g_bindingCheckParallax = 0.375f;
     // A queued deletion is marked at the next frame end and leaves the graph in the following fixed
     // step's scene update; a frame runs at most a few fixed steps (Kernel's MAX_FRAME_SKIP), so
     // waiting longer than this means removal is broken
@@ -140,7 +141,9 @@ bool LightEngine::load()
 
         // Give two nodes the same geometry and authored material, then animate just one.
         const Handle<Box3D> box = CreateResource(ResourceDescriptor<Box3D>{ "BindingCheck_Box" });
-        Get(Get(box)->getMaterialTemplate())->properties().emissive(g_bindingCheckEmission);
+        auto& properties = Get(Get(box)->getMaterialTemplate())->properties();
+        properties.emissive(g_bindingCheckEmission);
+        properties.parallaxFactor(g_bindingCheckParallax);
         checkNodeDescriptor._componentMask |= to_base(ComponentType::RENDERING);
         checkNodeDescriptor._name = g_bindingCheckRollNode;
         checkNodeDescriptor._nodeHandle = FromSharedHandle(box);
@@ -273,13 +276,13 @@ void LightEngine::runBindingCheckStep()
             failBindingCheck("the emissive check node has no material");
         }
         const auto& properties = Get(rendering->getMaterialInstance())->properties();
-        if (properties.emissive() != g_bindingCheckEmission)
+        if (properties.emissive() != g_bindingCheckEmission || properties.parallaxFactor() != g_bindingCheckParallax)
         {
             failBindingCheck("setEmissive changed the cached material");
         }
         NodeMaterialData data{};
         rendering->getMaterialData(data);
-        if (data._emissiveAndParallax != float4(g_bindingCheckEmission * 4.f, properties.parallaxFactor()))
+        if (data._emissiveAndParallax != float4(g_bindingCheckEmission * 4.f, g_bindingCheckParallax))
         {
             failBindingCheck("the node's render data has incorrect emission or parallax");
         }
