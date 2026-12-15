@@ -1347,6 +1347,7 @@ namespace Divide
             _partitionBufferLocks[p].clear();
         }
 
+        const bool countDisplayLoDs = _stage == RenderStage::DISPLAY && RenderingComponent::CountingDisplayLoDs();
         const auto cbk = [&]( const U32 start, const U32 end )
         {
             GFX::MemoryBarrierCommand postDrawMemCmd{};
@@ -1369,7 +1370,7 @@ namespace Divide
                 {
                     if ( Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp, cameraSnapshot, sceneRenderState, stagePass, postDrawMemCmd, false ) )
                     {
-                        if ( _stage == RenderStage::DISPLAY )
+                        if ( countDisplayLoDs ) [[unlikely]]
                         {
                             Attorney::RenderingCompRenderPass::countDisplayLoD( *rComp, _displayLoDView );
                         }

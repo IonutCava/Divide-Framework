@@ -193,6 +193,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     [[nodiscard]] static   U8 DrawnLoDLevel(std::span<const std::pair<size_t, size_t>> lodIndexOffsets, U8 lodLevel) noexcept;
     /// Counting is off by default: it adds shared atomic increments to every display node's preparation.
                   static   void CountDisplayLoDs(bool state) noexcept;
+    [[nodiscard]] static   bool CountingDisplayLoDs() noexcept;
     /// A new id for each display view, so a node admitted by several of its passes counts once.
     [[nodiscard]] static   U32 NextDisplayLoDView() noexcept;
     [[nodiscard]] static   DisplayLoDCounts ConsumeDisplayLoDCounts() noexcept;
@@ -273,7 +274,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                             const RenderStagePass& renderStagePass,
                             GFX::MemoryBarrierCommand& postDrawMemCmd,
                             bool refreshData);
-    /// Called when a display pass admits the node to its queue: culling passes nodes that no pass draws.
+    /// Called when a display pass admits the node to its queue while counting: culling passes nodes that no pass draws.
     void countDisplayLoD(U32 displayView) noexcept;
     RenderPackage& prepareDependency(const CameraSnapshot& cameraSnapshot,
                                      const RenderStagePass& renderStagePass,

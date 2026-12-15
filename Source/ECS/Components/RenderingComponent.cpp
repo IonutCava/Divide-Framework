@@ -547,12 +547,13 @@ namespace Divide
         return clampedLevel;
     }
 
+    bool RenderingComponent::CountingDisplayLoDs() noexcept
+    {
+        return g_countDisplayLoDs.load( std::memory_order_relaxed );
+    }
+
     void RenderingComponent::countDisplayLoD( const U32 displayView ) noexcept
     {
-        if ( !g_countDisplayLoDs.load( std::memory_order_relaxed ) ) [[likely]]
-        {
-            return;
-        }
         if ( _lodCountedView.exchange( displayView, std::memory_order_relaxed ) == displayView )
         {
             return;
