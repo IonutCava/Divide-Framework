@@ -635,6 +635,37 @@ namespace Divide
         }
     }
 
+    TEST_CASE("Only the first uploaded directional light contributes scene ambient", "[lighting][lights][render_smoke]")
+    {
+        struct TestLight
+        {
+            LightType _type;
+            FColour3 _colour;
+
+            [[nodiscard]] LightType getLightType() const noexcept
+            {
+                return _type;
+            }
+
+            [[nodiscard]] FColour3 getDiffuseColour() const noexcept
+            {
+                return _colour;
+            }
+        };
+
+        const TestLight orange{ LightType::POINT, { 1.f, 0.5f, 0.f } };
+        const TestLight cyan{ LightType::POINT, { 0.f, 1.f, 1.f } };
+        const TestLight spot{ LightType::SPOT, { 0.5f, 0.f, 1.f } };
+        const TestLight sun{ LightType::DIRECTIONAL, { 1.f, 0.5f, 0.25f } };
+        const TestLight moon{ LightType::DIRECTIONAL, { 0.f, 0.f, 1.f } };
+
+        CHECK(SceneAmbientColour(std::array<const TestLight*, 0>{}) == FColour3{ 0.f });
+        CHECK(SceneAmbientColour(std::array{ &orange, &cyan, &spot }) == FColour3{ 0.f });
+        CHECK(SceneAmbientColour(std::array{ &cyan, &orange, &spot }) == FColour3{ 0.f });
+        CHECK(SceneAmbientColour(std::array{ &spot }) == FColour3{ 0.f });
+        CHECK(SceneAmbientColour(std::array{ &sun, &moon, &orange }) == FColour3{ 0.05f, 0.025f, 0.0125f });
+    }
+
     TEST_CASE("Light uploads never reserve past the configured capacity", "[lighting][lights]")
     {
         std::uint32_t count = 4095u;

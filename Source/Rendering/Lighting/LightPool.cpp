@@ -735,14 +735,7 @@ namespace Divide
             _activeLightCount[stageIndex][to_base( LightType::SPOT )],
             0u );
 
-        if ( !sortedLights.empty() )
-        {
-            crtData._ambientColour.rgb = { 0.05f * sortedLights.front()->getDiffuseColour() };
-        }
-        else
-        {
-            crtData._ambientColour.set( DefaultColours::BLACK );
-        }
+        crtData._ambientColour.rgb = SceneAmbientColour( view._lights );
 
         {
             PROFILE_SCOPE( "LightPool::UploadLightDataToGPU", Profiler::Category::Graphics );
