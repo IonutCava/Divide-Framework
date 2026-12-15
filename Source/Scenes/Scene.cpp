@@ -810,7 +810,12 @@ namespace Divide
         descriptor.flag( ter._active );
 
         Handle<Terrain> terrain = CreateResource( descriptor, _loadingTasks );
-        Get(terrain)->loadFromXML( pt );
+        Terrain* terrainResource = Get( terrain );
+        if ( terrainResource == nullptr )
+        {
+            return;
+        }
+        terrainResource->loadFromXML( pt );
 
         SceneGraphNodeDescriptor terrainNodeDescriptor;
         terrainNodeDescriptor._name = nodeName;
