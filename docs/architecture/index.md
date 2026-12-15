@@ -49,7 +49,7 @@ Use the links to open the implementation. For terminology see the [glossary](../
 |---|---|
 | Stages, passes and views | [RenderPassManager](../../Source/Managers/RenderPassManager.cpp) · [RenderStagePass](../../Source/Platform/Video/Headers/RenderStagePass.h) · [RenderPassExecutor](../../Source/Rendering/RenderPass/RenderPassExecutor.cpp) |
 | Visibility, ordering and draws | [Culler](../../Source/Rendering/RenderPass/RenderPassCuller.cpp) · [RenderBin](../../Source/Rendering/RenderPass/RenderBin.cpp) · [RenderingComponent](../../Source/ECS/Components/RenderingComponent.cpp) · [RenderPackage](../../Source/Platform/Video/Headers/RenderPackage.h) · [RenderPackageTable](../../Source/Platform/Video/Headers/RenderPackageTable.h) |
-| Lighting, shadows and probes | [Renderer](../../Source/Rendering/Renderer.cpp) · [Lighting](../../Source/Rendering/Lighting/) · [Cluster culling](../../assets/shaders/glsl/lightCull.glsl) · [Probes](../../Source/Scenes/SceneEnvironmentProbePool.cpp) |
+| Lighting, shadows and probes | [Renderer](../../Source/Rendering/Renderer.cpp) · [Light pool](../../Source/Rendering/Lighting/LightPool.cpp) · [Scene lighting inputs](../../Source/Rendering/Lighting/Headers/LightingFrame.h) · [Cluster culling](../../assets/shaders/glsl/lightCull.glsl) · [Probes](../../Source/Scenes/SceneEnvironmentProbePool.cpp) |
 | Clustered decals | [Pool and store](../../Source/Rendering/Decals/) · [View policy](../../Source/Rendering/Decals/Headers/DecalTypes.h) · [Projection](../../assets/shaders/glsl/common/decalMath.cmn) · [Culling](../../assets/shaders/glsl/lightCull.glsl) · [Heat map](../../assets/shaders/glsl/fragmentatoms/debug.frag) · [Tests](../../Source/UnitTests/Test-Engine/DecalTests.cpp) · [Maths tests](../../Source/UnitTests/Test-Engine/DecalMathTests.cpp) · [TestDecals](../../Source/Scenes/TestDecals/) |
 | Camera, tracks and post-processing | [Camera](../../Source/Rendering/Camera/Camera.cpp) · [CameraTrack](../../Source/Rendering/Camera/CameraTrack.cpp) · [CameraAnimator](../../Source/Rendering/Camera/CameraAnimator.cpp) · [PostFX](../../Source/Rendering/PostFX/) |
 | Commands and pipeline state | [GFXDevice](../../Source/Platform/Video/GFXDevice.cpp) · [CommandBuffer](../../Source/Platform/Video/CommandBuffer.cpp) · [Pipeline](../../Source/Platform/Video/Pipeline.cpp) · [RenderStateBlock](../../Source/Platform/Video/RenderStateBlock.cpp) |
@@ -57,11 +57,6 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Descriptors and shader data | [DescriptorSets](../../Source/Platform/Video/DescriptorSets.cpp) · [ShaderDataUploader](../../Source/Platform/Video/Shaders/ShaderDataUploader.cpp) · [SceneShaderData](../../Source/Scenes/SceneShaderData.cpp) |
 | Buffers, render targets and adapters | [Buffers](../../Source/Platform/Video/Buffers/) · [GFXRTPool](../../Source/Platform/Video/GFXRTPool.cpp) · [GPUAdapter](../../Source/Platform/Video/Headers/GPUAdapter.h) |
 | Backend-specific work | [Vulkan](../../Source/Platform/Video/RenderBackend/Vulkan/VKWrapper.cpp) · [vkDevice](../../Source/Platform/Video/RenderBackend/Vulkan/vkDevice.cpp) · [OpenGL](../../Source/Platform/Video/RenderBackend/OpenGL/GLWrapper.cpp) |
-
-The [light pool](../../Source/Rendering/Lighting/LightPool.cpp) controls horizon visibility for
-the scene sun across direct lighting, cascaded shadows, volumetric scattering and
-[screen-space rays](../../Source/Rendering/PostFX/CustomOperators/GodRaysPreRenderOperator.cpp).
-Other directional lights retain their authored intensity.
 
 ## Platform and editor
 

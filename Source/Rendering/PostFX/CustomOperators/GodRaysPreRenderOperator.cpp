@@ -244,6 +244,7 @@ bool GodRaysPreRenderOperator::execute( [[maybe_unused]] const PlayerIndex idx,
     }
 
     const Scene* activeScene = mgr->activeProject()->getActiveScene();
+    const LightPool& lights = *activeScene->lightPool();
 
     struct Contributor
     {
@@ -252,7 +253,7 @@ bool GodRaysPreRenderOperator::execute( [[maybe_unused]] const PlayerIndex idx,
     };
 
     fixed_vector<Contributor, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS, true> contributors;
-    activeScene->lightPool()->forEachLight( LightType::DIRECTIONAL, [&]( Light* light )
+    lights.forEachLight( LightType::DIRECTIONAL, [&]( Light* light )
     {
         if ( light == nullptr || !light->enabled() )
         {
@@ -265,7 +266,7 @@ bool GodRaysPreRenderOperator::execute( [[maybe_unused]] const PlayerIndex idx,
             return;
         }
 
-        const F32 intensity = dirLight->intensity() * activeScene->lightPool()->directionalVisibility( *dirLight );
+        const F32 intensity = lights.contribution( *light )._intensity;
         float2 uv{};
         if ( intensity <= EPSILON_F32 || !GodRays::ProjectLightToScreen( dirLight->directionCache(), cameraSnapshot._viewMatrix, cameraSnapshot._projectionMatrix, uv ) )
         {
