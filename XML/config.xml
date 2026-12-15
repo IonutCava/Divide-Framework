@@ -7,7 +7,9 @@
 		<enableAllocationTracking>false</enableAllocationTracking>
 		<renderer>
 			<enableRenderAPIDebugging>true</enableRenderAPIDebugging>
-			<enableRenderAPIBestPractices>true</enableRenderAPIBestPractices>
+			<enableRenderAPIBestPractices>false</enableRenderAPIBestPractices>
+			<enableRenderAPISyncValidation>false</enableRenderAPISyncValidation>
+			<enableSynchronousRenderAPIDebugging>false</enableSynchronousRenderAPIDebugging>
 			<enableRenderAPIDebugGrouping>true</enableRenderAPIDebugGrouping>
 			<enableVMADebugLogging>false</enableVMADebugLogging>
 			<assertOnRenderAPIError>false</assertOnRenderAPIError>
@@ -115,6 +117,8 @@
 			<includeGrass>true</includeGrass>
 			<includeTrees>true</includeTrees>
 			<includeDynamicObjects>false</includeDynamicObjects>
+			<treeVisibilityDistance>90</treeVisibilityDistance>
+			<grassVisibilityDistance>30</grassVisibilityDistance>
 		</reflection>
 		<numLightsPerCluster>100</numLightsPerCluster>
 		<!-- Clustered decals. decalsPerCluster is clamped to 1..32 and visibleCap to 1..1024. parallaxQuality: 0 off, 1 low, 2 high. -->
@@ -268,6 +272,8 @@
 				<maxAnisotropicFilteringLevel>2</maxAnisotropicFilteringLevel>
 				<splitLambda>0.899999976</splitLambda>
 				<splitCount>3</splitCount>
+				<treeShadowDistance>140</treeShadowDistance>
+				<treeShadowMaxCascade>1</treeShadowMaxCascade>
 			</csm>
 			<spot>
 				<enabled>true</enabled>

@@ -1154,6 +1154,8 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     {
         config.debug.renderer.enableRenderAPIDebugging = false;
         config.debug.renderer.enableRenderAPIBestPractices = false;
+        config.debug.renderer.enableRenderAPISyncValidation = false;
+        config.debug.renderer.enableSynchronousRenderAPIDebugging = false;
     }
     if (_commandLine._flags._disableAssertOnRenderAPIError)
     {
@@ -1209,12 +1211,12 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
         // The smoke backend switch is explicit; override in memory only (config.xml is not written back).
         config.runtime.targetRenderingAPI = to_U8( vulkan ? RenderAPI::Vulkan : RenderAPI::OpenGL );
-        // Perf mode measures renderer cost without validation layers / GL debug output.
+        // Perf mode measures renderer cost without validation layers / GL debug output; the smoke options pin each
+        // validation feature so a run never depends on the local config.xml.
         config.debug.renderer.enableRenderAPIDebugging = !perfMode;
-        if ( perfMode )
-        {
-            config.debug.renderer.enableRenderAPIBestPractices = false;
-        }
+        config.debug.renderer.enableRenderAPIBestPractices = RenderSmokeTest::APIBestPracticesRequested();
+        config.debug.renderer.enableRenderAPISyncValidation = RenderSmokeTest::APISyncValidationRequested();
+        config.debug.renderer.enableSynchronousRenderAPIDebugging = RenderSmokeTest::APISyncDebugOutputRequested();
         config.audio.enableMusic = RenderSmokeTest::MusicRequested();
         if ( const U8 msaaSamples = RenderSmokeTest::RequestedMSAASamples(); msaaSamples != RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG )
         {
