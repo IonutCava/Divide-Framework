@@ -20,7 +20,7 @@ Render at most one stale level per frame from the [generator](../../Source/Rende
 
 ## Consequences
 
-Sixteen bits per texel resolve a static height range of a few hundred metres to a few millimetres and stay finer than the lookup's depth bias up to several kilometres. Taller worlds need the 32-bit option. Unfiltered depth needs no mip chain and no second moment.
+Sixteen bits per texel resolve a static height range of a few hundred metres to a few millimetres and stay finer than the lookup's depth bias up to several kilometres. Taller worlds need the 32-bit option. Unfiltered depth needs no mip chain and no second moment. A lookup reads every level, so each added level costs every shaded fragment one more fetch.
 
 The extra variant adds one slot to every material's per-pass shader and render state tables. Saved render states for the cascade variant no longer apply to world AO.
 
