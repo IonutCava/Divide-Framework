@@ -1,194 +1,241 @@
 --Compute
 // Copyright (c) 2026 DIVIDE-Studio
+// Throwaway compute rasteriser. No camera colour or depth inputs.
 #include "lightInput.cmn"
 #include "giProbes.cmn"
 DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, 13, std430) COMP_ONLY_R buffer PrototypeField
 {
     uint field[];
 };
-
-#define GI_SIZE int(PushData1[1].x)
-#define GI_CELL PushData1[1].y
 #define GI_STYLE int(PushData1[1].z)
 #define GI_GRID int(PushData1[1].w)
+#define GI_TOTAL (5*GI_GRID*GI_GRID*GI_GRID)
+#define GI_TRIANGLES int(PushData1[1].x)
+#define GI_SHADOW (4+34*GI_TOTAL)
+#define GI_LANE int(gl_LocalInvocationID.x)
 
-// Storage order matches ImportField. Every non-leaf word describes eight children.
-int voxelIndex(ivec3 v, int width)
-{
-    return v.x + width*(v.y+(width/2)*v.z);
-}
-
-int baseCount()
-{
-    int n = GI_SIZE;
-    return n*(n/2)*n;
-}
-
-int materialTable()
-{
-    int count = baseCount();
-    return count + (count>>3) + (count>>6) + (count>>9);
-}
-
+int materialTable() { return 0; }
 #include "giSurface.cmn"
 
-vec3 gridDirection(vec3 d)
+vec3 vertexAt(int base)
 {
-    if (GI_STYLE == 1) d.xz = mat2(.610684,-.791874,.791874,.610684)*d.xz;
-    return d;
+    return uintBitsToFloat(uvec3(field[base],field[base+1],field[base+2]));
 }
 
-vec3 gridPoint(vec3 p)
+void triangleAt(int index, vec3 centre, out vec3 a, out vec3 b, out vec3 c)
 {
-    if (GI_STYLE == 1) p -= vec3(749,6.4,48);
-    return gridDirection(p)/GI_CELL + vec3(.5,.05,.5)*GI_SIZE;
+    int base = int(field[0])+10*index;
+    a = vertexAt(base)-centre;
+    b = vertexAt(base+3)-centre;
+    c = vertexAt(base+6)-centre;
 }
 
-bool inGrid(ivec3 v)
+// Cyclic coordinates on each face. Use the same orientation for local shadow maps.
+vec3 facePosition(vec3 p, int face)
 {
-    return all(greaterThanEqual(v,ivec3(0))) && all(lessThan(v,ivec3(GI_SIZE,GI_SIZE/2,GI_SIZE)));
+    vec3 q = face<2 ? p.yzx : face<4 ? p.zxy : p;
+    q.z *= (face&1)==0 ? 1. : -1.;
+    return q;
 }
 
-uint childBit(ivec3 v)
+vec3 faceVector(int face, vec2 uv)
 {
-    return 1u << uint((v.x & 1) | ((v.y & 1) << 1) | ((v.z & 1) << 2));
+    vec3 v = vec3(uv,(face&1)==0 ? 1. : -1.);
+    return face<2 ? v.zxy : face<4 ? v.yzx : v;
 }
 
-// Descend only occupied children. Return the largest empty cell containing v.
-int emptyWidth(ivec3 v)
+vec3 texelDirection(int k)
 {
-    int n = GI_SIZE;
-    int count = baseCount();
-    int level2 = count + (count >> 3);
-    int level3 = level2 + (count >> 6);
-    uint mask = field[level3 + voxelIndex(v >> 3,n >> 3)];
-    if (mask == 0u) return 8;
-    if ((mask & childBit(v >> 2)) == 0u) return 4;
-    mask = field[level2 + voxelIndex(v >> 2,n >> 2)];
-    if ((mask & childBit(v >> 1)) == 0u) return 2;
-    mask = field[count + voxelIndex(v >> 1,n >> 1)];
-    return (mask & childBit(v)) == 0u ? 1 : 0;
+    return faceVector(k/9,vec2(k%3-1,k/3%3-1)*(2./3.));
 }
 
-float terrainDistance(vec3 p, out int surface)
+// Homogeneous edge equations avoid dividing vertices behind the near plane.
+// Each covered sample interpolates reciprocal face depth.
+bool coverage(vec3 edges, float determinant)
 {
-    surface = GI_GROUND;
-    ivec2 c = ivec2(floor(p.xz-vec2(621,-80)));
-    if (any(lessThan(c,ivec2(0))) || any(greaterThanEqual(c,ivec2(256)))) return 1e6;
-    uint column = field[int(field[materialTable()])+c.x+256*c.y];
-    float above = p.y-uintBitsToFloat(column&~1u);
-    if ((column&1u)!=0u && above>0. && above<9.)
+    return determinant>0. ? all(greaterThanEqual(edges,vec3(0))) :
+                            all(lessThanEqual(edges,vec3(0)));
+}
+
+bool outside(vec3 a, vec3 b, vec3 c)
+{
+    vec4 qa = vec4(a.xy,-a.xy)-a.z;
+    vec4 qb = vec4(b.xy,-b.xy)-b.z;
+    vec4 qc = vec4(c.xy,-c.xy)-c.z;
+    return any(greaterThan(min(qa,min(qb,qc)),vec4(0)));
+}
+
+uint giHeading()
+{
+#ifdef GI_FIXED_GRID
+    return 0u;
+#else
+    return packSnorm4x8(vec4(-PushData0[2].xyz,0));
+#endif
+}
+
+shared uint zBuffer[54];
+void captureProbe()
+{
+    int n = GI_GRID;
+    int id = int(gl_WorkGroupID.x);
+    int level = id/(n*n*n);
+    float spacing = giSpacing(level);
+    vec3 forward = unpackSnorm4x8(giHeading()).xyz;
+    ivec3 cell = ivec3(floor(giCentre(PushData1[0].xyz,forward,n,spacing)+.5))-n/2+ivec3(id%n,id/n%n,id/n/n%n);
+    int base = 4 + 6*GI_TOTAL + 28*(giSlot(cell,level,n)/3);
+    uint key = giKey(cell);
+    if (PushData1[0].w>0. && giProbes[base].w==key) return;
+    vec3 p = (vec3(cell)+.5)*spacing;
+    if (GI_LANE<54) zBuffer[GI_LANE] = 0xffffffffu;
+    barrier();
+    for (int i=GI_LANE; i<GI_TRIANGLES; i+=64)
     {
-        surface = above>4. ? GI_LEAVES : GI_TRUNK;
-        return 0.;
-    }
-    return min(above,max(.8,above-9.));
-}
-
-// Binary samples preserve the integrator's occupancy and finite-difference interface.
-float sdf(vec3 p)
-{
-    ivec3 v = ivec3(floor(gridPoint(p)));
-    if (inGrid(v) && field[voxelIndex(v,GI_SIZE)] != 0u) return 0.;
-    if (GI_STYLE == 1)
-    {
-        int surface;
-        return min(GI_CELL,terrainDistance(p,surface));
-    }
-    return GI_CELL;
-}
-
-// A grazing ray can round back to an integer plane even after crossing it.
-ivec3 enteredVoxel(vec3 q, vec3 dir)
-{
-    vec3 cell = floor(q);
-    cell -= mix(vec3(0.),step(q,cell),lessThan(dir,vec3(0.)));
-    return clamp(ivec3(cell),ivec3(0),ivec3(GI_SIZE,GI_SIZE/2,GI_SIZE)-1);
-}
-
-// An isolated shell can have empty neighbours on both sides. Reconstruct the
-// entry face for this case so a grazing ray's shading point leaves the shell.
-vec3 entryNormal(vec3 hit, vec3 incoming)
-{
-    vec3 q = gridPoint(hit);
-    vec3 d = gridDirection(incoming);
-    ivec3 v = enteredVoxel(q,d);
-    if (field[voxelIndex(v,GI_SIZE)] == 0u) return -incoming;
-    vec3 offset = mix(vec3(v)+1.-q,q-vec3(v),greaterThan(d,vec3(0.)));
-    vec3 dt = mix(offset/max(abs(d),vec3(1e-7)),vec3(1e6),lessThan(abs(d),vec3(1e-7)));
-    int axis = dt.x <= dt.y && dt.x <= dt.z ? 0 : dt.y <= dt.z ? 1 : 2;
-    vec3 normal = vec3(0.);
-    normal[axis] = -sign(d[axis]);
-    if (GI_STYLE == 1) normal.xz = mat2(.610684,.791874,-.791874,.610684)*normal.xz;
-    return normal;
-}
-
-bool march(vec3 origin, vec3 ray, float limit, out vec3 hit, out int surface, out float throughput, float sampleLeaf)
-{
-    throughput = 1.;
-    vec3 start = gridPoint(origin);
-    vec3 dir = gridDirection(ray);
-    bvec3 parallelAxis = lessThan(abs(dir),vec3(1e-7));
-    vec3 inv = GI_CELL/mix(dir,vec3(1.),parallelAxis);
-    vec3 bounds = vec3(GI_SIZE,GI_SIZE/2,GI_SIZE);
-    bool outside = any(bvec3(parallelAxis.x && (start.x<0. || start.x>=bounds.x),
-                             parallelAxis.y && (start.y<0. || start.y>=bounds.y),
-                             parallelAxis.z && (start.z<0. || start.z>=bounds.z)));
-    vec3 a = -start*inv;
-    vec3 b = (bounds-start)*inv;
-    vec3 nearPlane = mix(min(a,b),vec3(-1e6),parallelAxis);
-    vec3 farPlane = mix(max(a,b),vec3(1e6),parallelAxis);
-    float enter = max(nearPlane.x,max(nearPlane.y,nearPlane.z));
-    float leave = outside ? -1. : min(farPlane.x,min(farPlane.y,farPlane.z));
-    float epsilon = .0002*GI_CELL;
-    float t = GI_CELL*.35;
-    if (GI_STYLE != 1)
-    {
-        t = max(t,enter+epsilon);
-        limit = min(limit,leave);
-    }
-    for (int i=0; i<384 && t<limit; ++i)
-    {
-        hit = origin+ray*t;
-        vec3 q = start+dir*(t/GI_CELL);
-        float nextT = t<enter ? enter+epsilon : limit;
-        bool occupied = false;
-        if (t >= enter && t < leave)
+        vec3 a,b,c;
+        triangleAt(i,p,a,b,c);
+        vec3 e0 = cross(b,c), e1 = cross(c,a), e2 = cross(a,b);
+        float det = dot(a,e0);
+        if (abs(det)<1e-9) continue;
+        for (int f=0; f<6; ++f)
         {
-            ivec3 v = enteredVoxel(q,dir);
-            int width = emptyWidth(v);
-            if (width == 0)
+            if (outside(facePosition(a,f),facePosition(b,f),facePosition(c,f))) continue;
+            mat3 edges = mat3(facePosition(e0,f),facePosition(e1,f),facePosition(e2,f));
+            for (int t=0; t<9; ++t)
             {
-                occupied = true;
-                surface = int(field[voxelIndex(v,GI_SIZE)] >> 8u);
-            }
-            else
-            {
-                vec3 edge = vec3((v / width)*width) + step(vec3(0.),dir)*float(width);
-                vec3 crossing = mix((edge-start)*inv,vec3(1e6),parallelAxis);
-                nextT = min(crossing.x,min(crossing.y,crossing.z))+epsilon;
+                vec3 v = vec3(vec2(t%3-1,t/3-1)*(2./3.),1.);
+                vec3 w = v*edges;
+                if (!coverage(w,det)) continue;
+                float d = det/(w.x+w.y+w.z);
+                if (d>.005 && d<64.)
+                    atomicMin(zBuffer[9*f+t],(uint(d*1023.)<<16u)|uint(i));
             }
         }
-        if (GI_STYLE == 1)
-        {
-            int ground;
-            float d = terrainDistance(hit,ground);
-            if (d < GI_CELL*.15 && (!occupied || d < 0.))
-            {
-                occupied = true;
-                surface = ground;
-            }
-            nextT = min(nextT,t+max(GI_CELL*.42,d-GI_CELL*.35));
-        }
-        if (occupied)
-        {
-            if (giStopAtSurface(surface,hit,sampleLeaf,throughput)) return true;
-            t += 2.;
-        }
-        else t = max(t+epsilon,nextT);
     }
-    if (t < limit) throughput = 0.;
-    return false;
+    barrier();
+    if (GI_LANE==0) giProbes[base] = uvec4(0,0,0,key);
+    if (GI_LANE>=27) return;
+    uvec4 pair = uvec4(0);
+    for (int t=0; t<2; ++t)
+    {
+        uint winner = zBuffer[GI_LANE*2+t];
+        if (winner==0xffffffffu) continue;
+        int i = int(winner&65535u);
+        vec3 a,b,c;
+        triangleAt(i,p,a,b,c);
+        vec3 normal = normalize(cross(b-a,c-a));
+        if (dot(a,normal)>0.) normal = -normal;
+        // Material index resolves captured colour and HDR emission in the immutable palette.
+        uint surface = field[int(field[0])+10*i+9]&65535u;
+        pair[t*2] = (winner&0xffff0000u)|surface;
+        pair[t*2+1] = packSnorm4x8(vec4(normal,0.));
+    }
+    giProbes[base+1+GI_LANE] = pair;
+}
+
+uvec2 captured(int base, int pixel)
+{
+    uvec4 pair = giProbes[base+1+pixel/2];
+    return (pixel&1)==0 ? pair.xy : pair.zw;
+}
+
+mat3 sunBasis(vec3 axis)
+{
+    vec3 x = normalize(cross(abs(axis.y)<.95 ? vec3(0,1,0) : vec3(1,0,0),axis));
+    return mat3(x,cross(axis,x),axis);
+}
+
+float sunRadius() { return GI_STYLE==2 ? 18. : 66.; }
+vec3 sunCentre() { return GI_STYLE==2 ? vec3(0) : floor(PushData1[0].xyz); }
+
+int localBase(int j,int face)
+{
+    return 512*512 + (6*(j-int(DIRECTIONAL_LIGHT_COUNT))+face)*128*128;
+}
+
+void writeZ(int pixel, float depth)
+{
+    atomicMin(giProbes[GI_SHADOW+pixel/4][pixel%4],floatBitsToUint(depth));
+}
+
+float readZ(int pixel)
+{
+    return uintBitsToFloat(giProbes[GI_SHADOW+pixel/4][pixel%4]);
+}
+
+int lightCount()
+{
+    return int(min(12u,DIRECTIONAL_LIGHT_COUNT+min(8u,POINT_LIGHT_COUNT+SPOT_LIGHT_COUNT)));
+}
+
+// All shadow casters come from the same mesh as the probe captures. Avoid
+// camera frustum culling even for surfaces behind the player.
+void shadows()
+{
+    int i = int(gl_WorkGroupID.x);
+    if (i>=GI_TRIANGLES) return;
+    for (int j=0; j<lightCount(); ++j)
+    {
+        Light l = dvd_LightSource[j];
+        bool sun = l._TYPE == LIGHT_DIRECTIONAL;
+        if (sun ? j!=0 : l._options.w==0) continue;
+        vec3 centre = sun ? sunCentre() : (PushData0*vec4(l._positionWV.xyz,1.)).xyz;
+        vec3 a,b,c;
+        triangleAt(i,centre,a,b,c);
+        if (sun)
+        {
+            mat3 basis = sunBasis(normalize(mat3(PushData0)*l._directionWV.xyz));
+            a = a*basis;
+            b = b*basis;
+            c = c*basis;
+        }
+        for (int f=0; f<(sun?1:6); ++f)
+        {
+            vec3 A = sun ? vec3(a.xy/sunRadius(),1.) : facePosition(a,f);
+            vec3 B = sun ? vec3(b.xy/sunRadius(),1.) : facePosition(b,f);
+            vec3 C = sun ? vec3(c.xy/sunRadius(),1.) : facePosition(c,f);
+            if (outside(A,B,C)) continue;
+            mat3 edges = mat3(cross(B,C),cross(C,A),cross(A,B));
+            float det = dot(A,edges[0]);
+            if (abs(det)<1e-10) continue;
+            int size = sun ? 512 : 128;
+            ivec2 lo = ivec2(0), hi = ivec2(size-1);
+            if (min(A.z,min(B.z,C.z))>.001)
+            {
+                vec2 u=A.xy/A.z,v=B.xy/B.z,w=C.xy/C.z;
+                lo = ivec2(clamp((min(u,min(v,w))*.5+.5)*size,0.,float(size-1)));
+                hi = ivec2(clamp((max(u,max(v,w))*.5+.5)*size,0.,float(size-1)));
+            }
+            ivec2 extent = hi-lo+1;
+            for (int k=GI_LANE; k<extent.x*extent.y; k+=64)
+            {
+                ivec2 pixel = lo+ivec2(k%extent.x,k/extent.x);
+                vec3 w = vec3((vec2(pixel)+.5)*(2./float(size))-1.,1.)*edges;
+                if (!coverage(w,det)) continue;
+                float d = sun ? 512.+dot(w,vec3(a.z,b.z,c.z))/det : det/(w.x+w.y+w.z);
+                if (d>.002) writeZ((sun ? 0 : localBase(j,f))+pixel.x+size*pixel.y,d);
+            }
+        }
+    }
+}
+
+float visibility(vec3 p,vec3 dir,float limit,int j)
+{
+    float bias = GI_STYLE==2 ? .05 : .20;
+    if (j<int(DIRECTIONAL_LIGHT_COUNT))
+    {
+        if (j!=0) return 0.;
+        vec3 q = (p-sunCentre())*sunBasis(-dir);
+        vec2 uv = q.xy/sunRadius();
+        if (any(greaterThanEqual(abs(uv),vec2(1.)))) return 0.;
+        ivec2 pix = ivec2((uv*.5+.5)*512.);
+        return step(q.z+512.-bias,readZ(pix.x+512*pix.y));
+    }
+    vec3 d = -dir*limit, ad = abs(d);
+    int axis = ad.x>=max(ad.y,ad.z) ? 0 : ad.y>=ad.z ? 1 : 2;
+    int face = 2*axis+int(d[axis]<0.);
+    vec3 q = facePosition(d,face);
+    ivec2 pix = clamp(ivec2((q.xy/max(.0001,q.z)*.5+.5)*128.),ivec2(0),ivec2(127));
+    return step(q.z-bias,readZ(localBase(j,face)+pix.x+128*pix.y));
 }
 
 #include "giUpdate.cmn"

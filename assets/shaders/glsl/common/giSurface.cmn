@@ -33,15 +33,3 @@ bool giFoliage(int surface, vec3 p)
     vec3 colour = giAlbedo(surface);
     return colour.g > colour.r*2.;
 }
-
-bool giStopAtSurface(int surface, vec3 p, inout float sampleLeaf, inout float throughput)
-{
-    if (PushData1[3].x > 0. || !giFoliage(surface,p)) return true;
-    const float transmission = .48;
-    // Shadow rays integrate transmittance. A radiance ray samples either the
-    // leaf BRDF or a gap, with no further attenuation of the sampled path.
-    if (sampleLeaf < 0.) throughput *= transmission;
-    else if (sampleLeaf >= transmission) return true;
-    else sampleLeaf /= transmission;
-    return false;
-}

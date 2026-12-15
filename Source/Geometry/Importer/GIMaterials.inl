@@ -1,14 +1,13 @@
 // Copyright (c) 2026 DIVIDE-Studio
 namespace Divide::GIPrototype
 {
-    // Surface cells use the upper 24 bits for a one-based submesh ID. Rebuild
-    // the small table even on field cache hits so texture edits stay visible.
-    void AppendMaterials( const Import::ImportData& mesh, vector<U32>& field, const bool war )
+    // Triangle records follow the one-based material palette.
+    void AppendMaterials( const Import::ImportData& mesh, vector<U32>& field )
     {
         const U32 table = to_U32( field.size() );
         const U32 end = table + 1u + 4u * to_U32( mesh._subMeshData.size() );
-        field.reserve( end + (war ? 65536u : 0u) );
-        field.push_back( end ); // WarScene appends its terrain columns here.
+        field.reserve( end );
+        field.push_back( end );
         for ( const auto& sub : mesh._subMeshData )
         {
             const auto& material = sub._material;

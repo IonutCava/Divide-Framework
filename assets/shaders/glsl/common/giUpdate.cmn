@@ -1,22 +1,10 @@
 // Copyright (c) 2026 DIVIDE-Studio
-// Tracer inputs: march, sdf, GI_CELL and GI_GRID. Probe history and shading stay here.
-float visibility(vec3 p, vec3 dir, float limit)
+// Relight the visible side of the nearest surface in each cubemap texel.
+vec3 shade(vec3 hit, vec3 normal, vec3 colour, int previous, int level, bool history)
 {
-    vec3 h;
-    int surface;
-    float tr;
-    return march(p,dir,limit,h,surface,tr,-1.) ? 0. : tr;
-}
-
-vec3 shade(vec3 hit, vec3 incoming, vec3 colour, int previous, int level, bool history)
-{
-    vec3 e = vec3(GI_CELL,0,0);
-    vec3 g = vec3(sdf(hit+e.xyy)-sdf(hit-e.xyy),sdf(hit+e.yxy)-sdf(hit-e.yxy),sdf(hit+e.yyx)-sdf(hit-e.yyx));
-    vec3 normal = dot(g,g) > 1e-5 ? normalize(g) : entryNormal(hit,incoming);
-    if (dot(normal,incoming)>0.) normal = -normal;
-    vec3 p = hit + normal*GI_CELL*1.3;
+    vec3 p = hit + normal*.018;
     vec3 incident = vec3(0);
-    uint count = DIRECTIONAL_LIGHT_COUNT + POINT_LIGHT_COUNT + SPOT_LIGHT_COUNT;
+    uint count = uint(lightCount());
     for (uint j=0u; j<min(count,12u); ++j)
     {
         Light l = dvd_LightSource[j];
@@ -38,7 +26,7 @@ vec3 shade(vec3 hit, vec3 incoming, vec3 colour, int previous, int level, bool h
                                           : pointAttenuation(limit,l._positionWV.w);
         }
         float ndl = max(0.,dot(normal,dir))*scale;
-        if (ndl > 0.) incident += l._colour.rgb * (ndl * INV_M_PI) * visibility(p,dir,limit);
+        if (ndl > 0.) incident += l._colour.rgb * (ndl * INV_M_PI) * visibility(p,dir,limit,int(j));
     }
     if (history && PushData1[2].y > 0.)
     {
@@ -120,6 +108,22 @@ void giHistory(int previous, int level, ivec3 cell, int src, vec2 depth[3],
 layout(local_size_x=64) in;
 void main()
 {
+    int phase = int(PushData1[1].y);
+    if (phase==0)
+    {
+        captureProbe();
+        return;
+    }
+    if (phase==1)
+    {
+        giProbes[GI_SHADOW+int(gl_GlobalInvocationID.x)] = uvec4(0x7f7fffffu);
+        return;
+    }
+    if (phase==2)
+    {
+        shadows();
+        return;
+    }
     int id = int(gl_GlobalInvocationID.x);
     int n = GI_GRID;
     int frame = int(PushData1[0].w);
@@ -130,11 +134,7 @@ void main()
     int previous = 4 + (1-(frame&1))*3*probes;
     vec3 eye = PushData1[0].xyz;
     // Quantise once so scrolling and sampling agree at cell boundaries.
-#ifdef GI_FIXED_GRID
-    uint heading = 0u;
-#else
-    uint heading = packSnorm4x8(vec4(-PushData0[2].xyz,0));
-#endif
+    uint heading = giHeading();
     vec3 forward = unpackSnorm4x8(heading).xyz;
     uint options = uint(PushData1[2].z);
     bool visibilityEnabled = (options & 1u) != 0u;
@@ -182,67 +182,54 @@ void main()
         for (int a=0; a<3; ++a) giProbes[dst+a] = giProbes[src+a];
         return;
     }
-    if (sdf(p) < GI_CELL*.1)
-    {
-        giProbes[dst] = uvec4(0);
-        return;
-    }
+    int base = 4 + 6*GI_TOTAL + 28*(slot/3);
     vec2 depth[3];
-    for (int axis = 0; axis < 3; ++axis)
+    for (int axis=0; axis<3; ++axis)
     {
-        depth[axis] = vec2(1);
-        if (visibilityEnabled || spatial)
+        for (int side=0; side<2; ++side)
         {
-            vec3 direction = vec3(0);
-            direction[axis] = 1.;
-            vec3 pos;
-            int surface;
-            float tr;
-            if (march(p,direction,spacing*1.5,pos,surface,tr,-1.)) depth[axis].x = distance(p,pos)/(2.*spacing);
-            if (march(p,-direction,spacing*1.5,pos,surface,tr,-1.)) depth[axis].y = distance(p,pos)/(2.*spacing);
+            float d = float(captured(base,(2*axis+side)*9+4).x>>16u)/1023.;
+            depth[axis][side] = d>0. && d<1.5*spacing ? d/(2.*spacing) : 1.;
         }
     }
 
-    // Integrate six cosine-weighted hemispheres from one stratified ray set.
-    int rays = clamp(int(PushData1[2].x),1,64);
+    // Visit the fixed cubemap with a coprime stride. Correct for the differing
+    // solid angles represented by centre and corner samples.
+    int rays = clamp(int(PushData1[2].x),1,54);
     mat3 positive = mat3(0);
     mat3 negative = mat3(0);
     vec3 mean = vec3(0);
     vec3 posWeight = vec3(0), negWeight = vec3(0);
-    float phase = float(frame/period) + float(key & 1023u);
-    vec2 jitter = fract(phase * vec2(.754877666,.569840291));
+    int start = ((frame/period)*rays+int(key%54u))%54;
     for (int k=0; k<rays; ++k)
     {
-        float y = 2.*(float(k)+jitter.x)/float(rays)-1.;
-        float angle = 2.399963*float(k) + 6.2831853*jitter.y;
-        vec3 r = vec3(cos(angle),0,sin(angle))*sqrt(max(0.,1.-y*y))+vec3(0,y,0);
-        vec3 wp = max(r,vec3(0)), wn = max(-r,vec3(0));
+        int pixel = ((start+k)*23)%54;
+        vec3 v = texelDirection(pixel);
+        float inv = inversesqrt(dot(v,v));
+        vec3 r = v*inv;
+        float omega = inv*inv*inv;
+        vec3 wp = max(r,vec3(0))*omega, wn = max(-r,vec3(0))*omega;
         posWeight += wp;
         negWeight += wn;
 #ifdef GI_WINDOW_HEMISPHERE
         if (r.z > 0.) continue;
 #endif
-        vec3 h;
-        int surface;
-        float tr;
+        uvec2 data = captured(base,pixel);
         vec3 light = vec3(0);
-        float leafSample = fract(phase*.41421356 + float(k)*.61803399);
-        if (march(p,r,64.,h,surface,tr,leafSample))
+        if (data.x!=0u)
         {
+            int surface = bitfieldExtract(int(data.x),0,16);
+            vec3 h = p + v*(float(data.x>>16u)/1023.);
+            vec3 normal = normalize(unpackSnorm4x8(data.y).xyz);
             vec3 albedo = giAlbedo(surface);
-            if ((options & 16u) != 0u && giFoliage(surface,h))
-            {
+            if ((options&16u)!=0u && giFoliage(surface,h))
                 albedo = vec3(dot(albedo,vec3(.2126,.7152,.0722)));
-            }
-            light = shade(h,r,albedo,previous,level,frame>0 && !relight);
-            // Emission is outgoing radiance, independent of the diffuse BRDF.
-            if ((options & 4u) != 0u) light += giEmission(surface);
-            light *= tr;
+            light = shade(h,normal,albedo,previous,level,frame>0 && !relight);
+            if ((options&4u)!=0u) light += giEmission(surface);
         }
-        else if (y>0. && DIRECTIONAL_LIGHT_COUNT>0u && (options & 8u) != 0u)
+        else if (r.y>0. && DIRECTIONAL_LIGHT_COUNT>0u && (options&8u)!=0u)
         {
-            // Constant sky approximation for the fixture, dimmed as the sun sets.
-            light = tr*vec3(.09,.105,.125)*clamp(dvd_LightSource[0]._colour.r*.125,0.,1.);
+            light = vec3(.09,.105,.125)*clamp(dvd_LightSource[0]._colour.r*.125,0.,1.);
         }
         mean += light;
         positive += outerProduct(light,wp);

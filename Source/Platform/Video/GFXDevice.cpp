@@ -406,6 +406,10 @@ namespace Divide
                 ++table._entryCount;
             }
             table._entries[entry]._totalMS += durationMS;
+            if ( passNames[i].find( "/GI " ) != string::npos )
+            {
+                Console::printfn( "[GI] gpu={} ms={:.5f}", passNames[i].c_str(), durationMS );
+            }
         }
         ++table._frameCount;
     }

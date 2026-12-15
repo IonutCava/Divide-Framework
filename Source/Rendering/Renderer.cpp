@@ -400,18 +400,9 @@ void Renderer::prepareLighting(const RenderStage stage,
                 Time::ProfileTimer timer;
                 timer.start();
                 auto& cells = world.cells;
-                U32 trees = 0;
-                if ( war )
-                {
-                    for ( size_t i = 0; i < world.heights.size(); ++i )
-                    {
-                        const bool tree = std::atomic_ref<U8>( world.trees[i] ).load() != 0;
-                        trees += tree;
-                        cells.push_back( (std::bit_cast<U32>( world.heights[i] ) & ~1u) | to_U32( tree ) );
-                    }
-                }
+                if ( war ) world.terrain();
                 ShaderBufferDescriptor desc{};
-                desc._name = "Prototype SDF";
+                desc._name = "Prototype triangles";
                 desc._usageType = BufferUsageType::UNBOUND_BUFFER;
                 desc._updateFrequency = BufferUpdateFrequency::ONCE;
                 desc._elementSize = sizeof(U32);
@@ -419,15 +410,21 @@ void Renderer::prepareLighting(const RenderStage stage,
                 desc._initialData = { cells.data(), cells.size() * sizeof(U32) };
                 _giField = _context.gfx().newShaderBuffer( desc );
                 timer.stop();
-                Console::printfn( "[GI] tier={} trees={} resident={} composeUploadMS={}", GIPrototype::Tier(), trees, cells.size()*4 + GIPrototype::ProbeBufferElements()*sizeof(uint4), Time::MicrosecondsToMilliseconds<F32>(timer.get()) );
+                Console::printfn( "[GI] tier={} triangles={} resident={} composeUploadMS={}", GIPrototype::Tier(), world.triangles, cells.size()*4 + GIPrototype::ProbeBufferElements()*sizeof(uint4), Time::MicrosecondsToMilliseconds<F32>(timer.get()) );
             }
-            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "GI HDDA Probes";
-            GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_bufferLocks.emplace_back( BufferLock
+            Time::ProfileTimer submission;
+            submission.start();
+            const auto barrier = [&]()
             {
-                ._range = { 0u, U32_MAX },
-                ._type = BufferSyncUsage::GPU_WRITE_TO_GPU_WRITE,
-                ._buffer = data._lightGridBuffer->getBufferImpl()
-            });
+                GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_bufferLocks.emplace_back( BufferLock
+                {
+                    ._range = { 0u, U32_MAX },
+                    ._type = BufferSyncUsage::GPU_WRITE_TO_GPU_WRITE,
+                    ._buffer = data._lightGridBuffer->getBufferImpl()
+                });
+            };
+            barrier();
+            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "GI Capture";
             auto bind = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
             bind->_usage = DescriptorSetUsage::PER_DRAW;
             Set( AddBinding( bind->_set, 13u, ShaderStageVisibility::COMPUTE )._data, _giField.get() );
@@ -436,7 +433,7 @@ void Renderer::prepareLighting(const RenderStage stage,
             pc.data[0] = cameraSnapshot._invViewMatrix;
             const float3 eye = GIPrototype::Setting( "DVD_GI_FIXED", 0u ) ? float3{ 0.f, 55.f, 105.f } : cameraSnapshot._eye;
             pc.data[1]._vec[0].set( eye, to_F32( _giStep++ ) );
-            pc.data[1]._vec[1].set( to_F32( world.dimension ), world.cellSize * (war ? 0.03f : style == 0u ? 0.016f : 1.f), to_F32(style), to_F32(GIPrototype::Grid()) );
+            pc.data[1]._vec[1].set( to_F32( world.triangles ), 0.f, to_F32(style), to_F32(GIPrototype::Grid()) );
             // Receiver visibility and history smoothing share depth traces, but can be isolated.
             const U32 options = (GIPrototype::Setting( "DVD_GI_VIS", 1u ) ? 1u : 0u) |
                                 (GIPrototype::Setting( "DVD_GI_SPATIAL", 1u ) ? 2u : 0u) |
@@ -449,12 +446,29 @@ void Renderer::prepareLighting(const RenderStage stage,
                                     to_F32( GIPrototype::Setting( "DVD_GI_NO_SUN", 0u ) ),
                                     to_F32( GIPrototype::Setting( "DVD_GI_NEAREST", 0u ) ),
                                     to_F32( GIPrototype::Setting( "DVD_GI_PERIOD", 1u ) ) );
-            if ( GIPrototype::Setting( "DVD_GI_TRACE_ONLY", 0u ) )
-            {
-                pc.data[1]._vec[2].w = 1.f;
-            }
-            GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = { GIPrototype::Count()/64u, 1u, 1u };
+            const auto params = pc;
+            GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = { GIPrototype::Count(), 1u, 1u };
             GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
+            const auto dispatch = [&]( const F32 phase, const U32 groups )
+            {
+                barrier();
+                auto& next = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
+                next = params;
+                next.data[1]._vec[1].y = phase;
+                GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = { groups, 1u, 1u };
+            };
+            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "GI Shadow";
+            dispatch( 1.f, 4096u );
+            dispatch( 2.f, std::max(1u,world.triangles) );
+            GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
+            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "GI Relight";
+            dispatch( 3.f, GIPrototype::Count()/64u );
+            GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
+            submission.stop();
+            if ( RenderSmokeTest::GPUScopeTimingsRequested() )
+            {
+                Console::printfn("[GI] step={} submitUS={}",_giStep-1,submission.get());
+            }
         }
 
         {
