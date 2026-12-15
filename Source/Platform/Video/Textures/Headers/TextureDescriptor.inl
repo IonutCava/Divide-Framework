@@ -165,6 +165,7 @@ inline size_t GetHash( const PropertyDescriptor<Texture>& descriptor ) noexcept
                         to_U32( descriptor._packing ),
                         to_U32( descriptor._texType ),
                         descriptor._usageMask,
+                        descriptor._allowRegionUpdates,
                         descriptor._textureOptions._alphaChannelTransparency,
                         descriptor._textureOptions._fastCompression,
                         descriptor._textureOptions._isNormalMap,
