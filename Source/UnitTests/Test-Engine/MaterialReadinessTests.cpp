@@ -175,6 +175,11 @@ namespace Divide
             return Material::SelectTranslucencySource( inputs );
         }
 
+        [[nodiscard]] static U32 ExtensionOffset( const Material& material )
+        {
+            return material._extensionOffset.load( std::memory_order_acquire );
+        }
+
         [[nodiscard]] static bool AlphaTestedFromContent( const TranslucencySource source, const TransparencyInputs& inputs )
         {
             return Material::AlphaTestedFromContent( source, inputs );
@@ -818,6 +823,59 @@ namespace Divide
         CHECK_FALSE( sourceMaterial->properties().doubleSided() );
     }
 
+    TEST_CASE( "A cloned material without textures builds its own extension block", "[materials][transmission]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto directory = getTemporaryDirectory().fileSystemPath() / ("divide-material-fixture-" + std::to_string( suffix ));
+        const auto editorDirectory = directory / "Editor";
+        REQUIRE( createDirectory( ResourcePath{ editorDirectory } ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = ResourcePath{ directory.string() };
+        SCOPE_EXIT
+        {
+            Paths::g_xmlDataLocation = previousXML;
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
+        };
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        Handle<Material> source = CreateResource( ResourceDescriptor<Material>{ "clone-extension-template-test" } );
+        Handle<Material> instance = INVALID_HANDLE<Material>;
+        SCOPE_EXIT
+        {
+            DestroyResource( instance );
+            DestroyResource( source );
+        };
+        REQUIRE( source != INVALID_HANDLE<Material> );
+        Material* sourceMaterial = Get( source );
+        sourceMaterial->properties().transmission( 0.5f );
+        auto ret = sourceMaterial->update( 0u );
+        DIVIDE_UNUSED( ret );
+        REQUIRE( MaterialTestAccess::ExtensionOffset( *sourceMaterial ) != 0u );
+
+        REQUIRE( Material::Clone( source, instance, "_transmissive-instance", false ) );
+        Material* instanceMaterial = Get( instance );
+        ret = instanceMaterial->update( 0u );
+        // The pool shares identical blocks, so the clone holds its own reference to the source's block
+        CHECK( MaterialTestAccess::ExtensionOffset( *instanceMaterial ) == MaterialTestAccess::ExtensionOffset( *sourceMaterial ) );
+    }
+
     TEST_CASE( "Material alpha selection honours active texture operations", "[materials][transparency][render_smoke]" )
     {
         MaterialTestAccess::TransparencyInputs inputs{};
@@ -845,7 +903,7 @@ namespace Divide
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
     }
 
-    TEST_CASE( "An opaque material with transmission blends through its base colour alpha", "[materials][transparency][transmission]" )
+    TEST_CASE( "Transmission blends through the colour path unless a texture supplies alpha", "[materials][transparency][transmission]" )
     {
         MaterialTestAccess::TransparencyInputs inputs{};
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
@@ -859,7 +917,11 @@ namespace Divide
         inputs._albedoHasTransparency = true;
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_TEX );
 
+        // With transparency off the texture alpha is ignored, but transmission still blends
         inputs._enabled = false;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
+
+        inputs._hasTransmission = false;
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
     }
 
@@ -1428,11 +1490,36 @@ namespace Divide
         ret = material.update( 0u );
         CHECK( material.properties().translucencySource() == TranslucencySource::COUNT );
 
+        // An opaque material (transparency off) still blends through transmission alone
         material.properties().alphaTested( false );
+        material.properties().toggleTransparency( false );
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::ALBEDO_COLOUR );
+        CHECK( material.hasTransparency() );
+        CHECK_FALSE( material.isAlphaTested() );
+
         material.properties().transmission( 0.f );
         ret = material.update( 0u );
         CHECK( material.properties().translucencySource() == TranslucencySource::COUNT );
         CHECK_FALSE( material.hasTransparency() );
+    }
+
+    TEST_CASE( "A content-driven cutout that turns out not to be one picks up its transmission on the next update", "[materials][transparency][transmission]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "transmission-content-alpha-test" } };
+        material.properties().transmission( 0.5f );
+        material.properties().alphaTested( true );
+        material.properties().alphaModeFromContent( true );
+
+        // Nothing in the content cuts, so this update clears the alpha test. Transmission was skipped while it was set
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK_FALSE( material.properties().overrides().alphaTested() );
+        CHECK( material.properties().transparencyUpdated() );
+
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::ALBEDO_COLOUR );
+        CHECK( material.hasTransparency() );
     }
 
     TEST_CASE( "Material runtime alpha updates preserve pending shader changes", "[materials][transparency][render_smoke]" )

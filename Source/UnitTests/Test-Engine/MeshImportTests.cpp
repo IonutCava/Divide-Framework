@@ -1228,14 +1228,8 @@ namespace Divide
         CHECK( loaded.name() == saved.name() );
     }
 
-    TEST_CASE( "A transmissive material blends unless it is a cutout, and keeps its factor through the geometry cache", "[mesh_import][materials][transmission]" )
+    TEST_CASE( "A transmissive material keeps its factor through the geometry cache", "[mesh_import][materials][transmission]" )
     {
-        CHECK( Import::AlphaModeWithTransmission( Import::AlphaMode::SOLID, 0.f ) == Import::AlphaMode::SOLID );
-        CHECK( Import::AlphaModeWithTransmission( Import::AlphaMode::SOLID, 0.25f ) == Import::AlphaMode::BLENDED );
-        CHECK( Import::AlphaModeWithTransmission( Import::AlphaMode::CUTOUT, 1.f ) == Import::AlphaMode::CUTOUT );
-        CHECK( Import::AlphaModeWithTransmission( Import::AlphaMode::BLENDED, 1.f ) == Import::AlphaMode::BLENDED );
-        CHECK( Import::AlphaModeWithTransmission( Import::AlphaMode::FROM_CONTENT, 1.f ) == Import::AlphaMode::FROM_CONTENT );
-
         Import::MaterialData saved;
         saved.transmission( 0.3f );
 

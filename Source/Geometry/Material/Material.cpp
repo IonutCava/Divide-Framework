@@ -386,6 +386,8 @@ namespace Divide
         cloneMat->_topology = srcMat->_topology;
         cloneMat->_shaderAttributes = srcMat->_shaderAttributes;
         cloneMat->_shaderAttributesHash = srcMat->_shaderAttributesHash;
+        // Each material holds its own reference into the extension pool, so the clone acquires one even without textures
+        cloneMat->_extensionsDirty.store( true, std::memory_order_release );
 
         cloneMat->ignoreXMLData( !allowXMLOverrides && srcMat->ignoreXMLData() );
         cloneMat->updatePriorirty(srcMat->updatePriorirty() );
@@ -445,6 +447,8 @@ namespace Divide
         if ( properties()._transparencyUpdated )
         {
             ret |= to_base( MaterialUpdateResult::NEW_TRANSPARENCY );
+            // Cleared first: a content alpha-test change made by updateTransparency asks for another pass next update
+            properties()._transparencyUpdated = false;
             {
                 LockGuard<SharedMutex> w_lock( _textureLock );
                 const TranslucencySource previousSource = properties().translucencySource();
@@ -454,7 +458,6 @@ namespace Divide
                     invalidateDescriptorSets();
                 }
             }
-            properties()._transparencyUpdated = false;
         }
         if ( properties()._cullUpdated )
         {
@@ -1177,6 +1180,10 @@ namespace Divide
         if ( hasTransparency() )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "HAS_TRANSPARENCY", true );
+            if ( !properties().overrides().transparencyEnabled() )
+            {
+                moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "OPAQUE_ALPHA", true );
+            }
 
             if ( isAlphaTested() && !isDepthPass && renderStagePass._passType == RenderPassType::MAIN_PASS )
             {
@@ -1499,11 +1506,12 @@ namespace Divide
             {
                 source = inputs._opacityUsesAlpha ? TranslucencySource::OPACITY_MAP_A : TranslucencySource::OPACITY_MAP_R;
             }
-            // An opaque transmissive material still blends: the shader lowers its coverage by the transmission
-            if ( source == TranslucencySource::COUNT && inputs._hasTransmission )
-            {
-                source = TranslucencySource::ALBEDO_COLOUR;
-            }
+        }
+        // Transmission blends even with transparency off: the shader lowers coverage by the transmission, and an opaque
+        // material keeps ignoring its own alpha (OPAQUE_ALPHA)
+        if ( source == TranslucencySource::COUNT && inputs._hasTransmission )
+        {
+            source = TranslucencySource::ALBEDO_COLOUR;
         }
         return source;
     }

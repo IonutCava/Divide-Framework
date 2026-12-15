@@ -2526,6 +2526,11 @@ namespace Divide
                     tempField._readOnly = readOnly;
                     tempField._data = &value;
                     tempField._range = range;
+                    tempField._undoOwnerGUID = undoOwnerGUID;
+                    tempField._dataGetter = [material, get]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<F32*>( dataOut ) = get( *material );
+                    };
                     tempField._dataSetter = [material, set]( const void* p, [[maybe_unused]] void* user_data )
                     {
                         set( *material, *static_cast<const F32*>( p ) );
@@ -2534,10 +2539,10 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, fromTexture || readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
-                                    {
-                                        set( *matInstance, get( baseMaterial ) );
-                                    } );
+                    ret = ApplyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
+                                          {
+                                              set( *matInstance, get( baseMaterial ) );
+                                          } ) || ret;
                 };
 
                 factorField( "Normal Scale", "Scales the X and Y of the sampled normal map (glTF normalTexture.scale). Negative values flip the bumps.",
@@ -2552,7 +2557,7 @@ namespace Divide
                              EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
                              []( const Material& mat ) { return mat.properties().alphaCutoff(); },
                              []( Material& mat, const F32 value ) { mat.properties().alphaCutoff( value ); } );
-                factorField( "Transmission", "Share of light that passes through the surface (glTF KHR_materials_transmission). Above 0 the material blends, tinted by its base colour, without refraction. An opaque material also needs transparency enabled.",
+                factorField( "Transmission", "Share of light that passes through the surface (glTF KHR_materials_transmission). Above 0 the material blends, tinted by its base colour, without refraction. With transparency off, the surface's own alpha stays ignored.",
                              EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
                              []( const Material& mat ) { return mat.properties().transmission(); },
                              []( Material& mat, const F32 value ) { mat.properties().transmission( value ); } );

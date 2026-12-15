@@ -50,11 +50,6 @@ namespace Import
         return AlphaMode::SOLID;
     }
 
-    AlphaMode AlphaModeWithTransmission( const AlphaMode alphaMode, const F32 transmission ) noexcept
-    {
-        return alphaMode == AlphaMode::SOLID && transmission > 0.f ? AlphaMode::BLENDED : alphaMode;
-    }
-
     string FlatGeometryCacheFileName( const ImportData& data )
     {
         // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
@@ -817,7 +812,7 @@ namespace Import
         tempMaterial->properties().doubleSided(importData.doubleSided());
         tempMaterial->properties().multipliesByVertexColour(true);
 
-        const Import::AlphaMode alphaMode = Import::AlphaModeWithTransmission( importData.alphaMode(), importData.transmission() );
+        const Import::AlphaMode alphaMode = importData.alphaMode();
         if ( alphaMode == Import::AlphaMode::SOLID )
         {
             tempMaterial->properties().toggleTransparency( false );

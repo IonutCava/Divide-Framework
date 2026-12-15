@@ -266,10 +266,6 @@ namespace Divide {
         /// The alpha mode a glTF material states: "MASK", "BLEND", anything else is opaque
         [[nodiscard]] AlphaMode AlphaModeFromGLTF( std::string_view alphaMode ) noexcept;
 
-        /// The engine has no refraction yet, so an opaque material with transmission blends to show what is behind it.
-        /// Other alpha modes keep their own drawing: a cutout ignores transmission
-        [[nodiscard]] AlphaMode AlphaModeWithTransmission( AlphaMode alphaMode, F32 transmission ) noexcept;
-
         /// Geometry and animation caches sit in one flat folder. The stem is a fixed-length digest of the
         /// source cache key so nested paths stay distinct without exceeding filesystem name limits.
         [[nodiscard]] string FlatGeometryCacheFileName( const ImportData& data );

@@ -328,7 +328,10 @@ float getMaterialAlpha(in NodeMaterialData data, in vec3 uv)
 
 float getAlpha(in NodeMaterialData data, in vec3 uv)
 {
-#if defined(USE_VERTEX_COLOUR)
+#if defined(OPAQUE_ALPHA)
+    // Transparency is off and only transmission blends the material: base, texture and vertex alpha stay ignored
+    return 1.f;
+#elif defined(USE_VERTEX_COLOUR)
     return getMaterialAlpha(data, uv) * VAR._vertexColour.a;
 #else //USE_VERTEX_COLOUR
     return getMaterialAlpha(data, uv);
