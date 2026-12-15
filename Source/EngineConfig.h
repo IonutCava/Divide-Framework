@@ -532,6 +532,9 @@ namespace Lighting {
     /// Used for CSM or PSSM to determine the maximum number of frustum splits
     constexpr U8 MAX_CSM_SPLITS_PER_LIGHT = 4u;
 
+    /// Maximum excess radius retained to avoid resampling fine shadows during a zoom.
+    constexpr F32 CSM_RADIUS_SLACK = 1.f / 16.f;
+
     /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra
     constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 32.f;
     /// Widest soft-shadow filter, in texels of a light's coarsest active cascade. Applied in metres so every cascade clamps to the same world size
