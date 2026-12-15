@@ -279,13 +279,14 @@ namespace Divide
             {
                 ImGui::BeginDisabled();
             }
-            const bool pressed = ImGui::InvisibleButton( id, size );
+            const bool pressed = ImGui::InvisibleButton( id, size, ImGuiButtonFlags_EnableNav );
             const ImVec2 min = ImGui::GetItemRectMin();
             const ImVec2 max = ImGui::GetItemRectMax();
             const ImGuiCol background = ImGui::IsItemActive() ? ImGuiCol_ButtonActive : ImGui::IsItemHovered() ? ImGuiCol_ButtonHovered : ImGuiCol_Button;
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             drawList->AddRectFilled( min, max, ImGui::GetColorU32( background ), style.FrameRounding );
             drawList->AddRect( min, max, ImGui::GetColorU32( ImGuiCol_Border ), style.FrameRounding );
+            ImGui::RenderNavCursor( ImRect( min, max ), ImGui::GetItemID() );
             const F32 textTop = min.y + (size.y - titleSize.y - detailTextSize.y) * 0.5f;
             drawList->AddText( font, fontSize, ImVec2( min.x + (size.x - titleSize.x) * 0.5f, textTop ), ImGui::GetColorU32( ImGuiCol_Text ), title );
             drawList->AddText( font, detailSize, ImVec2( min.x + (size.x - detailTextSize.x) * 0.5f, textTop + titleSize.y ), ImGui::GetColorU32( ImGuiCol_TextDisabled ), detail );
@@ -301,7 +302,7 @@ namespace Divide
         bool PlayToggle( const bool playing, const F32 height )
         {
             const F32 width = height * 1.9f;
-            const bool pressed = ImGui::InvisibleButton( "##SimulationPlayToggle", ImVec2( width, height ) );
+            const bool pressed = ImGui::InvisibleButton( "##SimulationPlayToggle", ImVec2( width, height ), ImGuiButtonFlags_EnableNav );
             const ImVec2 min = ImGui::GetItemRectMin();
             const F32 radius = height * 0.5f;
             const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
@@ -313,6 +314,7 @@ namespace Divide
 
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             drawList->AddRectFilled( min, ImVec2( min.x + width, min.y + height ), ImGui::GetColorU32( track ), radius );
+            ImGui::RenderNavCursor( ImRect( min, ImVec2( min.x + width, min.y + height ) ), ImGui::GetItemID() );
             const ImVec2 knobCentre( playing ? min.x + width - radius : min.x + radius, min.y + radius );
             drawList->AddCircleFilled( knobCentre, radius - 2.f, ImGui::GetColorU32( ImVec4( 0.94f, 0.95f, 0.97f, 1.f ) ) );
 
@@ -438,6 +440,7 @@ namespace Divide
         TransformSettings settings = _parent.getTransformSettings();
         const I32 activeTool = enableGizmo ? ActiveTool(settings) : -1;
         const bool transformLocked = play || !enableGizmo;
+        const ImGuiStyle& style = ImGui::GetStyle();
         const F32 rowHeight = ImGui::GetFrameHeight();
         const F32 groupGap = ImGui::GetFontSize();
 
@@ -530,27 +533,35 @@ namespace Divide
             const F32 maxValue = snapTool == 1 ? 180.f : 1000.f;
             const U8 activeAxis = ActiveAxis(settings, snapTool);
             const ImGuiInputTextFlags flags = Util::GetDefaultFlagsForSettings(transformLocked, false, false);
-            ImGui::PushItemWidth(ImGui::GetFontSize() * 5.f);
+            const F32 fieldWidth = ImGui::GetFontSize() * 5.f;
+            const F32 pairWidth = Util::GetLineHeight() + 3.f + style.ItemSpacing.x + fieldWidth;
+            const F32 rowRight = ImGui::GetCurrentWindow()->ContentRegionRect.Max.x - ToolbarInset();
+            ImGui::PushItemWidth(fieldWidth);
             // The snap fields' reset buttons share the axis buttons' X/Y/Z labels
             ImGui::PushID("##Snap");
+            // ImGuizmo snaps rotation and scale with a single value when every axis is active
+            const bool singleValue = activeAxis == 0u && snapTool != 0;
             for (U8 i = 0u; i < 3u; ++i)
             {
-                if (activeAxis != 0u && activeAxis != i + 1u)
+                if ((activeAxis != 0u && activeAxis != i + 1u) || (singleValue && i > 0u))
                 {
                     continue;
                 }
-                ImGui::SameLine();
+                if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + pairWidth <= rowRight)
+                {
+                    ImGui::SameLine();
+                }
                 Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                                   Util::FieldLabels[i],
+                                                   singleValue ? ICON_FK_UNDO : Util::FieldLabels[i],
                                                    snapValues[i],
                                                    0.f,
                                                    0.001f,
                                                    maxValue,
                                                    0.f,
                                                    0.f,
-                                                   Util::Colours[i],
-                                                   Util::ColoursHovered[i],
-                                                   Util::Colours[i],
+                                                   singleValue ? style.Colors[ImGuiCol_Button] : Util::Colours[i],
+                                                   singleValue ? style.Colors[ImGuiCol_ButtonHovered] : Util::ColoursHovered[i],
+                                                   singleValue ? style.Colors[ImGuiCol_ButtonActive] : Util::Colours[i],
                                                    flags);
             }
             ImGui::PopID();
