@@ -10,8 +10,7 @@
 #include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Core/Time/Headers/ProfileTimer.h"
-#include "Graphs/Headers/SceneGraph.h"
-#include "Managers/Headers/ProjectManager.h"
+#include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Buffers/ShaderBuffer/Headers/ShaderBuffer.h"
@@ -23,7 +22,6 @@
 #include "Rendering/Lighting/Headers/LightUploadState.h"
 #include "Rendering/Lighting/Headers/SpotLightGeometry.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
-#include "Scenes/Headers/Scene.h"
 
 #include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
@@ -50,12 +48,13 @@ namespace Divide
 
     namespace
     {
-        [[nodiscard]] float4 ScatteringForLight( const Light& light ) noexcept
+        /// intensity: the light's contribution after scene modulation (LightPool::contribution).
+        [[nodiscard]] float4 ScatteringForLight( const Light& light, const F32 intensity ) noexcept
         {
-            const auto scattering = []( const auto& source )
+            const auto scattering = [intensity]( const auto& source )
             {
                 return VolumetricScattering::LightScattering( source.volumetricScattering(), source.getDiffuseColour(),
-                                                             source.intensity(), source.volumetricIntensity() );
+                                                             intensity, source.volumetricIntensity() );
             };
             switch ( light.getLightType() )
             {
@@ -78,11 +77,6 @@ namespace Divide
 
             return 0;
         }
-    }
-
-    U8 LightPool::VolumetricScatterLightCount() noexcept
-    {
-        return to_U8( VolumetricScattering::GetCounters().lightCount.load( std::memory_order_relaxed ) );
     }
 
     bool LightPool::IsLightInViewFrustum( const Frustum& frustum, const Light* const light ) noexcept
@@ -149,9 +143,8 @@ namespace Divide
         s_shadowBuffer.reset();
     }
 
-    LightPool::LightPool( Scene& parentScene, PlatformContext& context )
+    LightPool::LightPool( PlatformContext& context )
         : FrameListener( "LightPool", context.kernel().frameListenerMgr(), 231 )
-        , SceneComponent( parentScene )
         , PlatformContextComponent( context )
         , _shadowPassTimer( Time::ADD_TIMER( "Shadow Pass Timer" ) )
     {
@@ -286,7 +279,7 @@ namespace Divide
     }
 
     //ToDo: Generate shadow maps in parallel - Ionut
-    void LightPool::generateShadowMaps( const Camera& playerCamera, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    void LightPool::generateShadowMaps( const PlayerIndex playerPass, const Camera& playerCamera, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
@@ -300,19 +293,18 @@ namespace Divide
         const CameraSnapshot& camera = playerCamera.snapshot();
         const auto& shadowSettings = _context.config().rendering.shadowMapping;
         const auto& filter = _context.config().debug.renderFilter;
-        const auto& renderState = parentScene().state()->renderState();
         const U32 renderMask = (filter.primitives ? toBit(0) : 0u) |
                                (filter.meshes ? toBit(1) : 0u) |
                                (filter.terrain ? toBit(2) : 0u) |
-                               (renderState.isEnabledOption(SceneRenderState::RenderOptions::RENDER_GEOMETRY) ? toBit(3) : 0u) |
-                               (renderState.isEnabledOption(SceneRenderState::RenderOptions::RENDER_WIREFRAME) ? toBit(4) : 0u) |
+                               (_lightingFrame._renderGeometry ? toBit(3) : 0u) |
+                               (_lightingFrame._renderWireframe ? toBit(4) : 0u) |
                                (filter.vegetation ? toBit(5) : 0u) |
                                (filter.water ? toBit(6) : 0u) |
                                (filter.sky ? toBit(7) : 0u) |
                                (filter.particles ? toBit(8) : 0u) |
                                (filter.grassInstances ? toBit(9) : 0u) |
                                (filter.treeInstances ? toBit(10) : 0u);
-        const std::array<F32, 2> visibilityDistances{renderState.generalVisibility(), renderState.treeVisibility()};
+        const auto& visibilityDistances = _lightingFrame._visibilityDistances;
         const std::array<U8, 3> sampleCounts{shadowSettings.csm.MSAASamples, shadowSettings.point.MSAASamples,
                                            shadowSettings.spot.MSAASamples};
         const bool visibilityChanged = !ShadowValuesEqual( _shadowVisibilityDistances, visibilityDistances, SHADOW_DISTANCE_TOLERANCE );
@@ -342,9 +334,10 @@ namespace Divide
             movementSnapshot = _shadowMovementBatch.begin( _movedSceneVolumes.size() );
         }
 
-        // Slots left unused this frame keep stale matrices, so the volumetric march must see them as non-scattering.
-        _shadowBufferData.resetScattering();
-        U8 volumetricScatterLightCount = 0u;
+        // Spot slots left unused this frame keep stale matrices, so the volumetric march must see them as non-scattering.
+        _shadowBufferData.resetSpotScattering();
+        U32 spotScatterLightCount = 0u;
+        DirectionalShadowSources directionalShadows{};
 
         for ( Light* light : sortedLights )
         {
@@ -370,14 +363,14 @@ namespace Divide
         std::array<ShadowRefresh, Config::Lighting::MAX_SHADOW_CASTING_LIGHTS> refreshes{};
         size_t refreshCount = 0u;
         RenderPassManager& passManager = *_context.kernel().renderPassManager();
-        passManager.beginViewBatch( RenderStage::SHADOW, _context.kernel().projectManager()->playerPass(), bufferInOut );
+        passManager.beginViewBatch( RenderStage::SHADOW, playerPass, bufferInOut );
 
         for ( Light* light : sortedLights )
         {
             const LightType lType = light->getLightType();
 
-            // Skip non-shadow casting lights (and free up resources if any are used by it)
-            if ( !light->enabled() || !light->castsShadows() )
+            const LightContribution output = contribution( *light );
+            if ( !light->enabled() || !light->castsShadows() || !output._visible )
             {
                 const U16 crtShadowIOffset = light->getShadowArrayOffset();
                 if ( crtShadowIOffset != U16_MAX )
@@ -440,7 +433,7 @@ namespace Divide
                     propsTarget._vpMatrix = propsSource._lightVP[0];
                     propsTarget._position = propsSource._lightPosition[0];
                     const auto& spot = static_cast<const SpotLightComponent&>(*light);
-                    propsTarget._scattering = ScatteringForLight( spot );
+                    propsTarget._scattering = ScatteringForLight( spot, output._intensity );
                     if ( propsTarget._scattering.w > 0.f )
                     {
                         const F32 cosOuter = std::cos( Angle::to_RADIANS( spot.outerConeCutoffAngle() ) );
@@ -451,36 +444,12 @@ namespace Divide
                         propsTarget._cone = { cosOuter, spot.range(), slantHeight, bounds._offset };
                         static_assert( Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS <= 32u );
                         _shadowBufferData._scatteringSpotMask |= 1u << shadowIndex;
-                        ++volumetricScatterLightCount;
+                        ++spotScatterLightCount;
                     }
                 } break;
                 case LightType::DIRECTIONAL:
                 {
-                    CSMShadowProperties& propsTarget = _shadowBufferData._dirLights[shadowIndex];
-                    propsTarget._details = propsSource._lightDetails;
-                    const DirectionalLightComponent* dirLight = static_cast<const DirectionalLightComponent*>(light);
-                    const auto& csmSettings = _context.config().rendering.shadowMapping.csm;
-                    const F32 sourceAngle = csmSettings.softShadows ? dirLight->shadowSourceAngle() : 0.f;
-                    const U8 coarsestSplit = to_U8(std::clamp(to_I32(dirLight->csmSplitCount()) - 1, 0, to_I32(Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) - 1));
-                    const F32 coarsestTexelsPerMetre = DirectionalLightComponent::CascadeTexelsPerMetre(propsSource._lightVP[coarsestSplit], csmSettings.shadowMapResolution);
-                    propsTarget._softness = DirectionalLightComponent::ShadowSoftness(Angle::DEGREES_F{ sourceAngle }, coarsestTexelsPerMetre);
-
-                    propsTarget._scattering = ScatteringForLight( *dirLight );
-                    propsTarget._direction = { dirLight->directionCache(), 0.f };
-                    if ( propsTarget._scattering.w > 0.f )
-                    {
-                        ++volumetricScatterLightCount;
-                    }
-
-                    for ( U8 i = 0u; i < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++i)
-                    {
-                        std::memcpy( propsTarget._position[i]._v, propsSource._lightPosition[i]._v, sizeof(F32) * 4u);
-                    }
-
-                    for ( U8 i = 0u; i < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++i)
-                    {
-                        std::memcpy( propsTarget._vpMatrix[i].m, propsSource._lightVP[i].m, sizeof(F32) * 16u );
-                    }
+                    directionalShadows[shadowIndex] = { static_cast<const DirectionalLightComponent*>( light ), output._intensity };
                 } break;
 
                 case LightType::COUNT:
@@ -504,18 +473,12 @@ namespace Divide
             }
         }
 
-        BoundingBox staticBounds{};
-        float2 staticHeightRange{ 0.f, 0.f };
-        if ( parentScene().sceneGraph()->staticGeometryBounds( staticBounds ) )
-        {
-            staticHeightRange.set( staticBounds._min.y, staticBounds._max.y );
-        }
         const WorldAOCacheKey worldAOKey
         {
-            ._sceneGUID = parentScene().getGUID(),
-            ._revision = parentScene().sceneGraph()->worldAORevision(),
+            ._sceneGUID = _lightingFrame._sceneGUID,
+            ._revision = _lightingFrame._worldAORevision,
             ._center = {camera._eye.x, camera._eye.z},
-            ._height = {staticHeightRange.x, staticHeightRange.y},
+            ._height = _lightingFrame._staticHeightRange,
             ._renderMask = renderMask
         };
         _shadowBufferData._worldAOVPMatrix = ShadowMap::generateWorldAO( worldAOKey, bufferInOut, memCmdInOut );
@@ -531,7 +494,8 @@ namespace Divide
             }
         }
 
-        VolumetricScattering::GetCounters().lightCount.store( volumetricScatterLightCount, std::memory_order_relaxed );
+        const U32 directionalScatterLightCount = ShadowMap::writeDirectionalShadows( _context.config(), directionalShadows, _shadowBufferData._dirLights );
+        VolumetricScattering::GetCounters().lightCount.store( directionalScatterLightCount + spotScatterLightCount, std::memory_order_relaxed );
         _shadowBufferData._cameraViewDepthRow = camera._viewMatrix.getCol( 2 );
         memCmdInOut._bufferLocks.push_back( s_shadowBuffer->writeData( _shadowBufferData.data() ) );
 
@@ -639,12 +603,18 @@ namespace Divide
 
             if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f )
             {
+                const bool isDir = type == LightType::DIRECTIONAL;
+                const LightContribution output = contribution( *light );
+                if ( !output._visible )
+                {
+                    continue;
+                }
+
                 if ( !TryReserveLightUploadSlot( ret, Config::Lighting::MAX_ACTIVE_LIGHTS_PER_FRAME ) )
                 {
                     break;
                 }
 
-                const bool isDir = type == LightType::DIRECTIONAL;
                 const bool isOmni = type == LightType::POINT;
                 const bool isSpot = type == LightType::SPOT;
                 if ( isSpot )
@@ -655,7 +625,7 @@ namespace Divide
                 LightProperties& temp = view._properties.emplace_back();
                 view._lights.push_back( light );
                 light->getDiffuseColour( tempColour );
-                temp._diffuse.set( tempColour * light->intensity(), isSpot ? std::cos( Angle::to_RADIANS( spot->outerConeCutoffAngle() ) ) : 0.f );
+                temp._diffuse.set( tempColour * output._intensity, isSpot ? std::cos( Angle::to_RADIANS( spot->outerConeCutoffAngle() ) ) : 0.f );
                 // Omni and spot lights have a position. Directional lights have this set to (0,0,0)
                 temp._position.set( isDir ? VECTOR3_ZERO : (viewMatrix * float4( light->positionCache(), 1.0f )).xyz, light->range() );
                 temp._direction.set( isOmni ? VECTOR3_ZERO : (viewMatrix * float4( light->directionCache(), 0.0f )).xyz, isSpot ? std::cos( Angle::to_RADIANS( spot->coneCutoffAngle() ) ) : 0.f );
@@ -857,9 +827,11 @@ namespace Divide
         return light->staticShadowsDirty() || light->dynamicShadowsDirty();
     }
 
-    void LightPool::preRenderAllPasses( const Camera* playerCamera )
+    void LightPool::preRenderAllPasses( const Camera* playerCamera, const LightingFrame& lightingFrame )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        _lightingFrame = lightingFrame;
 
         // Gather under the lock and release it before Parallel_For waits on its helpers.
         _boundsUpdateLights.resize( 0 );
@@ -905,8 +877,9 @@ namespace Divide
             for ( size_t i = offsets[index]; i < offsets[index + 1u]; ++i )
             {
                 const Light* light = _boundsUpdateLights[i];
-                if ( light->enabled() && light->castsShadows() && light->range() > 0.f &&
-                     ScatteringForLight( *light ).w > 0.f && IsLightInViewFrustum( playerCamera->getFrustum(), light ) )
+                const LightContribution output = contribution( *light );
+                if ( output._visible && light->enabled() && light->castsShadows() && light->range() > 0.f &&
+                     ScatteringForLight( *light, output._intensity ).w > 0.f && IsLightInViewFrustum( playerCamera->getFrustum(), light ) )
                 {
                     return true;
                 }

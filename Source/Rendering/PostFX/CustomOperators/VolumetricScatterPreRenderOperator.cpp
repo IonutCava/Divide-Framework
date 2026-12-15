@@ -18,15 +18,6 @@
 
 namespace Divide {
 
-namespace VolumetricScattering
-{
-    Counters& GetCounters() noexcept
-    {
-        static Counters s_counters;
-        return s_counters;
-    }
-} // namespace VolumetricScattering
-
 namespace
 {
     constexpr F32 TEMPORAL_HISTORY_WEIGHT = 0.9f;
@@ -238,7 +229,6 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     VolumetricScattering::Counters& counters = VolumetricScattering::GetCounters();
     if (!shadowConfig.enabled || !LightPool::HasVolumetricScatterCandidate())
     {
-        counters.lightCount.store(0u, std::memory_order_relaxed);
         _historyValid = false;
         counters.skippedFrames.fetch_add(1u, std::memory_order_relaxed);
         return false;

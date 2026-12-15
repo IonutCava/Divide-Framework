@@ -52,6 +52,7 @@ namespace Names {
 }
 
 class Light;
+class DirectionalLightComponent;
 class BoundingBox;
 class Camera;
 struct CameraSnapshot;
@@ -72,6 +73,30 @@ class LightPool;
 class SceneState;
 struct Configuration;
 class PlatformContext;
+
+struct DirectionalShadowSource
+{
+    const DirectionalLightComponent* _light = nullptr;
+    F32 _intensity = 0.f;
+};
+
+/// GPU layout shared with shadowUtils.frag.
+struct CSMShadowProperties
+{
+    float4 _details;
+    /// Penumbra width per metre, blocker search distance in metres, penumbra cap in metres, unused.
+    float4 _softness;
+    /// RGB in-scattered radiance, w = 1 when the slot contributes.
+    float4 _scattering;
+    /// World-space light travel direction, w unused.
+    float4 _direction;
+    std::array<float4, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _position{};
+    std::array<mat4<F32>, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _vpMatrix{};
+};
+
+using DirectionalShadowSources = std::array<DirectionalShadowSource, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS>;
+using DirectionalShadowData = std::array<CSMShadowProperties, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS>;
+
 class ShadowMapGenerator {
 
 public:
@@ -153,6 +178,8 @@ NOINITVTABLE_CLASS(ShadowMap)
     static bool markShadowMapsUsed(Light& light);
     static bool generateShadowMaps(const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan);
     static void finishShadowMaps();
+    /// Returns the number of slots that contribute volumetric scattering.
+    [[nodiscard]] static U32 writeDirectionalShadows(const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut) noexcept;
 
     static ShadowType getShadowTypeForLightType(LightType type) noexcept;
     static LightType getLightTypeForShadowType(ShadowType type) noexcept;

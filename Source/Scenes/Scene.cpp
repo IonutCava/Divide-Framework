@@ -3,6 +3,7 @@
 
 #include "Headers/Scene.h"
 #include "Headers/SceneInput.h"
+#include "Headers/PhysicsPlayTools.h"
 #include "Headers/SceneEnvironmentProbePool.h"
 
 #include "Graphs/Headers/SceneGraph.h"
@@ -20,6 +21,7 @@
 #include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
+#include "Rendering/Lighting/Headers/LightingFrame.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 
@@ -97,10 +99,11 @@ namespace Divide
         _state = std::make_unique<SceneState>( *this );
         _input = std::make_unique<SceneInput>( *this );
         _aiManager = std::make_unique<AI::AIManager>( *this, _context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
-        _lightPool = std::make_unique<LightPool>( *this, _context );
+        _lightPool = std::make_unique<LightPool>( _context );
         _decalPool = std::make_unique<DecalPool>( *this, _context );
         _envProbePool = std::make_unique<SceneEnvironmentProbePool>( *this );
         _GUI = std::make_unique<SceneGUIElements>( *this, _context.gui() );
+        _physicsPlayTools = std::make_unique<PhysicsPlayTools>( *this );
 
         _linesPrimitive = _context.gfx().newIMP( "Generic Line Primitive" );
 
@@ -149,6 +152,11 @@ namespace Divide
 
     bool Scene::frameStarted()
     {
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            _physicsPlayTools->frameStarted();
+        }
+
         for (SceneGraphNode* node : sceneGraph()->getNodesByType(SceneNodeType::TYPE_PARTICLE_EMITTER))
         {
             DIVIDE_UNUSED(static_cast<ParticleEmitter&>(node->getNode()).applyPendingSettings(node));
@@ -810,7 +818,12 @@ namespace Divide
         descriptor.flag( ter._active );
 
         Handle<Terrain> terrain = CreateResource( descriptor, _loadingTasks );
-        Get(terrain)->loadFromXML( pt );
+        Terrain* terrainResource = Get( terrain );
+        if ( terrainResource == nullptr )
+        {
+            return;
+        }
+        terrainResource->loadFromXML( pt );
 
         SceneGraphNodeDescriptor terrainNodeDescriptor;
         terrainNodeDescriptor._name = nodeName;
@@ -1107,6 +1120,15 @@ namespace Divide
 
         const auto lockCameraToMouse = [this]( const InputParams  params )
         {
+            const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
+            if ( physicsToolsOwnMouse( idx ) )
+            {
+                if ( !_physicsPlayTools->simulationPaused() )
+                {
+                    _physicsPlayTools->player( idx ).poke( int2( params._coords.x, params._coords.y ) );
+                }
+                return;
+            }
             if ( !lockCameraToPlayerMouse( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ), true ) )
             {
                 NOP();
@@ -1257,16 +1279,64 @@ namespace Divide
 
         const auto dragSelectBegin = [this]( const InputParams params )
         {
+            const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
+            if ( physicsToolsOwnMouse( idx ) )
+            {
+                _physicsPlayTools->player( idx ).pressGrab( int2( params._coords.x, params._coords.y ) );
+                return;
+            }
             beginDragSelection( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ), int2( params._coords.x, params._coords.y ) );
         };
         const auto dragSelectEnd = [this]( const InputParams params )
         {
             const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
+            if ( _physicsPlayTools->player( idx ).ownsMouse() && !_dragSelectData[idx]._isDragging )
+            {
+                _physicsPlayTools->player( idx ).releaseGrab();
+                return;
+            }
             const bool wasDragging = _dragSelectData[idx]._isDragging;
             if ( endDragSelection( idx, true ) && wasDragging )
             {
                 onSelectionGestureComplete( idx, _dragSelectData[idx]._simulationPaused );
             }
+        };
+
+        const auto physicsToolsToggle = [this]( const InputParams params )
+        {
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
+                PhysicsPlayTools::PlayerState& player = _physicsPlayTools->player( idx );
+                player.toggleEnabled();
+                if ( player._enabled && !lockCameraToPlayerMouse( idx, false ) )
+                {
+                    NOP();
+                }
+            }
+        };
+        const auto physicsToolsToggleMode = [this]( const InputParams params )
+        {
+            _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).toggleMode();
+        };
+        const auto physicsToolsSpawn = [this]( const InputParams params, const PhysicsPlayTools::SpawnShape shape )
+        {
+            if ( physicsToolsCanSpawn() )
+            {
+                _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).requestSpawn( shape );
+            }
+        };
+        const auto physicsToolsSpawnBox = [physicsToolsSpawn]( const InputParams params )
+        {
+            physicsToolsSpawn( params, PhysicsPlayTools::SpawnShape::BOX );
+        };
+        const auto physicsToolsSpawnBall = [physicsToolsSpawn]( const InputParams params )
+        {
+            physicsToolsSpawn( params, PhysicsPlayTools::SpawnShape::BALL );
+        };
+        const auto physicsToolsSpawnGrenade = [physicsToolsSpawn]( const InputParams params )
+        {
+            physicsToolsSpawn( params, PhysicsPlayTools::SpawnShape::GRENADE );
         };
 
         InputActionList& actions = _input->actionList();
@@ -1308,6 +1378,11 @@ namespace Divide
         ret = actions.registerInputAction( actionID++, toggleConsole ) && ret;          // 33
         ret = actions.registerInputAction( actionID++, dragSelectBegin ) && ret;        // 34
         ret = actions.registerInputAction( actionID++, dragSelectEnd ) && ret;          // 35
+        ret = actions.registerInputAction( actionID++, physicsToolsToggle ) && ret;       // 36
+        ret = actions.registerInputAction( actionID++, physicsToolsToggleMode ) && ret;   // 37
+        ret = actions.registerInputAction( actionID++, physicsToolsSpawnBox ) && ret;     // 38
+        ret = actions.registerInputAction( actionID++, physicsToolsSpawnBall ) && ret;    // 39
+        ret = actions.registerInputAction( actionID++, physicsToolsSpawnGrenade ) && ret; // 40
 
         DIVIDE_ASSERT( ret );
 
@@ -1608,6 +1683,7 @@ namespace Divide
 
         // Clear locks for every index before player teardown; a free slot can still hold a look bit.
         unlockAllCameraLook( CameraUnlockCursor::LEAVE_IN_PLACE );
+        _physicsPlayTools->endAll();
 
         for ( Player_ptr& player : _scenePlayers )
         {
@@ -1683,6 +1759,8 @@ namespace Divide
         const PlayerIndex idx = player->index();
 
         lockCameraToPlayerMouse( idx, false, CameraUnlockCursor::LEAVE_IN_PLACE );
+        _physicsPlayTools->player( idx ).enable( false );
+        _physicsPlayTools->endPlayer( idx );
 
         input()->onPlayerRemove( idx );
         state()->onPlayerRemove( idx );
@@ -1732,6 +1810,7 @@ namespace Divide
         if ( !arg._wheelEvent )
         {
             const PlayerIndex idx = getPlayerIndexForDevice( arg._deviceType, arg._deviceIndex );
+            _physicsPlayTools->player( idx ).moveCursor( int2( arg.state().X.abs, arg.state().Y.abs ) );
             DragSelectData& data = _dragSelectData[idx];
             if ( data._isDragging )
             {
@@ -1968,6 +2047,11 @@ namespace Divide
 
         _lightPool->onSimulationTick();
         updateSceneStateInternal( deltaTimeUS );
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            // After game logic, so a drag overrides the velocity the game wrote for a held character
+            _physicsPlayTools->fixedUpdate( deltaTimeUS );
+        }
         // After game logic so this tick's node edits reach the bodies, and before the ECS update so
         // write-back transforms, child transforms and bounds all resolve within this tick
         _sceneGraph->tickPhysics( deltaTimeUS );
@@ -1994,6 +2078,8 @@ namespace Divide
                 {
                     state()->playerState( player->index() ).resetMoveDirections();
                     endDragSelection( player->index(), false );
+                    _physicsPlayTools->player( player->index() ).releaseGrab();
+                    _physicsPlayTools->endPlayer( player->index() );
                 }
             }
         }
@@ -2539,6 +2625,36 @@ namespace Divide
         return false;
     }
 
+    bool Scene::physicsToolsOwnMouse( const PlayerIndex idx ) const
+    {
+        if constexpr( Config::Build::ENABLE_EDITOR )
+        {
+            if ( !_physicsPlayTools->player( idx ).ownsMouse() )
+            {
+                return false;
+            }
+            const Editor& editor = _context.editor();
+            return !editor.running() || !editor.isHovered();
+        }
+        else
+        {
+            return false;
+        }
+    }
+
+    bool Scene::physicsToolsCanSpawn() const
+    {
+        if constexpr( Config::Build::ENABLE_EDITOR )
+        {
+            const Editor& editor = _context.editor();
+            return !editor.running() || editor.windowFocusState()._hoveredScenePreview;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
     void Scene::beginDragSelection( const PlayerIndex idx, const int2 mousePos )
     {
         bool simulationPaused = false;
@@ -2654,6 +2770,30 @@ namespace Divide
 
     void Scene::onSelectionGestureComplete( [[maybe_unused]] const PlayerIndex idx, [[maybe_unused]] const bool simulationPaused )
     {
+    }
+
+    LightingFrame Scene::lightingFrame() const noexcept
+    {
+        const SceneRenderState& renderState = _state->renderState();
+        LightingFrame frame{};
+        frame._sceneGUID = getGUID();
+        frame._worldAORevision = _sceneGraph->worldAORevision();
+        frame._visibilityDistances = { renderState.generalVisibility(), renderState.treeVisibility() };
+        frame._renderGeometry = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_GEOMETRY );
+        frame._renderWireframe = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_WIREFRAME );
+
+        BoundingBox bounds{};
+        if ( _sceneGraph->staticGeometryBounds( bounds ) )
+        {
+            frame._staticHeightRange = { bounds._min.y, bounds._max.y };
+        }
+
+        if ( const Light* sun = _dayNightData._sunLight )
+        {
+            frame._modulatedLightGUID = sun->getGUID();
+            frame._intensityScale = Sun::LightVisibility( getCurrentSunDetails().altitude, sun->directionCache() );
+        }
+        return frame;
     }
 
     void Scene::initDayNightCycle( Sky& skyInstance, DirectionalLightComponent& sunLight ) noexcept

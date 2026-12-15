@@ -18,6 +18,7 @@
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Lighting/Headers/ShadowPassState.h"
+#include "Rendering/Lighting/Headers/VolumetricScattering.h"
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
@@ -712,6 +713,41 @@ namespace Divide
         }
 
         return false;
+    }
+
+    U32 ShadowMap::writeDirectionalShadows( const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut ) noexcept
+    {
+        const auto& settings = config.rendering.shadowMapping.csm;
+        U32 contributors = 0u;
+        for ( size_t i = 0u; i < sources.size(); ++i )
+        {
+            CSMShadowProperties& target = dataOut[i];
+            const DirectionalLightComponent* light = sources[i]._light;
+            if ( light == nullptr )
+            {
+                // The march checks every slot, including those vacated since the previous frame.
+                target._scattering = VECTOR4_ZERO;
+                continue;
+            }
+
+            const Light::ShadowProperties& properties = light->getShadowProperties();
+            const F32 sourceAngle = settings.softShadows ? light->shadowSourceAngle() : 0.f;
+            const U8 coarsestSplit = to_U8( std::clamp( to_I32( light->csmSplitCount() ) - 1, 0, to_I32( Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT ) - 1 ) );
+            const F32 texelsPerMetre = DirectionalLightComponent::CascadeTexelsPerMetre( properties._lightVP[coarsestSplit], settings.shadowMapResolution );
+
+            target._details = properties._lightDetails;
+            target._softness = DirectionalLightComponent::ShadowSoftness( Angle::DEGREES_F{ sourceAngle }, texelsPerMetre );
+            target._direction = { light->directionCache(), 0.f };
+            target._scattering = VolumetricScattering::LightScattering( light->volumetricScattering(), light->getDiffuseColour(),
+                                                                        sources[i]._intensity, light->volumetricIntensity() );
+            if ( target._scattering.w > 0.f )
+            {
+                ++contributors;
+            }
+            std::copy_n( properties._lightPosition.begin(), target._position.size(), target._position.begin() );
+            std::copy_n( properties._lightVP.begin(), target._vpMatrix.size(), target._vpMatrix.begin() );
+        }
+        return contributors;
     }
 
     void ShadowMap::finishShadowMaps()
