@@ -143,11 +143,11 @@
       }
     },
     {
-      "name": "no-iterator-debug-build",
+      "name": "iterator-debug-build",
       "hidden": true,
-      "description": "Turn MSVC iterator debugging off in Debug builds, for the engine and its vcpkg ports",
+      "description": "Turn MSVC iterator debugging on in Debug builds, for the engine and its vcpkg ports",
       "cacheVariables": {
-        "DIVIDE_DEBUG_ITERATORS": false
+        "DIVIDE_DEBUG_ITERATORS": true
       }
     },
     {
@@ -255,10 +255,10 @@
       "inherits": [ "windows-msvc-instrumentation", "editor-build" ]
     },
     {
-      "name": "windows-msvc-editor-instrumentation-no-iterator-debug",
-      "displayName": "Windows Editor Build (MSVC) + Instrumentation, no iterator debugging",
-      "description": "Target Windows with the msvc compiler. Editor build. Instrumentation enabled. Debug builds without MSVC iterator debugging.",
-      "inherits": [ "windows-msvc-editor-instrumentation", "no-iterator-debug-build" ]
+      "name": "windows-msvc-editor-instrumentation-iterator-debug",
+      "displayName": "Windows Editor Build (MSVC) + Instrumentation, iterator debugging",
+      "description": "Target Windows with the msvc compiler. Editor build. Instrumentation enabled. Debug builds with MSVC iterator debugging.",
+      "inherits": [ "windows-msvc-editor-instrumentation", "iterator-debug-build" ]
     },
     {
       "name": "windows-msvc-editor-instrumentation-verbose",
@@ -438,8 +438,8 @@
       "configuration": "Debug"
     },
     {
-      "name": "windows-msvc-debug-editor-instrumentation-no-iterator-debug",
-      "configurePreset": "windows-msvc-editor-instrumentation-no-iterator-debug",
+      "name": "windows-msvc-debug-editor-instrumentation-iterator-debug",
+      "configurePreset": "windows-msvc-editor-instrumentation-iterator-debug",
       "configuration": "Debug"
     },
     {
@@ -782,10 +782,10 @@
       "configuration": "Debug"
     },
     {
-      "name": "test-windows-msvc-debug-editor-instrumentation-no-iterator-debug",
-      "displayName": "Test-MSVC-Debug-Editor + Instrumentation, no iterator debugging",
+      "name": "test-windows-msvc-debug-editor-instrumentation-iterator-debug",
+      "displayName": "Test-MSVC-Debug-Editor + Instrumentation, iterator debugging",
       "inherits": "test-common",
-      "configurePreset": "windows-msvc-editor-instrumentation-no-iterator-debug",
+      "configurePreset": "windows-msvc-editor-instrumentation-iterator-debug",
       "configuration": "Debug"
     },
     {

@@ -152,6 +152,26 @@ const Kernel& PlatformContext::kernel() const noexcept
     return *_kernel;
 }
 
+void PlatformContext::beginAssetLoad() noexcept
+{
+    DIVIDE_ASSERT( Runtime::isMainThread() );
+
+    if ( _assetLoadDepth++ == 0u )
+    {
+        taskPool( TaskPoolType::ASSET_LOADER ).activeWorkerLimit( U32_MAX );
+    }
+}
+
+void PlatformContext::endAssetLoad() noexcept
+{
+    DIVIDE_ASSERT( Runtime::isMainThread() && _assetLoadDepth > 0u );
+
+    if ( --_assetLoadDepth == 0u )
+    {
+        taskPool( TaskPoolType::ASSET_LOADER ).activeWorkerLimit( to_U32( Kernel::RuntimeAssetLoaderThreadCount() ) );
+    }
+}
+
 void PlatformContext::onThreadCreated(const TaskPoolType poolType, const size_t threadIndex, const std::thread::id& threadID ) const
 {
     if ( poolType == TaskPoolType::ASSET_LOADER || poolType == TaskPoolType::RENDERER )
