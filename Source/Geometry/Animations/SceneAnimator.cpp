@@ -56,6 +56,12 @@ namespace
         return 1;
     }
 
+    /// Clip time of baked frame N. The bake and the skeleton lines share it so both land on the same keys at key boundaries.
+    [[nodiscard]] D64 BakedFrameTime(const U32 frameIndex) noexcept
+    {
+        return (frameIndex + 1u) / to_D64(ANIMATION_TICKS_PER_SECOND);
+    }
+
     void CollectLocalTransforms(const Bone& bone, vector<mat4<F32>>& transformsOut)
     {
         transformsOut.push_back(bone._localTransform);
@@ -138,8 +144,6 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
         CollectLocalTransforms(*_skeleton, _bindLocalTransforms);
     }
 
-    constexpr D64 timeStep = 1. / ANIMATION_TICKS_PER_SECOND;
-
     const U32 animationCount = to_U32(_animations.size());
     _skeletonLines.resize(animationCount);
 
@@ -155,12 +159,10 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
         AnimEvaluator* crtAnimation = _animations[i].get();
         const D64 duration = crtAnimation->duration();
         const D64 tickStep = crtAnimation->ticksPerSecond() / ANIMATION_TICKS_PER_SECOND;
-        D64 dt = 0;
         U32 frameCount = 0u;
         for (D64 ticks = 0; ticks < duration; ticks += tickStep)
         {
-            dt += timeStep;
-            calculate(i, dt);
+            calculate(i, BakedFrameTime(frameCount));
 
             BoneMatrices& transformMatrices = crtAnimation->transformMatrices().emplace_back();
             transformMatrices.resize(_skeletonDepthCache, MAT4_IDENTITY);
@@ -319,7 +321,7 @@ const vector<Line>& SceneAnimator::skeletonLines(const U32 animationIndex, const
         // The pose baked into frame N, evaluated from the bind pose like the bake, so the lines match the skinned mesh
         size_t transformIndex = 0u;
         RestoreLocalTransforms(*_skeleton, _bindLocalTransforms, transformIndex);
-        calculate(animationIndex, (frameIndex + 1u) / D64(ANIMATION_TICKS_PER_SECOND));
+        calculate(animationIndex, BakedFrameTime(frameIndex));
         CreateSkeleton(_skeleton, MAT4_IDENTITY, lines);
         transformIndex = 0u;
         RestoreLocalTransforms(*_skeleton, _bindLocalTransforms, transformIndex);

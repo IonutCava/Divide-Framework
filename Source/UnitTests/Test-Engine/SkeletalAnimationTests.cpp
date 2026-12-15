@@ -846,6 +846,57 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Skeleton lines and baked frames sample the same clip time", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        // A parent whose scale steps from 1 to 2 at tick 8, on the frame grid, over a translated child
+        Bone_uptr root = std::make_unique<Bone>( "step_scene", nullptr );
+        Bone* parent = new Bone( "step_parent", root.get() );
+        parent->_boneID = 0u;
+        Bone* child = new Bone( "step_child", parent );
+        child->_boneID = 1u;
+        child->_localTransform = ToMatrix( { quatf{}, float3( 0.f, 1.f, 0.f ), float3( 1.f ) } );
+        child->_offsetMatrix = child->_localTransform.getInverse();
+        const mat4<F32> childBindGlobal = child->_localTransform;
+
+        aiAnimation animation;
+        animation.mName = aiString( "step_scale" );
+        animation.mTicksPerSecond = ANIMATION_TICKS_PER_SECOND;
+        animation.mDuration = 20.0;
+        animation.mNumChannels = 1u;
+        animation.mChannels = new aiNodeAnim*[1]{};
+        aiNodeAnim* channel = new aiNodeAnim();
+        animation.mChannels[0] = channel;
+        channel->mNodeName = aiString( "step_parent" );
+        channel->mNumRotationKeys = 1u;
+        channel->mRotationKeys = new aiQuatKey[1]{ aiQuatKey( 0.0, aiQuaternion() ) };
+        channel->mNumPositionKeys = 1u;
+        channel->mPositionKeys = new aiVectorKey[1]{ aiVectorKey( 0.0, aiVector3D( 0.f, 0.f, 0.f ) ) };
+        channel->mNumScalingKeys = 3u;
+        channel->mScalingKeys = new aiVectorKey[3]{ aiVectorKey( 0.0, aiVector3D( 1.f ) ), aiVectorKey( 8.0, aiVector3D( 2.f ) ), aiVectorKey( 20.0, aiVector3D( 1.f ) ) };
+
+        vector<std::unique_ptr<AnimEvaluator>> clips;
+        clips.emplace_back( std::make_unique<AnimEvaluator>( &animation, 0u ) );
+
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( clips ) );
+        REQUIRE( animator.init( context, MOV( root ) ) );
+
+        for ( U32 frame = 0u; frame < animator.frameCount( 0u ); ++frame )
+        {
+            INFO( "frame " << frame );
+            const float3 bakedChild = (childBindGlobal * animator.transformMatrices( 0u, frame )[1]).getRow( 3 ).xyz;
+            const vector<Line>& lines = animator.skeletonLines( 0u, frame );
+            REQUIRE_FALSE( lines.empty() );
+            CHECK( lines.back()._positionEnd.compare( bakedChild, 1e-4f ) );
+        }
+    }
+
     TEST_CASE( "A freshly initialised animator sizes skeleton lines to every clip frame", "[animation]" )
     {
         platformInitRunListener::PlatformInit();
