@@ -17,6 +17,8 @@ On Windows, use the smoke skill's `$run` settings for a Vulkan diagnostic. Keep 
 .\Tools\FrameworkSmokeTest.ps1 @run -DiagnosticPresents 120 -CameraScript orbit -CameraStepUS 16667 -FreezeSimulation -CaptureRange 61-120 -CaptureEvery 5
 ```
 
+For GIFs and videos, use a Release build. On Windows, add `-Configuration Release` to a Vulkan diagnostic with `-CaptureRange` or `-CaptureEvery`. Leave `-PerfMode` off and record after the scene has warmed up. Run acceptance separately in Debug.
+
 Check the current attempt's `events.log` for the camera and capture times. Check `frame_capture_truncated` in `result.txt`. Freezing game time cannot remove variation introduced at load. Check animated lights, wind, particles and overlays in the actual scene.
 
 After a successful run, compare consecutive captures with [SmokeFrameDiff](../../../Tools/SmokeFrameDiff.ps1). For a before/after comparison, save the first attempt's frames path and pass it as `-ReferenceDirectory` on the second run.
