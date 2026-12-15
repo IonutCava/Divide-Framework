@@ -37,8 +37,18 @@ foreach ($api in 'Vulkan','OpenGL')
         ./Tools/GI/Capture.ps1 @settings -Root "$d/perf$tier" -Tier $tier -View atrium,war -StopAfter 600
     }
 }
+./Tools/GI/Capture.ps1 -Root "$d/matched" -Tier 3 -Backend Vulkan -At1440 -Perf -View atrium,war -StopAfter 119
+./Tools/GI/Capture.ps1 -Root "$d/t3" -Tier 3 -Backend OpenGL -ExpectedGPU $gpu -View travel,flight -StopAfter 189
+./Tools/GI/Capture.ps1 -Root "$d/t3" -Tier 3 -Backend OpenGL -ExpectedGPU $gpu -View day -StopAfter 119
+$env:DVD_GI_RAYS = '54'
+./Tools/GI/Capture.ps1 -Root "$d/full" -Tier 3 -Backend Vulkan -View control,window
+./Tools/GI/Capture.ps1 -Root "$d/scopeFull" -Tier 3 -Backend Vulkan -At1440 -Perf -Scopes -View atrium -StopAfter 360
+$env:DVD_GI_RAYS = $null
+$env:DVD_GI_TRIANGLES = '16384'
+./Tools/GI/Capture.ps1 -Root "$d/scopeDense" -Tier 3 -Backend Vulkan -At1440 -Perf -Scopes -View atrium,flight -StopAfter 360
+$env:DVD_GI_TRIANGLES = $null
 python ./Tools/GI/RasterMetrics.py $d
 ./Tools/GI/Raster.ps1 -Root $d -Reference H:/t3/gi261/radiance -Cycles H:/t3/gi259/cycles
 ```
 
-Open index.html locally. The previews are embedded. Original PNG links require the local capture directories. Use Regions.ps1 on the PNGs. Open metrics.csv for summaries and each scope run's raster.csv for individual GPU samples. The capture column includes the dirty check. Shadow and Relight together measure the update after capture. Submit is CPU command recording in microseconds, excluding driver execution and initial upload. The per-scope distribution drops the first 64 samples. GPU results return asynchronously, so inspect the window around the cut at 3 seconds. End-of-run samples may still be pending. Whole-frame GPU numbers use 32-present block means after dropping 128 warmup presents. Compare unscoped runs against Off on the same API to include receiver costs. Keep initial capture and recapture spikes separate from steady-state medians.
+Open index.html locally. The previews are embedded. Original PNG links require the local capture directories. Use Regions.ps1 on the PNGs. Open metrics.csv for summaries and each scope run's raster.csv for individual GPU samples. The capture column includes the dirty check. Shadow and Relight together measure the update after capture. Submit is CPU command recording in microseconds, excluding driver execution and initial upload. The per-scope distribution drops the first 64 samples. GPU results return asynchronously, so inspect the window around the cut at 3 seconds. The metrics script checks for gaps in both streams and assumes the observed result delay of three engine steps on Vulkan or six on OpenGL. Check the delay on other systems. Whole-frame GPU numbers use 32-present block means after dropping 128 warmup presents. Compare unscoped runs against Off on the same API to include receiver costs. Keep initial capture and recapture spikes separate from steady-state medians.

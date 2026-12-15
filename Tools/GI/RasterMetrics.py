@@ -30,7 +30,20 @@ def read(run):
                frame_med=round(statistics.median(means),4),frame_p95=percentile(means,.95),
                frame_max=max(peaks))
     if not data:
+        if run.parent.name.startswith('scope'):
+            raise ValueError(f'Missing GPU scopes at {run}')
         return row
+    # The logger prefixes every resolved GPU timestamp with the engine step
+    # that collected it. Require a continuous stream at the measured latency.
+    pattern = r'\[ (\d+) \] \[ \d+ \] \[ INFO \] \[GI\] '
+    cpu_steps = [int(n) for n in re.findall(pattern+r'step=',log)]
+    delay = 6 if run.name.endswith('-OpenGL') else 3
+    if cpu_steps != list(range(cpu_steps[0],cpu_steps[0]+len(submission))):
+        raise ValueError(f'Noncontiguous submissions at {run}')
+    for key in ('Capture','Shadow','Relight'):
+        steps = [int(n) for n in re.findall(pattern+r'gpu=\S*/GI '+key,log)]
+        if steps != cpu_steps[delay:]:
+            raise ValueError(f'Check timestamp loss or latency for {key} at {run}')
     capture,shadow,relight = (data[k] for k in ('Capture','Shadow','Relight'))
     assert len(capture)==len(shadow)==len(relight)>80, (run,data.keys())
     assert abs(len(capture)-len(submission))<12, (run,len(capture),len(submission))
@@ -62,7 +75,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     rows = [read(p.parent) for p in sorted(args.root.glob('*/*/state.json'))
             if p.parent.parent.name.startswith(('scope','perf')) and
-            'diagnostic completed' in (p.parent/'timeline.log').read_text(errors='replace').splitlines()[-1]]
+            (p.parent/'timeline.log').is_file() and
+            any('diagnostic completed' in line for line in
+                (p.parent/'timeline.log').read_text(errors='replace').splitlines()[-1:])]
     with (args.root/'metrics.csv').open('w',newline='') as out:
         writer = csv.DictWriter(out,fieldnames=list(dict.fromkeys(k for row in rows for k in row)))
         writer.writeheader()

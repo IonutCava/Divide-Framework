@@ -15,16 +15,29 @@ function Show-RasterSection([string]$view,[string]$heading,[int]$frame=0)
     $match = if ($large) { 'perf3' } else { 't3' }
     $off = if ($large) { 'voxel-perf0' } else { 'sdf-t0' }
     $primary = Get-GIImage $target $view Vulkan $frame
+    $label = 'Raster High · Vulkan'
+    if ($large)
+    {
+        $matched = Get-GIImage matched $view Vulkan 120
+        if ($matched) { $primary = $matched; $label += ' · 120' }
+        else { $label += ' · scoped run, later sample' }
+    }
     if (!$primary -or !(Test-Path $primary)) { return }
     "<section id='$view'><h2>$heading</h2><div class='cards'>"
-    Show-GICard 'Raster High · Vulkan' $primary
-    Show-GICard 'Raster High · OpenGL' (Get-GIImage $target $view OpenGL $frame)
+    Show-GICard $label $primary
+    $glLabel = if ($large) { 'Raster High · OpenGL · scoped run, later sample' } else { 'Raster High · OpenGL' }
+    Show-GICard $glLabel (Get-GIImage $target $view OpenGL $frame)
     Show-GICard 'SDF High · Vulkan' (Get-GIImage "sdf-$match" $view Vulkan $frame)
     Show-GICard 'Voxel High · Vulkan' (Get-GIImage "voxel-$match" $view Vulkan $frame)
     Show-GICard 'GI Off · Vulkan' (Get-GIImage $off $view Vulkan $frame)
     Show-GICard 'Cycles' "$Cycles/$view.png"
     if ($view -eq 'canopy') { Show-GICard 'Raster · neutral canopy GI' (Get-GIImage neutral canopy Vulkan 0) }
-    if ($large) { Show-GICard 'Raster Medium · Vulkan' (Get-GIImage scope2 $view Vulkan 0) }
+    Show-GICard 'Raster · all 54 texels' (Get-GIImage full $view Vulkan $frame)
+    if ($large)
+    {
+        Show-GICard 'Raster Medium · Vulkan · later sample' (Get-GIImage scope2 $view Vulkan 0)
+        Show-GICard 'Raster High · denser mesh · later sample' (Get-GIImage scopeDense $view Vulkan 0)
+    }
     '</div>'
     if ($view -eq 'window')
     {
@@ -67,6 +80,7 @@ $page = @(
     {
         '<section><h2>Fixed camera stability</h2><p>Mean per-pixel luma deviation, control presents 60–150 at intervals of 10.</p><table><tr><th>Vulkan</th><th>Exposed</th><th>Screened</th><th>Full frame</th></tr>'
         Measure-GIControl t3 'Raster'
+        Measure-GIControl full 'Raster · all 54 texels'
         Measure-GIControl sdf-t3 'SDF'
         Measure-GIControl voxel-t3 'Voxel'
         Measure-GIControl sdf-t0 'Off'
@@ -76,6 +90,12 @@ $page = @(
     Show-RasterSection 'war' 'WarScene · 1440p'
     Show-RasterSection 'day' 'Near noon · 11:56' 120
     Show-RasterSection 'travel' 'Fox and moving camera · 150' 150
+    if (Get-GIImage t3 travel OpenGL 190)
+    {
+        '<section><h2>Travel after the cut · 190</h2><div class="cards">'
+        foreach ($api in 'Vulkan','OpenGL') { Show-GICard "Raster · $api" (Get-GIImage t3 travel $api 190) }
+        '</div></section>'
+    }
     Show-RasterSection 'flight' 'VirtualCity after the cut · 190' 190
     Show-RasterSequence 'Hidden spot · on after 30 and off after 120' @('cold','control','reveal') (1..22 | ForEach-Object {$_*10})
     Show-RasterSequence 'Camera travel · cut just after 180' @('travel','flight') (1..30 | ForEach-Object {$_*10})
