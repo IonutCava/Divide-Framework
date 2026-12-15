@@ -811,6 +811,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Decals/Headers/DecalTypes.h
                               Rendering/Lighting/Headers/Light.h
                               Rendering/Lighting/Headers/Light.inl
+                              Rendering/Lighting/Headers/LightingFrame.h
                               Rendering/Lighting/Headers/LightPool.h
                               Rendering/Lighting/Headers/LightUploadState.h
                               Rendering/Lighting/Headers/ShadowCasterBounds.h

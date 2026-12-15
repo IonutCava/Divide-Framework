@@ -72,7 +72,7 @@ namespace Divide::VolumetricScattering
         return { colour * scale, 1.f };
     }
 
-    /// Running totals for smoke runs and profiling. Written by the render thread, read anywhere.
+    /// Atomic measurements shared by shadow recording, PostFX and smoke runs.
     struct Counters
     {
         std::atomic<U64> marchedFrames{ 0u };
@@ -82,10 +82,16 @@ namespace Divide::VolumetricScattering
         std::atomic<U64> historyResets{ 0u };
         std::atomic<U32> marchWidth{ 0u };
         std::atomic<U32> marchHeight{ 0u };
+        /// Contributors in the latest CSM upload, even with PostFX disabled.
+        /// Parallel PostFX recording may see the previous count, so it only gates work.
         std::atomic<U32> lightCount{ 0u };
     };
 
-    [[nodiscard]] Counters& GetCounters() noexcept;
+    [[nodiscard]] inline Counters& GetCounters() noexcept
+    {
+        static Counters s_counters;
+        return s_counters;
+    }
 
 } // namespace Divide::VolumetricScattering
 
