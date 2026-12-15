@@ -254,6 +254,10 @@ namespace Divide
 
         for ( U8 cascadeIterator = 0; cascadeIterator < numSplits; ++cascadeIterator )
         {
+            if ( !ShadowLayerSelected( layerMask, cascadeIterator ) )
+            {
+                continue;
+            }
             Camera* lightCam = ShadowMap::shadowCameras( ShadowType::CSM )[cascadeIterator];
 
             F32 prevSplitDistance = 0.f;
@@ -269,66 +273,14 @@ namespace Divide
             const F32 splitDistance = splitDepths[cascadeIterator];
 
             const float4 sliceSphere = ShadowMap::CascadeSliceSphere( cameraSnapshot, prevSplitDistance, splitDistance );
-            const F32 radius = sliceSphere.w;
-            // The radius is the same for every view; snapping the centre makes the whole cascade stable within a cell.
-            const F32 snapStep = (2.f * radius) / 16.f;
-            const float3 frustumCenter = ShadowMap::SnapCascadeCenter( sliceSphere.xyz, light.directionCache(), snapStep );
-            // Padding by half a cell keeps the true slice inside the cascade wherever the camera sits in its cell.
-            const F32 snapPadding = snapStep * 0.5f;
+            const ShadowCasterBounds& previous = light.cascadeBoundsFeedback()[cascadeIterator];
+            const bool fit = cascadeIterator > 0 && light.csmUseSceneAABBFit()[cascadeIterator] && previous._valid;
+            const float3 lightPosition = ShadowMap::FitCascadeCamera( *lightCam, sliceSphere, light.directionCache(),
+                light.csmNearClipOffset(), g_shadowSettings.csm.shadowMapResolution, fit ? &previous._bounds : nullptr,
+                light.cascadeRadius( cascadeIterator ) );
 
-            // The lateral extents set the texel size and must never depend on what the camera sees, or every texel
-            // moves whenever they change. Scene fitting may only pull the near plane towards the light.
-            const float3 maxExtents( radius + snapPadding, radius + snapPadding, radius + snapPadding );
-            const float3 minExtents = -maxExtents;
-
-            F32 casterDepthExtension = 0.f;
-            if ( cascadeIterator > 0 && light.csmUseSceneAABBFit()[cascadeIterator] )
-            {
-                const ShadowCasterBounds& previous = light.cascadeBoundsFeedback()[cascadeIterator];
-                if ( previous._valid )
-                {
-                    casterDepthExtension = ShadowMap::CascadeCasterDepthExtension( previous._bounds, frustumCenter, light.directionCache(), maxExtents.z, snapStep );
-                }
-            }
-
-            //Position the view matrix looking down the center of the frustum along the light direction
-            const float3 lightPosition = frustumCenter - light.directionCache() * (light.csmNearClipOffset() + casterDepthExtension - minExtents.z);
-            const mat4<F32> lightViewMatrix = lightCam->lookAt( lightPosition, frustumCenter, WORLD_Y_AXIS );
-
-            const float2 clip
-            {
-                0.0001f,
-                maxExtents.z - minExtents.z + casterDepthExtension + std::max( 0.f, light.csmNearClipOffset() )
-            };
-
-            mat4<F32> lightOrthoMatrix = Camera::Ortho( minExtents.x, maxExtents.x, minExtents.y, maxExtents.y, clip.min, clip.max );
-
-            // The rounding matrix that ensures that shadow edges do not shimmer
-            // http://www.gamedev.net/topic/591684-xna-40---shimmering-shadow-maps/
-            {
-                const mat4<F32> shadowMatrix = mat4<F32>::Multiply( lightOrthoMatrix, lightViewMatrix );
-                const float4 shadowOrigin = shadowMatrix * float4{VECTOR3_ZERO, 1.f } * (g_shadowSettings.csm.shadowMapResolution * 0.5f);
-
-                float4 roundedOrigin = shadowOrigin;
-                roundedOrigin.round();
-
-                lightOrthoMatrix.translate( float3
-                {
-                    (roundedOrigin.xy - shadowOrigin.xy) * 2.0f / g_shadowSettings.csm.shadowMapResolution, 0.0f
-                } );
-
-                // Use our adjusted matrix for actual rendering
-                lightCam->setProjection( lightOrthoMatrix, clip, true );
-            }
-            lightCam->updateLookAt();
-
-            const mat4<F32> lightVP = mat4<F32>::Multiply( lightOrthoMatrix, lightViewMatrix );
-
-            if (ShadowLayerSelected(layerMask, cascadeIterator))
-            {
-                light.setShadowLightPos( cascadeIterator, lightPosition );
-                light.setShadowVPMatrix( cascadeIterator, ShadowMap::BiasedViewProjection( lightVP ) );
-            }
+            light.setShadowLightPos( cascadeIterator, lightPosition );
+            light.setShadowVPMatrix( cascadeIterator, ShadowMap::BiasedViewProjection( lightCam->viewProjectionMatrix() ) );
         }
     }
 

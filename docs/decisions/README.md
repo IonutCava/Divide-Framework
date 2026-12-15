@@ -22,6 +22,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0018 · Render recording and submission order](0018-render-ordering.md)
 - [0022 · Sampler descriptors in XML](0022-sampler-xml.md)
 - [0024 · Render API validation levels](0024-render-api-validation.md)
+- [0025 · Cached directional shadow coverage](0025-cached-directional-shadow-coverage.md)
 
 ## Recording a decision
 

@@ -157,16 +157,25 @@ namespace Divide
         std::array<F32, 2> _visibilityDistances{};
         std::array<F32, 3> _rangeCameraEye{};
         U8 _samples = 0u;
-        U8 _splitCount = 0u;
+        U8 _splitCount = 0u; // Spotlights have no cascades.
 
         [[nodiscard]] bool operator==(const ShadowStaticCacheKey& other) const noexcept
         {
             return _owner == other._owner && _coverageRevision == other._coverageRevision &&
                    _renderMask == other._renderMask && _resolution == other._resolution &&
                    _samples == other._samples && _splitCount == other._splitCount &&
-                   ShadowValuesEqual(_viewProjection, other._viewProjection, SHADOW_MATRIX_TOLERANCE) &&
+                   matchesProjection(other) &&
                    ShadowValuesEqual(_visibilityDistances, other._visibilityDistances, SHADOW_DISTANCE_TOLERANCE) &&
                    ShadowValuesEqual(_rangeCameraEye, other._rangeCameraEye, SHADOW_POSITION_TOLERANCE);
+        }
+
+      private:
+        [[nodiscard]] bool matchesProjection(const ShadowStaticCacheKey& other) const noexcept
+        {
+            // Distant cascades can move many texels within an absolute matrix tolerance.
+            // Stabilise their coverage before rendering so a hit preserves the entire depth and texel grid.
+            return _splitCount > 0u ? _viewProjection == other._viewProjection
+                                    : ShadowValuesEqual(_viewProjection, other._viewProjection, SHADOW_MATRIX_TOLERANCE);
         }
     };
 
