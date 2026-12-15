@@ -150,6 +150,7 @@ namespace DVDConverter {
             ResourcePath _textureFolderName; ///< Name of that folder, looked up under the textures location
             ResourcePath _embeddedDirectory; ///< Images stored inside the model file are written here
             vector<U8> _embeddedWritten;     ///< One flag per embedded image, set once this import wrote it
+            bool _embeddedWriteFailed{ false }; ///< An embedded image could not be written, so the import must not be cached
         };
 
         /// The unit vector along source, or the fallback when source has no usable length. Normals and tangents are stored

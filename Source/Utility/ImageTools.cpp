@@ -942,14 +942,22 @@ bool ImageData::writeUncompressedCache( const ResourcePath& filePath, const size
 
 bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::string_view name, const U16 expectedWidth, const U16 expectedHeight, const GFXDataFormat expectedDataType )
 {
-    vector<U8> fileData;
-    if ( !ReadWholeFile( path, name, fileData ) || fileData.size() < sizeof( UncompressedHeader ) )
+    // Validate the header against the file length first, so a damaged entry is rejected without sizing a buffer from it
+    std::ifstream stream;
+    if ( readFile( path, name, FileType::BINARY, stream ) != FileError::NONE )
     {
         return false;
     }
+    stream.seekg( 0, std::ios::end );
+    const std::streamoff fileLength = stream.tellg();
+    stream.seekg( 0, std::ios::beg );
 
     UncompressedHeader header;
-    std::memcpy( &header, fileData.data(), sizeof( header ) );
+    if ( fileLength < static_cast<std::streamoff>( sizeof( header ) ) ||
+         !stream.read( reinterpret_cast<char*>( &header ), sizeof( header ) ) )
+    {
+        return false;
+    }
 
     U8 bytesPerComponent = 0u;
     SourceDataType expectedSourceType = SourceDataType::BYTE;
@@ -986,7 +994,7 @@ bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::stri
          header._components == 0u || header._components == 3u || header._components > 4u ||
          header._bitsPerPixel != to_U32( header._components ) * bytesPerComponent * 8u ||
          header._sourceDataType != to_base( expectedSourceType ) ||
-         header._payloadSize != expectedBytes || fileData.size() != sizeof( header ) + expectedBytes )
+         header._payloadSize != expectedBytes || to_size( fileLength ) != sizeof( header ) + expectedBytes )
     {
         return false;
     }
@@ -998,7 +1006,11 @@ bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::stri
         _layers.pop_back();
         return false;
     }
-    std::memcpy( texels, fileData.data() + sizeof( header ), expectedBytes );
+    if ( !stream.read( reinterpret_cast<char*>( texels ), static_cast<std::streamsize>( expectedBytes ) ) )
+    {
+        _layers.pop_back();
+        return false;
+    }
 
     _dataType = static_cast<GFXDataFormat>(header._dataType);
     _sourceDataType = expectedSourceType;
@@ -1268,6 +1280,18 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         return true;
     };
 
+    // A failed call must not leave a layer behind, or the texture loader would skip its placeholder for it
+    const auto acceptCachedLayer = [&]() -> bool
+    {
+        if ( !addCoverageMips() )
+        {
+            _layers.pop_back();
+            return false;
+        }
+        ++_loadingData._fileIndex;
+        return true;
+    };
+
     // Warm uncompressed hit uses the index hash and avoids a full source read
     if ( _loadingData._uncompressed )
     {
@@ -1277,8 +1301,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         {
             if ( loadUncompressedEntry( warmName ) )
             {
-                ++_loadingData._fileIndex;
-                return addCoverageMips();
+                return acceptCachedLayer();
             }
 
             Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LOAD_ERROR" ), cachePath / warmName );
@@ -1295,8 +1318,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         {
             if ( loadUncompressedEntry( cacheFileName ) )
             {
-                ++_loadingData._fileIndex;
-                return addCoverageMips();
+                return acceptCachedLayer();
             }
             Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LOAD_ERROR" ), cachePath / cacheFileName );
             replaceEntry = true;
@@ -1310,13 +1332,20 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         {
             return false;
         }
+        // Publish only a layer whose lower levels could be built, so a later hit cannot repeat the failure
+        if ( !addCoverageMips() )
+        {
+            _layers.pop_back();
+            --_loadingData._fileIndex;
+            return false;
+        }
 
         const DDSCache::WriteResult result = DDSCache::Write( cachePath, cacheFileName, [this, layerCount]( const ResourcePath& cacheFilePathTemp )
         {
             return writeUncompressedCache( cacheFilePathTemp, layerCount );
         }, replaceEntry );
         ReportCacheWrite( result, fullPath, cachePath / cacheFileName );
-        return addCoverageMips();
+        return true;
     };
 
     if ( _loadingData._uncompressed )
@@ -1418,10 +1447,8 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                     if ( encodeWidth != levelWidth || encodeHeight != levelHeight )
                     {
                         resizedStorage.resize( to_size( encodeWidth ) * encodeHeight * 4u );
-                        // Expanded grey-plus-alpha data keeps its alpha linear, as in the decoded path
-                        const bool greyAlphaData = components == STBI_grey_alpha && !options._alphaChannelTransparency;
-                        const stbir_pixel_layout layout = hasAlpha && options._alphaChannelTransparency ? STBIR_RGBA
-                                                                                                       : greyAlphaData ? STBIR_RGBA_NO_AW : STBIR_4CHANNEL;
+                        // Only opacity weights colour by alpha. Data alpha stays linear, as STBIR_4CHANNEL would sRGB-convert it
+                        const stbir_pixel_layout layout = hasAlpha && options._alphaChannelTransparency ? STBIR_RGBA : STBIR_RGBA_NO_AW;
                         const bool resizedOk = srgb ? stbir_resize_uint8_srgb( texels, width, height, 0, resizedStorage.data(), encodeWidth, encodeHeight, 0, layout ) != nullptr
                                                     : stbir_resize_uint8_linear( texels, width, height, 0, resizedStorage.data(), encodeWidth, encodeHeight, 0, layout ) != nullptr;
                         if ( !resizedOk )
@@ -1632,8 +1659,8 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
             case STBI_rgb_alpha  : pixelLayout = STBIR_RGBA;     break;
         };
 
-        // Expanded grey-plus-alpha data filters without alpha weighting; unlike STBIR_4CHANNEL, sRGB resizes keep its alpha linear
-        if ( expandGreyAlpha && !options._alphaChannelTransparency )
+        // Data alpha filters without alpha weighting; unlike STBIR_4CHANNEL, sRGB resizes keep it linear
+        if ( (expandGreyAlpha || comp == STBI_rgb_alpha) && !options._alphaChannelTransparency )
         {
             pixelLayout = STBIR_RGBA_NO_AW;
         }
@@ -1891,12 +1918,14 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
         DIVIDE_UNEXPECTED_CALL();
     }
 
-    if ( ret )
+    if ( !ret )
     {
-        _decodedPath = _path / _name;
+        _layers.pop_back();
+        return false;
     }
+    _decodedPath = _path / _name;
     ++_loadingData._fileIndex;
-    return ret;
+    return true;
 }
 
 namespace
@@ -2161,8 +2190,8 @@ bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const bool 
             if ( resize )
             {
                 vector<U8> resized( to_size( refWidth ) * refHeight * 4u );
-                // STBIR_RGBA weights colour by alpha; alpha that holds data must not erase the colour under it
-                const stbir_pixel_layout layout = alphaIsOpacity ? STBIR_RGBA : STBIR_4CHANNEL;
+                // STBIR_RGBA weights colour by alpha; alpha that holds data must neither erase the colour under it nor be sRGB-converted
+                const stbir_pixel_layout layout = alphaIsOpacity ? STBIR_RGBA : STBIR_RGBA_NO_AW;
                 const bool resizedOk = srgb ? stbir_resize_uint8_srgb( decoded.data(), width, height, 0, resized.data(), refWidth, refHeight, 0, layout ) != nullptr
                                             : stbir_resize_uint8_linear( decoded.data(), width, height, 0, resized.data(), refWidth, refHeight, 0, layout ) != nullptr;
                 if ( !resizedOk )

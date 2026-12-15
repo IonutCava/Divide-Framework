@@ -1759,6 +1759,64 @@ namespace Divide
             CHECK( colour.b == colour.r );
         }
 
+        SECTION( "Resizing sRGB RGBA data keeps alpha linear and unweighted" )
+        {
+            // Alternating columns: grey 200 with data alpha 0, grey 50 with data alpha 128
+            std::vector<U8> bytes( 18u + to_size( size ) * size * 4u, 0u );
+            bytes[2] = 2u;
+            bytes[12] = to_U8( size );
+            bytes[14] = to_U8( size );
+            bytes[16] = 32u;
+            bytes[17] = 0x28u;
+            for ( size_t i = 18u; i < bytes.size(); i += 4u )
+            {
+                const bool evenColumn = ((i - 18u) / 4u) % 2u == 0u;
+                const U8 grey = evenColumn ? 200u : 50u;
+                bytes[i + 0u] = grey;
+                bytes[i + 1u] = grey;
+                bytes[i + 2u] = grey;
+                bytes[i + 3u] = evenColumn ? 0u : 128u;
+            }
+            REQUIRE( writeFile( path, "rgba_alpha_data.tga", bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            ImageTools::ImportOptions options{};
+            options._alphaChannelTransparency = false;
+            ImageTools::ImageData data;
+            constexpr U16 halfSize = size / 2u;
+            REQUIRE( data.loadUncooked( options, true, halfSize, halfSize, path, "rgba_alpha_data.tga" ) );
+            REQUIRE( data.format() == GFXImageFormat::RGBA );
+            REQUIRE( data.dimensions( 0u, 0u ).width == halfSize );
+            const UColour4 colour = data.getColour( 1, 1 );
+            CHECK( to_I32( colour.a ) == Catch::Approx( 64 ).margin( 4 ) );
+            CHECK( to_I32( colour.r ) == Catch::Approx( 150 ).margin( 8 ) );
+        }
+
+        SECTION( "A layer whose coverage levels cannot be built is not kept" )
+        {
+            // Wider than the mip resampler accepts, with opacity alpha so the decode builds coverage levels
+            constexpr U16 wideWidth = 16385u;
+            constexpr U16 wideHeight = 4u;
+            std::vector<U8> bytes( 18u + to_size( wideWidth ) * wideHeight * 4u, 255u );
+            std::fill_n( bytes.begin(), 18u, to_U8( 0u ) );
+            bytes[2] = 2u;
+            bytes[12] = to_U8( wideWidth & 0xFFu );
+            bytes[13] = to_U8( wideWidth >> 8u );
+            bytes[14] = to_U8( wideHeight );
+            bytes[16] = 32u;
+            bytes[17] = 0x28u;
+            for ( size_t i = 18u + 3u; i < bytes.size(); i += 8u )
+            {
+                bytes[i] = 0u;
+            }
+            REQUIRE( writeFile( path, "too_wide_cutout.tga", bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            ImageTools::ImportOptions options{};
+            options._alphaChannelTransparency = true;
+            ImageTools::ImageData data;
+            CHECK_FALSE( data.loadUncooked( options, false, 0u, 0u, path, "too_wide_cutout.tga" ) );
+            CHECK( data.layerCount() == 0u );
+        }
+
         SECTION( "A reference size resizes the first level" )
         {
             ImageTools::ImportOptions options{};

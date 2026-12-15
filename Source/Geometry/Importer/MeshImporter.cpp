@@ -628,9 +628,15 @@ namespace Import
         {
             const bool textureDependency = file.starts_with( g_textureDependencyPrefix );
             U64 fileHash = 0u;
-            const bool hashed = SourceIndex::ContentHash( SourceFilePath( _modelPath, file ), fileHash ) && fileHash != 0u;
+            const ResourcePath filePath = SourceFilePath( _modelPath, file );
+            const bool hashed = SourceIndex::ContentHash( filePath, fileHash ) && fileHash != 0u;
             if ( textureDependency )
             {
+                // Only a confirmed absence may stand in for a recorded miss; an unreadable file could be the preferred match
+                if ( !hashed && fileExists( filePath ) )
+                {
+                    return false;
+                }
                 // Missing textures still participate so creating them later invalidates the cache
                 const U64 pathID = _ID( file.c_str() );
                 const U64 mixed = pathID ^ (hashed ? fileHash : 0u);

@@ -433,6 +433,40 @@ namespace Divide
         CHECK( deps._sourceHash != 0xA5A5A5A5A5A5A5A5ull );
     }
 
+    TEST_CASE( "Backup texture extensions keep the authored folder", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-backup-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( texturesRoot / "nested" ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( texturesRoot );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        Paths::g_texturesLocation = texturesRoot;
+        SCOPE_EXIT
+        {
+            Paths::g_texturesLocation = previousTextures;
+        };
+
+        // An unrelated same-named image at the root must not win over the authored folder
+        REQUIRE( writeFile( texturesRoot, "albedo.png", "root", 4u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( texturesRoot / "nested", "albedo.png", "nested", 6u, FileType::BINARY ) == FileError::NONE );
+
+        DVDConverter::detail::TextureSearch search{ ._textureFolderName = ResourcePath{ "modelDir" } };
+        ResourcePath foundPath;
+        string foundName;
+        vector<ResourcePath> misses;
+        REQUIRE( DVDConverter::detail::FindTextureFile( nullptr, search, "nested/albedo.jpg", foundPath, foundName, &misses ) );
+        CHECK( foundPath == texturesRoot );
+        CHECK( foundName == "nested/albedo.png" );
+        REQUIRE( misses.size() == 1u );
+        CHECK( misses.front() == texturesRoot / "nested/albedo.jpg" );
+    }
+
     TEST_CASE( "A texture seen missing and then present in one import leaves it uncacheable", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();

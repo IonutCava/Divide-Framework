@@ -1404,12 +1404,14 @@ bool FindTextureFile(const aiScene* source,
             {
                 if (createDirectory(search._embeddedDirectory) != FileError::NONE)
                 {
+                    search._embeddedWriteFailed = true;
                     return false;
                 }
 
                 const std::span<const Byte> parts[]{ data };
                 if (writeFileReplacing(search._embeddedDirectory, nameOut, parts) != FileError::NONE)
                 {
+                    search._embeddedWriteFailed = true;
                     return false;
                 }
                 search._embeddedWritten[index] = U8_ONE;
@@ -1469,7 +1471,8 @@ bool FindTextureFile(const aiScene* source,
             c += 'a' - 'A';
         }
     }
-    const string fileNameStem = stripExtension(fileName);
+    const bool hasExtension = extension != string::npos && (separator == string::npos || extension > separator);
+    const string fileNameStem = hasExtension ? fileName.substr(0, extension) : fileName;
 
     const auto tryRoot = [&]( const ResourcePath& root ) -> bool
     {
@@ -1671,11 +1674,17 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
 
     // Record missed higher-priority probes first, then the selected path (or every miss when none resolve),
     // so creating a preferred name later invalidates the cook key
-    const auto recordTextureDependencies = [sourceDependencies]( const vector<ResourcePath>& missedProbes, const ResourcePath& selected, const bool found, const U64* selectedHash = nullptr )
+    const auto recordTextureDependencies = [sourceDependencies, &textureSearch]( const vector<ResourcePath>& missedProbes, const ResourcePath& selected, const bool found, const U64* selectedHash = nullptr )
     {
         if ( sourceDependencies == nullptr )
         {
             return;
+        }
+
+        // A failed write records no path whose change could invalidate the cook, so a later import must retry it
+        if ( textureSearch._embeddedWriteFailed )
+        {
+            sourceDependencies->_sourceHash = 0u;
         }
 
         for ( const ResourcePath& missed : missedProbes )
