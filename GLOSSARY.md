@@ -20,6 +20,7 @@ For source locations, use the [component map](docs/architecture/index.md).
 | Scene View | The editor viewport for the active scene. |
 | Solution Explorer | The editor's tree of scene objects. |
 | `PXDevice` | The engine's physics service. |
+| Physics play tools | The editor build's tool for dragging, poking and spawning physics bodies in a running scene (`PhysicsPlayTools`). |
 | `SFXDevice` | The engine's sound and music service. |
 | `Script` | An isolated Luau environment for a script and its engine bindings. |
 
