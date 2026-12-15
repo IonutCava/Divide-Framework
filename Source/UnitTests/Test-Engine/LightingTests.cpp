@@ -1299,6 +1299,258 @@ namespace Divide
         CHECK_FALSE(otherTreeCascade == base);
     }
 
+    namespace
+    {
+        ShadowStaticCacheKey CascadeKey(const mat4<F32>& vp, const U8 splits = 3u)
+        {
+            return {._viewProjection = std::to_array(vp.mat), ._resolution = {2048u, 2048u}, ._splitCount = splits};
+        }
+    }
+
+    TEST_CASE("Distant cascades reject stale texels and depths even for a single split", "[lighting][shadows][cascade-cache]")
+    {
+        const auto projection = [](const F32 halfWidth, const F32 depth)
+        {
+            return Camera::Ortho(-halfWidth, halfWidth, -halfWidth, halfWidth, 0.1f, depth);
+        };
+
+        ShadowStaticCacheState cache{};
+        const mat4<F32> original = projection(3400.f, 6800.f);
+        cache.complete(CascadeKey(original, 1u), false);
+        const mat4<F32> zoomed = projection(3392.f, 6800.f);
+        const float4 receiver{3000.f, 0.f, -1000.f, 1.f};
+        const auto texel = [&](const mat4<F32>& vp)
+        {
+            return (ShadowMap::BiasedViewProjection(vp) * receiver).x * cache._key._resolution[0];
+        };
+        REQUIRE(std::abs(texel(zoomed) - texel(original)) > 2.f);
+        CHECK(cache.needsRefresh(CascadeKey(zoomed, 1u), false));
+        CHECK(cache.needsRefresh(CascadeKey(projection(3400.f, 6784.f), 1u), false));
+
+        // Even a tiny cross-axis term can displace receivers far from the origin.
+        const float3 eye{0.f, 100000.f, 0.f};
+        const mat4<F32> view = Camera::LookAt(eye, eye + float3{0.f, 0.f, -1.f}, WORLD_Y_AXIS);
+        const mat4<F32> shifted = mat4<F32>::Multiply(original, view);
+        cache.complete(CascadeKey(shifted), false);
+        mat4<F32> rolled = shifted;
+        rolled.m[1][0] += 1e-7f;
+        const float4 distant{0.f, eye.y, -1000.f, 1.f};
+        REQUIRE(std::abs((rolled * distant).x - (shifted * distant).x) * 1024.f > 10.f);
+        CHECK(cache.needsRefresh(CascadeKey(rolled), false));
+    }
+
+    TEST_CASE("Small zooms retain the caster and receiver grid until a cascade outgrows it", "[lighting][shadows][cascade-cache]")
+    {
+        Camera camera{ "cascade-cache-test", Camera::Mode::STATIC };
+        const float3 direction = Normalized(float3{0.3f, -0.8f, 0.5f});
+        const float3 center{75000.f, -14000.f, 52000.f};
+        F32 coverage = 0.f;
+        const auto fit = [&](const F32 radius, const F32 nearOffset = 0.f)
+        {
+            const float3 position = ShadowMap::FitCascadeCamera(camera, float4{center, radius}, direction, nearOffset, 2048u, nullptr, coverage);
+            REQUIRE(position.distance(center) >= radius);
+            return CascadeKey(camera.viewProjectionMatrix());
+        };
+
+        ShadowStaticCacheState farLayer{};
+        farLayer.complete(fit(3400.f), false);
+        const mat4<F32> staticVP = camera.viewProjectionMatrix();
+        const float4 point{center + float3{2300.f, 10.f, -500.f}, 1.f};
+        const float4 receiver = ShadowMap::BiasedViewProjection(staticVP) * point;
+        for (const F32 radius : {3393.f, 3300.f, 3399.9375f, 3400.f})
+        {
+            CAPTURE(radius);
+            const ShadowStaticCacheKey key = fit(radius);
+            CHECK_FALSE(farLayer.needsRefresh(key, false));
+            const CameraSnapshot& snapshot = camera.snapshot();
+            const mat4<F32> dynamicVP = mat4<F32>::Multiply(snapshot._projectionMatrix, snapshot._viewMatrix);
+            CHECK(std::ranges::equal(dynamicVP.mat, staticVP.mat));
+            const float4 clip = dynamicVP * point;
+            CHECK(receiver.x == Catch::Approx(clip.x * 0.5f + 0.5f).margin(1e-5f));
+            CHECK(receiver.y == Catch::Approx(clip.y * 0.5f + 0.5f).margin(1e-5f));
+            CHECK(receiver.z == clip.z);
+        }
+        CHECK(farLayer.needsRefresh(fit(3400.f, 16.f), false));
+        CHECK(farLayer.needsRefresh(fit(3400.f), true));
+        CHECK(farLayer.needsRefresh(fit(3400.0625f), false));
+        farLayer.complete(fit(3400.0625f), false);
+        CHECK_FALSE(farLayer.needsRefresh(fit(3400.f), false));
+        CHECK_FALSE(farLayer.needsRefresh(fit(3401.f), false));
+
+        ShadowStaticCacheState nearLayer{};
+        const F32 farCoverage = coverage;
+        coverage = 0.f;
+        nearLayer.complete(fit(64.f), false);
+        CHECK(nearLayer.needsRefresh(fit(64.0625f), false));
+        coverage = farCoverage;
+        CHECK_FALSE(farLayer.needsRefresh(fit(3400.0625f), false));
+    }
+
+    TEST_CASE("Cascade coverage includes the edge of a snapped cell after texel rounding", "[lighting][shadows][cascade-cache]")
+    {
+        Camera camera{ "cascade-boundary-test", Camera::Mode::STATIC };
+        for (const F32 sign : {-1.f, 1.f})
+        {
+            // Just across the half-cell boundary for a 64 metre slice.
+            const float3 center{sign * 4.269f, -sign * 4.269f, sign * 4.269f};
+            F32 coverage = 0.f;
+            const float3 position = ShadowMap::FitCascadeCamera(camera, float4{center, 64.f}, float3{0.f, 0.f, -1.f}, 0.f, 2048u, nullptr, coverage);
+            CHECK(position.z > center.z + 64.f);
+            const mat4<F32> vp = ShadowMap::BiasedViewProjection(camera.viewProjectionMatrix());
+            for (const float3& axis : {WORLD_X_AXIS, WORLD_Y_AXIS, WORLD_Z_AXIS})
+            {
+                for (const F32 distance : {-64.f, 64.f})
+                {
+                    const float4 edge = vp * float4{center + axis * distance, 1.f};
+                    CHECK(edge.x >= 0.f);
+                    CHECK(edge.x <= 1.f);
+                    CHECK(edge.y >= 0.f);
+                    CHECK(edge.y <= 1.f);
+                    CHECK(edge.z >= 0.f);
+                    CHECK(edge.z <= 1.f);
+                }
+            }
+        }
+    }
+
+    TEST_CASE("Moving across cells preserves the shadow texel phase", "[lighting][shadows][cascade-cache]")
+    {
+        Camera camera{ "cascade-motion-test", Camera::Mode::STATIC };
+        F32 coverage = 0.f;
+        const float3 direction = Normalized(float3{0.56f, -0.66f, 0.5f});
+        const float4 point{160.f, 15.f, 280.f, 1.f};
+        const auto texel = [&](const F32 x)
+        {
+            static_cast<void>(ShadowMap::FitCascadeCamera(camera, float4{x, 15.f, 280.f, 64.f}, direction, 0.f, 2048u, nullptr, coverage));
+            return (ShadowMap::BiasedViewProjection(camera.viewProjectionMatrix()) * point).xy * 2048.f;
+        };
+        const float2 start = texel(160.f);
+        for (U32 i = 1u; i <= 40u; ++i)
+        {
+            const float2 shift = texel(160.f - to_F32(i)) - start;
+            for (const F32 mipScale : {1.f, 2.f, 4.f, 8.f, 16.f, 32.f, 64.f, 128.f})
+            {
+                CAPTURE(i, mipScale);
+                CHECK(std::abs(shift.x - std::round(shift.x / mipScale) * mipScale) < 0.01f);
+                CHECK(std::abs(shift.y - std::round(shift.y / mipScale) * mipScale) < 0.01f);
+            }
+        }
+        CHECK((texel(120.f) - start).length() > 1.f);
+    }
+
+    TEST_CASE("A near-vertical light keeps its basis across world coordinate precision changes", "[lighting][shadows][cascade-cache]")
+    {
+        Camera camera{ "cascade-basis-test", Camera::Mode::STATIC };
+        const float3 direction = Normalized(float3{0.000399f, -1.f, 0.000399f});
+        F32 coverage = 0.f;
+        const auto texel = [&](const F32 x)
+        {
+            static_cast<void>(ShadowMap::FitCascadeCamera(camera, float4{x, 0.f, 800.f, 64.f}, direction, 0.f, 2048u, nullptr, coverage));
+            return (ShadowMap::BiasedViewProjection(camera.viewProjectionMatrix()) * float4{1024.f, 0.f, 800.f, 1.f}).xy * 2048.f;
+        };
+        const float2 start = texel(1010.f);
+        const float2 shift = texel(1035.f) - start;
+        CHECK(std::abs(shift.x - std::round(shift.x)) < 0.01f);
+        CHECK(std::abs(shift.y - std::round(shift.y)) < 0.01f);
+    }
+
+    TEST_CASE("Fitted casters clear the near clip at a depth step", "[lighting][shadows][cascade-cache]")
+    {
+        Camera camera{ "cascade-caster-test", Camera::Mode::STATIC };
+        F32 coverage = 0.f;
+        // Place the next caster just inside the fitted eye position but closer than the near clip.
+        const BoundingBox initial{float3{-1.f}, float3{1.f, 1.f, 72.f}};
+        const float3 eye = ShadowMap::FitCascadeCamera(camera, float4{VECTOR3_ZERO, 64.f}, float3{0.f, 0.f, -1.f}, 0.f, 2048u, &initial, coverage);
+        const BoundingBox casters{float3{-1.f}, float3{1.f, 1.f, eye.z - 0.5f * camera.snapshot()._zPlanes.min}};
+        const float3 position = ShadowMap::FitCascadeCamera(camera, float4{VECTOR3_ZERO, 64.f}, float3{0.f, 0.f, -1.f}, 0.f, 2048u, &casters, coverage);
+        CHECK(position.z - casters._max.z >= camera.snapshot()._zPlanes.min);
+        CHECK((camera.viewProjectionMatrix() * float4{casters._max, 1.f}).z >= 0.f);
+    }
+
+    TEST_CASE("Retaining a larger grid with a negative offset cannot clip fitted casters", "[lighting][shadows][cascade-cache]")
+    {
+        Camera camera{ "cascade-offset-test", Camera::Mode::STATIC };
+        const BoundingBox casters{float3{-1.f}, float3{1.f, 1.f, 64.f}};
+        for (F32 coverage : {0.f, 63.f})
+        {
+            const float3 position = ShadowMap::FitCascadeCamera(camera, float4{0.f, 0.f, 3.8f, 60.f}, float3{0.f, 0.f, -1.f},
+                                                               -5.f, 2048u, &casters, coverage);
+            CHECK(position.z - casters._max.z >= camera.snapshot()._zPlanes.min);
+            CHECK((camera.viewProjectionMatrix() * float4{casters._max, 1.f}).z >= 0.f);
+        }
+    }
+
+    TEST_CASE("A signed near offset cannot reverse the light when the eye crosses the centre", "[lighting][shadows][cascade-cache]")
+    {
+        Camera camera{ "cascade-direction-test", Camera::Mode::STATIC };
+        const BoundingBox casters{float3{-1.f, -1.f, -12.f}, float3{1.f, 1.f, -10.f}};
+        F32 coverage = 0.f;
+        for (const F32 radius : {70.f, 64.f})
+        {
+            static_cast<void>(ShadowMap::FitCascadeCamera(camera, float4{VECTOR3_ZERO, radius}, float3{0.f, 0.f, -1.f},
+                                                         -70.f, 2048u, &casters, coverage));
+            const mat4<F32>& vp = camera.viewProjectionMatrix();
+            const F32 front = (vp * float4{casters._max, 1.f}).z;
+            const F32 back = (vp * float4{casters._min, 1.f}).z;
+            CHECK(front >= 0.f);
+            CHECK(front < back);
+            CHECK(back <= 1.f);
+        }
+    }
+
+    TEST_CASE("Vertical shadow cameras snap and render in the same basis", "[lighting][shadows][cascade-cache]")
+    {
+        Camera camera{ "cascade-vertical-test", Camera::Mode::STATIC };
+        const float3 center{3.99f, 0.f, 3.99f};
+        for (const float3& direction : {float3{0.f, -1.f, 0.f}, Normalized(float3{0.0002f, -1.f, 0.0002f})})
+        {
+            F32 coverage = 0.f;
+            static_cast<void>(ShadowMap::FitCascadeCamera(camera, float4{center, 64.f}, direction, 0.f, 2048u, nullptr, coverage));
+            const mat4<F32>& vp = camera.viewProjectionMatrix();
+            for (const F32 sign : {-1.f, 1.f})
+            {
+                const float3 edge = center + Normalized(float3{vp.m[0][0], vp.m[1][0], vp.m[2][0]}) * (sign * 64.f);
+                CHECK(std::abs((vp * float4{edge, 1.f}).x) <= 1.f);
+            }
+        }
+    }
+
+    TEST_CASE("A slow zoom holds the grid until the cascade can recover meaningful resolution", "[lighting][shadows][cascade-cache]")
+    {
+        CameraSnapshot player{};
+        player._zPlanes.set(0.1f, 2350.f);
+        player._invViewMatrix = GetInverse(Camera::LookAt(float3{160.f, 15.f, 280.f}, float3{130.f, 15.f, 279.f}, WORLD_Y_AXIS));
+        Camera light{ "cascade-zoom-test", Camera::Mode::STATIC };
+        const float3 direction = Normalized(float3{0.56f, -0.66f, 0.5f});
+        ShadowStaticCacheState cache{};
+        F32 coverage = 0.f;
+        U32 rebuilds = 0u;
+        for (U32 i = 0u; i <= 400u; ++i)
+        {
+            const F32 fov = 70.f - 0.005f * to_F32(i);
+            player._invProjectionMatrix = GetInverse(Camera::Perspective(fov, 16.f / 9.f, 0.1f, 2350.f));
+            const float4 slice = ShadowMap::CascadeSliceSphere(player, 0.1f, 1.f);
+            static_cast<void>(ShadowMap::FitCascadeCamera(light, slice, direction, 0.f, 2048u, nullptr, coverage));
+            CHECK(coverage >= slice.w);
+            const ShadowStaticCacheKey key = CascadeKey(light.viewProjectionMatrix());
+            if (cache.needsRefresh(key, false))
+            {
+                cache.complete(key, false);
+                ++rebuilds;
+            }
+            else
+            {
+                CHECK(cache._key._viewProjection == key._viewProjection);
+            }
+        }
+        CHECK(rebuilds == 1u);
+        player._invProjectionMatrix = GetInverse(Camera::Perspective(55.f, 16.f / 9.f, 0.1f, 2350.f));
+        const float4 smaller = ShadowMap::CascadeSliceSphere(player, 0.1f, 1.f);
+        static_cast<void>(ShadowMap::FitCascadeCamera(light, smaller, direction, 0.f, 2048u, nullptr, coverage));
+        CHECK(cache.needsRefresh(CascadeKey(light.viewProjectionMatrix()), false));
+        CHECK(coverage == smaller.w);
+    }
+
     TEST_CASE("Shadow state changes below the tolerance accumulate instead of being lost", "[lighting][shadows]")
     {
         ShadowRangeState range;

@@ -26,6 +26,77 @@
 
 namespace Divide
 {
+    TEST_CASE( "An opacity map that repeats the albedo image defers to the albedo alpha", "[mesh_import]" )
+    {
+        Import::MaterialData material{};
+        Import::TextureEntry& albedo = material._textures[to_base( TextureSlot::UNIT0 )];
+        Import::TextureEntry& opacity = material._textures[to_base( TextureSlot::OPACITY )];
+
+        albedo.textureName( "birch-leaf-diff.dds" );
+        albedo.texturePath( ResourcePath{ "models" } );
+        albedo.operation( TextureOperation::REPLACE );
+        albedo.srgb( true );
+        opacity = albedo;
+        opacity.srgb( false );
+
+        CHECK( Import::OpacityRepeatsAlbedo( material ) );
+
+        SECTION( "a different image keeps its opacity map" )
+        {
+            opacity.textureName( "birch-leaf-mask.dds" );
+            CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
+        }
+        SECTION( "a different folder keeps its opacity map" )
+        {
+            opacity.texturePath( ResourcePath{ "textures" } );
+            CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
+        }
+        SECTION( "different wrap modes keep the opacity map" )
+        {
+            opacity.wrapV( TextureWrap::CLAMP_TO_EDGE );
+            CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
+        }
+        SECTION( "an ignored albedo alpha keeps the opacity map" )
+        {
+            material.ignoreTexDiffuseAlpha( true );
+            CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
+        }
+        SECTION( "a disabled albedo keeps the opacity map" )
+        {
+            albedo.operation( TextureOperation::NONE );
+            CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
+        }
+        SECTION( "a disabled opacity map is not replaced" )
+        {
+            opacity.operation( TextureOperation::NONE );
+            CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
+        }
+        SECTION( "a material without an opacity map has nothing to replace" )
+        {
+            opacity = {};
+            albedo.textureName( "" );
+            CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
+        }
+    }
+
+    TEST_CASE( "Only an albedo with an alpha channel and transparency replaces an opacity map", "[mesh_import]" )
+    {
+        for ( const GFXImageFormat format : { GFXImageFormat::RGBA, GFXImageFormat::BGRA, GFXImageFormat::BC1a,
+                                              GFXImageFormat::BC2, GFXImageFormat::BC3, GFXImageFormat::BC7 } )
+        {
+            CAPTURE( to_base( format ) );
+            CHECK( Import::AlbedoAlphaCanReplaceOpacity( format, true ) );
+            CHECK_FALSE( Import::AlbedoAlphaCanReplaceOpacity( format, false ) );
+        }
+
+        for ( const GFXImageFormat format : { GFXImageFormat::RED, GFXImageFormat::RG, GFXImageFormat::RGB,
+                                              GFXImageFormat::BC1, GFXImageFormat::BC4u, GFXImageFormat::BC5u } )
+        {
+            CAPTURE( to_base( format ) );
+            CHECK_FALSE( Import::AlbedoAlphaCanReplaceOpacity( format, true ) );
+        }
+    }
+
     TEST_CASE( "Importer configuration preserves the high Assimp post-process flag", "[mesh_import]" )
     {
         Assimp::Importer importer;
