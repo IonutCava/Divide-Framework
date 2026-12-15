@@ -3650,8 +3650,9 @@ namespace Divide
             if ( linePrimitive == nullptr )
             {
                 linePrimitive = newIMP( Util::StringFormat( "DebugLine_{}", f ).c_str() );
-                linePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            linePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             linePrimitive->forceWireframe( data._descriptor.wireframe );
             linePrimitive->fromLines( data._descriptor );
@@ -3680,8 +3681,9 @@ namespace Divide
             if ( boxPrimitive == nullptr )
             {
                 boxPrimitive = newIMP( Util::StringFormat( "DebugBox_{}", f ).c_str() );
-                boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             boxPrimitive->forceWireframe( data._descriptor.wireframe );
             boxPrimitive->fromBox( data._descriptor );
@@ -3710,8 +3712,9 @@ namespace Divide
             if ( boxPrimitive == nullptr )
             {
                 boxPrimitive = newIMP( Util::StringFormat( "DebugOBB_{}", f ).c_str() );
-                boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             boxPrimitive->forceWireframe( data._descriptor.wireframe );
             boxPrimitive->fromOBB( data._descriptor );
@@ -3739,8 +3742,9 @@ namespace Divide
             if ( spherePrimitive == nullptr )
             {
                 spherePrimitive = newIMP( Util::StringFormat( "DebugSphere_{}", f ).c_str() );
-                spherePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            spherePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             spherePrimitive->forceWireframe( data._descriptor.wireframe );
             spherePrimitive->fromSphere( data._descriptor );
@@ -3770,8 +3774,9 @@ namespace Divide
             if ( conePrimitive == nullptr )
             {
                 conePrimitive = newIMP( Util::StringFormat( "DebugCone_{}", f ).c_str() );
-                conePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            conePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             conePrimitive->forceWireframe( data._descriptor.wireframe );
             conePrimitive->fromCone( data._descriptor );
@@ -3801,8 +3806,9 @@ namespace Divide
             if ( frustumPrimitive == nullptr )
             {
                 frustumPrimitive = newIMP( Util::StringFormat( "DebugFrustum_{}", f ).c_str() );
-                frustumPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            frustumPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             frustumPrimitive->forceWireframe( data._descriptor.wireframe );
             frustumPrimitive->fromFrustum( data._descriptor );
