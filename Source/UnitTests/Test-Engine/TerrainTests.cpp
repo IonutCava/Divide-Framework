@@ -238,6 +238,76 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Tree shadow cutoff skips far CSM cascades while preserving near cascades and non-CSM passes", "[vegetation][shadow]" )
+    {
+        const auto csmPass = []( const U8 cascade )
+        {
+            RenderStagePass stagePass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u,
+                                       static_cast<RenderStagePass::VariantType>(ShadowType::CSM) };
+            stagePass._pass = static_cast<RenderStagePass::PassIndex>(cascade);
+            return stagePass;
+        };
+
+        CHECK( TreeShadowEnabledForPass( csmPass( 0u ), 1u ) );
+        CHECK( TreeShadowEnabledForPass( csmPass( 1u ), 1u ) );
+        CHECK_FALSE( TreeShadowEnabledForPass( csmPass( 2u ), 1u ) );
+        CHECK_FALSE( TreeShadowEnabledForPass( csmPass( 3u ), 1u ) );
+
+        CHECK( TreeShadowEnabledForPass( csmPass( 0u ), 0u ) );
+        CHECK_FALSE( TreeShadowEnabledForPass( csmPass( 1u ), 0u ) );
+
+        CHECK( TreeShadowEnabledForPass( ShadowMap::WorldAOStagePass(), 0u ) );
+        CHECK( TreeShadowEnabledForPass( RenderStagePass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u,
+                                                          static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE) }, 0u ) );
+        CHECK( TreeShadowEnabledForPass( RenderStagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, 0u ) );
+        CHECK( TreeShadowEnabledForPass( RenderStagePass{ RenderStage::REFLECTION, RenderPassType::MAIN_PASS }, 0u ) );
+        CHECK( TreeShadowEnabledForPass( RenderStagePass{ RenderStage::REFRACTION, RenderPassType::MAIN_PASS }, 0u ) );
+    }
+
+    TEST_CASE( "Vegetation visibility distances apply per-stage CSM and reflection/refraction budgets", "[vegetation][shadow][reflection]" )
+    {
+        const auto csmPass = []( const U8 cascade )
+        {
+            RenderStagePass stagePass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u,
+                                       static_cast<RenderStagePass::VariantType>(ShadowType::CSM) };
+            stagePass._pass = static_cast<RenderStagePass::PassIndex>(cascade);
+            return stagePass;
+        };
+
+        const RenderStagePass displayPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const RenderStagePass reflectionPass{ RenderStage::REFLECTION, RenderPassType::MAIN_PASS, 0u,
+                                              static_cast<RenderStagePass::VariantType>(ReflectorType::PLANAR) };
+        const RenderStagePass cubeProbePass{ RenderStage::REFLECTION, RenderPassType::MAIN_PASS, 0u,
+                                             static_cast<RenderStagePass::VariantType>(ReflectorType::CUBE) };
+        const RenderStagePass refractionPass{ RenderStage::REFRACTION, RenderPassType::MAIN_PASS };
+        const RenderStagePass spotShadowPass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u,
+                                              static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE) };
+
+        CHECK( VegetationEffectiveTreeDistance( displayPass, 250.f, 140.f, 1u, 90.f ) == Catch::Approx( 250.f ) );
+        CHECK( VegetationEffectiveTreeDistance( csmPass( 0u ), 250.f, 140.f, 1u, 90.f ) == Catch::Approx( 140.f ) );
+        CHECK( VegetationEffectiveTreeDistance( csmPass( 1u ), 250.f, 140.f, 1u, 90.f ) == Catch::Approx( 140.f ) );
+        CHECK( VegetationEffectiveTreeDistance( csmPass( 2u ), 250.f, 140.f, 1u, 90.f ) == Catch::Approx( 0.f ) );
+        CHECK( VegetationEffectiveTreeDistance( csmPass( 0u ), 100.f, 140.f, 1u, 90.f ) == Catch::Approx( 100.f ) );
+        CHECK( VegetationEffectiveTreeDistance( csmPass( 0u ), 250.f, 0.f, 1u, 90.f ) == Catch::Approx( 250.f ) );
+        CHECK( VegetationEffectiveTreeDistance( ShadowMap::WorldAOStagePass(), 250.f, 140.f, 1u, 90.f ) == Catch::Approx( 250.f ) );
+        CHECK( VegetationEffectiveTreeDistance( spotShadowPass, 250.f, 140.f, 0u, 90.f ) == Catch::Approx( 250.f ) );
+        CHECK( VegetationEffectiveTreeDistance( reflectionPass, 250.f, 140.f, 1u, 90.f ) == Catch::Approx( 90.f ) );
+        CHECK( VegetationEffectiveTreeDistance( cubeProbePass, 250.f, 140.f, 1u, 90.f ) == Catch::Approx( 250.f ) );
+        CHECK( VegetationEffectiveTreeDistance( refractionPass, 250.f, 140.f, 1u, 90.f ) == Catch::Approx( 90.f ) );
+        CHECK( VegetationEffectiveTreeDistance( reflectionPass, 60.f, 140.f, 1u, 90.f ) == Catch::Approx( 60.f ) );
+        CHECK( VegetationEffectiveTreeDistance( reflectionPass, 250.f, 140.f, 1u, 0.f ) == Catch::Approx( 250.f ) );
+        CHECK( VegetationEffectiveTreeDistance( displayPass, 0.f, 140.f, 1u, 90.f ) == Catch::Approx( 0.f ) );
+
+        CHECK( VegetationEffectiveGrassDistance( displayPass, 80.f, 30.f ) == Catch::Approx( 80.f ) );
+        CHECK( VegetationEffectiveGrassDistance( csmPass( 0u ), 80.f, 30.f ) == Catch::Approx( 0.f ) );
+        CHECK( VegetationEffectiveGrassDistance( reflectionPass, 80.f, 30.f ) == Catch::Approx( 30.f ) );
+        CHECK( VegetationEffectiveGrassDistance( cubeProbePass, 80.f, 30.f ) == Catch::Approx( 80.f ) );
+        CHECK( VegetationEffectiveGrassDistance( refractionPass, 80.f, 30.f ) == Catch::Approx( 30.f ) );
+        CHECK( VegetationEffectiveGrassDistance( reflectionPass, 20.f, 30.f ) == Catch::Approx( 20.f ) );
+        CHECK( VegetationEffectiveGrassDistance( reflectionPass, 80.f, 0.f ) == Catch::Approx( 80.f ) );
+        CHECK( VegetationEffectiveGrassDistance( displayPass, 0.f, 30.f ) == Catch::Approx( 0.f ) );
+    }
+
     TEST_CASE( "Terrain tessellation stops at two vertices per heightmap texel without cracking ring borders", "[terrain][shadow]" )
     {
         constexpr F32 uvDivisor = TessellationParams::PATCHES_PER_TILE_EDGE * 2.f;
