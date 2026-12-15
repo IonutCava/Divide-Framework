@@ -7,6 +7,7 @@
 namespace Divide {
 
 class Light;
+struct RectangleEmitter;
 class Script;
 class SceneGraph;
 class SceneGraphNode;
@@ -24,14 +25,16 @@ class TransformComponent;
 ///                                              scale non-uniformly
 ///   setLightColour(handle, colour)          vector (r, g, b), each channel in [0, 1];
 ///                                              point, spot or directional light
-///   setLightIntensity(handle, value)
+///   setLightIntensity(handle, value)        independent of rectangle radiance
 ///   setLightRange(handle, metres)
+///   getRectangleRadiance(handle)            -> colour multiplier for an active
+///                                              rectangular emitter, otherwise zero
+///   setRectangleRadiance(handle, value)     finite, non-negative, in float range
 ///
 /// Resolve handles once (for example when the script body runs) and reuse them
 /// every tick: findNode searches the scene graph, the other calls do not and
 /// allocate nothing. When a resolved node is destroyed its handle becomes
-/// invalid; when it loses its light, light calls on it do nothing. Calls with
-/// an invalid handle, or a light call on a node without a light, do nothing.
+/// invalid. Missing targets read as zero and ignore writes.
 class SceneScriptBindings
 {
 public:
@@ -51,6 +54,9 @@ public:
     void setLightColour( I32 handle, vec3<F32> colour );
     void setLightIntensity( I32 handle, F32 intensity );
     void setLightRange( I32 handle, F32 range );
+    [[nodiscard]] F32 getRectangleRadiance( I32 handle );
+    /// Invalid radiance raises a Luau error only for an active rectangle.
+    void setRectangleRadiance( I32 handle, D64 radiance );
 
     /// Names of every call registerWith exposes to scripts
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;
@@ -69,6 +75,7 @@ private:
     /// Re-resolves the handle's cached node and component pointers if a node was destroyed or
     /// gained or lost a component since they were resolved
     [[nodiscard]] const NodeEntry* entry( I32 handle );
+    [[nodiscard]] RectangleEmitter* activeRectangle( I32 handle );
 
 private:
     vector<NodeEntry> _nodes;
