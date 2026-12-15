@@ -7,11 +7,11 @@ $names = [ordered]@{m0='World only';m1='Bounce';m2='Contact';m3='Both · fused';
 function Show-Sweep([string]$view)
 {
     "<h2>$view</h2><div>"
-    $n = 0
+    $n = 300
     foreach ($title in $names.Values)
     {
         $n += 60
-        Show-GICard "$title · $n" (Get-GIImage stills $view Vulkan $n)
+        Show-GICard "$title · $n" (Get-GIImage settled $view Vulkan $n)
     }
     Show-GICard 'Cycles · reference' "$Cycles/$view.png"
     '</div>'
@@ -55,7 +55,7 @@ $body = @(
     '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Divide · Screen-space comparison</title>'
     '<style>body{font:16px/1.5 system-ui;background:#14181c;color:#eaeff5;margin:2vw}div{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr))}img{display:block;width:100%}h2{border-top:1px solid #49525c;padding-top:18px}a{color:#84dbe4}table{border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:5px 12px;text-align:right;border-bottom:1px solid #374451}p{margin:.4em 0 1em}article{min-width:0}</style>'
     '<h1>Divide · Near-field lighting</h1><p>RX 9070 XT · Raster High · fixed exposure 3.273 · bloom, volumetrics and god rays off. Open a preview for the full PNG.</p>'
-    '<p>Vulkan at 1080p. Static views use successive 60-present intervals in one run. The moving views replay identical camera steps in independent runs. Cycles uses an area emitter in Cornell. Its direct shadows differ from the point light in Divide.</p>'
+    '<p>Vulkan at 1080p. Static views use the second sweep of 60-present intervals after 300 warmup presents. The moving views replay identical camera steps in independent runs. Cycles uses an area emitter in Cornell. Its direct shadows differ from the point light in Divide.</p>'
     Show-Sweep cornell
     Show-Sweep window
     '<h2>Ray coverage</h2><p>Green marks bounce coverage. Red marks any blocked light. Blue indicates a matching depth sample.</p><div>'
