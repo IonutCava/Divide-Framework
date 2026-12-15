@@ -110,19 +110,20 @@ ErrorCode SDL_API::initAudioAPI()
 {
     if (MIX_Init())
     {
-        SDL_AudioSpec spec
-        {
-            .format = SDL_AUDIO_S16,
-            .channels = 2,
-            .freq = 44100
-        };
-
-        _musicMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
-        _soundMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+        // Mix in the device's own format. SDL_mixer sizes 3D panning for the device's channel count but mixes in
+        // the requested one, so a stereo request on a surround device makes positional sounds write past the end
+        // of its mix buffer.
+        _musicMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+        _soundMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
         if (_musicMixer == nullptr || _soundMixer == nullptr )
         {
             Console::errorfn("{}", SDL_GetError());
             return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
+        }
+        SDL_AudioSpec mixSpec{};
+        if (MIX_GetMixerFormat(_soundMixer, &mixSpec))
+        {
+            Console::printfn("SDL mixer: {} channel(s) at {} Hz", mixSpec.channels, mixSpec.freq);
         }
         _activeSongDetails._sfx = &_owner;
         _activeSongDetails._isMusic = true;
