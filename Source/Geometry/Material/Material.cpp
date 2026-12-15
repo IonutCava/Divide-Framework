@@ -1488,7 +1488,8 @@ namespace Divide
             {
                 source = TranslucencySource::ALBEDO_COLOUR;
             }
-            if ( inputs._vertexAlphaCutout && !useAlbedo )
+            // The shader multiplies vertex alpha into every source, so an opaque texture leaves it to the colour path
+            if ( inputs._vertexAlpha )
             {
                 source = TranslucencySource::ALBEDO_COLOUR;
             }
@@ -1537,10 +1538,10 @@ namespace Divide
                                    NumChannels( Get( opacity._ptr )->descriptor()._baseFormat ) == 4u &&
                                    Get( opacity._ptr )->hasTransparency();
         inputs._opacityHasTranslucency = hasOpacity && Get( opacity._ptr )->hasTranslucency();
-        inputs._vertexAlphaCutout = properties().multipliesByVertexColour() &&
-                                    properties().overrides().alphaTested() &&
-                                    !properties().overrides().alphaModeFromContent() &&
-                                    _shaderAttributes._attributes[to_base( AttribLocation::COLOR )]._dataType != GFXDataFormat::COUNT;
+        // Content-driven materials keep ignoring vertex alpha: their model states no alpha mode to honour
+        inputs._vertexAlpha = properties().multipliesByVertexColour() &&
+                              !properties().overrides().alphaModeFromContent() &&
+                              _shaderAttributes._attributes[to_base( AttribLocation::COLOR )]._dataType != GFXDataFormat::COUNT;
 
         properties()._translucencySource = SelectTranslucencySource( inputs );
         properties()._needsNewShader |= oldSource != properties().translucencySource();
