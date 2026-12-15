@@ -121,6 +121,10 @@ NOINITVTABLE_CLASS(ShadowMap)
     // centre, w the radius rounded up to 1/16 m. The radius depends on the projection alone, so it is identical for every view.
     [[nodiscard]] static float4 CascadeSliceSphere( const CameraSnapshot& camera, F32 nearFraction, F32 farFraction ) noexcept;
 
+    // Keep coverageRadius per light and split. Start at zero for a tight first fit.
+    [[nodiscard]] static float3 FitCascadeCamera( Camera& camera, const float4& sliceSphere, const float3& lightDirection,
+                                                 F32 nearOffset, U32 resolution, const BoundingBox* casters, F32& coverageRadius );
+
     // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
     // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.
     [[nodiscard]] static F32 CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,
