@@ -41,3 +41,77 @@ runs:
       with:
         compiler: ${{ inputs.compiler }}
         source-directory: ci-source
+
+    # vcpkg's libmount port downloads util-linux only from mirrors.edge.kernel.org. When that mirror lacks
+    # a release, every job that misses the dependency cache fails. This step fetches the same tarball from
+    # the kernel.org CDN, checks the port's SHA512 and places it in vcpkg's downloads folder. Any failure
+    # only logs a warning, and vcpkg downloads the file itself as before.
+    - name: Seed util-linux source from kernel.org
+      shell: python
+      run: |
+        import hashlib
+        import json
+        import os
+        import re
+        import urllib.request
+        from pathlib import Path
+
+        EDGE = "https://mirrors.edge.kernel.org"
+        MIRRORS = ("https://cdn.kernel.org", "https://www.kernel.org")
+
+        def fetch(url, limit):
+            with urllib.request.urlopen(url, timeout=60) as response:
+                if not response.geturl().startswith("https://"):
+                    raise ValueError(f"redirected away from HTTPS to {response.geturl()}")
+                data = response.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError(f"larger than {limit} bytes")
+            return data
+
+        def seed():
+            source = Path(os.environ["GITHUB_WORKSPACE"]) / "ci-source"
+            configuration = json.loads((source / "vcpkg-configuration.json").read_text())
+            baseline = configuration["default-registry"]["baseline"]
+            if not re.fullmatch(r"[0-9a-f]{40}", baseline):
+                raise ValueError(f"unexpected vcpkg baseline {baseline}")
+            port = f"https://raw.githubusercontent.com/microsoft/vcpkg/{baseline}/ports/libmount"
+            version = json.loads(fetch(f"{port}/vcpkg.json", 1 << 16))["version"]
+            portfile = fetch(f"{port}/portfile.cmake", 1 << 16).decode()
+            short = re.match(r"\d+\.\d+", version).group(0)
+            url = re.search(r'URLS\s+"([^"]+)"', portfile).group(1)
+            url = url.replace("${VERSION_SHORT}", short).replace("${VERSION}", version)
+            name = re.search(r'FILENAME\s+"([^"]+)"', portfile).group(1).replace("${VERSION}", version)
+            sha512 = re.search(r"SHA512\s+([0-9a-f]{128})", portfile).group(1)
+            if not url.startswith(EDGE + "/") or "$" in url + name or "/" in name:
+                print(f"libmount {version} does not download from {EDGE}; nothing to seed")
+                return True
+            downloads = source / "vcpkg" / "downloads"
+            target = downloads / name
+            if target.is_file():
+                print(f"{target} already present")
+                return True
+            downloads.mkdir(parents=True, exist_ok=True)
+            partial = target.with_name(name + ".part")
+            for mirror in MIRRORS:
+                candidate = mirror + url[len(EDGE):]
+                try:
+                    data = fetch(candidate, 64 << 20)
+                except Exception as error:
+                    print(f"{candidate}: {error}")
+                    continue
+                if hashlib.sha512(data).hexdigest() != sha512:
+                    print(f"{candidate}: SHA512 does not match the port")
+                    continue
+                partial.write_bytes(data)
+                partial.replace(target)
+                print(f"Seeded {target} from {candidate}")
+                return True
+            return False
+
+        try:
+            seeded = seed()
+        except Exception as error:
+            print(f"Seeding failed: {error!r}")
+            seeded = False
+        if not seeded:
+            print("::warning::Could not seed util-linux; vcpkg will download it itself")

@@ -541,19 +541,21 @@ bool Terrain::load( PlatformContext& context )
         geomModule._sourceFile = "terrainTess.glsl";
         geomModule._defines.emplace_back("INPUT_PRIMITIVE_SIZE 3");
 
-        ShaderModuleDescriptor fragModule = {};
-        fragModule._moduleType = ShaderType::FRAGMENT;
-        fragModule._sourceFile = "terrainTess.glsl";
-
         ShaderProgramDescriptor shaderDescriptor = {};
         shaderDescriptor._modules.push_back(vertModule);
         shaderDescriptor._modules.push_back(tescModule);
         shaderDescriptor._modules.push_back(teseModule);
-        shaderDescriptor._modules.push_back(fragModule);
 
         const bool hasGeometryPass = wMode == Terrain::WireframeMode::EDGES || wMode == Terrain::WireframeMode::NORMALS;
-        if (hasGeometryPass) {
+        if (hasGeometryPass)
+        {
             shaderDescriptor._modules.push_back(geomModule);
+        }
+
+        const bool depthOnly = IsDepthPass(stagePass) && !IsShadowPass(stagePass) && !IsZPrePass(stagePass);
+        if (!depthOnly)
+        {
+            shaderDescriptor._modules.emplace_back(ShaderType::FRAGMENT, "terrainTess.glsl");
         }
 
         string propName;
@@ -609,9 +611,8 @@ bool Terrain::load( PlatformContext& context )
                 shaderDescriptor._name = ("Terrain_Colour-" + name + propName).c_str();
             }
         } else { // Not RenderStage::DISPLAY
-            if (IsDepthPass(stagePass)) {
-                shaderDescriptor._modules.pop_back(); //No frag shader
-
+            if (depthOnly)
+            {
                 for (ShaderModuleDescriptor& shaderModule : shaderDescriptor._modules) {
                     shaderModule._defines.emplace_back("LOW_QUALITY");
                     shaderModule._defines.emplace_back("MAX_TESS_LEVEL 16");

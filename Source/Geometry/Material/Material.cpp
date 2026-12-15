@@ -1371,7 +1371,7 @@ namespace Divide
             {
                 source = TranslucencySource::ALBEDO_COLOUR;
             }
-            if ( useAlbedo && inputs._albedoHasTransparency && !inputs._ignoreAlbedoAlpha )
+            if ( useAlbedo && inputs._albedoHasTransparency && ( !inputs._ignoreAlbedoAlpha || inputs._albedoAlphaIsOpacity ) )
             {
                 source = TranslucencySource::ALBEDO_TEX;
             }
@@ -1397,6 +1397,7 @@ namespace Divide
         inputs._opacityOperation = opacity._operation;
         inputs._enabled = properties().overrides().transparencyEnabled();
         inputs._ignoreAlbedoAlpha = properties().overrides().ignoreTexDiffuseAlpha();
+        inputs._albedoAlphaIsOpacity = properties().albedoAlphaIsOpacity();
         inputs._hasAlbedo = hasAlbedo;
         inputs._albedoHasTransparency = hasAlbedo && Get( albedo._ptr )->hasTransparency();
         inputs._hasOpacity = hasOpacity;
