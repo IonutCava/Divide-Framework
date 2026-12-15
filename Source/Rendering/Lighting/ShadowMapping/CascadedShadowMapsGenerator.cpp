@@ -5,6 +5,7 @@
 
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/ShadowPassState.h"
+#include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Scenes/Headers/SceneState.h"
 
@@ -62,6 +63,7 @@ namespace Divide
             geomModule._defines.emplace_back( "layerOffsetWrite int(PushData0[1].w)" );
 
             fragModule._defines.emplace_back( "LAYERED" );
+            fragModule._defines.emplace_back( "CSM_MOMENT_BLUR" );
             fragModule._defines.emplace_back( "layer uint(PushData0[0].x)" );
             fragModule._defines.emplace_back( "size PushData0[0].yz" );
             fragModule._defines.emplace_back( "kernelSize int(PushData0[0].w)" );
@@ -373,6 +375,7 @@ namespace Divide
         U32 staticRebuildMask = 0u;
         U32 staticReuseMask = 0u;
 
+        const U16 baseCullFlags = params._cullFlags;
         for ( I8 i = numSplits - 1; i >= 0 && i < numSplits; i-- )
         {
             if (!ShadowLayerSelected(layerMask, to_U8(i)))
@@ -381,6 +384,11 @@ namespace Divide
             }
             Util::StringFormatTo( params._passName, "CSM_PASS_{}", i );
             params._stagePass._pass = static_cast<RenderStagePass::PassIndex>(i);
+            params._cullFlags = baseCullFlags;
+            if ( !TreeShadowEnabledForPass( params._stagePass, config.rendering.shadowMapping.csm.treeShadowMaxCascade ) )
+            {
+                params._cullFlags |= to_base( CullOptions::CULL_TREE_NODES );
+            }
             params._minExtents.set( g_minExtentsFactors[i] );
             params._shadowBoundsFeedback = SelectCascadeBoundsFeedback(
                 dirLight.cascadeBoundsFeedback()[i], to_U8( i ), dirLight.csmUseSceneAABBFit()[i] );
