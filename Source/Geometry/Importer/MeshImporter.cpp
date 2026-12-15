@@ -765,6 +765,7 @@ namespace Import
                 const ResourcePtr<Texture> albedo = Get(albedoTexture);
                 if (albedo != nullptr && Import::AlbedoAlphaCanReplaceOpacity(albedo->descriptor()._baseFormat, albedo->hasTransparency()))
                 {
+                    tempMaterial->properties().albedoAlphaIsOpacity(true);
                     continue;
                 }
             }
