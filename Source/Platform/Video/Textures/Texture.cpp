@@ -266,13 +266,30 @@ namespace Divide
 
     bool Texture::load( PlatformContext& context )
     {
-        if (!loadInternal())
+        if ( !loadInternal() )
         {
-            Console::errorfn( LOCALE_STR( "ERROR_TEXTURE_LOADER_FILE" ),
-                              assetLocation(),
-                              assetName(),
-                              resourceName() );
-            return false;
+            // prepareTextureData sets the width before upload. A backend failure must still fail the load.
+            const bool canUsePlaceholder = _width == 0u && _descriptor._texType == TextureType::TEXTURE_2D_ARRAY && _descriptor._layerCount > 1u &&
+                                           _descriptor._usageMask == (1u << to_base( ImageUsage::SHADER_READ )) &&
+                                           !_descriptor._allowRegionUpdates && _descriptor._msaaSamples == 0u &&
+                                           (_descriptor._packing == GFXImagePacking::NORMALIZED || _descriptor._packing == GFXImagePacking::NORMALIZED_SRGB);
+            if ( !canUsePlaceholder )
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_TEXTURE_LOADER_FILE" ), assetLocation(), assetName(), resourceName() );
+                return false;
+            }
+
+            // A single missing image cannot be mixed with the other layers. Repeat one opaque magenta texel per layer.
+            constexpr std::array magenta{ Byte{ 255u }, Byte{ 0u }, Byte{ 255u }, Byte{ 255u } };
+            _descriptor._baseFormat = GFXImageFormat::RGBA;
+            _descriptor._dataType = GFXDataFormat::UNSIGNED_BYTE;
+            _hasTransparency = false;
+            _hasTranslucency = false;
+            if ( createWithData( magenta, vec3<U16>( 1u ), {} ) != ImageUsage::SHADER_READ )
+            {
+                return false;
+            }
+            Console::printfn( LOCALE_STR( "TEXTURE_ARRAY_PLACEHOLDER" ), resourceName(), assetName() );
         }
 
         return CachedResource::load( context );
@@ -459,12 +476,15 @@ namespace Divide
                                : fileData.loadFromFile( _context.context(), srgb, _width, _height, layerPath, layerName, _descriptor._textureOptions );
         };
 
-        const bool loaded = fileExists( path / name ) && loadLayer( path, name );
-        if ( !loaded )
+        const bool exists = fileExists( path / name );
+        if ( !exists || !loadLayer( path, name ) )
         {
             if ( fileData.layerCount() > 0 )
             {
-                Console::errorfn( LOCALE_STR( "ERROR_TEXTURE_LAYER_LOAD" ), name );
+                if ( !exists )
+                {
+                    Console::errorfn( LOCALE_STR( "ERROR_TEXTURE_LAYER_LOAD" ), name );
+                }
                 return false;
             }
 
