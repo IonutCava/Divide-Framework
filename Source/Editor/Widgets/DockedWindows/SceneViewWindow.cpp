@@ -471,6 +471,7 @@ namespace Divide
         TransformSettings settings = _parent.getTransformSettings();
         const I32 activeTool = enableGizmo ? ActiveTool(settings) : -1;
         const bool transformLocked = play || !enableGizmo;
+        const ImGuiStyle& style = ImGui::GetStyle();
         const F32 rowHeight = ImGui::GetFrameHeight();
         const F32 groupGap = ImGui::GetFontSize();
 
@@ -563,27 +564,35 @@ namespace Divide
             const F32 maxValue = snapTool == 1 ? 180.f : 1000.f;
             const U8 activeAxis = ActiveAxis(settings, snapTool);
             const ImGuiInputTextFlags flags = Util::GetDefaultFlagsForSettings(transformLocked, false, false);
-            ImGui::PushItemWidth(ImGui::GetFontSize() * 5.f);
+            const F32 fieldWidth = ImGui::GetFontSize() * 5.f;
+            const F32 pairWidth = Util::GetLineHeight() + 3.f + style.ItemSpacing.x + fieldWidth;
+            const F32 rowRight = ImGui::GetCurrentWindow()->ContentRegionRect.Max.x - ToolbarInset();
+            ImGui::PushItemWidth(fieldWidth);
             // The snap fields' reset buttons share the axis buttons' X/Y/Z labels
             ImGui::PushID("##Snap");
+            // ImGuizmo snaps rotation and scale with a single value when every axis is active
+            const bool singleValue = activeAxis == 0u && snapTool != 0;
             for (U8 i = 0u; i < 3u; ++i)
             {
-                if (activeAxis != 0u && activeAxis != i + 1u)
+                if ((activeAxis != 0u && activeAxis != i + 1u) || (singleValue && i > 0u))
                 {
                     continue;
                 }
-                ImGui::SameLine();
+                if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + pairWidth <= rowRight)
+                {
+                    ImGui::SameLine();
+                }
                 Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                                   Util::FieldLabels[i],
+                                                   singleValue ? ICON_FK_UNDO : Util::FieldLabels[i],
                                                    snapValues[i],
                                                    0.f,
                                                    0.001f,
                                                    maxValue,
                                                    0.f,
                                                    0.f,
-                                                   Util::Colours[i],
-                                                   Util::ColoursHovered[i],
-                                                   Util::Colours[i],
+                                                   singleValue ? style.Colors[ImGuiCol_Button] : Util::Colours[i],
+                                                   singleValue ? style.Colors[ImGuiCol_ButtonHovered] : Util::ColoursHovered[i],
+                                                   singleValue ? style.Colors[ImGuiCol_ButtonActive] : Util::Colours[i],
                                                    flags);
             }
             ImGui::PopID();
