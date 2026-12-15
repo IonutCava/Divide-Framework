@@ -1,4 +1,4 @@
-# 0025 · Cached directional shadow coverage
+# 0026 · Cached directional shadow coverage
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
