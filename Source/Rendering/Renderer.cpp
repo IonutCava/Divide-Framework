@@ -33,12 +33,14 @@ namespace Divide {
 
         U32 ScreenBase()
         {
-            return GIPrototype::Tier() ? GIPrototype::ProbeBufferElements() : 2u;
+            static const U32 base = GIPrototype::Tier() ? GIPrototype::ProbeBufferElements() : 2u;
+            return base;
         }
 
         U32 ScreenPixels()
         {
-            return GIPrototype::Setting( "DVD_GI_1440", 0u ) ? 1280u * 720u : 960u * 540u;
+            static const U32 pixels = GIPrototype::Setting( "DVD_GI_1440", 0u ) ? 1280u * 720u : 960u * 540u;
+            return pixels;
         }
 
         constexpr bool g_rebuildLightGridEachFrame = false;
@@ -519,9 +521,11 @@ void Renderer::prepareLighting(const RenderStage stage,
             // Static tracks only. Timings use the GI step, captures the presented-frame clock.
             constexpr std::array modes = { 0u, 1u, 2u, 3u, 7u };
             const U32 present = RenderSmokeTest::PresentCount();
-            const U32 mode = ScreenMode() == 8u ? modes[((_giStep - 1u) / 144u) % modes.size()] :
+            const U32 step = _giStep ? _giStep - 1u : present;
+            const U32 mode = ScreenMode() == 8u ? modes[(step / 144u) % modes.size()] :
                              ScreenMode() == 9u ? modes[(present / 60u) % modes.size()] : ScreenMode();
-            const U32 isolate = GIPrototype::Setting( "DVD_GI_CONTACT_ID", 0u );
+            static const U32 isolate = GIPrototype::Setting( "DVD_GI_CONTACT_ID", 0u );
+            static const U32 debugView = GIPrototype::Setting( "DVD_GI_SCREEN_DEBUG", 0u );
             auto& gfx = _context.gfx();
             auto& pool = gfx.renderTargetPool();
             auto* screen = pool.getRenderTarget( RenderTargetNames::SCREEN );
@@ -560,7 +564,7 @@ void Renderer::prepareLighting(const RenderStage stage,
                 pc.data[1]._vec[0].set( projection[0].x, projection[1].y, projection[2].z, projection[3].z );
                 pc.data[1]._vec[1].set( to_F32( ScreenBase() ), to_F32( mode ), (pass & 1u) && gfx.previousDepthHistoryValid( 0u ) ? 1.f : 0.f,
                                         to_F32( isolate == 99u ? (present / 10u) % 8u : isolate ) );
-                pc.data[1]._vec[2].set( to_F32( GIPrototype::Setting( "DVD_GI_SCREEN_DEBUG", 0u ) ), 0.f, 0.f, 0.f );
+                pc.data[1]._vec[2].set( to_F32( debugView ), 0.f, 0.f, 0.f );
                 GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut )->_workGroupSize = { (width + 7u)/8u, (height + 7u)/8u, 1u };
                 GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
             };

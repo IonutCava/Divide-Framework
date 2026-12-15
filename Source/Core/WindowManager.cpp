@@ -5,6 +5,7 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/DisplayManager.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
@@ -636,8 +637,17 @@ ErrorCode WindowManager::findAndApplyAPISettings(const PlatformContext& context,
                 {
                     _apiSettings._requestRobustContext = false;
                     _apiSettings._createDebugContext = false;
-                    _apiSettings._enableCompatibilityLayer = true;
-                    err = applyCurrentSettings();
+                    // The release probe requests NO_ERROR. Try core without robustness
+                    // before accepting a compatibility context for screen measurements.
+                    if ( RenderSmokeTest::PerfModeRequested() && SDL_getenv( "DVD_GI_SCREEN" ) != nullptr )
+                    {
+                        err = applyCurrentSettings();
+                    }
+                    if ( ErrorCode::GL_OLD_HARDWARE == err )
+                    {
+                        _apiSettings._enableCompatibilityLayer = true;
+                        err = applyCurrentSettings();
+                    }
                 }
             }
 

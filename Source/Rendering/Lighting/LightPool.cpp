@@ -684,6 +684,22 @@ namespace Divide
             SharedLock<SharedMutex> r_lock( _lightLock );
             const LightList& dirLights = _lights[to_base( LightType::DIRECTIONAL )];
             sortedLights.insert( begin( sortedLights ), cbegin( dirLights ), cend( dirLights ) );
+            // The fixture isolates one upload slot per interval. XML load order can vary.
+            if ( RenderSmokeTest::Enabled() && stage == RenderStage::DISPLAY && RenderSmokeTest::Scene() == "GIContacts" )
+            {
+                if ( dirLights.size() == 2u && sortedLights[1]->tag() == Scene::SUN_LIGHT_TAG )
+                {
+                    std::swap( sortedLights[0], sortedLights[1] );
+                }
+                if ( RenderSmokeTest::PresentCount() == 5u )
+                {
+                    U32 id = 0u;
+                    for ( const Light* light : sortedLights )
+                    {
+                        Console::printfn( "[GI] contact={} name={} caster={}", ++id, light->sgn()->name().c_str(), light->castsShadows() );
+                    }
+                }
+            }
         }
 
     }
