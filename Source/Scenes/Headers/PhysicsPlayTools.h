@@ -112,6 +112,8 @@ namespace Divide
         void frameStarted();
         void endPlayer(PlayerIndex idx);
         void endAll();
+        /// Drops grabs, queued tool requests and every spawned node, live grenades included, so the next Play starts without them
+        void onSimulationReset();
 
         /// Spawned nodes that still exist, including live grenades
         [[nodiscard]] U32 spawnedCount() const noexcept { return _spawnedCount; }

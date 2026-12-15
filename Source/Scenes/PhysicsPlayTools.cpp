@@ -705,4 +705,22 @@ namespace Divide
         }
     }
 
+    void PhysicsPlayTools::onSimulationReset()
+    {
+        for (U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
+        {
+            PlayerState& state = _players[i];
+            state._grabRequested = false;
+            state._pokeRequested = false;
+            state._pendingSpawn = SpawnShape::COUNT;
+            state._spawnAwaitingReplacement = false;
+            endPlayer(i);
+        }
+
+        for (SpawnedNode& slot : _spawned)
+        {
+            releaseSpawnSlot(slot);
+        }
+    }
+
 } // namespace Divide

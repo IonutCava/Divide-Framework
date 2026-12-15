@@ -304,12 +304,7 @@ namespace Divide
             } );
         }
 
-        // A grab held across the reset would pull its body away from the restored pose
-        for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
-        {
-            _physicsPlayTools->endPlayer( i );
-        }
-
+        _physicsPlayTools->onSimulationReset();
         _sceneGraph->GetECSManager().onSimulationReset();
         _context.pfx().resetSimulationState();
         _sceneGraph->GetECSManager().resolveTransformsNow();
