@@ -824,6 +824,10 @@ namespace Divide
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_TEX );
         inputs._ignoreAlbedoAlpha = true;
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
+        // An opacity map that repeats the albedo image is read from the albedo alpha; ignoring diffuse alpha keeps it.
+        inputs._albedoAlphaIsOpacity = true;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_TEX );
+        inputs._albedoAlphaIsOpacity = false;
         inputs._albedoOperation = TextureOperation::NONE;
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
         inputs._enabled = false;

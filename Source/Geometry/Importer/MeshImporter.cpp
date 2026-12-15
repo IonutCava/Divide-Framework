@@ -390,6 +390,27 @@ namespace Import
         return true;
     }
 
+    bool OpacityRepeatsAlbedo(const MaterialData& material) noexcept
+    {
+        const TextureEntry& albedo = material._textures[to_base(TextureSlot::UNIT0)];
+        const TextureEntry& opacity = material._textures[to_base(TextureSlot::OPACITY)];
+
+        return !material.ignoreTexDiffuseAlpha() &&
+               !opacity.textureName().empty() &&
+               albedo.operation() != TextureOperation::NONE &&
+               opacity.operation() != TextureOperation::NONE &&
+               albedo.textureName() == opacity.textureName() &&
+               albedo.texturePath() == opacity.texturePath() &&
+               albedo.wrapU() == opacity.wrapU() &&
+               albedo.wrapV() == opacity.wrapV() &&
+               albedo.wrapW() == opacity.wrapW();
+    }
+
+    bool AlbedoAlphaCanReplaceOpacity(const GFXImageFormat albedoBaseFormat, const bool albedoHasTransparency) noexcept
+    {
+        return albedoHasTransparency && NumChannels(albedoBaseFormat) == 4u;
+    }
+
     bool TextureEntry::serialize(ByteBuffer& dataOut) const
     {
         dataOut << _textureName;
@@ -733,9 +754,22 @@ namespace Import
             ._texType = TextureType::TEXTURE_2D_ARRAY
         };
 
+        const bool opacityRepeatsAlbedo = Import::OpacityRepeatsAlbedo(importData);
+        Handle<Texture> albedoTexture = INVALID_HANDLE<Texture>;
+
         for (U32 i = 0; i < to_base(TextureSlot::COUNT); ++i)
         {
             const Import::TextureEntry& tex = importData._textures[i];
+            if (i == to_base(TextureSlot::OPACITY) && opacityRepeatsAlbedo && albedoTexture != INVALID_HANDLE<Texture>)
+            {
+                const ResourcePtr<Texture> albedo = Get(albedoTexture);
+                if (albedo != nullptr && Import::AlbedoAlphaCanReplaceOpacity(albedo->descriptor()._baseFormat, albedo->hasTransparency()))
+                {
+                    tempMaterial->properties().albedoAlphaIsOpacity(true);
+                    continue;
+                }
+            }
+
             if (!tex.textureName().empty())
             {
                 textureSampler._wrapU = tex.wrapU();
@@ -754,8 +788,14 @@ namespace Import
                 // No need to fire off additional threads just to wait on the result immediately after
                 texture.waitForReady(true);
 
+                const Handle<Texture> textureHandle = CreateResource( texture, taskCounter );
+                if (i == to_base(TextureSlot::UNIT0))
+                {
+                    albedoTexture = textureHandle;
+                }
+
                 tempMaterial->setTexture(static_cast<TextureSlot>(i),
-                                         CreateResource( texture, taskCounter ),
+                                         textureHandle,
                                          textureSampler,
                                          tex.operation());
             }
