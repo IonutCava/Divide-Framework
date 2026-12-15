@@ -183,13 +183,16 @@ void main()
     float signal = clamp(log2(1.+power)/16.,0.,1.);
     bool relight = valid && abs(unpackUnorm4x8(giProbes[src+2].w).w - signal) > .03;
     valid = valid && !relight;
+    int base = captureBase(slot);
+    int width = slot/3<GI_NEAR_COUNT && giProbes[base].x==7u ? 7 : 3;
+    bool refined = giProbes[base].z!=0u && giProbes[base].y==uint(frame);
+    // Replace the coarse estimate with one complete integral on promotion.
+    valid = valid && !refined;
     if (valid && period > 1 && (slot/3 + frame) % period != 0)
     {
         for (int a=0; a<3; ++a) giProbes[dst+a] = giProbes[src+a];
         return;
     }
-    int base = captureBase(slot);
-    int width = faceWidth(level);
     int area = width*width;
     int texels = 6*area;
     vec2 depth[3];
@@ -205,7 +208,8 @@ void main()
     // Visit the fixed cubemap with a coprime stride. Correct for the differing
     // solid angles represented by centre and corner samples.
     // Preserve the angular fraction updated per frame on the denser grids.
-    int rays = clamp(int(PushData1[2].x),1,54)*area/9;
+    int budget = clamp(int(PushData1[2].x),1,54)*area/9;
+    int rays = refined ? texels : budget;
     mat3 positive = mat3(0);
     mat3 negative = mat3(0);
     vec3 mean = vec3(0);
@@ -251,6 +255,9 @@ void main()
     if (valid) giHistory(previous,level,cell,src,depth,spatial,oldPositive,oldNegative);
     uint maxAge = movingSun ? uint(max(2,8/period)) : 40u;
     uint age = valid ? min(maxAge,1u + ((giProbes[src+2].w >> 16u) & 255u)) : 1u;
+    // A full integral represents several normal updates. Otherwise the next
+    // partial sample would immediately replace half of it.
+    if (refined) age = min(maxAge,uint((texels+budget-1)/budget));
     uint meta[3] = uint[3](key, packUnorm4x8(vec4(depth[0],depth[1])),
                           packUnorm4x8(vec4(depth[2],0,signal)) | (age << 16u));
     for (int axis=0; axis<3; ++axis)

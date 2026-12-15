@@ -53,9 +53,10 @@ int captureBase(int slot)
     return 4 + 6*GI_TOTAL + 28*probe + 120*min(probe,GI_NEAR_COUNT);
 }
 
-int faceWidth(int level)
+uvec2 captured(int base, int pixel)
 {
-    return level<2 ? 7 : 3;
+    uvec4 pair = giProbes[base+1+pixel/2];
+    return (pixel&1)==0 ? pair.xy : pair.zw;
 }
 
 vec2 faceUV(int t, int width)
@@ -89,6 +90,48 @@ uint giHeading()
 }
 
 shared uint zBuffer[294];
+
+// Spend the extra work near receivers and only while the grid is moving slowly.
+bool refineProbe(int base, int probe, float spacing, int frame, vec3 forward)
+{
+    if (probe>=GI_NEAR_COUNT || giProbes[base].x!=3u) return false;
+    uvec4 last = giProbes[1];
+    vec3 prior = giCentre(uintBitsToFloat(last.xyz),unpackSnorm4x8(last.w).xyz,GI_GRID,spacing);
+    vec3 centre = giCentre(PushData1[0].xyz,forward,GI_GRID,spacing);
+    float motion = distance(centre,prior);
+    // Visit one batch every third frame in motion. Phase advances on the
+    // same clock so all batches get a turn, including on smaller grids.
+    int cadence = motion>.01 ? 3 : 1;
+    if (motion>.5 || frame%cadence!=0) return false;
+    // Scale the number of batches with the proxy's triangle count. A small
+    // proxy can retire coarse lighting sooner without a full-grid spike.
+    int batches = clamp((GI_TRIANGLES*GI_GRID+4095)/4096,4,GI_GRID);
+    // Neighbouring slots relight together. Stagger the rows across slices.
+    int row = probe/GI_GRID;
+    if ((row + row/GI_GRID + frame/cadence)%batches!=0) return false;
+    // Off-axis hits matter at openings and along thin silhouettes.
+    uint limit = uint(8.*spacing*1023.);
+    for (int i=0; i<27; ++i)
+    {
+        uvec2 depth = giProbes[base+1+i].xz>>16u;
+        if ((depth.x>0u && depth.x<limit) || (depth.y>0u && depth.y<limit)) return true;
+    }
+    return false;
+}
+
+void rasterFace(int face, mat3 edges, float det, int i, int width)
+{
+    int area = width*width;
+    for (int t=0; t<area; ++t)
+    {
+        vec3 w = vec3(faceUV(t,width),1.)*edges;
+        if (!coverage(w,det)) continue;
+        float d = det/(w.x+w.y+w.z);
+        if (d>.005 && d<64.)
+            atomicMin(zBuffer[area*face+t],(uint(d*1023.)<<16u)|uint(i));
+    }
+}
+
 void captureProbe()
 {
     int n = GI_GRID;
@@ -97,11 +140,17 @@ void captureProbe()
     float spacing = giSpacing(level);
     vec3 forward = unpackSnorm4x8(giHeading()).xyz;
     ivec3 cell = ivec3(floor(giCentre(PushData1[0].xyz,forward,n,spacing)+.5))-n/2+ivec3(id%n,id/n%n,id/n/n%n);
-    int base = captureBase(giSlot(cell,level,n));
+    int slot = giSlot(cell,level,n);
+    int base = captureBase(slot);
     uint key = giKey(cell);
-    if (PushData1[0].w>0. && giProbes[base].w==key) return;
+    int frame = int(PushData1[0].w);
+    bool cached = frame>0 && giProbes[base].w==key;
+    if (cached && !refineProbe(base,slot/3,spacing,frame,forward)) return;
     vec3 p = (vec3(cell)+.5)*spacing;
-    int width = faceWidth(level);
+    // The smallest grids need fine near samples immediately. Coarse
+    // histories can brighten screened receivers beyond their short reach.
+    bool fine = cached || (n<12 && level<2);
+    int width = fine ? 7 : 3;
     int area = width*width;
     for (int k=GI_LANE; k<6*area; k+=64) zBuffer[k] = 0xffffffffu;
     barrier();
@@ -116,19 +165,14 @@ void captureProbe()
         {
             if (outside(facePosition(a,f),facePosition(b,f),facePosition(c,f))) continue;
             mat3 edges = mat3(facePosition(e0,f),facePosition(e1,f),facePosition(e2,f));
-            for (int t=0; t<area; ++t)
-            {
-                vec3 v = vec3(faceUV(t,width),1.);
-                vec3 w = v*edges;
-                if (!coverage(w,det)) continue;
-                float d = det/(w.x+w.y+w.z);
-                if (d>.005 && d<64.)
-                    atomicMin(zBuffer[area*f+t],(uint(d*1023.)<<16u)|uint(i));
-            }
+            // Preserve the fixed-grid coverage loop on small grids.
+            if (n<12) rasterFace(f,edges,det,i,width);
+            else if (fine) rasterFace(f,edges,det,i,7);
+            else rasterFace(f,edges,det,i,3);
         }
     }
     barrier();
-    if (GI_LANE==0) giProbes[base] = uvec4(0,0,0,key);
+    if (GI_LANE==0) giProbes[base] = uvec4(width,frame,uint(cached),key);
     for (int k=GI_LANE; k<3*area; k+=64)
     {
         uvec4 pair = uvec4(0);
@@ -148,12 +192,6 @@ void captureProbe()
         }
         giProbes[base+1+k] = pair;
     }
-}
-
-uvec2 captured(int base, int pixel)
-{
-    uvec4 pair = giProbes[base+1+pixel/2];
-    return (pixel&1)==0 ? pair.xy : pair.zw;
 }
 
 mat3 sunBasis(vec3 axis)
