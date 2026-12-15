@@ -1611,9 +1611,9 @@ namespace Divide
     void GFXDevice::drawToWindow( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Graphics);
-        if ( !_api->drawToWindow( window ) )
+        if ( !_api->drawToWindow( window ) && RenderSmokeTest::FixedCaptureStepRequested() && window.getGUID() == context().mainWindow().getGUID() )
         {
-            NOP();
+            RenderSmokeTest::SkipCaptureFrame();
         }
     }
 
@@ -1767,6 +1767,11 @@ namespace Divide
         if ( _queuedMaterialDebugFlag.has_value() )
         {
             materialDebugFlag( *_queuedMaterialDebugFlag );
+            if ( RenderSmokeTest::FixedCaptureStepRequested() )
+            {
+                // The first captured pose has no simulation tick to publish the queued view.
+                _sceneData->setMaterialDebugFlag( *_queuedMaterialDebugFlag );
+            }
             _queuedMaterialDebugFlag.reset();
         }
 

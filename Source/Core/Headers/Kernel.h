@@ -151,6 +151,7 @@ class Kernel final : public Input::InputAggregatorInterface,
         void renderSplash( const vec2<U16>& drawableSize );
         bool splashRevealReady() const;
         void onSplashScenePresented() noexcept;
+        void updateLoopTiming();
         bool mainLoopScene(FrameEvent& evt);
         bool presentToScreen(FrameEvent& evt);
 

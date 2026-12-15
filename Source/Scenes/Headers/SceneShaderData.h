@@ -84,6 +84,11 @@ class SceneShaderData
             _sceneBufferData._appData.y = to_F32(elapsedAppTimeMS);
             _sceneDataDirty = true;
         }
+        setMaterialDebugFlag( materialDebugFlag );
+    }
+
+    void setMaterialDebugFlag( const MaterialDebugFlag materialDebugFlag ) noexcept
+    {
         if (!COMPARE(_sceneBufferData._appData.z, to_F32(materialDebugFlag)))
         {
             _sceneBufferData._appData.z = to_F32(materialDebugFlag);

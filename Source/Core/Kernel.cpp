@@ -266,6 +266,27 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
     }
 }
 
+void Kernel::updateLoopTiming()
+{
+    const U64 elapsedUS = to_U64( Time::App::ElapsedMicroseconds() );
+    if ( RenderSmokeTest::FixedCaptureStepRequested() ) [[unlikely]]
+    {
+        if ( RenderSmokeTest::SceneReady() && !_platformContext.mainWindow().minimized() && !_platformContext.app().freezeRendering() )
+        {
+            RenderSmokeTest::UpdateCaptureTiming( _timingData, elapsedUS, RenderSmokeTest::PresentCount() );
+        }
+        else
+        {
+            // Allow splash and loading work to run without advancing the capture clock.
+            RenderSmokeTest::SkipCaptureFrame();
+            _timingData.update( elapsedUS, 0u );
+        }
+        return;
+    }
+
+    _timingData.update( elapsedUS, FIXED_UPDATE_RATE_US );
+}
+
 void Kernel::onLoop()
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
@@ -302,7 +323,7 @@ void Kernel::onLoop()
 
         keepAlive(true);
 
-        _timingData.update( Time::App::ElapsedMicroseconds(), FIXED_UPDATE_RATE_US );
+        updateLoopTiming();
 
         FrameEvent evt = {};
         evt._time._app._currentTimeUS = _timingData.appCurrentTimeUS();
@@ -624,6 +645,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         return true;
     }
 
+    const bool fixedCaptureStep = RenderSmokeTest::FixedCaptureStepRequested();
     bool editorStepPresent = false;
     // Frame-local so freezeRendering (which skips the reset below) cannot reuse last frame's tick count for camera tracks
     U8 cameraSimTicksThisFrame = 0u;
@@ -688,7 +710,10 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
                 // Update the scene state based on current time (e.g. animation matrices)
                 _projectManager->updateSceneState( evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
-                Attorney::GFXDeviceKernel::update(_platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
+                if ( !fixedCaptureStep )
+                {
+                    Attorney::GFXDeviceKernel::update( _platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
+                }
 
                 _timingData.updateLoops(_timingData.updateLoops() + 1u);
                 _timingData.accumulator(_timingData.accumulator() - FIXED_UPDATE_RATE_US);
@@ -708,6 +733,13 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         }
     }
 
+    if ( fixedCaptureStep ) [[unlikely]]
+    {
+        // Exposure and fades normally follow app time.
+        const U64 stepUS = RenderSmokeTest::CapturePostFXStepUS( evt._time._game._currentTimeUS );
+        Attorney::GFXDeviceKernel::update( _platformContext.gfx(), stepUS, stepUS );
+    }
+
     if (GFXDevice::FrameCount() % (Config::TARGET_FRAME_RATE / Config::Networking::NETWORK_SEND_FREQUENCY_HZ) == 0)
     {
         U32 retryCount = 0;
@@ -720,8 +752,8 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         }
     }
 
-    // The step tick drains the accumulator, so alpha would show the pre-step pose
-    GFXDevice::FrameInterpolationFactor(editorStepPresent ? 1.f : _timingData.alpha());
+    // A single step drains the accumulator, so alpha would show the pre-step pose.
+    GFXDevice::FrameInterpolationFactor( editorStepPresent || fixedCaptureStep ? 1.f : _timingData.alpha() );
     
     // Update windows and get input events
     SDLEventManager::pollEvents();
@@ -919,7 +951,11 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
 
     if ( playerCount > 0u && RenderSmokeTest::Enabled() ) [[unlikely]]
     {
-        RenderSmokeTest::MarkSceneFrame();
+        // Keep the camera on the same sample during a pause.
+        if ( !RenderSmokeTest::FixedCaptureStepRequested() || ( !_timingData.freezeGameTime() && !_platformContext.app().freezeRendering() ) )
+        {
+            RenderSmokeTest::MarkSceneFrame( _projectManager->activeProject()->getActiveScene()->sceneRuntimeUS() );
+        }
     }
 
     // Keep the splash visible until the scene frame selected for handoff is presented.
@@ -966,7 +1002,7 @@ void Kernel::warmup()
 
     _timingData.freezeGameTime( RenderSmokeTest::FreezeSimulationRequested() );
 
-    _timingData.update(Time::App::ElapsedMicroseconds(), FIXED_UPDATE_RATE_US );
+    updateLoopTiming();
 
     if ( _splashScenePresented )
     {
