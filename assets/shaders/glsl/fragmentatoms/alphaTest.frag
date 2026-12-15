@@ -9,7 +9,13 @@
 float alphaTestCoverage(in float alpha, in float cutoff)
 {
 #if defined(ALPHA_TO_COVERAGE)
-    return Saturate((alpha - cutoff) / max(fwidth(alpha), 1e-4f) + 0.5f);
+    // Flat alpha has no edge to smooth: a plain test keeps alpha == cutoff (an opaque texel at cutoff 1) fully covered
+    const float alphaWidth = fwidth(alpha);
+    if (alphaWidth < 1e-4f)
+    {
+        return alpha < cutoff ? 0.f : 1.f;
+    }
+    return Saturate((alpha - cutoff) / alphaWidth + 0.5f);
 #else //ALPHA_TO_COVERAGE
     return alpha < cutoff ? 0.f : 1.f;
 #endif //ALPHA_TO_COVERAGE

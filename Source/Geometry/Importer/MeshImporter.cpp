@@ -775,7 +775,8 @@ namespace Import
         ResourceDescriptor<Material> materialDescriptor( importData.name().c_str() );
         materialDescriptor.assetLocation( mesh.assetLocation() );
         materialDescriptor.assetName( mesh.assetName() );
-        materialDescriptor.ID( to_U32( materialIdentity ) );
+        const U64 wideIdentity = materialIdentity;
+        materialDescriptor.ID( to_U32( (wideIdentity ^ (wideIdentity >> 32u)) & U32_MAX ) );
 
         bool wasInCache = false;
         Handle<Material> tempMaterialHandle = CreateResource( materialDescriptor, wasInCache );

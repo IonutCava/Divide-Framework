@@ -96,6 +96,8 @@ namespace Divide {
             { 18u, "glTF KHR_materials_specular and KHR_materials_ior factors (17 is #191's transmission)" },
             { 19u, "#183: skin imported vertices before generating tangents (20 is a local integration build, 21 is #191)" },
             { 22u, "#187: merge of #183's skinning fix" },
+            { 23u, "#183: CodeRabbit fixes for glTF alpha, tangents and UV transforms (24 is #191)" },
+            { 25u, "#187: merge of #183's CodeRabbit fixes" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
