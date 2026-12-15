@@ -49,6 +49,7 @@ namespace
     constexpr const char* g_bindingCheckPitchNode = "BindingCheck_Pitch";
     constexpr const char* g_bindingCheckRollNode = "BindingCheck_Roll";
     constexpr const char* g_bindingCheckDestroyedNode = "BindingCheck_Destroyed";
+    const float3 g_bindingCheckEmission(0.25f, 0.5f, 2.f);
     // A queued deletion is marked at the next frame end and leaves the graph in the following fixed
     // step's scene update; a frame runs at most a few fixed steps (Kernel's MAX_FRAME_SKIP), so
     // waiting longer than this means removal is broken
@@ -139,7 +140,7 @@ bool LightEngine::load()
 
         // Give two nodes the same geometry and authored material, then animate just one.
         const Handle<Box3D> box = CreateResource(ResourceDescriptor<Box3D>{ "BindingCheck_Box" });
-        Get(Get(box)->getMaterialTemplate())->properties().emissive(float3(0.25f, 0.5f, 2.f));
+        Get(Get(box)->getMaterialTemplate())->properties().emissive(g_bindingCheckEmission);
         checkNodeDescriptor._componentMask |= to_base(ComponentType::RENDERING);
         checkNodeDescriptor._name = g_bindingCheckRollNode;
         checkNodeDescriptor._nodeHandle = FromSharedHandle(box);
@@ -267,15 +268,20 @@ void LightEngine::runBindingCheckStep()
 
         const SceneGraphNode* node = _sceneGraph->findNodeByGUID(_bindingCheck._destroyedNodeGUID);
         const RenderingComponent* rendering = node != nullptr ? node->get<RenderingComponent>() : nullptr;
-        if (rendering == nullptr)
+        if (rendering == nullptr || rendering->getMaterialInstance() == INVALID_HANDLE<Material>)
         {
-            failBindingCheck("the emissive check node has no rendering component");
+            failBindingCheck("the emissive check node has no material");
+        }
+        const auto& properties = Get(rendering->getMaterialInstance())->properties();
+        if (properties.emissive() != g_bindingCheckEmission)
+        {
+            failBindingCheck("setEmissive changed the cached material");
         }
         NodeMaterialData data{};
         rendering->getMaterialData(data);
-        if (data._emissiveAndParallax.xyz() != float3(1.f, 2.f, 8.f))
+        if (data._emissiveAndParallax != float4(g_bindingCheckEmission * 4.f, properties.parallaxFactor()))
         {
-            failBindingCheck("the scripted emission did not reach the node's render data");
+            failBindingCheck("the node's render data has incorrect emission or parallax");
         }
 
         // Applied at frame end, so the next steps see the node gone and the rotations committed
