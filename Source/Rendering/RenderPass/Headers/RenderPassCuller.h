@@ -66,6 +66,7 @@ enum class CullOptions : U16
     CULL_SKINNED_NODES = toBit(10),
     CULL_TERRAIN_NODES = toBit(11),
     CULL_TRANSLUCENT_NODES = toBit(12),
+    CULL_TREE_NODES = toBit(13),
     DEFAULT_CULL_OPTIONS = CULL_AGAINST_CLIPPING_PLANES | CULL_AGAINST_FRUSTUM | CULL_AGAINST_LOD
 };
 DIVIDE_ENUM_FLAGS(CullOptions);
@@ -223,12 +224,15 @@ private:
 
 struct RenderPassCuller {
     [[nodiscard]] static constexpr bool CullGeometryCategory( const U16 flags, const bool vegetation,
-                                                              const bool skinned, const bool terrain, const bool translucent = false ) noexcept
+                                                              const bool skinned, const bool terrain,
+                                                              const bool translucent = false,
+                                                              const bool tree = false ) noexcept
     {
         return (vegetation && (flags & to_base(CullOptions::CULL_VEGETATION_NODES)) != 0u) ||
                (skinned && (flags & to_base(CullOptions::CULL_SKINNED_NODES)) != 0u) ||
                (terrain && (flags & to_base(CullOptions::CULL_TERRAIN_NODES)) != 0u) ||
-               (translucent && (flags & to_base(CullOptions::CULL_TRANSLUCENT_NODES)) != 0u);
+               (translucent && (flags & to_base(CullOptions::CULL_TRANSLUCENT_NODES)) != 0u) ||
+               (tree && (flags & to_base(CullOptions::CULL_TREE_NODES)) != 0u);
     }
 
     enum class EntityFilter : U8
