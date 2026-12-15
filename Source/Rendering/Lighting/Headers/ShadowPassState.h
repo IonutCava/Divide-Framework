@@ -154,16 +154,18 @@ namespace Divide
         U64 _coverageRevision = 0u;
         U32 _renderMask = 0u;
         std::array<U16, 2> _resolution{};
-        std::array<F32, 2> _visibilityDistances{};
+        std::array<F32, 3> _visibilityDistances{};
         std::array<F32, 3> _rangeCameraEye{};
         U8 _samples = 0u;
         U8 _splitCount = 0u;
+        U8 _treeShadowMaxCascade = 0u;
 
         [[nodiscard]] bool operator==(const ShadowStaticCacheKey& other) const noexcept
         {
             return _owner == other._owner && _coverageRevision == other._coverageRevision &&
                    _renderMask == other._renderMask && _resolution == other._resolution &&
                    _samples == other._samples && _splitCount == other._splitCount &&
+                   _treeShadowMaxCascade == other._treeShadowMaxCascade &&
                    ShadowValuesEqual(_viewProjection, other._viewProjection, SHADOW_MATRIX_TOLERANCE) &&
                    ShadowValuesEqual(_visibilityDistances, other._visibilityDistances, SHADOW_DISTANCE_TOLERANCE) &&
                    ShadowValuesEqual(_rangeCameraEye, other._rangeCameraEye, SHADOW_POSITION_TOLERANCE);
