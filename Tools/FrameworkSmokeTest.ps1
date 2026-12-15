@@ -110,15 +110,16 @@ if ($DisableBindingCache -and -not $PerfMode)
 {
     throw '-DisableBindingCache requires -PerfMode.'
 }
-if ($Configuration -ne 'Debug' -and -not $PerfMode)
+$captureFrames = $CaptureEvery -gt 0 -or $CaptureRange
+if ($Configuration -eq 'Release' -and -not ($PerfMode -or $captureFrames))
 {
-    throw '-Configuration Release is restricted to -PerfMode runs; acceptance uses the Debug instrumented build.'
+    throw '-Configuration Release requires -PerfMode or diagnostic frame capture (-CaptureEvery or -CaptureRange). Acceptance uses Debug.'
 }
 if ($DiagnosticPresents -gt 0 -and $PSBoundParameters.ContainsKey('MinimumPresents'))
 {
     throw '-MinimumPresents cannot be combined with -DiagnosticPresents.'
 }
-if (($CameraScript -or $FreezeSimulation -or $CaptureEvery -gt 0 -or $CaptureRange) -and $DiagnosticPresents -eq 0)
+if (($CameraScript -or $FreezeSimulation -or $captureFrames) -and $DiagnosticPresents -eq 0)
 {
     throw '-CameraScript, -FreezeSimulation, -CaptureEvery and -CaptureRange are restricted to diagnostic runs; full acceptance uses the scene camera.'
 }
@@ -138,7 +139,7 @@ if ($CameraScript -and $MidFrameAllocations -eq 'Gate')
 {
     throw '-CameraScript cannot be combined with -MidFrameAllocations Gate.'
 }
-if (($CaptureEvery -gt 0 -or $CaptureRange) -and ($Backend -ne 'Vulkan' -or $PerfMode -or $MidFrameAllocations -ne 'Off'))
+if ($captureFrames -and ($Backend -ne 'Vulkan' -or $PerfMode -or $MidFrameAllocations -ne 'Off'))
 {
     throw '-CaptureEvery and -CaptureRange require Vulkan and cannot be combined with -PerfMode or -MidFrameAllocations.'
 }
