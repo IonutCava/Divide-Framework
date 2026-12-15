@@ -6,6 +6,7 @@
 
 #include "Core/Headers/Console.h"
 #include "Graphs/Headers/SceneGraph.h"
+#include "Scenes/Headers/Scene.h"
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
@@ -51,7 +52,9 @@ namespace
         "setScale",
         "setLightColour",
         "setLightIntensity",
-        "setLightRange"
+        "setLightRange",
+        "fadeToBlack",
+        "fadeFromBlack"
     };
 }
 
@@ -76,7 +79,19 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour ) { setLightColour( handle, colour ); } ) && ret;
     ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
+    ret = script.registerFunction( "fadeToBlack", [this]( const D64 seconds ) { return fade( true, seconds ); } ) && ret;
+    ret = script.registerFunction( "fadeFromBlack", [this]( const D64 seconds ) { return fade( false, seconds ); } ) && ret;
     return ret;
+}
+
+bool SceneScriptBindings::fade( const bool toBlack, const D64 seconds ) const
+{
+    const D64 durationMS = Time::SecondsToMilliseconds<D64>( seconds );
+    if ( !std::isfinite( durationMS ) || durationMS <= 0.0 )
+    {
+        throw std::invalid_argument( "Expected positive finite seconds representable in milliseconds" );
+    }
+    return _sceneGraph != nullptr && _sceneGraph->parentScene().setScreenFade( toBlack, durationMS );
 }
 
 I32 SceneScriptBindings::findNode( const std::string_view name )

@@ -654,6 +654,24 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
     CHECK_EQUAL( input.errorCount(), 0u );
 }
 
+TEST_CASE( "Scene fades reject invalid seconds and report an unavailable scene", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+    SceneScriptBindings bindings( nullptr );
+    Script input( R"(
+        local function checkFade(fade)
+            for _, seconds in {0, -1, 0/0, math.huge, -math.huge, 1e308, "1"} do
+                assert(not pcall(fade, seconds))
+            end
+            assert(fade(0.25) == false)
+        end
+        checkFade(fadeToBlack)
+        checkFade(fadeFromBlack)
+    )" );
+    REQUIRE( bindings.registerWith( input ) );
+    CHECK_TRUE( input.eval() );
+}
+
 TEST_CASE( "Scene script light colours are not checked without a live light", "[scripting]" )
 {
     const ScriptTestScope scope{};
