@@ -623,6 +623,9 @@ namespace Scripting {
 } // namespace Scripting
 
 namespace DayNight {
+    /// Spread the horizon fade over several updates of the scene clock, even at the equator.
+    constexpr F32 SUN_FADE_END_DEGREES = 2.f;
+
     /// Sun calendar date used when a scene's <dayNight><timeOfDay> omits day or month: 21 June, the northern summer solstice
     constexpr U8 DEFAULT_SUN_DAY = 21u;
     constexpr U8 DEFAULT_SUN_MONTH = 6u;

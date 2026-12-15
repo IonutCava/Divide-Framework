@@ -21,6 +21,7 @@
 #include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
+#include "Rendering/Lighting/Headers/LightingFrame.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 
@@ -98,7 +99,7 @@ namespace Divide
         _state = std::make_unique<SceneState>( *this );
         _input = std::make_unique<SceneInput>( *this );
         _aiManager = std::make_unique<AI::AIManager>( *this, _context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
-        _lightPool = std::make_unique<LightPool>( *this, _context );
+        _lightPool = std::make_unique<LightPool>( _context );
         _decalPool = std::make_unique<DecalPool>( *this, _context );
         _envProbePool = std::make_unique<SceneEnvironmentProbePool>( *this );
         _GUI = std::make_unique<SceneGUIElements>( *this, _context.gui() );
@@ -817,7 +818,12 @@ namespace Divide
         descriptor.flag( ter._active );
 
         Handle<Terrain> terrain = CreateResource( descriptor, _loadingTasks );
-        Get(terrain)->loadFromXML( pt );
+        Terrain* terrainResource = Get( terrain );
+        if ( terrainResource == nullptr )
+        {
+            return;
+        }
+        terrainResource->loadFromXML( pt );
 
         SceneGraphNodeDescriptor terrainNodeDescriptor;
         terrainNodeDescriptor._name = nodeName;
@@ -2764,6 +2770,30 @@ namespace Divide
 
     void Scene::onSelectionGestureComplete( [[maybe_unused]] const PlayerIndex idx, [[maybe_unused]] const bool simulationPaused )
     {
+    }
+
+    LightingFrame Scene::lightingFrame() const noexcept
+    {
+        const SceneRenderState& renderState = _state->renderState();
+        LightingFrame frame{};
+        frame._sceneGUID = getGUID();
+        frame._worldAORevision = _sceneGraph->worldAORevision();
+        frame._visibilityDistances = { renderState.generalVisibility(), renderState.treeVisibility() };
+        frame._renderGeometry = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_GEOMETRY );
+        frame._renderWireframe = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_WIREFRAME );
+
+        BoundingBox bounds{};
+        if ( _sceneGraph->staticGeometryBounds( bounds ) )
+        {
+            frame._staticHeightRange = { bounds._min.y, bounds._max.y };
+        }
+
+        if ( const Light* sun = _dayNightData._sunLight )
+        {
+            frame._modulatedLightGUID = sun->getGUID();
+            frame._intensityScale = Sun::LightVisibility( getCurrentSunDetails().altitude, sun->directionCache() );
+        }
+        return frame;
     }
 
     void Scene::initDayNightCycle( Sky& skyInstance, DirectionalLightComponent& sunLight ) noexcept
