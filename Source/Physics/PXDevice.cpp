@@ -152,6 +152,47 @@ namespace Divide
         return _api->createCharacter( node, parentComp );
     }
 
+    bool PXDevice::applyImpulse( const SceneGraphNode& node, const float3& impulse, const float3& worldPoint )
+    {
+        return _api != nullptr && _api->applyImpulse( node, impulse, worldPoint );
+    }
+
+    U32 PXDevice::applyRadialImpulse( const float3& centre, const F32 radius, const F32 peakImpulse, const F32 maxSpeedChange )
+    {
+        return _api != nullptr ? _api->applyRadialImpulse( centre, radius, peakImpulse, maxSpeedChange ) : 0u;
+    }
+
+    bool PXDevice::setLinearVelocity( const SceneGraphNode& node, const float3& velocity )
+    {
+        return _api != nullptr && _api->setLinearVelocity( node, velocity );
+    }
+
+    bool PXDevice::beginDrag( const U8 slot, const SceneGraphNode& node, const float3& worldPoint )
+    {
+        return _api != nullptr && _api->beginDrag( slot, node, worldPoint );
+    }
+
+    void PXDevice::dragTarget( const U8 slot, const float3& target, const PhysicsDragMode mode )
+    {
+        if ( _api != nullptr )
+        {
+            _api->dragTarget( slot, target, mode );
+        }
+    }
+
+    void PXDevice::endDrag( const U8 slot )
+    {
+        if ( _api != nullptr )
+        {
+            _api->endDrag( slot );
+        }
+    }
+
+    bool PXDevice::dragGrabPoint( const U8 slot, float3& pointOut ) const
+    {
+        return _api != nullptr && _api->dragGrabPoint( slot, pointOut );
+    }
+
     PhysicsBodyCounts PXDevice::bodyCounts() const
     {
         return _api->bodyCounts();
