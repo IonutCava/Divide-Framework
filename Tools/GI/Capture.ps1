@@ -10,9 +10,14 @@ param(
     [switch]$Scopes,
     [switch]$At1440,
     [string]$Adapter = '',
+    [switch]$DenseTravel,
     [int]$StopAfter = 0
 )
 $ErrorActionPreference = 'Stop'
+if ($env:DVD_GI_SCREEN -eq '8' -and (!$Tier -or !$Perf -or !$Scopes -or $StopAfter -lt 1440))
+{
+    throw 'The timing sweep needs world probes, -Perf -Scopes and at least 1440 presents.'
+}
 $env:DVD_GI = "$Tier"
 $env:DVD_GI_1440 = if ($At1440) { '1' } else { $null }
 $env:DVD_GI_GPU = if ($Adapter) { $Adapter } else { $null }
@@ -20,6 +25,7 @@ foreach ($name in $View)
 {
     $scene = switch ($name)
     {
+        { $_ -eq 'canopy' -and $env:DVD_GI_CONTACT_ID -eq '99' } { 'GIContacts'; break }
         'atrium' { 'GIAtrium' }
         'war' { 'WarScene' }
         { $_ -in 'city','flight' } { 'GICity' }
@@ -44,6 +50,10 @@ foreach ($name in $View)
     {
         if (!$ExpectedGPU) { throw 'Pass the UUID from the Vulkan events.log' }
         $options += @('-ExpectedGPU',$ExpectedGPU)
+    }
+    elseif ($DenseTravel -and $name -eq 'travel' -and !$Perf)
+    {
+        $options += @('-CaptureRange','120-195','-CaptureEvery',1)
     }
     elseif (($sequence -or $env:DVD_GI_SCREEN -eq 9 -or $env:DVD_GI_CONTACT_ID -eq 99) -and !$Perf)
     {
