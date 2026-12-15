@@ -193,10 +193,11 @@ namespace Divide
                            (scene.renderState().isEnabledOption(SceneRenderState::RenderOptions::RENDER_GEOMETRY) ? toBit(6) : 0u) |
                            (scene.renderState().isEnabledOption(SceneRenderState::RenderOptions::RENDER_WIREFRAME) ? toBit(7) : 0u),
             ._resolution = {target.getWidth(), target.getHeight()},
-            ._visibilityDistances = {scene.renderState().generalVisibility(), scene.renderState().treeVisibility()},
+            ._visibilityDistances = {scene.renderState().generalVisibility(), scene.renderState().treeVisibility(), config.rendering.shadowMapping.csm.treeShadowDistance},
             ._rangeCameraEye = SnapShadowRangeAnchor( {eye.x, eye.y, eye.z}, anchorStep ),
             ._samples = target.getSampleCount(),
-            ._splitCount = splitCount
+            ._splitCount = splitCount,
+            ._treeShadowMaxCascade = config.rendering.shadowMapping.csm.treeShadowMaxCascade
         };
         std::copy_n(shadowCamera.viewProjectionMatrix().mat, key._viewProjection.size(), key._viewProjection.begin());
         return key;
