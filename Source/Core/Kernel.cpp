@@ -557,7 +557,6 @@ void Kernel::onLoop()
                 const Str<256>& activeSceneName = activeProject.getActiveScene()->resourceName();
                 constexpr const char* buildType = Config::Build::IS_DEBUG_BUILD ? "DEBUG" : Config::Build::IS_PROFILE_BUILD ? "PROFILE" : "RELEASE";
                 // The window title stays the framework name; the editor shows this status in its menu bar.
-                _frameStatus._frameIndex = GFXDevice::FrameCount();
                 _frameStatus._fps = fps;
                 _frameStatus._frameTimeMS = frameTime;
                 _frameStatus._gpuTimeMS = _platformContext.gfx().getPerformanceMetrics()._gpuTimeInMS;

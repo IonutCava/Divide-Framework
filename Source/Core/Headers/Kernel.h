@@ -83,7 +83,6 @@ struct FrameStatus
 {
     /// "[Project / Scene] - [Build] - [Render API]"
     string _prefix;
-    U64 _frameIndex = 0u;
     F32 _fps = 0.f;
     /// Wall-clock time of the whole frame
     F32 _frameTimeMS = 0.f;
