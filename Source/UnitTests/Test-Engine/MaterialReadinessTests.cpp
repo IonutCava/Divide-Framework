@@ -863,6 +863,23 @@ namespace Divide
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
     }
 
+    TEST_CASE( "An alpha-tested material fed vertex colours cuts on vertex alpha unless a texture supplies alpha", "[materials][transparency][alpha_test]" )
+    {
+        MaterialTestAccess::TransparencyInputs inputs{};
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
+
+        inputs._vertexAlphaCutout = true;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
+
+        inputs._hasAlbedo = true;
+        inputs._albedoOperation = TextureOperation::MULTIPLY;
+        inputs._albedoHasTransparency = true;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_TEX );
+
+        inputs._enabled = false;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
+    }
+
     TEST_CASE( "Alpha-tested materials need transparency and write their own depth in the colour pass", "[materials][transparency][alpha_test]" )
     {
         Material material{ ResourceDescriptor<Material>{ "alpha-tested-state-test" } };

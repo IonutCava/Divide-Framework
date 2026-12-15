@@ -17,7 +17,7 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 TRANSPARENCY_CACHE_VERSION = 3u;
+        constexpr U16 TRANSPARENCY_CACHE_VERSION = 4u;
         constexpr size_t TRANSPARENCY_CACHE_SIZE = sizeof(U16) + sizeof(U64) * 3u + sizeof(U8) * 2u;
     }
 
@@ -703,7 +703,12 @@ namespace Divide
         TextureTransparencyInfo fileTransparency{};
         if ( fileData.hasDummyAlphaChannel() || !HasAlphaChannel( fileData.format() ) )
         {
-            fileTransparency._visiblePixels = 1u;
+            // Every texel is opaque and visible, so a merge with an alpha layer weighs this layer by its size
+            for ( U32 layer = firstLayer; layer < fileData.layerCount(); ++layer )
+            {
+                const vec3<U16>& dimensions = fileData.dimensions( layer, 0u );
+                fileTransparency._visiblePixels += to_U64( dimensions.width ) * dimensions.height * dimensions.depth;
+            }
             transparency.merge( fileTransparency );
             return true;
         }

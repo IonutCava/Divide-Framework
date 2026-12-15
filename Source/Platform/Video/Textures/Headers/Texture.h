@@ -95,15 +95,18 @@ struct TextureUpdateLayout
 struct TextureTransparencyInfo
 {
     static constexpr U8 PIXEL_THRESHOLD = 5u;
-    /// Alpha in [PARTIAL_ALPHA_MIN, PARTIAL_ALPHA_MAX] (0.1 to 0.9) is neither close to cut away nor close to opaque
+    /// Alpha at or below this is not opaque
+    static constexpr U8 NON_OPAQUE_ALPHA_MAX = 250u;
+    /// Alpha in [PARTIAL_ALPHA_MIN, PARTIAL_ALPHA_MAX] (0.1 to 0.98) is neither close to cut away nor opaque. The band
+    /// reaches the non-opaque limit so that a uniform near-opaque alpha blends instead of failing a high cutoff everywhere
     static constexpr U8 PARTIAL_ALPHA_MIN = 26u;
-    static constexpr U8 PARTIAL_ALPHA_MAX = 229u;
+    static constexpr U8 PARTIAL_ALPHA_MAX = NON_OPAQUE_ALPHA_MAX;
     /// The share of visible texels that may hold partial alpha in a cutout: the antialiased rim of a leaf or a fence
     static constexpr F32 CUTOUT_PARTIAL_SHARE = 0.1f;
 
     void add( const U8 alpha ) noexcept
     {
-        if ( alpha <= 250u && _nonOpaquePixels < PIXEL_THRESHOLD )
+        if ( alpha <= NON_OPAQUE_ALPHA_MAX && _nonOpaquePixels < PIXEL_THRESHOLD )
         {
             ++_nonOpaquePixels;
         }

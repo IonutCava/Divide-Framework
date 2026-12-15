@@ -155,7 +155,7 @@ void VertexBuffer::resizeVertexCount(const size_t size, const Vertex& defaultVal
 {
     _dataLayoutChanged = true;
     _data.resize(size, defaultValue);
-    if (!_colours.empty())
+    if (_useAttribute[to_base(AttribLocation::COLOR)] || !_colours.empty())
     {
         _colours.resize(size, Colour{ U16_MAX });
     }

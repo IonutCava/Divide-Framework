@@ -526,6 +526,7 @@ namespace Divide
             _shaderAttributes = shaderAttributes;
             _shaderAttributesHash = newHash;
             properties()._needsNewShader = true;
+            properties()._transparencyUpdated = true;
         }
     }
 
@@ -1485,6 +1486,10 @@ namespace Divide
             {
                 source = TranslucencySource::ALBEDO_COLOUR;
             }
+            if ( inputs._vertexAlphaCutout && !useAlbedo )
+            {
+                source = TranslucencySource::ALBEDO_COLOUR;
+            }
             if ( useAlbedo && inputs._albedoHasTransparency && !inputs._ignoreAlbedoAlpha )
             {
                 source = TranslucencySource::ALBEDO_TEX;
@@ -1535,6 +1540,10 @@ namespace Divide
                                    NumChannels( Get( opacity._ptr )->descriptor()._baseFormat ) == 4u &&
                                    Get( opacity._ptr )->hasTransparency();
         inputs._opacityHasTranslucency = hasOpacity && Get( opacity._ptr )->hasTranslucency();
+        inputs._vertexAlphaCutout = properties().multipliesByVertexColour() &&
+                                    properties().overrides().alphaTested() &&
+                                    !properties().overrides().alphaModeFromContent() &&
+                                    _shaderAttributes._attributes[to_base( AttribLocation::COLOR )]._dataType != GFXDataFormat::COUNT;
         // A cutout cannot show what is behind it, so transmission alone does not make it transparent
         inputs._hasTransmission = properties().transmission() > 0.f && !properties().overrides().alphaTested();
 

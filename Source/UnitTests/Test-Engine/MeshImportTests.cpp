@@ -1108,6 +1108,28 @@ namespace Divide
         CHECK( unpacked.x < -0.98f );
     }
 
+    TEST_CASE( "Faces that need the opposite handedness on a corner share one split vertex", "[mesh_import]" )
+    {
+        // A fan around corner 0: the first face keeps the UV orientation, the next two mirror it
+        vector<Import::SubMeshVertex> vertices( 5u );
+        const float2 positions[5]{ { 0.f, 0.f }, { 1.f, 0.f }, { 0.f, 1.f }, { -1.f, 0.f }, { 0.f, -1.f } };
+        const float2 uvs[5]{ { 0.f, 0.f }, { 1.f, 0.f }, { 0.f, 1.f }, { 1.f, 0.f }, { 0.f, -1.f } };
+        for ( size_t v = 0u; v < vertices.size(); ++v )
+        {
+            vertices[v].position.set( positions[v].x, positions[v].y, 0.f );
+            vertices[v].normal.set( 0.f, 0.f, 1.f );
+            vertices[v].texcoord.set( uvs[v].x, uvs[v].y, 0.f );
+        }
+        vector<U32> indices{ 0u, 1u, 2u, 0u, 2u, 3u, 0u, 3u, 4u };
+
+        DVDConverter::detail::GenerateTangents( vertices, indices, 0u, UVTransform{} );
+
+        CHECK( indices[3] == indices[6] );
+        CHECK( indices[0] != indices[3] );
+        CHECK( vertices[indices[3]].tangent.w == vertices[indices[6]].tangent.w );
+        CHECK( vertices[indices[0]].tangent.w != vertices[indices[3]].tangent.w );
+    }
+
     TEST_CASE( "A vertex split for opposite tangent handedness keeps its bone indices and weights", "[mesh_import]" )
     {
         Import::ImportData importData( ResourcePath{}, "" );
@@ -1416,6 +1438,15 @@ namespace Divide
             const float2 result = ApplyAffine( ToAffine( transform ), float2{ 0.25f, 0.75f } );
             CHECK( result.x == Catch::Approx( 0.f ).margin( 1e-5 ) );
             CHECK( result.y == Catch::Approx( 0.25f ).margin( 1e-5 ) );
+        }
+
+        SECTION( "A rotation below Assimp's threshold is dropped but still keeps the translation unfolded" )
+        {
+            UVTransform transform{};
+            const F32 quarterDegree = to_F32( 0.25 * M_PI / 180.0 );
+            REQUIRE( UVTransformFromAssimp( float2{ -1.f, 0.f }, float2{ 1.f, 1.f }, quarterDegree, TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE, transform ) );
+            CHECK( transform._rotation == 0.f );
+            CHECK( transform._offset.x == -1.f );
         }
 
         SECTION( "Repeat-wrapped whole-unit translations fold when rotation is zero" )

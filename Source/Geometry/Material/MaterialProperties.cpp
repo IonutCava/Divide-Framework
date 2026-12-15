@@ -142,9 +142,7 @@ void Material::Properties::useAlphaDiscard(const bool state) noexcept
 
 void Material::Properties::alphaTested(const bool state) noexcept
 {
-    overrides()._alphaModeFromContent = false;
-    // Transmission makes a material transparent only when it is not alpha tested
-    _transparencyUpdated |= overrides()._alphaTested != state;
+    alphaModeFromContent(false);
     contentAlphaTested(state);
 }
 
@@ -154,6 +152,8 @@ void Material::Properties::contentAlphaTested(const bool state) noexcept
     {
         overrides()._alphaTested = state;
         _needsNewShader = true;
+        // Vertex alpha only cuts an explicitly alpha-tested surface, so the translucency source may change
+        _transparencyUpdated = true;
     }
 }
 

@@ -2698,16 +2698,23 @@ namespace Divide
             ImGui::Text( "[Alpha Tested]" ); ImGui::SameLine();
             if ( ImGui::ToggleButton( "[Alpha Tested]", &alphaTested ) && !readOnly )
             {
-                // Undoing back to the previous value also restores the content-driven mode the toggle ended
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !alphaTested, alphaTested, "AlphaTested",
-                                           [material, previous = !alphaTested, wasFromContent = material->properties().overrides().alphaModeFromContent()]( const bool& value )
-                                           {
-                                               material->properties().alphaTested( value );
-                                               if ( wasFromContent && value == previous )
-                                               {
-                                                   material->properties().alphaModeFromContent( true );
-                                               }
-                                           }, undoOwnerGUID );
+                // ToggleButton never marks the item edited, so the entry is registered directly.
+                // Undoing back to the previous value also restores the content-driven mode the toggle ended.
+                UndoEntry<bool> undo = {};
+                undo._type = PushConstantType::BOOL;
+                undo._name = "AlphaTested";
+                undo._oldVal = !alphaTested;
+                undo._newVal = alphaTested;
+                undo._ownerGUID = undoOwnerGUID;
+                undo._dataSetter = [material, previous = !alphaTested, wasFromContent = material->properties().overrides().alphaModeFromContent()]( const bool& value )
+                {
+                    material->properties().alphaTested( value );
+                    if ( wasFromContent && value == previous )
+                    {
+                        material->properties().alphaModeFromContent( true );
+                    }
+                };
+                _parent.registerUndoEntry( undo );
                 material->properties().alphaTested( alphaTested );
                 ret = true;
             }
@@ -2715,10 +2722,18 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Draw transparent texels as a depth-writing cutout instead of blending them.\nUse it for foliage and other binary alpha masks." );
             }
-            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            ApplyAllButton( id, readOnly, *material, [alphaTestedValue = material->properties().overrides().alphaTested(),
+                                                      fromContent = material->properties().overrides().alphaModeFromContent()]( const Material&, Material* matInstance )
                             {
-                                matInstance->properties().alphaTested( baseMaterial.properties().overrides().alphaTested() );
-                                matInstance->properties().alphaModeFromContent( baseMaterial.properties().overrides().alphaModeFromContent() );
+                                // Read before writing: the selected material is one of the instances and alphaTested() ends content mode
+                                if ( fromContent )
+                                {
+                                    matInstance->properties().alphaModeFromContent( true );
+                                }
+                                else
+                                {
+                                    matInstance->properties().alphaTested( alphaTestedValue );
+                                }
                             } );
             bool specularAntiAliasing = material->properties().specularAntiAliasing();
             ImGui::Text( "[Specular Anti-Aliasing]" ); ImGui::SameLine();

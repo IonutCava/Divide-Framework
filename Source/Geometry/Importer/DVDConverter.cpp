@@ -757,6 +757,8 @@ void GenerateTangents( vector<Import::SubMeshVertex>& vertices,
     vector<float3> bitSum( vertices.size(), float3{} );
     // 0 = unset, ±1 = locked handedness for the contributions already in that slot
     vector<I8> handSign( vertices.size(), I8_ZERO );
+    // The copy of a source corner that holds the opposite handedness, shared by every face that needs it
+    vector<U32> mirrored( vertices.size(), U32_MAX );
 
     for ( size_t i = 0u; i + 2u < indices.size(); i += 3u )
     {
@@ -801,11 +803,16 @@ void GenerateTangents( vector<Import::SubMeshVertex>& vertices,
             else if ( handSign[idx] != sign )
             {
                 // Opposite handedness on a shared corner: keep a separate frame
-                idx = to_U32( vertices.size() );
-                vertices.push_back( vertices[corner[c]] );
-                tanSum.emplace_back();
-                bitSum.emplace_back();
-                handSign.push_back( sign );
+                if ( mirrored[idx] == U32_MAX )
+                {
+                    mirrored[idx] = to_U32( vertices.size() );
+                    vertices.push_back( vertices[corner[c]] );
+                    tanSum.emplace_back();
+                    bitSum.emplace_back();
+                    handSign.push_back( sign );
+                    mirrored.push_back( U32_MAX );
+                }
+                idx = mirrored[idx];
                 indices[i + c] = idx;
                 corner[c] = idx;
             }
