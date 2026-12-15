@@ -39,7 +39,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "Core/Headers/PoolHandle.h"
 #include "Geometry/Material/Headers/MaterialEnums.h"
-#include "Platform/Video/Headers/RenderPackage.h"
+#include "Platform/Video/Headers/RenderPackageTable.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
 #include "Platform/Video/Headers/Pipeline.h"
@@ -305,23 +305,6 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     const Configuration& _config;
     const SceneNodeType _nodeType;
 
-    struct PackageEntry
-    {
-        RenderPackage _package;
-        U16 _index{ 0u };
-    };
-
-    struct PackageSlot
-    {
-        std::atomic<RenderPackage*> _defaultPackage{ nullptr };
-        vector<std::unique_ptr<PackageEntry>> _entries;
-    };
-
-    using PackagesPerIndex = PackageSlot;
-    using PackagesPerPassIndex = std::array<PackagesPerIndex, to_base(RenderStagePass::PassIndex::COUNT)>;
-    using PackagesPerVariant = std::array<PackagesPerPassIndex, to_base(RenderStagePass::VariantType::COUNT)>;
-    using PackagesPerPassType = std::array<PackagesPerVariant, to_base(RenderPassType::COUNT)>;
-
     vector<EnvironmentProbeComponent*> _envProbes{};
 
     Handle<Material> _materialInstance{ INVALID_HANDLE<Material> };
@@ -348,7 +331,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     std::array<std::pair<size_t, size_t>, MAX_LOD_LEVEL> _lodIndexOffsets{};
     std::array<U8, to_base(RenderStage::COUNT)> _lodLevels{};
     std::array<std::pair<bool, U8>, to_base(RenderStage::COUNT)> _lodLockLevels{};
-    std::array<PackagesPerPassType, to_base(RenderStage::COUNT)> _renderPackages{};
+    RenderPackageTable _renderPackages;
 
     NodeIndirectionData _indirectionData{};
     NodePreparationState _preparationState{};
