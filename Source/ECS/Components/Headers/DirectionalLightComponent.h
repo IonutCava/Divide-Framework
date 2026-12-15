@@ -49,6 +49,7 @@ BEGIN_COMPONENT_EXT1(DirectionalLight, ComponentType::DIRECTIONAL_LIGHT, Light)
     void setDirection(const float3& direction);
 
     [[nodiscard]] vector<ShadowCasterBounds>& cascadeBoundsFeedback() noexcept { return _cascadeBoundsFeedback; }
+    [[nodiscard]] F32& cascadeRadius(const U8 split) noexcept { return _cascadeRadii[split]; }
 
     PROPERTY_RW(U8, csmSplitCount, 3u);
     /// CSM extra back up distance for light position
@@ -84,6 +85,7 @@ protected:
     friend class LightPool;
     ShadowDirectionalSettingsState<Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _shadowDirectionalSettings;
     vector<ShadowCasterBounds> _cascadeBoundsFeedback;
+    std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _cascadeRadii{};
 END_COMPONENT(DirectionalLight);
 
 }  // namespace Divide
