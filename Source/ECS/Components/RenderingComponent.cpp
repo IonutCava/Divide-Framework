@@ -546,6 +546,18 @@ namespace Divide
         return clampedLevel;
     }
 
+    bool RenderingComponent::drawsInAnyDisplayPass() const
+    {
+        for ( U8 passType = 0u; passType < to_base( RenderPassType::COUNT ); ++passType )
+        {
+            if ( drawState( RenderStagePass{ ._stage = RenderStage::DISPLAY, ._passType = static_cast<RenderPassType>(passType) } ) )
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void RenderingComponent::CountDisplayLoDs( const bool state ) noexcept
     {
         g_countDisplayLoDs.store( state, std::memory_order_relaxed );
@@ -759,7 +771,7 @@ namespace Divide
                     if ( renderStagePass._stage == RenderStage::DISPLAY )
                     {
                         _displayLoDLevel.store( drawnLevel, std::memory_order_relaxed );
-                        if ( g_countDisplayLoDs.load( std::memory_order_relaxed ) ) [[unlikely]]
+                        if ( g_countDisplayLoDs.load( std::memory_order_relaxed ) && drawsInAnyDisplayPass() ) [[unlikely]]
                         {
                             g_displayLoDNodes[drawnLevel].fetch_add( 1u, std::memory_order_relaxed );
                             if ( _lodCounterGroup < MAX_LOD_COUNTER_GROUPS )

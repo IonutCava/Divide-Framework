@@ -271,6 +271,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                             const RenderStagePass& renderStagePass,
                             GFX::MemoryBarrierCommand& postDrawMemCmd,
                             bool refreshData);
+    /// Culling tests the whole display stage, so a node whose overrides turn off every display pass is still prepared.
+    [[nodiscard]] bool drawsInAnyDisplayPass() const;
     RenderPackage& prepareDependency(const CameraSnapshot& cameraSnapshot,
                                      const RenderStagePass& renderStagePass,
                                      GFX::MemoryBarrierCommand& postDrawMemCmd);
