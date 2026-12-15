@@ -641,6 +641,14 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
     CHECK_FALSE( floorHit._clipped );
     CHECK( floorHit._t == Catch::Approx( 1.f ).margin( g_tolerance ) );
 
+    // A curved surface that meets the ray exactly at the deepest layer is a hit: twelve accumulated steps of 1/12 would
+    // stop just short of depth 1 and report a miss.
+    ParallaxRay touches = MakeRay( float2( 0.5f, 0.5f ), float2( 1.f, 0.f ), 12, flags );
+    touches._curvature = float2( 0.25f, 0.f );
+    const ParallaxHit touchHit = March( &StepField, touches );
+    CHECK_FALSE( touchHit._clipped );
+    CHECK( touchHit._t == Catch::Approx( 1.f ).margin( g_tolerance ) );
+
     // A surface that stays below the ray for the whole march is a miss, not a hit at the last step.
     ParallaxRay passes = MakeRay( float2( 0.5f, 0.5f ), float2( 1.f, 0.f ), 4, flags );
     passes._curvature = float2( 0.5f, 0.f );

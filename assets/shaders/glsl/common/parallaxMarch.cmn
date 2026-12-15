@@ -99,7 +99,9 @@ ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
         previousLayer = currentLayer;
         previousSurface = currentSurface;
 
-        currentLayer += layerStep;
+        // A curved march decides a miss at the last layer, so that layer must be exactly 1. Flat marches accumulate as
+        // ParallaxOcclusionUV did.
+        currentLayer = curved && i + 1 == ray._steps ? 1.f : currentLayer + layerStep;
         const vec2 currentUV = ParallaxReconstructUV(ray._uv, ray._shift, currentLayer);
         const float drop = curved ? ParallaxSurfaceDrop(ray, currentLayer) : 0.f;
         const bool leftBounds = clipUV && !ParallaxInsideUVBounds(currentUV, ray._uvBounds);
