@@ -2,6 +2,7 @@
 
 #include "Headers/vkSwapChain.h"
 #include "Headers/vkDevice.h"
+#include "Headers/vkDeviceSelection.h"
 
 #include "Core/Headers/RenderSmokeTest.h"
 #include "Utility/Headers/Localization.h"
@@ -132,6 +133,15 @@ namespace Divide {
                         .add_fallback_format( { VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } );
 
         const auto [desiredPresentMode, fallbackPresentMode] = PresentModePreference( vSync, adaptiveSync );
+        const auto enumerateModes = [this, targetSurface]( U32* count, VkPresentModeKHR* modes )
+        {
+            return vkGetPhysicalDeviceSurfacePresentModesKHR( _device.getVKPhysicalDevice(), targetSurface, count, modes );
+        };
+        if ( VKUtil::PreferDoubleBuffering( _device.getPhysicalDevice().properties.deviceType, desiredPresentMode, enumerateModes ) )
+        {
+            swapchainBuilder.set_desired_min_image_count( vkb::SwapchainBuilder::DOUBLE_BUFFERING );
+        }
+
         auto vkbSwapchain = swapchainBuilder.set_desired_present_mode( desiredPresentMode )
                                             .add_fallback_present_mode( fallbackPresentMode )
                                             .set_desired_extent( surfaceExtent().width, surfaceExtent().height )
@@ -165,8 +175,8 @@ namespace Divide {
         if ( ShouldReportPresentMode( _lastPresentModeReport, presentModeReport ) )
         {
             _lastPresentModeReport = presentModeReport;
-            Console::printfn( "Vulkan swapchain present mode: {} (VSync requested: {}, adaptiveSync requested: {})",
-                              PresentModeName( _swapChain.present_mode ), vSync, adaptiveSync );
+            Console::printfn( "Vulkan swapchain present mode: {} (VSync requested: {}, adaptiveSync requested: {}), images: {}",
+                              PresentModeName( _swapChain.present_mode ), vSync, adaptiveSync, _swapchainImages.size() );
             if ( !vSync && _swapChain.present_mode == VK_PRESENT_MODE_FIFO_KHR )
             {
                 Console::warnfn( "Vulkan IMMEDIATE present mode is unavailable: presentation is synchronised to the display refresh rate" );

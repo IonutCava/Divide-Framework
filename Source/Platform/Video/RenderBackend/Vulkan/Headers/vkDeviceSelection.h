@@ -100,4 +100,20 @@ namespace Divide::VKUtil
         }
         return result;
     }
+
+    // Avoid reserving another full-size image in shared memory. Keep the extra
+    // buffering for refresh-paced modes, including the fallback when VSync is off.
+    template<typename Enumerate>
+    [[nodiscard]] bool PreferDoubleBuffering( const VkPhysicalDeviceType deviceType, const VkPresentModeKHR requestedMode,
+                                               Enumerate&& enumerateModes )
+    {
+        if ( deviceType != VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || requestedMode != VK_PRESENT_MODE_IMMEDIATE_KHR )
+        {
+            return false;
+        }
+
+        vector<VkPresentModeKHR> modes;
+        return EnumerateComplete( enumerateModes, modes, Config::Vulkan::PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS ) == VK_SUCCESS &&
+               std::ranges::find( modes, requestedMode ) != modes.end();
+    }
 }

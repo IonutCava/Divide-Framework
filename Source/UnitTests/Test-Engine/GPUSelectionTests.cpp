@@ -213,6 +213,41 @@ namespace Divide
         CHECK( config.changed() );
     }
 
+    TEST_CASE( "Vulkan conserves shared swapchain memory only for available immediate presentation", "[gpu_selection][vulkan][render_smoke]" )
+    {
+        constexpr auto integrated = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+        constexpr auto immediate = VK_PRESENT_MODE_IMMEDIATE_KHR;
+        constexpr auto fifo = VK_PRESENT_MODE_FIFO_KHR;
+        const auto available = []( U32* count, VkPresentModeKHR* modes )
+        {
+            *count = 2u;
+            if ( modes != nullptr )
+            {
+                modes[0] = VK_PRESENT_MODE_FIFO_KHR;
+                modes[1] = VK_PRESENT_MODE_IMMEDIATE_KHR;
+            }
+            return VK_SUCCESS;
+        };
+
+        CHECK_FALSE( VKUtil::PreferDoubleBuffering( VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, immediate, available ) );
+        CHECK_FALSE( VKUtil::PreferDoubleBuffering( integrated, fifo, available ) );
+        CHECK_FALSE( VKUtil::PreferDoubleBuffering( integrated, VK_PRESENT_MODE_FIFO_RELAXED_KHR, available ) );
+        CHECK( VKUtil::PreferDoubleBuffering( integrated, immediate, available ) );
+        CHECK_FALSE( VKUtil::PreferDoubleBuffering( integrated, immediate, []( U32* count, VkPresentModeKHR* modes )
+        {
+            *count = 1u;
+            if ( modes != nullptr )
+            {
+                modes[0] = VK_PRESENT_MODE_FIFO_KHR;
+            }
+            return VK_SUCCESS;
+        } ) );
+        CHECK_FALSE( VKUtil::PreferDoubleBuffering( integrated, immediate, []( U32*, VkPresentModeKHR* )
+        {
+            return VK_ERROR_SURFACE_LOST_KHR;
+        } ) );
+    }
+
     TEST_CASE( "Vulkan device types map to every GPU adapter type", "[gpu_selection][vulkan]" )
     {
         CHECK( VKUtil::ToGPUAdapterType( VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ) == GPUAdapterType::DISCRETE );
