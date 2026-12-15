@@ -131,6 +131,23 @@ namespace Divide
         CHECK_FALSE(RenderPassCuller::CullGeometryCategory(0u, false, false, false, false, true));
     }
 
+    TEST_CASE("Local contact casters respect shadow variant exclusions and instance overrides", "[lighting][shadows][local]")
+    {
+        const RenderStagePass cube = ShadowMap::LocalCasterPass(ShadowType::CUBEMAP);
+        const RenderStagePass spot = ShadowMap::LocalCasterPass(ShadowType::SINGLE);
+        SceneNodeRenderState source{};
+        SceneNodeRenderState instance{};
+        source.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT, static_cast<RenderStagePass::VariantType>(ShadowType::CUBEMAP));
+        CHECK_FALSE(instance.drawState(cube, true, &source));
+        CHECK(instance.drawState(spot, true, &source));
+        source.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT, static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE));
+        CHECK_FALSE(instance.drawState(spot, true, &source));
+        CHECK(instance.drawState(ShadowMap::WorldAOStagePass(), true, &source));
+        instance.setDrawStateOverride(cube, true);
+        CHECK(instance.drawState(cube, true, &source));
+        CHECK_FALSE(instance.drawState(spot, true, &source));
+    }
+
     TEST_CASE("Generic draw masks resolve defaults and per-instance overrides without changing shared resources", "[rendering][worldAO]")
     {
         SceneNodeRenderState source{};
