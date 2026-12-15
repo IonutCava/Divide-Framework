@@ -86,6 +86,7 @@ ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
 
     const bool clipUV = (ray._flags & PARALLAX_FLAG_CLIP_UV) != 0u;
     const bool curved = (ray._flags & PARALLAX_FLAG_CURVED) != 0u;
+    const float layerStep = 1.f / float(ray._steps);
 
     // The surface depth is where the relief starts: its carved depth, plus the curved surface's drop when curved.
     float currentLayer = 0.f;
@@ -98,8 +99,7 @@ ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
         previousLayer = currentLayer;
         previousSurface = currentSurface;
 
-        // Divided rather than accumulated, so the last step lands exactly on depth 1
-        currentLayer = float(i + 1) / float(ray._steps);
+        currentLayer += layerStep;
         const vec2 currentUV = ParallaxReconstructUV(ray._uv, ray._shift, currentLayer);
         const float drop = curved ? ParallaxSurfaceDrop(ray, currentLayer) : 0.f;
         const bool leftBounds = clipUV && !ParallaxInsideUVBounds(currentUV, ray._uvBounds);
@@ -128,8 +128,9 @@ ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
         currentSurface = 1.f - PARALLAX_SAMPLE_HEIGHT(currentUV, ray._dUVdx, ray._dUVdy) + drop;
     }
 
-    // A curved surface can stay below the ray for the whole march: that ray leaves the relief without a hit
-    if (currentLayer < currentSurface)
+    // Only a curved surface can lie below the deepest layer: that ray leaves the relief without a hit. A flat march always
+    // resolves at its last step, as ParallaxOcclusionUV did, even when a sampled height dips just below 0.
+    if (curved && currentLayer < currentSurface)
     {
         hit._uv = ParallaxReconstructUV(ray._uv, ray._shift, currentLayer);
         hit._t = currentLayer;

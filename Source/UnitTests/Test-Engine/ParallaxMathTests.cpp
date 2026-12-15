@@ -131,6 +131,12 @@ namespace
         return 0.6f;
     }
 
+    // A rounding error below the floor, as a sampled height can carry.
+    [[nodiscard]] F32 BelowFloor( const float2& ) noexcept
+    {
+        return -1e-6f;
+    }
+
     // Surface at u < 0.34, a floor at depth 0.75 past it.
     [[nodiscard]] F32 StepField( const float2& uv ) noexcept
     {
@@ -629,6 +635,11 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
     const ParallaxHit concaveHit = March( &FlatDepth0p4, concave );
     CHECK_FALSE( concaveHit._clipped );
     CHECK( concaveHit._t < 0.4f );
+
+    // Without the curved flag the same ray resolves at its last step, even over a height just below the floor.
+    const ParallaxHit floorHit = March( &BelowFloor, MakeRay( float2( 0.5f, 0.5f ), float2( 1.f, 0.f ), 4 ) );
+    CHECK_FALSE( floorHit._clipped );
+    CHECK( floorHit._t == Catch::Approx( 1.f ).margin( g_tolerance ) );
 
     // A surface that stays below the ray for the whole march is a miss, not a hit at the last step.
     ParallaxRay passes = MakeRay( float2( 0.5f, 0.5f ), float2( 1.f, 0.f ), 4, flags );
