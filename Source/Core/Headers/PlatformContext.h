@@ -169,6 +169,11 @@ class PlatformContext final : private NonCopyable, private NonMovable
 
     PROPERTY_RW(U32, componentMask, 0u);
 
+    /// Main thread only. While at least one load is open, every asset-loader thread runs tasks; afterwards only
+    /// Kernel::RuntimeAssetLoaderThreadCount() of them do and the rest park. Calls nest.
+    void beginAssetLoad() noexcept;
+    void endAssetLoad() noexcept;
+
   protected:
     void onThreadCreated(const TaskPoolType type, const size_t threadIndex, const std::thread::id& threadID) const;
 
@@ -188,6 +193,8 @@ class PlatformContext final : private NonCopyable, private NonMovable
     std::unique_ptr<Editor> _editor;
 
     std::unique_ptr<Network> _networking;
+
+    U32 _assetLoadDepth{ 0u };
 };
 
 namespace Attorney

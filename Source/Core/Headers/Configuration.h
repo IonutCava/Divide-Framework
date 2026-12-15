@@ -47,6 +47,8 @@ struct Configuration final : XML::IXMLSerializable {
         {
             bool enableRenderAPIDebugging = false;
             bool enableRenderAPIBestPractices = false;
+            bool enableRenderAPISyncValidation = false;
+            bool enableSynchronousRenderAPIDebugging = false;
             bool enableRenderAPIDebugGrouping = false;
             bool enableVMADebugLogging = false;
             bool assertOnRenderAPIError = false;
@@ -172,6 +174,9 @@ struct Configuration final : XML::IXMLSerializable {
         U16 reflectionPlaneResolution = 512;
         struct Reflection
         {
+            // Viewer-relative distance caps (world units) for vegetation in planar reflection/refraction passes. 0 = use scene distance.
+            F32 treeVisibilityDistance = 90.f;
+            F32 grassVisibilityDistance = 30.f;
             bool includeGrass = true;
             bool includeTrees = true;
             bool includeDynamicObjects = false;
@@ -290,11 +295,15 @@ struct Configuration final : XML::IXMLSerializable {
             bool enabled = true;
             struct CSMSettings : public ShadowSettings
             {
+                F32 splitLambda = 0.95f;
+                // Viewer-relative distance cap (world units) for vegetation trees casting CSM shadows. 0 = use scene tree visibility.
+                F32 treeShadowDistance = 140.f;
+                U8  splitCount = 3u;
+                // 0-based highest CSM cascade index that renders vegetation trees (e.g. 1 = cascades 0 and 1; skips far cascades).
+                U8  treeShadowMaxCascade = 1u;
                 bool staticCaching = true;
                 /// Variance soft shadows: penumbrae widen with distance from the caster. Off uses one hard filtered sample.
                 bool softShadows = true;
-                F32 splitLambda = 0.95f;
-                U8  splitCount = 3u;
             } csm;
             struct SpotSettings : public ShadowSettings
             {
