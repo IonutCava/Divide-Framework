@@ -277,8 +277,10 @@ namespace
 
     namespace IBLCompositionFixture
     {
+        using ivec2 = int2;
         using vec2 = float2;
         using vec3 = float3;
+        using vec4 = float4;
         using std::exp2;
         using std::max;
         using std::min;
@@ -515,8 +517,20 @@ TEST_CASE( "Rough screen-space reflections need support from the depth-tested hi
     }
     SECTION( "A steep continuous plane has no foreground step" )
     {
-        CHECK( getSSRForegroundGap( 10.f, 9.89f, 10.11f, 9.f, 12.f ) == 0.f );
-        CHECK( getSSRForegroundGap( 10.f, 9.89f, 10.11f, 8.f, 10.f ) == Catch::Approx( 2.f ) );
+        const int2 texel{ 1, 1 };
+        const int2 size{ 3, 3 };
+        CHECK( getSSRForegroundGap( 10.f, float4{ 9.89f, 10.11f, 9.f, 12.f }, texel, size ) == 0.f );
+        CHECK( getSSRForegroundGap( 10.f, float4{ 9.89f, 10.11f, 8.f, 10.f }, texel, size ) == Catch::Approx( 2.f ) );
+    }
+    SECTION( "Only complete pairs can reveal a foreground step at a history border" )
+    {
+        const int2 size{ 5, 3 };
+        const int2 lastColumn{ 4, 1 };
+        const F32 gap = getSSRForegroundGap( 10.f, float4{ 9.8f, 10.f, 10.f, 10.f }, lastColumn, size );
+        CHECK( getSSRHistoryConfidence( 1.f, 1.f, 2.f, gap / 0.1f ) == 1.f );
+        CHECK( getSSRForegroundGap( 10.f, float4{ 9.8f, 10.f, 8.f, 10.f }, lastColumn, size ) == Catch::Approx( 2.f ) );
+        CHECK( getSSRForegroundGap( 10.f, float4{ 8.f, 10.f, 10.f, 7.f }, int2{ 2, 0 }, size ) == Catch::Approx( 2.f ) );
+        CHECK( getSSRForegroundGap( 10.f, float4{ 10.f, 9.f, 8.f, 10.f }, int2{ 0, 2 }, size ) == 0.f );
     }
     SECTION( "A nearer silhouette invalidates a mixed texel for rough reflections only" )
     {

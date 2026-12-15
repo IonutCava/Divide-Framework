@@ -76,7 +76,7 @@ bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out v
             textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0, -1)).r,
             textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0,  1)).r);
         const vec4 distances = ViewDistanceFromDepth(neighbourDepths, previousProjectionMatrix);
-        const float foregroundGap = getSSRForegroundGap(storedViewDepth, distances.x, distances.y, distances.z, distances.w);
+        const float foregroundGap = getSSRForegroundGap(storedViewDepth, distances, texel, size);
         confidence *= getSSRHistoryConfidence(Luminance(hitColour), Luminance(colour), lod, foregroundGap / depthTolerance);
     }
     return true;

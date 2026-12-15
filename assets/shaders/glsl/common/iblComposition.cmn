@@ -25,9 +25,13 @@ float getSSRWeight(in float hitConfidence, in float roughness)
 
 // On a plane the mean view distance of opposite neighbours is at least the centre distance.
 // Subtract the opposing slope so a grazing surface does not look like a foreground silhouette.
-float getSSRForegroundGap(in float centre, in float left, in float right, in float down, in float up)
+float getSSRForegroundGap(in float centre, in vec4 distances, in ivec2 texel, in ivec2 size)
 {
-    return max(0.f, 2.f * centre - min(left + right, down + up));
+    // At a history border the sampler repeats the centre. Only complete pairs can measure a slope.
+    const float centrePair = 2.f * centre;
+    const float horizontal = texel.x > 0 && texel.x < size.x - 1 ? distances.x + distances.y : centrePair;
+    const float vertical = texel.y > 0 && texel.y < size.y - 1 ? distances.z + distances.w : centrePair;
+    return max(0.f, centrePair - min(horizontal, vertical));
 }
 
 // A coarse mip can borrow an emitter from outside the validated hit. Allow one stop of local variation,
