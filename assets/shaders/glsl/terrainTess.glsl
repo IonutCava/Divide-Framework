@@ -82,17 +82,16 @@ float HeightmapTessellationLimit(in float diameter)
     return max(1.f, TERRAIN_HEIGHTMAP_TESS_LIMIT(diameter, float(textureSize(texHeight, 0).x), float(UV_DIV)));
 }
 
-float SphereToScreenSpaceTessellation(in vec3 w0, in vec3 w1, in float diameter, in mat4 worldViewMat)
+// Tessellation of a patch edge from its on-screen size at its distance from dvd_tessEye. Display and shadow passes share the
+// player's eye, so shadow casters match the visible surface. Distance, unlike view depth, also covers patches behind the
+// camera, which shadow cascades draw.
+float EdgeTessellation(in vec3 w0, in vec3 w1, in float diameter, in mat4 worldMat)
 {
-    const vec4 view0 = worldViewMat * vec4((w0 + w1) * 0.5f, 1.f);
-    const vec4 view1 = view0 + vec4(WORLD_SCALE_X * diameter, 0.f, 0.f, 0.f);
+    const vec3 centre = (worldMat * vec4((w0 + w1) * 0.5f, 1.f)).xyz;
+    const float pixelsPerMetre = dvd_tessEye.w > 0.f ? dvd_tessEye.w : dvd_ProjectionMatrix[0][0] * dvd_ScreenDimensions.x;
+    const float edgePixels = WORLD_SCALE_X * diameter * pixelsPerMetre / max(distance(centre, dvd_tessEye.xyz), 0.01f);
 
-    vec3 clip0 = Homogenize(dvd_ProjectionMatrix * view0); // to clip space + projection
-    vec3 clip1 = Homogenize(dvd_ProjectionMatrix * view1); // to clip space + projection
-    clip0.xy *= dvd_ScreenDimensions;          // to pixels
-    clip1.xy *= dvd_ScreenDimensions;          // to pixels
-
-    return clamp(distance(clip0, clip1) / dvd_tessTriangleWidth, 1.f, min(float(MAX_TESS_LEVEL), HeightmapTessellationLimit(diameter)));
+    return clamp(edgePixels / dvd_tessTriangleWidth, 1.f, min(float(MAX_TESS_LEVEL), HeightmapTessellationLimit(diameter)));
 }
 
 
@@ -113,15 +112,17 @@ float LargerNeighbourAdjacencyClamp(in float tess)
     return clamp(float(NextPowerOfTwo(int(ceil(tess)))), 2.f, MAX_TESS_LEVEL * 0.5f);
 }
 
-float SmallerNeighbourAdjacencyFix(in int idx0, in int idx1, in float diameter, in mat4 worldViewMat) {
+// Both sides of a ring boundary measure the larger edge at its midpoint, which is the vertex the two smaller patches share,
+// and at the height there. Any other sample height can differ between the sides and break their 2:1 level agreement.
+float SmallerNeighbourAdjacencyFix(in int idx0, in int idx1, in float diameter, in mat4 worldMat) {
     vec3 p0 = gl_in[idx0].gl_Position.xyz;
     vec3 p1 = gl_in[idx1].gl_Position.xyz;
-    p0.y = p1.y = GetHeight(WorldXZtoHeightUV(p0.xz));
+    p0.y = p1.y = GetHeight(WorldXZtoHeightUV((p0.xz + p1.xz) * 0.5f));
 
-    return SmallerNeighbourAdjacencyClamp(SphereToScreenSpaceTessellation(p0, p1, diameter, worldViewMat));
+    return SmallerNeighbourAdjacencyClamp(EdgeTessellation(p0, p1, diameter, worldMat));
 }
 
-float LargerNeighbourAdjacencyFix(in int idx0, in int idx1, in int patchIdx, in float diameter, in mat4 worldViewMat) {
+float LargerNeighbourAdjacencyFix(in int idx0, in int idx1, in int patchIdx, in float diameter, in mat4 worldMat) {
     vec3 p0 = gl_in[idx0].gl_Position.xyz;
     vec3 p1 = gl_in[idx1].gl_Position.xyz;
 
@@ -144,10 +145,11 @@ float LargerNeighbourAdjacencyFix(in int idx0, in int idx1, in int patchIdx, in 
         p1 += (p1 - p0);
     }
 
-    // Having moved the vertex in (x,z), its height is no longer correct.
-    p0.y = p1.y = GetHeight(WorldXZtoHeightUV(p0.xz));
+    // Having moved the vertex in (x,z), its height is no longer correct. Sample the larger edge's midpoint, as the larger
+    // neighbour does.
+    p0.y = p1.y = GetHeight(WorldXZtoHeightUV((p0.xz + p1.xz) * 0.5f));
     // Half the tessellation because the edge is twice as long.
-    return LargerNeighbourAdjacencyClamp(0.5f * SphereToScreenSpaceTessellation(p0, p1, 2 * diameter, worldViewMat));
+    return LargerNeighbourAdjacencyClamp(0.5f * EdgeTessellation(p0, p1, 2 * diameter, worldMat));
 }
 
 bool SphereInFrustum(in vec3 pos, in float radius, in mat4 worldMat)
@@ -193,12 +195,11 @@ void main(void)
         else
         {
 #if MAX_TESS_LEVEL > 1
-            const mat4 worldViewMat = dvd_ViewMatrix * worldMat;
             const float sideLen = max(abs(gl_in[1].gl_Position.x - gl_in[0].gl_Position.x), abs(gl_in[1].gl_Position.x - gl_in[2].gl_Position.x));
-            gl_TessLevelOuter[0] = SphereToScreenSpaceTessellation(gl_in[0].gl_Position.xyz, gl_in[1].gl_Position.xyz, sideLen, worldViewMat);
-            gl_TessLevelOuter[1] = SphereToScreenSpaceTessellation(gl_in[3].gl_Position.xyz, gl_in[0].gl_Position.xyz, sideLen, worldViewMat);
-            gl_TessLevelOuter[2] = SphereToScreenSpaceTessellation(gl_in[2].gl_Position.xyz, gl_in[3].gl_Position.xyz, sideLen, worldViewMat);
-            gl_TessLevelOuter[3] = SphereToScreenSpaceTessellation(gl_in[1].gl_Position.xyz, gl_in[2].gl_Position.xyz, sideLen, worldViewMat);
+            gl_TessLevelOuter[0] = EdgeTessellation(gl_in[0].gl_Position.xyz, gl_in[1].gl_Position.xyz, sideLen, worldMat);
+            gl_TessLevelOuter[1] = EdgeTessellation(gl_in[3].gl_Position.xyz, gl_in[0].gl_Position.xyz, sideLen, worldMat);
+            gl_TessLevelOuter[2] = EdgeTessellation(gl_in[2].gl_Position.xyz, gl_in[3].gl_Position.xyz, sideLen, worldMat);
+            gl_TessLevelOuter[3] = EdgeTessellation(gl_in[1].gl_Position.xyz, gl_in[2].gl_Position.xyz, sideLen, worldMat);
 
             // Sadly can't disable this for reflection/refraction cases as the cracks get really obvious at certain angles
             // Edges that need adjacency adjustment are identified by the per-instance ip[0].adjacency
@@ -216,30 +217,30 @@ void main(void)
             if (patchXY.x == 0) {
                 if (vtx_adjacency[0].x < 0.55f) {
                     // Deal with neighbours that are smaller.
-                    gl_TessLevelOuter[0] = SmallerNeighbourAdjacencyFix(0, 1, sideLen, worldViewMat);
+                    gl_TessLevelOuter[0] = SmallerNeighbourAdjacencyFix(0, 1, sideLen, worldMat);
                 } else if (vtx_adjacency[0].x > 1.1f) {
                     // Deal with neighbours that are larger than us.
-                    gl_TessLevelOuter[0] = LargerNeighbourAdjacencyFix(0, 1, patchXY.y, sideLen, worldViewMat);
+                    gl_TessLevelOuter[0] = LargerNeighbourAdjacencyFix(0, 1, patchXY.y, sideLen, worldMat);
                 }
             } else if (patchXY.x == PATCHES_PER_TILE_EDGE - 1) {
                 if (vtx_adjacency[0].z < 0.55f) {
-                    gl_TessLevelOuter[2] = SmallerNeighbourAdjacencyFix(2, 3, sideLen, worldViewMat);
+                    gl_TessLevelOuter[2] = SmallerNeighbourAdjacencyFix(2, 3, sideLen, worldMat);
                 } else if (vtx_adjacency[0].z > 1.1f) {
-                    gl_TessLevelOuter[2] = LargerNeighbourAdjacencyFix(3, 2, patchXY.y, sideLen, worldViewMat);
+                    gl_TessLevelOuter[2] = LargerNeighbourAdjacencyFix(3, 2, patchXY.y, sideLen, worldMat);
                 }
             }
 
             if (patchXY.y == 0) {
                 if (vtx_adjacency[0].y < 0.55f) {
-                    gl_TessLevelOuter[1] = SmallerNeighbourAdjacencyFix(3, 0, sideLen, worldViewMat);
+                    gl_TessLevelOuter[1] = SmallerNeighbourAdjacencyFix(3, 0, sideLen, worldMat);
                 } else if (vtx_adjacency[0].y > 1.1f) {
-                    gl_TessLevelOuter[1] = LargerNeighbourAdjacencyFix(0, 3, patchXY.x, sideLen, worldViewMat); // NB: irregular index pattern - it's correct.
+                    gl_TessLevelOuter[1] = LargerNeighbourAdjacencyFix(0, 3, patchXY.x, sideLen, worldMat); // NB: irregular index pattern - it's correct.
                 }
             } else if (patchXY.y == PATCHES_PER_TILE_EDGE - 1) {
                 if (vtx_adjacency[0].w < 0.55f) {
-                    gl_TessLevelOuter[3] = SmallerNeighbourAdjacencyFix(1, 2, sideLen, worldViewMat);
+                    gl_TessLevelOuter[3] = SmallerNeighbourAdjacencyFix(1, 2, sideLen, worldMat);
                 } else if (vtx_adjacency[0].w > 1.1f) {
-                    gl_TessLevelOuter[3] = LargerNeighbourAdjacencyFix(1, 2, patchXY.x, sideLen, worldViewMat); // NB: irregular index pattern - it's correct.
+                    gl_TessLevelOuter[3] = LargerNeighbourAdjacencyFix(1, 2, patchXY.x, sideLen, worldMat); // NB: irregular index pattern - it's correct.
                 }
             }
 #else //MAX_TESS_LEVEL > 1
