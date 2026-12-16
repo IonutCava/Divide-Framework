@@ -90,6 +90,15 @@ vec2 sampleMomentsOverWidth(in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float
 
 #define CSM_UV_PER_METRE(VP) length(vec3((VP)[0].x, (VP)[1].x, (VP)[2].x))
 
+// Length of the pixel footprint's major axis: the one sampleMomentsOverWidth filters along.
+float footprintMajorUV(in vec2 uvDx, in vec2 uvDy)
+{
+    const float a = uvDx.x * uvDx.x + uvDy.x * uvDy.x;
+    const float b = uvDx.x * uvDx.y + uvDy.x * uvDy.y;
+    const float c = uvDx.y * uvDx.y + uvDy.y * uvDy.y;
+    return sqrt(0.5f * (a + c) + sqrt(Squared(0.5f * (a - c)) + b * b));
+}
+
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, 11) uniform sampler2DArray layeredCasterDepths;
 
 // Visibility bound from the 2x2 unfiltered caster depths around the lookup, tested against the receiver's plane.
@@ -180,7 +189,8 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         const vec3 coords = vec3(shadowCoord.xy, crtDetails.y + split);
         const float minVariance = CSM_MIN_VARIANCE_FOR_SCALE(dvd_MinVariance, scaleSq);
         const vec4 softness = properties.dvd_shadowLightSoftness;
-        float filterUV = sqrt(max(dot(uvDx, uvDx), dot(uvDy, uvDy)));
+        // The moments' filter width along its major axis, which the caster depths must cover.
+        float filterUV = footprintMajorUV(uvDx, uvDy);
         vec2 moments;
         if (maxPenumbraMetres > 0.f)
         {
