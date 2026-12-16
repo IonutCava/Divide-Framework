@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include "Core/Math/Headers/MathVectors.h"
+#include "Platform/Video/Headers/RenderAPIEnums.h"
+
 namespace Divide
 {
     class ShaderBuffer;
@@ -36,6 +39,17 @@ namespace Divide
     [[nodiscard]] constexpr bool ShouldUploadLightData(const Count count) noexcept
     {
         return count > 0;
+    }
+
+    template<typename Lights>
+    [[nodiscard]] FColour3 SceneAmbientColour(const Lights& uploadedLights) noexcept
+    {
+        // Directional lights precede all local lights, whose order depends on the eye.
+        if (uploadedLights.empty() || uploadedLights.front()->getLightType() != LightType::DIRECTIONAL)
+        {
+            return FColour3{ 0.f };
+        }
+        return 0.05f * uploadedLights.front()->getDiffuseColour();
     }
 
     template<typename Properties, typename Lights>
