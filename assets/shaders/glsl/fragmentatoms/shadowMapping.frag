@@ -32,7 +32,7 @@ float chebyshevUpperBound( in vec2 moments, in float distance, in float minVaria
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, 3) uniform sampler2DArray    worldAODepthMaps;
 
 // Interpolates sky visibility instead of depth: a depth blended across a roof edge belongs to neither side.
-// Blends are written as A + (B - A) * T so that equal inputs give exactly that value: callers test the result against 1.
+// Blends are written as A + (B - A) * T so that equal inputs give exactly that value: open ground reads exactly 1.
 float sampleWorldAOLevel(in int level, in vec2 uv, in float depth)
 {
     const vec2 texel = uv * WORLD_AO_RESOLUTION - 0.5f;
