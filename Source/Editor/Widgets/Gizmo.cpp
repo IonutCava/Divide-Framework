@@ -122,13 +122,17 @@ namespace Divide
                 {
                     return &settings.snapTranslation[0];
                 }
-                else if ( IsRotationOperation( settings ) )
+                // ImGuizmo reads one rotation or scale snap value, so pass the selected axis's
+                const size_t axis = settings.currentGizmoOperation == ImGuizmo::OPERATION::ROTATE_Y || settings.currentGizmoOperation == ImGuizmo::OPERATION::SCALE_Y ? 1u
+                              : settings.currentGizmoOperation == ImGuizmo::OPERATION::ROTATE_Z || settings.currentGizmoOperation == ImGuizmo::OPERATION::SCALE_Z ? 2u
+                              : 0u;
+                if ( IsRotationOperation( settings ) )
                 {
-                    return &settings.snapRotation[0];
+                    return &settings.snapRotation[axis];
                 }
                 else if ( IsScaleOperation( settings ) )
                 {
-                    return &settings.snapScale[0];
+                    return &settings.snapScale[axis];
                 }
             }
 
