@@ -24,6 +24,8 @@ namespace Divide
         {
             { "Camera::loadFromXML", "Camera state survives an XML round trip" },
             { "Camera::saveToXML", "Camera state survives an XML round trip" },
+            { "DecalDefinitionAsset::LoadDefinitionXML", "Decal definitions round-trip every field through XML" },
+            { "DecalDefinitionAsset::SaveDefinitionXML", "Decal definitions round-trip every field through XML" },
             { "EditorComponent::loadFieldFromXML", "Matrix and vector fields round-trip through XML element by element" },
             { "EditorComponent::loadFromXML", "Typed dropdown fields preserve automatic and explicit values through XML and undo" },
             { "EditorComponent::saveFieldToXML", "Matrix and vector fields round-trip through XML element by element" },
