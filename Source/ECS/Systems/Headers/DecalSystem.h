@@ -16,6 +16,72 @@ namespace Divide
 {
     class DecalPool;
 
+    namespace Decals
+    {
+        namespace detail
+        {
+            template<typename Node>
+            [[nodiscard]] size_t NodeDepth( const Node* node ) noexcept
+            {
+                size_t depth = 0u;
+                for ( const Node* parent = node->parent(); parent != nullptr; parent = parent->parent() )
+                {
+                    ++depth;
+                }
+                return depth;
+            }
+
+            template<typename Node>
+            [[nodiscard]] const Node* AncestorAtDepth( const Node* node, size_t nodeDepth, const size_t depth ) noexcept
+            {
+                for ( ; nodeDepth > depth; --nodeDepth )
+                {
+                    node = node->parent();
+                }
+                return node;
+            }
+        } // namespace detail
+
+        /// The order authored decals register in: by the nodes' name paths from the root, compared one path element at a
+        /// time, with a parent before its children. Different nodes with equal paths compare equal. Node provides parent()
+        /// and name(). The paths are never built, so sorting does not allocate.
+        template<typename Node>
+        [[nodiscard]] bool RegistrationOrderLess( const Node* lhs, const Node* rhs ) noexcept
+        {
+            if ( lhs == rhs )
+            {
+                return false;
+            }
+
+            const size_t lhsDepth = detail::NodeDepth( lhs );
+            const size_t rhsDepth = detail::NodeDepth( rhs );
+            const size_t commonDepth = std::min( lhsDepth, rhsDepth );
+
+            // Path elements are equal down to the deepest common ancestor, so start one level below it
+            size_t ancestorDepth = commonDepth;
+            const Node* lhsAncestor = detail::AncestorAtDepth( lhs, lhsDepth, commonDepth );
+            const Node* rhsAncestor = detail::AncestorAtDepth( rhs, rhsDepth, commonDepth );
+            while ( lhsAncestor != rhsAncestor )
+            {
+                lhsAncestor = lhsAncestor->parent();
+                rhsAncestor = rhsAncestor->parent();
+                --ancestorDepth;
+            }
+
+            for ( size_t depth = ancestorDepth + 1u; depth <= commonDepth; ++depth )
+            {
+                const std::string_view lhsName{ detail::AncestorAtDepth( lhs, lhsDepth, depth )->name() };
+                const std::string_view rhsName{ detail::AncestorAtDepth( rhs, rhsDepth, depth )->name() };
+                if ( lhsName != rhsName )
+                {
+                    return lhsName < rhsName;
+                }
+            }
+
+            return lhsDepth < rhsDepth;
+        }
+    } // namespace Decals
+
     /// Moves authored decal components into the scene's DecalPool. Components only flag changes, because transform events
     /// arrive on worker threads; this system writes the store from one thread at a defined point of the fixed step.
     class DecalSystem final : public ECSSystem<DecalSystem, DecalComponent>
@@ -27,8 +93,10 @@ namespace Divide
         ~DecalSystem() override;
 
         /// Registers new and re-enabled components, updates changed ones and releases the slots of disabled and destroyed
-        /// ones. Run it after the step's scene update and event queue. New components register in scene-graph path order,
-        /// so overlapping decals of equal priority stack the same way on every run, whatever order the loader created them in.
+        /// ones. Run it after the step's scene update and event queue. Components that register in the same sync do so in
+        /// Decals::RegistrationOrderLess order, so overlapping decals of equal priority loaded with a scene stack the same way on
+        /// every run, whatever order the loader created them in. A later registration, such as a re-enabled decal, stacks above
+        /// the decals of equal priority already registered.
         void syncToPool(DecalPool& pool);
 
         /// Unique, sorted names of the definitions the components refer to, for the pool to load at scene load

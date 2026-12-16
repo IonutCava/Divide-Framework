@@ -25,11 +25,12 @@ public:
 
     /// Box width, height and projection depth in metres, before the node's scale
     [[nodiscard]] const float3& size() const noexcept { return _size; }
-    /// Ignored unless every axis is finite and positive
+    /// Ignored unless every axis is finite and positive; each axis is clamped to
+    /// [Config::Decals::MIN_AUTHORED_SIZE, Config::Decals::MAX_AUTHORED_SIZE]
     bool size(const float3& value) noexcept;
 
     [[nodiscard]] const FColour3& tint() const noexcept { return _tint; }
-    /// Ignored unless every channel is finite
+    /// Ignored unless every channel is finite; each channel is clamped to [0, 1], as albedo is
     bool tint(const FColour3& value) noexcept;
 
     [[nodiscard]] F32 opacity() const noexcept { return _opacity; }
