@@ -37,7 +37,7 @@ struct PBRMaterial
 #endif //!NO_FOG
 #else//!MAIN_DISPLAY_PASS
 #if !defined(PRE_PASS)
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, SCENE_NORMALS) uniform sampler2D texSceneNormals;
 #endif //PRE_PASS
 #endif //!MAIN_DISPLAY_PASS
 
@@ -53,7 +53,7 @@ DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
 #endif //COMPUTE_TBN
 
 #if !defined(NO_SSAO)
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 4) uniform sampler2D texSSAO;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, SSAO_SAMPLE) uniform sampler2D texSSAO;
 #endif //NO_SSAO
 
 #if !defined(PRE_PASS)

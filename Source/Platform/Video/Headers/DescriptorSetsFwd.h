@@ -33,6 +33,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_DESCRIPTOR_SETS_FWD_H_
 #define DVD_DESCRIPTOR_SETS_FWD_H_
 
+#include "Platform/Video/Headers/RenderAPIEnums.h"
+
 namespace Divide
 {
     class Texture;
@@ -43,6 +45,121 @@ namespace Divide
     struct SamplerDescriptor;
 
     constexpr U8 MAX_BINDINGS_PER_DESCRIPTOR_SET = 16u;
+
+    // Descriptor slots, one enum per descriptor set. Each value is the binding index inside its set. Registration,
+    // binding and shader declarations all name slots through these, never by number: GFXDevice::RegisterDescriptorSetLayouts()
+    // registers every value, and shaders write DESCRIPTOR_SET_RESOURCE(PER_FRAME, SHADOW_SINGLE) using the names below.
+    // PER_FRAME, PER_PASS and PER_BATCH slots have one fixed meaning each. PER_DRAW slots are reused by every draw
+    // and dispatch, so they are named by resource type only.
+    enum class PerFrameSlot : U8
+    {
+        ENV_PREFILTERED = 0,
+        ENV_IRRADIANCE,
+        BRDF_LUT,
+        WORLD_AO,
+        SHADOW_SINGLE,
+        SHADOW_LAYERED,
+        SHADOW_CUBE,
+        PROBE_DATA,
+        SCENE_DATA,
+        LIGHT_SHADOW,
+        DECAL_RECORDS,
+        CSM_CASTER_DEPTH,
+        COUNT
+    };
+
+    enum class PerPassSlot : U8
+    {
+        SCENE_NORMALS = 0,
+        DEPTH,
+        TRANSMITTANCE,
+        SSR_SAMPLE,
+        SSAO_SAMPLE,
+        TREE_DATA,
+        GRASS_DATA,
+        ATOMIC_COUNTER,
+        LIGHT_SCENE,
+        LIGHT_NORMAL,
+        LIGHT_INDICES,
+        LIGHT_GRID,
+        LIGHT_CLUSTER_AABB,
+        LIGHT_GLOBAL_INDEX_COUNT,
+        COMPACTED_INSTANCE_DATA,
+        VISIBLE_INSTANCE_COUNTS,
+        COUNT
+    };
+
+    enum class PerBatchSlot : U8
+    {
+        CMD_BUFFER = 0,
+        CAM_BLOCK,
+        GPU_COMMANDS,
+        NODE_TRANSFORM_DATA,
+        NODE_INDIRECTION_DATA,
+        NODE_MATERIAL_DATA,
+        COUNT
+    };
+
+    enum class PerDrawSlot : U8
+    {
+        TEX_0 = 0,
+        TEX_1,
+        TEX_2,
+        TEX_3,
+        TEX_4,
+        TEX_5,
+        TEX_6,
+        TEX_7,
+        TEX_8,
+        TEX_9,
+        TEX_10,
+        TEX_11,
+        IMAGE_0,
+        SSBO_0,
+        UBO_0,
+        UBO_1,
+        COUNT
+    };
+
+    namespace Names
+    {
+        static constexpr const char* perFrameSlot[] = {
+            "ENV_PREFILTERED", "ENV_IRRADIANCE", "BRDF_LUT", "WORLD_AO", "SHADOW_SINGLE", "SHADOW_LAYERED", "SHADOW_CUBE",
+            "PROBE_DATA", "SCENE_DATA", "LIGHT_SHADOW", "DECAL_RECORDS", "CSM_CASTER_DEPTH"
+        };
+
+        static constexpr const char* perPassSlot[] = {
+            "SCENE_NORMALS", "DEPTH", "TRANSMITTANCE", "SSR_SAMPLE", "SSAO_SAMPLE", "TREE_DATA", "GRASS_DATA", "ATOMIC_COUNTER",
+            "LIGHT_SCENE", "LIGHT_NORMAL", "LIGHT_INDICES", "LIGHT_GRID", "LIGHT_CLUSTER_AABB", "LIGHT_GLOBAL_INDEX_COUNT",
+            "COMPACTED_INSTANCE_DATA", "VISIBLE_INSTANCE_COUNTS"
+        };
+
+        static constexpr const char* perBatchSlot[] = {
+            "CMD_BUFFER", "CAM_BLOCK", "GPU_COMMANDS", "NODE_TRANSFORM_DATA", "NODE_INDIRECTION_DATA", "NODE_MATERIAL_DATA"
+        };
+
+        static constexpr const char* perDrawSlot[] = {
+            "TEX_0", "TEX_1", "TEX_2", "TEX_3", "TEX_4", "TEX_5", "TEX_6", "TEX_7", "TEX_8", "TEX_9", "TEX_10", "TEX_11",
+            "IMAGE_0", "SSBO_0", "UBO_0", "UBO_1"
+        };
+    } // namespace Names
+
+    static_assert( std::size( Names::perFrameSlot ) == to_base( PerFrameSlot::COUNT ) );
+    static_assert( std::size( Names::perPassSlot ) == to_base( PerPassSlot::COUNT ) );
+    static_assert( std::size( Names::perBatchSlot ) == to_base( PerBatchSlot::COUNT ) );
+    static_assert( std::size( Names::perDrawSlot ) == to_base( PerDrawSlot::COUNT ) );
+    static_assert( to_base( PerFrameSlot::COUNT ) <= MAX_BINDINGS_PER_DESCRIPTOR_SET );
+    static_assert( to_base( PerPassSlot::COUNT ) <= MAX_BINDINGS_PER_DESCRIPTOR_SET );
+    static_assert( to_base( PerBatchSlot::COUNT ) <= MAX_BINDINGS_PER_DESCRIPTOR_SET );
+    static_assert( to_base( PerDrawSlot::COUNT ) <= MAX_BINDINGS_PER_DESCRIPTOR_SET );
+
+    [[nodiscard]] constexpr DescriptorSetUsage UsageOf( PerFrameSlot ) noexcept { return DescriptorSetUsage::PER_FRAME; }
+    [[nodiscard]] constexpr DescriptorSetUsage UsageOf( PerPassSlot )  noexcept { return DescriptorSetUsage::PER_PASS; }
+    [[nodiscard]] constexpr DescriptorSetUsage UsageOf( PerBatchSlot ) noexcept { return DescriptorSetUsage::PER_BATCH; }
+    [[nodiscard]] constexpr DescriptorSetUsage UsageOf( PerDrawSlot )  noexcept { return DescriptorSetUsage::PER_DRAW; }
+
+    template<typename T>
+    concept DescriptorSlot = requires( T slot ) { UsageOf( slot ); };
 
     enum class DescriptorSetBindingType : U8
     {

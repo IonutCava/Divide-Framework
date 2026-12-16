@@ -1076,27 +1076,26 @@ namespace Divide
         }
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-        cmd->_usage = DescriptorSetUsage::PER_BATCH;
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::NONE ); //Indirect draw arguments only
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::CMD_BUFFER, ShaderStageVisibility::NONE ); //Indirect draw arguments only
             SetIndirectBuffer( binding._data, cmdBuffer, { startOffset, bindingCount } );
             binding._data._buffer._queueReadIndex = allocation._queueIndex;
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 2u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::GPU_COMMANDS, ShaderStageVisibility::COMPUTE );
             Set( binding._data, cmdBuffer, { startOffset, bindingCount } );
             binding._data._buffer._queueReadIndex = allocation._queueIndex;
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 3u, ShaderStageVisibility::ALL );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::NODE_TRANSFORM_DATA, ShaderStageVisibility::ALL );
             Set(binding._data, s_transformBuffer._gpuBuffer.get(), { 0u, s_transformBuffer._data._gpuData.size() });
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 4u, ShaderStageVisibility::ALL );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::NODE_INDIRECTION_DATA, ShaderStageVisibility::ALL );
             Set( binding._data, s_indirectionBuffer._gpuBuffer.get(), { 0u, s_indirectionBuffer._data._gpuData.size() });
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 5u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::NODE_MATERIAL_DATA, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, s_materialBuffer._gpuBuffer.get(), { 0u, s_materialBuffer._data._gpuData.size() });
         }
 
@@ -1496,8 +1495,7 @@ namespace Divide
         const auto [hizTexture, hizSampler] = _context.constructHIZ( sourceDepthBuffer, targetHiZBuffer, bufferInOut );
         {
             auto bindHiZ = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            bindHiZ->_usage = DescriptorSetUsage::PER_DRAW;
-            Set( AddBinding( bindHiZ->_set, 0u, ShaderStageVisibility::COMPUTE )._data, hizTexture, hizSampler );
+            Set( AddBinding( *bindHiZ, PerDrawSlot::TEX_0, ShaderStageVisibility::COMPUTE )._data, hizTexture, hizSampler );
             AppendOcclusionCommands( { _preparedPackages.data(), _preparedPackages.size() }, bufferInOut, _computeBatchRanges );
         }
         // Run occlusion culling CS
@@ -1566,10 +1564,9 @@ namespace Divide
     void RenderPassExecutor::bindColourPassResources( const RenderPassParams& params, RenderTarget& target, const bool prePassExecuted, const bool hasHiZ, GFX::CommandBuffer& bufferInOut ) const
     {
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-        cmd->_usage = DescriptorSetUsage::PER_PASS;
         PostFX& postFX = _context.getRenderer().postFX();
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 3u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::SSR_SAMPLE, ShaderStageVisibility::FRAGMENT );
             const bool useSSR = UsesScreenSpaceReflections(
                 params._stagePass._stage, postFX.getFilterState( FilterType::FILTER_SS_REFLECTIONS ) );
             const RTAttachment* ssrDataAtt = _context.renderTargetPool().getRenderTarget( RenderTargetNames::SSR_RESULT )->getAttachment( RTAttachmentType::COLOUR );
@@ -1582,19 +1579,19 @@ namespace Divide
                 ? _context.displayNormalsAttachment()
                 : target.getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::NORMALS );
 
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::SCENE_NORMALS, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
         }
         if ( hasHiZ )
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::DEPTH, ShaderStageVisibility::FRAGMENT );
             const RenderTarget* hizTarget = _context.renderTargetPool().getRenderTarget( params._targetHIZ );
             RTAttachment* hizAtt = hizTarget->getAttachment( RTAttachmentType::COLOUR );
             Set( binding._data, hizAtt->texture(), hizAtt->_descriptor._sampler );
         }
         else if ( prePassExecuted )
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::DEPTH, ShaderStageVisibility::FRAGMENT );
             RTAttachment* depthAtt = target.getAttachment( RTAttachmentType::DEPTH );
             Set( binding._data, depthAtt->texture(), depthAtt->_descriptor._sampler );
         }
@@ -1698,13 +1695,12 @@ namespace Divide
         GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = s_OITCompositionPipelines[to_base( variant )];
         {
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, accumAtt->texture(), accumAtt->_descriptor._sampler );
             }
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
             }
         }
@@ -1752,8 +1748,7 @@ namespace Divide
             RTAttachment* normalsAtt = MSSource->getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::NORMALS );
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
 
             GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();

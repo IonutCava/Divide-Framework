@@ -726,13 +726,13 @@ namespace Divide
             if ( !IsDepthPass( renderStagePass ) )
             {
                 SharedLock<SharedMutex> r_lock( _renderPackagesLock );
-                const auto updateBinding = [](DescriptorSet& targetSet, const U8 slot, DescriptorSetBindingData& data )
+                const auto updateBinding = [](DescriptorSet& targetSet, const PerDrawSlot slot, DescriptorSetBindingData& data )
                 {
                     for ( U8 i = 0u; i < targetSet._bindingCount; ++i )
                     {
                         DescriptorSetBinding& bindingEntry = targetSet._bindings[i];
 
-                        if ( bindingEntry._slot == slot )
+                        if ( bindingEntry._slot == to_base( slot ) )
                         {
                             bindingEntry._data = data;
                             return;
@@ -757,7 +757,7 @@ namespace Divide
                     {
                         Set(data, Texture::DefaultTexture2D(), Texture::DefaultSampler());
                     }
-                    updateBinding( pkg.descriptorSetCmd()._set, 10, data);
+                    updateBinding( pkg.descriptorSetCmd()._set, PerDrawSlot::TEX_10, data );
                 }
                 if ( _updateRefraction )
                 {
@@ -775,7 +775,7 @@ namespace Divide
                     {
                         Set( data, Texture::DefaultTexture2D(), Texture::DefaultSampler() );
                     }
-                    updateBinding( pkg.descriptorSetCmd()._set, 11, data );
+                    updateBinding( pkg.descriptorSetCmd()._set, PerDrawSlot::TEX_11, data );
                 }
 
             }
@@ -801,7 +801,7 @@ namespace Divide
                 }
                 if ( instanceBinding == nullptr )
                 {
-                    instanceBinding = &AddBinding( set, 13u, ShaderStageVisibility::VERTEX );
+                    instanceBinding = &AddBinding( set, PerDrawSlot::SSBO_0, ShaderStageVisibility::VERTEX );
                 }
                 Set( instanceBinding->_data, _instanceShaderBuffer );
             }

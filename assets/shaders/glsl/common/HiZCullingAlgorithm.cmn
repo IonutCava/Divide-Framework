@@ -3,7 +3,7 @@
 #ifndef _HIZ_CULL_CMN_
 #define _HIZ_CULL_CMN_
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D HiZBuffer;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D HiZBuffer;
 #ifndef viewProjectionMatrix
 #define viewProjectionMatrix PushData0
 #endif

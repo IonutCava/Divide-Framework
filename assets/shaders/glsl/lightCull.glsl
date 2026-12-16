@@ -141,7 +141,7 @@ void main()
 #define dvd_ViewToWorld PushData0
 #define dvd_DecalVisibleCount uint(PushData1[0].x)
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT( PER_DRAW, 13, std430 ) COMP_ONLY_R buffer decalVisibleSSBO
+DESCRIPTOR_SET_RESOURCE_LAYOUT( PER_DRAW, SSBO_0, std430 ) COMP_ONLY_R buffer decalVisibleSSBO
 {
     uint dvd_VisibleDecals[];
 };

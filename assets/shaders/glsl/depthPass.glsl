@@ -84,7 +84,7 @@ void main() {
 
 #include "utility.frag"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 
 //linear depth
 layout(location = 0) out float _output;

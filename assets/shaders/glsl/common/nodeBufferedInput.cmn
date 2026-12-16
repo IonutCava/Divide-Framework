@@ -6,7 +6,7 @@
 //Ref: https://github.com/urho3d/Urho3D/blob/master/bin/CoreData/Shaders/GLSL/PBRLitSolid.glsl
 #include "nodeDataDefinition.cmn"
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, 3, std430) coherent ACCESS_R buffer dvd_TransformBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_TRANSFORM_DATA, std430) coherent ACCESS_R buffer dvd_TransformBlock
 {
     NodeTransformData dvd_Transforms[];
 };
@@ -21,7 +21,7 @@ uniform uint INDIRECT_DATA_IDX;
 #define INDIRECT_DATA_IDX (DVD_GL_BASE_INSTANCE - 1u)
 #endif //!OVERRIDE_DATA_IDX || STORAGE_BUFFER_INSTANCING
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, 4, std430) coherent ACCESS_R buffer dvd_IndirectionBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_INDIRECTION_DATA, std430) coherent ACCESS_R buffer dvd_IndirectionBlock
 {
     NodeIndirectionData dvd_IndirectionData[];
 };
@@ -38,7 +38,7 @@ void ComputeIndirectionData()
 #endif //VERT_SHADER
 
 #if defined(FRAG_SHADER)
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, 5, std430) coherent ACCESS_R buffer dvd_MaterialBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_MATERIAL_DATA, std430) coherent ACCESS_R buffer dvd_MaterialBlock
 {
     NodeMaterialData dvd_Materials[];
 };
@@ -48,48 +48,48 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, 5, std430) coherent ACCESS_R buffer dv
 #if defined(FRAG_SHADER) || defined(NEED_TEXTURE_DATA_ALL_STAGES)
 
 #if defined(USE_UNIT0_TEXTURE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0)  uniform sampler2DArray texDiffuse0;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0)  uniform sampler2DArray texDiffuse0;
 #endif //USE_UNIT0_TEXTURE
 #if defined(USE_OPACITY_TEXTURE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1)  uniform sampler2DArray texOpacityMap;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1)  uniform sampler2DArray texOpacityMap;
 #endif //USE_OPACITY_TEXTURE
 #if defined(USE_NORMALMAP_TEXTURE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2)  uniform sampler2DArray texNormalMap;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2)  uniform sampler2DArray texNormalMap;
 #endif //USE_NORNALMAP_TEXTURE
 #if defined(USE_HEIGHTMAP_TEXTURE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 3)  uniform sampler2DArray texHeight;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_3)  uniform sampler2DArray texHeight;
 #endif //USE_HEIGHTMAP_TEXTURE
 #if defined(USE_SPECULAR_TEXTURE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 4)  uniform sampler2DArray texSpecular;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_4)  uniform sampler2DArray texSpecular;
 #endif //USE_SPECULAR_TEXTURE
 #if defined(USE_METALNESS_TEXTURE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 5)  uniform sampler2DArray texMetalness;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_5)  uniform sampler2DArray texMetalness;
 #endif //USE_METALNESS_TEXTURE
 #if defined(USE_ROUGHNESS_TEXTURE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 6)  uniform sampler2DArray texRoughness;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_6)  uniform sampler2DArray texRoughness;
 #endif //USE_ROUGHNESS_TEXTURE
 #if defined(USE_OCCLUSION_TEXTURE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 7)  uniform sampler2DArray texOcclusion;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_7)  uniform sampler2DArray texOcclusion;
 #endif //USE_OCCLUSION_TEXTURE
 #if defined(USE_EMISSIVE_TEXTURE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 8)  uniform sampler2DArray texEmissive;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_8)  uniform sampler2DArray texEmissive;
 #endif //USE_EMISSIVE_TEXTURE
 #if defined(USE_UNIT1_TEXTURE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 9)  uniform sampler2DArray texDiffuse1;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_9)  uniform sampler2DArray texDiffuse1;
 #endif //USE_UNIT1_TEXTURE
 
 #if !defined(SKIP_REFLECT_REFRACT)
 
 #if defined(USE_PLANAR_REFLECTOR)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 10) uniform sampler2D   texReflect;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_10) uniform sampler2D   texReflect;
 #elif defined(USE_CUBE_REFLECTOR)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 10) uniform samplerCube texReflect;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_10) uniform samplerCube texReflect;
 #endif //USE_PLANAR_REFLECTOR || USE_CUBE_REFLECTOR
 
 #if defined(USE_PLANAR_REFRACTOR)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 11) uniform sampler2D   texRefract;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_11) uniform sampler2D   texRefract;
 #elif defined(USE_CUBE_REFRACTOR)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 11) uniform samplerCube texRefract;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_11) uniform samplerCube texRefract;
 #endif //USE_PLANAR_REFRACTOR || USE_CUBE_REFRACTOR
 
 #endif //!SKIP_REFLECT_REFRACT

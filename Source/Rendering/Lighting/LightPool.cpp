@@ -36,12 +36,6 @@ namespace Divide
     Handle<Texture>       LightPool::s_lightIconsTexture = INVALID_HANDLE<Texture>;
     Handle<ShaderProgram> LightPool::s_lightImpostorShader = INVALID_HANDLE<ShaderProgram>;
     ShaderBuffer_uptr LightPool::s_shadowBuffer = nullptr;
-    std::array<U8, to_base( ShadowType::COUNT )> LightPool::s_shadowLocation =
-    {{
-        4,  //SINGLE
-        5,  //LAYERED
-        6   //CUBE
-    } };
 
     namespace
     {
@@ -872,9 +866,8 @@ namespace Divide
             GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _context.gfx().newPipeline( pipelineDescriptor );
             {
                 auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-                cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, s_lightIconsTexture, iconSampler );
             }
 

@@ -126,8 +126,6 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     /// Unfiltered caster depth beside the CSM moments (decision 0032).
     static constexpr RTColourAttachmentSlot CSM_CASTER_DEPTH_SLOT = RTColourAttachmentSlot::SLOT_1;
-    /// PER_FRAME binding of the caster depths, read by shadowMapping.frag.
-    static constexpr U8 CSM_CASTER_DEPTH_BIND_SLOT = 11u;
 
     [[nodiscard]] static TextureDescriptor CasterDepthDescriptor( U16 layerCount ) noexcept;
     [[nodiscard]] static SamplerDescriptor CasterDepthSampler() noexcept;

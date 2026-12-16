@@ -362,15 +362,15 @@ namespace Divide
         DescriptorSet base{};
         ImageView image{};
         image._targetType = TextureType::TEXTURE_2D_ARRAY;
-        Set( AddBinding( base, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( base, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         GFX::BindShaderResourcesCommand first{};
         first._usage = DescriptorSetUsage::PER_DRAW;
         first._resources = CreateResourceBindings( base, {} );
         REQUIRE( first._resources != nullptr );
         GFX::BindShaderResourcesCommand second = first;
         image._subRange._mipLevels._offset = 2u;
-        Set( AddBinding( second._set, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
-        Set( AddBinding( second._set, 10u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( second._set, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( second._set, PerDrawSlot::TEX_10, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         const DescriptorSet composed = GFX::EffectiveBindings( second );
         CHECK( composed._bindingCount == 2u );
         CHECK( composed._bindings[0]._data._sampledImage._image == image );
@@ -393,8 +393,8 @@ namespace Divide
         otherImage._subRange._mipLevels._offset = 3u;
 
         DescriptorSet base{};
-        Set( AddBinding( base, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
-        Set( AddBinding( base, 4u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( base, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( base, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
 
         const auto makeCommand = [&]( const DescriptorSet& bindings )
         {
@@ -411,34 +411,34 @@ namespace Divide
         CHECK( GFX::SameBindings( first, samePublishedTwice ) );
 
         GFX::BindShaderResourcesCommand identicalOverride = samePublishedTwice;
-        Set( AddBinding( identicalOverride._set, 4u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( identicalOverride._set, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         CHECK( GFX::SameBindings( first, identicalOverride ) );
 
         DescriptorSet reordered{};
-        Set( AddBinding( reordered, 4u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
-        Set( AddBinding( reordered, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( reordered, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( reordered, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         CHECK( GFX::SameBindings( first, makeCommand( reordered ) ) );
 
         GFX::BindShaderResourcesCommand differentImage = samePublishedTwice;
-        Set( AddBinding( differentImage._set, 4u, ShaderStageVisibility::FRAGMENT )._data, otherImage, SamplerDescriptor{} );
+        Set( AddBinding( differentImage._set, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, otherImage, SamplerDescriptor{} );
         CHECK_FALSE( GFX::SameBindings( first, differentImage ) );
 
         GFX::BindShaderResourcesCommand differentVisibility = samePublishedTwice;
-        Set( AddBinding( differentVisibility._set, 0u, ShaderStageVisibility::ALL_DRAW )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( differentVisibility._set, PerDrawSlot::TEX_0, ShaderStageVisibility::ALL_DRAW )._data, image, SamplerDescriptor{} );
         CHECK_FALSE( GFX::SameBindings( first, differentVisibility ) );
 
         GFX::BindShaderResourcesCommand extraSlot = samePublishedTwice;
-        Set( AddBinding( extraSlot._set, 7u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( extraSlot._set, PerDrawSlot::TEX_7, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         CHECK_FALSE( GFX::SameBindings( first, extraSlot ) );
         CHECK_FALSE( GFX::SameBindings( extraSlot, first ) );
 
         DescriptorSet fewer{};
-        Set( AddBinding( fewer, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( fewer, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         CHECK_FALSE( GFX::SameBindings( first, makeCommand( fewer ) ) );
 
         DescriptorSet movedSlot{};
-        Set( AddBinding( movedSlot, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
-        Set( AddBinding( movedSlot, 5u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( movedSlot, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( movedSlot, PerDrawSlot::TEX_5, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         CHECK_FALSE( GFX::SameBindings( first, makeCommand( movedSlot ) ) );
 
         GFX::BindShaderResourcesCommand raw{};
@@ -454,7 +454,7 @@ namespace Divide
         DescriptorSet bindings{};
         ImageView image{};
         image._targetType = TextureType::TEXTURE_2D_ARRAY;
-        Set( AddBinding( bindings, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( bindings, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         GFXDevice::GFXDescriptorSet merged{};
         const U64 liveBefore = GetResourceBindingStorageStats()._live;
         {
@@ -466,7 +466,7 @@ namespace Divide
             GFX::BindShaderResourcesCommand partial{};
             partial._usage = DescriptorSetUsage::PER_DRAW;
             image._subRange._mipLevels._offset = 1u;
-            Set( AddBinding( partial._set, 10u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+            Set( AddBinding( partial._set, PerDrawSlot::TEX_10, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
             merged.update( partial );
             CHECK( merged.impl()._bindingCount == 2u );
             CHECK( merged.stableBindingRevisions()[0] == materialRevision );
@@ -513,7 +513,7 @@ namespace Divide
         image._targetType = TextureType::TEXTURE_2D_ARRAY;
         for ( const U8 slot : { U8{ 0u }, U8{ 1u } } )
         {
-            Set( AddBinding( first, slot, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+            Set( AddBinding( first, ToPerDrawSlot( slot ), ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         }
         reordered._bindingCount = 2u;
         reordered._bindings[0] = first._bindings[1];
@@ -1142,14 +1142,14 @@ namespace Divide
     TEST_CASE("Sampled image fallback resolution copies only when needed", "[renderer][descriptors][sampled-images]")
     {
         DescriptorSet source{};
-        DescriptorSetBinding& buffer = AddBinding(source, 1u, ShaderStageVisibility::VERTEX);
+        DescriptorSetBinding& buffer = AddBinding( source, PerDrawSlot::TEX_1, ShaderStageVisibility::VERTEX);
         buffer._data._type = DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC;
         buffer._data._buffer._range = { 3u, 5u };
-        DescriptorSetBinding& missing = AddBinding(source, 3u, ShaderStageVisibility::FRAGMENT);
+        DescriptorSetBinding& missing = AddBinding( source, PerDrawSlot::TEX_3, ShaderStageVisibility::FRAGMENT);
         Set(missing._data, ImageView{}, SamplerDescriptor{});
 
         DescriptorSet scratch{};
-        Set(AddBinding(scratch, 15u, ShaderStageVisibility::FRAGMENT)._data, ImageView{}, ImageUsage::SHADER_READ);
+        Set(AddBinding( scratch, PerDrawSlot::UBO_1, ShaderStageVisibility::FRAGMENT)._data, ImageView{}, ImageUsage::SHADER_READ);
         const DescriptorSet originalScratch = scratch;
         const DescriptorSetEntry entry{ &source, DescriptorSetUsage::PER_DRAW, false };
         vector<Reflection::ImageEntry> images{};
@@ -1198,7 +1198,7 @@ namespace Divide
     TEST_CASE("Sampled image fallback cache tracks transitions and dirty snapshots", "[renderer][descriptors][sampled-images]")
     {
         SampledImageResolutionCache cache{};
-        AddBinding(cache._resolvedSet, 2u, ShaderStageVisibility::FRAGMENT)._data._type =
+        AddBinding( cache._resolvedSet, PerDrawSlot::TEX_2, ShaderStageVisibility::FRAGMENT)._data._type =
             DescriptorSetBindingType::UNIFORM_BUFFER_STATIC;
 
         CHECK_FALSE(cache.update(false, false));
@@ -1211,7 +1211,7 @@ namespace Divide
         // Only active bindings are bound, so stale storage past _bindingCount must not invalidate the snapshot.
         cache._resolvedSet._bindings[15]._slot = 9u;
         CHECK_FALSE(cache.update(true, false));
-        AddBinding(cache._resolvedSet, 9u, ShaderStageVisibility::FRAGMENT)._data._type =
+        AddBinding( cache._resolvedSet, PerDrawSlot::TEX_9, ShaderStageVisibility::FRAGMENT)._data._type =
             DescriptorSetBindingType::UNIFORM_BUFFER_STATIC;
         CHECK(cache.update(true, false));
         cache._resolvedSet._bindings[0]._slot = 4u;

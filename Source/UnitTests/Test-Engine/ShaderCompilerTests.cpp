@@ -43,6 +43,10 @@ namespace Attorney
         static bool InitGLSW( const RenderAPI api, const Configuration& config ) { return ShaderProgram::InitGLSW( api, config ); }
         static ShaderProgram::BindingSetData& Bindings() { return ShaderProgram::s_bindingsPerSet; }
         static auto& BindingSlots() { return ShaderProgram::s_bindingSlots; }
+        static void RegisterSetLayoutBinding( const DescriptorSetUsage usage, const U8 slot, const DescriptorSetBindingType type, const ShaderStageVisibility visibility )
+        {
+            ShaderProgram::RegisterSetLayoutBinding( usage, slot, type, visibility );
+        }
         static bool IsStorageBindingWithinLimit( const RenderAPI api, const U8 binding, const U32 limit )
         {
             return ShaderProgram::IsStorageBindingWithinLimit( api, binding, limit );
@@ -744,16 +748,16 @@ TEST_CASE( "OpenGL buffer bindings are unique per namespace across shader stages
     {
         if ( slot < 6u )
         {
-            ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW, slot,
-                                                     DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,
-                                                     ShaderStageVisibility::ALL );
+            Attorney::ShaderProgramTestAccess::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW, slot,
+                                                                         DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,
+                                                                         ShaderStageVisibility::ALL );
             CHECK( ShaderProgram::GetGLBindingForDescriptorSlot( DescriptorSetUsage::PER_DRAW, slot ) == slot );
         }
 
         const auto visibility = slot % 2u == 0u ? ShaderStageVisibility::COMPUTE : ShaderStageVisibility::FRAGMENT;
         const auto type = slot % 2u == 0u ? DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC :
                                           DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, slot, type, visibility );
+        Attorney::ShaderProgramTestAccess::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, slot, type, visibility );
         CHECK( ShaderProgram::GetGLBindingForDescriptorSlot( DescriptorSetUsage::PER_BATCH, slot ) == slot );
 
         const auto [storageUsage, storageSlot] = ShaderProgram::GetDescriptorSlotForGLBinding(
@@ -768,6 +772,37 @@ TEST_CASE( "OpenGL buffer bindings are unique per namespace across shader stages
             CHECK( uniformSlot == slot );
         }
     }
+}
+
+TEST_CASE( "Every named descriptor slot is registered and no unnamed slot is", "[shader][descriptor]" )
+{
+    const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
+    const auto oldSlots = Attorney::ShaderProgramTestAccess::BindingSlots();
+    SCOPE_EXIT
+    {
+        Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
+        Attorney::ShaderProgramTestAccess::BindingSlots() = oldSlots;
+    };
+
+    Attorney::ShaderProgramTestAccess::Bindings() = {};
+    Attorney::ShaderProgramTestAccess::BindingSlots() = {};
+    // Registering a slot twice asserts inside RegisterSetLayoutBinding.
+    GFXDevice::RegisterDescriptorSetLayouts();
+
+    const auto checkSet = []( const DescriptorSetUsage usage, const std::span<const char* const> slotNames )
+    {
+        const auto& bindings = Attorney::ShaderProgramTestAccess::Bindings()[to_base( usage )];
+        for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
+        {
+            const bool named = slot < slotNames.size();
+            CAPTURE( TypeUtil::DescriptorSetUsageToString( usage ), slot, named ? slotNames[slot] : "unnamed" );
+            CHECK( (bindings[slot]._type != DescriptorSetBindingType::COUNT) == named );
+        }
+    };
+    checkSet( DescriptorSetUsage::PER_FRAME, Names::perFrameSlot );
+    checkSet( DescriptorSetUsage::PER_PASS,  Names::perPassSlot );
+    checkSet( DescriptorSetUsage::PER_BATCH, Names::perBatchSlot );
+    checkSet( DescriptorSetUsage::PER_DRAW,  Names::perDrawSlot );
 }
 
 TEST_CASE( "Shader compilation uses the selected backend's SPIR-V environment", "[shader]" )
@@ -1540,29 +1575,14 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         };
 
         Attorney::ShaderProgramTestAccess::InitAtomLocations();
-        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
+        const auto oldSlots = Attorney::ShaderProgramTestAccess::BindingSlots();
+        SCOPE_EXIT
         {
-            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
-            {
-                auto& binding = Attorney::ShaderProgramTestAccess::Bindings()[set][slot];
-                binding._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
-                binding._type = DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER;
-                if ( set == to_base( DescriptorSetUsage::PER_PASS ) && slot >= 8u )
-                {
-                    binding._type = slot == 8u ? DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC :
-                                                 DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC;
-                }
-                else if ( set == to_base( DescriptorSetUsage::PER_FRAME ) && slot >= 7u && slot <= 10u )
-                {
-                    binding._type = slot < 9u ? DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC :
-                                                DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC;
-                }
-                else if ( set == to_base( DescriptorSetUsage::PER_DRAW ) && slot == 13u )
-                {
-                    binding._type = DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC;
-                }
-            }
-        }
+            Attorney::ShaderProgramTestAccess::BindingSlots() = oldSlots;
+        };
+        Attorney::ShaderProgramTestAccess::Bindings() = {};
+        Attorney::ShaderProgramTestAccess::BindingSlots() = {};
+        GFXDevice::RegisterDescriptorSetLayouts();
 
         Configuration config{};
         config.rendering.numLightsPerCluster = ClusteredLighting::ResolveLightsPerCluster( config.rendering.numLightsPerCluster );

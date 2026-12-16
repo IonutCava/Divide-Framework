@@ -10,10 +10,10 @@
 #include "sceneData.cmn"
 #include "iblComposition.cmn"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texDepth;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler2D texNormal;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 3) uniform sampler2D texPreviousDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texNormal;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_3) uniform sampler2D texPreviousDepth;
 
 // A projection matrix that maps to pixel coordinates (not [-1, +1] normalized device coordinates)
 #define projToPixel PushData0

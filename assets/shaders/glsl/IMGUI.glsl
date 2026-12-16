@@ -24,10 +24,10 @@ void main()
 
 #include "utility.frag"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D Texture;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D Texture;
 layout(location = ATTRIB_FREE_START + 0) in vec2 Frag_UV;
 #if !defined(IMGUI_OPAQUE_PREVIEW)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2DArray Texture2;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2DArray Texture2;
 layout(location = ATTRIB_FREE_START + 1) in vec4 Frag_Color;
 #endif
 
