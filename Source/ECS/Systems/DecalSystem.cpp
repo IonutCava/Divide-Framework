@@ -82,6 +82,11 @@ namespace Divide
             if ( definition == Decals::INVALID_DEFINITION )
             {
                 const Str<64>& name = comp.settings().definitionName();
+                if ( name.empty() )
+                {
+                    // A component the editor just added has no definition yet
+                    return false;
+                }
                 definition = pool.findDefinition( name );
                 if ( definition == Decals::INVALID_DEFINITION )
                 {
@@ -250,9 +255,11 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        // Offsets from the node GUID that no other debug primitive of a node uses
-        constexpr I64 BOX_ID_OFFSET = 23456;
-        constexpr I64 DIRECTION_ID_OFFSET = 23457;
+        // Other debug primitives use a GUID plus a small offset, so negative IDs cannot collide with them
+        const auto debugID = []( const I64 guid, const I64 part ) noexcept
+        {
+            return -( guid * 2 + part ) - 1;
+        };
         // The selection colours the rendering component uses for its own gizmo
         const UColour4 colour = editMode ? UColour4( 255, 255, 255, 255 ) : UColour4( 64, 255, 128, 255 );
 
@@ -275,7 +282,7 @@ namespace Divide
             IM::OBBDescriptor box{};
             box.box = OBB( position, size * 0.5f, OBB::OBBAxis{ Normalized( orientation * WORLD_X_AXIS ), Normalized( orientation * WORLD_Y_AXIS ), axisZ } );
             box.colour = colour;
-            gfx.debugDrawOBB( node->getGUID() + BOX_ID_OFFSET, box );
+            gfx.debugDrawOBB( debugID( node->getGUID(), 0 ), box );
 
             // An arrowhead from the centre to the back face: the decal projects along -Z
             IM::ConeDescriptor direction{};
@@ -284,7 +291,7 @@ namespace Divide
             direction.length = size.z * 0.5f;
             direction.radius = 0.15f * std::min( size.x, size.y );
             direction.colour = colour;
-            gfx.debugDrawCone( node->getGUID() + DIRECTION_ID_OFFSET, direction );
+            gfx.debugDrawCone( debugID( node->getGUID(), 1 ), direction );
         }
     }
 
