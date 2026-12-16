@@ -66,6 +66,12 @@ namespace Divide
             }
         }
 
+        struct ScaleUndoState
+        {
+            float3 _scale;
+            TransformComponent::ScalingMode _mode{ TransformComponent::ScalingMode::UNIFORM };
+        };
+
         bool IsRequiredComponentType( SceneGraphNode* selection, const ComponentType componentType )
         {
             if ( selection != nullptr )
@@ -1325,16 +1331,21 @@ namespace Divide
             {
                 scale[i] = std::max( EPSILON_F32, scale[i] );
             }
-            RegisterUndo<float3, false>( _parent,
-                                            PushConstantType::VEC3,
-                                            transformValues._scale,
-                                            scale,
-                                            "Transform scale",
-                                            [transform]( const float3& val )
-                                            {
-                                                transform->setScale( val );
-                                            } );
             transform->setScale( scale );
+            // A uniform node can still hold unequal axes after "Non-uniform scaling" is unticked, and setScale would
+            // pick the mode from those axes on replay, so undo and redo restore the captured mode with the vector.
+            RegisterUndo<ScaleUndoState, false>( _parent,
+                                                 PushConstantType::COUNT,
+                                                 ScaleUndoState{ transformValues._scale, scalingMode },
+                                                 ScaleUndoState{ scale, transform->scalingMode() },
+                                                 "Transform scale",
+                                                 [transform]( const ScaleUndoState& val )
+                                                 {
+                                                     // Non-uniform mode stores every axis as captured
+                                                     transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
+                                                     transform->setScale( val._scale );
+                                                     transform->scalingMode( val._mode );
+                                                 } );
         }
 
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
