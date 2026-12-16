@@ -74,6 +74,8 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     void resetTimers(D64 parentTimeStamp) noexcept;
 
     [[nodiscard]] AnimEvaluator::FrameIndex frameIndex() const noexcept { return _frameIndex; }
+    /// The baked frame skinning and skeleton lines draw. Pausing holds it; selecting a clip restarts it at 0.
+    [[nodiscard]] U32 renderedFrameIndex() const noexcept { return to_U32(std::max(_frameIndex._curr, 0)); }
 
     [[nodiscard]] I32 frameCount() const { return frameCount( animationIndex() ); }
 
@@ -87,7 +89,6 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     POINTER_R(SceneAnimator, animator, nullptr);
     /// Current animation index for the current SGN
     PROPERTY_R(U32, animationIndex, U32_MAX);
-    PROPERTY_RW(U32, previousAnimationIndex, U32_MAX);
 
     PROPERTY_RW(bool, applyAnimationChangeToAllMeshes, true);
 
@@ -100,7 +101,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
    protected:
     AnimEvaluator::FrameIndex _frameIndex = {};
-    I32 _lastObservedFrameIndex = 0;
+    U32 _lastObservedFrameIndex = 0u;
     /// Current animation timestamp for the current SGN
     D64 _currentTimeStamp = -1.0;
     /// Parent time stamp (e.g. Mesh). 

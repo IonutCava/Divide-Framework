@@ -73,6 +73,27 @@ namespace Divide
         }
     }
 
+    TEST_CASE("A playing component whose animator has no clips updates without a clip", "[animation]")
+    {
+        platformInitRunListener::PlatformInit();
+
+        Application app;
+        PlatformContext context{ app };
+        ECS::ECSEngine engine;
+        SceneAnimator animator{ false };
+        AnimationComponent component{ nullptr, context };
+        AnimationSystem system{ engine, context };
+
+        component.setAnimator(&animator);
+        Attorney::AnimationSystemTestAccess::SetComponents(system, { &component });
+
+        system.PreUpdate(16.f);
+        REQUIRE(component.animationIndex() == U32_MAX);
+        system.Update(16.f);
+        CHECK(component.frameIndex()._curr == 0);
+        CHECK(component.getBoneBuffer() == nullptr);
+    }
+
     TEST_CASE("Animation updates report changes to the rendered frame", "[animation][render_smoke]")
     {
         platformInitRunListener::PlatformInit();
@@ -117,30 +138,27 @@ namespace Divide
             CHECK(component.frameTicked());
         }
 
-        SECTION("Component pause and resume track the frame actually rendered")
+        SECTION("Component pause and resume hold the rendered frame")
         {
             component.playAnimations(false);
             system.Update(0.f);
-            CHECK(component.frameTicked());
-            system.Update(0.f);
             CHECK_FALSE(component.frameTicked());
+            CHECK(component.renderedFrameIndex() == 3u);
             component.playAnimations(true);
             system.Update(0.f);
-            CHECK(component.frameTicked());
-            system.Update(0.f);
             CHECK_FALSE(component.frameTicked());
+            CHECK(component.renderedFrameIndex() == 3u);
         }
 
-        SECTION("Global pause and resume track the frame actually rendered")
+        SECTION("Global pause and resume hold the rendered frame")
         {
             system.toggleAnimationState(false);
             system.Update(0.f);
-            CHECK(component.frameTicked());
-            system.Update(0.f);
             CHECK_FALSE(component.frameTicked());
+            CHECK(component.renderedFrameIndex() == 3u);
             system.toggleAnimationState(true);
             system.Update(0.f);
-            CHECK(component.frameTicked());
+            CHECK_FALSE(component.frameTicked());
         }
 
         SECTION("Timer reset preserves the previous observed frame")
