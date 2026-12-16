@@ -46,6 +46,8 @@ class EditorOptionsWindow final : public PlatformContextComponent, NonMovable {
 
  private:
     ImGuiFs::Dialog _fileOpenDialog;
+    std::string _externalTextEditorPathDraft;
+    /// The theme when the dialog opened: Cancel restores it, Save records one undo step from it
     I32 _initialTheme = 0;
     I32 _initialUIScalePercent = 100;
     bool _sessionOpen = false;

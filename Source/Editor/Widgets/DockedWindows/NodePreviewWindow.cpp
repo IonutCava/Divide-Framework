@@ -119,14 +119,10 @@ namespace Divide
         // Stays empty unless the image is added this frame, so nothing is drawn around last frame's bounds
         _imageMin = _imageMax = ImVec2( 0.f, 0.f );
 
-        static IMGUICallbackData defaultData{}, noAlphaBlendData{};
+        static IMGUICallbackData defaultData{ ._flip = false };
+        static IMGUICallbackData previewData{ ._flip = false, ._opaquePreview = true };
 
-        defaultData._flip = false;
-
-        noAlphaBlendData = defaultData;
-        noAlphaBlendData._colourData.a = 0;
-
-        const ImDrawCallback toggleAlphaBlend = []( [[maybe_unused]] const ImDrawList* parent_list, const ImDrawCmd* imCmd ) -> void
+        const ImDrawCallback setPreviewState = []( [[maybe_unused]] const ImDrawList* parent_list, const ImDrawCmd* imCmd ) -> void
         {
             IMGUICallbackData* data = static_cast<IMGUICallbackData*>(imCmd->UserCallbackData);
             DIVIDE_ASSERT( data->_cmdBuffer != nullptr );
@@ -200,9 +196,9 @@ namespace Divide
             const ImVec2 uv0{ 0.f, flipImages ? 1.f : 0.f };
             const ImVec2 uv1{ 1.f, flipImages ? 0.f : 1.f };
 
-            window->DrawList->AddCallback( toggleAlphaBlend, &noAlphaBlendData );
+            window->DrawList->AddCallback( setPreviewState, &previewData );
             window->DrawList->AddImage( to_TexID(tex), startPos, endPos, uv0, uv1);
-            window->DrawList->AddCallback( toggleAlphaBlend, &defaultData );
+            window->DrawList->AddCallback( setPreviewState, &defaultData );
 
             _imageMin = startPos;
             _imageMax = endPos;
