@@ -140,7 +140,8 @@ ErrorCode Paths::initPaths()
 
     Editor::g_saveLocation        = ResourcePath("Editor");
 
-    Textures::g_metadataLocation = g_cacheLocation / "texturedata";
+    // One root per cache version, so a stale-stamp cleanup never touches another version's entries or staging files
+    Textures::g_metadataLocation = g_cacheLocation / Util::StringFormat( "texturedata_v{}", Config::TextureCache::VERSION );
     Textures::g_ddsExtension = "dds";
 
     Shaders::g_cacheLocation     = g_cacheLocation / "Shaders";

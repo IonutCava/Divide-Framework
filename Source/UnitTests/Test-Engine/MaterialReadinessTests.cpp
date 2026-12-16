@@ -1063,6 +1063,49 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "An explicit cutout reaches the alpha test for any base alpha below one", "[materials][transparency][alpha_test]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "explicit-cutout-base-alpha-test" } };
+        material.setPipelineLayout( PrimitiveTopology::TRIANGLES, AttributeMap{} );
+        material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.97f ) );
+        material.properties().alphaCutoff( 0.99f );
+
+        const auto refresh = [&material]()
+        {
+            auto ret = material.update( 0u );
+            DIVIDE_UNUSED( ret );
+        };
+
+        SECTION( "Blend and content-driven modes keep near-opaque base colours opaque" )
+        {
+            material.properties().alphaTested( false );
+            refresh();
+            CHECK_FALSE( material.hasTransparency() );
+
+            material.properties().alphaModeFromContent( true );
+            refresh();
+            CHECK_FALSE( material.hasTransparency() );
+        }
+        SECTION( "A cutout switched on after the first update" )
+        {
+            material.properties().alphaTested( false );
+            refresh();
+            REQUIRE_FALSE( material.hasTransparency() );
+
+            material.properties().alphaTested( true );
+            refresh();
+            CHECK( material.properties().translucencySource() == TranslucencySource::ALBEDO_COLOUR );
+            CHECK( material.isAlphaTested() );
+        }
+        SECTION( "An opaque base colour gains no alpha test" )
+        {
+            material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 1.f ) );
+            material.properties().alphaTested( true );
+            refresh();
+            CHECK_FALSE( material.hasTransparency() );
+        }
+    }
+
     TEST_CASE( "Alpha-tested materials need transparency and write their own depth in the colour pass", "[materials][transparency][alpha_test]" )
     {
         Material material{ ResourceDescriptor<Material>{ "alpha-tested-state-test" } };
