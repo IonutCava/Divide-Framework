@@ -570,6 +570,23 @@ namespace Lighting {
     /// Maximum excess radius retained to avoid resampling fine shadows during a zoom.
     constexpr F32 CSM_RADIUS_SLACK = 1.f / 16.f;
 
+    /// Shortest distance, in metres, that every cascade reaches from its centre towards the light. Tall casters that stand
+    /// outside a small near cascade (roofs, walls, canopies) otherwise fall behind its near plane and leak light.
+    constexpr F32 CSM_MIN_LIGHT_REACH_M = 50.f;
+
+    /// Smallest caster, by its largest bounding-box side in metres, drawn into a cascade that starts at or beyond a distance
+    /// from the camera. Bands are sorted by distance; the farthest one reached applies.
+    struct CSMCasterSizeBand
+    {
+        F32 _fromDistance{ 0.f };
+        F32 _minExtent{ 0.f };
+    };
+    inline constexpr CSMCasterSizeBand CSM_CASTER_SIZE_BANDS[] = {
+        { ._fromDistance = 0.f,  ._minExtent = 0.025f },
+        { ._fromDistance = 15.f, ._minExtent = 1.75f },
+        { ._fromDistance = 90.f, ._minExtent = 75.f },
+    };
+
     /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra
     constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 32.f;
     /// Widest soft-shadow filter, in texels of a light's coarsest active cascade. Applied in metres so every cascade clamps to the same world size

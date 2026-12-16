@@ -34,13 +34,8 @@ namespace Divide
     {
         Configuration::Rendering::ShadowMapping g_shadowSettings;
 
-        constexpr F32 g_minExtentsFactors[]
-        {
-            0.025f,
-            1.75f,
-            75.0f,
-            125.0f
-        };
+        // World AO covers a wide area at a coarse texel size; small casters do not register in it.
+        constexpr F32 g_worldAOMinCasterExtent = 1.75f;
     }
 
     CascadedShadowMapsGenerator::CascadedShadowMapsGenerator( GFXDevice& context )
@@ -282,7 +277,7 @@ namespace Divide
             const bool fit = cascadeIterator > 0 && light.csmUseSceneAABBFit()[cascadeIterator] && previous._valid;
             const float3 lightPosition = ShadowMap::FitCascadeCamera( *lightCam, sliceSphere, light.directionCache(),
                 light.csmNearClipOffset(), g_shadowSettings.csm.shadowMapResolution, fit ? &previous._bounds : nullptr,
-                light.cascadeRadius( cascadeIterator ) );
+                light.cascadeRadius( cascadeIterator ), Config::Lighting::CSM_MIN_LIGHT_REACH_M );
 
             light.setShadowLightPos( cascadeIterator, lightPosition );
             light.setShadowVPMatrix( cascadeIterator, ShadowMap::BiasedViewProjection( lightCam->viewProjectionMatrix() ) );
@@ -345,7 +340,9 @@ namespace Divide
             {
                 params._cullFlags |= to_base( CullOptions::CULL_TREE_NODES );
             }
-            params._minExtents.set( g_minExtentsFactors[i] );
+            // The size cull follows where the cascade starts, so adding cascades does not hide large casters nearby.
+            const F32 cascadeStart = i > 0 ? dirLight.getShadowFloatValues( to_U8( i - 1 ) ) : 0.f;
+            params._minExtents.set( ShadowMap::CascadeMinCasterExtent( cascadeStart ) );
             params._shadowBoundsFeedback = SelectCascadeBoundsFeedback(
                 dirLight.cascadeBoundsFeedback()[i], to_U8( i ), dirLight.csmUseSceneAABBFit()[i] );
             if ( params._shadowBoundsFeedback != nullptr )
@@ -468,7 +465,7 @@ namespace Divide
         params._passName = "WorldAOPass";
         params._pendingShaderOut = &_worldAOPendingCasters;
         params._cullFlags = ShadowMap::WorldAOCullFlags();
-        params._minExtents.set( g_minExtentsFactors[1] );
+        params._minExtents.set( g_worldAOMinCasterExtent );
         params._clearDescriptorMainPass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
         params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
         params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
