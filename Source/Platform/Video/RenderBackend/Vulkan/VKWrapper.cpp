@@ -3505,7 +3505,6 @@ namespace Divide
             }
             vkDestroyPipelineLayout( _device->getVKDevice(), build._builder._pipelineLayout, nullptr );
             notePipelineCacheMisses( build._builder._pipelineCacheMisses );
-            Warmup::GetRevealGate().buildFinished();
             it = _abandonedPipelineBuilds.erase( it );
         }
     }
@@ -3593,6 +3592,8 @@ namespace Divide
                 _abandonedPipelineBuilds.push_back( MOV( pendingBuild->second ) );
                 _pendingPipelineBuilds.erase( pendingBuild );
                 compiledPipeline._vkPipelineLayout = VK_NULL_HANDLE;
+                // Nothing waits for its result any more
+                Warmup::GetRevealGate().buildFinished();
             }
             else
             {
