@@ -9,6 +9,7 @@ layout(early_fragment_tests) in;
 
 #include "output.frag"
 #include "BRDF.frag"
+#include "decals.frag"
 #include "transparentCoverage.cmn"
 #if defined(ALPHA_TEST_PASS)
 #include "alphaTest.frag"
@@ -30,9 +31,9 @@ void main (void) {
     {
         discard;
     }
-    const vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, coverage);
+    vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, coverage);
 #else //ALPHA_TEST_PASS
-    const vec4 albedo = getAlbedo(data, texCoord);
+    vec4 albedo = getAlbedo(data, texCoord);
 #endif //ALPHA_TEST_PASS
 
 #if defined(OIT_PASS) || defined(TRANSPARENCY_PASS)
@@ -42,10 +43,13 @@ void main (void) {
     }
 #endif
 
-    const vec3 normalWV = getNormalWV( data, texCoord );
+    const DecalResult decals = evaluateDecals( data, VAR._vertexW.xyz, getNormalWV( data, texCoord ), positionDx.xyz, positionDy.xyz );
+    albedo.rgb = DecalApply3( decals._albedo, albedo.rgb );
+    const vec3 normalWV = decals._normalWV;
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
-    const PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq);
+    const PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq,
+                                                        decals._roughness, decals._metalness, decals._occlusion, decals._emissive);
     const vec3 iblNormalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
     const vec2 iblBRDFCoords = vec2(NdotV, material._roughness);
     const IBLGradients gradients = IBL_GRADIENTS(iblNormalW, iblBRDFCoords);

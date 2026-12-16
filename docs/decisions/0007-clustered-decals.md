@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Adopted for [storage and culling](../architecture/index.md#rendering). Surface shading, editor authoring and runtime spawning remain design intent.
+Adopted for [storage, culling and surface shading](../architecture/index.md#rendering). Editor authoring and runtime spawning remain design intent.
 
 ## Context
 
@@ -14,9 +14,9 @@ Let each scene own its decals. Keep placement rules and projection maths indepen
 
 At both view and cluster limits, keep higher priorities first and favour newer decals on ties. Skip decals on failed uploads to avoid stale projections.
 
-## Future intent
+Project boxes along [local −Z](0001-world-conventions.md) in forward colour passes. Blend lower priorities first, oldest first within a priority. Use texture arrays for portability across both backends. Set receiver masks per material and require skinned surfaces to opt in. Keep trees, grass, water, particles and sky out of decal shading.
 
-Project boxes along [local −Z](0001-world-conventions.md) in forward colour passes. Blend lower priorities first, oldest first within a priority. Use texture arrays for portability across both backends. Set receiver masks per material and require skinned surfaces to opt in.
+## Future intent
 
 Order spawn requests on the fixed tick by stable caller keys because parallel loading can change GUID order. Age decals by game time. Evict the oldest transient decal when full and preserve authored placements.
 

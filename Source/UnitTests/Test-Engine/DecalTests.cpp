@@ -3,7 +3,11 @@
 
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Decals/Headers/DecalStore.h"
+#include "Rendering/Decals/Headers/DecalPlaceholders.h"
+#include "Geometry/Material/Headers/Material.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace DecalTests
 {
@@ -119,7 +123,7 @@ TEST_CASE( "Decal definitions pack strengths, blend modes and layers", "[decals]
 {
     Definition definition{};
     definition._strengths = { 1.f, 0.5f, 0.f, 2.f, -1.f, 1.f };
-    definition._blendModes[to_base( Channel::NORMAL )] = BlendMode::ADD;
+    definition._blendModes[to_base( Channel::ROUGHNESS )] = BlendMode::ADD;
     definition._blendModes[to_base( Channel::EMISSIVE )] = BlendMode::MULTIPLY;
     definition._colourLayer = 4u;
     definition._normalLayer = 5u;
@@ -133,7 +137,7 @@ TEST_CASE( "Decal definitions pack strengths, blend modes and layers", "[decals]
     CHECK( ( entry._strengths.y & 0xFFu ) == 0u );
     CHECK( ( ( entry._strengths.y >> 8u ) & 0xFFu ) == 255u );
 
-    CHECK( ( ( entry._blendModes >> ( 4u * to_base( Channel::NORMAL ) ) ) & 0xFu ) == to_base( BlendMode::ADD ) );
+    CHECK( ( ( entry._blendModes >> ( 4u * to_base( Channel::ROUGHNESS ) ) ) & 0xFu ) == to_base( BlendMode::ADD ) );
     CHECK( ( ( entry._blendModes >> ( 4u * to_base( Channel::EMISSIVE ) ) ) & 0xFu ) == to_base( BlendMode::MULTIPLY ) );
     CHECK( ( ( entry._blendModes >> ( 4u * to_base( Channel::ALBEDO ) ) ) & 0xFu ) == to_base( BlendMode::ALPHA ) );
 
@@ -234,6 +238,27 @@ TEST_CASE( "Decal definitions cap at the table size and repack records when thei
     changed._projectsOntoMask = 0x6u;
     CHECK( store->updateDefinition( 3u, changed ) );
     CHECK( ( store->record( slot )._packed.z >> 24u ) == 0x6u );
+}
+
+TEST_CASE( "Decal definitions accept only alpha blending for normals", "[decals]" )
+{
+    const auto store = std::make_unique<DecalStore>();
+
+    Definition multipliedNormal{};
+    multipliedNormal._blendModes[to_base( Channel::NORMAL )] = BlendMode::MULTIPLY;
+    CHECK( store->addDefinition( multipliedNormal ) == INVALID_DEFINITION );
+
+    Definition outOfRange{};
+    outOfRange._blendModes[to_base( Channel::ALBEDO )] = BlendMode::COUNT;
+    CHECK( store->addDefinition( outOfRange ) == INVALID_DEFINITION );
+
+    Definition multipliedAlbedo{};
+    multipliedAlbedo._blendModes[to_base( Channel::ALBEDO )] = BlendMode::MULTIPLY;
+    const U16 index = store->addDefinition( multipliedAlbedo );
+    REQUIRE( index == 0u );
+    CHECK_FALSE( store->updateDefinition( index, multipliedNormal ) );
+    CHECK( ( ( store->definitionGPU( index )._blendModes >> ( 4u * to_base( Channel::ALBEDO ) ) ) & 0xFu ) == to_base( BlendMode::MULTIPLY ) );
+    CHECK( store->definitionCount() == 1u );
 }
 
 TEST_CASE( "Decal uploads reach every ring copy and then stop", "[decals]" )
@@ -562,6 +587,178 @@ TEST_CASE( "Decal visible-list write failures skip the view binding", "[decals]"
     const ViewBinding bound = BindingAfterVisibleWrite( list, 7u, stagedSuccess );
     CHECK( bound._visibleList == list );
     CHECK( bound._visibleCount == 7u );
+}
+
+namespace
+{
+    [[nodiscard]] std::string ReadShaderSource( const char* relativePath )
+    {
+        const FileNameAndPath file = splitPathToNameAndLocation( Paths::Shaders::GLSL::g_GLSLShaderLoc / relativePath );
+        std::string source;
+        if ( readFile( file._path, file._fileName.c_str(), FileType::BINARY, source ) != FileError::NONE )
+        {
+            source.clear();
+        }
+        return source;
+    }
+
+    /// Value of "#define NAME <n>u" in source, or -1 when the define is missing
+    [[nodiscard]] I64 ShaderDefineValue( const std::string& source, const std::string& name )
+    {
+        const std::string key = "#define " + name + " ";
+        const size_t start = source.find( key );
+        if ( start == std::string::npos )
+        {
+            return -1;
+        }
+        return std::strtoll( source.c_str() + start + key.size(), nullptr, 10 );
+    }
+}
+
+TEST_CASE( "Decal channel and blend enums match the shader defines", "[decals][shader]" )
+{
+    platformInitRunListener::PlatformInit();
+
+    const std::string math = ReadShaderSource( "common/decalMath.cmn" );
+    const std::string loop = ReadShaderSource( "fragmentatoms/decals.frag" );
+    REQUIRE_FALSE( math.empty() );
+    REQUIRE_FALSE( loop.empty() );
+
+    constexpr std::array<std::pair<const char*, Channel>, to_base( Channel::COUNT )> channels
+    {{
+        { "ALBEDO", Channel::ALBEDO }, { "NORMAL", Channel::NORMAL }, { "ROUGHNESS", Channel::ROUGHNESS },
+        { "METALNESS", Channel::METALNESS }, { "OCCLUSION", Channel::OCCLUSION }, { "EMISSIVE", Channel::EMISSIVE }
+    }};
+    for ( const auto& [name, channel] : channels )
+    {
+        const std::string define = std::string{ "DECAL_CHANNEL_" } + name;
+        INFO( define << " in fragmentatoms/decals.frag" );
+        CHECK( ShaderDefineValue( loop, define ) == to_base( channel ) );
+    }
+    CHECK( ShaderDefineValue( loop, "DECAL_CHANNEL_COUNT" ) == to_base( Channel::COUNT ) );
+
+    constexpr std::array<std::pair<const char*, BlendMode>, to_base( BlendMode::COUNT )> modes
+    {{
+        { "ALPHA", BlendMode::ALPHA }, { "MULTIPLY", BlendMode::MULTIPLY }, { "ADD", BlendMode::ADD }
+    }};
+    for ( const auto& [name, mode] : modes )
+    {
+        const std::string define = std::string{ "DECAL_BLEND_" } + name;
+        INFO( define << " in common/decalMath.cmn" );
+        CHECK( ShaderDefineValue( math, define ) == to_base( mode ) );
+    }
+    CHECK( ShaderDefineValue( math, "DECAL_BLEND_COUNT" ) == to_base( BlendMode::COUNT ) );
+    CHECK( ShaderDefineValue( loop, "DECAL_NO_LAYER" ) == NO_LAYER );
+}
+
+TEST_CASE( "Decal placeholder layers are deterministic, visible and well formed", "[decals]" )
+{
+    constexpr U16 size = 32u;
+    constexpr size_t bytes = to_size( size ) * size * 4u;
+
+    for ( U8 i = 0u; i < to_base( PlaceholderLayer::COUNT ); ++i )
+    {
+        const PlaceholderLayer layer = static_cast<PlaceholderLayer>( i );
+        INFO( "placeholder layer " << Decals::Names::placeholderLayer[i] );
+
+        std::vector<U8> colour( bytes ), normal( bytes ), surface( bytes );
+        REQUIRE( GeneratePlaceholderLayer( layer, size, { colour, normal, surface } ) );
+
+        std::vector<U8> colourAgain( bytes ), normalAgain( bytes ), surfaceAgain( bytes );
+        REQUIRE( GeneratePlaceholderLayer( layer, size, { colourAgain, normalAgain, surfaceAgain } ) );
+        CHECK( colour == colourAgain );
+        CHECK( normal == normalAgain );
+        CHECK( surface == surfaceAgain );
+
+        size_t opaqueTexels = 0u;
+        bool normalsFacingOut = true;
+        for ( size_t texel = 0u; texel < bytes; texel += 4u )
+        {
+            opaqueTexels += colour[texel + 3u] > 128u ? 1u : 0u;
+            const F32 x = normal[texel + 0u] / 127.5f - 1.f;
+            const F32 y = normal[texel + 1u] / 127.5f - 1.f;
+            normalsFacingOut = normalsFacingOut && x * x + y * y < 1.01f;
+        }
+        CHECK( opaqueTexels > 0u );
+        CHECK( normalsFacingOut );
+    }
+
+    std::vector<U8> small( 16u );
+    CHECK_FALSE( GeneratePlaceholderLayer( PlaceholderLayer::SPLAT, size, { small, small, small } ) );
+    std::vector<U8> enough( bytes );
+    CHECK_FALSE( GeneratePlaceholderLayer( PlaceholderLayer::COUNT, size, { enough, enough, enough } ) );
+}
+
+TEST_CASE( "Material decal masks default per skinning mode until set explicitly", "[decals]" )
+{
+    Material::Properties properties{};
+    CHECK( properties.decalLayerMask() == Config::Decals::DEFAULT_LAYER_MASK );
+
+    properties.skinningMode( SkinningMode::MATRIX );
+    CHECK( properties.decalLayerMask() == 0u );
+    properties.skinningMode( SkinningMode::COUNT );
+    CHECK( properties.decalLayerMask() == Config::Decals::DEFAULT_LAYER_MASK );
+
+    properties.decalLayerMask( 0x5u );
+    properties.skinningMode( SkinningMode::MATRIX );
+    CHECK( properties.decalLayerMask() == 0x5u );
+}
+
+TEST_CASE( "Material XML keeps inherited decal masks inherited", "[decals]" )
+{
+    Material inherited{ ResourceDescriptor<Material>{ "decal-mask-inherited-xml-test" } };
+    XML::Document tree;
+    const XML::Node savedInherited = tree.root().appendChild( "Material" );
+    savedInherited.ensureChild( "decalLayerMask" ).setValue( 0x3u );
+    inherited.saveToXML( savedInherited );
+    CHECK_FALSE( savedInherited.child( "decalLayerMask" ) );
+
+    Material skinned{ ResourceDescriptor<Material>{ "decal-mask-skinned-load-test" } };
+    skinned.loadFromXML( savedInherited );
+    skinned.properties().skinningMode( SkinningMode::MATRIX );
+    CHECK( skinned.properties().decalLayerMask() == 0u );
+
+    Material authored{ ResourceDescriptor<Material>{ "decal-mask-authored-xml-test" } };
+    authored.properties().decalLayerMask( Config::Decals::DEFAULT_LAYER_MASK );
+    const XML::Node savedAuthored = tree.root().appendChild( "Material" );
+    authored.saveToXML( savedAuthored );
+    CHECK( savedAuthored.child( "decalLayerMask" ).value( 0u ) == Config::Decals::DEFAULT_LAYER_MASK );
+
+    Material skinnedOptIn{ ResourceDescriptor<Material>{ "decal-mask-opt-in-load-test" } };
+    skinnedOptIn.loadFromXML( savedAuthored );
+    skinnedOptIn.properties().skinningMode( SkinningMode::MATRIX );
+    CHECK( skinnedOptIn.properties().decalLayerMask() == Config::Decals::DEFAULT_LAYER_MASK );
+}
+
+TEST_CASE( "Restoring material XML returns an absent decal mask to inherited, patching keeps it", "[decals]" )
+{
+    XML::Document tree;
+    const XML::Node inheritedState = tree.root().appendChild( "Material" );
+    {
+        // The saved state carries the skinning mode, so a skinned source keeps the inherited mask at 0
+        Material saved{ ResourceDescriptor<Material>{ "decal-mask-restore-source" } };
+        saved.properties().skinningMode( SkinningMode::MATRIX );
+        saved.saveToXML( inheritedState );
+    }
+    REQUIRE_FALSE( inheritedState.child( "decalLayerMask" ) );
+
+    Material restored{ ResourceDescriptor<Material>{ "decal-mask-restore-target" } };
+    restored.properties().skinningMode( SkinningMode::MATRIX );
+    restored.properties().decalLayerMask( 0x4u );
+    restored.restoreFromXML( inheritedState );
+    CHECK_FALSE( restored.properties().decalLayerMaskAuthored() );
+    CHECK( restored.properties().decalLayerMask() == 0u );
+
+    Material patched{ ResourceDescriptor<Material>{ "decal-mask-patch-target" } };
+    patched.properties().skinningMode( SkinningMode::MATRIX );
+    patched.properties().decalLayerMask( 0x4u );
+    patched.loadFromXML( inheritedState );
+    CHECK( patched.properties().decalLayerMaskAuthored() );
+    CHECK( patched.properties().decalLayerMask() == 0x4u );
+
+    patched.properties().inheritDecalLayerMask();
+    CHECK_FALSE( patched.properties().decalLayerMaskAuthored() );
+    CHECK( patched.properties().decalLayerMask() == 0u );
 }
 
 } // namespace DecalTests
