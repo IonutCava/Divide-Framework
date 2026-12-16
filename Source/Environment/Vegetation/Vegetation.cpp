@@ -45,7 +45,7 @@ namespace Divide
         constexpr U16 GRASS_CACHE_VERSION = 7u;
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
-        constexpr U16 TREE_CACHE_VERSION = 8u;
+        constexpr U16 TREE_CACHE_VERSION = 9u;
 
         constexpr U32 WORK_GROUP_SIZE = 64;
         // One cull workgroup walks a whole chunk: more invocations per workgroup means fewer dependent load rounds per chunk.
@@ -934,6 +934,9 @@ namespace Divide
         shaderData._colourShaderVertVariant = "";
         material->baseShaderData( shaderData );
         material->addShaderDefine( Util::StringFormat( "MAX_TREE_INSTANCES {}", _maxTreeInstances ) );
+        // Wind-animated leaf cards would swim through world-space decal boxes
+        material->addShaderDefine( "NO_DECALS" );
+        material->properties().decalLayerMask( 0u );
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
         {
             material->addShaderDefine( g_windDisabledDefine );
@@ -1778,17 +1781,19 @@ namespace Divide
 
                 VegetationData entry = {};
                 entry._positionAndScale.set( vert._position, scale );
-                quatf modelRotation;
+                const Angle::RADIANS_F spin = Angle::to_RADIANS( Angle::DEGREES_F( rotation( generator ) ) );
                 if ( treeData )
                 {
+                    quatf modelRotation;
                     modelRotation.fromEuler( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( descriptor.treeRotations[meshID] ) ) );
+                    entry._orientationQuat = VegetationTreeOrientation( modelRotation, spin )._elements;
                 }
                 else
                 {
-                    modelRotation = RotationFromVToU( WORLD_Y_AXIS, vert._normal, WORLD_Z_NEG_AXIS );
+                    // Grass follows the ground: stand it on the terrain normal, then spin it about that normal.
+                    const quatf groundRotation = RotationFromVToU( WORLD_Y_AXIS, vert._normal, WORLD_Z_NEG_AXIS );
+                    entry._orientationQuat = (quatf( vert._normal, spin ) * groundRotation)._elements;
                 }
-
-                entry._orientationQuat = (quatf( vert._normal, Angle::to_RADIANS(Angle::DEGREES_F(rotation( generator )))) * modelRotation)._elements;
                 entry._data = {
                     treeData ? to_F32( meshID ) : to_F32( arrayLayer ),
                     treeData ? 0.f : to_F32( ID ),

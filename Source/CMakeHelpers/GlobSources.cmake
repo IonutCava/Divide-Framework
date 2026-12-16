@@ -820,6 +820,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Headers/ClipRegion.h
                               Rendering/Headers/Renderer.h
                               Rendering/Lighting/Headers/ClusteredLighting.h
+                              Rendering/Decals/Headers/DecalPlaceholders.h
                               Rendering/Decals/Headers/DecalPool.h
                               Rendering/Decals/Headers/DecalStore.h
                               Rendering/Decals/Headers/DecalTypes.h
@@ -861,6 +862,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Camera/CameraAnimator.cpp
                       Rendering/Camera/CameraTrack.cpp
                       Rendering/Camera/Frustum.cpp
+                      Rendering/Decals/DecalPlaceholders.cpp
                       Rendering/Decals/DecalPool.cpp
                       Rendering/Decals/DecalStore.cpp
                       Rendering/Lighting/Light.cpp
