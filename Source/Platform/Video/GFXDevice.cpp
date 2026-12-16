@@ -155,9 +155,9 @@ namespace Divide
     GPUSelectionState GFXDevice::s_gpuSelection{};
     GFXDevice::IMPrimitivePool GFXDevice::s_IMPrimitivePool{};
 
-    DebugScope GFXDevice::s_debugScope[Config::MAX_DEBUG_SCOPE_DEPTH]{};
-    DebugScope GFXDevice::s_lastInsertedDebugMessage{};
-    U8         GFXDevice::s_debugScopeDepth{0u};
+    thread_local DebugScope GFXDevice::s_debugScope[Config::MAX_DEBUG_SCOPE_DEPTH]{};
+    thread_local DebugScope GFXDevice::s_lastInsertedDebugMessage{};
+    thread_local U8         GFXDevice::s_debugScopeDepth{0u};
 
     PerPassUtils RenderTargetNames::UTILS = {};
     PerPassUtils RenderTargetNames::REFLECT::UTILS = {};

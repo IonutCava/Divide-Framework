@@ -186,14 +186,29 @@ namespace Divide
     {
         VegetationWindState state;
         const float3 wind{0.1f, 0.7f, 2.f};
-        CHECK(state.update(0u, 16667u, wind));
-        CHECK_FALSE(state.update(0u, 16667u, wind));
-        CHECK(state.update(1u, 16667u, wind));
-        CHECK_FALSE(state.update(2u, 0u, wind));
-        CHECK(state.update(3u, 16667u, float3{0.f}));
-        CHECK_FALSE(state.update(4u, 16667u, float3{0.f}));
-        CHECK(state.update(5u, 0u, float3{0.3f, 0.5f, 0.f}));
-        CHECK_FALSE(state.update(6u, 16667u, float3{0.3f, 0.5f, 0.f}));
+        CHECK(state.update(0u, 16667u, wind, true));
+        CHECK_FALSE(state.update(0u, 16667u, wind, true));
+        CHECK(state.update(1u, 16667u, wind, true));
+        CHECK_FALSE(state.update(2u, 0u, wind, true));
+        CHECK(state.update(3u, 16667u, float3{0.f}, true));
+        CHECK_FALSE(state.update(4u, 16667u, float3{0.f}, true));
+        CHECK(state.update(5u, 0u, float3{0.3f, 0.5f, 0.f}, true));
+        CHECK_FALSE(state.update(6u, 16667u, float3{0.3f, 0.5f, 0.f}, true));
+    }
+
+    TEST_CASE("Switching tree wind animation redraws cached shadows once, even while paused", "[vegetation][wind][shadow]")
+    {
+        VegetationWindState state;
+        const float3 wind{0.1f, 0.7f, 2.f};
+        CHECK(state.update(0u, 16667u, wind, true));
+        CHECK_FALSE(state.update(1u, 0u, wind, true));
+        // Paused and switched off: the cached cascades still hold the last swaying pose.
+        CHECK(state.update(2u, 0u, wind, false));
+        CHECK_FALSE(state.update(3u, 0u, wind, false));
+        // Neither a blowing nor a changing wind redraws anything while the animation is off.
+        CHECK_FALSE(state.update(4u, 16667u, wind, false));
+        CHECK_FALSE(state.update(5u, 16667u, float3{0.4f, 0.2f, 3.f}, false));
+        CHECK(state.update(6u, 0u, wind, true));
     }
 
     TEST_CASE("Tree wind animates only in passes that refresh their shadows every frame", "[vegetation][wind][shadow]")
@@ -206,22 +221,44 @@ namespace Divide
             return stagePass;
         };
 
-        CHECK( TreeWindAnimatedInPass( RenderStagePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS } ) );
-        CHECK( TreeWindAnimatedInPass( RenderStagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) );
-        CHECK( TreeWindAnimatedInPass( RenderStagePass{ RenderStage::REFLECTION, RenderPassType::MAIN_PASS } ) );
-        CHECK( TreeWindAnimatedInPass( shadowPass( ShadowType::SINGLE, 2u, 0u ) ) );
-        CHECK( TreeWindAnimatedInPass( shadowPass( ShadowType::CUBEMAP, 1u, 5u ) ) );
-        CHECK( TreeWindAnimatedInPass( shadowPass( ShadowType::CSM, 0u, 0u ) ) );
-        CHECK( TreeWindAnimatedInPass( shadowPass( ShadowType::CSM, 1u, 0u ) ) );
-        for ( U8 cascade = 1u; cascade < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++cascade )
+        for ( U8 windMax = 0u; windMax < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++windMax )
         {
-            CAPTURE( cascade );
-            CHECK_FALSE( TreeWindAnimatedInPass( shadowPass( ShadowType::CSM, 0u, cascade ) ) );
+            CAPTURE( windMax );
+            CHECK( TreeWindAnimatedInPass( RenderStagePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS }, windMax ) );
+            CHECK( TreeWindAnimatedInPass( RenderStagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, windMax ) );
+            CHECK( TreeWindAnimatedInPass( RenderStagePass{ RenderStage::REFLECTION, RenderPassType::MAIN_PASS }, windMax ) );
+            CHECK( TreeWindAnimatedInPass( shadowPass( ShadowType::SINGLE, 2u, 0u ), windMax ) );
+            CHECK( TreeWindAnimatedInPass( shadowPass( ShadowType::CUBEMAP, 1u, 5u ), windMax ) );
+            CHECK_FALSE( TreeWindAnimatedInPass( ShadowMap::WorldAOStagePass(), windMax ) );
+            for ( U8 cascade = 0u; cascade < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++cascade )
+            {
+                CAPTURE( cascade );
+                CHECK( TreeWindAnimatedInPass( shadowPass( ShadowType::CSM, 1u, cascade ), windMax ) == (cascade <= windMax) );
+            }
         }
-        CHECK_FALSE( TreeWindAnimatedInPass( ShadowMap::WorldAOStagePass() ) );
 
         CHECK( TREE_WIND_ENABLED( 1.f ) );
         CHECK_FALSE( TREE_WIND_ENABLED( 0.f ) );
+    }
+
+    TEST_CASE("Every cascade that draws swaying trees is refreshed each frame, and no other", "[vegetation][wind][shadow]")
+    {
+        for ( U8 windMax = 0u; windMax < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++windMax )
+        {
+            for ( U8 treeMax = 0u; treeMax < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++treeMax )
+            {
+                const U32 refreshed = TreeWindCascadeMask( windMax, treeMax );
+                for ( U8 cascade = 0u; cascade < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++cascade )
+                {
+                    CAPTURE( windMax, treeMax, cascade );
+                    RenderStagePass stagePass{ RenderStage::SHADOW, RenderPassType::COUNT, 0u,
+                                               static_cast<RenderStagePass::VariantType>(ShadowType::CSM) };
+                    stagePass._pass = static_cast<RenderStagePass::PassIndex>(cascade);
+                    const bool swayingTrees = TreeWindAnimatedInPass( stagePass, windMax ) && TreeShadowEnabledForPass( stagePass, treeMax );
+                    CHECK( ((refreshed >> cascade) & 1u) == (swayingTrees ? 1u : 0u) );
+                }
+            }
+        }
     }
 
     TEST_CASE( "Vegetation ranges instances from the main view except in the node preview", "[vegetation][shadow]" )
