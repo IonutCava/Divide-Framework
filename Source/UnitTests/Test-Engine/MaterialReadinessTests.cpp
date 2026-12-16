@@ -340,7 +340,9 @@ namespace Divide
             ProgramCase{ "tree.glsl", "depthPass.glsl", "PrePass", true, false, false, true },
             ProgramCase{ "tree.glsl", "depthPass.glsl", "PrePass", true, false, true, true },
             ProgramCase{ "tree.glsl", "depthPass.glsl", "Shadow.VSM", false, true, false, false },
-            ProgramCase{ "baseVertexShaders.glsl", "material.glsl", "", false, false, false, false }
+            ProgramCase{ "baseVertexShaders.glsl", "material.glsl", "", false, false, false, false },
+            // A custom fragment variant gets no fallback, so it must not declare a slot the material leaves empty
+            ProgramCase{ "tree.glsl", "material.glsl", "Custom", false, false, false, false }
         };
         for ( const ProgramCase& test : cases )
         {
@@ -372,6 +374,27 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "A material without a normal map packs no bump method", "[materials][shader]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "tree-bump-pack-test" } };
+        SCOPE_EXIT
+        {
+            MaterialTestAccess::SetTexturePresence( material, TextureSlot::NORMALMAP, false );
+        };
+        material.properties().bumpMethod( BumpMethod::NORMAL );
+        const auto packedBumpMethod = [&]
+        {
+            NodeMaterialData data{};
+            material.getData( 0u, data );
+            return to_U8( data._data.z & 0xFFu );
+        };
+
+        // A program that declares the normal map slot for every tree must not bump-map the fallback texture
+        CHECK( packedBumpMethod() == to_U8( BumpMethod::NONE ) );
+        MaterialTestAccess::SetTexturePresence( material, TextureSlot::NORMALMAP, true );
+        CHECK( packedBumpMethod() == to_U8( BumpMethod::NORMAL ) );
+    }
+
     TEST_CASE( "Fallback bindings cover every slot a texture-less material program declares", "[materials][descriptors][render_smoke]" )
     {
         Material material{ ResourceDescriptor<Material>{ "fallback-cover-test" } };
@@ -383,6 +406,7 @@ namespace Divide
                   MaterialProgram( "tree.glsl", "material.glsl" ),
                   MaterialProgram( "tree.glsl", "depthPass.glsl", "PrePass" ),
                   MaterialProgram( "tree.glsl", "depthPass.glsl", "Shadow.VSM" ),
+                  MaterialProgram( "tree.glsl", "material.glsl", "Custom" ),
                   MaterialProgram( "baseVertexShaders.glsl", "material.glsl" ),
                   MaterialProgram( "baseVertexShaders.glsl", "depthPass.glsl", "PrePass" ) } )
         {

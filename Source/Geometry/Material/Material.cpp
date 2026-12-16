@@ -1104,7 +1104,7 @@ namespace Divide
         // Display pre-pass caches normal maps in a GBuffer, so it's the only exception.
         // Without a normal map, a program that shares the slot reads no bump method and keeps the geometric normal.
         if ( (!isDepthPass || renderStagePass._stage == RenderStage::DISPLAY) &&
-             ( SharesNormalMapSlot( shaderDescriptor ) ||
+             ( ( properties().texturesInFragmentStageOnly() && SharesNormalMapSlot( shaderDescriptor ) ) ||
                ( _textures[to_base( TextureSlot::NORMALMAP )]._ptr != INVALID_HANDLE<Texture> &&
                  properties().bumpMethod() != BumpMethod::NONE ) ) )
         {
@@ -1299,10 +1299,15 @@ namespace Divide
 
     bool Material::SharesNormalMapSlot( const ShaderProgramDescriptor& shaderDescriptor ) noexcept
     {
-        return std::ranges::any_of( shaderDescriptor._modules, []( const ShaderModuleDescriptor& module )
+        const bool treeVertex = std::ranges::any_of( shaderDescriptor._modules, []( const ShaderModuleDescriptor& module )
         {
             return module._moduleType == ShaderType::VERTEX && module._sourceFile == "tree.glsl";
         } );
+        // Only where a fallback can be bound: a depth-only program declares no textures at all
+        return treeVertex &&
+               ( shaderDescriptor._modules.size() == 1u || UsesStandardMaterialStages( shaderDescriptor ) ) &&
+               !HasShaderDefine( shaderDescriptor, "NEED_TEXTURE_DATA_ALL_STAGES" ) &&
+               !HasRawShaderText( shaderDescriptor );
     }
 
     U16 Material::FallbackTextureSlots( const ShaderProgramDescriptor& shaderDescriptor ) noexcept
@@ -1312,7 +1317,7 @@ namespace Divide
             return 0u;
         }
 
-        U16 slots = to_U16( 1u << to_base( TextureSlot::UNIT0 ) ) | to_U16( 1u << to_base( TextureSlot::OPACITY ) );
+        U16 slots = to_U16( (1u << to_base( TextureSlot::UNIT0 )) | (1u << to_base( TextureSlot::OPACITY )) );
         if ( SharesNormalMapSlot( shaderDescriptor ) && HasDefine( shaderDescriptor._globalDefines, g_textureUseDefines[to_base( TextureSlot::NORMALMAP )] ) )
         {
             slots |= to_U16( 1u << to_base( TextureSlot::NORMALMAP ) );
@@ -1327,7 +1332,7 @@ namespace Divide
                                    !HasShaderDefine( shaderDescriptor, "NEED_TEXTURE_DATA_ALL_STAGES" ) &&
                                    !HasRawShaderText( shaderDescriptor );
         // Declared in every pass where a tree with a normal map reads it
-        const bool sharedNormalMap = !isShadowPass && SharesNormalMapSlot( shaderDescriptor );
+        const bool sharedNormalMap = !isShadowPass && properties().texturesInFragmentStageOnly() && SharesNormalMapSlot( shaderDescriptor );
         for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
         {
             const TextureSlot slot = static_cast<TextureSlot>(i);
