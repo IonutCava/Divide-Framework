@@ -866,6 +866,53 @@ TEST_CASE( "Decal textures share layers by file and stop at the array layer cap"
     CHECK( many.back()._definition._colourLayer == NO_LAYER );
 }
 
+TEST_CASE( "Decal definitions appended after a load keep the earlier definitions' layers", "[decals]" )
+{
+    // The editor adds definitions after the loaded ones and rebuilds the arrays; loaded definitions keep their store
+    // entries, and after a failed rebuild their layers must still index the arrays that were kept
+    constexpr U8 colour = to_base( TextureArray::COLOUR );
+    constexpr U8 normal = to_base( TextureArray::NORMAL );
+
+    vector<DefinitionAsset> loaded( 3u );
+    loaded[0]._textures = { Str<64>{ "blood.png" }, Str<64>{ "blood_n.png" }, Str<64>{} };
+    loaded[1]._textures = { Str<64>{ "holes.png" }, Str<64>{}, Str<64>{ "holes_s.png" } };
+    loaded[2]._textures = { Str<64>{ "checker.png" }, Str<64>{ "blood_n.png" }, Str<64>{} };
+
+    LayerFiles loadedFiles{};
+    CHECK( AssignTextureLayers( loaded, loadedFiles ) == 0u );
+
+    vector<DefinitionAsset> appended = loaded;
+    appended.emplace_back()._textures = { Str<64>{ "scorch.png" }, Str<64>{ "holes_n.png" }, Str<64>{} };
+    appended.emplace_back()._textures = { Str<64>{ "holes.png" }, Str<64>{ "blood_n.png" }, Str<64>{ "holes_s.png" } };
+
+    LayerFiles appendedFiles{};
+    CHECK( AssignTextureLayers( appended, appendedFiles ) == 0u );
+
+    for ( size_t i = 0u; i < loaded.size(); ++i )
+    {
+        INFO( "definition " << i );
+        CHECK( appended[i]._definition._colourLayer == loaded[i]._definition._colourLayer );
+        CHECK( appended[i]._definition._normalLayer == loaded[i]._definition._normalLayer );
+        CHECK( appended[i]._definition._surfaceLayer == loaded[i]._definition._surfaceLayer );
+    }
+    for ( U8 array = 0u; array < to_base( TextureArray::COUNT ); ++array )
+    {
+        INFO( "array " << to_U32( array ) );
+        REQUIRE( appendedFiles[array].size() >= loadedFiles[array].size() );
+        for ( size_t layer = 0u; layer < loadedFiles[array].size(); ++layer )
+        {
+            CHECK( std::string_view{ appendedFiles[array][layer] } == std::string_view{ loadedFiles[array][layer] } );
+        }
+    }
+
+    // New textures take new layers; textures already loaded keep theirs
+    CHECK( appended[3]._definition._colourLayer == loadedFiles[colour].size() );
+    CHECK( appended[3]._definition._normalLayer == loadedFiles[normal].size() );
+    CHECK( appended[4]._definition._colourLayer == loaded[1]._definition._colourLayer );
+    CHECK( appended[4]._definition._normalLayer == loaded[0]._definition._normalLayer );
+    CHECK( appended[4]._definition._surfaceLayer == loaded[1]._definition._surfaceLayer );
+}
+
 TEST_CASE( "Decal component fields round-trip through scene XML", "[decals][serialization]" )
 {
     platformInitRunListener::PlatformInit();
