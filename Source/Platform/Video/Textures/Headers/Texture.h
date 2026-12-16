@@ -95,30 +95,48 @@ struct TextureUpdateLayout
 struct TextureTransparencyInfo
 {
     static constexpr U8 PIXEL_THRESHOLD = 5u;
+    /// Alpha at or below this is not opaque
+    static constexpr U8 NON_OPAQUE_ALPHA_MAX = 250u;
+    /// Alpha in [PARTIAL_ALPHA_MIN, PARTIAL_ALPHA_MAX] (0.1 to 0.98) is neither close to cut away nor opaque. The band
+    /// reaches the non-opaque limit so that a uniform near-opaque alpha blends instead of failing a high cutoff everywhere
+    static constexpr U8 PARTIAL_ALPHA_MIN = 26u;
+    static constexpr U8 PARTIAL_ALPHA_MAX = NON_OPAQUE_ALPHA_MAX;
+    /// The share of visible texels that may hold partial alpha in a cutout: the antialiased rim of a leaf or a fence
+    static constexpr F32 CUTOUT_PARTIAL_SHARE = 0.1f;
 
     void add( const U8 alpha ) noexcept
     {
-        if ( alpha <= 250u && _nonOpaquePixels < PIXEL_THRESHOLD )
+        if ( alpha <= NON_OPAQUE_ALPHA_MAX && _nonOpaquePixels < PIXEL_THRESHOLD )
         {
             ++_nonOpaquePixels;
         }
-        _hasVisiblePixel |= alpha > 1u;
-        _hasTranslucentPixel |= alpha > 1u && alpha <= 250u;
+        if ( alpha > 1u )
+        {
+            ++_visiblePixels;
+            if ( alpha >= PARTIAL_ALPHA_MIN && alpha <= PARTIAL_ALPHA_MAX )
+            {
+                ++_partialPixels;
+            }
+        }
     }
 
     void merge( const TextureTransparencyInfo& other ) noexcept
     {
         _nonOpaquePixels = to_U8( std::min<U32>( PIXEL_THRESHOLD, to_U32( _nonOpaquePixels ) + other._nonOpaquePixels ) );
-        _hasVisiblePixel |= other._hasVisiblePixel;
-        _hasTranslucentPixel |= other._hasTranslucentPixel;
+        _visiblePixels += other._visiblePixels;
+        _partialPixels += other._partialPixels;
     }
 
-    [[nodiscard]] bool hasTransparency() const noexcept { return _nonOpaquePixels >= PIXEL_THRESHOLD && _hasVisiblePixel; }
-    [[nodiscard]] bool hasTranslucency() const noexcept { return hasTransparency() && _hasTranslucentPixel; }
+    [[nodiscard]] bool hasTransparency() const noexcept { return _nonOpaquePixels >= PIXEL_THRESHOLD && _visiblePixels > 0u; }
+    /// Transparent with more partial alpha than an antialiased cutout edge: the texture is meant to be blended
+    [[nodiscard]] bool hasTranslucency() const noexcept
+    {
+        return hasTransparency() && to_D64( _partialPixels ) > to_D64( _visiblePixels ) * CUTOUT_PARTIAL_SHARE;
+    }
 
+    U64 _visiblePixels{ 0u };
+    U64 _partialPixels{ 0u };
     U8 _nonOpaquePixels{ 0u };
-    bool _hasVisiblePixel{ false };
-    bool _hasTranslucentPixel{ false };
 };
 
 [[nodiscard]] bool CheckTextureTransparency( PlatformContext& context, bool inspectAlpha, const ResourcePath& path,

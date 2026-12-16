@@ -246,6 +246,12 @@ public:
     using BufferMaterialData = PerNodeData<fixed_vector<NodeMaterialData, Config::MAX_CONCURRENT_MATERIALS, false>,
                                            fixed_vector<MaterialLookupInfo, Config::MAX_CONCURRENT_MATERIALS, false>>;
 
+    /// The GPU-side copy of Material::ExtensionPool(), grown on demand
+    struct BufferMaterialExtensionData
+    {
+        vector<float4> _gpuData;
+    };
+
     static constexpr U64 EMPTY_PACKED_UPDATE_RANGE = (to_U64( U32_MAX ) << 32u);
 
     template<typename DataContainer>
@@ -514,9 +520,12 @@ private:
     static ExecutorBuffer<BufferMaterialData>    s_materialBuffer;
     static ExecutorBuffer<BufferTransformData>   s_transformBuffer;
     static ExecutorBuffer<BufferIndirectionData> s_indirectionBuffer;
+    static ExecutorBuffer<BufferMaterialExtensionData> s_materialExtensionBuffer;
     static std::atomic<size_t>                   s_materialUsedSlotBound;
 
     VisibleNodeList<> _visibleNodesCache;
+
+    static void SyncMaterialExtensionBuffer(GFXDevice& context, U16 ringLength);
 
     static bool s_globalDataInit;
 
