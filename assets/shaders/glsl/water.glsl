@@ -91,7 +91,7 @@ void main()
 #endif
     const vec3 refractionColour = overlayVec( refractColour, _refractionTint);
 
-#if defined(MAIN_DISPLAY_PASS)
+#if defined(MATERIAL_DEBUG_VIEWS)
     switch (dvd_MaterialDebugFlag) {
         case DEBUG_REFRACTIONS:
             writeScreenColour(vec4(refractionColour, 1.f), vec3( 0.f ), normalWV );
@@ -104,7 +104,7 @@ void main()
 #endif
             return;
     }
-#endif //MAIN_DISPLAY_PASS
+#endif //MATERIAL_DEBUG_VIEWS
 
     vec3 surfaceColour = dvd_BaseColour(data).rgb;
 #if !defined(SKIP_REFLECT_REFRACT) && defined(USE_PLANAR_REFRACTOR)

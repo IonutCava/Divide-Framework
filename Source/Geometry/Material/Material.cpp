@@ -289,9 +289,10 @@ namespace Divide
         s_debugViewActive.store( DrawnByMaterialShaders( flag ), std::memory_order_relaxed );
     }
 
-    bool Material::UsesDebugProgram( const RenderStagePass stagePass ) noexcept
+    bool Material::usesDebugProgram( const RenderStagePass stagePass ) const noexcept
     {
-        return s_debugViewActive.load( std::memory_order_relaxed ) &&
+        return _debugViewPrograms &&
+               s_debugViewActive.load( std::memory_order_relaxed ) &&
                stagePass._stage == RenderStage::DISPLAY &&
                !IsDepthPass( stagePass );
     }
@@ -403,6 +404,7 @@ namespace Divide
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
         cloneMat->_computeShaderCBK = srcMat->_computeShaderCBK;
+        cloneMat->_debugViewPrograms = srcMat->_debugViewPrograms;
         cloneMat->_computeRenderStateCBK = srcMat->_computeRenderStateCBK;
         cloneMat->_defaultRenderStates = srcMat->_defaultRenderStates;
         cloneMat->_topology = srcMat->_topology;
@@ -813,23 +815,32 @@ namespace Divide
         return INVALID_HANDLE<ShaderProgram>;
     }
 
-    Handle<ShaderProgram> Material::getProgramHandle( const RenderStagePass renderStagePass ) const
+    Handle<ShaderProgram> Material::drawProgramHandle( const RenderStagePass renderStagePass ) const noexcept
     {
-        if ( UsesDebugProgram( renderStagePass ) )
+        const auto readyHandle = []( const ShaderProgramInfo& info ) noexcept
+        {
+            return info._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::READY ? info._shaderRef : INVALID_HANDLE<ShaderProgram>;
+        };
+
+        if ( usesDebugProgram( renderStagePass ) )
         {
             // Until its debug program is ready, the pass keeps drawing with the main one
-            const ShaderProgramInfo& debugInfo = debugShaderInfo( renderStagePass );
-            if ( debugInfo._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::READY && debugInfo._shaderRef != INVALID_HANDLE<ShaderProgram> )
+            const Handle<ShaderProgram> debugHandle = readyHandle( debugShaderInfo( renderStagePass ) );
+            if ( debugHandle != INVALID_HANDLE<ShaderProgram> )
             {
-                return debugInfo._shaderRef;
+                return debugHandle;
             }
         }
 
-        const ShaderProgramInfo& info = shaderInfo( renderStagePass );
+        return readyHandle( shaderInfo( renderStagePass ) );
+    }
 
-        if ( info._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::READY && info._shaderRef != INVALID_HANDLE<ShaderProgram> )
+    Handle<ShaderProgram> Material::getProgramHandle( const RenderStagePass renderStagePass ) const
+    {
+        const Handle<ShaderProgram> handle = drawProgramHandle( renderStagePass );
+        if ( handle != INVALID_HANDLE<ShaderProgram> )
         {
-            return info._shaderRef;
+            return handle;
         }
 
         Console::errorfn( LOCALE_STR( "MATERIAL_SHADER_NOT_READY" ),
@@ -853,12 +864,14 @@ namespace Divide
             return false;
         }
 
-        if ( UsesDebugProgram( renderStagePass ) )
+        if ( usesDebugProgram( renderStagePass ) )
         {
             bool debugJustFinishedLoading = false;
             const bool debugReady = prepareDebugShader( renderStagePass, debugJustFinishedLoading );
             shaderJustFinishedLoading = shaderJustFinishedLoading || debugJustFinishedLoading;
-            return debugReady || !s_debugViewRequired;
+            // A failed debug program has logged its error; the pass keeps drawing with the main program
+            return debugReady || !s_debugViewRequired ||
+                   debugShaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::FAILED;
         }
 
         return true;
@@ -979,7 +992,7 @@ namespace Divide
         };
         return properties().needsNewShader() ||
                pending( shaderInfo( renderStagePass ) ) ||
-               (s_debugViewRequired && UsesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
+               (s_debugViewRequired && usesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
     }
 
     void Material::addShaderDefineInternal(const ShaderType type, const string& define, const bool addPrefix)
@@ -1958,6 +1971,16 @@ namespace Divide
                     {
                         Get(info._shaderRef)->recompile();
                     }
+                }
+            }
+        }
+        for ( const auto& pass : _debugShaderInfo )
+        {
+            for ( const ShaderProgramInfo& info : pass )
+            {
+                if ( ResourceCache::Inspect( info._shaderRef )._state == ResourceState::RES_LOADED )
+                {
+                    Get(info._shaderRef)->recompile();
                 }
             }
         }

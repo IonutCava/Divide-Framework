@@ -348,6 +348,8 @@ class Material final : public CachedResource {
                                                 const ShaderProgramDescriptor& shaderDescriptor,
                                                 ResourceBindingHandle& bindingsInOut );
     [[nodiscard]] Handle<ShaderProgram> getProgramHandle(RenderStagePass renderStagePass) const;
+    /// The program a draw in this pass should bind, or an invalid handle while none is ready. Never logs.
+    [[nodiscard]] Handle<ShaderProgram> drawProgramHandle(RenderStagePass renderStagePass) const noexcept;
     [[nodiscard]] Handle<ShaderProgram> computeAndGetProgramHandle(RenderStagePass renderStagePass);
     [[nodiscard]] bool hasTransparency() const noexcept;
     /// Transparent and flagged as alpha tested: drawn as a depth-writing cutout after the opaque main pass
@@ -376,6 +378,8 @@ class Material final : public CachedResource {
     PROPERTY_RW(ComputeShaderCBK, computeShaderCBK);
     PROPERTY_RW(ComputeRenderStateCBK, computeRenderStateCBK);
     PROPERTY_RW(RecomputeShadersCBK, recomputeShadersCBK);
+    /// False for materials whose shaders do not include the material debug views, so no debug programs are built for them
+    PROPERTY_RW(bool, debugViewPrograms, true);
     PROPERTY_R_IW(Handle<Material>, baseMaterial, INVALID_HANDLE<Material>);
     PROPERTY_RW(UpdatePriority, updatePriorirty, UpdatePriority::Default);
     PROPERTY_R_IW(DescriptorSet, descriptorSetSecondaryPass);
@@ -420,7 +424,7 @@ class Material final : public CachedResource {
     [[nodiscard]] bool prepareDebugShader(RenderStagePass stagePass, bool& shaderJustFinishedLoading);
     [[nodiscard]] bool advanceShaderBuildLocked(ShaderProgramInfo& info, RenderStagePass stagePass, bool debugProgram);
     /// True when the pass draws with the debug program while a material debug view is selected
-    [[nodiscard]] static bool UsesDebugProgram(RenderStagePass stagePass) noexcept;
+    [[nodiscard]] bool usesDebugProgram(RenderStagePass stagePass) const noexcept;
 
     void computeAndAppendShaderDefines( ShaderProgramDescriptor& shaderDescriptor, RenderStagePass renderStagePass) const;
     void appendTextureShaderDefines(ShaderProgramDescriptor& shaderDescriptor, bool isPrePass, bool isShadowPass) const;

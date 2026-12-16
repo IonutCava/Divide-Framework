@@ -425,6 +425,8 @@ bool Sky::load( PlatformContext& context )
         blockInOut._zFunc = IsDepthPass( stagePass ) ? ComparisonFunction::LEQUAL : ComparisonFunction::EQUAL;
     });
 
+    // Its shaders handle or ignore the material debug views themselves
+    skyMatPtr->debugViewPrograms( false );
     skyMatPtr->computeShaderCBK( []( [[maybe_unused]] Material* material, const RenderStagePass stagePass )
     {
         ShaderModuleDescriptor vertModule = {};
