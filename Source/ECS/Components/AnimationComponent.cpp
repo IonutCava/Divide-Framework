@@ -145,6 +145,13 @@ void AnimationComponent::setAnimator(SceneAnimator* animator)
 
     }
 
+    // Skinning shaders expect a bone buffer from the first draw, which can come before the first fixed tick
+    if ( _animator != nullptr && _animationIndex == U32_MAX )
+    {
+        auto ret = playAnimation( 0u );
+        DIVIDE_UNUSED( ret );
+    }
+
     enabled(_animator != nullptr);
 }
 
@@ -213,16 +220,23 @@ bool AnimationComponent::playPreviousAnimation() noexcept
 
 const vector<Line>& AnimationComponent::skeletonLines() const
 {
-    DIVIDE_ASSERT(_animator != nullptr);
+    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() )
+    {
+        static const vector<Line> s_noLines{};
+        return s_noLines;
+    }
 
-    const D64 animTimeStamp = Time::MillisecondsToSeconds<D64>(std::max(_currentTimeStamp, 0.0));
-    return  _animator->skeletonLines( _animationIndex, animTimeStamp, !_playInReverse);
+    return _animator->skeletonLines( _animationIndex, renderedFrameIndex() );
 }
 
 ShaderBuffer* AnimationComponent::getBoneBuffer() const
 {
-    const AnimEvaluator& anim = getAnimationByIndex( std::min( _previousAnimationIndex, to_U32(_animator->animations().size()) ) );
-    return anim.boneBuffer();
+    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() )
+    {
+        return nullptr;
+    }
+
+    return _animator->animationByIndex( _animationIndex ).boneBuffer();
 }
 
 I32 AnimationComponent::frameCount(const U32 animationID) const
