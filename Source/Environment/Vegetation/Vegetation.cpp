@@ -934,6 +934,9 @@ namespace Divide
         shaderData._colourShaderVertVariant = "";
         material->baseShaderData( shaderData );
         material->addShaderDefine( Util::StringFormat( "MAX_TREE_INSTANCES {}", _maxTreeInstances ) );
+        // Wind-animated leaf cards would swim through world-space decal boxes
+        material->addShaderDefine( "NO_DECALS" );
+        material->properties().decalLayerMask( 0u );
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
         {
             material->addShaderDefine( g_windDisabledDefine );
@@ -1241,7 +1244,8 @@ namespace Divide
                 uniforms->set( _ID( "dvd_grassInstanceCount" ), PushConstantType::UINT, instance->_drawState._grassInstanceCount );
                 uniforms->set( _ID( "dvd_treeInstanceCount" ), PushConstantType::UINT, instance->_drawState._treeInstanceCount );
                 uniforms->set( _ID( "dvd_treeWindAnimated" ), PushConstantType::UINT,
-                               (_appliedWindAnimation.load( std::memory_order_relaxed ) && TreeWindAnimatedInPass( renderStagePass )) ? 1u : 0u );
+                               (_appliedWindAnimation.load( std::memory_order_relaxed ) &&
+                                TreeWindAnimatedInPass( renderStagePass, renderingConfig.shadowMapping.csm.treeWindMaxCascade )) ? 1u : 0u );
                 {
                     static_assert(MAX_VEGETATION_TREE_MESHES == 4u, "Tree range uniforms are packed in a uvec4");
                     const auto& ranges = instance->_treeRanges;
@@ -1382,14 +1386,16 @@ namespace Divide
                 setBounds(BoundingBox{terrainBounds._min - padding, terrainBounds._max + padding});
                 sgn->sceneGraph()->invalidateStaticGeometryBounds(*sgn);
             }
+            // Runs while wind animation is off too, so switching it off redraws the swaying cascades in the rest pose.
             if (instance->_drawState._treeInstanceCount > 0u &&
-                _appliedWindAnimation.load(std::memory_order_relaxed) &&
-                _windShadowState.update(GFXDevice::FrameCount(), deltaTimeUS, float3{windX, windZ, sceneState.windSpeed()}))
+                _windShadowState.update(GFXDevice::FrameCount(), deltaTimeUS, float3{windX, windZ, sceneState.windSpeed()},
+                                        _appliedWindAnimation.load(std::memory_order_relaxed)))
             {
                 BoundingSphere bounds;
                 bounds.fromBoundingBox(getBounds());
                 LightPool& lights = *sceneState.parentScene().lightPool();
-                lights.invalidateShadowLayers(bounds, 1u, LightType::DIRECTIONAL);
+                const auto& csm = instance->context().config().rendering.shadowMapping.csm;
+                lights.invalidateShadowLayers(bounds, TreeWindCascadeMask(csm.treeWindMaxCascade, csm.treeShadowMaxCascade), LightType::DIRECTIONAL);
                 const F32 nearTreeRange = 0.33f *
                     std::min(sceneState.renderState().treeVisibility(), sceneState.renderState().generalVisibility());
                 if (nearTreeRange > 0.f)
