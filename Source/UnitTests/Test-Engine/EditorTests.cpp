@@ -2,6 +2,7 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
+#include "Editor/Headers/Editor.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
@@ -11,6 +12,28 @@
 
 namespace Divide
 {
+    TEST_CASE( "Only the System editor theme follows the OS appearance", "[editor][render_smoke]" )
+    {
+        CHECK( EditorTheme::Resolve( EditorTheme::SYSTEM, SDL_SYSTEM_THEME_LIGHT ) == EditorTheme::DIVIDE_LIGHT );
+        CHECK( EditorTheme::Resolve( EditorTheme::SYSTEM, SDL_SYSTEM_THEME_DARK ) == EditorTheme::DIVIDE_DARK );
+        CHECK( EditorTheme::Resolve( EditorTheme::SYSTEM, SDL_SYSTEM_THEME_UNKNOWN ) == EditorTheme::DIVIDE_DARK );
+        CHECK( EditorTheme::Resolve( EditorTheme::DIVIDE_DARK, SDL_SYSTEM_THEME_LIGHT ) == EditorTheme::DIVIDE_DARK );
+        CHECK( EditorTheme::Resolve( EditorTheme::DIVIDE_LIGHT, SDL_SYSTEM_THEME_DARK ) == EditorTheme::DIVIDE_LIGHT );
+        CHECK( EditorTheme::Resolve( -1, SDL_SYSTEM_THEME_LIGHT ) == EditorTheme::DIVIDE_LIGHT );
+        CHECK( EditorTheme::Resolve( EditorTheme::COUNT, SDL_SYSTEM_THEME_DARK ) == EditorTheme::DIVIDE_DARK );
+    }
+
+    TEST_CASE( "Editor settings recognise only Light, Dark and System", "[editor][render_smoke]" )
+    {
+        CHECK( EditorTheme::FromName( "Light" ) == EditorTheme::DIVIDE_LIGHT );
+        CHECK( EditorTheme::FromName( "Dark" ) == EditorTheme::DIVIDE_DARK );
+        CHECK( EditorTheme::FromName( "System" ) == EditorTheme::SYSTEM );
+        CHECK( EditorTheme::FromName( "Dracula" ) == EditorTheme::SYSTEM );
+        CHECK( EditorTheme::FromName( "" ) == EditorTheme::SYSTEM );
+        CHECK( EditorTheme::FromName( "2" ) == EditorTheme::SYSTEM );
+        CHECK( EditorTheme::FromName( "99" ) == EditorTheme::SYSTEM );
+    }
+
     TEST_CASE( "Spatial changes coalesce until the gizmo is idle", "[editor][threading][render_smoke]" )
     {
         GizmoSelectionRefresh refresh;
