@@ -450,6 +450,7 @@ namespace Divide
 
                         desc._name = isCSM ? "CSM_ShadowMap" : "Single_ShadowMap";
                         s_shadowMaps[i] = context.renderTargetPool().allocateRT( desc );
+                        s_shadowMaps[i]._rt->allowSkippedDraws( true );
                     }
                     {
                         TextureDescriptor shadowMapCacheDescriptor = shadowMapDescriptor;
@@ -471,6 +472,7 @@ namespace Divide
                         };
                         desc._msaaSamples = isCSM ? settings.csm.MSAASamples : settings.spot.MSAASamples;
                         s_shadowMapCaches[i] = context.renderTargetPool().allocateRT( desc );
+                        s_shadowMapCaches[i]._rt->allowSkippedDraws( true );
                     }
                     if ( isCSM )
                     {
@@ -519,6 +521,7 @@ namespace Divide
                             InternalRTAttachmentDescriptor{ depthDescriptor, shadowMapSampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 },
                         };
                         s_shadowMaps[i] = context.renderTargetPool().allocateRT( desc );
+                        s_shadowMaps[i]._rt->allowSkippedDraws( true );
                     }
                     {
                         TextureDescriptor shadowMapCacheDescriptor = colourMapDescriptor;
@@ -532,6 +535,7 @@ namespace Divide
 
                         desc._name = "Cube_ShadowMap_StaticCache";
                         s_shadowMapCaches[i] = context.renderTargetPool().allocateRT( desc );
+                        s_shadowMapCaches[i]._rt->allowSkippedDraws( true );
                     }
 
                     s_shadowMapGenerators[i] = std::make_unique<CubeShadowMapGenerator>( context );

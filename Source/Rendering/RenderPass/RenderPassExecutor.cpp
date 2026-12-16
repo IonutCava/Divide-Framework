@@ -23,6 +23,7 @@
 #include "Platform/Video/Buffers/ShaderBuffer/Headers/ShaderBuffer.h"
 #include "Platform/Video/Headers/GenericDrawCommand.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 
 #include "Rendering/Headers/Renderer.h"
@@ -1956,6 +1957,17 @@ namespace Divide
         const bool doOITPass = drawTranslucents && params._targetOIT != INVALID_RENDER_TARGET_ID;
         const bool doOcclusionPass = doPrePass && params._targetHIZ != INVALID_RENDER_TARGET_ID;
 
+        // While the reveal gate holds, the backend may skip draws whose pipeline is still being built, so a caller that
+        // caches this pass must treat it as incomplete. The gate also needs to hear about nodes that wait for a shader.
+        Warmup::RevealGate& revealGate = Warmup::GetRevealGate();
+        const bool revealGateArmed = revealGate.armed();
+        bool* const callerPendingShaderOut = params._pendingShaderOut;
+        bool pendingShaderForGate = false;
+        if ( revealGateArmed )
+        {
+            params._pendingShaderOut = &pendingShaderForGate;
+        }
+
         bool hasInvalidNodes = false;
         {
             PROFILE_SCOPE( "doCustomPass: Validate draw", Profiler::Category::Scene );
@@ -2094,6 +2106,18 @@ namespace Divide
             }
         }
 #   pragma endregion
+
+        if ( revealGateArmed )
+        {
+            if ( pendingShaderForGate )
+            {
+                revealGate.noteUnsettled();
+            }
+            if ( callerPendingShaderOut != nullptr )
+            {
+                *callerPendingShaderOut = true;
+            }
+        }
 
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
     }

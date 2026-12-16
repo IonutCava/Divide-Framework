@@ -26,6 +26,8 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
+#include "Geometry/Material/Headers/ShaderComputeQueue.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Camera/Headers/CameraAnimator.h"
@@ -128,7 +130,9 @@ void Kernel::startSplashScreen()
         return;
     }
 
-    Warmup::GetCounters().splashShown( to_U64( Time::App::ElapsedMicroseconds() ) );
+    const U64 splashShownUS = to_U64( Time::App::ElapsedMicroseconds() );
+    Warmup::GetCounters().splashShown( splashShownUS );
+    Warmup::GetRevealGate().arm( splashShownUS );
 
     _platformContext.sfx().setMusicPlaybackReady( false );
 
@@ -162,6 +166,7 @@ void Kernel::startSplashScreen()
 
 void Kernel::stopSplashScreen()
 {
+    Warmup::GetRevealGate().release();
     revealMainWindowAfterHandoff();
     _splashPresenting = false;
     _splashScreenUpdating = false;
@@ -940,7 +945,14 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
         _splashLastDrawableSize = drawableSize;
 
-        _splashScenePresentationPending = Config::Startup::ShouldPresentSceneFrame( _splashStableFrames, splashRevealReady() );
+        // This frame's commands are already submitted, so the gate has seen every draw it skipped
+        const bool sceneDrawn = splashRevealReady();
+        const bool workSettled = Warmup::GetRevealGate().endFrame( sceneDrawn,
+                                                                   _platformContext.gfx().shaderComputeQueue().hasPendingWork(),
+                                                                   to_U64( Time::App::ElapsedMicroseconds() ),
+                                                                   Config::Startup::SPLASH_REVEAL_SETTLE_FRAMES,
+                                                                   to_U64( Config::Startup::SPLASH_REVEAL_WORK_CAP_MS ) * 1000u );
+        _splashScenePresentationPending = Config::Startup::ShouldPresentSceneFrame( _splashStableFrames, sceneDrawn && workSettled );
         if ( !_splashScenePresentationPending )
         {
             renderSplash( drawableSize );
@@ -1113,6 +1125,7 @@ void Kernel::onSplashScenePresented() noexcept
 {
     _splashScenePresented = true;
     _splashScenePresentationPending = false;
+    Warmup::GetRevealGate().release();
     revealMainWindowAfterHandoff();
     Warmup::GetCounters().splashRevealed( to_U64( Time::App::ElapsedMicroseconds() ) );
     _platformContext.sfx().setMusicPlaybackReady( true );
@@ -1143,7 +1156,8 @@ bool Kernel::splashRevealReady() const
 
     // A real scene draw (sky qualifies) was submitted in the display stage this frame.
     // Draw submission is a readiness proxy, not proof of visible pixels. The drawable-size
-    // stability gate (in warmupSplashUntilSceneReady) confirms the window has settled.
+    // stability gate (in warmupSplashUntilSceneReady) confirms the window has settled, and
+    // Warmup::RevealGate holds the reveal until shader and pipeline work has settled.
     return _renderPassManager->getLastTotalBinSize( RenderStage::DISPLAY ) > 0u;
 }
 
@@ -1530,6 +1544,7 @@ void Kernel::shutdown()
         _platformContext.editor().toggle(false);
     }
 
+    Warmup::GetRevealGate().release();
     ProjectManager::OnShutdown(_platformContext);
     Script::OnShutdown();
     _projectManager.reset();

@@ -195,6 +195,8 @@ struct PipelineBuilder
     bool _derivedWireframeVariant{ false };
     /// Cleared by builds that are not render-thread creations, such as worker priming
     bool _countWarmup{ true };
+    /// Attachment formats for a build that runs off the render thread. Null reads the render thread's current target.
+    const VkPipelineRenderingCreateInfo* _renderInfo{ nullptr };
 
     VkPipeline build_pipeline( VkDevice device, VkPipelineCache pipelineCache, bool graphics );
 
@@ -398,6 +400,9 @@ struct VKStateTracker
     std::array<DescriptorAllocator, to_base( DescriptorSetUsage::COUNT )> _descriptorAllocators;
     CompiledPipeline _pipeline{};
     const Pipeline* _logicalPipeline{ nullptr };
+    /// Program of the last bind when that bind was skipped because its pipeline is still being built.
+    /// Uniforms sent to it are still staged, so a sender that uploads only on change loses nothing.
+    vkShaderProgram* _deferredProgram{ nullptr };
     VKRenderingSignature _renderingSignature{};
     VKRenderingSignature _boundRenderingSignature{};
 

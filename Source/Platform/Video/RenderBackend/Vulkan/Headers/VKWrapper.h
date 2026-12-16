@@ -49,6 +49,7 @@ namespace Divide
 {
 
 class Pipeline;
+struct PendingPipelineBuild;
 namespace Attorney
 {
     class VKAPITestAccess;
@@ -126,6 +127,16 @@ private:
     bool setScissorInternal( const Rect<I32>& newScissor, VkCommandBuffer cmdBuffer ) noexcept;
     void destroyPipelineCache();
     void destroyPipeline( CompiledPipeline& pipeline, bool defer );
+    /// True when draws into the active target may be skipped while the reveal gate holds (decision 0034)
+    [[nodiscard]] bool canDeferPipelineBuild() const;
+    /// Takes over a pipeline a worker thread has finished building
+    void adoptPipelineBuild( CompiledPipeline& pipeline, const PendingPipelineBuild& build );
+    /// Blocks until every worker build has finished and takes each result over
+    void finishPendingPipelineBuilds();
+    /// Once a frame: takes over finished worker builds, and waits for the rest once the reveal gate no longer holds
+    void collectPipelineBuilds();
+    /// Shader modules outlive every pipeline build that may still read them
+    void destroyRetiredShaderModules();
     void loadPipelineCache( VkPhysicalDevice physicalDevice, VkDevice device );
     /// Asynchronous saves need a running low priority task pool
     void savePipelineCache( bool async );
@@ -161,6 +172,8 @@ public:
     static void PopDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer);
 
     static void OnShaderReloaded( I64 programGUID );
+    /// Destroys the module on the render thread once no pipeline build can still be reading it. Callable from any thread.
+    static void RetireShaderModule( VkShaderModule shaderModule );
 private:
     GFXDevice& _context;
     vkb::Instance _vkbInstance;
@@ -186,6 +199,8 @@ private:
 
     hashMap<I64, VKPerWindowState> _perWindowState;
     hashMap<VKPipelineCacheKey, CompiledPipeline, VKPipelineCacheKeyHash> _compiledPipelines;
+    /// Graphics pipelines being built on worker threads. Their entry in `_compiledPipelines` owns a layout but is not valid yet.
+    hashMap<VKPipelineCacheKey, std::shared_ptr<PendingPipelineBuild>, VKPipelineCacheKeyHash> _pendingPipelineBuilds;
     vector<I64> _shaderReloadsToProcess;
 
     std::array<DynamicBindings, to_base( DescriptorSetUsage::COUNT )> _descriptorDynamicBindings;
@@ -214,6 +229,8 @@ private:
 
     static Mutex s_reloadedShadersLock;
     static vector<I64> s_reloadedShaders;
+    static Mutex s_retiredShaderModulesLock;
+    static vector<VkShaderModule> s_retiredShaderModules;
 
 public:
     struct DepthFormatInformation

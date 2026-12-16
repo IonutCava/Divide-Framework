@@ -806,6 +806,7 @@ namespace Divide
             screenDesc._msaaSamples = config.rendering.MSAASamples;
             screenDesc._name = "Screen";
             RenderTargetNames::SCREEN = _rtPool->allocateRT(screenDesc)._targetID;
+            _rtPool->getRenderTarget( RenderTargetNames::SCREEN )->allowSkippedDraws( true );
 
             auto& screenAttachment = attachments[to_base( ScreenTargets::ALBEDO )];
             screenAttachment._texDescriptor._mipMappingState = MipMappingState::MANUAL;
@@ -1045,6 +1046,7 @@ namespace Divide
                 {
                     Util::StringFormatTo( refDesc._name, "Reflection_Planar_{}", i );
                     RenderTargetNames::REFLECT::PLANAR[i] = _rtPool->allocateRT( refDesc )._targetID;
+                    _rtPool->getRenderTarget( RenderTargetNames::REFLECT::PLANAR[i] )->allowSkippedDraws( true );
                 }
 
                 refDesc._resolution = vec2<U16>(refractRes);
@@ -1052,6 +1054,7 @@ namespace Divide
                 {
                     Util::StringFormatTo( refDesc._name, "Refraction_Planar_{}", i );
                     RenderTargetNames::REFRACT::PLANAR[i] = _rtPool->allocateRT( refDesc )._targetID;
+                    _rtPool->getRenderTarget( RenderTargetNames::REFRACT::PLANAR[i] )->allowSkippedDraws( true );
                 }
 
                 environmentDescriptorPlanar._mipMappingState = MipMappingState::OFF;
@@ -1096,6 +1099,7 @@ namespace Divide
             {
                 Util::StringFormatTo(refDesc._name, "Reflection_Cube_{}", i);
                 RenderTargetNames::REFLECT::CUBE[i] = _rtPool->allocateRT(refDesc)._targetID;
+                _rtPool->getRenderTarget( RenderTargetNames::REFLECT::CUBE[i] )->allowSkippedDraws( true );
             }
 
             refDesc._resolution = vec2<U16>(refractRes);
@@ -1103,6 +1107,7 @@ namespace Divide
             {
                 Util::StringFormatTo(refDesc._name, "Refraction_Cube_{}", i);
                 RenderTargetNames::REFRACT::CUBE[i] = _rtPool->allocateRT(refDesc)._targetID;
+                _rtPool->getRenderTarget( RenderTargetNames::REFRACT::CUBE[i] )->allowSkippedDraws( true );
             }
         }
         {
@@ -1144,6 +1149,7 @@ namespace Divide
                 oitDesc._externalAttachments = externalAttachments;
                 oitDesc._msaaSamples = config.rendering.MSAASamples;
                 RenderTargetNames::OIT = _rtPool->allocateRT( oitDesc )._targetID;
+                _rtPool->getRenderTarget( RenderTargetNames::OIT )->allowSkippedDraws( true );
             }
             {
 
@@ -1164,6 +1170,7 @@ namespace Divide
                     Util::StringFormatTo( oitDesc._name, "OIT_REFLECT_PLANAR_{}", i );
                     oitDesc._externalAttachments = externalAttachments;
                     RenderTargetNames::REFLECT::PLANAR_OIT[i] = _rtPool->allocateRT( oitDesc )._targetID;
+                    _rtPool->getRenderTarget( RenderTargetNames::REFLECT::PLANAR_OIT[i] )->allowSkippedDraws( true );
                 }
 
                 oitDesc._resolution = vec2<U16>(refractRes);
@@ -1182,6 +1189,7 @@ namespace Divide
                     Util::StringFormatTo(oitDesc._name, "OIT_REFRACT_PLANAR_{}", i);
                     oitDesc._externalAttachments = externalAttachments;
                     RenderTargetNames::REFRACT::PLANAR_OIT[i] = _rtPool->allocateRT(oitDesc)._targetID;
+                    _rtPool->getRenderTarget( RenderTargetNames::REFRACT::PLANAR_OIT[i] )->allowSkippedDraws( true );
                 }
             }
         }

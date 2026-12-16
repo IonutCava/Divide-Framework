@@ -390,6 +390,14 @@ namespace Startup
     /// checking on subsequent frames instead of revealing a blank frame.
     constexpr U32 SPLASH_REVEAL_TIMEOUT_MS = 15000u;
 
+    /// Consecutive scene frames with no skipped draw, no pipeline build in flight and no material waiting for its
+    /// shader program before the splash is dropped. They also give content cached across frames time to draw again.
+    constexpr U32 SPLASH_REVEAL_SETTLE_FRAMES = 4u;
+
+    /// The reveal stops waiting for shader and pipeline work this long after the splash appeared.
+    /// Whatever is still missing is then built on the render thread.
+    constexpr U32 SPLASH_REVEAL_WORK_CAP_MS = 60000u;
+
     /// While a scene loads on a loader thread, the main thread presents one splash frame per iteration.
     /// Iterations that finish early sleep up to this long, so a no-vsync swapchain does not spin a core that the loader needs.
     constexpr U32 LOADING_FRAME_TARGET_MS = 16u;
