@@ -1359,13 +1359,14 @@ namespace Divide
             skipAutoTooltip( true );
         }
 
-        bool parentRelativeRotations = transform->rotationMode() == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
+        const TransformComponent::RotationMode rotationMode = transform->rotationMode();
+        bool parentRelativeRotations = rotationMode == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
         if (ImGui::Checkbox("Parent-relative rotations", &parentRelativeRotations))
         {
             const TransformComponent::RotationMode newMode = parentRelativeRotations ? TransformComponent::RotationMode::RELATIVE_TO_PARENT : TransformComponent::RotationMode::LOCAL;
             RegisterUndo<bool, false>( _parent,
                                        PushConstantType::UINT,
-                                       to_U32( scalingMode ),
+                                       to_U32( rotationMode ),
                                        to_U32( newMode ),
                                        "Parent-relative rotations",
                                        [transform]( const bool& oldVal ) noexcept
