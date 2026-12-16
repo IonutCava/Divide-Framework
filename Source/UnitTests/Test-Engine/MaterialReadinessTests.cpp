@@ -156,9 +156,19 @@ namespace Divide
             return Material::HasCommonMaterialInputs( descriptor );
         }
 
+        [[nodiscard]] static U16 FallbackSlots( const ShaderProgramDescriptor& descriptor )
+        {
+            return Material::FallbackTextureSlots( descriptor );
+        }
+
         static void AddCommonBindings( DescriptorSet& descriptor, const ImageView& fallback, const SamplerDescriptor sampler )
         {
-            Material::AddMissingCommonMaterialBindings( descriptor, fallback, sampler );
+            AddFallbackBindings( descriptor, to_U16( (1u << to_base( TextureSlot::UNIT0 )) | (1u << to_base( TextureSlot::OPACITY )) ), fallback, sampler );
+        }
+
+        static void AddFallbackBindings( DescriptorSet& descriptor, const U16 slots, const ImageView& fallback, const SamplerDescriptor sampler )
+        {
+            Material::AddMissingCommonMaterialBindings( descriptor, slots, fallback, sampler );
         }
 
         [[nodiscard]] static TranslucencySource SelectTransparency( const TransparencyInputs& inputs )
@@ -293,6 +303,105 @@ namespace Divide
                     else
                     {
                         CHECK( GetHash( descriptor ) == expectedHash );
+                    }
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Tree material programs share the normal map slot", "[materials][shader][render_smoke]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "tree-normal-slot-test" } };
+        SCOPE_EXIT
+        {
+            MaterialTestAccess::SetTexturePresence( material, TextureSlot::NORMALMAP, false );
+        };
+
+        const auto declaresNormalMap = []( const ShaderProgramDescriptor& descriptor )
+        {
+            return std::ranges::any_of( descriptor._globalDefines, []( const ModuleDefine& define )
+            {
+                return define._define == "USE_NORMALMAP_TEXTURE";
+            } );
+        };
+
+        struct ProgramCase
+        {
+            const char* _vertex;
+            const char* _fragment;
+            const char* _variant;
+            bool _prePass;
+            bool _shadowPass;
+            bool _vertexOnly;
+            bool _declaresNormalMap;
+        };
+        constexpr std::array cases{
+            ProgramCase{ "tree.glsl", "material.glsl", "", false, false, false, true },
+            ProgramCase{ "tree.glsl", "depthPass.glsl", "PrePass", true, false, false, true },
+            ProgramCase{ "tree.glsl", "depthPass.glsl", "PrePass", true, false, true, true },
+            ProgramCase{ "tree.glsl", "depthPass.glsl", "Shadow.VSM", false, true, false, false },
+            ProgramCase{ "baseVertexShaders.glsl", "material.glsl", "", false, false, false, false }
+        };
+        for ( const ProgramCase& test : cases )
+        {
+            CAPTURE( test._vertex, test._fragment, test._variant, test._vertexOnly );
+            const auto program = [&]
+            {
+                ShaderProgramDescriptor descriptor = MaterialProgram( test._vertex, test._fragment, test._variant );
+                if ( test._vertexOnly )
+                {
+                    descriptor._modules.pop_back();
+                }
+                MaterialTestAccess::AppendTextureDefines( material, descriptor, test._prePass, test._shadowPass );
+                return descriptor;
+            };
+
+            MaterialTestAccess::SetTexturePresence( material, TextureSlot::NORMALMAP, false );
+            const ShaderProgramDescriptor missing = program();
+            CHECK( declaresNormalMap( missing ) == test._declaresNormalMap );
+            // The material leaves the slot empty, so the program must receive a fallback for it
+            CHECK( ( ( MaterialTestAccess::FallbackSlots( missing ) & (1u << to_base( TextureSlot::NORMALMAP )) ) != 0u ) ==
+                   ( test._declaresNormalMap && !test._vertexOnly ) );
+
+            MaterialTestAccess::SetTexturePresence( material, TextureSlot::NORMALMAP, true );
+            const ShaderProgramDescriptor present = program();
+            if ( test._declaresNormalMap )
+            {
+                CHECK( GetHash( present ) == GetHash( missing ) );
+            }
+        }
+    }
+
+    TEST_CASE( "Fallback bindings cover every slot a texture-less material program declares", "[materials][descriptors][render_smoke]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "fallback-cover-test" } };
+        ImageView fallback{};
+        fallback._targetType = TextureType::TEXTURE_2D_ARRAY;
+        fallback._subRange._layerRange._count = 1u;
+
+        for ( const ShaderProgramDescriptor& prototype : {
+                  MaterialProgram( "tree.glsl", "material.glsl" ),
+                  MaterialProgram( "tree.glsl", "depthPass.glsl", "PrePass" ),
+                  MaterialProgram( "tree.glsl", "depthPass.glsl", "Shadow.VSM" ),
+                  MaterialProgram( "baseVertexShaders.glsl", "material.glsl" ),
+                  MaterialProgram( "baseVertexShaders.glsl", "depthPass.glsl", "PrePass" ) } )
+        {
+            const bool prePass = prototype._modules.back()._variant == "PrePass";
+            const bool shadowPass = prototype._modules.back()._variant == "Shadow.VSM";
+            ShaderProgramDescriptor descriptor = prototype;
+            MaterialTestAccess::AppendTextureDefines( material, descriptor, prePass, shadowPass );
+            CAPTURE( prototype._modules.front()._sourceFile, prototype._modules.back()._variant );
+
+            DescriptorSet bindings{};
+            MaterialTestAccess::AddFallbackBindings( bindings, MaterialTestAccess::FallbackSlots( descriptor ), fallback, SamplerDescriptor{} );
+            for ( const ModuleDefine& define : descriptor._globalDefines )
+            {
+                for ( U8 slot = 0u; slot < to_U8( TextureSlot::COUNT ); ++slot )
+                {
+                    if ( define._define == Util::StringFormat( "USE_{}_TEXTURE", Names::textureSlot[slot] ).c_str() )
+                    {
+                        CAPTURE( define._define.c_str() );
+                        CHECK( FindBinding( bindings, slot ) != nullptr );
                     }
                 }
             }
@@ -1753,14 +1862,14 @@ namespace Divide
         ShaderProgramInfo source{};
         source._shaderCompStage = ShaderBuildStage::COMPUTED;
         REQUIRE( source.updateReadiness( ResourceState::RES_LOADED, 41 ) == ShaderResourceStatus::READY );
-        source._hasCommonMaterialInputs = true;
+        source._fallbackTextureSlots = 3u;
 
         ShaderProgramInfo moved{ std::move( source ) };
         CHECK( source._shaderCompStage.load() == ShaderBuildStage::COUNT );
         CHECK_FALSE( source.takeReadyNotification() );
-        CHECK_FALSE( source._hasCommonMaterialInputs.load() );
+        CHECK( source._fallbackTextureSlots.load() == 0u );
         CHECK( moved._shaderCompStage.load() == ShaderBuildStage::READY );
-        CHECK( moved._hasCommonMaterialInputs.load() );
+        CHECK( moved._fallbackTextureSlots.load() == 3u );
         CHECK( moved._shaderKeyCache == 41 );
         CHECK( moved.takeReadyNotification() );
         CHECK_FALSE( moved.takeReadyNotification() );

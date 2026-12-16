@@ -76,7 +76,7 @@ struct ShaderProgramInfo
     std::atomic<ShaderBuildStage> _shaderCompStage{ ShaderBuildStage::COUNT };
     std::atomic_bool _shaderQueued{ false };
     std::atomic_bool _readyNotificationPending{ false };
-    std::atomic_bool _hasCommonMaterialInputs{ false };
+    std::atomic<U16> _fallbackTextureSlots{ 0u };
 };
 
 }; //namespace Divide
