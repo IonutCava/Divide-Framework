@@ -103,5 +103,11 @@
         "catch2"
       ]
     }
-  }
+  },
+  "overrides": [
+    {
+      "name": "sdl3-mixer",
+      "version": "3.2.6"
+    }
+  ]
 }
