@@ -428,17 +428,22 @@ vec3 drawMoon( in vec3 sky, in vec3 rayDirection )
     const vec3 centre = -sunDirection;
     const float distanceToMoon = length( rayDirection - centre );
     const float pixel = max( 0.00001f, max( length( dFdx( rayDirection ) ), length( dFdy( rayDirection ) ) ) );
+    // A moon smaller than a pixel is drawn one pixel wide and dimmed by its true area,
+    // so it keeps its filtered brightness instead of depending on sub-pixel alignment.
+    const float drawnRadius = max( radius, pixel );
+    const float drawnFraction = radius / drawnRadius;
+    const float areaWeight = Squared( drawnFraction );
     const float horizon = smoothstep( 0.f, 0.04f, rayDirection.y );
     const float haze = 1.f - smoothstep( 0.f, 0.18f, rayDirection.y );
     const vec3 tint = dvd_MoonColour * mix( vec3( 1.f ), vec3( 0.78f, 0.52f, 0.32f ), haze );
-    const float gap = max( 0.f, distanceToMoon / radius - 1.f );
-    const vec3 halo = tint * (0.18f * exp( -4.f * gap ) + 0.08f * exp( -0.9f * gap ));
-    const float coverage = horizon * (1.f - smoothstep( radius - 0.6f * pixel, radius + 0.6f * pixel, distanceToMoon ));
+    const float gap = max( 0.f, distanceToMoon / drawnRadius - 1.f );
+    const vec3 halo = tint * (0.18f * exp( -4.f * gap ) + 0.08f * exp( -0.9f * gap )) * areaWeight;
+    const float coverage = horizon * areaWeight * (1.f - smoothstep( drawnRadius - 0.6f * pixel, drawnRadius + 0.6f * pixel, distanceToMoon ));
     if ( coverage > 0.f )
     {
         // Rotate the world XZ plane from zenith to the moon without a pole singularity overhead.
         const float projection = (rayDirection.y + dot( rayDirection, centre )) / (1.f + centre.y);
-        const float projectedRadius = radius * sqrt( 1.f - 0.25f * radius * radius );
+        const float projectedRadius = drawnRadius * sqrt( 1.f - 0.25f * drawnRadius * drawnRadius );
         const vec2 uv = (rayDirection.xz - centre.xz * projection) / projectedRadius;
         const float albedo = lunarSurface( uv, pixel / projectedRadius );
         const vec3 disc = tint * 5.f * max( 0.1f, 1.25f * albedo - 0.2f );
