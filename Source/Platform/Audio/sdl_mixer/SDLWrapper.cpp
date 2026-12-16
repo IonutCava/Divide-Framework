@@ -110,20 +110,33 @@ ErrorCode SDL_API::initAudioAPI()
 {
     if (MIX_Init())
     {
-        SDL_AudioSpec spec
+        // SDL_mixer sizes 3D panning for the device's channel count but mixes in the requested one, so a request
+        // with fewer channels than a surround device makes positional sounds write past the end of its mix buffer.
+        // Open in the device's own format, then reopen only to bring it within the Config::Audio limits.
+        _soundMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+        SDL_AudioSpec spec{};
+        if (_soundMixer == nullptr || !MIX_GetMixerFormat(_soundMixer, &spec))
         {
-            .format = SDL_AUDIO_S16,
-            .channels = 2,
-            .freq = 44100
-        };
-
+            Console::errorfn("{}", SDL_GetError());
+            return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
+        }
+        const I32 deviceChannels = spec.channels;
+        const I32 deviceFrequency = spec.freq;
+        spec.format = SDL_AUDIO_F32;
+        spec.channels = std::max(spec.channels, Config::Audio::MIN_MIX_CHANNELS);
+        spec.freq = std::min(spec.freq, Config::Audio::MAX_MIX_FREQUENCY_HZ);
+        if (spec.channels != deviceChannels || spec.freq != deviceFrequency)
+        {
+            MIX_DestroyMixer(_soundMixer);
+            _soundMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+        }
         _musicMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
-        _soundMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
         if (_musicMixer == nullptr || _soundMixer == nullptr )
         {
             Console::errorfn("{}", SDL_GetError());
             return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
         }
+        Console::printfn("SDL mixer: {} channel(s) at {} Hz (device {} channel(s) at {} Hz)", spec.channels, spec.freq, deviceChannels, deviceFrequency);
         _activeSongDetails._sfx = &_owner;
         _activeSongDetails._isMusic = true;
         _activeSongProperties = SDL_CreateProperties();
