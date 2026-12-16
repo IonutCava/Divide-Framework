@@ -191,7 +191,7 @@ namespace Divide
         , FrameListener( "Editor", context.kernel().frameListenerMgr(), 9999 )
         , _editorUpdateTimer( Time::ADD_TIMER( "Editor Update Timer" ) )
         , _editorRenderTimer( Time::ADD_TIMER( "Editor Render Timer" ) )
-        , _currentTheme( theme )
+        , _currentTheme( theme >= 0 && theme < EditorTheme::COUNT ? theme : EditorTheme::SYSTEM )
     {
 #if defined(ENABLE_MIMALLOC)
         ImGui::SetAllocatorFunctions( ImGuiCustom::g_ImAllocatorAllocFunc,
@@ -383,6 +383,11 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back("lineariseTexture (uint(PushData0[3].x) == 1)");
 
             _imguiProgram = CreateResource( shaderResDescriptor );
+
+            ResourceDescriptor<ShaderProgram> previewDescriptor( "IMGUI_Preview" );
+            previewDescriptor._propertyDescriptor = shaderDescriptor;
+            previewDescriptor._propertyDescriptor._globalDefines.emplace_back( "IMGUI_OPAQUE_PREVIEW" );
+            _imguiPreviewProgram = CreateResource( previewDescriptor );
         }
         {
             _infiniteGridPipelineDesc._primitiveTopology = PrimitiveTopology::TRIANGLES;
@@ -462,6 +467,10 @@ namespace Divide
         blend.blendDest( BlendProperty::INV_SRC_ALPHA );
         blend.blendOp( BlendOperation::ADD );
         _editorPipeline = _context.gfx().newPipeline( pipelineDesc );
+
+        descColour = {};
+        pipelineDesc._shaderProgramHandle = _imguiPreviewProgram;
+        _previewPipeline = _context.gfx().newPipeline( pipelineDesc );
 
         const vector<WindowManager::MonitorData>& monitors = g_windowManager->monitorData();
         const WindowManager::MonitorData& mainMonitor = monitors[_mainWindow->initialDisplay()];
@@ -860,7 +869,9 @@ namespace Divide
         _nodePreviewRTHandle = _context.gfx().renderTargetPool().allocateRT( editorDesc );
 
         PushImGuiContext(editorContext);
-        Util::ApplyEditorTheme(_currentTheme);
+        _systemTheme.store( SDL_GetSystemTheme(), std::memory_order_relaxed );
+        _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
+        Util::ApplyEditorTheme( _appliedTheme );
         
         if ( loadFromXML() )
         {
@@ -906,6 +917,7 @@ namespace Divide
         }
         _fontTextures.clear();
         DestroyResource(_imguiProgram);
+        DestroyResource(_imguiPreviewProgram);
 
         _gizmo.reset();
         _imguiBuffers.clear();
@@ -1274,7 +1286,7 @@ namespace Divide
 
         const bool readOnly = Focused( _windowFocusState ) || _showOptionsWindow;
 
-        _menuBar->draw( readOnly );
+        _menuBar->draw( readOnly, _showOptionsWindow );
         for ( auto& window : _dockedWindows )
         {
             // Only panes in this dockspace have the screen clear behind them. DockIsActive
@@ -1319,7 +1331,6 @@ namespace Divide
             ImGui::ShowDemoWindow( &_showSampleWindow );
         }
 
-        _optionsWindow->draw( _showOptionsWindow );
         renderModelSpawnModal();
 
         if (readOnly)
@@ -1327,6 +1338,7 @@ namespace Divide
             ImGui::EndDisabled();
         }
 
+        _optionsWindow->draw( _showOptionsWindow );
         ImGui::End();
 
         return true;
@@ -1461,17 +1473,22 @@ namespace Divide
             }
         }
 
-        if ( _queuedDPIValue >= 0.f )
+        ScopedImGuiContext ctxSwitch(ctx);
+        const bool dpiChanged = _queuedDPIValue >= 0.f;
+        if ( dpiChanged )
         {
-            // Fonts are rasterised on demand at the scaled size, so only the style needs rebuilding.
-            ScopedImGuiContext dpiCtxSwitch(ctx);
             ctx->Style.FontScaleDpi = _queuedDPIValue;
-            Util::ApplyEditorTheme(_currentTheme);
             _imguiContexts[to_base( ImGuiContextType::Gizmo )]->Style.FontScaleDpi = _queuedDPIValue;
             _queuedDPIValue = -1.f;
         }
 
-        ScopedImGuiContext ctxSwitch(ctx);
+        const I32 resolvedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
+        if ( dpiChanged || resolvedTheme != _appliedTheme )
+        {
+            Util::ApplyEditorTheme( resolvedTheme );
+            _appliedTheme = resolvedTheme;
+        }
+
         ImGui::NewFrame();
 
         if ( render() ) [[likely]]
@@ -1705,6 +1722,7 @@ namespace Divide
         Rect<I32> prevClipRect{-1};
 
         bool newCommand = true;
+        bool opaquePreview = false;
         for ( I32 n = 0; n < pDrawData->CmdLists.Size; ++n )
         {
             const ImDrawList* cmd_list = pDrawData->CmdLists[n];
@@ -1712,7 +1730,14 @@ namespace Divide
             {
                 if ( pcmd.UserCallback )
                 {
-                    static_cast<IMGUICallbackData*>(pcmd.UserCallbackData)->_cmdBuffer = &bufferInOut;
+                    auto* data = static_cast<IMGUICallbackData*>(pcmd.UserCallbackData);
+                    // Only untinted, opaque 2D previews with final UVs and mip zero use this pipeline.
+                    if ( opaquePreview != data->_opaquePreview )
+                    {
+                        opaquePreview = data->_opaquePreview;
+                        GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = opaquePreview ? _previewPipeline : _editorPipeline;
+                    }
+                    data->_cmdBuffer = &bufferInOut;
                     pcmd.UserCallback( cmd_list, &pcmd );
                     newCommand = true;
                 }
@@ -3015,7 +3040,7 @@ namespace Divide
 
         pt.ensureChild("editor").ensureChild("showMemEditor").setValue(_showMemoryEditor);
         pt.ensureChild("editor").ensureChild("showSampleWindow").setValue(_showSampleWindow);
-        pt.ensureChild("editor").ensureChild("themeIndex").setValue( _currentTheme );
+        pt.ensureChild("editor").ensureChild("theme").setText( EditorTheme::NAMES[_currentTheme] );
         pt.ensureChild("editor").ensureChild("textEditor").setText(_externalTextEditorPath.string());
         pt.ensureChild("editor").ensureChild("lastOpenSceneName").setText(_lastOpenSceneName);
         pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_scene", infiniteGridEnabledScene());
@@ -3079,9 +3104,9 @@ namespace Divide
             const XML::Node pt = document.root();
             _showMemoryEditor = pt.child("editor").child("showMemEditor").value(false);
             _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
-            const I32 savedTheme = pt.child("editor").child("themeIndex").value( _currentTheme );
-            _currentTheme = savedTheme >= 0 && savedTheme < EditorTheme::COUNT ? savedTheme : EditorTheme::DIVIDE_DARK;
-            Util::ApplyEditorTheme( _currentTheme );
+            _currentTheme = EditorTheme::FromName( pt.child("editor").child("theme").textOr( EditorTheme::NAMES[_currentTheme] ) );
+            _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
+            Util::ApplyEditorTheme( _appliedTheme );
             _externalTextEditorPath = ResourcePath { pt.child("editor").child("textEditor").textOr("notepad") };
             if ( _lastOpenSceneName == string{ pt.child("editor").child("lastOpenSceneName").textOr("") } )
             {
