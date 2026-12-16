@@ -85,6 +85,18 @@ void Material::Properties::receivesShadows(const bool state) noexcept
     }
 }
 
+void Material::Properties::decalLayerMask(const U8 mask) noexcept
+{
+    _decalLayerMask = mask;
+    _decalLayerMaskSet = true;
+}
+
+void Material::Properties::inheritDecalLayerMask() noexcept
+{
+    _decalLayerMaskSet = false;
+    _decalLayerMask = _skinningMode == SkinningMode::COUNT ? Config::Decals::DEFAULT_LAYER_MASK : U8_ZERO;
+}
+
 void Material::Properties::isStatic(const bool state) noexcept
 {
     if (_isStatic != state)
@@ -223,6 +235,11 @@ void Material::Properties::skinningMode(const SkinningMode mode) noexcept
     {
         _skinningMode = mode;
         _needsNewShader = true;
+        // A world-space projection slides across an animated mesh, so skinned materials accept no decals unless asked to
+        if (!_decalLayerMaskSet)
+        {
+            _decalLayerMask = mode == SkinningMode::COUNT ? Config::Decals::DEFAULT_LAYER_MASK : U8_ZERO;
+        }
     }
 }
 
@@ -258,6 +275,17 @@ void Material::Properties::saveToXML(const XML::Node& node) const
     node.ensureChild("doubleSided").setValue(doubleSided());
 
     node.ensureChild("receivesShadows").setValue(receivesShadows());
+
+    // Only an authored mask is saved. An inherited one follows the skinning mode, so writing it would turn the
+    // unskinned default into an explicit opt-in when the material is later loaded onto a skinned mesh.
+    if (_decalLayerMaskSet)
+    {
+        node.ensureChild("decalLayerMask").setValue(to_U32(decalLayerMask()));
+    }
+    else if (const XML::Node staleMask = node.child("decalLayerMask"))
+    {
+        node.removeChild(staleMask);
+    }
 
     node.ensureChild("ignoreTexDiffuseAlpha").setValue(overrides().ignoreTexDiffuseAlpha());
 
@@ -350,6 +378,11 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     doubleSided(node.child("doubleSided").value<bool>(doubleSided()));
 
     receivesShadows(node.child("receivesShadows").value<bool>(receivesShadows()));
+
+    if (const XML::Node maskNode = node.child("decalLayerMask"))
+    {
+        decalLayerMask(to_U8(std::min(maskNode.value<U32>(to_U32(decalLayerMask())), U32{ U8_MAX })));
+    }
 
     ignoreTexDiffuseAlpha(node.child("ignoreTexDiffuseAlpha").value<bool>(overrides().ignoreTexDiffuseAlpha()));
 

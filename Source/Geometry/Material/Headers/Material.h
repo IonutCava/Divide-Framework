@@ -194,6 +194,9 @@ class Material final : public CachedResource {
         PROPERTY_R(BumpMethod, bumpMethod, BumpMethod::NONE);
 
         PROPERTY_R(bool, receivesShadows, true);
+        /// Decal layers this material accepts; a decal applies when its definition shares a bit. Skinned materials default to none
+        /// because world-space projections slide on animated meshes; an explicit mask overrides that.
+        PROPERTY_R(U8, decalLayerMask, Config::Decals::DEFAULT_LAYER_MASK);
         PROPERTY_R(bool, isStatic, false);
         PROPERTY_R(bool, isInstanced, false);
         PROPERTY_R(bool, texturesInFragmentStageOnly, true);
@@ -245,6 +248,10 @@ class Material final : public CachedResource {
         void skinningMode(SkinningMode mode) noexcept;
         void doubleSided(bool state) noexcept;
         void receivesShadows(bool state) noexcept;
+        void decalLayerMask(U8 mask) noexcept;
+        /// Drop an authored decal mask so the mask follows the skinning mode again
+        void inheritDecalLayerMask() noexcept;
+        [[nodiscard]] bool decalLayerMaskAuthored() const noexcept { return _decalLayerMaskSet; }
         void reflectorType(ReflectorType state) noexcept;
         void refractorType(RefractorType state) noexcept;
         void isStatic(bool state) noexcept;
@@ -267,6 +274,9 @@ class Material final : public CachedResource {
     private:
         /// The alpha mode derived from texture content; unlike alphaTested() it keeps alphaModeFromContent on
         void contentAlphaTested(bool state) noexcept;
+
+        /// Once set explicitly, the decal mask no longer follows the skinning mode
+        bool _decalLayerMaskSet{ false };
     };
 
     struct TextureInfo 
@@ -383,7 +393,10 @@ class Material final : public CachedResource {
     /// Adds or removes an extra define (ShaderType::COUNT = all stages). Requests new shaders only if the set changed.
     bool setShaderDefine(ShaderType type, const string& define, bool enabled, bool addPrefix = true);
     void saveToXML( const XML::Node& node ) const;
+    /// Applies the node as a patch: absent elements keep their current values
     void loadFromXML( const XML::Node& node );
+    /// Restores a complete saved state; unlike loadFromXML, an absent decal mask returns the mask to inherited
+    void restoreFromXML( const XML::Node& node );
 
     PROPERTY_RW(Properties, properties);
     PROPERTY_RW(ShaderData, baseShaderData);
@@ -461,6 +474,8 @@ class Material final : public CachedResource {
 
     [[nodiscard]] const ShaderProgramInfo& shaderInfo(RenderStagePass renderStagePass) const;
 
+    [[nodiscard]] bool acceptsXML( const XML::Node& node ) const;
+    void loadXMLData( const XML::Node& node );
     void saveRenderStatesToXML( const XML::Node& node ) const;
     void loadRenderStatesFromXML( const XML::Node& node );
 

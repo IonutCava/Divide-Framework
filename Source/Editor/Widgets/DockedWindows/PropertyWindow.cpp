@@ -2634,6 +2634,74 @@ namespace Divide
                             {
                                 matInstance->properties().doubleSided( baseMaterial.properties().doubleSided() );
                             } );
+            {
+                // Undo values carry the mask in the low byte and whether it was authored in bit 8, so undoing an edit
+                // of an inherited mask makes it inherited again instead of saving it as an explicit opt-in.
+                constexpr U32 decalMaskAuthoredBit = 1u << 8u;
+                const U32 decalMask = material->properties().decalLayerMask();
+                const bool decalMaskAuthored = material->properties().decalLayerMaskAuthored();
+                U32 newDecalMask = decalMask;
+                ImGui::Text( "[Decal layers]" );
+                for ( U8 layer = 0u; layer < 8u; ++layer )
+                {
+                    ImGui::SameLine();
+                    ImGui::PushID( layer );
+                    bool accepted = (newDecalMask & (1u << layer)) != 0u;
+                    if ( ImGui::Checkbox( "##decalLayer", &accepted ) )
+                    {
+                        const U32 previousDecalMask = newDecalMask;
+                        newDecalMask = accepted ? (newDecalMask | (1u << layer)) : (newDecalMask & ~(1u << layer));
+                        if ( !readOnly )
+                        {
+                            // Keyboard activation reports the toggle on key-down while the item stays active, so
+                            // RegisterUndo's IsItemDeactivatedAfterEdit path would drop it; record the change directly.
+                            UndoEntry<U32> undo = {};
+                            undo._type = PushConstantType::UINT;
+                            undo._name = "Decal layers";
+                            undo._oldVal = previousDecalMask | (decalMaskAuthored ? decalMaskAuthoredBit : 0u);
+                            undo._newVal = newDecalMask | decalMaskAuthoredBit;
+                            undo._ownerGUID = undoOwnerGUID;
+                            undo._dataSetter = [material]( const U32& value )
+                            {
+                                if ( (value & decalMaskAuthoredBit) != 0u )
+                                {
+                                    material->properties().decalLayerMask( to_U8( value & 0xFFu ) );
+                                }
+                                else
+                                {
+                                    material->properties().inheritDecalLayerMask();
+                                }
+                            };
+                            _parent.registerUndoEntry( undo );
+                        }
+                    }
+                    if ( ImGui::IsItemHovered() )
+                    {
+                        ImGui::SetTooltip( "Accept decals that project onto layer %d", to_I32( layer ) );
+                    }
+                    ImGui::PopID();
+                }
+                if ( newDecalMask != decalMask && !readOnly )
+                {
+                    material->properties().decalLayerMask( to_U8( newDecalMask ) );
+                    ret = true;
+                }
+                if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                     {
+                                         // An inherited mask stays inherited, so each instance keeps following its own skinning mode
+                                         if ( baseMaterial.properties().decalLayerMaskAuthored() )
+                                         {
+                                             matInstance->properties().decalLayerMask( baseMaterial.properties().decalLayerMask() );
+                                         }
+                                         else
+                                         {
+                                             matInstance->properties().inheritDecalLayerMask();
+                                         }
+                                     } ) )
+                {
+                    ret = true;
+                }
+            }
             ImGui::Text( "[Ignore texture Alpha]" ); ImGui::SameLine();
             if ( ImGui::ToggleButton( "[Ignore texture Alpha]", &ignoreTexAlpha ) && !readOnly )
             {

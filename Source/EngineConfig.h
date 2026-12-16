@@ -251,6 +251,10 @@ namespace Decals
     /// Entries in the definitions table that follows the records
     constexpr U32 MAX_DECAL_DEFINITIONS = 256u;
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
+    /// Decal layers a definition projects onto and a material accepts unless set otherwise. There are 8 layers.
+    constexpr U8 DEFAULT_LAYER_MASK = 1u;
+    /// Width and height of the built-in placeholder layers in the decal texture arrays
+    constexpr U16 PLACEHOLDER_LAYER_SIZE = 128u;
 
     static_assert(MAX_TRANSIENT_DECALS < MAX_ACTIVE_DECALS);
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
@@ -633,6 +637,13 @@ namespace Scripting {
     /// How often hot reload checks again for a script directory that does not exist yet
     constexpr U32 WATCH_RETRY_INTERVAL_MS = 1000u;
 } // namespace Scripting
+
+namespace Audio {
+    /// Fewest channels the SDL mixer mixes in. SDL_mixer's stereo panning writes two channels even on mono output
+    constexpr I32 MIN_MIX_CHANNELS = 2;
+    /// Highest rate the SDL mixer mixes at. FluidSynth renders MIDI at 96 kHz at most
+    constexpr I32 MAX_MIX_FREQUENCY_HZ = 48000;
+} // namespace Audio
 
 namespace DayNight {
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
