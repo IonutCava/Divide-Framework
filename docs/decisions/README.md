@@ -12,6 +12,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0006 · Luau scripting runtime](0006-luau-scripting-runtime.md)
 - [0007 · Clustered forward decals](0007-clustered-decals.md)
 - [0008 · Stencil buffer](0008-stencil-buffer.md)
+- [0009 · Parallax occlusion mapping](0009-parallax-occlusion-mapping.md)
 - [0010 · Cooked assets](0010-cooked-assets.md)
 - [0011 · glTF as the asset convention reference](0011-gltf-asset-conventions.md)
 - [0013 · Legacy materials and physically based shading](0013-legacy-material-conversion.md)
