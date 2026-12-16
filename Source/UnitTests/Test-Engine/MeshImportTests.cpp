@@ -10,6 +10,8 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/Bone.h"
+#include "Geometry/Animations/Headers/GreyboxCharacter.h"
+#include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Importer/Headers/DVDConverter.h"
 #include "Geometry/Importer/Headers/MeshImporter.h"
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
@@ -30,6 +32,115 @@
 
 namespace Divide
 {
+    TEST_CASE( "Retained animation cache loads after the DVDAnim file disappears", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        Animation::GreyboxCharacterDescriptor descriptor{};
+        descriptor._clipCount = 2u;
+        descriptor._jointCount = Animation::GreyboxCharacterDescriptor::MIN_JOINTS;
+        Animation::GreyboxCharacter character = Animation::BuildGreyboxCharacter( descriptor );
+        REQUIRE( character._clips.size() == 2u );
+        REQUIRE( character._root != nullptr );
+
+        Import::ImportData cookData{ Paths::g_modelsLocation, "anim-cache-retain-consume" };
+        cookData._cacheName = "anim-cache-retain-consume-test";
+        cookData._animationCount = character._clips.size();
+        cookData._animations = MOV( character._clips );
+        cookData._skeleton = MOV( character._root );
+        cookData._sourceHash = 0x5eedu;
+        cookData.fromFile( false );
+
+        const string cacheFile = Util::StringFormat( "{}.DVDAnim", Import::FlatGeometryCacheFileName( cookData ).c_str() );
+
+        {
+            SceneAnimator writer{ false };
+            REQUIRE( Attorney::MeshImporterTestAccess::LoadAnimations( context, writer, cookData ) );
+            REQUIRE( writer.animations().size() == 2u );
+            REQUIRE( writer.clips().size() == 2u );
+        }
+
+        Import::ImportData cachedData{ Paths::g_modelsLocation, "anim-cache-retain-consume" };
+        cachedData._cacheName = cookData._cacheName;
+        cachedData._animationCount = 2u;
+        cachedData._sourceHash = cookData._sourceHash;
+        cachedData.fromFile( true );
+
+        // A warm geometry hit keeps the validated bytes, header already read, as ImportData::loadFromFile does
+        REQUIRE( Import::AnimationCacheMatches( cachedData, Paths::g_geometryCacheLocation, cachedData._animationCache ) );
+        REQUIRE_FALSE( cachedData._animationCache.bufferEmpty() );
+
+        // Same cache file, but its header names another model or other sources
+        Import::ImportData mismatchedData{ Paths::g_modelsLocation, "anim-cache-other-model" };
+        mismatchedData._cacheName = cookData._cacheName;
+        mismatchedData._sourceHash = cookData._sourceHash;
+        CHECK_FALSE( Import::AnimationCacheMatches( mismatchedData, Paths::g_geometryCacheLocation ) );
+        Import::ImportData staleSources{ Paths::g_modelsLocation, "anim-cache-retain-consume" };
+        staleSources._cacheName = cookData._cacheName;
+        staleSources._sourceHash = cookData._sourceHash + 1u;
+        CHECK_FALSE( Import::AnimationCacheMatches( staleSources, Paths::g_geometryCacheLocation ) );
+
+        const FileError removeError = deleteFile( Paths::g_geometryCacheLocation, cacheFile );
+        REQUIRE( (removeError == FileError::NONE || removeError == FileError::FILE_NOT_FOUND) );
+
+        // Production consume path must not reopen the missing .DVDAnim file.
+        Import::ImportData missingProbe{ Paths::g_modelsLocation, "anim-cache-retain-consume" };
+        missingProbe._cacheName = cookData._cacheName;
+        missingProbe._sourceHash = cookData._sourceHash;
+        CHECK_FALSE( Import::AnimationCacheMatches( missingProbe, Paths::g_geometryCacheLocation ) );
+
+        SceneAnimator reader{ false };
+        REQUIRE( Attorney::MeshImporterTestAccess::LoadAnimations( context, reader, cachedData ) );
+        CHECK( reader.animations().size() == 2u );
+        CHECK( reader.clips().size() == 2u );
+        CHECK( reader.boneCount() > 0u );
+    }
+
+    TEST_CASE( "Failed geometry cache write skips animation cache publish", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        Animation::GreyboxCharacterDescriptor descriptor{};
+        descriptor._clipCount = 1u;
+        descriptor._jointCount = Animation::GreyboxCharacterDescriptor::MIN_JOINTS;
+        Animation::GreyboxCharacter character = Animation::BuildGreyboxCharacter( descriptor );
+        REQUIRE( character._clips.size() == 1u );
+        REQUIRE( character._root != nullptr );
+
+        Import::ImportData cookData{ Paths::g_modelsLocation, "anim-cache-skip-publish" };
+        cookData._cacheName = "anim-cache-skip-publish-test";
+        cookData._animationCount = character._clips.size();
+        cookData._animations = MOV( character._clips );
+        cookData._skeleton = MOV( character._root );
+        cookData._sourceHash = 0x5eedu;
+        cookData.fromFile( false );
+        cookData._publishAnimationCache = false;
+
+        const string cacheFile = Util::StringFormat( "{}.DVDAnim", Import::FlatGeometryCacheFileName( cookData ).c_str() );
+        const FileError removeError = deleteFile( Paths::g_geometryCacheLocation, cacheFile );
+        REQUIRE( (removeError == FileError::NONE || removeError == FileError::FILE_NOT_FOUND) );
+
+        {
+            SceneAnimator writer{ false };
+            REQUIRE( Attorney::MeshImporterTestAccess::LoadAnimations( context, writer, cookData ) );
+            REQUIRE( writer.animations().size() == 1u );
+            REQUIRE( writer.clips().size() == 1u );
+        }
+
+        Import::ImportData probe{ Paths::g_modelsLocation, "anim-cache-skip-publish" };
+        probe._cacheName = cookData._cacheName;
+        probe._sourceHash = cookData._sourceHash;
+        CHECK_FALSE( Import::AnimationCacheMatches( probe, Paths::g_geometryCacheLocation ) );
+    }
+
     TEST_CASE( "An opacity map that repeats the albedo image defers to the albedo alpha", "[mesh_import]" )
     {
         Import::MaterialData material{};
