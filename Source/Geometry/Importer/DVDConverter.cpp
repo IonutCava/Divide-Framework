@@ -1003,7 +1003,8 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
     {
         ._name = target.modelName(),
         ._smallIndices = vertexCount < U16_MAX,
-        ._keepCPUData = true
+        ._keepCPUData = true,
+        ._paddedLayout = true
     };
 
     target._vertexBuffer = context.gfx().newVB( descriptor );
@@ -1063,6 +1064,11 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
             if (hasTangent)
             {
                 vb->modifyTangentValue(idx, vert.tangent.xyz, vert.tangent.w);
+            }
+            else
+            {
+                // Another submesh may give the buffer tangents
+                vb->markTangentMissing(idx);
             }
             if (hasBones)
             {

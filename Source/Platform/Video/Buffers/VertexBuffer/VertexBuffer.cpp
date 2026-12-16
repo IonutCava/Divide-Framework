@@ -345,6 +345,15 @@ void VertexBuffer::modifyTangentValue(const U32 index, const float3& newValue, c
     _data[index]._tangent = PackTangent(newValue, handedness);
 }
 
+void VertexBuffer::markTangentMissing(const U32 index)
+{
+    DIVIDE_ASSERT(index < _data.size());
+    DIVIDE_ASSERT( _refreshQueued || _descriptor._allowDynamicUpdates || _data.empty(), "VertexBuffer error: Modifying static buffers after creation is not allowed!");
+
+    _data[index]._tangent = PADDED_MISSING_DIRECTION;
+    _refreshQueued = true;
+}
+
 F32 VertexBuffer::PackTangent(const float3& tangent, const F32 handedness) noexcept
 {
     return std::copysign(Util::PACK_VEC3(tangent.x, tangent.y, tangent.z), handedness < 0.f ? -1.f : 1.f);
@@ -488,24 +497,81 @@ size_t VertexBuffer::lastPartitionOffset() const
     return getPartitionOffset(to_U16(_partitions.size() - 1));
 }
 
-/// Trim down the Vertex vector to only upload the minimal amount of data to the GPU
-bool VertexBuffer::getMinimalData(const vector<Vertex>& dataIn, Byte* dataOut, const size_t dataOutBufferLength)
+AttributeFlags VertexBuffer::PaddedAttributes( const AttributeFlags& usedAttributes ) noexcept
 {
-    DIVIDE_ASSERT(dataOut != nullptr);
-
-    if (dataOutBufferLength >= dataIn.size() * GetTotalDataSize(_useAttribute))
+    AttributeFlags attributes{};
+    for ( const AttribLocation location : { AttribLocation::POSITION, AttribLocation::TEXCOORD, AttribLocation::NORMAL, AttribLocation::TANGENT } )
     {
-        FillSmallData(dataIn,
-                     dataOut,
-                     _useAttribute[to_base(AttribLocation::TEXCOORD)],
-                     _useAttribute[to_base(AttribLocation::NORMAL)],
-                     _useAttribute[to_base(AttribLocation::TANGENT)],
-                     _useAttribute[to_base(AttribLocation::COLOR)],
-                     _useAttribute[to_base(AttribLocation::BONE_INDICE)]);
+        attributes[to_base( location )] = true;
+    }
+    // Importers never write vertex colours, so padding them would only add four bytes of white to every vertex
+    attributes[to_base( AttribLocation::COLOR )] = usedAttributes[to_base( AttribLocation::COLOR )];
+    const bool skinned = usedAttributes[to_base( AttribLocation::BONE_WEIGHT )] && usedAttributes[to_base( AttribLocation::BONE_INDICE )];
+    attributes[to_base( AttribLocation::BONE_WEIGHT )] = skinned;
+    attributes[to_base( AttribLocation::BONE_INDICE )] = skinned;
+    return attributes;
+}
+
+bool VertexBuffer::UsesPaddedLayout( const AttributeFlags& usedAttributes, const bool padded ) noexcept
+{
+    // A mesh with only one bone attribute is already malformed; it keeps the layout that describes it
+    return padded && usedAttributes[to_base( AttribLocation::BONE_WEIGHT )] == usedAttributes[to_base( AttribLocation::BONE_INDICE )];
+}
+
+size_t VertexBuffer::VertexSize( const AttributeFlags& usedAttributes, const bool padded ) noexcept
+{
+    return GetTotalDataSize( UsesPaddedLayout( usedAttributes, padded ) ? PaddedAttributes( usedAttributes ) : usedAttributes );
+}
+
+bool VertexBuffer::PackVertices( const vector<Vertex>& dataIn, const AttributeFlags& usedAttributes, const bool padded, Byte* dataOut, const size_t dataOutBufferLength )
+{
+    DIVIDE_ASSERT( dataOut != nullptr );
+
+    if ( dataOutBufferLength < dataIn.size() * VertexSize( usedAttributes, padded ) )
+    {
+        return false;
+    }
+
+    if ( !UsesPaddedLayout( usedAttributes, padded ) )
+    {
+        FillSmallData( dataIn,
+                       dataOut,
+                       usedAttributes[to_base( AttribLocation::TEXCOORD )],
+                       usedAttributes[to_base( AttribLocation::NORMAL )],
+                       usedAttributes[to_base( AttribLocation::TANGENT )],
+                       usedAttributes[to_base( AttribLocation::COLOR )],
+                       usedAttributes[to_base( AttribLocation::BONE_INDICE )] );
         return true;
     }
 
-    return false;
+    const bool hasTexCoord = usedAttributes[to_base( AttribLocation::TEXCOORD )];
+    const bool hasNormal = usedAttributes[to_base( AttribLocation::NORMAL )];
+    const bool hasTangent = usedAttributes[to_base( AttribLocation::TANGENT )];
+    const bool hasColour = usedAttributes[to_base( AttribLocation::COLOR )];
+    const bool skinned = usedAttributes[to_base( AttribLocation::BONE_INDICE )];
+
+    for ( const Vertex& vertex : dataIn )
+    {
+        const float2 texCoord = hasTexCoord ? vertex._texcoord : float2{ 0.f, 0.f };
+        const F32 normal = hasNormal ? vertex._normal : PADDED_MISSING_DIRECTION;
+        const F32 tangent = hasTangent ? vertex._tangent : PADDED_MISSING_DIRECTION;
+
+        std::memcpy( dataOut, vertex._position._v, sizeof vertex._position ); dataOut += sizeof vertex._position;
+        std::memcpy( dataOut, texCoord._v, sizeof texCoord );                 dataOut += sizeof texCoord;
+        std::memcpy( dataOut, &normal, sizeof normal );                        dataOut += sizeof normal;
+        std::memcpy( dataOut, &tangent, sizeof tangent );                      dataOut += sizeof tangent;
+        if ( hasColour )
+        {
+            std::memcpy( dataOut, vertex._colour._v, sizeof vertex._colour ); dataOut += sizeof vertex._colour;
+        }
+        if ( skinned )
+        {
+            std::memcpy( dataOut, vertex._weights._v, sizeof vertex._weights ); dataOut += sizeof vertex._weights;
+            std::memcpy( dataOut, vertex._indices._v, sizeof vertex._indices ); dataOut += sizeof vertex._indices;
+        }
+    }
+
+    return true;
 }
 
 bool VertexBuffer::commitData( GFX::MemoryBarrierCommand& memCmdInOut )
@@ -524,10 +590,10 @@ bool VertexBuffer::commitData( GFX::MemoryBarrierCommand& memCmdInOut )
 
     DIVIDE_ASSERT(!_indices.empty() && "glVertexArray::refresh error: Invalid index data on Refresh()!");
     {
-        const size_t effectiveEntrySize = GetTotalDataSize( _useAttribute );
+        const size_t effectiveEntrySize = VertexSize( _useAttribute, _descriptor._paddedLayout );
 
         vector<Byte> smallData(_data.size() * effectiveEntrySize);
-        DIVIDE_EXPECTED_CALL( getMinimalData(_data, smallData.data(), smallData.size()) );
+        DIVIDE_EXPECTED_CALL( PackVertices(_data, _useAttribute, _descriptor._paddedLayout, smallData.data(), smallData.size()) );
 
         if (_dataLayoutChanged)
         {
@@ -609,8 +675,16 @@ U32 VertexBuffer::firstIndexOffsetCount() const
     return _internalIB ? _internalIB->firstIndexOffsetCount() : 0u;
 }
 
-AttributeMap VertexBuffer::generateAttributeMap()
+AttributeMap VertexBuffer::generateAttributeMap() const
 {
+    return GenerateAttributeMap( _useAttribute, _descriptor._paddedLayout );
+}
+
+AttributeMap VertexBuffer::GenerateAttributeMap( const AttributeFlags& sourceAttributes, const bool padded )
+{
+    const bool usesPadding = UsesPaddedLayout( sourceAttributes, padded );
+    const AttributeFlags usedAttributes = usesPadding ? PaddedAttributes( sourceAttributes ) : sourceAttributes;
+
     AttributeMap retMap{};
 
     constexpr U32 positionLoc   = to_base(AttribLocation::POSITION);
@@ -623,7 +697,7 @@ AttributeMap VertexBuffer::generateAttributeMap()
 
     VertexBinding& vertBinding = retMap._vertexBindings.emplace_back();
     vertBinding._bufferBindIndex = 0u;
-    const AttributeOffsets offsets = GetAttributeOffsets(_useAttribute, vertBinding._strideInBytes );
+    const AttributeOffsets offsets = GetAttributeOffsets(usedAttributes, vertBinding._strideInBytes );
 
     for ( AttributeDescriptor& desc : retMap._attributes )
     {
@@ -638,7 +712,7 @@ AttributeMap VertexBuffer::generateAttributeMap()
         desc._strideInBytes = offsets[positionLoc];
     }
 
-    if (_useAttribute[texCoordLoc])
+    if (usedAttributes[texCoordLoc])
     {
         AttributeDescriptor& desc = retMap._attributes[to_base(AttribLocation::TEXCOORD)];
         desc._componentsPerElement = 2;
@@ -647,7 +721,7 @@ AttributeMap VertexBuffer::generateAttributeMap()
         desc._strideInBytes = offsets[texCoordLoc];
     }
 
-    if (_useAttribute[normalLoc])
+    if (usedAttributes[normalLoc])
     {
         AttributeDescriptor& desc = retMap._attributes[to_base(AttribLocation::NORMAL)];
         desc._componentsPerElement = 1;
@@ -656,7 +730,7 @@ AttributeMap VertexBuffer::generateAttributeMap()
         desc._strideInBytes = offsets[normalLoc];
     }
 
-    if (_useAttribute[tangentLoc])
+    if (usedAttributes[tangentLoc])
     {
         AttributeDescriptor& desc = retMap._attributes[to_base(AttribLocation::TANGENT)];
         desc._componentsPerElement = 1;
@@ -665,7 +739,7 @@ AttributeMap VertexBuffer::generateAttributeMap()
         desc._strideInBytes = offsets[tangentLoc];
     }
 
-    if (_useAttribute[colourLoc])
+    if (usedAttributes[colourLoc])
     {
         AttributeDescriptor& desc = retMap._attributes[to_base(AttribLocation::COLOR)];
         desc._componentsPerElement = 4;
@@ -674,9 +748,9 @@ AttributeMap VertexBuffer::generateAttributeMap()
         desc._strideInBytes = offsets[colourLoc];
     }
 
-    if (_useAttribute[boneWeightLoc])
+    if (usedAttributes[boneWeightLoc])
     {
-        DIVIDE_ASSERT( _useAttribute[boneIndiceLoc]);
+        DIVIDE_ASSERT( usedAttributes[boneIndiceLoc]);
         {
             AttributeDescriptor& desc = retMap._attributes[to_base(AttribLocation::BONE_WEIGHT)];
             desc._componentsPerElement = 4;

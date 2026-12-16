@@ -1654,6 +1654,110 @@ namespace Divide
         CHECK( unpacked.x < -0.98f );
     }
 
+    TEST_CASE( "Padded imported meshes share one vertex layout whatever attributes they lack", "[mesh_import][vertex_layout]" )
+    {
+        const auto flags = []( std::initializer_list<AttribLocation> locations )
+        {
+            AttributeFlags ret{};
+            for ( const AttribLocation location : locations )
+            {
+                ret[to_base( location )] = true;
+            }
+            return ret;
+        };
+
+        const AttributeFlags full = flags( { AttribLocation::POSITION, AttribLocation::TEXCOORD, AttribLocation::NORMAL,
+                                             AttribLocation::TANGENT } );
+        const AttributeMap reference = VertexBuffer::GenerateAttributeMap( full, true );
+        REQUIRE( reference._vertexBindings.size() == 1u );
+
+        // A complete mesh has the same layout padded or not, so it shares programs with procedural geometry
+        CHECK( reference == VertexBuffer::GenerateAttributeMap( full, false ) );
+        CHECK( reference._vertexBindings[0]._strideInBytes == 28u );
+
+        for ( const AttributeFlags& partial : { flags( { AttribLocation::POSITION } ),
+                                                flags( { AttribLocation::POSITION, AttribLocation::TEXCOORD } ),
+                                                flags( { AttribLocation::POSITION, AttribLocation::NORMAL } ) } )
+        {
+            CHECK( VertexBuffer::GenerateAttributeMap( partial, true ) == reference );
+            CHECK( VertexBuffer::VertexSize( partial, true ) == 28u );
+        }
+
+        // Colour is never padded, but a mesh that has one keeps it
+        const AttributeFlags coloured = flags( { AttribLocation::POSITION, AttribLocation::COLOR } );
+        CHECK( VertexBuffer::GenerateAttributeMap( coloured, true ) != reference );
+        CHECK( VertexBuffer::VertexSize( coloured, true ) == 32u );
+
+        // Without padding, the layout follows the attributes
+        CHECK( VertexBuffer::GenerateAttributeMap( flags( { AttribLocation::POSITION } ), false ) != reference );
+        CHECK( VertexBuffer::VertexSize( flags( { AttribLocation::POSITION } ), false ) == sizeof( float3 ) );
+
+        // Skinned meshes share their own layout: the rigid one followed by the bone weights and indices
+        const AttributeFlags skinned = flags( { AttribLocation::POSITION, AttribLocation::BONE_WEIGHT, AttribLocation::BONE_INDICE } );
+        const AttributeFlags skinnedFull = flags( { AttribLocation::POSITION, AttribLocation::TEXCOORD, AttribLocation::NORMAL,
+                                                    AttribLocation::TANGENT, AttribLocation::BONE_WEIGHT, AttribLocation::BONE_INDICE } );
+        const AttributeMap skinnedMap = VertexBuffer::GenerateAttributeMap( skinned, true );
+        CHECK( skinnedMap == VertexBuffer::GenerateAttributeMap( skinnedFull, true ) );
+        CHECK( skinnedMap._vertexBindings[0]._strideInBytes == 36u );
+        CHECK( skinnedMap._attributes[to_base( AttribLocation::BONE_WEIGHT )]._strideInBytes == 28u );
+        CHECK( skinnedMap._attributes[to_base( AttribLocation::BONE_INDICE )]._strideInBytes == 32u );
+    }
+
+    TEST_CASE( "Padded vertices mark missing normals and tangents and zero missing texture coordinates", "[mesh_import][vertex_layout]" )
+    {
+        VertexBuffer::Vertex vertex{};
+        vertex._position = { 1.f, 2.f, 3.f };
+        vertex._texcoord = { 0.25f, 0.75f };
+        vertex._normal = 0.5f;
+        vertex._tangent = -0.25f;
+        vertex._colour = { 10u, 20u, 30u, 40u };
+        vertex._weights = { 255u, 0u, 0u, 0u };
+        vertex._indices = { 3u, 0u, 0u, 0u };
+        const vector<VertexBuffer::Vertex> vertices{ vertex };
+
+        AttributeFlags positionOnly{};
+        positionOnly[to_base( AttribLocation::POSITION )] = true;
+
+        std::array<Byte, 40u> packed{};
+        REQUIRE( VertexBuffer::PackVertices( vertices, positionOnly, true, packed.data(), 28u ) );
+        const AttributeMap layout = VertexBuffer::GenerateAttributeMap( positionOnly, true );
+        const auto read = [&]( const AttribLocation location, auto& value )
+        {
+            std::memcpy( &value, packed.data() + layout._attributes[to_base( location )]._strideInBytes, sizeof value );
+        };
+
+        float3 position; read( AttribLocation::POSITION, position );
+        float2 texCoord; read( AttribLocation::TEXCOORD, texCoord );
+        F32 normal = 0.f; read( AttribLocation::NORMAL, normal );
+        F32 tangent = 0.f; read( AttribLocation::TANGENT, tangent );
+        CHECK( position == vertex._position );
+        CHECK( texCoord == float2{ 0.f, 0.f } );
+        CHECK( normal == VertexBuffer::PADDED_MISSING_DIRECTION );
+        CHECK( tangent == VertexBuffer::PADDED_MISSING_DIRECTION );
+        CHECK( layout._attributes[to_base( AttribLocation::COLOR )]._dataType == GFXDataFormat::COUNT );
+
+        // Present attributes keep their values, bones included
+        AttributeFlags skinned = positionOnly;
+        skinned[to_base( AttribLocation::NORMAL )] = true;
+        skinned[to_base( AttribLocation::BONE_WEIGHT )] = true;
+        skinned[to_base( AttribLocation::BONE_INDICE )] = true;
+        CHECK_FALSE( VertexBuffer::PackVertices( vertices, skinned, true, packed.data(), 28u ) );
+        REQUIRE( VertexBuffer::PackVertices( vertices, skinned, true, packed.data(), packed.size() ) );
+        const AttributeMap skinnedLayout = VertexBuffer::GenerateAttributeMap( skinned, true );
+        const auto readSkinned = [&]( const AttribLocation location, auto& value )
+        {
+            std::memcpy( &value, packed.data() + skinnedLayout._attributes[to_base( location )]._strideInBytes, sizeof value );
+        };
+        readSkinned( AttribLocation::NORMAL, normal );
+        readSkinned( AttribLocation::TANGENT, tangent );
+        vec4<U8> weights; readSkinned( AttribLocation::BONE_WEIGHT, weights );
+        vec4<U8> indices; readSkinned( AttribLocation::BONE_INDICE, indices );
+        CHECK( normal == vertex._normal );
+        CHECK( tangent == VertexBuffer::PADDED_MISSING_DIRECTION );
+        CHECK( weights == vertex._weights );
+        CHECK( indices == vertex._indices );
+    }
+
     TEST_CASE( "Only glTF primitives without bones get flat normals", "[mesh_import]" )
     {
         using DVDConverter::detail::UseFlatNormals;

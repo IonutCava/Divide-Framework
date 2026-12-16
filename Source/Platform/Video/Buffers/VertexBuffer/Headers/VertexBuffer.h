@@ -73,6 +73,8 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
         bool     _smallIndices{true};
         bool     _keepCPUData{false};
         bool     _allowDynamicUpdates{false};
+        /// Upload every optional attribute, so meshes that lack some share one vertex layout (see PaddedAttributes)
+        bool     _paddedLayout{false};
     };
 
     VertexBuffer(GFXDevice& context, const Descriptor& descriptor);
@@ -141,6 +143,9 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     /// A negative handedness mirrors the bitangent (the w of a glTF tangent). It is stored in the sign bit of the packed tangent.
     void modifyTangentValue(const U32 index, const float3& newValue, const F32 handedness);
 
+    /// For a vertex without a tangent in a buffer where other vertices have one. A padded layout decodes it as the default axis.
+    void markTangentMissing(const U32 index);
+
     /// The vertex attribute for a tangent: the packed direction, negative when the handedness is
     [[nodiscard]] static F32 PackTangent(const float3& tangent, const F32 handedness) noexcept;
     /// Reads a packed tangent back and returns its handedness, -1 or 1
@@ -168,7 +173,21 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
 
     [[nodiscard]] size_t lastPartitionOffset() const;
 
-    [[nodiscard]] AttributeMap generateAttributeMap();
+    [[nodiscard]] AttributeMap generateAttributeMap() const;
+    /// The interleaved layout of the given attributes in a single vertex binding. With padded set, see PaddedAttributes.
+    [[nodiscard]] static AttributeMap GenerateAttributeMap(const AttributeFlags& usedAttributes, bool padded);
+    /// The attributes a padded vertex stores: position, texture coordinates, normal and tangent, plus the bone weights and
+    /// indices of a skinned mesh and the colour of a mesh that has one. Missing normals and tangents are written as
+    /// PADDED_MISSING_DIRECTION, which the vertex shader replaces with its default axes. Missing texture coordinates are 0.
+    /// A mesh with only one of the two bone attributes keeps its own layout.
+    [[nodiscard]] static AttributeFlags PaddedAttributes(const AttributeFlags& usedAttributes) noexcept;
+    [[nodiscard]] static bool UsesPaddedLayout(const AttributeFlags& usedAttributes, bool padded) noexcept;
+    /// Interleaves the attributes of every vertex into dataOut, which must hold dataIn.size() vertices of that layout
+    [[nodiscard]] static bool PackVertices(const vector<Vertex>& dataIn, const AttributeFlags& usedAttributes, bool padded,
+                                           Byte* dataOut, size_t dataOutBufferLength);
+    [[nodiscard]] static size_t VertexSize(const AttributeFlags& usedAttributes, bool padded) noexcept;
+    /// Outside the range of a packed normal or tangent, whose magnitude is below one
+    static constexpr F32 PADDED_MISSING_DIRECTION = -2.f;
 
     void reset();
 
@@ -187,8 +206,6 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     
     bool commitData(GFX::MemoryBarrierCommand& memCmdInOut);
    protected:
-
-    bool getMinimalData(const vector<Vertex>& dataIn, Byte* dataOut, size_t dataOutBufferLength);
 
     [[nodiscard]] static size_t GetTotalDataSize(const AttributeFlags& usedAttributes);
     [[nodiscard]] static AttributeOffsets GetAttributeOffsets(const AttributeFlags& usedAttributes, size_t& totalDataSizeOut);

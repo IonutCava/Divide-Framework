@@ -8,6 +8,9 @@
 #endif // USE_GPU_SKINNING
 
 #define UnpackVec3(VAL) (2.f * fract(vec3(1.f, 256.f, 65536.f) * VAL) - 1.f)
+// A padded vertex (VertexBuffer::PaddedAttributes) stores this for a normal or tangent its mesh does not have.
+// Packed directions have a magnitude below one, so the test is safe for every vertex buffer and needs no define.
+#define PADDED_MISSING_DIRECTION -2.f
 
 NodeTransformData fetchInputData()
 {
@@ -27,7 +30,7 @@ NodeTransformData fetchInputData()
 #endif //HAS_POSITION_ATTRIBUTE
 
 #if defined(HAS_NORMAL_ATTRIBUTE)
-    dvd_Normal = UnpackVec3(inNormalData);
+    dvd_Normal = inNormalData == PADDED_MISSING_DIRECTION ? vec3(0.f, 0.f, 1.f) : UnpackVec3(inNormalData);
 #else //HAS_NORMAL_ATTRIBUTE
     dvd_Normal = vec3(0.f, 0.f, 1.f);
 #endif //HAS_NORMAL_ATTRIBUTE
@@ -35,8 +38,16 @@ NodeTransformData fetchInputData()
 #if defined(ENABLE_TBN)
 #if defined(HAS_TANGENT_ATTRIBUTE)
     // The magnitude is the packed tangent. The sign bit is the bitangent handedness (VertexBuffer::modifyTangentValue).
-    dvd_Tangent = UnpackVec3(abs(inTangentData));
-    dvd_TangentSign = floatBitsToInt(inTangentData) < 0 ? -1.f : 1.f;
+    if (inTangentData == PADDED_MISSING_DIRECTION)
+    {
+        dvd_Tangent = vec3(1.f, 0.f, 0.f);
+        dvd_TangentSign = 1.f;
+    }
+    else
+    {
+        dvd_Tangent = UnpackVec3(abs(inTangentData));
+        dvd_TangentSign = floatBitsToInt(inTangentData) < 0 ? -1.f : 1.f;
+    }
 #else //HAS_TANGENT_ATTRIBUTE
     dvd_Tangent = vec3(1.f, 0.f, 0.f);
     dvd_TangentSign = 1.f;

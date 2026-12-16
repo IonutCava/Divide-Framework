@@ -443,7 +443,7 @@ namespace Import
                 _animationCache = MOV( animationCache );
                 _animations.reserve(_animationCount);
 
-                _vertexBuffer = context.gfx().newVB(VertexBuffer::Descriptor{ ._name = _modelName });
+                _vertexBuffer = context.gfx().newVB(VertexBuffer::Descriptor{ ._name = _modelName, ._paddedLayout = true });
                 if (_vertexBuffer->deserialize(tempBuffer))
                 {
                     U32 subMeshCount = 0;
