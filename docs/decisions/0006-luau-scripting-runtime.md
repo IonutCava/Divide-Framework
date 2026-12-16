@@ -12,6 +12,8 @@ ChaiScript allocated even for small fixed-step calls. Pooling would still leave 
 
 Isolate each [Script](../../Source/Scripting/Script.cpp) in its own sandbox. Expose only explicitly registered capabilities. Track VM allocations and keep steady-state calls and bindings allocation-free. Use a VM from one thread at a time. From the first evaluation attempt, even a failed one, use and destroy file-backed scripts only on the main thread. Reload outside scene updates. A reload callback must leave its own script alive.
 
+Treat project configuration as trusted code policy. A data-driven scene may run its own fixed-step script only when the project names that scene explicitly. [ScenePool](../../Source/Scenes/ScenePool.cpp) gives registered C++ factories precedence. Imported assets and scene files cannot select a script path or grant permission to run code.
+
 ## Consequences
 
 Prefer a script per system when VM cost matters. Contain script errors, keep the last good body on failed reload and resolve handles again on successful reload. Bindings must outlive their scripts and leave engine state consistent on failure. See [binding tests](../../Source/UnitTests/Test-Engine/ScriptingTests.cpp).
