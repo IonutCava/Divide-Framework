@@ -379,20 +379,27 @@ set( ENVIRONMENT_SOURCE Environment/Sky/Sky.cpp
 
 )
 
-set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationEvaluator.h
+set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
+                             Geometry/Animations/Headers/AnimationEvaluator.h
                              Geometry/Animations/Headers/AnimationEvaluator.inl
                              Geometry/Animations/Headers/AnimationUtils.h
                              Geometry/Animations/Headers/Bone.h
+                             Geometry/Animations/Headers/GreyboxCharacter.h
+                             Geometry/Animations/Headers/JointBounds.h
+                             Geometry/Animations/Headers/PoseEvaluation.h
                              Geometry/Animations/Headers/SceneAnimator.h
                              Geometry/Animations/Headers/SceneAnimator.inl
+                             Geometry/Animations/Headers/Skeleton.h
                              Geometry/Importer/Headers/DVDConverter.h
                              Geometry/Importer/Headers/MeshImporter.h
                              Geometry/Material/Headers/Material.h
                              Geometry/Material/Headers/Material.inl
                              Geometry/Material/Headers/LegacyMaterialConversion.h
                              Geometry/Material/Headers/MaterialEnums.h
+                             Geometry/Material/Headers/MaterialExtensions.h
                              Geometry/Material/Headers/ShaderComputeQueue.h
                              Geometry/Material/Headers/ShaderProgramInfo.h
+                             Geometry/Material/Headers/UVTransform.h
                              Geometry/Shapes/Headers/Mesh.h
                              Geometry/Shapes/Headers/Object3D.h
                              Geometry/Shapes/Headers/SubMesh.h
@@ -403,15 +410,22 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationEvaluator.h
 )
 
 set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
+                     Geometry/Animations/AnimationClip.cpp
                      Geometry/Animations/AnimationEvaluator.cpp
                      Geometry/Animations/AnimationUtils.cpp
+                     Geometry/Animations/GreyboxCharacter.cpp
+                     Geometry/Animations/JointBounds.cpp
+                     Geometry/Animations/PoseEvaluation.cpp
                      Geometry/Animations/SceneAnimator.cpp
+                     Geometry/Animations/Skeleton.cpp
                      Geometry/Importer/DVDConverter.cpp
                      Geometry/Importer/MeshImporter.cpp
                      Geometry/Material/Material.cpp
+                     Geometry/Material/MaterialExtensions.cpp
                      Geometry/Material/MaterialProperties.cpp
                      Geometry/Material/ShaderComputeQueue.cpp
                      Geometry/Material/ShaderProgramInfo.cpp
+                     Geometry/Material/UVTransform.cpp
                      Geometry/Shapes/Mesh.cpp
                      Geometry/Shapes/Object3D.cpp
                      Geometry/Shapes/SubMesh.cpp
@@ -917,11 +931,13 @@ set( SCENES_SOURCE Scenes/Scene.cpp
 set ( SCRIPTING_SOURCE_HEADERS Scripting/Headers/GameScript.h
                                Scripting/Headers/Script.h
                                Scripting/Headers/Script.inl
+                               Scripting/Headers/SceneScript.h
                                Scripting/Headers/SceneScriptBindings.h
 )
 
 set( SCRIPTING_SOURCE Scripting/GameScript.cpp
                       Scripting/Script.cpp
+                      Scripting/SceneScript.cpp
                       Scripting/SceneScriptBindings.cpp
 )
 
@@ -963,6 +979,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AITeamTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
+                        UnitTests/Test-Engine/SkeletalAnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
                         UnitTests/Test-Engine/BoundsTests.cpp
                         UnitTests/Test-Engine/ByteBufferTests.cpp
@@ -1000,6 +1017,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
+                        UnitTests/Test-Engine/ParallaxMathTests.cpp
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
@@ -1018,6 +1036,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
+                        UnitTests/Test-Engine/TransformComponentTests.cpp
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp

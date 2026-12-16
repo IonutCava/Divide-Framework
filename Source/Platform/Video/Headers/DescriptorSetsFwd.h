@@ -100,6 +100,7 @@ namespace Divide
         NODE_TRANSFORM_DATA,
         NODE_INDIRECTION_DATA,
         NODE_MATERIAL_DATA,
+        NODE_MATERIAL_EXTENSIONS,
         COUNT
     };
 
@@ -139,7 +140,8 @@ namespace Divide
         };
 
         static constexpr const char* perBatchSlot[] = {
-            "CMD_BUFFER", "CAM_BLOCK", "GPU_COMMANDS", "NODE_TRANSFORM_DATA", "NODE_INDIRECTION_DATA", "NODE_MATERIAL_DATA"
+            "CMD_BUFFER", "CAM_BLOCK", "GPU_COMMANDS", "NODE_TRANSFORM_DATA", "NODE_INDIRECTION_DATA", "NODE_MATERIAL_DATA",
+            "NODE_MATERIAL_EXTENSIONS"
         };
 
         static constexpr const char* perDrawSlot[] = {

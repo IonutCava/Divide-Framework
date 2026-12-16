@@ -270,8 +270,8 @@ namespace Navigation
 
 namespace TextureCache
 {
-    /// Bump when cached texture data changes encoding or must be regenerated; it names the cache folder
-    constexpr U32 VERSION = 4u;
+    /// Bump when cached texture data changes encoding or must be regenerated
+    constexpr U32 VERSION = 5u;
     /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
     constexpr U32 PROFILE_VERSION = 2u;
     /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
@@ -313,6 +313,20 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
 
+namespace Animation
+{
+    /// Lowest clip sample rate, and the rate used when a clip's keys lie on no regular grid
+    constexpr F32 MIN_SAMPLE_RATE_HZ = 30.f;
+    /// Highest clip sample rate; denser key grids are divided down to this or below
+    constexpr F32 MAX_SAMPLE_RATE_HZ = 60.f;
+    /// Maximum bind-pose rotation perturbation for generated fixture characters
+    constexpr F32 GREYBOX_BIND_JITTER_RADIANS = 0.08f;
+    /// Half-width of generated fixture bones
+    constexpr F32 GREYBOX_BONE_HALF_WIDTH = 0.04f;
+    /// Maximum number of keys per generated greybox channel
+    constexpr U32 MAX_GREYBOX_CLIP_KEY_COUNT = 1024u;
+} // namespace Animation
+
 namespace Water
 {
     /// Upper bound of the editor slider for the exponent of the water's sun highlight
@@ -324,6 +338,7 @@ namespace Window
     /// Longest wait, in milliseconds, for a window event between two main loop iterations while the main window is minimised
     constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
 } // namespace Window
+
 
 namespace Camera
 {
@@ -573,6 +588,23 @@ namespace Lighting {
 
     /// Maximum excess radius retained to avoid resampling fine shadows during a zoom.
     constexpr F32 CSM_RADIUS_SLACK = 1.f / 16.f;
+
+    /// Shortest distance, in metres, that every cascade reaches from its centre towards the light. Tall casters that stand
+    /// outside a small near cascade (roofs, walls, canopies) otherwise fall behind its near plane and leak light.
+    constexpr F32 CSM_MIN_LIGHT_REACH_M = 50.f;
+
+    /// Smallest caster, by its largest bounding-box side in metres, drawn into a cascade that starts at or beyond a distance
+    /// from the camera. Bands are sorted by distance; the farthest one reached applies.
+    struct CSMCasterSizeBand
+    {
+        F32 _fromDistance{ 0.f };
+        F32 _minExtent{ 0.f };
+    };
+    inline constexpr CSMCasterSizeBand CSM_CASTER_SIZE_BANDS[] = {
+        { ._fromDistance = 0.f,  ._minExtent = 0.025f },
+        { ._fromDistance = 15.f, ._minExtent = 1.75f },
+        { ._fromDistance = 90.f, ._minExtent = 75.f },
+    };
 
     /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra
     constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 32.f;
