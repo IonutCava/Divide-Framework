@@ -1034,6 +1034,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
+                        UnitTests/Test-Engine/TransformComponentTests.cpp
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
