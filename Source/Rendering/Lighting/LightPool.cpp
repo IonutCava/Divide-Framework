@@ -289,9 +289,13 @@ namespace Divide
         const std::array<U8, 3> sampleCounts{shadowSettings.csm.MSAASamples, shadowSettings.point.MSAASamples,
                                            shadowSettings.spot.MSAASamples};
         const bool visibilityChanged = !ShadowValuesEqual( _shadowVisibilityDistances, visibilityDistances, SHADOW_DISTANCE_TOLERANCE );
-        const bool renderPolicyChanged = _shadowRenderMask != renderMask || visibilityChanged || _shadowSampleCounts != sampleCounts;
+        // Terrain shadow casters tessellate at the main view's pixel scale, which follows the rendering width.
+        const U16 renderingWidth = _context.gfx().renderingResolution().width;
+        const bool renderPolicyChanged = _shadowRenderMask != renderMask || visibilityChanged || _shadowSampleCounts != sampleCounts ||
+                                         _shadowRenderingWidth != renderingWidth;
         _shadowRenderMask = renderMask;
         _shadowSampleCounts = sampleCounts;
+        _shadowRenderingWidth = renderingWidth;
         // Stored only on change so slow drift below the tolerance still accumulates into a detected change.
         if ( visibilityChanged )
         {

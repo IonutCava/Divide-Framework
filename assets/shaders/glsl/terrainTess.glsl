@@ -112,10 +112,12 @@ float LargerNeighbourAdjacencyClamp(in float tess)
     return clamp(float(NextPowerOfTwo(int(ceil(tess)))), 2.f, MAX_TESS_LEVEL * 0.5f);
 }
 
+// Both sides of a ring boundary measure the larger edge at its midpoint, which is the vertex the two smaller patches share,
+// and at the height there. Any other sample height can differ between the sides and break their 2:1 level agreement.
 float SmallerNeighbourAdjacencyFix(in int idx0, in int idx1, in float diameter, in mat4 worldMat) {
     vec3 p0 = gl_in[idx0].gl_Position.xyz;
     vec3 p1 = gl_in[idx1].gl_Position.xyz;
-    p0.y = p1.y = GetHeight(WorldXZtoHeightUV(p0.xz));
+    p0.y = p1.y = GetHeight(WorldXZtoHeightUV((p0.xz + p1.xz) * 0.5f));
 
     return SmallerNeighbourAdjacencyClamp(EdgeTessellation(p0, p1, diameter, worldMat));
 }
@@ -143,8 +145,9 @@ float LargerNeighbourAdjacencyFix(in int idx0, in int idx1, in int patchIdx, in 
         p1 += (p1 - p0);
     }
 
-    // Having moved the vertex in (x,z), its height is no longer correct.
-    p0.y = p1.y = GetHeight(WorldXZtoHeightUV(p0.xz));
+    // Having moved the vertex in (x,z), its height is no longer correct. Sample the larger edge's midpoint, as the larger
+    // neighbour does.
+    p0.y = p1.y = GetHeight(WorldXZtoHeightUV((p0.xz + p1.xz) * 0.5f));
     // Half the tessellation because the edge is twice as long.
     return LargerNeighbourAdjacencyClamp(0.5f * EdgeTessellation(p0, p1, 2 * diameter, worldMat));
 }
