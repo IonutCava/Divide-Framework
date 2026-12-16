@@ -2602,7 +2602,11 @@ namespace Divide
                                 matInstance->properties().doubleSided( baseMaterial.properties().doubleSided() );
                             } );
             {
+                // Undo values carry the mask in the low byte and whether it was authored in bit 8, so undoing an edit
+                // of an inherited mask makes it inherited again instead of saving it as an explicit opt-in.
+                constexpr U32 decalMaskAuthoredBit = 1u << 8u;
                 const U32 decalMask = material->properties().decalLayerMask();
+                const bool decalMaskAuthored = material->properties().decalLayerMaskAuthored();
                 U32 newDecalMask = decalMask;
                 ImGui::Text( "[Decal layers]" );
                 for ( U8 layer = 0u; layer < 8u; ++layer )
@@ -2621,12 +2625,19 @@ namespace Divide
                             UndoEntry<U32> undo = {};
                             undo._type = PushConstantType::UINT;
                             undo._name = "Decal layers";
-                            undo._oldVal = previousDecalMask;
-                            undo._newVal = newDecalMask;
+                            undo._oldVal = previousDecalMask | (decalMaskAuthored ? decalMaskAuthoredBit : 0u);
+                            undo._newVal = newDecalMask | decalMaskAuthoredBit;
                             undo._ownerGUID = undoOwnerGUID;
-                            undo._dataSetter = [material]( const U32& oldVal )
+                            undo._dataSetter = [material]( const U32& value )
                             {
-                                material->properties().decalLayerMask( to_U8( oldVal ) );
+                                if ( (value & decalMaskAuthoredBit) != 0u )
+                                {
+                                    material->properties().decalLayerMask( to_U8( value & 0xFFu ) );
+                                }
+                                else
+                                {
+                                    material->properties().inheritDecalLayerMask();
+                                }
                             };
                             _parent.registerUndoEntry( undo );
                         }
@@ -2644,7 +2655,15 @@ namespace Divide
                 }
                 if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                      {
-                                         matInstance->properties().decalLayerMask( baseMaterial.properties().decalLayerMask() );
+                                         // An inherited mask stays inherited, so each instance keeps following its own skinning mode
+                                         if ( baseMaterial.properties().decalLayerMaskAuthored() )
+                                         {
+                                             matInstance->properties().decalLayerMask( baseMaterial.properties().decalLayerMask() );
+                                         }
+                                         else
+                                         {
+                                             matInstance->properties().inheritDecalLayerMask();
+                                         }
                                      } ) )
                 {
                     ret = true;

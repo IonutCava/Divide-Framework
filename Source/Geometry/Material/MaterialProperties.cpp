@@ -91,6 +91,12 @@ void Material::Properties::decalLayerMask(const U8 mask) noexcept
     _decalLayerMaskSet = true;
 }
 
+void Material::Properties::inheritDecalLayerMask() noexcept
+{
+    _decalLayerMaskSet = false;
+    _decalLayerMask = _skinningMode == SkinningMode::COUNT ? Config::Decals::DEFAULT_LAYER_MASK : U8_ZERO;
+}
+
 void Material::Properties::isStatic(const bool state) noexcept
 {
     if (_isStatic != state)
