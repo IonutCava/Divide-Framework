@@ -26,7 +26,7 @@ void main (void) {
 
 #if defined(ALPHA_TEST_PASS)
     // Cut out before fetching colour: most of a foliage card is discarded
-    const float coverage = alphaTestCoverage(getAlpha(data, texCoord));
+    const float coverage = alphaTestCoverage(getAlpha(data, texCoord), dvd_AlphaCutoff(data));
     if (coverage <= 0.f)
     {
         discard;
@@ -55,7 +55,7 @@ void main (void) {
     const IBLGradients gradients = IBL_GRADIENTS(iblNormalW, iblBRDFCoords);
 
 #if defined(USE_ALPHA_DISCARD)
-    if (albedo.a < ALPHA_DISCARD_THRESHOLD)
+    if (albedo.a < dvd_AlphaCutoff(data))
     {
         discard;
     }

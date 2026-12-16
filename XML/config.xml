@@ -274,6 +274,7 @@
 				<splitCount>4</splitCount>
 				<treeShadowDistance>140</treeShadowDistance>
 				<treeShadowMaxCascade>2</treeShadowMaxCascade>
+				<treeWindMaxCascade>1</treeWindMaxCascade>
 			</csm>
 			<spot>
 				<enabled>true</enabled>

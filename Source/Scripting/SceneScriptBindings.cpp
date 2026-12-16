@@ -178,11 +178,6 @@ void SceneScriptBindings::setScale( const I32 handle, const vec3<F32> scale )
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
-        // A uniform-scaling node keeps only X, so a script that asks for distinct axes switches the node to non-uniform scaling
-        if ( !IsUniform( scale, EPSILON_F32 ) )
-        {
-            node->_transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
-        }
         node->_transform->setScale( scale );
     }
 }
