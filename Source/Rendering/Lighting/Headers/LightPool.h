@@ -260,8 +260,8 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     U32 _shadowRenderMask = 0u;
     std::array<F32, 2> _shadowVisibilityDistances{};
     std::array<F32, 3> _shadowRangeCameraEye{};
+    F32 _shadowTessPixelScale = 0.f;
     std::array<U8, 3> _shadowSampleCounts{};
-    U16 _shadowRenderingWidth = 0u;
 
     mutable SharedMutex _movedSceneVolumesLock;
     vector<MovingVolume> _movedSceneVolumes;
