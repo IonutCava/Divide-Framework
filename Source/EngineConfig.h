@@ -251,6 +251,10 @@ namespace Decals
     /// Entries in the definitions table that follows the records
     constexpr U32 MAX_DECAL_DEFINITIONS = 256u;
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
+    /// Decal layers a definition projects onto and a material accepts unless set otherwise. There are 8 layers.
+    constexpr U8 DEFAULT_LAYER_MASK = 1u;
+    /// Width and height of the built-in placeholder layers in the decal texture arrays
+    constexpr U16 PLACEHOLDER_LAYER_SIZE = 128u;
 
     static_assert(MAX_TRANSIENT_DECALS < MAX_ACTIVE_DECALS);
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
@@ -308,6 +312,20 @@ namespace Terrain
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
+
+namespace Animation
+{
+    /// Lowest clip sample rate, and the rate used when a clip's keys lie on no regular grid
+    constexpr F32 MIN_SAMPLE_RATE_HZ = 30.f;
+    /// Highest clip sample rate; denser key grids are divided down to this or below
+    constexpr F32 MAX_SAMPLE_RATE_HZ = 60.f;
+    /// Maximum bind-pose rotation perturbation for generated fixture characters
+    constexpr F32 GREYBOX_BIND_JITTER_RADIANS = 0.08f;
+    /// Half-width of generated fixture bones
+    constexpr F32 GREYBOX_BONE_HALF_WIDTH = 0.04f;
+    /// Maximum number of keys per generated greybox channel
+    constexpr U32 MAX_GREYBOX_CLIP_KEY_COUNT = 1024u;
+} // namespace Animation
 
 namespace Water
 {
