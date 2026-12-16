@@ -110,7 +110,56 @@ namespace Divide
         waterMat->properties().refractorType( RefractorType::PLANAR );
         waterMat->addShaderDefine( "ENABLE_TBN" );
 
+        ShaderModuleDescriptor foamEdgeModule = {};
+        foamEdgeModule._moduleType = ShaderType::COMPUTE;
+        foamEdgeModule._sourceFile = "waterFoamEdge.glsl";
+        foamEdgeModule._defines.emplace_back( Util::StringFormat( "LOCAL_SIZE {}", Config::Water::FOAM_EDGE_GROUP_SIZE ) );
+        foamEdgeModule._defines.emplace_back( "invProjectionMatrix PushData0" );
+        foamEdgeModule._defines.emplace_back( "surfacePlaneV PushData1[0]" );
+        foamEdgeModule._defines.emplace_back( "foamWidth PushData1[1].x" );
+
+        ShaderProgramDescriptor foamEdgeShader = {};
+        foamEdgeShader._modules.push_back( foamEdgeModule );
+
+        ResourceDescriptor<ShaderProgram> foamEdgeDescriptor( "WaterFoamEdge", foamEdgeShader );
+        foamEdgeDescriptor.waitForReady( false );
+        _foamEdgeProgram = CreateResource( foamEdgeDescriptor, loadTasks );
+
         WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+
+        // The refraction pass dispatches the foam edge from its first frame, so the program must finish loading before the water does.
+        // Another water plane may still be loading the shared program. A failed load releases it, and the water renders without foam.
+        const auto foamEdgeSettled = [this]() noexcept
+        {
+            const ResourcePtr<ShaderProgram> program = Get( _foamEdgeProgram );
+            if ( program == nullptr )
+            {
+                return true;
+            }
+
+            const ResourceState state = program->getState();
+            return state == ResourceState::RES_LOADED || state == ResourceState::RES_LOAD_FAILED || state == ResourceState::RES_THREAD_LOAD_FAILED;
+        };
+        WAIT_FOR_CONDITION( foamEdgeSettled() );
+
+        const ResourcePtr<ShaderProgram> foamEdgeProgram = Get( _foamEdgeProgram );
+        if ( foamEdgeProgram != nullptr && foamEdgeProgram->getState() == ResourceState::RES_LOADED )
+        {
+            PipelineDescriptor foamEdgePipelineDescriptor{};
+            foamEdgePipelineDescriptor._shaderProgramHandle = _foamEdgeProgram;
+            foamEdgePipelineDescriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
+            foamEdgePipelineDescriptor._stateBlock = context.gfx().getNoDepthTestBlock();
+            _foamEdgePipeline = context.gfx().newPipeline( foamEdgePipelineDescriptor );
+        }
+        else
+        {
+            Console::errorfn( "Water [ {} ]: the foam edge shader failed to load, so this water has no foam", resourceName().c_str() );
+            if ( foamEdgeProgram != nullptr )
+            {
+                DestroyResource( _foamEdgeProgram );
+            }
+            _foamEdgeProgram = INVALID_HANDLE<ShaderProgram>;
+        }
 
         waterMat->setTexture( TextureSlot::NORMALMAP, waterNM, defaultSampler, TextureOperation::REPLACE );
         waterMat->computeShaderCBK( []( [[maybe_unused]] Material* material, const RenderStagePass stagePass )
@@ -149,9 +198,11 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( "_refractionTint PushData0[0].xyz" );
             shaderDescriptor._globalDefines.emplace_back( "_specularShininess PushData0[0].w" );
             shaderDescriptor._globalDefines.emplace_back( "_waterDistanceFogColour PushData0[1].xyz" );
+            shaderDescriptor._globalDefines.emplace_back( "_foamWidth PushData0[1].w" );
             shaderDescriptor._globalDefines.emplace_back( "_noiseTile PushData0[2].xy" );
             shaderDescriptor._globalDefines.emplace_back( "_noiseFactor PushData0[2].zw" );
             shaderDescriptor._globalDefines.emplace_back( "_fogStartEndDistances PushData0[3].xy" );
+            shaderDescriptor._globalDefines.emplace_back( "_foamIntensity PushData0[3].z" );
 
             return shaderDescriptor;
         } );
@@ -295,6 +346,28 @@ namespace Divide
 
         _editorComponent->registerField( MOV( shorelineWidthField ) );
 
+        EditorComponentField foamWidthField = {};
+        foamWidthField._name = "Foam width";
+        foamWidthField._tooltip = "Depth of water, in metres, at which the foam around anything touching the surface fades out";
+        foamWidthField._data = &_foamWidth;
+        foamWidthField._range = { 0.05f, Config::Water::MAX_FOAM_WIDTH };
+        foamWidthField._type = EditorComponentFieldType::PUSH_TYPE;
+        foamWidthField._readOnly = false;
+        foamWidthField._basicType = PushConstantType::FLOAT;
+
+        _editorComponent->registerField( MOV( foamWidthField ) );
+
+        EditorComponentField foamIntensityField = {};
+        foamIntensityField._name = "Foam intensity";
+        foamIntensityField._tooltip = "0 disables the foam";
+        foamIntensityField._data = &_foamIntensity;
+        foamIntensityField._range = { 0.f, 1.f };
+        foamIntensityField._type = EditorComponentFieldType::PUSH_TYPE;
+        foamIntensityField._readOnly = false;
+        foamIntensityField._basicType = PushConstantType::FLOAT;
+
+        _editorComponent->registerField( MOV( foamIntensityField ) );
+
         EditorComponentField buoyancyField = {};
         buoyancyField._name = "Buoyancy";
         buoyancyField._tooltip = "1 = neutral, below 1 sinks, above 1 floats";
@@ -401,6 +474,8 @@ namespace Divide
     bool WaterPlane::unload()
     {
         DestroyResource(_plane);
+        DestroyResource(_foamEdgeProgram);
+        _foamEdgePipeline = nullptr;
         return SceneNode::unload();
     }
 
@@ -414,9 +489,9 @@ namespace Divide
     {
         PushConstantsStruct& fastData = pkg.pushConstantsCmd()._fastData;
         fastData.data[0]._vec[0].set( refractionTint(), specularShininess() );
-        fastData.data[0]._vec[1].set( waterDistanceFogColour(), 0.f );
+        fastData.data[0]._vec[1].set( waterDistanceFogColour(), foamWidth() );
         fastData.data[0]._vec[2].set( noiseTile(), noiseFactor() );
-        fastData.data[0]._vec[3].xy = fogStartEnd();
+        fastData.data[0]._vec[3].set( fogStartEnd(), float2( foamIntensity(), 0.f ) );
 
         VertexBuffer* waterBuffer = Get(_plane)->geometryBuffer();
         waterBuffer->commitData(postDrawMemCmd);
@@ -454,9 +529,8 @@ namespace Divide
         // If we are above water, process the plane's refraction.
         // If we are below, the clip plane is flipped
         const bool underwater = PointUnderwater( renderParams._sgn, renderParams._camera->snapshot()._eye );
-        Plane<F32> refractionPlane;
-        updatePlaneEquation( renderParams._sgn, refractionPlane, underwater, refrPlaneOffset() );
-        refractionPlane._distance += g_reflectionPlaneCorrectionHeight;
+        const TransformComponent* transform = renderParams._sgn->get<TransformComponent>();
+        const Plane<F32> refractionPlane = RefractionClipPlane( transform->getWorldPosition(), transform->getWorldOrientation(), underwater, refrPlaneOffset() );
 
         RenderPassParams params = {};
         SetDefaultDrawDescriptor( params );
@@ -503,6 +577,11 @@ namespace Divide
                                              bufferInOut);
         }
 
+        if ( foamIntensity() > 0.f && _foamEdgePipeline != nullptr )
+        {
+            writeFoamEdge( renderParams, underwater, bufferInOut );
+        }
+
         const PlatformContext& context = passManager->parent().platformContext();
         const RenderTarget* rt = context.gfx().renderTargetPool().getRenderTarget( params._target );
 
@@ -512,6 +591,60 @@ namespace Divide
         GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
 
         return true;
+    }
+
+    void WaterPlane::writeFoamEdge( const RenderCbkParams& renderParams, const bool cameraUnderwater, GFX::CommandBuffer& bufferInOut ) const
+    {
+        const RenderTarget* refractTarget = renderParams._context.renderTargetPool().getRenderTarget( renderParams._renderTarget );
+        const RTAttachment* colourAtt = refractTarget->getAttachment( RTAttachmentType::COLOUR );
+        const RTAttachment* depthAtt = refractTarget->getAttachment( RTAttachmentType::DEPTH );
+        const ResourcePtr<Texture> colourTex = Get( colourAtt->texture() );
+        const ImageView colourView = colourTex->getView( { 0u, 1u } );
+
+        // The refraction pass used this camera, so the plane goes into its view space to meet the depth reconstruction
+        const CameraSnapshot& snapshot = renderParams._camera->snapshot();
+        const TransformComponent* transform = renderParams._sgn->get<TransformComponent>();
+        const float3 normalW = Normalized( float3( transform->getWorldOrientation() * WORLD_Y_AXIS ) );
+        const float3 normalV = (snapshot._viewMatrix * float4( normalW, 0.f )).xyz;
+        const float3 surfaceV = (snapshot._viewMatrix * float4( transform->getWorldPosition(), 1.f )).xyz;
+
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Water foam edge";
+        GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _foamEdgePipeline;
+
+        GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_textureLayoutChanges.emplace_back( TextureLayoutChange
+        {
+            ._targetView = colourView,
+            ._sourceLayout = ImageUsage::SHADER_READ,
+            ._targetLayout = ImageUsage::SHADER_READ_WRITE
+        });
+
+        auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+        cmd->_usage = DescriptorSetUsage::PER_DRAW;
+        Set( AddBinding( cmd->_set, 12u, ShaderStageVisibility::COMPUTE )._data, colourView, ImageUsage::SHADER_READ_WRITE );
+        Set( AddBinding( cmd->_set, 1u, ShaderStageVisibility::COMPUTE )._data, depthAtt->texture(), depthAtt->_descriptor._sampler );
+
+        PushConstantsStruct& pushConstants = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
+        pushConstants.data[0] = snapshot._invProjectionMatrix;
+        pushConstants.data[1]._vec[0].set( normalV, -Dot( normalV, surfaceV ) );
+        // Underwater, the refraction shows the scene above the surface: write an empty edge so no stale foam remains
+        pushConstants.data[1]._vec[1].x = cameraUnderwater ? 0.f : foamWidth();
+
+        const U32 groupSize = Config::Water::FOAM_EDGE_GROUP_SIZE;
+        GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut )->_workGroupSize =
+        {
+            (colourTex->width() + groupSize - 1u) / groupSize,
+            (colourTex->height() + groupSize - 1u) / groupSize,
+            1u
+        };
+
+        GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_textureLayoutChanges.emplace_back( TextureLayoutChange
+        {
+            ._targetView = colourView,
+            ._sourceLayout = ImageUsage::SHADER_READ_WRITE,
+            ._targetLayout = ImageUsage::SHADER_READ
+        });
+
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
     }
 
     bool WaterPlane::updateReflection( RenderCbkParams& renderParams, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) const
@@ -602,10 +735,20 @@ namespace Divide
 
     void WaterPlane::updatePlaneEquation( const SceneGraphNode* sgn, Plane<F32>& plane, const bool reflection, const F32 offset ) const
     {
-        const F32 waterLevel = sgn->get<TransformComponent>()->getWorldPosition().y * (reflection ? -1.f : 1.f);
-        const quatf& orientation = sgn->get<TransformComponent>()->getWorldOrientation();
+        const TransformComponent* transform = sgn->get<TransformComponent>();
+        plane = SurfacePlane( transform->getWorldPosition(), transform->getWorldOrientation(), reflection, offset );
+    }
 
-        plane.set( Normalized( float3( orientation * (reflection ? WORLD_Y_AXIS : WORLD_Y_NEG_AXIS) ) ), offset + waterLevel );
+    Plane<F32> WaterPlane::SurfacePlane( const float3& surfacePositionW, const quatf& orientationW, const bool facingUp, const F32 offset ) noexcept
+    {
+        const F32 waterLevel = surfacePositionW.y * (facingUp ? -1.f : 1.f);
+        return Plane<F32>( Normalized( float3( orientationW * (facingUp ? WORLD_Y_AXIS : WORLD_Y_NEG_AXIS) ) ), offset + waterLevel );
+    }
+
+    Plane<F32> WaterPlane::RefractionClipPlane( const float3& surfacePositionW, const quatf& orientationW, const bool cameraUnderwater, const F32 offset ) noexcept
+    {
+        // Above the water the refraction shows what lies below the surface, and the other way around underwater
+        return SurfacePlane( surfacePositionW, orientationW, cameraUnderwater, offset + Config::Water::REFRACTION_CLIP_MARGIN );
     }
 
     const vec3<U32>& WaterPlane::getDimensions() const noexcept
