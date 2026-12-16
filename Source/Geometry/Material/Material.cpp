@@ -1678,7 +1678,10 @@ namespace Divide
                                                             useOpacityAlphaChannel ? 1.f : 0.f,
                                                             properties().specGloss().x,
                                                             properties().specGloss().y );
-        dataOut._textureOperations.w = Util::PACK_UNORM4x8( properties().receivesShadows() ? 1.f : 0.f, 0.f, 0.f, 0.f );
+        dataOut._textureOperations.w = Util::PACK_UNORM4x8( properties().receivesShadows() ? 1.f : 0.f,
+                                                            to_F32( properties().decalLayerMask() ) / 255.f,
+                                                            0.f,
+                                                            0.f );
     }
 
     void Material::AddMissingCommonMaterialBindings( DescriptorSet& descriptor, const ImageView& fallback, const SamplerDescriptor sampler )
@@ -1850,19 +1853,47 @@ namespace Divide
         saveTextureDataToXML( node );
     }
 
-    void Material::loadFromXML( const XML::Node& node )
+    bool Material::acceptsXML( const XML::Node& node ) const
     {
         if ( ignoreXMLData() )
         {
-            return;
+            return false;
         }
 
         const size_t detectedVersion = node.child( "version" ).value<size_t>( 0u );
         if ( detectedVersion != g_materialXMLVersion )
         {
             Console::printfn( LOCALE_STR( "MATERIAL_WRONG_VERSION" ), assetName(), detectedVersion, g_materialXMLVersion );
+            return false;
+        }
+        return true;
+    }
+
+    void Material::restoreFromXML( const XML::Node& node )
+    {
+        if ( !acceptsXML( node ) )
+        {
             return;
         }
+
+        loadXMLData( node );
+        // Saving omits an inherited mask, so its absence means the mask follows the skinning mode again
+        if ( !node.child( "decalLayerMask" ) )
+        {
+            properties().inheritDecalLayerMask();
+        }
+    }
+
+    void Material::loadFromXML( const XML::Node& node )
+    {
+        if ( acceptsXML( node ) )
+        {
+            loadXMLData( node );
+        }
+    }
+
+    void Material::loadXMLData( const XML::Node& node )
+    {
 
         properties().loadFromXML( node );
         loadRenderStatesFromXML( node );
