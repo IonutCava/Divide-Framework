@@ -2231,6 +2231,29 @@ namespace Divide
             const float2 result = ApplyAffine( ToAffine( transform ), float2{ 0.25f, 0.f } );
             CHECK( result.x == Catch::Approx( 0.375f ).margin( 1e-5 ) );
         }
+
+        SECTION( "Mirror-wrapped whole-unit translations fold like Assimp when rotation is zero" )
+        {
+            const std::pair<F32, F32> offsets[]
+            {
+                { 1.f, 1.f },     // Assimp leaves +1 alone
+                { -1.f, 1.f },    // but folds -1 to +1
+                { 3.f, 1.f },
+                { -2.f, 0.f }
+            };
+            for ( const auto& [offset, folded] : offsets )
+            {
+                CAPTURE( offset );
+                UVTransform transform{};
+                REQUIRE( UVTransformFromAssimp( float2{ offset, 0.f }, float2{ 0.25f, 1.f }, 0.f, TextureWrap::MIRROR_REPEAT, TextureWrap::MIRROR_REPEAT, transform ) );
+                CHECK( transform._offset.x == Catch::Approx( folded ).margin( 1e-6 ) );
+            }
+
+            UVTransform transform{};
+            REQUIRE( UVTransformFromAssimp( float2{ -1.f, 0.f }, float2{ 0.25f, 1.f }, 0.f, TextureWrap::MIRROR_REPEAT, TextureWrap::MIRROR_REPEAT, transform ) );
+            const float2 result = ApplyAffine( ToAffine( transform ), float2{ 0.5f, 0.f } );
+            CHECK( result.x == Catch::Approx( 0.75f ).margin( 1e-5 ) );
+        }
     }
 
     TEST_CASE( "A texture's UV set and transform survive the geometry cache unchanged", "[mesh_import][materials][uv_transform][cooked_assets]" )

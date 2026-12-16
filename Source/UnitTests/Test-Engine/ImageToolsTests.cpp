@@ -2419,7 +2419,7 @@ namespace Divide
             return !relative.empty() && *relative.begin() != "..";
         };
 
-        CHECK( root.filename() == "texturedata" );
+        CHECK( root.filename() == Util::StringFormat( "texturedata_v{}", Config::TextureCache::VERSION ) );
         CHECK( Paths::g_geometryCacheLocation.fileSystemPath().filename() == "geometry" );
         CHECK( Paths::g_terrainCacheLocation.fileSystemPath().filename() == "terrain" );
         CHECK( Paths::g_collisionMeshCacheLocation.fileSystemPath().filename() == "collisionmeshes" );
