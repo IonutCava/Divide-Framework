@@ -156,9 +156,11 @@ namespace Divide
         std::array<U16, 2> _resolution{};
         std::array<F32, 3> _visibilityDistances{};
         std::array<F32, 3> _rangeCameraEye{};
+        F32 _minCasterExtent = 0.f; // Size cull threshold of the pass; cascades take it from where they start.
         U8 _samples = 0u;
         U8 _splitCount = 0u; // Spotlights have no cascades.
         U8 _treeShadowMaxCascade = 0u;
+        U8 _treeWindMaxCascade = 0u;
 
         [[nodiscard]] bool operator==(const ShadowStaticCacheKey& other) const noexcept
         {
@@ -166,6 +168,8 @@ namespace Divide
                    _renderMask == other._renderMask && _resolution == other._resolution &&
                    _samples == other._samples && _splitCount == other._splitCount &&
                    _treeShadowMaxCascade == other._treeShadowMaxCascade &&
+                   _minCasterExtent == other._minCasterExtent &&
+                   _treeWindMaxCascade == other._treeWindMaxCascade &&
                    matchesProjection(other) &&
                    ShadowValuesEqual(_visibilityDistances, other._visibilityDistances, SHADOW_DISTANCE_TOLERANCE) &&
                    ShadowValuesEqual(_rangeCameraEye, other._rangeCameraEye, SHADOW_POSITION_TOLERANCE);
