@@ -308,7 +308,7 @@ Sky::Sky( const ResourceDescriptor<Sky>& descriptor )
     , _diameter( descriptor.ID() )
 {
     nightSkyColour( { 0.05f, 0.06f, 0.1f, 1.f } );
-    moonColour( { 1.0f, 1.f, 0.8f } );
+    moonColour( { 1.1f, 1.f, 0.8f } );
 
     std::tm sunDate = MakeSunDateTime( SimpleDate{ Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH }, SimpleTime{ 12u, 0u } );
     _sun.SetLocation( -2.589910f, 51.45414f ); // Bristol :D
@@ -803,6 +803,7 @@ void Sky::registerEditorFields( PlatformContext& context )
 
         EditorComponentField moonScaleField = {};
         moonScaleField._name = "Moon Scale";
+        moonScaleField._tooltip = "0.15 matches the view from Earth (0.518 degrees). The default 0.5 enlarges the Moon to show surface detail (1.73 degrees).";
         moonScaleField._data = &_moonScale;
         moonScaleField._type = EditorComponentFieldType::PUSH_TYPE;
         moonScaleField._readOnly = false;
