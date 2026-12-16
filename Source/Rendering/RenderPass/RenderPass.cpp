@@ -194,7 +194,7 @@ namespace Divide
 
                     GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Shadow Render Stage";
                     lightPool.sortLightData( RenderStage::SHADOW, camera->snapshot() );
-                    lightPool.generateShadowMaps( *camera, bufferInOut, memCmdInOut );
+                    lightPool.generateShadowMaps( idx, *camera, bufferInOut, memCmdInOut );
 
                     GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
                 }
