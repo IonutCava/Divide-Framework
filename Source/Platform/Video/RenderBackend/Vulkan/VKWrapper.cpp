@@ -2834,8 +2834,8 @@ namespace Divide
                         {
                             if ( measureBindings )
                             {
-                                bindingCounters._materialWrites += slot.isImage() && srcBinding._slot < 10u ? 1u : 0u;
-                                bindingCounters._viewWrites += slot.isImage() && (srcBinding._slot == 10u || srcBinding._slot == 11u) ? 1u : 0u;
+                                bindingCounters._materialWrites += slot.isImage() && srcBinding._slot < to_base( PerDrawSlot::TEX_10 ) ? 1u : 0u;
+                                bindingCounters._viewWrites += slot.isImage() && (srcBinding._slot == to_base( PerDrawSlot::TEX_10 ) || srcBinding._slot == to_base( PerDrawSlot::TEX_11 )) ? 1u : 0u;
                                 bindingCounters._bufferWrites += !slot.isImage() ? 1u : 0u;
                             }
                             descriptorWrites.push_back( slot.isImage()

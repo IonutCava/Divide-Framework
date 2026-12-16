@@ -784,7 +784,7 @@ namespace Divide
             if ( _instanceShaderBuffer != nullptr )
             {
                 if ( !DIVIDE_ASSERT( !_parentSGN->HasComponents( ComponentType::ANIMATION ),
-                                     "Instance and animation buffers cannot share PER_DRAW slot 13" ) )
+                                     "Instance and animation buffers cannot share the PER_DRAW SSBO_0 slot" ) )
                 {
                     return false;
                 }
@@ -793,7 +793,7 @@ namespace Divide
                 DescriptorSetBinding* instanceBinding = nullptr;
                 for ( U8 i = 0u; i < set._bindingCount; ++i )
                 {
-                    if ( set._bindings[i]._slot == 13u )
+                    if ( set._bindings[i]._slot == to_base( PerDrawSlot::SSBO_0 ) )
                     {
                         instanceBinding = &set._bindings[i];
                         break;

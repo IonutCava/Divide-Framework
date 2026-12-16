@@ -943,7 +943,7 @@ void SceneGraphNode::prepareRender( RenderingComponent& rComp,
             {
                 DescriptorSetBinding& entry = set._bindings[i];
 
-                if (entry._slot == 13u )
+                if ( entry._slot == to_base( PerDrawSlot::SSBO_0 ) )
                 {
                     boneEntry = &entry;
                     break;
