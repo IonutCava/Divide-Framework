@@ -96,7 +96,8 @@ namespace Divide
     }
 
     float3 ShadowMap::FitCascadeCamera( Camera& camera, const float4& sliceSphere, const float3& lightDirection,
-                                        const F32 nearOffset, const U32 resolution, const BoundingBox* casters, F32& coverageRadius )
+                                        const F32 nearOffset, const U32 resolution, const BoundingBox* casters, F32& coverageRadius,
+                                        const F32 minLightReach )
     {
         // Changing texel size resamples every leaf shadow. Tighten only after a meaningful zoom,
         // and leave room for growth without immediately crossing the shrink threshold on reversal.
@@ -126,7 +127,11 @@ namespace Divide
         const F32 halfDepth = std::max( halfWidth, paddedRadius + nearClip );
         // A negative offset moves the eye into the slice. Keep fitted casters in front of it.
         const F32 availableDepth = halfDepth + std::min( 0.f, nearOffset ) - nearClip;
-        const F32 extension = casters != nullptr ? CascadeCasterDepthExtension( *casters, center, lightDirection, availableDepth, snapStep ) : 0.f;
+        // The centre snaps by up to half a step along the light, so reserve that much for the reach from the slice centre.
+        const F32 reachShortfall = minLightReach + snapStep * 0.5f - availableDepth - std::max( 0.f, nearOffset );
+        const F32 reachExtension = minLightReach > 0.f ? QuantiseUpToStep( std::max( 0.f, reachShortfall ), snapStep ) : 0.f;
+        const F32 casterExtension = casters != nullptr ? CascadeCasterDepthExtension( *casters, center, lightDirection, availableDepth, snapStep ) : 0.f;
+        const F32 extension = std::max( reachExtension, casterExtension );
         const float3 position = center - lightDirection * (nearOffset + extension + halfDepth);
         // Build the rotation at the origin. Subtracting distant world positions can rotate
         // a nearly vertical light or reverse its direction when a signed offset crosses the centre.
@@ -146,6 +151,21 @@ namespace Divide
         camera.setProjection( projection, clip, true );
         camera.updateLookAt();
         return position;
+    }
+
+    F32 ShadowMap::CascadeMinCasterExtent( const std::span<const F32> splitEnds, const U8 cascade ) noexcept
+    {
+        const F32 cascadeStartDistance = cascade > 0u && cascade <= splitEnds.size() ? splitEnds[cascade - 1u] : 0.f;
+        F32 minExtent = 0.f;
+        for ( const Config::Lighting::CSMCasterSizeBand& band : Config::Lighting::CSM_CASTER_SIZE_BANDS )
+        {
+            if ( cascadeStartDistance < band._fromDistance )
+            {
+                break;
+            }
+            minExtent = band._minExtent;
+        }
+        return minExtent;
     }
 
     F32 ShadowMap::CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,
