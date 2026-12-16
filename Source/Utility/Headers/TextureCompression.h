@@ -43,6 +43,8 @@ namespace Divide::ImageTools
     {
         /// Polled between levels and block batches; returning true abandons the chain and CompressMipChain returns false
         bool (*_stop)() noexcept { nullptr };
+        /// The alpha test cutoff that _preserveAlphaCoverage measures coverage at
+        F32 _alphaCutoff{ Config::ALPHA_DISCARD_THRESHOLD };
         BlockFormat _format{ BlockFormat::BC7 };
         MipMapFilter _mipFilter{ MipMapFilter::KAISER };
         /// Filter in linear space and weight the BC7 error perceptually
@@ -51,7 +53,7 @@ namespace Divide::ImageTools
         bool _normalMap{ false };
         /// Weight colour by alpha while filtering, so transparent texels do not bleed into their neighbours
         bool _alphaIsOpacity{ false };
-        /// Keep the share of texels at or above Config::ALPHA_DISCARD_THRESHOLD constant across levels
+        /// Keep the share of texels at or above _alphaCutoff constant across levels
         bool _preserveAlphaCoverage{ false };
         bool _generateMips{ true };
         /// Trade quality for speed in the BC7 encoder
@@ -63,8 +65,8 @@ namespace Divide::ImageTools
     [[nodiscard]] GFXImageFormat ToImageFormat( BlockFormat format ) noexcept;
     /// The encoder used for an ImageOutputFormat, and whether it had to fall back to another format
     [[nodiscard]] BlockFormat ResolveBlockFormat( ImageOutputFormat format, bool& fellBackOut ) noexcept;
-    /// The smallest alpha byte the alpha test keeps (alpha / 255 >= Config::ALPHA_DISCARD_THRESHOLD)
-    [[nodiscard]] U8 AlphaTestThreshold() noexcept;
+    /// The smallest alpha byte an alpha test at cutoff keeps (alpha / 255 >= cutoff). 255 when no byte reaches it
+    [[nodiscard]] U8 AlphaTestThreshold( F32 cutoff = Config::ALPHA_DISCARD_THRESHOLD ) noexcept;
     /// Mip levels down to 1 x 1
     [[nodiscard]] U8 FullMipCount( U16 width, U16 height ) noexcept;
 
