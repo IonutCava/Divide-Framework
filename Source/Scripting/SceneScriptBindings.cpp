@@ -7,6 +7,7 @@
 #include "Core/Headers/Console.h"
 #include "Graphs/Headers/SceneGraph.h"
 
+#include "ECS/Components/Headers/AnimationComponent.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
@@ -42,6 +43,15 @@ namespace
         return true;
     }
 
+    void CheckNonNegative( const F32 value, const char* error )
+    {
+        // Written so NaN and infinity fail the check
+        if ( !(value >= 0.f && value <= std::numeric_limits<F32>::max()) )
+        {
+            throw std::invalid_argument( error );
+        }
+    }
+
     constexpr const char* g_callNames[] =
     {
         "findNode",
@@ -51,7 +61,12 @@ namespace
         "setScale",
         "setLightColour",
         "setLightIntensity",
-        "setLightRange"
+        "setLightRange",
+        "playAnimation",
+        "setAnimationPlaying",
+        "setAnimationSpeed",
+        "setAnimationReverse",
+        "setAnimationTimeOffset"
     };
 }
 
@@ -76,6 +91,11 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour ) { setLightColour( handle, colour ); } ) && ret;
     ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
+    ret = script.registerFunction( "playAnimation", [this]( const I32 handle, const std::string_view name ) { return playAnimation( handle, name ); } ) && ret;
+    ret = script.registerFunction( "setAnimationPlaying", [this]( const I32 handle, const bool playing ) { setAnimationPlaying( handle, playing ); } ) && ret;
+    ret = script.registerFunction( "setAnimationSpeed", [this]( const I32 handle, const F32 speed ) { setAnimationSpeed( handle, speed ); } ) && ret;
+    ret = script.registerFunction( "setAnimationReverse", [this]( const I32 handle, const bool reverse ) { setAnimationReverse( handle, reverse ); } ) && ret;
+    ret = script.registerFunction( "setAnimationTimeOffset", [this]( const I32 handle, const F32 seconds ) { setAnimationTimeOffset( handle, seconds ); } ) && ret;
     return ret;
 }
 
@@ -197,6 +217,46 @@ void SceneScriptBindings::setLightRange( const I32 handle, const F32 range )
     if ( node != nullptr && node->_light != nullptr )
     {
         node->_light->range( range );
+    }
+}
+
+bool SceneScriptBindings::playAnimation( const I32 handle, const std::string_view name )
+{
+    const NodeEntry* node = entry( handle );
+    return node != nullptr && AnimationComponent::PlayCharacterAnimation( node->_node, name );
+}
+
+void SceneScriptBindings::setAnimationPlaying( const I32 handle, const bool playing )
+{
+    if ( const NodeEntry* node = entry( handle ) )
+    {
+        AnimationComponent::SetCharacterPlaying( node->_node, playing );
+    }
+}
+
+void SceneScriptBindings::setAnimationSpeed( const I32 handle, const F32 speed )
+{
+    if ( const NodeEntry* node = entry( handle ) )
+    {
+        CheckNonNegative( speed, "setAnimationSpeed: the speed must be finite and non-negative" );
+        AnimationComponent::SetCharacterSpeed( node->_node, speed );
+    }
+}
+
+void SceneScriptBindings::setAnimationReverse( const I32 handle, const bool reverse )
+{
+    if ( const NodeEntry* node = entry( handle ) )
+    {
+        AnimationComponent::SetCharacterReverse( node->_node, reverse );
+    }
+}
+
+void SceneScriptBindings::setAnimationTimeOffset( const I32 handle, const F32 seconds )
+{
+    if ( const NodeEntry* node = entry( handle ) )
+    {
+        CheckNonNegative( seconds, "setAnimationTimeOffset: the offset must be finite and non-negative" );
+        AnimationComponent::SetCharacterTimeOffset( node->_node, seconds );
     }
 }
 

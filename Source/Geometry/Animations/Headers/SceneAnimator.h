@@ -113,7 +113,7 @@ class SceneAnimator
 
     [[nodiscard]] const string& animationName(const U32 animationIndex) const;
 
-    [[nodiscard]] U32 animationID(const string& animationName);
+    [[nodiscard]] U32 animationID(std::string_view animationName) const;
     
     /// Returns the matrix of the bone given its name hash and the time.
     /// Be careful with this to make sure and send the correct dt. If the dt is
