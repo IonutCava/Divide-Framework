@@ -40,7 +40,7 @@ namespace Divide
                 SceneGraphNodeDescriptor descriptor{};
                 descriptor._name = "TransformTestNode";
                 descriptor._componentMask = to_base( ComponentType::TRANSFORM );
-                // Matches a saved node without <static>, so loading leaves the usage context alone
+                // The test files have no <static>, which loads as dynamic; a usage change would reach the null scene graph
                 descriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
                 descriptor._nodeHandle._handle = Handle<SceneNode>{ ._generation = 0u, ._index = 0u };
                 descriptor._nodeHandle._nodePtr = &_sceneNode;
@@ -58,9 +58,20 @@ namespace Divide
             TransformOnlyNode( const TransformOnlyNode& ) = delete;
             TransformOnlyNode& operator=( const TransformOnlyNode& ) = delete;
 
-            [[nodiscard]] SceneGraphNode& node() const noexcept { return *_node; }
-            [[nodiscard]] TransformComponent& transform() const { return *_node->get<TransformComponent>(); }
-            [[nodiscard]] float3 pendingScale() const { return Attorney::TransformComponentTestAccess::PendingLocalValues( transform() )._scale; }
+            [[nodiscard]] SceneGraphNode& node() const noexcept
+            {
+                return *_node;
+            }
+
+            [[nodiscard]] TransformComponent& transform() const
+            {
+                return *_node->get<TransformComponent>();
+            }
+
+            [[nodiscard]] float3 pendingScale() const
+            {
+                return Attorney::TransformComponentTestAccess::PendingLocalValues( transform() )._scale;
+            }
 
         private:
             SceneNode _sceneNode;
