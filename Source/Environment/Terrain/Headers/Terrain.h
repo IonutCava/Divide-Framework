@@ -234,6 +234,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
    public:
     bool _collisionHeightDataValid = false;
     U64 _collisionHeightRevision = 0u;
+    /// Content hash of the heightfield bytes loaded into `_physicsVerts` (placement caches bind to this snapshot)
+    U64 _heightfieldContentHash = 0u;
     vector<VertexBuffer::Vertex> _physicsVerts;
 
    protected:

@@ -269,7 +269,7 @@ namespace TextureCache
     /// Bump when cached texture data changes encoding or must be regenerated; it names the cache folder
     constexpr U32 VERSION = 4u;
     /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
-    constexpr U32 PROFILE_VERSION = 1u;
+    constexpr U32 PROFILE_VERSION = 2u;
     /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
     constexpr U32 ENCODE_BATCH_BLOCKS = 4096u;
 } // namespace TextureCache
@@ -277,12 +277,15 @@ namespace TextureCache
 namespace SourceIndex
 {
     /// Bump when the source index file layout changes
-    constexpr U32 VERSION = 1u;
+    constexpr U32 VERSION = 2u;
     /// New index entries recorded before the index is written back to disk; it is also written at shutdown
     constexpr U32 FLUSH_INTERVAL = 64u;
     /// A file written less than this many seconds before it is hashed is hashed again on every lookup: an edit within the
     /// file system's timestamp resolution that keeps the size would otherwise reuse the old hash
     constexpr I64 RACY_WINDOW_SECONDS = 2;
+    /// A saved index larger than this is ignored and rebuilt; each entry costs a path plus 26 bytes, so this holds far more
+    /// source files than any project ships
+    constexpr U64 MAX_INDEX_FILE_BYTES = 64ull * 1024u * 1024u;
 } // namespace SourceIndex
 
 namespace Font

@@ -746,6 +746,7 @@ bool Terrain::loadResources( PlatformContext& context )
             rawHash = (rawHash ^ value) * prime_64_const;
         }
     }
+    _heightfieldContentHash = rawHash;
     if ( !_collisionHeightDataValid )
     {
         Console::warnfn( "Terrain [ {} ] has no collider: expected {} bytes in [ {} ]",

@@ -160,10 +160,12 @@ namespace Divide
         {
             tasks[i] = CreateTask( [&, i]( const Task& )
             {
-                results[i] = Write( directory, cacheName( i ), [&]( const ResourcePath& )
+                results[i] = Write( directory, cacheName( i ), [&]( const ResourcePath& stagingPath )
                 {
                     ++generatorCalls;
-                    const FileError error = writeFile( directory, cacheName( i ) + ".tmp", "partial", 7u, FileType::BINARY );
+                    const ResourcePath stagingDirectory{ stagingPath.fileSystemPath().parent_path().generic_string() };
+                    const string stagingName{ stagingPath.fileSystemPath().filename().string().c_str() };
+                    const FileError error = writeFile( stagingDirectory, stagingName, "partial", 7u, FileType::BINARY );
                     firstGenerating = true;
                     while ( !WritesCancelled() )
                     {
@@ -187,13 +189,23 @@ namespace Divide
         {
             CHECK( results[i]._status == WriteStatus::CANCELLED );
             CHECK_FALSE( entryExists( directory / cacheName( i ) ) );
-            CHECK_FALSE( entryExists( directory / ( cacheName( i ) + ".tmp" ) ) );
+        }
+        // Cancelled writers must leave no staging temps under the cache directory
+        vector<ResourcePath> leftover;
+        if ( getFilesInDirectory( directory / "folder", leftover ) )
+        {
+            for ( const ResourcePath& leftoverFile : leftover )
+            {
+                CHECK_FALSE( leftoverFile.string().ends_with( ".tmp" ) );
+            }
         }
 
         ResumeWrites();
-        const WriteResult resumed = Write( directory, cacheName( 0u ), [&]( const ResourcePath& )
+        const WriteResult resumed = Write( directory, cacheName( 0u ), [&]( const ResourcePath& stagingPath )
         {
-            return writeFile( directory, cacheName( 0u ) + ".tmp", "cache-data", 10u, FileType::BINARY ) == FileError::NONE;
+            const ResourcePath stagingDirectory{ stagingPath.fileSystemPath().parent_path().generic_string() };
+            const string stagingName{ stagingPath.fileSystemPath().filename().string().c_str() };
+            return writeFile( stagingDirectory, stagingName, "cache-data", 10u, FileType::BINARY ) == FileError::NONE;
         } );
         CHECK( resumed._status == WriteStatus::CREATED );
         CHECK( fileExists( directory / cacheName( 0u ) ) );
