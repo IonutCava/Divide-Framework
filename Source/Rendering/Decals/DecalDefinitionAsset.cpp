@@ -106,6 +106,36 @@ namespace Divide::Decals
         return !name.empty() && name != "." && name != ".." && name.find_first_of( "/\\:" ) == std::string_view::npos;
     }
 
+    void DefinitionNamesFromFiles( const std::span<const ResourcePath> files, vector<Str<64>>& namesOut )
+    {
+        namesOut.clear();
+        for ( const ResourcePath& file : files )
+        {
+            const std::filesystem::path& path = file.fileSystemPath();
+            // The loader opens "<name>.xml", so only that exact extension names a definition on every platform
+            if ( path.extension() != ".xml" )
+            {
+                continue;
+            }
+            const std::string stem = path.stem().string();
+            if ( IsDecalAssetName( stem ) )
+            {
+                namesOut.emplace_back( stem.c_str(), stem.size() );
+            }
+        }
+
+        const auto nameLess = []( const Str<64>& lhs, const Str<64>& rhs ) noexcept
+        {
+            return std::string_view{ lhs.c_str(), lhs.size() } < std::string_view{ rhs.c_str(), rhs.size() };
+        };
+        const auto nameEqual = []( const Str<64>& lhs, const Str<64>& rhs ) noexcept
+        {
+            return std::string_view{ lhs.c_str(), lhs.size() } == std::string_view{ rhs.c_str(), rhs.size() };
+        };
+        eastl::sort( namesOut.begin(), namesOut.end(), nameLess );
+        namesOut.erase( eastl::unique( namesOut.begin(), namesOut.end(), nameEqual ), namesOut.end() );
+    }
+
     bool LoadDefinitionXML( const XML::Node& root, DefinitionAsset& assetOut, string* errorOut )
     {
         bool valid = true;

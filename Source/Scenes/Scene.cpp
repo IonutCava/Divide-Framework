@@ -164,6 +164,9 @@ namespace Divide
 
     bool Scene::frameEnded()
     {
+        // Adopts definitions the editor asked for once their load finishes, between frames
+        _decalPool->frameEnded();
+
         if (RenderSmokeTest::PerfModeRequested()) [[unlikely]]
         {
             const U32 present = RenderSmokeTest::PresentCount();
@@ -1577,6 +1580,11 @@ namespace Divide
             decals->collectDefinitionNames( definitionNames );
             _decalPool->loadDefinitions( definitionNames );
         }
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            // The editor's definition picker lists the descriptor files
+            _decalPool->rescanCatalogue();
+        }
 
         return _context.pfx().initPhysicsScene( *this );
     }
@@ -2060,6 +2068,10 @@ namespace Divide
         if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
         {
             decals->syncToPool( *_decalPool );
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                decals->drawSelectedBoxes( _context.gfx(), _context.editor().inEditMode() );
+            }
         }
 
         _sceneGraph->updateStaticGeometryBounds();

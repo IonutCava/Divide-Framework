@@ -5,6 +5,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/TaskPool.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/CommandBuffer.h"
@@ -77,6 +78,17 @@ namespace Divide
 
     DecalPool::~DecalPool()
     {
+        if ( _definitionLoadTask != nullptr )
+        {
+            // The task holds its load and reads this pool's context, so it must finish first
+            _context.taskPool( TaskPoolType::ASSET_LOADER ).wait( *_definitionLoadTask );
+            _definitionLoadTask = nullptr;
+            for ( Handle<Texture>& texture : _definitionLoad->_textureArrays )
+            {
+                DestroyResource( texture );
+            }
+        }
+
         for ( Handle<Texture>& texture : _textureArrays )
         {
             DestroyResource( texture );
@@ -103,15 +115,30 @@ namespace Divide
             Console::errorfn( "DecalPool: the scene uses {} decal definitions; only the first {} load", names.size(), definitionCount );
         }
 
-        _definitionAssets.resize( definitionCount );
+        DefinitionLoad load{};
+        load._textureArrays.fill( INVALID_HANDLE<Texture> );
+        load._assets.resize( definitionCount );
         for ( size_t i = 0u; i < definitionCount; ++i )
         {
-            Decals::DefinitionAsset& asset = _definitionAssets[i];
-            asset._name = names[i];
+            load._assets[i]._name = names[i];
+        }
 
-            const ResourcePath file = Paths::g_decalsLocation / Util::StringFormat( "{}.xml", names[i].c_str() );
+        runDefinitionLoad( load, _definitionGeneration + 1u );
+        adoptDefinitionLoad( load );
+    }
+
+    void DecalPool::runDefinitionLoad( DefinitionLoad& load, const U32 generation ) const
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
+
+        for ( size_t i = load._firstNew; i < load._assets.size(); ++i )
+        {
+            Decals::DefinitionAsset& asset = load._assets[i];
+            const Str<64> name = asset._name;
+
+            const ResourcePath file = Paths::g_decalsLocation / Util::StringFormat( "{}.xml", name.c_str() );
             XML::Document document;
-            if ( !Decals::IsDecalAssetName( std::string_view{ names[i].c_str(), names[i].size() } ) || !XML::readXML( file, document ) )
+            if ( !Decals::IsDecalAssetName( std::string_view{ name.c_str(), name.size() } ) || !XML::readXML( file, document ) )
             {
                 // A visible stand-in: the missing-texture image at full opacity
                 Console::errorfn( "DecalPool: decal definition [ {} ] is missing, unreadable or outside the decal folder; it shows a placeholder", file );
@@ -126,34 +153,148 @@ namespace Divide
             }
         }
 
-        Decals::LayerFiles files{};
-        const U32 dropped = Decals::AssignTextureLayers( _definitionAssets, files );
-        if ( dropped > 0u )
+        load._droppedLayers = Decals::AssignTextureLayers( load._assets, load._files );
+        load._arraysBuilt = buildTextureArrays( load._files, generation, load._textureArrays );
+    }
+
+    void DecalPool::adoptDefinitionLoad( DefinitionLoad& load )
+    {
+        if ( load._droppedLayers > 0u )
         {
-            Console::errorfn( "DecalPool: {} decal textures did not fit the {}-layer arrays and are not drawn", dropped, Config::Decals::MAX_ARRAY_LAYERS );
+            Console::errorfn( "DecalPool: {} decal textures did not fit the {}-layer arrays and are not drawn", load._droppedLayers, Config::Decals::MAX_ARRAY_LAYERS );
         }
 
-        _textureArraysReady = buildTextureArrays( files );
+        // Frames still in flight keep the old arrays alive; the resource cache releases them later
+        for ( U8 i = 0u; i < to_base( Decals::TextureArray::COUNT ); ++i )
+        {
+            DestroyResource( _textureArrays[i] );
+            _textureArrays[i] = load._textureArrays[i];
+            load._textureArrays[i] = INVALID_HANDLE<Texture>;
+        }
+
+        _textureArraysReady = load._arraysBuilt;
         if ( !_textureArraysReady )
         {
             Console::errorfn( "DecalPool: decal texture arrays failed to build; decals will not render" );
         }
 
-        for ( size_t i = 0u; i < _definitionAssets.size(); ++i )
+        for ( size_t i = 0u; i < load._assets.size(); ++i )
         {
-            const U16 index = _store->addDefinition( _definitionAssets[i]._definition );
-            // The loader accepts only blend modes the store accepts, and the count is capped above
+            // Layers are assigned again over every definition, so loaded definitions are written back too
+            if ( i < load._firstNew )
+            {
+                const bool updated = _store->updateDefinition( to_U16( i ), load._assets[i]._definition );
+                DIVIDE_ASSERT( updated, "DecalPool: the store rejected a reloaded definition" );
+                continue;
+            }
+            const U16 index = _store->addDefinition( load._assets[i]._definition );
+            // The loader accepts only blend modes the store accepts, and requests stop at the definition cap
             DIVIDE_ASSERT( index == i, "DecalPool: the store rejected a loaded definition" );
         }
 
+        _definitionAssets = MOV( load._assets );
+        ++_definitionGeneration;
+
         Console::printfn( "DecalPool: loaded [ {} ] decal definitions using [ {} / {} / {} ] colour, normal and surface layers",
                           _definitionAssets.size(),
-                          files[to_base( Decals::TextureArray::COLOUR )].size(),
-                          files[to_base( Decals::TextureArray::NORMAL )].size(),
-                          files[to_base( Decals::TextureArray::SURFACE )].size() );
+                          load._files[to_base( Decals::TextureArray::COLOUR )].size(),
+                          load._files[to_base( Decals::TextureArray::NORMAL )].size(),
+                          load._files[to_base( Decals::TextureArray::SURFACE )].size() );
     }
 
-    bool DecalPool::buildTextureArrays( const Decals::LayerFiles& files )
+    bool DecalPool::requestDefinition( const std::string_view name )
+    {
+        if ( !enabled() )
+        {
+            return false;
+        }
+
+        const auto queued = [name]( const vector<Str<64>>& names )
+        {
+            for ( const Str<64>& entry : names )
+            {
+                if ( std::string_view{ entry.c_str(), entry.size() } == name )
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        if ( findDefinition( name ) != Decals::INVALID_DEFINITION || queued( _requestedDefinitions ) || queued( _loadingDefinitions ) )
+        {
+            return true;
+        }
+
+        if ( _definitionAssets.size() + _loadingDefinitions.size() + _requestedDefinitions.size() >= Config::Decals::MAX_DECAL_DEFINITIONS )
+        {
+            return false;
+        }
+
+        _requestedDefinitions.emplace_back( name.data(), name.size() );
+        return true;
+    }
+
+    void DecalPool::frameEnded()
+    {
+        if ( !enabled() )
+        {
+            return;
+        }
+
+        if ( _definitionLoadTask != nullptr )
+        {
+            if ( !Finished( *_definitionLoadTask ) )
+            {
+                return;
+            }
+            _definitionLoadTask = nullptr;
+            _loadingDefinitions.clear();
+            adoptDefinitionLoad( *_definitionLoad );
+            _definitionLoad.reset();
+        }
+
+        if ( _requestedDefinitions.empty() )
+        {
+            return;
+        }
+
+        PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
+
+        auto load = std::make_shared<DefinitionLoad>();
+        load->_textureArrays.fill( INVALID_HANDLE<Texture> );
+        load->_assets = _definitionAssets;
+        load->_firstNew = _definitionAssets.size();
+        for ( const Str<64>& name : _requestedDefinitions )
+        {
+            load->_assets.emplace_back()._name = name;
+        }
+        _loadingDefinitions.swap( _requestedDefinitions );
+        _requestedDefinitions.clear();
+
+        _definitionLoad = load;
+        // Cold texture cooks wait inside the load, so it runs on an asset loader thread rather than this one
+        _definitionLoadTask = CreateTask( [this, load, generation = _definitionGeneration + 1u]( const Task& )
+        {
+            runDefinitionLoad( *load, generation );
+        } );
+        _context.taskPool( TaskPoolType::ASSET_LOADER ).enqueue( *_definitionLoadTask );
+    }
+
+    void DecalPool::rescanCatalogue()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
+
+        vector<ResourcePath> files;
+        if ( !getFilesInDirectory( Paths::g_decalsLocation, files ) )
+        {
+            files.clear();
+        }
+        Decals::DefinitionNamesFromFiles( files, _definitionCatalogue );
+        ++_catalogueGeneration;
+    }
+
+    bool DecalPool::buildTextureArrays( const Decals::LayerFiles& files, const U32 generation, TextureArrays& arraysOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
 
@@ -247,17 +388,18 @@ namespace Divide
             textureDescriptor._textureOptions = options;
 
             // Each pool owns its arrays: a scene that loads while another is active must not replace the active scene's layers
-            const string name = Util::StringFormat( "DECAL_{}_ARRAY_{}", Decals::Names::textureArray[i], parentScene().getGUID() );
+            // A rebuild must not find the arrays it replaces in the resource cache, so each generation has its own name
+            const string name = Util::StringFormat( "DECAL_{}_ARRAY_{}_{}", Decals::Names::textureArray[i], parentScene().getGUID(), generation );
             ResourceDescriptor<Texture> resource( name, textureDescriptor );
             resource.waitForReady( true );
-            _textureArrays[i] = CreateResource( resource );
-            Texture* texture = Get( _textureArrays[i] );
+            arraysOut[i] = CreateResource( resource );
+            Texture* texture = Get( arraysOut[i] );
             if ( texture == nullptr || texture->createWithData( image, {} ) == ImageUsage::UNDEFINED )
             {
                 // A failed load hands back a released handle; drop it so the destructor skips it
                 if ( texture == nullptr )
                 {
-                    _textureArrays[i] = INVALID_HANDLE<Texture>;
+                    arraysOut[i] = INVALID_HANDLE<Texture>;
                 }
                 built = false;
             }
