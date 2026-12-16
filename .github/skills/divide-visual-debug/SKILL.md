@@ -33,7 +33,7 @@ Choose a per-channel threshold and `-MaxChangedFraction` for the symptom. Exclud
 
 ## Clustered decals
 
-Run a Windows diagnostic on `Rendering Experiments / TestDecals` with `-MaterialDebugView DECAL_HEATMAP`. Let the simulation advance. Check the [scene's overlapping decals](../../../Source/Scenes/TestDecals/TestDecals.cpp) for white overflow and follow the moving box. The heat map shows cluster coverage. It cannot verify surface shading.
+Run a Windows diagnostic on `Rendering Experiments / TestDecals` with `-MaterialDebugView DECAL_HEATMAP`. Let the simulation advance. Check the overlap stack from the [greybox generator](../../../Tools/GenerateDecalGreybox.py) for white overflow and follow the moving box. The heat map shows cluster coverage. It cannot verify surface shading. For shading, run the [tour track](../../../Tools/SmokeCameraTracks/testdecals-tour.camtrack) with `-FreezeSimulation`, `-CameraStepUS 16667`, `-CaptureEvery 120` and the debug view off. Each capture lands in the middle of a hold.
 
 For a lighting regression, compare matching `LightEngine` captures with simulation frozen and the debug view off. Use `-ReferenceDirectory` and report the tolerance.
 

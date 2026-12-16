@@ -145,6 +145,8 @@ NOINITVTABLE_CLASS(Texture) : public CachedResource, public GraphicsResource
         [[nodiscard]] static bool UseTextureDDSCache() noexcept;
         [[nodiscard]] static Handle<Texture> DefaultTexture2D() noexcept;
         [[nodiscard]] static Handle<Texture> DefaultTexture2DArray() noexcept;
+        /// The image in Paths::g_texturesLocation that replaces a missing or unreadable texture file
+        [[nodiscard]] static const Str<64>& MissingTextureFileName() noexcept { return s_missingTextureFileName; }
         [[nodiscard]] static Handle<Texture> DefaultTexture( TextureType type, GFXDataFormat sampledDataType, bool depth ) noexcept;
         [[nodiscard]] static TextureDescriptor DefaultTextureDescriptor( TextureType type, GFXDataFormat sampledDataType, bool depth ) noexcept;
         [[nodiscard]] static const SamplerDescriptor DefaultSampler() noexcept;
