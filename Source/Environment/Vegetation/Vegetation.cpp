@@ -45,7 +45,7 @@ namespace Divide
         constexpr U16 GRASS_CACHE_VERSION = 7u;
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
-        constexpr U16 TREE_CACHE_VERSION = 8u;
+        constexpr U16 TREE_CACHE_VERSION = 9u;
 
         constexpr U32 WORK_GROUP_SIZE = 64;
         // One cull workgroup walks a whole chunk: more invocations per workgroup means fewer dependent load rounds per chunk.
@@ -934,6 +934,9 @@ namespace Divide
         shaderData._colourShaderVertVariant = "";
         material->baseShaderData( shaderData );
         material->addShaderDefine( Util::StringFormat( "MAX_TREE_INSTANCES {}", _maxTreeInstances ) );
+        // Wind-animated leaf cards would swim through world-space decal boxes
+        material->addShaderDefine( "NO_DECALS" );
+        material->properties().decalLayerMask( 0u );
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
         {
             material->addShaderDefine( g_windDisabledDefine );
@@ -1241,7 +1244,8 @@ namespace Divide
                 uniforms->set( _ID( "dvd_grassInstanceCount" ), PushConstantType::UINT, instance->_drawState._grassInstanceCount );
                 uniforms->set( _ID( "dvd_treeInstanceCount" ), PushConstantType::UINT, instance->_drawState._treeInstanceCount );
                 uniforms->set( _ID( "dvd_treeWindAnimated" ), PushConstantType::UINT,
-                               (_appliedWindAnimation.load( std::memory_order_relaxed ) && TreeWindAnimatedInPass( renderStagePass )) ? 1u : 0u );
+                               (_appliedWindAnimation.load( std::memory_order_relaxed ) &&
+                                TreeWindAnimatedInPass( renderStagePass, renderingConfig.shadowMapping.csm.treeWindMaxCascade )) ? 1u : 0u );
                 {
                     static_assert(MAX_VEGETATION_TREE_MESHES == 4u, "Tree range uniforms are packed in a uvec4");
                     const auto& ranges = instance->_treeRanges;
@@ -1382,14 +1386,16 @@ namespace Divide
                 setBounds(BoundingBox{terrainBounds._min - padding, terrainBounds._max + padding});
                 sgn->sceneGraph()->invalidateStaticGeometryBounds(*sgn);
             }
+            // Runs while wind animation is off too, so switching it off redraws the swaying cascades in the rest pose.
             if (instance->_drawState._treeInstanceCount > 0u &&
-                _appliedWindAnimation.load(std::memory_order_relaxed) &&
-                _windShadowState.update(GFXDevice::FrameCount(), deltaTimeUS, float3{windX, windZ, sceneState.windSpeed()}))
+                _windShadowState.update(GFXDevice::FrameCount(), deltaTimeUS, float3{windX, windZ, sceneState.windSpeed()},
+                                        _appliedWindAnimation.load(std::memory_order_relaxed)))
             {
                 BoundingSphere bounds;
                 bounds.fromBoundingBox(getBounds());
                 LightPool& lights = *sceneState.parentScene().lightPool();
-                lights.invalidateShadowLayers(bounds, 1u, LightType::DIRECTIONAL);
+                const auto& csm = instance->context().config().rendering.shadowMapping.csm;
+                lights.invalidateShadowLayers(bounds, TreeWindCascadeMask(csm.treeWindMaxCascade, csm.treeShadowMaxCascade), LightType::DIRECTIONAL);
                 const F32 nearTreeRange = 0.33f *
                     std::min(sceneState.renderState().treeVisibility(), sceneState.renderState().generalVisibility());
                 if (nearTreeRange > 0.f)
@@ -1778,17 +1784,19 @@ namespace Divide
 
                 VegetationData entry = {};
                 entry._positionAndScale.set( vert._position, scale );
-                quatf modelRotation;
+                const Angle::RADIANS_F spin = Angle::to_RADIANS( Angle::DEGREES_F( rotation( generator ) ) );
                 if ( treeData )
                 {
+                    quatf modelRotation;
                     modelRotation.fromEuler( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( descriptor.treeRotations[meshID] ) ) );
+                    entry._orientationQuat = VegetationTreeOrientation( modelRotation, spin )._elements;
                 }
                 else
                 {
-                    modelRotation = RotationFromVToU( WORLD_Y_AXIS, vert._normal, WORLD_Z_NEG_AXIS );
+                    // Grass follows the ground: stand it on the terrain normal, then spin it about that normal.
+                    const quatf groundRotation = RotationFromVToU( WORLD_Y_AXIS, vert._normal, WORLD_Z_NEG_AXIS );
+                    entry._orientationQuat = (quatf( vert._normal, spin ) * groundRotation)._elements;
                 }
-
-                entry._orientationQuat = (quatf( vert._normal, Angle::to_RADIANS(Angle::DEGREES_F(rotation( generator )))) * modelRotation)._elements;
                 entry._data = {
                     treeData ? to_F32( meshID ) : to_F32( arrayLayer ),
                     treeData ? 0.f : to_F32( ID ),

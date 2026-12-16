@@ -96,7 +96,8 @@ namespace Divide
     }
 
     float3 ShadowMap::FitCascadeCamera( Camera& camera, const float4& sliceSphere, const float3& lightDirection,
-                                        const F32 nearOffset, const U32 resolution, const BoundingBox* casters, F32& coverageRadius )
+                                        const F32 nearOffset, const U32 resolution, const BoundingBox* casters, F32& coverageRadius,
+                                        const F32 minLightReach )
     {
         // Changing texel size resamples every leaf shadow. Tighten only after a meaningful zoom,
         // and leave room for growth without immediately crossing the shrink threshold on reversal.
@@ -126,7 +127,11 @@ namespace Divide
         const F32 halfDepth = std::max( halfWidth, paddedRadius + nearClip );
         // A negative offset moves the eye into the slice. Keep fitted casters in front of it.
         const F32 availableDepth = halfDepth + std::min( 0.f, nearOffset ) - nearClip;
-        const F32 extension = casters != nullptr ? CascadeCasterDepthExtension( *casters, center, lightDirection, availableDepth, snapStep ) : 0.f;
+        // The centre snaps by up to half a step along the light, so reserve that much for the reach from the slice centre.
+        const F32 reachShortfall = minLightReach + snapStep * 0.5f - availableDepth - std::max( 0.f, nearOffset );
+        const F32 reachExtension = minLightReach > 0.f ? QuantiseUpToStep( std::max( 0.f, reachShortfall ), snapStep ) : 0.f;
+        const F32 casterExtension = casters != nullptr ? CascadeCasterDepthExtension( *casters, center, lightDirection, availableDepth, snapStep ) : 0.f;
+        const F32 extension = std::max( reachExtension, casterExtension );
         const float3 position = center - lightDirection * (nearOffset + extension + halfDepth);
         // Build the rotation at the origin. Subtracting distant world positions can rotate
         // a nearly vertical light or reverse its direction when a signed offset crosses the centre.
@@ -146,6 +151,21 @@ namespace Divide
         camera.setProjection( projection, clip, true );
         camera.updateLookAt();
         return position;
+    }
+
+    F32 ShadowMap::CascadeMinCasterExtent( const std::span<const F32> splitEnds, const U8 cascade ) noexcept
+    {
+        const F32 cascadeStartDistance = cascade > 0u && cascade <= splitEnds.size() ? splitEnds[cascade - 1u] : 0.f;
+        F32 minExtent = 0.f;
+        for ( const Config::Lighting::CSMCasterSizeBand& band : Config::Lighting::CSM_CASTER_SIZE_BANDS )
+        {
+            if ( cascadeStartDistance < band._fromDistance )
+            {
+                break;
+            }
+            minExtent = band._minExtent;
+        }
+        return minExtent;
     }
 
     F32 ShadowMap::CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,
@@ -198,7 +218,8 @@ namespace Divide
             ._rangeCameraEye = SnapShadowRangeAnchor( {eye.x, eye.y, eye.z}, anchorStep ),
             ._samples = target.getSampleCount(),
             ._splitCount = splitCount,
-            ._treeShadowMaxCascade = config.rendering.shadowMapping.csm.treeShadowMaxCascade
+            ._treeShadowMaxCascade = config.rendering.shadowMapping.csm.treeShadowMaxCascade,
+            ._treeWindMaxCascade = config.rendering.shadowMapping.csm.treeWindMaxCascade
         };
         std::copy_n(shadowCamera.viewProjectionMatrix().mat, key._viewProjection.size(), key._viewProjection.begin());
         return key;
@@ -312,6 +333,32 @@ namespace Divide
         return LightType::COUNT;
     }
 
+    TextureDescriptor ShadowMap::CasterDepthDescriptor( const U16 layerCount ) noexcept
+    {
+        TextureDescriptor descriptor{};
+        descriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        descriptor._dataType = GFXDataFormat::UNSIGNED_SHORT;
+        descriptor._baseFormat = GFXImageFormat::RED;
+        descriptor._packing = GFXImagePacking::NORMALIZED;
+        descriptor._layerCount = layerCount;
+        descriptor._mipMappingState = MipMappingState::OFF;
+        return descriptor;
+    }
+
+    SamplerDescriptor ShadowMap::CasterDepthSampler() noexcept
+    {
+        // Only gathered and fetched, never filtered.
+        SamplerDescriptor sampler{};
+        sampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
+        sampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
+        sampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
+        sampler._minFilter = TextureFilter::NEAREST;
+        sampler._magFilter = TextureFilter::NEAREST;
+        sampler._mipSampling = TextureMipSampling::NONE;
+        sampler._anisotropyLevel = 0u;
+        return sampler;
+    }
+
     void ShadowMap::initShadowMaps( GFXDevice& context )
     {
         for ( U8 t = 0; t < to_base( ShadowType::COUNT ); ++t )
@@ -395,6 +442,11 @@ namespace Divide
                         {
                             InternalRTAttachmentDescriptor{ shadowMapDescriptor, shadowMapSampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 }
                         };
+                        if ( isCSM )
+                        {
+                            TextureDescriptor casterDepthDescriptor = CasterDepthDescriptor( shadowMapDescriptor._layerCount );
+                            desc._attachments.emplace_back( casterDepthDescriptor, CasterDepthSampler(), RTAttachmentType::COLOUR, CSM_CASTER_DEPTH_SLOT );
+                        }
 
                         desc._name = isCSM ? "CSM_ShadowMap" : "Single_ShadowMap";
                         s_shadowMaps[i] = context.renderTargetPool().allocateRT( desc );
@@ -580,6 +632,13 @@ namespace Divide
             RTAttachment* shadowTexture = sm._rt->getAttachment( RTAttachmentType::COLOUR );
             DescriptorSetBinding& binding = AddBinding( cmd->_set, bindSlot, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, shadowTexture->texture(), shadowTexture->_descriptor._sampler );
+
+            if ( shadowType == ShadowType::CSM )
+            {
+                RTAttachment* casterDepth = sm._rt->getAttachment( RTAttachmentType::COLOUR, CSM_CASTER_DEPTH_SLOT );
+                DescriptorSetBinding& depthBinding = AddBinding( cmd->_set, CSM_CASTER_DEPTH_BIND_SLOT, ShaderStageVisibility::FRAGMENT );
+                Set( depthBinding._data, casterDepth->texture(), casterDepth->_descriptor._sampler );
+            }
         }
 
         DescriptorSetBinding& binding = AddBinding( cmd->_set, 9u, ShaderStageVisibility::FRAGMENT );
@@ -737,6 +796,8 @@ namespace Divide
 
             target._details = properties._lightDetails;
             target._softness = DirectionalLightComponent::ShadowSoftness( Angle::DEGREES_F{ sourceAngle }, texelsPerMetre );
+            // Only the blur writes the caster depths.
+            target._softness.w = settings.enableBlurring ? 1.f : 0.f;
             target._direction = { light->directionCache(), 0.f };
             target._scattering = VolumetricScattering::LightScattering( light->volumetricScattering(), light->getDiffuseColour(),
                                                                         sources[i]._intensity, light->volumetricIntensity() );

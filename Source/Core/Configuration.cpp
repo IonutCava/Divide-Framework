@@ -191,6 +191,7 @@ bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileNam
         GET_PARAM(rendering.shadowMapping.csm.splitCount);
         GET_PARAM(rendering.shadowMapping.csm.treeShadowDistance);
         GET_PARAM(rendering.shadowMapping.csm.treeShadowMaxCascade);
+        GET_PARAM(rendering.shadowMapping.csm.treeWindMaxCascade);
         GET_PARAM(rendering.shadowMapping.csm.maxAnisotropicFilteringLevel);
         GET_PARAM(rendering.shadowMapping.spot.enabled);
         GET_PARAM(rendering.shadowMapping.spot.staticCaching);
@@ -398,6 +399,7 @@ bool Configuration::toXML(const ResourcePath& xmlFilePath, const char* fileName 
     PUT_PARAM(rendering.shadowMapping.csm.splitCount);
     PUT_PARAM(rendering.shadowMapping.csm.treeShadowDistance);
     PUT_PARAM(rendering.shadowMapping.csm.treeShadowMaxCascade);
+    PUT_PARAM(rendering.shadowMapping.csm.treeWindMaxCascade);
     PUT_PARAM(rendering.shadowMapping.csm.maxAnisotropicFilteringLevel);
     PUT_PARAM(rendering.shadowMapping.spot.enabled);
     PUT_PARAM(rendering.shadowMapping.spot.staticCaching);
