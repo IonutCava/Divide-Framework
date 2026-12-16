@@ -44,8 +44,10 @@
 #include "Rendering/PostFX/Headers/PreRenderOperator.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
+#include "Rendering/Lighting/Headers/LightingFrame.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
+#include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
@@ -75,6 +77,54 @@ namespace Divide
                 return states;
             }
         };
+    }
+
+    TEST_CASE( "The sun fades at the horizon", "[renderer][shadow][god_rays][volumetric_scattering][render_smoke]" )
+    {
+        const float3 down{ 0.f, -1.f, 0.f };
+        const float3 horizontal{ 0.f, 0.f, -1.f };
+        const auto altitude = []( const F32 degrees )
+        {
+            return Angle::to_RADIANS( Angle::DEGREES_F{ degrees } );
+        };
+
+        CHECK( Sun::LightVisibility( altitude( 30.f ), down ) == 1.f );
+        CHECK( Sun::LightVisibility( altitude( -30.f ), down ) == 0.f );
+        CHECK( Sun::LightVisibility( altitude( 0.f ), down ) == 0.f );
+        CHECK( Sun::LightVisibility( altitude( 30.f ), horizontal ) == 0.f );
+        CHECK( Sun::LightVisibility( altitude( 30.f ), -down ) == 0.f );
+
+        const auto oneDegree = altitude( 1.f );
+        const float3 grazing{ 0.f, -std::sin( oneDegree.value ), -std::cos( oneDegree.value ) };
+        CHECK( Sun::LightVisibility( oneDegree, down ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+        CHECK( Sun::LightVisibility( altitude( 30.f ), grazing ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+        CHECK( Sun::LightVisibility( oneDegree, grazing ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+    }
+
+    TEST_CASE( "A lighting frame modulates only the selected light and never compounds the fade", "[renderer][shadow][god_rays][volumetric_scattering][render_smoke]" )
+    {
+        constexpr I64 selected = 41;
+        constexpr I64 other = 42;
+        LightingFrame frame{};
+        CHECK( frame.resolve( selected, 8.f )._intensity == 8.f );
+
+        frame._modulatedLightGUID = selected;
+        frame._intensityScale = 0.25f;
+        const LightingFrame previous = frame;
+        CHECK( frame.resolve( selected, 8.f )._intensity == 2.f );
+        CHECK( frame.resolve( selected, 8.f )._visible );
+        CHECK( frame.resolve( other, 8.f )._intensity == 8.f );
+
+        frame._intensityScale = 0.f;
+        CHECK_FALSE( frame.resolve( selected, 8.f )._visible );
+        CHECK( frame.resolve( selected, 8.f )._intensity == 0.f );
+        CHECK( frame.resolve( other, 8.f )._visible );
+        CHECK( frame.resolve( other, 0.f )._visible );
+        CHECK( previous.resolve( selected, 8.f )._intensity == 2.f );
+
+        frame = {};
+        CHECK( frame.resolve( selected, 8.f )._visible );
+        CHECK( frame.resolve( selected, 8.f )._intensity == 8.f );
     }
 
     TEST_CASE( "God rays project directional lights to screen UV", "[postfx][god_rays]" )
@@ -619,7 +669,6 @@ namespace Divide
         public:
             using PointShadowProperties = LightPool::PointShadowProperties;
             using SpotShadowProperties = LightPool::SpotShadowProperties;
-            using CSMShadowProperties = LightPool::CSMShadowProperties;
             using ShadowProperties = LightPool::ShadowProperties;
             using ViewLightDataList = LightPool::ViewLightDataList;
 
@@ -853,7 +902,7 @@ namespace Divide
     {
         using Point = LightPoolTestAccess::PointShadowProperties;
         using Spot = LightPoolTestAccess::SpotShadowProperties;
-        using CSM = LightPoolTestAccess::CSMShadowProperties;
+        using CSM = CSMShadowProperties;
         using Shadow = LightPoolTestAccess::ShadowProperties;
 
         STATIC_CHECK( sizeof(float4) == 16u );
@@ -914,6 +963,21 @@ namespace Divide
                 }
             }
         }
+    }
+
+    TEST_CASE( "Vacated directional shadow slots stop contributing to scattering", "[renderer][shadow][volumetric_scattering][render_smoke]" )
+    {
+        DirectionalShadowData data{};
+        for ( CSMShadowProperties& slot : data )
+        {
+            slot._scattering = { 2.f, 1.f, 0.5f, 1.f };
+        }
+        ShadowMap::writeDirectionalShadows( Configuration{}, {}, data );
+        for ( const CSMShadowProperties& slot : data )
+        {
+            CHECK( slot._scattering == VECTOR4_ZERO );
+        }
+        CHECK( VolumetricScattering::GetCounters().lightCount.load( std::memory_order_relaxed ) == 0u );
     }
 
     TEST_CASE( "Volumetric scattering only lights shadow slots that opt in", "[renderer][lighting][volumetric]" )
@@ -1253,7 +1317,7 @@ namespace Divide
         ShadowStaticCacheState projectionCache{};
         projectionCache.complete(projectionKey, false);
         projectionKey._viewProjection[0] = 1.f + SHADOW_MATRIX_TOLERANCE * 0.5f;
-        CHECK_FALSE(projectionCache.needsRefresh(projectionKey, false));
+        CHECK(projectionCache.needsRefresh(projectionKey, false));
         projectionKey._viewProjection[0] = 1.f + SHADOW_MATRIX_TOLERANCE * 2.f;
         CHECK(projectionCache.needsRefresh(projectionKey, false));
 
@@ -1341,7 +1405,7 @@ namespace Divide
     TEST_CASE("Spotlight static bases survive dynamic refresh and retry pending shaders", "[renderer][shadow][spot-cache][render_smoke]")
     {
         std::array<ShadowStaticCacheState, 2> layers{};
-        const ShadowStaticCacheKey key{._owner = 42, ._samples = 0u, ._splitCount = 1u};
+        const ShadowStaticCacheKey key{._owner = 42, ._samples = 0u, ._splitCount = 0u};
         const auto initial = BuildShadowRefreshPlan(1u, 0u, false, false, false);
         CHECK(layers[0].needsRefresh(key, ShadowLayerSelected(initial._staticMask, 0u)));
         layers[0].complete(key, false);
@@ -1361,6 +1425,8 @@ namespace Divide
         ++reassigned._owner;
         CHECK(layers[0].needsRefresh(reassigned, false));
         auto movedLight = key;
+        movedLight._viewProjection[12] = SHADOW_MATRIX_TOLERANCE * 0.5f;
+        CHECK_FALSE(layers[0].needsRefresh(movedLight, false));
         movedLight._viewProjection[12] = 2.f;
         CHECK(layers[0].needsRefresh(movedLight, false));
         auto movedCamera = key;
