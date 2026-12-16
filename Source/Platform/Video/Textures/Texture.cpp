@@ -17,8 +17,8 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 TRANSPARENCY_CACHE_VERSION = 2u;
-        constexpr size_t TRANSPARENCY_CACHE_SIZE = sizeof(U16) + sizeof(U64) + sizeof(U8) * 4u;
+        constexpr U16 TRANSPARENCY_CACHE_VERSION = 4u;
+        constexpr size_t TRANSPARENCY_CACHE_SIZE = sizeof(U16) + sizeof(U64) * 3u + sizeof(U8) * 2u;
     }
 
     [[nodiscard]] bool IsEmpty( const TextureLayoutChanges& changes ) noexcept
@@ -752,7 +752,12 @@ namespace Divide
         TextureTransparencyInfo fileTransparency{};
         if ( fileData.hasDummyAlphaChannel() || !HasAlphaChannel( fileData.format() ) )
         {
-            fileTransparency._hasVisiblePixel = true;
+            // Every texel is opaque and visible, so a merge with an alpha layer weighs this layer by its size
+            for ( U32 layer = firstLayer; layer < fileData.layerCount(); ++layer )
+            {
+                const vec3<U16>& dimensions = fileData.dimensions( layer, 0u );
+                fileTransparency._visiblePixels += to_U64( dimensions.width ) * dimensions.height * dimensions.depth;
+            }
             transparency.merge( fileTransparency );
             return true;
         }
@@ -773,11 +778,12 @@ namespace Divide
         if ( cacheAvailable )
         {
             const vec3<U16>& dimensions = fileData.dimensions( firstLayer, 0u );
-            const string signature = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            const string signature = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
                                                          fileData.decodedPath(), sourceTime, sourceSize,
                                                          to_base( fileData.format() ), to_base( fileData.dataType() ),
                                                          dimensions.width, dimensions.height, dimensions.depth,
-                                                         fileData.layerCount() - firstLayer );
+                                                         fileData.layerCount() - firstLayer,
+                                                         Config::TextureCache::VERSION );
             sourceFingerprint = _ID( signature.c_str() );
             cacheName = Util::StringFormat( "{}.alpha-{}-{}.cache", name, TRANSPARENCY_CACHE_VERSION, sourceFingerprint );
 
@@ -792,11 +798,10 @@ namespace Divide
                         U16 version = 0u;
                         U64 fingerprint = 0u;
                         metadataCache >> version >> fingerprint >> fileTransparency._nonOpaquePixels
-                                      >> fileTransparency._hasVisiblePixel >> fileTransparency._hasTranslucentPixel;
+                                      >> fileTransparency._visiblePixels >> fileTransparency._partialPixels;
                         cacheHit = version == TRANSPARENCY_CACHE_VERSION && fingerprint == sourceFingerprint &&
                                    fileTransparency._nonOpaquePixels <= TextureTransparencyInfo::PIXEL_THRESHOLD &&
-                                   (!fileTransparency._hasTranslucentPixel ||
-                                    (fileTransparency._hasVisiblePixel && fileTransparency._nonOpaquePixels > 0u));
+                                   fileTransparency._partialPixels <= fileTransparency._visiblePixels;
                     }
                     if ( !cacheHit )
                     {
@@ -819,7 +824,8 @@ namespace Divide
         if ( !cacheHit )
         {
             fileTransparency = {};
-            for ( U32 layer = firstLayer; layer < fileData.layerCount() && !fileTransparency.hasTranslucency(); ++layer )
+            // Every texel is counted: the share of partial alpha decides between a cutout and a blend
+            for ( U32 layer = firstLayer; layer < fileData.layerCount(); ++layer )
             {
                 const vec3<U16>& dimensions = fileData.dimensions( layer, 0u );
                 if ( dimensions.width == 0u || dimensions.height == 0u || dimensions.depth == 0u )
@@ -841,19 +847,15 @@ namespace Divide
                     [&]( const U32 start, const U32 end )
                     {
                         TextureTransparencyInfo local{};
-                        for ( U32 x = start; x < end && !local.hasTranslucency(); ++x )
+                        for ( U32 x = start; x < end; ++x )
                         {
-                            for ( U16 slice = 0u; slice < dimensions.depth && !local.hasTranslucency(); ++slice )
+                            for ( U16 slice = 0u; slice < dimensions.depth; ++slice )
                             {
                                 for ( I32 y = 0; y < dimensions.height; ++y )
                                 {
                                     U8 alpha = 0u;
                                     fileData.getAlpha( to_I32( x ), y, alpha, layer, 0u, slice );
                                     local.add( alpha );
-                                    if ( local.hasTranslucency() )
-                                    {
-                                        break;
-                                    }
                                 }
                             }
                         }
@@ -871,7 +873,7 @@ namespace Divide
             {
                 metadataCache.clear();
                 metadataCache << TRANSPARENCY_CACHE_VERSION << sourceFingerprint << fileTransparency._nonOpaquePixels
-                              << fileTransparency._hasVisiblePixel << fileTransparency._hasTranslucentPixel;
+                              << fileTransparency._visiblePixels << fileTransparency._partialPixels;
                 const ImageTools::DDSCache::WriteResult result = ImageTools::DDSCache::Write
                 (
                     cachePath, cacheName, [&]( const ResourcePath& tempPath )
