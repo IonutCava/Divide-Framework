@@ -119,6 +119,52 @@ vec2 sampleMomentsOverWidth(in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float
 
 #define CSM_UV_PER_METRE(VP) length(vec3((VP)[0].x, (VP)[1].x, (VP)[2].x))
 
+// Length of the pixel footprint's major axis: the one sampleMomentsOverWidth filters along.
+float footprintMajorUV(in vec2 uvDx, in vec2 uvDy)
+{
+    const float a = uvDx.x * uvDx.x + uvDy.x * uvDy.x;
+    const float b = uvDx.x * uvDx.y + uvDy.x * uvDy.y;
+    const float c = uvDx.y * uvDx.y + uvDy.y * uvDy.y;
+    return sqrt(0.5f * (a + c) + sqrt(Squared(0.5f * (a - c)) + b * b));
+}
+
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, 11) uniform sampler2DArray layeredCasterDepths;
+
+// Visibility bound from the 2x2 unfiltered caster depths around the lookup, tested against the receiver's plane.
+// lightU, lightV and lightZ are the world-space gradients of the shadow map's u, v and depth.
+float casterDepthBound(in vec3 coords, in float receiverDepth, in vec3 lightU, in vec3 lightV, in vec3 lightZ,
+                       in vec3 lightTravel, in vec3 faceNormal, in float filterTexels)
+{
+    const vec2 size = vec2(textureSize(layeredCasterDepths, 0).xy);
+    // Face the light, so the offset below never moves the receiver into its own caster.
+    const vec3 normal = (dot(faceNormal, lightTravel) > 0.f ? -faceNormal : faceNormal) * inversesqrt(max(dot(faceNormal, faceNormal), 1e-30f));
+    // Move grazing receivers off their own silhouette texels, by up to one texel along the normal.
+    const float uvPerMetre = length(lightU);
+    const vec3 offset = normal * CSM_CASTER_NORMAL_OFFSET_TEXELS(dot(normal, -lightTravel)) / (uvPerMetre * size.x);
+    const vec2 uv = coords.xy + vec2(dot(lightU, offset), dot(lightV, offset));
+    const float depth = receiverDepth + dot(lightZ, offset);
+
+    // Solve the receiver's plane for depth over u and v.
+    const vec3 vCrossN = cross(lightV, normal);
+    const vec2 depthPerTexel = vec2(dot(lightZ, vCrossN), dot(lightZ, cross(normal, lightU))) / (dot(lightU, vCrossN) * size);
+    const vec2 texel = uv * size - 0.5f;
+    const vec2 base = floor(texel);
+    const vec2 f = texel - base;
+    // Gather at the shared corner so the texels match f despite the sampler's subtexel rounding.
+    const vec4 depths = textureGather(layeredCasterDepths, vec3((base + 1.f) / size, coords.z), 0);
+    // Gather order: (0, 1), (1, 1), (1, 0), (0, 0).
+    const vec4 predicted = depth + vec4(dot(depthPerTexel, vec2(-f.x, 1.f - f.y)),
+                                        dot(depthPerTexel, vec2(1.f - f.x, 1.f - f.y)),
+                                        dot(depthPerTexel, vec2(1.f - f.x, -f.y)),
+                                        dot(depthPerTexel, vec2(-f.x, -f.y)));
+    const vec4 occlusion = CSM_CASTER_OCCLUSION(predicted, depths, CSM_CASTER_DEPTH_TOLERANCE);
+    const float occluded = mix(mix(occlusion.w, occlusion.z, f.x), mix(occlusion.x, occlusion.y, f.x), f.y);
+    const float weight = CSM_CASTER_BOUND_WEIGHT(filterTexels);
+    // Nearly edge-on to the light, or degenerate (NaN fails the test): leave it to the moments.
+    const float slope = abs(depthPerTexel.x) + abs(depthPerTexel.y);
+    return slope < CSM_CASTER_MAX_SLOPE && weight > 0.f ? mix(1.f, CSM_CASTER_BOUND(occluded), weight) : 1.f;
+}
+
 float directionalPenumbraMetres(in vec4 softness, in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float receiverDepth,
                                 in float depthPerMetre, in float uvPerMetre, in float maxPenumbraMetres, in float minVariance)
 {
@@ -172,6 +218,8 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         const vec3 coords = vec3(shadowCoord.xy, crtDetails.y + split);
         const float minVariance = CSM_MIN_VARIANCE_FOR_SCALE(dvd_MinVariance, scaleSq);
         const vec4 softness = properties.dvd_shadowLightSoftness;
+        // The moments' filter width along its major axis, which the caster depths must cover.
+        float filterUV = footprintMajorUV(uvDx, uvDy);
         vec2 moments;
         if (maxPenumbraMetres > 0.f)
         {
@@ -180,12 +228,23 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
                                                        uvPerMetre, maxPenumbraMetres, minVariance);
             bool widened;
             moments = sampleMomentsOverWidth(coords, uvDx, uvDy, penumbraMetres * uvPerMetre, widened);
+            filterUV = max(filterUV, penumbraMetres * uvPerMetre);
         }
         else
         {
             moments = textureGrad(layeredDepthMaps, coords, uvDx, uvDy).rg;
         }
         visibility = chebyshevUpperBound(moments, currentDepth, minVariance);
+        // softness.w = 1 once the blur has written the caster depths. Uniform per light.
+        if (softness.w > 0.f)
+        {
+            const vec3 lightU = vec3(lightVP[0].x, lightVP[1].x, lightVP[2].x);
+            const vec3 lightV = vec3(lightVP[0].y, lightVP[1].y, lightVP[2].y);
+            const vec3 faceNormal = cross(positionDx.xyz, positionDy.xyz);
+            const float filterTexels = filterUV * float(textureSize(layeredCasterDepths, 0).x);
+            visibility = min(visibility, casterDepthBound(coords, currentDepth, lightU, lightV, depthGradient,
+                                                          properties.dvd_shadowLightDirection.xyz, faceNormal, filterTexels));
+        }
         return true;
     }
 

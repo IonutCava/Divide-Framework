@@ -86,7 +86,7 @@ struct DirectionalShadowSource
 struct CSMShadowProperties
 {
     float4 _details;
-    /// Penumbra width per metre, blocker search distance in metres, penumbra cap in metres, unused.
+    /// Penumbra width per metre, blocker search distance in metres, penumbra cap in metres, 1 when the blur wrote the caster depths.
     float4 _softness;
     /// RGB in-scattered radiance, w = 1 when the slot contributes.
     float4 _scattering;
@@ -133,6 +133,14 @@ NOINITVTABLE_CLASS(ShadowMap)
     static_assert( to_base( ShadowType::COUNT ) < to_base( RenderStagePass::VariantType::COUNT ), "World AO needs a stage pass variant of its own" );
     /// Per-frame descriptor set slot of the world AO depth maps.
     static constexpr U8 WORLD_AO_BIND_SLOT = 3u;
+
+    /// Unfiltered caster depth beside the CSM moments (decision 0032).
+    static constexpr RTColourAttachmentSlot CSM_CASTER_DEPTH_SLOT = RTColourAttachmentSlot::SLOT_1;
+    /// PER_FRAME binding of the caster depths, read by shadowMapping.frag.
+    static constexpr U8 CSM_CASTER_DEPTH_BIND_SLOT = 11u;
+
+    [[nodiscard]] static TextureDescriptor CasterDepthDescriptor( U16 layerCount ) noexcept;
+    [[nodiscard]] static SamplerDescriptor CasterDepthSampler() noexcept;
 
     [[nodiscard]] static constexpr RTBlitEntry ScratchBlit( const U16 destinationLayer ) noexcept
     {
