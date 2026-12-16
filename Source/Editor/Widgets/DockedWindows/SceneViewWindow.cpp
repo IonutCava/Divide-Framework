@@ -102,33 +102,19 @@ namespace Divide
             ImGui::Dummy( ImVec2( 0.f, fontSize * 0.35f ) );
         }
 
-        // Moves the cursor so a section of the given width sits at fraction 0.5 (centre) or 1 (right edge) of the row, never over the previous item.
-        void AlignSection( const F32 width, const F32 fraction )
+        [[nodiscard]] F32 AlignSection( const F32 width, const F32 fraction )
         {
             const ImGuiWindow* window = ImGui::GetCurrentWindow();
             const F32 inset = ToolbarInset();
             const F32 regionMin = window->ContentRegionRect.Min.x - window->Pos.x + inset;
             const F32 regionMax = window->ContentRegionRect.Max.x - window->Pos.x - inset;
             const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x + ImGui::GetStyle().ItemSpacing.x * 4.f;
-            ImGui::SameLine( std::max( regionMin + (regionMax - regionMin - width) * fraction, previousEnd ) );
-        }
-
-        // Aligns the next section with AlignSection when it fits after the previous item. Otherwise the section wraps to a new
-        // row, so narrow windows keep every control reachable. Returns the top of the row the section goes on (window coordinates).
-        [[nodiscard]] F32 PlaceSection( const F32 width, const F32 fraction, const F32 rowTop, const F32 rowHeight )
-        {
-            const ImGuiWindow* window = ImGui::GetCurrentWindow();
-            const F32 regionMax = window->ContentRegionRect.Max.x - window->Pos.x - ToolbarInset();
-            const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x + ImGui::GetStyle().ItemSpacing.x * 4.f;
-            if ( previousEnd + width <= regionMax )
+            const F32 start = std::max( regionMin + (regionMax - regionMin - width) * fraction, previousEnd );
+            if ( start + width <= regionMax )
             {
-                AlignSection( width, fraction );
-                return rowTop;
+                ImGui::SameLine( start );
             }
-
-            const F32 nextRowTop = rowTop + rowHeight + ImGui::GetStyle().ItemSpacing.y;
-            ImGui::SetCursorPosY( nextRowTop );
-            return nextRowTop;
+            return ImGui::GetCursorPosY();
         }
 
         // Places the next item vertically centred on a row that starts at rowTop (window coordinates).
@@ -320,7 +306,8 @@ namespace Divide
             const bool pressed = ImGui::InvisibleButton( "##SimulationPlayToggle", ImVec2( width, height ), ImGuiButtonFlags_EnableNav );
             const ImVec2 min = ImGui::GetItemRectMin();
             const F32 radius = height * 0.5f;
-            ImVec4 track = playing ? Util::ThemeColours::Current()._playing : Util::ThemeColours::Current()._danger;
+            const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+            ImVec4 track = playing ? palette._playing : palette._danger;
             if ( ImGui::IsItemHovered() )
             {
                 track = ImVec4( std::min( track.x * 1.15f, 1.f ), std::min( track.y * 1.15f, 1.f ), std::min( track.z * 1.15f, 1.f ), track.w );
@@ -488,7 +475,7 @@ namespace Divide
         }
         ImGui::EndGroup();
 
-        rowTop = PlaceSection(_sectionWidths[to_base(Section::SIMULATION_CENTRE)], 0.5f, rowTop, rowHeight);
+        rowTop = AlignSection(_sectionWidths[to_base(Section::SIMULATION_CENTRE)], 0.5f);
         ImGui::BeginGroup();
         CentreOnRow(rowTop, rowHeight, frameHeight);
         if (PlayToggle(play, frameHeight))
@@ -502,10 +489,10 @@ namespace Divide
         ImGui::EndGroup();
         _sectionWidths[to_base(Section::SIMULATION_CENTRE)] = ImGui::GetItemRectSize().x;
 
-        rowTop = PlaceSection(_sectionWidths[to_base(Section::SIMULATION_RIGHT)], 1.f, rowTop, rowHeight);
+        rowTop = AlignSection(_sectionWidths[to_base(Section::SIMULATION_RIGHT)], 1.f);
         ImGui::BeginGroup();
         CentreOnRow(rowTop, rowHeight, frameHeight);
-        if (OutlineButton(ICON_FK_UNDO " Reset", Util::ThemeColours::Current()._danger, simulationState != SimulationState::STOPPED, "Reset the simulation: every node returns to its default state. Editor changes are kept."))
+        if (OutlineButton(ICON_FK_UNDO " Reset", Util::ThemeColours::Current()._danger, simulationState != SimulationState::STOPPED, "Stop the simulation and restore the supported scene state in place. Deleted nodes are not recreated. Editor changes are kept."))
         {
             _resetConfirmRequested = true;
             _resetSceneGUID = Attorney::EditorSceneViewWindow::activeSceneGUID(_parent);
@@ -522,7 +509,7 @@ namespace Divide
         TransformSettings settings = _parent.getTransformSettings();
         const I32 activeTool = enableGizmo ? ActiveTool(settings) : -1;
         const bool transformLocked = play || !enableGizmo;
-        const F32 rowTop = ImGui::GetCursorPosY();
+        const ImGuiStyle& style = ImGui::GetStyle();
         const F32 rowHeight = ImGui::GetFrameHeight();
         const F32 groupGap = ImGui::GetFontSize();
 
@@ -575,7 +562,7 @@ namespace Divide
         }
         ImGui::EndGroup();
 
-        AlignSection(_sectionWidths[to_base(Section::TRANSFORM_CENTRE)], 0.5f);
+        const F32 axisRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_CENTRE)], 0.5f);
         ImGui::BeginGroup();
         GroupLabel("AXIS", rowHeight);
         if (transformLocked)
@@ -606,7 +593,7 @@ namespace Divide
         }
         PopSelectedStyle();
 
-        SectionDivider(rowTop, rowHeight);
+        SectionDivider(axisRowTop, rowHeight);
         ImGui::Checkbox("Snap", &settings.useSnap);
         const I32 snapTool = ActiveTool(settings);
         if (settings.useSnap && snapTool >= 0)
@@ -615,27 +602,38 @@ namespace Divide
             const F32 maxValue = snapTool == 1 ? 180.f : 1000.f;
             const U8 activeAxis = ActiveAxis(settings, snapTool);
             const ImGuiInputTextFlags flags = Util::GetDefaultFlagsForSettings(transformLocked, false, false);
-            ImGui::PushItemWidth(ImGui::GetFontSize() * 5.f);
+            const F32 fieldWidth = ImGui::GetFontSize() * 5.f;
+            const F32 pairWidth = Util::GetLineHeight() + 3.f + style.ItemSpacing.x + fieldWidth;
+            const F32 rowRight = ImGui::GetCurrentWindow()->ContentRegionRect.Max.x - ToolbarInset();
+            ImGui::PushItemWidth(fieldWidth);
+            // The snap fields' reset buttons share the axis buttons' X/Y/Z labels
+            ImGui::PushID("##Snap");
+            // ImGuizmo snaps rotation and scale with a single value when every axis is active
+            const bool singleValue = activeAxis == 0u && snapTool != 0;
             for (U8 i = 0u; i < 3u; ++i)
             {
-                if (activeAxis != 0u && activeAxis != i + 1u)
+                if ((activeAxis != 0u && activeAxis != i + 1u) || (singleValue && i > 0u))
                 {
                     continue;
                 }
-                ImGui::SameLine();
+                if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + pairWidth <= rowRight)
+                {
+                    ImGui::SameLine();
+                }
                 Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                                   Util::FieldLabels[i],
+                                                   singleValue ? ICON_FK_UNDO : Util::FieldLabels[i],
                                                    snapValues[i],
                                                    0.f,
                                                    0.001f,
                                                    maxValue,
                                                    0.f,
                                                    0.f,
-                                                   Util::Colours[i],
-                                                   Util::ColoursHovered[i],
-                                                   Util::Colours[i],
+                                                   singleValue ? style.Colors[ImGuiCol_Button] : Util::Colours[i],
+                                                   singleValue ? style.Colors[ImGuiCol_ButtonHovered] : Util::ColoursHovered[i],
+                                                   singleValue ? style.Colors[ImGuiCol_ButtonActive] : Util::Colours[i],
                                                    flags);
             }
+            ImGui::PopID();
             ImGui::PopItemWidth();
         }
         if (transformLocked)
@@ -647,7 +645,7 @@ namespace Divide
 
         _parent.setTransformSettings(settings);
 
-        AlignSection(_sectionWidths[to_base(Section::TRANSFORM_RIGHT)], 1.f);
+        const F32 viewRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_RIGHT)], 1.f);
         ImGui::BeginGroup();
         GroupLabel("VIEW", rowHeight);
         if (button(!play, ICON_FK_CAMERA_RETRO, "Copy the player's camera snapshot to the editor camera"))
@@ -660,7 +658,7 @@ namespace Divide
             Attorney::EditorSceneViewWindow::setEditorCamLookAt(_parent, VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS);
         }
 
-        SectionDivider(rowTop, rowHeight);
+        SectionDivider(viewRowTop, rowHeight);
         const bool gridEnabled = _parent.infiniteGridEnabledScene();
         PushSelectedStyle(gridEnabled);
         if (button(true, ICON_FK_TH " Grid", "Toggle the editor XZ grid on/off.\nGrid sizing is controlled in the \"Editor options\" window (under \"File\" in the menu bar)"))
@@ -683,8 +681,8 @@ namespace Divide
 
         if (ImGui::BeginPopupModal(g_resetPopupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
-            ImGui::TextUnformatted("Every node returns to its default state.");
-            ImGui::TextDisabled("Editor changes are kept.");
+            ImGui::TextUnformatted("Restores the supported scene state in place.");
+            ImGui::TextDisabled("Deleted nodes are not recreated. Editor changes are kept.");
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();

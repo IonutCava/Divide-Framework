@@ -49,6 +49,11 @@ namespace Divide
 
         WindowManager* g_windowManager = nullptr;
 
+        [[nodiscard]] bool HasArea( const Rect<I32>& rect ) noexcept
+        {
+            return rect.z > 0 && rect.w > 0;
+        }
+
         struct ImGuiViewportData
         {
             DisplayWindow* _window = nullptr;
@@ -2134,17 +2139,21 @@ namespace Divide
         }
 
         const SceneViewWindow* sceneView = static_cast<SceneViewWindow*>(_dockedWindows[to_base( WindowType::SceneView )].get());
-        _windowFocusState._hoveredScenePreview = sceneView->hovered() && sceneView->sceneRect( true ).contains( mousePos.x, mousePos.y );
+        _windowFocusState._hoveredScenePreview = sceneView->hovered() && HasArea( sceneView->sceneRect( true ) ) && sceneView->sceneRect( true ).contains( mousePos.x, mousePos.y );
 
         const NodePreviewWindow* nodeView = static_cast<NodePreviewWindow*>(_dockedWindows[to_base( WindowType::NodePreview )].get());
-        _windowFocusState._hoveredNodePreview = nodeView->hovered() && nodeView->sceneRect( true ).contains( mousePos.x, mousePos.y );
+        _windowFocusState._hoveredNodePreview = nodeView->hovered() && HasArea( nodeView->sceneRect( true ) ) && nodeView->sceneRect( true ).contains( mousePos.x, mousePos.y );
 
         _windowFocusState._globalMousePos = mousePos;
 
-        const float2 tempMousePos = COORD_REMAP( int2( mousePos.x, mousePos.y ),
-                                                    scenePreviewRect( true ),
-                                                    Rect<I32>( 0, 0, viewportSize.z, viewportSize.w ) );
-        _windowFocusState._scaledMousePos = ImVec2( tempMousePos.x, tempMousePos.y );
+        const Rect<I32> previewRect = scenePreviewRect( true );
+        if ( HasArea( previewRect ) )
+        {
+            const float2 tempMousePos = COORD_REMAP( int2( mousePos.x, mousePos.y ),
+                                                     previewRect,
+                                                     Rect<I32>( 0, 0, viewportSize.z, viewportSize.w ) );
+            _windowFocusState._scaledMousePos = ImVec2( tempMousePos.x, tempMousePos.y );
+        }
     }
 
     void Editor::remapAbsolutePosition(Input::MouseEvent& eventInOut) const noexcept
@@ -2154,9 +2163,9 @@ namespace Divide
         const Rect<I32> renderingViewport = _mainWindow->renderingViewport();
         CLAMP_IN_RECT(absPositionIn.x, absPositionIn.y, renderingViewport);
 
-        if (!hasFocus())
+        const Rect<I32> previewRect = scenePreviewRect(false);
+        if (!hasFocus() && HasArea(previewRect))
         {
-            const Rect<I32> previewRect = scenePreviewRect(false);
             absPositionIn = COORD_REMAP(absPositionIn, previewRect, renderingViewport);
             if (!previewRect.contains(absPositionIn))
             {
