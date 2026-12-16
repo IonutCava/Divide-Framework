@@ -1299,8 +1299,7 @@ namespace Divide
                 _physicsPlayTools->player( idx ).releaseGrab();
                 return;
             }
-            const bool wasDragging = _dragSelectData[idx]._isDragging;
-            if ( endDragSelection( idx, true ) && wasDragging )
+            if ( endDragSelection( idx, true ) )
             {
                 onSelectionGestureComplete( idx, _dragSelectData[idx]._simulationPaused );
             }
@@ -2681,14 +2680,13 @@ namespace Divide
         _linesPrimitive->fromLines( s_lines.data(), s_lines.size() );
     }
 
-    bool Scene::endDragSelection( const PlayerIndex idx, const bool commit )
+    bool Scene::endDragSelection( const PlayerIndex idx, const bool applySelection )
     {
         constexpr F32 DRAG_SELECTION_THRESHOLD_PX_SQ = 9.f;
 
         DragSelectData& data = _dragSelectData[idx];
         if ( !data._isDragging )
         {
-            // Never started, or already ended or cancelled, e.g. by a focus change
             return false;
         }
 
@@ -2696,12 +2694,11 @@ namespace Divide
         _context.kernel().unlockInputFromConsumer(Kernel::InputConsumerType::Scene);
 
         data._isDragging = false;
-        if ( !commit )
+        if ( !applySelection )
         {
-            // Cancelled, e.g. by a focus change: leave the selection as it was
+            // Focus loss cancels a gesture. It must never pick the last hover target.
             return false;
         }
-
         if ( data._startDragPos.distanceSquared( data._endDragPos ) < DRAG_SELECTION_THRESHOLD_PX_SQ )
         {
             return findSelection( idx, true, data._simulationPaused );

@@ -233,8 +233,8 @@ class Scene : public Resource, public PlatformContextComponent {
         /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
         [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
         [[nodiscard]] bool physicsToolsCanSpawn() const;
-        /// Commits (mouse release) or cancels the gesture. Returns true if a commit left the player with a selection it made or confirmed.
-        bool endDragSelection(PlayerIndex idx, bool commit);
+        /// Returns true if the gesture left the player with a selection it made or confirmed.
+        bool endDragSelection(PlayerIndex idx, bool applySelection);
         void pickDragRectangle(PlayerIndex idx, DragSelectData& data);
         /// Called only when a drag-select input gesture ends with a selection it made.
         virtual void onSelectionGestureComplete(PlayerIndex idx, bool simulationPaused);
