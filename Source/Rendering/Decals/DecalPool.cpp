@@ -164,18 +164,42 @@ namespace Divide
             Console::errorfn( "DecalPool: {} decal textures did not fit the {}-layer arrays and are not drawn", load._droppedLayers, Config::Decals::MAX_ARRAY_LAYERS );
         }
 
-        // Frames still in flight keep the old arrays alive; the resource cache releases them later
-        for ( U8 i = 0u; i < to_base( Decals::TextureArray::COUNT ); ++i )
+        if ( !load._arraysBuilt && load._firstNew > 0u && _textureArraysReady )
         {
-            DestroyResource( _textureArrays[i] );
-            _textureArrays[i] = load._textureArrays[i];
-            load._textureArrays[i] = INVALID_HANDLE<Texture>;
+            // Keep the decals that already draw: the new definitions use only the layers the current arrays hold
+            Console::errorfn( "DecalPool: rebuilding the decal texture arrays failed; the new definitions draw without their new textures" );
+            for ( Handle<Texture>& texture : load._textureArrays )
+            {
+                DestroyResource( texture );
+            }
+            for ( size_t i = load._firstNew; i < load._assets.size(); ++i )
+            {
+                for ( U8 a = 0u; a < to_base( Decals::TextureArray::COUNT ); ++a )
+                {
+                    U8& layer = Decals::DefinitionLayer( load._assets[i]._definition, static_cast<Decals::TextureArray>( a ) );
+                    if ( layer != Decals::NO_LAYER && layer >= _textureArrayLayers[a] )
+                    {
+                        layer = Decals::NO_LAYER;
+                    }
+                }
+            }
         }
-
-        _textureArraysReady = load._arraysBuilt;
-        if ( !_textureArraysReady )
+        else
         {
-            Console::errorfn( "DecalPool: decal texture arrays failed to build; decals will not render" );
+            // Frames still in flight keep the old arrays alive; the resource cache releases them later
+            for ( U8 i = 0u; i < to_base( Decals::TextureArray::COUNT ); ++i )
+            {
+                DestroyResource( _textureArrays[i] );
+                _textureArrays[i] = load._textureArrays[i];
+                load._textureArrays[i] = INVALID_HANDLE<Texture>;
+                _textureArrayLayers[i] = to_U16( load._files[i].size() );
+            }
+
+            _textureArraysReady = load._arraysBuilt;
+            if ( !_textureArraysReady )
+            {
+                Console::errorfn( "DecalPool: decal texture arrays failed to build; decals will not render" );
+            }
         }
 
         for ( size_t i = 0u; i < load._assets.size(); ++i )
@@ -197,9 +221,9 @@ namespace Divide
 
         Console::printfn( "DecalPool: loaded [ {} ] decal definitions using [ {} / {} / {} ] colour, normal and surface layers",
                           _definitionAssets.size(),
-                          load._files[to_base( Decals::TextureArray::COLOUR )].size(),
-                          load._files[to_base( Decals::TextureArray::NORMAL )].size(),
-                          load._files[to_base( Decals::TextureArray::SURFACE )].size() );
+                          _textureArrayLayers[to_base( Decals::TextureArray::COLOUR )],
+                          _textureArrayLayers[to_base( Decals::TextureArray::NORMAL )],
+                          _textureArrayLayers[to_base( Decals::TextureArray::SURFACE )] );
     }
 
     bool DecalPool::requestDefinition( const std::string_view name )
