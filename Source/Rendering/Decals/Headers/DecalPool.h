@@ -107,7 +107,8 @@ private:
         COUNT
     };
 
-    void createPlaceholderArrays();
+    /// True when every shared array holds texels, whether uploaded here or by an earlier pool
+    [[nodiscard]] bool createPlaceholderArrays();
 
     std::unique_ptr<Decals::DecalStore> _store;
     ShaderBuffer_uptr _recordBuffer;
@@ -121,6 +122,8 @@ private:
     U32 _visibleCap{ Config::Decals::MAX_VISIBLE_DECALS_PER_VIEW };
     /// False when a record write for this frame's ring copy failed; views then bind no decals rather than index stale records
     bool _recordsReady{ true };
+    /// False when a placeholder array upload failed; views then bind no decals rather than sample an undefined image
+    bool _textureArraysReady{ false };
 };
 
 FWD_DECLARE_MANAGED_CLASS( DecalPool );

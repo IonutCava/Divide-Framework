@@ -49,7 +49,11 @@ namespace Divide
         descriptor._name = "DECAL_RECORDS";
         _recordBuffer = context.gfx().newShaderBuffer( descriptor );
 
-        createPlaceholderArrays();
+        _textureArraysReady = createPlaceholderArrays();
+        if ( !_textureArraysReady )
+        {
+            Console::errorfn( "DecalPool: placeholder texture arrays failed to upload; decals will not render" );
+        }
 
         for ( U8 i = 0u; i < to_base( RenderStage::COUNT ); ++i )
         {
@@ -73,13 +77,45 @@ namespace Divide
         }
     }
 
-    void DecalPool::createPlaceholderArrays()
+    bool DecalPool::createPlaceholderArrays()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        _textureSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
+        _textureSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
+        _textureSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
+        _textureSampler._minFilter = TextureFilter::LINEAR;
+        _textureSampler._magFilter = TextureFilter::LINEAR;
+        _textureSampler._mipSampling = TextureMipSampling::LINEAR;
+        _textureSampler._anisotropyLevel = 8u;
 
         constexpr U16 size = Config::Decals::PLACEHOLDER_LAYER_SIZE;
         constexpr U16 layerCount = to_base( Decals::PlaceholderLayer::COUNT );
         constexpr size_t layerBytes = to_size( size ) * size * 4u;
+
+        constexpr std::array<const char*, to_base( TextureArray::COUNT )> names{ "DECAL_COLOUR_ARRAY", "DECAL_NORMAL_ARRAY", "DECAL_SURFACE_ARRAY" };
+        bool needsUpload = false;
+        for ( U8 i = 0u; i < to_base( TextureArray::COUNT ); ++i )
+        {
+            TextureDescriptor textureDescriptor{};
+            textureDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+            textureDescriptor._layerCount = layerCount;
+            textureDescriptor._packing = i == to_base( TextureArray::COLOUR ) ? GFXImagePacking::NORMALIZED_SRGB : GFXImagePacking::NORMALIZED;
+            textureDescriptor._mipMappingState = MipMappingState::AUTO;
+            textureDescriptor._textureOptions._alphaChannelTransparency = false;
+
+            ResourceDescriptor<Texture> resource( names[i], textureDescriptor );
+            resource.waitForReady( true );
+            _textureArrays[i] = CreateResource( resource );
+            // The resource cache shares these arrays across scenes. A pool built while another scene is active must not
+            // rewrite them: that replaces images the active scene still binds, even if the incoming load later fails.
+            needsUpload = needsUpload || Get( _textureArrays[i] )->width() == 0u;
+        }
+
+        if ( !needsUpload )
+        {
+            return true;
+        }
 
         // Load-time scratch, released when the arrays are built
         std::array<vector<U8>, to_base( TextureArray::COUNT )> texels{};
@@ -100,30 +136,20 @@ namespace Divide
             DIVIDE_ASSERT( generated, "DecalPool: placeholder layer generation rejected its own buffers" );
         }
 
-        constexpr std::array<const char*, to_base( TextureArray::COUNT )> names{ "DECAL_COLOUR_ARRAY", "DECAL_NORMAL_ARRAY", "DECAL_SURFACE_ARRAY" };
+        bool uploaded = true;
         for ( U8 i = 0u; i < to_base( TextureArray::COUNT ); ++i )
         {
-            TextureDescriptor textureDescriptor{};
-            textureDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-            textureDescriptor._layerCount = layerCount;
-            textureDescriptor._packing = i == to_base( TextureArray::COLOUR ) ? GFXImagePacking::NORMALIZED_SRGB : GFXImagePacking::NORMALIZED;
-            textureDescriptor._mipMappingState = MipMappingState::AUTO;
-            textureDescriptor._textureOptions._alphaChannelTransparency = false;
-
-            ResourceDescriptor<Texture> resource( names[i], textureDescriptor );
-            resource.waitForReady( true );
-            _textureArrays[i] = CreateResource( resource );
-            const ImageUsage usage = Get( _textureArrays[i] )->createWithData( { reinterpret_cast<const Byte*>( texels[i].data() ), texels[i].size() }, vec3<U16>( size, size, 1u ), {} );
-            DIVIDE_UNUSED( usage );
+            Texture* texture = Get( _textureArrays[i] );
+            if ( texture->width() != 0u )
+            {
+                continue;
+            }
+            // A failed upload returns before it sizes the image, so width stays 0 and the next pool retries it
+            const ImageUsage usage = texture->createWithData( { reinterpret_cast<const Byte*>( texels[i].data() ), texels[i].size() }, vec3<U16>( size, size, 1u ), {} );
+            uploaded = uploaded && usage != ImageUsage::UNDEFINED;
         }
 
-        _textureSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
-        _textureSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
-        _textureSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
-        _textureSampler._minFilter = TextureFilter::LINEAR;
-        _textureSampler._magFilter = TextureFilter::LINEAR;
-        _textureSampler._mipSampling = TextureMipSampling::LINEAR;
-        _textureSampler._anisotropyLevel = 8u;
+        return uploaded;
     }
 
     void DecalPool::prepareFrame( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
@@ -218,7 +244,7 @@ namespace Divide
 
     Decals::ViewBinding DecalPool::prepareView( const RenderStage stage, const RenderStagePass::VariantType variant, const CameraSnapshot& camera, GFX::MemoryBarrierCommand& memCmdInOut )
     {
-        if ( !enabled() || !_recordsReady || !Decals::StageReceivesDecals( stage, variant ) || _store->liveCount() == 0u )
+        if ( !enabled() || !_recordsReady || !_textureArraysReady || !Decals::StageReceivesDecals( stage, variant ) || _store->liveCount() == 0u )
         {
             return {};
         }
