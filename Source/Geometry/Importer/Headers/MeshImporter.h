@@ -69,7 +69,7 @@ namespace Divide {
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
         /// Bump when the geometry cache layout changes, or when an edited mesh asset must replace caches built from the old file
-        constexpr U16 GEOMETRY_CACHE_VERSION = 24u;
+        constexpr U16 GEOMETRY_CACHE_VERSION = 27u;
         /// UV sets a texture can sample: glTF TEXCOORD_0 and TEXCOORD_1
         constexpr U8 MAX_UV_SETS = Material::MAX_UV_SETS;
 
@@ -180,7 +180,7 @@ namespace Divide {
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
 
-        /// True when the opacity map is the albedo image under the same wrap modes, so the albedo's alpha channel can replace it.
+        /// True when the opacity map is the albedo image under the same wrap modes, UV set and UV transform, so the albedo's alpha channel can replace it.
         /// The caller must still confirm the loaded albedo texture has an alpha channel with transparency (AlbedoAlphaCanReplaceOpacity).
         [[nodiscard]] bool OpacityRepeatsAlbedo(const MaterialData& material) noexcept;
         /// True when a loaded albedo of this base format, block-compressed included, carries alpha the material reads as opacity.
