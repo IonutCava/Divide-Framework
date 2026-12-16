@@ -813,8 +813,10 @@ namespace Divide
             PROFILE_SCOPE( "Process event queue", Profiler::Category::Scene );
             LockGuard<RecursiveMutex> lifetimeLock( _nodeEventLifetimeLock );
             {
+                // Copy instead of swap(): the inline buffers exceed EASTL_MAX_STACK_USAGE, so swap() heap-allocates a temporary.
                 LockGuard<Mutex> w_lock( _nodeEventLock );
-                _processingNodeEvents.swap( _nodeEventQueue );
+                _processingNodeEvents.assign( _nodeEventQueue.begin(), _nodeEventQueue.end() );
+                _nodeEventQueue.clear();
             }
             _processingNodeEventsActive = true;
             SCOPE_EXIT

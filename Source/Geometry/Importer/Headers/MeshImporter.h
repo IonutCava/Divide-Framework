@@ -68,7 +68,7 @@ namespace Divide {
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
         /// Bump when the geometry cache layout changes, or when an edited mesh asset must replace caches built from the old file
-        constexpr U16 GEOMETRY_CACHE_VERSION = 14u;
+        constexpr U16 GEOMETRY_CACHE_VERSION = 15u;
 
         namespace detail
         {
@@ -199,12 +199,15 @@ namespace Divide {
             Divide::MeshNodeData _nodeData;
             PROPERTY_RW(ResourcePath, modelPath);
             string _cacheName;
+            /// Read from the import settings at every load; tags do not change geometry, so they are not cached
+            Animation::HitVolumeTable _hitVolumes;
             vector<SubMeshData> _subMeshData;
             /// Every file the importer opened, relative to the model directory
             vector<string> _sourceFiles;
             /// Hash each `_sourceFiles` entry had during a cold import (zero when missing). Not stored in the cache
             vector<U64> _sourceFileHashes;
-            /// Animation cache that matched the geometry cache, positioned after its header
+            /// Animation cache that matched the geometry cache, positioned after its header. Kept in memory so a
+            /// concurrent recook that removes or replaces the .DVDAnim file cannot abort or mismatch the load.
             ByteBuffer _animationCache;
             vector<std::unique_ptr<AnimEvaluator>> _animations;
             Bone_uptr _skeleton = nullptr;
@@ -216,6 +219,10 @@ namespace Divide {
             // Was it loaded from file, or just created?
             PROPERTY_RW(bool, loadedFromFile, false);
             PROPERTY_RW(bool, fromFile, false);
+            /// Fresh imports publish a .DVDAnim only when the matching .DVDGeom write
+            /// succeeded. A failed geometry write must not leave a new animation cache
+            /// beside an older readable geometry file.
+            bool _publishAnimationCache{true};
             bool _useDualQuatAnimation{true};
         };
 
@@ -240,8 +247,15 @@ namespace Divide {
 
     FWD_DECLARE_MANAGED_CLASS(Material);
 
+    namespace Attorney
+    {
+        class MeshImporterTestAccess;
+    }
+
     class MeshImporter
     {
+        friend class Attorney::MeshImporterTestAccess;
+
         public:
             static bool loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh );
 
@@ -259,8 +273,24 @@ namespace Divide {
 
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut, bool forceCold = false);
+            /// Apply animations from a fresh import or from the .DVDAnim bytes a warm geometry hit validated into
+            /// data._animationCache. Does not reopen the .DVDAnim file.
+            [[nodiscard]] static bool loadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data );
+            static void buildJointBounds(SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData);
             static Handle<Material> loadSubMeshMaterial(const Mesh& mesh, const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };
+
+    namespace Attorney
+    {
+        class MeshImporterTestAccess
+        {
+          public:
+            [[nodiscard]] static bool LoadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data )
+            {
+                return Divide::MeshImporter::loadAnimations( context, animator, data );
+            }
+        };
+    }
 
 };  // namespace Divide
 
