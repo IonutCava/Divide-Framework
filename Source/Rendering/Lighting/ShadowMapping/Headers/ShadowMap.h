@@ -217,12 +217,12 @@ NOINITVTABLE_CLASS(ShadowMap)
                 static_cast<RenderStagePass::VariantType>(ShadowType::CSM)};
     }
 
-    /// Nearest directional cascade (not World AO): trees sway here; vegetation may feed this cascade's AABB fit.
-    [[nodiscard]] static constexpr bool IsNearestCSMCascade( const RenderStagePass& stagePass ) noexcept
+    /// Directional cascade (not World AO) whose index is at most maxCascade.
+    [[nodiscard]] static constexpr bool IsCSMCascadeWithin( const RenderStagePass& stagePass, const U8 maxCascade ) noexcept
     {
         return stagePass._stage == RenderStage::SHADOW &&
                stagePass._variant == static_cast<RenderStagePass::VariantType>( ShadowType::CSM ) &&
-               stagePass._pass == RenderStagePass::PassIndex::PASS_0 &&
+               to_base( stagePass._pass ) <= maxCascade &&
                stagePass._index != WORLD_AO_LAYER_INDEX;
     }
 
