@@ -106,6 +106,22 @@ namespace DVDConverter {
     [[nodiscard]] U32 ConfigureImporter(Assimp::Importer& importer);
     [[nodiscard]] bool NormalizeScene(const aiScene& scene, const float3& rotationDegrees, F32 scale);
 
+#if defined(ENABLE_UNIT_TESTING)
+    /// Test-only helpers for Assimp source-hash reopen races.
+    namespace TestHooks
+    {
+        using DiskRewrite = std::function<void()>;
+        /// After Assimp ReadFile in Load, rewrite+reopen a recorded path through RecordingIOSystem.
+        void SetPostImportReopenRewrite( string pathNeedle, DiskRewrite rewrite );
+        void ClearPostImportReopenRewrite() noexcept;
+        /// Open `relativeFile` twice through RecordingIOSystem with `rewrite` between opens; returns combinedHash().
+        [[nodiscard]] U64 HashAfterForcedReopen( const ResourcePath& modelDirectory,
+                                                 const char* relativeFile,
+                                                 DiskRewrite rewrite,
+                                                 vector<string>& filesOut );
+    }
+#endif
+
     namespace detail{
         enum class BoneBindingStatus : U8
         {
@@ -134,6 +150,7 @@ namespace DVDConverter {
             ResourcePath _textureFolderName; ///< Name of that folder, looked up under the textures location
             ResourcePath _embeddedDirectory; ///< Images stored inside the model file are written here
             vector<U8> _embeddedWritten;     ///< One flag per embedded image, set once this import wrote it
+            bool _embeddedWriteFailed{ false }; ///< An embedded image could not be written, so the import must not be cached
         };
 
         /// The unit vector along source, or the fallback when source has no usable length. Normals and tangents are stored
@@ -161,12 +178,14 @@ namespace DVDConverter {
         [[nodiscard]] bool WrapModeFromAssimp(I32 mapMode, TextureWrap& wrapOut) noexcept;
 
         /// Finds the file behind a texture reference: an image stored inside the model, a file next to the model,
-        /// or a file in the textures location. Returns false when no file exists.
+        /// or a file in the textures location. Returns false when no file exists. missedProbesOut receives every
+        /// probed path that did not exist, so creating one later can invalidate a cook that depended on the lookup.
         [[nodiscard]] bool FindTextureFile(const aiScene* source,
                                            TextureSearch& search,
                                            std::string_view authoredName,
                                            ResourcePath& pathOut,
-                                           string& nameOut);
+                                           string& nameOut,
+                                           vector<ResourcePath>* missedProbesOut = nullptr);
 
         /// True for the Assimp shading models (aiShadingMode) that are converted to metallic-roughness.
         [[nodiscard]] bool IsLegacyShadingModel(I32 shadingModel) noexcept;
@@ -179,7 +198,8 @@ namespace DVDConverter {
                                  U16 materialIndex,
                                  const Str<128>& materialName,
                                  GeometryFormat format,
-                                 bool convertHeightToBumpMap);
+                                 bool convertHeightToBumpMap,
+                                 Import::ImportData* sourceDependencies = nullptr);
 
         void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target);
     }; //namespace Detail

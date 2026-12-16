@@ -205,6 +205,8 @@ struct DirectoryEntry
 
 /// The path made absolute against the working directory, without resolving symlinks. Windows also collapses "." and ".." segments; other platforms keep them
 [[nodiscard]] FileError getAbsolutePath(const ResourcePath& path, ResourcePath& absoluteOut);
+/// Absolute path with existing symlinks resolved (`weakly_canonical`). Existing path prefixes are resolved; missing trailing components are kept.
+[[nodiscard]] FileError getCanonicalPath(const ResourcePath& path, ResourcePath& canonicalOut);
 /// True if both paths name the same existing file or directory
 [[nodiscard]] bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs);
 
@@ -215,6 +217,8 @@ struct DirectoryEntry
 [[nodiscard]] FileError removeDirectory( const ResourcePath& path );
 
 [[nodiscard]] bool createFile(const ResourcePath& filePathAndName, bool overwriteExisting);
+/// Creates a new empty file only when nothing exists at the path (`noreplace`). False if the path already exists or creation fails.
+[[nodiscard]] bool createNewFile(const ResourcePath& filePathAndName);
 
 [[nodiscard]] bool deleteAllFiles(const ResourcePath& filePath, const char* extensionNoDot = nullptr, const char* extensionToSkip = nullptr);
 

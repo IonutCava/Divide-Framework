@@ -127,6 +127,26 @@ TEST_CASE( "Creating files preserves existing contents unless overwrite is reque
     CHECK_FALSE( createFile( directory / "blocker" / "file.txt", false ) );
 }
 
+TEST_CASE( "createNewFile claims a path only when nothing already exists", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-create-new-file" );
+    SCOPE_EXIT
+    {
+        CHECK( removeDirectory( directory ) == FileError::NONE );
+    };
+
+    const ResourcePath filePath = directory / "exclusive.txt";
+    REQUIRE( createNewFile( filePath ) );
+    REQUIRE( fileExists( filePath ) );
+    CHECK_FALSE( createNewFile( filePath ) );
+    WriteText( directory, "exclusive.txt", "owned" );
+    CHECK_FALSE( createNewFile( filePath ) );
+    string contents;
+    REQUIRE( readFile( directory, "exclusive.txt", FileType::TEXT, contents ) == FileError::NONE );
+    CHECK( contents == "owned" );
+}
+
 TEST_CASE( "Buffer reads report the bytes actually read", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
@@ -241,6 +261,11 @@ TEST_CASE( "Paths resolve against the working directory without losing native na
     REQUIRE( getAbsolutePath( ResourcePath{ "relative/file.txt" }, absolutePath ) == FileError::NONE );
     CHECK( absolutePath.fileSystemPath().is_absolute() );
     CHECK( absolutePath == workingDirectory / "relative" / "file.txt" );
+
+    ResourcePath canonicalPath;
+    REQUIRE( getCanonicalPath( workingDirectory, canonicalPath ) == FileError::NONE );
+    CHECK( canonicalPath.fileSystemPath().is_absolute() );
+    CHECK( pathsAreEquivalent( canonicalPath, workingDirectory ) );
 
     CHECK( ResourcePath{ "a/b/c" }.getRelative( ResourcePath{ "a" } ) == ResourcePath{ "b/c" } );
 

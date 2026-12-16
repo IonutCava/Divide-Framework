@@ -12,10 +12,13 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Utility/Headers/ImageTools.h"
 #include "Utility/Headers/Localization.h"
+#include "Utility/Headers/SourceIndex.h"
 
 #include <assimp/DefaultIOSystem.h>
 #include <assimp/DefaultLogger.hpp>
 #include <assimp/Importer.hpp>
+#include <assimp/IOStream.hpp>
+#include <assimp/IOSystem.hpp>
 #include <assimp/Logger.hpp>
 #include <assimp/LogStream.hpp>
 #include <assimp/GltfMaterial.h>
@@ -24,6 +27,12 @@
 #include <assimp/types.h>
 
 #include <meshoptimizer.h>
+
+#if defined(ENABLE_UNIT_TESTING)
+static Divide::string g_dvdPostImportReopenNeedle{};
+static Divide::DVDConverter::TestHooks::DiskRewrite g_dvdPostImportReopenRewrite{};
+static bool g_dvdPostImportReopenArmed{ false };
+#endif
 
 namespace Divide {
 
@@ -63,6 +72,51 @@ namespace {
         }
 
         return internalNode;
+    }
+
+    constexpr std::string_view g_textureDependencyPrefix = "tex:";
+
+    /// Records a dependency whose absence is a valid input (texture probes, an OBJ's missing material library).
+    /// Repeat lookups of one path that disagree leave the import uncacheable.
+    void RecordOptionalDependency( Import::ImportData& data, const ResourcePath& path, const bool present, const U64* knownHash = nullptr )
+    {
+        U64 observedHash = 0u;
+        if ( present )
+        {
+            if ( knownHash != nullptr )
+            {
+                observedHash = *knownHash;
+            }
+            else if ( !SourceIndex::ContentHash( path, observedHash ) )
+            {
+                observedHash = 0u;
+            }
+            if ( observedHash == 0u )
+            {
+                data._sourceHash = 0u;
+            }
+        }
+
+        // One separator style, so the same file reached through differently built paths is one entry
+        const string entry = string{ g_textureDependencyPrefix } + path.fileSystemPath().generic_string().c_str();
+        const auto existing = eastl::find( data._sourceFiles.begin(), data._sourceFiles.end(), entry );
+        if ( existing != data._sourceFiles.end() )
+        {
+            const size_t index = to_size( eastl::distance( data._sourceFiles.begin(), existing ) );
+            if ( index >= data._sourceFileHashes.size() || data._sourceFileHashes[index] != observedHash )
+            {
+                data._sourceHash = 0u;
+            }
+            return;
+        }
+
+        data._sourceFiles.push_back( entry );
+        data._sourceFileHashes.push_back( observedHash );
+        // Never seed a zero Assimp snapshot hash from optional deps (preserves open-mismatch invalidate)
+        if ( data._sourceHash != 0u )
+        {
+            data._sourceHash = (data._sourceHash ^ _ID( entry.c_str() ) ^ observedHash) * prime_64_const;
+        }
     }
 }; //namespace 
 
@@ -271,11 +325,79 @@ detail::BoneBindingStatus detail::RegisterBoneBinding( Bone& bone, const mat4<F3
                                                                  : BoneBindingStatus::CONFLICT;
 }
 
+/// Serves Assimp a frozen byte snapshot so the recorded content hash matches the imported geometry
+class SnapshotIOStream final : public Assimp::IOStream
+{
+public:
+    explicit SnapshotIOStream( vector<U8> bytes )
+        : _bytes( MOV( bytes ) )
+    {
+    }
+
+    size_t Read( void* pvBuffer, size_t pSize, size_t pCount ) override
+    {
+        if ( pSize == 0u || pCount == 0u )
+        {
+            return 0u;
+        }
+        const size_t want = pSize * pCount;
+        const size_t have = _bytes.size() - _pos;
+        const size_t n = std::min( want, have );
+        if ( n > 0u )
+        {
+            std::memcpy( pvBuffer, _bytes.data() + _pos, n );
+            _pos += n;
+        }
+        return n / pSize;
+    }
+
+    size_t Write( const void*, size_t, size_t ) override
+    {
+        return 0u;
+    }
+
+    aiReturn Seek( size_t pOffset, aiOrigin pOrigin ) override
+    {
+        size_t next = _pos;
+        switch ( pOrigin )
+        {
+            case aiOrigin_SET: next = pOffset; break;
+            case aiOrigin_CUR: next = _pos + pOffset; break;
+            case aiOrigin_END: next = _bytes.size() + pOffset; break;
+            default: return aiReturn_FAILURE;
+        }
+        if ( next > _bytes.size() )
+        {
+            return aiReturn_FAILURE;
+        }
+        _pos = next;
+        return aiReturn_SUCCESS;
+    }
+
+    size_t Tell() const override
+    {
+        return _pos;
+    }
+
+    size_t FileSize() const override
+    {
+        return _bytes.size();
+    }
+
+    void Flush() override
+    {
+    }
+
+private:
+    vector<U8> _bytes;
+    size_t _pos{ 0u };
+};
+
 class RecordingIOSystem final : public Assimp::IOSystem
 {
 public:
     explicit RecordingIOSystem( const ResourcePath& modelDirectory )
-        : _modelDirectory( std::filesystem::path{ modelDirectory.string() }.lexically_normal() )
+        : _modelDirectory( modelDirectory.fileSystemPath() )
     {
     }
 
@@ -291,37 +413,187 @@ public:
 
     void Close( Assimp::IOStream* stream ) override
     {
+        if ( stream == nullptr )
+        {
+            return;
+        }
+        if ( dynamic_cast<SnapshotIOStream*>( stream ) != nullptr )
+        {
+            delete stream;
+            return;
+        }
         _system.Close( stream );
     }
 
     Assimp::IOStream* Open( const char* file, const char* mode = "rb" ) override
     {
-        Assimp::IOStream* stream = _system.Open( file, mode );
-        if ( stream != nullptr && mode != nullptr && mode[0] == 'r' )
+        if ( mode == nullptr || mode[0] != 'r' )
         {
-            const std::filesystem::path opened = std::filesystem::path{ file }.lexically_normal();
-            std::filesystem::path relative = opened.lexically_relative( _modelDirectory );
-            if ( relative.empty() )
-            {
-                relative = opened;
-            }
+            return _system.Open( file, mode );
+        }
 
-            const string entry{ relative.generic_string().c_str() };
-            if ( eastl::find( _files.begin(), _files.end(), entry ) == _files.end() )
+        const ResourcePath absolute{ file };
+        std::filesystem::path parent = absolute.fileSystemPath().parent_path();
+        if ( parent.empty() )
+        {
+            parent = ".";
+        }
+        const ResourcePath directory{ parent.generic_string() };
+        const string name{ absolute.fileSystemPath().filename().string().c_str() };
+
+        // Measure and read through one handle, so a file that grows or shrinks in between never yields a prefix
+        std::ifstream stream;
+        if ( readFile( directory, name, FileType::BINARY, stream ) != FileError::NONE )
+        {
+            recordFailedOpen( file, absolute );
+            return nullptr;
+        }
+        stream.seekg( 0, std::ios::end );
+        const std::streamoff size = stream.tellg();
+        if ( size < 0 )
+        {
+            recordFailedOpen( file, absolute );
+            return nullptr;
+        }
+        stream.seekg( 0, std::ios::beg );
+
+        vector<U8> bytes( to_size( size ) );
+        if ( !bytes.empty() )
+        {
+            stream.read( reinterpret_cast<char*>( bytes.data() ), static_cast<std::streamsize>( bytes.size() ) );
+            if ( to_size( stream.gcount() ) != bytes.size() )
             {
-                _files.push_back( entry );
+                recordFailedOpen( file, absolute );
+                return nullptr;
             }
         }
-        return stream;
+
+        if ( eastl::find( _misses.begin(), _misses.end(), absolute ) != _misses.end() )
+        {
+            // Missing earlier in this import and present now: no single cache key describes it
+            _conflict = true;
+        }
+        recordOpen( file, SourceIndex::HashBytes( bytes.data(), bytes.size() ) );
+        return new SnapshotIOStream( MOV( bytes ) );
     }
 
     [[nodiscard]] vector<string>& files() noexcept { return _files; }
+    [[nodiscard]] vector<U64>& hashes() noexcept { return _hashes; }
+    /// Files Assimp tried to open that did not exist, such as an OBJ's absent material library
+    [[nodiscard]] const vector<ResourcePath>& misses() const noexcept { return _misses; }
+
+    [[nodiscard]] U64 combinedHash() const noexcept
+    {
+        if ( _conflict )
+        {
+            return 0u;
+        }
+        U64 combined = 0u;
+        for ( const U64 fileHash : _hashes )
+        {
+            if ( fileHash == 0u )
+            {
+                return 0u;
+            }
+            combined = combined == 0u ? fileHash : (combined ^ fileHash) * prime_64_const;
+        }
+        return combined;
+    }
 
 private:
+    void recordOpen( const char* file, const U64 contentHash )
+    {
+        // Keep the path as Assimp built it: collapsing ".." would skip a symlinked folder that the open followed
+        const std::filesystem::path opened{ file };
+        std::filesystem::path relative = opened.lexically_relative( _modelDirectory );
+        if ( relative.empty() )
+        {
+            relative = opened;
+        }
+
+        const string entry{ relative.generic_string().c_str() };
+        const auto existing = eastl::find( _files.begin(), _files.end(), entry );
+        if ( existing == _files.end() )
+        {
+            _files.push_back( entry );
+            _hashes.push_back( contentHash );
+        }
+        else
+        {
+            // A later Assimp open of the same path can see different bytes; keep only a matching hash
+            const size_t index = to_size( eastl::distance( _files.begin(), existing ) );
+            if ( _hashes[index] != contentHash )
+            {
+                _hashes[index] = 0u;
+            }
+        }
+    }
+
+    void recordFailedOpen( const char* file, const ResourcePath& absolute )
+    {
+        if ( fileExists( absolute ) )
+        {
+            // Present but unreadable: a zero hash keeps this import out of the cache
+            recordOpen( file, 0u );
+            return;
+        }
+        if ( eastl::find( _misses.begin(), _misses.end(), absolute ) == _misses.end() )
+        {
+            _misses.push_back( absolute );
+        }
+    }
+
     Assimp::DefaultIOSystem _system;
     std::filesystem::path _modelDirectory;
     vector<string> _files;
+    vector<U64> _hashes;
+    vector<ResourcePath> _misses;
+    bool _conflict{ false };
 };
+
+#if defined(ENABLE_UNIT_TESTING)
+namespace TestHooks
+{
+    void SetPostImportReopenRewrite( string pathNeedle, DiskRewrite rewrite )
+    {
+        g_dvdPostImportReopenNeedle = MOV( pathNeedle );
+        g_dvdPostImportReopenRewrite = MOV( rewrite );
+        g_dvdPostImportReopenArmed = !g_dvdPostImportReopenNeedle.empty() && static_cast<bool>( g_dvdPostImportReopenRewrite );
+    }
+
+    void ClearPostImportReopenRewrite() noexcept
+    {
+        g_dvdPostImportReopenNeedle.clear();
+        g_dvdPostImportReopenRewrite = {};
+        g_dvdPostImportReopenArmed = false;
+    }
+
+    U64 HashAfterForcedReopen( const ResourcePath& modelDirectory,
+                               const char* relativeFile,
+                               DiskRewrite rewrite,
+                               vector<string>& filesOut )
+    {
+        RecordingIOSystem io( modelDirectory );
+        const string path = (modelDirectory / relativeFile).string();
+        Assimp::IOStream* first = io.Open( path.c_str(), "rb" );
+        if ( first != nullptr )
+        {
+            io.Close( first );
+        }
+        if ( rewrite )
+        {
+            rewrite();
+        }
+        Assimp::IOStream* second = io.Open( path.c_str(), "rb" );
+        if ( second != nullptr )
+        {
+            io.Close( second );
+        }
+        filesOut = io.files();
+        return io.combinedHash();
+    }
+}
+#endif
 
 U32 PopulateNodeData(aiNode* node, MeshNodeData& target, const aiMatrix4x4& axisCorrectionBasis)
 {
@@ -401,7 +673,42 @@ bool Load(PlatformContext& context, Import::ImportData& target)
     const string modelPath = (filePath / fileName).string();
     // The file is read first and processed second: how missing normals are generated depends on what the file holds.
     const aiScene* aiScenePointer = importer.ReadFile( modelPath.c_str(), 0u );
+#if defined(ENABLE_UNIT_TESTING)
+    if ( g_dvdPostImportReopenArmed )
+    {
+        g_dvdPostImportReopenArmed = false;
+        TestHooks::DiskRewrite rewrite = MOV( g_dvdPostImportReopenRewrite );
+        g_dvdPostImportReopenRewrite = {};
+        const string needle = MOV( g_dvdPostImportReopenNeedle );
+        g_dvdPostImportReopenNeedle.clear();
+        string reopenPath = modelPath;
+        for ( const string& recorded : recorder->files() )
+        {
+            if ( recorded.find( needle ) != string::npos )
+            {
+                reopenPath = (filePath / recorded).string();
+                break;
+            }
+        }
+        if ( rewrite )
+        {
+            rewrite();
+        }
+        Assimp::IOStream* again = recorder->Open( reopenPath.c_str(), "rb" );
+        if ( again != nullptr )
+        {
+            recorder->Close( again );
+        }
+    }
+#endif
+    target._sourceHash = recorder->combinedHash();
     target._sourceFiles = MOV( recorder->files() );
+    target._sourceFileHashes = MOV( recorder->hashes() );
+    for ( const ResourcePath& missed : recorder->misses() )
+    {
+        // Creating the missing file later (an OBJ's authored material library) must invalidate the cache
+        RecordOptionalDependency( target, missed, false );
+    }
 
     if (!aiScenePointer)
     {
@@ -456,6 +763,11 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         // unsupported
         return false;
     }
+
+    // A failed cache load must not leave a stale count for ++ below
+    target._animationCount = 0u;
+    target._animations.clear();
+    target._useDualQuatAnimation = true;
 
     bool hasSkinnedMesh = false;
     for ( U32 meshPointer = 0u; meshPointer < aiScenePointer->mNumMeshes && !hasSkinnedMesh; ++meshPointer )
@@ -602,8 +914,8 @@ bool Load(PlatformContext& context, Import::ImportData& target)
     }
 
     // Geometry converts in parallel. Each task writes only its own submesh and reads the skeleton.
-    // Materials load one after another in a single task, since they share the texture search and its embedded image
-    // writes, while the geometry tasks run alongside it.
+    // Materials load one after another in a single task, since they share the texture search, its embedded image
+    // writes and the source dependency record, while the geometry tasks run alongside it.
     ParallelForDescriptor descriptor = {};
     descriptor._iterCount = 1u + to_U32( subMeshSources.size() );
     descriptor._partitionSize = 1u;
@@ -623,7 +935,8 @@ bool Load(PlatformContext& context, Import::ImportData& target)
                                                 to_U16(subMeshSources[ownerIndex - firstSubMesh]->mMaterialIndex),
                                                 Str<128>(owner.name().c_str()) + "_material",
                                                 format,
-                                                true);
+                                                true,
+                                                &target);
                 }
             }
             else
@@ -1121,7 +1434,8 @@ bool FindTextureFile(const aiScene* source,
                      TextureSearch& search,
                      const std::string_view authoredName,
                      ResourcePath& pathOut,
-                     string& nameOut)
+                     string& nameOut,
+                     vector<ResourcePath>* missedProbesOut)
 {
     constexpr const char* g_backupImageExtensions[] =
     {
@@ -1156,12 +1470,14 @@ bool FindTextureFile(const aiScene* source,
             {
                 if (createDirectory(search._embeddedDirectory) != FileError::NONE)
                 {
+                    search._embeddedWriteFailed = true;
                     return false;
                 }
 
                 const std::span<const Byte> parts[]{ data };
                 if (writeFileReplacing(search._embeddedDirectory, nameOut, parts) != FileError::NONE)
                 {
+                    search._embeddedWriteFailed = true;
                     return false;
                 }
                 search._embeddedWritten[index] = U8_ONE;
@@ -1169,6 +1485,19 @@ bool FindTextureFile(const aiScene* source,
             return true;
         }
     }
+
+    const auto probe = [missedProbesOut]( const ResourcePath& fullPath ) -> bool
+    {
+        if ( fileExists( fullPath ) )
+        {
+            return true;
+        }
+        if ( missedProbesOut != nullptr )
+        {
+            missedProbesOut->push_back( fullPath );
+        }
+        return false;
+    };
 
     string normalised = authored;
     std::replace(normalised.begin(), normalised.end(), '\\', '/');
@@ -1184,7 +1513,7 @@ bool FindTextureFile(const aiScene* source,
         for (size_t i = 0u; i < candidateCount; ++i)
         {
             const ResourcePath fullPath = search._modelDirectory / *candidates[i];
-            if (fileExists(fullPath))
+            if (probe(fullPath))
             {
                 const FileNameAndPath split = splitPathToNameAndLocation(fullPath);
                 pathOut = split._path;
@@ -1208,53 +1537,32 @@ bool FindTextureFile(const aiScene* source,
             c += 'a' - 'A';
         }
     }
-    const auto originalExtension = getExtension(fileName);
+    const bool hasExtension = extension != string::npos && (separator == string::npos || extension > separator);
+    const string fileNameStem = hasExtension ? fileName.substr(0, extension) : fileName;
 
-    ResourcePath filePath = Paths::g_texturesLocation;
-    bool found = fileExists(filePath / fileName);
-    if (!found)
+    const auto tryRoot = [&]( const ResourcePath& root ) -> bool
     {
-        //Try backup extensions
-        string fileNameStem = stripExtension(fileName);
-        for (const char* ext : g_backupImageExtensions)
+        if ( probe( root / fileName ) )
         {
-            fileName = fileNameStem + "." + ext;
-
-            if (fileExists(filePath / fileName))
+            pathOut = root;
+            nameOut = fileName;
+            return true;
+        }
+        // Backup extensions
+        for ( const char* ext : g_backupImageExtensions )
+        {
+            const string candidate = fileNameStem + "." + ext;
+            if ( candidate != fileName && probe( root / candidate ) )
             {
-                found = true;
-                break;
+                pathOut = root;
+                nameOut = candidate;
+                return true;
             }
         }
-    }
-    if (!found)
-    {
-        filePath = Paths::g_texturesLocation / search._textureFolderName;
-        fileName = stripExtension(fileName).append(originalExtension);
+        return false;
+    };
 
-        found = fileExists(filePath / fileName);
-        if (!found)
-        {
-            //Try backup extensions
-            string fileNameStem = stripExtension(fileName);
-            for (const char* ext : g_backupImageExtensions)
-            {
-                fileName = fileNameStem + "." + ext;
-                if (fileExists(filePath / fileName))
-                {
-                    found = true;
-                    break;
-                }
-            }
-        }
-    }
-
-    if (found)
-    {
-        pathOut = filePath;
-        nameOut = fileName;
-    }
-    return found;
+    return tryRoot( Paths::g_texturesLocation ) || tryRoot( Paths::g_texturesLocation / search._textureFolderName );
 }
 
 void LoadSubMeshMaterial(Import::MaterialData& material,
@@ -1263,7 +1571,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                          const U16 materialIndex,
                          const Str<128>& materialName,
                          const GeometryFormat format,
-                         bool convertHeightToBumpMap)
+                         bool convertHeightToBumpMap,
+                         Import::ImportData* sourceDependencies)
 {
 
     const aiMaterial* mat = source->mMaterials[materialIndex];
@@ -1429,13 +1738,40 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         return AI_SUCCESS == mat->GetTexture(type, index, &tName, &mapping, &uvInd, &blend, &op, mode);
     };
 
-    const auto loadTexture = [&material, &textureSearch, source, &materialName](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
+    // Record missed higher-priority probes first, then the selected path (or every miss when none resolve),
+    // so creating a preferred name later invalidates the cook key
+    const auto recordTextureDependencies = [sourceDependencies, &textureSearch]( const vector<ResourcePath>& missedProbes, const ResourcePath& selected, const bool found, const U64* selectedHash = nullptr )
+    {
+        if ( sourceDependencies == nullptr )
+        {
+            return;
+        }
+
+        // A failed write records no path whose change could invalidate the cook, so a later import must retry it
+        if ( textureSearch._embeddedWriteFailed )
+        {
+            sourceDependencies->_sourceHash = 0u;
+        }
+
+        for ( const ResourcePath& missed : missedProbes )
+        {
+            RecordOptionalDependency( *sourceDependencies, missed, false );
+        }
+        if ( found )
+        {
+            RecordOptionalDependency( *sourceDependencies, selected, true, selectedHash );
+        }
+    };
+
+    const auto loadTexture = [&material, &textureSearch, source, &materialName, &recordTextureDependencies](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
     {
         DIVIDE_ASSERT(name.length > 0);
 
         ResourcePath filePath;
         string fileName;
-        const bool found = FindTextureFile(source, textureSearch, std::string_view{ name.C_Str(), name.length }, filePath, fileName);
+        vector<ResourcePath> missedProbes;
+        const bool found = FindTextureFile(source, textureSearch, std::string_view{ name.C_Str(), name.length }, filePath, fileName, &missedProbes);
+        recordTextureDependencies( missedProbes, filePath / fileName, found );
         if (!found)
         {
             Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_FOUND"), materialName.c_str(), name.C_Str());
@@ -1554,9 +1890,6 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
     { // Specular map. Only specular-glossiness shading binds it: RGB is F0 (sRGB), alpha is glossiness
         if (getTexture(aiTextureType_SPECULAR, 0))
         {
-            ResourcePath specularPath;
-            string specularFile;
-            FColour3 specularAverage;
             if (tName.length == 0)
             {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "SPECULAR");
@@ -1569,18 +1902,31 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             {
                 Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "SPECULAR");
             }
-            else if (FindTextureFile(source, textureSearch, std::string_view{ tName.C_Str(), tName.length }, specularPath, specularFile) &&
-                     ImageTools::AverageColour(specularPath, specularFile, specularAverage))
-            {
-                // Blinn-Phong scaled the highlight by this map, so its mean scales the intensity that peak matching widens
-                material.roughness(LegacyMaterial::Roughness(material.specular() * specularAverage * legacySpecularStrength, legacyExponent));
-            }
             else
             {
-                Console::warnfn(LOCALE_STR("MATERIAL_LEGACY_SPECULAR_MAP_UNREADABLE"), materialName.c_str(), tName.C_Str());
+                ResourcePath specularPath;
+                string specularFile;
+                vector<ResourcePath> specularMisses;
+                FColour3 specularAverage;
+                const bool specularFound = FindTextureFile(source, textureSearch, std::string_view{ tName.C_Str(), tName.length }, specularPath, specularFile, &specularMisses);
+                // The averaged map shapes the cooked roughness, so hash and average one snapshot of it
+                string specularBytes;
+                const bool specularRead = specularFound && readFile(specularPath, specularFile, FileType::BINARY, specularBytes) == FileError::NONE;
+                const U64 specularHash = specularRead ? SourceIndex::HashBytes(reinterpret_cast<const U8*>(specularBytes.data()), specularBytes.size()) : 0u;
+                recordTextureDependencies(specularMisses, specularPath / specularFile, specularFound, &specularHash);
+                if (specularRead && ImageTools::AverageColour(reinterpret_cast<const U8*>(specularBytes.data()), specularBytes.size(), specularAverage))
+                {
+                    // Blinn-Phong scaled the highlight by this map, so its mean scales the intensity that peak matching widens
+                    material.roughness(LegacyMaterial::Roughness(material.specular() * specularAverage * legacySpecularStrength, legacyExponent));
+                }
+                else
+                {
+                    Console::warnfn(LOCALE_STR("MATERIAL_LEGACY_SPECULAR_MAP_UNREADABLE"), materialName.c_str(), tName.C_Str());
+                }
             }
         }
     }
+
     { // Emissive map
         if (getTexture(aiTextureType_EMISSIVE, 0) ||
             getTexture(aiTextureType_EMISSION_COLOR, 0)) {
