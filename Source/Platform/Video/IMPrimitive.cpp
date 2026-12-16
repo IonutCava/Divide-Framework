@@ -724,9 +724,10 @@ void IMPrimitive::setPipelineDescriptor(const PipelineDescriptor& descriptor)
 {
     DIVIDE_ASSERT(descriptor._vertexFormat._vertexBindings.empty());
 
-    const AttributeMap existingAttributes = _basePipelineDescriptor._vertexFormat;
+    // Moved rather than copied: debug draws call this every frame and must not allocate
+    AttributeMap existingAttributes = MOV(_basePipelineDescriptor._vertexFormat);
     _basePipelineDescriptor = descriptor;
-    _basePipelineDescriptor._vertexFormat = existingAttributes;
+    _basePipelineDescriptor._vertexFormat = MOV(existingAttributes);
 }
 
 void IMPrimitive::setTexture(const ImageView& texture, const SamplerDescriptor sampler)
