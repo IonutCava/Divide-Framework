@@ -7,6 +7,7 @@
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace DecalTests
 {
@@ -680,6 +681,32 @@ TEST_CASE( "Material decal masks default per skinning mode until set explicitly"
     properties.decalLayerMask( 0x5u );
     properties.skinningMode( SkinningMode::MATRIX );
     CHECK( properties.decalLayerMask() == 0x5u );
+}
+
+TEST_CASE( "Material XML keeps inherited decal masks inherited", "[decals]" )
+{
+    Material inherited{ ResourceDescriptor<Material>{ "decal-mask-inherited-xml-test" } };
+    XML::Document tree;
+    const XML::Node savedInherited = tree.root().appendChild( "Material" );
+    savedInherited.ensureChild( "decalLayerMask" ).setValue( 0x3u );
+    inherited.saveToXML( savedInherited );
+    CHECK_FALSE( savedInherited.child( "decalLayerMask" ) );
+
+    Material skinned{ ResourceDescriptor<Material>{ "decal-mask-skinned-load-test" } };
+    skinned.loadFromXML( savedInherited );
+    skinned.properties().skinningMode( SkinningMode::MATRIX );
+    CHECK( skinned.properties().decalLayerMask() == 0u );
+
+    Material authored{ ResourceDescriptor<Material>{ "decal-mask-authored-xml-test" } };
+    authored.properties().decalLayerMask( Config::Decals::DEFAULT_LAYER_MASK );
+    const XML::Node savedAuthored = tree.root().appendChild( "Material" );
+    authored.saveToXML( savedAuthored );
+    CHECK( savedAuthored.child( "decalLayerMask" ).value( 0u ) == Config::Decals::DEFAULT_LAYER_MASK );
+
+    Material skinnedOptIn{ ResourceDescriptor<Material>{ "decal-mask-opt-in-load-test" } };
+    skinnedOptIn.loadFromXML( savedAuthored );
+    skinnedOptIn.properties().skinningMode( SkinningMode::MATRIX );
+    CHECK( skinnedOptIn.properties().decalLayerMask() == Config::Decals::DEFAULT_LAYER_MASK );
 }
 
 } // namespace DecalTests
