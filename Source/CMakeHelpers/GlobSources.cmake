@@ -812,6 +812,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Decals/Headers/DecalTypes.h
                               Rendering/Lighting/Headers/Light.h
                               Rendering/Lighting/Headers/Light.inl
+                              Rendering/Lighting/Headers/LightingFrame.h
                               Rendering/Lighting/Headers/LightPool.h
                               Rendering/Lighting/Headers/LightUploadState.h
                               Rendering/Lighting/Headers/ShadowCasterBounds.h
@@ -881,6 +882,7 @@ Scenes/TestDecals/Headers/TestDecals.h
 Scenes/TestNavigation/Headers/TestNavigation.h
 Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/CameraLookLock.h
+                           Scenes/Headers/PhysicsPlayTools.h
                            Scenes/Headers/Scene.h
                            Scenes/Headers/SceneComponent.h
                            Scenes/Headers/SceneEnvironmentProbePool.h
@@ -895,6 +897,7 @@ Scenes/TestNavigation/Headers/TestNavigationRoute.h
 )
 
 set( SCENES_SOURCE Scenes/Scene.cpp
+                   Scenes/PhysicsPlayTools.cpp
                    Scenes/SceneEnvironmentProbePool.cpp
                    Scenes/SceneInput.cpp
                    Scenes/SceneInputActions.cpp

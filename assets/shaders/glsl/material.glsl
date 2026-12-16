@@ -24,15 +24,19 @@ void main (void) {
 
     const vec3 texCoord = vec3( VAR._texCoord, 0 );
 
-    vec4 albedo = getAlbedo(data, texCoord);
-
 #if defined(ALPHA_TEST_PASS)
-    albedo.a = alphaTestCoverage(albedo.a);
-    if (albedo.a <= 0.f)
+    // Cut out before fetching colour: most of a foliage card is discarded
+    const float coverage = alphaTestCoverage(getAlpha(data, texCoord));
+    if (coverage <= 0.f)
     {
         discard;
     }
-#elif defined(OIT_PASS) || defined(TRANSPARENCY_PASS)
+    const vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, coverage);
+#else //ALPHA_TEST_PASS
+    const vec4 albedo = getAlbedo(data, texCoord);
+#endif //ALPHA_TEST_PASS
+
+#if defined(OIT_PASS) || defined(TRANSPARENCY_PASS)
     if (!TRANSPARENT_HAS_COVERAGE(albedo.a))
     {
         discard;

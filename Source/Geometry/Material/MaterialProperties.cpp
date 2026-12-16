@@ -119,6 +119,16 @@ void Material::Properties::ignoreTexDiffuseAlpha(const bool state) noexcept
     }
 }
 
+void Material::Properties::albedoAlphaIsOpacity(const bool state) noexcept
+{
+    if (_albedoAlphaIsOpacity != state)
+    {
+        _albedoAlphaIsOpacity = state;
+        _transparencyUpdated = true;
+        _needsNewShader = true;
+    }
+}
+
 void Material::Properties::texturesInFragmentStageOnly(const bool state) noexcept
 {
     if (_texturesInFragmentStageOnly != state)

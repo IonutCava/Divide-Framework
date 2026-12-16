@@ -161,26 +161,20 @@ void main()
     }
 #endif
 
-    vec4 outColour = vec4(ApplyFog(surfaceColour), 1.f);
-
-    // Add some distance based fog to the water to hide reflection/refraction artifacts where no geometry is rendered
-    const float fogDensity = smoothstep(_fogStartEndDistances.x, _fogStartEndDistances.y, length(VAR._vertexWV));
-    outColour.rgb = mix(outColour.rgb, _waterDistanceFogColour, fogDensity);
-
-    // Guess work based on what "looks right"
     const vec3 sunDirection = -GetSunFWDDirection();
-    const float lerpValue = Saturate(2.95f * (-sunDirection.y + 0.15f));
-    const vec3 lightDirection = mix(sunDirection, -sunDirection, lerpValue);
+    const float nightWeight = WATER_NIGHT_WEIGHT(sunDirection.y);
+    const float daylight = WATER_DAYLIGHT(nightWeight);
+    const float moonlight = WATER_MOONLIGHT(nightWeight);
 
-    // Calculate the reflection vector using the normal and the direction of the light.
-    const vec3 reflection = -reflect(lightDirection, normalW);
-    // Calculate the specular light based on the reflection and the camera position.
-    const float specular = dot(normalize(reflection), incident);
-    // Increase the specular light by the shininess value and add the specular to the final color.
-    // Check to make sure the specular was positive so we aren't adding black spots to the water.
+    // Keep distant planar target edges hidden even when the fog is moonlit.
+    const float fogDensity = smoothstep(_fogStartEndDistances.x, _fogStartEndDistances.y, length(VAR._vertexWV));
+    const vec3 fogColour = _waterDistanceFogColour * WATER_FOG_LIGHT(sunDirection.y);
+    vec3 outColour = mix(ApplyFog(surfaceColour), fogColour, fogDensity);
 
-    outColour.rgb += specular > 0.f ? pow(specular, _specularShininess) : 0.f;
-    writeScreenColour(outColour, vec3( 0.f ), normalWV );
+    // Opposing sun and moon reflections share a cosine with opposite signs.
+    const float specular = dot(reflect(-sunDirection, normalW), incident);
+    outColour += WATER_HIGHLIGHT_WEIGHT(sunDirection.y, specular, daylight, moonlight) * pow(Saturate(abs(specular)), _specularShininess);
+    writeScreenColour(vec4(outColour, 1.f), vec3( 0.f ), normalWV );
 
 #else //!PRE_PASS
     const float roughness = dvd_OMR(data).b;

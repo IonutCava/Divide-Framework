@@ -140,7 +140,7 @@ namespace Physics
     constexpr U32 TERRAIN_HEIGHTFIELD_BLOCK_SIZE = 4u;
     constexpr U32 TERRAIN_HEIGHTFIELD_SAMPLE_BITS = 16u;
     constexpr F32 TERRAIN_HEIGHTFIELD_GRID_TOLERANCE = 0.001f;
-    constexpr U32 DEFAULT_CAPACITY = 1024u;
+    constexpr U32 DEFAULT_CAPACITY = 4096u;
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
 
@@ -188,6 +188,41 @@ namespace Physics
     constexpr F32 CHARACTER_INNER_BODY_FRACTION = 0.9f;
     /// Vertical speed relative to the ground above which a grounded character counts as moving away from it (m/s)
     constexpr F32 CHARACTER_LEAVE_GROUND_SPEED = 0.1f;
+
+    /// Play-mode physics tools (editor builds): one drag slot per local player
+    constexpr U8 PLAY_TOOL_MAX_DRAGS = 4u;
+    constexpr F32 PLAY_TOOL_SPRING_FREQUENCY_HZ = 4.f;
+    /// Largest change of the grab point's velocity per second a spring drag applies (m/s²)
+    constexpr F32 PLAY_TOOL_MAX_ACCELERATION = 200.f;
+    /// Fraction of a held body's angular velocity removed per second
+    constexpr F32 PLAY_TOOL_ANGULAR_DAMPING = 2.f;
+    constexpr F32 PLAY_TOOL_MAX_CARRY_SPEED = 40.f;
+    constexpr F32 PLAY_TOOL_MIN_HOLD_DISTANCE = 0.5f;
+    constexpr F32 PLAY_TOOL_MAX_HOLD_DISTANCE = 200.f;
+    constexpr F32 PLAY_TOOL_HOLD_DISTANCE_STEP = 1.1f;
+    constexpr F32 PLAY_TOOL_DEFAULT_IMPULSE = 50.f;
+    constexpr F32 PLAY_TOOL_MIN_IMPULSE = 1.f;
+    constexpr F32 PLAY_TOOL_MAX_IMPULSE = 100000.f;
+    constexpr F32 PLAY_TOOL_IMPULSE_STEP = 1.25f;
+    constexpr F32 PLAY_TOOL_SPAWN_BOX_SIZE = 0.5f;
+    constexpr F32 PLAY_TOOL_SPAWN_BALL_RADIUS = 0.25f;
+    constexpr F32 PLAY_TOOL_SPAWN_SPEED = 15.f;
+    /// Distance from the camera a thrown spawn starts at
+    constexpr F32 PLAY_TOOL_SPAWN_DISTANCE = 2.f;
+    /// Distance along the cursor ray a spawn is placed at, paused, when the ray hits nothing
+    constexpr F32 PLAY_TOOL_PLACE_DISTANCE = 10.f;
+    constexpr U32 PLAY_TOOL_MAX_SPAWNED_NODES = 2048u;
+    /// Fixed steps a spawned node may wait for its body before the tool stops trying to launch it
+    constexpr U8 PLAY_TOOL_MAX_LAUNCH_ATTEMPTS = 60u;
+    /// Frames a spawned node may wait for its body before it stops holding a slot of the physics world's capacity
+    constexpr U8 PLAY_TOOL_MAX_BODY_WAIT_FRAMES = 4u;
+    constexpr F32 PLAY_TOOL_GRENADE_RADIUS = 0.15f;
+    constexpr F32 PLAY_TOOL_GRENADE_FUSE_SECONDS = 3.f;
+    constexpr F32 PLAY_TOOL_EXPLOSION_RADIUS = 8.f;
+    /// Impulse at the centre of an explosion; falls off linearly to 0 at the radius (N*s)
+    constexpr F32 PLAY_TOOL_EXPLOSION_IMPULSE = 20000.f;
+    /// Largest speed change an explosion gives one body or character (m/s)
+    constexpr F32 PLAY_TOOL_EXPLOSION_MAX_SPEED_CHANGE = 40.f;
 } // namespace Physics
 
 namespace Particles
@@ -238,7 +273,7 @@ namespace TextureCache
     /// Bump when cached texture data changes encoding or must be regenerated; it names the cache folder
     constexpr U32 VERSION = 4u;
     /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
-    constexpr U32 PROFILE_VERSION = 1u;
+    constexpr U32 PROFILE_VERSION = 2u;
     /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
     constexpr U32 ENCODE_BATCH_BLOCKS = 4096u;
 } // namespace TextureCache
@@ -246,12 +281,15 @@ namespace TextureCache
 namespace SourceIndex
 {
     /// Bump when the source index file layout changes
-    constexpr U32 VERSION = 1u;
+    constexpr U32 VERSION = 2u;
     /// New index entries recorded before the index is written back to disk; it is also written at shutdown
     constexpr U32 FLUSH_INTERVAL = 64u;
     /// A file written less than this many seconds before it is hashed is hashed again on every lookup: an edit within the
     /// file system's timestamp resolution that keeps the size would otherwise reuse the old hash
     constexpr I64 RACY_WINDOW_SECONDS = 2;
+    /// A saved index larger than this is ignored and rebuilt; each entry costs a path plus 26 bytes, so this holds far more
+    /// source files than any project ships
+    constexpr U64 MAX_INDEX_FILE_BYTES = 64ull * 1024u * 1024u;
 } // namespace SourceIndex
 
 namespace Font
@@ -533,6 +571,9 @@ namespace Lighting {
     /// Used for CSM or PSSM to determine the maximum number of frustum splits
     constexpr U8 MAX_CSM_SPLITS_PER_LIGHT = 4u;
 
+    /// Maximum excess radius retained to avoid resampling fine shadows during a zoom.
+    constexpr F32 CSM_RADIUS_SLACK = 1.f / 16.f;
+
     /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra
     constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 32.f;
     /// Widest soft-shadow filter, in texels of a light's coarsest active cascade. Applied in metres so every cascade clamps to the same world size
@@ -589,6 +630,9 @@ namespace Scripting {
 } // namespace Scripting
 
 namespace DayNight {
+    /// Spread the horizon fade over several updates of the scene clock, even at the equator.
+    constexpr F32 SUN_FADE_END_DEGREES = 2.f;
+
     /// Sun calendar date used when a scene's <dayNight><timeOfDay> omits day or month: 21 June, the northern summer solstice
     constexpr U8 DEFAULT_SUN_DAY = 21u;
     constexpr U8 DEFAULT_SUN_MONTH = 6u;

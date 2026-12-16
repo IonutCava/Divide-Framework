@@ -652,6 +652,63 @@ namespace Divide
             }
         }
 
+        SECTION( "Uncompressed cache keys differ by alpha transparency, in both load orders" )
+        {
+            constexpr U16 extent = 16u;
+            constexpr U16 halfExtent = extent / 2u;
+            std::vector<U8> bytes( 18u + to_size( extent ) * extent * 2u, 0u );
+            bytes[2] = 3u;
+            bytes[12] = to_U8( extent );
+            bytes[14] = to_U8( extent );
+            bytes[16] = 16u;
+            bytes[17] = 0x28u;
+            for ( size_t i = 18u; i < bytes.size(); i += 2u )
+            {
+                const bool evenColumn = ((i - 18u) / 2u) % 2u == 0u;
+                bytes[i + 0u] = evenColumn ? 200u : 50u;
+                bytes[i + 1u] = evenColumn ? 0u : 128u;
+            }
+            REQUIRE( writeFile( path, "grey_alpha_key.tga", bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            U64 sourceHash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / "grey_alpha_key.tga", sourceHash ) );
+
+            const bool flipRows = options._applyImageOrigin && !ImageTools::UseUpperLeftOrigin();
+            const auto cacheNameFor = [&]( const bool alphaIsOpacity )
+            {
+                return ImageTools::UncompressedCacheFileName( "grey_alpha_key.tga",
+                                                              true,
+                                                              flipRows,
+                                                              alphaIsOpacity,
+                                                              GFXDataFormat::COUNT,
+                                                              halfExtent,
+                                                              halfExtent,
+                                                              sourceHash );
+            };
+
+            const string opacityKey = cacheNameFor( true );
+            const string dataKey = cacheNameFor( false );
+            REQUIRE( opacityKey != dataKey );
+
+            for ( const bool firstOpacity : { true, false } )
+            {
+                INFO( firstOpacity );
+                for ( const bool alphaIsOpacity : { firstOpacity, !firstOpacity } )
+                {
+                    ImageTools::ImportOptions policy = options;
+                    policy._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
+                    policy._alphaChannelTransparency = alphaIsOpacity;
+                    policy._skipMipMaps = true;
+                    ImageTools::ImageData cooked;
+                    REQUIRE( cooked.loadFromFile( context, true, halfExtent, halfExtent, path, "grey_alpha_key.tga", policy ) );
+                    CHECK( cooked.format() == GFXImageFormat::RGBA );
+                    REQUIRE( fileExists( ResourcePath{ cacheDirectory / cacheNameFor( alphaIsOpacity ).c_str() } ) );
+                }
+                REQUIRE( fileExists( ResourcePath{ cacheDirectory / opacityKey.c_str() } ) );
+                REQUIRE( fileExists( ResourcePath{ cacheDirectory / dataKey.c_str() } ) );
+            }
+        }
+
         SECTION( "Skipped mipmaps produce a single-level DDS" )
         {
             options._waitForDDSConversion = true;
@@ -826,6 +883,36 @@ namespace Divide
             CHECK( fileExists( ResourcePath{ secondEntry } ) );
             CHECK( changed.format() == GFXImageFormat::BC7 );
             CHECK( countEntries( ".dds" ) == 2u );
+        }
+
+        SECTION( "A warm cooked load does not fully re-read the source image" )
+        {
+            REQUIRE( WriteBitmap( directory / "warm.bmp", MakeBitmap( 32u, false, 16u ) ) );
+            REQUIRE( setPathLastWriteTime( path / "warm.bmp", fileSystemTimeNow() - 3600 ) == FileError::NONE );
+
+            ImageTools::ResetSourceWholeFileReadBytes();
+            ImageTools::ImageData cold;
+            REQUIRE( load( cold, "warm.bmp" ) );
+            REQUIRE( cold.format() == GFXImageFormat::BC7 );
+            U64 coldBytes = 0u;
+            REQUIRE( fileSize( path / "warm.bmp", coldBytes ) == FileError::NONE );
+            CHECK( ImageTools::SourceWholeFileReadBytes() == to_size( coldBytes ) );
+            SourceIndex::Flush();
+            SourceIndex::Reset();
+
+            vector<U8> bytesOut;
+            U64 hash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / "warm.bmp", hash, &bytesOut ) );
+            CHECK( hash != 0u );
+            CHECK( bytesOut.empty() );
+
+            ImageTools::ResetSourceWholeFileReadBytes();
+            ImageTools::ImageData warm;
+            REQUIRE( load( warm, "warm.bmp" ) );
+            CHECK( warm.format() == GFXImageFormat::BC7 );
+            CHECK( warm.dimensions( 0u, 0u ) == cold.dimensions( 0u, 0u ) );
+            // Index hit + header probe only: loadFromFile must not call ReadWholeSourceFile
+            CHECK( ImageTools::SourceWholeFileReadBytes() == 0u );
         }
 
         SECTION( "With the cache switched off every load cooks again, writes the entry and uses it" )
@@ -1713,6 +1800,64 @@ namespace Divide
             CHECK( colour.b == colour.r );
         }
 
+        SECTION( "Resizing sRGB RGBA data keeps alpha linear and unweighted" )
+        {
+            // Alternating columns: grey 200 with data alpha 0, grey 50 with data alpha 128
+            std::vector<U8> bytes( 18u + to_size( size ) * size * 4u, 0u );
+            bytes[2] = 2u;
+            bytes[12] = to_U8( size );
+            bytes[14] = to_U8( size );
+            bytes[16] = 32u;
+            bytes[17] = 0x28u;
+            for ( size_t i = 18u; i < bytes.size(); i += 4u )
+            {
+                const bool evenColumn = ((i - 18u) / 4u) % 2u == 0u;
+                const U8 grey = evenColumn ? 200u : 50u;
+                bytes[i + 0u] = grey;
+                bytes[i + 1u] = grey;
+                bytes[i + 2u] = grey;
+                bytes[i + 3u] = evenColumn ? 0u : 128u;
+            }
+            REQUIRE( writeFile( path, "rgba_alpha_data.tga", bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            ImageTools::ImportOptions options{};
+            options._alphaChannelTransparency = false;
+            ImageTools::ImageData data;
+            constexpr U16 halfSize = size / 2u;
+            REQUIRE( data.loadUncooked( options, true, halfSize, halfSize, path, "rgba_alpha_data.tga" ) );
+            REQUIRE( data.format() == GFXImageFormat::RGBA );
+            REQUIRE( data.dimensions( 0u, 0u ).width == halfSize );
+            const UColour4 colour = data.getColour( 1, 1 );
+            CHECK( to_I32( colour.a ) == Catch::Approx( 64 ).margin( 4 ) );
+            CHECK( to_I32( colour.r ) == Catch::Approx( 150 ).margin( 8 ) );
+        }
+
+        SECTION( "A layer whose coverage levels cannot be built is not kept" )
+        {
+            // Wider than the mip resampler accepts, with opacity alpha so the decode builds coverage levels
+            constexpr U16 wideWidth = 16385u;
+            constexpr U16 wideHeight = 4u;
+            std::vector<U8> bytes( 18u + to_size( wideWidth ) * wideHeight * 4u, 255u );
+            std::fill_n( bytes.begin(), 18u, to_U8( 0u ) );
+            bytes[2] = 2u;
+            bytes[12] = to_U8( wideWidth & 0xFFu );
+            bytes[13] = to_U8( wideWidth >> 8u );
+            bytes[14] = to_U8( wideHeight );
+            bytes[16] = 32u;
+            bytes[17] = 0x28u;
+            for ( size_t i = 18u + 3u; i < bytes.size(); i += 8u )
+            {
+                bytes[i] = 0u;
+            }
+            REQUIRE( writeFile( path, "too_wide_cutout.tga", bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            ImageTools::ImportOptions options{};
+            options._alphaChannelTransparency = true;
+            ImageTools::ImageData data;
+            CHECK_FALSE( data.loadUncooked( options, false, 0u, 0u, path, "too_wide_cutout.tga" ) );
+            CHECK( data.layerCount() == 0u );
+        }
+
         SECTION( "A reference size resizes the first level" )
         {
             ImageTools::ImportOptions options{};
@@ -2144,6 +2289,9 @@ namespace Divide
         CHECK( cacheFolder( absolute ) != cacheFolder( "textures" ) );
 
         CHECK( isInsideRoot( cacheFolder( "../../outside/textures" ) ) );
+        // Encoded ".." parents must not collapse onto a sibling under the cache root
+        CHECK( cacheFolder( "../../outside/textures" ) != cacheFolder( "outside/textures" ) );
+        CHECK( cacheFolder( "../../outside/textures" ) != cacheFolder( "../outside/textures" ) );
     }
     TEST_CASE( "Source hashes change with any single bit of the input", "[image_data][cooked_assets]" )
     {
@@ -2171,6 +2319,74 @@ namespace Divide
         words[1] ^= 1ull << 63u;
         CHECK( SourceIndex::HashBytes( reinterpret_cast<const U8*>( words.data() ), sizeof( words ) ) != wordsHash );
         CHECK( SourceIndex::HashBytes( bytes.data(), 8u ) != SourceIndex::HashBytes( bytes.data(), 9u ) );
+    }
+
+    TEST_CASE( "Source index flush coordinates concurrent writers and reloads", "[image_data][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        SourceIndex::Reset();
+        SCOPE_EXIT
+        {
+            SourceIndex::Reset();
+        };
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-source-index-flush-" + std::to_string( suffix )) };
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        constexpr U32 fileCount = Config::SourceIndex::FLUSH_INTERVAL + 8u;
+        std::atomic_uint failures{ 0u };
+        std::vector<std::thread> threads;
+        threads.reserve( fileCount );
+        for ( U32 i = 0u; i < fileCount; ++i )
+        {
+            threads.emplace_back( [&, i]()
+            {
+                const string name = Util::StringFormat( "source-{}.txt", i );
+                const string body = Util::StringFormat( "body-{}", i );
+                if ( writeFile( directory, name, body.data(), body.size(), FileType::BINARY ) != FileError::NONE )
+                {
+                    ++failures;
+                    return;
+                }
+                // Old enough to be recorded
+                if ( setPathLastWriteTime( directory / name, fileSystemTimeNow() - 3600 ) != FileError::NONE )
+                {
+                    ++failures;
+                    return;
+                }
+                U64 hash = 0u;
+                if ( !SourceIndex::ContentHash( directory / name, hash ) || hash == 0u )
+                {
+                    ++failures;
+                }
+            } );
+        }
+        for ( std::thread& thread : threads )
+        {
+            thread.join();
+        }
+        CHECK( failures.load() == 0u );
+        SourceIndex::Flush();
+
+        SourceIndex::Reset();
+        for ( U32 i = 0u; i < fileCount; ++i )
+        {
+            const string name = Util::StringFormat( "source-{}.txt", i );
+            const string body = Util::StringFormat( "body-{}", i );
+            U64 expected = SourceIndex::HashBytes( reinterpret_cast<const U8*>( body.data() ), body.size() );
+            U64 hash = 0u;
+            vector<U8> bytesOut;
+            REQUIRE( SourceIndex::ContentHash( directory / name, hash, &bytesOut ) );
+            CHECK( hash == expected );
+            // Persisted hit: ContentHash must not re-read the source into bytesOut
+            CHECK( bytesOut.empty() );
+        }
     }
 
     TEST_CASE( "Source hashes of recently written files are never reused", "[image_data][cooked_assets]" )

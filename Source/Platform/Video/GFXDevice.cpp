@@ -2432,7 +2432,14 @@ namespace Divide
 
         bool projectionDirty = false, viewDirty = false;
 
-        if ( cameraSnapshot._projectionMatrix != data.dvd_ProjectionMatrix)
+        // Consecutive orthographic shadow cameras can differ by less than a float epsilon
+        // per component. Upload the same transform used to key and sample the depth map.
+        const auto changed = [&cameraSnapshot]( const mat4<F32>& current, const mat4<F32>& uploaded ) noexcept
+        {
+            return cameraSnapshot._isOrthoCamera ? !std::ranges::equal( current.mat, uploaded.mat ) : current != uploaded;
+        };
+
+        if ( changed( cameraSnapshot._projectionMatrix, data.dvd_ProjectionMatrix ) )
         {
             const F32 zNear = cameraSnapshot._zPlanes.min;
             const F32 zFar = cameraSnapshot._zPlanes.max;
@@ -2458,7 +2465,7 @@ namespace Divide
             projectionDirty = true;
         }
 
-        if ( cameraSnapshot._viewMatrix != data.dvd_ViewMatrix)
+        if ( changed( cameraSnapshot._viewMatrix, data.dvd_ViewMatrix ) )
         {
             data.dvd_ViewMatrix.set( cameraSnapshot._viewMatrix );
             data.dvd_InverseViewMatrix.set( cameraSnapshot._invViewMatrix );
