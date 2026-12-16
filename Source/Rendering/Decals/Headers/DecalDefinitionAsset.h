@@ -56,6 +56,10 @@ namespace Decals
     /// COUNT for an unknown name
     [[nodiscard]] BlendMode StringToBlendMode( std::string_view name ) noexcept;
 
+    /// True when name is a file name directly inside its folder: not empty, not "." or "..", and without path separators
+    /// or a drive colon. Definition and texture names must pass, so content never reads outside the decal folders.
+    [[nodiscard]] bool IsDecalAssetName( std::string_view name ) noexcept;
+
     [[nodiscard]] constexpr U16 TextureArraySize( const TextureArray array ) noexcept
     {
         switch ( array )
@@ -87,7 +91,8 @@ namespace Decals
     constexpr U32 DEFINITION_XML_VERSION = 1u;
 
     /// Reads a descriptor. A value that is missing keeps its default. A value that is invalid keeps its default and is
-    /// described in errorOut. Returns false when any value was invalid; the asset is still usable.
+    /// described in errorOut; numbers must be finite. A texture name that fails IsDecalAssetName is kept, reported and never
+    /// read, so its layer shows the missing-texture image. Returns false when any value was invalid; the asset is still usable.
     [[nodiscard]] bool LoadDefinitionXML( const XML::Node& root, DefinitionAsset& assetOut, string* errorOut = nullptr );
     /// Writes every field, so LoadDefinitionXML reads back the same asset. The name is the file name and is not written.
     void SaveDefinitionXML( const DefinitionAsset& asset, const XML::Node& root );

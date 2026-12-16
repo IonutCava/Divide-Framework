@@ -101,6 +101,11 @@ namespace Divide::Decals
         return DefinitionLayer( const_cast<Definition&>( definition ), array );
     }
 
+    bool IsDecalAssetName( const std::string_view name ) noexcept
+    {
+        return !name.empty() && name != "." && name != ".." && name.find_first_of( "/\\:" ) == std::string_view::npos;
+    }
+
     bool LoadDefinitionXML( const XML::Node& root, DefinitionAsset& assetOut, string* errorOut )
     {
         bool valid = true;
@@ -123,6 +128,11 @@ namespace Divide::Decals
                 if ( const std::optional<std::string_view> file = textures.attribute( Names::textureArray[i] ) )
                 {
                     assetOut._textures[i] = Str<64>( file->data(), file->size() );
+                    if ( !file->empty() && !IsDecalAssetName( *file ) )
+                    {
+                        AppendError( errorOut, Util::StringFormat( "<textures> {} '{}' is not a file name in the decal texture folder", Names::textureArray[i], *file ) );
+                        valid = false;
+                    }
                 }
             }
         }

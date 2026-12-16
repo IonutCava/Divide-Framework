@@ -20,28 +20,35 @@ namespace Divide
 
     bool DecalSettings::size(const float3& value) noexcept
     {
+        float3 clamped{};
         for (U8 i = 0u; i < 3u; ++i)
         {
             if (!std::isfinite(value[i]) || value[i] <= 0.f)
             {
                 return false;
             }
+            clamped[i] = CLAMPED(value[i], Config::Decals::MIN_AUTHORED_SIZE, Config::Decals::MAX_AUTHORED_SIZE);
         }
-        if (value == _size)
+        if (clamped == _size)
         {
             return false;
         }
-        _size = value;
+        _size = clamped;
         return true;
     }
 
     bool DecalSettings::tint(const FColour3& value) noexcept
     {
-        if (!std::isfinite(value.r) || !std::isfinite(value.g) || !std::isfinite(value.b) || value == _tint)
+        if (!std::isfinite(value.r) || !std::isfinite(value.g) || !std::isfinite(value.b))
         {
             return false;
         }
-        _tint = value;
+        const FColour3 clamped{ CLAMPED_01(value.r), CLAMPED_01(value.g), CLAMPED_01(value.b) };
+        if (clamped == _tint)
+        {
+            return false;
+        }
+        _tint = clamped;
         return true;
     }
 
@@ -89,7 +96,7 @@ namespace Divide
         sizeField._tooltip = "Box width, height and projection depth in metres, before the node's scale";
         sizeField._type = EditorComponentFieldType::PUSH_TYPE;
         sizeField._basicType = PushConstantType::VEC3;
-        sizeField._range = { 0.001f, 1000.f };
+        sizeField._range = { Config::Decals::MIN_AUTHORED_SIZE, Config::Decals::MAX_AUTHORED_SIZE };
         sizeField._dataGetter = [&settings](void* dataOut, [[maybe_unused]] void* user_data) noexcept
         {
             *static_cast<float3*>(dataOut) = settings.size();

@@ -10,62 +10,6 @@ namespace Divide
 {
     namespace
     {
-        [[nodiscard]] size_t NodeDepth( const SceneGraphNode* node ) noexcept
-        {
-            size_t depth = 0u;
-            for ( const SceneGraphNode* parent = node->parent(); parent != nullptr; parent = parent->parent() )
-            {
-                ++depth;
-            }
-            return depth;
-        }
-
-        [[nodiscard]] const SceneGraphNode* AncestorAtDepth( const SceneGraphNode* node, size_t nodeDepth, const size_t depth ) noexcept
-        {
-            for ( ; nodeDepth > depth; --nodeDepth )
-            {
-                node = node->parent();
-            }
-            return node;
-        }
-
-        /// Orders nodes by their name paths from the root, one path element at a time, without building the paths.
-        /// Different nodes with equal paths compare equal.
-        [[nodiscard]] bool PathLess( const SceneGraphNode* lhs, const SceneGraphNode* rhs ) noexcept
-        {
-            if ( lhs == rhs )
-            {
-                return false;
-            }
-
-            const size_t lhsDepth = NodeDepth( lhs );
-            const size_t rhsDepth = NodeDepth( rhs );
-            const size_t commonDepth = std::min( lhsDepth, rhsDepth );
-
-            // Path elements are equal down to the deepest common ancestor, so start one level below it
-            size_t ancestorDepth = commonDepth;
-            const SceneGraphNode* lhsAncestor = AncestorAtDepth( lhs, lhsDepth, commonDepth );
-            const SceneGraphNode* rhsAncestor = AncestorAtDepth( rhs, rhsDepth, commonDepth );
-            while ( lhsAncestor != rhsAncestor )
-            {
-                lhsAncestor = lhsAncestor->parent();
-                rhsAncestor = rhsAncestor->parent();
-                --ancestorDepth;
-            }
-
-            for ( size_t depth = ancestorDepth + 1u; depth <= commonDepth; ++depth )
-            {
-                const std::string_view lhsName{ AncestorAtDepth( lhs, lhsDepth, depth )->name() };
-                const std::string_view rhsName{ AncestorAtDepth( rhs, rhsDepth, depth )->name() };
-                if ( lhsName != rhsName )
-                {
-                    return lhsName < rhsName;
-                }
-            }
-
-            return lhsDepth < rhsDepth;
-        }
-
         [[nodiscard]] bool WantsSlot( const DecalComponent& comp ) noexcept
         {
             return comp.enabled() && comp.parentSGN()->hasFlag( SceneGraphNode::Flags::ACTIVE );
@@ -144,6 +88,7 @@ namespace Divide
             placementOut._axisX = Normalized( orientation * WORLD_X_AXIS );
             placementOut._axisY = Normalized( orientation * WORLD_Y_AXIS );
             placementOut._axisZ = Normalized( orientation * WORLD_Z_AXIS );
+            // A decal box cannot shear, so under a rotated parent with non-uniform scale the box only approximates the node
             placementOut._size = comp.settings().size() * float3{ std::abs( scale.x ), std::abs( scale.y ), std::abs( scale.z ) };
             placementOut._tint = comp.settings().tint();
             placementOut._opacity = comp.settings().opacity();
@@ -205,7 +150,7 @@ namespace Divide
                      _pendingRegistrations.end(),
                      []( const DecalComponent* lhs, const DecalComponent* rhs ) noexcept
                      {
-                         return PathLess( lhs->parentSGN(), rhs->parentSGN() );
+                         return Decals::RegistrationOrderLess( lhs->parentSGN(), rhs->parentSGN() );
                      } );
 
         for ( DecalComponent* comp : _pendingRegistrations )
