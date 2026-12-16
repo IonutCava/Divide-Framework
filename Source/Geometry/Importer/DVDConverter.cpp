@@ -1026,6 +1026,11 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
     {
         return data._useAttribute[to_base( AttribLocation::TEXCOORD1 )];
     } );
+    // Same for tangents: submeshes without them store the vertex shader's default axis, not a zero that unpacks to (-1,-1,-1)
+    const bool anyTangent = std::ranges::any_of( target._subMeshData, []( const Import::SubMeshData& data )
+    {
+        return data._useAttribute[to_base( AttribLocation::TANGENT )];
+    } );
 
     U32 vertexOffset = 0u;
     for ( Import::SubMeshData& data : target._subMeshData )
@@ -1082,6 +1087,10 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
             if (hasTangent)
             {
                 vb->modifyTangentValue(idx, vert.tangent.xyz, vert.tangent.w);
+            }
+            else if (anyTangent)
+            {
+                vb->modifyTangentValue(idx, WORLD_X_AXIS, 1.f);
             }
             if (hasColour)
             {
