@@ -7,11 +7,6 @@
         <node name="temp" type="SPHERE_3D" />
         <node name="Ground_placeholder" type="QUAD_3D" />
         <node name="DefaultLight" type="TRANSFORM" />
-        <node name="CopacelBVlablabla" type="MESH">
-            <node name="CopacelBVlablabla_0" type="SUBMESH" />
-            <node name="CopacelBVlablabla_1" type="SUBMESH" />
-            <node name="CopacelBVlablabla_2" type="SUBMESH" />
-        </node>
         <node name="flag" type="MESH">
             <node name="flag_0" type="SUBMESH" />
             <node name="flag_1" type="SUBMESH" />
