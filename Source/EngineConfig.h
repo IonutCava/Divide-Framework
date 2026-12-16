@@ -259,6 +259,9 @@ namespace Decals
     constexpr U16 SURFACE_ARRAY_SIZE = 512u;
     /// Layers per texture array. Layer 255 is reserved for "no layer".
     constexpr U16 MAX_ARRAY_LAYERS = 255u;
+    /// Bounds of each axis of an authored decal's size in metres, before the node's scale
+    constexpr F32 MIN_AUTHORED_SIZE = 0.001f;
+    constexpr F32 MAX_AUTHORED_SIZE = 1000.f;
 
     static_assert(MAX_TRANSIENT_DECALS < MAX_ACTIVE_DECALS);
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");

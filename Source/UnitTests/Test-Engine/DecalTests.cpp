@@ -8,6 +8,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/DecalComponent.h"
 #include "ECS/Components/Headers/EditorComponent.h"
+#include "ECS/Systems/Headers/DecalSystem.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
@@ -922,8 +923,15 @@ TEST_CASE( "Decal component settings reject sizes and colours a box cannot use",
     CHECK_FALSE( settings.size( { 1.f, 1.f, std::numeric_limits<F32>::infinity() } ) );
     CHECK( settings.size() == size );
 
+    // Finite sizes outside the authored range clamp to it
+    CHECK( settings.size( { 1e30f, 0.0001f, 2.f } ) );
+    CHECK( settings.size() == float3( Config::Decals::MAX_AUTHORED_SIZE, Config::Decals::MIN_AUTHORED_SIZE, 2.f ) );
+
     CHECK_FALSE( settings.tint( { std::numeric_limits<F32>::quiet_NaN(), 1.f, 1.f } ) );
     CHECK( settings.tint() == FColour3( 1.f ) );
+    // Tint multiplies albedo, so channels clamp to [0, 1]
+    CHECK( settings.tint( { -1.f, 0.5f, 7.f } ) );
+    CHECK( settings.tint() == FColour3( 0.f, 0.5f, 1.f ) );
 
     // Out-of-range opacities clamp, so one that clamps to the current value changes nothing
     CHECK_FALSE( settings.opacity( 2.f ) );
@@ -933,6 +941,80 @@ TEST_CASE( "Decal component settings reject sizes and colours a box cannot use",
     CHECK( settings.opacity() == 1.f );
     CHECK_FALSE( settings.opacity( std::numeric_limits<F32>::quiet_NaN() ) );
     CHECK( settings.opacity() == 1.f );
+}
+
+TEST_CASE( "Decal definition XML rejects texture paths and non-finite numbers", "[decals][serialization]" )
+{
+    CHECK( IsDecalAssetName( "greybox_blood" ) );
+    CHECK( IsDecalAssetName( "holes.v2.png" ) );
+    for ( const std::string_view name : { "", ".", "..", "../outside.png", "sub/file.png", "sub\\file.png", "C:file.png" } )
+    {
+        INFO( "name: " << name );
+        CHECK_FALSE( IsDecalAssetName( name ) );
+    }
+
+    XML::Document tree;
+    const XML::Node root = tree.root().appendChild( "decal" );
+    root.ensureChild( "textures" ).setAttribute( "colour", std::string_view{ "../escape.png" } );
+    const XML::Node parallax = root.ensureChild( "parallax" );
+    parallax.setAttribute( "scale", std::string_view{ "inf" } );
+    const XML::Node distanceFade = root.ensureChild( "distanceFade" );
+    distanceFade.setAttribute( "end", std::string_view{ "inf" } );
+
+    DefinitionAsset loaded{};
+    string errors;
+    CHECK_FALSE( LoadDefinitionXML( root, loaded, &errors ) );
+    for ( const char* element : { "textures", "parallax", "distanceFade" } )
+    {
+        INFO( "error for <" << element << "> in: " << errors );
+        CHECK( errors.find( element ) != string::npos );
+    }
+
+    const DefinitionAsset defaults{};
+    CHECK( loaded._definition._parallaxScale == defaults._definition._parallaxScale );
+    CHECK( loaded._definition._fadeEndDistance == defaults._definition._fadeEndDistance );
+}
+
+namespace
+{
+    struct PathNode
+    {
+        std::string_view _name;
+        const PathNode* _parent{ nullptr };
+
+        [[nodiscard]] const PathNode* parent() const noexcept { return _parent; }
+        [[nodiscard]] std::string_view name() const noexcept { return _name; }
+    };
+}
+
+TEST_CASE( "Authored decals register in name-path order with parents first", "[decals][ecs]" )
+{
+    const PathNode root{ "ROOT", nullptr };
+    const PathNode a{ "A", &root };
+    const PathNode b{ "B", &root };
+    const PathNode aZ{ "Z", &a };
+    const PathNode aZQ{ "Q", &aZ };
+    const PathNode bA{ "A", &b };
+    const PathNode duplicate1{ "D", &root };
+    const PathNode duplicate2{ "D", &root };
+
+    const auto less = []( const PathNode* lhs, const PathNode* rhs ) { return RegistrationOrderLess( lhs, rhs ); };
+
+    CHECK( less( &a, &b ) );
+    CHECK( less( &root, &a ) );
+    CHECK( less( &a, &aZ ) );
+    // The first differing path element decides, not depth or the leaf name
+    CHECK( less( &aZQ, &b ) );
+    CHECK( less( &aZ, &bA ) );
+    CHECK_FALSE( less( &bA, &aZ ) );
+    // Different nodes with equal paths compare equal
+    CHECK_FALSE( less( &duplicate1, &duplicate2 ) );
+    CHECK_FALSE( less( &duplicate2, &duplicate1 ) );
+    CHECK_FALSE( less( &a, &a ) );
+
+    std::vector<const PathNode*> nodes{ &bA, &aZQ, &b, &root, &aZ, &a };
+    std::sort( nodes.begin(), nodes.end(), less );
+    CHECK( nodes == std::vector<const PathNode*>{ &root, &a, &aZ, &aZQ, &b, &bA } );
 }
 
 TEST_CASE( "Material decal masks default per skinning mode until set explicitly", "[decals]" )

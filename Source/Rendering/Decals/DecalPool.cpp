@@ -111,10 +111,10 @@ namespace Divide
 
             const ResourcePath file = Paths::g_decalsLocation / Util::StringFormat( "{}.xml", names[i].c_str() );
             XML::Document document;
-            if ( !XML::readXML( file, document ) )
+            if ( !Decals::IsDecalAssetName( std::string_view{ names[i].c_str(), names[i].size() } ) || !XML::readXML( file, document ) )
             {
                 // A visible stand-in: the missing-texture image at full opacity
-                Console::errorfn( "DecalPool: decal definition [ {} ] is missing or unreadable; it shows a placeholder", file );
+                Console::errorfn( "DecalPool: decal definition [ {} ] is missing, unreadable or outside the decal folder; it shows a placeholder", file );
                 asset._textures[to_base( Decals::TextureArray::COLOUR )] = Texture::MissingTextureFileName();
                 continue;
             }
@@ -122,7 +122,7 @@ namespace Divide
             string errors;
             if ( !Decals::LoadDefinitionXML( document.root(), asset, &errors ) )
             {
-                Console::errorfn( "DecalPool: decal definition [ {} ] keeps defaults for invalid values: {}", file, errors );
+                Console::errorfn( "DecalPool: decal definition [ {} ] has invalid entries; numbers keep their defaults and textures show the missing-texture image: {}", file, errors );
             }
         }
 
@@ -200,7 +200,9 @@ namespace Divide
                     const bool isPlaceholder = file == Texture::MissingTextureFileName();
                     const ResourcePath folder = isPlaceholder ? Paths::g_texturesLocation : Paths::g_decalTexturesLocation;
                     const U16 layersBefore = image.layerCount();
-                    if ( !fileExists( folder / file ) || !loadLayer( folder, file ) )
+                    // The descriptor loader already reported a name that is not a plain file name
+                    const bool readable = isPlaceholder || Decals::IsDecalAssetName( std::string_view{ file.c_str(), file.size() } );
+                    if ( !readable || !fileExists( folder / file ) || !loadLayer( folder, file ) )
                     {
                         if ( image.layerCount() != layersBefore )
                         {
