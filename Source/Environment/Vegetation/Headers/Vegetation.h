@@ -257,7 +257,8 @@ struct VegetationWindState
             return false;
         }
         _frame = frame;
-        const bool changed = _wind != wind || _animated != animated;
+        // Wind changes only matter while trees sway; switching the animation back on redraws anyway.
+        const bool changed = _animated != animated || (animated && _wind != wind);
         _wind = wind;
         _animated = animated;
         return changed || (animated && deltaTimeUS > 0u && wind.z != 0.f && (wind.x != 0.f || wind.y != 0.f));

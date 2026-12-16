@@ -205,9 +205,10 @@ namespace Divide
         // Paused and switched off: the cached cascades still hold the last swaying pose.
         CHECK(state.update(2u, 0u, wind, false));
         CHECK_FALSE(state.update(3u, 0u, wind, false));
-        // A blowing wind no longer redraws anything while the animation is off.
+        // Neither a blowing nor a changing wind redraws anything while the animation is off.
         CHECK_FALSE(state.update(4u, 16667u, wind, false));
-        CHECK(state.update(5u, 16667u, wind, true));
+        CHECK_FALSE(state.update(5u, 16667u, float3{0.4f, 0.2f, 3.f}, false));
+        CHECK(state.update(6u, 0u, wind, true));
     }
 
     TEST_CASE("Tree wind animates only in passes that refresh their shadows every frame", "[vegetation][wind][shadow]")
