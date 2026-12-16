@@ -2,11 +2,11 @@
 
 # 0009. Parallax occlusion mapping
 
-Planned. Only `ParallaxOcclusionUV` exists today; the decisions below describe intent.
+Partly adopted. The shared core of D1 exists, but no shader calls it yet. The other decisions describe intent.
 
 ## Context
 
-- `ParallaxOcclusionUV` (`assets/shaders/glsl/fragmentatoms/parallax.frag`) was added with the decal utilities, but no shader calls it.
+- `ParallaxOcclusionUV` was added to `assets/shaders/glsl/fragmentatoms/parallax.frag` with the decal utilities, but no shader called it. The shared core of D1 replaced it.
 - Materials carry `BumpMethod::PARALLAX` and `PARALLAX_OCCLUSION` and a `parallaxFactor`, and mesh import loads height textures into `TextureSlot::HEIGHTMAP`. No mesh shader reads either.
 - Terrain loads every climate's `Displacement.jpg` into an array that no shader samples, and `terrain.parallaxMode` only sets an unused `bumpMethod`.
 - Decals store height in the alpha of their normal array and plan POM in decal PR-5.

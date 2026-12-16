@@ -11,10 +11,18 @@ namespace Divide::Animation
         constexpr D64 SAMPLE_COUNT_TOLERANCE = 1e-4;
         constexpr F32 UNIT_SCALE_TOLERANCE = 1e-4f;
 
+        /// A shorter terminal span ends the clip; it does not change the regular key grid.
         template<typename Key>
-        void CollectSmallestGap( const vector<Key>& keys, D64& smallestGap )
+        [[nodiscard]] bool HasTerminalDurationKey( const vector<Key>& keys, const D64 durationTicks )
         {
-            for ( size_t i = 1u; i < keys.size(); ++i )
+            return keys.size() > 2u && std::abs( keys.back().mTime - durationTicks ) <= GRID_TOLERANCE;
+        }
+
+        template<typename Key>
+        void CollectSmallestGap( const vector<Key>& keys, const D64 durationTicks, D64& smallestGap )
+        {
+            const size_t keyCount = keys.size() - (HasTerminalDurationKey( keys, durationTicks ) ? 1u : 0u);
+            for ( size_t i = 1u; i < keyCount; ++i )
             {
                 const D64 gap = keys[i].mTime - keys[i - 1u].mTime;
                 if ( gap > 0.0 )
@@ -25,10 +33,12 @@ namespace Divide::Animation
         }
 
         template<typename Key>
-        [[nodiscard]] bool KeysOnGrid( const vector<Key>& keys, const D64 gridStep )
+        [[nodiscard]] bool KeysOnGrid( const vector<Key>& keys, const D64 gridStep, const D64 durationTicks )
         {
-            for ( const Key& key : keys )
+            const size_t keyCount = keys.size() - (HasTerminalDurationKey( keys, durationTicks ) ? 1u : 0u);
+            for ( size_t i = 0u; i < keyCount; ++i )
             {
+                const Key& key = keys[i];
                 const D64 steps = key.mTime / gridStep;
                 if ( std::abs( steps - std::round( steps ) ) > GRID_TOLERANCE )
                 {
@@ -122,6 +132,7 @@ namespace Divide::Animation
     F32 DetectKeyGridRate( const AnimEvaluator& source ) noexcept
     {
         const D64 ticksPerSecond = source.ticksPerSecond();
+        const D64 durationTicks = source.duration();
         if ( ticksPerSecond <= 0.0 )
         {
             return 0.f;
@@ -130,9 +141,9 @@ namespace Divide::Animation
         D64 smallestGap = std::numeric_limits<D64>::max();
         for ( const AnimationChannel& channel : source.channels() )
         {
-            CollectSmallestGap( channel._positionKeys, smallestGap );
-            CollectSmallestGap( channel._rotationKeys, smallestGap );
-            CollectSmallestGap( channel._scalingKeys, smallestGap );
+            CollectSmallestGap( channel._positionKeys, durationTicks, smallestGap );
+            CollectSmallestGap( channel._rotationKeys, durationTicks, smallestGap );
+            CollectSmallestGap( channel._scalingKeys, durationTicks, smallestGap );
         }
 
         if ( smallestGap == std::numeric_limits<D64>::max() )
@@ -142,9 +153,9 @@ namespace Divide::Animation
 
         for ( const AnimationChannel& channel : source.channels() )
         {
-            if ( !KeysOnGrid( channel._positionKeys, smallestGap ) ||
-                 !KeysOnGrid( channel._rotationKeys, smallestGap ) ||
-                 !KeysOnGrid( channel._scalingKeys, smallestGap ) )
+            if ( !KeysOnGrid( channel._positionKeys, smallestGap, durationTicks ) ||
+                 !KeysOnGrid( channel._rotationKeys, smallestGap, durationTicks ) ||
+                 !KeysOnGrid( channel._scalingKeys, smallestGap, durationTicks ) )
             {
                 return 0.f;
             }
@@ -170,12 +181,11 @@ namespace Divide::Animation
             return MIN_RATE;
         }
 
-        if ( keyGridRateHz <= MAX_RATE )
-        {
-            return keyGridRateHz * std::ceil( MIN_RATE / keyGridRateHz - RATIO_TOLERANCE );
-        }
-
-        return keyGridRateHz / std::ceil( keyGridRateHz / MAX_RATE - RATIO_TOLERANCE );
+        const F32 rate = keyGridRateHz <= MAX_RATE
+                       ? keyGridRateHz * std::ceil( MIN_RATE / keyGridRateHz - RATIO_TOLERANCE )
+                       : keyGridRateHz / std::ceil( keyGridRateHz / MAX_RATE - RATIO_TOLERANCE );
+        // The tolerance absorbs float noise in the detected grid, so a rate within it of a limit lands on the limit
+        return std::clamp( rate, MIN_RATE, MAX_RATE );
     }
 
     U32 SampleCountFor( const D64 durationSeconds, const F32 sampleRateHz ) noexcept
@@ -185,7 +195,24 @@ namespace Divide::Animation
             return 2u;
         }
 
-        return std::max( 2u, to_U32( std::ceil( durationSeconds * sampleRateHz - SAMPLE_COUNT_TOLERANCE ) ) + 1u );
+        const D64 periods = durationSeconds * sampleRateHz;
+        const D64 wholePeriods = std::round( periods );
+        if ( std::abs( periods - wholePeriods ) <= SAMPLE_COUNT_TOLERANCE )
+        {
+            return std::max( 2u, to_U32( wholePeriods ) + 1u );
+        }
+
+        return std::max( 2u, to_U32( std::floor( periods ) ) + 2u );
+    }
+
+    D64 SampleTime( const AnimationClip& clip, const U32 sampleIndex ) noexcept
+    {
+        if ( sampleIndex + 1u >= clip.sampleCount() || clip.sampleRate() <= 0.f )
+        {
+            return clip.duration();
+        }
+
+        return std::min( sampleIndex / to_D64( clip.sampleRate() ), clip.duration() );
     }
 
     bool BuildClip( const Skeleton& skeleton, const AnimEvaluator& source, AnimationClip& out )
@@ -203,8 +230,8 @@ namespace Divide::Animation
         out._nameHash = _ID( out._name.c_str() );
         out._duration = durationTicks / ticksPerSecond;
         out._jointCount = to_U32( skeleton.jointCount() );
-        out._sampleCount = SampleCountFor( out._duration, ChooseSampleRate( DetectKeyGridRate( source ) ) );
-        out._sampleRate = out._duration > 0.0 ? to_F32( (out._sampleCount - 1u) / out._duration ) : 0.f;
+        out._sampleRate = ChooseSampleRate( DetectKeyGridRate( source ) );
+        out._sampleCount = SampleCountFor( out._duration, out._sampleRate );
 
         const std::span<const JointTransform> bindPose = skeleton.bindPose();
         vector<const AnimationChannel*> jointChannels( skeleton.jointCount(), nullptr );
@@ -228,7 +255,7 @@ namespace Divide::Animation
         out._samples.resize( to_size( out._sampleCount ) * out._jointCount );
         for ( U32 s = 0u; s < out._sampleCount; ++s )
         {
-            const D64 ticks = durationTicks * s / (out._sampleCount - 1u);
+            const D64 ticks = out._duration > 0.0 ? SampleTime( out, s ) * ticksPerSecond : 0.0;
             JointTransform* sampleOut = out._samples.data() + to_size( s ) * out._jointCount;
             for ( U32 j = 0u; j < out._jointCount; ++j )
             {
@@ -246,6 +273,7 @@ namespace Divide::Animation
                 transform._translation = EvaluateVector( channel->_positionKeys, ticks, durationTicks, float3( 0.f ), cursor._position );
                 transform._rotation = EvaluateRotation( channel->_rotationKeys, ticks, durationTicks, cursor._rotation );
                 transform._scale = EvaluateVector( channel->_scalingKeys, ticks, durationTicks, float3( 1.f ), cursor._scale );
+                CanonicalizeReflection( transform );
                 out._hasScale = out._hasScale || !IsUnitScale( transform._scale );
             }
         }
