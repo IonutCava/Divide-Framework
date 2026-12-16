@@ -24,7 +24,8 @@ DirectionalLightComponent::DirectionalLightComponent(SceneGraphNode* sgn, Platfo
       Light(sgn, g_defaultLightDistance, LightType::DIRECTIONAL, *sgn->sceneGraph()->parentScene().lightPool())
 {
     _shadowProperties._lightDetails.z = 0.00001f;
-    csmSplitCount(context.config().rendering.shadowMapping.csm.splitCount);
+    // Split data lives in fixed per-light arrays, so an out-of-range config value must not reach them.
+    csmSplitCount(std::clamp<U8>(context.config().rendering.shadowMapping.csm.splitCount, 1u, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT));
 
     EditorComponentField directionField = {};
     directionField._name = "Direction";
