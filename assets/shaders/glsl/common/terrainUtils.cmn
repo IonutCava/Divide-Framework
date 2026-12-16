@@ -17,6 +17,9 @@ uniform vec4 dvd_frustumPlanes[6];
 uniform mat4 dvd_terrainWorld;
 uniform vec2 dvd_uvEyeOffset;
 uniform float dvd_tessTriangleWidth;
+// xyz: the eye that tessellation distances are measured from, in world space. w: the pixels one metre covers at one metre,
+// or 0 to take them from this pass's projection and target.
+uniform vec4 dvd_tessEye;
 
 #define AdjustHeight(H) WORLD_SCALE_Y * H + TERRAIN_HEIGHT_OFFSET
 #define GetHeight(UV) AdjustHeight(texture(texHeight, vec3(UV, 0)).r)
