@@ -11,6 +11,7 @@
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
@@ -252,15 +253,47 @@ namespace Divide
     }; //namespace TypeUtil
 
     bool Material::s_shadersDirty = false;
+    std::atomic_bool Material::s_debugViewActive{ false };
+    bool Material::s_debugViewRequired = false;
 
     void Material::OnStartup()
     {
-        NOP();
+        // A smoke run that starts in a view captures from its first frame, so its display draws wait for the debug programs
+        s_debugViewRequired = DrawnByMaterialShaders( RenderSmokeTest::MaterialView() );
+        s_debugViewActive.store( s_debugViewRequired, std::memory_order_relaxed );
     }
 
     void Material::OnShutdown()
     {
         s_shadersDirty = false;
+        s_debugViewRequired = false;
+        s_debugViewActive.store( false, std::memory_order_relaxed );
+    }
+
+    bool Material::DrawnByMaterialShaders( const MaterialDebugFlag flag ) noexcept
+    {
+        switch ( flag )
+        {
+            case MaterialDebugFlag::COUNT:
+            case MaterialDebugFlag::DEPTH:
+            case MaterialDebugFlag::VELOCITY:
+            case MaterialDebugFlag::SSR:
+            case MaterialDebugFlag::SSR_BLEND: return false;
+            default: break;
+        }
+        return true;
+    }
+
+    void Material::SelectDebugView( const MaterialDebugFlag flag ) noexcept
+    {
+        s_debugViewActive.store( DrawnByMaterialShaders( flag ), std::memory_order_relaxed );
+    }
+
+    bool Material::UsesDebugProgram( const RenderStagePass stagePass ) noexcept
+    {
+        return s_debugViewActive.load( std::memory_order_relaxed ) &&
+               stagePass._stage == RenderStage::DISPLAY &&
+               !IsDepthPass( stagePass );
     }
 
     void Material::RecomputeShaders()
@@ -646,11 +679,11 @@ namespace Divide
                           to_U32( info._shaderRef ) );
     }
 
-    void Material::setShaderProgramInternal( const RenderStagePass stagePass )
+    void Material::setShaderProgramInternal( const RenderStagePass stagePass, const bool debugProgram )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
 
-        ShaderProgramInfo& info = shaderInfo( stagePass );
+        ShaderProgramInfo& info = debugProgram ? debugShaderInfo( stagePass ) : shaderInfo( stagePass );
         ShaderComputeQueue& shaderQueue = _context->shaderComputeQueue();
         if ( info._shaderQueued.load( std::memory_order_acquire ) )
         {
@@ -681,6 +714,11 @@ namespace Divide
 
         ShaderProgramDescriptor shaderDescriptor = _computeShaderCBK( this, stagePass );
         computeAndAppendShaderDefines( shaderDescriptor, stagePass );
+        if ( debugProgram )
+        {
+            shaderDescriptor._name.append( "_Debug" );
+            shaderDescriptor._globalDefines.emplace_back( "MATERIAL_DEBUG_VIEWS", true );
+        }
         info._hasCommonMaterialInputs.store( HasCommonMaterialInputs( shaderDescriptor ), std::memory_order_relaxed );
 
         if ( previous != nullptr )
@@ -748,6 +786,17 @@ namespace Divide
                     }
                 }
             }
+            for ( auto& pass : _debugShaderInfo )
+            {
+                for ( ShaderProgramInfo& debugInfo : pass )
+                {
+                    if ( debugInfo._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::COUNT )
+                    {
+                        debugInfo._readyNotificationPending.store( false, std::memory_order_relaxed );
+                        debugInfo._shaderCompStage.store( ShaderBuildStage::REQUESTED, std::memory_order_release );
+                    }
+                }
+            }
         }
 
         _recomputeShadersCBK();
@@ -766,6 +815,16 @@ namespace Divide
 
     Handle<ShaderProgram> Material::getProgramHandle( const RenderStagePass renderStagePass ) const
     {
+        if ( UsesDebugProgram( renderStagePass ) )
+        {
+            // Until its debug program is ready, the pass keeps drawing with the main one
+            const ShaderProgramInfo& debugInfo = debugShaderInfo( renderStagePass );
+            if ( debugInfo._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::READY && debugInfo._shaderRef != INVALID_HANDLE<ShaderProgram> )
+            {
+                return debugInfo._shaderRef;
+            }
+        }
+
         const ShaderProgramInfo& info = shaderInfo( renderStagePass );
 
         if ( info._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::READY && info._shaderRef != INVALID_HANDLE<ShaderProgram> )
@@ -789,7 +848,44 @@ namespace Divide
             return false;
         }
 
-        return prepareShader( renderStagePass, shaderJustFinishedLoading, true );
+        if ( !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
+        {
+            return false;
+        }
+
+        if ( UsesDebugProgram( renderStagePass ) )
+        {
+            bool debugJustFinishedLoading = false;
+            const bool debugReady = prepareDebugShader( renderStagePass, debugJustFinishedLoading );
+            shaderJustFinishedLoading = shaderJustFinishedLoading || debugJustFinishedLoading;
+            return debugReady || !s_debugViewRequired;
+        }
+
+        return true;
+    }
+
+    bool Material::prepareDebugShader( const RenderStagePass renderStagePass, bool& shaderJustFinishedLoading )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        ShaderProgramInfo& info = debugShaderInfo( renderStagePass );
+        const ShaderBuildStage stage = info._shaderCompStage.load( std::memory_order_acquire );
+        if ( stage == ShaderBuildStage::FAILED )
+        {
+            return false;
+        }
+
+        if ( stage != ShaderBuildStage::READY )
+        {
+            LockGuard<Mutex> lock( _shaderBuildLock );
+            if ( !advanceShaderBuildLocked( info, renderStagePass, true ) )
+            {
+                return false;
+            }
+        }
+
+        shaderJustFinishedLoading = info.takeReadyNotification();
+        return true;
     }
 
     bool Material::prepareShader( const RenderStagePass renderStagePass,
@@ -810,7 +906,7 @@ namespace Divide
         if ( stage != ShaderBuildStage::READY )
         {
             LockGuard<Mutex> lock( _shaderBuildLock );
-            if ( !advanceShaderBuildLocked( info, renderStagePass ) )
+            if ( !advanceShaderBuildLocked( info, renderStagePass, false ) )
             {
                 return false;
             }
@@ -823,7 +919,7 @@ namespace Divide
         return true;
     }
 
-    bool Material::advanceShaderBuildLocked( ShaderProgramInfo& info, const RenderStagePass renderStagePass )
+    bool Material::advanceShaderBuildLocked( ShaderProgramInfo& info, const RenderStagePass renderStagePass, const bool debugProgram )
     {
         const auto stage = [&info]() noexcept { return info._shaderCompStage.load( std::memory_order_acquire ); };
 
@@ -834,7 +930,7 @@ namespace Divide
 
         if ( stage() == ShaderBuildStage::REQUESTED )
         {
-            setShaderProgramInternal( renderStagePass );
+            setShaderProgramInternal( renderStagePass, debugProgram );
         }
 
         // A replacement may retain its previous shader until the queue processes it.
@@ -876,8 +972,14 @@ namespace Divide
 
     bool Material::shaderPending( const RenderStagePass renderStagePass ) const
     {
-        const ShaderBuildStage stage = shaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire );
-        return properties().needsNewShader() || (stage != ShaderBuildStage::READY && stage != ShaderBuildStage::FAILED);
+        const auto pending = []( const ShaderProgramInfo& info ) noexcept
+        {
+            const ShaderBuildStage stage = info._shaderCompStage.load( std::memory_order_acquire );
+            return stage != ShaderBuildStage::READY && stage != ShaderBuildStage::FAILED;
+        };
+        return properties().needsNewShader() ||
+               pending( shaderInfo( renderStagePass ) ) ||
+               (s_debugViewRequired && UsesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
     }
 
     void Material::addShaderDefineInternal(const ShaderType type, const string& define, const bool addPrefix)
@@ -1273,6 +1375,16 @@ namespace Divide
                 }
             }
         }
+        for ( auto& pass : _debugShaderInfo )
+        {
+            for ( ShaderProgramInfo& info : pass )
+            {
+                if ( info._shaderQueued.load( std::memory_order_acquire ) )
+                {
+                    shaderQueue.cancel( info );
+                }
+            }
+        }
         shaderQueue.waitForPendingLoads();
 
         {
@@ -1294,6 +1406,13 @@ namespace Divide
                 {
                     info = {};
                 }
+            }
+        }
+        for ( auto& pass : _debugShaderInfo )
+        {
+            for ( ShaderProgramInfo& info : pass )
+            {
+                info = {};
             }
         }
 
