@@ -101,22 +101,101 @@ namespace Divide
         CHECK( VKDeletionQueue::ImmediateWorkCompleted( {}, {} ) );
     }
 
-    TEST_CASE( "Vulkan immediate context completes up to just before its oldest pending submission", "[vulkan][memory]" )
+    TEST_CASE( "Vulkan immediate context completes up to its timeline counter", "[vulkan][memory]" )
     {
-        // Slots hold serials 5, 6, 7 and 8; serial 8 is the newest submission.
-        const std::array<U64, VKImmediateCmdContext::BUFFER_COUNT> slots{ 5u, 6u, 7u, 8u };
+        CHECK( VKImmediateCmdContext::CompletedSerial( 0u, 0u ) == 0u );
+        CHECK( VKImmediateCmdContext::CompletedSerial( 7u, 0u ) == 7u );
 
-        CHECK( VKImmediateCmdContext::CompletedSerial( 8u, slots, 0b0000u ) == 8u );
-        CHECK( VKImmediateCmdContext::CompletedSerial( 8u, slots, 0b1000u ) == 7u );
-        CHECK( VKImmediateCmdContext::CompletedSerial( 8u, slots, 0b0001u ) == 4u );
+        // Serial 9 failed to submit and will never signal. It completes only once serial 8 has.
+        CHECK( VKImmediateCmdContext::CompletedSerial( 7u, 9u ) == 7u );
+        CHECK( VKImmediateCmdContext::CompletedSerial( 8u, 9u ) == 9u );
+        CHECK( VKImmediateCmdContext::CompletedSerial( 0u, 1u ) == 1u );
+    }
 
-        // Out-of-order completion: 6 and 8 still pending while 5 and 7 finished; nothing past 5 counts as complete.
-        CHECK( VKImmediateCmdContext::CompletedSerial( 8u, slots, 0b1010u ) == 5u );
+    TEST_CASE( "Vulkan deletion queue keeps a resource used by another queue until that queue completes", "[vulkan][memory]" )
+    {
+        VKDeletionQueue queue;
+        queue.flags( to_base( VKDeletionQueue::Flags::TREAT_AS_TRANSIENT ) );
 
-        // A wrapped ring: slot 0 was reused for serial 9 and is pending while the older slots finished.
-        const std::array<U64, VKImmediateCmdContext::BUFFER_COUNT> wrapped{ 9u, 6u, 7u, 8u };
-        CHECK( VKImmediateCmdContext::CompletedSerial( 9u, wrapped, 0b0001u ) == 8u );
-        CHECK( VKImmediateCmdContext::CompletedSerial( 0u, {}, 0b0000u ) == 0u );
+        U32 runs = 0u;
+        VKImmediateSerials recorded{};
+        recorded[to_base( QueueType::GRAPHICS )] = 3u;
+        recorded[to_base( QueueType::TRANSFER )] = 5u;
+        queue.push( [&runs]( VkDevice ) { ++runs; }, recorded );
+
+        // Graphics finished its follow-up work, but the transfer copy that read the staging memory has not
+        VKImmediateSerials completed{};
+        completed[to_base( QueueType::GRAPHICS )] = 3u;
+        completed[to_base( QueueType::TRANSFER )] = 4u;
+        for ( U32 frame = 0u; frame < Config::MAX_FRAMES_IN_FLIGHT + 4u; ++frame )
+        {
+            CHECK( queue.onFrameEnd( completed )._waitingOnImmediateWork == 1u );
+            queue.flush( VK_NULL_HANDLE );
+        }
+        CHECK( runs == 0u );
+
+        completed[to_base( QueueType::TRANSFER )] = 5u;
+        for ( U32 frame = 0u; frame < Config::MAX_FRAMES_IN_FLIGHT + 1u; ++frame )
+        {
+            CHECK( queue.onFrameEnd( completed )._waitingOnImmediateWork == 0u );
+        }
+        queue.flush( VK_NULL_HANDLE );
+        CHECK( runs == 1u );
+    }
+
+    TEST_CASE( "Vulkan queue types without a separate family fall back to the graphics queue", "[vulkan][queue]" )
+    {
+        CHECK( IsSeparateQueueFamily( 0u, 1u ) );
+        CHECK( IsSeparateQueueFamily( 2u, 0u ) );
+        CHECK_FALSE( IsSeparateQueueFamily( 0u, 0u ) );
+        CHECK_FALSE( IsSeparateQueueFamily( 0u, INVALID_VK_QUEUE_INDEX ) );
+        CHECK_FALSE( IsSeparateQueueFamily( INVALID_VK_QUEUE_INDEX, 1u ) );
+    }
+
+    TEST_CASE( "Vulkan queue ownership barriers split one transition into a release and an acquire", "[vulkan][queue]" )
+    {
+        constexpr U32 transferFamily = 2u;
+        constexpr U32 graphicsFamily = 0u;
+
+        VkImageMemoryBarrier2 transition{};
+        transition.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        transition.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        transition.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        transition.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
+        transition.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        transition.newLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
+
+        VkImageMemoryBarrier2 release = transition;
+        MakeQueueRelease( release, transferFamily, graphicsFamily );
+        CHECK( release.srcQueueFamilyIndex == transferFamily );
+        CHECK( release.dstQueueFamilyIndex == graphicsFamily );
+        CHECK( release.srcStageMask == transition.srcStageMask );
+        CHECK( release.srcAccessMask == transition.srcAccessMask );
+        // A transfer queue cannot name shader stages, so the release carries no destination scope
+        CHECK( release.dstStageMask == VK_PIPELINE_STAGE_2_NONE );
+        CHECK( release.dstAccessMask == VK_ACCESS_2_NONE );
+
+        VkImageMemoryBarrier2 acquire = transition;
+        MakeQueueAcquire( acquire, transferFamily, graphicsFamily, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT );
+        CHECK( acquire.srcQueueFamilyIndex == transferFamily );
+        CHECK( acquire.dstQueueFamilyIndex == graphicsFamily );
+        CHECK( acquire.srcStageMask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT );
+        CHECK( acquire.srcAccessMask == VK_ACCESS_2_NONE );
+        CHECK( acquire.dstStageMask == transition.dstStageMask );
+        CHECK( acquire.dstAccessMask == transition.dstAccessMask );
+
+        // Both halves name the same layout change, which then runs once between them
+        CHECK( release.oldLayout == acquire.oldLayout );
+        CHECK( release.newLayout == acquire.newLayout );
+
+        VkBufferMemoryBarrier2 bufferRelease{};
+        bufferRelease.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        bufferRelease.dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT;
+        bufferRelease.dstAccessMask = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT;
+        MakeQueueRelease( bufferRelease, transferFamily, graphicsFamily );
+        CHECK( bufferRelease.dstStageMask == VK_PIPELINE_STAGE_2_NONE );
+        CHECK( bufferRelease.dstAccessMask == VK_ACCESS_2_NONE );
+        CHECK( bufferRelease.srcQueueFamilyIndex == transferFamily );
     }
 
     TEST_CASE( "Vulkan deletion queue holds a transient deletion while its immediate submission is pending", "[vulkan][memory]" )

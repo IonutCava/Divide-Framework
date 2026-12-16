@@ -536,6 +536,11 @@ namespace Divide
         return _queues[to_base(type)];
     }
 
+    bool VKDevice::hasSeparateQueue( const QueueType type ) const noexcept
+    {
+        return IsSeparateQueueFamily( _queues[to_base( QueueType::GRAPHICS )]._index, _queues[to_base( type )]._index );
+    }
+
     VKQueue VKDevice::getQueueInternal( const QueueType type, bool dedicated ) const noexcept
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -565,7 +570,16 @@ namespace Divide
                 Console::warnfn( LOCALE_STR( "WARN_VK_DEDICATED_QUEUE" ), QueueName[to_base(type)], index.error().message().c_str() );
                 return getQueueInternal(type, false);
             }
-            
+
+            if ( type != QueueType::GRAPHICS )
+            {
+                // Integrated GPUs may expose a single family. The queue type then runs on the graphics queue (decision 0034).
+                Console::printfn( LOCALE_STR( "VK_SHARED_QUEUE" ), QueueName[to_base( type )] );
+                VKQueue shared = getQueueInternal( QueueType::GRAPHICS, false );
+                shared._type = type;
+                return shared;
+            }
+
             Console::errorfn( LOCALE_STR( "ERROR_VK_DEDICATED_QUEUE" ), QueueName[to_base( type )], index.error().message().c_str() );
             return {};
         }
@@ -636,6 +650,34 @@ namespace Divide
             }
             s_smokeFailureState._queueSubmitActive = false;
         }
+
+        return reportSubmitResult( queue, submitResult, fence, submitInfo.waitSemaphoreCount, submitInfo.commandBufferCount, submitInfo.signalSemaphoreCount );
+    }
+
+    VkResult VKDevice::submitToQueue( const QueueType queue, const VkSubmitInfo2& submitInfo, VkFence fence ) const
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        VkResult submitResult = VK_SUCCESS;
+        {
+            UniqueLock<Mutex> w_lock( queueLock( queue ), std::defer_lock );
+            {
+                PROFILE_SCOPE( "Vulkan queue lock", Profiler::Category::Graphics );
+                w_lock.lock();
+            }
+            s_smokeFailureState._queueSubmitActive = RenderSmokeTest::Enabled();
+            {
+                PROFILE_SCOPE( "vkQueueSubmit2", Profiler::Category::Graphics );
+                submitResult = vkQueueSubmit2( _queues[to_base( queue )]._queue, 1, &submitInfo, fence );
+            }
+            s_smokeFailureState._queueSubmitActive = false;
+        }
+
+        return reportSubmitResult( queue, submitResult, fence, submitInfo.waitSemaphoreInfoCount, submitInfo.commandBufferInfoCount, submitInfo.signalSemaphoreInfoCount );
+    }
+
+    VkResult VKDevice::reportSubmitResult( const QueueType queue, const VkResult submitResult, const void* fence, const U32 waitCount, const U32 commandBufferCount, const U32 signalCount ) const
+    {
         std::FILE* deferredFailure = s_smokeFailureState._deviceLossFailure;
         if ( deferredFailure != nullptr )
         {
@@ -654,10 +696,10 @@ namespace Divide
         {
             Console::errorfn( "vkQueueSubmit failed [queue={}, fence={}, waitSemaphores={}, commandBuffers={}, signalSemaphores={}]: {} ({})",
                               to_base( queue ),
-                              static_cast<const void*>( fence ),
-                              submitInfo.waitSemaphoreCount,
-                              submitInfo.commandBufferCount,
-                              submitInfo.signalSemaphoreCount,
+                              fence,
+                              waitCount,
+                              commandBufferCount,
+                              signalCount,
                               VKErrorString( submitResult ).c_str(),
                               static_cast<int>( submitResult ) );
         }

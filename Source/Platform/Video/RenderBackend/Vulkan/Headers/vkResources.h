@@ -104,6 +104,42 @@ struct VKQueue {
     QueueType _type{QueueType::COUNT};
 };
 
+/// A queue type the device has no separate family for runs on the graphics queue, so its resources never change owner.
+[[nodiscard]] constexpr bool IsSeparateQueueFamily( const U32 graphicsFamily, const U32 family ) noexcept
+{
+    return family != INVALID_VK_QUEUE_INDEX && graphicsFamily != INVALID_VK_QUEUE_INDEX && family != graphicsFamily;
+}
+
+/// A submission waits until the immediate context of _queue has completed _serial before running _stages
+struct VKQueueWait
+{
+    U64 _serial{ 0u };
+    VkPipelineStageFlags2 _stages{ VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
+    QueueType _queue{ QueueType::COUNT };
+};
+
+/// Turns a barrier into the release half of a queue family ownership transfer. The producing queue keeps the source
+/// scope and any layout change; the destination scope belongs to the acquire.
+template<typename Barrier>
+constexpr void MakeQueueRelease( Barrier& barrier, const U32 srcFamily, const U32 dstFamily ) noexcept
+{
+    barrier.srcQueueFamilyIndex = srcFamily;
+    barrier.dstQueueFamilyIndex = dstFamily;
+    barrier.dstStageMask = VK_PIPELINE_STAGE_2_NONE;
+    barrier.dstAccessMask = VK_ACCESS_2_NONE;
+}
+
+/// Turns a barrier into the acquire half of a queue family ownership transfer. Its source scope is the stages the
+/// submission waits on for the release, so the acquire chains after that wait.
+template<typename Barrier>
+constexpr void MakeQueueAcquire( Barrier& barrier, const U32 srcFamily, const U32 dstFamily, const VkPipelineStageFlags2 waitStages ) noexcept
+{
+    barrier.srcQueueFamilyIndex = srcFamily;
+    barrier.dstQueueFamilyIndex = dstFamily;
+    barrier.srcStageMask = waitStages;
+    barrier.srcAccessMask = VK_ACCESS_2_NONE;
+}
+
 struct CompiledPipeline
 {
     VkPipelineBindPoint _bindPoint{ VK_PIPELINE_BIND_POINT_MAX_ENUM };
@@ -237,48 +273,54 @@ private:
     std::atomic_bool _failed{ false };
 };
 
+/// Records and submits short command buffers outside the frame on one queue. Each submission signals its serial on
+/// the context's timeline semaphore, which other queues wait on and deferred deletion polls (decision 0034).
 struct VKImmediateCmdContext
 {
     static constexpr U8 BUFFER_COUNT = 4u;
+    static constexpr size_t MAX_QUEUE_WAITS = to_base( QueueType::COUNT );
 
     using FlushCallback = std::function<void( VkCommandBuffer cmd, QueueType queue, U32 queueIndex )>;
     explicit VKImmediateCmdContext( const Configuration& config, VKDevice& context, QueueType type );
     ~VKImmediateCmdContext();
 
-    void flushCommandBuffer( FlushCallback&& function, const char* scopeName, bool waitForFinish = false );
+    /// Records and submits one command buffer after the listed serials of other contexts complete.
+    /// Returns the submission's serial, or 0 if nothing was submitted.
+    U64 flushCommandBuffer( FlushCallback&& function, const char* scopeName, std::span<const VKQueueWait> waits = {} );
 
     /// Serial of the newest flushCommandBuffer call. It advances before the callback records, so resources
     /// retired from inside the callback are covered by the submission that uses them.
     [[nodiscard]] U64 submitSerial() const noexcept { return _submitSerial.load( std::memory_order_acquire ); }
 
-    /// Polls the fences of submissions made without waiting (vkGetFenceStatus) and returns the newest serial
-    /// at or below which every submission is complete. Never blocks: while another thread is inside
-    /// flushCommandBuffer (possibly waiting on a fence) it returns the last value it computed.
-    [[nodiscard]] U64 pollCompletedSerial();
+    /// Newest serial at or below which every submission is complete, read from the timeline semaphore. Never blocks.
+    [[nodiscard]] U64 pollCompletedSerial() const;
 
-    /// Newest serial at or below which every submission is complete, given the slots whose fences are still pending.
-    [[nodiscard]] static U64 CompletedSerial( U64 submitSerial, const std::array<U64, BUFFER_COUNT>& bufferSerials, U8 pendingMask ) noexcept;
+    /// Blocks until the given serial completes. The caller must not hold a lock the frame path needs.
+    void waitForSerial( U64 serial ) const;
+
+    [[nodiscard]] VkSemaphore timeline() const noexcept { return _timeline; }
+    [[nodiscard]] U32 queueFamily() const noexcept { return _queueIndex; }
+
+    /// Completed serial given the timeline's counter and the serial of a submission that failed and will never
+    /// signal. Every later flush is refused after a failure, so the failed serial counts as complete once the
+    /// submissions before it are.
+    [[nodiscard]] static U64 CompletedSerial( U64 counterValue, U64 abandonedSerial ) noexcept;
 
   private:
-    U64 refreshCompletedSerialLocked();
-
+    Mutex _submitLock;
+    std::array<VkCommandBuffer, BUFFER_COUNT> _commandBuffers{};
+    std::array<U64, BUFFER_COUNT> _bufferSerials{};
     VKDevice& _context;
     const Configuration& _config;
-    const QueueType _type;
-    const U32 _queueIndex;
-
-    VkCommandPool _commandPool;
-    Mutex _submitLock;
-
-
-    std::array<VkFence, BUFFER_COUNT> _bufferFences;
-    std::array<VkCommandBuffer, BUFFER_COUNT> _commandBuffers;
-    std::array<U64, BUFFER_COUNT> _bufferSerials{};
+    VkCommandPool _commandPool{ VK_NULL_HANDLE };
+    VkSemaphore _timeline{ VK_NULL_HANDLE };
     std::atomic<U64> _submitSerial{ 0u };
-    std::atomic<U64> _completedSerial{ 0u };
-    U64 _wrapCounter{ 0u };
+    std::atomic<U64> _abandonedSerial{ 0u };
+    const U32 _queueIndex;
+    const QueueType _type;
+    /// Only contexts on the graphics queue hand a binary semaphore to the next frame; other queues are waited on by serial
+    const bool _joinsFrameChain;
     U8 _bufferIndex{ 0u };
-    U8 _unobservedFenceMask{ 0u };
 };
 
 FWD_DECLARE_MANAGED_STRUCT( VKImmediateCmdContext );
@@ -388,7 +430,6 @@ struct VKStateTracker
     VKImmediateCmdContext* IMCmdContext( QueueType type ) const;
     [[nodiscard]] VKImmediateSerials immediateSubmitSerials() const noexcept;
     [[nodiscard]] VKImmediateSerials pollImmediateCompletedSerials() const;
-
     VKDevice* _device{ nullptr };
     VKImmediateSubmitStatus _immediateSubmitStatus{};
     VKPerWindowState* _activeWindow{ nullptr };
@@ -499,7 +540,8 @@ struct VKImageBarrierQueue
 
 struct VKSubmitSempahore
 {
-    using Container = fixed_vector<VkSemaphore, 16, true>;
+    static constexpr size_t CAPACITY = 16u;
+    using Container = fixed_vector<VkSemaphore, CAPACITY, true>;
 
     Mutex _lock;
     Container _pendingSubmitSemaphores;
