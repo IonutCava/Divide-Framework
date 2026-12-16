@@ -218,7 +218,8 @@ namespace Divide
             ._rangeCameraEye = SnapShadowRangeAnchor( {eye.x, eye.y, eye.z}, anchorStep ),
             ._samples = target.getSampleCount(),
             ._splitCount = splitCount,
-            ._treeShadowMaxCascade = config.rendering.shadowMapping.csm.treeShadowMaxCascade
+            ._treeShadowMaxCascade = config.rendering.shadowMapping.csm.treeShadowMaxCascade,
+            ._treeWindMaxCascade = config.rendering.shadowMapping.csm.treeWindMaxCascade
         };
         std::copy_n(shadowCamera.viewProjectionMatrix().mat, key._viewProjection.size(), key._viewProjection.begin());
         return key;
