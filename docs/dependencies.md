@@ -50,6 +50,17 @@ The imgui-node-editor sources retain the `fix-vec2-math-operators`,
 They also include `<exception>` for `std::terminate` and adapt draw calls to
 ImGui 1.92.8's parameter order and closed-path flag.
 
+## Pinned vcpkg versions
+
+`overrides` in `vcpkg.json` pin a port to a newer version than the registry
+baseline in `vcpkg-configuration.json` provides. Remove an override once a
+baseline update reaches that version.
+
+`sdl3-mixer` is pinned to 3.2.6, the first release that locks each track while
+mixing it ([SDL_mixer#869](https://github.com/libsdl-org/SDL_mixer/issues/869)).
+3.2.4 read a track's format and spatialisation without that lock while other
+threads changed them.
+
 ## Legacy character assets
 
 - [Bob](../assets/models/bob.source.txt) by Ken Beyer (kat), © 2009 KatsBits.

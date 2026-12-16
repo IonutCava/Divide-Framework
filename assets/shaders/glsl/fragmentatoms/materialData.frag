@@ -3,6 +3,8 @@
 #ifndef _MATERIAL_DATA_FRAG_
 #define _MATERIAL_DATA_FRAG_
 
+#include "decalMath.cmn"
+
 #if defined(SHADING_MODE_PBR_MR) || defined(SHADING_MODE_PBR_SG)
 #define SHADING_MODE_PBR
 #endif //SHADING_MODE_PBR_MR || SHADING_MODE_PBR_SG
@@ -219,9 +221,12 @@ float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVaria
     return applySpecularAA(roughness, normalDerivativesSq);
 }
 
-PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV, in float normalDerivativesSq) {
+// The decal pairs (decalMath.cmn) apply after the material's own values are read and before the BRDF inputs derive from them
+PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV, in float normalDerivativesSq,
+                                   in DecalChannel1 decalRoughness, in DecalChannel1 decalMetalness,
+                                   in DecalChannel1 decalOcclusion, in DecalChannel3 decalEmissive) {
     PBRMaterial material;
-    material._emissive = getEmissiveColour(matData, vec3(uv, 0));
+    material._emissive = DecalApply3(decalEmissive, getEmissiveColour(matData, vec3(uv, 0)));
     material._specular = getSpecular(matData, vec3(uv, 0));
 
     vec3 OMR = dvd_OMR(matData);
@@ -240,15 +245,19 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
 #endif //SHADING_MODE_PBR_SG
 #endif
 
+    material._occlusion = Saturate(DecalApply1(decalOcclusion, material._occlusion));
+    material._roughness = Saturate(DecalApply1(decalRoughness, material._roughness));
+
     const vec3 albedoIn = albedo + dvd_Ambient(matData);
 
 #if defined(SHADING_MODE_PBR_SG)
-    material._metallic = 0.f;
-    material._F0 = material._specular.rgb;
+    material._metallic = Saturate(DecalApply1(decalMetalness, 0.f));
+    const vec3 specularF0 = material._specular.rgb;
+    material._F0 = mix(specularF0, albedoIn, material._metallic);
     material._F90 = 1.f;
-    material._diffuseColour = albedoIn * (1.f - max(material._F0.r, max(material._F0.g, material._F0.b)));
+    material._diffuseColour = mix(albedoIn * (1.f - max(specularF0.r, max(specularF0.g, specularF0.b))), vec3(0.f), material._metallic);
 #else //SHADING_MODE_PBR_SG
-    material._metallic = OMR.g;
+    material._metallic = Saturate(DecalApply1(decalMetalness, OMR.g));
 
 #if defined(USE_DIELECTRIC_SPECULAR)
     // The section follows the header and the transforms (MaterialExtensions::BuildBlock). Until the block is built the
@@ -277,6 +286,12 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
 #endif //SHADING_MODE_PBR_SG
 
     return material;
+}
+
+PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV, in float normalDerivativesSq) {
+    return initMaterialProperties(matData, albedo, uv, N, nDotV, normalDerivativesSq,
+                                  DecalChannel1Identity(), DecalChannel1Identity(),
+                                  DecalChannel1Identity(), DecalChannel3Identity());
 }
 
 
