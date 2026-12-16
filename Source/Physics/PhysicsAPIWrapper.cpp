@@ -29,6 +29,39 @@ namespace Divide
         return nullptr;
     }
 
+    bool PhysicsAPIWrapper::applyImpulse([[maybe_unused]] const SceneGraphNode& node, [[maybe_unused]] const float3& impulse, [[maybe_unused]] const float3& worldPoint)
+    {
+        return false;
+    }
+
+    U32 PhysicsAPIWrapper::applyRadialImpulse([[maybe_unused]] const float3& centre, [[maybe_unused]] const F32 radius, [[maybe_unused]] const F32 peakImpulse, [[maybe_unused]] const F32 maxSpeedChange)
+    {
+        return 0u;
+    }
+
+    bool PhysicsAPIWrapper::setLinearVelocity([[maybe_unused]] const SceneGraphNode& node, [[maybe_unused]] const float3& velocity)
+    {
+        return false;
+    }
+
+    bool PhysicsAPIWrapper::beginDrag([[maybe_unused]] const U8 slot, [[maybe_unused]] const SceneGraphNode& node, [[maybe_unused]] const float3& worldPoint)
+    {
+        return false;
+    }
+
+    void PhysicsAPIWrapper::dragTarget([[maybe_unused]] const U8 slot, [[maybe_unused]] const float3& target, [[maybe_unused]] const PhysicsDragMode mode)
+    {
+    }
+
+    void PhysicsAPIWrapper::endDrag([[maybe_unused]] const U8 slot)
+    {
+    }
+
+    bool PhysicsAPIWrapper::dragGrabPoint([[maybe_unused]] const U8 slot, [[maybe_unused]] float3& pointOut) const
+    {
+        return false;
+    }
+
     void PhysicsAPIWrapper::fixedUpdate(const U64 simulatedStepUS)
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Physics);
