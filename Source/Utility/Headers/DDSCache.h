@@ -45,7 +45,8 @@ namespace Divide
         [[nodiscard]] ResourcePath CacheDirectory( const ResourcePath& sourceDirectory );
 
         // Ensures the texture cache root matches Config::TextureCache::VERSION, clearing cache files but preserving .keep
-        // markers when the stamp is missing or stale.
+        // markers when the stamp is missing or stale. The engine's root is already per version (texturedata_v<VERSION>),
+        // so the cleanup never reaches entries or staging files that another version's process is writing.
         [[nodiscard]] FileError ValidateCacheVersion( const ResourcePath& cacheRoot );
 
         // A cache entry that already exists is kept unless overwrite is set, which replaces it with the freshly generated one.

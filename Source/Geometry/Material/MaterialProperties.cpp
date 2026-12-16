@@ -165,6 +165,11 @@ void Material::Properties::useAlphaDiscard(const bool state) noexcept
 void Material::Properties::alphaTested(const bool state) noexcept
 {
     alphaModeFromContent(false);
+    // An explicit cutout changes the base-alpha threshold of the translucency source
+    if (overrides()._alphaTested != state)
+    {
+        _transparencyUpdated = true;
+    }
     contentAlphaTested(state);
 }
 

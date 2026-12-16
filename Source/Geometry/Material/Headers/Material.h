@@ -430,6 +430,8 @@ class Material final : public CachedResource {
         bool _opacityHasTranslucency{ false };
         /// An explicit cutout or blend mode fed vertex colours: vertex alpha alone can cut or blend the surface
         bool _vertexAlpha{ false };
+        /// An explicit cutout mode: any base alpha below one reaches the alpha test and its cutoff
+        bool _explicitCutout{ false };
     };
 
     void getSortKeys(RenderStagePass renderStagePass, I64& shaderKey, I64& textureKey, bool& transparencyFlag) const;

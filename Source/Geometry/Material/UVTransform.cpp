@@ -25,7 +25,8 @@ namespace
 
             case TextureWrap::MIRROR_REPEAT:
             {
-                if ( rounded == 1 || rounded == -1 )
+                // Assimp exempts only +1; -1 rounds down to -2 below and folds to +1
+                if ( rounded == 1 )
                 {
                     return translation;
                 }

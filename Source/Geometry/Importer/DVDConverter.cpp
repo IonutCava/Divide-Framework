@@ -2204,10 +2204,11 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
     if (isGLTFMaterial)
     {
         // Assimp files a glTF texture's sampler, scale and strength under the texture type it published the texture as.
-        constexpr std::array<std::pair<TextureSlot, aiTextureType>, 7> gltfTextureTypes
+        constexpr std::array<std::pair<TextureSlot, aiTextureType>, 8> gltfTextureTypes
         {{
             { TextureSlot::UNIT0,     aiTextureType_BASE_COLOR },
             { TextureSlot::UNIT0,     aiTextureType_DIFFUSE },
+            { TextureSlot::SPECULAR,  aiTextureType_SPECULAR },  // KHR_materials_pbrSpecularGlossiness
             { TextureSlot::NORMALMAP, aiTextureType_NORMALS },
             { TextureSlot::EMISSIVE,  aiTextureType_EMISSIVE },
             { TextureSlot::METALNESS, aiTextureType_GLTF_METALLIC_ROUGHNESS },

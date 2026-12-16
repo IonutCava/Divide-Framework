@@ -1482,7 +1482,9 @@ namespace Divide
         if ( inputs._enabled )
         {
             const bool useAlbedo = inputs._hasAlbedo && inputs._albedoOperation != TextureOperation::NONE;
-            if ( inputs._baseAlpha < 0.95f && ( !useAlbedo || inputs._albedoOperation != TextureOperation::REPLACE ) )
+            // Without an explicit cutout, near-opaque base colours stay opaque
+            const F32 baseAlphaThreshold = inputs._explicitCutout ? 1.f : 0.95f;
+            if ( inputs._baseAlpha < baseAlphaThreshold && ( !useAlbedo || inputs._albedoOperation != TextureOperation::REPLACE ) )
             {
                 source = TranslucencySource::ALBEDO_COLOUR;
             }
@@ -1541,6 +1543,7 @@ namespace Divide
         inputs._vertexAlpha = properties().multipliesByVertexColour() &&
                               !properties().overrides().alphaModeFromContent() &&
                               _shaderAttributes._attributes[to_base( AttribLocation::COLOR )]._dataType != GFXDataFormat::COUNT;
+        inputs._explicitCutout = properties().overrides().alphaTested() && !properties().overrides().alphaModeFromContent();
 
         properties()._translucencySource = SelectTranslucencySource( inputs );
         properties()._needsNewShader |= oldSource != properties().translucencySource();
