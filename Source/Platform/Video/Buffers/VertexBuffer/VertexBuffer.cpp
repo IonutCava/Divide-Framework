@@ -10,13 +10,15 @@
 
 namespace Divide {
 
-constexpr U16 BYTE_BUFFER_VERSION = 2u;
+constexpr U16 BYTE_BUFFER_VERSION = 4u;
+static_assert(sizeof(VertexBuffer::Colour) == 4u * sizeof(U16));
 
 namespace {
 // Once vertex buffers reach a certain size, the for loop grows really really fast up to millions of iterations.
 // Multiple if-checks per loop are not an option, so do some template hacks to speed this function up
-template<bool TexCoords, bool Normals, bool Tangents, bool Colour, bool Bones>
-void FillSmallData5(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut) noexcept
+// Side streams (colours, the second UV set) sit between the tangent and the bones and are written by FillSideStream
+template<bool TexCoords, bool Normals, bool Tangents, bool Bones>
+void FillSmallData4(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut, const size_t sideStreamBytes) noexcept
 {
     for (const VertexBuffer::Vertex& data : dataIn)
     {
@@ -41,11 +43,7 @@ void FillSmallData5(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut) n
             dataOut += sizeof data._tangent;
         }
 
-        if constexpr(Colour)
-        {
-            std::memcpy(dataOut, data._colour._v, sizeof data._colour);
-            dataOut += sizeof data._colour;
-        }
+        dataOut += sideStreamBytes;
 
         if constexpr(Bones)
         {
@@ -58,67 +56,65 @@ void FillSmallData5(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut) n
     }
 }
 
-template <bool TexCoords, bool Normals, bool Tangents, bool Colour>
-void FillSmallData4(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut, const bool bones) noexcept
+template <bool TexCoords, bool Normals, bool Tangents>
+void FillSmallData3(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut, const size_t sideStreamBytes, const bool bones) noexcept
 {
     if (bones)
     {
-        FillSmallData5<TexCoords, Normals, Tangents, Colour, true>(dataIn, dataOut);
+        FillSmallData4<TexCoords, Normals, Tangents, true>(dataIn, dataOut, sideStreamBytes);
     }
     else
     {
-        FillSmallData5<TexCoords, Normals, Tangents, Colour, false>(dataIn, dataOut);
-    }
-}
-
-template <bool TexCoords, bool Normals, bool Tangents>
-void FillSmallData3(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut, const bool colour, const bool bones) noexcept
-{
-    if (colour)
-    {
-        FillSmallData4<TexCoords, Normals, Tangents, true>(dataIn, dataOut, bones);
-    }
-    else
-    {
-        FillSmallData4<TexCoords, Normals, Tangents, false>(dataIn, dataOut, bones);
+        FillSmallData4<TexCoords, Normals, Tangents, false>(dataIn, dataOut, sideStreamBytes);
     }
 }
 
 template <bool TexCoords, bool Normals>
-void FillSmallData2(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut, const bool tangents, const bool colour, const bool bones) noexcept
+void FillSmallData2(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut, const bool tangents, const size_t sideStreamBytes, const bool bones) noexcept
 {
     if (tangents)
     {
-        FillSmallData3<TexCoords, Normals, true>(dataIn, dataOut, colour, bones);
+        FillSmallData3<TexCoords, Normals, true>(dataIn, dataOut, sideStreamBytes, bones);
     }
     else
     {
-        FillSmallData3<TexCoords, Normals, false>(dataIn, dataOut, colour, bones);
+        FillSmallData3<TexCoords, Normals, false>(dataIn, dataOut, sideStreamBytes, bones);
     }
 }
 
 template <bool TexCoords>
-void FillSmallData1(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut, const bool normals, const bool tangents, const bool colour, const bool bones) noexcept
+void FillSmallData1(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut, const bool normals, const bool tangents, const size_t sideStreamBytes, const bool bones) noexcept
 {
     if (normals)
     {
-        FillSmallData2<TexCoords, true>(dataIn, dataOut, tangents, colour, bones);
+        FillSmallData2<TexCoords, true>(dataIn, dataOut, tangents, sideStreamBytes, bones);
     }
     else
     {
-        FillSmallData2<TexCoords, false>(dataIn, dataOut, tangents, colour, bones);
+        FillSmallData2<TexCoords, false>(dataIn, dataOut, tangents, sideStreamBytes, bones);
     }
 }
 
-void FillSmallData(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut, const bool texCoords, const bool normals, const bool tangents, const bool colour, const bool bones) noexcept
+void FillSmallData(const vector<VertexBuffer::Vertex>& dataIn, Byte* dataOut, const bool texCoords, const bool normals, const bool tangents, const size_t sideStreamBytes, const bool bones) noexcept
 {
     if (texCoords)
     {
-        FillSmallData1<true>(dataIn, dataOut, normals, tangents, colour, bones);
+        FillSmallData1<true>(dataIn, dataOut, normals, tangents, sideStreamBytes, bones);
     }
     else
     {
-        FillSmallData1<false>(dataIn, dataOut, normals, tangents, colour, bones);
+        FillSmallData1<false>(dataIn, dataOut, normals, tangents, sideStreamBytes, bones);
+    }
+}
+
+template<typename T>
+void FillSideStream(const vector<T>& valuesIn, Byte* dataOut, const size_t offset, const size_t stride) noexcept
+{
+    dataOut += offset;
+    for (const T& value : valuesIn)
+    {
+        std::memcpy(dataOut, value._v, sizeof value);
+        dataOut += stride;
     }
 }
 
@@ -159,6 +155,14 @@ void VertexBuffer::resizeVertexCount(const size_t size, const Vertex& defaultVal
 {
     _dataLayoutChanged = true;
     _data.resize(size, defaultValue);
+    if (_useAttribute[to_base(AttribLocation::COLOR)] || !_colours.empty())
+    {
+        _colours.resize(size, Colour{ U16_MAX });
+    }
+    if (_useAttribute[to_base(AttribLocation::TEXCOORD1)])
+    {
+        _texCoords1.resize(size, float2{ 0.f, 0.f });
+    }
     _refreshQueued = true;
 }
 
@@ -291,19 +295,52 @@ void VertexBuffer::modifyPositionValue(const U32 index, const F32 x, const F32 y
     _refreshQueued = true;
 }
 
-void VertexBuffer::modifyColourValue(const U32 index, const UColour4& newValue)
+VertexBuffer::Colour VertexBuffer::PackColour(const float4& colour) noexcept
 {
-    modifyColourValue(index, newValue.r, newValue.g, newValue.b, newValue.a);
+    const auto channel = [](const F32 value) noexcept
+    {
+        return to_U16(std::lround(CLAMPED_01(value) * to_F32(U16_MAX)));
+    };
+    return Colour{ channel(colour.r), channel(colour.g), channel(colour.b), channel(colour.a) };
 }
 
-void VertexBuffer::modifyColourValue(const U32 index, const U8 r, const U8 g, const U8 b, const U8 a)
+const vector<VertexBuffer::Colour>& VertexBuffer::getColours() const noexcept
+{
+    return _colours;
+}
+
+void VertexBuffer::modifyColourValue(const U32 index, const Colour newValue)
 {
     DIVIDE_ASSERT(index < _data.size());
     DIVIDE_ASSERT( _refreshQueued || _descriptor._allowDynamicUpdates || _data.empty(), "VertexBuffer error: Modifying static buffers after creation is not allowed!");
 
-    _data[index]._colour.set(r, g, b, a);
+    if (_colours.empty())
+    {
+        _colours.resize(_data.size(), Colour{ U16_MAX });
+    }
+    _colours[index] = newValue;
     _dataLayoutChanged = _dataLayoutChanged || !_useAttribute[to_base(AttribLocation::COLOR)];
     _useAttribute[to_base(AttribLocation::COLOR)] = true;
+    _refreshQueued = true;
+}
+
+const vector<float2>& VertexBuffer::getTexCoords1() const noexcept
+{
+    return _texCoords1;
+}
+
+void VertexBuffer::modifyTexCoord1Value(const U32 index, const float2 newValue)
+{
+    DIVIDE_ASSERT(index < _data.size());
+    DIVIDE_ASSERT( _refreshQueued || _descriptor._allowDynamicUpdates || _data.empty(), "VertexBuffer error: Modifying static buffers after creation is not allowed!");
+
+    if (_texCoords1.empty())
+    {
+        _texCoords1.resize(_data.size(), float2{ 0.f, 0.f });
+    }
+    _texCoords1[index] = newValue;
+    _dataLayoutChanged = _dataLayoutChanged || !_useAttribute[to_base(AttribLocation::TEXCOORD1)];
+    _useAttribute[to_base(AttribLocation::TEXCOORD1)] = true;
     _refreshQueued = true;
 }
 
@@ -488,20 +525,39 @@ size_t VertexBuffer::lastPartitionOffset() const
     return getPartitionOffset(to_U16(_partitions.size() - 1));
 }
 
-/// Trim down the Vertex vector to only upload the minimal amount of data to the GPU
-bool VertexBuffer::getMinimalData(const vector<Vertex>& dataIn, Byte* dataOut, const size_t dataOutBufferLength)
+bool VertexBuffer::PackVertices(const vector<Vertex>& dataIn, const vector<Colour>& coloursIn, const vector<float2>& texCoords1In, const AttributeFlags& usedAttributes, Byte* dataOut, const size_t dataOutBufferLength)
 {
     DIVIDE_ASSERT(dataOut != nullptr);
 
-    if (dataOutBufferLength >= dataIn.size() * GetTotalDataSize(_useAttribute))
+    if (dataOutBufferLength >= dataIn.size() * GetTotalDataSize(usedAttributes))
     {
+        const bool useColour = usedAttributes[to_base(AttribLocation::COLOR)];
+        const bool useTexCoord1 = usedAttributes[to_base(AttribLocation::TEXCOORD1)];
+        const size_t sideStreamBytes = (useColour ? sizeof(Colour) : 0u) + (useTexCoord1 ? sizeof(float2) : 0u);
+
         FillSmallData(dataIn,
                      dataOut,
-                     _useAttribute[to_base(AttribLocation::TEXCOORD)],
-                     _useAttribute[to_base(AttribLocation::NORMAL)],
-                     _useAttribute[to_base(AttribLocation::TANGENT)],
-                     _useAttribute[to_base(AttribLocation::COLOR)],
-                     _useAttribute[to_base(AttribLocation::BONE_INDICE)]);
+                     usedAttributes[to_base(AttribLocation::TEXCOORD)],
+                     usedAttributes[to_base(AttribLocation::NORMAL)],
+                     usedAttributes[to_base(AttribLocation::TANGENT)],
+                     sideStreamBytes,
+                     usedAttributes[to_base(AttribLocation::BONE_INDICE)]);
+
+        if (sideStreamBytes > 0u)
+        {
+            size_t stride = 0u;
+            const AttributeOffsets offsets = GetAttributeOffsets(usedAttributes, stride);
+            if (useColour)
+            {
+                DIVIDE_ASSERT(coloursIn.size() == dataIn.size());
+                FillSideStream(coloursIn, dataOut, offsets[to_base(AttribLocation::COLOR)], stride);
+            }
+            if (useTexCoord1)
+            {
+                DIVIDE_ASSERT(texCoords1In.size() == dataIn.size());
+                FillSideStream(texCoords1In, dataOut, offsets[to_base(AttribLocation::TEXCOORD1)], stride);
+            }
+        }
         return true;
     }
 
@@ -527,7 +583,7 @@ bool VertexBuffer::commitData( GFX::MemoryBarrierCommand& memCmdInOut )
         const size_t effectiveEntrySize = GetTotalDataSize( _useAttribute );
 
         vector<Byte> smallData(_data.size() * effectiveEntrySize);
-        DIVIDE_EXPECTED_CALL( getMinimalData(_data, smallData.data(), smallData.size()) );
+        DIVIDE_EXPECTED_CALL( PackVertices(_data, _colours, _texCoords1, _useAttribute, smallData.data(), smallData.size()) );
 
         if (_dataLayoutChanged)
         {
@@ -550,6 +606,8 @@ bool VertexBuffer::commitData( GFX::MemoryBarrierCommand& memCmdInOut )
         if (!_descriptor._keepCPUData && !_descriptor._allowDynamicUpdates)
         {
             _data.clear();
+            _colours.clear();
+            _texCoords1.clear();
         }
         else
         {
@@ -558,6 +616,14 @@ bool VertexBuffer::commitData( GFX::MemoryBarrierCommand& memCmdInOut )
             if ( _data.capacity() > _data.size() )
             {
                 _data.shrink_to_fit();
+            }
+            if ( _colours.capacity() > _colours.size() )
+            {
+                _colours.shrink_to_fit();
+            }
+            if ( _texCoords1.capacity() > _texCoords1.size() )
+            {
+                _texCoords1.shrink_to_fit();
             }
         }
     }
@@ -609,7 +675,12 @@ U32 VertexBuffer::firstIndexOffsetCount() const
     return _internalIB ? _internalIB->firstIndexOffsetCount() : 0u;
 }
 
-AttributeMap VertexBuffer::generateAttributeMap()
+AttributeMap VertexBuffer::generateAttributeMap() const
+{
+    return GenerateAttributeMap(_useAttribute);
+}
+
+AttributeMap VertexBuffer::GenerateAttributeMap(const AttributeFlags& usedAttributes)
 {
     AttributeMap retMap{};
 
@@ -618,12 +689,13 @@ AttributeMap VertexBuffer::generateAttributeMap()
     constexpr U32 normalLoc     = to_base(AttribLocation::NORMAL);
     constexpr U32 tangentLoc    = to_base(AttribLocation::TANGENT);
     constexpr U32 colourLoc     = to_base(AttribLocation::COLOR);
+    constexpr U32 texCoord1Loc  = to_base(AttribLocation::TEXCOORD1);
     constexpr U32 boneWeightLoc = to_base(AttribLocation::BONE_WEIGHT);
     constexpr U32 boneIndiceLoc = to_base(AttribLocation::BONE_INDICE);
 
     VertexBinding& vertBinding = retMap._vertexBindings.emplace_back();
     vertBinding._bufferBindIndex = 0u;
-    const AttributeOffsets offsets = GetAttributeOffsets(_useAttribute, vertBinding._strideInBytes );
+    const AttributeOffsets offsets = GetAttributeOffsets(usedAttributes, vertBinding._strideInBytes );
 
     for ( AttributeDescriptor& desc : retMap._attributes )
     {
@@ -638,7 +710,7 @@ AttributeMap VertexBuffer::generateAttributeMap()
         desc._strideInBytes = offsets[positionLoc];
     }
 
-    if (_useAttribute[texCoordLoc])
+    if (usedAttributes[texCoordLoc])
     {
         AttributeDescriptor& desc = retMap._attributes[to_base(AttribLocation::TEXCOORD)];
         desc._componentsPerElement = 2;
@@ -647,7 +719,7 @@ AttributeMap VertexBuffer::generateAttributeMap()
         desc._strideInBytes = offsets[texCoordLoc];
     }
 
-    if (_useAttribute[normalLoc])
+    if (usedAttributes[normalLoc])
     {
         AttributeDescriptor& desc = retMap._attributes[to_base(AttribLocation::NORMAL)];
         desc._componentsPerElement = 1;
@@ -656,7 +728,7 @@ AttributeMap VertexBuffer::generateAttributeMap()
         desc._strideInBytes = offsets[normalLoc];
     }
 
-    if (_useAttribute[tangentLoc])
+    if (usedAttributes[tangentLoc])
     {
         AttributeDescriptor& desc = retMap._attributes[to_base(AttribLocation::TANGENT)];
         desc._componentsPerElement = 1;
@@ -665,18 +737,27 @@ AttributeMap VertexBuffer::generateAttributeMap()
         desc._strideInBytes = offsets[tangentLoc];
     }
 
-    if (_useAttribute[colourLoc])
+    if (usedAttributes[colourLoc])
     {
         AttributeDescriptor& desc = retMap._attributes[to_base(AttribLocation::COLOR)];
         desc._componentsPerElement = 4;
-        desc._dataType = GFXDataFormat::UNSIGNED_BYTE;
+        desc._dataType = GFXDataFormat::UNSIGNED_SHORT;
         desc._normalized = true;
         desc._strideInBytes = offsets[colourLoc];
     }
 
-    if (_useAttribute[boneWeightLoc])
+    if (usedAttributes[texCoord1Loc])
     {
-        DIVIDE_ASSERT( _useAttribute[boneIndiceLoc]);
+        AttributeDescriptor& desc = retMap._attributes[texCoord1Loc];
+        desc._componentsPerElement = 2;
+        desc._dataType = GFXDataFormat::FLOAT_32;
+        desc._normalized = false;
+        desc._strideInBytes = offsets[texCoord1Loc];
+    }
+
+    if (usedAttributes[boneWeightLoc])
+    {
+        DIVIDE_ASSERT( usedAttributes[boneIndiceLoc]);
         {
             AttributeDescriptor& desc = retMap._attributes[to_base(AttribLocation::BONE_WEIGHT)];
             desc._componentsPerElement = 4;
@@ -790,6 +871,8 @@ void VertexBuffer::reset()
 {
     _partitions.clear();
     _data.clear();
+    _colours.clear();
+    _texCoords1.clear();
     _indices.clear();
     _useAttribute.fill(false);
 }
@@ -809,6 +892,8 @@ void VertexBuffer::fromBuffer(const VertexBuffer& other)
     }
     {
         unchecked_copy(_data, other._data);
+        unchecked_copy(_colours, other._colours);
+        unchecked_copy(_texCoords1, other._texCoords1);
         _dataLayoutChanged = true;
     }
 }
@@ -833,6 +918,8 @@ bool VertexBuffer::deserialize(ByteBuffer& dataIn)
             dataIn >> _partitions;
             dataIn >> _indices;
             dataIn >> _data;
+            dataIn >> _colours;
+            dataIn >> _texCoords1;
             dataIn >> _useAttribute;
             _refreshQueued = _indicesChanged = _dataLayoutChanged = true;
             
@@ -858,6 +945,8 @@ bool VertexBuffer::serialize(ByteBuffer& dataOut) const
     dataOut << _partitions;
     dataOut << _indices;
     dataOut << _data;
+    dataOut << _colours;
+    dataOut << _texCoords1;
     dataOut << _useAttribute;
 
     return true;
@@ -870,7 +959,8 @@ size_t VertexBuffer::GetTotalDataSize( const AttributeFlags& usedAttributes )
     ret += usedAttributes[to_base( AttribLocation::TEXCOORD )]    ? sizeof( float2 )    : 0u;
     ret += usedAttributes[to_base( AttribLocation::NORMAL )]      ? sizeof( F32 )          : 0u;
     ret += usedAttributes[to_base( AttribLocation::TANGENT )]     ? sizeof( F32 )          : 0u;
-    ret += usedAttributes[to_base( AttribLocation::COLOR )]       ? sizeof( UColour4 )     : 0u;
+    ret += usedAttributes[to_base( AttribLocation::COLOR )]       ? sizeof( Colour )       : 0u;
+    ret += usedAttributes[to_base( AttribLocation::TEXCOORD1 )]   ? sizeof( float2 )       : 0u;
     ret += usedAttributes[to_base( AttribLocation::BONE_INDICE )] ? 2 * sizeof( vec4<U8> ) : 0u;
 
     return ret;
@@ -903,7 +993,13 @@ AttributeOffsets VertexBuffer::GetAttributeOffsets(const AttributeFlags& usedAtt
     if (usedAttributes[to_base(AttribLocation::COLOR)])
     {
         offsets[to_base(AttribLocation::COLOR)] = to_U32(totalDataSizeOut);
-        totalDataSizeOut += sizeof(UColour4);
+        totalDataSizeOut += sizeof(Colour);
+    }
+
+    if (usedAttributes[to_base(AttribLocation::TEXCOORD1)])
+    {
+        offsets[to_base(AttribLocation::TEXCOORD1)] = to_U32(totalDataSizeOut);
+        totalDataSizeOut += sizeof(float2);
     }
 
     if (usedAttributes[to_base(AttribLocation::BONE_INDICE)])
