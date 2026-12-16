@@ -345,6 +345,45 @@ namespace Divide
         }
     }
 
+    TEST_CASE("Caster depths bound visibility only behind a nearer surface", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        constexpr F32 tolerance = CSM_CASTER_DEPTH_TOLERANCE;
+        // A caster stored in 16-bit unorm still matches the receiver plane it was rasterised from.
+        for (const F32 depth : { 0.f, 0.123456f, 0.5f, 0.987654f, 1.f })
+        {
+            const F32 stored = std::round(depth * 65535.f) / 65535.f;
+            CHECK(CSM_CASTER_OCCLUSION(depth, stored, tolerance) == 0.f);
+        }
+        CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 0.5f * tolerance, tolerance) == 0.f);
+        CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 2.f * tolerance, tolerance) == Catch::Approx(1.f).margin(1e-3f));
+        CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f + 0.25f, tolerance) == 0.f);
+        // Cascade 0 spans about 143 m of depth: a wall top 2.8 m in front fully occludes.
+        CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 2.8f / 143.f, tolerance) == 1.f);
+
+        // Receivers facing the light stay put. Grazing ones step a full texel off their own silhouette.
+        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.f) == 0.f);
+        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.f) == 1.f);
+        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(-0.25f) == CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
+        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.0001f) == 0.f);
+        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.5f) < CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
+
+        // The lit half of each texel edge keeps the moments' visibility.
+        for (const F32 occluded : { 0.f, 0.25f, 0.5f })
+        {
+            CHECK(CSM_CASTER_BOUND(occluded) == 1.f);
+        }
+        CHECK(CSM_CASTER_BOUND(0.75f) == Catch::Approx(0.5f));
+        CHECK(CSM_CASTER_BOUND(1.f) == 0.f);
+
+        // Filters and penumbrae wider than the 2x2 texels keep their moments.
+        CHECK(CSM_CASTER_BOUND_WEIGHT(0.f) == 1.f);
+        CHECK(CSM_CASTER_BOUND_WEIGHT(1.f) == 1.f);
+        CHECK(CSM_CASTER_BOUND_WEIGHT(1.5f) == Catch::Approx(0.5f));
+        CHECK(CSM_CASTER_BOUND_WEIGHT(2.f) == 0.f);
+        CHECK(CSM_CASTER_BOUND_WEIGHT(16.f) == 0.f);
+    }
+
     TEST_CASE("Cascade blur rejects a resolved background edge beside a flat caster", "[lighting][shadows][csm]")
     {
         using std::clamp;
@@ -887,23 +926,25 @@ namespace Divide
         CHECK_FALSE(selected->_valid);
     }
 
-    TEST_CASE("Nearest CSM cascade excludes World AO and farther splits", "[lighting][shadows]")
+    TEST_CASE("CSM cascade range checks exclude World AO, farther splits and other shadow types", "[lighting][shadows]")
     {
         RenderStagePass nearest{ RenderStage::SHADOW, RenderPassType::COUNT, 0u,
                                  static_cast<RenderStagePass::VariantType>(ShadowType::CSM) };
         nearest._pass = RenderStagePass::PassIndex::PASS_0;
-        CHECK(ShadowMap::IsNearestCSMCascade(nearest));
+        CHECK(ShadowMap::IsCSMCascadeWithin(nearest, 0u));
 
         RenderStagePass worldAO = ShadowMap::WorldAOStagePass();
-        CHECK_FALSE(ShadowMap::IsNearestCSMCascade(worldAO));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(worldAO, 0u));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(worldAO, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT));
 
         RenderStagePass cascade1 = nearest;
         cascade1._pass = RenderStagePass::PassIndex::PASS_1;
-        CHECK_FALSE(ShadowMap::IsNearestCSMCascade(cascade1));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(cascade1, 0u));
+        CHECK(ShadowMap::IsCSMCascadeWithin(cascade1, 1u));
 
         RenderStagePass spot = nearest;
         spot._variant = static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE);
-        CHECK_FALSE(ShadowMap::IsNearestCSMCascade(spot));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(spot, 0u));
     }
 
     TEST_CASE("Shadow scratch blits preserve cascade and world AO destinations", "[lighting][shadows]")
@@ -1155,6 +1196,12 @@ namespace Divide
         ShadowStaticCacheKey otherTreeCascade = base;
         otherTreeCascade._treeShadowMaxCascade = 2u;
         CHECK_FALSE(otherTreeCascade == base);
+        ShadowStaticCacheKey otherCasterExtent = base;
+        otherCasterExtent._minCasterExtent = 1.75f;
+        CHECK_FALSE(otherCasterExtent == base);
+        ShadowStaticCacheKey otherWindCascade = base;
+        otherWindCascade._treeWindMaxCascade = 2u;
+        CHECK_FALSE(otherWindCascade == base);
     }
 
     namespace
@@ -1336,6 +1383,88 @@ namespace Divide
             CHECK(position.z - casters._max.z >= camera.snapshot()._zPlanes.min);
             CHECK((camera.viewProjectionMatrix() * float4{casters._max, 1.f}).z >= 0.f);
         }
+    }
+
+    TEST_CASE("Small cascades reach the minimum distance towards the light on the same grid", "[lighting][shadows][cascade-cache]")
+    {
+        const float3 direction{0.f, 0.f, -1.f};
+        constexpr F32 minReach = 50.f;
+
+        Camera reached{ "cascade-reach-test", Camera::Mode::STATIC };
+        Camera plain{ "cascade-plain-test", Camera::Mode::STATIC };
+        F32 reachedCoverage = 0.f;
+        F32 plainCoverage = 0.f;
+        const float4 slice{0.25f, -0.5f, 10.f, 4.f};
+        const float3 reachedEye = ShadowMap::FitCascadeCamera(reached, slice, direction, 0.f, 2048u, nullptr, reachedCoverage, minReach);
+        const float3 plainEye = ShadowMap::FitCascadeCamera(plain, slice, direction, 0.f, 2048u, nullptr, plainCoverage);
+
+        // A roof 45 m towards the light falls behind the near plane of a small cascade unless the cascade reaches it.
+        const float4 roof{0.f, 0.f, slice.z + 45.f, 1.f};
+        CHECK(plainEye.z < roof.z);
+        CHECK((reached.viewProjectionMatrix() * roof).z >= 0.f);
+        // Reach is measured from the slice centre, before it snaps to the light-space grid.
+        for (const F32 sliceDepth : {10.f, 10.2f, 10.4f})
+        {
+            Camera snapped{ "cascade-snapped-reach-test", Camera::Mode::STATIC };
+            F32 snappedCoverage = 0.f;
+            const float3 snappedEye = ShadowMap::FitCascadeCamera(snapped, float4{slice.x, slice.y, sliceDepth, slice.w}, direction, 0.f, 2048u, nullptr, snappedCoverage, minReach);
+            CAPTURE(sliceDepth);
+            CHECK(snappedEye.z - snapped.snapshot()._zPlanes.min - sliceDepth >= minReach);
+        }
+
+        // A positive near offset already moves the eye towards the light and counts towards the reach.
+        Camera offset{ "cascade-offset-reach-test", Camera::Mode::STATIC };
+        F32 offsetCoverage = 0.f;
+        const float3 offsetEye = ShadowMap::FitCascadeCamera(offset, slice, direction, 20.f, 2048u, nullptr, offsetCoverage, minReach);
+        CHECK(offsetEye.z == Catch::Approx(reachedEye.z).margin(slice.w / 8.f));
+
+        // Only the near side moves: texel size, lateral placement and the far plane stay put.
+        CHECK(reachedCoverage == plainCoverage);
+        for (const float4& point : {float4{1.3f, -2.1f, 0.5f, 1.f}, float4{-3.f, 2.5f, -1.f, 1.f}})
+        {
+            const float4 reachedClip = reached.viewProjectionMatrix() * point;
+            const float4 plainClip = plain.viewProjectionMatrix() * point;
+            CHECK(reachedClip.x == Catch::Approx(plainClip.x).margin(1e-5f));
+            CHECK(reachedClip.y == Catch::Approx(plainClip.y).margin(1e-5f));
+        }
+        CHECK(reachedEye.z - reached.snapshot()._zPlanes.max == Catch::Approx(plainEye.z - plain.snapshot()._zPlanes.max).margin(1e-3f));
+
+        // A cascade that already reaches far enough is unchanged.
+        const float4 wideSlice{0.f, 0.f, 0.f, 64.f};
+        reachedCoverage = 0.f;
+        plainCoverage = 0.f;
+        const float3 wideReachedEye = ShadowMap::FitCascadeCamera(reached, wideSlice, direction, 0.f, 2048u, nullptr, reachedCoverage, minReach);
+        const float3 widePlainEye = ShadowMap::FitCascadeCamera(plain, wideSlice, direction, 0.f, 2048u, nullptr, plainCoverage);
+        CHECK(wideReachedEye.z == widePlainEye.z);
+        CHECK(reached.snapshot()._zPlanes.max == plain.snapshot()._zPlanes.max);
+    }
+
+    TEST_CASE("Cascade caster size cull follows where the cascade starts", "[lighting][shadows]")
+    {
+        const auto& bands = Config::Lighting::CSM_CASTER_SIZE_BANDS;
+        REQUIRE(std::size(bands) >= 3u);
+        F32 previousDistance = -1.f;
+        F32 previousExtent = 0.f;
+        for (const Config::Lighting::CSMCasterSizeBand& band : bands)
+        {
+            CHECK(band._fromDistance > previousDistance);
+            CHECK(band._minExtent >= previousExtent);
+            previousDistance = band._fromDistance;
+            previousExtent = band._minExtent;
+        }
+
+        // Four cascades where the second ends just short of the second band: it starts close to the camera and keeps the
+        // nearest threshold. Each later cascade takes the band its start distance falls in, not the one its index names.
+        const F32 splitEnds[]{ bands[1]._fromDistance - 5.f, bands[1]._fromDistance + 1.f, bands[2]._fromDistance + 1.f, 1000.f };
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 0u) == bands[0]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 1u) == bands[0]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 2u) == bands[1]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 3u) == bands[2]._minExtent);
+
+        // A cascade starting exactly at a band edge takes that band; one starting past the last band keeps the last.
+        const F32 edges[]{ bands[1]._fromDistance, bands[std::size(bands) - 1u]._fromDistance * 4.f };
+        CHECK(ShadowMap::CascadeMinCasterExtent(edges, 1u) == bands[1]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(edges, 2u) == previousExtent);
     }
 
     TEST_CASE("A signed near offset cannot reverse the light when the eye crosses the centre", "[lighting][shadows][cascade-cache]")

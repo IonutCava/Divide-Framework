@@ -5273,6 +5273,70 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Render debug scopes keep a separate stack per recording thread", "[render_smoke][debug_scope]" )
+    {
+        // The main thread holds a scope open, as a splash frame does, while two loader threads push and pop at once.
+        GFXDevice::ClearDebugMessages();
+        SCOPE_EXIT
+        {
+            GFXDevice::ClearDebugMessages();
+        };
+        GFXDevice::PushDebugMessage( "main", 0u );
+
+        constexpr U32 iterationCount = 2000u;
+        std::atomic_bool mismatch{ false };
+        std::atomic<size_t> started{ 0u };
+        std::array<std::thread, 2u> recorders;
+        for ( size_t t = 0u; t < recorders.size(); ++t )
+        {
+            recorders[t] = std::thread( [&, id = to_U32( t + 1u )]
+            {
+                if ( GFXDevice::s_debugScopeDepth != 0u )
+                {
+                    mismatch.store( true );
+                }
+                started.fetch_add( 1u );
+                while ( started.load() < recorders.size() )
+                {
+                    std::this_thread::yield();
+                }
+
+                for ( U32 iteration = 0u; iteration < iterationCount; ++iteration )
+                {
+                    GFXDevice::AddDebugMessage( "loader", id );
+                    for ( U32 depth = 0u; depth < Config::MAX_DEBUG_SCOPE_DEPTH; ++depth )
+                    {
+                        GFXDevice::PushDebugMessage( "loader", id );
+                    }
+                    bool valid = GFXDevice::s_debugScopeDepth == Config::MAX_DEBUG_SCOPE_DEPTH &&
+                                 GFXDevice::s_lastInsertedDebugMessage._id == id;
+                    for ( const DebugScope& scope : GFXDevice::s_debugScope )
+                    {
+                        valid = valid && scope._id == id;
+                    }
+                    for ( U32 depth = 0u; depth < Config::MAX_DEBUG_SCOPE_DEPTH; ++depth )
+                    {
+                        GFXDevice::PopDebugMessage();
+                    }
+                    if ( !valid || GFXDevice::s_debugScopeDepth != 0u )
+                    {
+                        mismatch.store( true );
+                    }
+                }
+            } );
+        }
+        for ( std::thread& recorder : recorders )
+        {
+            recorder.join();
+        }
+
+        CHECK_FALSE( mismatch.load() );
+        REQUIRE( GFXDevice::s_debugScopeDepth == 1u );
+        CHECK( GFXDevice::s_debugScope[0]._id == 0u );
+        GFXDevice::PopDebugMessage();
+        CHECK( GFXDevice::s_debugScopeDepth == 0u );
+    }
+
     TEST_CASE( "Vulkan images allow VMA to choose dedicated or pooled memory", "[render_smoke][allocation]" )
     {
         const VmaAllocationCreateInfo info = vkTexture::ImageAllocationInfo();
