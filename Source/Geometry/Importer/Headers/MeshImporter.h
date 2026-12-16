@@ -98,7 +98,8 @@ namespace Divide {
             { 22u, "#187: merge of #183's skinning fix" },
             { 23u, "#183: CodeRabbit fixes for glTF alpha, tangents and UV transforms (24 is #191)" },
             { 25u, "#187: merge of #183's CodeRabbit fixes" },
-            { 26u, "#187: merge of #183 with master's #166 cooked assets and #229 tree materials" },
+            { 26u, "#183: merge of master's #166 cooked assets and #229 tree materials" },
+            { 28u, "#187: merge of #183's cache version 26 (27 is #191)" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
@@ -231,7 +232,7 @@ namespace Divide {
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
 
-        /// True when the opacity map is the albedo image under the same wrap modes, so the albedo's alpha channel can replace it.
+        /// True when the opacity map is the albedo image under the same wrap modes, UV set and UV transform, so the albedo's alpha channel can replace it.
         /// The caller must still confirm the loaded albedo texture has an alpha channel with transparency (AlbedoAlphaCanReplaceOpacity).
         [[nodiscard]] bool OpacityRepeatsAlbedo(const MaterialData& material) noexcept;
         /// True when a loaded albedo of this base format, block-compressed included, carries alpha the material reads as opacity.

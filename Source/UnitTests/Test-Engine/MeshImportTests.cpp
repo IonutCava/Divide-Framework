@@ -60,6 +60,18 @@ namespace Divide
             opacity.wrapV( TextureWrap::CLAMP_TO_EDGE );
             CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
         }
+        SECTION( "a different UV set keeps the opacity map" )
+        {
+            opacity.uvSet( 1u );
+            CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
+        }
+        SECTION( "a different UV transform keeps the opacity map" )
+        {
+            UVTransform scaled{};
+            scaled._scale = { 2.f, 2.f };
+            opacity.uvTransform( scaled );
+            CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
+        }
         SECTION( "an ignored albedo alpha keeps the opacity map" )
         {
             material.ignoreTexDiffuseAlpha( true );
