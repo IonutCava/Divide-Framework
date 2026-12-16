@@ -23,6 +23,29 @@ float getSSRWeight(in float hitConfidence, in float roughness)
     return Saturate(hitConfidence) * (1.f - smoothstep(0.3f, 0.6f, roughness));
 }
 
+// On a plane the mean view distance of opposite neighbours is at least the centre distance.
+// Subtract the opposing slope so a grazing surface does not look like a foreground silhouette.
+float getSSRForegroundGap(in float centre, in vec4 distances, in ivec2 texel, in ivec2 size)
+{
+    // At a history border the sampler repeats the centre. Only complete pairs can measure a slope.
+    const float centrePair = 2.f * centre;
+    const float horizontal = texel.x > 0 && texel.x < size.x - 1 ? distances.x + distances.y : centrePair;
+    const float vertical = texel.y > 0 && texel.y < size.y - 1 ? distances.z + distances.w : centrePair;
+    return max(0.f, centrePair - min(horizontal, vertical));
+}
+
+// A coarse mip can borrow an emitter from outside the validated hit. Allow one stop of local variation,
+// then reduce confidence fast enough to bound the reflected energy. The foreground gap is measured
+// in units of the history depth tolerance.
+float getSSRHistoryConfidence(in float hitLuminance, in float filteredLuminance, in float lod, in float foregroundGap)
+{
+    const float support = filteredLuminance > hitLuminance
+                        ? smoothstep(0.f, 0.5f * filteredLuminance, hitLuminance)
+                        : 1.f;
+    const float visibility = 1.f - smoothstep(0.5f, 1.f, foregroundGap);
+    return 1.f - smoothstep(1.f, 2.f, lod) * (1.f - support * visibility);
+}
+
 // Split-sum image based lighting with the multiple-scattering energy compensation from
 // Fdez-Aguera 2019, "A Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting".
 // Single scattering alone loses up to half the energy of a rough metal; the lost part comes back as diffuse-like light.

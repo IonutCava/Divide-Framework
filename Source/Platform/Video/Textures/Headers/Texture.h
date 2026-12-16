@@ -225,7 +225,7 @@ NOINITVTABLE_CLASS(Texture) : public CachedResource, public GraphicsResource
         bool load( PlatformContext& context ) override;
         bool postLoad() override;
      protected:
-        bool loadFile( const ResourcePath& path, std::string_view name, ImageTools::ImageData& fileData, TextureTransparencyInfo& transparency );
+        bool loadFile( const ResourcePath& path, std::string_view name, ImageTools::ImageData& fileData, TextureTransparencyInfo& transparency, bool decodedOnly );
         bool loadInternal();
 
         void validateDescriptor( bool makeImmutable, U16 suppliedMipCount );

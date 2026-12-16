@@ -49,3 +49,14 @@ The imgui-node-editor sources retain the `fix-vec2-math-operators`,
 `remove-getkeyindex`, and `fix-imgui-v1.92.5` patches from the pinned vcpkg port.
 They also include `<exception>` for `std::terminate` and adapt draw calls to
 ImGui 1.92.8's parameter order and closed-path flag.
+
+## Legacy character assets
+
+- [Bob](../assets/models/bob.source.txt) by Ken Beyer (kat), © 2009 KatsBits.
+  The mesh, animation and `guard1_*.png` textures match the
+  [Assimp sample](https://github.com/assimp/assimp/tree/d53fbb91bcaba0f11bb2fed98bd48209c5505ea4/test/models-nonbsd/MD5).
+  Divide includes modified versions of `iron_grill.png` and `round_grill.png`.
+- [Dwarf](../assets/models/dwarf-Read-Me.txt) by Psionic Design, © 2004.
+  Compared with the [Irrlicht sample](https://github.com/zaki/irrlicht/blob/97472da9c22ae4a49dfcefb9da5156601fa6a82a/media/dwarf-Read-Me.txt),
+  `dwarf.x` has different material data and two additional animation sets.
+  The mesh geometry and `dwarf.jpg` match.

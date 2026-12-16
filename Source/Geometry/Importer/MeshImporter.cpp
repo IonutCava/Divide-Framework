@@ -3,6 +3,8 @@
 #include "Headers/MeshImporter.h"
 #include "Headers/DVDConverter.h"
 
+#include "Geometry/Animations/Headers/AnimationUtils.h"
+
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
@@ -29,11 +31,72 @@ namespace {
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
 
+    constexpr std::string_view g_textureDependencyPrefix = "tex:";
+
     [[nodiscard]] ResourcePath SourceFilePath( const ResourcePath& modelPath, const string& relativeFile )
     {
+        if ( relativeFile.starts_with( g_textureDependencyPrefix ) )
+        {
+            return ResourcePath{ relativeFile.substr( g_textureDependencyPrefix.size() ) };
+        }
         return ResourcePath{ (std::filesystem::path{ modelPath.string() } / relativeFile.c_str()).generic_string() };
     }
+
+    [[nodiscard]] size_t MinimumSubMeshRecordBytes()
+    {
+        static const size_t bytes = []
+        {
+            ByteBuffer probe;
+            Import::SubMeshData{}.serialize( probe );
+            return probe.bufferSize();
+        }();
+        return bytes;
+    }
+
+    /// Writes beside the entry and renames over it, so an interrupted write never leaves a truncated cache whose last
+    /// byte happens to pass the trailing version check
+    [[nodiscard]] bool DumpCacheFile( ByteBuffer& buffer, const ResourcePath& path, const std::string_view fileName )
+    {
+        const string tempName = Util::StringFormat( "{}.{:016x}.tmp", fileName, std::hash<std::thread::id>{}( std::this_thread::get_id() ) );
+        if ( !buffer.dumpToFile( path, tempName ) )
+        {
+            auto ret = deleteFile( path, tempName );
+            DIVIDE_UNUSED( ret );
+            return false;
+        }
+        if ( movePath( path / tempName, path / fileName ) != FileError::NONE )
+        {
+            auto ret = deleteFile( path, tempName );
+            DIVIDE_UNUSED( ret );
+            return false;
+        }
+        return true;
+    }
 };
+
+namespace Import::detail
+{
+    size_t MinimumAnimationRecordBytes()
+    {
+        static const size_t bytes = []
+        {
+            ByteBuffer probe;
+            AnimEvaluator::save( AnimEvaluator{}, probe );
+            return probe.bufferSize();
+        }();
+        return bytes;
+    }
+
+    bool AnimationCountFitsRemainingPayload( const size_t animationCount, const size_t payloadRemaining ) noexcept
+    {
+        if ( animationCount == 0u )
+        {
+            return true;
+        }
+        const size_t minBytes = MinimumAnimationRecordBytes();
+        return minBytes > 0u && animationCount <= payloadRemaining / minBytes;
+    }
+}
 
 namespace Import
 {
@@ -49,63 +112,7 @@ namespace Import
         }
         return AlphaMode::SOLID;
     }
-
-    string FlatGeometryCacheFileName( const ImportData& data )
-    {
-        // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
-        // A reversible encoding of separators grows past NAME_MAX for long paths; a digest stays fixed-width.
-        const string name = data._cacheName.empty() ? string{ data.modelName().c_str() } : data._cacheName;
-        return Util::StringFormat( "{:016x}", _ID( name.c_str() ) );
-    }
-
-    U16 GeometryCacheByteBufferVersion() noexcept
-    {
-        return BYTE_BUFFER_VERSION;
-    }
-
-    bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation, ByteBuffer& outBuffer )
-    {
-        const string saveFileName = Util::StringFormat( "{}.{}", FlatGeometryCacheFileName( data ), g_parsedAssetAnimationExt );
-        if ( !outBuffer.loadFromFile( cacheLocation, saveFileName ) )
-        {
-            return false;
-        }
-
-        // Legacy/short payloads must return false without tripping ByteBuffer bounds on a U64 read.
-        if ( outBuffer.bufferSize() < sizeof( U64 ) )
-        {
-            return false;
-        }
-
-        U64 signature = 0u;
-        outBuffer >> signature;
-        if ( signature != _ID( "DVDAnimId" ) )
-        {
-            return false;
-        }
-
-        if ( outBuffer.bufferSize() < sizeof( decltype( BYTE_BUFFER_VERSION ) ) )
-        {
-            return false;
-        }
-
-        auto animCacheVer = decltype( BYTE_BUFFER_VERSION ){ 0 };
-        Str<256> cachedName{};
-        ResourcePath cachedPath{};
-        outBuffer >> animCacheVer;
-        outBuffer >> cachedName;
-        outBuffer >> cachedPath;
-        return animCacheVer == BYTE_BUFFER_VERSION &&
-               cachedName == data.modelName() &&
-               cachedPath == data.modelPath();
-    }
-
-    bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation )
-    {
-        ByteBuffer unused;
-        return AnimationCacheMatches( data, cacheLocation, unused );
-    }
-};
+}
 
 GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
 {
@@ -170,22 +177,91 @@ GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
 
 namespace Import
 {
+    string FlatGeometryCacheFileName( const ImportData& data )
+    {
+        // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
+        // A reversible encoding of separators grows past NAME_MAX for long paths; a digest stays fixed-width.
+        const string name = data._cacheName.empty() ? string{ data.modelName().c_str() } : data._cacheName;
+        return Util::StringFormat( "{:016x}", _ID( name.c_str() ) );
+    }
+
+    U16 GeometryCacheByteBufferVersion() noexcept
+    {
+        return BYTE_BUFFER_VERSION;
+    }
+
+    bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation, ByteBuffer& outBuffer )
+    {
+        // A zero source hash means the sources could not be pinned, so no cached clips can stand in for them
+        if ( data._sourceHash == 0u )
+        {
+            return false;
+        }
+
+        const string saveFileName = Util::StringFormat( "{}.{}", FlatGeometryCacheFileName( data ), g_parsedAssetAnimationExt );
+        if ( !outBuffer.loadFromFile( cacheLocation, saveFileName ) )
+        {
+            return false;
+        }
+
+        // Legacy/short payloads must return false without tripping ByteBuffer bounds on a U64 read.
+        if ( outBuffer.bufferSize() < sizeof( U64 ) )
+        {
+            return false;
+        }
+
+        U64 signature = 0u;
+        outBuffer >> signature;
+        if ( signature != _ID( "DVDAnimId" ) )
+        {
+            return false;
+        }
+
+        if ( outBuffer.bufferSize() < sizeof( decltype( BYTE_BUFFER_VERSION ) ) )
+        {
+            return false;
+        }
+
+        auto animCacheVer = decltype( BYTE_BUFFER_VERSION ){ 0 };
+        Str<256> cachedName{};
+        ResourcePath cachedPath{};
+        U64 cachedSourceHash = 0u;
+        outBuffer >> animCacheVer;
+        outBuffer >> cachedName;
+        outBuffer >> cachedPath;
+        if ( outBuffer.bufferSize() < sizeof( cachedSourceHash ) )
+        {
+            return false;
+        }
+        outBuffer >> cachedSourceHash;
+        return animCacheVer == BYTE_BUFFER_VERSION &&
+               cachedName == data.modelName() &&
+               cachedPath == data.modelPath() &&
+               cachedSourceHash == data._sourceHash;
+    }
+
+    bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation )
+    {
+        ByteBuffer unused;
+        return AnimationCacheMatches( data, cacheLocation, unused );
+    }
+
     bool ImportData::saveToFile([[maybe_unused]] PlatformContext& context, const ResourcePath& path, const std::string_view fileName)
     {
         ByteBuffer tempBuffer;
         DIVIDE_ASSERT(_vertexBuffer != nullptr);
         tempBuffer << BYTE_BUFFER_VERSION;
         tempBuffer << _ID("BufferEntryPoint");
+        tempBuffer << _modelName;
+        tempBuffer << _modelPath;
+        tempBuffer << _useDualQuatAnimation;
+        tempBuffer << _animationCount;
         tempBuffer << to_U32( _sourceFiles.size() );
         for ( const string& file : _sourceFiles )
         {
             tempBuffer << file;
         }
         tempBuffer << _sourceHash;
-        tempBuffer << _modelName;
-        tempBuffer << _modelPath;
-        tempBuffer << _useDualQuatAnimation;
-        tempBuffer << _animationCount;
 
         if (_vertexBuffer->serialize(tempBuffer))
         {
@@ -203,7 +279,7 @@ namespace Import
             }
 
             // Animations are handled by the SceneAnimator I/O
-            return tempBuffer.dumpToFile(path, Util::StringFormat("{}.{}", fileName, g_parsedAssetGeometryExt));
+            return DumpCacheFile(tempBuffer, path, Util::StringFormat("{}.{}", fileName, g_parsedAssetGeometryExt));
         }
 
         return false;
@@ -218,59 +294,175 @@ namespace Import
         if (tempBuffer.loadFromFile(path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetGeometryExt ) ))
         {
             auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
+            if (tempBuffer.bufferSize() < sizeof( tempVer ))
+            {
+                return false;
+            }
             tempBuffer >> tempVer;
             if (tempVer == BYTE_BUFFER_VERSION)
             {
-                U64 signature;
+                U64 signature = 0u;
+                if (tempBuffer.bufferSize() < sizeof( signature ))
+                {
+                    return false;
+                }
                 tempBuffer >> signature;
                 if (signature != _ID("BufferEntryPoint"))
                 {
                     return false;
                 }
 
-                U32 sourceFileCount = 0u;
-                tempBuffer >> sourceFileCount;
-                _sourceFiles.resize( sourceFileCount );
-                for ( string& file : _sourceFiles )
+                constexpr size_t kTrailer = sizeof( ByteBuffer::BUFFER_FORMAT_VERSION );
+                const auto payloadRemaining = [&]( const ByteBuffer& buffer ) noexcept -> size_t
                 {
-                    tempBuffer >> file;
-                }
+                    const size_t remaining = buffer.bufferSize();
+                    return remaining > kTrailer ? remaining - kTrailer : 0u;
+                };
 
-                U64 storedHash = 0u;
-                tempBuffer >> storedHash;
-                if (!hashSourceFiles( _sourceHash ) || storedHash != _sourceHash)
+                Str<256> modelName{};
+                ResourcePath modelPath{};
+                if (payloadRemaining( tempBuffer ) == 0u)
                 {
                     return false;
                 }
-
-                tempBuffer >> _modelName;
-                tempBuffer >> _modelPath;
-                if ( _modelName != requestedName || _modelPath != requestedPath )
+                tempBuffer >> modelName;
+                if (payloadRemaining( tempBuffer ) == 0u)
+                {
+                    return false;
+                }
+                tempBuffer >> modelPath;
+                if ( modelName != requestedName || modelPath != requestedPath )
                 {
                     // Flat cache names used to collide (a/b.gltf vs a_b.gltf). Refuse a warm hit that is not the
                     // mesh that was requested, and keep the caller's identity for the cold-path reimport.
-                    _modelName = requestedName;
-                    _modelPath = requestedPath;
                     return false;
                 }
 
-                tempBuffer >> _useDualQuatAnimation;
-                tempBuffer >> _animationCount;
-
-                // A cache that ends after its header (only the trailing format version byte is left) holds no geometry
-                if (tempBuffer.bufferSize() <= sizeof(ByteBuffer::BUFFER_FORMAT_VERSION))
+                bool useDualQuatAnimation = true;
+                size_t animationCount = 0u;
+                if (payloadRemaining( tempBuffer ) < sizeof( useDualQuatAnimation ) + sizeof( animationCount ))
                 {
                     return false;
                 }
+                tempBuffer >> useDualQuatAnimation;
+                tempBuffer >> animationCount;
 
+                U32 sourceFileCount = 0u;
+                if (payloadRemaining( tempBuffer ) < sizeof( sourceFileCount ))
+                {
+                    return false;
+                }
+                tempBuffer >> sourceFileCount;
+                if (sourceFileCount > payloadRemaining( tempBuffer ))
+                {
+                    return false;
+                }
+                vector<string> sourceFiles;
+                sourceFiles.reserve( sourceFileCount );
+                for ( U32 i = 0u; i < sourceFileCount; ++i )
+                {
+                    if (payloadRemaining( tempBuffer ) == 0u)
+                    {
+                        return false;
+                    }
+                    string file;
+                    tempBuffer >> file;
+                    sourceFiles.emplace_back( MOV( file ) );
+                }
+
+                U64 storedHash = 0u;
+                if (payloadRemaining( tempBuffer ) < sizeof( storedHash ))
+                {
+                    return false;
+                }
+                tempBuffer >> storedHash;
+                _sourceFiles = MOV( sourceFiles );
+                if (!hashSourceFiles( _sourceHash ) || storedHash != _sourceHash)
+                {
+                    _sourceFiles.clear();
+                    _sourceHash = 0u;
+                    return false;
+                }
+
+                ByteBuffer animationCache;
+                if (animationCount > 0u)
+                {
+                    if (!animationCache.loadFromFile( path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetAnimationExt ) ) ||
+                        payloadRemaining( animationCache ) < sizeof( U64 ))
+                    {
+                        _sourceFiles.clear();
+                        _sourceHash = 0u;
+                        return false;
+                    }
+                    U64 animSignature = 0u;
+                    animationCache >> animSignature;
+                    if (animSignature != _ID( "DVDAnimId" ) ||
+                        payloadRemaining( animationCache ) < sizeof( decltype( BYTE_BUFFER_VERSION ) ))
+                    {
+                        _sourceFiles.clear();
+                        _sourceHash = 0u;
+                        return false;
+                    }
+                    auto animCacheVer = decltype( BYTE_BUFFER_VERSION ){ 0 };
+                    Str<256> cachedName{};
+                    ResourcePath cachedPath{};
+                    U64 cachedSourceHash = 0u;
+                    animationCache >> animCacheVer;
+                    animationCache >> cachedName;
+                    animationCache >> cachedPath;
+                    if (payloadRemaining( animationCache ) < sizeof( cachedSourceHash ) ||
+                        animCacheVer != BYTE_BUFFER_VERSION ||
+                        cachedName != requestedName ||
+                        cachedPath != requestedPath)
+                    {
+                        _sourceFiles.clear();
+                        _sourceHash = 0u;
+                        return false;
+                    }
+                    animationCache >> cachedSourceHash;
+                    if (cachedSourceHash != _sourceHash ||
+                        !Import::detail::AnimationCountFitsRemainingPayload( animationCount, payloadRemaining( animationCache ) ))
+                    {
+                        _sourceFiles.clear();
+                        _sourceHash = 0u;
+                        return false;
+                    }
+                }
+
+                if (payloadRemaining( tempBuffer ) == 0u)
+                {
+                    _sourceFiles.clear();
+                    _sourceHash = 0u;
+                    return false;
+                }
+
+                _modelName = MOV( modelName );
+                _modelPath = MOV( modelPath );
+                _useDualQuatAnimation = useDualQuatAnimation;
+                _animationCount = animationCount;
+                _animationCache = MOV( animationCache );
                 _animations.reserve(_animationCount);
 
-                // The descriptor is updated from the input file but the name isn't, so that's all that we have to set here
                 _vertexBuffer = context.gfx().newVB(VertexBuffer::Descriptor{ ._name = _modelName });
                 if (_vertexBuffer->deserialize(tempBuffer))
                 {
                     U32 subMeshCount = 0;
+                    if (payloadRemaining( tempBuffer ) < sizeof( subMeshCount ))
+                    {
+                        _vertexBuffer.reset();
+                        _animationCount = 0u;
+                        _animationCache.clear();
+                        return false;
+                    }
                     tempBuffer >> subMeshCount;
+                    const size_t minSubMeshBytes = MinimumSubMeshRecordBytes();
+                    if (subMeshCount > payloadRemaining( tempBuffer ) / minSubMeshBytes)
+                    {
+                        _vertexBuffer.reset();
+                        _animationCount = 0u;
+                        _animationCache.clear();
+                        return false;
+                    }
                     _subMeshData.resize(subMeshCount);
                     for (SubMeshData& subMesh : _subMeshData)
                     {
@@ -288,6 +480,9 @@ namespace Import
                     _loadedFromFile = true;
                     return true;
                 }
+
+                _animationCount = 0u;
+                _animationCache.clear();
             }
         }
 
@@ -402,6 +597,27 @@ namespace Import
         return true;
     }
 
+    bool OpacityRepeatsAlbedo(const MaterialData& material) noexcept
+    {
+        const TextureEntry& albedo = material._textures[to_base(TextureSlot::UNIT0)];
+        const TextureEntry& opacity = material._textures[to_base(TextureSlot::OPACITY)];
+
+        return !material.ignoreTexDiffuseAlpha() &&
+               !opacity.textureName().empty() &&
+               albedo.operation() != TextureOperation::NONE &&
+               opacity.operation() != TextureOperation::NONE &&
+               albedo.textureName() == opacity.textureName() &&
+               albedo.texturePath() == opacity.texturePath() &&
+               albedo.wrapU() == opacity.wrapU() &&
+               albedo.wrapV() == opacity.wrapV() &&
+               albedo.wrapW() == opacity.wrapW();
+    }
+
+    bool AlbedoAlphaCanReplaceOpacity(const GFXImageFormat albedoBaseFormat, const bool albedoHasTransparency) noexcept
+    {
+        return albedoHasTransparency && NumChannels(albedoBaseFormat) == 4u;
+    }
+
     bool TextureEntry::serialize(ByteBuffer& dataOut) const
     {
         dataOut << _textureName;
@@ -457,18 +673,36 @@ namespace Import
         }
 
         U64 combined = 0u;
+        bool haveRequiredFile = false;
         for ( const string& file : _sourceFiles )
         {
+            const bool textureDependency = file.starts_with( g_textureDependencyPrefix );
             U64 fileHash = 0u;
-            if ( !SourceIndex::ContentHash( SourceFilePath( _modelPath, file ), fileHash ) || fileHash == 0u )
+            const ResourcePath filePath = SourceFilePath( _modelPath, file );
+            const bool hashed = SourceIndex::ContentHash( filePath, fileHash ) && fileHash != 0u;
+            if ( textureDependency )
+            {
+                // Only a confirmed absence may stand in for a recorded miss; an unreadable file could be the preferred match
+                if ( !hashed && fileExists( filePath ) )
+                {
+                    return false;
+                }
+                // Missing textures still participate so creating them later invalidates the cache
+                const U64 pathID = _ID( file.c_str() );
+                const U64 mixed = pathID ^ (hashed ? fileHash : 0u);
+                combined = combined == 0u ? mixed : (combined ^ pathID ^ (hashed ? fileHash : 0u)) * prime_64_const;
+                continue;
+            }
+            if ( !hashed )
             {
                 return false;
             }
+            haveRequiredFile = true;
             combined = combined == 0u ? fileHash : (combined ^ fileHash) * prime_64_const;
         }
 
         hashOut = combined;
-        return combined != 0u;
+        return haveRequiredFile && combined != 0u;
     }
 
     bool MeshImporter::loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut, const bool forceCold )
@@ -528,7 +762,8 @@ namespace Import
 
             if (DVDConverter::Load(context, dataOut))
             {
-                if (!dataOut.hashSourceFiles( dataOut._sourceHash ))
+                // _sourceHash is the Assimp snapshot hash from Load; do not rehash the files (they may have changed)
+                if ( dataOut._sourceHash == 0u || dataOut._sourceFiles.empty() )
                 {
                     Console::errorfn( "Source files of mesh '{}' cannot be hashed. The geometry cache will not be written", dataOut.modelName() );
                     dataOut._sourceHash = 0u;
@@ -619,22 +854,16 @@ namespace Import
         }
 
         // Geometry cache keeps only an animation count; Assimp skeleton/clips live in DVDAnim or a cold import.
-        // Load+validate the anim cache once here and retain it. A warm geom hit without a usable snapshot
-        // must cold-reimport before geometry is published on the mesh.
+        // A warm geometry hit already validated its DVDAnim payload and retained it, so the animator reads those
+        // checked bytes instead of reopening the file. A cold import carries fresh clips. A warm hit without a
+        // retained payload must cold-reimport before geometry is published on the mesh.
         ByteBuffer animationCacheBuffer;
         bool haveAnimationCache = false;
-        if ( tempMeshData._animationCount > 0u )
+        if ( tempMeshData._animationCount > 0u && tempMeshData.loadedFromFile() )
         {
-            const bool cacheEnabled = context.config().debug.cache.enabled &&
-                                      context.config().debug.cache.geometry;
-            if ( cacheEnabled )
-            {
-                haveAnimationCache = Import::AnimationCacheMatches( tempMeshData,
-                                                                    Paths::g_geometryCacheLocation,
-                                                                    animationCacheBuffer );
-            }
-
-            if ( tempMeshData.loadedFromFile() && !haveAnimationCache )
+            animationCacheBuffer = MOV( tempMeshData._animationCache );
+            haveAnimationCache = !animationCacheBuffer.bufferEmpty();
+            if ( !haveAnimationCache )
             {
                 const string cacheStem = Import::FlatGeometryCacheFileName( tempMeshData );
                 const FileError removeAnim = deleteFile( Paths::g_geometryCacheLocation,
@@ -731,15 +960,20 @@ namespace Import
 
                 DIVIDE_EXPECTED_CALL( animator->init(context, MOV(tempMeshData._skeleton)) );
 
-                ByteBuffer saveBuffer;
-                saveBuffer << _ID( "DVDAnimId" );
-                saveBuffer << BYTE_BUFFER_VERSION;
-                saveBuffer << tempMeshData.modelName();
-                saveBuffer << tempMeshData.modelPath();
-                animator->save(context, saveBuffer);
-                if (!saveBuffer.dumpToFile(Paths::g_geometryCacheLocation, saveFileName ))
+                // Like the geometry cache, clips from sources that could not be hashed are never published
+                if ( tempMeshData._sourceHash != 0u )
                 {
-                    Console::errorfn(LOCALE_STR("MESH_NOT_SAVED_TO_FILE"), tempMeshData.modelName());
+                    ByteBuffer saveBuffer;
+                    saveBuffer << _ID( "DVDAnimId" );
+                    saveBuffer << BYTE_BUFFER_VERSION;
+                    saveBuffer << tempMeshData.modelName();
+                    saveBuffer << tempMeshData.modelPath();
+                    saveBuffer << tempMeshData._sourceHash;
+                    animator->save(context, saveBuffer);
+                    if (!DumpCacheFile(saveBuffer, Paths::g_geometryCacheLocation, saveFileName))
+                    {
+                        Console::errorfn(LOCALE_STR("ERROR_ANIMATION_CACHE_WRITE"), Paths::g_geometryCacheLocation / saveFileName);
+                    }
                 }
             }
 
@@ -843,9 +1077,22 @@ namespace Import
             ._texType = TextureType::TEXTURE_2D_ARRAY
         };
 
+        const bool opacityRepeatsAlbedo = Import::OpacityRepeatsAlbedo(importData);
+        Handle<Texture> albedoTexture = INVALID_HANDLE<Texture>;
+
         for (U32 i = 0; i < to_base(TextureSlot::COUNT); ++i)
         {
             const Import::TextureEntry& tex = importData._textures[i];
+            if (i == to_base(TextureSlot::OPACITY) && opacityRepeatsAlbedo && albedoTexture != INVALID_HANDLE<Texture>)
+            {
+                const ResourcePtr<Texture> albedo = Get(albedoTexture);
+                if (albedo != nullptr && Import::AlbedoAlphaCanReplaceOpacity(albedo->descriptor()._baseFormat, albedo->hasTransparency()))
+                {
+                    tempMaterial->properties().albedoAlphaIsOpacity(true);
+                    continue;
+                }
+            }
+
             if (!tex.textureName().empty())
             {
                 textureSampler._wrapU = tex.wrapU();
@@ -869,8 +1116,14 @@ namespace Import
                 // No need to fire off additional threads just to wait on the result immediately after
                 texture.waitForReady(true);
 
+                const Handle<Texture> textureHandle = CreateResource( texture, taskCounter );
+                if (i == to_base(TextureSlot::UNIT0))
+                {
+                    albedoTexture = textureHandle;
+                }
+
                 tempMaterial->setTexture(static_cast<TextureSlot>(i),
-                                         CreateResource( texture, taskCounter ),
+                                         textureHandle,
                                          textureSampler,
                                          tex.operation());
                 tempMaterial->setTextureUVMapping(static_cast<TextureSlot>(i), tex.uvSet(), tex.uvTransform());

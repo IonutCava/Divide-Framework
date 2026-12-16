@@ -212,6 +212,9 @@ class Material final : public CachedResource {
         PROPERTY_R(bool, multipliesByVertexColour, false);
         /// glTF KHR_materials_specular and KHR_materials_ior factors, as authored. Stored in the material's extension block
         PROPERTY_R(MaterialExtensions::DielectricSpecular, dielectricSpecular);
+        /// The asset names the albedo image as its opacity map too, so the importer reads opacity from the albedo alpha
+        /// instead of loading the image twice. Ignoring the diffuse alpha must then keep that opacity.
+        PROPERTY_R(bool, albedoAlphaIsOpacity, false);
 
         /// A colour metalness texture without a separate roughness texture is a packed metallic-roughness map.
         /// The channel count alone cannot tell: the DDS cache stores a single-channel map in a colour block format.
@@ -258,6 +261,7 @@ class Material final : public CachedResource {
         void specularAntiAliasing(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
         void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
+        void albedoAlphaIsOpacity(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
 
     protected:
@@ -408,6 +412,7 @@ class Material final : public CachedResource {
         TextureOperation _opacityOperation{ TextureOperation::NONE };
         bool _enabled{ true };
         bool _ignoreAlbedoAlpha{ false };
+        bool _albedoAlphaIsOpacity{ false };
         bool _hasAlbedo{ false };
         bool _albedoHasTransparency{ false };
         bool _albedoHasTranslucency{ false };
