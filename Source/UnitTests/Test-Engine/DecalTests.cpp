@@ -123,7 +123,7 @@ TEST_CASE( "Decal definitions pack strengths, blend modes and layers", "[decals]
 {
     Definition definition{};
     definition._strengths = { 1.f, 0.5f, 0.f, 2.f, -1.f, 1.f };
-    definition._blendModes[to_base( Channel::NORMAL )] = BlendMode::ADD;
+    definition._blendModes[to_base( Channel::ROUGHNESS )] = BlendMode::ADD;
     definition._blendModes[to_base( Channel::EMISSIVE )] = BlendMode::MULTIPLY;
     definition._colourLayer = 4u;
     definition._normalLayer = 5u;
@@ -137,7 +137,7 @@ TEST_CASE( "Decal definitions pack strengths, blend modes and layers", "[decals]
     CHECK( ( entry._strengths.y & 0xFFu ) == 0u );
     CHECK( ( ( entry._strengths.y >> 8u ) & 0xFFu ) == 255u );
 
-    CHECK( ( ( entry._blendModes >> ( 4u * to_base( Channel::NORMAL ) ) ) & 0xFu ) == to_base( BlendMode::ADD ) );
+    CHECK( ( ( entry._blendModes >> ( 4u * to_base( Channel::ROUGHNESS ) ) ) & 0xFu ) == to_base( BlendMode::ADD ) );
     CHECK( ( ( entry._blendModes >> ( 4u * to_base( Channel::EMISSIVE ) ) ) & 0xFu ) == to_base( BlendMode::MULTIPLY ) );
     CHECK( ( ( entry._blendModes >> ( 4u * to_base( Channel::ALBEDO ) ) ) & 0xFu ) == to_base( BlendMode::ALPHA ) );
 
@@ -238,6 +238,27 @@ TEST_CASE( "Decal definitions cap at the table size and repack records when thei
     changed._projectsOntoMask = 0x6u;
     CHECK( store->updateDefinition( 3u, changed ) );
     CHECK( ( store->record( slot )._packed.z >> 24u ) == 0x6u );
+}
+
+TEST_CASE( "Decal definitions accept only alpha blending for normals", "[decals]" )
+{
+    const auto store = std::make_unique<DecalStore>();
+
+    Definition multipliedNormal{};
+    multipliedNormal._blendModes[to_base( Channel::NORMAL )] = BlendMode::MULTIPLY;
+    CHECK( store->addDefinition( multipliedNormal ) == INVALID_DEFINITION );
+
+    Definition outOfRange{};
+    outOfRange._blendModes[to_base( Channel::ALBEDO )] = BlendMode::COUNT;
+    CHECK( store->addDefinition( outOfRange ) == INVALID_DEFINITION );
+
+    Definition multipliedAlbedo{};
+    multipliedAlbedo._blendModes[to_base( Channel::ALBEDO )] = BlendMode::MULTIPLY;
+    const U16 index = store->addDefinition( multipliedAlbedo );
+    REQUIRE( index == 0u );
+    CHECK_FALSE( store->updateDefinition( index, multipliedNormal ) );
+    CHECK( ( ( store->definitionGPU( index )._blendModes >> ( 4u * to_base( Channel::ALBEDO ) ) ) & 0xFu ) == to_base( BlendMode::MULTIPLY ) );
+    CHECK( store->definitionCount() == 1u );
 }
 
 TEST_CASE( "Decal uploads reach every ring copy and then stop", "[decals]" )
@@ -707,6 +728,37 @@ TEST_CASE( "Material XML keeps inherited decal masks inherited", "[decals]" )
     skinnedOptIn.loadFromXML( savedAuthored );
     skinnedOptIn.properties().skinningMode( SkinningMode::MATRIX );
     CHECK( skinnedOptIn.properties().decalLayerMask() == Config::Decals::DEFAULT_LAYER_MASK );
+}
+
+TEST_CASE( "Restoring material XML returns an absent decal mask to inherited, patching keeps it", "[decals]" )
+{
+    XML::Document tree;
+    const XML::Node inheritedState = tree.root().appendChild( "Material" );
+    {
+        // The saved state carries the skinning mode, so a skinned source keeps the inherited mask at 0
+        Material saved{ ResourceDescriptor<Material>{ "decal-mask-restore-source" } };
+        saved.properties().skinningMode( SkinningMode::MATRIX );
+        saved.saveToXML( inheritedState );
+    }
+    REQUIRE_FALSE( inheritedState.child( "decalLayerMask" ) );
+
+    Material restored{ ResourceDescriptor<Material>{ "decal-mask-restore-target" } };
+    restored.properties().skinningMode( SkinningMode::MATRIX );
+    restored.properties().decalLayerMask( 0x4u );
+    restored.restoreFromXML( inheritedState );
+    CHECK_FALSE( restored.properties().decalLayerMaskAuthored() );
+    CHECK( restored.properties().decalLayerMask() == 0u );
+
+    Material patched{ ResourceDescriptor<Material>{ "decal-mask-patch-target" } };
+    patched.properties().skinningMode( SkinningMode::MATRIX );
+    patched.properties().decalLayerMask( 0x4u );
+    patched.loadFromXML( inheritedState );
+    CHECK( patched.properties().decalLayerMaskAuthored() );
+    CHECK( patched.properties().decalLayerMask() == 0x4u );
+
+    patched.properties().inheritDecalLayerMask();
+    CHECK_FALSE( patched.properties().decalLayerMaskAuthored() );
+    CHECK( patched.properties().decalLayerMask() == 0u );
 }
 
 } // namespace DecalTests

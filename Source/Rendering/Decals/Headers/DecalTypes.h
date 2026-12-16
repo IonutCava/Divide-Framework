@@ -84,6 +84,7 @@ namespace Decals
     struct Definition
     {
         std::array<F32, to_base( Channel::COUNT )> _strengths{ 1.f, 1.f, 1.f, 1.f, 1.f, 1.f };
+        /// The normal channel supports only ALPHA; DecalStore rejects definitions that ask for another normal mode
         std::array<BlendMode, to_base( Channel::COUNT )> _blendModes{};
         /// Angle between the receiver normal and the decal's +Z at which the fade starts and ends
         Angle::DEGREES_F _angleFadeStart{ 60.f };

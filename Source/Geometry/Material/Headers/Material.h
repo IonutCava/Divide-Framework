@@ -238,6 +238,9 @@ class Material final : public CachedResource {
         void doubleSided(bool state) noexcept;
         void receivesShadows(bool state) noexcept;
         void decalLayerMask(U8 mask) noexcept;
+        /// Drop an authored decal mask so the mask follows the skinning mode again
+        void inheritDecalLayerMask() noexcept;
+        [[nodiscard]] bool decalLayerMaskAuthored() const noexcept { return _decalLayerMaskSet; }
         void reflectorType(ReflectorType state) noexcept;
         void refractorType(RefractorType state) noexcept;
         void isStatic(bool state) noexcept;
@@ -359,7 +362,10 @@ class Material final : public CachedResource {
     /// Adds or removes an extra define (ShaderType::COUNT = all stages). Requests new shaders only if the set changed.
     bool setShaderDefine(ShaderType type, const string& define, bool enabled, bool addPrefix = true);
     void saveToXML( const XML::Node& node ) const;
+    /// Applies the node as a patch: absent elements keep their current values
     void loadFromXML( const XML::Node& node );
+    /// Restores a complete saved state; unlike loadFromXML, an absent decal mask returns the mask to inherited
+    void restoreFromXML( const XML::Node& node );
 
     PROPERTY_RW(Properties, properties);
     PROPERTY_RW(ShaderData, baseShaderData);
@@ -424,6 +430,8 @@ class Material final : public CachedResource {
 
     [[nodiscard]] const ShaderProgramInfo& shaderInfo(RenderStagePass renderStagePass) const;
 
+    [[nodiscard]] bool acceptsXML( const XML::Node& node ) const;
+    void loadXMLData( const XML::Node& node );
     void saveRenderStatesToXML( const XML::Node& node ) const;
     void loadRenderStatesFromXML( const XML::Node& node );
 
