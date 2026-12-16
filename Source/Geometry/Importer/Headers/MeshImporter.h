@@ -68,10 +68,18 @@ namespace Divide {
     class VertexBuffer;
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
-        /// Bump when the geometry cache layout changes
+        /// Bump when the geometry cache layout changes, or when an edited mesh asset must replace caches built from the old file
         constexpr U16 GEOMETRY_CACHE_VERSION = 23u;
         /// UV sets a texture can sample: glTF TEXCOORD_0 and TEXCOORD_1
         constexpr U8 MAX_UV_SETS = Material::MAX_UV_SETS;
+
+        namespace detail
+        {
+            /// Smallest on-disk AnimEvaluator (empty name, zero channels)
+            [[nodiscard]] size_t MinimumAnimationRecordBytes();
+            /// True when animationCount empty clips, or each clip can fit in the remaining .DVDAnim payload
+            [[nodiscard]] bool AnimationCountFitsRemainingPayload( size_t animationCount, size_t payloadRemaining ) noexcept;
+        }
 
         /// How a material's alpha is drawn. Formats that do not say leave it to the material, which reads its colour and textures.
         enum class AlphaMode : U8
@@ -170,6 +178,12 @@ namespace Divide {
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
 
+        /// True when the opacity map is the albedo image under the same wrap modes, so the albedo's alpha channel can replace it.
+        /// The caller must still confirm the loaded albedo texture has an alpha channel with transparency (AlbedoAlphaCanReplaceOpacity).
+        [[nodiscard]] bool OpacityRepeatsAlbedo(const MaterialData& material) noexcept;
+        /// True when a loaded albedo of this base format, block-compressed included, carries alpha the material reads as opacity.
+        [[nodiscard]] bool AlbedoAlphaCanReplaceOpacity(GFXImageFormat albedoBaseFormat, bool albedoHasTransparency) noexcept;
+
         /// The emissive colour of an imported material. The shader multiplies an emissive texture by it.
         /// glTF states the factor of its texture explicitly. Other formats often leave the colour black next to an
         /// emissive texture and mean the texture alone, so black counts as white for them.
@@ -248,6 +262,10 @@ namespace Divide {
             vector<SubMeshData> _subMeshData;
             /// Every file the importer opened, relative to the model directory
             vector<string> _sourceFiles;
+            /// Hash each `_sourceFiles` entry had during a cold import (zero when missing). Not stored in the cache
+            vector<U64> _sourceFileHashes;
+            /// Animation cache that matched the geometry cache, positioned after its header
+            ByteBuffer _animationCache;
             vector<std::unique_ptr<AnimEvaluator>> _animations;
             Bone_uptr _skeleton = nullptr;
             VertexBuffer_uptr _vertexBuffer = nullptr;
@@ -273,7 +291,7 @@ namespace Divide {
         [[nodiscard]] U16 GeometryCacheByteBufferVersion() noexcept;
 
         /// True when `cacheLocation` holds a `DVDAnim` whose `DVDAnimId` header matches `data`'s model
-        /// name, path, and geometry cache byte-buffer version.
+        /// name, path, geometry cache byte-buffer version, and source hash.
         [[nodiscard]] bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation );
         /// Load the animation cache into `outBuffer`, validate the identity header, and leave the read
         /// cursor past that header so a successful buffer can feed `SceneAnimator::load` without a reread.
@@ -286,6 +304,18 @@ namespace Divide {
     {
         public:
             static bool loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh );
+
+#if defined(ENABLE_UNIT_TESTING)
+            /// Test-only entry so MeshImportTests can exercise the persistence gate without a Mesh resource.
+            class TestHooks
+            {
+              public:
+                [[nodiscard]] static bool LoadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut )
+                {
+                    return MeshImporter::loadMeshDataFromFile( context, dataOut );
+                }
+            };
+#endif
 
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut, bool forceCold = false);

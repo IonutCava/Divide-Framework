@@ -394,22 +394,39 @@ layout(line_strip, max_vertices = 18) out;
 layout(triangle_strip, max_vertices = 4) out;
 #endif //TOGGLE_NORMALS
 
-void PerVertex(in int i, in vec3 edge_dist, in mat4 viewProjectionMatrix)
+void EmitTerrainVertex(in int i, in vec4 positionW, in vec3 colour, in vec3 edge_dist)
 {
     PassData(i);
-    gl_Position = viewProjectionMatrix * gl_in[i].gl_Position;
-
+    _out._vertexW = positionW;
+#if defined(TOGGLE_NORMALS)
+    _out._vertexWV = dvd_ViewMatrix * positionW;
+#endif
+    setClipPlanes();
+    gl_Position = dvd_ViewProjectionMatrix * positionW;
     _out._LoDLevel = tes_ringID[i];
-    
+    gs_wireColor = colour;
     gs_edgeDist = vec4(i == 0 ? edge_dist.x : 0.0,
                        i == 1 ? edge_dist.y : 0.0,
                        i >= 2 ? edge_dist.z : 0.0,
                        tes_PatternValue[i]);
+    EmitVertex();
 }
+
+#if defined(TOGGLE_NORMALS)
+void EmitAxis(in int i, in vec3 direction, in vec3 colour)
+{
+    const float sizeFactor = 0.75f;
+    const vec4 origin = gl_in[i].gl_Position;
+    EmitTerrainVertex(i, origin, colour, vec3(0.0));
+    EmitTerrainVertex(i, origin + vec4(direction * sizeFactor, 0.0), colour, vec3(0.0));
+    EndPrimitive();
+}
+#endif
 
 void main(void)
 {
     // Calculate edge distances for wireframe
+#if !defined(TOGGLE_NORMALS)
     vec3 edge_dist = vec3(0.0);
     {
         vec4 pos0 = dvd_ViewProjectionMatrix * gl_in[0].gl_Position;
@@ -429,76 +446,29 @@ void main(void)
         edge_dist.y = abs(c * sin(alpha));
         edge_dist.z = abs(b * sin(alpha));
     }
+#endif
 
     const int count = gl_in.length();
 
 #if defined(TOGGLE_NORMALS)
-    const float sizeFactor = 0.75f;
-    const TransformData nodeTransform = dvd_Transforms[TRANSFORM_IDX]._transform;
-    for (int i = 0; i < count; ++i) {
-        // In world space
+    const TransformData nodeTransform = dvd_Transforms[_in[0]._indirectionIDs._transformIdx]._transform;
+    for (int i = 0; i < count; ++i)
+    {
         const vec3 N = getNormal(_in[i]._texCoord, nodeTransform);
         const vec3 axis = abs(N.y) < 0.999f ? WORLD_Y_AXIS : WORLD_Z_AXIS;
         const vec3 T = normalize(cross(axis, N));
         const vec3 B = cross(N, T);
 
-        vec3 P = gl_in[i].gl_Position.xyz;
-        PerVertex(i, edge_dist, dvd_ViewProjectionMatrix );
-
-        { // normals
-            gs_wireColor = vec3(0.0f, 0.0f, 1.0f);
-            gl_Position = dvd_ViewProjectionMatrix * vec4(P, 1.0);
-            EmitVertex();
-
-            PerVertex(i, edge_dist, dvd_ViewProjectionMatrix );
-            gs_wireColor = vec3(0.0f, 0.0f, 1.0f);
-            gl_Position = dvd_ViewProjectionMatrix * vec4(P + N * sizeFactor, 1.0);
-            EmitVertex();
-
-            EndPrimitive();
-        }
-        { // binormals
-            PerVertex(i, edge_dist, dvd_ViewProjectionMatrix );
-            gs_wireColor = vec3(0.0f, 1.0f, 0.0f);
-            gl_Position = dvd_ViewProjectionMatrix * vec4(P, 1.0);
-            EmitVertex();
-
-            PerVertex(i, edge_dist, dvd_ViewProjectionMatrix );
-            gs_wireColor = vec3(0.0f, 1.0f, 0.0f);
-            gl_Position = dvd_ViewProjectionMatrix * vec4(P + B * sizeFactor, 1.0);
-            EmitVertex();
-
-            EndPrimitive();
-        }
-        { // tangents
-            PerVertex(i, edge_dist, dvd_ViewProjectionMatrix );
-            gs_wireColor = vec3(1.0f, 0.0f, 0.0f);
-            gl_Position = dvd_ViewProjectionMatrix * vec4(P, 1.0);
-            EmitVertex();
-
-            PerVertex(i, edge_dist, dvd_ViewProjectionMatrix );
-            gs_wireColor = vec3(1.0f, 0.0f, 0.0f);
-            gl_Position = dvd_ViewProjectionMatrix * vec4(P + T * sizeFactor, 1.0);
-            EmitVertex();
-
-            EndPrimitive();
-        }
+        EmitAxis(i, N, vec3(0.0, 0.0, 1.0));
+        EmitAxis(i, B, vec3(0.0, 1.0, 0.0));
+        EmitAxis(i, T, vec3(1.0, 0.0, 0.0));
     }
 #else //TOGGLE_NORMALS
-
-    // Output verts
     for (int i = 0; i < count; ++i)
     {
-        PerVertex(i, edge_dist, dvd_ViewProjectionMatrix );
-        gs_wireColor = tes_debugColour[i];
-        EmitVertex();
+        EmitTerrainVertex(i, gl_in[i].gl_Position, tes_debugColour[i], edge_dist);
     }
-
-    // This closes the triangle
-    PerVertex(0, edge_dist, dvd_ViewProjectionMatrix );
-    gs_wireColor = tes_debugColour[0];
-    EmitVertex();
-
+    EmitTerrainVertex(0, gl_in[0].gl_Position, tes_debugColour[0], edge_dist);
     EndPrimitive();
 
 #endif //TOGGLE_NORMALS
