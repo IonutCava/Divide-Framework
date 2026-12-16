@@ -116,6 +116,13 @@ struct VegetationData
     return height;
 }
 
+/// Orientation of a placed tree: the mesh's authored rotation, then a spin about world up. Trees stand upright whatever
+/// the slope under them, so no placed vertex rises above VegetationTreeHeight().
+[[nodiscard]] inline quatf VegetationTreeOrientation( const quatf& modelRotation, const Angle::RADIANS_F spin ) noexcept
+{
+    return quatf( WORLD_Y_AXIS, spin ) * modelRotation;
+}
+
 /// No vertex of a blade bent by common/vegetationCameraPush.cmn moves further than this fraction of its distance from
 /// the root: the centreline and the sideways offset each move at most 2 * sin(turn / 2) of their length, and their
 /// lengths add up to at most sqrt(2) times that distance. Keep in sync with grassCameraPushFactor() in that file.
