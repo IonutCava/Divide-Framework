@@ -1,8 +1,10 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
+#include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
@@ -22,6 +24,7 @@
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
 #include <assimp/Importer.hpp>
+#include <assimp/material.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <assimp/texture.h>
@@ -48,6 +51,7 @@ namespace Divide
         cookData._animationCount = character._clips.size();
         cookData._animations = MOV( character._clips );
         cookData._skeleton = MOV( character._root );
+        cookData._sourceHash = 0x5eedu;
         cookData.fromFile( false );
 
         const string cacheFile = Util::StringFormat( "{}.DVDAnim", Import::FlatGeometryCacheFileName( cookData ).c_str() );
@@ -62,16 +66,22 @@ namespace Divide
         Import::ImportData cachedData{ Paths::g_modelsLocation, "anim-cache-retain-consume" };
         cachedData._cacheName = cookData._cacheName;
         cachedData._animationCount = 2u;
+        cachedData._sourceHash = cookData._sourceHash;
         cachedData.fromFile( true );
 
-        REQUIRE( Attorney::MeshImporterTestAccess::RetainAnimationCache( cachedData ) );
+        // A warm geometry hit keeps the validated bytes, header already read, as ImportData::loadFromFile does
+        REQUIRE( Import::AnimationCacheMatches( cachedData, Paths::g_geometryCacheLocation, cachedData._animationCache ) );
         REQUIRE_FALSE( cachedData._animationCache.bufferEmpty() );
 
-        // Same cache file, but its header names another model: the rejected bytes must not stay retained.
+        // Same cache file, but its header names another model or other sources
         Import::ImportData mismatchedData{ Paths::g_modelsLocation, "anim-cache-other-model" };
         mismatchedData._cacheName = cookData._cacheName;
-        CHECK_FALSE( Attorney::MeshImporterTestAccess::RetainAnimationCache( mismatchedData ) );
-        CHECK( mismatchedData._animationCache.bufferEmpty() );
+        mismatchedData._sourceHash = cookData._sourceHash;
+        CHECK_FALSE( Import::AnimationCacheMatches( mismatchedData, Paths::g_geometryCacheLocation ) );
+        Import::ImportData staleSources{ Paths::g_modelsLocation, "anim-cache-retain-consume" };
+        staleSources._cacheName = cookData._cacheName;
+        staleSources._sourceHash = cookData._sourceHash + 1u;
+        CHECK_FALSE( Import::AnimationCacheMatches( staleSources, Paths::g_geometryCacheLocation ) );
 
         const FileError removeError = deleteFile( Paths::g_geometryCacheLocation, cacheFile );
         REQUIRE( (removeError == FileError::NONE || removeError == FileError::FILE_NOT_FOUND) );
@@ -79,7 +89,8 @@ namespace Divide
         // Production consume path must not reopen the missing .DVDAnim file.
         Import::ImportData missingProbe{ Paths::g_modelsLocation, "anim-cache-retain-consume" };
         missingProbe._cacheName = cookData._cacheName;
-        CHECK_FALSE( Attorney::MeshImporterTestAccess::RetainAnimationCache( missingProbe ) );
+        missingProbe._sourceHash = cookData._sourceHash;
+        CHECK_FALSE( Import::AnimationCacheMatches( missingProbe, Paths::g_geometryCacheLocation ) );
 
         SceneAnimator reader{ false };
         REQUIRE( Attorney::MeshImporterTestAccess::LoadAnimations( context, reader, cachedData ) );
@@ -108,6 +119,7 @@ namespace Divide
         cookData._animationCount = character._clips.size();
         cookData._animations = MOV( character._clips );
         cookData._skeleton = MOV( character._root );
+        cookData._sourceHash = 0x5eedu;
         cookData.fromFile( false );
         cookData._publishAnimationCache = false;
 
@@ -124,7 +136,8 @@ namespace Divide
 
         Import::ImportData probe{ Paths::g_modelsLocation, "anim-cache-skip-publish" };
         probe._cacheName = cookData._cacheName;
-        CHECK_FALSE( Attorney::MeshImporterTestAccess::RetainAnimationCache( probe ) );
+        probe._sourceHash = cookData._sourceHash;
+        CHECK_FALSE( Import::AnimationCacheMatches( probe, Paths::g_geometryCacheLocation ) );
     }
 
     TEST_CASE( "An opacity map that repeats the albedo image defers to the albedo alpha", "[mesh_import]" )
@@ -494,8 +507,7 @@ namespace Divide
         };
         const auto write = [&]( const char* name, const std::string_view text )
         {
-            std::ofstream output{ directory / name, std::ios::binary };
-            output.write( text.data(), to_I64( text.size() ) );
+            REQUIRE( writeFile( ResourcePath{ directory }, name, text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
         };
 
         Import::ImportData data( ResourcePath{ directory.string() }, "model.obj" );
@@ -532,6 +544,407 @@ namespace Divide
         CHECK_FALSE( data.hashSourceFiles( unreadable ) );
     }
 
+    TEST_CASE( "Texture fallback probes record missed higher-priority paths", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-fallback-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( texturesRoot );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        Paths::g_texturesLocation = texturesRoot;
+        SCOPE_EXIT
+        {
+            Paths::g_texturesLocation = previousTextures;
+        };
+
+        REQUIRE( writeFile( texturesRoot, "albedo.png", "png-bytes", 9u, FileType::BINARY ) == FileError::NONE );
+
+        auto* material = new aiMaterial{};
+        aiString diffuseName{ "albedo.jpg" };
+        REQUIRE( material->AddProperty( &diffuseName, AI_MATKEY_TEXTURE( aiTextureType_DIFFUSE, 0 ) ) == AI_SUCCESS );
+        aiColor4D diffuse{ 1.f, 1.f, 1.f, 1.f };
+        REQUIRE( material->AddProperty( &diffuse, 1, AI_MATKEY_COLOR_DIFFUSE ) == AI_SUCCESS );
+        const aiTextureOp diffuseOp = aiTextureOp_Multiply;
+        REQUIRE( material->AddProperty( &diffuseOp, 1, AI_MATKEY_TEXOP_DIFFUSE( 0 ) ) == AI_SUCCESS );
+
+        aiScene scene{};
+        scene.mMaterials = new aiMaterial*[1]{ material };
+        scene.mNumMaterials = 1u;
+
+        Import::ImportData deps( texturesRoot, "model.obj" );
+        deps._sourceFiles = { "model.obj" };
+        deps._sourceHash = 0xA5A5A5A5A5A5A5A5ull;
+
+        Import::MaterialData imported{};
+        DVDConverter::detail::TextureSearch search{ ._textureFolderName = ResourcePath{ "modelDir" } };
+        DVDConverter::detail::LoadSubMeshMaterial( imported,
+                                                   &scene,
+                                                   search,
+                                                   0u,
+                                                   "fallback_mat",
+                                                   GeometryFormat::OBJ,
+                                                   false,
+                                                   &deps );
+
+        const auto hasTexSuffix = [&]( const std::string_view texSuffix )
+        {
+            for ( const string& entry : deps._sourceFiles )
+            {
+                if ( entry.starts_with( "tex:" ) && entry.ends_with( texSuffix ) )
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        INFO( "sourceFiles=" << deps._sourceFiles.size() );
+        for ( const string& entry : deps._sourceFiles )
+        {
+            UNSCOPED_INFO( entry.c_str() );
+        }
+        CHECK( hasTexSuffix( "albedo.jpg" ) );
+        CHECK( hasTexSuffix( "albedo.png" ) );
+        CHECK( deps._sourceHash != 0u );
+        CHECK( deps._sourceHash != 0xA5A5A5A5A5A5A5A5ull );
+    }
+
+    TEST_CASE( "Backup texture extensions keep the authored folder", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-backup-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( texturesRoot / "nested" ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( texturesRoot );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        Paths::g_texturesLocation = texturesRoot;
+        SCOPE_EXIT
+        {
+            Paths::g_texturesLocation = previousTextures;
+        };
+
+        // An unrelated same-named image at the root must not win over the authored folder
+        REQUIRE( writeFile( texturesRoot, "albedo.png", "root", 4u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( texturesRoot / "nested", "albedo.png", "nested", 6u, FileType::BINARY ) == FileError::NONE );
+
+        DVDConverter::detail::TextureSearch search{ ._textureFolderName = ResourcePath{ "modelDir" } };
+        ResourcePath foundPath;
+        string foundName;
+        vector<ResourcePath> misses;
+        REQUIRE( DVDConverter::detail::FindTextureFile( nullptr, search, "nested/albedo.jpg", foundPath, foundName, &misses ) );
+        CHECK( foundPath == texturesRoot );
+        CHECK( foundName == "nested/albedo.png" );
+        REQUIRE( misses.size() == 1u );
+        CHECK( misses.front() == texturesRoot / "nested/albedo.jpg" );
+    }
+
+    TEST_CASE( "A texture seen missing and then present in one import leaves it uncacheable", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-conflict-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( texturesRoot );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        Paths::g_texturesLocation = texturesRoot;
+        SCOPE_EXIT
+        {
+            Paths::g_texturesLocation = previousTextures;
+        };
+
+        auto* material = new aiMaterial{};
+        aiString diffuseName{ "albedo.png" };
+        REQUIRE( material->AddProperty( &diffuseName, AI_MATKEY_TEXTURE( aiTextureType_DIFFUSE, 0 ) ) == AI_SUCCESS );
+        aiColor4D diffuse{ 1.f, 1.f, 1.f, 1.f };
+        REQUIRE( material->AddProperty( &diffuse, 1, AI_MATKEY_COLOR_DIFFUSE ) == AI_SUCCESS );
+
+        aiScene scene{};
+        scene.mMaterials = new aiMaterial*[1]{ material };
+        scene.mNumMaterials = 1u;
+
+        Import::ImportData deps( texturesRoot, "model.obj" );
+        deps._sourceFiles = { "model.obj" };
+        deps._sourceFileHashes = { 0xA5A5A5A5A5A5A5A5ull };
+        deps._sourceHash = 0xA5A5A5A5A5A5A5A5ull;
+
+        const auto loadMaterial = [&]()
+        {
+            Import::MaterialData imported{};
+            DVDConverter::detail::TextureSearch search{ ._textureFolderName = ResourcePath{ "modelDir" } };
+            DVDConverter::detail::LoadSubMeshMaterial( imported, &scene, search, 0u, "conflict_mat", GeometryFormat::OBJ, false, &deps );
+        };
+
+        loadMaterial();
+        const U64 missingHash = deps._sourceHash;
+        CHECK( missingHash != 0u );
+
+        loadMaterial();
+        CHECK( deps._sourceHash == missingHash );
+
+        REQUIRE( writeFile( texturesRoot, "albedo.png", "png-bytes", 9u, FileType::BINARY ) == FileError::NONE );
+        loadMaterial();
+        CHECK( deps._sourceHash == 0u );
+    }
+
+    TEST_CASE( "An absent OBJ material library is a cache dependency", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath modelDir = getTemporaryDirectory() / ResourcePath{ "divide-absent-mtl-" + std::to_string( suffix ) };
+        const ResourcePath cacheDir = getTemporaryDirectory() / ResourcePath{ "divide-absent-mtl-cache-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( modelDir ) == FileError::NONE );
+        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            DIVIDE_UNUSED( removeDirectory( modelDir ) );
+            DIVIDE_UNUSED( removeDirectory( cacheDir ) );
+        };
+
+        constexpr const char* kObj =
+            "mtllib authored.mtl\n"
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+            "vt 0 0\nvn 0 0 1\n"
+            "usemtl mat\n"
+            "f 1/1/1 2/1/1 3/1/1\n";
+        constexpr const char* kMtl =
+            "newmtl mat\n"
+            "Kd 1 0 0\n";
+        REQUIRE( writeFile( modelDir, "model.obj", kObj, std::strlen( kObj ), FileType::BINARY ) == FileError::NONE );
+
+        const ResourcePath previousGeometryCache = Paths::g_geometryCacheLocation;
+        Paths::g_geometryCacheLocation = cacheDir;
+        SCOPE_EXIT
+        {
+            Paths::g_geometryCacheLocation = previousGeometryCache;
+        };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
+            context.terminate();
+        };
+        REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+
+        Import::ImportData imported( modelDir, "model.obj" );
+        REQUIRE( MeshImporter::TestHooks::LoadMeshDataFromFile( context, imported ) );
+        REQUIRE( imported._sourceHash != 0u );
+
+        bool sawAuthoredLibrary = false;
+        for ( const string& entry : imported._sourceFiles )
+        {
+            UNSCOPED_INFO( entry.c_str() );
+            sawAuthoredLibrary = sawAuthoredLibrary || (entry.starts_with( "tex:" ) && entry.ends_with( "authored.mtl" ));
+        }
+        CHECK( sawAuthoredLibrary );
+
+        U64 absentHash = 0u;
+        REQUIRE( imported.hashSourceFiles( absentHash ) );
+        CHECK( absentHash == imported._sourceHash );
+
+        REQUIRE( writeFile( modelDir, "authored.mtl", kMtl, std::strlen( kMtl ), FileType::BINARY ) == FileError::NONE );
+        U64 presentHash = 0u;
+        REQUIRE( imported.hashSourceFiles( presentHash ) );
+        CHECK( presentHash != absentHash );
+    }
+
+    TEST_CASE( "A zero Assimp source hash survives texture dependency mixing", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-hash0-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( texturesRoot );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        Paths::g_texturesLocation = texturesRoot;
+        SCOPE_EXIT
+        {
+            Paths::g_texturesLocation = previousTextures;
+        };
+
+        REQUIRE( writeFile( texturesRoot, "albedo.png", "png-bytes", 9u, FileType::BINARY ) == FileError::NONE );
+
+        auto* material = new aiMaterial{};
+        aiString diffuseName{ "albedo.png" };
+        REQUIRE( material->AddProperty( &diffuseName, AI_MATKEY_TEXTURE( aiTextureType_DIFFUSE, 0 ) ) == AI_SUCCESS );
+        aiColor4D diffuse{ 1.f, 1.f, 1.f, 1.f };
+        REQUIRE( material->AddProperty( &diffuse, 1, AI_MATKEY_COLOR_DIFFUSE ) == AI_SUCCESS );
+        const aiTextureOp diffuseOp = aiTextureOp_Multiply;
+        REQUIRE( material->AddProperty( &diffuseOp, 1, AI_MATKEY_TEXOP_DIFFUSE( 0 ) ) == AI_SUCCESS );
+
+        aiScene scene{};
+        scene.mMaterials = new aiMaterial*[1]{ material };
+        scene.mNumMaterials = 1u;
+
+        Import::ImportData deps( texturesRoot, "model.obj" );
+        deps._sourceFiles = { "model.obj" };
+        deps._sourceHash = 0u; // Assimp open-mismatch / unreadable snapshot
+
+        Import::MaterialData imported{};
+        DVDConverter::detail::TextureSearch search{ ._textureFolderName = ResourcePath{ "modelDir" } };
+        DVDConverter::detail::LoadSubMeshMaterial( imported,
+                                                   &scene,
+                                                   search,
+                                                   0u,
+                                                   "hash0_mat",
+                                                   GeometryFormat::OBJ,
+                                                   false,
+                                                   &deps );
+
+        const auto hasTexSuffix = [&]( const std::string_view texSuffix )
+        {
+            for ( const string& entry : deps._sourceFiles )
+            {
+                if ( entry.starts_with( "tex:" ) && entry.ends_with( texSuffix ) )
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        INFO( "sourceFiles=" << deps._sourceFiles.size() );
+        for ( const string& entry : deps._sourceFiles )
+        {
+            UNSCOPED_INFO( entry.c_str() );
+        }
+        CHECK( hasTexSuffix( "albedo.png" ) );
+        CHECK( deps._sourceHash == 0u );
+    }
+
+    TEST_CASE( "Assimp open mismatch on a textured model skips geometry cache persistence", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath modelDir = getTemporaryDirectory() / ResourcePath{ "divide-assimp-reopen-" + std::to_string( suffix ) };
+        const ResourcePath cacheDir = getTemporaryDirectory() / ResourcePath{ "divide-assimp-reopen-cache-" + std::to_string( suffix ) };
+        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-assimp-reopen-tex-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( modelDir ) == FileError::NONE );
+        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
+        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            DIVIDE_UNUSED( removeDirectory( modelDir ) );
+            DIVIDE_UNUSED( removeDirectory( cacheDir ) );
+            DIVIDE_UNUSED( removeDirectory( texturesRoot ) );
+        };
+
+        constexpr const char* kObjA =
+            "mtllib model.mtl\n"
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+            "vt 0 0\nvn 0 0 1\n"
+            "usemtl mat\n"
+            "f 1/1/1 2/1/1 3/1/1\n";
+        constexpr const char* kObjB =
+            "mtllib model.mtl\n"
+            "v 0 0 0\nv 2 0 0\nv 0 1 0\n"
+            "vt 0 0\nvn 0 0 1\n"
+            "usemtl mat\n"
+            "f 1/1/1 2/1/1 3/1/1\n";
+        constexpr const char* kMtl =
+            "newmtl mat\n"
+            "Kd 1 1 1\n"
+            "map_Kd albedo.png\n";
+        REQUIRE( writeFile( modelDir, "model.obj", kObjA, std::strlen( kObjA ), FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( modelDir, "model.mtl", kMtl, std::strlen( kMtl ), FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( texturesRoot, "albedo.png", "png-bytes", 9u, FileType::BINARY ) == FileError::NONE );
+
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        const ResourcePath previousGeometryCache = Paths::g_geometryCacheLocation;
+        Paths::g_texturesLocation = texturesRoot;
+        Paths::g_geometryCacheLocation = cacheDir;
+        SCOPE_EXIT
+        {
+            Paths::g_texturesLocation = previousTextures;
+            Paths::g_geometryCacheLocation = previousGeometryCache;
+            DVDConverter::TestHooks::ClearPostImportReopenRewrite();
+        };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
+            context.terminate();
+        };
+        REQUIRE( context.config().debug.cache.enabled );
+        REQUIRE( context.config().debug.cache.geometry );
+        REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+
+        Import::ImportData cacheIdentity( modelDir, "model.obj" );
+        const string cacheStem = Import::FlatGeometryCacheFileName( cacheIdentity );
+        const string cacheGeomName = Util::StringFormat( "{}.DVDGeom", cacheStem );
+        const ResourcePath cacheFile = cacheDir / cacheGeomName.c_str();
+
+        // Control: stable Assimp opens must persist geometry through MeshImporter::loadMeshDataFromFile
+        {
+            REQUIRE( writeFile( modelDir, "model.obj", kObjA, std::strlen( kObjA ), FileType::BINARY ) == FileError::NONE );
+            Import::ImportData control( modelDir, "model.obj" );
+            REQUIRE( MeshImporter::TestHooks::LoadMeshDataFromFile( context, control ) );
+            CHECK( control._sourceHash != 0u );
+            REQUIRE_FALSE( control._sourceFiles.empty() );
+            REQUIRE( fileExists( cacheFile ) );
+            DIVIDE_UNUSED( deleteFile( cacheDir, cacheGeomName ) );
+            REQUIRE_FALSE( fileExists( cacheFile ) );
+        }
+
+        // Mismatch: rewrite model bytes after ReadFile so RecordingIOSystem combinedHash is 0;
+        // MeshImporter must skip writing the geometry cache even though texture deps are mixed in.
+        REQUIRE( writeFile( modelDir, "model.obj", kObjA, std::strlen( kObjA ), FileType::BINARY ) == FileError::NONE );
+        DVDConverter::TestHooks::SetPostImportReopenRewrite(
+            "model.obj",
+            [&]()
+            {
+                (void)writeFile( modelDir, "model.obj", kObjB, std::strlen( kObjB ), FileType::BINARY );
+            } );
+
+        Import::ImportData mismatch( modelDir, "model.obj" );
+        REQUIRE( MeshImporter::TestHooks::LoadMeshDataFromFile( context, mismatch ) );
+        DVDConverter::TestHooks::ClearPostImportReopenRewrite();
+
+        bool sawTextureDep = false;
+        for ( const string& entry : mismatch._sourceFiles )
+        {
+            if ( entry.starts_with( "tex:" ) && entry.ends_with( "albedo.png" ) )
+            {
+                sawTextureDep = true;
+                break;
+            }
+        }
+        CHECK( sawTextureDep );
+        CHECK( mismatch._sourceHash == 0u );
+        CHECK_FALSE( fileExists( cacheFile ) );
+    }
+
     TEST_CASE( "A geometry cache is rejected when its sources changed or its animation cache is missing", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();
@@ -545,8 +958,7 @@ namespace Divide
         };
         const auto write = [&]( const char* name, const std::string_view text )
         {
-            std::ofstream output{ directory / name, std::ios::binary };
-            output.write( text.data(), to_I64( text.size() ) );
+            REQUIRE( writeFile( ResourcePath{ directory }, name, text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
         };
 
         Application app;
@@ -563,22 +975,39 @@ namespace Divide
             REQUIRE( hashing.hashSourceFiles( cachedHash ) );
         }
 
-        const auto writeCache = [&]( const size_t animationCount )
+        const auto writeCache = [&]( const size_t animationCount, const bool useDualQuat = true, const bool withGeometryPlaceholder = false )
         {
             ByteBuffer buffer;
             buffer << Import::GEOMETRY_CACHE_VERSION;
             buffer << _ID( "BufferEntryPoint" );
+            buffer << Str<256>{ "model.obj" };
+            buffer << path;
+            buffer << useDualQuat;
+            buffer << animationCount;
             buffer << to_U32( sourceFiles.size() );
             for ( const string& file : sourceFiles )
             {
                 buffer << file;
             }
             buffer << cachedHash;
-            buffer << Str<256>{ "model.obj" };
-            buffer << path;
-            buffer << true;
-            buffer << animationCount;
+            // One payload byte past the header so the empty-geometry guard is not what rejects the fixture
+            if ( withGeometryPlaceholder )
+            {
+                buffer << U8{ 0xABu };
+            }
             REQUIRE( buffer.dumpToFile( path, "model.obj.DVDGeom" ) );
+        };
+
+        const auto writeMinAnimationRecord = [&]()
+        {
+            ByteBuffer animations;
+            animations << _ID( "DVDAnimId" );
+            animations << Import::GeometryCacheByteBufferVersion();
+            animations << Str<256>{ "model.obj" };
+            animations << path;
+            animations << cachedHash;
+            AnimEvaluator::save( AnimEvaluator{}, animations );
+            REQUIRE( animations.dumpToFile( path, "model.obj.DVDAnim" ) );
         };
 
         SECTION( "A cache with matching sources but no geometry is a cache miss" )
@@ -605,25 +1034,124 @@ namespace Divide
             CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
         }
 
-        SECTION( "A missing or mismatched animation cache is refused by AnimationCacheMatches" )
+        SECTION( "Animated geometry without a matching animation cache is a cache miss" )
         {
+            writeCache( 2u );
             Import::ImportData data( path, "model.obj" );
-            const string animFileName = Util::StringFormat( "{}.DVDAnim", Import::FlatGeometryCacheFileName( data ) );
-            CHECK_FALSE( Import::AnimationCacheMatches( data, path ) );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
 
-            ByteBuffer legacyPayload;
-            legacyPayload << to_U16( 1u );
-            legacyPayload << cachedHash;
-            REQUIRE( legacyPayload.dumpToFile( path, animFileName ) );
-            CHECK_FALSE( Import::AnimationCacheMatches( data, path ) );
+            ByteBuffer animations;
+            animations << _ID( "DVDAnimId" );
+            animations << Import::GeometryCacheByteBufferVersion();
+            animations << Str<256>{ "model.obj" };
+            animations << path;
+            animations << (cachedHash + 1u);
+            REQUIRE( animations.dumpToFile( path, "model.obj.DVDAnim" ) );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
+        }
 
-            ByteBuffer matching;
-            matching << _ID( "DVDAnimId" );
-            matching << Import::GeometryCacheByteBufferVersion();
-            matching << Str<256>{ "model.obj" };
-            matching << path;
-            REQUIRE( matching.dumpToFile( path, animFileName ) );
-            CHECK( Import::AnimationCacheMatches( data, path ) );
+        SECTION( "A short animation cache with only a format trailer is a miss without mutating animationCount" )
+        {
+            writeCache( 1u );
+            const char animationTrailer = static_cast<char>( ByteBuffer::BUFFER_FORMAT_VERSION );
+            REQUIRE( writeFile( path, "model.obj.DVDAnim", &animationTrailer, 1u, FileType::BINARY ) == FileError::NONE );
+
+            Import::ImportData data( path, "model.obj" );
+            data._animationCount = 0u;
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
+        }
+
+        SECTION( "A one-clip cache miss leaves animationCount at zero so reimport can count from scratch" )
+        {
+            writeCache( 1u );
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
+
+            // DVDConverter increments once per non-zero-length clip; a stale count of 1 would become 2
+            ++data._animationCount;
+            CHECK( data._animationCount == 1u );
+        }
+
+        SECTION( "An impossible source-file count is a cache miss" )
+        {
+            ByteBuffer buffer;
+            buffer << Import::GEOMETRY_CACHE_VERSION;
+            buffer << _ID( "BufferEntryPoint" );
+            buffer << Str<256>{ "model.obj" };
+            buffer << path;
+            buffer << true;
+            buffer << size_t{ 0u };
+            buffer << to_U32( 0xFFFFFFFFu );
+            buffer << cachedHash;
+            REQUIRE( buffer.dumpToFile( path, "model.obj.DVDGeom" ) );
+
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
+        }
+
+        SECTION( "A truncated source-file list is a cache miss" )
+        {
+            ByteBuffer buffer;
+            buffer << Import::GEOMETRY_CACHE_VERSION;
+            buffer << _ID( "BufferEntryPoint" );
+            buffer << Str<256>{ "model.obj" };
+            buffer << path;
+            buffer << true;
+            buffer << size_t{ 0u };
+            buffer << to_U32( 2u );
+            buffer << string{ "model.obj" };
+            // Second path and the rest of the header are missing
+            REQUIRE( buffer.dumpToFile( path, "model.obj.DVDGeom" ) );
+
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
+
+        SECTION( "An animation header with no payload is a cache miss" )
+        {
+            writeCache( 1u );
+            ByteBuffer animations;
+            animations << _ID( "DVDAnimId" );
+            animations << Import::GeometryCacheByteBufferVersion();
+            animations << Str<256>{ "model.obj" };
+            animations << path;
+            animations << cachedHash;
+            REQUIRE( animations.dumpToFile( path, "model.obj.DVDAnim" ) );
+
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
+        }
+
+        SECTION( "AnimationCountFitsRemainingPayload accepts a fitting count and rejects a small impossible one" )
+        {
+            const size_t minBytes = Import::detail::MinimumAnimationRecordBytes();
+            REQUIRE( minBytes > 0u );
+            CHECK( Import::detail::AnimationCountFitsRemainingPayload( 0u, 0u ) );
+            CHECK( Import::detail::AnimationCountFitsRemainingPayload( 1u, minBytes ) );
+            CHECK( Import::detail::AnimationCountFitsRemainingPayload( 2u, minBytes * 2u ) );
+            CHECK_FALSE( Import::detail::AnimationCountFitsRemainingPayload( 2u, minBytes ) );
+        }
+
+        SECTION( "An impossible animationCount with nonempty geometry is a miss before publish" )
+        {
+            // Count 2 cannot fit one min record; useDualQuat=false is a publish canary
+            writeCache( 2u, false, true );
+            writeMinAnimationRecord();
+
+            Import::ImportData data( path, "model.obj" );
+            REQUIRE( data._useDualQuatAnimation );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
+            CHECK( data._animations.empty() );
+            // Count validation rejected before publish: dual-quat flag and VB stay untouched
+            CHECK( data._useDualQuatAnimation );
+            CHECK( data._vertexBuffer == nullptr );
         }
     }
 
@@ -1239,10 +1767,6 @@ namespace Divide
             ByteBuffer buffer;
             buffer << Import::GeometryCacheByteBufferVersion();
             buffer << _ID( "BufferEntryPoint" );
-            // Empty source list: hash validation fails before identity is considered, so a warm load
-            // still misses while preserving the caller's requested name and path.
-            buffer << U32{ 0u };
-            buffer << U64{ 0u };
             buffer << storedName;
             buffer << storedPath;
             buffer << true;
@@ -1265,15 +1789,18 @@ namespace Divide
             CHECK( requested._vertexBuffer == nullptr );
         };
 
+        // Two-way name mismatch against the other source's cache in the same directory.
         assertRejected( underscoredName, nestedPath, nestedFlat );
         assertRejected( nestedName, nestedPath, underscoredFlat );
+
+        // Path mismatch against the nested cache that otherwise matches the name.
         assertRejected( nestedName, wrongPath, nestedFlat );
 
+        // A fixture written with a stale version must miss even when the identity matches, so a bump
+        // cannot leave this test green against an unread production version constant.
         ByteBuffer staleVersion;
         staleVersion << U16{ to_U16( Import::GeometryCacheByteBufferVersion() + 1u ) };
         staleVersion << _ID( "BufferEntryPoint" );
-        staleVersion << U32{ 0u };
-        staleVersion << U64{ 0u };
         staleVersion << nestedName;
         staleVersion << nestedPath;
         staleVersion << true;
@@ -1309,6 +1836,7 @@ namespace Divide
         ByteBuffer legacyPayload;
         legacyPayload << U32{ 1u };
         REQUIRE( legacyPayload.dumpToFile( cacheDir, animFile ) );
+        // Short legacy payloads must miss cleanly (no ByteBuffer bounds abort on a U64 signature read).
         CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
 
         ByteBuffer tooShortForSignature;
@@ -1321,14 +1849,28 @@ namespace Divide
         wrongModel << Import::GeometryCacheByteBufferVersion();
         wrongModel << Str<256>{ "other.fbx" };
         wrongModel << modelPath;
+        wrongModel << identity._sourceHash;
         REQUIRE( wrongModel.dumpToFile( cacheDir, animFile ) );
         CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
 
+        // An import whose sources could not be hashed never matches, even a file recorded with the same zero hash
+        ByteBuffer zeroHash;
+        zeroHash << _ID( "DVDAnimId" );
+        zeroHash << Import::GeometryCacheByteBufferVersion();
+        zeroHash << modelName;
+        zeroHash << modelPath;
+        zeroHash << U64{ 0u };
+        REQUIRE( zeroHash.dumpToFile( cacheDir, animFile ) );
+        REQUIRE( identity._sourceHash == 0u );
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        identity._sourceHash = 0x5eedu;
         ByteBuffer matching;
         matching << _ID( "DVDAnimId" );
         matching << Import::GeometryCacheByteBufferVersion();
         matching << modelName;
         matching << modelPath;
+        matching << identity._sourceHash;
         REQUIRE( matching.dumpToFile( cacheDir, animFile ) );
         CHECK( Import::AnimationCacheMatches( identity, cacheDir ) );
     }

@@ -49,8 +49,10 @@ void main()
     if (depthTexture != 0u) {
         texColor.rgb = vec3((ToLinearDepth(texColor.r, zPlanes) / zPlanes.y) * toggleChannel[0]);
     } else {
-        // Render targets, sRGB (hardware decoded) and float textures are already linear
-        if (lineariseTexture) {
+        // Only plain UNORM textures need decoding. White atlas texels stay white in linear
+        // space, and the sampled alpha still carries glyph coverage.
+        if (lineariseTexture && texColor.rgb != vec3(1.f))
+        {
             texColor.rgb = ToLinearAccurate(texColor.rgb);
         }
         Out_Color.rgb *= toggleChannel.rgb;

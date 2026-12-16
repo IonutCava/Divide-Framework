@@ -68,7 +68,15 @@ namespace Divide {
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
         /// Bump when the geometry cache layout changes, or when an edited mesh asset must replace caches built from the old file
-        constexpr U16 GEOMETRY_CACHE_VERSION = 13u;
+        constexpr U16 GEOMETRY_CACHE_VERSION = 15u;
+
+        namespace detail
+        {
+            /// Smallest on-disk AnimEvaluator (empty name, zero channels)
+            [[nodiscard]] size_t MinimumAnimationRecordBytes();
+            /// True when animationCount empty clips, or each clip can fit in the remaining .DVDAnim payload
+            [[nodiscard]] bool AnimationCountFitsRemainingPayload( size_t animationCount, size_t payloadRemaining ) noexcept;
+        }
 
         /// How a material's alpha is drawn. Formats that do not say leave it to the material, which reads its colour and textures.
         enum class AlphaMode : U8
@@ -194,11 +202,13 @@ namespace Divide {
             /// Read from the import settings at every load; tags do not change geometry, so they are not cached
             Animation::HitVolumeTable _hitVolumes;
             vector<SubMeshData> _subMeshData;
-            /// Validated animation cache bytes for a geometry cache hit. Kept in memory so a concurrent
-            /// recook that removes or replaces the .DVDAnim file cannot abort or mismatch the load.
-            ByteBuffer _animationCache;
             /// Every file the importer opened, relative to the model directory
             vector<string> _sourceFiles;
+            /// Hash each `_sourceFiles` entry had during a cold import (zero when missing). Not stored in the cache
+            vector<U64> _sourceFileHashes;
+            /// Animation cache that matched the geometry cache, positioned after its header. Kept in memory so a
+            /// concurrent recook that removes or replaces the .DVDAnim file cannot abort or mismatch the load.
+            ByteBuffer _animationCache;
             vector<std::unique_ptr<AnimEvaluator>> _animations;
             Bone_uptr _skeleton = nullptr;
             VertexBuffer_uptr _vertexBuffer = nullptr;
@@ -228,7 +238,7 @@ namespace Divide {
         [[nodiscard]] U16 GeometryCacheByteBufferVersion() noexcept;
 
         /// True when `cacheLocation` holds a `DVDAnim` whose `DVDAnimId` header matches `data`'s model
-        /// name, path, and geometry cache byte-buffer version.
+        /// name, path, geometry cache byte-buffer version, and source hash.
         [[nodiscard]] bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation );
         /// Load the animation cache into `outBuffer`, validate the identity header, and leave the read
         /// cursor past that header so a successful buffer can feed `SceneAnimator::load` without a reread.
@@ -249,11 +259,22 @@ namespace Divide {
         public:
             static bool loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh );
 
+#if defined(ENABLE_UNIT_TESTING)
+            /// Test-only entry so MeshImportTests can exercise the persistence gate without a Mesh resource.
+            class TestHooks
+            {
+              public:
+                [[nodiscard]] static bool LoadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut )
+                {
+                    return MeshImporter::loadMeshDataFromFile( context, dataOut );
+                }
+            };
+#endif
+
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut, bool forceCold = false);
-            /// Read and validate the .DVDAnim next to a geometry cache into data._animationCache.
-            [[nodiscard]] static bool retainAnimationCache( Import::ImportData& data );
-            /// Apply animations from a fresh import or from data._animationCache. Does not reopen the .DVDAnim file.
+            /// Apply animations from a fresh import or from the .DVDAnim bytes a warm geometry hit validated into
+            /// data._animationCache. Does not reopen the .DVDAnim file.
             [[nodiscard]] static bool loadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data );
             static void buildJointBounds(SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData);
             static Handle<Material> loadSubMeshMaterial(const Mesh& mesh, const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
@@ -264,11 +285,6 @@ namespace Divide {
         class MeshImporterTestAccess
         {
           public:
-            [[nodiscard]] static bool RetainAnimationCache( Import::ImportData& data )
-            {
-                return Divide::MeshImporter::retainAnimationCache( data );
-            }
-
             [[nodiscard]] static bool LoadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data )
             {
                 return Divide::MeshImporter::loadAnimations( context, animator, data );
