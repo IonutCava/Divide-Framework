@@ -719,6 +719,7 @@ namespace Divide
             PlayerState& state = _players[i];
             state._grabRequested = false;
             state._pokeRequested = false;
+            state._pendingWheel = 0;
             state._pendingSpawn = SpawnShape::COUNT;
             state._spawnAwaitingReplacement = false;
             endPlayer(i);
@@ -726,6 +727,11 @@ namespace Divide
 
         for (SpawnedNode& slot : _spawned)
         {
+            // The node is deleted at frame end, after this frame's fixed ticks, so its collider goes now
+            if (SceneGraphNode* node = slot._guid != -1 ? _parentScene.sceneGraph()->findNodeByGUID(slot._guid) : nullptr)
+            {
+                node->RemoveComponents(to_U32(ComponentType::RIGID_BODY));
+            }
             releaseSpawnSlot(slot);
         }
     }

@@ -82,6 +82,7 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
                  field == "Play Animations In Reverse" )
         {
             _animationStateChanged = true;
+            _animationChangeIsLocal = false;
         }
         else if (field == "Resync All Siblings" )
         {
