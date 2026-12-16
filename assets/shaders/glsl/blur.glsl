@@ -110,9 +110,9 @@ layout(location = 0) out vec4 _outColour;
 vec3 weightedMoments(in int tap, in vec2 centre, in float spacingSq, in float gaussian)
 {
     const vec2 moments = texture(texScreen, COORDS(tap)).rg;
-    // A resolved silhouette can have high variance even on a flat caster.
-    const float stepSq = CSM_BLUR_STEP_SQ(centre.y, moments.y - moments.x * moments.x, spacingSq);
-    const float delta = CSM_BLUR_DEPTH_DELTA(moments.x, centre.x);
+    const float variance = moments.y - moments.x * moments.x;
+    const float stepSq = CSM_BLUR_STEP_SQ(centre.y, variance, spacingSq);
+    const float delta = CSM_BLUR_DEPTH_DELTA(moments.x, centre.x, variance, centre.y);
     const float offset = float(tap - 3);
     const float width = CSM_BLUR_DEPTH_WIDTH(float(textureSize(texScreen, 0).x));
     const float weight = gaussian * CSM_BLUR_WEIGHT(delta * delta, stepSq, offset * offset, width * width * spacingSq);
