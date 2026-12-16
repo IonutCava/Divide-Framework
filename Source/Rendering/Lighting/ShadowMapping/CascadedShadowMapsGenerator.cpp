@@ -171,11 +171,11 @@ namespace Divide
             blurMapDescriptor._dataType = texDescriptor._dataType;
             blurMapDescriptor._baseFormat = texDescriptor._baseFormat;
             blurMapDescriptor._packing = texDescriptor._packing;
-            blurMapDescriptor._layerCount = Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
+            blurMapDescriptor._layerCount = ShadowMap::CSMCascadesPerLight();
             blurMapDescriptor._mipMappingState = MipMappingState::OFF;
 
             // Carries each texel's unfiltered depth from the horizontal pass to the vertical one.
-            TextureDescriptor casterDepthDescriptor = ShadowMap::CasterDepthDescriptor( Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
+            TextureDescriptor casterDepthDescriptor = ShadowMap::CasterDepthDescriptor( ShadowMap::CSMCascadesPerLight() );
 
             RenderTargetDescriptor desc = {};
             desc._attachments = 
