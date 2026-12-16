@@ -399,6 +399,11 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back("lineariseTexture (uint(PushData0[3].x) == 1)");
 
             _imguiProgram = CreateResource( shaderResDescriptor );
+
+            ResourceDescriptor<ShaderProgram> previewDescriptor( "IMGUI_Preview" );
+            previewDescriptor._propertyDescriptor = shaderDescriptor;
+            previewDescriptor._propertyDescriptor._globalDefines.emplace_back( "IMGUI_OPAQUE_PREVIEW" );
+            _imguiPreviewProgram = CreateResource( previewDescriptor );
         }
         {
             _infiniteGridPipelineDesc._primitiveTopology = PrimitiveTopology::TRIANGLES;
@@ -478,6 +483,10 @@ namespace Divide
         blend.blendDest( BlendProperty::INV_SRC_ALPHA );
         blend.blendOp( BlendOperation::ADD );
         _editorPipeline = _context.gfx().newPipeline( pipelineDesc );
+
+        descColour = {};
+        pipelineDesc._shaderProgramHandle = _imguiPreviewProgram;
+        _previewPipeline = _context.gfx().newPipeline( pipelineDesc );
 
         const vector<WindowManager::MonitorData>& monitors = g_windowManager->monitorData();
         const WindowManager::MonitorData& mainMonitor = monitors[_mainWindow->initialDisplay()];
@@ -931,6 +940,7 @@ namespace Divide
         }
         _fontTextures.clear();
         DestroyResource(_imguiProgram);
+        DestroyResource(_imguiPreviewProgram);
 
         _gizmo.reset();
         _imguiBuffers.clear();
@@ -1982,6 +1992,7 @@ namespace Divide
         Rect<I32> prevClipRect{-1};
 
         bool newCommand = true;
+        bool opaquePreview = false;
         for ( I32 n = 0; n < pDrawData->CmdLists.Size; ++n )
         {
             const ImDrawList* cmd_list = pDrawData->CmdLists[n];
@@ -1989,7 +2000,14 @@ namespace Divide
             {
                 if ( pcmd.UserCallback )
                 {
-                    static_cast<IMGUICallbackData*>(pcmd.UserCallbackData)->_cmdBuffer = &bufferInOut;
+                    auto* data = static_cast<IMGUICallbackData*>(pcmd.UserCallbackData);
+                    // Only untinted, opaque 2D previews with final UVs and mip zero use this pipeline.
+                    if ( opaquePreview != data->_opaquePreview )
+                    {
+                        opaquePreview = data->_opaquePreview;
+                        GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = opaquePreview ? _previewPipeline : _editorPipeline;
+                    }
+                    data->_cmdBuffer = &bufferInOut;
                     pcmd.UserCallback( cmd_list, &pcmd );
                     newCommand = true;
                 }

@@ -278,6 +278,7 @@ namespace Divide
         U32 _mip = 0u;
         bool _isDepthTexture = false;
         bool _flip = true;
+        bool _opaquePreview = false;
     };
 
     struct GPUVertexBuffer
@@ -542,6 +543,7 @@ namespace Divide
         DisplayWindow* _mainWindow = nullptr;
         vector<std::pair<ImTextureData*, Handle<Texture>>> _fontTextures;
         Handle<ShaderProgram> _imguiProgram = INVALID_HANDLE<ShaderProgram>;
+        Handle<ShaderProgram> _imguiPreviewProgram = INVALID_HANDLE<ShaderProgram>;
         Handle<ShaderProgram> _infiniteGridProgram = INVALID_HANDLE<ShaderProgram>;
 
         IMPrimitive* _infiniteGridPrimitive = nullptr;
@@ -549,6 +551,7 @@ namespace Divide
         PipelineDescriptor _axisGizmoPipelineDesc;
         IMPrimitive* _axisGizmo = nullptr;
         Pipeline* _editorPipeline = nullptr;
+        Pipeline* _previewPipeline = nullptr;
 
         fixed_vector<std::pair<I64, GPUVertexBuffer>, 5, true> _imguiBuffers;
 
