@@ -297,6 +297,20 @@ glShader::glShader(GFXDevice& context, const std::string_view name, const U32 ge
 
 glShader::~glShader()
 {
+    // A program submitted early but never bound still owns its stage objects: deleting the program does not delete them
+    for (const gl46core::GLuint shader : _shaderIDs)
+    {
+        if (shader != GL_NULL_HANDLE)
+        {
+            if (_handle != GL_NULL_HANDLE)
+            {
+                gl46core::glDetachShader(_handle, shader);
+            }
+            gl46core::glDeleteShader(shader);
+        }
+    }
+    _shaderIDs.clear();
+
     if (_handle != GL_NULL_HANDLE)
     {
         Console::d_printfn(LOCALE_STR("SHADER_DELETE"), name().c_str());
@@ -437,7 +451,7 @@ bool glShader::submitCompile(const Configuration& config)
     gl46core::glProgramParameteri(_handle, gl46core::GL_PROGRAM_BINARY_RETRIEVABLE_HINT, useProgramBinary ? gl46core::GL_TRUE : gl46core::GL_FALSE);
     gl46core::glProgramParameteri(_handle, gl46core::GL_PROGRAM_SEPARABLE,               gl46core::GL_TRUE);
 
-    _submitStartUS = Time::App::ElapsedMicroseconds();
+    const D64 submitStartUS = Time::App::ElapsedMicroseconds();
 
     const bool usingSPIRV = UsesSPIRVInput( s_spirvSupport, config.debug.renderer.useSPIRVForOpenGL, _loadData );
     for (const ShaderProgram::LoadData& data : _loadData)
@@ -447,6 +461,7 @@ bool glShader::submitCompile(const Configuration& config)
             continue;
         }
 
+        DIVIDE_GPU_ASSERT( !data._sourceCodeGLSL.empty() || !data._sourceCodeSpirV.empty() );
         const gl46core::GLuint shader = gl46core::glCreateShader(GLUtil::glShaderStageTable[to_base(data._type)]);
         DIVIDE_GPU_ASSERT( shader != 0u && shader != GL_NULL_HANDLE );
         if (usingSPIRV)
@@ -468,6 +483,7 @@ bool glShader::submitCompile(const Configuration& config)
     gl46core::glLinkProgram(_handle);
     _linked = true;
     _compileSubmitted = true;
+    _submitDurationUS = Time::App::ElapsedMicroseconds() - submitStartUS;
     return true;
 }
 
@@ -521,7 +537,8 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
             }
         }
 
-        const D64 binaryStartUS = submitted ? _submitStartUS : Time::App::ElapsedMicroseconds();
+        // A submitted program counts the time spent submitting it, not the frames it waited for its first bind
+        const D64 binaryStartUS = Time::App::ElapsedMicroseconds() - (submitted ? _submitDurationUS : 0.0);
         const bool restoredFromBinary = !submitted && restoreProgramBinary();
         if (restoredFromBinary)
         {

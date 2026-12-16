@@ -134,8 +134,8 @@ class glShader final : public ShaderModule
     vector<Byte> _programBinary;
     /// ShaderProgram::DriverInputKey of the linked stages. Zero: the program is not cacheable.
     U64 _binaryKey{ 0u };
-    /// When submitCompile handed the stages to the driver
-    D64 _submitStartUS{ 0.0 };
+    /// Time submitCompile spent handing the stages to the driver
+    D64 _submitDurationUS{ 0.0 };
     bool _linked = false;
     /// submitCompile ran: uploadToGPU only collects the result
     bool _compileSubmitted = false;
