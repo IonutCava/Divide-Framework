@@ -48,11 +48,87 @@ namespace Divide::ImageTools
 
 namespace
 {
+    constexpr std::string_view TEXTURE_CACHE_VERSION_FILE = "cache.version";
+
     Mutex s_imageCompressionMutex;
+    Mutex s_cacheVersionMutex;
     std::condition_variable s_fileLoadingCV;
     bool s_useUpperLeftOrigin = false;
 
     static fixed_vector<U64, 16, true> s_fileLoadingHashes;
+
+    template<typename T>
+    void LowercaseASCII( T& value )
+    {
+        using Character = typename T::value_type;
+        constexpr Character upperA = static_cast<Character>( 'A' );
+        constexpr Character upperZ = static_cast<Character>( 'Z' );
+        constexpr Character lowerA = static_cast<Character>( 'a' );
+        for ( Character& character : value )
+        {
+            if ( character >= upperA && character <= upperZ )
+            {
+                character = static_cast<Character>( character + ( lowerA - upperA ) );
+            }
+        }
+    }
+
+    [[nodiscard]] std::filesystem::path LowercaseASCII( const std::filesystem::path& path )
+    {
+        auto nativePath = path.native();
+        LowercaseASCII( nativePath );
+        return std::filesystem::path{ MOV( nativePath ) };
+    }
+
+    [[nodiscard]] string TextureCacheVersionStamp()
+    {
+        return Util::StringFormat( "DIVIDE_TEXTURE_CACHE {}\n", Config::TextureCache::VERSION );
+    }
+
+    [[nodiscard]] FileError WriteTextureCacheVersion( const ResourcePath& root )
+    {
+        const string stamp = TextureCacheVersionStamp();
+        const std::array<std::span<const Byte>, 1u> parts
+        {
+            { std::as_bytes( std::span{ stamp.data(), stamp.size() } ) }
+        };
+        return writeFileReplacing( root, TEXTURE_CACHE_VERSION_FILE, parts );
+    }
+
+    [[nodiscard]] FileError ClearTextureCacheFiles( const ResourcePath& root )
+    {
+        vector<DirectoryEntry> entries;
+        const FileError listError = listDirectory( root, true, entries );
+        if ( listError != FileError::NONE )
+        {
+            return listError;
+        }
+
+        for ( const DirectoryEntry& entry : entries )
+        {
+            if ( entry._type == FileSystemEntryType::FILE )
+            {
+                // path::extension() is empty for a file named exactly ".keep"
+                if ( hasExtension( entry._path, "keep" ) ||
+                     splitPathToNameAndLocation( entry._path )._fileName == ".keep" )
+                {
+                    continue;
+                }
+
+                const FileError deleteError = deleteFile( root / entry._path );
+                if ( deleteError != FileError::NONE && deleteError != FileError::FILE_NOT_FOUND )
+                {
+                    return deleteError;
+                }
+            }
+            else if ( entry._type == FileSystemEntryType::OTHER || entry._type == FileSystemEntryType::UNKNOWN )
+            {
+                return FileError::FILE_READ_ERROR;
+            }
+        }
+
+        return FileError::NONE;
+    }
 
     [[nodiscard]] bool ReadWholeFile( const ResourcePath& path, const std::string_view name, vector<U8>& dataOut )
     {
@@ -114,6 +190,7 @@ namespace
         settings._normalMap = options._isNormalMap;
         settings._alphaIsOpacity = alphaIsOpacity && !options._isNormalMap;
         settings._preserveAlphaCoverage = settings._alphaIsOpacity;
+        settings._alphaCutoff = options._alphaCutoff;
         return settings;
     }
 }
@@ -182,8 +259,10 @@ ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
         }
     }
 
+    std::string rootName = source.root_name().generic_string();
+    LowercaseASCII( rootName );
     std::string rootKey;
-    for ( const char c : source.root_name().generic_string() )
+    for ( const char c : rootName )
     {
         if ( c != ':' && c != '/' && c != '\\' )
         {
@@ -204,10 +283,53 @@ ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
             key /= "_dotdot_";
             continue;
         }
-        key /= part;
+        key /= LowercaseASCII( part );
     }
 
-    return Paths::Textures::g_metadataLocation / ResourcePath{ key.generic_string() };
+    return Paths::Textures::g_metadataLocation / ResourcePath{ key };
+}
+
+FileError DDSCache::ValidateCacheVersion( const ResourcePath& cacheRoot )
+{
+    LockGuard<Mutex> lock( s_cacheVersionMutex );
+    if ( !pathExists( cacheRoot ) )
+    {
+        const FileError createError = createDirectory( cacheRoot );
+        if ( createError != FileError::NONE )
+        {
+            return createError;
+        }
+        return WriteTextureCacheVersion( cacheRoot );
+    }
+
+    string stamp;
+    const FileError readError = readFile( cacheRoot, TEXTURE_CACHE_VERSION_FILE, FileType::BINARY, stamp );
+    const string expectedStamp = TextureCacheVersionStamp();
+    if ( readError == FileError::NONE && stamp == expectedStamp )
+    {
+        return FileError::NONE;
+    }
+    if ( readError != FileError::NONE &&
+         readError != FileError::FILE_NOT_FOUND &&
+         readError != FileError::FILE_EMPTY )
+    {
+        return readError;
+    }
+
+    const FileError clearError = ClearTextureCacheFiles( cacheRoot );
+    if ( clearError != FileError::NONE && clearError != FileError::FILE_NOT_FOUND )
+    {
+        return clearError;
+    }
+    if ( clearError == FileError::FILE_NOT_FOUND )
+    {
+        const FileError createError = createDirectory( cacheRoot );
+        if ( createError != FileError::NONE )
+        {
+            return createError;
+        }
+    }
+    return WriteTextureCacheVersion( cacheRoot );
 }
 
 namespace
@@ -332,6 +454,12 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
 void OnStartup(const bool upperLeftOrigin)
 {
     s_useUpperLeftOrigin = upperLeftOrigin;
+    const FileError cacheError = DDSCache::ValidateCacheVersion( Paths::Textures::g_metadataLocation );
+    if ( cacheError != FileError::NONE )
+    {
+        Console::errorfn( "Could not validate texture cache at '{}': {}.",
+                          Paths::Textures::g_metadataLocation, Divide::Names::fileError[to_base( cacheError )] );
+    }
     DDSCache::ResumeWrites();
 }
 
@@ -476,7 +604,7 @@ string DDSCacheFileName( const std::string_view sourceName, const ImportOptions&
 {
     bool fellBack = false;
     const BlockFormat format = ResolveBlockFormat( options._outputFormat, fellBack );
-    const string encoding = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}x{}|{:016x}",
+    const string encoding = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}x{}|{:016x}",
                                                 Names::blockFormat[to_base( format )],
                                                 srgb,
                                                 options._isNormalMap,
@@ -485,11 +613,18 @@ string DDSCacheFileName( const std::string_view sourceName, const ImportOptions&
                                                 to_base( options._mipFilter ),
                                                 options._fastCompression,
                                                 FlipRows( options ),
+                                                Config::TextureCache::VERSION,
                                                 Config::TextureCache::PROFILE_VERSION,
                                                 refWidth,
                                                 refHeight,
                                                 sourceHash );
-    return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( encoding.c_str() ), Paths::Textures::g_ddsExtension );
+    // Mips keep the coverage of the cutoff they were built for. The default cutoff leaves existing entries' names unchanged
+    const bool preservesCoverage = sourceHasAlpha && options._alphaChannelTransparency && !options._isNormalMap;
+    const string cutoff = preservesCoverage && options._alphaCutoff != Config::ALPHA_DISCARD_THRESHOLD
+                        ? Util::StringFormat( "|cutoff={:08x}", std::bit_cast<U32>( options._alphaCutoff ) )
+                        : string{};
+    const string identity = encoding + cutoff;
+    return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( identity.c_str() ), Paths::Textures::g_ddsExtension );
 }
 
 ImageData::CacheLoadResult ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name, const BlockFormat expectedFormat, const U32 sourceWidth, const U32 sourceHeight )
@@ -892,13 +1027,14 @@ namespace
 string UncompressedCacheFileName( const std::string_view sourceName, const bool srgb, const bool flipRows, const bool alphaChannelTransparency,
                                   const GFXDataFormat requestedFormat, const U16 refWidth, const U16 refHeight, const U64 sourceHash )
 {
-    const string encoding = Util::StringFormat( "raw|{}|{}|{}|{}|{}x{}|{}|{:016x}",
+    const string encoding = Util::StringFormat( "raw|{}|{}|{}|{}|{}x{}|{}|{}|{:016x}",
                                                 srgb,
                                                 to_base( requestedFormat ),
                                                 flipRows,
                                                 alphaChannelTransparency,
                                                 refWidth,
                                                 refHeight,
+                                                Config::TextureCache::VERSION,
                                                 Config::TextureCache::PROFILE_VERSION,
                                                 sourceHash );
     return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( encoding.c_str() ), UNCOMPRESSED_EXTENSION );

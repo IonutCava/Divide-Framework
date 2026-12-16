@@ -32,7 +32,13 @@ namespace Divide {
                                      dataIn._textureOperations.y * 255,
                                      dataIn._textureOperations.z * 255,
                                      dataIn._textureOperations.w * 255);
-        
+
+        // Raw bits: normal scale, occlusion strength and alpha cutoff are unbounded and must not merge after quantisation
+        Util::Hash_combine(tempHash, std::bit_cast<U32>(dataIn._factors.x),
+                                     std::bit_cast<U32>(dataIn._factors.y),
+                                     std::bit_cast<U32>(dataIn._factors.z),
+                                     std::bit_cast<U32>(dataIn._factors.w));
+
         return tempHash;
     }
 
