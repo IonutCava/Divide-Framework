@@ -10,7 +10,7 @@
 #define DVD_DECAL_POOL_H_
 
 #include "DecalStore.h"
-#include "DecalPlaceholders.h"
+#include "DecalDefinitionAsset.h"
 
 #include "Scenes/Headers/SceneComponent.h"
 #include "Core/Headers/PlatformContextComponent.h"
@@ -71,8 +71,18 @@ public:
     [[nodiscard]] Decals::DecalStore& store() noexcept { return *_store; }
     [[nodiscard]] const Decals::DecalStore& store() const noexcept { return *_store; }
 
+    /// Reads the named descriptors from Paths::g_decalsLocation, adds their definitions to the store and builds the texture
+    /// arrays from their textures. Call it once, at scene load and off the frame thread, because cold texture cooks wait.
+    /// A missing or broken descriptor becomes a placeholder definition and a missing texture the engine's missing-texture
+    /// image; each is reported once and the load continues.
+    void loadDefinitions( std::span<const Str<64>> names );
+    /// INVALID_DEFINITION when no definition of that name was loaded
+    [[nodiscard]] U16 findDefinition( std::string_view name ) const noexcept;
+    /// index must come from findDefinition
+    [[nodiscard]] const Decals::DefinitionAsset& definitionAsset( const U16 index ) const noexcept { return _definitionAssets[index]; }
+
     /// Once per player pass, before any view is prepared: uploads changed records on the first call of a frame and
-    /// binds the record buffer and the texture arrays (PER_FRAME 10 to 13).
+    /// binds the record buffer (PER_FRAME 10) and the texture arrays (PER_FRAME 12 to 14).
     void prepareFrame( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
     /// Culls and uploads one view's visible list. Views the view policy excludes, and every view while this frame's
@@ -99,20 +109,14 @@ private:
         U32 _viewTotal{ 0u };
     };
 
-    enum class TextureArray : U8
-    {
-        COLOUR = 0u,
-        NORMAL,
-        SURFACE,
-        COUNT
-    };
-
-    /// True when every shared array holds texels, whether uploaded here or by an earlier pool
-    [[nodiscard]] bool createPlaceholderArrays();
+    /// False when an array with layers could not be built. An array without layers stays invalid and binds the default array.
+    [[nodiscard]] bool buildTextureArrays( const Decals::LayerFiles& files );
 
     std::unique_ptr<Decals::DecalStore> _store;
     ShaderBuffer_uptr _recordBuffer;
-    std::array<Handle<Texture>, to_base( TextureArray::COUNT )> _textureArrays{};
+    /// Index-aligned with the store's definitions table
+    vector<Decals::DefinitionAsset> _definitionAssets;
+    std::array<Handle<Texture>, to_base( Decals::TextureArray::COUNT )> _textureArrays{};
     SamplerDescriptor _textureSampler{};
     std::array<StageViews, to_base( RenderStage::COUNT )> _stageViews{};
     std::array<Decals::UploadRange, Decals::DecalStore::MAX_UPLOAD_RANGES> _uploadRanges{};
@@ -122,8 +126,8 @@ private:
     U32 _visibleCap{ Config::Decals::MAX_VISIBLE_DECALS_PER_VIEW };
     /// False when a record write for this frame's ring copy failed; views then bind no decals rather than index stale records
     bool _recordsReady{ true };
-    /// False when a placeholder array upload failed; views then bind no decals rather than sample an undefined image
-    bool _textureArraysReady{ false };
+    /// False when a texture array failed to build; views then bind no decals rather than sample an undefined image
+    bool _textureArraysReady{ true };
 };
 
 FWD_DECLARE_MANAGED_CLASS( DecalPool );

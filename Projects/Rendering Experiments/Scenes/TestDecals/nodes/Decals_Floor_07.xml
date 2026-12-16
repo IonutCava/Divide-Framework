@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="35.75" y="0" z="25.25"/>
+        <orientation x="-90" y="180" z="0"/>
+        <scale x="1" y="1" z="1"/>
+    </Transform>
+</TRANSFORM>
+<NETWORKING/>
+<DECAL>
+    <Definition>greybox_bullet_holes</Definition>
+    <Size x="1.2" y="1.2" z="0.6"/>
+    <Tint r="1" g="1" b="1"/>
+    <Opacity>1</Opacity>
+    <Variant>7</Variant>
+</DECAL>
