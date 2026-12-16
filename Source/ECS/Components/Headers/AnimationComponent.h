@@ -56,7 +56,8 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     void setAnimator(SceneAnimator* animator);
 
-    bool playAnimation(const string& name);
+    /// Returns false, leaving the current clip playing, if no clip has this name
+    bool playAnimation(std::string_view name);
     bool playAnimation(U32 pAnimIndex);
     bool playNextAnimation() noexcept;
     bool playPreviousAnimation() noexcept;
@@ -81,6 +82,27 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     [[nodiscard]] AnimEvaluator& getCurrentAnimation() const { return getAnimationByIndex(animationIndex()); }
 
+    /// Seconds added to the clip time, so that copies of one character need not move in step.
+    /// Must be finite and non-negative.
+    PROPERTY_R(F32, timeOffset, 0.f);
+    void timeOffset(F32 seconds) noexcept;
+
+    /// The mesh node that owns this node's character, or the node itself if no mesh owns it.
+    /// A character's root may carry an animation component without an animator; its settings
+    /// (time offset, speed, playing, reverse) then apply to the whole character.
+    [[nodiscard]] static SceneGraphNode* CharacterRoot(SceneGraphNode* node) noexcept;
+    /// Each of these changes every animation component in the character that owns node,
+    /// so a character's submeshes stay in step
+    static void SetCharacterTimeOffset(SceneGraphNode* node, F32 seconds);
+    static void SetCharacterSpeed(SceneGraphNode* node, F32 speed);
+    static void SetCharacterPlaying(SceneGraphNode* node, bool state);
+    static void SetCharacterReverse(SceneGraphNode* node, bool state);
+    /// Return true if at least one component changed clip
+    static bool PlayCharacterAnimation(SceneGraphNode* node, U32 index);
+    static bool PlayCharacterAnimation(SceneGraphNode* node, std::string_view name);
+    static void PlayCharacterNextAnimation(SceneGraphNode* node);
+    static void PlayCharacterPreviousAnimation(SceneGraphNode* node);
+
     PROPERTY_R(bool, showSkeleton, false);
     PROPERTY_RW(F32, animationSpeed, 1.f);
     PROPERTY_RW(bool, playInReverse, false);
@@ -100,6 +122,10 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] static bool GlobalAnimationState() noexcept { return s_globalAnimationState; }
 
    protected:
+    /// Takes the time offset, speed, playing and reverse state from an animator-less component on the character's root node
+    void applyCharacterRootSettings();
+
+   protected:
     AnimEvaluator::FrameIndex _frameIndex = {};
     U32 _lastObservedFrameIndex = 0u;
     /// Current animation timestamp for the current SGN
@@ -113,6 +139,8 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     bool _animationStateChanged = false;
     bool _resyncAllSiblings = false;
+    /// Set once this component has taken its character root's settings
+    bool _characterSettingsApplied = false;
 
     static bool s_globalAnimationState;
 END_COMPONENT(Animation)

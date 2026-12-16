@@ -26,6 +26,17 @@ class TransformComponent;
 ///                                              point, spot or directional light
 ///   setLightIntensity(handle, value)
 ///   setLightRange(handle, metres)
+///   playAnimation(handle, name)             -> true if the character changed clip; false if
+///                                              it has no clip with that name
+///   setAnimationPlaying(handle, playing)    bool; false pauses on the current frame
+///   setAnimationSpeed(handle, speed)        1 is the clip's own speed
+///   setAnimationReverse(handle, reverse)    bool
+///   setAnimationTimeOffset(handle, seconds) added to the clip time, so that copies of one
+///                                              character need not move in step
+///
+/// Animation calls act on the whole character that owns the node: its mesh root and every
+/// submesh under it, so parts such as a held prop stay in step. Speed and time offset must be
+/// finite and non-negative; for a live node anything else throws std::invalid_argument.
 ///
 /// Resolve handles once (for example when the script body runs) and reuse them
 /// every tick: findNode searches the scene graph, the other calls do not and
@@ -51,6 +62,11 @@ public:
     void setLightColour( I32 handle, vec3<F32> colour );
     void setLightIntensity( I32 handle, F32 intensity );
     void setLightRange( I32 handle, F32 range );
+    [[nodiscard]] bool playAnimation( I32 handle, std::string_view name );
+    void setAnimationPlaying( I32 handle, bool playing );
+    void setAnimationSpeed( I32 handle, F32 speed );
+    void setAnimationReverse( I32 handle, bool reverse );
+    void setAnimationTimeOffset( I32 handle, F32 seconds );
 
     /// Names of every call registerWith exposes to scripts
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;

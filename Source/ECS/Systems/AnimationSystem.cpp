@@ -20,6 +20,12 @@ namespace Divide {
 
         for (AnimationComponent* comp : _componentCache)
         {
+            if (!comp->_characterSettingsApplied)
+            {
+                // Runs once the scene has loaded, so the character root's settings have been read from XML
+                comp->applyCharacterRootSettings();
+            }
+
             if (comp->animationIndex() == U32_MAX)
             {
                 comp->playAnimation(0);
@@ -45,13 +51,14 @@ namespace Divide {
                 continue;
             }
 
-            const bool playing = comp->playAnimations();
             if (!COMPARE(comp->_parentTimeStamp, comp->_currentTimeStamp))
             {
                 comp->_currentTimeStamp = comp->_parentTimeStamp;
-                const D64 timeStampSec = Time::MillisecondsToSeconds<D64>(comp->_currentTimeStamp);
+                const D64 timeStampSec = Time::MillisecondsToSeconds<D64>(comp->_currentTimeStamp) + comp->timeOffset();
 
-                if (playing && comp->animationIndex() != U32_MAX)
+                // Pausing stops the time stamp, so this only runs while paused if the clip, the
+                // time offset or the timers changed, and the frame then follows them
+                if (comp->animationIndex() != U32_MAX)
                 {
                     comp->_frameIndex = animator->frameIndexForTimeStamp(comp->animationIndex(), timeStampSec, !comp->playInReverse());
                 }

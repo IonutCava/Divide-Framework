@@ -631,6 +631,13 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setLightColour(handle, vector.create(1, 0, 0))
             setLightIntensity(handle, 3)
             setLightRange(handle, 25)
+            playAnimation(handle, "walk")
+            setAnimationPlaying(handle, false)
+            setAnimationSpeed(handle, 2)
+            setAnimationReverse(handle, true)
+            setAnimationTimeOffset(handle, 1.5)
+            setAnimationSpeed(handle, -1)
+            setAnimationTimeOffset(handle, 0/0)
             report(position)
         end
     )" );

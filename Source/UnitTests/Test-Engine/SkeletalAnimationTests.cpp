@@ -4,7 +4,7 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/AnimationComponent.h"
-#include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "UnitTests/Test-Engine/AnimationTestAccess.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/JointBounds.h"
@@ -16,21 +16,6 @@
 
 namespace Divide
 {
-    namespace Attorney
-    {
-        class SceneAnimatorTestAccess
-        {
-        public:
-            static void RegisterAnimations( SceneAnimator& animator, vector<std::unique_ptr<AnimEvaluator>>&& animations )
-            {
-                for ( std::unique_ptr<AnimEvaluator>& animation : animations )
-                {
-                    animator._animations.emplace_back( MOV( animation ) );
-                }
-            }
-        };
-    } // namespace Attorney
-
     using namespace Animation;
 
     namespace
@@ -984,4 +969,85 @@ namespace Divide
         CHECK( clipless.skeletonLines().empty() );
     }
 
+    TEST_CASE( "A time offset shifts the clip time and wraps with the clip", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+        ECS::ECSEngine engine;
+        AnimationSystem system{ engine, context };
+
+        GreyboxCharacter character = BuildGreyboxCharacter( GreyboxCharacterDescriptor{} );
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        const AnimEvaluator& clip = animator.animationByIndex( 0u );
+        REQUIRE( clip.frameCount() > 2u );
+        const F32 clipSeconds = to_F32( clip.duration() / clip.ticksPerSecond() );
+
+        AnimationComponent unshifted{ nullptr, context };
+        AnimationComponent halfway{ nullptr, context };
+        AnimationComponent wholeClip{ nullptr, context };
+        for ( AnimationComponent* component : { &unshifted, &halfway, &wholeClip } )
+        {
+            component->setAnimator( &animator );
+        }
+        halfway.timeOffset( 0.5f * clipSeconds );
+        wholeClip.timeOffset( clipSeconds );
+        Attorney::AnimationSystemTestAccess::SetComponents( system, { &unshifted, &halfway, &wholeClip } );
+
+        const bool previousGlobalState = system.getAnimationState();
+        SCOPE_EXIT
+        {
+            system.toggleAnimationState( previousGlobalState );
+        };
+        system.toggleAnimationState( true );
+
+        system.Update( 0.f );
+        CHECK( unshifted.renderedFrameIndex() == 0u );
+        CHECK( halfway.renderedFrameIndex() + 1u >= clip.frameCount() / 2u );
+        CHECK( halfway.renderedFrameIndex() <= clip.frameCount() / 2u + 1u );
+        CHECK( wholeClip.renderedFrameIndex() == unshifted.renderedFrameIndex() );
+
+        SECTION( "Changing the offset while paused moves the rendered frame" )
+        {
+            unshifted.playAnimations( false );
+            unshifted.timeOffset( 0.5f * clipSeconds );
+            system.Update( 0.f );
+            CHECK( unshifted.renderedFrameIndex() == halfway.renderedFrameIndex() );
+        }
+    }
+
+    TEST_CASE( "Animation clips are chosen by name, and unknown names keep the current clip", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._partialClips = true;
+        GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+        REQUIRE( animator.animations().size() == 2u );
+
+        AnimationComponent component{ nullptr, context };
+        component.setAnimator( &animator );
+        REQUIRE( component.animationIndex() == 0u );
+
+        CHECK( component.playAnimation( animator.animationByIndex( 1u ).name() ) );
+        CHECK( component.animationIndex() == 1u );
+        CHECK_FALSE( component.playAnimation( "no_such_clip" ) );
+        CHECK( component.animationIndex() == 1u );
+
+        AnimationComponent withoutAnimator{ nullptr, context };
+        CHECK_FALSE( withoutAnimator.playNextAnimation() );
+        CHECK_FALSE( withoutAnimator.playPreviousAnimation() );
+    }
 } // namespace Divide
