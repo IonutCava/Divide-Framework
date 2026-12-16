@@ -233,7 +233,7 @@ void SingleShadowMapGenerator::render(const Camera& playerCamera, Light& light, 
     {
         const RenderTargetHandle& staticTarget = ShadowMap::getShadowMapCache(_type);
         const ShadowStaticCacheKey key = ShadowMap::StaticCacheKey(
-            config, light, camera, playerCamera, *_drawBufferDepth._rt, 1u);
+            config, light, camera, playerCamera, *_drawBufferDepth._rt, 0u);
         rebuilt = cache._state.needsRefresh(key, ShadowLayerSelected(refreshPlan._staticMask, 0u));
         if (rebuilt)
         {
