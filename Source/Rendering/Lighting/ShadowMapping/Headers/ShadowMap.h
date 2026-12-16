@@ -52,6 +52,7 @@ namespace Names {
 }
 
 class Light;
+class DirectionalLightComponent;
 class BoundingBox;
 class Camera;
 struct CameraSnapshot;
@@ -72,6 +73,30 @@ class LightPool;
 class SceneState;
 struct Configuration;
 class PlatformContext;
+
+struct DirectionalShadowSource
+{
+    const DirectionalLightComponent* _light = nullptr;
+    F32 _intensity = 0.f;
+};
+
+/// GPU layout shared with shadowUtils.frag.
+struct CSMShadowProperties
+{
+    float4 _details;
+    /// Penumbra width per metre, blocker search distance in metres, penumbra cap in metres, unused.
+    float4 _softness;
+    /// RGB in-scattered radiance, w = 1 when the slot contributes.
+    float4 _scattering;
+    /// World-space light travel direction, w unused.
+    float4 _direction;
+    std::array<float4, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _position{};
+    std::array<mat4<F32>, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _vpMatrix{};
+};
+
+using DirectionalShadowSources = std::array<DirectionalShadowSource, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS>;
+using DirectionalShadowData = std::array<CSMShadowProperties, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS>;
+
 class ShadowMapGenerator {
 
 public:
@@ -121,6 +146,10 @@ NOINITVTABLE_CLASS(ShadowMap)
     // centre, w the radius rounded up to 1/16 m. The radius depends on the projection alone, so it is identical for every view.
     [[nodiscard]] static float4 CascadeSliceSphere( const CameraSnapshot& camera, F32 nearFraction, F32 farFraction ) noexcept;
 
+    // Keep coverageRadius per light and split. Start at zero for a tight first fit.
+    [[nodiscard]] static float3 FitCascadeCamera( Camera& camera, const float4& sliceSphere, const float3& lightDirection,
+                                                 F32 nearOffset, U32 resolution, const BoundingBox* casters, F32& coverageRadius );
+
     // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
     // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.
     [[nodiscard]] static F32 CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,
@@ -149,6 +178,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     static bool markShadowMapsUsed(Light& light);
     static bool generateShadowMaps(const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan);
     static void finishShadowMaps();
+    static void writeDirectionalShadows(const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut) noexcept;
 
     static ShadowType getShadowTypeForLightType(LightType type) noexcept;
     static LightType getLightTypeForShadowType(ShadowType type) noexcept;
