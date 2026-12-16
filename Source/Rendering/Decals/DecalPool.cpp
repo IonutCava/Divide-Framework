@@ -95,6 +95,7 @@ namespace Divide
 
         constexpr std::array<const char*, to_base( TextureArray::COUNT )> names{ "DECAL_COLOUR_ARRAY", "DECAL_NORMAL_ARRAY", "DECAL_SURFACE_ARRAY" };
         bool needsUpload = false;
+        bool created = true;
         for ( U8 i = 0u; i < to_base( TextureArray::COUNT ); ++i )
         {
             TextureDescriptor textureDescriptor{};
@@ -109,12 +110,20 @@ namespace Divide
             _textureArrays[i] = CreateResource( resource );
             // The resource cache shares these arrays across scenes. A pool built while another scene is active must not
             // rewrite them: that replaces images the active scene still binds, even if the incoming load later fails.
-            needsUpload = needsUpload || Get( _textureArrays[i] )->width() == 0u;
+            const Texture* texture = Get( _textureArrays[i] );
+            if ( texture == nullptr )
+            {
+                // A failed load hands back a released handle; drop it so the destructor skips it, and bind the default array instead
+                _textureArrays[i] = INVALID_HANDLE<Texture>;
+                created = false;
+                continue;
+            }
+            needsUpload = needsUpload || texture->width() == 0u;
         }
 
         if ( !needsUpload )
         {
-            return true;
+            return created;
         }
 
         // Load-time scratch, released when the arrays are built
@@ -136,11 +145,11 @@ namespace Divide
             DIVIDE_ASSERT( generated, "DecalPool: placeholder layer generation rejected its own buffers" );
         }
 
-        bool uploaded = true;
+        bool uploaded = created;
         for ( U8 i = 0u; i < to_base( TextureArray::COUNT ); ++i )
         {
             Texture* texture = Get( _textureArrays[i] );
-            if ( texture->width() != 0u )
+            if ( texture == nullptr || texture->width() != 0u )
             {
                 continue;
             }
@@ -237,8 +246,11 @@ namespace Divide
         Set( binding._data, _recordBuffer.get() );
         for ( U8 i = 0u; i < to_base( TextureArray::COUNT ); ++i )
         {
+            // Shaders declare these slots even when they shade no decals, and Vulkan resolves every bound view.
+            // An array whose upload failed has no image, so bind the engine's default array in its place.
+            const Handle<Texture> texture = _textureArraysReady ? _textureArrays[i] : Texture::DefaultTexture2DArray();
             DescriptorSetBinding& textureBinding = AddBinding( cmd->_set, FIRST_TEXTURE_ARRAY_SLOT + i, ShaderStageVisibility::FRAGMENT );
-            Set( textureBinding._data, _textureArrays[i], _textureSampler );
+            Set( textureBinding._data, texture, _textureSampler );
         }
     }
 
