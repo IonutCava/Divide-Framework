@@ -2,8 +2,10 @@
 #include "Platform/File/Headers/FileManagement.h"
 
 #include "Scripting/Headers/Script.h"
+#include "Scripting/Headers/SceneScript.h"
 #include "Scripting/Headers/SceneScriptBindings.h"
 #include "Platform/File/Headers/FileUpdateMonitor.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide
 {
@@ -67,6 +69,78 @@ namespace
         Script::onScriptModify( file.parent_path().string(), file.filename().string(), FileUpdateEvent::MODIFIED );
         Script::idle();
     }
+}
+
+TEST_CASE( "Scene scripts require an exact project opt-in", "[scripting][scene-script]" )
+{
+    const ScriptTestScope scope{};
+    XML::Document project{ XML::KeyCase::INSENSITIVE };
+    REQUIRE( project.parse( R"(
+        <config>
+            <startupScene>Plain</startupScene>
+            <sceneScripts>
+                <scene>First</scene>
+                <scene>Second Scene</scene>
+                <asset>Plain</asset>
+                <scene>../Imported</scene>
+            </sceneScripts>
+        </config>
+    )", XML::Whitespace::TRIM, "config.xml" ) );
+
+    const XML::Node config = project.root().child( "config" );
+    CHECK( SceneScript::EnabledFor( config, "First" ) );
+    CHECK( SceneScript::EnabledFor( config, "Second Scene" ) );
+    CHECK_FALSE( SceneScript::EnabledFor( config, "first" ) );
+    CHECK_FALSE( SceneScript::EnabledFor( config, "Plain" ) );
+    CHECK_FALSE( SceneScript::EnabledFor( config, "Imported" ) );
+    CHECK_FALSE( SceneScript::EnabledFor( {}, "First" ) );
+}
+
+TEST_CASE( "Scene script uses fixed seconds and refreshes its callback on reload", "[scripting][scene-script]" )
+{
+    const ScriptTestScope scope{};
+    const ResourcePath scene{ MakeFixtureDirectory( "scene" ) };
+    SCOPE_EXIT
+    {
+        DIVIDE_UNUSED( removeDirectory( scene ) );
+    };
+    const ResourcePath scripts = scene / "scripts";
+    REQUIRE( createDirectory( scripts ) == FileError::NONE );
+    const auto writeScript = [&scripts]( const std::string_view source )
+    {
+        REQUIRE( writeFile( scripts, "scene.luau", source.data(), source.size(), FileType::TEXT ) == FileError::NONE );
+    };
+    const auto reload = [&]()
+    {
+        NotifyModified( scripts.fileSystemPath() / "scene.luau" );
+    };
+
+    writeScript( R"(
+        assert(type(findNode) == "function" and type(setPosition) == "function")
+        assert(io == nil and loadfile == nil)
+        local calls = 0
+        function updateScene(dt)
+            calls += 1
+            assert(dt == calls * 0.125)
+        end
+    )" );
+    SceneScript script( scene, nullptr );
+    REQUIRE( script.update( 125000u ) );
+    CHECK( script.update( 0u ) );
+    CHECK( script.update( 250000u ) );
+
+    writeScript( "error('bad edit')" );
+    reload();
+    CHECK( script.update( 375000u ) );
+
+    writeScript( "function unrelated() end" );
+    reload();
+    CHECK_FALSE( script.update( 500000u ) );
+
+    writeScript( "function updateScene(dt) assert(dt == 0.25) end" );
+    reload();
+    CHECK_FALSE( script.update( 125000u ) );
+    CHECK( script.update( 250000u ) );
 }
 
 TEST_CASE( "Script evaluates an inline expression", "[scripting]" )

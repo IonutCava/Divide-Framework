@@ -1,9 +1,9 @@
-
+// Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/ScenePool.h"
 
 #include "Managers/Headers/ProjectManager.h"
-#include "Scenes/DefaultScene/Headers/DefaultScene.h"
+#include "Scripting/Headers/SceneScript.h"
 
 #include "DefaultScene/Headers/DefaultScene.h"
 #include "WarScene/Headers/WarScene.h"
@@ -12,6 +12,35 @@
 #include "TestDecals/Headers/TestDecals.h"
 
 namespace Divide {
+
+namespace
+{
+    class ScriptedScene final : public Scene
+    {
+    public:
+        using Scene::Scene;
+
+    private:
+        void postLoadMainThread() override
+        {
+            Scene::postLoadMainThread();
+            _script.emplace( GetSceneFullPath( *this ), _sceneGraph.get() );
+        }
+
+        void updateSceneStateInternal( const U64 deltaTimeUS ) override
+        {
+            _script->update( deltaTimeUS );
+        }
+
+        bool unload() override
+        {
+            _script.reset();
+            return Scene::unload();
+        }
+
+        std::optional<SceneScript> _script;
+    };
+}
 
 namespace SceneList
 {
@@ -106,6 +135,14 @@ Scene* ScenePool::getOrCreateScene(PlatformContext& context, Project& parent, co
         if (creationFunc)
         {
             ret = creationFunc(context, parent, sceneEntry );
+        }
+        // A switch request can come from editor history. Only the current project's discovery grants permission.
+        else if ( std::ranges::any_of( parent.getSceneEntries(), [&sceneEntry]( const SceneEntry& entry )
+        {
+            return entry._scriptEnabled && entry._name == sceneEntry._name;
+        } ) )
+        {
+            ret = std::make_shared<ScriptedScene>( context, parent, sceneEntry );
         }
         else
         {
