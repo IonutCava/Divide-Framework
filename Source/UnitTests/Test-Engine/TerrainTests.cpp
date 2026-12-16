@@ -186,14 +186,28 @@ namespace Divide
     {
         VegetationWindState state;
         const float3 wind{0.1f, 0.7f, 2.f};
-        CHECK(state.update(0u, 16667u, wind));
-        CHECK_FALSE(state.update(0u, 16667u, wind));
-        CHECK(state.update(1u, 16667u, wind));
-        CHECK_FALSE(state.update(2u, 0u, wind));
-        CHECK(state.update(3u, 16667u, float3{0.f}));
-        CHECK_FALSE(state.update(4u, 16667u, float3{0.f}));
-        CHECK(state.update(5u, 0u, float3{0.3f, 0.5f, 0.f}));
-        CHECK_FALSE(state.update(6u, 16667u, float3{0.3f, 0.5f, 0.f}));
+        CHECK(state.update(0u, 16667u, wind, true));
+        CHECK_FALSE(state.update(0u, 16667u, wind, true));
+        CHECK(state.update(1u, 16667u, wind, true));
+        CHECK_FALSE(state.update(2u, 0u, wind, true));
+        CHECK(state.update(3u, 16667u, float3{0.f}, true));
+        CHECK_FALSE(state.update(4u, 16667u, float3{0.f}, true));
+        CHECK(state.update(5u, 0u, float3{0.3f, 0.5f, 0.f}, true));
+        CHECK_FALSE(state.update(6u, 16667u, float3{0.3f, 0.5f, 0.f}, true));
+    }
+
+    TEST_CASE("Switching tree wind animation redraws cached shadows once, even while paused", "[vegetation][wind][shadow]")
+    {
+        VegetationWindState state;
+        const float3 wind{0.1f, 0.7f, 2.f};
+        CHECK(state.update(0u, 16667u, wind, true));
+        CHECK_FALSE(state.update(1u, 0u, wind, true));
+        // Paused and switched off: the cached cascades still hold the last swaying pose.
+        CHECK(state.update(2u, 0u, wind, false));
+        CHECK_FALSE(state.update(3u, 0u, wind, false));
+        // A blowing wind no longer redraws anything while the animation is off.
+        CHECK_FALSE(state.update(4u, 16667u, wind, false));
+        CHECK(state.update(5u, 16667u, wind, true));
     }
 
     TEST_CASE("Tree wind animates only in passes that refresh their shadows every frame", "[vegetation][wind][shadow]")

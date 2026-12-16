@@ -1383,9 +1383,10 @@ namespace Divide
                 setBounds(BoundingBox{terrainBounds._min - padding, terrainBounds._max + padding});
                 sgn->sceneGraph()->invalidateStaticGeometryBounds(*sgn);
             }
+            // Runs while wind animation is off too, so switching it off redraws the swaying cascades in the rest pose.
             if (instance->_drawState._treeInstanceCount > 0u &&
-                _appliedWindAnimation.load(std::memory_order_relaxed) &&
-                _windShadowState.update(GFXDevice::FrameCount(), deltaTimeUS, float3{windX, windZ, sceneState.windSpeed()}))
+                _windShadowState.update(GFXDevice::FrameCount(), deltaTimeUS, float3{windX, windZ, sceneState.windSpeed()},
+                                        _appliedWindAnimation.load(std::memory_order_relaxed)))
             {
                 BoundingSphere bounds;
                 bounds.fromBoundingBox(getBounds());

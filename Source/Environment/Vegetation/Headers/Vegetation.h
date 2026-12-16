@@ -247,17 +247,20 @@ struct VegetationWindState
 {
     U64 _frame = U64_MAX;
     float3 _wind{};
+    bool _animated = false;
 
-    [[nodiscard]] bool update(const U64 frame, const U64 deltaTimeUS, const float3& wind) noexcept
+    /// True when cached tree shadows must be redrawn: the wind or the animation switch changed, or trees are swaying.
+    [[nodiscard]] bool update(const U64 frame, const U64 deltaTimeUS, const float3& wind, const bool animated) noexcept
     {
         if (_frame == frame)
         {
             return false;
         }
         _frame = frame;
-        const bool changed = _wind != wind;
+        const bool changed = _wind != wind || _animated != animated;
         _wind = wind;
-        return changed || (deltaTimeUS > 0u && wind.z != 0.f && (wind.x != 0.f || wind.y != 0.f));
+        _animated = animated;
+        return changed || (animated && deltaTimeUS > 0u && wind.z != 0.f && (wind.x != 0.f || wind.y != 0.f));
     }
 };
 
