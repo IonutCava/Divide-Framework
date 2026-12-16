@@ -548,7 +548,8 @@ namespace Divide
 
     bool Material::setTextureLocked( const TextureSlot textureUsageSlot, const ResourceDescriptor<Texture>& texture, const SamplerDescriptor sampler, const TextureOperation op, const bool useInGeometryPasses )
     {
-        return setTextureLocked(textureUsageSlot, CreateResource(texture), sampler, op, useInGeometryPasses);
+        const Handle<Texture> handle = CreateResource( texture );
+        return handle != INVALID_HANDLE<Texture> && setTextureLocked( textureUsageSlot, handle, sampler, op, useInGeometryPasses );
     }
 
     bool Material::setTextureLocked( const TextureSlot textureUsageSlot, const Handle<Texture> texture, const SamplerDescriptor sampler, const TextureOperation op, const bool useInGeometryPasses )
@@ -558,6 +559,13 @@ namespace Divide
         TextureInfo& texInfo = _textures[slot];
 
         const bool hasTexture = texture != INVALID_HANDLE<Texture>;
+        // A failed synchronous load can retire the handle before CreateResource returns.
+        const Texture* resource = Get( texture );
+        if ( hasTexture && resource == nullptr )
+        {
+            return false;
+        }
+
         if ( texInfo._ptr == texture &&
              texInfo._sampler == sampler &&
              texInfo._operation == ( hasTexture ? op : TextureOperation::NONE ) &&
@@ -576,11 +584,11 @@ namespace Divide
 
         texInfo._sampler = sampler;
 
-        setTextureOperationLocked( textureUsageSlot, texture != INVALID_HANDLE<Texture> ? op : TextureOperation::NONE );
+        setTextureOperationLocked( textureUsageSlot, hasTexture ? op : TextureOperation::NONE );
 
         DestroyResource( texInfo._ptr );
-        texInfo._srgb = texture != INVALID_HANDLE<Texture> ? Get(texture)->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB : false;
-        texInfo._useInGeometryPasses = texture != INVALID_HANDLE<Texture> ? useInGeometryPasses : false;
+        texInfo._srgb = hasTexture && resource->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB;
+        texInfo._useInGeometryPasses = hasTexture && useInGeometryPasses;
         texInfo._ptr = texture;
         _extensionsDirty.store( true, std::memory_order_release );
 
@@ -1498,7 +1506,7 @@ namespace Divide
             {
                 source = TranslucencySource::ALBEDO_COLOUR;
             }
-            if ( useAlbedo && inputs._albedoHasTransparency && !inputs._ignoreAlbedoAlpha )
+            if ( useAlbedo && inputs._albedoHasTransparency && ( !inputs._ignoreAlbedoAlpha || inputs._albedoAlphaIsOpacity ) )
             {
                 source = TranslucencySource::ALBEDO_TEX;
             }
@@ -1541,6 +1549,7 @@ namespace Divide
         inputs._opacityOperation = opacity._operation;
         inputs._enabled = properties().overrides().transparencyEnabled();
         inputs._ignoreAlbedoAlpha = properties().overrides().ignoreTexDiffuseAlpha();
+        inputs._albedoAlphaIsOpacity = properties().albedoAlphaIsOpacity();
         inputs._hasAlbedo = hasAlbedo;
         inputs._albedoHasTransparency = hasAlbedo && Get( albedo._ptr )->hasTransparency();
         inputs._albedoHasTranslucency = hasAlbedo && Get( albedo._ptr )->hasTranslucency();

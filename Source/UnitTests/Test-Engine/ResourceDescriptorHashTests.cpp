@@ -7,8 +7,10 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Geometry/Shapes/Predefined/Headers/Sphere3D.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
+#include "Scenes/Headers/SceneAssetIdentity.h"
 
 namespace Divide
 {
@@ -29,6 +31,23 @@ namespace Divide
         const size_t changed = descriptor.getHash();
         CHECK( changed != first );
         CHECK( descriptor.getHash() == changed );
+    }
+
+    TEST_CASE( "Same-named XML primitives have independent geometry and material identities", "[resources][scene_load]" )
+    {
+        const auto canopy = []( const I64 sceneGUID, const U32 treeIndex )
+        {
+            const U64 treePath = XMLChildLoadPath( 0u, treeIndex );
+            return XMLPrimitiveDescriptor<Sphere3D>( "Canopy", "SPHERE_3D", sceneGUID, XMLChildLoadPath( treePath, 1u ) );
+        };
+
+        const auto left = canopy( 1, 0u );
+        const auto right = canopy( 1, 1u );
+        const auto otherScene = canopy( 2, 0u );
+        CHECK( left.getHash() != right.getHash() );
+        CHECK( left.resourceName() != right.resourceName() );
+        CHECK( left.getHash() != otherScene.getHash() );
+        CHECK( left.resourceName() != otherScene.resourceName() );
     }
 
     TEST_CASE( "Loading the same descriptor twice reuses the cached resource", "[resources]" )

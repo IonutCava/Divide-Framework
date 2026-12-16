@@ -213,6 +213,9 @@ class Material final : public CachedResource {
         PROPERTY_R(bool, specularAntiAliasing, false);
         /// The vertex colour attribute multiplies the base colour (glTF COLOR_0). Off for geometry whose colour attribute holds other data
         PROPERTY_R(bool, multipliesByVertexColour, false);
+        /// The asset names the albedo image as its opacity map too, so the importer reads opacity from the albedo alpha
+        /// instead of loading the image twice. Ignoring the diffuse alpha must then keep that opacity.
+        PROPERTY_R(bool, albedoAlphaIsOpacity, false);
 
         /// A colour metalness texture without a separate roughness texture is a packed metallic-roughness map.
         /// The channel count alone cannot tell: the DDS cache stores a single-channel map in a colour block format.
@@ -258,6 +261,7 @@ class Material final : public CachedResource {
         void alphaModeFromContent(bool state) noexcept;
         void specularAntiAliasing(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
+        void albedoAlphaIsOpacity(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
         void transmission(F32 factor) noexcept;
 
@@ -409,6 +413,7 @@ class Material final : public CachedResource {
         TextureOperation _opacityOperation{ TextureOperation::NONE };
         bool _enabled{ true };
         bool _ignoreAlbedoAlpha{ false };
+        bool _albedoAlphaIsOpacity{ false };
         bool _hasAlbedo{ false };
         bool _albedoHasTransparency{ false };
         bool _albedoHasTranslucency{ false };
