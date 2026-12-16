@@ -32,6 +32,12 @@ namespace
             _script->update( deltaTimeUS );
         }
 
+        void onSimulationReset() override
+        {
+            Scene::onSimulationReset();
+            _script.emplace( GetSceneFullPath( *this ), _sceneGraph.get() );
+        }
+
         bool unload() override
         {
             _script.reset();
