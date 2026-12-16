@@ -1531,7 +1531,7 @@ namespace Divide
 
         // Debug axis: the axis arrow gizmo in the corner of the screen
         // This is toggleable, so check if it's actually requested
-        if ( sceneGizmoEnabled() && _axisGizmo )
+        if ( sceneGizmoEnabled() && _axisGizmo && !RenderSmokeTest::FrameCaptureRequested() )
         {
             const auto& rt = _context.gfx().renderTargetPool().getRenderTarget( target );
             const U16 windowWidth = rt->getWidth();

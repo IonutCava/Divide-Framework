@@ -45,6 +45,19 @@ For source locations, use the [component map](docs/architecture/index.md).
 | Cook | Converting a source asset into the cached form the runtime loads, such as a DDS texture or a `DVDGeom` file. |
 | Source index | The persistent record of source file content hashes that cooked cache keys are built from (`SourceIndex`). |
 
+## Animation
+
+| Term | Meaning in Divide |
+|---|---|
+| Joint | One entry of a model's flat skeleton, stored after its parent. |
+| Skin palette | One skinning transform per skinned joint for the current pose; the only animation data skinning reads. |
+| Clip | An animation stored as parent-relative joint transforms on a uniform sample grid. |
+| Pose source | What produces a character's pose: *baked* from clips, times and weights, or *live* on the CPU with IK or ragdoll stages. |
+| Cull box | A joint-space box around every bind-pose vertex a palette entry influences. Posed cull boxes bound the skinned mesh. |
+| Hit box | A joint-space box around the vertices a palette entry influences most. A posed hit box is a hit volume. |
+| Hit volume tag | The game-defined label a model's import settings give a bone's hit volume, such as `head`. |
+| Greybox character | The procedural skinned test character with configurable joint, vertex and clip counts. |
+
 ## Rendering and validation
 
 | Term | Meaning in Divide |

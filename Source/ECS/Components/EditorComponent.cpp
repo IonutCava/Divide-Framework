@@ -294,7 +294,7 @@ namespace Divide {
                     case EditorComponentFieldType::MATERIAL:
                     {
                         Material* mat = field.getPtr<Material>();
-                        mat->loadFromXML(entry);
+                        mat->restoreFromXML(entry);
                     } break;
                     default:
                     case EditorComponentFieldType::BUTTON:
