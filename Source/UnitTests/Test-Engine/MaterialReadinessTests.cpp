@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Utility/Headers/XMLNode.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
 
@@ -13,7 +14,6 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "Geometry/Material/Headers/Material.h"
-#include "Geometry/Material/Headers/ShaderComputeQueue.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -119,15 +119,6 @@ namespace Divide
 
     namespace Attorney
     {
-    class GFXDeviceTestAccess
-    {
-    public:
-        static void InitializeShaderQueue( GFXDevice& device )
-        {
-            device._shaderComputeQueue = std::make_unique<ShaderComputeQueue>();
-        }
-    };
-
     class MaterialTestAccess
     {
     public:
@@ -687,6 +678,66 @@ namespace Divide
         CHECK( CreateResourceBindings( bindings, stale ) == nullptr );
     }
 
+    TEST_CASE( "A material can bind an array with incompatible layers and reject a stale replacement", "[materials][texture][resources]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-array-" + std::to_string( suffix )) };
+        REQUIRE( createDirectory( directory / "Editor" ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = directory;
+        SCOPE_EXIT
+        {
+            Paths::g_xmlDataLocation = previousXML;
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        // Sub-block images go through the raw loader without a DDS conversion task.
+        constexpr std::string_view large = "P5\n2 2\n255\nABCD";
+        constexpr std::string_view small = "P5\n1 1\n255\nA";
+        REQUIRE( writeFile( directory, "large.pgm", large.data(), large.size(), FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( directory, "small.pgm", small.data(), small.size(), FileType::BINARY ) == FileError::NONE );
+        ResourceDescriptor<Texture> descriptor{ "terrain-helpers" };
+        descriptor.assetLocation( directory );
+        const bool incompatible = GENERATE( false, true );
+        descriptor.assetName( incompatible ? "large.pgm,large.pgm,small.pgm,large.pgm" : "large.pgm,large.pgm,large.pgm,large.pgm" );
+        descriptor._propertyDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        descriptor._propertyDescriptor._textureOptions._alphaChannelTransparency = false;
+
+        Material material{ ResourceDescriptor<Material>{ "array-material" } };
+        constexpr TextureSlot slot = TextureSlot::SPECULAR;
+        REQUIRE( material.setTexture( slot, descriptor, {}, TextureOperation::NONE, true ) );
+        SCOPE_EXIT { material.setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ); };
+        const Handle<Texture> bound = material.getTexture( slot );
+        REQUIRE( ResourceCache::Inspect( bound )._state == ResourceState::RES_LOADED );
+        CHECK( Get( bound )->layerCount() == 4u );
+        CHECK( Get( bound )->descriptor()._baseFormat == (incompatible ? GFXImageFormat::RGBA : GFXImageFormat::RED) );
+
+        if ( incompatible )
+        {
+            // Updates need the real dimensions. A failed load must neither reuse the placeholder nor clear the slot.
+            descriptor._propertyDescriptor._allowRegionUpdates = true;
+            CHECK_FALSE( material.setTexture( slot, descriptor, {}, TextureOperation::REPLACE ) );
+            CHECK( material.getTexture( slot ) == bound );
+        }
+    }
+
     TEST_CASE( "A retained reference keeps a cached resource loaded", "[resources][shader]" )
     {
         platformInitRunListener::PlatformInit();
@@ -824,6 +875,10 @@ namespace Divide
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_TEX );
         inputs._ignoreAlbedoAlpha = true;
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
+        // An opacity map that repeats the albedo image is read from the albedo alpha; ignoring diffuse alpha keeps it.
+        inputs._albedoAlphaIsOpacity = true;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_TEX );
+        inputs._albedoAlphaIsOpacity = false;
         inputs._albedoOperation = TextureOperation::NONE;
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
         inputs._enabled = false;
