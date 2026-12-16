@@ -1083,14 +1083,12 @@ void Terrain::postLoad(SceneGraphNode* sgn)
             if (width != tessParams().tessellatedTriangleWidth())
             {
                 _tessParams.tessellatedTriangleWidth(width);
-                // Shadow casters share this tessellation. World-AO revision alone does not schedule a shadow pass when the
-                // camera and lights are still. invalidateShadowBounds enqueues a static-caster volume change so CSM regenerates.
-                SceneGraph* sceneGraph = sgn->sceneGraph();
-                sceneGraph->invalidateWorldAO();
+                // Shadow casters share this tessellation. invalidateShadowBounds marks the cached cascades dirty, and rebakes
+                // World AO only if this terrain contributes to it, which terrain does not by default.
                 if ( const BoundsComponent* boundsComp = sgn->get<BoundsComponent>(); boundsComp != nullptr )
                 {
-                    sceneGraph->invalidateShadowBounds( *sgn, boundsComp->getBoundingSphere(),
-                                                        sgn->usageContext() == NodeUsageContext::NODE_STATIC );
+                    sgn->sceneGraph()->invalidateShadowBounds( *sgn, boundsComp->getBoundingSphere(),
+                                                               sgn->usageContext() == NodeUsageContext::NODE_STATIC );
                 }
             }
         };
