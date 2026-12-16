@@ -25,7 +25,7 @@ Shader modules that are replaced or unloaded are destroyed on the render thread 
 
 After the reveal, and after the cap, a missing pipeline builds on the render thread as before. Skipping draws in a visible frame would need a placeholder for every material kind, and the planned replay is the cheaper way to make such misses rare.
 
-OpenGL compiles and links each stage as a separable program when the program is first bound, on its context thread, and joins the stages in a program pipeline object. Moving that work off the context thread would need a context per worker, so OpenGL skips no draws. It uses the same gate: programs are first bound behind the splash, and its reveal also waits for material programs and for provisional content.
+OpenGL compiles and links each stage as a separable program when the program is first bound, on the main thread, and joins the stages in a program pipeline object. Compiling on separate contexts did not work, so OpenGL keeps that work on the main thread and skips no draws. It uses the same gate: programs are first bound behind the splash, and its reveal also waits for material programs and for provisional content.
 
 ## Consequences
 
