@@ -45,9 +45,9 @@ DecalResult DecalResultIdentity(in vec3 normalWV)
 
 #include "decalInput.cmn"
 
-DESCRIPTOR_SET_RESOURCE(PER_FRAME, 11) uniform sampler2DArray decalColourArray;
-DESCRIPTOR_SET_RESOURCE(PER_FRAME, 12) uniform sampler2DArray decalNormalArray;
-DESCRIPTOR_SET_RESOURCE(PER_FRAME, 13) uniform sampler2DArray decalSurfaceArray;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, 12) uniform sampler2DArray decalColourArray;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, 13) uniform sampler2DArray decalNormalArray;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, 14) uniform sampler2DArray decalSurfaceArray;
 
 #define DECAL_NO_LAYER 255u
 #define DECAL_CHANNEL_ALBEDO 0u

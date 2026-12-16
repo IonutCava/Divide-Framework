@@ -20,7 +20,7 @@ namespace Divide
         constexpr U32 RECORD_BUFFER_ELEMENT_SIZE = sizeof( float4 );
         static_assert(RECORD_RING_LENGTH <= Decals::DecalStore::MAX_RING_SLOTS);
         static_assert(Decals::DecalStore::BUFFER_BYTES % RECORD_BUFFER_ELEMENT_SIZE == 0u);
-        constexpr U8 FIRST_TEXTURE_ARRAY_SLOT = 11u;
+        constexpr U8 FIRST_TEXTURE_ARRAY_SLOT = 12u;
     }
 
     DecalPool::StageViews::StageViews() = default;
