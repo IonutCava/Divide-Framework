@@ -463,6 +463,45 @@ namespace Divide
         CHECK(LOCAL_SHADOW_SCALE(0.4f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(1.f));
     }
 
+    TEST_CASE("Caster depths bound visibility only behind a nearer surface", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        constexpr F32 tolerance = CSM_CASTER_DEPTH_TOLERANCE;
+        // A caster stored in 16-bit unorm still matches the receiver plane it was rasterised from.
+        for (const F32 depth : { 0.f, 0.123456f, 0.5f, 0.987654f, 1.f })
+        {
+            const F32 stored = std::round(depth * 65535.f) / 65535.f;
+            CHECK(CSM_CASTER_OCCLUSION(depth, stored, tolerance) == 0.f);
+        }
+        CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 0.5f * tolerance, tolerance) == 0.f);
+        CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 2.f * tolerance, tolerance) == Catch::Approx(1.f).margin(1e-3f));
+        CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f + 0.25f, tolerance) == 0.f);
+        // Cascade 0 spans about 143 m of depth: a wall top 2.8 m in front fully occludes.
+        CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 2.8f / 143.f, tolerance) == 1.f);
+
+        // Receivers facing the light stay put. Grazing ones step a full texel off their own silhouette.
+        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.f) == 0.f);
+        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.f) == 1.f);
+        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(-0.25f) == CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
+        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.0001f) == 0.f);
+        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.5f) < CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
+
+        // The lit half of each texel edge keeps the moments' visibility.
+        for (const F32 occluded : { 0.f, 0.25f, 0.5f })
+        {
+            CHECK(CSM_CASTER_BOUND(occluded) == 1.f);
+        }
+        CHECK(CSM_CASTER_BOUND(0.75f) == Catch::Approx(0.5f));
+        CHECK(CSM_CASTER_BOUND(1.f) == 0.f);
+
+        // Filters and penumbrae wider than the 2x2 texels keep their moments.
+        CHECK(CSM_CASTER_BOUND_WEIGHT(0.f) == 1.f);
+        CHECK(CSM_CASTER_BOUND_WEIGHT(1.f) == 1.f);
+        CHECK(CSM_CASTER_BOUND_WEIGHT(1.5f) == Catch::Approx(0.5f));
+        CHECK(CSM_CASTER_BOUND_WEIGHT(2.f) == 0.f);
+        CHECK(CSM_CASTER_BOUND_WEIGHT(16.f) == 0.f);
+    }
+
     TEST_CASE("Cascade blur rejects a resolved background edge beside a flat caster", "[lighting][shadows][csm]")
     {
         using std::clamp;

@@ -312,6 +312,32 @@ namespace Divide
         return LightType::COUNT;
     }
 
+    TextureDescriptor ShadowMap::CasterDepthDescriptor( const U16 layerCount ) noexcept
+    {
+        TextureDescriptor descriptor{};
+        descriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        descriptor._dataType = GFXDataFormat::UNSIGNED_SHORT;
+        descriptor._baseFormat = GFXImageFormat::RED;
+        descriptor._packing = GFXImagePacking::NORMALIZED;
+        descriptor._layerCount = layerCount;
+        descriptor._mipMappingState = MipMappingState::OFF;
+        return descriptor;
+    }
+
+    SamplerDescriptor ShadowMap::CasterDepthSampler() noexcept
+    {
+        // Only gathered and fetched, never filtered.
+        SamplerDescriptor sampler{};
+        sampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
+        sampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
+        sampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
+        sampler._minFilter = TextureFilter::NEAREST;
+        sampler._magFilter = TextureFilter::NEAREST;
+        sampler._mipSampling = TextureMipSampling::NONE;
+        sampler._anisotropyLevel = 0u;
+        return sampler;
+    }
+
     void ShadowMap::initShadowMaps( GFXDevice& context )
     {
         for ( U8 t = 0; t < to_base( ShadowType::COUNT ); ++t )
@@ -395,6 +421,11 @@ namespace Divide
                         {
                             InternalRTAttachmentDescriptor{ shadowMapDescriptor, shadowMapSampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 }
                         };
+                        if ( isCSM )
+                        {
+                            TextureDescriptor casterDepthDescriptor = CasterDepthDescriptor( shadowMapDescriptor._layerCount );
+                            desc._attachments.emplace_back( casterDepthDescriptor, CasterDepthSampler(), RTAttachmentType::COLOUR, CSM_CASTER_DEPTH_SLOT );
+                        }
 
                         desc._name = isCSM ? "CSM_ShadowMap" : "Single_ShadowMap";
                         s_shadowMaps[i] = context.renderTargetPool().allocateRT( desc );
@@ -580,6 +611,13 @@ namespace Divide
             RTAttachment* shadowTexture = sm._rt->getAttachment( RTAttachmentType::COLOUR );
             DescriptorSetBinding& binding = AddBinding( cmd->_set, bindSlot, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, shadowTexture->texture(), shadowTexture->_descriptor._sampler );
+
+            if ( shadowType == ShadowType::CSM )
+            {
+                RTAttachment* casterDepth = sm._rt->getAttachment( RTAttachmentType::COLOUR, CSM_CASTER_DEPTH_SLOT );
+                DescriptorSetBinding& depthBinding = AddBinding( cmd->_set, CSM_CASTER_DEPTH_BIND_SLOT, ShaderStageVisibility::FRAGMENT );
+                Set( depthBinding._data, casterDepth->texture(), casterDepth->_descriptor._sampler );
+            }
         }
 
         DescriptorSetBinding& binding = AddBinding( cmd->_set, 9u, ShaderStageVisibility::FRAGMENT );
@@ -737,6 +775,8 @@ namespace Divide
 
             target._details = properties._lightDetails;
             target._softness = DirectionalLightComponent::ShadowSoftness( Angle::DEGREES_F{ sourceAngle }, texelsPerMetre );
+            // Only the blur writes the caster depths.
+            target._softness.w = settings.enableBlurring ? 1.f : 0.f;
             target._direction = { light->directionCache(), 0.f };
             target._scattering = VolumetricScattering::LightScattering( light->volumetricScattering(), light->getDiffuseColour(),
                                                                         sources[i]._intensity, light->volumetricIntensity() );

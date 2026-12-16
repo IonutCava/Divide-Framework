@@ -1552,7 +1552,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                     binding._type = slot == 8u ? DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC :
                                                  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC;
                 }
-                else if ( set == to_base( DescriptorSetUsage::PER_FRAME ) && slot >= 7u )
+                else if ( set == to_base( DescriptorSetUsage::PER_FRAME ) && slot >= 7u && slot <= 10u )
                 {
                     binding._type = slot < 9u ? DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC :
                                                 DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC;
