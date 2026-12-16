@@ -191,7 +191,7 @@ namespace Divide
         , FrameListener( "Editor", context.kernel().frameListenerMgr(), 9999 )
         , _editorUpdateTimer( Time::ADD_TIMER( "Editor Update Timer" ) )
         , _editorRenderTimer( Time::ADD_TIMER( "Editor Render Timer" ) )
-        , _currentTheme( theme )
+        , _currentTheme( theme >= 0 && theme < EditorTheme::COUNT ? theme : EditorTheme::SYSTEM )
     {
 #if defined(ENABLE_MIMALLOC)
         ImGui::SetAllocatorFunctions( ImGuiCustom::g_ImAllocatorAllocFunc,
@@ -860,7 +860,9 @@ namespace Divide
         _nodePreviewRTHandle = _context.gfx().renderTargetPool().allocateRT( editorDesc );
 
         PushImGuiContext(editorContext);
-        Util::ApplyEditorTheme(_currentTheme);
+        _systemTheme.store( SDL_GetSystemTheme(), std::memory_order_relaxed );
+        _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
+        Util::ApplyEditorTheme( _appliedTheme );
         
         if ( loadFromXML() )
         {
@@ -1249,22 +1251,46 @@ namespace Divide
         ImGui::PushStyleVar( ImGuiStyleVar_WindowBorderSize, 0.0f );
         ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 0.0f, 0.0f ) );
 
+        // renderDrawList clears to WindowBg. Both the host and the passthrough dockspace
+        // would paint it again over the whole work area, before the docked windows draw.
+        ImGuiStyle& style = ImGui::GetStyle();
+        const bool useClearColour = style.Alpha == 1.f && style.Colors[ImGuiCol_WindowBg].w == 1.f;
+        if ( useClearColour )
+        {
+            ImGui::PushStyleColor( ImGuiCol_WindowBg, IM_COL32_BLACK_TRANS );
+        }
+
         constexpr ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus;
         ImGui::Begin( "Editor", nullptr, windowFlags );
         ImGui::PopStyleVar( 3 );
 
-        ImGuiStyle& style = ImGui::GetStyle();
         const F32 originalSize = style.WindowMinSize.x;
         style.WindowMinSize.x = 300.f;
         const ImGuiID dockspace_id = ImGui::GetID( "EditorDockspace" );
         ImGui::DockSpace( dockspace_id, ImVec2( 0.0f, 0.0f ), ImGuiDockNodeFlags_PassthruCentralNode );
         style.WindowMinSize.x = originalSize;
+        if ( useClearColour )
+        {
+            ImGui::PopStyleColor();
+        }
 
         const bool readOnly = Focused( _windowFocusState ) || _showOptionsWindow;
 
-        _menuBar->draw( readOnly );
+        _menuBar->draw( readOnly, _showOptionsWindow );
         for ( auto& window : _dockedWindows )
         {
+            // Only panes in this dockspace have the screen clear behind them. DockIsActive
+            // is still false for single-tab nodes until Begin() draws their background.
+            if ( useClearColour && !readOnly )
+            {
+                const ImGuiWindow* pane = ImGui::FindWindowByName( window->descriptor().name.c_str() );
+                ImGuiDockNode* node = pane && pane->WasActive ? pane->DockNode : nullptr;
+                if ( node && node->HostWindow && node->LastFrameActive == ImGui::GetFrameCount() &&
+                     ImGui::DockNodeGetRootNode( node )->ID == dockspace_id )
+                {
+                    ImGui::SetNextWindowBgAlpha( 0.f );
+                }
+            }
             window->draw( readOnly );
         }
         _statusBar->draw( readOnly );
@@ -1295,7 +1321,6 @@ namespace Divide
             ImGui::ShowDemoWindow( &_showSampleWindow );
         }
 
-        _optionsWindow->draw( _showOptionsWindow );
         renderModelSpawnModal();
 
         if (readOnly)
@@ -1303,6 +1328,7 @@ namespace Divide
             ImGui::EndDisabled();
         }
 
+        _optionsWindow->draw( _showOptionsWindow );
         ImGui::End();
 
         return true;
@@ -1437,17 +1463,22 @@ namespace Divide
             }
         }
 
-        if ( _queuedDPIValue >= 0.f )
+        ScopedImGuiContext ctxSwitch(ctx);
+        const bool dpiChanged = _queuedDPIValue >= 0.f;
+        if ( dpiChanged )
         {
-            // Fonts are rasterised on demand at the scaled size, so only the style needs rebuilding.
-            ScopedImGuiContext dpiCtxSwitch(ctx);
             ctx->Style.FontScaleDpi = _queuedDPIValue;
-            Util::ApplyEditorTheme(_currentTheme);
             _imguiContexts[to_base( ImGuiContextType::Gizmo )]->Style.FontScaleDpi = _queuedDPIValue;
             _queuedDPIValue = -1.f;
         }
 
-        ScopedImGuiContext ctxSwitch(ctx);
+        const I32 resolvedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
+        if ( dpiChanged || resolvedTheme != _appliedTheme )
+        {
+            Util::ApplyEditorTheme( resolvedTheme );
+            _appliedTheme = resolvedTheme;
+        }
+
         ImGui::NewFrame();
 
         if ( render() ) [[likely]]
@@ -2991,7 +3022,7 @@ namespace Divide
 
         pt.ensureChild("editor").ensureChild("showMemEditor").setValue(_showMemoryEditor);
         pt.ensureChild("editor").ensureChild("showSampleWindow").setValue(_showSampleWindow);
-        pt.ensureChild("editor").ensureChild("themeIndex").setValue( _currentTheme );
+        pt.ensureChild("editor").ensureChild("theme").setText( EditorTheme::NAMES[_currentTheme] );
         pt.ensureChild("editor").ensureChild("textEditor").setText(_externalTextEditorPath.string());
         pt.ensureChild("editor").ensureChild("lastOpenSceneName").setText(_lastOpenSceneName);
         pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_scene", infiniteGridEnabledScene());
@@ -3055,9 +3086,9 @@ namespace Divide
             const XML::Node pt = document.root();
             _showMemoryEditor = pt.child("editor").child("showMemEditor").value(false);
             _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
-            const I32 savedTheme = pt.child("editor").child("themeIndex").value( _currentTheme );
-            _currentTheme = savedTheme >= 0 && savedTheme < EditorTheme::COUNT ? savedTheme : EditorTheme::DIVIDE_DARK;
-            Util::ApplyEditorTheme( _currentTheme );
+            _currentTheme = EditorTheme::FromName( pt.child("editor").child("theme").textOr( EditorTheme::NAMES[_currentTheme] ) );
+            _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
+            Util::ApplyEditorTheme( _appliedTheme );
             _externalTextEditorPath = ResourcePath { pt.child("editor").child("textEditor").textOr("notepad") };
             if ( _lastOpenSceneName == string{ pt.child("editor").child("lastOpenSceneName").textOr("") } )
             {

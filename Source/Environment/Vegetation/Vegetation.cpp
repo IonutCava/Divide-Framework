@@ -42,10 +42,10 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 GRASS_CACHE_VERSION = 6u;
+        constexpr U16 GRASS_CACHE_VERSION = 7u;
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
-        constexpr U16 TREE_CACHE_VERSION = 7u;
+        constexpr U16 TREE_CACHE_VERSION = 8u;
 
         constexpr U32 WORK_GROUP_SIZE = 64;
         // One cull workgroup walks a whole chunk: more invocations per workgroup means fewer dependent load rounds per chunk.
@@ -97,31 +97,37 @@ namespace Divide
             return hash;
         }
 
-        // The placement inputs that are read from files: the terrain heightfield and the density maps
-        [[nodiscard]] U64 PlacementSourceHash( const VegetationDescriptor& descriptor, const TerrainDescriptor& terrainDescriptor )
+        // Bind placement identity to the loaded heightfield and density-map snapshots, not a later disk rehash
+        [[nodiscard]] U64 PlacementSourceHash( const VegetationDescriptor& descriptor, const Terrain& terrain )
         {
-            U64 hash = _ID( "vegetation-placement-sources-v1" );
-            const auto mixFile = [&hash]( const ResourcePath& file )
+            U64 hash = _ID( "vegetation-placement-sources-v2" );
+            hash = (hash ^ terrain._heightfieldContentHash) * prime_64_const;
+
+            const auto mixImage = [&hash]( const std::shared_ptr<ImageTools::ImageData>& image )
             {
-                U64 fileHash = 0u;
-                if ( !SourceIndex::ContentHash( file, fileHash ) )
+                if ( image == nullptr || image->layerCount() == 0u )
                 {
-                    fileHash = 0u;
+                    hash = (hash ^ 0u) * prime_64_const;
+                    return;
                 }
-                hash = (hash ^ fileHash) * prime_64_const;
+                const ImageTools::LayerData* mip = image->imageLayers().front().getMip( 0u );
+                if ( mip == nullptr || mip->data() == nullptr || mip->_size == 0u )
+                {
+                    hash = (hash ^ 0u) * prime_64_const;
+                    return;
+                }
+                // Placement samples by width and height, so a re-laid-out map with the same bytes must miss
+                hash = (hash ^ mip->_dimensions.width) * prime_64_const;
+                hash = (hash ^ mip->_dimensions.height) * prime_64_const;
+                hash = (hash ^ to_base( image->format() )) * prime_64_const;
+                hash = (hash ^ to_base( image->dataType() )) * prime_64_const;
+                hash = (hash ^ SourceIndex::HashBytes( static_cast<const U8*>( mip->data() ), mip->_size )) * prime_64_const;
             };
 
-            mixFile( Paths::g_heightmapLocation / GetVariable( terrainDescriptor, "descriptor" ) / GetVariable( terrainDescriptor, "heightfield" ) );
-            if ( descriptor.treeMap )
-            {
-                mixFile( descriptor.treeMap->fullPath() );
-            }
+            mixImage( descriptor.treeMap );
             for ( const GrassMapLayer& layer : descriptor.grassMaps )
             {
-                if ( layer._image )
-                {
-                    mixFile( layer._image->fullPath() );
-                }
+                mixImage( layer._image );
             }
             return hash;
         }
@@ -1587,7 +1593,7 @@ namespace Divide
         bool cacheValid = false;
         std::call_once( parent->_placementSourceHashOnce, [&]()
         {
-            parent->_placementSourceHash = PlacementSourceHash( descriptor, _chunk->parent().descriptor() );
+            parent->_placementSourceHash = PlacementSourceHash( descriptor, _chunk->parent() );
         } );
         const U64 sourceHash = parent->_placementSourceHash;
         constexpr size_t headerSize = sizeof( U16 ) + sizeof( U64 ) + sizeof( size_t );
@@ -1804,7 +1810,10 @@ namespace Divide
             {
                 chunkCache.append( container.data(), container.size() );
             }
-            DIVIDE_EXPECTED_CALL( chunkCache.dumpToFile( Paths::g_terrainCacheLocation, cacheFileName ) );
+            if ( !chunkCache.dumpToFile( Paths::g_terrainCacheLocation, cacheFileName ) )
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_CACHE_WRITE" ), cacheFileName );
+            }
         }
 
         Console::printfn( LOCALE_STR( "CREATE_GRASS_END" ) );
