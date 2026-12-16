@@ -97,7 +97,7 @@ namespace Divide::Warmup
         /// Main thread, once per main loop iteration: keeps the longest gap between iterations after the reveal
         void frameStarted( const U64 nowUS ) noexcept
         {
-            if ( !_revealed.load( std::memory_order_acquire ) )
+            if ( !_revealed.load( std::memory_order_acquire ) || _frameGapClosed.load( std::memory_order_acquire ) )
             {
                 return;
             }
@@ -108,6 +108,12 @@ namespace Divide::Warmup
                                                 std::memory_order_relaxed );
             }
             _lastFrameUS = nowUS;
+        }
+
+        /// Stops tracking frame gaps, so that a smoke run's closing image capture is not reported as a stall
+        void closeFrameGapWindow() noexcept
+        {
+            _frameGapClosed.store( true, std::memory_order_release );
         }
 
         /// Everything counted from here on is "post reveal". Only the first call per run counts.
@@ -164,6 +170,7 @@ namespace Divide::Warmup
             _revealWaitUS = 0u;
             _lastFrameUS = 0u;
             _postRevealMaxFrameGapUS.store( 0u, std::memory_order_relaxed );
+            _frameGapClosed.store( false, std::memory_order_release );
         }
 
     private:
@@ -198,6 +205,7 @@ namespace Divide::Warmup
         std::atomic<U64> _postRevealMaxFrameGapUS{ 0u };
         std::atomic<U32> _programs{ 0u };
         std::atomic<bool> _revealed{ false };
+        std::atomic<bool> _frameGapClosed{ false };
     };
 
     [[nodiscard]] Counters& GetCounters() noexcept;

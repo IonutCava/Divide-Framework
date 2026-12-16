@@ -224,8 +224,18 @@ namespace Divide
         const std::string_view line = Warmup::FormatReport( report, buffer );
         CHECK( line.ends_with( " postRevealMaxFrameGapMS=250.0" ) );
 
+        // Frames after the window closes are not counted, however long
+        counters.closeFrameGapWindow();
+        counters.frameStarted( 5'000'000u );
+        CHECK( counters.report()._postRevealMaxFrameGapUS == 250'000u );
+
+        // A reset reopens the window for the next run
         counters.reset();
         CHECK( counters.report()._postRevealMaxFrameGapUS == 0u );
+        counters.splashRevealed( 0u );
+        counters.frameStarted( 10'000u );
+        counters.frameStarted( 30'000u );
+        CHECK( counters.report()._postRevealMaxFrameGapUS == 20'000u );
     }
 
     TEST_CASE( "Warm-up report formatting truncates to the buffer", "[warmup][counters]" )
