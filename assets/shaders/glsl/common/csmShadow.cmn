@@ -14,12 +14,17 @@
 
 // Allow a grazing surface to span the three-tap radius at an 8:1 depth slope.
 #define CSM_BLUR_DEPTH_WIDTH(RESOLUTION) (24.f / (RESOLUTION))
-// Nearer casters soften the lit side. Only deeper taps can leak light into shadow.
-#define CSM_BLUR_DEPTH_DELTA(TAP, CENTRE) max((TAP) - (CENTRE), 0.f)
+// A fractional tap on a plane adds at most another quarter of the squared slope
+// to computeMoments' variance. Only count spread beyond that bound on the deeper side.
+#define CSM_BLUR_VARIANCE_EPSILON 1.1920929e-7f
+#define CSM_BLUR_EXCESS_SPREAD(TAP_VAR, CENTRE_VAR) \
+    max(sqrt(max((TAP_VAR), 0.f)) - sqrt(max(2.f * (CENTRE_VAR), CSM_BLUR_VARIANCE_EPSILON)), 0.f)
+#define CSM_BLUR_DEPTH_DELTA(TAP, CENTRE, TAP_VAR, CENTRE_VAR) \
+    ((TAP) > (CENTRE) ? (TAP) - (CENTRE) + CSM_BLUR_EXCESS_SPREAD(TAP_VAR, CENTRE_VAR) : 0.f)
 // computeMoments stores a quarter of the squared depth gradient. Allow for cancellation
 // in M2 - M1² at float precision, then fade taps between one and two predicted depth steps.
 #define CSM_BLUR_STEP_SQ(CENTRE_VAR, TAP_VAR, SPACING_SQ) \
-    (4.f * max(min((CENTRE_VAR), (TAP_VAR)), 1.1920929e-7f) * (SPACING_SQ))
+    (4.f * max(min((CENTRE_VAR), (TAP_VAR)), CSM_BLUR_VARIANCE_EPSILON) * (SPACING_SQ))
 #define CSM_BLUR_WEIGHT(DELTA_SQ, STEP_SQ, OFFSET_SQ, FLOOR_SQ) \
     clamp((4.f - (DELTA_SQ) / max((STEP_SQ) * (OFFSET_SQ), (FLOOR_SQ))) / 3.f, 0.f, 1.f)
 

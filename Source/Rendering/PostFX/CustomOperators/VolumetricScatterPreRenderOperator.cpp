@@ -10,22 +10,12 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
-#include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/PostFX/Headers/PreRenderBatch.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneState.h"
 
 namespace Divide {
-
-namespace VolumetricScattering
-{
-    Counters& GetCounters() noexcept
-    {
-        static Counters s_counters;
-        return s_counters;
-    }
-} // namespace VolumetricScattering
 
 namespace
 {
@@ -230,8 +220,7 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     const auto& shadowConfig = _context.context().config().rendering.shadowMapping;
     // Without a shadow pass this frame the shadow block is stale, and there is nothing to march through.
     VolumetricScattering::Counters& counters = VolumetricScattering::GetCounters();
-    const U8 lightCount = LightPool::VolumetricScatterLightCount();
-    counters.lightCount.store(lightCount, std::memory_order_relaxed);
+    const U32 lightCount = counters.lightCount.load(std::memory_order_relaxed);
     if (!shadowConfig.enabled || !shadowConfig.csm.enabled || lightCount == 0u)
     {
         _historyValid = false;

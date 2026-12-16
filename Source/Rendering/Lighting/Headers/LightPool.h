@@ -34,10 +34,10 @@
 #define DVD_LIGHT_POOL_H_
 
 #include "Light.h"
+#include "LightingFrame.h"
 #include "LightUploadState.h"
 #include "ShadowPassState.h"
 
-#include "Scenes/Headers/SceneComponent.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Managers/Headers/FrameListenerManager.h"
 
@@ -54,16 +54,13 @@ namespace Time {
 
 class Frustum;
 class ShaderProgram;
-class SceneGraphNode;
-class SceneRenderState;
 
 struct CameraSnapshot;
 
 FWD_DECLARE_MANAGED_CLASS(ShaderBuffer);
 
-class LightPool final : public FrameListener, 
-                        public SceneComponent,
-                        public PlatformContextComponent {
+class LightPool final : public FrameListener, public PlatformContextComponent
+{
     friend class Attorney::LightPoolTestAccess;
 
   protected:
@@ -95,22 +92,10 @@ class LightPool final : public FrameListener,
           float4 _position;
           mat4<F32> _vpMatrix;
       };
-      struct CSMShadowProperties
-      {
-          float4 _details;
-          // x = penumbra width per metre of occluder distance, y = blocker search distance in metres, z = penumbra cap in metres (0 = hard), w unused
-          float4 _softness;
-          /// xyz = volumetric in-scatter colour (zero = no scattering), w = 1 when scattering
-          float4 _scattering;
-          /// xyz = world-space light travel direction, w = unused
-          float4 _direction;
-          std::array<float4, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _position{};
-          std::array<mat4<F32>, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _vpMatrix{};
-      };
       struct ShadowProperties {
           std::array<PointShadowProperties, Config::Lighting::MAX_SHADOW_CASTING_POINT_LIGHTS> _pointLights{};
           std::array<SpotShadowProperties, Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS> _spotLights{};
-          std::array<CSMShadowProperties, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS> _dirLights{};
+          DirectionalShadowData _dirLights{};
           float4 _cameraViewDepthRow{};
           mat4<F32> _worldAOVPMatrix = MAT4_IDENTITY;
 
@@ -142,8 +127,13 @@ class LightPool final : public FrameListener,
     static void InitStaticData( PlatformContext& context );
     static void DestroyStaticData();
 
-    explicit LightPool(Scene& parentScene, PlatformContext& context);
+    explicit LightPool(PlatformContext& context);
     ~LightPool() override;
+
+    [[nodiscard]] LightContribution contribution(const Light& light) const noexcept
+    {
+        return _lightingFrame.resolve(light.getGUID(), light.intensity());
+    }
 
     [[nodiscard]] bool addLight(Light& light);
     [[nodiscard]] bool removeLight(const Light& light);
@@ -174,7 +164,7 @@ class LightPool final : public FrameListener,
 
     void drawLightImpostors(GFX::CommandBuffer& bufferInOut) const;
 
-    void preRenderAllPasses(const Camera* playerCamera);
+    void preRenderAllPasses(const Camera* playerCamera, const LightingFrame& lightingFrame);
 
     /// poseInterpolates: the caster's rendered pose changes on every frame until the next simulation tick
     void onVolumeMoved(const BoundingSphere& volume, bool staticSource, bool poseInterpolates = false);
@@ -203,9 +193,8 @@ class LightPool final : public FrameListener,
     using LightShadowProperties = std::array<Light::ShadowProperties, Config::Lighting::MAX_SHADOW_CASTING_LIGHTS>;
 
     friend class RenderPass;
-    void generateShadowMaps(const Camera& playerCamera, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut);
+    void generateShadowMaps(PlayerIndex playerPass, const Camera& playerCamera, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut);
 
-    friend class ProjectManager;
     [[nodiscard]] LightList::const_iterator findLightLocked(const I64 GUID, const LightType type) const {
         return eastl::find_if(cbegin(_lights[to_U32(type)]), cend(_lights[to_U32(type)]),
                               [GUID](Light* const light) noexcept {
@@ -221,11 +210,6 @@ class LightPool final : public FrameListener,
 
     friend class ShadowMap;
     static ShaderBuffer* ShadowBuffer() { return s_shadowBuffer.get(); }
-
-  public:
-    /// Directional lights whose shadow slot carried in-scattering in the most recent shadow pass.
-    /// The shadow pass records in parallel with PostFX, so this may lag by one frame; it only gates work.
-    [[nodiscard]] static U8 VolumetricScatterLightCount() noexcept { return s_volumetricScatterLightCount.load(std::memory_order_relaxed); }
 
   private:
       void setDebugLightLocked(Light* light);
@@ -272,6 +256,7 @@ class LightPool final : public FrameListener,
     std::array<bool,              to_base(LightType::COUNT)>   _lightTypeState{};
     ShadowProperties _shadowBufferData;
     ShadowCameraState<mat4<F32>> _directionalShadowCamera;
+    LightingFrame _lightingFrame{};
     U32 _shadowRenderMask = 0u;
     std::array<F32, 2> _shadowVisibilityDistances{};
     std::array<F32, 3> _shadowRangeCameraEye{};
@@ -293,7 +278,6 @@ class LightPool final : public FrameListener,
     static Handle<Texture>       s_lightIconsTexture;
     static Handle<ShaderProgram> s_lightImpostorShader;
     static ShaderBuffer_uptr s_shadowBuffer;
-    static std::atomic<U8> s_volumetricScatterLightCount;
 };
 
 FWD_DECLARE_MANAGED_CLASS(LightPool);
