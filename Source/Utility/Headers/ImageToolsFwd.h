@@ -68,6 +68,8 @@ namespace Divide
 
         struct ImportOptions
         {
+            /// The alpha test cutoff whose coverage the mip levels of an alpha-transparent texture keep
+            F32 _alphaCutoff{Config::ALPHA_DISCARD_THRESHOLD};
             bool _waitForDDSConversion{false}; ///<If false, we will load the src image and convert to DDS in the background. If true, we will wait for the conversion first and load that instead
             bool _skipMipMaps{false};
             bool _isNormalMap{false};
