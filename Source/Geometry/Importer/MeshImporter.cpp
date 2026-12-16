@@ -712,6 +712,11 @@ namespace Import
                 std::bit_cast<U32>( dataOut._importRotationDegrees.y ),
                 std::bit_cast<U32>( dataOut._importRotationDegrees.z ),
                 std::bit_cast<U32>( dataOut._importScale ) );
+
+            if ( const U32 namelessEntries = Animation::ReadHitVolumeTable( settings, dataOut._hitVolumes ); namelessEntries > 0u )
+            {
+                Console::warnfn( "Mesh import settings '{}': {} hitVolumes bone entries have no name and are ignored", settingsPath, namelessEntries );
+            }
         }
         const string cacheFileName = FlatGeometryCacheFileName( dataOut );
         const std::string_view cacheName{ cacheFileName };
@@ -719,6 +724,7 @@ namespace Import
         importTimer.start();
 
         bool success = false;
+        dataOut._animationCache.clear();
         if (forceCold ||
             !context.config().debug.cache.enabled ||
             !context.config().debug.cache.geometry ||
@@ -741,6 +747,9 @@ namespace Import
                 else
                 {
                     Console::printfn(LOCALE_STR("MESH_NOT_SAVED_TO_FILE"), dataOut.modelName());
+                    // Keep the in-memory import, but do not publish a .DVDAnim that would
+                    // pair with a still-readable older .DVDGeom on the next load.
+                    dataOut._publishAnimationCache = false;
                 }
                 success = true;
             }
@@ -760,6 +769,107 @@ namespace Import
         return success;
     }
 
+    bool MeshImporter::loadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data )
+    {
+        if ( !data._animationCache.bufferEmpty() )
+        {
+            // Consume bytes ImportData::loadFromFile validated (header already read). Do not reopen the
+            // .DVDAnim file: a concurrent recook can remove or replace it between validation and use.
+            animator.load( context, data._animationCache );
+            return true;
+        }
+
+        if ( data.fromFile() )
+        {
+            Console::errorfn( "Cached mesh '{}' has animations but no validated animation cache bytes.",
+                              data.modelName() );
+            return false;
+        }
+
+        // We lose ownership of animations here ...
+        Attorney::SceneAnimatorMeshImporter::registerAnimations( animator, data._animations );
+        DIVIDE_ASSERT( data._animations.empty() );
+
+        DIVIDE_EXPECTED_CALL( animator.init( context, MOV( data._skeleton ) ) );
+
+        if ( !data._publishAnimationCache )
+        {
+            Console::errorfn( "Skipping animation cache publish for '{}' because the geometry cache write failed.",
+                              data.modelName() );
+            return true;
+        }
+
+        // Like the geometry cache, clips from sources that could not be hashed are never published
+        if ( data._sourceHash == 0u )
+        {
+            return true;
+        }
+
+        // Animation payload versioning is handled internally; the outer header binds the file to this model and its sources.
+        const string saveFileName = Util::StringFormat( "{}.{}", Import::FlatGeometryCacheFileName( data ), g_parsedAssetAnimationExt );
+        ByteBuffer saveBuffer;
+        saveBuffer << _ID( "DVDAnimId" );
+        saveBuffer << BYTE_BUFFER_VERSION;
+        saveBuffer << data.modelName();
+        saveBuffer << data.modelPath();
+        saveBuffer << data._sourceHash;
+        animator.save( context, saveBuffer );
+        if ( !DumpCacheFile( saveBuffer, Paths::g_geometryCacheLocation, saveFileName ) )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_ANIMATION_CACHE_WRITE" ), Paths::g_geometryCacheLocation / saveFileName );
+        }
+
+        return true;
+    }
+
+    void MeshImporter::buildJointBounds( SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData )
+    {
+        const Animation::Skeleton& skeleton = animator.skeleton();
+        if ( skeleton.empty() )
+        {
+            return;
+        }
+
+        Animation::JointBoundsBuilder builder( skeleton.inverseBind() );
+        for ( const VertexBuffer::Vertex& vertex : vertexBuffer.getVertices() )
+        {
+            builder.add( vertex._position, vertex._indices, vertex._weights );
+        }
+
+        Animation::JointBounds bounds;
+        builder.finish( bounds );
+
+        const Animation::HitVolumeTagReport report = Animation::ResolveHitVolumeTags( skeleton, importData._hitVolumes, bounds );
+        for ( const string& bone : report._unknownBones )
+        {
+            if ( animator.boneByNameHash( _ID( bone.c_str() ) ) != nullptr )
+            {
+                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is neither skinned nor animated, so it has no hit volume", importData.modelName(), bone );
+            }
+            else
+            {
+                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is not in the model", importData.modelName(), bone );
+            }
+        }
+        for ( const string& bone : report._bonesWithoutHitVolume )
+        {
+            Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is no vertex's largest influence, so it has no hit volume", importData.modelName(), bone );
+        }
+
+        size_t sampleCount = 0u, clipBytes = 0u;
+        for ( const Animation::AnimationClip& clip : animator.clips() )
+        {
+            sampleCount += clip.sampleCount();
+            clipBytes += clip.byteSize();
+        }
+
+        Console::printfn( "Skeletal animation '{}': {} joints ({} before pruning), palette {}, {} clips, {} samples, {} clip bytes, {} hit volumes, {} unweighted vertices",
+                          importData.modelName(), skeleton.jointCount(), animator.skeletonSourceNodeCount(), skeleton.paletteSize(),
+                          animator.clips().size(), sampleCount, clipBytes, bounds.hitVolumeCount(), bounds._unweightedVertexCount );
+
+        Attorney::SceneAnimatorMeshImporter::jointBounds( animator, MOV( bounds ) );
+    }
+
     bool MeshImporter::loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh )
     {
         Time::ProfileTimer importTimer;
@@ -775,12 +885,10 @@ namespace Import
         // A warm geometry hit already validated its DVDAnim payload and retained it, so the animator reads those
         // checked bytes instead of reopening the file. A cold import carries fresh clips. A warm hit without a
         // retained payload must cold-reimport before geometry is published on the mesh.
-        ByteBuffer animationCacheBuffer;
         bool haveAnimationCache = false;
         if ( tempMeshData._animationCount > 0u && tempMeshData.loadedFromFile() )
         {
-            animationCacheBuffer = MOV( tempMeshData._animationCache );
-            haveAnimationCache = !animationCacheBuffer.bufferEmpty();
+            haveAnimationCache = !tempMeshData._animationCache.bufferEmpty();
             if ( !haveAnimationCache )
             {
                 const string cacheStem = Import::FlatGeometryCacheFileName( tempMeshData );
@@ -788,11 +896,12 @@ namespace Import
                                                          Util::StringFormat( "{}.{}", cacheStem, g_parsedAssetAnimationExt ) );
                 DIVIDE_UNUSED( removeAnim );
 
-                tempMeshData = Import::ImportData( mesh->assetLocation(), mesh->assetName() );
-                if ( !MeshImporter::loadMeshDataFromFile( context, tempMeshData, true ) )
+                Import::ImportData freshData( mesh->assetLocation(), mesh->assetName() );
+                if ( !MeshImporter::loadMeshDataFromFile( context, freshData, true ) )
                 {
                     return false;
                 }
+                tempMeshData = MOV( freshData );
             }
         }
 
@@ -860,40 +969,16 @@ namespace Import
             SceneAnimator* animator = mesh->getAnimator();
             DIVIDE_ASSERT(animator != nullptr);
 
-            // Animation payload versioning is handled internally; the outer header binds the file to this model.
-            const string saveFileName = Util::StringFormat( "{}.{}", FlatGeometryCacheFileName( tempMeshData ), g_parsedAssetAnimationExt );
-            if ( haveAnimationCache )
+            // Warm geom without Assimp clips is handled above by forcing a cold reimport.
+            DIVIDE_ASSERT( haveAnimationCache || !tempMeshData.loadedFromFile() );
+            DIVIDE_UNUSED( haveAnimationCache );
+
+            if ( !loadAnimations( context, *animator, tempMeshData ) )
             {
-                // Header already consumed during the retained preflight validation.
-                animator->load(context, animationCacheBuffer);
+                return false;
             }
-            else
-            {
-                // Warm geom without Assimp clips is handled above by forcing a cold reimport.
-                DIVIDE_ASSERT( !tempMeshData.loadedFromFile() );
 
-                // We lose ownership of animations here ...
-                Attorney::SceneAnimatorMeshImporter::registerAnimations(*animator, tempMeshData._animations);
-                DIVIDE_ASSERT(tempMeshData._animations.empty());
-
-                DIVIDE_EXPECTED_CALL( animator->init(context, MOV(tempMeshData._skeleton)) );
-
-                // Like the geometry cache, clips from sources that could not be hashed are never published
-                if ( tempMeshData._sourceHash != 0u )
-                {
-                    ByteBuffer saveBuffer;
-                    saveBuffer << _ID( "DVDAnimId" );
-                    saveBuffer << BYTE_BUFFER_VERSION;
-                    saveBuffer << tempMeshData.modelName();
-                    saveBuffer << tempMeshData.modelPath();
-                    saveBuffer << tempMeshData._sourceHash;
-                    animator->save(context, saveBuffer);
-                    if (!DumpCacheFile(saveBuffer, Paths::g_geometryCacheLocation, saveFileName))
-                    {
-                        Console::errorfn(LOCALE_STR("ERROR_ANIMATION_CACHE_WRITE"), Paths::g_geometryCacheLocation / saveFileName);
-                    }
-                }
-            }
+            buildJointBounds( *animator, *mesh->geometryBuffer(), tempMeshData );
         }
 
         WAIT_FOR_CONDITION(taskCounter.load() == 0);
