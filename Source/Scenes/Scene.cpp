@@ -2,6 +2,7 @@
 // Copyright (c) 2009-2026 Ionut Cava
 
 #include "Headers/Scene.h"
+#include "Headers/SceneAssetIdentity.h"
 #include "Headers/SceneInput.h"
 #include "Headers/PhysicsPlayTools.h"
 #include "Headers/SceneEnvironmentProbePool.h"
@@ -34,7 +35,6 @@
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Environment/Water/Headers/Water.h"
 
-#include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
@@ -76,11 +76,6 @@ namespace Divide
     {
         constexpr U16 BYTE_BUFFER_VERSION = 1u;
         constexpr const char* const g_defaultPlayerName = "Player_{}";
-
-        [[nodiscard]] constexpr U64 XMLChildLoadPath( const U64 parentLoadPath, const U32 childIndex ) noexcept
-        {
-            return ((parentLoadPath == 0u ? val_64_const : parentLoadPath) ^ (to_U64( childIndex ) + 1u)) * prime_64_const;
-        }
     }
 
     I64 Scene::DEFAULT_SCENE_GUID = 0;
@@ -527,8 +522,7 @@ namespace Divide
                 {
                     if ( Util::CompareIgnoreCase( modelName, "BOX_3D" ) )
                     {
-                        ResourceDescriptor<Box3D> item( sceneNode.name.c_str() );
-                        item.assetName( modelName.c_str() );
+                        const auto item = XMLPrimitiveDescriptor<Box3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
                         const Handle<Box3D> handle = CreateResource( item, _loadingTasks );
                         ret = Get<Box3D>(handle);
 
@@ -536,8 +530,7 @@ namespace Divide
                     }
                     else if ( Util::CompareIgnoreCase( modelName, "SPHERE_3D" ) )
                     {
-                        ResourceDescriptor<Sphere3D> item( sceneNode.name.c_str() );
-                        item.assetName( modelName.c_str() );
+                        const auto item = XMLPrimitiveDescriptor<Sphere3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
                         const Handle<Sphere3D> handle = CreateResource( item, _loadingTasks );
                         ret = Get<Sphere3D>(handle);
 
@@ -545,8 +538,7 @@ namespace Divide
                     }
                     else if ( Util::CompareIgnoreCase( modelName, "QUAD_3D" ) )
                     {
-                        ResourceDescriptor<Quad3D> item( sceneNode.name.c_str() );
-                        item.assetName( modelName.c_str() );
+                        auto item = XMLPrimitiveDescriptor<Quad3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
 
                         P32 quadMask;
                         quadMask.i = 0;
@@ -570,10 +562,6 @@ namespace Divide
                 }
                 if ( ret != nullptr )
                 {
-                    ResourceDescriptor<Material> materialDescriptor( (sceneNode.name + "_material").c_str() );
-                    Handle<Material> tempMaterial = CreateResource( materialDescriptor, _loadingTasks );
-                    Get(tempMaterial)->properties().shadingMode( ShadingMode::PBR_MR );
-                    ret->setMaterialTemplate( tempMaterial, ret->geometryBuffer()->generateAttributeMap() );
                     ret->loadFromXML( nodeTree );
                 }
             }
