@@ -370,35 +370,29 @@ namespace Divide
     {
         // Names longer than 31 characters overflow EditorComponentField::_name's fixed buffer.
         CHECK( TessellationParams::TESSELLATED_TRIANGLE_WIDTH_FIELD.size() < 32u );
-        CHECK( TessellationParams::SHADOW_TESS_TRIANGLE_WIDTH_FIELD.size() < 32u );
-        CHECK( Util::MakeXMLSafe( TessellationParams::SHADOW_TESS_TRIANGLE_WIDTH_FIELD ) ==
-               "Shadow__Tess__Triangle__Width" );
     }
 
-    TEST_CASE( "Terrain shadow passes use the shadow tess triangle width", "[terrain][shadow]" )
+    TEST_CASE( "Terrain shadow casters tessellate like the visible surface", "[terrain][shadow]" )
     {
-        TessellationParams params{};
-        params.tessellatedTriangleWidth( 32u );
-        params.shadowTessellatedTriangleWidth( 8u );
-
-        CHECK( TerrainTessTriangleWidth( params, RenderStage::SHADOW ) == 8u );
-        CHECK( TerrainTessTriangleWidth( params, RenderStage::DISPLAY ) == 32u );
-        CHECK( TerrainTessTriangleWidth( params, RenderStage::REFLECTION ) == 32u );
-        CHECK( TerrainTessTriangleWidth( params, RenderStage::REFRACTION ) == 32u );
-
-        // Coverage guard: every stage either takes the shadow width or the main width.
+        // Coverage guard: a new render stage must choose whose eye its terrain tessellation follows.
         for ( U8 stage = 0u; stage < to_base( RenderStage::COUNT ); ++stage )
         {
             const RenderStage renderStage = static_cast<RenderStage>( stage );
-            const U32 width = TerrainTessTriangleWidth( params, renderStage );
             CAPTURE( stage );
-            if ( renderStage == RenderStage::SHADOW )
+            switch ( renderStage )
             {
-                CHECK( width == params.shadowTessellatedTriangleWidth() );
-            }
-            else
-            {
-                CHECK( width == params.tessellatedTriangleWidth() );
+                case RenderStage::DISPLAY:
+                case RenderStage::SHADOW:
+                    CHECK( TerrainTessFromPlayerEye( renderStage ) );
+                    break;
+                case RenderStage::REFLECTION:
+                case RenderStage::REFRACTION:
+                case RenderStage::NODE_PREVIEW:
+                    CHECK_FALSE( TerrainTessFromPlayerEye( renderStage ) );
+                    break;
+                case RenderStage::COUNT:
+                    FAIL( "COUNT is not a render stage" );
+                    break;
             }
         }
     }
