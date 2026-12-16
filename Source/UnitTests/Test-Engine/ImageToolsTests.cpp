@@ -1090,7 +1090,7 @@ namespace Divide
         };
         const auto findCache = [&]( const std::string_view name )
         {
-            const std::string prefix = std::string{ name } + ".alpha-2-";
+            const std::string prefix = std::string{ name } + ".alpha-4-";
             vector<DirectoryEntry> entries;
             if ( listDirectory( ResourcePath{ cacheDirectory }, false, entries ) == FileError::NONE )
             {
@@ -1125,8 +1125,11 @@ namespace Divide
             CHECK_FALSE( lateOnly.hasTransparency() );
             REQUIRE( check( data, "late.tga", firstLayer, info ) );
             CHECK( info._nonOpaquePixels == TextureTransparencyInfo::PIXEL_THRESHOLD );
+            CHECK( info._visiblePixels == 2u * pixelCount - 4u );
+            CHECK( info._partialPixels == 1u );
             CHECK( info.hasTransparency() );
-            CHECK( info.hasTranslucency() );
+            // One partial texel among hundreds of visible ones is a cutout edge, not a blend
+            CHECK_FALSE( info.hasTranslucency() );
             CHECK_FALSE( findCache( "early.tga" ).empty() );
             CHECK_FALSE( findCache( "late.tga" ).empty() );
         }
@@ -1168,7 +1171,7 @@ namespace Divide
             TextureTransparencyInfo warmInfo{};
             REQUIRE( check( warm, "late.tga", 0u, warmInfo ) );
             CHECK( warmInfo._nonOpaquePixels == 1u );
-            CHECK( warmInfo._hasTranslucentPixel );
+            CHECK( warmInfo._partialPixels == 1u );
 
             {
                 std::ofstream corrupt{ cache, std::ios::binary | std::ios::trunc };
@@ -1180,8 +1183,8 @@ namespace Divide
             REQUIRE( load( repaired, "late.tga" ) );
             REQUIRE( check( repaired, "late.tga", 0u, repairedInfo ) );
             CHECK( repairedInfo._nonOpaquePixels == 1u );
-            CHECK( repairedInfo._hasTranslucentPixel );
-            CHECK( FileSizeOf( cache ) == sizeof( U16 ) + sizeof( U64 ) + sizeof( U8 ) * 4u );
+            CHECK( repairedInfo._partialPixels == 1u );
+            CHECK( FileSizeOf( cache ) == sizeof( U16 ) + sizeof( U64 ) * 3u + sizeof( U8 ) * 2u );
 
             const auto originalSize = FileSizeOf( directory / "late.tga" );
             REQUIRE( writeTga( "late.tga", opaque, true ) );
@@ -1214,9 +1217,9 @@ namespace Divide
         summary.add( 251u );
         CHECK( summary._nonOpaquePixels == 4u );
         CHECK_FALSE( summary.hasTransparency() );
-        summary.add( 250u );
+        summary.add( TextureTransparencyInfo::NON_OPAQUE_ALPHA_MAX );
         CHECK( summary.hasTransparency() );
-        CHECK( summary.hasTranslucency() );
+        CHECK( summary._partialPixels == 1u );
 
         TextureTransparencyInfo invisible{};
         for ( U8 i = 0u; i < 5u; ++i )
@@ -1229,7 +1232,84 @@ namespace Divide
         invisible.merge( visible );
         CHECK( invisible._nonOpaquePixels == TextureTransparencyInfo::PIXEL_THRESHOLD );
         CHECK( invisible.hasTransparency() );
-        CHECK( invisible.hasTranslucency() );
+        CHECK_FALSE( invisible.hasTranslucency() );
+    }
+
+    TEST_CASE( "Texture alpha summaries tell a cutout from a blend by the share of partial alpha", "[image_data][texture]" )
+    {
+        const auto summarise = []( const U32 opaque, const U32 partial, const U8 partialAlpha )
+        {
+            TextureTransparencyInfo info{};
+            for ( U8 i = 0u; i < TextureTransparencyInfo::PIXEL_THRESHOLD; ++i )
+            {
+                info.add( 0u );
+            }
+            for ( U32 i = 0u; i < opaque; ++i )
+            {
+                info.add( 255u );
+            }
+            for ( U32 i = 0u; i < partial; ++i )
+            {
+                info.add( partialAlpha );
+            }
+            return info;
+        };
+
+        SECTION( "The partial band is inclusive at both ends" )
+        {
+            TextureTransparencyInfo info{};
+            info.add( TextureTransparencyInfo::PARTIAL_ALPHA_MIN - 1u );
+            info.add( TextureTransparencyInfo::PARTIAL_ALPHA_MIN );
+            info.add( TextureTransparencyInfo::PARTIAL_ALPHA_MAX );
+            info.add( TextureTransparencyInfo::PARTIAL_ALPHA_MAX + 1u );
+            CHECK( info._visiblePixels == 4u );
+            CHECK( info._partialPixels == 2u );
+        }
+
+        SECTION( "An antialiased rim up to the cutout share stays a cutout" )
+        {
+            const TextureTransparencyInfo rim = summarise( 90u, 10u, 128u );
+            CHECK( rim.hasTransparency() );
+            CHECK_FALSE( rim.hasTranslucency() );
+        }
+
+        SECTION( "More partial alpha than the cutout share blends" )
+        {
+            const TextureTransparencyInfo glass = summarise( 89u, 11u, 128u );
+            CHECK( glass.hasTransparency() );
+            CHECK( glass.hasTranslucency() );
+        }
+
+        SECTION( "Alpha that is only cut away or opaque is a cutout" )
+        {
+            const TextureTransparencyInfo binary = summarise( 100u, 0u, 0u );
+            CHECK( binary.hasTransparency() );
+            CHECK_FALSE( binary.hasTranslucency() );
+        }
+
+        SECTION( "A uniform near-opaque alpha blends" )
+        {
+            const TextureTransparencyInfo tinted = summarise( 0u, 100u, 240u );
+            CHECK( tinted.hasTransparency() );
+            CHECK( tinted.hasTranslucency() );
+        }
+
+        SECTION( "Opaque textures are neither" )
+        {
+            TextureTransparencyInfo opaque{};
+            opaque.add( 255u );
+            CHECK_FALSE( opaque.hasTransparency() );
+            CHECK_FALSE( opaque.hasTranslucency() );
+        }
+
+        SECTION( "Counts add up across partitions" )
+        {
+            TextureTransparencyInfo merged = summarise( 45u, 5u, 128u );
+            merged.merge( summarise( 44u, 6u, 128u ) );
+            CHECK( merged._visiblePixels == 100u );
+            CHECK( merged._partialPixels == 11u );
+            CHECK( merged.hasTranslucency() );
+        }
     }
 
     TEST_CASE( "Image averages are the mean of the stored RGB values", "[image_data][materials]" )
@@ -1493,6 +1573,63 @@ namespace Divide
             REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[mip], levelSize, levelSize, level ) );
             CHECK( to_I32( level[3] ) == Catch::Approx( 128 ).margin( 4 ) );
         }
+    }
+
+    TEST_CASE( "Mip coverage is kept at the material's alpha cutoff", "[image_data][texture_compression]" )
+    {
+        CHECK( ImageTools::AlphaTestThreshold( 0.5f ) == 128u );
+        CHECK( ImageTools::AlphaTestThreshold( 0.f ) == 0u );
+        CHECK( ImageTools::AlphaTestThreshold( 1.f ) == 255u );
+        CHECK( ImageTools::AlphaTestThreshold() == ImageTools::AlphaTestThreshold( Config::ALPHA_DISCARD_THRESHOLD ) );
+
+        // Every texel at 0.6: fully kept by a 0.5 cutoff, fully cut by the default one
+        constexpr U16 size = 32u;
+        std::vector<U8> texels( to_size( size ) * size * 4u, 255u );
+        for ( size_t i = 3u; i < texels.size(); i += 4u )
+        {
+            texels[i] = 153u;
+        }
+
+        ImageTools::CompressionSettings settings{};
+        settings._alphaIsOpacity = true;
+        settings._preserveAlphaCoverage = true;
+        settings._alphaCutoff = 0.5f;
+        vector<vector<Byte>> mips;
+        REQUIRE( ImageTools::CompressMipChain( texels, size, size, settings, mips ) );
+        const U8 threshold = ImageTools::AlphaTestThreshold( settings._alphaCutoff );
+        for ( const U8 mip : { U8{ 1u }, U8{ 2u }, U8{ 3u } } )
+        {
+            CAPTURE( mip );
+            const U16 levelSize = size >> mip;
+            std::vector<U8> level( to_size( levelSize ) * levelSize * 4u );
+            REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[mip], levelSize, levelSize, level ) );
+            size_t covered = 0u;
+            for ( size_t i = 3u; i < level.size(); i += 4u )
+            {
+                covered += level[i] >= threshold ? 1u : 0u;
+            }
+            CHECK( covered == level.size() / 4u );
+        }
+    }
+
+    TEST_CASE( "A texture cached for a non-default alpha cutoff gets its own cache file", "[image_data][texture_compression]" )
+    {
+        ImageTools::ImportOptions options{};
+        options._alphaChannelTransparency = true;
+        const ImageTools::ImportOptions defaultOptions = options;
+        const string defaultName = ImageTools::DDSCacheFileName( "leaf.png", options, false, true, 1u );
+
+        options._alphaCutoff = 0.5f;
+        const string cutoffName = ImageTools::DDSCacheFileName( "leaf.png", options, false, true, 1u );
+        CHECK( cutoffName != defaultName );
+        CHECK( ImageTools::DDSCacheFileName( "leaf.png", options, false, false, 1u ) ==
+               ImageTools::DDSCacheFileName( "leaf.png", defaultOptions, false, false, 1u ) );
+
+        options._alphaChannelTransparency = false;
+        ImageTools::ImportOptions opaque{};
+        opaque._alphaChannelTransparency = false;
+        CHECK( ImageTools::DDSCacheFileName( "leaf.png", options, false, true, 1u ) ==
+               ImageTools::DDSCacheFileName( "leaf.png", opaque, false, true, 1u ) );
     }
 
     TEST_CASE( "DDS writes reject chains longer than the full mip chain", "[image_data][texture_compression]" )
@@ -2268,8 +2405,9 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Texture cache folders stay inside the versioned cache root", "[image_data][dds_cache]" )
+    TEST_CASE( "Texture cache folders are lowercase and stay inside the cache root", "[image_data][dds_cache]" )
     {
+        platformInitRunListener::PlatformInit();
         const std::filesystem::path root = Paths::Textures::g_metadataLocation.fileSystemPath().lexically_normal();
         const auto cacheFolder = []( const std::filesystem::path& source )
         {
@@ -2281,7 +2419,11 @@ namespace Divide
             return !relative.empty() && *relative.begin() != "..";
         };
 
-        CHECK( cacheFolder( "assets/miscimages/skyboxes" ) == ( root / "assets/miscimages/skyboxes" ).lexically_normal() );
+        CHECK( root.filename() == Util::StringFormat( "texturedata_v{}", Config::TextureCache::VERSION ) );
+        CHECK( Paths::g_geometryCacheLocation.fileSystemPath().filename() == "geometry" );
+        CHECK( Paths::g_terrainCacheLocation.fileSystemPath().filename() == "terrain" );
+        CHECK( Paths::g_collisionMeshCacheLocation.fileSystemPath().filename() == "collisionmeshes" );
+        CHECK( cacheFolder( "assets/MiscImages/SkyBoxes" ) == ( root / "assets/miscimages/skyboxes" ).lexically_normal() );
 
         const std::filesystem::path absolute = getTemporaryDirectory().fileSystemPath() / "textures";
         REQUIRE( absolute.is_absolute() );
@@ -2292,6 +2434,42 @@ namespace Divide
         // Encoded ".." parents must not collapse onto a sibling under the cache root
         CHECK( cacheFolder( "../../outside/textures" ) != cacheFolder( "outside/textures" ) );
         CHECK( cacheFolder( "../../outside/textures" ) != cacheFolder( "../outside/textures" ) );
+    }
+
+    TEST_CASE( "Texture cache version stamps invalidate only unrecognized cache roots", "[image_data][dds_cache]" )
+    {
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath cacheRoot{ getTemporaryDirectory().fileSystemPath() / ( "divide-texture-cache-" + std::to_string( suffix ) ) };
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( cacheRoot );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        REQUIRE( writeFile( cacheRoot, "stale.dds", "stale", 5u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( cacheRoot, "cache.keep", "keep", 4u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( cacheRoot, ".keep", "keep", 4u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( ImageTools::DDSCache::ValidateCacheVersion( cacheRoot ) == FileError::NONE );
+        CHECK_FALSE( fileExists( cacheRoot, "stale.dds" ) );
+        CHECK( fileExists( cacheRoot, "cache.keep" ) );
+        CHECK( fileExists( cacheRoot, ".keep" ) );
+
+        string stamp;
+        REQUIRE( readFile( cacheRoot, "cache.version", FileType::BINARY, stamp ) == FileError::NONE );
+        CHECK( stamp == Util::StringFormat( "DIVIDE_TEXTURE_CACHE {}\n", Config::TextureCache::VERSION ) );
+
+        REQUIRE( writeFile( cacheRoot, "preserved.dds", "valid", 5u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( ImageTools::DDSCache::ValidateCacheVersion( cacheRoot ) == FileError::NONE );
+        CHECK( fileExists( cacheRoot, "preserved.dds" ) );
+
+        const string staleStamp = Util::StringFormat( "DIVIDE_TEXTURE_CACHE {}\n", Config::TextureCache::VERSION - 1u );
+        REQUIRE( writeFile( cacheRoot, "cache.version", staleStamp.data(), staleStamp.size(), FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( cacheRoot, "stale.dds", "stale", 5u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( ImageTools::DDSCache::ValidateCacheVersion( cacheRoot ) == FileError::NONE );
+        CHECK_FALSE( fileExists( cacheRoot, "preserved.dds" ) );
+        CHECK_FALSE( fileExists( cacheRoot, "stale.dds" ) );
+        CHECK( fileExists( cacheRoot, "cache.keep" ) );
+        CHECK( fileExists( cacheRoot, ".keep" ) );
     }
     TEST_CASE( "Source hashes change with any single bit of the input", "[image_data][cooked_assets]" )
     {

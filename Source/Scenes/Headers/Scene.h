@@ -147,6 +147,7 @@ struct DragSelectData
 struct SceneEntry
 {
     Str<256> _name{};
+    bool _scriptEnabled{ false };
 };
 
 using SceneEntries = vector<SceneEntry>;
