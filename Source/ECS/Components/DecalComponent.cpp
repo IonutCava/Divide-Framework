@@ -208,6 +208,19 @@ namespace Divide
                 definitionName(std::string_view{ name.c_str(), name.size() });
             }
         };
+        // Undo restores names: the entry indices move when a rescan finds new files, and a typed name has no entry
+        pickerField._undoDataSetterFactory = [this](const void* oldData, const void* newData) -> EditorComponentField::UndoSetter
+        {
+            const U32 oldIndex = *static_cast<const U32*>(oldData);
+            const U32 newIndex = *static_cast<const U32*>(newData);
+            const Str<64> oldName = _settings.definitionName();
+            const Str<64> newName = _definitionCatalogue != nullptr && newIndex < _definitionCatalogue->size() ? (*_definitionCatalogue)[newIndex] : oldName;
+            return [this, oldIndex, oldName, newName](const void* data)
+            {
+                const Str<64>& name = *static_cast<const U32*>(data) == oldIndex ? oldName : newName;
+                definitionName(std::string_view{ name.c_str(), name.size() });
+            };
+        };
         pickerField._displayNameGetter = [this](const U32 index, [[maybe_unused]] void* user_data) noexcept
         {
             return _definitionCatalogue != nullptr && index < _definitionCatalogue->size() ? (*_definitionCatalogue)[index].c_str()

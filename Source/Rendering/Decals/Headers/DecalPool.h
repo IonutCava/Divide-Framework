@@ -154,6 +154,8 @@ private:
     /// Index-aligned with the store's definitions table
     vector<Decals::DefinitionAsset> _definitionAssets;
     TextureArrays _textureArrays{};
+    /// Layers in each of _textureArrays
+    std::array<U16, to_base( Decals::TextureArray::COUNT )> _textureArrayLayers{};
     /// The editor's queued definition names, not yet handed to a load
     vector<Str<64>> _requestedDefinitions;
     /// Names the running load adds, so a repeated request is not queued twice
