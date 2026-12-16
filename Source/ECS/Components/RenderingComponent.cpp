@@ -1143,6 +1143,8 @@ namespace Divide
         if ( _parentSGN->HasComponents( ComponentType::ANIMATION ) )
         {
             _skeletonLinesDescriptor._lines = _parentSGN->get<AnimationComponent>()->skeletonLines();
+            // The skeleton sits inside its own skinned mesh, so the overlay ignores depth
+            _skeletonLinesDescriptor.noDepth = true;
             _skeletonLinesDescriptor.worldMatrix.set( _parentSGN->get<TransformComponent>()->getWorldMatrix() );
             _gfxContext.debugDrawLines( _parentSGN->getGUID() + 213, _skeletonLinesDescriptor );
         }

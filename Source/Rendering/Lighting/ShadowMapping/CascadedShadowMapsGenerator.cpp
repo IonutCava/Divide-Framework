@@ -34,13 +34,8 @@ namespace Divide
     {
         Configuration::Rendering::ShadowMapping g_shadowSettings;
 
-        constexpr F32 g_minExtentsFactors[]
-        {
-            0.025f,
-            1.75f,
-            75.0f,
-            125.0f
-        };
+        // World AO covers a wide area at a coarse texel size; small casters do not register in it.
+        constexpr F32 g_worldAOMinCasterExtent = 1.75f;
     }
 
     CascadedShadowMapsGenerator::CascadedShadowMapsGenerator( GFXDevice& context )
@@ -175,10 +170,14 @@ namespace Divide
             blurMapDescriptor._layerCount = Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
             blurMapDescriptor._mipMappingState = MipMappingState::OFF;
 
+            // Carries each texel's unfiltered depth from the horizontal pass to the vertical one.
+            TextureDescriptor casterDepthDescriptor = ShadowMap::CasterDepthDescriptor( Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
+
             RenderTargetDescriptor desc = {};
             desc._attachments = 
             {
-                InternalRTAttachmentDescriptor{ blurMapDescriptor, sampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 }
+                InternalRTAttachmentDescriptor{ blurMapDescriptor, sampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 },
+                InternalRTAttachmentDescriptor{ casterDepthDescriptor, ShadowMap::CasterDepthSampler(), RTAttachmentType::COLOUR, ShadowMap::CSM_CASTER_DEPTH_SLOT }
             };
 
             desc._name = "CSM_Blur";
@@ -278,7 +277,7 @@ namespace Divide
             const bool fit = cascadeIterator > 0 && light.csmUseSceneAABBFit()[cascadeIterator] && previous._valid;
             const float3 lightPosition = ShadowMap::FitCascadeCamera( *lightCam, sliceSphere, light.directionCache(),
                 light.csmNearClipOffset(), g_shadowSettings.csm.shadowMapResolution, fit ? &previous._bounds : nullptr,
-                light.cascadeRadius( cascadeIterator ) );
+                light.cascadeRadius( cascadeIterator ), Config::Lighting::CSM_MIN_LIGHT_REACH_M );
 
             light.setShadowLightPos( cascadeIterator, lightPosition );
             light.setShadowVPMatrix( cascadeIterator, ShadowMap::BiasedViewProjection( lightCam->viewProjectionMatrix() ) );
@@ -328,6 +327,11 @@ namespace Divide
         U32 staticReuseMask = 0u;
 
         const U16 baseCullFlags = params._cullFlags;
+        std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> splitEnds{};
+        for ( U8 i = 0u; i < numSplits; ++i )
+        {
+            splitEnds[i] = dirLight.getShadowFloatValues( i );
+        }
         for ( I8 i = numSplits - 1; i >= 0 && i < numSplits; i-- )
         {
             if (!ShadowLayerSelected(layerMask, to_U8(i)))
@@ -341,7 +345,9 @@ namespace Divide
             {
                 params._cullFlags |= to_base( CullOptions::CULL_TREE_NODES );
             }
-            params._minExtents.set( g_minExtentsFactors[i] );
+            // The size cull follows where the cascade starts, so adding cascades does not hide large casters nearby.
+            const F32 minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, to_U8( i ) );
+            params._minExtents.set( minCasterExtent );
             params._shadowBoundsFeedback = SelectCascadeBoundsFeedback(
                 dirLight.cascadeBoundsFeedback()[i], to_U8( i ), dirLight.csmUseSceneAABBFit()[i] );
             if ( params._shadowBoundsFeedback != nullptr )
@@ -353,8 +359,9 @@ namespace Divide
             StaticCacheLayer& cache = _staticLayers[cacheIndex];
             if (config.rendering.shadowMapping.csm.staticCaching)
             {
-                const ShadowStaticCacheKey key = ShadowMap::StaticCacheKey(
+                ShadowStaticCacheKey key = ShadowMap::StaticCacheKey(
                     config, light, *ShadowMap::shadowCameras(ShadowType::CSM)[i], playerCamera, *_drawBufferDepth._rt, numSplits);
+                key._minCasterExtent = minCasterExtent;
                 const bool rebuild = cache._state.needsRefresh(
                     key, ShadowLayerSelected(refreshPlan._staticMask, to_U8(i)));
                 cache._combinedBounds = params._shadowBoundsFeedback;
@@ -408,8 +415,9 @@ namespace Divide
                 _drawBufferDepth._rt->getSampleCount());
         }
 
-        // Now we can either blur our target or just skip to mipmap computation
-        if ( g_shadowSettings.csm.enableBlurring )
+        // Now we can either blur our target or just skip to mipmap computation.
+        // Read the live setting: the lookup decides from it whether the caster depths were written.
+        if ( _context.context().config().rendering.shadowMapping.csm.enableBlurring )
         {
             ForEachShadowLayerRange(layerMask, numSplits, [&](const U8 first, const U8 count)
             {
@@ -463,7 +471,7 @@ namespace Divide
         params._passName = "WorldAOPass";
         params._pendingShaderOut = &_worldAOPendingCasters;
         params._cullFlags = ShadowMap::WorldAOCullFlags();
-        params._minExtents.set( g_minExtentsFactors[1] );
+        params._minExtents.set( g_worldAOMinCasterExtent );
         params._clearDescriptorMainPass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
         params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
         params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
@@ -509,10 +517,15 @@ namespace Divide
             offsets *= blurScale;
         }
 
+        constexpr U8 depthSlot = to_base( ShadowMap::CSM_CASTER_DEPTH_SLOT );
+
         GFX::BeginRenderPassCommand beginRenderPassCmd{};
         beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::WHITE, true };
+        beginRenderPassCmd._clearDescriptor[depthSlot] = { DefaultColours::WHITE, true };
         beginRenderPassCmd._descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
+        beginRenderPassCmd._descriptor._drawMask[depthSlot] = true;
         beginRenderPassCmd._descriptor._writeLayers[to_base(RTColourAttachmentSlot::SLOT_0)]._layer._count = ALL_LAYERS;
+        beginRenderPassCmd._descriptor._writeLayers[depthSlot]._layer._count = ALL_LAYERS;
 
         // Blur horizontally
         beginRenderPassCmd._target = _blurBuffer._targetID;
@@ -525,6 +538,10 @@ namespace Divide
             cmd->_usage = DescriptorSetUsage::PER_DRAW;
             DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, shadowAtt->texture(), shadowAtt->_descriptor._sampler );
+            // The horizontal pass never reads binding 1, but the shared layout needs it filled.
+            const auto& shadowDepthAtt = rtHandle._rt->getAttachment( RTAttachmentType::COLOUR, ShadowMap::CSM_CASTER_DEPTH_SLOT );
+            DescriptorSetBinding& depthBinding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+            Set( depthBinding._data, shadowDepthAtt->texture(), shadowDepthAtt->_descriptor._sampler );
         }
 
         constants.data[0]._vec[1].x = 0.f;
@@ -542,14 +559,18 @@ namespace Divide
         beginRenderPassCmd._target = rtHandle._targetID;
         beginRenderPassCmd._name = "DO_CSM_BLUR_PASS_VERTICAL";
         beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::WHITE, false };
+        beginRenderPassCmd._clearDescriptor[depthSlot] = { DefaultColours::WHITE, false };
 
         GFX::EnqueueCommand( bufferInOut, beginRenderPassCmd );
         const auto& blurAtt = _blurBuffer._rt->getAttachment( RTAttachmentType::COLOUR );
+        const auto& blurDepthAtt = _blurBuffer._rt->getAttachment( RTAttachmentType::COLOUR, ShadowMap::CSM_CASTER_DEPTH_SLOT );
         {
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
             cmd->_usage = DescriptorSetUsage::PER_DRAW;
             DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, blurAtt->texture(), blurAtt->_descriptor._sampler );
+            DescriptorSetBinding& depthBinding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+            Set( depthBinding._data, blurDepthAtt->texture(), blurDepthAtt->_descriptor._sampler );
         }
 
         constants.data[0]._vec[1].x = 1.f;
