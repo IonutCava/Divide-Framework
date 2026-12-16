@@ -604,7 +604,9 @@ namespace Import
                albedo.texturePath() == opacity.texturePath() &&
                albedo.wrapU() == opacity.wrapU() &&
                albedo.wrapV() == opacity.wrapV() &&
-               albedo.wrapW() == opacity.wrapW();
+               albedo.wrapW() == opacity.wrapW() &&
+               albedo.uvSet() == opacity.uvSet() &&
+               albedo.uvTransform() == opacity.uvTransform();
     }
 
     bool AlbedoAlphaCanReplaceOpacity(const GFXImageFormat albedoBaseFormat, const bool albedoHasTransparency) noexcept
