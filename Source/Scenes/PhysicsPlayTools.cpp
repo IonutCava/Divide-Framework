@@ -3,6 +3,7 @@
 #include "Headers/Scene.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Editor/Headers/Editor.h"
 #include "ECS/Components/Headers/CharacterControllerComponent.h"
@@ -633,6 +634,12 @@ namespace Divide
 
     void PhysicsPlayTools::refreshHud()
     {
+        // Capture is fixed at startup, so the scene never registers this persistent label during capture.
+        if (RenderSmokeTest::FrameCaptureRequested())
+        {
+            return;
+        }
+
         const PlayerState& state = _players[0];
 
         const HudKey key
