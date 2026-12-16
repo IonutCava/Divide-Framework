@@ -77,6 +77,7 @@ class RenderPassManager;
 class DirectionalLightComponent;
 class EnvironmentProbeComponent;
 
+struct LightingFrame;
 struct SceneEntry;
 struct InputParams;
 struct ResourceDescriptorBase;
@@ -317,6 +318,7 @@ class Scene : public Resource, public PlatformContextComponent {
         PROPERTY_R(SceneGraph_uptr, sceneGraph);
         PROPERTY_R(AI::AIManager_uptr, aiManager);
         PROPERTY_R(SceneGUIElements_uptr, GUI);
+        [[nodiscard]] LightingFrame lightingFrame() const noexcept;
         PROPERTY_R(LightPool_uptr, lightPool);
         PROPERTY_R(DecalPool_uptr, decalPool);
         PROPERTY_R(SceneInput_uptr, input);
