@@ -245,7 +245,16 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("receivesShadows").setValue(receivesShadows());
 
-    node.ensureChild("decalLayerMask").setValue(to_U32(decalLayerMask()));
+    // Only an authored mask is saved. An inherited one follows the skinning mode, so writing it would turn the
+    // unskinned default into an explicit opt-in when the material is later loaded onto a skinned mesh.
+    if (_decalLayerMaskSet)
+    {
+        node.ensureChild("decalLayerMask").setValue(to_U32(decalLayerMask()));
+    }
+    else if (const XML::Node staleMask = node.child("decalLayerMask"))
+    {
+        node.removeChild(staleMask);
+    }
 
     node.ensureChild("ignoreTexDiffuseAlpha").setValue(overrides().ignoreTexDiffuseAlpha());
 
