@@ -1069,23 +1069,25 @@ namespace Divide
         }
     }
 
-    TEST_CASE("Nearest CSM cascade excludes World AO and farther splits", "[lighting][shadows]")
+    TEST_CASE("CSM cascade range checks exclude World AO, farther splits and other shadow types", "[lighting][shadows]")
     {
         RenderStagePass nearest{ RenderStage::SHADOW, RenderPassType::COUNT, 0u,
                                  static_cast<RenderStagePass::VariantType>(ShadowType::CSM) };
         nearest._pass = RenderStagePass::PassIndex::PASS_0;
-        CHECK(ShadowMap::IsNearestCSMCascade(nearest));
+        CHECK(ShadowMap::IsCSMCascadeWithin(nearest, 0u));
 
         RenderStagePass worldAO = ShadowMap::WorldAOStagePass();
-        CHECK_FALSE(ShadowMap::IsNearestCSMCascade(worldAO));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(worldAO, 0u));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(worldAO, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT));
 
         RenderStagePass cascade1 = nearest;
         cascade1._pass = RenderStagePass::PassIndex::PASS_1;
-        CHECK_FALSE(ShadowMap::IsNearestCSMCascade(cascade1));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(cascade1, 0u));
+        CHECK(ShadowMap::IsCSMCascadeWithin(cascade1, 1u));
 
         RenderStagePass spot = nearest;
         spot._variant = static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE);
-        CHECK_FALSE(ShadowMap::IsNearestCSMCascade(spot));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(spot, 0u));
     }
 
     TEST_CASE("Shadow scratch blits preserve cascade destinations", "[lighting][shadows]")
@@ -1335,6 +1337,9 @@ namespace Divide
         ShadowStaticCacheKey otherCasterExtent = base;
         otherCasterExtent._minCasterExtent = 1.75f;
         CHECK_FALSE(otherCasterExtent == base);
+        ShadowStaticCacheKey otherWindCascade = base;
+        otherWindCascade._treeWindMaxCascade = 2u;
+        CHECK_FALSE(otherWindCascade == base);
     }
 
     namespace
