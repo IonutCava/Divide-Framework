@@ -57,9 +57,21 @@ namespace
         return placement;
     }
 
-    [[nodiscard]] Decals::Placement PlaceOnFloor(const U16 definition, const float3& centre, const F32 size, const float3& tint)
+    [[nodiscard]] Decals::Placement PlaceOnFloor(const U16 definition, const float3& centre, const F32 size, const float3& tint, const F32 yawRadians = 0.0f)
     {
-        return PlaceOnSurface(definition, centre, WORLD_Y_AXIS, -WORLD_Z_AXIS, float2(size), tint);
+        const float3 up(-std::sin(yawRadians), 0.0f, -std::cos(yawRadians));
+        return PlaceOnSurface(definition, centre, WORLD_Y_AXIS, up, float2(size), tint);
+    }
+
+    /// Placeholder look over one of the built-in layers of the decal texture arrays
+    [[nodiscard]] Decals::Definition PlaceholderDefinition(const Decals::PlaceholderLayer layer, const bool withSurface, const U8 sortPriority)
+    {
+        Decals::Definition definition{};
+        definition._colourLayer = to_base(layer);
+        definition._normalLayer = to_base(layer);
+        definition._surfaceLayer = withSurface ? to_base(layer) : Decals::NO_LAYER;
+        definition._sortPriority = sortPriority;
+        return definition;
     }
 
     [[nodiscard]] Decals::Placement PlaceOnBoxTop(const U16 definition, const TransformComponent& box, const float3& boxCentre, const float3& tint)
@@ -103,8 +115,13 @@ void TestDecals::placeDecals()
 
     Decals::DecalStore& store = decalPool()->store();
 
-    Decals::Definition greybox{};
-    _greyboxDefinition = store.addDefinition(greybox);
+    // Bullet holes sort above blood, so a hole on a splat stays visible when a cluster overflows
+    Decals::Definition splat = PlaceholderDefinition(Decals::PlaceholderLayer::SPLAT, false, 0u);
+    splat._strengths[to_base(Decals::Channel::METALNESS)] = 0.0f;
+    _splatDefinition = store.addDefinition(splat);
+    _bulletHoleDefinition = store.addDefinition(PlaceholderDefinition(Decals::PlaceholderLayer::BULLET_HOLE, true, 1u));
+    _checkerDefinition = store.addDefinition(PlaceholderDefinition(Decals::PlaceholderLayer::CHECKER, true, 0u));
+    const float3 untinted(1.0f);
 
     U32 placed = 0u;
     const auto add = [&](const Decals::Placement& placement)
@@ -145,7 +162,8 @@ void TestDecals::placeDecals()
             {
                 const F32 x = (column + 0.5f) * columnSpacing - 0.5f * wallScale.x;
                 const F32 y = (row + 0.5f) * rowSpacing - 0.5f * wallScale.y;
-                add(PlaceOnSurface(_greyboxDefinition, faceCentre + along * x + WORLD_Y_AXIS * y, normal, WORLD_Y_AXIS, float2(g_wallDecalSize), float3(0.6f, 0.05f, 0.05f)));
+                const U16 definition = (row + column) % 2u == 0u ? _bulletHoleDefinition : _splatDefinition;
+                add(PlaceOnSurface(definition, faceCentre + along * x + WORLD_Y_AXIS * y, normal, WORLD_Y_AXIS, float2(g_wallDecalSize), untinted));
             }
         }
     }
@@ -155,27 +173,29 @@ void TestDecals::placeDecals()
         for (U8 column = 0u; column < g_floorColumns; ++column)
         {
             const float3 offset((column - 0.5f * (g_floorColumns - 1u)) * g_floorSpacing, 0.0f, (row - 0.5f * (g_floorRows - 1u)) * g_floorSpacing);
-            add(PlaceOnFloor(_greyboxDefinition, g_floorGridCentre + offset, g_floorDecalSize, float3(0.2f, 0.2f, 0.2f)));
+            const U16 definition = (row + column) % 3u == 0u ? _checkerDefinition : ((row + column) % 3u == 1u ? _splatDefinition : _bulletHoleDefinition);
+            add(PlaceOnFloor(definition, g_floorGridCentre + offset, g_floorDecalSize, untinted));
         }
     }
 
     for (U8 i = 0u; i < g_overlapStackCount; ++i)
     {
-        add(PlaceOnFloor(_greyboxDefinition, g_overlapStackCentre, g_overlapStackSize, float3(0.1f, 0.3f, 0.6f)));
+        // Each turned a little further, so the blend order of the stack shows in its outline
+        add(PlaceOnFloor(i % 2u == 0u ? _splatDefinition : _bulletHoleDefinition, g_overlapStackCentre, g_overlapStackSize, untinted, to_F32(i) * 0.157f));
     }
 
     if (SceneGraphNode* sphere = _sceneGraph->findNode(g_offscreenSphereNode); sphere != nullptr)
     {
         const TransformComponent& transform = *sphere->get<TransformComponent>();
         const float3 centre = transform.getWorldPosition() + WORLD_Z_AXIS * transform.getWorldScale().z;
-        add(PlaceOnSurface(_greyboxDefinition, centre, WORLD_Z_AXIS, WORLD_Y_AXIS, float2(2.0f), float3(0.1f, 0.5f, 0.1f)));
+        add(PlaceOnSurface(_splatDefinition, centre, WORLD_Z_AXIS, WORLD_Y_AXIS, float2(2.0f), untinted));
     }
 
     if (_movingBox != nullptr)
     {
         const TransformComponent& transform = *_movingBox->get<TransformComponent>();
         _movingBoxHome = transform.getLocalPosition();
-        _movingBoxDecal = store.addAuthored(PlaceOnBoxTop(_greyboxDefinition, transform, transform.getWorldPosition(), float3(0.6f, 0.5f, 0.05f)));
+        _movingBoxDecal = store.addAuthored(PlaceOnBoxTop(_checkerDefinition, transform, transform.getWorldPosition(), untinted));
         placed += _movingBoxDecal != Decals::INVALID_SLOT ? 1u : 0u;
     }
 
@@ -213,7 +233,7 @@ void TestDecals::updateSceneStateInternal(const U64 deltaTimeUS)
     {
         worldStep = parentTransform->getWorldOrientation() * (worldStep * parentTransform->getWorldScale());
     }
-    auto updated = decalPool()->store().update(_movingBoxDecal, PlaceOnBoxTop(_greyboxDefinition, transform, transform.getWorldPosition() + worldStep, float3(0.6f, 0.5f, 0.05f)));
+    auto updated = decalPool()->store().update(_movingBoxDecal, PlaceOnBoxTop(_checkerDefinition, transform, transform.getWorldPosition() + worldStep, float3(1.0f)));
     DIVIDE_UNUSED(updated);
 }
 

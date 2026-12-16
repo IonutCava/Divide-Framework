@@ -46,6 +46,19 @@ namespace Divide::Decals
             }
             return true;
         }
+
+        [[nodiscard]] bool ValidBlendModes( const Definition& definition ) noexcept
+        {
+            for ( const BlendMode mode : definition._blendModes )
+            {
+                if ( mode >= BlendMode::COUNT )
+                {
+                    return false;
+                }
+            }
+            // The normal is a direction, not a value to scale or offset, so the shader only blends it by weight
+            return definition._blendModes[to_base( Channel::NORMAL )] == BlendMode::ALPHA;
+        }
     }
 
     RecordGPU PackRecord( const Placement& placement, const U8 projectsOntoMask ) noexcept
@@ -123,7 +136,7 @@ namespace Divide::Decals
 
     U16 DecalStore::addDefinition( const Definition& definition ) noexcept
     {
-        if ( _definitionCount >= Config::Decals::MAX_DECAL_DEFINITIONS )
+        if ( _definitionCount >= Config::Decals::MAX_DECAL_DEFINITIONS || !ValidBlendModes( definition ) )
         {
             return INVALID_DEFINITION;
         }
@@ -136,7 +149,7 @@ namespace Divide::Decals
 
     bool DecalStore::updateDefinition( const U16 index, const Definition& definition ) noexcept
     {
-        if ( index >= _definitionCount )
+        if ( index >= _definitionCount || !ValidBlendModes( definition ) )
         {
             return false;
         }

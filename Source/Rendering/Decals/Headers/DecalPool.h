@@ -10,9 +10,11 @@
 #define DVD_DECAL_POOL_H_
 
 #include "DecalStore.h"
+#include "DecalPlaceholders.h"
 
 #include "Scenes/Headers/SceneComponent.h"
 #include "Core/Headers/PlatformContextComponent.h"
+#include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/BufferLocks.h"
 
 namespace Divide
@@ -25,6 +27,7 @@ namespace GFX
 }
 
 struct CameraSnapshot;
+class Texture;
 
 FWD_DECLARE_MANAGED_CLASS( ShaderBuffer );
 
@@ -69,7 +72,7 @@ public:
     [[nodiscard]] const Decals::DecalStore& store() const noexcept { return *_store; }
 
     /// Once per player pass, before any view is prepared: uploads changed records on the first call of a frame and
-    /// binds the record buffer (PER_FRAME 10).
+    /// binds the record buffer and the texture arrays (PER_FRAME 10 to 13).
     void prepareFrame( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
     /// Culls and uploads one view's visible list. Views the view policy excludes, and every view while this frame's
@@ -96,8 +99,21 @@ private:
         U32 _viewTotal{ 0u };
     };
 
+    enum class TextureArray : U8
+    {
+        COLOUR = 0u,
+        NORMAL,
+        SURFACE,
+        COUNT
+    };
+
+    /// True when every shared array holds texels, whether uploaded here or by an earlier pool
+    [[nodiscard]] bool createPlaceholderArrays();
+
     std::unique_ptr<Decals::DecalStore> _store;
     ShaderBuffer_uptr _recordBuffer;
+    std::array<Handle<Texture>, to_base( TextureArray::COUNT )> _textureArrays{};
+    SamplerDescriptor _textureSampler{};
     std::array<StageViews, to_base( RenderStage::COUNT )> _stageViews{};
     std::array<Decals::UploadRange, Decals::DecalStore::MAX_UPLOAD_RANGES> _uploadRanges{};
     Decals::FrameMetrics _lastFrameMetrics{};
@@ -106,6 +122,8 @@ private:
     U32 _visibleCap{ Config::Decals::MAX_VISIBLE_DECALS_PER_VIEW };
     /// False when a record write for this frame's ring copy failed; views then bind no decals rather than index stale records
     bool _recordsReady{ true };
+    /// False when a placeholder array upload failed; views then bind no decals rather than sample an undefined image
+    bool _textureArraysReady{ false };
 };
 
 FWD_DECLARE_MANAGED_CLASS( DecalPool );
