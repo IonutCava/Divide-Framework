@@ -65,6 +65,9 @@ namespace Divide
         LIGHT_SHADOW,
         DECAL_RECORDS,
         CSM_CASTER_DEPTH,
+        DECAL_COLOUR_ARRAY,
+        DECAL_NORMAL_ARRAY,
+        DECAL_SURFACE_ARRAY,
         COUNT
     };
 
@@ -125,7 +128,8 @@ namespace Divide
     {
         static constexpr const char* perFrameSlot[] = {
             "ENV_PREFILTERED", "ENV_IRRADIANCE", "BRDF_LUT", "WORLD_AO", "SHADOW_SINGLE", "SHADOW_LAYERED", "SHADOW_CUBE",
-            "PROBE_DATA", "SCENE_DATA", "LIGHT_SHADOW", "DECAL_RECORDS", "CSM_CASTER_DEPTH"
+            "PROBE_DATA", "SCENE_DATA", "LIGHT_SHADOW", "DECAL_RECORDS", "CSM_CASTER_DEPTH", "DECAL_COLOUR_ARRAY",
+            "DECAL_NORMAL_ARRAY", "DECAL_SURFACE_ARRAY"
         };
 
         static constexpr const char* perPassSlot[] = {
