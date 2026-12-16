@@ -3444,10 +3444,13 @@ namespace Divide
     namespace
     {
         /// The draws that follow are skipped. Uniforms sent to the program are still staged.
-        [[nodiscard]] ShaderResult DeferPipelineBind( VKStateTracker& stateTracker, const CompiledPipeline& compiledPipeline ) noexcept
+        [[nodiscard]] ShaderResult DeferPipelineBind( VKStateTracker& stateTracker, const Pipeline& pipeline, const CompiledPipeline& compiledPipeline ) noexcept
         {
             stateTracker._pipeline = {};
-            stateTracker._logicalPipeline = nullptr;
+            // A later render pass binds it again, for a target whose draws may not be skipped
+            stateTracker._pipeline._bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+            stateTracker._logicalPipeline = &pipeline;
+            stateTracker._boundRenderingSignature = stateTracker._renderingSignature;
             stateTracker._deferredProgram = compiledPipeline._program;
             Warmup::GetRevealGate().noteUnsettled();
             return ShaderResult::OK;
@@ -3553,7 +3556,7 @@ namespace Divide
             {
                 if ( canDeferPipelineBuild() )
                 {
-                    return DeferPipelineBind( stateTracker, compiledPipeline );
+                    return DeferPipelineBind( stateTracker, pipeline, compiledPipeline );
                 }
 
                 // A target whose draws cannot be skipped shares this pipeline
@@ -3660,7 +3663,7 @@ namespace Divide
                 // The asset workers stay at their load-time count until the reveal and are idle once the scene has loaded
                 _context.context().taskPool( TaskPoolType::ASSET_LOADER ).enqueue( *task, TaskPriority::HIGH );
 
-                return DeferPipelineBind( stateTracker, compiledPipeline );
+                return DeferPipelineBind( stateTracker, pipeline, compiledPipeline );
             }
 
             const VertexInputDescription vertexDescription = getVertexDescription( pipelineDescriptor._vertexFormat,

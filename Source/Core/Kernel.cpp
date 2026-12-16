@@ -275,6 +275,8 @@ void Kernel::onLoop()
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
+    Warmup::GetCounters().frameStarted( to_U64( Time::App::ElapsedMicroseconds() ) );
+
     {
         Time::ScopedTimer timer(_appLoopTimerMain);
 
