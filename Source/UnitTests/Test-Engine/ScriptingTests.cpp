@@ -746,6 +746,34 @@ TEST_CASE( "Scene fades reject invalid seconds and report an unavailable scene",
     CHECK_TRUE( input.eval() );
 }
 
+// Scene fades refuse calls made while the body runs, so a rejected hot reload cannot leave one behind
+TEST_CASE( "Script reports whether its body is running", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+    Script input( "observe() function tick() observe() end" );
+    Script broken( "observe() error('broken body')" );
+    U32 observations = 0u;
+    bool duringBody = false;
+    bool duringCall = true;
+    bool duringBrokenBody = false;
+    CHECK_TRUE( input.registerFunction( "observe", [&input, &observations, &duringBody, &duringCall]()
+    {
+        (observations++ == 0u ? duringBody : duringCall) = input.runningBody();
+    }) );
+    CHECK_TRUE( broken.registerFunction( "observe", [&broken, &duringBrokenBody]() { duringBrokenBody = broken.runningBody(); } ) );
+
+    CHECK_TRUE( input.eval() );
+    CHECK_TRUE( input.call( input.findFunction( "tick" ) ) );
+    CHECK_EQUAL( observations, 2u );
+    CHECK_TRUE( duringBody );
+    CHECK_FALSE( duringCall );
+    CHECK_FALSE( input.runningBody() );
+
+    CHECK_FALSE( broken.eval() );
+    CHECK_TRUE( duringBrokenBody );
+    CHECK_FALSE( broken.runningBody() );
+}
+
 TEST_CASE( "Scene script light colours are not checked without a live light", "[scripting]" )
 {
     const ScriptTestScope scope{};

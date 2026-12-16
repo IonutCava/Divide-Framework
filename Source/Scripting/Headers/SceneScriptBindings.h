@@ -29,8 +29,9 @@ class TransformComponent;
 ///   fadeToBlack(seconds)                  -> true if started, holds black until reversed
 ///   fadeFromBlack(seconds)                -> true if reversing this scene's fade
 ///
-/// Fades take positive finite seconds of simulation time. Inactive scenes and
-/// calls during a project transition return false. Invalid durations raise a Luau error.
+/// Fades take positive finite seconds of simulation time. Inactive scenes, calls
+/// during a project transition and calls while the script body runs (at load or
+/// hot reload) return false. Invalid durations raise a Luau error.
 ///
 /// Resolve handles once (for example when the script body runs) and reuse them
 /// every tick: findNode searches the scene graph, the other calls do not and
@@ -61,7 +62,7 @@ public:
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;
 
 private:
-    [[nodiscard]] bool fade( bool toBlack, D64 seconds ) const;
+    [[nodiscard]] bool fade( const Script& script, bool toBlack, D64 seconds ) const;
 
     struct NodeEntry
     {
