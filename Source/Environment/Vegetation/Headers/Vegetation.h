@@ -247,23 +247,27 @@ struct VegetationWindState
 {
     U64 _frame = U64_MAX;
     float3 _wind{};
+    bool _animated = false;
 
-    [[nodiscard]] bool update(const U64 frame, const U64 deltaTimeUS, const float3& wind) noexcept
+    /// True when cached tree shadows must be redrawn: the wind or the animation switch changed, or trees are swaying.
+    [[nodiscard]] bool update(const U64 frame, const U64 deltaTimeUS, const float3& wind, const bool animated) noexcept
     {
         if (_frame == frame)
         {
             return false;
         }
         _frame = frame;
-        const bool changed = _wind != wind;
+        // Wind changes only matter while trees sway; switching the animation back on redraws anyway.
+        const bool changed = _animated != animated || (animated && _wind != wind);
         _wind = wind;
-        return changed || (deltaTimeUS > 0u && wind.z != 0.f && (wind.x != 0.f || wind.y != 0.f));
+        _animated = animated;
+        return changed || (animated && deltaTimeUS > 0u && wind.z != 0.f && (wind.x != 0.f || wind.y != 0.f));
     }
 };
 
 /// Trees sway only where their shadows are refreshed every frame: colour/pre-passes, spot and point shadows
-/// and the nearest CSM cascade. Farther cascades and World AO use the rest pose so they remain cacheable.
-[[nodiscard]] constexpr bool TreeWindAnimatedInPass( const RenderStagePass& stagePass ) noexcept
+/// and CSM cascades up to windMaxCascade. Farther cascades and World AO use the rest pose so they remain cacheable.
+[[nodiscard]] constexpr bool TreeWindAnimatedInPass( const RenderStagePass& stagePass, const U8 windMaxCascade ) noexcept
 {
     if ( stagePass._stage != RenderStage::SHADOW ||
          stagePass._variant != static_cast<RenderStagePass::VariantType>(ShadowType::CSM) )
@@ -271,7 +275,14 @@ struct VegetationWindState
         return true;
     }
 
-    return ShadowMap::IsNearestCSMCascade( stagePass );
+    return ShadowMap::IsCSMCascadeWithin( stagePass, windMaxCascade );
+}
+
+/// Directional shadow layers the wind must refresh every frame: cascades that both draw trees and animate them.
+[[nodiscard]] constexpr U32 TreeWindCascadeMask( const U8 windMaxCascade, const U8 treeShadowMaxCascade ) noexcept
+{
+    const U32 lastCascade = std::min( std::min( windMaxCascade, treeShadowMaxCascade ), to_U8( 30u ) );
+    return (U32{ 1u } << (lastCascade + 1u)) - 1u;
 }
 
 /// Far CSM cascades where canopy detail is sub-texel skip vegetation trees when their cascade index exceeds maxCascade.
