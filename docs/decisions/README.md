@@ -27,6 +27,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0024 · Render API validation levels](0024-render-api-validation.md)
 - [0025 · Scene View and gameplay camera ownership](0025-scene-view-camera-ownership.md)
 - [0026 · Cached directional shadow coverage](0026-cached-directional-shadow-coverage.md)
+- [0028 · Scene lighting inputs](0028-scene-lighting.md)
 
 ## Recording a decision
 

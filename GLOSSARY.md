@@ -44,6 +44,8 @@ For source locations, use the [component map](docs/architecture/index.md).
 | `ResourceDescriptor` | The description of a resource request, including the properties that distinguish variants. |
 | `ResourcePath` | Divide's path value for files and directories. |
 | `DVDGeom` / `DVDAnim` | Divide's local geometry and animation cache formats. |
+| Cook | Converting a source asset into the cached form the runtime loads, such as a DDS texture or a `DVDGeom` file. |
+| Source index | The persistent record of source file content hashes that cooked cache keys are built from (`SourceIndex`). |
 
 ## Rendering and validation
 

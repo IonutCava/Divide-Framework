@@ -395,6 +395,10 @@ bool Terrain::load( PlatformContext& context )
     ResourceDescriptor<Material> terrainMaterialDescriptor("terrainMaterial_" + name);
     Handle<Material> terrainMaterialHandle = CreateResource(terrainMaterialDescriptor);
     Material* terrainMaterial = Get(terrainMaterialHandle);
+    if ( terrainMaterial == nullptr )
+    {
+        return false;
+    }
 
     terrainMaterial->ignoreXMLData(true);
 
@@ -463,14 +467,18 @@ bool Terrain::load( PlatformContext& context )
     terrainMaterial->properties().isStatic(true);
     terrainMaterial->properties().isInstanced(true);
     terrainMaterial->properties().texturesInFragmentStageOnly(false);
-    terrainMaterial->setTexture(TextureSlot::UNIT0, textureAlbedoMaps, albedoSampler, TextureOperation::NONE, true);
-    terrainMaterial->setTexture(TextureSlot::UNIT1, textureNoiseMedium, noiseMediumSampler, TextureOperation::NONE, true);
-    terrainMaterial->setTexture(TextureSlot::OPACITY, textureBlendMap, blendMapSampler, TextureOperation::NONE, true);
-    terrainMaterial->setTexture(TextureSlot::NORMALMAP, textureNormalMaps, albedoSampler, TextureOperation::NONE);
-    terrainMaterial->setTexture(TextureSlot::HEIGHTMAP,heightMapTexture, heightMapSampler, TextureOperation::NONE, true);
-    terrainMaterial->setTexture(TextureSlot::SPECULAR, textureWaterCaustics, albedoSampler, TextureOperation::NONE, true);
-    terrainMaterial->setTexture(TextureSlot::METALNESS, textureExtraMaps, albedoSampler, TextureOperation::NONE);
-    terrainMaterial->setTexture(TextureSlot::EMISSIVE, GetResourceRef(Texture::DefaultTexture2DArray()), albedoSampler, TextureOperation::NONE);
+    if ( !terrainMaterial->setTexture( TextureSlot::UNIT0, textureAlbedoMaps, albedoSampler, TextureOperation::NONE, true ) ||
+         !terrainMaterial->setTexture( TextureSlot::UNIT1, textureNoiseMedium, noiseMediumSampler, TextureOperation::NONE, true ) ||
+         !terrainMaterial->setTexture( TextureSlot::OPACITY, textureBlendMap, blendMapSampler, TextureOperation::NONE, true ) ||
+         !terrainMaterial->setTexture( TextureSlot::NORMALMAP, textureNormalMaps, albedoSampler, TextureOperation::NONE ) ||
+         !terrainMaterial->setTexture( TextureSlot::HEIGHTMAP, heightMapTexture, heightMapSampler, TextureOperation::NONE, true ) ||
+         !terrainMaterial->setTexture( TextureSlot::SPECULAR, textureWaterCaustics, albedoSampler, TextureOperation::NONE, true ) ||
+         !terrainMaterial->setTexture( TextureSlot::METALNESS, textureExtraMaps, albedoSampler, TextureOperation::NONE ) ||
+         !terrainMaterial->setTexture( TextureSlot::EMISSIVE, GetResourceRef( Texture::DefaultTexture2DArray() ), albedoSampler, TextureOperation::NONE ) )
+    {
+        DestroyResource( terrainMaterialHandle );
+        return false;
+    }
 
     const Configuration::Terrain terrainConfig = context.config().terrain;
     const float2 WorldScale = tessParams().WorldScale();
@@ -738,6 +746,7 @@ bool Terrain::loadResources( PlatformContext& context )
             rawHash = (rawHash ^ value) * prime_64_const;
         }
     }
+    _heightfieldContentHash = rawHash;
     if ( !_collisionHeightDataValid )
     {
         Console::warnfn( "Terrain [ {} ] has no collider: expected {} bytes in [ {} ]",
