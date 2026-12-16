@@ -31,6 +31,7 @@
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
 namespace Divide {
@@ -268,12 +269,13 @@ void RenderPassManager::render(const RenderParams& params)
     }
     _context.recordCameraTrail( params._playerPass, cam->snapshot()._eye, context.kernel().timingData().appCurrentTimeUS(), cameraGUID );
 
-    LightPool& activeLightPool = Attorney::ProjectManagerRenderPass::lightPool(projectManager);
+    const Scene& scene = *projectManager->activeProject()->getActiveScene();
+    LightPool& activeLightPool = *scene.lightPool();
 
     const CameraSnapshot& prevSnapshot = _context.getCameraSnapshot(params._playerPass);
     _context.setPreviousViewProjectionMatrix( params._playerPass, prevSnapshot._viewMatrix, prevSnapshot._projectionMatrix);
 
-    activeLightPool.preRenderAllPasses(cam);
+    activeLightPool.preRenderAllPasses( cam, scene.lightingFrame() );
 
     Handle<GFX::CommandBuffer> skyLightRenderBufferHandle = GFX::AllocateCommandBuffer( "Sky Light" );
     Handle<GFX::CommandBuffer> postFXCmdBufferHandle = GFX::AllocateCommandBuffer( "PostFX" );
