@@ -54,8 +54,6 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Platform/Video/Buffers/VertexBuffer/Headers/GPUBuffer.h"
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
 
-#include <ImGuiMisc/imguistyleserializer/imguistyleserializer.h>
-
 struct ImDrawData;
 struct ImTextureData;
 
@@ -70,14 +68,38 @@ namespace Divide
 {
     namespace EditorTheme
     {
-        // The engine's own theme follows the vendored ImGuiStyleEnum entries in the editor theme list.
-        constexpr I32 DIVIDE_DARK = ImGuiStyle_Count;
-        constexpr I32 COUNT = ImGuiStyle_Count + 1;
+        constexpr I32 DIVIDE_LIGHT = 0;
+        constexpr I32 DIVIDE_DARK = 1;
+        constexpr I32 SYSTEM = 2;
+        constexpr I32 COUNT = 3;
+        constexpr std::array<const char*, COUNT> NAMES{ "Light", "Dark", "System" };
+
+        [[nodiscard]] constexpr I32 FromName( const std::string_view name ) noexcept
+        {
+            for ( I32 index = 0; index < COUNT; ++index )
+            {
+                if ( name == NAMES[index] )
+                {
+                    return index;
+                }
+            }
+            return SYSTEM;
+        }
+
+        [[nodiscard]] constexpr I32 Resolve( const I32 selection, const SDL_SystemTheme systemTheme ) noexcept
+        {
+            if ( selection != DIVIDE_LIGHT && selection != DIVIDE_DARK )
+            {
+                return systemTheme == SDL_SYSTEM_THEME_LIGHT ? DIVIDE_LIGHT : DIVIDE_DARK;
+            }
+            return selection;
+        }
     }
 
     namespace Attorney
     {
         class EditorGizmo;
+        class EditorApplication;
         class EditorMenuBar;
         class EditorOutputWindow;
         class EditorOptionsWindow;
@@ -95,6 +117,7 @@ namespace Divide
     {
         class CommandBuffer;
     }
+    class Application;
     class Scene;
     class Kernel;
     class Camera;
@@ -166,6 +189,7 @@ namespace Divide
     {
 
         friend class Attorney::EditorGizmo;
+        friend class Attorney::EditorApplication;
         friend class Attorney::EditorMenuBar;
         friend class Attorney::EditorOutputWindow;
         friend class Attorney::EditorGeneralWidget;
@@ -213,7 +237,7 @@ namespace Divide
         };
 
     public:
-        explicit Editor( PlatformContext& context, I32 theme = EditorTheme::DIVIDE_DARK );
+        explicit Editor( PlatformContext& context, I32 theme = EditorTheme::SYSTEM );
         ~Editor() override;
 
         [[nodiscard]] bool init( const vec2<U16> renderResolution );
@@ -420,7 +444,9 @@ namespace Divide
         I64            _activeSceneUndoGUID{ -1 };
         U32            _stepQueue = 1u;
         F32            _queuedDPIValue = -1.f;
-        I32            _currentTheme = EditorTheme::DIVIDE_DARK;
+        I32            _currentTheme = EditorTheme::SYSTEM;
+        I32            _appliedTheme = -1;
+        std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };
         SimulationState _simulationState = SimulationState::STOPPED;
         bool           _simulationStopStatusPending = false;
         bool           _showSampleWindow = false;
@@ -595,6 +621,16 @@ namespace Divide
         };
 
 
+        class EditorApplication
+        {
+            static void systemTheme( Editor& editor, const SDL_SystemTheme theme ) noexcept
+            {
+                editor._systemTheme.store( theme, std::memory_order_relaxed );
+            }
+
+            friend class Divide::Application;
+        };
+
         class EditorOptionsWindow
         {
             [[nodiscard]] static I32 getTheme( const Editor& editor ) noexcept
@@ -622,6 +658,16 @@ namespace Divide
 
         class EditorMenuBar
         {
+            [[nodiscard]] static I32 getTheme( const Editor& editor ) noexcept
+            {
+                return editor._currentTheme;
+            }
+
+            static void setTheme( Editor& editor, const I32 theme ) noexcept
+            {
+                editor._currentTheme = theme;
+            }
+
             static void toggleMemoryEditor( Editor& editor, const bool state )  noexcept
             {
                 editor.toggleMemoryEditor( state );

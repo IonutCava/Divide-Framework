@@ -169,7 +169,7 @@ namespace Divide
         {
             const ImVec4* colours = ImGui::GetStyle().Colors;
             ImGui::PushStyleColor( ImGuiCol_Button, selected ? colours[ImGuiCol_ButtonActive] : colours[ImGuiCol_Button] );
-            ImGui::PushStyleColor( ImGuiCol_Border, selected ? Util::ThemeColours::Accent : colours[ImGuiCol_Border] );
+            ImGui::PushStyleColor( ImGuiCol_Border, selected ? Util::ThemeColours::Current()._accent : colours[ImGuiCol_Border] );
         }
 
         void PopSelectedStyle()
@@ -320,7 +320,7 @@ namespace Divide
             const bool pressed = ImGui::InvisibleButton( "##SimulationPlayToggle", ImVec2( width, height ), ImGuiButtonFlags_EnableNav );
             const ImVec2 min = ImGui::GetItemRectMin();
             const F32 radius = height * 0.5f;
-            ImVec4 track = playing ? Util::ThemeColours::Playing : Util::ThemeColours::Danger;
+            ImVec4 track = playing ? Util::ThemeColours::Current()._playing : Util::ThemeColours::Current()._danger;
             if ( ImGui::IsItemHovered() )
             {
                 track = ImVec4( std::min( track.x * 1.15f, 1.f ), std::min( track.y * 1.15f, 1.f ), std::min( track.z * 1.15f, 1.f ), track.w );
@@ -397,11 +397,11 @@ namespace Divide
         {
             switch ( state )
             {
-                case SimulationState::PLAYING: return Util::ThemeColours::Playing;
-                case SimulationState::PAUSED:  return Util::ThemeColours::Paused;
+                case SimulationState::PLAYING: return Util::ThemeColours::Current()._playing;
+                case SimulationState::PAUSED:  return Util::ThemeColours::Current()._paused;
                 default: break;
             }
-            return Util::ThemeColours::Danger;
+            return Util::ThemeColours::Current()._danger;
         }
 
         constexpr const char* g_resetPopupName = ICON_FK_EXCLAMATION_TRIANGLE " Reset simulation###ResetSimulation";
@@ -505,7 +505,7 @@ namespace Divide
         rowTop = PlaceSection(_sectionWidths[to_base(Section::SIMULATION_RIGHT)], 1.f, rowTop, rowHeight);
         ImGui::BeginGroup();
         CentreOnRow(rowTop, rowHeight, frameHeight);
-        if (OutlineButton(ICON_FK_UNDO " Reset", Util::ThemeColours::Danger, simulationState != SimulationState::STOPPED, "Reset the simulation: every node returns to its default state. Editor changes are kept."))
+        if (OutlineButton(ICON_FK_UNDO " Reset", Util::ThemeColours::Current()._danger, simulationState != SimulationState::STOPPED, "Reset the simulation: every node returns to its default state. Editor changes are kept."))
         {
             _resetConfirmRequested = true;
             _resetSceneGUID = Attorney::EditorSceneViewWindow::activeSceneGUID(_parent);
@@ -571,7 +571,7 @@ namespace Divide
         {
             ImGui::SameLine(0.f, groupGap);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(Util::ThemeColours::Paused, ICON_FK_LOCK " Editing locked while playing");
+            ImGui::TextColored(Util::ThemeColours::Current()._paused, ICON_FK_LOCK " Editing locked while playing");
         }
         ImGui::EndGroup();
 
