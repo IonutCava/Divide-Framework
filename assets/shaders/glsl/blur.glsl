@@ -107,6 +107,10 @@ layout(location = 0) out vec4 _outColour;
 #if defined(CSM_MOMENT_BLUR)
 #include "csmShadow.cmn"
 
+// The vertical pass copies the horizontal pass's unfiltered caster depths into the shadow map.
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2DArray texCasterDepth;
+layout(location = 1) out float _outCasterDepth;
+
 vec3 weightedMoments(in int tap, in vec2 centre, in float spacingSq, in float gaussian)
 {
     const vec2 moments = texture(texScreen, COORDS(tap)).rg;
@@ -125,11 +129,16 @@ void main(void)
     if (_blurred != 1)
     {
         _outColour = texture(texScreen, COORDS(0));
+#if defined(CSM_MOMENT_BLUR)
+        _outCasterDepth = _outColour.r;
+#endif
         return;
     }
 
 #if defined(CSM_MOMENT_BLUR)
     const vec2 centre = texture(texScreen, COORDS(3)).rg;
+    _outCasterDepth = verticalBlur == 0u ? centre.x
+                                         : texelFetch(texCasterDepth, ivec3(ivec2(gl_FragCoord.xy), int(COORDS(3).z + 0.5f)), 0).r;
     // Later cascades sample fractions of a texel, including when refreshed individually.
     const vec2 spacing = (COORDS(4).xy - COORDS(3).xy) * vec2(textureSize(texScreen, 0).xy);
     const float spacingSq = dot(spacing, spacing);
