@@ -141,6 +141,7 @@ void main()
 #endif
 
 #if defined(MAIN_DISPLAY_PASS)
+#if defined(MATERIAL_DEBUG_VIEWS)
     if (dvd_MaterialDebugFlag != DEBUG_NONE)
     {
         const PBRMaterial material = initMaterialProperties(data, surfaceColour, VAR._texCoord, normalWV, NdotV, vertexNormalDerivativesSq());
@@ -151,6 +152,7 @@ void main()
             return;
         }
     }
+#endif //MATERIAL_DEBUG_VIEWS
     if (VAR._SelectionFlag != SELECTION_FLAG_NONE)
     {
         const vec3 selectionColours[4] = vec3[](
