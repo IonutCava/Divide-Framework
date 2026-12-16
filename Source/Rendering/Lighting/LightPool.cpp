@@ -714,19 +714,7 @@ namespace Divide
             _activeLightCount[stageIndex][to_base( LightType::SPOT )],
             0u );
 
-        // Preserve the legacy ambient source without turning a direct panel into room-wide fill.
-        const auto ambient = std::find_if( sortedLights.begin(), sortedLights.end(), []( const Light* light )
-        {
-            return light->getLightType() != LightType::POINT || !static_cast<const PointLightComponent*>(light)->rectangle().active();
-        } );
-        if ( ambient != sortedLights.end() )
-        {
-            crtData._ambientColour.rgb = { 0.05f * (*ambient)->getDiffuseColour() };
-        }
-        else
-        {
-            crtData._ambientColour.set( DefaultColours::BLACK );
-        }
+        crtData._ambientColour.rgb = SceneAmbientColour( view._lights );
 
         {
             PROFILE_SCOPE( "LightPool::UploadLightDataToGPU", Profiler::Category::Graphics );
