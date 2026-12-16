@@ -233,7 +233,7 @@
 				<FullRes>
 					<Radius>0.75</Radius>
 					<Bias>0.0500000007</Bias>
-					<Power>3</Power>
+					<Power>1</Power>
 					<!-- between 8 and 64 -->
 					<KernelSampleCount>32</KernelSampleCount>
 					<Blur>true</Blur>
@@ -248,7 +248,7 @@
 				<HalfRes>
 					<Radius>0.5</Radius>
 					<Bias>0.0500000007</Bias>
-					<Power>3</Power>
+					<Power>1</Power>
 					<KernelSampleCount>24</KernelSampleCount>
 					<Blur>true</Blur>
 					<BlurThreshold>0.00100000005</BlurThreshold>
