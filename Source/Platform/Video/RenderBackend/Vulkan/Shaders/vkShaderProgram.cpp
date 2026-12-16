@@ -167,6 +167,8 @@ namespace Divide {
 
         if (ShaderProgram::loadInternal(fileData, overwrite))
         {
+            // Pipelines can only exist for a program that already had stages, so a first load has nothing to invalidate.
+            const bool hadStages = !_shaderStage.empty();
             for (auto& [fileHash, loadDataPerFile] : fileData)
             {
                 DIVIDE_ASSERT(!loadDataPerFile._modules.empty());
@@ -200,7 +202,10 @@ namespace Divide {
 
             if ( !_shaderStage.empty() )
             {
-                VK_API::OnShaderReloaded( getGUID() );
+                if ( hadStages )
+                {
+                    VK_API::OnShaderReloaded( getGUID() );
+                }
                 return true;
             }
         }
