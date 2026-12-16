@@ -201,6 +201,9 @@ class Material final : public CachedResource {
         /// Widens roughness where the vertex normal turns quickly across a pixel, so small or distant highlights do not flicker.
         /// Opt-in: it also softens a surface that is meant to be a mirror.
         PROPERTY_R(bool, specularAntiAliasing, false);
+        /// The asset names the albedo image as its opacity map too, so the importer reads opacity from the albedo alpha
+        /// instead of loading the image twice. Ignoring the diffuse alpha must then keep that opacity.
+        PROPERTY_R(bool, albedoAlphaIsOpacity, false);
 
         /// A colour metalness texture without a separate roughness texture is a packed metallic-roughness map.
         /// The channel count alone cannot tell: the DDS cache stores a single-channel map in a colour block format.
@@ -241,6 +244,7 @@ class Material final : public CachedResource {
         void useAlphaDiscard(bool state) noexcept;
         void alphaTested(bool state) noexcept;
         void specularAntiAliasing(bool state) noexcept;
+        void albedoAlphaIsOpacity(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
 
     protected:
@@ -372,6 +376,7 @@ class Material final : public CachedResource {
         TextureOperation _opacityOperation{ TextureOperation::NONE };
         bool _enabled{ true };
         bool _ignoreAlbedoAlpha{ false };
+        bool _albedoAlphaIsOpacity{ false };
         bool _hasAlbedo{ false };
         bool _albedoHasTransparency{ false };
         bool _hasOpacity{ false };

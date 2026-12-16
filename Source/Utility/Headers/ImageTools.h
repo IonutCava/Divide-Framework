@@ -127,9 +127,10 @@ enum class BlockFormat : U8;
 
 /// The DDS cache file for a source image: "<source name>.<encoding key>.dds". The key covers the cook settings, the profile version
 /// and the source's content hash (SourceIndex::ContentHash).
-[[nodiscard]] string DDSCacheFileName( std::string_view sourceName, const ImportOptions& options, bool srgb, bool sourceHasAlpha, U64 sourceHash );
+[[nodiscard]] string DDSCacheFileName( std::string_view sourceName, const ImportOptions& options, bool srgb, bool sourceHasAlpha, U64 sourceHash, U16 refWidth = 0u, U16 refHeight = 0u );
 /// The cache file of an uncompressed cook (16-bit, HDR and requested non-byte formats): "<source name>.<encoding key>.dvdtex".
-[[nodiscard]] string UncompressedCacheFileName( std::string_view sourceName, bool srgb, bool flipRows, GFXDataFormat requestedFormat, U16 refWidth, U16 refHeight, U64 sourceHash );
+/// The key includes `_alphaChannelTransparency` because grey-plus-alpha resize filtering depends on it.
+[[nodiscard]] string UncompressedCacheFileName( std::string_view sourceName, bool srgb, bool flipRows, bool alphaChannelTransparency, GFXDataFormat requestedFormat, U16 refWidth, U16 refHeight, U64 sourceHash );
 
 struct ImageData final : NonCopyable
 {
@@ -214,9 +215,10 @@ struct ImageData final : NonCopyable
     /// flipped with a level that ends in a partial block row; those decode to RGBA8, and a resize keeps only the first level.
     /// BC7 files that must be flipped are re-encoded.
     /// alphaIsOpacity selects alpha-weighted resizing; data in alpha is resized as an independent channel.
-    [[nodiscard]] bool loadDDS(bool srgb, bool alphaIsOpacity, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
-    /// Reads an uncompressed cook written by writeUncompressedCache
-    [[nodiscard]] bool loadUncompressedCache( const ResourcePath& path, std::string_view name );
+    [[nodiscard]] bool loadDDS(bool srgb, bool alphaIsOpacity, bool flipRows, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
+    /// Reads an uncompressed cook written by writeUncompressedCache. The entry must hold the expected size and,
+    /// unless expectedDataType is COUNT, the expected data type.
+    [[nodiscard]] bool loadUncompressedCache( const ResourcePath& path, std::string_view name, U16 expectedWidth, U16 expectedHeight, GFXDataFormat expectedDataType );
     [[nodiscard]] bool writeUncompressedCache( const ResourcePath& filePath, size_t layerIndex ) const;
 
    private:
@@ -257,6 +259,7 @@ struct ImageData final : NonCopyable
 /// The mean of an 8-bit image's stored RGB values, in [0, 1] and not decoded from sRGB.
 /// Returns false for files stb_image cannot decode, DDS included.
 [[nodiscard]] bool AverageColour( const ResourcePath& path, std::string_view name, FColour3& averageOut );
+[[nodiscard]] bool AverageColour( const U8* fileData, size_t fileSize, FColour3& averageOut );
 
 /// Decodes an 8-bit image file into tightly packed RGBA8 rows.
 /// Returns false for files stb_image cannot decode, DDS included.

@@ -395,6 +395,10 @@ bool Terrain::load( PlatformContext& context )
     ResourceDescriptor<Material> terrainMaterialDescriptor("terrainMaterial_" + name);
     Handle<Material> terrainMaterialHandle = CreateResource(terrainMaterialDescriptor);
     Material* terrainMaterial = Get(terrainMaterialHandle);
+    if ( terrainMaterial == nullptr )
+    {
+        return false;
+    }
 
     terrainMaterial->ignoreXMLData(true);
 
@@ -463,14 +467,18 @@ bool Terrain::load( PlatformContext& context )
     terrainMaterial->properties().isStatic(true);
     terrainMaterial->properties().isInstanced(true);
     terrainMaterial->properties().texturesInFragmentStageOnly(false);
-    terrainMaterial->setTexture(TextureSlot::UNIT0, textureAlbedoMaps, albedoSampler, TextureOperation::NONE, true);
-    terrainMaterial->setTexture(TextureSlot::UNIT1, textureNoiseMedium, noiseMediumSampler, TextureOperation::NONE, true);
-    terrainMaterial->setTexture(TextureSlot::OPACITY, textureBlendMap, blendMapSampler, TextureOperation::NONE, true);
-    terrainMaterial->setTexture(TextureSlot::NORMALMAP, textureNormalMaps, albedoSampler, TextureOperation::NONE);
-    terrainMaterial->setTexture(TextureSlot::HEIGHTMAP,heightMapTexture, heightMapSampler, TextureOperation::NONE, true);
-    terrainMaterial->setTexture(TextureSlot::SPECULAR, textureWaterCaustics, albedoSampler, TextureOperation::NONE, true);
-    terrainMaterial->setTexture(TextureSlot::METALNESS, textureExtraMaps, albedoSampler, TextureOperation::NONE);
-    terrainMaterial->setTexture(TextureSlot::EMISSIVE, GetResourceRef(Texture::DefaultTexture2DArray()), albedoSampler, TextureOperation::NONE);
+    if ( !terrainMaterial->setTexture( TextureSlot::UNIT0, textureAlbedoMaps, albedoSampler, TextureOperation::NONE, true ) ||
+         !terrainMaterial->setTexture( TextureSlot::UNIT1, textureNoiseMedium, noiseMediumSampler, TextureOperation::NONE, true ) ||
+         !terrainMaterial->setTexture( TextureSlot::OPACITY, textureBlendMap, blendMapSampler, TextureOperation::NONE, true ) ||
+         !terrainMaterial->setTexture( TextureSlot::NORMALMAP, textureNormalMaps, albedoSampler, TextureOperation::NONE ) ||
+         !terrainMaterial->setTexture( TextureSlot::HEIGHTMAP, heightMapTexture, heightMapSampler, TextureOperation::NONE, true ) ||
+         !terrainMaterial->setTexture( TextureSlot::SPECULAR, textureWaterCaustics, albedoSampler, TextureOperation::NONE, true ) ||
+         !terrainMaterial->setTexture( TextureSlot::METALNESS, textureExtraMaps, albedoSampler, TextureOperation::NONE ) ||
+         !terrainMaterial->setTexture( TextureSlot::EMISSIVE, GetResourceRef( Texture::DefaultTexture2DArray() ), albedoSampler, TextureOperation::NONE ) )
+    {
+        DestroyResource( terrainMaterialHandle );
+        return false;
+    }
 
     const Configuration::Terrain terrainConfig = context.config().terrain;
     const float2 WorldScale = tessParams().WorldScale();
@@ -533,19 +541,21 @@ bool Terrain::load( PlatformContext& context )
         geomModule._sourceFile = "terrainTess.glsl";
         geomModule._defines.emplace_back("INPUT_PRIMITIVE_SIZE 3");
 
-        ShaderModuleDescriptor fragModule = {};
-        fragModule._moduleType = ShaderType::FRAGMENT;
-        fragModule._sourceFile = "terrainTess.glsl";
-
         ShaderProgramDescriptor shaderDescriptor = {};
         shaderDescriptor._modules.push_back(vertModule);
         shaderDescriptor._modules.push_back(tescModule);
         shaderDescriptor._modules.push_back(teseModule);
-        shaderDescriptor._modules.push_back(fragModule);
 
         const bool hasGeometryPass = wMode == Terrain::WireframeMode::EDGES || wMode == Terrain::WireframeMode::NORMALS;
-        if (hasGeometryPass) {
+        if (hasGeometryPass)
+        {
             shaderDescriptor._modules.push_back(geomModule);
+        }
+
+        const bool depthOnly = IsDepthPass(stagePass) && !IsShadowPass(stagePass) && !IsZPrePass(stagePass);
+        if (!depthOnly)
+        {
+            shaderDescriptor._modules.emplace_back(ShaderType::FRAGMENT, "terrainTess.glsl");
         }
 
         string propName;
@@ -601,9 +611,8 @@ bool Terrain::load( PlatformContext& context )
                 shaderDescriptor._name = ("Terrain_Colour-" + name + propName).c_str();
             }
         } else { // Not RenderStage::DISPLAY
-            if (IsDepthPass(stagePass)) {
-                shaderDescriptor._modules.pop_back(); //No frag shader
-
+            if (depthOnly)
+            {
                 for (ShaderModuleDescriptor& shaderModule : shaderDescriptor._modules) {
                     shaderModule._defines.emplace_back("LOW_QUALITY");
                     shaderModule._defines.emplace_back("MAX_TESS_LEVEL 16");
@@ -737,6 +746,7 @@ bool Terrain::loadResources( PlatformContext& context )
             rawHash = (rawHash ^ value) * prime_64_const;
         }
     }
+    _heightfieldContentHash = rawHash;
     if ( !_collisionHeightDataValid )
     {
         Console::warnfn( "Terrain [ {} ] has no collider: expected {} bytes in [ {} ]",
