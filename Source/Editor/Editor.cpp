@@ -1249,22 +1249,46 @@ namespace Divide
         ImGui::PushStyleVar( ImGuiStyleVar_WindowBorderSize, 0.0f );
         ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 0.0f, 0.0f ) );
 
+        // renderDrawList clears to WindowBg. Both the host and the passthrough dockspace
+        // would paint it again over the whole work area, before the docked windows draw.
+        ImGuiStyle& style = ImGui::GetStyle();
+        const bool useClearColour = style.Alpha == 1.f && style.Colors[ImGuiCol_WindowBg].w == 1.f;
+        if ( useClearColour )
+        {
+            ImGui::PushStyleColor( ImGuiCol_WindowBg, IM_COL32_BLACK_TRANS );
+        }
+
         constexpr ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus;
         ImGui::Begin( "Editor", nullptr, windowFlags );
         ImGui::PopStyleVar( 3 );
 
-        ImGuiStyle& style = ImGui::GetStyle();
         const F32 originalSize = style.WindowMinSize.x;
         style.WindowMinSize.x = 300.f;
         const ImGuiID dockspace_id = ImGui::GetID( "EditorDockspace" );
         ImGui::DockSpace( dockspace_id, ImVec2( 0.0f, 0.0f ), ImGuiDockNodeFlags_PassthruCentralNode );
         style.WindowMinSize.x = originalSize;
+        if ( useClearColour )
+        {
+            ImGui::PopStyleColor();
+        }
 
         const bool readOnly = Focused( _windowFocusState ) || _showOptionsWindow;
 
         _menuBar->draw( readOnly );
         for ( auto& window : _dockedWindows )
         {
+            // Only panes in this dockspace have the screen clear behind them. DockIsActive
+            // is still false for single-tab nodes until Begin() draws their background.
+            if ( useClearColour && !readOnly )
+            {
+                const ImGuiWindow* pane = ImGui::FindWindowByName( window->descriptor().name.c_str() );
+                ImGuiDockNode* node = pane && pane->WasActive ? pane->DockNode : nullptr;
+                if ( node && node->HostWindow && node->LastFrameActive == ImGui::GetFrameCount() &&
+                     ImGui::DockNodeGetRootNode( node )->ID == dockspace_id )
+                {
+                    ImGui::SetNextWindowBgAlpha( 0.f );
+                }
+            }
             window->draw( readOnly );
         }
         _statusBar->draw( readOnly );
