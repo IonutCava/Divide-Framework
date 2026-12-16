@@ -524,6 +524,8 @@ namespace Divide
         {
             _setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
         }
+        // Compiling ahead of the first bind only pays when the driver compiles on its own threads
+        glShader::EnableEarlyCompiles( _setShaderCompilerThreads != nullptr && deviceInformation._shaderCompilerThreads > 1u );
         Console::printfn( LOCALE_STR( "GL_SHADER_THREADS" ), deviceInformation._shaderCompilerThreads );
 
         gl46core::glEnable( gl46core::GL_MULTISAMPLE );
@@ -796,6 +798,7 @@ namespace Divide
     void GL_API::closeRenderingAPI()
     {
         discardBufferReadbacks();
+        glShader::EnableEarlyCompiles( false );
         glShaderProgram::DestroyStaticData();
         _stableSampledBindingCache.Clear();
         glLockManager::Clear();
@@ -1055,6 +1058,8 @@ namespace Divide
         }
 
         LockManager::CleanExpiredSyncObjects( RenderAPI::OpenGL, s_stateTracker._lastSyncedFrameNumber.load( std::memory_order_relaxed ) );
+
+        glShader::SubmitEarlyCompiles( _context.context().config(), Config::OpenGL::EARLY_COMPILE_BUDGET_US );
 
         return true;
     }
