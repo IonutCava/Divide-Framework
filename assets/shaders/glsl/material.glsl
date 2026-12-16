@@ -31,9 +31,9 @@ void main (void) {
     {
         discard;
     }
-    const vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, coverage);
+    vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, coverage);
 #else //ALPHA_TEST_PASS
-    const vec4 albedo = getAlbedo(data, texCoord);
+    vec4 albedo = getAlbedo(data, texCoord);
 #endif //ALPHA_TEST_PASS
 
 #if defined(OIT_PASS) || defined(TRANSPARENCY_PASS)

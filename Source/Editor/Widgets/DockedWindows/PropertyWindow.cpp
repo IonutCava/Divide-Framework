@@ -2616,10 +2616,19 @@ namespace Divide
                         newDecalMask = accepted ? (newDecalMask | (1u << layer)) : (newDecalMask & ~(1u << layer));
                         if ( !readOnly )
                         {
-                            RegisterUndo<U32, false>( _parent, PushConstantType::UINT, previousDecalMask, newDecalMask, "Decal layers", [material]( const U32& oldVal )
-                                                      {
-                                                          material->properties().decalLayerMask( to_U8( oldVal ) );
-                                                      }, undoOwnerGUID );
+                            // Keyboard activation reports the toggle on key-down while the item stays active, so
+                            // RegisterUndo's IsItemDeactivatedAfterEdit path would drop it; record the change directly.
+                            UndoEntry<U32> undo = {};
+                            undo._type = PushConstantType::UINT;
+                            undo._name = "Decal layers";
+                            undo._oldVal = previousDecalMask;
+                            undo._newVal = newDecalMask;
+                            undo._ownerGUID = undoOwnerGUID;
+                            undo._dataSetter = [material]( const U32& oldVal )
+                            {
+                                material->properties().decalLayerMask( to_U8( oldVal ) );
+                            };
+                            _parent.registerUndoEntry( undo );
                         }
                     }
                     if ( ImGui::IsItemHovered() )
