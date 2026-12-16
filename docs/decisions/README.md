@@ -30,6 +30,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0028 · Scene lighting inputs](0028-scene-lighting.md)
 - [0032 · Unfiltered caster depth for directional shadows](0032-csm-caster-depth.md)
 - [0034 · Vulkan cross-queue submission](0034-vulkan-cross-queue-submission.md)
+- [0035 · Vulkan uploads on the transfer queue](0035-vulkan-transfer-queue-uploads.md)
 
 ## Recording a decision
 

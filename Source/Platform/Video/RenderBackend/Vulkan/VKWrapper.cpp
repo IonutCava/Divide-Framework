@@ -934,6 +934,14 @@ namespace Divide
             _cmdContexts[t] = std::make_unique<VKImmediateCmdContext>( config, *device, static_cast<QueueType>(t) );
         }
 
+        _implicitBufferOwnership = device->supportsMaintenance9();
+        _uploadQueue = SelectUploadQueue( Config::Vulkan::TRANSFER_QUEUE_UPLOADS,
+                                          device->getQueue( QueueType::GRAPHICS )._index,
+                                          device->getQueue( QueueType::TRANSFER )._index );
+        Console::printfn( LOCALE_STR( "VK_UPLOAD_QUEUE" ),
+                          _uploadQueue == QueueType::TRANSFER ? "transfer" : "graphics",
+                          device->getQueue( QueueType::GRAPHICS )._index,
+                          device->getQueue( QueueType::TRANSFER )._index );
     }
 
     void VKStateTracker::reset()
@@ -3553,6 +3561,61 @@ namespace Divide
         bindDynamicState( pipeline.descriptor()._stateBlock, pipeline.descriptor()._blendStates, cmdBuffer );
 
         return compiledPipeline._program->validatePreBind(_context.context().config(), false);
+    }
+
+    void VK_API::SubmitUpload( UploadCallback&& copy, UploadCallback&& finish, const char* scopeName, const bool copyNeedsGraphics )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        const QueueType uploadQueue = copyNeedsGraphics ? QueueType::GRAPHICS : s_stateTracker.uploadQueue();
+        VKImmediateCmdContext* graphicsContext = s_stateTracker.IMCmdContext( QueueType::GRAPHICS );
+        VKImmediateCmdContext* copyContext = s_stateTracker.IMCmdContext( uploadQueue );
+        const VKUploadFamilies families
+        {
+            ._copy = copyContext->queueFamily(),
+            ._graphics = graphicsContext->queueFamily(),
+            ._implicitBufferOwnership = s_stateTracker.implicitBufferOwnership()
+        };
+
+        if ( !families.transfersOwnership() )
+        {
+            graphicsContext->flushCommandBuffer( [&]( VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const U32 queueIndex )
+            {
+                copy( cmd, families );
+                finish( cmd, families );
+            }, scopeName );
+            return;
+        }
+
+        // New resources may reuse memory that graphics released once the host saw its serial complete. Waiting on that
+        // already-signalled serial costs nothing and orders those graphics accesses before the copy on the device too.
+        const VKQueueWait graphicsDone
+        {
+            ._serial = graphicsContext->pollCompletedSerial(),
+            ._stages = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            ._queue = QueueType::GRAPHICS
+        };
+        const U64 copySerial = copyContext->flushCommandBuffer( [&]( VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const U32 queueIndex )
+        {
+            copy( cmd, families );
+        }, scopeName, { &graphicsDone, 1u } );
+
+        if ( copySerial == 0u )
+        {
+            return;
+        }
+
+        // Submitted right away, so any later graphics use of the resource follows its acquire in queue order
+        const VKQueueWait copyDone
+        {
+            ._serial = copySerial,
+            ._stages = VKUploadFamilies::ACQUIRE_WAIT_STAGES,
+            ._queue = uploadQueue
+        };
+        graphicsContext->flushCommandBuffer( [&]( VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const U32 queueIndex )
+        {
+            finish( cmd, families );
+        }, scopeName, { &copyDone, 1u } );
     }
 
     void VK_API::SubmitTransferRequest( const VKTransferQueue::TransferRequest& request, VkCommandBuffer cmd )

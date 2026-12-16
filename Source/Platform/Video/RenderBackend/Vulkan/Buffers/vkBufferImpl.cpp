@@ -247,9 +247,61 @@ namespace Divide
             request.dstBuffer = _buffer;
             request.dstAccessMask = dstAccessMask;
             request.dstStageMask = dstStageMask;
-            VK_API::GetStateTracker().IMCmdContext(QueueType::GRAPHICS)->flushCommandBuffer( [&request](VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const bool isDedicatedQueue)
+            VK_API::SubmitUpload( [&request]( VkCommandBuffer cmd, const VKUploadFamilies& families )
             {
-                VK_API::SubmitTransferRequest( request, cmd );
+                if ( !families.transfersOwnership() )
+                {
+                    VK_API::SubmitTransferRequest( request, cmd );
+                    return;
+                }
+
+                // The buffer was just created, so the copy needs no barrier before it, and the transfer queue cannot name
+                // the stages that will read it: those belong to the acquire.
+                const VkBufferCopy2 copy
+                {
+                    .sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2,
+                    .srcOffset = request.srcOffset,
+                    .dstOffset = request.dstOffset,
+                    .size = request.size
+                };
+                const VkCopyBufferInfo2 copyInfo
+                {
+                    .sType = VK_STRUCTURE_TYPE_COPY_BUFFER_INFO_2,
+                    .srcBuffer = request.srcBuffer,
+                    .dstBuffer = request.dstBuffer,
+                    .regionCount = 1u,
+                    .pRegions = &copy
+                };
+                vkCmdCopyBuffer2( cmd, &copyInfo );
+
+                // The semaphore between the queues already makes the copy visible to graphics
+                if ( !families.transfersBufferOwnership() )
+                {
+                    return;
+                }
+
+                VkBufferMemoryBarrier2 release{};
+                PrepareTransferRequest( request, false, release );
+                MakeQueueRelease( release, families._copy, families._graphics );
+                VkDependencyInfo dependencyInfo = vk::dependencyInfo();
+                dependencyInfo.bufferMemoryBarrierCount = 1u;
+                dependencyInfo.pBufferMemoryBarriers = &release;
+                vkCmdPipelineBarrier2( cmd, &dependencyInfo );
+            },
+            [&request]( VkCommandBuffer cmd, const VKUploadFamilies& families )
+            {
+                if ( !families.transfersBufferOwnership() )
+                {
+                    return;
+                }
+
+                VkBufferMemoryBarrier2 acquire{};
+                PrepareTransferRequest( request, false, acquire );
+                MakeQueueAcquire( acquire, families._copy, families._graphics, VKUploadFamilies::ACQUIRE_WAIT_STAGES );
+                VkDependencyInfo dependencyInfo = vk::dependencyInfo();
+                dependencyInfo.bufferMemoryBarrierCount = 1u;
+                dependencyInfo.pBufferMemoryBarriers = &acquire;
+                VK_PROFILE( vkCmdPipelineBarrier2, cmd, &dependencyInfo );
             }, scopeName.c_str() );
         }
 

@@ -392,6 +392,7 @@ namespace Divide
             {
                 VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME,
                 VK_KHR_MAINTENANCE_7_EXTENSION_NAME,
+                VK_KHR_MAINTENANCE_9_EXTENSION_NAME,
                 VK_EXT_MESH_SHADER_EXTENSION_NAME,
             }
         );
@@ -407,6 +408,9 @@ namespace Divide
 
         VkPhysicalDeviceMaintenance7FeaturesKHR maintenance7Features{};
         maintenance7Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_7_FEATURES_KHR;
+
+        VkPhysicalDeviceMaintenance9FeaturesKHR maintenance9Features{};
+        maintenance9Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_9_FEATURES_KHR;
 
         VkPhysicalDeviceFaultFeaturesEXT faultFeatures{};
         faultFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
@@ -464,6 +468,19 @@ namespace Divide
                 {
                     supportsMaintenance7(true);
                     deviceBuilder.add_pNext(&maintenance7Features);
+                }
+            }
+            else if ( extension == VK_KHR_MAINTENANCE_9_EXTENSION_NAME )
+            {
+                VkPhysicalDeviceFeatures2 features{};
+                features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+                features.pNext = &maintenance9Features;
+                vkGetPhysicalDeviceFeatures2( _physicalDevice.physical_device, &features );
+                if ( maintenance9Features.maintenance9 )
+                {
+                    // Lets exclusive buffers change queue family without ownership transfers (decision 0035)
+                    supportsMaintenance9(true);
+                    deviceBuilder.add_pNext(&maintenance9Features);
                 }
             }
             else if ( extension == VK_EXT_MESH_SHADER_EXTENSION_NAME )

@@ -110,6 +110,33 @@ struct VKQueue {
     return family != INVALID_VK_QUEUE_INDEX && graphicsFamily != INVALID_VK_QUEUE_INDEX && family != graphicsFamily;
 }
 
+/// Initial uploads copy on the transfer queue only when it is a separate family and the engine allows it (decision 0035)
+[[nodiscard]] constexpr QueueType SelectUploadQueue( const bool transferUploadsEnabled, const U32 graphicsFamily, const U32 transferFamily ) noexcept
+{
+    return transferUploadsEnabled && IsSeparateQueueFamily( graphicsFamily, transferFamily ) ? QueueType::TRANSFER : QueueType::GRAPHICS;
+}
+
+/// Queues without graphics support may not copy depth or stencil aspects to images unless maintenance10 is enabled
+[[nodiscard]] constexpr bool CopyQueueSupportsAspects( const VkImageAspectFlags aspects ) noexcept
+{
+    return (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) == 0u;
+}
+
+/// Queue families an upload runs on. The copy releases the resource to graphics only when they differ.
+struct VKUploadFamilies
+{
+    /// The graphics follow-up waits on the copy at these stages, and its acquire barrier starts from them
+    static constexpr VkPipelineStageFlags2 ACQUIRE_WAIT_STAGES = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+    U32 _copy{ INVALID_VK_QUEUE_INDEX };
+    U32 _graphics{ INVALID_VK_QUEUE_INDEX };
+    /// maintenance9 lets exclusive buffers move between queue families without ownership transfers
+    bool _implicitBufferOwnership{ false };
+
+    [[nodiscard]] bool transfersOwnership() const noexcept { return _copy != _graphics; }
+    [[nodiscard]] bool transfersBufferOwnership() const noexcept { return transfersOwnership() && !_implicitBufferOwnership; }
+};
+
 /// A submission waits until the immediate context of _queue has completed _serial before running _stages
 struct VKQueueWait
 {
@@ -430,6 +457,10 @@ struct VKStateTracker
     VKImmediateCmdContext* IMCmdContext( QueueType type ) const;
     [[nodiscard]] VKImmediateSerials immediateSubmitSerials() const noexcept;
     [[nodiscard]] VKImmediateSerials pollImmediateCompletedSerials() const;
+    /// Queue that copies the initial contents of new textures and buffers
+    [[nodiscard]] QueueType uploadQueue() const noexcept { return _uploadQueue; }
+    [[nodiscard]] bool implicitBufferOwnership() const noexcept { return _implicitBufferOwnership; }
+
     VKDevice* _device{ nullptr };
     VKImmediateSubmitStatus _immediateSubmitStatus{};
     VKPerWindowState* _activeWindow{ nullptr };
@@ -469,6 +500,8 @@ struct VKStateTracker
 
    private:
     std::array<VKImmediateCmdContext_uptr, to_base( QueueType::COUNT )> _cmdContexts;
+    QueueType _uploadQueue{ QueueType::GRAPHICS };
+    bool _implicitBufferOwnership{ false };
 };
 
 FWD_DECLARE_MANAGED_STRUCT( VKStateTracker );
