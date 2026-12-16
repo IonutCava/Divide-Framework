@@ -290,16 +290,18 @@ namespace Divide
                                            shadowSettings.spot.MSAASamples};
         const bool visibilityChanged = !ShadowValuesEqual( _shadowVisibilityDistances, visibilityDistances, SHADOW_DISTANCE_TOLERANCE );
         // Terrain shadow casters tessellate at the player view's pixel scale (dvd_tessEye.w in Terrain::prepareRender), which
-        // follows the rendering width and the field of view.
+        // follows the rendering width and the field of view. It is kept per player so local players with different fields of
+        // view do not invalidate each other's passes every frame.
         const F32 tessPixelScale = camera._projectionMatrix.m[0][0] * to_F32( _context.gfx().renderingResolution().width );
-        const bool tessScaleChanged = !COMPARE_TOLERANCE( _shadowTessPixelScale, tessPixelScale, SHADOW_DISTANCE_TOLERANCE );
+        F32& playerTessPixelScale = _shadowTessPixelScales[playerPass];
+        const bool tessScaleChanged = !COMPARE_TOLERANCE( playerTessPixelScale, tessPixelScale, SHADOW_DISTANCE_TOLERANCE );
         const bool renderPolicyChanged = _shadowRenderMask != renderMask || visibilityChanged || _shadowSampleCounts != sampleCounts ||
                                          tessScaleChanged;
         _shadowRenderMask = renderMask;
         _shadowSampleCounts = sampleCounts;
         if ( tessScaleChanged )
         {
-            _shadowTessPixelScale = tessPixelScale;
+            playerTessPixelScale = tessPixelScale;
         }
         // Stored only on change so slow drift below the tolerance still accumulates into a detected change.
         if ( visibilityChanged )
