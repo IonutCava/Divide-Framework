@@ -66,6 +66,12 @@ namespace Divide
             }
         }
 
+        struct ScaleUndoState
+        {
+            float3 _scale;
+            TransformComponent::ScalingMode _mode{ TransformComponent::ScalingMode::UNIFORM };
+        };
+
         bool IsRequiredComponentType( SceneGraphNode* selection, const ComponentType componentType )
         {
             if ( selection != nullptr )
@@ -1334,17 +1340,22 @@ namespace Divide
             {
                 scale[i] = std::max( EPSILON_F32, scale[i] );
             }
-            RegisterUndo<float3, false>( _parent,
-                                            PushConstantType::VEC3,
-                                            transformValues._scale,
-                                            scale,
-                                            "Transform scale",
-                                            [this, transform]( const float3& val )
-                                            {
-                                                transform->setScale( val );
-                                                Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::SCALE ) );
-                                            } );
             transform->setScale( scale );
+            // A uniform node can still hold unequal axes after "Non-uniform scaling" is unticked, and setScale would
+            // pick the mode from those axes on replay, so undo and redo restore the captured mode with the vector.
+            RegisterUndo<ScaleUndoState, false>( _parent,
+                                                 PushConstantType::COUNT,
+                                                 ScaleUndoState{ transformValues._scale, scalingMode },
+                                                 ScaleUndoState{ scale, transform->scalingMode() },
+                                                 "Transform scale",
+                                                 [this, transform]( const ScaleUndoState& val )
+                                                 {
+                                                     // Non-uniform mode stores every axis as captured
+                                                     transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
+                                                     transform->setScale( val._scale );
+                                                     transform->scalingMode( val._mode );
+                                                     Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::SCALE ) );
+                                                 } );
             Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::SCALE ) );
         }
 
@@ -1352,15 +1363,18 @@ namespace Divide
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
         {
             const TransformComponent::ScalingMode newMode = nonUniformScalingEnabled ? TransformComponent::ScalingMode::NON_UNIFORM : TransformComponent::ScalingMode::UNIFORM;
-            RegisterUndo<bool, false>( _parent,
-                                       PushConstantType::UINT,
-                                       to_U32( scalingMode ),
-                                       to_U32( newMode ),
-                                       "Non-uniform scaling",
-                                       [transform]( const bool& oldVal ) noexcept
-                                       {
-                                           transform->scalingMode( static_cast<TransformComponent::ScalingMode>(oldVal) );
-                                       } );
+            // Keyboard activation reports a checkbox toggle on key-down while the item stays active, so RegisterUndo's
+            // IsItemDeactivatedAfterEdit path would drop it; both mode checkboxes record their change directly.
+            UndoEntry<U32> undo = {};
+            undo._type = PushConstantType::UINT;
+            undo._name = "Non-uniform scaling";
+            undo._oldVal = to_U32( scalingMode );
+            undo._newVal = to_U32( newMode );
+            undo._dataSetter = [transform]( const U32& mode )
+            {
+                transform->scalingMode( static_cast<TransformComponent::ScalingMode>(mode) );
+            };
+            _parent.registerUndoEntry( undo );
 
             transform->scalingMode( newMode );
             ret = true;
@@ -1371,19 +1385,21 @@ namespace Divide
             skipAutoTooltip( true );
         }
 
-        bool parentRelativeRotations = transform->rotationMode() == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
+        const TransformComponent::RotationMode rotationMode = transform->rotationMode();
+        bool parentRelativeRotations = rotationMode == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
         if (ImGui::Checkbox("Parent-relative rotations", &parentRelativeRotations))
         {
             const TransformComponent::RotationMode newMode = parentRelativeRotations ? TransformComponent::RotationMode::RELATIVE_TO_PARENT : TransformComponent::RotationMode::LOCAL;
-            RegisterUndo<bool, false>( _parent,
-                                       PushConstantType::UINT,
-                                       to_U32( scalingMode ),
-                                       to_U32( newMode ),
-                                       "Parent-relative rotations",
-                                       [transform]( const bool& oldVal ) noexcept
-                                       {
-                                           transform->rotationMode( static_cast<TransformComponent::RotationMode>(oldVal) );
-                                       } );
+            UndoEntry<U32> undo = {};
+            undo._type = PushConstantType::UINT;
+            undo._name = "Parent-relative rotations";
+            undo._oldVal = to_U32( rotationMode );
+            undo._newVal = to_U32( newMode );
+            undo._dataSetter = [transform]( const U32& mode )
+            {
+                transform->rotationMode( static_cast<TransformComponent::RotationMode>(mode) );
+            };
+            _parent.registerUndoEntry( undo );
 
             transform->rotationMode( newMode );
             ret = true;
@@ -2616,6 +2632,74 @@ namespace Divide
                             {
                                 matInstance->properties().doubleSided( baseMaterial.properties().doubleSided() );
                             } );
+            {
+                // Undo values carry the mask in the low byte and whether it was authored in bit 8, so undoing an edit
+                // of an inherited mask makes it inherited again instead of saving it as an explicit opt-in.
+                constexpr U32 decalMaskAuthoredBit = 1u << 8u;
+                const U32 decalMask = material->properties().decalLayerMask();
+                const bool decalMaskAuthored = material->properties().decalLayerMaskAuthored();
+                U32 newDecalMask = decalMask;
+                ImGui::Text( "[Decal layers]" );
+                for ( U8 layer = 0u; layer < 8u; ++layer )
+                {
+                    ImGui::SameLine();
+                    ImGui::PushID( layer );
+                    bool accepted = (newDecalMask & (1u << layer)) != 0u;
+                    if ( ImGui::Checkbox( "##decalLayer", &accepted ) )
+                    {
+                        const U32 previousDecalMask = newDecalMask;
+                        newDecalMask = accepted ? (newDecalMask | (1u << layer)) : (newDecalMask & ~(1u << layer));
+                        if ( !readOnly )
+                        {
+                            // Keyboard activation reports the toggle on key-down while the item stays active, so
+                            // RegisterUndo's IsItemDeactivatedAfterEdit path would drop it; record the change directly.
+                            UndoEntry<U32> undo = {};
+                            undo._type = PushConstantType::UINT;
+                            undo._name = "Decal layers";
+                            undo._oldVal = previousDecalMask | (decalMaskAuthored ? decalMaskAuthoredBit : 0u);
+                            undo._newVal = newDecalMask | decalMaskAuthoredBit;
+                            undo._ownerGUID = undoOwnerGUID;
+                            undo._dataSetter = [material]( const U32& value )
+                            {
+                                if ( (value & decalMaskAuthoredBit) != 0u )
+                                {
+                                    material->properties().decalLayerMask( to_U8( value & 0xFFu ) );
+                                }
+                                else
+                                {
+                                    material->properties().inheritDecalLayerMask();
+                                }
+                            };
+                            _parent.registerUndoEntry( undo );
+                        }
+                    }
+                    if ( ImGui::IsItemHovered() )
+                    {
+                        ImGui::SetTooltip( "Accept decals that project onto layer %d", to_I32( layer ) );
+                    }
+                    ImGui::PopID();
+                }
+                if ( newDecalMask != decalMask && !readOnly )
+                {
+                    material->properties().decalLayerMask( to_U8( newDecalMask ) );
+                    ret = true;
+                }
+                if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                     {
+                                         // An inherited mask stays inherited, so each instance keeps following its own skinning mode
+                                         if ( baseMaterial.properties().decalLayerMaskAuthored() )
+                                         {
+                                             matInstance->properties().decalLayerMask( baseMaterial.properties().decalLayerMask() );
+                                         }
+                                         else
+                                         {
+                                             matInstance->properties().inheritDecalLayerMask();
+                                         }
+                                     } ) )
+                {
+                    ret = true;
+                }
+            }
             ImGui::Text( "[Ignore texture Alpha]" ); ImGui::SameLine();
             if ( ImGui::ToggleButton( "[Ignore texture Alpha]", &ignoreTexAlpha ) && !readOnly )
             {
