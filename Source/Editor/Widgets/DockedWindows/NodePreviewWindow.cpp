@@ -158,6 +158,11 @@ namespace Divide
         _previewSize = vec2<U16>( to_U16( std::max( 1.f, wndSz.x ) ), to_U16( std::max( 1.f, wndSz.y ) ) );
 
         ImGuiWindow* window = ImGui::GetCurrentWindow();
+        if ( wndSz.x <= 0.f || wndSz.y <= 0.f )
+        {
+            return;
+        }
+
         const ImRect bb( window->DC.CursorPos, ImVec2( window->DC.CursorPos.x + wndSz.x, window->DC.CursorPos.y + wndSz.y ) );
         ImGui::ItemSize( bb );
         if ( ImGui::ItemAdd( bb, ImGui::GetID("##nodePreviewRect") ) )

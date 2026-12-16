@@ -35,6 +35,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "Core/Headers/ByteBuffer.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Material/Headers/UVTransform.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
@@ -68,7 +69,9 @@ namespace Divide {
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
         /// Bump when the geometry cache layout changes, or when an edited mesh asset must replace caches built from the old file
-        constexpr U16 GEOMETRY_CACHE_VERSION = 14u;
+        constexpr U16 GEOMETRY_CACHE_VERSION = 26u;
+        /// UV sets a texture can sample: glTF TEXCOORD_0 and TEXCOORD_1
+        constexpr U8 MAX_UV_SETS = Material::MAX_UV_SETS;
 
         namespace detail
         {
@@ -103,8 +106,47 @@ namespace Divide {
             PROPERTY_RW(TextureWrap, wrapU, TextureWrap::REPEAT);
             PROPERTY_RW(TextureWrap, wrapV, TextureWrap::REPEAT);
             PROPERTY_RW(TextureWrap, wrapW, TextureWrap::REPEAT);
+            PROPERTY_RW(TextureFilter, minFilter, TextureFilter::LINEAR);
+            PROPERTY_RW(TextureFilter, magFilter, TextureFilter::LINEAR);
+            PROPERTY_RW(TextureMipSampling, mipSampling, TextureMipSampling::LINEAR);
             PROPERTY_RW(TextureOperation, operation, TextureOperation::NONE);
+            PROPERTY_RW(UVTransform, uvTransform);
+            /// The UV set the texture samples (glTF texCoord)
+            PROPERTY_RW(U8, uvSet, 0u);
         };
+
+        /// glTF sampler filters are OpenGL enum values. An unknown value returns false and leaves the outputs unchanged.
+        [[nodiscard]] constexpr bool GLTFMinFilter( const I32 glFilter, TextureFilter& filterOut, TextureMipSampling& mipOut ) noexcept
+        {
+            switch ( glFilter )
+            {
+                case 9728: filterOut = TextureFilter::NEAREST; mipOut = TextureMipSampling::NONE;    return true; // NEAREST
+                case 9729: filterOut = TextureFilter::LINEAR;  mipOut = TextureMipSampling::NONE;    return true; // LINEAR
+                case 9984: filterOut = TextureFilter::NEAREST; mipOut = TextureMipSampling::NEAREST; return true; // NEAREST_MIPMAP_NEAREST
+                case 9985: filterOut = TextureFilter::LINEAR;  mipOut = TextureMipSampling::NEAREST; return true; // LINEAR_MIPMAP_NEAREST
+                case 9986: filterOut = TextureFilter::NEAREST; mipOut = TextureMipSampling::LINEAR;  return true; // NEAREST_MIPMAP_LINEAR
+                case 9987: filterOut = TextureFilter::LINEAR;  mipOut = TextureMipSampling::LINEAR;  return true; // LINEAR_MIPMAP_LINEAR
+                default: break;
+            }
+            return false;
+        }
+
+        [[nodiscard]] constexpr bool GLTFMagFilter( const I32 glFilter, TextureFilter& filterOut ) noexcept
+        {
+            switch ( glFilter )
+            {
+                case 9728: filterOut = TextureFilter::NEAREST; return true;
+                case 9729: filterOut = TextureFilter::LINEAR;  return true;
+                default: break;
+            }
+            return false;
+        }
+
+        /// Anisotropic filtering blends texels, so a sampler that asks for nearest filtering in either direction does not use it.
+        [[nodiscard]] constexpr bool UsesAnisotropy( const TextureFilter minFilter, const TextureFilter magFilter ) noexcept
+        {
+            return minFilter == TextureFilter::LINEAR && magFilter == TextureFilter::LINEAR;
+        }
 
         struct MaterialData {
             bool serialize(ByteBuffer& dataOut) const;
@@ -130,10 +172,13 @@ namespace Divide {
             PROPERTY_RW(F32, metallic, 0.0f);
             PROPERTY_RW(F32, roughness, 1.0f);
             PROPERTY_RW(F32, parallaxFactor, 1.0f);
+            PROPERTY_RW(F32, normalScale, 1.0f);
+            PROPERTY_RW(F32, occlusionStrength, 1.0f);
+            PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
 
-        /// True when the opacity map is the albedo image under the same wrap modes, so the albedo's alpha channel can replace it.
+        /// True when the opacity map is the albedo image under the same wrap modes, UV set and UV transform, so the albedo's alpha channel can replace it.
         /// The caller must still confirm the loaded albedo texture has an alpha channel with transparency (AlbedoAlphaCanReplaceOpacity).
         [[nodiscard]] bool OpacityRepeatsAlbedo(const MaterialData& material) noexcept;
         /// True when a loaded albedo of this base format, block-compressed included, carries alpha the material reads as opacity.
@@ -149,12 +194,25 @@ namespace Divide {
             return ( textureAlone ? FColour3{ 1.f } : colour ) * strength;
         }
 
+        /// True when a texture of the material samples the given UV set
+        [[nodiscard]] inline bool SamplesUVSet( const MaterialData& material, const U8 uvSet ) noexcept
+        {
+            return std::ranges::any_of( material._textures, [uvSet]( const TextureEntry& texture )
+            {
+                return !texture.textureName().empty() && texture.uvSet() == uvSet;
+            } );
+        }
+
         struct SubMeshVertex
         {
             float3 position = {0.f, 0.f, 0.f };
             float3 normal = {0.f, 0.f, 0.f };
             float4 tangent = { 0.f, 0.f, 0.f, 0.f };
+            /// Multiplies the base colour (glTF COLOR_0). White when the mesh has no colours
+            float4 colour = { 1.f, 1.f, 1.f, 1.f };
             float3 texcoord = { 0.f, 0.f, 0.f };
+            /// glTF TEXCOORD_1. Imported only when a texture of the submesh samples it
+            float2 texcoord1 = { 0.f, 0.f };
             float4 weights = {0.f, 0.f, 0.f, 0.f};
             vec4<U8> indices = {0u, 0u, 0u, 0u};
             U8 weightCount = 0u;
@@ -201,12 +259,15 @@ namespace Divide {
             Divide::MeshNodeData _nodeData;
             PROPERTY_RW(ResourcePath, modelPath);
             string _cacheName;
+            /// Read from the import settings at every load; tags do not change geometry, so they are not cached
+            Animation::HitVolumeTable _hitVolumes;
             vector<SubMeshData> _subMeshData;
             /// Every file the importer opened, relative to the model directory
             vector<string> _sourceFiles;
             /// Hash each `_sourceFiles` entry had during a cold import (zero when missing). Not stored in the cache
             vector<U64> _sourceFileHashes;
-            /// Animation cache that matched the geometry cache, positioned after its header
+            /// Animation cache that matched the geometry cache, positioned after its header. Kept in memory so a
+            /// concurrent recook that removes or replaces the .DVDAnim file cannot abort or mismatch the load.
             ByteBuffer _animationCache;
             vector<std::unique_ptr<AnimEvaluator>> _animations;
             Bone_uptr _skeleton = nullptr;
@@ -218,6 +279,10 @@ namespace Divide {
             // Was it loaded from file, or just created?
             PROPERTY_RW(bool, loadedFromFile, false);
             PROPERTY_RW(bool, fromFile, false);
+            /// Fresh imports publish a .DVDAnim only when the matching .DVDGeom write
+            /// succeeded. A failed geometry write must not leave a new animation cache
+            /// beside an older readable geometry file.
+            bool _publishAnimationCache{true};
             bool _useDualQuatAnimation{true};
         };
 
@@ -242,8 +307,15 @@ namespace Divide {
 
     FWD_DECLARE_MANAGED_CLASS(Material);
 
+    namespace Attorney
+    {
+        class MeshImporterTestAccess;
+    }
+
     class MeshImporter
     {
+        friend class Attorney::MeshImporterTestAccess;
+
         public:
             static bool loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh );
 
@@ -261,8 +333,24 @@ namespace Divide {
 
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut, bool forceCold = false);
+            /// Apply animations from a fresh import or from the .DVDAnim bytes a warm geometry hit validated into
+            /// data._animationCache. Does not reopen the .DVDAnim file.
+            [[nodiscard]] static bool loadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data );
+            static void buildJointBounds(SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData);
             static Handle<Material> loadSubMeshMaterial(const Mesh& mesh, const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };
+
+    namespace Attorney
+    {
+        class MeshImporterTestAccess
+        {
+          public:
+            [[nodiscard]] static bool LoadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data )
+            {
+                return Divide::MeshImporter::loadAnimations( context, animator, data );
+            }
+        };
+    }
 
 };  // namespace Divide
 
