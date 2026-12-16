@@ -15,6 +15,7 @@
 namespace Divide
 {
     class DecalPool;
+    class GFXDevice;
 
     namespace Decals
     {
@@ -102,9 +103,15 @@ namespace Divide
         /// Unique, sorted names of the definitions the components refer to, for the pool to load at scene load
         void collectDefinitionNames(vector<Str<64>>& namesOut);
 
+        /// Editor builds: draws the box and projection direction of every selected decal. Run it after syncToPool, so the
+        /// box matches what the decal draws with. The debug primitives outlive a few frames, so once per fixed step is enough.
+        void drawSelectedBoxes(GFXDevice& gfx, bool editMode);
+
     private:
         /// Releases slots held by components that no longer exist. True when it released any.
         [[nodiscard]] bool releaseOrphanedSlots(Decals::DecalStore& store);
+        /// Editor builds: rescans the pool's definition files when asked and points every component's picker at them
+        void syncDefinitionCatalogue(DecalPool& pool);
 
     private:
         /// Slots this system registered, so the slots of destroyed components can be released
@@ -112,6 +119,10 @@ namespace Divide
         /// Components waiting for a slot in this sync, sorted by path before they register
         vector<DecalComponent*> _pendingRegistrations;
         U64 _reconciledGeneration{ U64_MAX };
+        U64 _catalogueComponentsGeneration{ U64_MAX };
+        /// The pool's definition generation this system last resolved names against
+        U32 _definitionGeneration{ 0u };
+        U32 _catalogueGeneration{ U32_MAX };
         /// Some components found the authored slots full and register when one is released
         bool _awaitingSlots{ false };
         bool _reportedSlotsFull{ false };

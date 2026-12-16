@@ -943,6 +943,29 @@ TEST_CASE( "Decal component settings reject sizes and colours a box cannot use",
     CHECK( settings.opacity() == 1.f );
 }
 
+TEST_CASE( "Decal definition catalogue lists descriptor names sorted and once", "[decals]" )
+{
+    const std::array<ResourcePath, 8> files
+    {
+        ResourcePath{ "blood.xml" },
+        ResourcePath{ "bullet_holes.xml" },
+        ResourcePath{ "blood.xml" },
+        ResourcePath{ "notes.txt" },
+        // The loader opens "<name>.xml", so other spellings of the extension never load
+        ResourcePath{ "UPPER.XML" },
+        ResourcePath{ ".xml" },
+        ResourcePath{ "checker.xml.bak" },
+        ResourcePath{ "a.xml" }
+    };
+
+    vector<Str<64>> names{ Str<64>{ "stale" } };
+    DefinitionNamesFromFiles( files, names );
+    REQUIRE( names.size() == 3u );
+    CHECK( names[0] == "a" );
+    CHECK( names[1] == "blood" );
+    CHECK( names[2] == "bullet_holes" );
+}
+
 TEST_CASE( "Decal definition XML rejects texture paths and non-finite numbers", "[decals][serialization]" )
 {
     CHECK( IsDecalAssetName( "greybox_blood" ) );
