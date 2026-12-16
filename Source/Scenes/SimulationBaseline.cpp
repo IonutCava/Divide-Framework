@@ -201,8 +201,10 @@ void SimulationBaseline::rebaseSceneDefault( const SceneDefaultsField field, con
 
     switch ( field )
     {
-        case SceneDefaultsField::TIME_OF_DAY:             _sceneDefaults._timeOfDay = live._timeOfDay; break;
-        case SceneDefaultsField::SUN_DATE:                _sceneDefaults._sunDate = live._sunDate; break;
+        case SceneDefaultsField::TIME_HOUR:               _sceneDefaults._timeOfDay._hour = live._timeOfDay._hour; break;
+        case SceneDefaultsField::TIME_MINUTE:             _sceneDefaults._timeOfDay._minutes = live._timeOfDay._minutes; break;
+        case SceneDefaultsField::SUN_DAY:                 _sceneDefaults._sunDate._day = live._sunDate._day; break;
+        case SceneDefaultsField::SUN_MONTH:               _sceneDefaults._sunDate._month = live._sunDate._month; break;
         case SceneDefaultsField::DAY_NIGHT_SPEED_FACTOR:  _sceneDefaults._dayNightSpeedFactor = live._dayNightSpeedFactor; break;
         default: break;
     }

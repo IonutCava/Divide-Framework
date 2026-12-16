@@ -406,7 +406,7 @@ void SceneGraphNode::setParentInternal()
     }
     if (rebaseSimulationDefault)
     {
-        sceneGraph()->parentScene().rebaseSimulationDefault(*this, to_base(TransformType::ALL));
+        sceneGraph()->parentScene().rebaseReparentedSimulationDefault(*this, oldParent);
     }
 }
 

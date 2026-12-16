@@ -42,16 +42,22 @@ namespace Divide
 
         SimulationBaseline::SceneDefaults live{ { 22u, 15u }, { 9u, 10u }, 7.f };
 
-        baseline.rebaseSceneDefault( SceneDefaultsField::TIME_OF_DAY, live );
+        baseline.rebaseSceneDefault( SceneDefaultsField::TIME_HOUR, live );
         CHECK( baseline.sceneDefaults()._timeOfDay._hour == 22u );
-        CHECK( baseline.sceneDefaults()._timeOfDay._minutes == 15u );
+        CHECK( baseline.sceneDefaults()._timeOfDay._minutes == 30u );
         CHECK( baseline.sceneDefaults()._sunDate._day == 3u );
         CHECK( baseline.sceneDefaults()._dayNightSpeedFactor == Catch::Approx( 2.f ) );
 
-        baseline.rebaseSceneDefault( SceneDefaultsField::SUN_DATE, live );
-        CHECK( baseline.sceneDefaults()._sunDate._day == 9u );
+        baseline.rebaseSceneDefault( SceneDefaultsField::TIME_MINUTE, live );
+        CHECK( baseline.sceneDefaults()._timeOfDay._minutes == 15u );
+
+        baseline.rebaseSceneDefault( SceneDefaultsField::SUN_MONTH, live );
+        CHECK( baseline.sceneDefaults()._sunDate._day == 3u );
         CHECK( baseline.sceneDefaults()._sunDate._month == 10u );
         CHECK( baseline.sceneDefaults()._dayNightSpeedFactor == Catch::Approx( 2.f ) );
+
+        baseline.rebaseSceneDefault( SceneDefaultsField::SUN_DAY, live );
+        CHECK( baseline.sceneDefaults()._sunDate._day == 9u );
 
         baseline.rebaseSceneDefault( SceneDefaultsField::DAY_NIGHT_SPEED_FACTOR, live );
         CHECK( baseline.sceneDefaults()._dayNightSpeedFactor == Catch::Approx( 7.f ) );
@@ -61,7 +67,7 @@ namespace Divide
     {
         SimulationBaseline baseline;
         const SimulationBaseline::SceneDefaults live{ { 22u, 15u }, { 9u, 10u }, 7.f };
-        baseline.rebaseSceneDefault( SceneDefaultsField::TIME_OF_DAY, live );
+        baseline.rebaseSceneDefault( SceneDefaultsField::TIME_HOUR, live );
         CHECK( baseline.sceneDefaults()._timeOfDay._hour == 0u );
     }
 

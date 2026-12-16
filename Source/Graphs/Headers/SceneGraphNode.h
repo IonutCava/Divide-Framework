@@ -171,7 +171,7 @@ namespace Divide
         bool removeNodesByType( SceneNodeType nodeType );
 
         /// Changing a node's parent means removing this node from the current parent's child list and appending it to the new parent's list (queued on the scene graph when defer is true)
-        /// rebaseSimulationDefault is editor intent: once the change succeeds, the node's new local transform becomes its simulation default
+        /// rebaseSimulationDefault is editor intent: once the change succeeds, the node's simulation default keeps its authored world pose under the new parent
         void setParent( SceneGraphNode* parent, bool defer = false, bool rebaseSimulationDefault = false );
 
         /// Returns true if the current node is related somehow to the specified target node (see RelationshipType enum for more details)

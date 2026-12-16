@@ -5628,6 +5628,7 @@ namespace Divide
                                                JPH::EMotionType::Dynamic, Layers::MOVING);
             settings.mLinearDamping = 0.f;
             settings.mAngularDamping = 0.f;
+            settings.mAngularVelocity = JPH::Vec3(setup._angularVelocity.x, setup._angularVelocity.y, setup._angularVelocity.z);
             const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, JPH::EActivation::Activate);
             if (bodyID.IsInvalid())
             {
@@ -5690,6 +5691,7 @@ namespace Divide
         {
             result._bodies[i]._positionAfterFall = position(i);
             result._bodies[i]._linearVelocityAfterFall = toFloat3(bodies.GetLinearVelocity(assets[i]->_bodyID));
+            result._bodies[i]._angularVelocityAfterFall = toFloat3(bodies.GetAngularVelocity(assets[i]->_bodyID));
         }
 
         // The scene restores the nodes' default transforms before resetting anything

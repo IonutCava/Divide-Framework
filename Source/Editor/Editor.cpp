@@ -1086,6 +1086,32 @@ namespace Divide
         }
     }
 
+    void Editor::onNodeTransformRestored( const SceneGraphNode& node, const U32 partsMask, const TransformValues& defaultValues ) const
+    {
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
+        Scene* scene = activeSceneOrNull();
+        if ( scene != nullptr )
+        {
+            scene->rebaseSimulationDefault( node, partsMask, defaultValues );
+        }
+    }
+
+    TransformValues Editor::simulationDefaultTransform( const SceneGraphNode& node ) const
+    {
+        const Scene* scene = activeSceneOrNull();
+        return scene != nullptr ? scene->simulationDefaultTransform( node ) : TransformValues{};
+    }
+
+    SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
+    {
+        const Scene* scene = activeSceneOrNull();
+        return scene != nullptr && guid != -1 ? scene->sceneGraph()->findNode( guid ) : nullptr;
+    }
+
     void Editor::onSceneDefaultEdited( const SceneDefaultsField field )
     {
         // Edits made while the simulation plays are simulated values and revert on Stop
@@ -1315,10 +1341,26 @@ namespace Divide
                 _isScenePaused = scenePaused;
 
                 _gizmo->enable( _isScenePaused );
+                if ( _simulationState == SimulationState::STOPPED )
+                {
+                    // Stop keeps the current selection and hands it back to the gizmo. Nodes the reset removes
+                    // clear it again when they are destroyed
+                    const Selections& selection = activeScene->getCurrentSelection( 0 );
+                    vector<SceneGraphNode*> keptNodes;
+                    keptNodes.reserve( selection._selectionCount );
+                    for ( U8 i = 0u; i < selection._selectionCount; ++i )
+                    {
+                        if ( SceneGraphNode* node = activeScene->sceneGraph()->findNode( selection._selections[i] ) )
+                        {
+                            keptNodes.push_back( node );
+                        }
+                    }
+                    selectionChangeCallback( 0, keptNodes );
+                }
                 // ToDo: Find a way to keep current selection between running and editing
                 // states. Maybe have 2 different selections flags?(i.e. in-editor and
                 // in-game) - Ionut
-                if ( !sMgr->resetSelection( 0, true ) )
+                else if ( !sMgr->resetSelection( 0, true ) )
                 {
                     NOP();
                 }
@@ -1657,7 +1699,8 @@ namespace Divide
 
     bool Editor::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept
     {
-        if (!_queuedModelSpawns.empty())
+        // Spawns confirmed before Play started wait for the next edit state
+        if (!_queuedModelSpawns.empty() && _simulationState != SimulationState::PLAYING)
         {
             bool spawn = false;
             Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
@@ -2887,7 +2930,8 @@ namespace Divide
                                   const float3& scale,
                                   const float3& position )
     {
-        if ( mesh == INVALID_HANDLE<Mesh> )
+        // Reset cannot remove spawned nodes, so the editor changes no structure while the simulation plays
+        if ( mesh == INVALID_HANDLE<Mesh> || _simulationState == SimulationState::PLAYING )
         {
             return false;
         }
@@ -3125,6 +3169,12 @@ namespace Divide
 
     void Editor::queueRemoveNode( const I64 nodeGUID )
     {
+        // Reset cannot recreate removed nodes, so the editor changes no structure while the simulation plays
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
         Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
         activeScene->sceneGraph()->removeNode( nodeGUID );
         unsavedSceneChanges( true );

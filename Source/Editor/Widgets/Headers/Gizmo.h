@@ -47,6 +47,7 @@ namespace Divide {
     class DisplayWindow;
     class SceneGraphNode;
     struct SizeChangeParams;
+    struct GizmoUndoState;
 
     namespace GFX
     {
@@ -136,6 +137,7 @@ namespace Divide {
             TransformValues _initialValues;
         };
         void applyTransforms(const SelectedNode& node, const float3& position, const vec3<Angle::DEGREES_F>& euler, const float3& scale);
+        void applyUndoState(const GizmoUndoState& data, U32 changedParts) const;
 
     private:
         Editor& _parent;

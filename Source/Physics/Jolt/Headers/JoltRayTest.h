@@ -345,6 +345,8 @@ namespace Divide
             float3 _start{ 0.f, 10.f, 0.f };
             /// Local position of the second body's node under the first body's node, when _withChild is set
             float3 _childOffset{ 0.f, 3.f, 0.f };
+            /// Angular velocity every body starts with, so the reset has spin to clear
+            float3 _angularVelocity{};
             U64 _tickUS = 16'666u;
             /// Ticks of free fall before the node poses are restored and the bodies are reset
             U32 _ticksBeforeReset = 30u;
@@ -360,6 +362,7 @@ namespace Divide
             float3 _positionAfterFall{};
             float3 _positionAfterReset{};
             float3 _linearVelocityAfterFall{};
+            float3 _angularVelocityAfterFall{};
             float3 _linearVelocityAfterReset{};
             float3 _angularVelocityAfterReset{};
             float3 _positionAfterSync{};
