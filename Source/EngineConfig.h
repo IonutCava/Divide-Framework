@@ -277,8 +277,8 @@ namespace Navigation
 
 namespace TextureCache
 {
-    /// Bump when cached texture data changes encoding or must be regenerated; it names the cache folder
-    constexpr U32 VERSION = 4u;
+    /// Bump when cached texture data changes encoding or must be regenerated
+    constexpr U32 VERSION = 5u;
     /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
     constexpr U32 PROFILE_VERSION = 2u;
     /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
@@ -345,6 +345,7 @@ namespace Window
     /// Longest wait, in milliseconds, for a window event between two main loop iterations while the main window is minimised
     constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
 } // namespace Window
+
 
 namespace Camera
 {
