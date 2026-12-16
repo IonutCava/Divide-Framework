@@ -666,7 +666,8 @@ ErrorCode WindowManager::findAndApplyAPISettings(const PlatformContext& context,
             SDL_GLContext context = SDL_GL_CreateContext(testWindow);
             if (context == nullptr)
             {
-                Console::errorfn(LOCALE_STR("INVALID_OPENGL_CONTEXT_SETTINGS"), _apiSettings._isolateGraphicsContext, _apiSettings._createDebugContext, _apiSettings._enableCompatibilityLayer, _apiSettings._requestRobustContext, _apiSettings._requestSRGBFramebuffer);
+                // A rejected combination is expected on some drivers and is retried with weaker settings. Only running out of fallbacks is an error
+                Console::warnfn(LOCALE_STR("INVALID_OPENGL_CONTEXT_SETTINGS"), _apiSettings._isolateGraphicsContext, _apiSettings._createDebugContext, _apiSettings._enableCompatibilityLayer, _apiSettings._requestRobustContext, _apiSettings._requestSRGBFramebuffer);
                 return ErrorCode::GL_OLD_HARDWARE;
             }
             SDL_GL_DestroyContext(context);
@@ -674,14 +675,11 @@ ErrorCode WindowManager::findAndApplyAPISettings(const PlatformContext& context,
         };
 
         ErrorCode err = ErrorCode::GL_OLD_HARDWARE;
-        bool errorEncountered = false;
         do
         {
             err = applyCurrentSettings();
             if ( ErrorCode::GL_OLD_HARDWARE == err )
             {
-                errorEncountered = true;
-
                 _apiSettings._isolateGraphicsContext = false;
                 err = applyCurrentSettings();
 
@@ -703,6 +701,10 @@ ErrorCode WindowManager::findAndApplyAPISettings(const PlatformContext& context,
             {
                 if (err != ErrorCode::NO_ERR)
                 {
+                    if (ErrorCode::GL_OLD_HARDWARE == err)
+                    {
+                        Console::errorfn(LOCALE_STR("OPENGL_CONTEXT_SETTINGS_EXHAUSTED"));
+                    }
                     return err;
                 }
                 break;
@@ -716,12 +718,7 @@ ErrorCode WindowManager::findAndApplyAPISettings(const PlatformContext& context,
 
         if ( ErrorCode::NO_ERR == err )
         {
-            const auto contextString = Util::StringFormat<string>(LOCALE_STR("VALID_OPENGL_CONTEXT_SETTINGS"), _apiSettings._isolateGraphicsContext, _apiSettings._createDebugContext, _apiSettings._enableCompatibilityLayer, _apiSettings._requestRobustContext, _apiSettings._requestSRGBFramebuffer);
-            Console::printfn(contextString);
-            if (errorEncountered)
-            {
-                Console::errorfn(contextString);
-            }
+            Console::printfn(LOCALE_STR("VALID_OPENGL_CONTEXT_SETTINGS"), _apiSettings._isolateGraphicsContext, _apiSettings._createDebugContext, _apiSettings._enableCompatibilityLayer, _apiSettings._requestRobustContext, _apiSettings._requestSRGBFramebuffer);
         }
 
     }

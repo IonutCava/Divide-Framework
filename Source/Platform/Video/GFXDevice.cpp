@@ -156,9 +156,9 @@ namespace Divide
     GPUSelectionState GFXDevice::s_gpuSelection{};
     GFXDevice::IMPrimitivePool GFXDevice::s_IMPrimitivePool{};
 
-    DebugScope GFXDevice::s_debugScope[Config::MAX_DEBUG_SCOPE_DEPTH]{};
-    DebugScope GFXDevice::s_lastInsertedDebugMessage{};
-    U8         GFXDevice::s_debugScopeDepth{0u};
+    thread_local DebugScope GFXDevice::s_debugScope[Config::MAX_DEBUG_SCOPE_DEPTH]{};
+    thread_local DebugScope GFXDevice::s_lastInsertedDebugMessage{};
+    thread_local U8         GFXDevice::s_debugScopeDepth{0u};
 
     PerPassUtils RenderTargetNames::UTILS = {};
     PerPassUtils RenderTargetNames::REFLECT::UTILS = {};
@@ -274,6 +274,7 @@ namespace Divide
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 3,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::ALL );                   // NODE_TRANSFORM_DATA;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 4,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::COMPUTE_AND_GEOMETRY );  // NODE_INDIRECTION_DATA;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 5,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );              // NODE_MATERIAL_DATA;
+        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 6,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );              // NODE_MATERIAL_EXTENSIONS;
 
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 0,   DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // SCENE_NORMALS;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 1,   DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DEPTH;
@@ -303,6 +304,10 @@ namespace Divide
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 8,  DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::ALL );                  // SCENE_DATA;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 9,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );             // LIGHT_SHADOW;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 10, DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::COMPUTE_AND_FRAGMENT ); // DECAL_RECORDS;
+        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 11, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // CSM caster depths
+        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 12, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DECAL_COLOUR_ARRAY;
+        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 13, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DECAL_NORMAL_ARRAY;
+        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 14, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DECAL_SURFACE_ARRAY;
 
         _api->initDescriptorSets();
 
@@ -3642,8 +3647,9 @@ namespace Divide
             if ( linePrimitive == nullptr )
             {
                 linePrimitive = newIMP( Util::StringFormat( "DebugLine_{}", f ).c_str() );
-                linePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            linePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             linePrimitive->forceWireframe( data._descriptor.wireframe );
             linePrimitive->fromLines( data._descriptor );
@@ -3672,8 +3678,9 @@ namespace Divide
             if ( boxPrimitive == nullptr )
             {
                 boxPrimitive = newIMP( Util::StringFormat( "DebugBox_{}", f ).c_str() );
-                boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             boxPrimitive->forceWireframe( data._descriptor.wireframe );
             boxPrimitive->fromBox( data._descriptor );
@@ -3702,8 +3709,9 @@ namespace Divide
             if ( boxPrimitive == nullptr )
             {
                 boxPrimitive = newIMP( Util::StringFormat( "DebugOBB_{}", f ).c_str() );
-                boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             boxPrimitive->forceWireframe( data._descriptor.wireframe );
             boxPrimitive->fromOBB( data._descriptor );
@@ -3731,8 +3739,9 @@ namespace Divide
             if ( spherePrimitive == nullptr )
             {
                 spherePrimitive = newIMP( Util::StringFormat( "DebugSphere_{}", f ).c_str() );
-                spherePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            spherePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             spherePrimitive->forceWireframe( data._descriptor.wireframe );
             spherePrimitive->fromSphere( data._descriptor );
@@ -3762,8 +3771,9 @@ namespace Divide
             if ( conePrimitive == nullptr )
             {
                 conePrimitive = newIMP( Util::StringFormat( "DebugCone_{}", f ).c_str() );
-                conePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            conePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             conePrimitive->forceWireframe( data._descriptor.wireframe );
             conePrimitive->fromCone( data._descriptor );
@@ -3793,8 +3803,9 @@ namespace Divide
             if ( frustumPrimitive == nullptr )
             {
                 frustumPrimitive = newIMP( Util::StringFormat( "DebugFrustum_{}", f ).c_str() );
-                frustumPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            frustumPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             frustumPrimitive->forceWireframe( data._descriptor.wireframe );
             frustumPrimitive->fromFrustum( data._descriptor );
