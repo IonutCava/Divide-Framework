@@ -15,6 +15,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0009 · Parallax occlusion mapping](0009-parallax-occlusion-mapping.md)
 - [0010 · Cooked assets](0010-cooked-assets.md)
 - [0011 · glTF as the asset convention reference](0011-gltf-asset-conventions.md)
+- [0012 · Skeletal animation pipeline](0012-skeletal-animation-pipeline.md)
 - [0013 · Legacy materials and physically based shading](0013-legacy-material-conversion.md)
 - [0014 · Shader and pipeline warm-up](0014-shader-pipeline-warmup.md)
 - [0015 · Selection and picking](0015-selection-picking.md)

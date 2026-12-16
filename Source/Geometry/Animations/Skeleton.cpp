@@ -93,6 +93,20 @@ namespace Divide::Animation
                std::abs( Dot( axes[1], axes[2] ) ) <= SHEAR_TOLERANCE;
     }
 
+    void CanonicalizeReflection( JointTransform& transform ) noexcept
+    {
+        if ( transform._scale.x >= 0.f && transform._scale.y >= 0.f && transform._scale.z >= 0.f )
+        {
+            return;
+        }
+
+        JointTransform canonical;
+        if ( DecomposeJointMatrix( ToMatrix( transform ), canonical ) )
+        {
+            transform = canonical;
+        }
+    }
+
     JointIndex Skeleton::findJoint( const U64 nameHash ) const noexcept
     {
         for ( size_t i = 0u; i < _nameHashes.size(); ++i )

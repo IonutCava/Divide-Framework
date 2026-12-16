@@ -34,13 +34,8 @@ namespace Divide
     {
         Configuration::Rendering::ShadowMapping g_shadowSettings;
 
-        constexpr F32 g_minExtentsFactors[]
-        {
-            0.025f,
-            1.75f,
-            75.0f,
-            125.0f
-        };
+        // World AO covers a wide area at a coarse texel size; small casters do not register in it.
+        constexpr F32 g_worldAOMinCasterExtent = 1.75f;
     }
 
     CascadedShadowMapsGenerator::CascadedShadowMapsGenerator( GFXDevice& context )
@@ -282,7 +277,7 @@ namespace Divide
             const bool fit = cascadeIterator > 0 && light.csmUseSceneAABBFit()[cascadeIterator] && previous._valid;
             const float3 lightPosition = ShadowMap::FitCascadeCamera( *lightCam, sliceSphere, light.directionCache(),
                 light.csmNearClipOffset(), g_shadowSettings.csm.shadowMapResolution, fit ? &previous._bounds : nullptr,
-                light.cascadeRadius( cascadeIterator ) );
+                light.cascadeRadius( cascadeIterator ), Config::Lighting::CSM_MIN_LIGHT_REACH_M );
 
             light.setShadowLightPos( cascadeIterator, lightPosition );
             light.setShadowVPMatrix( cascadeIterator, ShadowMap::BiasedViewProjection( lightCam->viewProjectionMatrix() ) );
@@ -332,6 +327,11 @@ namespace Divide
         U32 staticReuseMask = 0u;
 
         const U16 baseCullFlags = params._cullFlags;
+        std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> splitEnds{};
+        for ( U8 i = 0u; i < numSplits; ++i )
+        {
+            splitEnds[i] = dirLight.getShadowFloatValues( i );
+        }
         for ( I8 i = numSplits - 1; i >= 0 && i < numSplits; i-- )
         {
             if (!ShadowLayerSelected(layerMask, to_U8(i)))
@@ -345,7 +345,9 @@ namespace Divide
             {
                 params._cullFlags |= to_base( CullOptions::CULL_TREE_NODES );
             }
-            params._minExtents.set( g_minExtentsFactors[i] );
+            // The size cull follows where the cascade starts, so adding cascades does not hide large casters nearby.
+            const F32 minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, to_U8( i ) );
+            params._minExtents.set( minCasterExtent );
             params._shadowBoundsFeedback = SelectCascadeBoundsFeedback(
                 dirLight.cascadeBoundsFeedback()[i], to_U8( i ), dirLight.csmUseSceneAABBFit()[i] );
             if ( params._shadowBoundsFeedback != nullptr )
@@ -357,8 +359,9 @@ namespace Divide
             StaticCacheLayer& cache = _staticLayers[cacheIndex];
             if (config.rendering.shadowMapping.csm.staticCaching)
             {
-                const ShadowStaticCacheKey key = ShadowMap::StaticCacheKey(
+                ShadowStaticCacheKey key = ShadowMap::StaticCacheKey(
                     config, light, *ShadowMap::shadowCameras(ShadowType::CSM)[i], playerCamera, *_drawBufferDepth._rt, numSplits);
+                key._minCasterExtent = minCasterExtent;
                 const bool rebuild = cache._state.needsRefresh(
                     key, ShadowLayerSelected(refreshPlan._staticMask, to_U8(i)));
                 cache._combinedBounds = params._shadowBoundsFeedback;
@@ -468,7 +471,7 @@ namespace Divide
         params._passName = "WorldAOPass";
         params._pendingShaderOut = &_worldAOPendingCasters;
         params._cullFlags = ShadowMap::WorldAOCullFlags();
-        params._minExtents.set( g_minExtentsFactors[1] );
+        params._minExtents.set( g_worldAOMinCasterExtent );
         params._clearDescriptorMainPass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
         params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
         params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;

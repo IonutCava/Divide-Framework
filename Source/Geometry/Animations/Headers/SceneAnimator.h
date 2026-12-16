@@ -52,6 +52,7 @@ namespace Divide
 namespace Attorney
 {
     class SceneAnimatorMeshImporter;
+    class SceneAnimatorTestAccess;
 };
 
 class Mesh;
@@ -64,6 +65,7 @@ FWD_DECLARE_MANAGED_CLASS( AnimEvaluator );
 class SceneAnimator
 {
     friend class Attorney::SceneAnimatorMeshImporter;
+    friend class Attorney::SceneAnimatorTestAccess;
 
   public:
     // index = frameIndex; entry = vectorIndex;
@@ -124,14 +126,14 @@ class SceneAnimator
 
     [[nodiscard]] Bone* boneByNameHash(U64 nameHash) const;
     [[nodiscard]] U8 boneIndexByNameHash(U64 nameHash) const;
-    [[nodiscard]] const vector<Line>& skeletonLines(U32 animationIndex, D64 dt, bool forward);
+    [[nodiscard]] const vector<Line>& skeletonLines(U32 animationIndex, U32 frameIndex);
 
     /// Returns the frame count of the longest registered animation
     [[nodiscard]] U32 getMaxAnimationFrames() const noexcept;
 
     [[nodiscard]] U8 boneCount() const noexcept;
 
-    /// The flat skeleton and sampled clips of docs/architecture/animation.md. Not used for rendering yet.
+    /// The flat skeleton and sampled clips of decision 0012. Not used for rendering yet.
     [[nodiscard]] const Animation::Skeleton& skeleton() const noexcept { return _flatSkeleton; }
     [[nodiscard]] const vector<Animation::AnimationClip>& clips() const noexcept { return _clips; }
     [[nodiscard]] const Animation::JointBounds& jointBounds() const noexcept { return _jointBounds; }
@@ -154,6 +156,8 @@ class SceneAnimator
     Animation::Skeleton _flatSkeleton;
     Animation::JointBounds _jointBounds;
     vector<Animation::AnimationClip> _clips;
+    /// Bone tree local transforms in the bind pose, depth first. Every evaluation into the tree starts from them.
+    vector<mat4<F32>> _bindLocalTransforms;
     Animation::SkeletonBuildStats _skeletonBuildStats;
     /// Frame count of the longest registered animation
     U32 _maximumAnimationFrames = 0u;
