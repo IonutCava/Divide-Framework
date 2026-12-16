@@ -60,7 +60,7 @@ Read the matching guide before starting a task below, even if your agent's skill
 - Test engine policy without mirroring the implementation. Skip trivial accessors, defaults, tuning, third-party behaviour, CI and build scripts. Keep timing tests for critical primitives such as task pools and arenas only. Do not add external test harnesses.
 - Keep gameplay and replay tests in their owning project. Use smoke runs and captures for content, device or window behaviour, visuals, editor workflows, individual controls and debug tools. Inspect scene dynamics before judging results. Freeze or mask variation and state the comparison tolerance.
 - Give large features a dedicated validation scene with representative actors. Extend the smoke harness as needed. For runtime failures inspect `Logs/errors.log` and `Logs/console.log` before assigning a cause.
-- **Before opening any PR**, pass a [quick smoke](.github/skills/divide-smoke/SKILL.md) on the affected scene, falling back to `Games / WarScene`. Use full acceptance (at least 300 presents) when required for merge. Windows-specific changes and supervisor or recovery changes require Windows validation before merge.
+- **Before opening any PR**, pass a [quick smoke](.github/skills/divide-smoke/SKILL.md) on the affected scene, falling back to `Games / WarScene`. Changes that no build, test or engine run reads, such as documentation and notice or licence text, open without a local build, tests or smoke. Use full acceptance (at least 300 presents) when required for merge. Windows-specific changes and supervisor or recovery changes require Windows validation before merge.
 
 ## Collaboration
 
