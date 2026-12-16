@@ -66,6 +66,12 @@ namespace Divide
             }
         }
 
+        struct ScaleUndoState
+        {
+            float3 _scale;
+            TransformComponent::ScalingMode _mode{ TransformComponent::ScalingMode::UNIFORM };
+        };
+
         bool IsRequiredComponentType( SceneGraphNode* selection, const ComponentType componentType )
         {
             if ( selection != nullptr )
@@ -1336,30 +1342,38 @@ namespace Divide
             {
                 scale[i] = std::max( EPSILON_F32, scale[i] );
             }
-            RegisterUndo<float3, false>( _parent,
-                                            PushConstantType::VEC3,
-                                            transformValues._scale,
-                                            scale,
-                                            "Transform scale",
-                                            [transform]( const float3& val )
-                                            {
-                                                transform->setScale( val );
-                                            } );
             transform->setScale( scale );
+            // A uniform node can still hold unequal axes after "Non-uniform scaling" is unticked, and setScale would
+            // pick the mode from those axes on replay, so undo and redo restore the captured mode with the vector.
+            RegisterUndo<ScaleUndoState, false>( _parent,
+                                                 PushConstantType::COUNT,
+                                                 ScaleUndoState{ transformValues._scale, scalingMode },
+                                                 ScaleUndoState{ scale, transform->scalingMode() },
+                                                 "Transform scale",
+                                                 [transform]( const ScaleUndoState& val )
+                                                 {
+                                                     // Non-uniform mode stores every axis as captured
+                                                     transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
+                                                     transform->setScale( val._scale );
+                                                     transform->scalingMode( val._mode );
+                                                 } );
         }
 
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
         {
             const TransformComponent::ScalingMode newMode = nonUniformScalingEnabled ? TransformComponent::ScalingMode::NON_UNIFORM : TransformComponent::ScalingMode::UNIFORM;
-            RegisterUndo<bool, false>( _parent,
-                                       PushConstantType::UINT,
-                                       to_U32( scalingMode ),
-                                       to_U32( newMode ),
-                                       "Non-uniform scaling",
-                                       [transform]( const bool& oldVal ) noexcept
-                                       {
-                                           transform->scalingMode( static_cast<TransformComponent::ScalingMode>(oldVal) );
-                                       } );
+            // Keyboard activation reports a checkbox toggle on key-down while the item stays active, so RegisterUndo's
+            // IsItemDeactivatedAfterEdit path would drop it; both mode checkboxes record their change directly.
+            UndoEntry<U32> undo = {};
+            undo._type = PushConstantType::UINT;
+            undo._name = "Non-uniform scaling";
+            undo._oldVal = to_U32( scalingMode );
+            undo._newVal = to_U32( newMode );
+            undo._dataSetter = [transform]( const U32& mode )
+            {
+                transform->scalingMode( static_cast<TransformComponent::ScalingMode>(mode) );
+            };
+            _parent.registerUndoEntry( undo );
 
             transform->scalingMode( newMode );
             ret = true;
@@ -1370,19 +1384,21 @@ namespace Divide
             skipAutoTooltip( true );
         }
 
-        bool parentRelativeRotations = transform->rotationMode() == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
+        const TransformComponent::RotationMode rotationMode = transform->rotationMode();
+        bool parentRelativeRotations = rotationMode == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
         if (ImGui::Checkbox("Parent-relative rotations", &parentRelativeRotations))
         {
             const TransformComponent::RotationMode newMode = parentRelativeRotations ? TransformComponent::RotationMode::RELATIVE_TO_PARENT : TransformComponent::RotationMode::LOCAL;
-            RegisterUndo<bool, false>( _parent,
-                                       PushConstantType::UINT,
-                                       to_U32( scalingMode ),
-                                       to_U32( newMode ),
-                                       "Parent-relative rotations",
-                                       [transform]( const bool& oldVal ) noexcept
-                                       {
-                                           transform->rotationMode( static_cast<TransformComponent::RotationMode>(oldVal) );
-                                       } );
+            UndoEntry<U32> undo = {};
+            undo._type = PushConstantType::UINT;
+            undo._name = "Parent-relative rotations";
+            undo._oldVal = to_U32( rotationMode );
+            undo._newVal = to_U32( newMode );
+            undo._dataSetter = [transform]( const U32& mode )
+            {
+                transform->rotationMode( static_cast<TransformComponent::RotationMode>(mode) );
+            };
+            _parent.registerUndoEntry( undo );
 
             transform->rotationMode( newMode );
             ret = true;
@@ -2593,6 +2609,39 @@ namespace Divide
 
                 ImGui::Separator();
             }
+            if ( ImGui::CollapsingHeader( "Texture UV mapping", ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth ) )
+            {
+                bool anyTexture = false;
+                for ( U8 slot = 0u; slot < to_U8( TextureSlot::COUNT ); ++slot )
+                {
+                    const TextureSlot textureSlot = static_cast<TextureSlot>(slot);
+                    if ( material->getTexture( textureSlot ) == INVALID_HANDLE<Texture> )
+                    {
+                        continue;
+                    }
+                    anyTexture = true;
+                    const Material::TextureInfo& info = material->getTextureInfo( textureSlot );
+                    const UVTransform& transform = info._uvTransform;
+                    if ( transform.isIdentity() )
+                    {
+                        ImGui::Text( "%s: UV set %d", Names::textureSlot[slot], to_I32( info._uvSet ) );
+                    }
+                    else
+                    {
+                        ImGui::Text( "%s: UV set %d, offset (%.4f, %.4f), scale (%.4f, %.4f), rotation %.3f deg",
+                                     Names::textureSlot[slot],
+                                     to_I32( info._uvSet ),
+                                     transform._offset.x, transform._offset.y,
+                                     transform._scale.x, transform._scale.y,
+                                     to_D64( RotationDegrees( transform ) ) );
+                    }
+                }
+                if ( !anyTexture )
+                {
+                    ImGui::Text( "No textures" );
+                }
+                ImGui::Separator();
+            }
             bool ignoreTexAlpha = material->properties().overrides().ignoreTexDiffuseAlpha();
             bool doubleSided = material->properties().doubleSided();
             RefractorType refractorType = material->properties().refractorType();
@@ -2698,10 +2747,23 @@ namespace Divide
             ImGui::Text( "[Alpha Tested]" ); ImGui::SameLine();
             if ( ImGui::ToggleButton( "[Alpha Tested]", &alphaTested ) && !readOnly )
             {
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !alphaTested, alphaTested, "AlphaTested", [material]( const bool& oldVal )
-                                           {
-                                               material->properties().alphaTested( oldVal );
-                                           }, undoOwnerGUID );
+                // ToggleButton never marks the item edited, so the entry is registered directly.
+                // Undoing back to the previous value also restores the content-driven mode the toggle ended.
+                UndoEntry<bool> undo = {};
+                undo._type = PushConstantType::BOOL;
+                undo._name = "AlphaTested";
+                undo._oldVal = !alphaTested;
+                undo._newVal = alphaTested;
+                undo._ownerGUID = undoOwnerGUID;
+                undo._dataSetter = [material, previous = !alphaTested, wasFromContent = material->properties().overrides().alphaModeFromContent()]( const bool& value )
+                {
+                    material->properties().alphaTested( value );
+                    if ( wasFromContent && value == previous )
+                    {
+                        material->properties().alphaModeFromContent( true );
+                    }
+                };
+                _parent.registerUndoEntry( undo );
                 material->properties().alphaTested( alphaTested );
                 ret = true;
             }
@@ -2709,9 +2771,18 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Draw transparent texels as a depth-writing cutout instead of blending them.\nUse it for foliage and other binary alpha masks." );
             }
-            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            ApplyAllButton( id, readOnly, *material, [alphaTestedValue = material->properties().overrides().alphaTested(),
+                                                      fromContent = material->properties().overrides().alphaModeFromContent()]( const Material&, Material* matInstance )
                             {
-                                matInstance->properties().alphaTested( baseMaterial.properties().overrides().alphaTested() );
+                                // Read before writing: the selected material is one of the instances and alphaTested() ends content mode
+                                if ( fromContent )
+                                {
+                                    matInstance->properties().alphaModeFromContent( true );
+                                }
+                                else
+                                {
+                                    matInstance->properties().alphaTested( alphaTestedValue );
+                                }
                             } );
             bool specularAntiAliasing = material->properties().specularAntiAliasing();
             ImGui::Text( "[Specular Anti-Aliasing]" ); ImGui::SameLine();
