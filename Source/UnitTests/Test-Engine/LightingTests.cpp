@@ -332,11 +332,13 @@ namespace Divide
         using std::clamp;
         using std::max;
         using std::min;
+        using std::sqrt;
         constexpr F32 slope = 0.006f;
         for (U8 split = 0u; split < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++split)
         {
             const F32 spacing = ShadowBlurTexelScale(split);
-            const F32 stepSq = CSM_BLUR_STEP_SQ(0.25f * slope * slope, 0.25f * slope * slope, spacing * spacing);
+            constexpr F32 planeVariance = 0.25f * slope * slope;
+            const F32 stepSq = CSM_BLUR_STEP_SQ(planeVariance, planeVariance, spacing * spacing);
             // A flat surface can acquire slightly negative variance from rounding.
             const F32 flatStepSq = CSM_BLUR_STEP_SQ(-1e-8f, 0.f, spacing * spacing);
             const F32 width = CSM_BLUR_DEPTH_WIDTH(2048.f) * spacing;
@@ -344,15 +346,18 @@ namespace Divide
             CHECK(CSM_BLUR_WEIGHT(0.f, flatStepSq, 1.f, floorSq) == 1.f);
             for (const F32 offset : { 1.f, 2.f, 3.f })
             {
-                const F32 delta = offset * spacing * slope;
+                const F32 distance = offset * spacing;
+                const F32 fraction = distance - std::floor(distance);
+                const F32 tapVariance = planeVariance + fraction * (1.f - fraction) * slope * slope;
+                const F32 delta = CSM_BLUR_DEPTH_DELTA(distance * slope, 0.f, tapVariance, planeVariance);
                 CHECK(CSM_BLUR_WEIGHT(delta * delta, stepSq, offset * offset, floorSq) == Catch::Approx(1.f));
                 const F32 jump = 0.05f * std::min(offset * spacing, 1.f);
                 CHECK(CSM_BLUR_WEIGHT(jump * jump, flatStepSq, offset * offset, floorSq) == 0.f);
             }
             // Two MSAA samples at depths 0.4 and 0.6 resolve to a mean of 0.5 and variance of 0.01.
             const F32 mixedStepSq = CSM_BLUR_STEP_SQ(0.01f, 0.f, spacing * spacing);
-            const F32 foreground = CSM_BLUR_DEPTH_DELTA(0.4f, 0.5f);
-            const F32 background = CSM_BLUR_DEPTH_DELTA(0.6f, 0.5f);
+            const F32 foreground = CSM_BLUR_DEPTH_DELTA(0.4f, 0.5f, 0.f, 0.01f);
+            const F32 background = CSM_BLUR_DEPTH_DELTA(0.6f, 0.5f, 0.f, 0.01f);
             CHECK(CSM_BLUR_WEIGHT(foreground * foreground, mixedStepSq, 1.f, floorSq) == 1.f);
             CHECK(CSM_BLUR_WEIGHT(background * background, mixedStepSq, 1.f, floorSq) == 0.f);
             const F32 transition = CSM_BLUR_WEIGHT(2.f * floorSq, stepSq, 1.f, floorSq);
@@ -521,6 +526,38 @@ namespace Divide
         CHECK(LOCAL_SHADOW_SEARCH(0.4f, 0.05f, 10.f) >= wideScale);
         CHECK(LOCAL_SHADOW_SCALE(0.f, 0.4f, 0.25f, 10.f) == 0.f);
         CHECK(LOCAL_SHADOW_SCALE(0.4f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(1.f));
+    }
+
+    TEST_CASE("Cascade blur rejects a resolved background edge beside a flat caster", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        using std::max;
+        using std::min;
+        using std::sqrt;
+        constexpr F32 width = CSM_BLUR_DEPTH_WIDTH(2048.f);
+        constexpr F32 caster = 0.4f;
+        constexpr F32 floorDepth = 0.43f;
+        constexpr F32 mean = (caster + floorDepth) * 0.5f;
+        constexpr F32 variance = (caster * caster + floorDepth * floorDepth) * 0.5f - mean * mean;
+        const auto weight = [=](const F32 tapVariance)
+        {
+            const F32 delta = CSM_BLUR_DEPTH_DELTA(mean, caster, tapVariance, 0.f);
+            const F32 stepSq = CSM_BLUR_STEP_SQ(0.f, tapVariance, 1.f);
+            return CSM_BLUR_WEIGHT(delta * delta, stepSq, 1.f, width * width);
+        };
+
+        // The same mean can be a nearby surface or a 50/50 mix with a distant floor.
+        CHECK(weight(0.f) > 0.f);
+        CHECK(weight(variance) == 0.f);
+        CHECK(CSM_BLUR_DEPTH_DELTA(mean, caster, variance, variance) == Catch::Approx(mean - caster));
+        CHECK(CSM_BLUR_DEPTH_DELTA(mean, caster, 0.f, variance) == Catch::Approx(mean - caster));
+        CHECK(CSM_BLUR_DEPTH_DELTA(mean, caster, -1e-8f, 0.f) == Catch::Approx(mean - caster));
+        CHECK(CSM_BLUR_DEPTH_DELTA(mean, caster, 1e-7f, -1e-8f) == Catch::Approx(mean - caster));
+
+        // One of four samples covers the caster. Keep the softer, lit side of the edge.
+        constexpr F32 nearMean = 0.25f * caster + 0.75f * floorDepth;
+        constexpr F32 nearVariance = 0.25f * caster * caster + 0.75f * floorDepth * floorDepth - nearMean * nearMean;
+        CHECK(CSM_BLUR_DEPTH_DELTA(nearMean, floorDepth, nearVariance, 0.f) == 0.f);
     }
 
     TEST_CASE("Soft shadow blocker distance recovers the occluder from a two-depth filter region", "[lighting][shadows][vssm]")
