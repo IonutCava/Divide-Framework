@@ -118,6 +118,8 @@ namespace Divide
         {
             { { 14.f, 6.f, 0.6f }, ScalingMode::NON_UNIFORM },
             { { -1.f, 1.f, 1.f }, ScalingMode::NON_UNIFORM },
+            // One ULP apart: within EPSILON_F32, but still distinct data
+            { { 1.f, std::nextafter( 1.f, 2.f ), 1.f }, ScalingMode::NON_UNIFORM },
             { { 2.f, 2.f, 2.f }, ScalingMode::UNIFORM },
             { { -1.f, -1.f, -1.f }, ScalingMode::UNIFORM },
         };

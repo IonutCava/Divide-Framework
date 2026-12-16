@@ -1340,15 +1340,18 @@ namespace Divide
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
         {
             const TransformComponent::ScalingMode newMode = nonUniformScalingEnabled ? TransformComponent::ScalingMode::NON_UNIFORM : TransformComponent::ScalingMode::UNIFORM;
-            RegisterUndo<bool, false>( _parent,
-                                       PushConstantType::UINT,
-                                       to_U32( scalingMode ),
-                                       to_U32( newMode ),
-                                       "Non-uniform scaling",
-                                       [transform]( const bool& oldVal ) noexcept
-                                       {
-                                           transform->scalingMode( static_cast<TransformComponent::ScalingMode>(oldVal) );
-                                       } );
+            // Keyboard activation reports a checkbox toggle on key-down while the item stays active, so RegisterUndo's
+            // IsItemDeactivatedAfterEdit path would drop it; both mode checkboxes record their change directly.
+            UndoEntry<U32> undo = {};
+            undo._type = PushConstantType::UINT;
+            undo._name = "Non-uniform scaling";
+            undo._oldVal = to_U32( scalingMode );
+            undo._newVal = to_U32( newMode );
+            undo._dataSetter = [transform]( const U32& mode )
+            {
+                transform->scalingMode( static_cast<TransformComponent::ScalingMode>(mode) );
+            };
+            _parent.registerUndoEntry( undo );
 
             transform->scalingMode( newMode );
             ret = true;
@@ -1364,15 +1367,16 @@ namespace Divide
         if (ImGui::Checkbox("Parent-relative rotations", &parentRelativeRotations))
         {
             const TransformComponent::RotationMode newMode = parentRelativeRotations ? TransformComponent::RotationMode::RELATIVE_TO_PARENT : TransformComponent::RotationMode::LOCAL;
-            RegisterUndo<bool, false>( _parent,
-                                       PushConstantType::UINT,
-                                       to_U32( rotationMode ),
-                                       to_U32( newMode ),
-                                       "Parent-relative rotations",
-                                       [transform]( const bool& oldVal ) noexcept
-                                       {
-                                           transform->rotationMode( static_cast<TransformComponent::RotationMode>(oldVal) );
-                                       } );
+            UndoEntry<U32> undo = {};
+            undo._type = PushConstantType::UINT;
+            undo._name = "Parent-relative rotations";
+            undo._oldVal = to_U32( rotationMode );
+            undo._newVal = to_U32( newMode );
+            undo._dataSetter = [transform]( const U32& mode )
+            {
+                transform->rotationMode( static_cast<TransformComponent::RotationMode>(mode) );
+            };
+            _parent.registerUndoEntry( undo );
 
             transform->rotationMode( newMode );
             ret = true;

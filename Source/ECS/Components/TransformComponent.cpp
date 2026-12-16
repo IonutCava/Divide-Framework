@@ -131,9 +131,9 @@ namespace Divide
         {
             LockGuard<SharedMutex> w_lock(_lock);
             _uniformScaled = IsUniform(X, Y, Z, EPSILON_F32);
-            if (!_uniformScaled)
+            if (!IsUniform(X, Y, Z, 0.f))
             {
-                // Distinct axes come from data (scene XML, undo, scripts), so keep them rather than collapse them to X
+                // Distinct axes come from data (scene XML, undo, scripts), so keep them, however close, rather than collapse them to X
                 scalingMode(ScalingMode::NON_UNIFORM);
             }
 
