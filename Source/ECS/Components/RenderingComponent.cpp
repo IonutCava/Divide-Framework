@@ -645,9 +645,13 @@ namespace Divide
                     material = Get( _materialInstance );
                 }
                 // Selecting or clearing a material debug view switches display colour passes between the main and debug programs
-                if ( material != nullptr && material->getProgramHandle( renderStagePass ) != pkg.pipelineCmd()._pipeline->descriptor()._shaderProgramHandle )
+                if ( material != nullptr )
                 {
-                    pkg.pipelineCmd()._pipeline = nullptr;
+                    const Handle<ShaderProgram> drawProgram = material->drawProgramHandle( renderStagePass );
+                    if ( drawProgram != INVALID_HANDLE<ShaderProgram> && drawProgram != pkg.pipelineCmd()._pipeline->descriptor()._shaderProgramHandle )
+                    {
+                        pkg.pipelineCmd()._pipeline = nullptr;
+                    }
                 }
             }
 
