@@ -1194,6 +1194,9 @@ namespace Divide
         ShadowStaticCacheKey otherTreeCascade = base;
         otherTreeCascade._treeShadowMaxCascade = 2u;
         CHECK_FALSE(otherTreeCascade == base);
+        ShadowStaticCacheKey otherCasterExtent = base;
+        otherCasterExtent._minCasterExtent = 1.75f;
+        CHECK_FALSE(otherCasterExtent == base);
     }
 
     namespace
@@ -1394,8 +1397,15 @@ namespace Divide
         const float4 roof{0.f, 0.f, slice.z + 45.f, 1.f};
         CHECK(plainEye.z < roof.z);
         CHECK((reached.viewProjectionMatrix() * roof).z >= 0.f);
-        // Reach is measured from the slice centre, which may snap by at most half a cell (well under an eighth of the radius).
-        CHECK(reachedEye.z - reached.snapshot()._zPlanes.min - slice.z >= minReach - slice.w / 8.f);
+        // Reach is measured from the slice centre, before it snaps to the light-space grid.
+        for (const F32 sliceDepth : {10.f, 10.2f, 10.4f})
+        {
+            Camera snapped{ "cascade-snapped-reach-test", Camera::Mode::STATIC };
+            F32 snappedCoverage = 0.f;
+            const float3 snappedEye = ShadowMap::FitCascadeCamera(snapped, float4{slice.x, slice.y, sliceDepth, slice.w}, direction, 0.f, 2048u, nullptr, snappedCoverage, minReach);
+            CAPTURE(sliceDepth);
+            CHECK(snappedEye.z - snapped.snapshot()._zPlanes.min - sliceDepth >= minReach);
+        }
 
         // A positive near offset already moves the eye towards the light and counts towards the reach.
         Camera offset{ "cascade-offset-reach-test", Camera::Mode::STATIC };

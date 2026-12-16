@@ -127,7 +127,9 @@ namespace Divide
         const F32 halfDepth = std::max( halfWidth, paddedRadius + nearClip );
         // A negative offset moves the eye into the slice. Keep fitted casters in front of it.
         const F32 availableDepth = halfDepth + std::min( 0.f, nearOffset ) - nearClip;
-        const F32 reachExtension = QuantiseUpToStep( std::max( 0.f, minLightReach - availableDepth - std::max( 0.f, nearOffset ) ), snapStep );
+        // The centre snaps by up to half a step along the light, so reserve that much for the reach from the slice centre.
+        const F32 reachShortfall = minLightReach + snapStep * 0.5f - availableDepth - std::max( 0.f, nearOffset );
+        const F32 reachExtension = minLightReach > 0.f ? QuantiseUpToStep( std::max( 0.f, reachShortfall ), snapStep ) : 0.f;
         const F32 casterExtension = casters != nullptr ? CascadeCasterDepthExtension( *casters, center, lightDirection, availableDepth, snapStep ) : 0.f;
         const F32 extension = std::max( reachExtension, casterExtension );
         const float3 position = center - lightDirection * (nearOffset + extension + halfDepth);

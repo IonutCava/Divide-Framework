@@ -346,7 +346,8 @@ namespace Divide
                 params._cullFlags |= to_base( CullOptions::CULL_TREE_NODES );
             }
             // The size cull follows where the cascade starts, so adding cascades does not hide large casters nearby.
-            params._minExtents.set( ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, to_U8( i ) ) );
+            const F32 minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, to_U8( i ) );
+            params._minExtents.set( minCasterExtent );
             params._shadowBoundsFeedback = SelectCascadeBoundsFeedback(
                 dirLight.cascadeBoundsFeedback()[i], to_U8( i ), dirLight.csmUseSceneAABBFit()[i] );
             if ( params._shadowBoundsFeedback != nullptr )
@@ -358,8 +359,9 @@ namespace Divide
             StaticCacheLayer& cache = _staticLayers[cacheIndex];
             if (config.rendering.shadowMapping.csm.staticCaching)
             {
-                const ShadowStaticCacheKey key = ShadowMap::StaticCacheKey(
+                ShadowStaticCacheKey key = ShadowMap::StaticCacheKey(
                     config, light, *ShadowMap::shadowCameras(ShadowType::CSM)[i], playerCamera, *_drawBufferDepth._rt, numSplits);
+                key._minCasterExtent = minCasterExtent;
                 const bool rebuild = cache._state.needsRefresh(
                     key, ShadowLayerSelected(refreshPlan._staticMask, to_U8(i)));
                 cache._combinedBounds = params._shadowBoundsFeedback;
