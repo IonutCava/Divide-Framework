@@ -25,7 +25,7 @@ vec2 treeWindSway(in vec3 vertex, in vec3 rootW, in float treeHeight) {
     const float gustPhase = time * TREE_WIND_GUST_RATE - dot(rootW.xz, wind) * TREE_WIND_GUST_WAVE;
     const float flutterPhase = time * TREE_WIND_FLUTTER_RATE + dot(vertex, vec3(1.f, 0.7f, 1.3f)) * (TREE_WIND_FLUTTER_WAVE / treeHeight);
     const vec2 sway = wind * TREE_WIND_ALONG(gustPhase, flutterPhase) + vec2(-wind.y, wind.x) * TREE_WIND_ACROSS(gustPhase);
-    // Trees on slopes tilt, which can lift canopy vertices above the upright height.
+    // The cull padding (TREE_WIND_PADDING) assumes the bend never exceeds the one at the tree's recorded height.
     return sway * (treeHeight * TREE_WIND_BEND(min(vertex.y / treeHeight, 1.f)));
 }
 #endif //!VEGETATION_WIND_DISABLED
