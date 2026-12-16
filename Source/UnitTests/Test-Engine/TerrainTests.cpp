@@ -635,6 +635,39 @@ namespace Divide
         CHECK( VegetationTreeCullRadius( BoundingBox{ float3{ -1.f }, float3{ 1.f } } ) == Catch::Approx( std::sqrt( 3.f ) ) );
     }
 
+    TEST_CASE( "Placed trees keep their authored pose upright under any spin", "[vegetation]" )
+    {
+        constexpr F32 tolerance = 1e-3f;
+        const BoundingBox bounds{ float3{ -2.f, -1.f, -3.f }, float3{ 2.5f, 9.f, 4.f } };
+
+        // Identity, a Z-up mesh stood upright and an authored tilt.
+        for ( const float3& authored : { float3{ 0.f }, float3{ -90.f, 0.f, 0.f }, float3{ 12.f, 30.f, -7.f } } )
+        {
+            quatf modelRotation;
+            modelRotation.fromEuler( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( authored ) ) );
+            const F32 height = VegetationTreeHeight( bounds, modelRotation );
+            const float3 authoredUp = modelRotation * WORLD_Y_AXIS;
+
+            for ( F32 spinDegrees = 0.f; spinDegrees < 360.f; spinDegrees += 37.f )
+            {
+                const quatf orientation = VegetationTreeOrientation( modelRotation, Angle::to_RADIANS( Angle::DEGREES_F( spinDegrees ) ) );
+
+                // The spin turns the authored pose about world up: its tilt from vertical stays as authored.
+                CHECK( (orientation * WORLD_Y_AXIS).y == Catch::Approx( authoredUp.y ).margin( tolerance ) );
+
+                for ( const float3& corner : bounds.getPoints() )
+                {
+                    const float3 posed = modelRotation * corner;
+                    const float3 placed = orientation * corner;
+                    CHECK( placed.y == Catch::Approx( posed.y ).margin( tolerance ) );
+                    CHECK( placed.xz().length() == Catch::Approx( posed.xz().length() ).margin( tolerance ) );
+                    // tree.glsl bends the wind sway over this height.
+                    CHECK( placed.y <= height + tolerance );
+                }
+            }
+        }
+    }
+
     TEST_CASE( "Vegetation chunk bounds hold every sphere the cull shader tests", "[vegetation][render_smoke]" )
     {
         const auto holds = []( const BoundingBox& box, const float3& centre, const F32 radius )
