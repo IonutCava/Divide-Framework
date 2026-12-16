@@ -127,7 +127,7 @@ namespace Divide
         const F32 halfDepth = std::max( halfWidth, paddedRadius + nearClip );
         // A negative offset moves the eye into the slice. Keep fitted casters in front of it.
         const F32 availableDepth = halfDepth + std::min( 0.f, nearOffset ) - nearClip;
-        const F32 reachExtension = QuantiseUpToStep( std::max( 0.f, minLightReach - availableDepth ), snapStep );
+        const F32 reachExtension = QuantiseUpToStep( std::max( 0.f, minLightReach - availableDepth - std::max( 0.f, nearOffset ) ), snapStep );
         const F32 casterExtension = casters != nullptr ? CascadeCasterDepthExtension( *casters, center, lightDirection, availableDepth, snapStep ) : 0.f;
         const F32 extension = std::max( reachExtension, casterExtension );
         const float3 position = center - lightDirection * (nearOffset + extension + halfDepth);
@@ -151,8 +151,9 @@ namespace Divide
         return position;
     }
 
-    F32 ShadowMap::CascadeMinCasterExtent( const F32 cascadeStartDistance ) noexcept
+    F32 ShadowMap::CascadeMinCasterExtent( const std::span<const F32> splitEnds, const U8 cascade ) noexcept
     {
+        const F32 cascadeStartDistance = cascade > 0u && cascade <= splitEnds.size() ? splitEnds[cascade - 1u] : 0.f;
         F32 minExtent = 0.f;
         for ( const Config::Lighting::CSMCasterSizeBand& band : Config::Lighting::CSM_CASTER_SIZE_BANDS )
         {

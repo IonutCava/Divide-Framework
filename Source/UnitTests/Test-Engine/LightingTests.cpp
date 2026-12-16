@@ -1386,15 +1386,22 @@ namespace Divide
         Camera plain{ "cascade-plain-test", Camera::Mode::STATIC };
         F32 reachedCoverage = 0.f;
         F32 plainCoverage = 0.f;
-        const float4 slice{0.25f, -0.5f, 0.f, 4.f};
+        const float4 slice{0.25f, -0.5f, 10.f, 4.f};
         const float3 reachedEye = ShadowMap::FitCascadeCamera(reached, slice, direction, 0.f, 2048u, nullptr, reachedCoverage, minReach);
         const float3 plainEye = ShadowMap::FitCascadeCamera(plain, slice, direction, 0.f, 2048u, nullptr, plainCoverage);
 
         // A roof 45 m towards the light falls behind the near plane of a small cascade unless the cascade reaches it.
-        const float4 roof{0.f, 0.f, 45.f, 1.f};
+        const float4 roof{0.f, 0.f, slice.z + 45.f, 1.f};
         CHECK(plainEye.z < roof.z);
-        CHECK(reachedEye.z - reached.snapshot()._zPlanes.min >= minReach);
         CHECK((reached.viewProjectionMatrix() * roof).z >= 0.f);
+        // Reach is measured from the slice centre, which may snap by at most half a cell (well under an eighth of the radius).
+        CHECK(reachedEye.z - reached.snapshot()._zPlanes.min - slice.z >= minReach - slice.w / 8.f);
+
+        // A positive near offset already moves the eye towards the light and counts towards the reach.
+        Camera offset{ "cascade-offset-reach-test", Camera::Mode::STATIC };
+        F32 offsetCoverage = 0.f;
+        const float3 offsetEye = ShadowMap::FitCascadeCamera(offset, slice, direction, 20.f, 2048u, nullptr, offsetCoverage, minReach);
+        CHECK(offsetEye.z == Catch::Approx(reachedEye.z).margin(slice.w / 8.f));
 
         // Only the near side moves: texel size, lateral placement and the far plane stay put.
         CHECK(reachedCoverage == plainCoverage);
@@ -1420,24 +1427,29 @@ namespace Divide
     TEST_CASE("Cascade caster size cull follows where the cascade starts", "[lighting][shadows]")
     {
         const auto& bands = Config::Lighting::CSM_CASTER_SIZE_BANDS;
-        CHECK(ShadowMap::CascadeMinCasterExtent(0.f) == bands[0]._minExtent);
-
+        REQUIRE(std::size(bands) >= 3u);
         F32 previousDistance = -1.f;
         F32 previousExtent = 0.f;
         for (const Config::Lighting::CSMCasterSizeBand& band : bands)
         {
             CHECK(band._fromDistance > previousDistance);
             CHECK(band._minExtent >= previousExtent);
-            CHECK(ShadowMap::CascadeMinCasterExtent(band._fromDistance) == band._minExtent);
-            if (previousDistance >= 0.f)
-            {
-                // A cascade starting just short of a band keeps the previous threshold, however many cascades there are.
-                CHECK(ShadowMap::CascadeMinCasterExtent(band._fromDistance - 0.01f) == previousExtent);
-            }
             previousDistance = band._fromDistance;
             previousExtent = band._minExtent;
         }
-        CHECK(ShadowMap::CascadeMinCasterExtent(F32_MAX) == previousExtent);
+
+        // Four cascades where the second ends just short of the second band: it starts close to the camera and keeps the
+        // nearest threshold. Each later cascade takes the band its start distance falls in, not the one its index names.
+        const F32 splitEnds[]{ bands[1]._fromDistance - 5.f, bands[1]._fromDistance + 1.f, bands[2]._fromDistance + 1.f, 1000.f };
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 0u) == bands[0]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 1u) == bands[0]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 2u) == bands[1]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 3u) == bands[2]._minExtent);
+
+        // A cascade starting exactly at a band edge takes that band; one starting past the last band keeps the last.
+        const F32 edges[]{ bands[1]._fromDistance, bands[std::size(bands) - 1u]._fromDistance * 4.f };
+        CHECK(ShadowMap::CascadeMinCasterExtent(edges, 1u) == bands[1]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(edges, 2u) == previousExtent);
     }
 
     TEST_CASE("A signed near offset cannot reverse the light when the eye crosses the centre", "[lighting][shadows][cascade-cache]")

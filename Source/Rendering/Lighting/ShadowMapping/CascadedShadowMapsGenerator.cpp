@@ -327,6 +327,11 @@ namespace Divide
         U32 staticReuseMask = 0u;
 
         const U16 baseCullFlags = params._cullFlags;
+        std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> splitEnds{};
+        for ( U8 i = 0u; i < numSplits; ++i )
+        {
+            splitEnds[i] = dirLight.getShadowFloatValues( i );
+        }
         for ( I8 i = numSplits - 1; i >= 0 && i < numSplits; i-- )
         {
             if (!ShadowLayerSelected(layerMask, to_U8(i)))
@@ -341,8 +346,7 @@ namespace Divide
                 params._cullFlags |= to_base( CullOptions::CULL_TREE_NODES );
             }
             // The size cull follows where the cascade starts, so adding cascades does not hide large casters nearby.
-            const F32 cascadeStart = i > 0 ? dirLight.getShadowFloatValues( to_U8( i - 1 ) ) : 0.f;
-            params._minExtents.set( ShadowMap::CascadeMinCasterExtent( cascadeStart ) );
+            params._minExtents.set( ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, to_U8( i ) ) );
             params._shadowBoundsFeedback = SelectCascadeBoundsFeedback(
                 dirLight.cascadeBoundsFeedback()[i], to_U8( i ), dirLight.csmUseSceneAABBFit()[i] );
             if ( params._shadowBoundsFeedback != nullptr )
