@@ -51,6 +51,7 @@ namespace Attorney {
     class TransformComponentSGN;
     class TransformComponentPhysics;
     class TransformComponentScript;
+    class TransformComponentTestAccess;
 }
 
 enum class NodeUsageContext : U8;
@@ -117,7 +118,9 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
      using ITransform::setPosition;
 
      void setScale(F32 amount) override;
+     /// Unequal axes switch the component to ScalingMode::NON_UNIFORM
      void setScale(const float3& amount) override;
+     /// Unequal axes switch the component to ScalingMode::NON_UNIFORM
      void setScale(F32 X, F32 Y, F32 Z) override;
      void setScaleX(F32 amount) override;
      void setScaleY(F32 amount) override;
@@ -190,6 +193,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
      friend class TransformSystem;
      template<typename T, typename U>
      friend class ECSSystem;
+     friend class Attorney::TransformComponentTestAccess;
 
 
      void setTransformDirty(TransformType type) noexcept;
