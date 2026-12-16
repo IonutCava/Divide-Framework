@@ -251,12 +251,13 @@ void AnimationComponent::timeOffset(const F32 seconds) noexcept
 
 void AnimationComponent::applyCharacterRootSettings()
 {
-    _characterSettingsApplied = true;
-
+    // A submesh can reach the animation system before its mesh hands it the animator; wait for it
     if (_animator == nullptr || _parentSGN == nullptr)
     {
         return;
     }
+
+    _characterSettingsApplied = true;
 
     SceneGraphNode* root = CharacterRoot(_parentSGN);
     const AnimationComponent* rootComp = root != _parentSGN ? root->get<AnimationComponent>() : nullptr;
