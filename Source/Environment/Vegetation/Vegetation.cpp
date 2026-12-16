@@ -1241,7 +1241,8 @@ namespace Divide
                 uniforms->set( _ID( "dvd_grassInstanceCount" ), PushConstantType::UINT, instance->_drawState._grassInstanceCount );
                 uniforms->set( _ID( "dvd_treeInstanceCount" ), PushConstantType::UINT, instance->_drawState._treeInstanceCount );
                 uniforms->set( _ID( "dvd_treeWindAnimated" ), PushConstantType::UINT,
-                               (_appliedWindAnimation.load( std::memory_order_relaxed ) && TreeWindAnimatedInPass( renderStagePass )) ? 1u : 0u );
+                               (_appliedWindAnimation.load( std::memory_order_relaxed ) &&
+                                TreeWindAnimatedInPass( renderStagePass, renderingConfig.shadowMapping.csm.treeWindMaxCascade )) ? 1u : 0u );
                 {
                     static_assert(MAX_VEGETATION_TREE_MESHES == 4u, "Tree range uniforms are packed in a uvec4");
                     const auto& ranges = instance->_treeRanges;
@@ -1389,7 +1390,8 @@ namespace Divide
                 BoundingSphere bounds;
                 bounds.fromBoundingBox(getBounds());
                 LightPool& lights = *sceneState.parentScene().lightPool();
-                lights.invalidateShadowLayers(bounds, 1u, LightType::DIRECTIONAL);
+                const auto& csm = instance->context().config().rendering.shadowMapping.csm;
+                lights.invalidateShadowLayers(bounds, TreeWindCascadeMask(csm.treeWindMaxCascade, csm.treeShadowMaxCascade), LightType::DIRECTIONAL);
                 const F32 nearTreeRange = 0.33f *
                     std::min(sceneState.renderState().treeVisibility(), sceneState.renderState().generalVisibility());
                 if (nearTreeRange > 0.f)

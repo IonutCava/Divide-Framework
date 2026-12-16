@@ -262,8 +262,8 @@ struct VegetationWindState
 };
 
 /// Trees sway only where their shadows are refreshed every frame: colour/pre-passes, spot and point shadows
-/// and the nearest CSM cascade. Farther cascades and World AO use the rest pose so they remain cacheable.
-[[nodiscard]] constexpr bool TreeWindAnimatedInPass( const RenderStagePass& stagePass ) noexcept
+/// and CSM cascades up to windMaxCascade. Farther cascades and World AO use the rest pose so they remain cacheable.
+[[nodiscard]] constexpr bool TreeWindAnimatedInPass( const RenderStagePass& stagePass, const U8 windMaxCascade ) noexcept
 {
     if ( stagePass._stage != RenderStage::SHADOW ||
          stagePass._variant != static_cast<RenderStagePass::VariantType>(ShadowType::CSM) )
@@ -271,7 +271,14 @@ struct VegetationWindState
         return true;
     }
 
-    return ShadowMap::IsNearestCSMCascade( stagePass );
+    return ShadowMap::IsCSMCascadeWithin( stagePass, windMaxCascade );
+}
+
+/// Directional shadow layers the wind must refresh every frame: cascades that both draw trees and animate them.
+[[nodiscard]] constexpr U32 TreeWindCascadeMask( const U8 windMaxCascade, const U8 treeShadowMaxCascade ) noexcept
+{
+    const U32 lastCascade = std::min( std::min( windMaxCascade, treeShadowMaxCascade ), to_U8( 30u ) );
+    return (U32{ 1u } << (lastCascade + 1u)) - 1u;
 }
 
 /// Far CSM cascades where canopy detail is sub-texel skip vegetation trees when their cascade index exceeds maxCascade.
