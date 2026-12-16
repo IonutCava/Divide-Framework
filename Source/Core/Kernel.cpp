@@ -947,7 +947,8 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
         _splashLastDrawableSize = drawableSize;
 
-        // This frame's commands are already submitted, so the gate has seen every draw it skipped
+        // The gate judges the frames executed so far; this frame's commands run later, in GFXDevice::frameEnded.
+        // Once it settles nothing is skipped any more, so the frame it lets through draws completely.
         const bool sceneDrawn = splashRevealReady();
         const bool workSettled = Warmup::GetRevealGate().endFrame( sceneDrawn,
                                                                    _platformContext.gfx().shaderComputeQueue().hasPendingWork(),

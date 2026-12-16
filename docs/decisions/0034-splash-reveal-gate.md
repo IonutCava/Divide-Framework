@@ -10,9 +10,9 @@ With empty engine and driver caches, building Vulkan graphics pipelines dominate
 
 ## Decision
 
-Between the splash appearing and the reveal, a [gate](../../Source/Platform/Video/Shaders/Headers/WarmupRevealGate.h) holds the scene back until several consecutive scene frames pass with no draw skipped for a missing pipeline, no pipeline build in flight and no visible node or queued material waiting for its shader program. The wait shares the 60 second cap of 0014, counted from the splash appearing. The cap waives the gate alone.
+Between the splash appearing and the reveal, a [gate](../../Source/Platform/Video/Shaders/Headers/WarmupRevealGate.h) holds the scene back until several consecutive scene frames pass with no draw skipped for a missing pipeline, no pipeline build in flight and no visible node or queued material waiting for its shader program. The wait shares the 60 second cap of 0014, counted from the splash appearing, so a slow scene load leaves less time to build behind the splash. The cap waives the gate alone, and builds still in flight then finish before the next frame.
 
-While the gate holds, the Vulkan backend builds a missing graphics pipeline on the asset workers from copied inputs and skips the draws that need it. Uniforms sent to a skipped pipeline still reach its program. Only render targets that opt in may skip draws: the scene, transparency, reflection, refraction, environment probe and shadow targets. Every other target builds as before, because nothing redraws it. Compute pipelines build as before.
+While the gate holds, the Vulkan backend builds a missing graphics pipeline on the asset workers from copied inputs and skips the draws that need it. Uniforms sent to a skipped pipeline still reach its program. Only render targets that opt in may skip draws: the scene, transparency, reflection, refraction, environment probe and shadow targets. Every other target builds as before, because nothing redraws it. When such a target needs a pipeline a worker is still building, the render thread builds it again rather than wait behind other work on the asset workers, and discards the worker's result. Compute pipelines build as before.
 
 Content that outlives a frame must not keep a frame with skipped draws:
 
@@ -25,7 +25,7 @@ Shader modules that are replaced or unloaded are destroyed on the render thread 
 
 After the reveal, and after the cap, a missing pipeline builds on the render thread as before. Skipping draws in a visible frame would need a placeholder for every material kind, and the planned replay is the cheaper way to make such misses rare.
 
-OpenGL links a program on its context thread when the program is first bound and has no separate pipeline object, so it builds nothing on workers. It uses the same gate, so its reveal also waits for material programs and for provisional content.
+OpenGL compiles and links each stage as a separable program when the program is first bound, on its context thread, and joins the stages in a program pipeline object. Moving that work off the context thread would need a context per worker, so OpenGL skips no draws. It uses the same gate: programs are first bound behind the splash, and its reveal also waits for material programs and for provisional content.
 
 ## Consequences
 

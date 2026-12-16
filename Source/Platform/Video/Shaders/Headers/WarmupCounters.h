@@ -64,7 +64,7 @@ namespace Divide::Warmup
         bool _revealed{ false };
     };
 
-    /// Shader program loads and render-thread pipeline creations, split at the splash reveal.
+    /// Shader program loads and pipeline creations, on the render thread or behind the splash on workers, split at the splash reveal.
     /// Events cost one relaxed atomic add and may come from any thread. reset() is for start-up and tests only.
     class Counters
     {

@@ -429,6 +429,7 @@ namespace Divide
     vector<I64> VK_API::s_reloadedShaders;
     Mutex VK_API::s_retiredShaderModulesLock;
     vector<VkShaderModule> VK_API::s_retiredShaderModules;
+    std::atomic_bool VK_API::s_hasRetiredShaderModules{ false };
     SharedMutex VK_API::s_samplerMapLock;
     VK_API::SamplerObjectMap VK_API::s_samplerMap{};
     namespace
@@ -3485,8 +3486,33 @@ namespace Divide
         Warmup::GetRevealGate().buildFinished();
     }
 
+    void VK_API::discardAbandonedPipelineBuilds( const bool wait )
+    {
+        for ( auto it = _abandonedPipelineBuilds.begin(); it != _abandonedPipelineBuilds.end(); )
+        {
+            const PendingPipelineBuild& build = **it;
+            if ( !wait && !build._done.load( std::memory_order_acquire ) )
+            {
+                ++it;
+                continue;
+            }
+
+            build._done.wait( false, std::memory_order_acquire );
+            // Never bound, so nothing on the GPU can still use either
+            if ( build._pipeline != VK_NULL_HANDLE )
+            {
+                vkDestroyPipeline( _device->getVKDevice(), build._pipeline, nullptr );
+            }
+            vkDestroyPipelineLayout( _device->getVKDevice(), build._builder._pipelineLayout, nullptr );
+            notePipelineCacheMisses( build._builder._pipelineCacheMisses );
+            Warmup::GetRevealGate().buildFinished();
+            it = _abandonedPipelineBuilds.erase( it );
+        }
+    }
+
     void VK_API::collectPipelineBuilds()
     {
+        discardAbandonedPipelineBuilds( false );
         if ( _pendingPipelineBuilds.empty() )
         {
             return;
@@ -3515,6 +3541,7 @@ namespace Divide
 
     void VK_API::finishPendingPipelineBuilds()
     {
+        discardAbandonedPipelineBuilds( true );
         for ( auto& it : _pendingPipelineBuilds )
         {
             it.second->_done.wait( false, std::memory_order_acquire );
@@ -3526,7 +3553,8 @@ namespace Divide
     void VK_API::destroyRetiredShaderModules()
     {
         // A worker may still compile a pipeline from a module that was replaced or unloaded since its build started
-        if ( !_pendingPipelineBuilds.empty() || _device == nullptr )
+        if ( !s_hasRetiredShaderModules.load( std::memory_order_acquire ) ||
+             !_pendingPipelineBuilds.empty() || !_abandonedPipelineBuilds.empty() || _device == nullptr )
         {
             return;
         }
@@ -3537,6 +3565,7 @@ namespace Divide
             vkDestroyShaderModule( _device->getVKDevice(), shaderModule, nullptr );
         }
         s_retiredShaderModules.clear();
+        s_hasRetiredShaderModules.store( false, std::memory_order_release );
     }
 
     ShaderResult VK_API::bindPipeline( const Pipeline& pipeline, VkCommandBuffer cmdBuffer )
@@ -3559,12 +3588,17 @@ namespace Divide
                     return DeferPipelineBind( stateTracker, pipeline, compiledPipeline );
                 }
 
-                // A target whose draws cannot be skipped shares this pipeline
-                pendingBuild->second->_done.wait( false, std::memory_order_acquire );
+                // A target whose draws cannot be skipped shares this pipeline. The build may still wait behind other work on
+                // the asset workers, so build it here again and discard the worker's result, which keeps its own layout.
+                _abandonedPipelineBuilds.push_back( MOV( pendingBuild->second ) );
+                _pendingPipelineBuilds.erase( pendingBuild );
+                compiledPipeline._vkPipelineLayout = VK_NULL_HANDLE;
             }
-
-            adoptPipelineBuild( compiledPipeline, *pendingBuild->second );
-            _pendingPipelineBuilds.erase( pendingBuild );
+            else
+            {
+                adoptPipelineBuild( compiledPipeline, *pendingBuild->second );
+                _pendingPipelineBuilds.erase( pendingBuild );
+            }
         }
 
         if ( !compiledPipeline._isValid )
@@ -4769,6 +4803,7 @@ namespace Divide
     {
         LockGuard<Mutex> lock( s_retiredShaderModulesLock );
         s_retiredShaderModules.push_back( shaderModule );
+        s_hasRetiredShaderModules.store( true, std::memory_order_release );
     }
 
     VKStateTracker& VK_API::GetStateTracker() noexcept

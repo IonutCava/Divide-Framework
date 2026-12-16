@@ -135,6 +135,8 @@ private:
     void finishPendingPipelineBuilds();
     /// Once a frame: takes over finished worker builds, and waits for the rest once the reveal gate no longer holds
     void collectPipelineBuilds();
+    /// Destroys the results of worker builds the render thread stopped waiting for
+    void discardAbandonedPipelineBuilds( bool wait );
     /// Shader modules outlive every pipeline build that may still read them
     void destroyRetiredShaderModules();
     void loadPipelineCache( VkPhysicalDevice physicalDevice, VkDevice device );
@@ -201,6 +203,8 @@ private:
     hashMap<VKPipelineCacheKey, CompiledPipeline, VKPipelineCacheKeyHash> _compiledPipelines;
     /// Graphics pipelines being built on worker threads. Their entry in `_compiledPipelines` owns a layout but is not valid yet.
     hashMap<VKPipelineCacheKey, std::shared_ptr<PendingPipelineBuild>, VKPipelineCacheKeyHash> _pendingPipelineBuilds;
+    /// Worker builds the render thread built again itself. Each owns its layout and its result is destroyed when it arrives.
+    vector<std::shared_ptr<PendingPipelineBuild>> _abandonedPipelineBuilds;
     vector<I64> _shaderReloadsToProcess;
 
     std::array<DynamicBindings, to_base( DescriptorSetUsage::COUNT )> _descriptorDynamicBindings;
@@ -231,6 +235,7 @@ private:
     static vector<I64> s_reloadedShaders;
     static Mutex s_retiredShaderModulesLock;
     static vector<VkShaderModule> s_retiredShaderModules;
+    static std::atomic_bool s_hasRetiredShaderModules;
 
 public:
     struct DepthFormatInformation

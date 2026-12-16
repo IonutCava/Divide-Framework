@@ -193,7 +193,7 @@ struct PipelineBuilder
     U32 _pipelineCacheMisses{ 0u };
     /// The next graphics build is the derived wireframe debug variant, not a material's own pipeline
     bool _derivedWireframeVariant{ false };
-    /// Cleared by builds that are not render-thread creations, such as worker priming
+    /// Cleared by builds that create no pipeline for drawing, such as priming
     bool _countWarmup{ true };
     /// Attachment formats for a build that runs off the render thread. Null reads the render thread's current target.
     const VkPipelineRenderingCreateInfo* _renderInfo{ nullptr };
