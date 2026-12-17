@@ -77,7 +77,8 @@ class LightPool final : public FrameListener, public PlatformContextComponent
           /// x = light type: 0 - directional, 1 - point, 2 - spot, 3 - none
           /// y = shadow index (-1 = no shadows)
           /// z = spot cone slant height, stored as raw float bits (std::bit_cast). Read with intBitsToFloat in shaders.
-          /// w = reserved
+          /// Rectangle uses diffuse.w and direction.w for half extents, direction.xyz for the normal,
+          /// options.zw for the right axis (half2 xy, float z). Both axes are in view space.
           int4 _options = { 3, -1, 0, 0 };
       };
 

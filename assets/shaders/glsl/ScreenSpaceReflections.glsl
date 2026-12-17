@@ -52,7 +52,7 @@ bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out v
     const ivec2 size = textureSize(texPreviousDepth, 0);
     const ivec2 texel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
     const float previousDepth = texelFetch(texPreviousDepth, texel, 0).r;
-    if (previousDepth >= INV_Z_TEST_SIGMA) {
+    if (IS_SKY_DEPTH(previousDepth)) {
         return false;
     }
 
@@ -92,7 +92,7 @@ bool IsBehindScene(in vec4 pqk, in bool permute, out float sceneZ)
     const vec2 uv = clamp((permute ? pqk.yx : pqk.xy) / screenDimensions, 0.f, 1.f);
     const float sceneDepth = textureLod(texDepth, uv, 0.f).r;
     sceneZ = -ViewDistanceFromDepth(sceneDepth, projectionMatrix);
-    return sceneDepth < INV_Z_TEST_SIGMA && pqk.z / pqk.w <= sceneZ * depthPrecisionBias;
+    return !IS_SKY_DEPTH(sceneDepth) && pqk.z / pqk.w <= sceneZ * depthPrecisionBias;
 }
 
 float PixelWorldSize(in float viewDistance)
@@ -316,7 +316,7 @@ void main() {
         dvd_MaterialDebugFlag == DEBUG_SSR_BLEND)
     {
         const float depth = textureLod(texDepth, VAR._texCoord, 0.f).r;
-        if (depth < INV_Z_TEST_SIGMA) {
+        if (!IS_SKY_DEPTH(depth)) {
             const vec3 dataIn = textureLod(texNormal, VAR._texCoord, 0.f).rgb;
             const float roughness = dataIn.b;
             // The material pass gives the hit no weight on a rough surface, so its ray is not worth marching.
@@ -347,7 +347,7 @@ void main() {
                     const vec3 vsHitNormal = normalize(unpackNormal(textureLod(texNormal, hitUV, 0.f).rg));
                     const float hitFacing = -dot(vsHitNormal, vsReflect);
                     vec3 ssr;
-                    if (hitDepth < INV_Z_TEST_SIGMA && hitFacing > 0.f &&
+                    if (!IS_SKY_DEPTH(hitDepth) && hitFacing > 0.f &&
                         PreviousFrameUV(prevClip, prevUV) &&
                         SamplePreviousFrame(prevUV, prevClip.z / prevClip.w, roughness * maxScreenMips, ssr, hitConfidence))
                     {

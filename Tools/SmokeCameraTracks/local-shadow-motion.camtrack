@@ -1,0 +1,19 @@
+# Copyright (c) 2026 DIVIDE-Studio
+# 20 ms per present. Compare frames 21-36, 41-56 and 61-76 separately. Frames 86-117 approach the panel.
+# Frames 124-139 cross the area stage at grazing incidence.
+camtrack 1
+frame world
+path LINEAR
+key 0 eye -26 16 220 look -26 5.6 196 fov 44
+key 0.40 eye -26 16 220 look -26 5.6 196 fov 44
+key 0.70 eye -25.4 16 220 look -25.4 5.6 196 fov 44
+key 0.80 eye 0 16 220 look 0 5.6 196 fov 44
+key 1.10 eye 0.6 16 220 look 0.6 5.6 196 fov 44
+key 1.20 eye 26 16 220 look 26 5.6 196 fov 44
+key 1.50 eye 26.6 16 220 look 26.6 5.6 196 fov 44
+key 1.70 eye 26 28 226 look 26 1 199 fov 44
+key 2.32 eye 26 10 208 look 26 1 199 fov 44
+key 2.40 eye 26 10 208 look 26 1 199 fov 44
+key 2.46 eye 26 3 220 look 26 1 199 fov 44
+key 2.76 eye 26.6 3 220 look 26.6 1 199 fov 44
+key 3.00 eye 26.6 3 220 look 26.6 1 199 fov 44

@@ -261,6 +261,10 @@ struct ImageData final : NonCopyable
 [[nodiscard]] bool AverageColour( const ResourcePath& path, std::string_view name, FColour3& averageOut );
 [[nodiscard]] bool AverageColour( const U8* fileData, size_t fileSize, FColour3& averageOut );
 
+/// Decodes an 8-bit image file into tightly packed RGBA8 rows.
+/// Returns false for files stb_image cannot decode, DDS included.
+[[nodiscard]] bool LoadRGBA8( const ResourcePath& path, std::string_view name, vector<U8>& pixelsOut, U16& widthOut, U16& heightOut );
+
 }  // namespace ImageTools
 }  // namespace Divide
 
