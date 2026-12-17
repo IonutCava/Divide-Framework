@@ -5,6 +5,7 @@
 #define _LIGHTING_CALC_FRAG_
 
 #include "lightInput.cmn"
+#include "spotAttenuation.cmn"
 
 #include "IBL.frag"
 
@@ -17,8 +18,6 @@
 // Same as "Saturate(tan(acos(ndl)))" but maybe faster?
 #define TanAcosNdL(NdL) (Saturate(sqrt(1.f - Squared(NdL)) / NdL))
 #define GetNdotL(N, L) clamp(dot(N, L), M_EPSILON, 1.f)
-
-#define SpotConeIntensity(theta, cosInner, cosOuter) (((cosInner) > (cosOuter)) ? Saturate(((theta) - (cosOuter)) / ((cosInner) - (cosOuter))) : step((cosOuter), (theta)))
 
 void rectangleAxes(in Light light, out vec3 halfU, out vec3 halfV)
 {
@@ -74,7 +73,6 @@ vec3 rectangleContribution(in Light light, in vec3 toCentre, in vec3 halfU, in v
     }
     return result;
 }
-
 float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
 {
     float ret = 1.f;
@@ -200,11 +198,9 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const float cosOuterConeAngle = light._colour.w;
         const float cosInnerConeAngle = light._directionWV.w;
 
-        const float theta = dot(lightVec, normalize(-spotDirectionWV));
-        const float intensity = SpotConeIntensity(theta, cosInnerConeAngle, cosOuterConeAngle);
-
-        const float radius = mix(SpotConeSlantHeight(light), light._positionWV.w, 1.f - intensity);
-        const float att = Saturate(1.0f - (Squared(length(lightDir)) / Squared(radius))) * intensity;
+        const float theta = dot(lightVec, -spotDirectionWV);
+        const float att = SpotAttenuation(theta, cosInnerConeAngle, cosOuterConeAngle,
+                                          light._positionWV.w, SpotConeSlantHeight(light), dot(lightDir, lightDir));
 
         if (att > 0.f)
         {
