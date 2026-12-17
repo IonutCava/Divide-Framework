@@ -85,7 +85,7 @@ struct FrameStatus
     string _prefix;
     U64 _frameIndex = 0u;
     F32 _fps = 0.f;
-    /// Main loop time without the frame-rate cap's wait
+    /// The last completed main loop's time, without the frame-rate cap's wait
     F32 _cpuTimeMS = 0.f;
     /// Last GPU frame time the render backend measured
     F32 _gpuTimeMS = 0.f;
