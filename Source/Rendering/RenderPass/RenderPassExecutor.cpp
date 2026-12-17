@@ -27,6 +27,7 @@
 
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
+#include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Camera/Headers/Camera.h"
 
@@ -492,6 +493,7 @@ namespace Divide
             // Evict expired material slots here (single-threaded after all workers join) so
             // populated slots stay immutable during parallel parseMaterialRange lookups.
             size_t highestUsedSlot = 0u;
+            size_t activeSlotCount = 0u;
             auto& freeList = s_materialBuffer._data._freeList;
             const size_t bound = s_materialUsedSlotBound.load( std::memory_order_relaxed );
             for ( size_t idx = 0u; idx < bound; ++idx )
@@ -506,8 +508,31 @@ namespace Divide
                     else
                     {
                         highestUsedSlot = idx + 1u;
+                        ++activeSlotCount;
                     }
                 }
+            }
+            if ( activeSlotCount > Config::MAX_CONCURRENT_MATERIALS / 2u )
+            {
+                // Under high material churn (e.g. per-frame scripted emissive overrides), drop entries
+                // not used this frame so stale animated variants do not exhaust MAX_CONCURRENT_MATERIALS.
+                size_t trimmedHighestSlot = 0u;
+                for ( size_t idx = 0u; idx < highestUsedSlot; ++idx )
+                {
+                    auto& it = freeList[idx];
+                    if ( it._hash != INVALID_MAT_HASH )
+                    {
+                        if ( it._framesSinceLastUsed > 1u )
+                        {
+                            it._hash = INVALID_MAT_HASH;
+                        }
+                        else
+                        {
+                            trimmedHighestSlot = idx + 1u;
+                        }
+                    }
+                }
+                highestUsedSlot = trimmedHighestSlot;
             }
             s_materialUsedSlotBound.store( highestUsedSlot, std::memory_order_release );
         }
@@ -716,13 +741,16 @@ namespace Divide
             }
         }
 
+        // One prepass channel is shared by all local lights. Respect variant and per-light/face exclusions.
+        const bool castsLocalShadows = rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
+                                       rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::SINGLE ) );
         transformOut._data.w = to_F32
         (
             Util::PACK_UNORM4x8
             (
                 rComp->occlusionCull() ? 1u : 0u,
                 selectionFlag,
-                0u,
+                castsLocalShadows ? 1u : 0u,
                 0u
             )
         );

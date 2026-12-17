@@ -290,7 +290,7 @@ namespace Divide
         NO_DESTROY hashMap<U64 /*file name hash*/, U64 /*content hash*/> s_sourceHashes;
         NO_DESTROY ShaderCache::Stats s_cacheStats;
 
-        constexpr U8 s_uniformsStartOffset = 14u;
+        constexpr std::array s_uniformSlots{ PerDrawSlot::UBO_0, PerDrawSlot::UBO_1 };
         /// Bump when preprocessing or compilation changes meaning, so every run after the change starts a new cache folder
         constexpr U32 s_shaderCacheVersion = 2u;
     }
@@ -1090,6 +1090,7 @@ namespace Divide
         {
             AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define TEXTURE_SLOT_{} {}u", Names::textureSlot[slot], slot ) );
         }
+        AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define MATERIAL_EXTENSION_DIELECTRIC_SPECULAR {}u", to_base( MaterialExtensions::Feature::DIELECTRIC_SPECULAR ) ) );
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_PIXEL_VARIANCE " + Util::to_string( Config::SPECULAR_AA_PIXEL_VARIANCE ) );
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_MAX_KERNEL " + Util::to_string( Config::SPECULAR_AA_MAX_KERNEL ) );
 
@@ -2634,6 +2635,7 @@ namespace Divide
     U8 ShaderProgram::FindUniformBlockIndex( const UniformBlockLayouts& uniformBlocks,
                                             const Reflection::UniformsSet& uniforms ) noexcept
     {
+        static_assert( std::tuple_size_v<UniformBlockLayouts> == s_uniformSlots.size() );
         if ( uniforms.empty() )
         {
             return Reflection::INVALID_BINDING_INDEX;
@@ -2664,7 +2666,7 @@ namespace Divide
         return data._uniforms.empty()
             ? cachedBinding == Reflection::INVALID_BINDING_INDEX
             : blockIndexOut != Reflection::INVALID_BINDING_INDEX &&
-              cachedBinding == blockIndexOut + s_uniformsStartOffset;
+              cachedBinding == to_base( s_uniformSlots[blockIndexOut] );
     }
 
     bool ShaderProgram::loadSourceCode( const ModuleDefines& defines, const bool reloadExisting,
@@ -2835,7 +2837,7 @@ namespace Divide
             }
 
             loadDataInOut._reflectionData._uniformBlockBindingSet = to_base( DescriptorSetUsage::PER_DRAW );
-            loadDataInOut._reflectionData._uniformBlockBindingIndex = blockIndex + s_uniformsStartOffset;
+            loadDataInOut._reflectionData._uniformBlockBindingIndex = to_base( s_uniformSlots[blockIndex] );
 
             string& uniformBlock = loadDataInOut._uniformBlock;
             uniformBlock = "layout( ";

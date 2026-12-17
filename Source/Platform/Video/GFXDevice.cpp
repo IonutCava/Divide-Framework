@@ -786,7 +786,8 @@ namespace Divide
         velocityDescriptor._packing = GFXImagePacking::UNNORMALIZED;
         velocityDescriptor._mipMappingState = MipMappingState::OFF;
 
-        //RG - packed normal, B - roughness, A - unused
+        STUBBED( "ToDo: Prevent local shadow leaks when the camera prepass misses an edge-on, hidden or off-screen blocker." );
+        //RG - packed normal, B - roughness, A - local caster view depth (zero for non-casters)
         TextureDescriptor normalsDescriptor{};
         normalsDescriptor._dataType = GFXDataFormat::FLOAT_16;
         normalsDescriptor._packing = GFXImagePacking::UNNORMALIZED;
@@ -1781,6 +1782,7 @@ namespace Divide
         if ( _queuedMaterialDebugFlag.has_value() )
         {
             materialDebugFlag( *_queuedMaterialDebugFlag );
+            Material::SelectDebugView( *_queuedMaterialDebugFlag );
             _queuedMaterialDebugFlag.reset();
         }
 
@@ -2370,7 +2372,7 @@ namespace Divide
 
             DescriptorSetBinding binding{};
             binding._shaderStageVisibility = to_base( ShaderStageVisibility::ALL );
-            binding._slot = 1;
+            binding._slot = to_base( PerBatchSlot::CAM_BLOCK );
             Set( binding._data, _gfxBuffers.crtBuffers()._camDataBuffer.get(), { 0, 1 } );
 
             _descriptorSets[to_base( DescriptorSetUsage::PER_BATCH )].update( DescriptorSetUsage::PER_BATCH, binding );

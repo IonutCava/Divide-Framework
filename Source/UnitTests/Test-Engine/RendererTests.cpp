@@ -470,8 +470,8 @@ namespace Divide
             Set( AddBinding( partial._set, PerDrawSlot::TEX_10, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
             merged.update( partial );
             CHECK( merged.impl()._bindingCount == 2u );
-            CHECK( merged.stableBindingRevisions()[0] == materialRevision );
-            CHECK( merged.stableBindingRevisions()[10] == 0u );
+            CHECK( merged.stableBindingRevisions()[to_base( PerDrawSlot::TEX_0 )] == materialRevision );
+            CHECK( merged.stableBindingRevisions()[to_base( PerDrawSlot::TEX_10 )] == 0u );
             CHECK( GetResourceBindingStorageStats()._live == liveBefore + 1u );
         }
         CHECK( GetResourceBindingStorageStats()._live == liveBefore + 1u );
@@ -1159,7 +1159,7 @@ namespace Divide
         vector<Reflection::ImageEntry> images{};
         Reflection::ImageEntry otherSet{};
         otherSet._bindingSet = to_base(DescriptorSetUsage::PER_FRAME);
-        otherSet._bindingSlot = 3u;
+        otherSet._bindingSlot = to_base( PerFrameSlot::WORLD_AO );
         images.push_back(otherSet);
         CHECK_FALSE(ResolveSampledImages(entry, images, scratch, SetTestSampledImageFallback));
         CHECK_FALSE(scratch != originalScratch);
@@ -1167,12 +1167,12 @@ namespace Divide
 
         Reflection::ImageEntry existing{};
         existing._bindingSet = to_base(DescriptorSetUsage::PER_DRAW);
-        existing._bindingSlot = 3u;
+        existing._bindingSlot = to_base( PerDrawSlot::TEX_3 );
         existing._stageVisibility = to_U16(ShaderStageVisibility::FRAGMENT);
         existing._textureType = TextureType::TEXTURE_2D;
         images.push_back(existing);
         Reflection::ImageEntry omitted = existing;
-        omitted._bindingSlot = 7u;
+        omitted._bindingSlot = to_base( PerDrawSlot::TEX_7 );
         omitted._textureType = TextureType::TEXTURE_2D_ARRAY;
         omitted._isDepth = true;
         images.push_back(omitted);
@@ -1182,9 +1182,9 @@ namespace Divide
         CHECK(source._bindings[1]._data._sampledImage._image._targetType == TextureType::COUNT);
         REQUIRE(scratch._bindingCount == 3u);
         CHECK(scratch._bindings[0]._data._buffer._range == BufferRange<>{3u, 5u});
-        CHECK(scratch._bindings[1]._slot == 3u);
+        CHECK(scratch._bindings[1]._slot == to_base( PerDrawSlot::TEX_3 ));
         CHECK(scratch._bindings[1]._data._sampledImage._image._targetType == TextureType::TEXTURE_2D);
-        CHECK(scratch._bindings[2]._slot == 7u);
+        CHECK(scratch._bindings[2]._slot == to_base( PerDrawSlot::TEX_7 ));
         CHECK(scratch._bindings[2]._shaderStageVisibility == to_U16(ShaderStageVisibility::FRAGMENT));
         CHECK(scratch._bindings[2]._data._sampledImage._image._targetType == TextureType::TEXTURE_2D_ARRAY);
         CHECK(scratch._bindings[2]._data._sampledImage._sampler._depthCompareFunc == ComparisonFunction::LEQUAL);
@@ -1194,8 +1194,8 @@ namespace Divide
         REQUIRE(ResolveSampledImages(nextEntry, images, scratch, SetTestSampledImageFallback));
         CHECK(nextSource._bindingCount == 0u);
         REQUIRE(scratch._bindingCount == 2u);
-        CHECK(scratch._bindings[0]._slot == 3u);
-        CHECK(scratch._bindings[1]._slot == 7u);
+        CHECK(scratch._bindings[0]._slot == to_base( PerDrawSlot::TEX_3 ));
+        CHECK(scratch._bindings[1]._slot == to_base( PerDrawSlot::TEX_7 ));
         CHECK(scratch._bindings[2]._data._type == DescriptorSetBindingType::COUNT);
     }
 
@@ -1208,17 +1208,17 @@ namespace Divide
         CHECK_FALSE(cache.update(false, false));
         CHECK(cache.update(true, false));
         CHECK_FALSE(cache.update(true, false));
-        cache._resolvedSet._bindings[0]._slot = 3u;
+        cache._resolvedSet._bindings[0]._slot = to_base( PerDrawSlot::TEX_3 );
         CHECK(cache.update(true, false));
         CHECK_FALSE(cache.update(true, false));
 
         // Only active bindings are bound, so stale storage past _bindingCount must not invalidate the snapshot.
-        cache._resolvedSet._bindings[15]._slot = 9u;
+        cache._resolvedSet._bindings[15]._slot = to_base( PerDrawSlot::TEX_9 );
         CHECK_FALSE(cache.update(true, false));
         AddBinding( cache._resolvedSet, PerDrawSlot::TEX_9, ShaderStageVisibility::FRAGMENT)._data._type =
             DescriptorSetBindingType::UNIFORM_BUFFER_STATIC;
         CHECK(cache.update(true, false));
-        cache._resolvedSet._bindings[0]._slot = 4u;
+        cache._resolvedSet._bindings[0]._slot = to_base( PerDrawSlot::TEX_4 );
         CHECK_FALSE(cache.update(true, true));
         CHECK_FALSE(cache.update(true, false));
 
@@ -5182,6 +5182,39 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Vulkan transitions name only read accesses on a READ_ONLY_OPTIMAL side", "[render_smoke][image_barrier]" )
+    {
+        // Accesses the validation layers expect for VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL (BestPractices-ImageBarrierAccessLayout)
+        constexpr VkAccessFlags2 readOnlyAccess = VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_SHADER_READ_BIT
+                                                | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_COLOR_ATTACHMENT_READ_NONCOHERENT_BIT_EXT
+                                                | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+                                                | VK_ACCESS_2_SHADER_STORAGE_READ_BIT
+                                                | VK_ACCESS_2_SHADER_BINDING_TABLE_READ_BIT_KHR;
+        constexpr VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
+        for ( U8 i = 0u; i < to_base( vkTexture::TransitionType::COUNT ); ++i )
+        {
+            const vkTexture::TransitionType type = static_cast<vkTexture::TransitionType>( i );
+            INFO( vkTexture::Names::transitionType[i] );
+            for ( const bool isResolve : { false, true } )
+            {
+                INFO( isResolve );
+                VkImageMemoryBarrier2 barrier{};
+                vkTexture::TransitionTexture( type, range, { ._name = "image", ._isResolveImage = isResolve }, barrier );
+                if ( barrier.oldLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
+                {
+                    CHECK( ( barrier.srcAccessMask & ~readOnlyAccess ) == 0u );
+                }
+                if ( barrier.newLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
+                {
+                    CHECK( ( barrier.dstAccessMask & ~readOnlyAccess ) == 0u );
+                }
+            }
+        }
+    }
+
     TEST_CASE( "Vulkan initializes sampleable attachments in shader-read layout", "[render_smoke][image_barrier]" )
     {
         TextureDescriptor descriptor{};
@@ -6721,6 +6754,124 @@ void main() {
 
             REQUIRE(!Attorney::VKAPITestAccess::queue()._dirty.load(std::memory_order_acquire));
             REQUIRE(!Attorney::VKAPITestAccess::queue()._requests.try_dequeue(tmp));
+        }
+    }
+
+    TEST_CASE( "VkBufferTransferProcessor flushes before batching overlapping destination regions", "[vk_transfer_queue][vulkan]" )
+    {
+        const VkBuffer srcA = std::bit_cast<VkBuffer>( static_cast<U64>( 0x100u ) );
+        const VkBuffer srcB = std::bit_cast<VkBuffer>( static_cast<U64>( 0x200u ) );
+        const VkBuffer dstA = std::bit_cast<VkBuffer>( static_cast<U64>( 0x300u ) );
+        const VkBuffer dstB = std::bit_cast<VkBuffer>( static_cast<U64>( 0x400u ) );
+
+        SECTION( "overlap detection handles adjacent, zero-sized, null, and near-limit ranges" )
+        {
+            CHECK( BufferRangesOverlap( 0u, 64u, 0u, 64u ) );
+            CHECK( BufferRangesOverlap( 0u, 64u, 32u, 64u ) );
+            CHECK( BufferRangesOverlap( 32u, 64u, 0u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 0u, 64u, 64u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 64u, 64u, 0u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 0u, 0u, 0u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 0u, 64u, 0u, 0u ) );
+            CHECK( BufferRangesOverlap( std::numeric_limits<VkDeviceSize>::max() - 16u, 16u,
+                                        std::numeric_limits<VkDeviceSize>::max() - 8u, 8u ) );
+            CHECK_FALSE( BufferRangesOverlap( std::numeric_limits<VkDeviceSize>::max() - 16u, 8u,
+                                              std::numeric_limits<VkDeviceSize>::max() - 8u, 8u ) );
+
+            VKTransferQueue::TransferRequest a{ .dstOffset = 16u, .size = 64u, .srcBuffer = srcA, .dstBuffer = dstA };
+            VKTransferQueue::TransferRequest b{ .dstOffset = 48u, .size = 64u, .srcBuffer = srcB, .dstBuffer = dstA };
+            CHECK( TransferRequestDestinationsOverlap( a, b ) );
+
+            b.dstBuffer = dstB;
+            CHECK_FALSE( TransferRequestDestinationsOverlap( a, b ) );
+
+            b.dstBuffer = VK_NULL_HANDLE;
+            a.dstBuffer = VK_NULL_HANDLE;
+            CHECK_FALSE( TransferRequestDestinationsOverlap( a, b ) );
+        }
+
+        SECTION( "disjoint copies share one batch while duplicate or overlapping writes split batches in FIFO order" )
+        {
+            VkBufferTransferProcessor processor;
+            processor.reset();
+
+            const VKTransferQueue::TransferRequest first{
+                .srcOffset = 0u,
+                .dstOffset = 0u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+            };
+            const VKTransferQueue::TransferRequest disjoint{
+                .srcOffset = 64u,
+                .dstOffset = 64u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+            };
+            processor.enqueueTransfer( first, VK_NULL_HANDLE );
+            processor.enqueueTransfer( disjoint, VK_NULL_HANDLE );
+            CHECK( processor._transferBatchedCount == 2u );
+
+            const VKTransferQueue::TransferRequest duplicate{
+                .srcOffset = 128u,
+                .dstOffset = 0u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+            };
+            processor.enqueueTransfer( duplicate, VK_NULL_HANDLE );
+            REQUIRE( processor._transferBatchedCount == 1u );
+            CHECK( processor._transferQueueBatched[0].srcOffset == 128u );
+            CHECK( processor._transferQueueBatched[0].dstOffset == 0u );
+
+            const VKTransferQueue::TransferRequest partialFromDifferentSource{
+                .srcOffset = 0u,
+                .dstOffset = 32u,
+                .size = 64u,
+                .srcBuffer = srcB,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+            };
+            processor.enqueueTransfer( partialFromDifferentSource, VK_NULL_HANDLE );
+            REQUIRE( processor._transferBatchedCount == 1u );
+            CHECK( processor._transferQueueBatched[0].srcBuffer == srcB );
+            CHECK( processor._transferQueueBatched[0].dstOffset == 32u );
+        }
+
+        SECTION( "intermediate batch flushes include transfer write visibility for following batches" )
+        {
+            VkBufferTransferProcessor processor;
+            processor.reset();
+
+            const VKTransferQueue::TransferRequest req{
+                .dstOffset = 0u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+            };
+
+            processor.enqueueTransfer( req, VK_NULL_HANDLE );
+            processor.processCurrentBatch( VK_NULL_HANDLE, true );
+            REQUIRE( processor.pendingBarriers().size() == 1u );
+            CHECK( ( processor.pendingBarriers()[0].dstStageMask & VK_PIPELINE_STAGE_2_TRANSFER_BIT ) != 0u );
+            CHECK( ( processor.pendingBarriers()[0].dstAccessMask & VK_ACCESS_2_TRANSFER_WRITE_BIT ) != 0u );
+            processor.flushBarriers( VK_NULL_HANDLE );
+
+            processor.enqueueTransfer( req, VK_NULL_HANDLE );
+            processor.processCurrentBatch( VK_NULL_HANDLE, false );
+            REQUIRE( processor.pendingBarriers().size() == 1u );
+            CHECK( processor.pendingBarriers()[0].dstStageMask == VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT );
+            CHECK( processor.pendingBarriers()[0].dstAccessMask == VK_ACCESS_2_UNIFORM_READ_BIT );
         }
     }
 } //namespace Divide

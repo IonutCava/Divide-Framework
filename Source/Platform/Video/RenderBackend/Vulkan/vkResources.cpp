@@ -634,7 +634,7 @@ namespace Divide
         _copyRequestsCount = 0u;
     };
 
-    void VkBufferTransferProcessor::processCurrentBatch( VkCommandBuffer cmdBuffer) noexcept
+    void VkBufferTransferProcessor::processCurrentBatch( VkCommandBuffer cmdBuffer, const bool moreTransfersFollow ) noexcept
     {
         if (0u == _transferBatchedCount)
         {
@@ -699,11 +699,40 @@ namespace Divide
         {
             VkBufferMemoryBarrier2 b = vk::bufferMemoryBarrier2();
             PrepareTransferRequest(_transferQueueBatched[i], false, b);
+            if ( moreTransfersFollow )
+            {
+                // Another copy batch follows in the same flush; order any subsequent transfer write to overlapping bytes after this copy.
+                b.dstStageMask |= VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+                b.dstAccessMask |= VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            }
             addBarrier(b, cmdBuffer);
         }
 
         _transferBatchedCount = 0u;
     };
+
+    bool VkBufferTransferProcessor::hasOverlappingDestination( const VKTransferQueue::TransferRequest& request ) const noexcept
+    {
+        for ( size_t i = 0u; i < _transferBatchedCount; ++i )
+        {
+            if ( TransferRequestDestinationsOverlap( _transferQueueBatched[i], request ) )
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void VkBufferTransferProcessor::enqueueTransfer( const VKTransferQueue::TransferRequest& request, VkCommandBuffer cmdBuffer ) noexcept
+    {
+        if ( _transferBatchedCount == MAX_BUFFER_COPIES_PER_FLUSH || hasOverlappingDestination( request ) )
+        {
+            processCurrentBatch( cmdBuffer, true );
+            flushBarriers( cmdBuffer );
+        }
+
+        _transferQueueBatched[_transferBatchedCount++] = request;
+    }
 
     void VkBufferTransferProcessor::addBarrier(const VkBufferMemoryBarrier2& barrier, VkCommandBuffer cmdBuffer) noexcept
     {
