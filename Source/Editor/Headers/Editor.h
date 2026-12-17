@@ -168,24 +168,20 @@ namespace Divide
             return _down[key] && _forwarded[key];
         }
 
-        /// Closing: the editor keeps only the presses it consumed, whose releases stay its own
+        /// Closing: every held key keeps its owner, but ImGui, whose keys are cleared, no longer holds any
         void suspend() noexcept
         {
-            for ( size_t key = 0u; key < _down.size(); ++key )
-            {
-                _down[key] = _down[key] && _consumed[key];
-                _forwarded[key] = false;
-            }
+            _forwarded = {};
         }
 
-        /// While closed: swallows the repeats and the release of a press the editor kept; any other key event,
-        /// including a new press, belongs to the game
+        /// While closed: swallows the repeats and the release of a press the editor kept. A new press is the
+        /// game's and stays so once the editor reopens, so its release reaches the game whatever has focus.
         [[nodiscard]] bool routeWhileClosed( const U8 key, const bool pressed ) noexcept
         {
             const bool owned = _down[key] && _consumed[key];
+            _down[key] = pressed;
             if ( !pressed )
             {
-                _down[key] = false;
                 _consumed[key] = false;
             }
             return owned;

@@ -1039,7 +1039,7 @@ namespace Divide
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
             _context.kernel().applyMainWindowChrome( false );
-            // A closed editor keeps the presses it consumed until the Kernel routes their releases to it
+            // Held keys keep their owner; the Kernel routes a closed editor's key events to settle them
             _keyRouting.suspend();
             for ( ImGuiContext* imguiContext : _imguiContexts )
             {
