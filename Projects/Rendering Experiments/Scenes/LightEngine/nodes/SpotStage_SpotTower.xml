@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<halfExtent x="1.55" y="2.65" z="1.55" />
+<model>BOX_3D</model>
+<BOX_3D />
+<TRANSFORM>
+    <Transform>
+        <position x="1.65" y="2.65" z="-0.45" />
+        <orientation x="0" y="17" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>PBR_SG</shadingMode>
+        <colour r="0.75" g="0.72" b="0.65" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <specular r="0" g="0" b="0" a="1" />
+        <specular_factor>0</specular_factor>
+        <glossiness_factor>0</glossiness_factor>
+        <metallic>0</metallic>
+        <roughness>1</roughness>
+        <receivesShadows>true</receivesShadows>
+    </Material>
+</RENDERING>
