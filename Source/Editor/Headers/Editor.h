@@ -96,6 +96,104 @@ namespace Divide
         }
     }
 
+    namespace EditorUIScale
+    {
+        constexpr I32 MIN_PERCENT = 75;
+        constexpr I32 MAX_PERCENT = 200;
+        constexpr I32 DEFAULT_PERCENT = 100;
+        constexpr std::array<I32, 9> PRESETS = { 75, 85, 90, 100, 110, 125, 150, 175, 200 };
+        constexpr std::array<const char*, PRESETS.size()> PRESET_LABELS = {
+            "75%", "85%", "90%", "100%", "110%", "125%", "150%", "175%", "200%"
+        };
+        static_assert( PRESETS.front() == MIN_PERCENT && PRESETS.back() == MAX_PERCENT );
+
+        [[nodiscard]] constexpr I32 ClampPercent( const I32 percent ) noexcept
+        {
+            return std::clamp( percent, MIN_PERCENT, MAX_PERCENT );
+        }
+
+        /// The scale applied to fonts and style sizes: monitor content scale times the user's percentage.
+        /// Both factors are always applied to the unscaled theme, so repeated changes never compound.
+        [[nodiscard]] inline F32 EffectiveScale( const F32 monitorScale, const I32 percent ) noexcept
+        {
+            const F32 monitor = (std::isfinite( monitorScale ) && monitorScale > 0.f) ? monitorScale : 1.f;
+            return monitor * (to_F32( ClampPercent( percent ) ) / 100.f);
+        }
+    }
+
+    namespace SceneViewCamera
+    {
+        constexpr I32 NO_PLAYER = -1;
+
+        /// The player whose camera the scene view shows is the one the last render pass used,
+        /// or none if that player no longer exists.
+        [[nodiscard]] constexpr I32 ResolvePlayer( const U8 activePlayerCount, const U8 playerPass ) noexcept
+        {
+            return playerPass < activePlayerCount ? to_I32( playerPass ) : NO_PLAYER;
+        }
+    }
+
+    class EditorKeyRouting
+    {
+    public:
+        [[nodiscard]] bool route(const U8 key, const bool pressed, const bool consume) noexcept
+        {
+            if (pressed)
+            {
+                if (!_down[key])
+                {
+                    _down[key] = true;
+                    _consumed[key] = consume;
+                }
+                return _consumed[key];
+            }
+            const bool result = _down[key] ? _consumed[key] : consume;
+            _down[key] = false;
+            _consumed[key] = false;
+            _forwarded[key] = false;
+            return result;
+        }
+
+        void markForwarded(const U8 key) noexcept
+        {
+            _forwarded[key] = true;
+        }
+
+        [[nodiscard]] bool consumedPress(const U8 key) const noexcept
+        {
+            return _down[key] && _consumed[key];
+        }
+
+        [[nodiscard]] bool forwardedPress(const U8 key) const noexcept
+        {
+            return _down[key] && _forwarded[key];
+        }
+
+        /// Closing: every held key keeps its owner, but ImGui, whose keys are cleared, no longer holds any
+        void suspend() noexcept
+        {
+            _forwarded = {};
+        }
+
+        /// While closed: swallows the repeats and the release of a press the editor kept. A new press is the
+        /// game's and stays so once the editor reopens, so its release reaches the game whatever has focus.
+        [[nodiscard]] bool routeWhileClosed( const U8 key, const bool pressed ) noexcept
+        {
+            const bool owned = _down[key] && _consumed[key];
+            _down[key] = pressed;
+            if ( !pressed )
+            {
+                _consumed[key] = false;
+            }
+            return owned;
+        }
+
+    private:
+        std::array<bool, 256> _down{};
+        std::array<bool, 256> _consumed{};
+        std::array<bool, 256> _forwarded{};
+    };
+
     namespace Attorney
     {
         class EditorGizmo;
@@ -217,6 +315,7 @@ namespace Divide
             Output,
             NodePreview,
             SceneView,
+            Diagnostics,
             COUNT
         };
 
@@ -247,6 +346,8 @@ namespace Divide
         void close();
         void idle() noexcept;
         void update( U64 deltaTimeUS );
+        /// Key routing only, for key events that arrive while the editor is closed
+        [[nodiscard]] bool routeKeyWhileClosed( const Input::KeyEvent& key ) noexcept;
         /// Render any editor specific element that needs to be part of the scene (e.g. Control Gizmo)
         void drawScreenOverlay( const Camera* camera, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) const;
 
@@ -336,6 +437,9 @@ namespace Divide
         void loadNode( SceneGraphNode* sgn ) const;
         void queueRemoveNode( I64 nodeGUID );
         void updateEditorFocus();
+        /// The camera the scene view renders through, or nullptr if there is no such player or camera
+        [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
+        void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
         /// Configures the font atlas for the current DPI scale
         void createFontTexture( ImGuiIO& io );
@@ -451,6 +555,10 @@ namespace Divide
         I64            _activeSceneUndoGUID{ -1 };
         U32            _stepQueue = 1u;
         F32            _queuedDPIValue = -1.f;
+        F32            _monitorDPIScale = 1.f;
+        F32            _appliedEffectiveScale = -1.f;
+        I32            _uiScalePercent = EditorUIScale::DEFAULT_PERCENT;
+        EditorKeyRouting _keyRouting{};
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
         std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };
@@ -552,6 +660,11 @@ namespace Divide
             static FColour3& nodePreviewBGColour( Editor& editor ) noexcept
             {
                 return editor._nodePreviewBGColour;
+            }
+
+            [[nodiscard]] static const Camera* effectiveSceneViewCamera( const Editor& editor ) noexcept
+            {
+                return editor.effectiveSceneViewCamera();
             }
 
             static bool& nodePreviewRenderSky( Editor& editor ) noexcept
@@ -675,6 +788,16 @@ namespace Divide
                 editor._currentTheme = newTheme;
             }
 
+            [[nodiscard]] static I32 getUIScalePercent( const Editor& editor ) noexcept
+            {
+                return editor._uiScalePercent;
+            }
+
+            static void setUIScalePercent( Editor& editor, const I32 percent ) noexcept
+            {
+                editor._uiScalePercent = EditorUIScale::ClampPercent( percent );
+            }
+
             [[nodiscard]] static const ResourcePath& externalTextEditorPath( const Editor& editor ) noexcept
             {
                 return editor._externalTextEditorPath;
@@ -698,6 +821,16 @@ namespace Divide
             static void setTheme( Editor& editor, const I32 theme ) noexcept
             {
                 editor._currentTheme = theme;
+            }
+
+            [[nodiscard]] static I32 getUIScalePercent( const Editor& editor ) noexcept
+            {
+                return editor._uiScalePercent;
+            }
+
+            static void setUIScalePercent( Editor& editor, const I32 percent ) noexcept
+            {
+                editor._uiScalePercent = EditorUIScale::ClampPercent( percent );
             }
 
             static void toggleMemoryEditor( Editor& editor, const bool state )  noexcept
