@@ -23,6 +23,7 @@
 #include "Platform/Video/Headers/LockManager.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Platform/Video/Shaders/Headers/SampledImageResolver.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
@@ -1859,6 +1860,7 @@ namespace Divide
         }
 
         DeviceInformation deviceInformation{};
+        deviceInformation._deviceName = deviceProperties.deviceName;
         deviceInformation._renderer = GPURenderer::UNKNOWN;
         switch ( deviceProperties.vendorID )
         {
@@ -3134,7 +3136,7 @@ namespace Divide
 
         if ( !activeState._isSet || activeState._block._zFunc != currentState._zFunc )
         {
-            vkCmdSetDepthCompareOp( cmdBuffer, vkCompareFuncTable[to_base( currentState._zFunc )] );
+            vkCmdSetDepthCompareOp( cmdBuffer, vkCompareFuncTable[to_base( ToDeviceDepthCompare( currentState._zFunc ) )] );
             ret = true;
         }
 
@@ -3149,7 +3151,7 @@ namespace Divide
             if ( !IS_ZERO( currentState._zBias ) )
             {
                 vkCmdSetDepthBiasEnable(cmdBuffer, VK_TRUE);
-                vkCmdSetDepthBias( cmdBuffer, currentState._zUnits, 0.f, currentState._zBias );
+                vkCmdSetDepthBias( cmdBuffer, ToDeviceDepthBias( currentState._zUnits ), 0.f, ToDeviceDepthBias( currentState._zBias ) );
             }
             else
             {
@@ -3309,14 +3311,15 @@ namespace Divide
             stencilOpState.writeMask = defaultState._stencilWriteMask;
             stencilOpState.reference = defaultState._stencilRef;
 
-            builder._depthStencil = vk::pipelineDepthStencilStateCreateInfo( defaultState._depthTestEnabled, defaultState._depthWriteEnabled, vkCompareFuncTable[to_base(defaultState._zFunc)]);
+            builder._depthStencil = vk::pipelineDepthStencilStateCreateInfo( defaultState._depthTestEnabled, defaultState._depthWriteEnabled,
+                                                                              vkCompareFuncTable[to_base(ToDeviceDepthCompare(defaultState._zFunc))]);
             builder._depthStencil.stencilTestEnable = defaultState._stencilEnabled;
             builder._depthStencil.front = stencilOpState;
             builder._depthStencil.back = stencilOpState;
             builder._rasterizer.depthBiasEnable = !IS_ZERO(defaultState._zBias);
-            builder._rasterizer.depthBiasConstantFactor = defaultState._zUnits;
-            builder._rasterizer.depthBiasClamp = defaultState._zUnits;
-            builder._rasterizer.depthBiasSlopeFactor = defaultState._zBias;
+            builder._rasterizer.depthBiasConstantFactor = ToDeviceDepthBias(defaultState._zUnits);
+            builder._rasterizer.depthBiasClamp = ToDeviceDepthBias(defaultState._zUnits);
+            builder._rasterizer.depthBiasSlopeFactor = ToDeviceDepthBias(defaultState._zBias);
 
             if ( !VK_API::s_hasDynamicBlendStateSupport )
             {

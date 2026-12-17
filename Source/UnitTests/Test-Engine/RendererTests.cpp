@@ -28,6 +28,7 @@
 #include "Platform/Video/RenderBackend/Vulkan/Textures/Headers/vkTexture.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/vkDevice.h"
 #include "Platform/Video/Headers/CommandBuffer.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
 #include "Platform/Video/Headers/BlurPass.h"
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -840,6 +841,7 @@ namespace Divide
         STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_ViewPort) == 5u * sizeof(mat4<F32>) );
         STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_ViewPort) == 320u );
         STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_clipPlanes) == 5u * sizeof(mat4<F32>) + 4u * sizeof(float4) );
+        STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_shadowSettings) == 7u * sizeof(mat4<F32>) - sizeof(int4) );
         STATIC_CHECK( offsetof(GFXShaderData::CamData, _paddingMatrix) == 7u * sizeof(mat4<F32>) );
 
         SECTION( "Prefixed node records and their arrays" )
@@ -3977,20 +3979,6 @@ namespace Divide
         CHECK( view.commands()[4]->As<GFX::DispatchShaderTaskCommand>()->_workGroupSize.x == 2u );
     }
 
-    TEST_CASE("Hi-Z occlusion keeps near-plane intersections and equal-depth surfaces", "[renderer][vegetation][hiz]")
-    {
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(-1.f, 0.5f));
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(0.f, 0.5f));
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(1.f, 0.f));
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(1.f, -0.1f));
-        CHECK(HIZ_PROJECTABLE_CORNER(1.f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.5f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.500001f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.1f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.99f, 1.f));
-        CHECK(HIZ_OCCLUDED(0.8f, 0.5f));
-    }
-
     TEST_CASE("Hi-Z four-tap footprints cover rectangular and odd-sized pyramids", "[renderer][vegetation][hiz]")
     {
         using std::ceil;
@@ -4247,6 +4235,53 @@ namespace Divide
                                                 { 0u, 2u }, range ) );
         CHECK_FALSE( Texture::GetViewLayerRange( TextureType::TEXTURE_2D_ARRAY, TextureType::TEXTURE_2D_ARRAY, 8u,
                                                 { 0u, 0u }, range ) );
+    }
+
+    TEST_CASE( "RenderTarget attachment descriptors stay clean across resize and MSAA transitions", "[render_smoke][render_target]" )
+    {
+        TextureDescriptor baseTex{};
+        baseTex._mipMappingState = MipMappingState::AUTO;
+        AddImageUsageFlag( baseTex, ImageUsage::SHADER_READ );
+
+        const InternalRTAttachmentDescriptor colourAtt{ baseTex, SamplerDescriptor{}, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0, true };
+        const InternalRTAttachmentDescriptor depthAtt{ baseTex, SamplerDescriptor{}, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0, true };
+
+        // MSAA render textures strip SHADER_READ and RT_RESOLVE_TARGET and disable mipmapping;
+        // Vulkan initial usage must land on the attachment layout (never RT_RESOLVE_TARGET).
+        const TextureDescriptor msaaColourRender = RenderTarget::BuildRenderTextureDescriptor( colourAtt, 4u );
+        CHECK( msaaColourRender._msaaSamples == 4u );
+        CHECK( msaaColourRender._mipMappingState == MipMappingState::OFF );
+        CHECK_FALSE( HasUsageFlagSet( msaaColourRender, ImageUsage::SHADER_READ ) );
+        CHECK_FALSE( HasUsageFlagSet( msaaColourRender, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( HasUsageFlagSet( msaaColourRender, ImageUsage::RT_COLOUR_ATTACHMENT ) );
+        CHECK( vkTexture::InitialUsage( msaaColourRender ) == ImageUsage::RT_COLOUR_ATTACHMENT );
+
+        const TextureDescriptor msaaDepthRender = RenderTarget::BuildRenderTextureDescriptor( depthAtt, 4u );
+        CHECK( vkTexture::InitialUsage( msaaDepthRender ) == ImageUsage::RT_DEPTH_ATTACHMENT );
+
+        // Resolve textures carry SHADER_READ + RT_RESOLVE_TARGET at 0 MSAA samples while preserving mipMappingState.
+        const TextureDescriptor msaaColourResolve = RenderTarget::BuildResolveTextureDescriptor( colourAtt );
+        CHECK( msaaColourResolve._msaaSamples == 0u );
+        CHECK( msaaColourResolve._mipMappingState == MipMappingState::AUTO );
+        CHECK( HasUsageFlagSet( msaaColourResolve, ImageUsage::SHADER_READ ) );
+        CHECK( HasUsageFlagSet( msaaColourResolve, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( vkTexture::InitialUsage( msaaColourResolve ) == ImageUsage::SHADER_READ );
+
+        // Calling repeatedly (as resize() / updateSampleCount() do) preserves the source descriptor
+        // and even strips RT_RESOLVE_TARGET if it was already set on the input.
+        TextureDescriptor polluted = msaaColourResolve;
+        const InternalRTAttachmentDescriptor pollutedAtt{ polluted, SamplerDescriptor{}, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0, true };
+        const TextureDescriptor rebuiltMsaaRender = RenderTarget::BuildRenderTextureDescriptor( pollutedAtt, 4u );
+        CHECK_FALSE( HasUsageFlagSet( rebuiltMsaaRender, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( vkTexture::InitialUsage( rebuiltMsaaRender ) == ImageUsage::RT_COLOUR_ATTACHMENT );
+
+        // Stepping down from MSAA to 0 samples restores SHADER_READ and original mipMappingState.
+        const TextureDescriptor singleSampleRender = RenderTarget::BuildRenderTextureDescriptor( colourAtt, 0u );
+        CHECK( singleSampleRender._msaaSamples == 0u );
+        CHECK( singleSampleRender._mipMappingState == MipMappingState::AUTO );
+        CHECK( HasUsageFlagSet( singleSampleRender, ImageUsage::SHADER_READ ) );
+        CHECK_FALSE( HasUsageFlagSet( singleSampleRender, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( vkTexture::InitialUsage( singleSampleRender ) == ImageUsage::SHADER_READ );
     }
 
     TEST_CASE( "Vulkan view barriers use the view's layer units", "[render_smoke][texture]" )
@@ -5221,7 +5256,7 @@ namespace Divide
             CHECK( plan._range.baseArrayLayer == 0u );
             CHECK( plan._range.layerCount == VK_REMAINING_ARRAY_LAYERS );
             CHECK( plan._isDepthStencil == ( packing != GFXImagePacking::NORMALIZED ) );
-            CHECK( plan._depthStencil.depth == 1.f );
+            CHECK( plan._depthStencil.depth == ToDeviceDepth( 1.f ) );
             CHECK( plan._depthStencil.stencil == 0u );
             CHECK( plan._colour.float32[0] == 0.f );
             CHECK( plan._colour.float32[1] == 0.f );

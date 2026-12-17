@@ -166,7 +166,7 @@ void Frustum::getCornersWorldSpace(std::array<float3, to_base(FrustumPoints::COU
     cornersWS[to_base(FrustumPoints::FAR_RIGHT_BOTTOM)]  = GetIntersection(farPlane,  rightPlane, bottomPlane);
 }
 
-const std::array<Plane<F32>, to_base(FrustumPlane::COUNT)>& Frustum::computePlanes(const mat4<F32>& viewProjMatrix)
+const std::array<Plane<F32>, to_base(FrustumPlane::COUNT)>& Frustum::computePlanes(const mat4<F32>& viewProjMatrix, const bool reverseDepth)
 {
     F32* leftPlane   = _frustumPlanes[to_base(FrustumPlane::PLANE_LEFT)]._equation._v;
     F32* rightPlane  = _frustumPlanes[to_base(FrustumPlane::PLANE_RIGHT)]._equation._v;
@@ -181,8 +181,11 @@ const std::array<Plane<F32>, to_base(FrustumPlane::COUNT)>& Frustum::computePlan
     for (I8 i = 4; i--; ) { rightPlane[i]  = mat[i][3] - mat[i][0]; }
     for (I8 i = 4; i--; ) { bottomPlane[i] = mat[i][3] + mat[i][1]; }
     for (I8 i = 4; i--; ) { topPlane[i]    = mat[i][3] - mat[i][1]; }
-    for (I8 i = 4; i--; ) { nearPlane[i]   = mat[i][2]; }
-    for (I8 i = 4; i--; ) { farPlane[i]    = mat[i][3] - mat[i][2]; }
+    for (I8 i = 4; i--; )
+    {
+        nearPlane[i] = reverseDepth ? mat[i][3] - mat[i][2] : mat[i][2];
+        farPlane[i] = reverseDepth ? mat[i][2] : mat[i][3] - mat[i][2];
+    }
 
     for (Plane<F32>& plane : _frustumPlanes)
     {

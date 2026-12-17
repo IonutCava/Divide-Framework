@@ -22,11 +22,11 @@ void main()
     const vec2 minUV = (vec2( gl_WorkGroupID.xy ) * clusterSize) / viewportSize;
     const vec2 maxUV = (vec2( gl_WorkGroupID.xy + 1u ) * clusterSize) / viewportSize;
 
-    // Tile corners on the near (depth 0) and far (depth 1) planes, in view space.
-    const vec3 minNear = ViewSpacePos( minUV, 0.f, inverseProjectionMatrix );
-    const vec3 minFar  = ViewSpacePos( minUV, 1.f, inverseProjectionMatrix );
-    const vec3 maxNear = ViewSpacePos( maxUV, 0.f, inverseProjectionMatrix );
-    const vec3 maxFar  = ViewSpacePos( maxUV, 1.f, inverseProjectionMatrix );
+    // Tile corners on the near and far planes, in view space.
+    const vec3 minNear = ViewSpacePos( minUV, DEPTH_NEAR, inverseProjectionMatrix );
+    const vec3 minFar  = ViewSpacePos( minUV, DEPTH_FAR, inverseProjectionMatrix );
+    const vec3 maxNear = ViewSpacePos( maxUV, DEPTH_NEAR, inverseProjectionMatrix );
+    const vec3 maxFar  = ViewSpacePos( maxUV, DEPTH_FAR, inverseProjectionMatrix );
 
     // Exponential depth slices, matching dvd_LightScale/dvd_LightBias in GetClusterZIndex. View space looks down -Z.
     const float zNear = _zPlanes.x;

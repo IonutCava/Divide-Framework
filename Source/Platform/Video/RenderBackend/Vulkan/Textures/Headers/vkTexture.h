@@ -234,7 +234,7 @@ namespace Divide
         [[nodiscard]] static VkImageSubresourceRange GetViewSubresourceRange( TextureType targetType, const ImageSubRange& range,
                                                                              VkImageAspectFlags aspect ) noexcept;
         [[nodiscard]] static ImageUsage InitialUsage( const TextureDescriptor& descriptor ) noexcept;
-        [[nodiscard]] static InitialClearPlan MakeInitialClearPlan( const TextureDescriptor& descriptor ) noexcept;
+        [[nodiscard]] static InitialClearPlan MakeInitialClearPlan( const TextureDescriptor& descriptor, bool reverseDepth = Config::Depth::REVERSE_Z ) noexcept;
 
         static void Copy( VkCommandBuffer cmdBuffer, const vkTexture* source, const U8 sourceSamples, const vkTexture* destination, const U8 destinationSamples, CopyTexParams params );
 
