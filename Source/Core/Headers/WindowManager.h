@@ -176,6 +176,7 @@ protected:
     vector<std::unique_ptr<DisplayWindow>> _windows;
     static const SDL_DisplayMode* s_mainDisplayMode;
     static std::array<SDL_Cursor*, to_base(CursorStyle::COUNT)> s_cursors;
+    static SDL_Surface* s_windowIcon;
     eastl::stack<DisplayWindow*> _activeWindows;
     APISettings _apiSettings{};
     
