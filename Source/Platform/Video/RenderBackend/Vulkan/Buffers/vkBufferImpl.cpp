@@ -300,7 +300,10 @@ namespace Divide
         size_t mappedOffset = 0u;
         if ( !_isMemoryMappable )
         {
-            DIVIDE_GPU_ASSERT(_stagingBuffer != nullptr && _stagingBuffer->_params._elementSize >= range._length);
+            // _stagingBuffer holds one ring slot (_alignedBufferSize); place sub-range writes at their slot-relative
+            // offset so multiple disjoint writes in the same frame (e.g. terrain/vegetation chunks) do not overwrite each other.
+            mappedOffset = range._startOffset % to_size( _alignedBufferSize );
+            DIVIDE_GPU_ASSERT(_stagingBuffer != nullptr && _stagingBuffer->_params._elementSize >= mappedOffset + range._length);
             mappedRange = (Byte*)_stagingBuffer->_allocInfo.pMappedData;
         }
         else
