@@ -1290,7 +1290,8 @@ namespace Divide
 
         VkImageMemoryBarrier2 imageBarrier = vk::imageMemoryBarrier2();
         imageBarrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-        imageBarrier.srcAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        // Nothing writes an image in READ_ONLY_OPTIMAL, so earlier reads only need the execution dependency
+        imageBarrier.srcAccessMask = VK_ACCESS_2_NONE;
         imageBarrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
         imageBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
         imageBarrier.oldLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
@@ -2097,5 +2098,15 @@ namespace Divide
                 DIVIDE_UNEXPECTED_CALL();
         }
 
+        // Only reads can happen while an image is in READ_ONLY_OPTIMAL, so other accesses on that side of the barrier
+        // synchronise nothing and newer validation layers report them (BestPractices-ImageBarrierAccessLayout).
+        if ( memBarrier.oldLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
+        {
+            memBarrier.srcAccessMask &= READ_ONLY_LAYOUT_ACCESS_MASK;
+        }
+        if ( memBarrier.newLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
+        {
+            memBarrier.dstAccessMask &= READ_ONLY_LAYOUT_ACCESS_MASK;
+        }
     }
 }; //namespace Divide

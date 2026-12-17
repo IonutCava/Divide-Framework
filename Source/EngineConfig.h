@@ -123,6 +123,12 @@ namespace Vulkan
     /// vkEnumeratePhysicalDevices returns VK_INCOMPLETE when an adapter appears between its count and data queries.
     /// Device creation fails after this many incomplete attempts in a row.
     inline constexpr unsigned char PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS = 4u;
+
+    /// A device-local, host-visible heap smaller than this fraction of the largest device-local heap is a BAR window
+    /// (no resizable BAR), so large buffers skip it and use device-local memory filled through staging instead
+    constexpr size_t SMALL_BAR_HEAP_DIVISOR = 2u;
+    /// With a small BAR window, buffers larger than the window divided by this go straight to device-local memory
+    constexpr size_t SMALL_BAR_MAX_ALLOCATION_DIVISOR = 8u;
 } // namespace Vulkan
 
 namespace Shaders
@@ -131,6 +137,9 @@ namespace Shaders
     constexpr size_t MAX_CACHE_VARIANTS = 4u;
     /// A folder used more recently than this is never pruned, so another running instance keeps the folder it is using
     constexpr U64 CACHE_VARIANT_GRACE_HOURS = 24u;
+    /// Largest uniform buffer offset alignment any supported device may report: Vulkan caps minUniformBufferOffsetAlignment
+    /// at 256 bytes, and OpenGL drivers report up to 256 (NVIDIA does). Pad single-element constant buffers to a multiple of it.
+    constexpr size_t MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT = 256u;
 } // namespace Shaders
 
 namespace Physics

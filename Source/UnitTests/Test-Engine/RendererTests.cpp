@@ -5147,6 +5147,39 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Vulkan transitions name only read accesses on a READ_ONLY_OPTIMAL side", "[render_smoke][image_barrier]" )
+    {
+        // Accesses the validation layers expect for VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL (BestPractices-ImageBarrierAccessLayout)
+        constexpr VkAccessFlags2 readOnlyAccess = VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_SHADER_READ_BIT
+                                                | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_COLOR_ATTACHMENT_READ_NONCOHERENT_BIT_EXT
+                                                | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+                                                | VK_ACCESS_2_SHADER_STORAGE_READ_BIT
+                                                | VK_ACCESS_2_SHADER_BINDING_TABLE_READ_BIT_KHR;
+        constexpr VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
+        for ( U8 i = 0u; i < to_base( vkTexture::TransitionType::COUNT ); ++i )
+        {
+            const vkTexture::TransitionType type = static_cast<vkTexture::TransitionType>( i );
+            INFO( vkTexture::Names::transitionType[i] );
+            for ( const bool isResolve : { false, true } )
+            {
+                INFO( isResolve );
+                VkImageMemoryBarrier2 barrier{};
+                vkTexture::TransitionTexture( type, range, { ._name = "image", ._isResolveImage = isResolve }, barrier );
+                if ( barrier.oldLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
+                {
+                    CHECK( ( barrier.srcAccessMask & ~readOnlyAccess ) == 0u );
+                }
+                if ( barrier.newLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
+                {
+                    CHECK( ( barrier.dstAccessMask & ~readOnlyAccess ) == 0u );
+                }
+            }
+        }
+    }
+
     TEST_CASE( "Vulkan initializes sampleable attachments in shader-read layout", "[render_smoke][image_barrier]" )
     {
         TextureDescriptor descriptor{};

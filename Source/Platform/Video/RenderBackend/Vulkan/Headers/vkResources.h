@@ -287,6 +287,10 @@ struct VMAAllocatorInstance
 {
     VmaAllocator* _allocator{ nullptr };
     Mutex _allocatorLock;
+    /// Largest buffer placed in device-local, host-visible memory. Limited only when that heap is a small BAR window.
+    size_t _maxMappableDeviceLocalBytes{ std::numeric_limits<size_t>::max() };
+    /// Memory types that are device-local but not host-visible (0 on devices where every device-local type is mappable)
+    U32 _unmappableDeviceLocalTypeBits{ 0u };
 };
 
 struct DescriptorAllocator

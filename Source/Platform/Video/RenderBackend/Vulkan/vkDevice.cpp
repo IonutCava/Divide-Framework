@@ -393,6 +393,7 @@ namespace Divide
                 VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME,
                 VK_KHR_MAINTENANCE_7_EXTENSION_NAME,
                 VK_EXT_MESH_SHADER_EXTENSION_NAME,
+                VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
             }
         );
         if ( RenderSmokeTest::Enabled() )
@@ -468,6 +469,10 @@ namespace Divide
             }
             else if ( extension == VK_EXT_MESH_SHADER_EXTENSION_NAME )
             {
+            }
+            else if ( extension == VK_EXT_MEMORY_BUDGET_EXTENSION_NAME )
+            {
+                supportsMemoryBudget(true);
             }
             else if ( extension == VK_EXT_DEVICE_FAULT_EXTENSION_NAME && RenderSmokeTest::Enabled() )
             {
