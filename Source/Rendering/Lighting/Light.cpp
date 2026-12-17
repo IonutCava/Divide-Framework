@@ -135,6 +135,18 @@ namespace Divide
         castsShadowsField._basicType = PushConstantType::BOOL;
         comp.registerField( MOV( castsShadowsField ) );
 
+        if ( _type != LightType::DIRECTIONAL )
+        {
+            EditorComponentField radiusField = {};
+            radiusField._name = "Shadow Source Radius";
+            radiusField._data = &_shadowSourceRadius;
+            radiusField._type = EditorComponentFieldType::PUSH_TYPE;
+            radiusField._readOnly = false;
+            radiusField._range = { 0.f, 100.f };
+            radiusField._basicType = PushConstantType::FLOAT;
+            comp.registerField( MOV( radiusField ) );
+        }
+
         EditorComponentField shadowBiasField = {};
         shadowBiasField._name = "Shadow Bias";
         shadowBiasField._data = &_shadowProperties._lightDetails.z;
@@ -173,7 +185,9 @@ namespace Divide
         DIVIDE_ASSERT( tComp != nullptr );
 
         bool transformChanged = false;
-        if ( _type != LightType::DIRECTIONAL && ( event._flag & to_U32( TransformType::TRANSLATION ) ) )
+        // A parent rotation or scale can move an offset light without a translation event.
+        if ( _type != LightType::DIRECTIONAL &&
+             ( ( event._flag & to_U32( TransformType::TRANSLATION ) ) || _positionCache != tComp->getWorldPosition() ) )
         {
             _positionCache = tComp->getWorldPosition();
             transformChanged = true;

@@ -59,6 +59,8 @@ namespace Divide
         _uniformData.set( _ID( "_noiseTile" ), PushConstantType::FLOAT, 0.1f );
         _uniformData.set( _ID( "_noiseFactor" ), PushConstantType::FLOAT, 0.02f );
         _uniformData.set( _ID( "_fadeActive" ), PushConstantType::BOOL, false );
+        _uniformData.set( _ID( "_fadeColour" ), PushConstantType::VEC4, Util::ToFloatColour( UColour3( 0 ) ) );
+        _uniformData.set( _ID( "_fadeStrength" ), PushConstantType::FLOAT, 0.f );
         _uniformData.set( _ID( "_zPlanes" ), PushConstantType::VEC2, float2( 0.01f, 500.0f ) );
 
         TextureDescriptor texDescriptor{};
@@ -357,20 +359,18 @@ namespace Divide
         }
     }
 
-    void PostFX::update( [[maybe_unused]] const U64 deltaTimeUSFixed, const U64 deltaTimeUSApp )
+    void PostFX::update( const U64 deltaTimeUSFixed, const U64 deltaTimeUSApp )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         if ( _fadeActive )
         {
-            _currentFadeTimeMS += Time::MicrosecondsToMilliseconds<D64>( deltaTimeUSApp );
-            F32 fadeStrength = to_F32( std::min( _currentFadeTimeMS / _targetFadeTimeMS, 1.0 ) );
-            if ( !_fadeOut )
-            {
-                fadeStrength = 1.0f - fadeStrength;
-            }
+            const U64 deltaUS = _sceneFadeOwner ? deltaTimeUSFixed : deltaTimeUSApp;
+            _currentFadeTimeMS += Time::MicrosecondsToMilliseconds<D64>( deltaUS );
+            const F32 progress = _targetFadeTimeMS > 0.0 ? to_F32( std::min( _currentFadeTimeMS / _targetFadeTimeMS, 1.0 ) ) : 1.f;
+            _fadeStrength = std::lerp( _fadeStartStrength, _fadeOut ? 1.f : 0.f, progress );
 
-            if ( fadeStrength > 0.99 )
+            if ( _fadeOut && _fadeStrength > 0.99f )
             {
                 if ( _fadeWaitDurationMS < EPSILON_D64 )
                 {
@@ -386,11 +386,12 @@ namespace Divide
                 }
             }
 
-            _uniformData.set( _ID( "_fadeStrength" ), PushConstantType::FLOAT, fadeStrength );
+            _uniformData.set( _ID( "_fadeStrength" ), PushConstantType::FLOAT, _fadeStrength );
 
-            _fadeActive = fadeStrength > EPSILON_D64;
+            _fadeActive = _fadeOut || _fadeStrength > 0.f;
             if ( !_fadeActive )
             {
+                _sceneFadeOwner.reset();
                 _uniformData.set( _ID( "_fadeActive" ), PushConstantType::BOOL, false );
                 if ( _fadeInComplete )
                 {
@@ -405,6 +406,10 @@ namespace Divide
 
     void PostFX::setFadeOut( const UColour3& targetColour, const D64 durationMS, const D64 waitDurationMS, DELEGATE<void> onComplete )
     {
+        // A scene switch may begin while the outgoing scene is already black.
+        _fadeStartStrength = _sceneFadeOwner ? _fadeStrength : 0.f;
+        _sceneFadeOwner.reset();
+        _uniformData.set( _ID( "_fadeStrength" ), PushConstantType::FLOAT, _fadeStartStrength );
         _uniformData.set( _ID( "_fadeColour" ), PushConstantType::VEC4, Util::ToFloatColour( targetColour ) );
         _uniformData.set( _ID( "_fadeActive" ), PushConstantType::BOOL, true );
         _targetFadeTimeMS = durationMS;
@@ -417,12 +422,45 @@ namespace Divide
 
     void PostFX::setFadeIn( const D64 durationMS, DELEGATE<void> onComplete )
     {
+        _fadeStartStrength = _sceneFadeOwner ? _fadeStrength : 1.f;
+        _sceneFadeOwner.reset();
+        _uniformData.set( _ID( "_fadeStrength" ), PushConstantType::FLOAT, _fadeStartStrength );
         _targetFadeTimeMS = durationMS;
         _currentFadeTimeMS = 0.0;
         _fadeOut = false;
         _fadeActive = true;
         _uniformData.set( _ID( "_fadeActive" ), PushConstantType::BOOL, true );
         _fadeInComplete = MOV( onComplete );
+    }
+
+    bool PostFX::setSceneFade( const I64 sceneGUID, const bool toBlack, const D64 durationMS )
+    {
+        if ( !std::isfinite( durationMS ) || durationMS <= 0.0 ||
+             (_fadeActive && _sceneFadeOwner != sceneGUID) || (!toBlack && !_sceneFadeOwner) )
+        {
+            return false;
+        }
+        if ( toBlack )
+        {
+            setFadeOut( UColour3( 0 ), durationMS, 0.0 );
+        }
+        else
+        {
+            setFadeIn( durationMS );
+        }
+        _sceneFadeOwner = sceneGUID;
+        return true;
+    }
+
+    void PostFX::clearSceneFade( const I64 sceneGUID )
+    {
+        if ( _sceneFadeOwner == sceneGUID )
+        {
+            _sceneFadeOwner.reset();
+            _fadeActive = false;
+            _fadeStrength = 0.f;
+            _uniformData.set( _ID( "_fadeActive" ), PushConstantType::BOOL, false );
+        }
     }
 
     void PostFX::setFadeOutIn( const UColour3& targetColour, const D64 durationFadeOutMS, const D64 waitDurationMS )

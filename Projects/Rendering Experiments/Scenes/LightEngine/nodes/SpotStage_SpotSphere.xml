@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<radius>2.05</radius>
+<resolution>32</resolution>
+<model>SPHERE_3D</model>
+<SPHERE_3D />
+<TRANSFORM>
+    <Transform>
+        <position x="-3.25" y="2.05" z="1.45" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>PBR_SG</shadingMode>
+        <colour r="0.64" g="0.67" b="0.73" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <specular r="0" g="0" b="0" a="1" />
+        <specular_factor>0</specular_factor>
+        <glossiness_factor>0</glossiness_factor>
+        <metallic>0</metallic>
+        <roughness>1</roughness>
+        <receivesShadows>true</receivesShadows>
+    </Material>
+</RENDERING>

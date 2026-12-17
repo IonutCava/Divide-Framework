@@ -170,9 +170,30 @@ namespace Util {
     // themeIndex is a resolved style index.
     void ApplyEditorTheme( I32 themeIndex );
 
+    // Green while `used` is at most half of `budget`, amber at three quarters, red once the budget is spent.
+    [[nodiscard]] ImVec4 BudgetColour( F32 used, F32 budget );
+
     // Dialog buttons share two colours: red declines (Cancel, No), green accepts (Yes, OK, Save, ...).
     bool CancelButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );
     bool ConfirmButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );
+
+    struct AnchoredSliderState
+    {
+        F32 _dragTrackMinX = 0.f;
+        F32 _dragTrackMaxX = 0.f;
+        F32 _dragGrabMinSize = 0.f;
+        bool _dragging = false;
+        bool _active = false;
+    };
+
+    // Int slider that anchors its horizontal mouse-drag track to its drag-start screen bounds and grab size so live
+    // UI rescaling can shift and resize the control without feeding back into the pointer position.
+    [[nodiscard]] bool AnchoredSliderInt( const char* label,
+                                          I32& value,
+                                          I32 minValue,
+                                          I32 maxValue,
+                                          const char* format,
+                                          AnchoredSliderState& state );
 
     void PushBoldFont();
     void PopBoldFont();
