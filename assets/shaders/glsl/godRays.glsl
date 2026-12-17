@@ -10,8 +10,7 @@ layout(location = 0) out vec3 _colourOut;
 void main()
 {
     const float depth = texture(texDepth, VAR._texCoord).r;
-    // The sky writes depth = 1 - Z_TEST_SIGMA / w, so this keeps the sky and drops all but the farthest geometry.
-    const float skyMask = depth >= INV_Z_TEST_SIGMA ? 1.f : 0.f;
+    const float skyMask = IS_SKY_DEPTH( depth ) ? 1.f : 0.f;
     const vec2 toLight = (VAR._texCoord - dvd_lightScreenPos) * vec2(dvd_aspectRatio, 1.f);
     _colourOut = dvd_lightColour.rgb * skyMask * GOD_RAYS_SUN_FALLOFF(length(toLight), dvd_haloRadius);
 }

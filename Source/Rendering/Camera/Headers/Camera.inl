@@ -216,9 +216,10 @@ namespace Divide
         return unProject( winCoords.x, winCoords.y, viewport );
     }
 
-    template<bool zeroToOneDepth>
+    template<bool zeroToOneDepth, bool reverseDepth>
     mat4<F32> Camera::Ortho( const F32 left, const F32 right, const F32 bottom, const F32 top, const F32 zNear, const F32 zFar )  noexcept
     {
+        static_assert( zeroToOneDepth || !reverseDepth, "Reverse-Z requires zero-to-one depth." );
         mat4<F32> ret{ MAT4_ZERO };
 
         ret.m[0][0] = 2.f / (right - left);
@@ -228,7 +229,12 @@ namespace Divide
         ret.m[3][0] = -( right + left ) / (right - left);
         ret.m[3][1] = -( top + bottom ) / (top - bottom);
 
-        if constexpr ( zeroToOneDepth )
+        if constexpr ( reverseDepth )
+        {
+            ret.m[2][2] = 1.f / (zFar - zNear);
+            ret.m[3][2] = zFar / (zFar - zNear);
+        }
+        else if constexpr ( zeroToOneDepth )
         {
             ret.m[2][2] = -1.f / (zFar - zNear);
             ret.m[3][2] = -zNear / (zFar - zNear);
@@ -242,9 +248,10 @@ namespace Divide
         return ret;
     }
 
-    template<bool zeroToOneDepth>
+    template<bool zeroToOneDepth, bool reverseDepth>
     mat4<F32> Camera::Perspective( const Angle::DEGREES_F fovy, const F32 aspect, const F32 zNear, const F32 zFar) noexcept
     {
+        static_assert( zeroToOneDepth || !reverseDepth, "Reverse-Z requires zero-to-one depth." );
         mat4<F32> ret{ MAT4_ZERO };
 
         DIVIDE_ASSERT( !IS_ZERO( aspect ) );
@@ -256,7 +263,12 @@ namespace Divide
         ret.m[1][1] = 1.f / tanHalfFovy;
         ret.m[2][3] = -1.f;
 
-        if constexpr ( zeroToOneDepth )
+        if constexpr ( reverseDepth )
+        {
+            ret.m[2][2] = zNear / (zFar - zNear);
+            ret.m[3][2] = (zFar * zNear) / (zFar - zNear);
+        }
+        else if constexpr ( zeroToOneDepth )
         {
             ret.m[2][2] = zFar / (zNear - zFar);
             ret.m[3][2] = -(zFar * zNear) / (zFar - zNear);
@@ -270,9 +282,10 @@ namespace Divide
         return ret;
     }
 
-    template<bool zeroToOneDepth>
+    template<bool zeroToOneDepth, bool reverseDepth>
     mat4<F32> Camera::FrustumMatrix( const F32 left, const F32 right, const F32 bottom, const F32 top, const F32 nearVal, const F32 farVal) noexcept
     {
+        static_assert( zeroToOneDepth || !reverseDepth, "Reverse-Z requires zero-to-one depth." );
         mat4<F32> ret{MAT4_ZERO};
 
         ret.m[0][0] = 2.f * nearVal / (right - left);
@@ -281,7 +294,12 @@ namespace Divide
         ret.m[2][1] = ( top + bottom ) / (top - bottom);
         ret.m[2][3] = -1.f;
 
-        if constexpr ( zeroToOneDepth )
+        if constexpr ( reverseDepth )
+        {
+            ret.m[2][2] = nearVal / (farVal - nearVal);
+            ret.m[3][2] = (farVal * nearVal) / (farVal - nearVal);
+        }
+        else if constexpr ( zeroToOneDepth )
         {
             ret.m[2][2] = farVal / (nearVal - farVal);
             ret.m[3][2] = -(farVal * nearVal) / (farVal - nearVal);

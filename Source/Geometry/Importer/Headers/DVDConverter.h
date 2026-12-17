@@ -169,6 +169,11 @@ namespace DVDConverter {
         /// signed-normalised, so every component has to stay in [-1, 1].
         [[nodiscard]] float3 UnitOrFallback( const float3& source, const float3& fallback ) noexcept;
 
+        /// Tangent stored for a tangent-less submesh in a mesh that has tangents: the axis the vertex shader derives from its
+        /// default +X tangent for this normal as it decodes. No packed value decodes exactly along +X, so a fixed filler would
+        /// collapse onto the normal and hit the shader's fallback axis where the default does not.
+        [[nodiscard]] float3 DefaultTangentFor( const float3& normal ) noexcept;
+
         /// -1 when the bitangent is the mirror of normal x tangent (the w of a glTF tangent), 1 otherwise
         [[nodiscard]] F32 TangentHandedness( const float3& normal, const float3& tangent, const float3& bitangent ) noexcept;
 

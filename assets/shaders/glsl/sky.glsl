@@ -20,7 +20,7 @@ void main()
     }
 
     gl_Position = dvd_ProjectionMatrix * VAR._vertexWV;
-    gl_Position.z = gl_Position.w - Z_TEST_SIGMA;
+    gl_Position.z = SKY_CLIP_Z( gl_Position.w );
 }
 
 --Fragment

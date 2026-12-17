@@ -95,6 +95,7 @@ struct Configuration final : XML::IXMLSerializable {
         U8   windowedMode = 0;
         bool windowResizable = false;
         bool maximizeOnStart = true;
+        bool windowTitleBar = false;
         bool enableVSync = true;
         bool adaptiveSync = false;
         bool usePipelineCache = true;
@@ -292,6 +293,8 @@ struct Configuration final : XML::IXMLSerializable {
         struct ShadowMapping
         {
             bool enabled = true;
+            bool localSoftShadows = true;
+            bool lowQualityLocalShadows = false;
             struct CSMSettings : public ShadowSettings
             {
                 F32 splitLambda = 0.97f;

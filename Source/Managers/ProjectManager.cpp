@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 // Copyright (c) 2009-2026 Ionut Cava
 
+#include "Core/Headers/RenderResolution.h"
 #include "Headers/ProjectManager.h"
 #include "Headers/FrameListenerManager.h"
 #include "Headers/RenderPassManager.h"
@@ -596,6 +597,11 @@ namespace Divide
 
         _activeProject = std::make_unique<Project>( *this, project );
 
+        if ( DisplayWindow* mainWindow = parent().platformContext().app().windowManager().mainWindow(); mainWindow != nullptr )
+        {
+            mainWindow->title( project._name.c_str() );
+        }
+
         const SceneEntries& sceneEntries = _activeProject->getSceneEntries();
 
         std::vector<std::string_view> sceneNames;
@@ -660,12 +666,9 @@ namespace Divide
 
     void ProjectManager::onResolutionChange( const SizeChangeParams& params )
     {
-        if ( _init )
+        if ( _init && params.isMainWindow && params.width > 0 && params.height > 0 )
         {
             const F32 aspectRatio = to_F32( params.width ) / params.height;
-            const Angle::DEGREES_F vFoV = Angle::to_VerticalFoV( Angle::DEGREES_F(platformContext().config().runtime.horizontalFOV), to_D64( aspectRatio ) );
-            const float2 zPlanes( Camera::s_minNearZ, platformContext().config().runtime.cameraViewDistance );
-
             Scene* scene = activeSceneOrNull();
             if ( scene == nullptr )
             {
@@ -677,7 +680,7 @@ namespace Divide
             {
                 if ( crtPlayer != nullptr )
                 {
-                    crtPlayer->camera()->setProjection( aspectRatio, vFoV, zPlanes );
+                    ResizePerspectiveCamera( *crtPlayer->camera(), aspectRatio );
                 }
             }
         }

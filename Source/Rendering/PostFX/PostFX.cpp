@@ -163,6 +163,8 @@ namespace Divide
         beginRenderPassCmd._target = RenderTargetNames::SCREEN;
         std::ranges::fill(beginRenderPassCmd._descriptor._drawMask, false);
         beginRenderPassCmd._descriptor._drawMask[to_base(GFXDevice::ScreenTargets::ALBEDO)] = true;
+        // DO_IN_SCENE_UI_PASS immediately reloads SCREEN without clearing, so keep the MSAA samples after resolve.
+        beginRenderPassCmd._descriptor._keepMSAADataAfterResolve = true;
         beginRenderPassCmd._name = "DO_POSTFX_PASS";
         beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
         GFX::EnqueueCommand( bufferInOut, beginRenderPassCmd );
