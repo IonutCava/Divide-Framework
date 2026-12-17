@@ -557,8 +557,19 @@ namespace Divide
                 }
                 ImGui::Separator();
                 vector<EditorComponentField>& fields = Attorney::EditorComponentEditor::fields( *comp );
+                PointLightComponent* point = comp->componentType() == ComponentType::POINT_LIGHT ? sgnNode->get<PointLightComponent>() : nullptr;
                 for ( EditorComponentField& field : fields )
                 {
+                    if ( point != nullptr )
+                    {
+                        const RectangleEmitter& panel = point->rectangle();
+                        const bool punctualField = field._data == &point->intensity() || field._data == &point->shadowSourceRadius();
+                        const bool panelField = field._data == &panel._size || field._data == &panel._radiance;
+                        if ( panel._enabled ? punctualField : panelField )
+                        {
+                            continue;
+                        }
+                    }
                     if ( processField( field ) && !field._readOnly )
                     {
                         Attorney::EditorComponentEditor::onChanged( *comp, field );
