@@ -153,6 +153,8 @@ struct DeviceInformation
         U8 _variant { 0u };
     };
 
+    /// The active adapter's name as the driver reports it
+    Str<256> _deviceName;
     U32 _maxWorkgroupCount[3] = {65535u, 65535u, 65535u};
     U32 _maxWorkgroupSize[3] = {1024u, 1024u, 64u};
     U32 _maxWorkgroupInvocations = 1024u;

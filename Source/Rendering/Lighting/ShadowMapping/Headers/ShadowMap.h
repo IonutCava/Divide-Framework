@@ -35,6 +35,7 @@
 
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 
 namespace Divide {
 
@@ -141,8 +142,18 @@ NOINITVTABLE_CLASS(ShadowMap)
         };
     }
 
-    [[nodiscard]] static mat4<F32> BiasedViewProjection( const mat4<F32>& viewProjection ) noexcept
+    [[nodiscard]] static mat4<F32> BiasedViewProjection( const mat4<F32>& viewProjection, const bool reverseDepth = Config::Depth::REVERSE_Z ) noexcept
     {
+        if ( reverseDepth )
+        {
+            static const mat4<F32> REVERSE_DEPTH_BIAS{
+                0.5f, 0.f, 0.f, 0.f,
+                0.f, 0.5f, 0.f, 0.f,
+                0.f, 0.f, -1.f, 0.f,
+                0.5f, 0.5f, 1.f, 1.f
+            };
+            return mat4<F32>::Multiply( REVERSE_DEPTH_BIAS, viewProjection );
+        }
         return mat4<F32>::Multiply( MAT4_BIAS_ZERO_ONE_Z, viewProjection );
     }
 
@@ -152,7 +163,8 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     // Bounding sphere of the camera frustum slice between two fractions of its near-to-far range: xyz is the world-space
     // centre, w the radius rounded up to 1/16 m. The radius depends on the projection alone, so it is identical for every view.
-    [[nodiscard]] static float4 CascadeSliceSphere( const CameraSnapshot& camera, F32 nearFraction, F32 farFraction ) noexcept;
+    [[nodiscard]] static float4 CascadeSliceSphere( const CameraSnapshot& camera, F32 nearFraction, F32 farFraction,
+                                                    bool reverseDepth = Config::Depth::REVERSE_Z ) noexcept;
 
     // Keep coverageRadius per light and split. Start at zero for a tight first fit. The near plane reaches at least
     // minLightReach from the centre towards the light, extended in whole snap steps.
