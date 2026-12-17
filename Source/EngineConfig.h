@@ -83,6 +83,11 @@ namespace Assert {
     constexpr bool CONTINUE_ON_ASSERT = Build::IS_DEBUG_BUILD;
 } // namespace Assert
 
+namespace Depth
+{
+    constexpr bool REVERSE_Z = false;
+} // namespace Depth
+
 namespace Profile
 {
     /// How many profiling timers are we allowed to use in our applications. We allocate them upfront, so a max limit is needed
