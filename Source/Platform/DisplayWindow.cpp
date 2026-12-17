@@ -192,7 +192,8 @@ ErrorCode DisplayWindow::init(const WindowDescriptor& descriptor)
         return ErrorCode::SDL_WINDOW_INIT_ERROR;
     }
 
-    if ( !SDL_SetWindowHitTest( _sdlWindow, CustomChromeHitTest, &_chrome ) )
+    _hitTestInstalled = SDL_SetWindowHitTest( _sdlWindow, CustomChromeHitTest, &_chrome );
+    if ( !_hitTestInstalled )
     {
         Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
     }
@@ -473,9 +474,26 @@ void DisplayWindow::decorated(const bool state) noexcept {
     state ? _flags |= to_base( WindowFlags::DECORATED ) : _flags &= ~to_base( WindowFlags::DECORATED );
 }
 
-void DisplayWindow::customChrome(const bool state) noexcept
+bool DisplayWindow::customChrome(const bool state) noexcept
 {
-    _chrome._enabled.store( state, std::memory_order_relaxed );
+    _chromeManaged = true;
+    if ( state && !_hitTestInstalled )
+    {
+        _hitTestInstalled = SDL_SetWindowHitTest( _sdlWindow, CustomChromeHitTest, &_chrome );
+        if ( !_hitTestInstalled )
+        {
+            Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+        }
+    }
+
+    const bool enabled = state && _hitTestInstalled;
+    _chrome._enabled.store( enabled, std::memory_order_relaxed );
+    return enabled;
+}
+
+bool DisplayWindow::resizable() const noexcept
+{
+    return (SDL_GetWindowFlags( _sdlWindow ) & SDL_WINDOW_RESIZABLE) != 0u;
 }
 
 void DisplayWindow::customChromeDragArea(const Rect<I32>& area) noexcept
@@ -538,7 +556,9 @@ void DisplayWindow::maximized(const bool state) noexcept
         }
     }
 
-    state ? _flags |= to_base( WindowFlags::MAXIMIZED ) : _flags &= ~to_base( WindowFlags::MAXIMIZED );
+    // The window manager can refuse the request, for example for a fixed-size window, so keep the state it reports
+    (SDL_GetWindowFlags( _sdlWindow ) & SDL_WINDOW_MAXIMIZED) != 0u ? _flags |= to_base( WindowFlags::MAXIMIZED )
+                                                                    : _flags &= ~to_base( WindowFlags::MAXIMIZED );
 }
 
 bool DisplayWindow::mouseGrabState() const noexcept
@@ -567,6 +587,10 @@ void DisplayWindow::handleChangeWindowType(const WindowType newWindowType)
         case WindowType::WINDOW:
         {
             ok = SDL_SetWindowFullscreen( _sdlWindow, false );
+            if ( _chromeManaged )
+            {
+                decorated( !customChrome() );
+            }
         } break;
         // SDL picks borderless or exclusive from the stored mode when fullscreen is entered, so set the mode first.
         case WindowType::FULLSCREEN_WINDOWED:

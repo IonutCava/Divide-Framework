@@ -1038,6 +1038,7 @@ namespace Divide
         {
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
+            _context.kernel().applyMainWindowChrome( false );
 
             _context.config().save();
             playerState.overrideCamera( nullptr );
@@ -1051,6 +1052,7 @@ namespace Divide
         }
         else
         {
+            _context.kernel().applyMainWindowChrome( true );
             _stepQueue = 0;
             playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );

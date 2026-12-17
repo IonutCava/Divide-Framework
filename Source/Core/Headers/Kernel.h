@@ -84,8 +84,8 @@ struct FrameStatus
     /// "[Project / Scene] - [Build] - [Render API]"
     string _prefix;
     F32 _fps = 0.f;
-    /// Wall-clock time of the whole frame
-    F32 _frameTimeMS = 0.f;
+    /// Main loop time without the frame-rate cap's wait
+    F32 _cpuTimeMS = 0.f;
     /// Last GPU frame time the render backend measured
     F32 _gpuTimeMS = 0.f;
     /// Interpolation factor between the last two simulation steps
@@ -119,6 +119,9 @@ class Kernel final : public Input::InputAggregatorInterface,
         /// In a GPU-bound application, the CPU will wait on the GPU to finish processing the frame so this should keep it busy (old-GLUT heritage)
         void idle(bool fast, U64 deltaTimeUSGame, U64 deltaTimeUSApp );
     
+
+        /// A windowed main window drops native decoration only while the editor draws its title band and custom chrome is available
+        void applyMainWindowChrome(bool editorTitleBand);
 
         /// InputConsumerType::COUNT locks all input consumers
         void lockInputToConsumer(InputConsumerType type);
