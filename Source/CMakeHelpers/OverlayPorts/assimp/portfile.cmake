@@ -18,6 +18,10 @@ vcpkg_from_github(
     SHA512 57326194bf3a8e2ae793c739878231067fdd6d031531e910d4d20fc8a673eacf48f75e11bd21ca2e6421682f78585d445bffb647bdcb52e01b2cd4d3ff0e2c62
     HEAD_REF master
     PATCHES "${BUILD_FIXES}" "${FIX_CPP17_HEADERS}"
+        # glTF2 import leaves specular texture slot 0 empty when only the colour texture is set; Debug validation must accept that
+        validate-sparse-texture-slots.patch
+        # glTF2 import drops KHR_materials_specular when specularFactor is 0 and the colour is white
+        gltf-specular-keep-zero-factor.patch
 )
 
 file(REMOVE "${SOURCE_PATH}/cmake-modules/FindZLIB.cmake")

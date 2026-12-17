@@ -3076,8 +3076,10 @@ namespace Divide
     void Editor::queueRemoveNode( const I64 nodeGUID )
     {
         Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-        activeScene->sceneGraph()->removeNode( nodeGUID );
-        unsavedSceneChanges( true );
+        if ( activeScene->sceneGraph()->removeNode( nodeGUID ) )
+        {
+            unsavedSceneChanges( true );
+        }
     }
 
     bool Editor::addComponent( SceneGraphNode* selection,

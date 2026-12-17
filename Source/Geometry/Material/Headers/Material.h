@@ -213,6 +213,8 @@ class Material final : public CachedResource {
         PROPERTY_R(bool, specularAntiAliasing, false);
         /// The vertex colour attribute multiplies the base colour (glTF COLOR_0). Off for geometry whose colour attribute holds other data
         PROPERTY_R(bool, multipliesByVertexColour, false);
+        /// glTF KHR_materials_specular and KHR_materials_ior factors, as authored. Stored in the material's extension block
+        PROPERTY_R(MaterialExtensions::DielectricSpecular, dielectricSpecular);
         /// The asset names the albedo image as its opacity map too, so the importer reads opacity from the albedo alpha
         /// instead of loading the image twice. Ignoring the diffuse alpha must then keep that opacity.
         PROPERTY_R(bool, albedoAlphaIsOpacity, false);
@@ -241,6 +243,7 @@ class Material final : public CachedResource {
         PROPERTY_R_IW(bool, cullUpdated, false);
         PROPERTY_R_IW(bool, transparencyUpdated, false);
         PROPERTY_R_IW(bool, needsNewShader, true);
+        PROPERTY_R_IW(bool, extensionsUpdated, false);
 
     public:
         void texturesInFragmentStageOnly(bool state) noexcept;
@@ -264,6 +267,7 @@ class Material final : public CachedResource {
         void alphaModeFromContent(bool state) noexcept;
         void specularAntiAliasing(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
+        void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
         void albedoAlphaIsOpacity(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
 
