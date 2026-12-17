@@ -8,8 +8,10 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
+#include "Core/Math/Headers/Quaternion.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
+#include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/Lighting/Headers/LightUploadState.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 #include "Rendering/Lighting/Headers/ShadowPassState.h"
@@ -25,6 +27,7 @@
 #include "../../../assets/shaders/glsl/common/softShadows.cmn"
 
 #include <algorithm>
+#include <glm/common.hpp>
 
 namespace Divide
 {
@@ -343,6 +346,121 @@ namespace Divide
             CHECK(transition > 0.f);
             CHECK(transition < 1.f);
         }
+    }
+
+    TEST_CASE("Cube shadow cameras agree with sampler coordinates along every shared edge", "[lighting][shadows][local]")
+    {
+        // Invert the cube sampler's (s,t) coordinates on each face, including all
+        // twelve edges. Off-centre witnesses distinguish mirrored seams.
+        for (const F32 s : { -1.f, 0.25f, 1.f })
+        {
+            for (const F32 t : { -1.f, -0.5f, 1.f })
+            {
+                const std::array<float3, 6> rays
+                {{
+                    { 1.f, -t, -s }, { -1.f, -t, s }, { s, 1.f, t },
+                    { s, -1.f, -t }, { s, -t, 1.f }, { -s, -t, -1.f }
+                }};
+                const std::array directions{ WORLD_X_AXIS, WORLD_X_NEG_AXIS, WORLD_Y_AXIS, WORLD_Y_NEG_AXIS, WORLD_Z_AXIS, WORLD_Z_NEG_AXIS };
+                for (size_t i = 0u; i < directions.size(); ++i)
+                {
+                    CAPTURE(i, s, t);
+                    const mat4<F32> view = Camera::LookAt(VECTOR3_ZERO, directions[i], ShadowCubeUp(directions[i]));
+                    const float4 position = view * float4(rays[i], 1.f);
+                    CHECK(position.x == Catch::Approx(s));
+                    CHECK(position.y == Catch::Approx(t));
+                    CHECK(position.z == Catch::Approx(-1.f));
+                }
+            }
+        }
+    }
+
+    TEST_CASE("Spot shadow projection follows the light through both vertical directions", "[lighting][shadows][local][render_smoke]")
+    {
+        Camera camera{ "spot-shadow-test", Camera::Mode::STATIC };
+        const float3 eye{ 3.f, 7.f, -2.f };
+        const auto checkProjection = [&](const F32 pitch, const F32 yaw, const F32 roll)
+        {
+            CAPTURE(pitch, yaw, roll);
+            const quatf rotation(Angle::to_RADIANS(Angle::DEGREES_F{ pitch }),
+                                 Angle::to_RADIANS(Angle::DEGREES_F{ yaw }),
+                                 Angle::to_RADIANS(Angle::DEGREES_F{ roll }));
+            ConfigureSpotShadowCamera(camera, eye, rotation, 20.f);
+
+            // A centre ray alone cannot reveal a quarter-turn of the sampling pattern.
+            const float3 witness = eye + Rotate(float3{ 1.f, -0.5f, -4.f }, rotation);
+            const mat4<F32> biased = ShadowMap::BiasedViewProjection(mat4<F32>::Multiply(camera.projectionMatrix(), camera.viewMatrix()));
+            const float4 projected = biased * float4(witness, 1.f);
+            REQUIRE(projected.w == Catch::Approx(4.f).margin(1e-4f));
+            CHECK(projected.x / projected.w == Catch::Approx(0.625f).margin(1e-4f));
+            CHECK(projected.y / projected.w == Catch::Approx(0.4375f).margin(1e-4f));
+        };
+
+        for (const F32 pitch : { -90.f, 90.f })
+        {
+            // With the beam vertical, world Z tilts it and world Y spins it in place.
+            for (const F32 tilt : { -8.2f, -8.1f, -0.1f, 0.f, 0.1f, 8.1f, 8.2f })
+            {
+                checkProjection(pitch, 0.f, tilt);
+            }
+            checkProjection(pitch, 90.f, 0.f);
+        }
+        checkProjection(-20.f, 37.f, 15.f);
+    }
+
+    TEST_CASE("Local shadow samples stay continuous across pixel scales and cell edges", "[lighting][shadows][local]")
+    {
+        using std::abs;
+        using std::log2;
+        using std::max;
+        using glm::fract;
+        using glm::mix;
+        using glm::smoothstep;
+        const auto noise = [](const F32 position, const F32 pixelWidth)
+        {
+            using std::exp2;
+            using std::floor;
+            const F32 octave = LOCAL_SHADOW_OCTAVE(pixelWidth * pixelWidth);
+            const F32 wave = LOCAL_SHADOW_ANCHOR(position, octave);
+            return LOCAL_SHADOW_NOISE(wave, octave);
+        };
+
+        for (const F32 position : { -3.137f, 0.183f, 12.34f })
+        {
+            CHECK(std::isfinite(noise(position, 0.f)));
+            for (const F32 width : { 0.03125f, 0.25f, 1.f, 2.f })
+            {
+                const F32 left = noise(position, width * 0.9999f);
+                const F32 right = noise(position, width * 1.0001f);
+                CHECK(left == Catch::Approx(right).margin(1e-5f));
+                CHECK(left == Catch::Approx(noise(2.f * position, 2.f * width * 0.9999f)).margin(1e-5f));
+            }
+        }
+        for (const F32 edge : { -2.f, 0.f, 0.5f, 3.f })
+        {
+            CHECK(LOCAL_SHADOW_WAVE(edge - 1e-4f) == Catch::Approx(LOCAL_SHADOW_WAVE(edge + 1e-4f)).margin(1e-5f));
+        }
+    }
+
+    TEST_CASE("Local penumbrae follow radial blocker distance and stay finite near the source", "[lighting][shadows][local]")
+    {
+        using std::max;
+        using std::min;
+        constexpr F32 floorVariance = SHADOW_HALF_FLOAT_MIN_VARIANCE;
+        CHECK(LOCAL_SHADOW_GAP(0.5f, floorVariance, 0.5f, floorVariance) == 0.f);
+        CHECK(LOCAL_SHADOW_GAP(0.6f, floorVariance, 0.5f, floorVariance) == 0.f);
+        CHECK(LOCAL_SHADOW_GAP(0.499f, floorVariance, 0.5f, floorVariance) == 0.f);
+        CHECK(LOCAL_SHADOW_GAP(0.49f, 0.09f, 0.5f, floorVariance) <= 0.02f);
+        // A 25 cm radius source and blocker at 2 m cast a 25 cm half-shadow at 4 m.
+        CHECK(LOCAL_SHADOW_SCALE(0.2f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(0.25f));
+        CHECK(LOCAL_SHADOW_SCALE(0.1f, 0.2f, 0.25f, 20.f) == Catch::Approx(1.f));
+        // A 5 cm source, blocker at 20 cm and receiver at 4 m need a search
+        // reaching the full 95 cm penumbra on the lit side.
+        const F32 wideScale = LOCAL_SHADOW_SCALE(0.38f, 0.4f, 0.05f, 10.f);
+        CHECK(wideScale * 0.05f == Catch::Approx(0.95f));
+        CHECK(LOCAL_SHADOW_SEARCH(0.4f, 0.05f, 10.f) >= wideScale);
+        CHECK(LOCAL_SHADOW_SCALE(0.f, 0.4f, 0.25f, 10.f) == 0.f);
+        CHECK(LOCAL_SHADOW_SCALE(0.4f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(1.f));
     }
 
     TEST_CASE("Caster depths bound visibility only behind a nearer surface", "[lighting][shadows][csm]")
@@ -926,23 +1044,25 @@ namespace Divide
         CHECK_FALSE(selected->_valid);
     }
 
-    TEST_CASE("Nearest CSM cascade excludes World AO and farther splits", "[lighting][shadows]")
+    TEST_CASE("CSM cascade range checks exclude World AO, farther splits and other shadow types", "[lighting][shadows]")
     {
         RenderStagePass nearest{ RenderStage::SHADOW, RenderPassType::COUNT, 0u,
                                  static_cast<RenderStagePass::VariantType>(ShadowType::CSM) };
         nearest._pass = RenderStagePass::PassIndex::PASS_0;
-        CHECK(ShadowMap::IsNearestCSMCascade(nearest));
+        CHECK(ShadowMap::IsCSMCascadeWithin(nearest, 0u));
 
         RenderStagePass worldAO = ShadowMap::WorldAOStagePass();
-        CHECK_FALSE(ShadowMap::IsNearestCSMCascade(worldAO));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(worldAO, 0u));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(worldAO, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT));
 
         RenderStagePass cascade1 = nearest;
         cascade1._pass = RenderStagePass::PassIndex::PASS_1;
-        CHECK_FALSE(ShadowMap::IsNearestCSMCascade(cascade1));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(cascade1, 0u));
+        CHECK(ShadowMap::IsCSMCascadeWithin(cascade1, 1u));
 
         RenderStagePass spot = nearest;
         spot._variant = static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE);
-        CHECK_FALSE(ShadowMap::IsNearestCSMCascade(spot));
+        CHECK_FALSE(ShadowMap::IsCSMCascadeWithin(spot, 0u));
     }
 
     TEST_CASE("Shadow scratch blits preserve cascade and world AO destinations", "[lighting][shadows]")
@@ -1194,6 +1314,12 @@ namespace Divide
         ShadowStaticCacheKey otherTreeCascade = base;
         otherTreeCascade._treeShadowMaxCascade = 2u;
         CHECK_FALSE(otherTreeCascade == base);
+        ShadowStaticCacheKey otherCasterExtent = base;
+        otherCasterExtent._minCasterExtent = 1.75f;
+        CHECK_FALSE(otherCasterExtent == base);
+        ShadowStaticCacheKey otherWindCascade = base;
+        otherWindCascade._treeWindMaxCascade = 2u;
+        CHECK_FALSE(otherWindCascade == base);
     }
 
     namespace
@@ -1375,6 +1501,88 @@ namespace Divide
             CHECK(position.z - casters._max.z >= camera.snapshot()._zPlanes.min);
             CHECK((camera.viewProjectionMatrix() * float4{casters._max, 1.f}).z >= 0.f);
         }
+    }
+
+    TEST_CASE("Small cascades reach the minimum distance towards the light on the same grid", "[lighting][shadows][cascade-cache]")
+    {
+        const float3 direction{0.f, 0.f, -1.f};
+        constexpr F32 minReach = 50.f;
+
+        Camera reached{ "cascade-reach-test", Camera::Mode::STATIC };
+        Camera plain{ "cascade-plain-test", Camera::Mode::STATIC };
+        F32 reachedCoverage = 0.f;
+        F32 plainCoverage = 0.f;
+        const float4 slice{0.25f, -0.5f, 10.f, 4.f};
+        const float3 reachedEye = ShadowMap::FitCascadeCamera(reached, slice, direction, 0.f, 2048u, nullptr, reachedCoverage, minReach);
+        const float3 plainEye = ShadowMap::FitCascadeCamera(plain, slice, direction, 0.f, 2048u, nullptr, plainCoverage);
+
+        // A roof 45 m towards the light falls behind the near plane of a small cascade unless the cascade reaches it.
+        const float4 roof{0.f, 0.f, slice.z + 45.f, 1.f};
+        CHECK(plainEye.z < roof.z);
+        CHECK((reached.viewProjectionMatrix() * roof).z >= 0.f);
+        // Reach is measured from the slice centre, before it snaps to the light-space grid.
+        for (const F32 sliceDepth : {10.f, 10.2f, 10.4f})
+        {
+            Camera snapped{ "cascade-snapped-reach-test", Camera::Mode::STATIC };
+            F32 snappedCoverage = 0.f;
+            const float3 snappedEye = ShadowMap::FitCascadeCamera(snapped, float4{slice.x, slice.y, sliceDepth, slice.w}, direction, 0.f, 2048u, nullptr, snappedCoverage, minReach);
+            CAPTURE(sliceDepth);
+            CHECK(snappedEye.z - snapped.snapshot()._zPlanes.min - sliceDepth >= minReach);
+        }
+
+        // A positive near offset already moves the eye towards the light and counts towards the reach.
+        Camera offset{ "cascade-offset-reach-test", Camera::Mode::STATIC };
+        F32 offsetCoverage = 0.f;
+        const float3 offsetEye = ShadowMap::FitCascadeCamera(offset, slice, direction, 20.f, 2048u, nullptr, offsetCoverage, minReach);
+        CHECK(offsetEye.z == Catch::Approx(reachedEye.z).margin(slice.w / 8.f));
+
+        // Only the near side moves: texel size, lateral placement and the far plane stay put.
+        CHECK(reachedCoverage == plainCoverage);
+        for (const float4& point : {float4{1.3f, -2.1f, 0.5f, 1.f}, float4{-3.f, 2.5f, -1.f, 1.f}})
+        {
+            const float4 reachedClip = reached.viewProjectionMatrix() * point;
+            const float4 plainClip = plain.viewProjectionMatrix() * point;
+            CHECK(reachedClip.x == Catch::Approx(plainClip.x).margin(1e-5f));
+            CHECK(reachedClip.y == Catch::Approx(plainClip.y).margin(1e-5f));
+        }
+        CHECK(reachedEye.z - reached.snapshot()._zPlanes.max == Catch::Approx(plainEye.z - plain.snapshot()._zPlanes.max).margin(1e-3f));
+
+        // A cascade that already reaches far enough is unchanged.
+        const float4 wideSlice{0.f, 0.f, 0.f, 64.f};
+        reachedCoverage = 0.f;
+        plainCoverage = 0.f;
+        const float3 wideReachedEye = ShadowMap::FitCascadeCamera(reached, wideSlice, direction, 0.f, 2048u, nullptr, reachedCoverage, minReach);
+        const float3 widePlainEye = ShadowMap::FitCascadeCamera(plain, wideSlice, direction, 0.f, 2048u, nullptr, plainCoverage);
+        CHECK(wideReachedEye.z == widePlainEye.z);
+        CHECK(reached.snapshot()._zPlanes.max == plain.snapshot()._zPlanes.max);
+    }
+
+    TEST_CASE("Cascade caster size cull follows where the cascade starts", "[lighting][shadows]")
+    {
+        const auto& bands = Config::Lighting::CSM_CASTER_SIZE_BANDS;
+        REQUIRE(std::size(bands) >= 3u);
+        F32 previousDistance = -1.f;
+        F32 previousExtent = 0.f;
+        for (const Config::Lighting::CSMCasterSizeBand& band : bands)
+        {
+            CHECK(band._fromDistance > previousDistance);
+            CHECK(band._minExtent >= previousExtent);
+            previousDistance = band._fromDistance;
+            previousExtent = band._minExtent;
+        }
+
+        // Four cascades where the second ends just short of the second band: it starts close to the camera and keeps the
+        // nearest threshold. Each later cascade takes the band its start distance falls in, not the one its index names.
+        const F32 splitEnds[]{ bands[1]._fromDistance - 5.f, bands[1]._fromDistance + 1.f, bands[2]._fromDistance + 1.f, 1000.f };
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 0u) == bands[0]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 1u) == bands[0]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 2u) == bands[1]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 3u) == bands[2]._minExtent);
+
+        // A cascade starting exactly at a band edge takes that band; one starting past the last band keeps the last.
+        const F32 edges[]{ bands[1]._fromDistance, bands[std::size(bands) - 1u]._fromDistance * 4.f };
+        CHECK(ShadowMap::CascadeMinCasterExtent(edges, 1u) == bands[1]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(edges, 2u) == previousExtent);
     }
 
     TEST_CASE("A signed near offset cannot reverse the light when the eye crosses the centre", "[lighting][shadows][cascade-cache]")

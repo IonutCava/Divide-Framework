@@ -636,6 +636,25 @@ namespace Divide
                 }
             }
 
+            if ( pkg.pipelineCmd()._pipeline != nullptr &&
+                 renderStagePass._stage == RenderStage::DISPLAY &&
+                 _materialInstance != INVALID_HANDLE<Material> )
+            {
+                if ( material == nullptr )
+                {
+                    material = Get( _materialInstance );
+                }
+                // Selecting or clearing a material debug view switches display colour passes between the main and debug programs
+                if ( material != nullptr )
+                {
+                    const Handle<ShaderProgram> drawProgram = material->drawProgramHandle( renderStagePass );
+                    if ( drawProgram != INVALID_HANDLE<ShaderProgram> && drawProgram != pkg.pipelineCmd()._pipeline->descriptor()._shaderProgramHandle )
+                    {
+                        pkg.pipelineCmd()._pipeline = nullptr;
+                    }
+                }
+            }
+
             if ( pkg.pipelineCmd()._pipeline == nullptr )
             {
                 // New packages will not have any reflect/refract data
@@ -1124,6 +1143,8 @@ namespace Divide
         if ( _parentSGN->HasComponents( ComponentType::ANIMATION ) )
         {
             _skeletonLinesDescriptor._lines = _parentSGN->get<AnimationComponent>()->skeletonLines();
+            // The skeleton sits inside its own skinned mesh, so the overlay ignores depth
+            _skeletonLinesDescriptor.noDepth = true;
             _skeletonLinesDescriptor.worldMatrix.set( _parentSGN->get<TransformComponent>()->getWorldMatrix() );
             _gfxContext.debugDrawLines( _parentSGN->getGUID() + 213, _skeletonLinesDescriptor );
         }

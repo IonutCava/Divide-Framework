@@ -11,6 +11,7 @@
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
@@ -251,16 +252,60 @@ namespace Divide
         }
     }; //namespace TypeUtil
 
+    // NodeMaterialData keeps one UV set bit per texture slot in the top 16 bits of _textureOperations.w
+    static_assert( to_base( TextureSlot::COUNT ) <= 16u );
+    static_assert( to_base( TextureSlot::COUNT ) <= MaterialExtensions::MAX_TRANSFORM_SLOTS );
+
     bool Material::s_shadersDirty = false;
+    std::atomic_bool Material::s_debugViewActive{ false };
+    bool Material::s_debugViewRequired = false;
+    MaterialExtensionPool Material::s_extensionPool;
 
     void Material::OnStartup()
     {
-        NOP();
+        // A smoke run that starts in a view captures from its first frame, so its display draws wait for the debug programs
+        s_debugViewRequired = DrawnByMaterialShaders( RenderSmokeTest::MaterialView() );
+        s_debugViewActive.store( s_debugViewRequired, std::memory_order_relaxed );
     }
 
     void Material::OnShutdown()
     {
         s_shadersDirty = false;
+        s_debugViewRequired = false;
+        s_debugViewActive.store( false, std::memory_order_relaxed );
+        s_extensionPool.clear();
+    }
+
+    MaterialExtensionPool& Material::ExtensionPool() noexcept
+    {
+        return s_extensionPool;
+    }
+
+    bool Material::DrawnByMaterialShaders( const MaterialDebugFlag flag ) noexcept
+    {
+        switch ( flag )
+        {
+            case MaterialDebugFlag::COUNT:
+            case MaterialDebugFlag::DEPTH:
+            case MaterialDebugFlag::VELOCITY:
+            case MaterialDebugFlag::SSR:
+            case MaterialDebugFlag::SSR_BLEND: return false;
+            default: break;
+        }
+        return true;
+    }
+
+    void Material::SelectDebugView( const MaterialDebugFlag flag ) noexcept
+    {
+        s_debugViewActive.store( DrawnByMaterialShaders( flag ), std::memory_order_relaxed );
+    }
+
+    bool Material::usesDebugProgram( const RenderStagePass stagePass ) const noexcept
+    {
+        return _debugViewPrograms &&
+               s_debugViewActive.load( std::memory_order_relaxed ) &&
+               stagePass._stage == RenderStage::DISPLAY &&
+               !IsDepthPass( stagePass );
     }
 
     void Material::RecomputeShaders()
@@ -370,6 +415,7 @@ namespace Divide
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
         cloneMat->_computeShaderCBK = srcMat->_computeShaderCBK;
+        cloneMat->_debugViewPrograms = srcMat->_debugViewPrograms;
         cloneMat->_computeRenderStateCBK = srcMat->_computeRenderStateCBK;
         cloneMat->_defaultRenderStates = srcMat->_defaultRenderStates;
         cloneMat->_topology = srcMat->_topology;
@@ -391,6 +437,9 @@ namespace Divide
                     texInfo._sampler,
                     texInfo._operation,
                     texInfo._useInGeometryPasses );
+                cloneMat->setTextureUVMapping( static_cast<TextureSlot>(i), texInfo._uvSet, texInfo._uvTransform );
+                cloneMat->_textures[i]._importedUvSet = texInfo._importedUvSet;
+                cloneMat->_textures[i]._importedUvTransform = texInfo._importedUvTransform;
             }
         }
 
@@ -446,6 +495,10 @@ namespace Divide
         {
             ret |= to_base( MaterialUpdateResult::NEW_CULL );
             properties()._cullUpdated = false;
+        }
+        if ( _extensionsDirty.exchange( false, std::memory_order_acq_rel ) )
+        {
+            updateExtensionBlock();
         }
         if ( properties()._needsNewShader || s_shadersDirty )
         {
@@ -506,6 +559,7 @@ namespace Divide
             _shaderAttributes = shaderAttributes;
             _shaderAttributesHash = newHash;
             properties()._needsNewShader = true;
+            properties()._transparencyUpdated = true;
         }
     }
 
@@ -566,6 +620,7 @@ namespace Divide
         texInfo._srgb = hasTexture && resource->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB;
         texInfo._useInGeometryPasses = hasTexture && useInGeometryPasses;
         texInfo._ptr = texture;
+        _extensionsDirty.store( true, std::memory_order_release );
 
         if ( textureUsageSlot == TextureSlot::METALNESS ||
              textureUsageSlot == TextureSlot::ROUGHNESS )
@@ -632,6 +687,82 @@ namespace Divide
         }
     }
 
+    void Material::setTextureUVMapping( const TextureSlot textureUsageSlot, const U8 uvSet, const UVTransform& transform )
+    {
+        LockGuard<SharedMutex> lock( _textureLock );
+        setTextureUVMappingLocked( textureUsageSlot, uvSet, transform );
+    }
+
+    void Material::setTextureUVMappingLocked( const TextureSlot textureUsageSlot, const U8 uvSet, const UVTransform& transform )
+    {
+        TextureInfo& texInfo = _textures[to_base( textureUsageSlot )];
+        const U8 clampedSet = uvSet < MAX_UV_SETS ? uvSet : 0u;
+        if ( texInfo._uvSet == clampedSet && texInfo._uvTransform == transform )
+        {
+            return;
+        }
+
+        const bool usedTransforms = usesTextureTransforms();
+        const bool usedSecondSet = usesSecondUVSet();
+
+        texInfo._uvSet = clampedSet;
+        texInfo._uvTransform = transform;
+        _extensionsDirty.store( true, std::memory_order_release );
+        // Static alpha-tested shadows key on coverage revision; a transform change can leave shader flags unchanged
+        _coverageRevision.fetch_add( 1u, std::memory_order_relaxed );
+
+        if ( usedTransforms != usesTextureTransforms() || usedSecondSet != usesSecondUVSet() )
+        {
+            properties()._needsNewShader = true;
+        }
+    }
+
+    void Material::captureImportedUVMappings()
+    {
+        LockGuard<SharedMutex> lock( _textureLock );
+        for ( TextureInfo& texInfo : _textures )
+        {
+            texInfo._importedUvSet = texInfo._uvSet;
+            texInfo._importedUvTransform = texInfo._uvTransform;
+        }
+    }
+
+    bool Material::usesTextureTransforms() const noexcept
+    {
+        return std::ranges::any_of( _textures, []( const TextureInfo& texInfo ) noexcept
+        {
+            return texInfo._ptr != INVALID_HANDLE<Texture> && !texInfo._uvTransform.isIdentity();
+        } );
+    }
+
+    bool Material::usesSecondUVSet() const noexcept
+    {
+        return std::ranges::any_of( _textures, []( const TextureInfo& texInfo ) noexcept
+        {
+            return texInfo._ptr != INVALID_HANDLE<Texture> && texInfo._uvSet == 1u;
+        } );
+    }
+
+    void Material::updateExtensionBlock()
+    {
+        std::array<UVTransform, to_base( TextureSlot::COUNT )> transforms{};
+        std::array<bool, to_base( TextureSlot::COUNT )> hasTexture{};
+        {
+            SharedLock<SharedMutex> r_lock( _textureLock );
+            for ( size_t i = 0u; i < _textures.size(); ++i )
+            {
+                transforms[i] = _textures[i]._uvTransform;
+                hasTexture[i] = _textures[i]._ptr != INVALID_HANDLE<Texture>;
+            }
+        }
+
+        vector<float4> block;
+        MaterialExtensions::BuildBlock( transforms, hasTexture, block );
+
+        const U32 newOffset = block.empty() ? 0u : s_extensionPool.acquire( block );
+        s_extensionPool.release( _extensionOffset.exchange( newOffset, std::memory_order_acq_rel ) );
+    }
+
     void Material::reportShaderFailure( ShaderProgramInfo& info, const RenderStagePass stagePass, const ResourceState state )
     {
         info._shaderKeyCache = I64_LOWEST;
@@ -646,11 +777,11 @@ namespace Divide
                           to_U32( info._shaderRef ) );
     }
 
-    void Material::setShaderProgramInternal( const RenderStagePass stagePass )
+    void Material::setShaderProgramInternal( const RenderStagePass stagePass, const bool debugProgram )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
 
-        ShaderProgramInfo& info = shaderInfo( stagePass );
+        ShaderProgramInfo& info = debugProgram ? debugShaderInfo( stagePass ) : shaderInfo( stagePass );
         ShaderComputeQueue& shaderQueue = _context->shaderComputeQueue();
         if ( info._shaderQueued.load( std::memory_order_acquire ) )
         {
@@ -681,6 +812,11 @@ namespace Divide
 
         ShaderProgramDescriptor shaderDescriptor = _computeShaderCBK( this, stagePass );
         computeAndAppendShaderDefines( shaderDescriptor, stagePass );
+        if ( debugProgram )
+        {
+            shaderDescriptor._name.append( "_Debug" );
+            shaderDescriptor._globalDefines.emplace_back( "MATERIAL_DEBUG_VIEWS", true );
+        }
         info._hasCommonMaterialInputs.store( HasCommonMaterialInputs( shaderDescriptor ), std::memory_order_relaxed );
 
         if ( previous != nullptr )
@@ -748,6 +884,22 @@ namespace Divide
                     }
                 }
             }
+            for ( auto& pass : _debugShaderInfo )
+            {
+                for ( ShaderProgramInfo& debugInfo : pass )
+                {
+                    if ( debugInfo._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::COUNT )
+                    {
+                        // The cache already released a program that failed to load: drop the handle so the retry builds a new one
+                        if ( ClassifyShaderResource( ResourceCache::Inspect( debugInfo._shaderRef )._state ) == ShaderResourceStatus::FAILED )
+                        {
+                            debugInfo._shaderRef = INVALID_HANDLE<ShaderProgram>;
+                        }
+                        debugInfo._readyNotificationPending.store( false, std::memory_order_relaxed );
+                        debugInfo._shaderCompStage.store( ShaderBuildStage::REQUESTED, std::memory_order_release );
+                    }
+                }
+            }
         }
 
         _recomputeShadersCBK();
@@ -764,13 +916,32 @@ namespace Divide
         return INVALID_HANDLE<ShaderProgram>;
     }
 
+    Handle<ShaderProgram> Material::drawProgramHandle( const RenderStagePass renderStagePass ) const noexcept
+    {
+        const auto readyHandle = []( const ShaderProgramInfo& info ) noexcept
+        {
+            return info._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::READY ? info._shaderRef : INVALID_HANDLE<ShaderProgram>;
+        };
+
+        if ( usesDebugProgram( renderStagePass ) )
+        {
+            // Until its debug program is ready, the pass keeps drawing with the main one
+            const Handle<ShaderProgram> debugHandle = readyHandle( debugShaderInfo( renderStagePass ) );
+            if ( debugHandle != INVALID_HANDLE<ShaderProgram> )
+            {
+                return debugHandle;
+            }
+        }
+
+        return readyHandle( shaderInfo( renderStagePass ) );
+    }
+
     Handle<ShaderProgram> Material::getProgramHandle( const RenderStagePass renderStagePass ) const
     {
-        const ShaderProgramInfo& info = shaderInfo( renderStagePass );
-
-        if ( info._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::READY && info._shaderRef != INVALID_HANDLE<ShaderProgram> )
+        const Handle<ShaderProgram> handle = drawProgramHandle( renderStagePass );
+        if ( handle != INVALID_HANDLE<ShaderProgram> )
         {
-            return info._shaderRef;
+            return handle;
         }
 
         Console::errorfn( LOCALE_STR( "MATERIAL_SHADER_NOT_READY" ),
@@ -784,12 +955,69 @@ namespace Divide
     bool Material::canDraw( const RenderStagePass renderStagePass, bool& shaderJustFinishedLoading )
     {
         shaderJustFinishedLoading = false;
-        if ( properties().needsNewShader() )
+        if ( properties().needsNewShader() || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
+        {
+            // The debug program is requested only after the main one is ready, so a required view waits on both
+            if ( requiredViewPending( renderStagePass ) )
+            {
+                RenderSmokeTest::MarkMaterialViewPending();
+            }
+            return false;
+        }
+
+        if ( usesDebugProgram( renderStagePass ) )
+        {
+            bool debugJustFinishedLoading = false;
+            const bool debugReady = prepareDebugShader( renderStagePass, debugJustFinishedLoading );
+            shaderJustFinishedLoading = shaderJustFinishedLoading || debugJustFinishedLoading;
+            if ( debugReady || !s_debugViewRequired )
+            {
+                return true;
+            }
+            // A smoke run in a view captures no frame that draws it with the main program; a failed debug program has logged its error
+            if ( debugShaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::FAILED )
+            {
+                RenderSmokeTest::FailMaterialView();
+                return true;
+            }
+            RenderSmokeTest::MarkMaterialViewPending();
+            return false;
+        }
+
+        return true;
+    }
+
+    bool Material::requiredViewPending( const RenderStagePass renderStagePass ) const
+    {
+        // A failed main program never draws, so it cannot hold the capture back
+        return s_debugViewRequired &&
+               usesDebugProgram( renderStagePass ) &&
+               shaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::FAILED &&
+               shaderPending( renderStagePass );
+    }
+
+    bool Material::prepareDebugShader( const RenderStagePass renderStagePass, bool& shaderJustFinishedLoading )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        ShaderProgramInfo& info = debugShaderInfo( renderStagePass );
+        const ShaderBuildStage stage = info._shaderCompStage.load( std::memory_order_acquire );
+        if ( stage == ShaderBuildStage::FAILED )
         {
             return false;
         }
 
-        return prepareShader( renderStagePass, shaderJustFinishedLoading, true );
+        if ( stage != ShaderBuildStage::READY )
+        {
+            LockGuard<Mutex> lock( _shaderBuildLock );
+            if ( !advanceShaderBuildLocked( info, renderStagePass, true ) )
+            {
+                return false;
+            }
+        }
+
+        shaderJustFinishedLoading = info.takeReadyNotification();
+        return true;
     }
 
     bool Material::prepareShader( const RenderStagePass renderStagePass,
@@ -810,7 +1038,7 @@ namespace Divide
         if ( stage != ShaderBuildStage::READY )
         {
             LockGuard<Mutex> lock( _shaderBuildLock );
-            if ( !advanceShaderBuildLocked( info, renderStagePass ) )
+            if ( !advanceShaderBuildLocked( info, renderStagePass, false ) )
             {
                 return false;
             }
@@ -823,7 +1051,7 @@ namespace Divide
         return true;
     }
 
-    bool Material::advanceShaderBuildLocked( ShaderProgramInfo& info, const RenderStagePass renderStagePass )
+    bool Material::advanceShaderBuildLocked( ShaderProgramInfo& info, const RenderStagePass renderStagePass, const bool debugProgram )
     {
         const auto stage = [&info]() noexcept { return info._shaderCompStage.load( std::memory_order_acquire ); };
 
@@ -834,7 +1062,7 @@ namespace Divide
 
         if ( stage() == ShaderBuildStage::REQUESTED )
         {
-            setShaderProgramInternal( renderStagePass );
+            setShaderProgramInternal( renderStagePass, debugProgram );
         }
 
         // A replacement may retain its previous shader until the queue processes it.
@@ -876,8 +1104,14 @@ namespace Divide
 
     bool Material::shaderPending( const RenderStagePass renderStagePass ) const
     {
-        const ShaderBuildStage stage = shaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire );
-        return properties().needsNewShader() || (stage != ShaderBuildStage::READY && stage != ShaderBuildStage::FAILED);
+        const auto pending = []( const ShaderProgramInfo& info ) noexcept
+        {
+            const ShaderBuildStage stage = info._shaderCompStage.load( std::memory_order_acquire );
+            return stage != ShaderBuildStage::READY && stage != ShaderBuildStage::FAILED;
+        };
+        return properties().needsNewShader() ||
+               pending( shaderInfo( renderStagePass ) ) ||
+               (s_debugViewRequired && usesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
     }
 
     void Material::addShaderDefineInternal(const ShaderType type, const string& define, const bool addPrefix)
@@ -1057,6 +1291,24 @@ namespace Divide
             if ( descriptor._dataType != GFXDataFormat::COUNT )
             {
                 shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "HAS_{}_ATTRIBUTE", Names::attribLocation[i] ).c_str(), true );
+            }
+        }
+        if ( properties().multipliesByVertexColour() &&
+             _shaderAttributes._attributes[to_base( AttribLocation::COLOR )]._dataType != GFXDataFormat::COUNT )
+        {
+            shaderDescriptor._globalDefines.emplace_back( "USE_VERTEX_COLOUR", true );
+        }
+        {
+            SharedLock<SharedMutex> r_lock( _textureLock );
+            if ( usesTextureTransforms() )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "USE_TEXTURE_TRANSFORM", true );
+            }
+            // A set the mesh lacks is sampled from the first one: the define stays off and the shader ignores the set mask
+            if ( usesSecondUVSet() &&
+                 _shaderAttributes._attributes[to_base( AttribLocation::TEXCOORD1 )]._dataType != GFXDataFormat::COUNT )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "USE_SECOND_UV", true );
             }
         }
 
@@ -1273,6 +1525,16 @@ namespace Divide
                 }
             }
         }
+        for ( auto& pass : _debugShaderInfo )
+        {
+            for ( ShaderProgramInfo& info : pass )
+            {
+                if ( info._shaderQueued.load( std::memory_order_acquire ) )
+                {
+                    shaderQueue.cancel( info );
+                }
+            }
+        }
         shaderQueue.waitForPendingLoads();
 
         {
@@ -1283,6 +1545,7 @@ namespace Divide
         {
             DestroyResource(tex._ptr);
         }
+        s_extensionPool.release( _extensionOffset.exchange( 0u, std::memory_order_acq_rel ) );
 
         for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
         {
@@ -1294,6 +1557,13 @@ namespace Divide
                 {
                     info = {};
                 }
+            }
+        }
+        for ( auto& pass : _debugShaderInfo )
+        {
+            for ( ShaderProgramInfo& info : pass )
+            {
+                info = {};
             }
         }
 
@@ -1367,7 +1637,14 @@ namespace Divide
         if ( inputs._enabled )
         {
             const bool useAlbedo = inputs._hasAlbedo && inputs._albedoOperation != TextureOperation::NONE;
-            if ( inputs._baseAlpha < 0.95f && ( !useAlbedo || inputs._albedoOperation != TextureOperation::REPLACE ) )
+            // Without an explicit cutout, near-opaque base colours stay opaque
+            const F32 baseAlphaThreshold = inputs._explicitCutout ? 1.f : 0.95f;
+            if ( inputs._baseAlpha < baseAlphaThreshold && ( !useAlbedo || inputs._albedoOperation != TextureOperation::REPLACE ) )
+            {
+                source = TranslucencySource::ALBEDO_COLOUR;
+            }
+            // The shader multiplies vertex alpha into every source, so an opaque texture leaves it to the colour path
+            if ( inputs._vertexAlpha )
             {
                 source = TranslucencySource::ALBEDO_COLOUR;
             }
@@ -1381,6 +1658,17 @@ namespace Divide
             }
         }
         return source;
+    }
+
+    bool Material::AlphaTestedFromContent( const TranslucencySource source, const TransparencyInputs& inputs ) noexcept
+    {
+        switch ( source )
+        {
+            case TranslucencySource::ALBEDO_TEX:    return !inputs._albedoHasTranslucency;
+            case TranslucencySource::OPACITY_MAP_A: return !inputs._opacityHasTranslucency;
+            default: break;
+        }
+        return false;
     }
 
     void Material::updateTransparency()
@@ -1400,13 +1688,25 @@ namespace Divide
         inputs._albedoAlphaIsOpacity = properties().albedoAlphaIsOpacity();
         inputs._hasAlbedo = hasAlbedo;
         inputs._albedoHasTransparency = hasAlbedo && Get( albedo._ptr )->hasTransparency();
+        inputs._albedoHasTranslucency = hasAlbedo && Get( albedo._ptr )->hasTranslucency();
         inputs._hasOpacity = hasOpacity;
         inputs._opacityUsesAlpha = hasOpacity &&
                                    NumChannels( Get( opacity._ptr )->descriptor()._baseFormat ) == 4u &&
                                    Get( opacity._ptr )->hasTransparency();
+        inputs._opacityHasTranslucency = hasOpacity && Get( opacity._ptr )->hasTranslucency();
+        // Content-driven materials keep ignoring vertex alpha: their model states no alpha mode to honour
+        inputs._vertexAlpha = properties().multipliesByVertexColour() &&
+                              !properties().overrides().alphaModeFromContent() &&
+                              _shaderAttributes._attributes[to_base( AttribLocation::COLOR )]._dataType != GFXDataFormat::COUNT;
+        inputs._explicitCutout = properties().overrides().alphaTested() && !properties().overrides().alphaModeFromContent();
 
         properties()._translucencySource = SelectTranslucencySource( inputs );
         properties()._needsNewShader |= oldSource != properties().translucencySource();
+
+        if ( properties().overrides().alphaModeFromContent() )
+        {
+            properties().contentAlphaTested( AlphaTestedFromContent( properties().translucencySource(), inputs ) );
+        }
     }
 
     void Material::invalidateDescriptorSets() noexcept
@@ -1660,6 +1960,8 @@ namespace Divide
                                                0u,
                                                0u );
         dataOut._data.w = bestProbeID;
+        dataOut._factors.set( properties().normalScale(), properties().occlusionStrength(), properties().alphaCutoff(),
+                              std::bit_cast<F32>( _extensionOffset.load( std::memory_order_acquire ) ) );
 
         const TextureInfo& albedoTexture = _textures[to_base( TextureSlot::UNIT0 )];
         const TextureInfo& opacityTexture = _textures[to_base( TextureSlot::OPACITY )];
@@ -1678,7 +1980,16 @@ namespace Divide
                                                             useOpacityAlphaChannel ? 1.f : 0.f,
                                                             properties().specGloss().x,
                                                             properties().specGloss().y );
-        dataOut._textureOperations.w = Util::PACK_UNORM4x8( properties().receivesShadows() ? 1.f : 0.f, 0.f, 0.f, 0.f );
+        // Byte 0: receives shadows, byte 1: decal layer mask (both unpacked as UNORM), bits 16+: one UV set bit per texture slot
+        U32 uvSetMask = 0u;
+        for ( size_t i = 0u; i < _textures.size(); ++i )
+        {
+            uvSetMask |= (_textures[i]._uvSet == 1u ? 1u : 0u) << i;
+        }
+        dataOut._textureOperations.w = Util::PACK_UNORM4x8( properties().receivesShadows() ? 1.f : 0.f,
+                                                            to_F32( properties().decalLayerMask() ) / 255.f,
+                                                            0.f,
+                                                            0.f ) | (uvSetMask << 16u);
     }
 
     void Material::AddMissingCommonMaterialBindings( DescriptorSet& descriptor, const ImageView& fallback, const SamplerDescriptor sampler )
@@ -1839,6 +2150,16 @@ namespace Divide
                 }
             }
         }
+        for ( const auto& pass : _debugShaderInfo )
+        {
+            for ( const ShaderProgramInfo& info : pass )
+            {
+                if ( ResourceCache::Inspect( info._shaderRef )._state == ResourceState::RES_LOADED )
+                {
+                    Get(info._shaderRef)->recompile();
+                }
+            }
+        }
     }
 
     void Material::saveToXML( const XML::Node& node ) const
@@ -1850,19 +2171,47 @@ namespace Divide
         saveTextureDataToXML( node );
     }
 
-    void Material::loadFromXML( const XML::Node& node )
+    bool Material::acceptsXML( const XML::Node& node ) const
     {
         if ( ignoreXMLData() )
         {
-            return;
+            return false;
         }
 
         const size_t detectedVersion = node.child( "version" ).value<size_t>( 0u );
         if ( detectedVersion != g_materialXMLVersion )
         {
             Console::printfn( LOCALE_STR( "MATERIAL_WRONG_VERSION" ), assetName(), detectedVersion, g_materialXMLVersion );
+            return false;
+        }
+        return true;
+    }
+
+    void Material::restoreFromXML( const XML::Node& node )
+    {
+        if ( !acceptsXML( node ) )
+        {
             return;
         }
+
+        loadXMLData( node );
+        // Saving omits an inherited mask, so its absence means the mask follows the skinning mode again
+        if ( !node.child( "decalLayerMask" ) )
+        {
+            properties().inheritDecalLayerMask();
+        }
+    }
+
+    void Material::loadFromXML( const XML::Node& node )
+    {
+        if ( acceptsXML( node ) )
+        {
+            loadXMLData( node );
+        }
+    }
+
+    void Material::loadXMLData( const XML::Node& node )
+    {
 
         properties().loadFromXML( node );
         loadRenderStatesFromXML( node );
@@ -1973,6 +2322,27 @@ namespace Divide
                 }
                 textureNode.ensureChild("Sampler").ensureChild("id").setValue(previousHashValues[samplerHash]);
                 textureNode.ensureChild("UseForGeometry").setValue(_textures[to_base( usage )]._useInGeometryPasses);
+
+                const TextureInfo& texInfo = _textures[to_base( usage )];
+                // Absent values inherit the imported mapping on load. Write defaults when they override that baseline.
+                if ( texInfo._uvSet != texInfo._importedUvSet )
+                {
+                    textureNode.ensureChild( "uvSet" ).setValue( texInfo._uvSet );
+                }
+                if ( !(texInfo._uvTransform == texInfo._importedUvTransform) )
+                {
+                    const XML::Node transformNode = textureNode.ensureChild( "uvTransform" );
+                    const XML::Node offsetNode = transformNode.ensureChild( "offset" );
+                    offsetNode.setAttribute( "u", texInfo._uvTransform._offset.x );
+                    offsetNode.setAttribute( "v", texInfo._uvTransform._offset.y );
+                    const XML::Node scaleNode = transformNode.ensureChild( "scale" );
+                    scaleNode.setAttribute( "u", texInfo._uvTransform._scale.x );
+                    scaleNode.setAttribute( "v", texInfo._uvTransform._scale.y );
+                    transformNode.ensureChild( "rotationDegrees" ).setValue( RotationDegrees( texInfo._uvTransform ) );
+                    transformNode.ensureChild( "space" ).setText( texInfo._uvTransform._space == UVTransformSpace::AssimpBake
+                                                                      ? "assimpBake"
+                                                                      : "gltf" );
+                }
             }
         }
     }
@@ -2008,6 +2378,29 @@ namespace Divide
                     LockGuard<SharedMutex> w_lock( _textureLock );
 
                     const bool useInGeometryPasses = textureNode.child("UseForGeometry").value<bool>(_textures[to_base( usage )]._useInGeometryPasses);
+
+                    // Absent values keep what the material has, so an imported transform is not rounded through degrees
+                    UVTransform uvTransform = _textures[to_base( usage )]._uvTransform;
+                    const XML::Node transformNode = textureNode.child( "uvTransform" );
+                    const XML::Node offsetNode = transformNode.child( "offset" );
+                    const XML::Node scaleNode = transformNode.child( "scale" );
+                    uvTransform._offset.x = offsetNode.attribute<F32>( "u", uvTransform._offset.x );
+                    uvTransform._offset.y = offsetNode.attribute<F32>( "v", uvTransform._offset.y );
+                    uvTransform._scale.x = scaleNode.attribute<F32>( "u", uvTransform._scale.x );
+                    uvTransform._scale.y = scaleNode.attribute<F32>( "v", uvTransform._scale.y );
+                    // Degrees do not round-trip every radian value: keep the current rotation when the file holds its own degrees
+                    if ( const std::optional<F32> rotationDegrees = transformNode.child( "rotationDegrees" ).tryValue<F32>();
+                         rotationDegrees && *rotationDegrees != RotationDegrees( uvTransform ) )
+                    {
+                        uvTransform._rotation = to_F32( to_D64( *rotationDegrees ) * M_PI / 180.0 );
+                    }
+                    // Absent space keeps the current space so AssimpBake imports stay AssimpBake when only numbers change
+                    if ( const std::string_view space = transformNode.child( "space" ).textOr( {} ); !space.empty() )
+                    {
+                        uvTransform._space = Util::CompareIgnoreCase( space, "assimpBake" ) ? UVTransformSpace::AssimpBake
+                                                                                             : UVTransformSpace::GLTF;
+                    }
+                    setTextureUVMappingLocked( usage, textureNode.child( "uvSet" ).value<U8>( _textures[to_base( usage )]._uvSet ), uvTransform );
                     const U32 index = textureNode.child("Sampler").child("id").value<U32>(0);
                     const auto& it = previousSamplers.find( index );
 

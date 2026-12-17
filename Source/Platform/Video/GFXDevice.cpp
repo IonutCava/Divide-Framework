@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 // Copyright (c) 2009-2026 Ionut Cava
 
+#include "Core/Headers/RenderResolution.h"
 #include "Headers/GFXDevice.h"
 #include "Headers/GFXRTPool.h"
 #include "Headers/BlurPass.h"
@@ -24,6 +25,7 @@
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
+#include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 
 #include "Geometry/Material/Headers/Material.h"
@@ -155,9 +157,9 @@ namespace Divide
     GPUSelectionState GFXDevice::s_gpuSelection{};
     GFXDevice::IMPrimitivePool GFXDevice::s_IMPrimitivePool{};
 
-    DebugScope GFXDevice::s_debugScope[Config::MAX_DEBUG_SCOPE_DEPTH]{};
-    DebugScope GFXDevice::s_lastInsertedDebugMessage{};
-    U8         GFXDevice::s_debugScopeDepth{0u};
+    thread_local DebugScope GFXDevice::s_debugScope[Config::MAX_DEBUG_SCOPE_DEPTH]{};
+    thread_local DebugScope GFXDevice::s_lastInsertedDebugMessage{};
+    thread_local U8         GFXDevice::s_debugScopeDepth{0u};
 
     PerPassUtils RenderTargetNames::UTILS = {};
     PerPassUtils RenderTargetNames::REFLECT::UTILS = {};
@@ -273,6 +275,7 @@ namespace Divide
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 3,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::ALL );                   // NODE_TRANSFORM_DATA;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 4,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::COMPUTE_AND_GEOMETRY );  // NODE_INDIRECTION_DATA;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 5,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );              // NODE_MATERIAL_DATA;
+        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 6,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );              // NODE_MATERIAL_EXTENSIONS;
 
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 0,   DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // SCENE_NORMALS;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 1,   DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DEPTH;
@@ -303,6 +306,9 @@ namespace Divide
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 9,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );             // LIGHT_SHADOW;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 10, DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::COMPUTE_AND_FRAGMENT ); // DECAL_RECORDS;
         ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 11, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // CSM caster depths
+        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 12, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DECAL_COLOUR_ARRAY;
+        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 13, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DECAL_NORMAL_ARRAY;
+        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 14, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DECAL_SURFACE_ARRAY;
 
         _api->initDescriptorSets();
 
@@ -1773,6 +1779,7 @@ namespace Divide
                 // The first captured pose has no simulation tick to publish the queued view.
                 _sceneData->setMaterialDebugFlag( *_queuedMaterialDebugFlag );
             }
+            Material::SelectDebugView( *_queuedMaterialDebugFlag );
             _queuedMaterialDebugFlag.reset();
         }
 
@@ -1981,7 +1988,8 @@ namespace Divide
 
             // Set a 90 degree horizontal FoV perspective projection
             camera->setProjection( 1.f, Angle::to_VerticalFoV( Angle::DEGREES_F( 90.f ), 1.f ), zPlanes );
-            camera->lookAt( pos, pos + (CameraDirections[i] * zPlanes.max), CameraUpVectors[i] );
+            const float3 up = params._stagePass._stage == RenderStage::SHADOW ? ShadowCubeUp( CameraDirections[i] ) : CameraUpVectors[i];
+            camera->lookAt( pos, pos + (CameraDirections[i] * zPlanes.max), up );
             passMgr->doCustomPass( camera, params, commandsInOut, memCmdInOut );
 
             if ( viewProjectionOut != nullptr )
@@ -2219,9 +2227,9 @@ namespace Divide
     /// The main entry point for any resolution change request
     void GFXDevice::onWindowSizeChange( const SizeChangeParams& params )
     {
-        if ( params.isMainWindow && !fitViewportInWindow( params.width, params.height ) )
+        if ( params.isMainWindow )
         {
-            NOP();
+            fitViewportInWindow();
         }
     }
 
@@ -2257,9 +2265,15 @@ namespace Divide
         {
             Camera::GetUtilityCamera( Camera::UtilityCamera::_2D_FLIP_Y )->updateLookAt();
         }
-        if ( Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->setProjection( aspectRatio, vFoV, zPlanes ) )
+        Camera& defaultCamera = *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
+        if ( _renderingResolution.x == 0 || _renderingResolution.y == 0 )
         {
-            Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->updateLookAt();
+            defaultCamera.setProjection( aspectRatio, vFoV, zPlanes );
+            defaultCamera.updateLookAt();
+        }
+        else
+        {
+            ResizePerspectiveCamera( defaultCamera, aspectRatio );
         }
 
         _rtPool->getRenderTarget( RenderTargetNames::BACK_BUFFER )->resize( w, h );
@@ -2286,39 +2300,17 @@ namespace Divide
         _renderer->updateResolution( w, h );
         _renderingResolution.set( w, h );
 
-        if (!fitViewportInWindow( w, h ))
-        {
-            NOP();
-        }
+        fitViewportInWindow();
     }
 
-    bool GFXDevice::fitViewportInWindow( const U16 w, const U16 h )
+    void GFXDevice::fitViewportInWindow()
     {
-        const F32 currentAspectRatio = renderingAspectRatio();
-
-        I32 left = 0, bottom = 0;
-        I32 newWidth = w;
-        I32 newHeight = h;
-
-        const I32 tempWidth = to_I32( h * currentAspectRatio );
-        const I32 tempHeight = to_I32( w / currentAspectRatio );
-
-        const F32 newAspectRatio = to_F32( tempWidth ) / tempHeight;
-
-        if ( newAspectRatio <= currentAspectRatio )
+        DisplayWindow& window = context().mainWindow();
+        const auto drawable = window.getDrawableSize();
+        if ( drawable.x > 0 && drawable.y > 0 )
         {
-            newWidth = tempWidth;
-            left = to_I32( (w - newWidth) * 0.5f );
+            window.renderingViewport( FitRenderViewport( drawable, _renderingResolution ) );
         }
-        else
-        {
-            newHeight = tempHeight;
-            bottom = to_I32( (h - newHeight) * 0.5f );
-        }
-
-        context().mainWindow().renderingViewport( Rect<I32>( left, bottom, newWidth, newHeight ) );
-
-        return COMPARE(newAspectRatio, currentAspectRatio);
     }
 #pragma endregion
 
@@ -2488,9 +2480,12 @@ namespace Divide
     {
         GFXShaderData::CamData& data = _gpuBlock._camData;
 
-        if ( !COMPARE( data.dvd_lightingTweakValues.z, lightBleedBias ) ||
+        const I32 localSamples = _context.config().rendering.shadowMapping.lowQualityLocalShadows ? 16 : 32;
+        if ( data.dvd_shadowSettings.x != localSamples ||
+             !COMPARE( data.dvd_lightingTweakValues.z, lightBleedBias ) ||
              !COMPARE_TOLERANCE_ACCURATE( data.dvd_lightingTweakValues.w, minShadowVariance, 0.f ) )
         {
+            data.dvd_shadowSettings.x = localSamples;
             data.dvd_lightingTweakValues.zw = { lightBleedBias, minShadowVariance };
             _gpuBlock._camNeedsUpload = true;
         }
@@ -3663,8 +3658,9 @@ namespace Divide
             if ( linePrimitive == nullptr )
             {
                 linePrimitive = newIMP( Util::StringFormat( "DebugLine_{}", f ).c_str() );
-                linePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            linePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             linePrimitive->forceWireframe( data._descriptor.wireframe );
             linePrimitive->fromLines( data._descriptor );
@@ -3693,8 +3689,9 @@ namespace Divide
             if ( boxPrimitive == nullptr )
             {
                 boxPrimitive = newIMP( Util::StringFormat( "DebugBox_{}", f ).c_str() );
-                boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             boxPrimitive->forceWireframe( data._descriptor.wireframe );
             boxPrimitive->fromBox( data._descriptor );
@@ -3723,8 +3720,9 @@ namespace Divide
             if ( boxPrimitive == nullptr )
             {
                 boxPrimitive = newIMP( Util::StringFormat( "DebugOBB_{}", f ).c_str() );
-                boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            boxPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             boxPrimitive->forceWireframe( data._descriptor.wireframe );
             boxPrimitive->fromOBB( data._descriptor );
@@ -3752,8 +3750,9 @@ namespace Divide
             if ( spherePrimitive == nullptr )
             {
                 spherePrimitive = newIMP( Util::StringFormat( "DebugSphere_{}", f ).c_str() );
-                spherePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            spherePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             spherePrimitive->forceWireframe( data._descriptor.wireframe );
             spherePrimitive->fromSphere( data._descriptor );
@@ -3783,8 +3782,9 @@ namespace Divide
             if ( conePrimitive == nullptr )
             {
                 conePrimitive = newIMP( Util::StringFormat( "DebugCone_{}", f ).c_str() );
-                conePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            conePrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             conePrimitive->forceWireframe( data._descriptor.wireframe );
             conePrimitive->fromCone( data._descriptor );
@@ -3814,8 +3814,9 @@ namespace Divide
             if ( frustumPrimitive == nullptr )
             {
                 frustumPrimitive = newIMP( Util::StringFormat( "DebugFrustum_{}", f ).c_str() );
-                frustumPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
             }
+            // Slots are reused across descriptors, so the depth and cull state is picked per draw
+            frustumPrimitive->setPipelineDescriptor( getDebugPipeline( data._descriptor ) );
 
             frustumPrimitive->forceWireframe( data._descriptor.wireframe );
             frustumPrimitive->fromFrustum( data._descriptor );

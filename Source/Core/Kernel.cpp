@@ -179,6 +179,17 @@ void Kernel::stopSplashScreen()
     _splashScreen.reset();
 }
 
+void Kernel::applyMainWindowChrome(const bool editorTitleBand)
+{
+    DisplayWindow& window = _platformContext.mainWindow();
+    const bool customChrome = window.customChrome(editorTitleBand && !_platformContext.config().runtime.windowTitleBar);
+    // Fullscreen has no decoration; the switch back to a window applies it
+    if (window.type() == WindowType::WINDOW)
+    {
+        window.decorated(!customChrome);
+    }
+}
+
 void Kernel::restoreMainWindowGeometry()
 {
     DisplayWindow& window = _platformContext.mainWindow();
@@ -186,7 +197,7 @@ void Kernel::restoreMainWindowGeometry()
 
     // Restore the windowed geometry while still windowed: setDimensions would otherwise
     // replace the exclusive mode or drop borderless fullscreen back to a window.
-    window.decorated(true);
+    applyMainWindowChrome(_openEditorAtStartup);
     auto ret = window.setDimensions(previousDimensions);
     DIVIDE_UNUSED(ret);
     window.setPosition(int2(-1));
@@ -289,6 +300,7 @@ void Kernel::updateLoopTiming()
 
 void Kernel::onLoop()
 {
+    const U64 frameStartNS = SDL_GetTicksNS();
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
     {
@@ -569,25 +581,25 @@ void Kernel::onLoop()
         {
             if (GFXDevice::FrameCount() % (Config::TARGET_FRAME_RATE / 8) == 0u)
             {
-                DisplayWindow& window = _platformContext.mainWindow();
-                NO_DESTROY static string originalTitle = window.title();
-
                 F32 fps = 0.f, frameTime = 0.f;
                 _platformContext.app().timer().getFrameRateAndTime(fps, frameTime);
-                const Str<256>& activeSceneName = _projectManager->activeProject()->getActiveScene()->resourceName();
+                DIVIDE_UNUSED(frameTime);
+                const Project& activeProject = *_projectManager->activeProject();
+                const Str<256>& activeSceneName = activeProject.getActiveScene()->resourceName();
                 constexpr const char* buildType = Config::Build::IS_DEBUG_BUILD ? "DEBUG" : Config::Build::IS_PROFILE_BUILD ? "PROFILE" : "RELEASE";
-                constexpr const char* titleString = "[{} - {}] - {} - {} - {:5.2f} FPS - {:3.2f} ms - FrameIndex: {} - Update Calls : {} - Alpha : {:1.2f} - Runtime (sec): {}";
-                window.title(titleString,
-                             buildType,
-                             Names::renderAPI[to_base(_platformContext.gfx().renderAPI())],
-                             originalTitle.c_str(),
-                             activeSceneName.c_str(),
-                             fps,
-                             frameTime,
-                             GFXDevice::FrameCount(),
-                             _timingData.updateLoops(),
-                             _timingData.alpha(),
-                             to_U32(std::round(Time::App::ElapsedSeconds())));
+                // The window title stays the framework name; the editor shows this status in its menu bar.
+                _frameStatus._fps = fps;
+                _frameStatus._cpuTimeMS = Time::MicrosecondsToMilliseconds<F32>(_appLoopTimerMain.getLast());
+                _frameStatus._gpuTimeMS = _platformContext.gfx().getPerformanceMetrics()._gpuTimeInMS;
+                _frameStatus._alpha = _timingData.alpha();
+                _frameStatus._runtimeSeconds = to_U32(std::round(Time::App::ElapsedSeconds()));
+                _frameStatus._updateLoops = _timingData.updateLoops();
+                Util::StringFormatTo(_frameStatus._prefix,
+                                     "[{} / {}] - [{}] - [{}]",
+                                     activeProject.id()._name.c_str(),
+                                     activeSceneName.c_str(),
+                                     buildType,
+                                     Names::renderAPI[to_base(_platformContext.gfx().renderAPI())]);
             }
         }
 
@@ -600,19 +612,15 @@ void Kernel::onLoop()
         Memory::OnFrameEnd();
     }
 
-    // Cap FPS
     const I16 frameLimit = _platformContext.config().runtime.frameRateLimit;
-    if (frameLimit > 0)
+    if ( frameLimit > 0 )
     {
-        const F32 elapsedMS = Time::MicrosecondsToMilliseconds<F32>(_appLoopTimerMain.get());
-        const F32 deltaMilliseconds = std::floor(elapsedMS - (elapsedMS * 0.015f));
-        const F32 targetFrameTime = 1000.0f / frameLimit;
-
-        if (deltaMilliseconds < targetFrameTime)
+        constexpr U64 secondNS = Time::SecondsToNanoseconds<U64>( 1u );
+        const U64 targetNS = secondNS / to_U64( frameLimit );
+        const U64 elapsedNS = SDL_GetTicksNS() - frameStartNS;
+        if ( elapsedNS < targetNS )
         {
-            SetThreadPriority(ThreadPriority::ABOVE_NORMAL);
-            std::this_thread::sleep_for(std::chrono::milliseconds(to_I32(targetFrameTime - deltaMilliseconds)));
-            SetThreadPriority(ThreadPriority::NORMAL);
+            SDL_DelayPrecise( targetNS - elapsedNS );
         }
     }
 }
@@ -1667,6 +1675,16 @@ bool Kernel::onResolutionChange(const SizeChangeParams& params)
 
 bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 {
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        // A closed editor takes no input, but the release of a key it consumed before closing is still its own
+        Editor& editor = _platformContext.editor();
+        if ( !editor.processInput() && editor.routeKeyWhileClosed( argInOut ) )
+        {
+            return true;
+        }
+    }
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onKey(argInOut))

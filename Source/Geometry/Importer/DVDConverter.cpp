@@ -639,7 +639,6 @@ U32 ConfigureImporter(Assimp::Importer& importer)
 
     // GenBoundingBoxes sets bit 31, so convert each flag before combining to avoid a signed mask on MSVC.
     constexpr U32 ppSteps = assimpFlag( aiProcess_GlobalScale ) |
-                            assimpFlag( aiProcess_CalcTangentSpace ) |
                             assimpFlag( aiProcess_JoinIdenticalVertices ) |
                             assimpFlag( aiProcess_LimitBoneWeights ) |
                             assimpFlag( aiProcess_RemoveRedundantMaterials ) |
@@ -653,8 +652,12 @@ U32 ConfigureImporter(Assimp::Importer& importer)
                             assimpFlag( aiProcess_FindInvalidData ) |
                             ( Config::Build::IS_DEBUG_BUILD ? assimpFlag( aiProcess_ValidateDataStructure ) : 0u ) |
                             assimpFlag( aiProcess_OptimizeMeshes ) |
-                            assimpFlag( aiProcess_GenBoundingBoxes ) |
-                            assimpFlag( aiProcess_TransformUVCoords );// Preprocess UV transformations (scaling, translation ...)
+                            assimpFlag( aiProcess_GenBoundingBoxes );
+                            // No aiProcess_CalcTangentSpace: missing tangents are generated from the normal map's UV set
+                            // in LoadSubMeshGeometry so a normalTexture.texCoord of 1 does not light in the UV0 frame.
+                            // Authored tangents are kept as Assimp left them.
+                            // No aiProcess_TransformUVCoords: each texture keeps its own UV transform (see LoadSubMeshMaterial).
+                            // The step bakes one UV channel per distinct transform, drops positive glTF rotations and applies glTF offsets in the wrong order.
 
     return ppSteps;
 }
@@ -913,39 +916,21 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         }
     }
 
-    // Geometry converts in parallel. Each task writes only its own submesh and reads the skeleton.
-    // Materials load one after another in a single task, since they share the texture search, its embedded image
-    // writes and the source dependency record, while the geometry tasks run alongside it.
-    ParallelForDescriptor descriptor = {};
-    descriptor._iterCount = 1u + to_U32( subMeshSources.size() );
-    descriptor._partitionSize = 1u;
-    descriptor._priority = TaskPriority::HIGH;
-    Parallel_For( context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [&]( const U32 start, const U32 end )
+    // Materials load first, one after another, since they share the texture search, its embedded image writes and the
+    // source dependency record. Geometry needs them: their textures decide which UV sets a submesh keeps and how its
+    // tangents are built.
+    for ( const size_t ownerIndex : materialOwners )
     {
-        for ( U32 i = start; i < end; ++i )
-        {
-            if ( i == 0u )
-            {
-                for ( const size_t ownerIndex : materialOwners )
-                {
-                    Import::SubMeshData& owner = target._subMeshData[ownerIndex];
-                    detail::LoadSubMeshMaterial(owner._material,
-                                                aiScenePointer,
-                                                textureSearch,
-                                                to_U16(subMeshSources[ownerIndex - firstSubMesh]->mMaterialIndex),
-                                                Str<128>(owner.name().c_str()) + "_material",
-                                                format,
-                                                true,
-                                                &target);
-                }
-            }
-            else
-            {
-                const U32 subMesh = i - 1u;
-                detail::LoadSubMeshGeometry( subMeshSources[subMesh], target._subMeshData[firstSubMesh + subMesh], target );
-            }
-        }
-    } );
+        Import::SubMeshData& owner = target._subMeshData[ownerIndex];
+        detail::LoadSubMeshMaterial(owner._material,
+                                    aiScenePointer,
+                                    textureSearch,
+                                    to_U16(subMeshSources[ownerIndex - firstSubMesh]->mMaterialIndex),
+                                    Str<128>(owner.name().c_str()) + "_material",
+                                    format,
+                                    true,
+                                    &target);
+    }
 
     for ( size_t i = 0u; i < subMeshSources.size(); ++i )
     {
@@ -965,6 +950,25 @@ bool Load(PlatformContext& context, Import::ImportData& target)
             subMesh._material.name( Str<128>( subMesh.name().c_str() ) + "_material" );
         }
     }
+
+    // Each submesh checks its own copy, since submeshes that share a material can carry different UV sets
+    for ( size_t i = 0u; i < subMeshSources.size(); ++i )
+    {
+        detail::ResolveUVSets( subMeshSources[i], target._subMeshData[firstSubMesh + i]._material );
+    }
+
+    // Geometry converts in parallel. Each task writes only its own submesh and reads the skeleton.
+    ParallelForDescriptor descriptor = {};
+    descriptor._iterCount = to_U32( subMeshSources.size() );
+    descriptor._partitionSize = 1u;
+    descriptor._priority = TaskPriority::HIGH;
+    Parallel_For( context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [&]( const U32 start, const U32 end )
+    {
+        for ( U32 subMesh = start; subMesh < end; ++subMesh )
+        {
+            detail::LoadSubMeshGeometry( subMeshSources[subMesh], target._subMeshData[firstSubMesh + subMesh], target );
+        }
+    } );
 
     detail::BuildGeometryBuffers(context, target);
     return true;
@@ -1011,6 +1015,22 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
 
     vb->setVertexCount(vertexCount);
     vb->reserveIndexCount(indexCount);
+
+    // The buffer has one layout: once a submesh has colours, the others store white so their base colour is unchanged
+    const bool hasColour = std::ranges::any_of( target._subMeshData, []( const Import::SubMeshData& data )
+    {
+        return data._useAttribute[to_base( AttribLocation::COLOR )];
+    } );
+    // Same for the second UV set: submeshes whose textures all sample the first set store zeros
+    const bool hasTexCoord1 = std::ranges::any_of( target._subMeshData, []( const Import::SubMeshData& data )
+    {
+        return data._useAttribute[to_base( AttribLocation::TEXCOORD1 )];
+    } );
+    // Same for tangents: submeshes without them store the vertex shader's default axis, not a zero that unpacks to (-1,-1,-1)
+    const bool anyTangent = std::ranges::any_of( target._subMeshData, []( const Import::SubMeshData& data )
+    {
+        return data._useAttribute[to_base( AttribLocation::TANGENT )];
+    } );
 
     U32 vertexOffset = 0u;
     for ( Import::SubMeshData& data : target._subMeshData )
@@ -1060,9 +1080,21 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
             {
                 vb->modifyTexCoordValue(idx, vert.texcoord.xy);
             }
+            if (hasTexCoord1)
+            {
+                vb->modifyTexCoord1Value(idx, vert.texcoord1);
+            }
             if (hasTangent)
             {
                 vb->modifyTangentValue(idx, vert.tangent.xyz, vert.tangent.w);
+            }
+            else if (anyTangent)
+            {
+                vb->modifyTangentValue(idx, detail::DefaultTangentFor(vert.normal), 1.f);
+            }
+            if (hasColour)
+            {
+                vb->modifyColourValue(idx, VertexBuffer::PackColour(vert.colour));
             }
             if (hasBones)
             {
@@ -1073,6 +1105,123 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
 
         vertexOffset += vertCount;
     } //submesh data
+}
+
+void ResolveUVSets(const aiMesh* source, Import::MaterialData& material)
+{
+    for (Import::TextureEntry& texture : material._textures)
+    {
+        if (texture.textureName().empty() || texture.uvSet() == 0u)
+        {
+            continue;
+        }
+
+        if (texture.uvSet() >= Import::MAX_UV_SETS || source->mTextureCoords[texture.uvSet()] == nullptr)
+        {
+            Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_UV_SET_MISSING"), material.name().c_str(), texture.textureName().c_str(), texture.uvSet());
+            texture.uvSet(0u);
+        }
+    }
+}
+
+void GenerateTangents( vector<Import::SubMeshVertex>& vertices,
+                       vector<U32>& indices,
+                       const U8 uvSet,
+                       const UVTransform& normalTransform )
+{
+    const auto sampleUV = [uvSet]( const Import::SubMeshVertex& vertex ) noexcept
+    {
+        return uvSet == 0u ? float2{ vertex.texcoord.x, vertex.texcoord.y } : vertex.texcoord1;
+    };
+    const auto applyUV = []( const UVAffine& affine, const float2& uv ) noexcept
+    {
+        return float2{ affine._row0.x * uv.x + affine._row0.y * uv.y + affine._row0.z,
+                       affine._row1.x * uv.x + affine._row1.y * uv.y + affine._row1.z };
+    };
+
+    const UVAffine affine = ToAffine( normalTransform );
+    vector<float3> tanSum( vertices.size(), float3{} );
+    vector<float3> bitSum( vertices.size(), float3{} );
+    // 0 = unset, ±1 = locked handedness for the contributions already in that slot
+    vector<I8> handSign( vertices.size(), I8_ZERO );
+    // The copy of a source corner that holds the opposite handedness, shared by every face that needs it
+    vector<U32> mirrored( vertices.size(), U32_MAX );
+
+    for ( size_t i = 0u; i + 2u < indices.size(); i += 3u )
+    {
+        U32 corner[3]{ indices[i + 0u], indices[i + 1u], indices[i + 2u] };
+
+        const float3& v0 = vertices[corner[0]].position;
+        const float3& v1 = vertices[corner[1]].position;
+        const float3& v2 = vertices[corner[2]].position;
+
+        const float2 uv0 = applyUV( affine, sampleUV( vertices[corner[0]] ) );
+        const float2 uv1 = applyUV( affine, sampleUV( vertices[corner[1]] ) );
+        const float2 uv2 = applyUV( affine, sampleUV( vertices[corner[2]] ) );
+
+        const float3 deltaPos1 = v1 - v0;
+        const float3 deltaPos2 = v2 - v0;
+        const float2 deltaUV1 = uv1 - uv0;
+        const float2 deltaUV2 = uv2 - uv0;
+
+        const F32 denom = deltaUV1.x * deltaUV2.y - deltaUV1.y * deltaUV2.x;
+        // Scale-aware: tiny UV islands stay valid; only skip genuinely singular UV triangles
+        const F32 maxAbsUV = std::max( std::max( std::abs( deltaUV1.x ), std::abs( deltaUV1.y ) ),
+                                       std::max( std::abs( deltaUV2.x ), std::abs( deltaUV2.y ) ) );
+        if ( maxAbsUV == 0.f || std::abs( denom ) < EPSILON_F32 * maxAbsUV * maxAbsUV )
+        {
+            continue;
+        }
+
+        const F32 r = 1.0f / denom;
+        const float3 faceTangent = (deltaPos1 * deltaUV2.y - deltaPos2 * deltaUV1.y) * r;
+        const float3 faceBitangent = (deltaPos2 * deltaUV1.x - deltaPos1 * deltaUV2.x) * r;
+
+        for ( U8 c = 0u; c < 3u; ++c )
+        {
+            U32 idx = corner[c];
+            const F32 hand = TangentHandedness( vertices[idx].normal, faceTangent, faceBitangent );
+            const I8 sign = hand < 0.f ? I8{ -1 } : I8_ONE;
+
+            if ( handSign[idx] == I8_ZERO )
+            {
+                handSign[idx] = sign;
+            }
+            else if ( handSign[idx] != sign )
+            {
+                // Opposite handedness on a shared corner: keep a separate frame
+                if ( mirrored[idx] == U32_MAX )
+                {
+                    mirrored[idx] = to_U32( vertices.size() );
+                    vertices.push_back( vertices[corner[c]] );
+                    tanSum.emplace_back();
+                    bitSum.emplace_back();
+                    handSign.push_back( sign );
+                    mirrored.push_back( U32_MAX );
+                }
+                idx = mirrored[idx];
+                indices[i + c] = idx;
+                corner[c] = idx;
+            }
+
+            tanSum[idx] += faceTangent;
+            bitSum[idx] += faceBitangent;
+        }
+    }
+
+    for ( size_t i = 0u; i < vertices.size(); ++i )
+    {
+        if ( handSign[i] == I8_ZERO )
+        {
+            vertices[i].tangent.set( WORLD_X_AXIS.x, WORLD_X_AXIS.y, WORLD_X_AXIS.z, 1.f );
+            continue;
+        }
+
+        float3 tangent = tanSum[i] - vertices[i].normal * Dot( vertices[i].normal, tanSum[i] );
+        tangent = UnitOrFallback( tangent, WORLD_X_AXIS );
+        const F32 handedness = TangentHandedness( vertices[i].normal, tangent, bitSum[i] );
+        vertices[i].tangent.set( tangent.x, tangent.y, tangent.z, handedness );
+    }
 }
 
 void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData, Import::ImportData& target)
@@ -1112,27 +1261,27 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
         subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD )] = true;
     }
 
-    if (source->mTangents != nullptr)
+    if (Import::SamplesUVSet(subMeshData._material, 1u))
     {
         for (U32 j = 0u; j < source->mNumVertices; ++j)
         {
-            const aiVector3D& sourceTangent = source->mTangents[j];
-            const float3 tangent = UnitOrFallback( float3{ sourceTangent.x, sourceTangent.y, sourceTangent.z }, WORLD_X_AXIS );
-            F32 handedness = 1.f;
-            if ( source->mBitangents != nullptr )
-            {
-                const aiVector3D& bitangent = source->mBitangents[j];
-                handedness = TangentHandedness( vertices[j].normal, tangent, float3{ bitangent.x, bitangent.y, bitangent.z } );
-            }
-            vertices[j].tangent.set( tangent.x, tangent.y, tangent.z, handedness );
+            const aiVector3D texCoord = source->mTextureCoords[1][j];
+            vertices[j].texcoord1.set(texCoord.x, texCoord.y);
         }
-        subMeshData._useAttribute[to_base( AttribLocation::TANGENT )] = true;
-    }
-    else
-    {
-        Console::d_printfn(LOCALE_STR("SUBMESH_NO_TANGENT"), subMeshData.name().c_str());
+        subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )] = true;
     }
 
+    if (source->mColors[0] != nullptr)
+    {
+        for (U32 j = 0u; j < source->mNumVertices; ++j)
+        {
+            const aiColor4D& colour = source->mColors[0][j];
+            vertices[j].colour.set(colour.r, colour.g, colour.b, colour.a);
+        }
+        subMeshData._useAttribute[to_base( AttribLocation::COLOR )] = true;
+    }
+
+    // Skin before tangent generation: a corner split for opposite handedness copies the vertex, weights included
     if (source->mNumBones > 0u && target._skeleton != nullptr)
     {
         if (source->mNumBones >= Config::MAX_BONE_COUNT_PER_NODE )
@@ -1173,6 +1322,41 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
         subMeshData._useAttribute[to_base( AttribLocation::BONE_WEIGHT )] = true;
     }
 
+    if (source->mTangents != nullptr)
+    {
+        for (U32 j = 0u; j < source->mNumVertices; ++j)
+        {
+            const aiVector3D& sourceTangent = source->mTangents[j];
+            const float3 tangent = UnitOrFallback( float3{ sourceTangent.x, sourceTangent.y, sourceTangent.z }, WORLD_X_AXIS );
+            F32 handedness = 1.f;
+            if ( source->mBitangents != nullptr )
+            {
+                const aiVector3D& bitangent = source->mBitangents[j];
+                handedness = TangentHandedness( vertices[j].normal, tangent, float3{ bitangent.x, bitangent.y, bitangent.z } );
+            }
+            vertices[j].tangent.set( tangent.x, tangent.y, tangent.z, handedness );
+        }
+        subMeshData._useAttribute[to_base( AttribLocation::TANGENT )] = true;
+    }
+    else
+    {
+        const Import::TextureEntry& normalMap = subMeshData._material._textures[to_base( TextureSlot::NORMALMAP )];
+        const U8 tangentUVSet = (!normalMap.textureName().empty() && normalMap.uvSet() == 1u &&
+                                 subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )])
+                                    ? 1u
+                                    : 0u;
+        if ( (tangentUVSet == 0u && subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD )]) ||
+             (tangentUVSet == 1u && subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )]) )
+        {
+            GenerateTangents( vertices, input_indices, tangentUVSet, normalMap.uvTransform() );
+            subMeshData._useAttribute[to_base( AttribLocation::TANGENT )] = true;
+        }
+        else
+        {
+            Console::d_printfn(LOCALE_STR("SUBMESH_NO_TANGENT"), subMeshData.name().c_str());
+        }
+    }
+
     OptimiseSubMeshGeometry( input_indices, vertices, subMeshData );
 }
 
@@ -1210,7 +1394,9 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
             { &first.position.x,  3u * sizeof( F32 ), kVertexStride },
             { &first.normal.x,    3u * sizeof( F32 ), kVertexStride },
             { &first.tangent.x,   4u * sizeof( F32 ), kVertexStride },
+            { &first.colour.x,    4u * sizeof( F32 ), kVertexStride },
             { &first.texcoord.x,  3u * sizeof( F32 ), kVertexStride },
+            { &first.texcoord1.x, 2u * sizeof( F32 ), kVertexStride },
             { &first.weights.x,   4u * sizeof( F32 ), kVertexStride },
             { &first.indices.x,   4u * sizeof( U8 ),  kVertexStride },
             { &first.weightCount, sizeof( U8 ),       kVertexStride }
@@ -1310,6 +1496,22 @@ F32 TangentHandedness( const float3& normal, const float3& tangent, const float3
     return Dot( Cross( normal, tangent ), bitangent ) < 0.f ? -1.f : 1.f;
 }
 
+float3 DefaultTangentFor( const float3& normal ) noexcept
+{
+    // Mirrors computeTBN in lightingDefaults.vert for a tangent-less mesh at uniform scale
+    float3 decodedNormal = Util::UNPACK_VEC3( Util::PACK_VEC3( normal ) );
+    decodedNormal.normalize();
+
+    float3 tangent = WORLD_X_AXIS - decodedNormal * Dot( WORLD_X_AXIS, decodedNormal );
+    if ( tangent.lengthSquared() < 1e-12f )
+    {
+        const float3 axis = std::abs( decodedNormal.y ) < 0.999f ? WORLD_Y_AXIS : WORLD_X_AXIS;
+        tangent = Cross( axis, decodedNormal );
+    }
+
+    return UnitOrFallback( tangent, WORLD_X_AXIS );
+}
+
 bool UseFlatNormals( const aiScene& scene, const bool isGLTF ) noexcept
 {
     if ( !isGLTF )
@@ -1333,7 +1535,15 @@ ResourcePath EmbeddedImageDirectory(const std::string_view modelName, const std:
 {
     // The texture cache mirrors this path and adds its own suffixes: the model's full path would not fit in MAX_PATH.
     const string modelPath{ modelName };
-    return Paths::g_geometryCacheLocation / "embedded" / Util::StringFormat("{}-{:016x}", modelFileName, _ID(modelPath.c_str()));
+    string lowercaseModelFileName{ modelFileName };
+    for ( char& character : lowercaseModelFileName )
+    {
+        if ( character >= 'A' && character <= 'Z' )
+        {
+            character = static_cast<char>( character + ( 'a' - 'A' ) );
+        }
+    }
+    return Paths::g_geometryCacheLocation / "embedded" / Util::StringFormat("{}-{:016x}", lowercaseModelFileName, _ID(modelPath.c_str()));
 }
 
 string DecodeURI(const std::string_view uri)
@@ -1659,6 +1869,15 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         if (isGLTFMaterial)
         {
             material.alphaMode(Import::AlphaModeFromGLTF(gltfAlphaMode.C_Str()));
+            if (material.alphaMode() == Import::AlphaMode::CUTOUT)
+            {
+                F32 cutoff = 0.5f;
+                if (AI_SUCCESS != aiGetMaterialFloat(mat, AI_MATKEY_GLTF_ALPHACUTOFF, &cutoff))
+                {
+                    cutoff = 0.5f;
+                }
+                material.alphaCutoff(cutoff);
+            }
         }
     }
 
@@ -1730,13 +1949,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                                  _aiTextureMapMode_Force32Bit,
                                  _aiTextureMapMode_Force32Bit };
 
-    // Assimp leaves the operation and wrap modes untouched when a texture does not specify them, so reset them for every lookup
-    const auto getTexture = [&](const aiTextureType type, const U32 index) -> bool
-    {
-        op = aiTextureOp_Multiply;
-        mode[0] = mode[1] = mode[2] = _aiTextureMapMode_Force32Bit;
-        return AI_SUCCESS == mat->GetTexture(type, index, &tName, &mapping, &uvInd, &blend, &op, mode);
-    };
+    aiTextureType lastType = aiTextureType_NONE;
+    U32 lastIndex = 0u;
 
     // Record missed higher-priority probes first, then the selected path (or every miss when none resolve),
     // so creating a preferred name later invalidates the cook key
@@ -1763,7 +1977,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     };
 
-    const auto loadTexture = [&material, &textureSearch, source, &materialName, &recordTextureDependencies](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
+    const auto loadTexture = [&](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
     {
         DIVIDE_ASSERT(name.length > 0);
 
@@ -1803,9 +2017,39 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             texture.alphaForTransparency(usage == TextureSlot::UNIT0 ||
                                          usage == TextureSlot::UNIT1 ||
                                          usage == TextureSlot::OPACITY);
+            texture.uvSet(to_U8(std::min(uvInd, to_U32(U8_MAX))));
+
+            aiUVTransform uvTransform{};
+            if (AI_SUCCESS == mat->Get(_AI_MATKEY_UVTRANSFORM_BASE, to_U32(lastType), lastIndex, uvTransform))
+            {
+                const float2 translation{ uvTransform.mTranslation.x, uvTransform.mTranslation.y };
+                const float2 scaling{ uvTransform.mScaling.x, uvTransform.mScaling.y };
+                UVTransform transform{};
+                if (isGLTFMaterial)
+                {
+                    transform = UVTransformFromAssimpGLTF(translation, scaling, uvTransform.mRotation);
+                }
+                else if (!UVTransformFromAssimp(translation, scaling, uvTransform.mRotation, texture.wrapU(), texture.wrapV(), transform))
+                {
+                    Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_UV_TRANSFORM_SHEAR"), materialName.c_str(), name.C_Str());
+                }
+                texture.uvTransform(transform);
+            }
 
             material._textures[to_base(usage)] = texture;
         }
+
+    };
+
+    // GetTexture leaves the operation, UV index and any axis the material does not state untouched, so reset them for every lookup
+    const auto getTexture = [&](const aiTextureType type, const U32 index) -> bool
+    {
+        op = aiTextureOp_Multiply;
+        std::fill_n(mode, 3, _aiTextureMapMode_Force32Bit);
+        uvInd = 0u;
+        lastType = type;
+        lastIndex = index;
+        return AI_SUCCESS == mat->GetTexture(type, index, &tName, &mapping, &uvInd, &blend, &op, mode);
     };
 
     // ------------------------------- Part 2: PBR or legacy material textures -------------------------------------
@@ -1976,15 +2220,60 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             (isGLTFMaterial && getTexture(aiTextureType_LIGHTMAP, 0)))
         {
             if (tName.length > 0) {
-                // Import keeps only UV0. Sampling UV1 occlusion with UV0 would darken the wrong surface.
-                if (uvInd != 0u) {
-                    Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "OCCLUSION_UV_SET");
-                } else {
-                    loadTexture(TextureSlot::OCCLUSION, detail::AssimpTextureOperation(op), tName, mode);
-                }
+                loadTexture(TextureSlot::OCCLUSION, detail::AssimpTextureOperation(op), tName, mode);
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "OCCLUSION");
             }
+        }
+    }
+    if (isGLTFMaterial)
+    {
+        // Assimp files a glTF texture's sampler, scale and strength under the texture type it published the texture as.
+        constexpr std::array<std::pair<TextureSlot, aiTextureType>, 8> gltfTextureTypes
+        {{
+            { TextureSlot::UNIT0,     aiTextureType_BASE_COLOR },
+            { TextureSlot::UNIT0,     aiTextureType_DIFFUSE },
+            { TextureSlot::SPECULAR,  aiTextureType_SPECULAR },  // KHR_materials_pbrSpecularGlossiness
+            { TextureSlot::NORMALMAP, aiTextureType_NORMALS },
+            { TextureSlot::EMISSIVE,  aiTextureType_EMISSIVE },
+            { TextureSlot::METALNESS, aiTextureType_GLTF_METALLIC_ROUGHNESS },
+            { TextureSlot::OCCLUSION, aiTextureType_AMBIENT_OCCLUSION },
+            { TextureSlot::OCCLUSION, aiTextureType_LIGHTMAP }
+        }};
+
+        for (const auto& [slot, type] : gltfTextureTypes)
+        {
+            Import::TextureEntry& texture = material._textures[to_base(slot)];
+            if (texture.textureName().empty())
+            {
+                continue;
+            }
+
+            I32 glFilter = 0;
+            TextureFilter filter = texture.minFilter();
+            TextureMipSampling mipSampling = texture.mipSampling();
+            if (AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_MAPPINGFILTER_MIN(type, 0), glFilter) && Import::GLTFMinFilter(glFilter, filter, mipSampling))
+            {
+                texture.minFilter(filter);
+                texture.mipSampling(mipSampling);
+            }
+            filter = texture.magFilter();
+            if (AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_MAPPINGFILTER_MAG(type, 0), glFilter) && Import::GLTFMagFilter(glFilter, filter))
+            {
+                texture.magFilter(filter);
+            }
+        }
+
+        F32 factor = 1.f;
+        if (AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_TEXTURE_SCALE(aiTextureType_NORMALS, 0), factor))
+        {
+            material.normalScale(factor);
+        }
+        factor = 1.f;
+        if (AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_TEXTURE_STRENGTH(aiTextureType_AMBIENT_OCCLUSION, 0), factor) ||
+            AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_TEXTURE_STRENGTH(aiTextureType_LIGHTMAP, 0), factor))
+        {
+            material.occlusionStrength(factor);
         }
     }
     if (getTexture(aiTextureType_SHEEN, 0)) {
