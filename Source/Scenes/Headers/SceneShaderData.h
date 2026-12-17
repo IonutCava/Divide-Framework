@@ -72,7 +72,7 @@ class SceneShaderData
   public:
     explicit SceneShaderData(GFXDevice& context);
 
-    void appData(const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,const MaterialDebugFlag materialDebugFlag)
+    void appData(const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS)
     {
         if (!COMPARE(_sceneBufferData._appData.x, to_F32(elapsedGameTimeMS)))
         {
@@ -84,9 +84,13 @@ class SceneShaderData
             _sceneBufferData._appData.y = to_F32(elapsedAppTimeMS);
             _sceneDataDirty = true;
         }
-        if (!COMPARE(_sceneBufferData._appData.z, to_F32(materialDebugFlag)))
+    }
+
+    void materialDebugFlag(const MaterialDebugFlag flag) noexcept
+    {
+        if (!COMPARE(_sceneBufferData._appData.z, to_F32(flag)))
         {
-            _sceneBufferData._appData.z = to_F32(materialDebugFlag);
+            _sceneBufferData._appData.z = to_F32(flag);
             _sceneDataDirty = true;
         }
     }

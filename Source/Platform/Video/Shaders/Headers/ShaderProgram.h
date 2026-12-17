@@ -294,6 +294,12 @@ namespace Divide
 
         bool recompile( bool& skipped );
 
+        /// Called by material workers. Backends with deferred links publish readiness from the render thread.
+        [[nodiscard]] virtual ShaderResult requestPrelink( Handle<ShaderProgram> )
+        {
+            return ShaderResult::OK;
+        }
+
         virtual ShaderResult validatePreBind( const Configuration& config, bool rebind = true );
 
         void uploadUniformData( const UniformData& data ) noexcept;

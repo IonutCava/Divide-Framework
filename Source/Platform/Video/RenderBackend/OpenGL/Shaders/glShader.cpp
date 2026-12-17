@@ -344,7 +344,7 @@ void glShader::saveProgramBinary() const
                                   ProgramBinaryDriverHash(), _binaryKey, to_base(format), MOV(payload));
 }
 
-ShaderResult glShader::uploadToGPU(const Configuration& config)
+ShaderResult glShader::uploadToGPU(const Configuration& config, const bool parallel)
 {
     if (!_valid)
     {
@@ -358,175 +358,216 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
             return ret;
         };
 
+        const bool completingPrelink = _linkPending;
+        const D64 workStartUS = Time::App::ElapsedMicroseconds();
         TimingData timingData{};
 
         Time::ProfileTimer timers[2];
-
-        Console::d_printfn(LOCALE_STR("GLSL_LOAD_PROGRAM"), _name.c_str(), getGUID());
 
         if constexpr(Config::ENABLE_GPU_VALIDATION)
         {
             timers[0].start();
         }
 
-        if (_handle != GL_NULL_HANDLE)
-        {
-            DIVIDE_EXPECTED_CALL( GL_API::DeleteShaderPrograms(1, &_handle) );
-        }
-
         const bool useProgramBinary = _binaryKey != 0u && ProgramBinaryDriverHash() != 0u;
-
-        _handle = gl46core::glCreateProgram();
-        gl46core::glProgramParameteri(_handle, gl46core::GL_PROGRAM_BINARY_RETRIEVABLE_HINT, gl46core::GL_FALSE);
-        gl46core::glProgramParameteri(_handle, gl46core::GL_PROGRAM_SEPARABLE,               gl46core::GL_TRUE);
-
-        if (_handle == 0u || _handle == GL_NULL_HANDLE)
-        {
-            Console::errorfn(LOCALE_STR("ERROR_GLSL_CREATE_PROGRAM"), _name.c_str());
-            _valid = false;
-            return ShaderResult::Failed;
-        }
-
-        const D64 binaryStartUS = Time::App::ElapsedMicroseconds();
-        const bool restoredFromBinary = restoreProgramBinary();
-        if (restoredFromBinary)
-        {
-            DIVIDE_ASSERT(!_linked);
-            _linked = true;
-        }
-        else if (useProgramBinary)
-        {
-            // Only a program that is about to be compiled from source needs to keep its binary retrievable
-            gl46core::glProgramParameteri(_handle, gl46core::GL_PROGRAM_BINARY_RETRIEVABLE_HINT, gl46core::GL_TRUE);
-        }
-
-        bool shouldLink = false;
-
-        const bool usingSPIRV = UsesSPIRVInput( s_spirvSupport, config.debug.renderer.useSPIRVForOpenGL, _loadData );
-
+        bool restoredFromBinary = false;
         std::array<bool, to_base(ShaderType::COUNT)> stageUsed = {};
-        for (ShaderProgram::LoadData& data : _loadData)
+        if ( !_linkPending )
         {
-            if (data._type == ShaderType::COUNT)
+            Console::d_printfn(LOCALE_STR("GLSL_LOAD_PROGRAM"), _name.c_str(), getGUID());
+            _linkStartUS = workStartUS;
+            _prelinkWorkUS = 0u;
+            if (_handle != GL_NULL_HANDLE)
             {
-                // stage not specified from the current file. Skip.
-                continue;
+                DIVIDE_EXPECTED_CALL( GL_API::DeleteShaderPrograms(1, &_handle) );
             }
 
-            DIVIDE_ASSERT(!data._compiled);
+            _handle = gl46core::glCreateProgram();
+            gl46core::glProgramParameteri(_handle, gl46core::GL_PROGRAM_BINARY_RETRIEVABLE_HINT, gl46core::GL_FALSE);
+            gl46core::glProgramParameteri(_handle, gl46core::GL_PROGRAM_SEPARABLE,               gl46core::GL_TRUE);
 
-            stageUsed[to_base(data._type)] = true;
+            if (_handle == 0u || _handle == GL_NULL_HANDLE)
+            {
+                Console::errorfn(LOCALE_STR("ERROR_GLSL_CREATE_PROGRAM"), _name.c_str());
+                _valid = false;
+                return ShaderResult::Failed;
+            }
+
+            restoredFromBinary = restoreProgramBinary();
             if (restoredFromBinary)
             {
-                data._compiled = true;
-                continue;
+                DIVIDE_ASSERT(!_linked);
+                _linked = true;
+            }
+            else if (useProgramBinary)
+            {
+                // Only a program that is about to be compiled from source needs to keep its binary retrievable
+                gl46core::glProgramParameteri(_handle, gl46core::GL_PROGRAM_BINARY_RETRIEVABLE_HINT, gl46core::GL_TRUE);
             }
 
-            if constexpr(Config::ENABLE_GPU_VALIDATION)
-            {
-                timers[1].start();
-            }
+            bool shouldLink = false;
 
-            gl46core::GLuint shader = GL_NULL_HANDLE;
-            DIVIDE_GPU_ASSERT( !data._sourceCodeGLSL.empty() || !data._sourceCodeSpirV.empty() );
+            const bool usingSPIRV = UsesSPIRVInput( s_spirvSupport, config.debug.renderer.useSPIRVForOpenGL, _loadData );
 
-            shader = gl46core::glCreateShader(GLUtil::glShaderStageTable[to_base(data._type)]);
-            DIVIDE_GPU_ASSERT( shader != 0u && shader != GL_NULL_HANDLE );
-
-            if (usingSPIRV)
+            for (ShaderProgram::LoadData& data : _loadData)
             {
-                gl46core::glShaderBinary(
-                    1,
-                    &shader,
-                    gl46core::GL_SHADER_BINARY_FORMAT_SPIR_V,
-                    data._sourceCodeSpirV.data(),
-                    (gl46core::GLsizei)(data._sourceCodeSpirV.size() * sizeof(SpvWord))
-                );
-                gl46core::glSpecializeShader(
-                    shader,
-                    "main",
-                    0,
-                    nullptr,
-                    nullptr
-                );
-            }
-            else
-            {
-                const char* src = data._sourceCodeGLSL.c_str();
-                gl46core::glShaderSource(
-                    shader,
-                    1u,
-                    &src,
-                    nullptr
-                );
-                gl46core::glCompileShader(
-                    shader
-                );
-            }
-
-            if constexpr(Config::ENABLE_GPU_VALIDATION)
-            {
-                timingData._stageCompileTime[to_base(data._type)] += getTimerAndReset(timers[1]);
-                timers[1].start();
-            }
-
-            if (shader != GL_NULL_HANDLE)
-            {
-                gl46core::GLboolean compiled = 0;
-                gl46core::glGetShaderiv(shader, gl46core::GL_COMPILE_STATUS, &compiled);
-                if (compiled == gl46core::GL_FALSE)
+                if (data._type == ShaderType::COUNT)
                 {
-                    gl46core::GLint logSize = 0;
-                    gl46core::glGetShaderiv(shader, gl46core::GL_INFO_LOG_LENGTH, &logSize);
-                    string validationBuffer;
-                    validationBuffer.resize(to_size(logSize) );
+                    // stage not specified from the current file. Skip.
+                    continue;
+                }
 
-                    gl46core::glGetShaderInfoLog(shader, logSize, &logSize, &validationBuffer[0]);
-                    if (validationBuffer.size() > g_validationBufferMaxSize)
-                    {
-                        // On some systems, the program's disassembly is printed, and that can get quite large
-                        validationBuffer.resize(std::strlen(LOCALE_STR("ERROR_GLSL_COMPILE")) * 2 + g_validationBufferMaxSize);
-                        // Use the simple "truncate and inform user" system (a.k.a. add dots and delete the rest)
-                        validationBuffer.append(" ... ");
-                    }
+                DIVIDE_ASSERT(!data._compiled);
 
-                    Console::errorfn(LOCALE_STR("ERROR_GLSL_COMPILE"), _name.c_str(), shader, Names::shaderTypes[to_base(data._type)], validationBuffer.c_str());
+                stageUsed[to_base(data._type)] = true;
+                if (restoredFromBinary)
+                {
+                    data._compiled = true;
+                    continue;
+                }
 
-                    gl46core::glDeleteShader(shader);
+                if constexpr(Config::ENABLE_GPU_VALIDATION)
+                {
+                    timers[1].start();
+                }
+
+                gl46core::GLuint shader = GL_NULL_HANDLE;
+                DIVIDE_GPU_ASSERT( !data._sourceCodeGLSL.empty() || !data._sourceCodeSpirV.empty() );
+
+                shader = gl46core::glCreateShader(GLUtil::glShaderStageTable[to_base(data._type)]);
+                DIVIDE_GPU_ASSERT( shader != 0u && shader != GL_NULL_HANDLE );
+
+                if (usingSPIRV)
+                {
+                    gl46core::glShaderBinary(
+                        1,
+                        &shader,
+                        gl46core::GL_SHADER_BINARY_FORMAT_SPIR_V,
+                        data._sourceCodeSpirV.data(),
+                        (gl46core::GLsizei)(data._sourceCodeSpirV.size() * sizeof(SpvWord))
+                    );
+                    gl46core::glSpecializeShader(
+                        shader,
+                        "main",
+                        0,
+                        nullptr,
+                        nullptr
+                    );
                 }
                 else
                 {
-                    _shaderIDs.push_back(shader);
-                    gl46core::glAttachShader(_handle, shader);
-                    shouldLink = true;
-                    data._compiled = true;
+                    const char* src = data._sourceCodeGLSL.c_str();
+                    gl46core::glShaderSource(
+                        shader,
+                        1u,
+                        &src,
+                        nullptr
+                    );
+                    gl46core::glCompileShader(
+                        shader
+                    );
+                }
+
+                if constexpr(Config::ENABLE_GPU_VALIDATION)
+                {
+                    timingData._stageCompileTime[to_base(data._type)] += getTimerAndReset(timers[1]);
+                    timers[1].start();
+                }
+
+                if (shader != GL_NULL_HANDLE)
+                {
+                    gl46core::GLboolean compiled = gl46core::GL_TRUE;
+                    // A compile status query here serialises parallel driver work before link submission.
+                    if ( !parallel )
+                    {
+                        gl46core::glGetShaderiv(shader, gl46core::GL_COMPILE_STATUS, &compiled);
+                    }
+                    if (compiled == gl46core::GL_FALSE)
+                    {
+                        gl46core::GLint logSize = 0;
+                        gl46core::glGetShaderiv(shader, gl46core::GL_INFO_LOG_LENGTH, &logSize);
+                        string validationBuffer;
+                        validationBuffer.resize(to_size(logSize) );
+
+                        gl46core::glGetShaderInfoLog(shader, logSize, &logSize, &validationBuffer[0]);
+                        if (validationBuffer.size() > g_validationBufferMaxSize)
+                        {
+                            // On some systems, the program's disassembly is printed, and that can get quite large
+                            validationBuffer.resize(std::strlen(LOCALE_STR("ERROR_GLSL_COMPILE")) * 2 + g_validationBufferMaxSize);
+                            // Use the simple "truncate and inform user" system (a.k.a. add dots and delete the rest)
+                            validationBuffer.append(" ... ");
+                        }
+
+                        Console::errorfn(LOCALE_STR("ERROR_GLSL_COMPILE"), _name.c_str(), shader, Names::shaderTypes[to_base(data._type)], validationBuffer.c_str());
+
+                        gl46core::glDeleteShader(shader);
+                        onParentValidation();
+                        for ( auto& submitted : _loadData )
+                        {
+                            submitted._compiled = false;
+                        }
+                        return ShaderResult::Failed;
+                    }
+                    else
+                    {
+                        _shaderIDs.push_back(shader);
+                        gl46core::glAttachShader(_handle, shader);
+                        // The attachment retains it until validation or destruction of an abandoned program.
+                        gl46core::glDeleteShader(shader);
+                        shouldLink = true;
+                        data._compiled = true;
+                    }
+                }
+
+                if constexpr(Config::ENABLE_GPU_VALIDATION)
+                {
+                    timingData._stageCompileLogRetrievalTime[to_base(data._type)] += getTimerAndReset(timers[1]);
                 }
             }
 
             if constexpr(Config::ENABLE_GPU_VALIDATION)
             {
-                timingData._stageCompileLogRetrievalTime[to_base(data._type)] += getTimerAndReset(timers[1]);
+                timers[1].start();
+            }
+
+            if (shouldLink)
+            {
+                DIVIDE_ASSERT(!_linked);
+                gl46core::glLinkProgram(_handle);
+                _linked = true;
+            }
+
+            if constexpr(Config::ENABLE_GPU_VALIDATION)
+            {
+                timingData._linkTime = getTimerAndReset(timers[1]);
+                timers[1].start();
+            }
+            if ( parallel && shouldLink )
+            {
+                _linkPending = true;
+                _prelinkWorkUS = ElapsedUS( workStartUS );
+                return ShaderResult::Pending;
             }
         }
-
-        if constexpr(Config::ENABLE_GPU_VALIDATION)
+        else
         {
-            timers[1].start();
+            if ( parallel )
+            {
+                gl::GLint complete = 0;
+                gl::glGetProgramiv( _handle, gl::GL_COMPLETION_STATUS_KHR, &complete );
+                if ( complete == 0 )
+                {
+                    _prelinkWorkUS += ElapsedUS( workStartUS );
+                    return ShaderResult::Pending;
+                }
+            }
+            _linkPending = false;
+            if constexpr(Config::ENABLE_GPU_VALIDATION)
+            {
+                timers[1].start();
+            }
         }
-
-        if (shouldLink)
-        {
-            DIVIDE_ASSERT(!_linked);
-            gl46core::glLinkProgram(_handle);
-            _linked = true;
-        }
-
-        if constexpr(Config::ENABLE_GPU_VALIDATION)
-        {
-            timingData._linkTime = getTimerAndReset(timers[1]);
-            timers[1].start();
-        }
-
+        const U64 completionUS = completingPrelink ? ElapsedUS( _linkStartUS ) : 0u;
         gl46core::GLboolean linkStatus = gl46core::GL_FALSE;
         gl46core::glGetProgramiv(_handle, gl46core::GL_LINK_STATUS, &linkStatus);
 
@@ -548,6 +589,13 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
             }
 
             Console::errorfn(LOCALE_STR("GLSL_LINK_PROGRAM_LOG"), _name.c_str(), validationBuffer.c_str(), getGUID());
+            // A different parent may retry this module before the cache retires it.
+            onParentValidation();
+            _linked = false;
+            for ( auto& data : _loadData )
+            {
+                data._compiled = false;
+            }
             glShaderProgram::Idle(_context.context());
         }
         else
@@ -567,13 +615,13 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
                 if (restoredFromBinary)
                 {
                     stats._binaryHits.fetch_add(1u, std::memory_order_relaxed);
-                    stats._binaryHitUS.fetch_add(ElapsedUS(binaryStartUS), std::memory_order_relaxed);
+                    stats._binaryHitUS.fetch_add(ElapsedUS(workStartUS), std::memory_order_relaxed);
                 }
                 else
                 {
                     saveProgramBinary();
                     stats._binaryMisses.fetch_add(1u, std::memory_order_relaxed);
-                    stats._binaryMissUS.fetch_add(ElapsedUS(binaryStartUS), std::memory_order_relaxed);
+                    stats._binaryMissUS.fetch_add(_prelinkWorkUS + ElapsedUS(workStartUS), std::memory_order_relaxed);
                 }
             }
         }
@@ -582,6 +630,16 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
         {
             timingData._linkLogRetrievalTime = getTimerAndReset(timers[1]);
             timingData._totalTime = getTimerAndReset(timers[0]);
+        }
+        if ( completingPrelink )
+        {
+            if constexpr ( Config::ENABLE_GPU_VALIDATION )
+            {
+                Console::printfn( "OpenGL prelink [{}] submission to observed completion: {:.3f} ms, status and finalization: {:.3f} ms",
+                                  name().c_str(), Time::MicrosecondsToMilliseconds<F32>( completionUS ),
+                                  Time::MicrosecondsToMilliseconds<F32>( timingData._linkLogRetrievalTime ) );
+            }
+            return _valid ? ShaderResult::OK : ShaderResult::Failed;
         }
 
         U8 hotspotIndex = 0u;
@@ -751,7 +809,6 @@ void glShader::onParentValidation()
         if (shader != GL_NULL_HANDLE)
         {
             gl46core::glDetachShader(_handle, shader);
-            gl46core::glDeleteShader(shader);
         }
     }
 

@@ -257,7 +257,7 @@ namespace Divide
     static_assert( to_base( TextureSlot::COUNT ) <= MaterialExtensions::MAX_TRANSFORM_SLOTS );
 
     bool Material::s_shadersDirty = false;
-    std::atomic_bool Material::s_debugViewActive{ false };
+    std::atomic<MaterialDebugFlag> Material::s_debugView{ MaterialDebugFlag::COUNT };
     bool Material::s_debugViewRequired = false;
     MaterialExtensionPool Material::s_extensionPool;
 
@@ -265,14 +265,14 @@ namespace Divide
     {
         // A smoke run that starts in a view captures from its first frame, so its display draws wait for the debug programs
         s_debugViewRequired = DrawnByMaterialShaders( RenderSmokeTest::MaterialView() );
-        s_debugViewActive.store( s_debugViewRequired, std::memory_order_relaxed );
+        SelectDebugView( RenderSmokeTest::MaterialView() );
     }
 
     void Material::OnShutdown()
     {
         s_shadersDirty = false;
         s_debugViewRequired = false;
-        s_debugViewActive.store( false, std::memory_order_relaxed );
+        SelectDebugView( MaterialDebugFlag::COUNT );
         s_extensionPool.clear();
     }
 
@@ -297,13 +297,13 @@ namespace Divide
 
     void Material::SelectDebugView( const MaterialDebugFlag flag ) noexcept
     {
-        s_debugViewActive.store( DrawnByMaterialShaders( flag ), std::memory_order_relaxed );
+        s_debugView.store( DrawnByMaterialShaders( flag ) ? flag : MaterialDebugFlag::COUNT, std::memory_order_relaxed );
     }
 
     bool Material::usesDebugProgram( const RenderStagePass stagePass ) const noexcept
     {
         return _debugViewPrograms &&
-               s_debugViewActive.load( std::memory_order_relaxed ) &&
+               s_debugView.load( std::memory_order_relaxed ) != MaterialDebugFlag::COUNT &&
                stagePass._stage == RenderStage::DISPLAY &&
                !IsDepthPass( stagePass );
     }
@@ -814,8 +814,9 @@ namespace Divide
         computeAndAppendShaderDefines( shaderDescriptor, stagePass );
         if ( debugProgram )
         {
-            shaderDescriptor._name.append( "_Debug" );
-            shaderDescriptor._globalDefines.emplace_back( "MATERIAL_DEBUG_VIEWS", true );
+            const MaterialDebugFlag view = s_debugView.load( std::memory_order_relaxed );
+            shaderDescriptor._name.append( "_Debug_" ).append( TypeUtil::MaterialDebugFlagToString( view ) );
+            shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "MATERIAL_DEBUG_VIEWS {}", to_base( view ) ), true );
         }
         info._hasCommonMaterialInputs.store( HasCommonMaterialInputs( shaderDescriptor ), std::memory_order_relaxed );
 
@@ -868,6 +869,7 @@ namespace Divide
 
         {
             LockGuard<Mutex> lock( _shaderBuildLock );
+            _inactiveDebugViews.clear();
             for ( auto& stage : _shaderInfo )
             {
                 for ( auto& pass : stage )
@@ -923,7 +925,8 @@ namespace Divide
             return info._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::READY ? info._shaderRef : INVALID_HANDLE<ShaderProgram>;
         };
 
-        if ( usesDebugProgram( renderStagePass ) )
+        if ( usesDebugProgram( renderStagePass ) &&
+             _debugViews[to_base( renderStagePass._passType )][to_base( renderStagePass._variant )].load() == s_debugView.load() )
         {
             // Until its debug program is ready, the pass keeps drawing with the main one
             const Handle<ShaderProgram> debugHandle = readyHandle( debugShaderInfo( renderStagePass ) );
@@ -1001,15 +1004,50 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         ShaderProgramInfo& info = debugShaderInfo( renderStagePass );
-        const ShaderBuildStage stage = info._shaderCompStage.load( std::memory_order_acquire );
-        if ( stage == ShaderBuildStage::FAILED )
-        {
-            return false;
-        }
-
-        if ( stage != ShaderBuildStage::READY )
+        auto& selected = _debugViews[to_base( renderStagePass._passType )][to_base( renderStagePass._variant )];
+        const MaterialDebugFlag view = s_debugView.load();
+        if ( info._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::READY || selected.load() != view )
         {
             LockGuard<Mutex> lock( _shaderBuildLock );
+            if ( selected.load() != view )
+            {
+                if ( info._shaderQueued.load() )
+                {
+                    _context->shaderComputeQueue().cancel( info );
+                }
+                if ( info._shaderCompStage.load() == ShaderBuildStage::READY )
+                {
+                    // Only move finished slots: the compute queue holds pointers to outstanding requests.
+                    _inactiveDebugViews.push_back( CachedDebugView{ &info, selected.load(), MOV( info ) } );
+                }
+                else if ( info._shaderRef != INVALID_HANDLE<ShaderProgram> )
+                {
+                    const auto status = ClassifyShaderResource( ResourceCache::Inspect( info._shaderRef )._state );
+                    if ( status == ShaderResourceStatus::PENDING )
+                    {
+                        return false;
+                    }
+                    if ( status == ShaderResourceStatus::FAILED )
+                    {
+                        info._shaderRef = INVALID_HANDLE<ShaderProgram>;
+                    }
+                }
+                info = {};
+                selected.store( view );
+                const auto cached = eastl::find_if( _inactiveDebugViews.begin(), _inactiveDebugViews.end(),
+                    [&info, view]( const CachedDebugView& entry )
+                    {
+                        return entry._slot == &info && entry._view == view;
+                    } );
+                if ( cached != _inactiveDebugViews.end() )
+                {
+                    // Recheck the backend before publishing a view that may have been hot-reloaded.
+                    cached->_program._shaderCompStage.store( ShaderBuildStage::COMPUTED );
+                    info = MOV( cached->_program );
+                    _inactiveDebugViews.erase( cached );
+                    return false;
+                }
+            }
             if ( !advanceShaderBuildLocked( info, renderStagePass, true ) )
             {
                 return false;
@@ -1084,6 +1122,20 @@ namespace Divide
         if ( stage() == ShaderBuildStage::COMPUTED )
         {
             const ResourceSnapshot snapshot = ResourceCache::Inspect( info._shaderRef );
+            if ( debugProgram && snapshot._state == ResourceState::RES_LOADED )
+            {
+                ShaderProgram* program = Get( info._shaderRef );
+                const ShaderResult result = program ? program->requestPrelink( info._shaderRef ) : ShaderResult::Failed;
+                if ( result == ShaderResult::Pending )
+                {
+                    return false;
+                }
+                if ( result == ShaderResult::Failed )
+                {
+                    reportShaderFailure( info, renderStagePass, snapshot._state );
+                    return false;
+                }
+            }
             if ( info.updateReadiness( snapshot._state, snapshot._guid ) == ShaderResourceStatus::FAILED )
             {
                 reportShaderFailure( info, renderStagePass, snapshot._state );
@@ -1536,6 +1588,7 @@ namespace Divide
             }
         }
         shaderQueue.waitForPendingLoads();
+        _inactiveDebugViews.clear();
 
         {
             LockGuard<SharedMutex> lock( _textureLock );

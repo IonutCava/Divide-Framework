@@ -1774,6 +1774,8 @@ namespace Divide
         if ( _queuedMaterialDebugFlag.has_value() )
         {
             materialDebugFlag( *_queuedMaterialDebugFlag );
+            // Keep the shader flag and program selection together even on frames without a simulation tick.
+            _sceneData->materialDebugFlag( *_queuedMaterialDebugFlag );
             Material::SelectDebugView( *_queuedMaterialDebugFlag );
             _queuedMaterialDebugFlag.reset();
         }
