@@ -86,9 +86,14 @@ namespace Divide
             TransformValues _values;
             TransformValues _defaults;
             I64 _ownerGUID{ -1 };
+            U32 _itemID{ 0u };
             TransformComponent::ScalingMode _scalingMode{ TransformComponent::ScalingMode::UNIFORM };
         };
-        TransformEditStart g_transformEditStart;
+        /// Moving focus between fields ends one edit as the next begins, possibly in that order within one frame,
+        /// so the ending field's start must survive the new field's activation
+        std::array<TransformEditStart, 2> g_transformEditStarts;
+        size_t g_latestTransformEditStart = 0u;
+        TransformEditStart g_immediateTransformEdit;
 
         template<typename T, typename Pred>
         void RegisterTransformUndo( Editor& editor, const char* name, const TransformUndoState<T>& oldVal, const TransformUndoState<T>& newVal, const I64 ownerGUID, Pred&& dataSetter )
@@ -1308,7 +1313,7 @@ namespace Divide
         const ImGuiInputTextFlags rotationFlags = rotationReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
         const ImGuiInputTextFlags scaleFlags = scaleReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
 
-        const TransformValues transformValues = transform->getLocalValues();
+        const TransformValues transformValues = Attorney::TransformComponentPropertyWindow::pendingLocalValues( *transform );
         float3 pos = transformValues._translation;
         vec3<Angle::DEGREES_F> rot = Angle::to_DEGREES( transformValues._orientation.getEuler() );
         float3 scale = transformValues._scale;
@@ -1330,19 +1335,33 @@ namespace Divide
             // An edit still held when Play starts ends while playing, and undo is for the edit states only
             if ( playing )
             {
-                g_transformEditStart._ownerGUID = -1;
+                g_transformEditStarts = {};
                 return nullptr;
+            }
+
+            const TransformEditStart* ended = nullptr;
+            if ( result.wasDeactivatedAfterEdit && result.deactivatedItem != 0u )
+            {
+                for ( const TransformEditStart& start : g_transformEditStarts )
+                {
+                    if ( start._itemID == result.deactivatedItem && start._ownerGUID == undoOwnerGUID )
+                    {
+                        ended = &start;
+                    }
+                }
             }
             if ( result.activatedItem != 0u )
             {
-                g_transformEditStart = { transformValues, defaultsBefore, undoOwnerGUID, scalingMode };
+                // The latest start belongs to the field that may still be ending, so the new one takes the other slot
+                g_latestTransformEditStart ^= 1u;
+                g_transformEditStarts[g_latestTransformEditStart] = { transformValues, defaultsBefore, undoOwnerGUID, result.activatedItem, scalingMode };
             }
-            if ( result.wasReset )
+            if ( ended == nullptr && result.wasReset )
             {
-                g_transformEditStart = { transformValues, defaultsBefore, undoOwnerGUID, scalingMode };
-                return &g_transformEditStart;
+                g_immediateTransformEdit = { transformValues, defaultsBefore, undoOwnerGUID, 0u, scalingMode };
+                return &g_immediateTransformEdit;
             }
-            return result.wasDeactivatedAfterEdit && g_transformEditStart._ownerGUID == undoOwnerGUID ? &g_transformEditStart : nullptr;
+            return ended;
         };
 
         const Util::DrawReturnValue positionResult = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, positionFlags );
@@ -1421,7 +1440,7 @@ namespace Divide
             RegisterTransformUndo<ScaleUndoState>( _parent,
                                                    "Transform scale",
                                                    { start->_defaults, ScaleUndoState{ start->_values._scale, start->_scalingMode } },
-                                                   { Attorney::EditorPropertyWindow::simulationDefaultTransform( _parent, node ), ScaleUndoState{ transform->getLocalValues()._scale, transform->scalingMode() } },
+                                                   { Attorney::EditorPropertyWindow::simulationDefaultTransform( _parent, node ), ScaleUndoState{ Attorney::TransformComponentPropertyWindow::pendingLocalValues( *transform )._scale, transform->scalingMode() } },
                                                    undoOwnerGUID,
                                                    [this, transform]( const TransformUndoState<ScaleUndoState>& val )
                                                    {
@@ -1494,7 +1513,7 @@ namespace Divide
             RegisterTransformUndo<TransformValues>( _parent,
                                                     "Transform Reset",
                                                     { defaultsBefore, transformValues },
-                                                    { defaultsAfter, transform->getLocalValues() },
+                                                    { defaultsAfter, Attorney::TransformComponentPropertyWindow::pendingLocalValues( *transform ) },
                                                     undoOwnerGUID,
                                                     [this, transform]( const TransformUndoState<TransformValues>& val )
                                                     {

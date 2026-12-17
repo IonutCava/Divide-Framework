@@ -44,10 +44,12 @@ class PhysicsCharacter;
 class SceneScriptBindings;
 class Scene;
 class Gizmo;
+class PropertyWindow;
 
 namespace Attorney {
     class TransformComponentScene;
     class TransformComponentGizmo;
+    class TransformComponentPropertyWindow;
     class TransformComponentSGN;
     class TransformComponentPhysics;
     class TransformComponentScript;
@@ -75,6 +77,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     friend class Attorney::TransformComponentScript;
     friend class Attorney::TransformComponentScene;
     friend class Attorney::TransformComponentGizmo;
+    friend class Attorney::TransformComponentPropertyWindow;
 
     public:
         enum class ScalingMode : U8
@@ -299,6 +302,16 @@ namespace Attorney
             return comp.pendingLocalValues();
         }
         friend class Divide::Gizmo;
+    };
+
+    class TransformComponentPropertyWindow
+    {
+        /// Undo and redo record the values a field edit just wrote, which TransformSystem may not have resolved yet
+        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        {
+            return comp.pendingLocalValues();
+        }
+        friend class Divide::PropertyWindow;
     };
 
 } //namespace Attorney
