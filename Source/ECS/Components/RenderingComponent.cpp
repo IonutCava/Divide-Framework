@@ -655,6 +655,25 @@ namespace Divide
                 }
             }
 
+            if ( pkg.pipelineCmd()._pipeline != nullptr &&
+                 renderStagePass._stage == RenderStage::DISPLAY &&
+                 _materialInstance != INVALID_HANDLE<Material> )
+            {
+                if ( material == nullptr )
+                {
+                    material = Get( _materialInstance );
+                }
+                // Selecting or clearing a material debug view switches display colour passes between the main and debug programs
+                if ( material != nullptr )
+                {
+                    const Handle<ShaderProgram> drawProgram = material->drawProgramHandle( renderStagePass );
+                    if ( drawProgram != INVALID_HANDLE<ShaderProgram> && drawProgram != pkg.pipelineCmd()._pipeline->descriptor()._shaderProgramHandle )
+                    {
+                        pkg.pipelineCmd()._pipeline = nullptr;
+                    }
+                }
+            }
+
             if ( pkg.pipelineCmd()._pipeline == nullptr )
             {
                 // New packages will not have any reflect/refract data
