@@ -138,6 +138,8 @@ namespace Divide {
                     ImGui::SetTooltip(isSubMesh ? "Can't re-parent sub-meshes!" : "Pause or stop the simulation to re-parent nodes");
                 }
             }
+            // Reset cannot remove or recreate nodes, so the editor changes no structure while the simulation plays
+            ImGui::BeginDisabled(simulationPlaying);
             if (ImGui::Selectable(ICON_FK_CHILD"  Add Child")) {
                 g_particleSettings = {};
 
@@ -146,6 +148,10 @@ namespace Divide {
                 g_nodeDescriptor._componentMask = to_U32(ComponentType::TRANSFORM);
                 g_currentNodeType = SceneNodeType::TYPE_TRANSFORM;
                 _parentNode = sgn;
+            }
+            ImGui::EndDisabled();
+            if (simulationPlaying && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                ImGui::SetTooltip("Pause or stop the simulation to add nodes");
             }
             ImGui::Separator();
 
@@ -168,16 +174,16 @@ namespace Divide {
             }
             ImGui::NewLine();
             ImGui::Separator();
-            if (isRoot) {
+            if (isRoot || simulationPlaying) {
                 ImGui::BeginDisabled();
             }
             if (ImGui::Selectable(ICON_FK_TRASH"  Remove")) {
                 _nodeToRemove = sgn->getGUID();
             }
-            if (isRoot) {
+            if (isRoot || simulationPlaying) {
                 ImGui::EndDisabled();
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Can't remove the root node!");
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                    ImGui::SetTooltip(isRoot ? "Can't remove the root node!" : "Pause or stop the simulation to remove nodes");
                 }
             }
             ImGui::EndPopup();
@@ -731,7 +737,7 @@ namespace Divide {
             if (hourChanged || minutesChanged)
             {
                 activeScene->setTimeOfDay(time);
-                Attorney::EditorGeneralWidget::onSceneDefaultEdited(_context.editor(), SceneDefaultsField::TIME_OF_DAY);
+                Attorney::EditorGeneralWidget::onSceneDefaultEdited(_context.editor(), hourChanged ? SceneDefaultsField::TIME_HOUR : SceneDefaultsField::TIME_MINUTE);
             }
 
             SimpleDate date = activeScene->getSunDate();
@@ -743,7 +749,7 @@ namespace Divide {
             if (dayChanged || monthChanged)
             {
                 activeScene->setSunDate(date);
-                Attorney::EditorGeneralWidget::onSceneDefaultEdited(_context.editor(), SceneDefaultsField::SUN_DATE);
+                Attorney::EditorGeneralWidget::onSceneDefaultEdited(_context.editor(), dayChanged ? SceneDefaultsField::SUN_DAY : SceneDefaultsField::SUN_MONTH);
             }
             F32 timeFactor = activeScene->getDayNightCycleTimeFactor();
             if (ImGui::InputFloat("Time factor", &timeFactor))
@@ -877,9 +883,16 @@ namespace Divide {
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if (Util::ConfirmButton("Yes", ImVec2(120, 0)))
+            const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
+            ImGui::BeginDisabled(simulationPlaying);
+            const bool confirmed = Util::ConfirmButton("Yes", ImVec2(120, 0));
+            ImGui::EndDisabled();
+            if (simulationPlaying && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             {
-
+                ImGui::SetTooltip("Pause or stop the simulation to remove nodes");
+            }
+            if (confirmed)
+            {
                 ImGui::CloseCurrentPopup();
                 Attorney::EditorSolutionExplorerWindow::queueRemoveNode(_parent, _nodeToRemove);
                 _nodeToRemove = -1;
@@ -1076,22 +1089,19 @@ namespace Divide {
 
             const bool particleSettingsValid = g_currentNodeType != SceneNodeType::TYPE_PARTICLE_EMITTER ||
                                                ValidateParticleEmitterSettings(g_particleSettings);
-            if (!particleSettingsValid)
+            const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
+            ImGui::BeginDisabled(!particleSettingsValid || simulationPlaying);
+            const bool confirmed = Util::ConfirmButton("Yes", ImVec2(120, 0));
+            ImGui::EndDisabled();
+            if (simulationPlaying && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             {
-                ImGui::BeginDisabled();
+                ImGui::SetTooltip("Pause or stop the simulation to add nodes");
             }
-            if (Util::ConfirmButton("Yes", ImVec2(120, 0)))
+            if (confirmed && createNode())
             {
-                if (createNode())
-                {
-                    Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
-                    ImGui::CloseCurrentPopup();
-                    _parentNode = nullptr;
-                }
-            }
-            if (!particleSettingsValid)
-            {
-                ImGui::EndDisabled();
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+                ImGui::CloseCurrentPopup();
+                _parentNode = nullptr;
             }
             ImGui::EndPopup();
         }

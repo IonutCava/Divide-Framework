@@ -339,7 +339,11 @@ namespace Divide {
                             }
                             else
                             {
-                                if (!Attorney::EditorGeneralWidget::modalModelSpawn(_parent, spawnMesh, !imguiContext.IO.KeyShift, VECTOR3_UNIT, VECTOR3_ZERO))
+                                if (_parent.simulationState() == SimulationState::PLAYING)
+                                {
+                                    Attorney::EditorGeneralWidget::showStatusMessage(_parent, "Pause or stop the simulation to spawn meshes", Time::SecondsToMilliseconds<F32>(3), true);
+                                }
+                                else if (!Attorney::EditorGeneralWidget::modalModelSpawn(_parent, spawnMesh, !imguiContext.IO.KeyShift, VECTOR3_UNIT, VECTOR3_ZERO))
                                 {
                                     Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't spoawn specified mesh!", Time::SecondsToMilliseconds<F32>(3), true);
                                 }

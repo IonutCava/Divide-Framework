@@ -434,13 +434,14 @@ namespace Divide
         _scenePool.activeScene( *scene );
 
         Attorney::SceneProjectManager::onSetActive( scene );
+        // Captures the simulation defaults first, so a save checkpoint never becomes the pose Reset returns to
+        parent().platformContext().editor().onChangeScene( scene );
         if ( parent().sceneSaveCacheEnabled() && !LoadSave::loadScene( scene ) )
         {
             //corrupt save
         }
 
         parent().platformContext().gui().onChangeScene( scene );
-        parent().platformContext().editor().onChangeScene( scene );
     }
 
     bool ProjectManager::OnStartup( PlatformContext& context )

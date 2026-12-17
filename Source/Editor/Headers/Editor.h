@@ -442,6 +442,10 @@ namespace Divide
         void queueSimulationSteps( U32 steps );
         void onSimulationStepTicked() noexcept;
         void onNodeTransformEdited( const SceneGraphNode& node, U32 partsMask ) const;
+        /// Undo and redo put back the default an edit replaced, not the live value it started from
+        void onNodeTransformRestored( const SceneGraphNode& node, U32 partsMask, const TransformValues& defaultValues ) const;
+        [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] SceneGraphNode* findSceneNode( I64 guid ) const;
         void onSceneDefaultEdited( SceneDefaultsField field );
         [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
 
@@ -615,6 +619,21 @@ namespace Divide
                 editor.onNodeTransformEdited( node, partsMask );
             }
 
+            static void onNodeTransformRestored( const Editor& editor, const SceneGraphNode& node, const U32 partsMask, const TransformValues& defaultValues )
+            {
+                editor.onNodeTransformRestored( node, partsMask, defaultValues );
+            }
+
+            [[nodiscard]] static TransformValues simulationDefaultTransform( const Editor& editor, const SceneGraphNode& node )
+            {
+                return editor.simulationDefaultTransform( node );
+            }
+
+            [[nodiscard]] static SceneGraphNode* findSceneNode( const Editor& editor, const I64 guid )
+            {
+                return editor.findSceneNode( guid );
+            }
+
             friend class Divide::Gizmo;
         };
 
@@ -764,6 +783,16 @@ namespace Divide
             static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
             {
                 editor.onNodeTransformEdited( node, partsMask );
+            }
+
+            static void onNodeTransformRestored( const Editor& editor, const SceneGraphNode& node, const U32 partsMask, const TransformValues& defaultValues )
+            {
+                editor.onNodeTransformRestored( node, partsMask, defaultValues );
+            }
+
+            [[nodiscard]] static TransformValues simulationDefaultTransform( const Editor& editor, const SceneGraphNode& node )
+            {
+                return editor.simulationDefaultTransform( node );
             }
 
             friend class Divide::PropertyWindow;

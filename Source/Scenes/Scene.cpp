@@ -9,6 +9,7 @@
 
 #include "Graphs/Headers/SceneGraph.h"
 #include "ECS/Systems/Headers/ECSManager.h"
+#include "ECS/Systems/Headers/TransformHierarchy.h"
 #include "Core/Debugging/Headers/DebugInterface.h"
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
@@ -247,16 +248,82 @@ namespace Divide
 
     void Scene::rebaseSimulationDefault( const SceneGraphNode& node, const U32 transformPartsMask )
     {
-        if ( !_simulationBaseline.active() )
+        if ( const TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            rebaseSimulationDefault( node, transformPartsMask, Attorney::TransformComponentScene::pendingLocalValues( *transform ) );
+        }
+    }
+
+    void Scene::rebaseSimulationDefault( const SceneGraphNode& node, const U32 transformPartsMask, const TransformValues& values )
+    {
+        if ( !_simulationBaseline.active() || !node.HasComponents( ComponentType::TRANSFORM ) )
         {
             return;
         }
 
-        if ( const TransformComponent* transform = node.get<TransformComponent>() )
+        _simulationBaseline.rebaseTransform( node.getGUID(), transformPartsMask, values );
+        ++_simulationBaseline.stats()._rebasedTransforms;
+        _simulationBaseline.refreshMemoryStat();
+    }
+
+    TransformValues Scene::simulationDefaultTransform( const SceneGraphNode& node ) const
+    {
+        const TransformValues* defaultValues = _simulationBaseline.active() ? _simulationBaseline.findTransform( node.getGUID() ) : nullptr;
+        if ( defaultValues != nullptr )
         {
-            _simulationBaseline.rebaseTransform( node.getGUID(), transformPartsMask, Attorney::TransformComponentScene::pendingLocalValues( *transform ) );
-            ++_simulationBaseline.stats()._rebasedTransforms;
-            _simulationBaseline.refreshMemoryStat();
+            return *defaultValues;
+        }
+
+        const TransformComponent* transform = node.get<TransformComponent>();
+        return transform != nullptr ? Attorney::TransformComponentScene::pendingLocalValues( *transform ) : TransformValues{};
+    }
+
+    bool Scene::authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const
+    {
+        if ( node == nullptr )
+        {
+            return false;
+        }
+
+        TransformValues parentWorld{};
+        const bool hasParent = authoredWorldTransform( node->parent(), parentWorld );
+        const TransformComponent* transform = node->get<TransformComponent>();
+        if ( transform == nullptr )
+        {
+            worldOut = parentWorld;
+            return hasParent;
+        }
+
+        const TransformValues local = simulationDefaultTransform( *node );
+        worldOut = hasParent ? ComposeWorldTransform( local, &parentWorld, transform->rotationMode() == TransformComponent::RotationMode::LOCAL ) : local;
+        return true;
+    }
+
+    void Scene::rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent )
+    {
+        const TransformComponent* transform = node.get<TransformComponent>();
+        if ( !_simulationBaseline.active() || transform == nullptr )
+        {
+            return;
+        }
+
+        TransformValues oldParentWorld{};
+        TransformValues newParentWorld{};
+        const bool hasOldParent = authoredWorldTransform( oldParent, oldParentWorld );
+        const bool hasNewParent = authoredWorldTransform( node.parent(), newParentWorld );
+
+        TransformValues local{};
+        if ( TryReparentTransform( simulationDefaultTransform( node ),
+                                   hasOldParent ? &oldParentWorld : nullptr,
+                                   hasNewParent ? &newParentWorld : nullptr,
+                                   transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
+                                   local ) )
+        {
+            rebaseSimulationDefault( node, to_base( TransformType::ALL ), local );
+        }
+        else
+        {
+            rebaseSimulationDefault( node, to_base( TransformType::ALL ) );
         }
     }
 
@@ -285,6 +352,9 @@ namespace Divide
 
         const D64 startMS = Time::App::ElapsedMilliseconds();
 
+        // Runs first so scene state the hook writes, such as a re-run script body, is overwritten by the restored defaults
+        onSimulationReset();
+
         size_t restored = 0u;
         if ( SceneGraphNode* root = _sceneGraph->getRoot() )
         {
@@ -300,6 +370,7 @@ namespace Divide
             } );
         }
 
+        _physicsPlayTools->onSimulationReset();
         _sceneGraph->GetECSManager().onSimulationReset();
         _context.pfx().resetSimulationState();
         _sceneGraph->GetECSManager().resolveTransformsNow();
@@ -336,8 +407,6 @@ namespace Divide
 
         sceneRuntimeUS( 0ULL );
 
-        onSimulationReset();
-
         SimulationBaseline::Stats& stats = _simulationBaseline.stats();
         stats._restoredTransforms = restored;
         stats._resetMS = to_F32( Time::App::ElapsedMilliseconds() - startMS );
@@ -358,6 +427,7 @@ namespace Divide
                 beginSimulation();
             }
         }
+
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
             _physicsPlayTools->frameStarted();

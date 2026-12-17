@@ -2072,6 +2072,7 @@ namespace Divide
         WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
         {
             PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
+            setup._angularVelocity = float3{ 0.f, 2.f, 1.f };
             const auto result = PhysicsJoltRayTestAccess::probeSimulationReset(jolt, setup);
             REQUIRE(result._valid);
             REQUIRE(result._bodyCount == 1u);
@@ -2079,6 +2080,7 @@ namespace Divide
 
             REQUIRE(body._positionAfterFall.y < setup._start.y - 0.5f);
             CHECK(body._linearVelocityAfterFall.y < -1.f);
+            REQUIRE(body._angularVelocityAfterFall.y > 1.f);
 
             CheckNear(body._nodeWorld, setup._start, 1e-5f);
             CheckNear(body._positionAfterReset, body._nodeWorld, 1e-4f);

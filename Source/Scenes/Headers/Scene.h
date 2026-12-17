@@ -310,6 +310,13 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] const SimulationBaseline& simulationBaseline() const noexcept;
         /// Makes the node's pending local values for the TransformType bits in the mask its new default
         void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask );
+        /// Makes the given local values, for the TransformType bits in the mask, the node's default
+        void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask, const TransformValues& values );
+        /// Rebases a node just moved under a new parent. Its default keeps the authored world pose under the authored
+        /// pose of the new parent, so simulated motion of either parent does not leak into it
+        void rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent );
+        /// The node's default local values, or its pending local values when no baseline holds them
+        [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
         /// Makes the scene's current value of one day/night field its new default. Other fields keep their defaults
         void rebaseSimulationSceneDefault( SceneDefaultsField field );
 #pragma endregion
@@ -346,7 +353,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool frameStarted();
         [[nodiscard]] virtual bool frameEnded();
 
-        /// Hook for scene-specific state (scores, AI teams, scripts) after the engine's reset steps
+        /// Hook for scene-specific state (scores, AI teams, scripts). Runs before the engine's reset steps, which win over any transform or scene default it writes
         virtual void onSimulationReset();
 
         /// Returns the first available action ID
@@ -430,6 +437,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
         void applySimulationReset();
+        /// Composes the default local values from the root down; false when no node on the chain has a transform
+        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const;
 
     protected:
         Project&         _parent;

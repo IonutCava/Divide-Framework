@@ -162,12 +162,14 @@ namespace Divide {
         {
             // A component that had not started playing starts with the first animation, as PreUpdate does
             const U32 startIndex = comp->_simulationStartAnimationIndex == U32_MAX ? 0u : comp->_simulationStartAnimationIndex;
-            if (comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex && comp->playAnimation(startIndex))
+            if (comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex)
             {
-                // Every sibling that changed is switched back by this loop, so the change must not fan out again
-                comp->_animationChangeIsLocal = true;
+                comp->playAnimation(startIndex);
             }
 
+            // Every sibling is switched back by this loop, so a pending change must not fan out again
+            comp->_animationChangeIsLocal = comp->_animationStateChanged;
+            comp->_resyncAllSiblings = false;
             comp->resetTimers(0.0);
         }
     }

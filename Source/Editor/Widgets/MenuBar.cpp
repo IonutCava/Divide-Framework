@@ -569,19 +569,19 @@ namespace Divide
                         }
                         ImGui::SetItemDefaultFocus();
                         ImGui::SameLine();
-                        if ( g_nodeDescriptor._name.empty() )
+                        const bool simulationPlaying = _context.editor().simulationState() == SimulationState::PLAYING;
+                        ImGui::BeginDisabled( g_nodeDescriptor._name.empty() || simulationPlaying );
+                        const bool confirmed = Util::ConfirmButton( "Create", ImVec2( 120, 0 ) );
+                        ImGui::EndDisabled();
+                        if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
                         {
-                            ImGui::BeginDisabled();
+                            ImGui::SetTooltip( "Pause or stop the simulation to add nodes" );
                         }
-                        if ( Util::ConfirmButton( "Create", ImVec2( 120, 0 ) ) )
+                        if ( confirmed )
                         {
                             createPrimitive();
                             ImGui::CloseCurrentPopup();
                             _newPrimitiveType = SceneNodeType::COUNT;
-                        }
-                        if ( g_nodeDescriptor._name.empty() )
-                        {
-                            ImGui::EndDisabled();
                         }
 
                         std::memset( buf, 0, 64 * sizeof( char ) );
@@ -1473,7 +1473,9 @@ namespace Divide
     {
         if ( ImGui::BeginMenu( "Object" ) )
         {
-            if ( ImGui::BeginMenu( "New Primitive" ) )
+            // Reset cannot remove created nodes, so the editor changes no structure while the simulation plays
+            const bool canCreate = _context.editor().simulationState() != SimulationState::PLAYING;
+            if ( ImGui::BeginMenu( "New Primitive", canCreate ) )
             {
                 if ( ImGui::MenuItem( "Sphere" ) )
                 {
@@ -1504,7 +1506,7 @@ namespace Divide
                 }
                 ImGui::EndMenu();
             }
-            if ( ImGui::BeginMenu( "Debug Objects" ) )
+            if ( ImGui::BeginMenu( "Debug Objects", canCreate ) )
             {
                 if ( ImGui::MenuItem( "Sponza" ) )
                 {

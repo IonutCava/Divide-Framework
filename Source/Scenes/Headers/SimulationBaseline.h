@@ -62,8 +62,10 @@ enum class SimulationResetPolicy : U8
 
 enum class SceneDefaultsField : U8
 {
-    TIME_OF_DAY = 0,
-    SUN_DATE,
+    TIME_HOUR = 0,
+    TIME_MINUTE,
+    SUN_DAY,
+    SUN_MONTH,
     DAY_NIGHT_SPEED_FACTOR,
     COUNT
 };
