@@ -23,7 +23,6 @@ uniform mat4 invProjectionMatrix;
 uniform mat4 invViewMatrix;
 uniform mat4 previousProjectionMatrix;
 uniform mat4 previousViewProjectionMatrix;
-uniform uint previousDepthValid = 0u;
 uniform vec2 _zPlanes;
 uniform vec2 screenDimensions;
 uniform uint maxScreenMips = 5u;
@@ -45,10 +44,6 @@ layout(location = 0) out vec4 _colourOut;
 
 bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out vec3 colour, inout float confidence)
 {
-    if (previousDepthValid == 0u) {
-        return false;
-    }
-
     const ivec2 size = textureSize(texPreviousDepth, 0);
     const ivec2 texel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
     const float previousDepth = texelFetch(texPreviousDepth, texel, 0).r;
