@@ -16,7 +16,7 @@
 <RENDERING>
     <Material>
         <version>1</version>
-        <shadingMode>PBR_MR</shadingMode>
+        <shadingMode>PBR_SG</shadingMode>
         <colour r="0.6" g="0.6" b="0.6" a="1" />
         <emissive r="0" g="0" b="0" />
         <ambient r="0" g="0" b="0" />
@@ -24,7 +24,7 @@
         <specular_factor>0</specular_factor>
         <glossiness_factor>0</glossiness_factor>
         <metallic>0</metallic>
-        <roughness>0.8</roughness>
+        <roughness>1</roughness>
         <doubleSided>false</doubleSided>
         <receivesShadows>true</receivesShadows>
         <ignoreTexDiffuseAlpha>false</ignoreTexDiffuseAlpha>

@@ -1447,6 +1447,30 @@ namespace Divide
                     _context.config().rendering.shadowMapping.csm.softShadows = softShadows;
                     _context.config().changed( true );
                 }
+                if ( ImGui::BeginMenu( "Local Shadows" ) )
+                {
+                    auto& shadows = _context.config().rendering.shadowMapping;
+                    const bool soft = shadows.localSoftShadows;
+                    const bool low = shadows.lowQualityLocalShadows;
+                    if ( ImGui::MenuItem( "Hard", "", !soft ) )
+                    {
+                        shadows.localSoftShadows = false;
+                        _context.config().changed( true );
+                    }
+                    if ( ImGui::MenuItem( "Low (16 samples)", "", soft && low ) )
+                    {
+                        shadows.localSoftShadows = true;
+                        shadows.lowQualityLocalShadows = true;
+                        _context.config().changed( true );
+                    }
+                    if ( ImGui::MenuItem( "High (32 samples)", "", soft && !low ) )
+                    {
+                        shadows.localSoftShadows = true;
+                        shadows.lowQualityLocalShadows = false;
+                        _context.config().changed( true );
+                    }
+                    ImGui::EndMenu();
+                }
 
                 ImGui::EndMenu();
             }

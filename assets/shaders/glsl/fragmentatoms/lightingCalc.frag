@@ -20,6 +20,61 @@
 
 #define SpotConeIntensity(theta, cosInner, cosOuter) (((cosInner) > (cosOuter)) ? Saturate(((theta) - (cosOuter)) / ((cosInner) - (cosOuter))) : step((cosOuter), (theta)))
 
+void rectangleAxes(in Light light, out vec3 halfU, out vec3 halfV)
+{
+    const vec3 right = vec3(unpackHalf2x16(uint(light._options.z)), intBitsToFloat(light._options.w));
+    const vec3 up = normalize(cross(right, light._directionWV.xyz));
+    halfU = cross(light._directionWV.xyz, up) * light._colour.w;
+    halfV = up * light._directionWV.w;
+}
+
+float pointVisibility(in Light light, in float ndl, in vec4 positionDx, in vec4 positionDy, in vec3 halfU, in vec3 halfV)
+{
+    return getShadowMultiplierPoint(light._options.y, TanAcosNdL(ndl), positionDx, positionDy,
+                                    mat3(dvd_InverseViewMatrix) * halfU, mat3(dvd_InverseViewMatrix) * halfV);
+}
+
+// Signed solid angle from the perpendicular foot to a corner on the emitter plane.
+float rectangleCorner(in float x, in float y, in float height)
+{
+    return atan(x * y, height * sqrt(x * x + y * y + height * height));
+}
+
+vec3 rectangleContribution(in Light light, in vec3 toCentre, in vec3 halfU, in vec3 halfV, in vec3 N, in vec3 V,
+                           in float ndv, in PBRMaterial material)
+{
+    const float height = -dot(light._directionWV.xyz, toCentre);
+    if (height <= 1e-5f)
+    {
+        return vec3(0.f);
+    }
+
+    // Integrate projected emitter area / distance squared exactly over each quadrant.
+    // GetBRDF already includes the receiver cosine. No punctual attenuation is added.
+    const vec2 extent = vec2(light._colour.w, light._directionWV.w);
+    const vec2 centre = vec2(dot(toCentre, halfU), dot(toCentre, halfV)) / extent;
+    float omega[9];
+    for (int i = 0; i < 9; ++i)
+    {
+        const vec2 corner = centre + extent * vec2(i % 3 - 1, i / 3 - 1);
+        omega[i] = rectangleCorner(corner.x, corner.y, height);
+    }
+    vec3 result = vec3(0.f);
+    for (int i = 0; i < 4; ++i)
+    {
+        const int base = i + i / 2;
+        const float angle = max(0.f, omega[base] + omega[base + 4] - omega[base + 1] - omega[base + 3]);
+        const vec2 p = vec2(i % 2, i / 2) - 0.5f;
+        const vec3 L = normalize(toCentre + p.x * halfU + p.y * halfV);
+        const float ndl = dot(N, L);
+        if (ndl > 0.f)
+        {
+            result += GetBRDF(L, V, N, light._colour.rgb, angle, min(ndl, 1.f), ndv, material);
+        }
+    }
+    return result;
+}
+
 float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
 {
     float ret = 1.f;
@@ -40,7 +95,22 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
     for (int i = 0; i < lightCountPoint; ++i)
     {
         const Light light = dvd_LightSource[globalLightIndexList[lightIndexOffset + i] + DIRECTIONAL_LIGHT_COUNT];
-        ret *= (light._options.y >= 0 ? getShadowMultiplierPoint( light._options.y, TanAcosNdL(GetNdotL(normalWV, normalize( light._positionWV.xyz - VAR._vertexWV.xyz ))), positionDx, positionDy) : 1.f);
+        if (light._options.y >= 0)
+        {
+            vec3 halfU = vec3(0.f);
+            vec3 halfV = vec3(0.f);
+            const vec3 lightDir = light._positionWV.xyz - VAR._vertexWV.xyz;
+            if (light._colour.w > 0.f)
+            {
+                if (dot(lightDir, lightDir) >= Squared(light._positionWV.w) || dot(light._directionWV.xyz, lightDir) >= 0.f)
+                {
+                    continue;
+                }
+                rectangleAxes(light, halfU, halfV);
+            }
+            const float ndl = GetNdotL(normalWV, normalize(lightDir));
+            ret *= pointVisibility(light, ndl, positionDx, positionDy, halfU, halfV);
+        }
     }
 
     const uint lightCountSpot = lightGrid[cluster]._countSpot;
@@ -85,9 +155,34 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
 
         const float ndl = GetNdotL(N, lightVec);
         const int shadowIndex = light._options.y;
-        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierPoint(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
-
-        const float att = Saturate(1.f - (Squared(length(lightDir)) / Squared(light._positionWV.w)));
+        const float distanceSq = dot(lightDir, lightDir);
+        const float rangeSq = Squared(light._positionWV.w);
+        if (distanceSq >= rangeSq)
+        {
+            continue;
+        }
+        if (light._colour.w > 0.f)
+        {
+            if (dot(light._directionWV.xyz, lightDir) < 0.f)
+            {
+                vec3 halfU, halfV;
+                rectangleAxes(light, halfU, halfV);
+                // Maximum receiver cosine numerator over the four quadrature points.
+                if (dot(N, lightDir) + 0.5f * (abs(dot(N, halfU)) + abs(dot(N, halfV))) <= 0.f)
+                {
+                    continue;
+                }
+                const float visibility = shadowIndex >= 0 && receivesShadows ? pointVisibility(light, ndl, positionDx, positionDy, halfU, halfV) : 1.f;
+                if (visibility > 0.f)
+                {
+                    const float fade = 1.f - smoothstep(0.64f * rangeSq, rangeSq, distanceSq);
+                    radianceIn += rectangleContribution(light, lightDir, halfU, halfV, N, V, ndv, material) * (fade * visibility);
+                }
+            }
+            continue;
+        }
+        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? pointVisibility(light, ndl, positionDx, positionDy, vec3(0.f), vec3(0.f)) : 1.f;
+        const float att = Saturate(1.f - distanceSq / rangeSq);
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, Squared(att) * shadowMultiplier, ndl, ndv, material);
     }
 
@@ -100,7 +195,6 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
 
         const float ndl = GetNdotL(N, lightVec);
         const int shadowIndex = light._options.y;
-        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierSpot(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
 
         const vec3  spotDirectionWV = normalize(light._directionWV.xyz);
         const float cosOuterConeAngle = light._colour.w;
@@ -112,7 +206,11 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const float radius = mix(SpotConeSlantHeight(light), light._positionWV.w, 1.f - intensity);
         const float att = Saturate(1.0f - (Squared(length(lightDir)) / Squared(radius))) * intensity;
 
-        radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, att * shadowMultiplier, ndl, ndv, material);
+        if (att > 0.f)
+        {
+            const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierSpot(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
+            radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, att * shadowMultiplier, ndl, ndv, material);
+        }
     }
 #endif //SHADING_MODE_FLAT
 

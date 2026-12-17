@@ -293,6 +293,8 @@ struct Configuration final : XML::IXMLSerializable {
         struct ShadowMapping
         {
             bool enabled = true;
+            bool localSoftShadows = true;
+            bool lowQualityLocalShadows = false;
             struct CSMSettings : public ShadowSettings
             {
                 F32 splitLambda = 0.97f;
