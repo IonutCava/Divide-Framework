@@ -4,11 +4,12 @@
 #define _BRDF_FRAG_
 
 #include "materialData.frag"
-#if defined(MAIN_DISPLAY_PASS)
+// Only the dedicated debug programs (Material::SelectDebugView) carry the debug views, which repeat the lighting code
+#if defined(MATERIAL_DEBUG_VIEWS)
 #include "debug.frag"
-#else //MAIN_DISPLAY_PASS
+#else //MATERIAL_DEBUG_VIEWS
 #include "lightingCalc.frag"
-#endif //MAIN_DISPLAY_PASS
+#endif //MATERIAL_DEBUG_VIEWS
 
 //https://iquilezles.org/www/articles/fog/fog.htm
 #if defined(NO_FOG)
@@ -51,10 +52,12 @@ vec4 getPixelColour(in vec4 albedo, in NodeMaterialData materialData, in vec3 no
 
     vec3 radianceOut = vec3(0.f);
 #if defined(MAIN_DISPLAY_PASS)
+#if defined(MATERIAL_DEBUG_VIEWS)
     if (getDebugColour(material, materialData, VAR._texCoord, normalWV, positionDx, positionDy, gradients, radianceOut))
     {
         return vec4(radianceOut, albedo.a);
     }
+#endif //MATERIAL_DEBUG_VIEWS
 #if !defined(PRE_PASS)
     if (VAR._SelectionFlag != SELECTION_FLAG_NONE)
     {
