@@ -134,6 +134,18 @@ namespace DVDConverter {
         [[nodiscard]] BoneBindingStatus RegisterBoneBinding( Bone& bone, const mat4<F32>& offset,
                                                              U16& nextBoneIndex ) noexcept;
 
+        /// Points a texture at the first UV set when the mesh lacks the set it samples or the engine does not support it
+        void ResolveUVSets(const aiMesh* source, Import::MaterialData& material);
+
+        /// Fills missing tangents from the given UV set after applying the normal texture's UV transform.
+        /// Authored tangents are left untouched by the caller. May append split vertices and rewrite indices when
+        /// adjacent faces need opposite handedness on a shared corner. A split vertex copies the corner, skin weights
+        /// included, so the caller must skin the vertices first.
+        void GenerateTangents( vector<Import::SubMeshVertex>& vertices,
+                               vector<U32>& indices,
+                               U8 uvSet,
+                               const UVTransform& normalTransform );
+
         void LoadSubMeshGeometry(const aiMesh* source, 
                                  Import::SubMeshData& subMeshData,
                                  Import::ImportData& target);

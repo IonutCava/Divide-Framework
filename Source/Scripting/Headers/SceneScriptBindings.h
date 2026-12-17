@@ -13,7 +13,7 @@ class SceneGraph;
 class SceneGraphNode;
 class TransformComponent;
 
-/// Generic scene-node functions for scripts. Every node is addressed the same
+/// Scene functions for scripts. Every node is addressed the same
 /// way, so moving a light and moving a box use the same calls:
 ///
 ///   findNode(name)                          -> handle, or -1 if no node has that name
@@ -30,6 +30,12 @@ class TransformComponent;
 ///   getRectangleRadiance(handle)            -> colour multiplier for an active
 ///                                              rectangular emitter, otherwise zero
 ///   setRectangleRadiance(handle, value)     finite, non-negative, in float range
+///   fadeToBlack(seconds)                  -> true if started, holds black until reversed
+///   fadeFromBlack(seconds)                -> true if reversing this scene's fade
+///
+/// Fades take positive finite seconds of simulation time. Inactive scenes, calls
+/// during a project transition and calls while the script body runs (at load or
+/// hot reload) return false. Invalid durations raise a Luau error.
 ///
 /// Resolve handles once (for example when the script body runs) and reuse them
 /// every tick: findNode searches the scene graph, the other calls do not and
@@ -62,6 +68,8 @@ public:
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;
 
 private:
+    [[nodiscard]] bool fade( const Script& script, bool toBlack, D64 seconds ) const;
+
     struct NodeEntry
     {
         I64 _guid{ -1 };

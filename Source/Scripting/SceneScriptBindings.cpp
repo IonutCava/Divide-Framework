@@ -6,6 +6,7 @@
 
 #include "Core/Headers/Console.h"
 #include "Graphs/Headers/SceneGraph.h"
+#include "Scenes/Headers/Scene.h"
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
@@ -53,7 +54,9 @@ namespace
         "setLightIntensity",
         "setLightRange",
         "getRectangleRadiance",
-        "setRectangleRadiance"
+        "setRectangleRadiance",
+        "fadeToBlack",
+        "fadeFromBlack"
     };
 }
 
@@ -80,7 +83,24 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
     ret = script.registerFunction( "getRectangleRadiance", [this]( const I32 handle ) { return getRectangleRadiance( handle ); } ) && ret;
     ret = script.registerFunction( "setRectangleRadiance", [this]( const I32 handle, const D64 radiance ) { setRectangleRadiance( handle, radiance ); } ) && ret;
+    ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
+    ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
     return ret;
+}
+
+bool SceneScriptBindings::fade( const Script& script, const bool toBlack, const D64 seconds ) const
+{
+    const D64 durationMS = Time::SecondsToMilliseconds<D64>( seconds );
+    if ( !std::isfinite( durationMS ) || durationMS <= 0.0 )
+    {
+        throw std::invalid_argument( "Expected positive finite seconds representable in milliseconds" );
+    }
+    // A hot reload then behaves like a scene load, and a rejected reload body cannot leave a fade running
+    if ( script.runningBody() )
+    {
+        return false;
+    }
+    return _sceneGraph != nullptr && _sceneGraph->parentScene().setScreenFade( toBlack, durationMS );
 }
 
 I32 SceneScriptBindings::findNode( const std::string_view name )
@@ -162,11 +182,6 @@ void SceneScriptBindings::setScale( const I32 handle, const vec3<F32> scale )
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
-        // A uniform-scaling node keeps only X, so a script that asks for distinct axes switches the node to non-uniform scaling
-        if ( !IsUniform( scale, EPSILON_F32 ) )
-        {
-            node->_transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
-        }
         node->_transform->setScale( scale );
     }
 }

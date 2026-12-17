@@ -125,8 +125,8 @@ private:
 struct CompressionSettings;
 enum class BlockFormat : U8;
 
-/// The DDS cache file for a source image: "<source name>.<encoding key>.dds". The key covers the cook settings, the profile version
-/// and the source's content hash (SourceIndex::ContentHash).
+/// The DDS cache file for a source image: "<source name>.<encoding key>.dds". The key covers the cache and profile versions,
+/// cook settings, reference size and the source's content hash (SourceIndex::ContentHash).
 [[nodiscard]] string DDSCacheFileName( std::string_view sourceName, const ImportOptions& options, bool srgb, bool sourceHasAlpha, U64 sourceHash, U16 refWidth = 0u, U16 refHeight = 0u );
 /// The cache file of an uncompressed cook (16-bit, HDR and requested non-byte formats): "<source name>.<encoding key>.dvdtex".
 /// The key includes `_alphaChannelTransparency` because grey-plus-alpha resize filtering depends on it.
