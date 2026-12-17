@@ -4,7 +4,7 @@
 
 namespace Divide::Warmup
 {
-    /// Holds the scene behind the splash until shader and pipeline work has settled (decision 0034).
+    /// Holds the scene behind the splash until shader and pipeline work has settled (decision 0036).
     /// While it is armed, a backend may skip draws whose pipeline is still being built, and content that
     /// outlives a frame stays provisional. Events may come from any thread; arm(), endFrame(), release()
     /// and reset() belong to the main thread.

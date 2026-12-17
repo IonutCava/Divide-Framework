@@ -90,7 +90,7 @@ NOINITVTABLE_CLASS(RenderTarget) : public GUIDWrapper, public GraphicsResource
 
     [[nodiscard]] const Str<64>& name() const noexcept;
 
-    /// Draws into this target may be skipped while their pipeline is still being built behind the splash (decision 0034).
+    /// Draws into this target may be skipped while their pipeline is still being built behind the splash (decision 0036).
     /// Allow it only when the target is drawn again every frame, or when its owner follows Warmup::RevealGate.
     void allowSkippedDraws( const bool state ) noexcept { _allowsSkippedDraws = state; }
     [[nodiscard]] bool allowsSkippedDraws() const noexcept { return _allowsSkippedDraws; }

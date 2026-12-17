@@ -127,7 +127,7 @@ private:
     bool setScissorInternal( const Rect<I32>& newScissor, VkCommandBuffer cmdBuffer ) noexcept;
     void destroyPipelineCache();
     void destroyPipeline( CompiledPipeline& pipeline, bool defer );
-    /// True when draws into the active target may be skipped while the reveal gate holds (decision 0034)
+    /// True when draws into the active target may be skipped while the reveal gate holds (decision 0036)
     [[nodiscard]] bool canDeferPipelineBuild() const;
     /// Takes over a pipeline a worker thread has finished building
     void adoptPipelineBuild( CompiledPipeline& pipeline, const PendingPipelineBuild& build );

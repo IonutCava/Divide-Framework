@@ -1,4 +1,4 @@
-# 0034 · Splash reveal gate and pipeline builds behind the splash
+# 0036 · Splash reveal gate and pipeline builds behind the splash
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
@@ -29,4 +29,4 @@ OpenGL compiles and links each stage as a separable program when the program is 
 
 ## Consequences
 
-Shadows are drawn every frame while the gate holds and once more after the reveal. The reveal waits a few frames longer when everything is already cached. Probes beyond the per-frame budget may finish drawing after the reveal. A new opt-in target, or a new cache on an existing one, has to follow the gate. See the [gate tests](../../Source/UnitTests/Test-Engine/WarmupRevealGateTests.cpp).
+Shadows are drawn every frame while the gate holds and once more after the reveal. The reveal comes later even when everything is cached, because it waits for every material program and the settle frames rather than for the first sky draw. Probes beyond the per-frame budget may finish drawing after the reveal. A new opt-in target, or a new cache on an existing one, has to follow the gate. See the [gate tests](../../Source/UnitTests/Test-Engine/WarmupRevealGateTests.cpp).

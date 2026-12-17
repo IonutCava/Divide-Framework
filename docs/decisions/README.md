@@ -29,7 +29,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0026 · Cached directional shadow coverage](0026-cached-directional-shadow-coverage.md)
 - [0028 · Scene lighting inputs](0028-scene-lighting.md)
 - [0032 · Unfiltered caster depth for directional shadows](0032-csm-caster-depth.md)
-- [0034 · Splash reveal gate and pipeline builds behind the splash](0034-splash-reveal-gate.md)
+- [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 
 ## Recording a decision
 
