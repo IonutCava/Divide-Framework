@@ -162,7 +162,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/ConfigureDependencies.cma
 
 project(
     Divide-Framework
-    VERSION 0.2
+    VERSION 0.5.0
     LANGUAGES C CXX
     HOMEPAGE_URL "http://divide-studio.co.uk"
     DESCRIPTION "A test framework for various game development and rendering techniques"
