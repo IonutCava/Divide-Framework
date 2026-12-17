@@ -8,7 +8,7 @@
 vec2 computeMoments()
 {
 #if defined(ORTHO_PROJECTION)
-    const float Depth = gl_FragCoord.z;
+    const float Depth = LIGHT_DEPTH_FROM_DEVICE( gl_FragCoord.z );
 #else //ORTHO_PROJECTION
     const float Depth = length(VAR._vertexW.xyz - dvd_CameraPosition) / dvd_ZPlanes.y;
 #endif //ORTHO_PROJECTION

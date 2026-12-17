@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="-2.4" y="11" z="-3.5" />
+        <orientation x="-90" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<POINT_LIGHT>
+    <Rectangular>true</Rectangular>
+    <Rectangle__Size x="7" y="3.2" />
+    <Radiance>26</Radiance>
+    <Range>16</Range>
+    <Colour r="1" g="0.9" b="0.67" />
+    <Is__Shadow__Caster>true</Is__Shadow__Caster>
+    <Shadow__Bias>0.0005</Shadow__Bias>
+    <Shadow__Strength>1</Shadow__Strength>
+</POINT_LIGHT>
