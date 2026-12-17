@@ -27,6 +27,7 @@
 
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
+#include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Camera/Headers/Camera.h"
 
@@ -740,13 +741,16 @@ namespace Divide
             }
         }
 
+        // One prepass channel is shared by all local lights. Respect variant and per-light/face exclusions.
+        const bool castsLocalShadows = rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
+                                       rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::SINGLE ) );
         transformOut._data.w = to_F32
         (
             Util::PACK_UNORM4x8
             (
                 rComp->occlusionCull() ? 1u : 0u,
                 selectionFlag,
-                0u,
+                castsLocalShadows ? 1u : 0u,
                 0u
             )
         );
