@@ -19,7 +19,7 @@
     <Enable__Procedural__Clouds>true</Enable__Procedural__Clouds>
     <Ground__Colour r="1" g="1" b="1" a="1" />
     <Night__Colour r="0.0500000007" g="0.0599999987" b="0.100000001" a="1" />
-    <Moon__Colour r="1" g="1" b="0.800000012" a="1" />
+    <Moon__Colour r="1.10000002" g="1" b="0.800000012" a="1" />
     <Moon__Scale>0.5</Moon__Scale>
 </SKY>
 <TRANSFORM>
