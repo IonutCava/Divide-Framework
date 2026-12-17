@@ -740,9 +740,11 @@ namespace Divide
         // Restored and resizable, the hit test turns the window's top and right edges into resize grips
         const F32 grip = mainWindow.resizable() && !maximized ? to_F32( Config::Window::CUSTOM_CHROME_RESIZE_BORDER ) : 0.f;
         const ImVec2 buttonSize( fontSize * 2.8f, barHeight - grip );
-        const F32 chromeButtonsWidth = buttonSize.x * (canMaximize ? 3.f : 2.f) + grip;
-        // Left without room past the menus, the buttons would overlap them; File > Quit still quits
-        if ( customChrome && bar.Max.x - chromeButtonsWidth >= menusEnd )
+        const F32 roomAfterMenus = bar.Max.x - grip - menusEnd;
+        // Without room past the menus the buttons would overlap them. Quit stays while it alone fits, since a
+        // read-only editor disables the File menu and leaves the title band as the only on-screen way out.
+        const bool showWindowButtons = roomAfterMenus >= buttonSize.x * (canMaximize ? 3.f : 2.f);
+        if ( customChrome && roomAfterMenus >= buttonSize.x )
         {
             controlsStart -= grip;
             const auto chromeButton = [&]( const char* id, const char* glyph, const char* tooltip, const ImVec4& hoverColour, const bool danger = false )
@@ -771,7 +773,7 @@ namespace Divide
                 _quitPopup = true;
             }
 
-            if ( canMaximize && chromeButton( "##MaximizeButton",
+            if ( showWindowButtons && canMaximize && chromeButton( "##MaximizeButton",
                                               maximized ? ICON_FK_WINDOW_RESTORE : ICON_FK_WINDOW_MAXIMIZE,
                                               maximized ? "Restore" : "Maximise",
                                               ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
@@ -779,7 +781,7 @@ namespace Divide
                 mainWindow.maximized( !maximized );
             }
 
-            if ( chromeButton( "##MinimizeButton", ICON_FK_WINDOW_MINIMIZE, "Minimise", ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
+            if ( showWindowButtons && chromeButton( "##MinimizeButton", ICON_FK_WINDOW_MINIMIZE, "Minimise", ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
             {
                 mainWindow.minimized( true );
             }

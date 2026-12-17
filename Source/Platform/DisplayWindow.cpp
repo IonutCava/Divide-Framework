@@ -360,6 +360,11 @@ bool DisplayWindow::onSDLEvent(const SDL_Event event)
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
         {
             syncTypeWithSDL();
+            // Chrome may have changed while fullscreen, which defers decoration to the windowed state
+            if ( _chromeManaged && type() == WindowType::WINDOW )
+            {
+                decorated( !customChrome() );
+            }
             args._flag = event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
             notifyListeners(WindowEvent::FULLSCREEN_TOGGLED, args);
             mouseGrabState(args._flag);
