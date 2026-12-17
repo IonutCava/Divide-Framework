@@ -139,6 +139,21 @@ namespace Divide
             return material.shaderInfo( pass );
         }
 
+        [[nodiscard]] static ShaderProgramInfo& DebugSlot( Material& material, const RenderStagePass pass )
+        {
+            return material.debugShaderInfo( pass );
+        }
+
+        static void RequireDebugView( const bool required ) noexcept
+        {
+            Material::s_debugViewRequired = required;
+        }
+
+        [[nodiscard]] static bool RequiredViewPending( const Material& material, const RenderStagePass pass )
+        {
+            return material.requiredViewPending( pass );
+        }
+
         static void SetTexturePresence( Material& material, const TextureSlot slot, const bool present, const bool useInGeometryPasses = false )
         {
             Material::TextureInfo& texture = material._textures[to_base( slot )];
@@ -1675,6 +1690,26 @@ namespace Divide
         CHECK( HashMaterialData( base ) == baseHash );
     }
 
+    TEST_CASE( "Materials that differ only in HDR emissive channels get distinct hashes", "[materials][render_smoke]" )
+    {
+        NodeMaterialData base{};
+        base._emissiveAndParallax = { 1.f, 0.f, 0.f, 0.f };
+        const size_t baseHash = HashMaterialData( base );
+
+        for ( U8 component = 0u; component < 3u; ++component )
+        {
+            NodeMaterialData smallDelta = base;
+            smallDelta._emissiveAndParallax[component] += 0.001f;
+            CHECK( HashMaterialData( smallDelta ) != baseHash );
+        }
+
+        NodeMaterialData largeA{};
+        largeA._emissiveAndParallax = { 2e36f, 0.f, 0.f, 0.f };
+        NodeMaterialData largeB{};
+        largeB._emissiveAndParallax = { 3e36f, 0.f, 0.f, 0.f };
+        CHECK( HashMaterialData( largeA ) != HashMaterialData( largeB ) );
+    }
+
     TEST_CASE( "Material shader readiness distinguishes pending, ready and failed states", "[materials][resources][startup]" )
     {
         for ( const ResourceState state : { ResourceState::RES_CREATED, ResourceState::RES_LOADING, ResourceState::RES_THREAD_LOADED } )
@@ -1730,6 +1765,102 @@ namespace Divide
         CHECK( justFinished );
         CHECK( material.canDraw( pass, justFinished ) );
         CHECK_FALSE( justFinished );
+    }
+
+    TEST_CASE( "Material debug views draw with a dedicated program once it is ready", "[materials][startup]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "debug-view-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        SCOPE_EXIT
+        {
+            Material::SelectDebugView( MaterialDebugFlag::COUNT );
+        };
+
+        const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const RenderStagePass prePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        const Handle<ShaderProgram> mainHandle{ ._generation = 0u, ._index = 0u };
+        const Handle<ShaderProgram> debugHandle{ ._generation = 0u, ._index = 1u };
+        const Handle<ShaderProgram> depthHandle{ ._generation = 0u, ._index = 2u };
+
+        ShaderProgramInfo& mainInfo = MaterialTestAccess::Slot( material, colourPass );
+        ShaderProgramInfo& depthInfo = MaterialTestAccess::Slot( material, prePass );
+        ShaderProgramInfo& debugInfo = MaterialTestAccess::DebugSlot( material, colourPass );
+        SCOPE_EXIT
+        {
+            mainInfo._shaderRef = INVALID_HANDLE<ShaderProgram>;
+            depthInfo._shaderRef = INVALID_HANDLE<ShaderProgram>;
+            debugInfo._shaderRef = INVALID_HANDLE<ShaderProgram>;
+        };
+        mainInfo._shaderRef = mainHandle;
+        mainInfo._shaderCompStage = ShaderBuildStage::READY;
+        depthInfo._shaderRef = depthHandle;
+        depthInfo._shaderCompStage = ShaderBuildStage::READY;
+
+        // Normal rendering never builds the debug program
+        bool justFinished = false;
+        REQUIRE( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        CHECK( debugInfo._shaderCompStage.load() == ShaderBuildStage::COUNT );
+
+        // Views drawn by post-processing keep the main program
+        Material::SelectDebugView( MaterialDebugFlag::SSR );
+        REQUIRE( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        CHECK( debugInfo._shaderCompStage.load() == ShaderBuildStage::COUNT );
+
+        // A material view requests the debug program and keeps drawing with the main one until it is ready
+        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        CHECK( debugInfo._shaderCompStage.load() != ShaderBuildStage::COUNT );
+        CHECK_FALSE( material.shaderPending( colourPass ) );
+
+        debugInfo._shaderRef = debugHandle;
+        debugInfo._shaderCompStage = ShaderBuildStage::COMPUTED;
+        REQUIRE( debugInfo.updateReadiness( ResourceState::RES_LOADED, 29 ) == ShaderResourceStatus::READY );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( justFinished );
+        CHECK( material.getProgramHandle( colourPass ) == debugHandle );
+
+        // Depth passes never use the debug program
+        REQUIRE( material.canDraw( prePass, justFinished ) );
+        CHECK( material.getProgramHandle( prePass ) == depthHandle );
+
+        // Clearing the view returns to the main program without rebuilding it
+        Material::SelectDebugView( MaterialDebugFlag::COUNT );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        CHECK( mainInfo._shaderCompStage.load() == ShaderBuildStage::READY );
+    }
+
+    TEST_CASE( "A smoke run in a view waits while the main program builds, before its debug program is requested", "[materials][startup]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "required-view-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        SCOPE_EXIT
+        {
+            MaterialTestAccess::RequireDebugView( false );
+            Material::SelectDebugView( MaterialDebugFlag::COUNT );
+        };
+
+        const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const RenderStagePass prePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        ShaderProgramInfo& mainInfo = MaterialTestAccess::Slot( material, colourPass );
+        const ShaderProgramInfo& debugInfo = MaterialTestAccess::DebugSlot( material, colourPass );
+
+        mainInfo._shaderCompStage = ShaderBuildStage::QUEUED;
+        REQUIRE( debugInfo._shaderCompStage.load() == ShaderBuildStage::COUNT );
+        CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
+
+        MaterialTestAccess::RequireDebugView( true );
+        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        CHECK( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
+        CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, prePass ) );
+
+        // A failed main program never draws, so the run does not wait for it
+        mainInfo._shaderCompStage = ShaderBuildStage::FAILED;
+        CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
     }
 
     TEST_CASE( "Material skips a missing shader and reports failure without waiting", "[materials][startup]" )
