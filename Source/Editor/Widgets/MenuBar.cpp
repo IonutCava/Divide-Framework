@@ -679,7 +679,7 @@ namespace Divide
             {
                 _aboutPopup = true;
             }
-            ImGui::RenderNavCursor( ImRect( logoPos, logoPos + logoSize ), ImGui::GetItemID() );
+            const ImGuiID logoID = ImGui::GetItemID();
             const bool hovered = ImGui::IsItemHovered();
             if ( hovered )
             {
@@ -694,6 +694,8 @@ namespace Divide
                                 ImVec2( 0.f, flipImage ? 1.f : 0.f ),
                                 ImVec2( 1.f, flipImage ? 0.f : 1.f ),
                                 ImGui::GetColorU32( ImVec4( 1.f, 1.f, 1.f, hovered ? 1.f : 0.9f ) ) );
+            // Compact keeps the focus frame inside the item, clear of the window edge's clip
+            ImGui::RenderNavCursor( ImRect( logoPos, logoPos + logoSize ), logoID, ImGuiNavRenderCursorFlags_Compact );
             contentStart = logoPos.x + logoSize.x + fontSize * 0.8f;
         }
 
@@ -749,7 +751,7 @@ namespace Divide
                 const ImVec2 buttonPos( controlsStart, bar.Min.y + grip );
                 ImGui::SetCursorScreenPos( buttonPos );
                 const bool pressed = ImGui::InvisibleButton( id, buttonSize, ImGuiButtonFlags_EnableNav );
-                ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + buttonSize ), ImGui::GetItemID() );
+                const ImGuiID buttonID = ImGui::GetItemID();
                 const bool hovered = ImGui::IsItemHovered();
                 if ( hovered )
                 {
@@ -760,6 +762,7 @@ namespace Divide
                 const ImU32 glyphColour = (hovered && danger) ? IM_COL32_WHITE : ImGui::GetColorU32( ImGuiCol_Text );
                 const ImVec2 glyphSize = ImGui::CalcTextSize( glyph );
                 drawList->AddText( buttonPos + (buttonSize - glyphSize) * 0.5f, glyphColour, glyph );
+                ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + buttonSize ), buttonID, ImGuiNavRenderCursorFlags_Compact );
                 return pressed;
             };
 
@@ -1044,7 +1047,7 @@ namespace Divide
             const ImVec2 buttonPos( buttonX, top );
             ImGui::SetCursorScreenPos( buttonPos );
             const bool pressed = ImGui::InvisibleButton( theme._id, size, ImGuiButtonFlags_EnableNav );
-            ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + size ), ImGui::GetItemID() );
+            const ImGuiID buttonID = ImGui::GetItemID();
             const bool hovered = ImGui::IsItemHovered();
             const bool selected = selection == theme._selection;
             const ImGuiCol buttonColour = selected ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered;
@@ -1060,6 +1063,7 @@ namespace Divide
             const ImVec2 iconPos( buttonPos.x + (size.x - iconSize.x) * 0.5f,
                                   buttonPos.y + (size.y - iconSize.y) * 0.5f );
             drawList->AddText( iconPos, ImGui::GetColorU32( ImGuiCol_Text ), theme._icon );
+            ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + size ), buttonID, ImGuiNavRenderCursorFlags_Compact );
 
             if ( pressed )
             {
