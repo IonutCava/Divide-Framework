@@ -1358,6 +1358,10 @@ namespace Divide
             {
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "DISABLE_SHADOW_MAPPING_SPOT", true );
             }
+            else if ( config.rendering.shadowMapping.spot.enableBlurring )
+            {
+                moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "PREFILTERED_SPOT_SHADOWS", true );
+            }
             if ( !config.rendering.shadowMapping.point.enabled )
             {
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "DISABLE_SHADOW_MAPPING_POINT", true );
