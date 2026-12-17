@@ -623,15 +623,27 @@ namespace Divide
         CHECK_FALSE( routing.forwardedPress(key) );
     }
 
-    TEST_CASE( "Closing the editor drops key ownership whose release it will not see", "[editor][input]" )
+    TEST_CASE( "Editor key ownership survives a close only while the key stays held", "[editor][input]" )
     {
         EditorKeyRouting routing;
-        constexpr U8 key = 17u;
-        CHECK( routing.route(key, true, true) );
-        routing.markForwarded(key);
-        routing.reset();
-        CHECK_FALSE( routing.consumedPress(key) );
-        CHECK_FALSE( routing.forwardedPress(key) );
-        CHECK_FALSE( routing.route(key, true, false) );
+        constexpr U8 owned = 17u;
+        constexpr U8 forwarded = 18u;
+        CHECK( routing.route(owned, true, true) );
+        CHECK_FALSE( routing.route(forwarded, true, false) );
+        routing.markForwarded(forwarded);
+        routing.suspend();
+        CHECK( routing.consumedPress(owned) );
+        CHECK_FALSE( routing.forwardedPress(forwarded) );
+
+        // Held through the reopen: the editor still swallows the release
+        routing.resume( []( const U8 ) { return true; } );
+        CHECK( routing.route(owned, false, false) );
+
+        // Released while closed: the next press starts unowned
+        CHECK( routing.route(owned, true, true) );
+        routing.suspend();
+        routing.resume( []( const U8 ) { return false; } );
+        CHECK_FALSE( routing.consumedPress(owned) );
+        CHECK_FALSE( routing.route(owned, true, false) );
     }
 }

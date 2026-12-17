@@ -168,11 +168,28 @@ namespace Divide
             return _down[key] && _forwarded[key];
         }
 
-        void reset() noexcept
+        /// Closing: the editor keeps only the presses it consumed, whose releases stay its own
+        void suspend() noexcept
         {
-            _down = {};
-            _consumed = {};
-            _forwarded = {};
+            for ( size_t key = 0u; key < _down.size(); ++key )
+            {
+                _down[key] = _down[key] && _consumed[key];
+                _forwarded[key] = false;
+            }
+        }
+
+        /// Reopening: drops kept presses whose key was released while the editor was closed
+        template<typename IsHeld>
+        void resume( IsHeld&& isHeld )
+        {
+            for ( size_t key = 0u; key < _down.size(); ++key )
+            {
+                if ( _down[key] && !isHeld( static_cast<U8>(key) ) )
+                {
+                    _down[key] = false;
+                    _consumed[key] = false;
+                }
+            }
         }
 
     private:

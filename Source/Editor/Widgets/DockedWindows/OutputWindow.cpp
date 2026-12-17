@@ -304,7 +304,11 @@ namespace Divide
         ImGui::EndChild();
         ImGui::Separator();
 
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const F32 autoScrollWidth = ImGui::CalcTextSize( ICON_FK_ARROW_CIRCLE_DOWN ).x + ImGui::GetFrameHeight() + style.ItemSpacing.x;
         ImGui::Text( "Input:" ); ImGui::SameLine();
+        // The input gives way to Auto-scroll, so both stay on the one row the log's height leaves free
+        ImGui::SetNextItemWidth( -(autoScrollWidth + style.ItemSpacing.x) );
         if ( ImGui::InputText( "##Input:",
                                _inputBuf,
                                IM_ARRAYSIZE( _inputBuf ),
@@ -331,19 +335,7 @@ namespace Divide
         }
         {
             bool tooltip = false;
-            const ImGuiStyle& style = ImGui::GetStyle();
-            const F32 autoScrollWidth = ImGui::CalcTextSize( ICON_FK_ARROW_CIRCLE_DOWN ).x + ImGui::GetFrameHeight() + style.ItemSpacing.x;
-            const F32 rightEdge = window->ContentRegionRect.Max.x - window->Pos.x;
-            const F32 prevItemRight = ImGui::GetItemRectMax().x - window->Pos.x;
-            if ( rightEdge - autoScrollWidth > prevItemRight + style.ItemSpacing.x )
-            {
-                ImGui::SameLine( rightEdge - autoScrollWidth );
-            }
-            else
-            {
-                // Too narrow to share the input's row: wrap to a row of its own, right-aligned when it fits
-                ImGui::SetCursorPosX( std::max( ImGui::GetCursorPosX(), rightEdge - autoScrollWidth ) );
-            }
+            ImGui::SameLine();
             ImGui::Text( ICON_FK_ARROW_CIRCLE_DOWN ); tooltip = tooltip || ImGui::IsItemHovered();
             ImGui::SameLine();
             ImGui::PushID( ICON_FK_ARROW_CIRCLE_DOWN"_ID" );

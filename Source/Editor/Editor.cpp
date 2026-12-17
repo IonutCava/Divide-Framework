@@ -1039,8 +1039,8 @@ namespace Divide
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
             _context.kernel().applyMainWindowChrome( false );
-            // Key releases reach a closed editor no more, so a key held now would stay owned until reopened
-            _keyRouting.reset();
+            // A closed editor sees no key events; reopening reconciles the presses it keeps with the keyboard
+            _keyRouting.suspend();
             for ( ImGuiContext* imguiContext : _imguiContexts )
             {
                 if ( imguiContext != nullptr )
@@ -1062,6 +1062,10 @@ namespace Divide
         else
         {
             _context.kernel().applyMainWindowChrome( true );
+            _keyRouting.resume( []( const U8 key )
+            {
+                return Input::GetKeyState( 0u, static_cast<Input::KeyCode>(key) ) == Input::InputState::PRESSED;
+            } );
             _stepQueue = 0;
             playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );
