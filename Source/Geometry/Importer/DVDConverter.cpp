@@ -1026,6 +1026,11 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
     {
         return data._useAttribute[to_base( AttribLocation::TEXCOORD1 )];
     } );
+    // Same for tangents: submeshes without them store the vertex shader's default axis, not a zero that unpacks to (-1,-1,-1)
+    const bool anyTangent = std::ranges::any_of( target._subMeshData, []( const Import::SubMeshData& data )
+    {
+        return data._useAttribute[to_base( AttribLocation::TANGENT )];
+    } );
 
     U32 vertexOffset = 0u;
     for ( Import::SubMeshData& data : target._subMeshData )
@@ -1082,6 +1087,10 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
             if (hasTangent)
             {
                 vb->modifyTangentValue(idx, vert.tangent.xyz, vert.tangent.w);
+            }
+            else if (anyTangent)
+            {
+                vb->modifyTangentValue(idx, detail::DefaultTangentFor(vert.normal), 1.f);
             }
             if (hasColour)
             {
@@ -1485,6 +1494,22 @@ float3 UnitOrFallback( const float3& source, const float3& fallback ) noexcept
 F32 TangentHandedness( const float3& normal, const float3& tangent, const float3& bitangent ) noexcept
 {
     return Dot( Cross( normal, tangent ), bitangent ) < 0.f ? -1.f : 1.f;
+}
+
+float3 DefaultTangentFor( const float3& normal ) noexcept
+{
+    // Mirrors computeTBN in lightingDefaults.vert for a tangent-less mesh at uniform scale
+    float3 decodedNormal = Util::UNPACK_VEC3( Util::PACK_VEC3( normal ) );
+    decodedNormal.normalize();
+
+    float3 tangent = WORLD_X_AXIS - decodedNormal * Dot( WORLD_X_AXIS, decodedNormal );
+    if ( tangent.lengthSquared() < 1e-12f )
+    {
+        const float3 axis = std::abs( decodedNormal.y ) < 0.999f ? WORLD_Y_AXIS : WORLD_X_AXIS;
+        tangent = Cross( axis, decodedNormal );
+    }
+
+    return UnitOrFallback( tangent, WORLD_X_AXIS );
 }
 
 bool UseFlatNormals( const aiScene& scene, const bool isGLTF ) noexcept
