@@ -154,9 +154,15 @@ NOINITVTABLE_CLASS(ShadowMap)
     // centre, w the radius rounded up to 1/16 m. The radius depends on the projection alone, so it is identical for every view.
     [[nodiscard]] static float4 CascadeSliceSphere( const CameraSnapshot& camera, F32 nearFraction, F32 farFraction ) noexcept;
 
-    // Keep coverageRadius per light and split. Start at zero for a tight first fit.
+    // Keep coverageRadius per light and split. Start at zero for a tight first fit. The near plane reaches at least
+    // minLightReach from the centre towards the light, extended in whole snap steps.
     [[nodiscard]] static float3 FitCascadeCamera( Camera& camera, const float4& sliceSphere, const float3& lightDirection,
-                                                 F32 nearOffset, U32 resolution, const BoundingBox* casters, F32& coverageRadius );
+                                                 F32 nearOffset, U32 resolution, const BoundingBox* casters, F32& coverageRadius,
+                                                 F32 minLightReach = 0.f );
+
+    // Smallest caster extent drawn into a cascade (see Config::Lighting::CSM_CASTER_SIZE_BANDS). splitEnds holds each cascade's
+    // far distance from the camera in metres; a cascade starts where the previous one ends.
+    [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds, U8 cascade ) noexcept;
 
     // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
     // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.
@@ -218,12 +224,12 @@ NOINITVTABLE_CLASS(ShadowMap)
                 static_cast<RenderStagePass::VariantType>(ShadowType::CSM)};
     }
 
-    /// Nearest directional cascade (not World AO): trees sway here; vegetation may feed this cascade's AABB fit.
-    [[nodiscard]] static constexpr bool IsNearestCSMCascade( const RenderStagePass& stagePass ) noexcept
+    /// Directional cascade (not World AO) whose index is at most maxCascade.
+    [[nodiscard]] static constexpr bool IsCSMCascadeWithin( const RenderStagePass& stagePass, const U8 maxCascade ) noexcept
     {
         return stagePass._stage == RenderStage::SHADOW &&
                stagePass._variant == static_cast<RenderStagePass::VariantType>( ShadowType::CSM ) &&
-               stagePass._pass == RenderStagePass::PassIndex::PASS_0 &&
+               to_base( stagePass._pass ) <= maxCascade &&
                stagePass._index != WORLD_AO_LAYER_INDEX;
     }
 

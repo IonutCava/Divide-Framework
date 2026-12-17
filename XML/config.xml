@@ -270,10 +270,11 @@
 				<MSAASamples>2</MSAASamples>
 				<enableBlurring>true</enableBlurring>
 				<maxAnisotropicFilteringLevel>2</maxAnisotropicFilteringLevel>
-				<splitLambda>0.899999976</splitLambda>
-				<splitCount>3</splitCount>
+				<splitLambda>0.970000029</splitLambda>
+				<splitCount>4</splitCount>
 				<treeShadowDistance>140</treeShadowDistance>
-				<treeShadowMaxCascade>1</treeShadowMaxCascade>
+				<treeShadowMaxCascade>2</treeShadowMaxCascade>
+				<treeWindMaxCascade>1</treeWindMaxCascade>
 			</csm>
 			<localSoftShadows>true</localSoftShadows>
 			<lowQualityLocalShadows>false</lowQualityLocalShadows>
