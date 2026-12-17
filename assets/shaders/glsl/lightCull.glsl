@@ -30,8 +30,12 @@ struct SharedEntry
 {
     vec3 positionWV;
     float radius;
-    uint isSpot;
+    uint shape;
 };
+
+const uint SHAPE_POINT = 0u;
+const uint SHAPE_SPOT = 1u;
+const uint SHAPE_RECTANGLE = 2u;
 
 shared SharedEntry sharedLights[GROUP_SIZE];
 
@@ -75,7 +79,7 @@ void main()
             SharedEntry light;
             light.positionWV = bounds.xyz;
             light.radius = bounds.w;
-            light.isSpot = source._TYPE == LIGHT_SPOT ? 1u : 0u;
+            light.shape = source._TYPE == LIGHT_SPOT ? SHAPE_SPOT : (source._colour.w > 0.f ? SHAPE_RECTANGLE : SHAPE_POINT);
             sharedLights[gl_LocalInvocationIndex] = light;
         }
 
@@ -89,13 +93,23 @@ void main()
             const SharedEntry light = sharedLights[i];
             if ( pointCount + spotCount < MAX_LIGHTS_PER_CLUSTER && SphereIntersectsAABB( light.positionWV, light.radius, cell ) )
             {
-                if ( light.isSpot == 1u )
+                if ( light.shape == SHAPE_SPOT )
                 {
                     visibleLightIndices[MAX_LIGHTS_PER_CLUSTER - 1u - spotCount] = batchStart + i;
                     ++spotCount;
                 }
                 else
                 {
+                    if ( light.shape == SHAPE_RECTANGLE )
+                    {
+                        // Fetch the plane only for panels, keeping the shared batch size unchanged.
+                        const vec3 normal = dvd_LightSource[DIRECTIONAL_LIGHT_COUNT + batchStart + i]._directionWV.xyz;
+                        const vec3 furthest = mix(cell.minPoint.xyz, cell.maxPoint.xyz, greaterThan(normal, vec3(0.f)));
+                        if ( dot(normal, furthest - light.positionWV) <= 0.f )
+                        {
+                            continue;
+                        }
+                    }
                     visibleLightIndices[pointCount] = batchStart + i;
                     ++pointCount;
                 }

@@ -6,6 +6,7 @@
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 
 #include "Utility/Headers/Localization.h"
 
@@ -1009,14 +1010,14 @@ namespace Divide
         gl46core::glFrontFace( state._frontFaceCCW ? gl46core::GL_CCW : gl46core::GL_CW );
         gl46core::glPolygonMode( gl46core::GL_FRONT_AND_BACK, GLUtil::glFillModeTable[to_U32( state._fillMode )] );
         gl46core::glDepthMask( state._depthWriteEnabled ? gl46core::GL_TRUE : gl46core::GL_FALSE );
-        gl46core::glDepthFunc( GLUtil::glCompareFuncTable[to_U32( state._zFunc )] );
+        gl46core::glDepthFunc( GLUtil::glCompareFuncTable[to_U32( ToDeviceDepthCompare( state._zFunc ) )] );
         gl46core::glStencilMask( state._stencilWriteMask );
         gl46core::glStencilFunc( GLUtil::glCompareFuncTable[to_U32( state._stencilFunc )], state._stencilRef, state._stencilMask );
         gl46core::glStencilOp( GLUtil::glStencilOpTable[to_U32( state._stencilFailOp )],
                                GLUtil::glStencilOpTable[to_U32( state._stencilZFailOp )],
                                GLUtil::glStencilOpTable[to_U32( state._stencilPassOp )] );
         toggle( gl46core::GL_POLYGON_OFFSET_FILL, !IS_ZERO( state._zBias ) );
-        gl46core::glPolygonOffset( state._zBias, state._zUnits );
+        gl46core::glPolygonOffset( ToDeviceDepthBias( state._zBias ), ToDeviceDepthBias( state._zUnits ) );
         gl46core::glColorMask( state._colourWrite.b[0] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,
                                state._colourWrite.b[1] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,
                                state._colourWrite.b[2] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,
@@ -1107,7 +1108,7 @@ namespace Divide
 
         if ( _activeState._zFunc != newBlock._zFunc )
         {
-            gl46core::glDepthFunc( GLUtil::glCompareFuncTable[to_U32( newBlock._zFunc )] );
+            gl46core::glDepthFunc( GLUtil::glCompareFuncTable[to_U32( ToDeviceDepthCompare( newBlock._zFunc ) )] );
             ret = true;
         }
 
@@ -1138,7 +1139,7 @@ namespace Divide
             ret = true;
         }
 
-        if ( !COMPARE( _activeState._zBias, newBlock._zBias ) )
+        if ( !COMPARE( _activeState._zBias, newBlock._zBias ) || !COMPARE( _activeState._zUnits, newBlock._zUnits ) )
         {
             if ( IS_ZERO( newBlock._zBias ) )
             {
@@ -1147,10 +1148,7 @@ namespace Divide
             else
             {
                 gl46core::glEnable( gl46core::GL_POLYGON_OFFSET_FILL );
-                if ( !COMPARE( _activeState._zBias, newBlock._zBias ) || !COMPARE( _activeState._zUnits, newBlock._zUnits ) )
-                {
-                    gl46core::glPolygonOffset( newBlock._zBias, newBlock._zUnits );
-                }
+                gl46core::glPolygonOffset( ToDeviceDepthBias( newBlock._zBias ), ToDeviceDepthBias( newBlock._zUnits ) );
             }
             ret = true;
         }

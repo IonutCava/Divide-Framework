@@ -40,15 +40,70 @@ namespace Divide {
 
 class Camera;
 class ProjectManager;
+class Scene;
 class SceneGraphNode;
 FWD_DECLARE_MANAGED_CLASS(SceneNode);
 
 class SolutionExplorerWindow final : public DockedWindow, public PlatformContextComponent {
   public:
-      SolutionExplorerWindow(Editor& parent, PlatformContext& context, const Descriptor& descriptor);
+      enum class Content : U8
+      {
+          Hierarchy,
+          Diagnostics
+      };
+
+      struct FrameRateLimitState
+      {
+          static constexpr I32 MIN_FPS = 10;
+          static constexpr I32 MAX_FPS = 320;
+
+          void observe(const I16 configuredLimit) noexcept
+          {
+              if (configuredLimit > 0)
+              {
+                  _lastPositiveLimit = configuredLimit;
+              }
+          }
+
+          [[nodiscard]] I16 lastPositiveLimit() const noexcept { return _lastPositiveLimit; }
+
+          [[nodiscard]] bool setEnabled(const bool enabled, I16& configuredLimit) noexcept
+          {
+              observe(configuredLimit);
+              if (enabled == (configuredLimit > 0))
+              {
+                  return false;
+              }
+              configuredLimit = enabled ? _lastPositiveLimit : 0;
+              return true;
+          }
+
+          [[nodiscard]] bool setValue(const I32 value, I16& configuredLimit) noexcept
+          {
+              if (configuredLimit <= 0)
+              {
+                  return false;
+              }
+              const I16 newLimit = to_I16(std::clamp(value, MIN_FPS, MAX_FPS));
+              observe(newLimit);
+              return std::exchange(configuredLimit, newLimit) != newLimit;
+          }
+
+      private:
+          I16 _lastPositiveLimit = 120;
+      };
+
+      SolutionExplorerWindow(Editor& parent, PlatformContext& context, const Descriptor& descriptor, Content content = Content::Hierarchy);
+      ~SolutionExplorerWindow() override;
 
       void drawInternal() override;
   protected:
+      void backgroundUpdateInternal() override;
+      void drawHierarchy(ProjectManager* projectManager, Scene* activeScene, bool sceneValid);
+      void drawDiagnostics(Scene* activeScene);
+      void drawFrameRateLimit();
+      void sampleFrameTime();
+      void releasePerformanceQueries();
       void drawRemoveNodeDialog();
       void drawReparentNodeDialog();
       void drawAddNodeDialog();
@@ -66,6 +121,21 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
 
       [[nodiscard]] bool createNode();
   private:
+      static constexpr I32 FRAME_TIME_HISTORY_SIZE = 32;
+
+      const Content _content;
+      FrameRateLimitState _frameRateLimitState;
+      std::array<F32, FRAME_TIME_HISTORY_SIZE> _frameTimes{};
+      std::array<F32, FRAME_TIME_HISTORY_SIZE> _frameTimeAverages{};
+      I32 _frameTimeIndex = 0;
+      I32 _frameTimeAverageCount = 0;
+      F32 _frameTimeAccum = 0.f;
+      F32 _frameTimeAverage = 0.f;
+      F32 _maxFrameTime = 0.f;
+      bool _panelEnabledPerformanceStats = false;
+      bool _panelEnabledPipelineStats = false;
+      U32 _maxLocksInFlight = 0u;
+
       ImGuiTextFilter _filter;
       I64 _nodeToRemove = -1;
       /// Used for adding child nodes

@@ -203,6 +203,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] inline Project& parent() noexcept { return _parent; }
         [[nodiscard]] inline const Project& parent() const noexcept { return _parent; }
 
+        [[nodiscard]] bool setScreenFade( bool toBlack, D64 durationMS );
+
 #pragma region Logic Loop
         virtual void processInput(PlayerIndex idx, U64 gameDeltaTimeUS, U64 appDeltaTimeUS );
         virtual void processTasks( U64 gameDeltaTimeUS, U64 appDeltaTimeUS );
