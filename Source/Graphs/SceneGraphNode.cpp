@@ -6,6 +6,7 @@
 #include "Headers/SceneNodeNotifications.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Core/TemplateLibraries/Headers/HashMap.h"
 #include "Utility/Headers/Localization.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Environment/Terrain/Headers/Terrain.h"
@@ -1424,6 +1425,11 @@ bool SceneGraphNode::loadCache(ByteBuffer& inputBuffer)
 
 void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut) const
 {
+    saveToXML(sceneLocation, saveLocation(), snapshotOut);
+}
+
+void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, const NodeSaveLocation& location, XML::SaveSnapshot& snapshotOut) const
+{
     if (!serialize())
     {
         return;
@@ -1431,7 +1437,7 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnaps
 
     XML::FileSnapshot& file = snapshotOut._files.emplace_back();
     file._folder = sceneLocation / Paths::g_nodesSaveLocation;
-    file._fileName = (saveFileName() + ".xml").c_str();
+    file._fileName = (location.fileName() + ".xml").c_str();
     file._progressMessage = Util::StringFormat("Saving node [ {} ] ...", name().c_str()).c_str();
     const XML::Node root = file._document.root();
     root.appendChild("static").setValue(usageContext() == NodeUsageContext::NODE_STATIC);
@@ -1443,11 +1449,21 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnaps
         Attorney::EditorComponentSceneGraphNode::saveToXML(*editorComponent, root);
     }
 
+    saveChildSnapshots(sceneLocation, location, snapshotOut);
+}
+
+void SceneGraphNode::saveChildSnapshots(const ResourcePath& sceneLocation, const NodeSaveLocation& location, XML::SaveSnapshot& snapshotOut) const
+{
+    hashMap<U64, U32> generatedOccurrences;
     SharedLock<SharedMutex> r_lock(_children._lock);
     const U32 childCount = _children._count;
     for (U32 i = 0u; i < childCount; ++i)
     {
-        _children._data[i]->saveToXML(sceneLocation, snapshotOut);
+        const SceneGraphNode* child = _children._data[i];
+        const bool generated = child->generated();
+        const U32 occurrence = generated ? generatedOccurrences[child->nameHash()]++ : 0u;
+        const NodeSaveLocation childLocation = location.child(child->name().c_str(), generated, occurrence);
+        child->saveToXML(sceneLocation, childLocation, snapshotOut);
     }
 }
 

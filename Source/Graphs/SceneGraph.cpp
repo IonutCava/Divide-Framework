@@ -577,7 +577,7 @@ namespace Divide
 
     bool SceneGraph::removeNode( SceneGraphNode* node )
     {
-        if ( node )
+        if ( node && !node->generated() )
         {
             SceneGraphNode* parent = node->parent();
             if ( parent )
@@ -1171,13 +1171,7 @@ namespace Divide
             dumpSGNtoAssets( _root, root.appendChild( "entities" ).appendChild( "node" ) );
         }
 
-        const SceneGraphNode::ChildContainer& children = _root->getChildren();
-        SharedLock<SharedMutex> r_lock( children._lock );
-        const U32 childCount = children._count;
-        for ( U32 i = 0u; i < childCount; ++i )
-        {
-            children._data[i]->saveToXML( sceneLocation, snapshotOut );
-        }
+        Attorney::SceneGraphNodeSceneGraph::saveChildSnapshots( _root, sceneLocation, snapshotOut );
     }
 
     void SceneGraph::loadFromXML( const ResourcePath& assetsFile )

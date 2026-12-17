@@ -298,6 +298,9 @@ namespace Divide
         void loadFromXML( const XML::Node& pt );
 
       private:
+        void saveToXML( const ResourcePath& sceneLocation, const NodeSaveLocation& location, XML::SaveSnapshot& snapshotOut ) const;
+        void saveChildSnapshots( const ResourcePath& sceneLocation, const NodeSaveLocation& location, XML::SaveSnapshot& snapshotOut ) const;
+
         /// Process any events that might of queued up during the ECS Update stages
         void processEvents();
         SceneGraphNode* addChildNode( SceneGraphNode* sgn );
@@ -427,6 +430,12 @@ namespace Divide
             {
                 return node->loadCache( inputBuffer );
             }
+
+            static void saveChildSnapshots( const SceneGraphNode* node, const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut )
+            {
+                node->saveChildSnapshots( sceneLocation, node->saveLocation(), snapshotOut );
+            }
+
             friend class Divide::SceneGraph;
         };
 

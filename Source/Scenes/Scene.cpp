@@ -1004,13 +1004,12 @@ namespace Divide
         const auto deleteSelection = [this]( const InputParams params )
         {
             const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
-            Selections& playerSelections = _currentSelection[idx];
+            const Selections& playerSelections = _currentSelection[idx];
+            // onNodeDestroy clears successful removals from the selection.
             for ( U8 i = 0u; i < playerSelections._selectionCount; ++i )
             {
                 _sceneGraph->removeNode( playerSelections._selections[i] );
             }
-            playerSelections._selectionCount = 0u;
-            playerSelections._selections.fill( -1 );
         };
 
         const auto increaseCameraSpeed = [this]( const InputParams params )

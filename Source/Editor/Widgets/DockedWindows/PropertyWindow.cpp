@@ -2566,10 +2566,10 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
-                                    {
-                                        set( *matInstance, get( baseMaterial ) );
-                                    } );
+                    ret = ApplyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
+                                          {
+                                              set( *matInstance, get( baseMaterial ) );
+                                          } ) || ret;
                 };
 
                 factorField( "Normal Scale", "Scales the X and Y of the sampled normal map (glTF normalTexture.scale). Negative values flip the bumps.",
@@ -2619,12 +2619,12 @@ namespace Divide
                     }
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
-                                    {
-                                        MaterialExtensions::DielectricSpecular specular = matInstance->properties().dielectricSpecular();
-                                        specular._colour = baseMaterial.properties().dielectricSpecular()._colour;
-                                        matInstance->properties().dielectricSpecular( specular );
-                                    } );
+                    ret = ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                          {
+                                              MaterialExtensions::DielectricSpecular specular = matInstance->properties().dielectricSpecular();
+                                              specular._colour = baseMaterial.properties().dielectricSpecular()._colour;
+                                              matInstance->properties().dielectricSpecular( specular );
+                                          } ) || ret;
                 }
                 ImGui::Separator();
             }

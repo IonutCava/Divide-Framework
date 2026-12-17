@@ -167,16 +167,16 @@ namespace Divide {
             }
             ImGui::NewLine();
             ImGui::Separator();
-            if (isRoot) {
+            if (isRoot || isGenerated) {
                 ImGui::BeginDisabled();
             }
             if (ImGui::Selectable(ICON_FK_TRASH"  Remove")) {
                 _nodeToRemove = sgn->getGUID();
             }
-            if (isRoot) {
+            if (isRoot || isGenerated) {
                 ImGui::EndDisabled();
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Can't remove the root node!");
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                    ImGui::SetTooltip(isRoot ? "Can't remove the root node!" : "Can't remove nodes that a model generates!");
                 }
             }
             ImGui::EndPopup();
