@@ -623,7 +623,7 @@ namespace Divide
         CHECK_FALSE( routing.forwardedPress(key) );
     }
 
-    TEST_CASE( "Editor key ownership survives a close only while the key stays held", "[editor][input]" )
+    TEST_CASE( "A closed editor keeps only the key presses it consumed, until their release", "[editor][input]" )
     {
         EditorKeyRouting routing;
         constexpr U8 owned = 17u;
@@ -634,16 +634,18 @@ namespace Divide
         routing.suspend();
         CHECK( routing.consumedPress(owned) );
         CHECK_FALSE( routing.forwardedPress(forwarded) );
+        CHECK_FALSE( routing.routeWhileClosed(forwarded, false) );
 
-        // Held through the reopen: the editor still swallows the release
-        routing.resume( []( const U8 ) { return true; } );
+        // Held through the reopen: its repeats and, once reopened, its release stay the editor's
+        CHECK( routing.routeWhileClosed(owned, true) );
         CHECK( routing.route(owned, false, false) );
 
-        // Released while closed: the next press starts unowned
+        // Released and pressed again while closed: the release is swallowed once and the new press is the game's
         CHECK( routing.route(owned, true, true) );
         routing.suspend();
-        routing.resume( []( const U8 ) { return false; } );
+        CHECK( routing.routeWhileClosed(owned, false) );
+        CHECK_FALSE( routing.routeWhileClosed(owned, true) );
         CHECK_FALSE( routing.consumedPress(owned) );
-        CHECK_FALSE( routing.route(owned, true, false) );
+        CHECK_FALSE( routing.route(owned, false, false) );
     }
 }

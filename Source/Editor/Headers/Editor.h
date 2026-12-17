@@ -178,18 +178,17 @@ namespace Divide
             }
         }
 
-        /// Reopening: drops kept presses whose key was released while the editor was closed
-        template<typename IsHeld>
-        void resume( IsHeld&& isHeld )
+        /// While closed: swallows the repeats and the release of a press the editor kept; any other key event,
+        /// including a new press, belongs to the game
+        [[nodiscard]] bool routeWhileClosed( const U8 key, const bool pressed ) noexcept
         {
-            for ( size_t key = 0u; key < _down.size(); ++key )
+            const bool owned = _down[key] && _consumed[key];
+            if ( !pressed )
             {
-                if ( _down[key] && !isHeld( static_cast<U8>(key) ) )
-                {
-                    _down[key] = false;
-                    _consumed[key] = false;
-                }
+                _down[key] = false;
+                _consumed[key] = false;
             }
+            return owned;
         }
 
     private:
@@ -347,6 +346,8 @@ namespace Divide
         void close();
         void idle() noexcept;
         void update( U64 deltaTimeUS );
+        /// Key routing only, for key events that arrive while the editor is closed
+        [[nodiscard]] bool routeKeyWhileClosed( const Input::KeyEvent& key ) noexcept;
         /// Render any editor specific element that needs to be part of the scene (e.g. Control Gizmo)
         void drawScreenOverlay( const Camera* camera, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) const;
 
