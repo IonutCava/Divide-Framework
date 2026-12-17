@@ -147,12 +147,20 @@ cmake --build --preset macos-clang-arm64-debug-editor --target Divide-Project-Ma
 ```
 
 ### Running unit tests
-Internal Catch2 unit tests (`BUILD_TESTING_INTERNAL`) are enabled by default. After building, run the matching test preset from the repository root:
+Internal Catch2 unit tests (`BUILD_TESTING_INTERNAL`) are enabled by default. Building `--target Divide-Project-Manager` alone does not build the test executables, so build `Divide-Test-Platform` and `Divide-Test-Engine` (or build the default target without `--target`) before running the matching test preset from the repository root:
 
 ```sh
-ctest --preset test-windows-msvc-debug-editor   # Windows (MSVC)
-ctest --preset test-linux-gcc-debug-editor      # Linux (GCC)
-ctest --preset test-macos-clang-arm64-debug-editor  # macOS (arm64)
+# Windows (MSVC)
+cmake --build --preset windows-msvc-debug-editor --target Divide-Test-Platform Divide-Test-Engine
+ctest --preset test-windows-msvc-debug-editor
+
+# Linux (GCC)
+cmake --build --preset linux-gcc-debug-editor --target Divide-Test-Platform Divide-Test-Engine
+ctest --preset test-linux-gcc-debug-editor
+
+# macOS (arm64; replace arm64 with x86_64 on Intel Macs)
+cmake --build --preset macos-clang-arm64-debug-editor --target Divide-Test-Platform Divide-Test-Engine
+ctest --preset test-macos-clang-arm64-debug-editor
 ```
 
 ## Selecting a project and scene
