@@ -7,9 +7,9 @@ namespace Divide
 {
     namespace
     {
-        VkBuffer FakeBuffer( const uintptr_t value )
+        VkBuffer FakeBuffer( const U64 value )
         {
-            return reinterpret_cast<VkBuffer>( value );
+            return std::bit_cast<VkBuffer>( value );
         }
     }
 

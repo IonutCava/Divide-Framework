@@ -699,6 +699,8 @@ namespace Divide
             _slotReleased.wait( w_lock, [&]() { return submitStatus.failed() || _slots.hasFree(); } );
             if ( submitStatus.failed() )
             {
+                // The failure may come from another context and wake nobody here, so pass it on to the other waiters
+                _slotReleased.notify_all();
                 return 0u;
             }
             slot = _slots.claim();
