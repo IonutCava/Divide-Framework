@@ -199,6 +199,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     [[nodiscard]] bool canDraw(const RenderStagePass& renderStagePass);
     [[nodiscard]] bool shaderPending(const RenderStagePass& renderStagePass) const;
     [[nodiscard]] bool drawState(RenderStagePass stagePass, bool defaultState = true) const;
+    [[nodiscard]] bool drawStateForAllSubPasses(RenderStagePass stagePass, bool defaultState = true) const;
     [[nodiscard]] std::optional<bool> drawStateOverride(RenderStagePass stagePass) const;
     void setDrawStateOverride(RenderStagePass stagePass, bool state);
     void clearDrawStateOverride(RenderStagePass stagePass);

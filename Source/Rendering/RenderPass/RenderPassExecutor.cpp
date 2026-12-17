@@ -717,9 +717,9 @@ namespace Divide
             }
         }
 
-        // One prepass channel is shared by all local lights. Respect both variants' draw exclusions.
-        const bool castsLocalShadows = rComp->drawState( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
-                                       rComp->drawState( ShadowMap::LocalCasterPass( ShadowType::SINGLE ) );
+        // One prepass channel is shared by all local lights. Respect variant and per-light/face exclusions.
+        const bool castsLocalShadows = rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
+                                       rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::SINGLE ) );
         transformOut._data.w = to_F32
         (
             Util::PACK_UNORM4x8

@@ -148,6 +148,45 @@ namespace Divide
         CHECK_FALSE(instance.drawState(spot, true, &source));
     }
 
+    TEST_CASE("Local contact casters conservatively reject per-light and cubemap-face exclusions", "[lighting][shadows][local]")
+    {
+        const RenderStagePass cube = ShadowMap::LocalCasterPass(ShadowType::CUBEMAP);
+        const RenderStagePass spot = ShadowMap::LocalCasterPass(ShadowType::SINGLE);
+
+        {
+            SceneNodeRenderState source{};
+            SceneNodeRenderState instance{};
+            // CSM / World AO exclusions must leave unrestricted local shadow casters eligible.
+            source.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT,
+                                          static_cast<RenderStagePass::VariantType>(ShadowType::CSM),
+                                          ShadowMap::WORLD_AO_LAYER_INDEX);
+            CHECK(instance.drawStateForAllSubPasses(cube, true, &source));
+            CHECK(instance.drawStateForAllSubPasses(spot, true, &source));
+
+            // Excluding one spot light index must keep the shared local-caster flag conservative.
+            source.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT,
+                                          static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE), 0u);
+            CHECK(instance.drawStateForAllSubPasses(cube, true, &source));
+            CHECK_FALSE(instance.drawStateForAllSubPasses(spot, true, &source));
+
+            // An explicit instance override re-enabling that light restores shared eligibility.
+            instance.setDrawStateOverride({RenderStage::SHADOW, RenderPassType::COUNT, 0u,
+                                           static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE),
+                                           RenderStagePass::PassIndex::COUNT}, true);
+            CHECK(instance.drawStateForAllSubPasses(spot, true, &source));
+        }
+
+        {
+            SceneNodeRenderState source{};
+            SceneNodeRenderState instance{};
+            instance.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT,
+                                            static_cast<RenderStagePass::VariantType>(ShadowType::CUBEMAP),
+                                            g_AllIndicesID, RenderStagePass::PassIndex::PASS_2);
+            CHECK_FALSE(instance.drawStateForAllSubPasses(cube, true, &source));
+            CHECK(instance.drawStateForAllSubPasses(spot, true, &source));
+        }
+    }
+
     TEST_CASE("Generic draw masks resolve defaults and per-instance overrides without changing shared resources", "[rendering][worldAO]")
     {
         SceneNodeRenderState source{};
