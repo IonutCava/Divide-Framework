@@ -180,6 +180,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                          void setLoDIndexOffset(U8 lodIndex, size_t indexOffset, size_t indexCount) noexcept;
 
     void getMaterialData(NodeMaterialData& dataOut) const;
+    [[nodiscard]] float3 getEmissive() const;
+    void setEmissiveOverride(const float3& colour) noexcept;
     void rebuildMaterial();
 
                          void             instantiateMaterial(Handle<Material> material);
@@ -275,6 +277,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     vector<EnvironmentProbeComponent*> _envProbes{};
 
     Handle<Material> _materialInstance{ INVALID_HANDLE<Material> };
+    // Material clones are cached by name and can be shared by several nodes.
+    std::optional<float3> _emissiveOverride;
     ShaderBuffer* _instanceShaderBuffer{ nullptr };
     RenderingComponent* _preparationOwner{ nullptr };
     ShaderBuffer* _instanceCountSource{ nullptr };
