@@ -48,13 +48,15 @@ namespace Divide
         [[nodiscard]] const Rect<I32>& sceneRect( bool globalCoords ) const noexcept;
 
         protected:
-        void drawInternal( Handle<Texture> tex );
+        void drawInternal( Handle<Texture> tex, F32 bottomReserve = 30.f );
         void updateBounds( Rect<I32> imageRect );
 
         bool button( bool enabled, const char* label, const char* tooltip, bool small = false );
 
         protected:
         Rect<I32> _sceneRect[2];
+        ImVec2 _imageMin{};
+        ImVec2 _imageMax{};
         string    _originalName;
     };
 } //namespace Divide
