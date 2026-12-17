@@ -50,7 +50,9 @@ vec2 GetTerrainWaterData()
 // where distant terrain is coarsely tessellated.
 vec3 GetTerrainSurfaceNormalWV()
 {
-    return normalize(mat3(dvd_ViewMatrix) * getNormal(VAR._texCoord, dvd_Transforms[TRANSFORM_IDX]._transform));
+    // Copy out of the coherent buffer first: NVIDIA's GLSL compiler rejects passing its members to unqualified parameters (C1317)
+    TransformData nodeTransform = dvd_Transforms[TRANSFORM_IDX]._transform;
+    return normalize(mat3(dvd_ViewMatrix) * getNormal(VAR._texCoord, nodeTransform));
 }
 
 // Used when U gives no tangent direction. Building T from the V direction keeps cross(N, T) aligned with V,
