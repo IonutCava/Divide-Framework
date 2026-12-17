@@ -60,7 +60,7 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 | **Recast/Detour navigation mesh & pathfinding** | **Parallax occlusion mapping** |
 | ![Navigation mesh and route](https://divide-studio.co.uk/images/divide_framework/showcase-navigation.webp) | ![Parallax occlusion mapping](https://divide-studio.co.uk/images/divide_framework/005_parallax_occlusion_mapping.png) |
 | **Editor · Divide Dark theme & docking** | **Editor · Divide Light theme** |
-| ![Editor dark theme](docs/images/editor-dark.jpg) | ![Editor light theme](docs/images/editor-light.jpg) |
+| ![Editor dark theme](https://divide-studio.co.uk/images/divide_framework/showcase-editor-dark.webp) | ![Editor light theme](https://divide-studio.co.uk/images/divide_framework/showcase-editor-light.webp) |
 
 More screenshots, full-size clips (including underwater caustics, 90 animated characters, and day/night loops), interactive before/after comparisons, and videos are hosted in the [Media Gallery](https://divide-studio.co.uk/index.php/media-gallery) ([Clips](https://divide-studio.co.uk/index.php/media-gallery?media=gifs) · [Interactive](https://divide-studio.co.uk/index.php/media-gallery?media=interactive) · [Videos](https://divide-studio.co.uk/index.php/media-gallery?media=videos)).
 
