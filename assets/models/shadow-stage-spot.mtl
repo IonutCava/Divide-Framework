@@ -1,0 +1,21 @@
+# Copyright (c) 2026 DIVIDE-Studio
+newmtl Housing
+Kd 0.12 0.16 0.2
+Ks 0 0 0
+Ke 0.045 0.065 0.09
+Ns 0
+illum 1
+
+newmtl Lens
+Kd 0 0 0
+Ks 0 0 0
+Ke 0.42 0.85 1
+Ns 0
+illum 1
+
+newmtl Trim
+Kd 0.1 0.2 0.26
+Ks 0 0 0
+Ke 0.1 0.26 0.4
+Ns 0
+illum 1
