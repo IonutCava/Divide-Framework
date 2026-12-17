@@ -25,6 +25,26 @@ on:
         description: 'master or pr-N'
         required: false
         type: string
+  workflow_call:
+    inputs:
+      validation_only:
+        description: 'Run only the canonical MSVC Debug/editor instrumentation build and tests'
+        required: false
+        default: false
+        type: boolean
+      runner_type:
+        description: 'Runner type to run on (GitHub or Self Hosted)'
+        required: false
+        default: 'GitHub'
+        type: string
+      ci_sha:
+        description: 'Commit selected by the daily scheduler'
+        required: false
+        type: string
+      ci_target:
+        description: 'master or pr-N'
+        required: false
+        type: string
 
 run-name: Windows Build - ${{ inputs.ci_target }} - ${{ inputs.ci_sha }}
 
@@ -40,7 +60,7 @@ jobs:
     if: ${{ !inputs.validation_only }}
 
     name: Windows latest - Print Info
-    runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
+    runs-on: ${{ inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
 
     outputs:
       msvc_version: ${{ steps.msvc.outputs.msvc_version }}
@@ -73,7 +93,7 @@ jobs:
 
   build:
     name: ${{ matrix.name }}
-    runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
+    runs-on: ${{ inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Windows"]') || 'windows-latest' }}
     strategy:
       fail-fast: true
       # validation_only runs the instrumentation validation leg alone.
@@ -105,7 +125,8 @@ jobs:
       - uses: ./.github/actions/build-setup/windows
         with:
           compiler: ${{ matrix.compiler }}
-          runner_type: ${{ github.event.inputs.runner_type || 'GitHub' }}
+          runner_type: ${{ inputs.runner_type || 'GitHub' }}
+          ci_sha: ${{ inputs.ci_sha }}
 
       - name: Build and test
         if: ${{ matrix.kind != 'validate' }}

@@ -19,7 +19,18 @@ const jobNames = {
     macos: [
         ...configurations('macOS x86_64 - Clang', ['debug', 'release']),
         ...configurations('macOS arm64 - Clang', ['debug', 'release'])
+    ],
+    'macos-arm64': [
+        ...configurations('macOS arm64 - Clang', ['debug', 'release'])
+    ],
+    'macos-x86_64': [
+        ...configurations('macOS x86_64 - Clang', ['debug', 'release'])
     ]
+};
+
+const stripCallerPrefix = jobName => {
+    const separator = jobName.lastIndexOf(' / ');
+    return separator === -1 ? jobName : jobName.slice(separator + 3);
 };
 
 module.exports = async function report({ github, context, core, platform }) {
@@ -33,7 +44,7 @@ module.exports = async function report({ github, context, core, platform }) {
     const targetUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
     let matrixSuccess = true;
     for (const name of names) {
-        const matches = jobs.filter(job => job.name === name);
+        const matches = jobs.filter(job => stripCallerPrefix(job.name) === name);
         const job = matches.length === 1 ? matches[0] : undefined;
         const success = job?.status === 'completed' && job.conclusion === 'success';
         const description = job
