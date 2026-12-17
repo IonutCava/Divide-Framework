@@ -101,6 +101,7 @@ struct VKQueue {
     VkQueue _queue{};
     VkCommandPool _pool{ VK_NULL_HANDLE };
     U32 _index{ INVALID_VK_QUEUE_INDEX };
+    U32 _optimalImageTransferToQueueFamilies{ 0u };
     QueueType _type{QueueType::COUNT};
 };
 
@@ -122,6 +123,34 @@ struct VKQueue {
     return (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) == 0u;
 }
 
+/// True when maintenance9 allows an optimal-tiled exclusive image with `imageUsage` to move from a queue family
+/// reporting `optimalImageTransferToQueueFamilies` to `dstFamily` without a queue family ownership transfer (decision 0035).
+[[nodiscard]] constexpr bool SupportsImplicitOptimalImageOwnership( const bool maintenance9,
+                                                                    const U32 optimalImageTransferToQueueFamilies,
+                                                                    const U32 dstFamily,
+                                                                    const VkImageUsageFlags imageUsage ) noexcept
+{
+    if ( !maintenance9 || dstFamily >= 32u )
+    {
+        return false;
+    }
+
+    if ( (optimalImageTransferToQueueFamilies & (1u << dstFamily)) == 0u )
+    {
+        return false;
+    }
+
+    constexpr VkImageUsageFlags EXCLUDED_USAGE =
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT |
+        VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
+
+    return (imageUsage & EXCLUDED_USAGE) == 0u;
+}
+
 /// Queue families an upload runs on. The copy releases the resource to graphics only when they differ.
 struct VKUploadFamilies
 {
@@ -130,11 +159,18 @@ struct VKUploadFamilies
 
     U32 _copy{ INVALID_VK_QUEUE_INDEX };
     U32 _graphics{ INVALID_VK_QUEUE_INDEX };
-    /// maintenance9 lets exclusive buffers move between queue families without ownership transfers
-    bool _implicitBufferOwnership{ false };
+    /// maintenance9 lets exclusive buffers and qualifying optimal images change queue family without ownership transfers
+    bool _maintenance9{ false };
+    /// Copy family's VkQueueFamilyOwnershipTransferPropertiesKHR::optimalImageTransferToQueueFamilies
+    U32 _optimalImageTransferToQueueFamilies{ 0u };
 
     [[nodiscard]] bool transfersOwnership() const noexcept { return _copy != _graphics; }
-    [[nodiscard]] bool transfersBufferOwnership() const noexcept { return transfersOwnership() && !_implicitBufferOwnership; }
+    [[nodiscard]] bool transfersBufferOwnership() const noexcept { return transfersOwnership() && !_maintenance9; }
+    [[nodiscard]] bool transfersOptimalImageOwnership( const VkImageUsageFlags imageUsage ) const noexcept
+    {
+        return transfersOwnership() &&
+               !SupportsImplicitOptimalImageOwnership( _maintenance9, _optimalImageTransferToQueueFamilies, _graphics, imageUsage );
+    }
 };
 
 /// A submission waits until the immediate context of _queue has completed _serial before running _stages
@@ -459,7 +495,8 @@ struct VKStateTracker
     [[nodiscard]] VKImmediateSerials pollImmediateCompletedSerials() const;
     /// Queue that copies the initial contents of new textures and buffers
     [[nodiscard]] QueueType uploadQueue() const noexcept { return _uploadQueue; }
-    [[nodiscard]] bool implicitBufferOwnership() const noexcept { return _implicitBufferOwnership; }
+    [[nodiscard]] bool supportsMaintenance9() const noexcept { return _maintenance9; }
+    [[nodiscard]] U32 uploadOptimalImageTransferToQueueFamilies() const noexcept { return _uploadOptimalImageTransferToQueueFamilies; }
 
     VKDevice* _device{ nullptr };
     VKImmediateSubmitStatus _immediateSubmitStatus{};
@@ -501,7 +538,8 @@ struct VKStateTracker
    private:
     std::array<VKImmediateCmdContext_uptr, to_base( QueueType::COUNT )> _cmdContexts;
     QueueType _uploadQueue{ QueueType::GRAPHICS };
-    bool _implicitBufferOwnership{ false };
+    bool _maintenance9{ false };
+    U32 _uploadOptimalImageTransferToQueueFamilies{ 0u };
 };
 
 FWD_DECLARE_MANAGED_STRUCT( VKStateTracker );

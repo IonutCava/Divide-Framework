@@ -934,10 +934,11 @@ namespace Divide
             _cmdContexts[t] = std::make_unique<VKImmediateCmdContext>( config, *device, static_cast<QueueType>(t) );
         }
 
-        _implicitBufferOwnership = device->supportsMaintenance9();
+        _maintenance9 = device->supportsMaintenance9();
         _uploadQueue = SelectUploadQueue( Config::Vulkan::TRANSFER_QUEUE_UPLOADS,
                                           device->getQueue( QueueType::GRAPHICS )._index,
                                           device->getQueue( QueueType::TRANSFER )._index );
+        _uploadOptimalImageTransferToQueueFamilies = device->getQueue( _uploadQueue )._optimalImageTransferToQueueFamilies;
         Console::printfn( LOCALE_STR( "VK_UPLOAD_QUEUE" ),
                           _uploadQueue == QueueType::TRANSFER ? "transfer" : "graphics",
                           device->getQueue( QueueType::GRAPHICS )._index,
@@ -3574,7 +3575,8 @@ namespace Divide
         {
             ._copy = copyContext->queueFamily(),
             ._graphics = graphicsContext->queueFamily(),
-            ._implicitBufferOwnership = s_stateTracker.implicitBufferOwnership()
+            ._maintenance9 = s_stateTracker.supportsMaintenance9(),
+            ._optimalImageTransferToQueueFamilies = s_stateTracker.uploadOptimalImageTransferToQueueFamilies()
         };
 
         if ( !families.transfersOwnership() )

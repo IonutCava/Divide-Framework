@@ -978,12 +978,17 @@ namespace Divide
 
             vkCmdCopyBufferToImage( cmdBuffer, stagingBuffer->_buffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, to_U32( copyRegions.size() ), copyRegions.data() );
 
-            TransitionTexture( TransitionType::COPY_WRITE_TO_SHADER_READ, fullRange, namedImage, barrier );
-            if ( families.transfersOwnership() )
+            if ( !families.transfersOwnership() )
             {
-                MakeQueueRelease( barrier, families._copy, families._graphics );
+                TransitionTexture( TransitionType::COPY_WRITE_TO_SHADER_READ, fullRange, namedImage, barrier );
+                vkCmdPipelineBarrier2( cmdBuffer, &dependencyInfo );
             }
-            vkCmdPipelineBarrier2( cmdBuffer, &dependencyInfo );
+            else if ( families.transfersOptimalImageOwnership( _createdImageUsageMask ) )
+            {
+                TransitionTexture( TransitionType::COPY_WRITE_TO_SHADER_READ, fullRange, namedImage, barrier );
+                MakeQueueRelease( barrier, families._copy, families._graphics );
+                vkCmdPipelineBarrier2( cmdBuffer, &dependencyInfo );
+            }
         },
         [&]( VkCommandBuffer cmdBuffer, const VKUploadFamilies& families )
         {
@@ -991,7 +996,17 @@ namespace Divide
             {
                 VkImageMemoryBarrier2 barrier = vk::imageMemoryBarrier2();
                 TransitionTexture( TransitionType::COPY_WRITE_TO_SHADER_READ, fullRange, namedImage, barrier );
-                MakeQueueAcquire( barrier, families._copy, families._graphics, VKUploadFamilies::ACQUIRE_WAIT_STAGES );
+                if ( families.transfersOptimalImageOwnership( _createdImageUsageMask ) )
+                {
+                    MakeQueueAcquire( barrier, families._copy, families._graphics, VKUploadFamilies::ACQUIRE_WAIT_STAGES );
+                }
+                else
+                {
+                    // maintenance9 lets graphics implicitly acquire this optimal image without QFOT; the semaphore wait
+                    // already ordered and published the transfer copy, so only transition the layout on graphics.
+                    barrier.srcStageMask = VKUploadFamilies::ACQUIRE_WAIT_STAGES;
+                    barrier.srcAccessMask = VK_ACCESS_2_NONE;
+                }
 
                 VkDependencyInfo dependencyInfo = vk::dependencyInfo();
                 dependencyInfo.imageMemoryBarrierCount = 1u;
