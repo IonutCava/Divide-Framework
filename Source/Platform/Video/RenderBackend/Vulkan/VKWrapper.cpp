@@ -1860,6 +1860,7 @@ namespace Divide
         }
 
         DeviceInformation deviceInformation{};
+        deviceInformation._deviceName = deviceProperties.deviceName;
         deviceInformation._renderer = GPURenderer::UNKNOWN;
         switch ( deviceProperties.vendorID )
         {

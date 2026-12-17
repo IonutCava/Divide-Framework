@@ -7,6 +7,7 @@
 
 #include "GUI/Headers/GUIButton.h"
 #include "GUI/Headers/GUIMessageBox.h"
+#include "GUI/Headers/GUIText.h"
 #include "GUI/Headers/SceneGUIElements.h"
 
 #include "AI/Headers/AIManager.h"
@@ -358,44 +359,50 @@ void WarScene::postLoadMainThread() {
     btn->setEventCallback(GUIButton::Event::MouseClick,
         [this](I64 /*btnID*/) { toggleTerrainMode(); });
 
-    _GUI->addText("RenderBinCount", 
+    const auto backDiagnostic = [](GUIText* label)
+    {
+        label->backgroundColour(UColour4(12, 16, 22, 210));
+        label->backgroundPadding(2.f);
+    };
+
+    backDiagnostic(_GUI->addText("RenderBinCount",
                   pixelPosition(60, 83),
                   Font::DIVIDE_DEFAULT,
-                  UColour4(164, 50, 50, 255),
-                  Util::StringFormat("Number of items in Render Bin: {}", 0));
+                  UColour4(255, 180, 180, 255),
+                  Util::StringFormat("Number of items in Render Bin: {}", 0)));
 
-    _GUI->addText("camPosition", pixelPosition(60, 103),
+    backDiagnostic(_GUI->addText("camPosition", pixelPosition(60, 103),
                   Font::DIVIDE_DEFAULT,
-                  UColour4(50, 192, 50, 255),
+                  UColour4(180, 255, 180, 255),
                   Util::StringFormat("Position [ X: {:5.0f} | Y: {:5.0f} | Z: {:5.0f} ] [Pitch: {:5.2f} | Yaw: {:5.2f}]",
-                  0.0f, 0.0f, 0.0f, 0.0f, 0.0f));
+                  0.0f, 0.0f, 0.0f, 0.0f, 0.0f)));
 
 
     // Seed the full multiline labels before the first present. addText stores a single
     // line unless multiLine is set, so the first timer split would grow the vector
     // mid-frame. The timers rewrite these later.
-    _GUI->addText("scoreDisplay",
+    backDiagnostic(_GUI->addText("scoreDisplay",
                   pixelPosition(60, 123),  // Position
                   Font::DIVIDE_DEFAULT,  // Font
-                  UColour4(50, 192, 50, 255),// Colour
+                  UColour4(180, 255, 180, 255),// Colour
                   Util::StringFormat("Score: A -  {} B - {} [Limit: {}]\nElapsed game time [ {}:{}:{} / {}:{}:{}]",
                                      0, 0, _scoreLimit, 0, 0, 0, _timeLimitMinutes, 0, 0),
-                  true);
+                  true));
 
-    _GUI->addText("terrainInfoDisplay",
+    backDiagnostic(_GUI->addText("terrainInfoDisplay",
                   pixelPosition(60, 163),  // Position
                   Font::DIVIDE_DEFAULT,  // Font
-                  UColour4(128, 0, 0, 255),// Colour
+                  UColour4(255, 180, 180, 255),// Colour
                   Util::StringFormat("Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nNormal [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nTangent [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]",
                                      0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f),
-                  true);
+                  true));
 
-    _GUI->addText("entityState",
+    backDiagnostic(_GUI->addText("entityState",
                   pixelPosition(60, 223),
                   Font::DIVIDE_DEFAULT,
-                  UColour4(0, 0, 0, 255),
+                  UColour4(240, 244, 248, 255),
                   "",
-                  true);
+                  true));
 
     _infoBox = _GUI->addMsgBox("infoBox", "Info", "Blabla");
 
