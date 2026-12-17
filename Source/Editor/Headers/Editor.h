@@ -157,7 +157,6 @@ namespace Divide
             /// Copies from the given camera onto the other one of the pair, returning REFUSED if the view belongs to neither
             CopyResult syncFrom( const Camera& view ) const;
         };
-
         /// The player whose camera the scene view shows is the one the last render pass used,
         /// or none if that player no longer exists.
         [[nodiscard]] constexpr I32 ResolvePlayer( const U8 activePlayerCount, const U8 playerPass ) noexcept
@@ -202,6 +201,24 @@ namespace Divide
             return _down[key] && _forwarded[key];
         }
 
+        /// Closing: every held key keeps its owner, but ImGui, whose keys are cleared, no longer holds any
+        void suspend() noexcept
+        {
+            _forwarded = {};
+        }
+
+        /// While closed: swallows the repeats and the release of a press the editor kept. A new press is the
+        /// game's and stays so once the editor reopens, so its release reaches the game whatever has focus.
+        [[nodiscard]] bool routeWhileClosed( const U8 key, const bool pressed ) noexcept
+        {
+            const bool owned = _down[key] && _consumed[key];
+            _down[key] = pressed;
+            if ( !pressed )
+            {
+                _consumed[key] = false;
+            }
+            return owned;
+        }
     private:
         std::array<bool, 256> _down{};
         std::array<bool, 256> _consumed{};
@@ -359,6 +376,8 @@ namespace Divide
         void close();
         void idle() noexcept;
         void update( U64 deltaTimeUS );
+        /// Key routing only, for key events that arrive while the editor is closed
+        [[nodiscard]] bool routeKeyWhileClosed( const Input::KeyEvent& key ) noexcept;
         /// Render any editor specific element that needs to be part of the scene (e.g. Control Gizmo)
         void drawScreenOverlay( const Camera* camera, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) const;
 

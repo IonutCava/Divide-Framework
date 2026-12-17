@@ -1277,6 +1277,15 @@ namespace Divide
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
             _context.kernel().applyMainWindowChrome( false );
+            // Held keys keep their owner; the Kernel routes a closed editor's key events to settle them
+            _keyRouting.suspend();
+            for ( ImGuiContext* imguiContext : _imguiContexts )
+            {
+                if ( imguiContext != nullptr )
+                {
+                    imguiContext->IO.ClearInputKeys();
+                }
+            }
 
             // The scene runs as a game while the editor is closed, so its defaults are captured before it does
             if ( _simulationState == SimulationState::STOPPED )
@@ -2201,6 +2210,11 @@ namespace Divide
 
         showStatusMessage( "Nothing to Redo", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
         return false;
+    }
+
+    bool Editor::routeKeyWhileClosed( const Input::KeyEvent& key ) noexcept
+    {
+        return _keyRouting.routeWhileClosed( to_U8( key._key ), key._state == Input::InputState::PRESSED );
     }
 
     /// Key pressed: return true if input was consumed

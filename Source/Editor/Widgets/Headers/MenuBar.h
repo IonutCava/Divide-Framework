@@ -72,6 +72,7 @@ namespace Divide
         F32 drawThemeSelector( F32 leftLimit, F32 rightLimit ) const;
         /// Draws the UI scale label, preset dropdown, and divider before rightLimit. Returns their left edge, or rightLimit if they don't fit.
         F32 drawUIScaleControl( F32 leftLimit, F32 rightLimit ) const;
+        F32 drawDiagnosticsControl( F32 leftLimit, F32 rightLimit ) const;
         void drawAboutDialog();
         void spawnDebugObject(DebugObject object, bool modifierPressed) const;
 

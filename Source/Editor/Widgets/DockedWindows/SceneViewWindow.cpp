@@ -107,9 +107,9 @@ namespace Divide
         {
             const ImGuiWindow* window = ImGui::GetCurrentWindow();
             const F32 inset = ToolbarInset();
-            const F32 regionMin = window->ContentRegionRect.Min.x - window->Pos.x + inset;
-            const F32 regionMax = window->ContentRegionRect.Max.x - window->Pos.x - inset;
-            const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x + ImGui::GetStyle().ItemSpacing.x * 4.f;
+            const F32 regionMin = window->ContentRegionRect.Min.x - window->Pos.x + window->Scroll.x + inset;
+            const F32 regionMax = window->ContentRegionRect.Max.x - window->Pos.x + window->Scroll.x - inset;
+            const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x + window->Scroll.x + ImGui::GetStyle().ItemSpacing.x * 4.f;
             const F32 start = std::max( regionMin + (regionMax - regionMin - width) * fraction, previousEnd );
             if ( start + width <= regionMax )
             {
@@ -352,21 +352,28 @@ namespace Divide
             return pressed;
         }
 
+        [[nodiscard]] F32 StateChipWidth( const char* text )
+        {
+            return ImGui::CalcTextSize( text ).x + ImGui::GetFontSize() * 2.04f;
+        }
+
         // A rounded chip with a coloured dot naming the simulation state.
-        void StateChip( const char* text, const ImVec4& colour, const F32 height )
+        void StateChip( const char* text, const ImVec4& colour, const F32 height, const F32 maxWidth = FLT_MAX )
         {
             const F32 fontSize = ImGui::GetFontSize();
             const ImVec2 textSize = ImGui::CalcTextSize( text );
             const F32 dotRadius = fontSize * 0.22f;
             const F32 padding = fontSize * 0.6f;
-            const ImVec2 size( padding * 2.f + dotRadius * 2.f + fontSize * 0.4f + textSize.x, height );
+            const ImVec2 size( std::min( StateChipWidth( text ), maxWidth ), height );
             ImGui::Dummy( size );
 
             const ImVec2 min = ImGui::GetItemRectMin();
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             drawList->AddRectFilled( min, ImVec2( min.x + size.x, min.y + size.y ), ImGui::GetColorU32( WithAlpha( colour, 0.16f ) ), height * 0.5f );
+            drawList->PushClipRect( min, min + size, true );
             drawList->AddCircleFilled( ImVec2( min.x + padding + dotRadius, min.y + height * 0.5f ), dotRadius, ImGui::GetColorU32( colour ) );
             drawList->AddText( ImVec2( min.x + padding + dotRadius * 2.f + fontSize * 0.4f, min.y + (height - textSize.y) * 0.5f ), ImGui::GetColorU32( colour ), text );
+            drawList->PopClipRect();
         }
 
         // A transparent button with a coloured outline and label, for destructive actions.

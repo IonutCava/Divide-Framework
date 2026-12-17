@@ -265,6 +265,13 @@ namespace Divide
         FONScontext* const stash = _fonsContext->_impl;
         const auto drawBackground = [stash]( const TextElement& entry, const F32 textX, const F32 textY, const F32 lineHeight )
         {
+            // Without a loaded font fonsDrawText returns before flushing, which would leave the quad pending
+            const FONSstate* fontState = fons__getState( stash );
+            if ( fontState->font < 0 || fontState->font >= stash->nfonts || stash->fonts[fontState->font]->data == nullptr )
+            {
+                return;
+            }
+
             const UColour4& backgroundColour = entry.backgroundColour();
             std::array<F32, 4> bounds{};
             bool hasText = false;
@@ -308,6 +315,10 @@ namespace Divide
             {
                 fons__vertex( stash, x, y, stash->itw, stash->ith, backgroundColour.r, backgroundColour.g, backgroundColour.b, backgroundColour.a );
             };
+            if ( stash->nverts + 6 > FONS_VERTEX_COUNT )
+            {
+                fons__flush( stash );
+            }
             vertex( x0, y0 );
             vertex( x1, y1 );
             vertex( x1, y0 );

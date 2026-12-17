@@ -598,6 +598,11 @@ namespace Divide
 
         _activeProject = std::make_unique<Project>( *this, project );
 
+        if ( DisplayWindow* mainWindow = parent().platformContext().app().windowManager().mainWindow(); mainWindow != nullptr )
+        {
+            mainWindow->title( project._name.c_str() );
+        }
+
         const SceneEntries& sceneEntries = _activeProject->getSceneEntries();
 
         std::vector<std::string_view> sceneNames;

@@ -685,4 +685,43 @@ namespace Divide
         CHECK_FALSE( routing.route(key, false, false) );
         CHECK_FALSE( routing.forwardedPress(key) );
     }
+    TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )
+    {
+        EditorKeyRouting routing;
+        constexpr U8 owned = 17u;
+        constexpr U8 forwarded = 18u;
+        constexpr U8 game = 19u;
+        CHECK( routing.route(owned, true, true) );
+        CHECK_FALSE( routing.route(forwarded, true, false) );
+        routing.markForwarded(forwarded);
+        routing.suspend();
+        CHECK( routing.consumedPress(owned) );
+        CHECK_FALSE( routing.forwardedPress(forwarded) );
+        CHECK_FALSE( routing.routeWhileClosed(forwarded, false) );
+
+        // Pressed while closed and released after a reopen that captures the keyboard: still the game's
+        CHECK_FALSE( routing.routeWhileClosed(game, true) );
+        CHECK_FALSE( routing.route(game, true, true) );
+        CHECK_FALSE( routing.route(game, false, true) );
+
+        // A game key held across the close and reopen with no events in between
+        CHECK_FALSE( routing.route(game, true, false) );
+        routing.suspend();
+        CHECK_FALSE( routing.route(game, true, true) );
+        CHECK_FALSE( routing.route(game, false, true) );
+
+        // Held through the reopen: its repeats and, once reopened, its release stay the editor's
+        CHECK( routing.routeWhileClosed(owned, true) );
+        CHECK( routing.route(owned, false, false) );
+
+        // Released and pressed again while closed: the release is swallowed once and the new press is the game's
+        CHECK( routing.route(owned, true, true) );
+        routing.suspend();
+        CHECK( routing.routeWhileClosed(owned, false) );
+        CHECK_FALSE( routing.routeWhileClosed(owned, true) );
+        CHECK_FALSE( routing.consumedPress(owned) );
+        // Reopened with the keyboard captured: the repeat and the release still reach the game
+        CHECK_FALSE( routing.route(owned, true, true) );
+        CHECK_FALSE( routing.route(owned, false, true) );
+    }
 }

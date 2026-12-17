@@ -476,6 +476,7 @@ namespace Divide
         }
 
         DeviceInformation deviceInformation{};
+        deviceInformation._deviceName = gpuRendererStr;
         deviceInformation._vendor = vendor;
         deviceInformation._renderer = renderer;
 

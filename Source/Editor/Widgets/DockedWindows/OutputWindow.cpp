@@ -303,7 +303,11 @@ namespace Divide
         ImGui::EndChild();
         ImGui::Separator();
 
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const F32 autoScrollWidth = ImGui::CalcTextSize( ICON_FK_ARROW_CIRCLE_DOWN ).x + ImGui::GetFrameHeight() + style.ItemSpacing.x;
         ImGui::Text( "Input:" ); ImGui::SameLine();
+        // The input gives way to Auto-scroll, so both stay on the one row the log's height leaves free
+        ImGui::SetNextItemWidth( -(autoScrollWidth + style.ItemSpacing.x) );
         if ( ImGui::InputText( "##Input:",
                                _inputBuf,
                                IM_ARRAYSIZE( _inputBuf ),

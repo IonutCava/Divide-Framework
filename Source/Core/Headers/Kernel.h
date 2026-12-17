@@ -83,7 +83,6 @@ struct FrameStatus
 {
     /// "[Project / Scene] - [Build] - [Render API]"
     string _prefix;
-    U64 _frameIndex = 0u;
     F32 _fps = 0.f;
     /// The last completed main loop's time, without the frame-rate cap's wait
     F32 _cpuTimeMS = 0.f;

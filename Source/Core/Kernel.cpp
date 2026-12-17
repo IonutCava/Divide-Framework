@@ -567,7 +567,6 @@ void Kernel::onLoop()
                 const Str<256>& activeSceneName = activeProject.getActiveScene()->resourceName();
                 constexpr const char* buildType = Config::Build::IS_DEBUG_BUILD ? "DEBUG" : Config::Build::IS_PROFILE_BUILD ? "PROFILE" : "RELEASE";
                 // The window title stays the framework name; the editor shows this status in its menu bar.
-                _frameStatus._frameIndex = GFXDevice::FrameCount();
                 _frameStatus._fps = fps;
                 _frameStatus._cpuTimeMS = Time::MicrosecondsToMilliseconds<F32>(_appLoopTimerMain.getLast());
                 _frameStatus._gpuTimeMS = _platformContext.gfx().getPerformanceMetrics()._gpuTimeInMS;
@@ -1650,6 +1649,16 @@ bool Kernel::onResolutionChange(const SizeChangeParams& params)
 
 bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 {
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        // A closed editor takes no input, but the release of a key it consumed before closing is still its own
+        Editor& editor = _platformContext.editor();
+        if ( !editor.processInput() && editor.routeKeyWhileClosed( argInOut ) )
+        {
+            return true;
+        }
+    }
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onKey(argInOut))
