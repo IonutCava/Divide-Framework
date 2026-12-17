@@ -83,6 +83,11 @@ namespace Assert {
     constexpr bool CONTINUE_ON_ASSERT = Build::IS_DEBUG_BUILD;
 } // namespace Assert
 
+namespace Depth
+{
+    constexpr bool REVERSE_Z = false;
+} // namespace Depth
+
 namespace Profile
 {
     /// How many profiling timers are we allowed to use in our applications. We allocate them upfront, so a max limit is needed
@@ -335,6 +340,8 @@ namespace Water
 
 namespace Window
 {
+    /// Width, in window coordinates, of the resize grips along the edges of a borderless resizable window
+    constexpr I32 CUSTOM_CHROME_RESIZE_BORDER = 6;
     /// Longest wait, in milliseconds, for a window event between two main loop iterations while the main window is minimised
     constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
 } // namespace Window

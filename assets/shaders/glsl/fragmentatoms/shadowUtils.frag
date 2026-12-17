@@ -6,7 +6,7 @@
 
 #if !defined(DISABLE_SHADOW_MAPPING) || !defined(DISABLE_WORLD_AO)
 
-//dvd_shadowLightDetails:  x = light type, y =  arrayOffset, z - bias, w - strength
+//dvd_shadowLightDetails:  x = local source radius in metres (directional unused), y =  arrayOffset, z - bias, w - strength
 
 struct PointShadowProperties
 {

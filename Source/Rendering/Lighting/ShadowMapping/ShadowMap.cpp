@@ -24,6 +24,7 @@
 
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
@@ -60,7 +61,8 @@ namespace Divide
         return right * snap( Dot( center, right ) ) + up * snap( Dot( center, up ) ) + forward * snap( Dot( center, forward ) );
     }
 
-    float4 ShadowMap::CascadeSliceSphere( const CameraSnapshot& camera, const F32 nearFraction, const F32 farFraction ) noexcept
+    float4 ShadowMap::CascadeSliceSphere( const CameraSnapshot& camera, const F32 nearFraction, const F32 farFraction,
+                                          const bool reverseDepth ) noexcept
     {
         static constexpr F32 ndcCorners[4][2]{ { -1.f, 1.f }, { 1.f, 1.f }, { 1.f, -1.f }, { -1.f, -1.f } };
 
@@ -74,7 +76,8 @@ namespace Divide
         float3 center = VECTOR3_ZERO;
         for ( U8 i = 0u; i < 4u; ++i )
         {
-            const float4 nearPoint = camera._invProjectionMatrix * float4( ndcCorners[i][0], ndcCorners[i][1], 0.f, 1.f );
+            const F32 deviceNearDepth = reverseDepth ? 1.f : 0.f;
+            const float4 nearPoint = camera._invProjectionMatrix * float4( ndcCorners[i][0], ndcCorners[i][1], deviceNearDepth, 1.f );
             const float3 nearCorner = nearPoint.xyz / nearPoint.w;
             for ( U8 j = 0u; j < 2u; ++j )
             {
