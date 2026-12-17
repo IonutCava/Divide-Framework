@@ -1327,6 +1327,12 @@ namespace Divide
         // Field edits record one undo step from activation to deactivation; reset buttons and step presses commit at once
         const auto editStart = [&]( const Util::DrawReturnValue& result ) -> const TransformEditStart*
         {
+            // An edit still held when Play starts ends while playing, and undo is for the edit states only
+            if ( playing )
+            {
+                g_transformEditStart._ownerGUID = -1;
+                return nullptr;
+            }
             if ( result.activatedItem != 0u )
             {
                 g_transformEditStart = { transformValues, defaultsBefore, undoOwnerGUID, scalingMode };

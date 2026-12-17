@@ -353,7 +353,7 @@ namespace Divide
         const D64 startMS = Time::App::ElapsedMilliseconds();
 
         // A fade a script started while playing would otherwise leave the restored scene black or half faded. Cleared
-        // before the hook, so a restarted script can still fade in as it does on load
+        // before the hook, so a fade the hook itself starts survives the reset
         _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
 
         // Runs first so scene state the hook writes, such as a re-run script body, is overwritten by the restored defaults
