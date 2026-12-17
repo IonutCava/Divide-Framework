@@ -10,7 +10,7 @@ The material debug views (albedo, lighting, IBL, shadow and cluster views, and o
 
 ## Decision
 
-Compile the views only into separate debug programs. A debug program is the material's display colour program built with the views included. Each material builds its debug programs the first time a view is selected that the material shaders draw. Views drawn by post-processing need none. The main programs stay loaded and never contain the views. A pass keeps drawing with its main program until its debug program is ready, then switches. Clearing the view switches back without a rebuild. Depth passes and stages other than the main display stage never use debug programs. A smoke run that starts in a view waits for the debug programs, so its first capture shows the view.
+Compile the views only into separate debug programs. A debug program is the material's display colour program built with the views included. Each material builds its debug programs the first time a view is selected that the material shaders draw. Views drawn by post-processing need none. The main programs stay loaded and never contain the views. A pass keeps drawing with its main program until its debug program is ready, then switches. Clearing the view switches back without a rebuild. Depth passes and stages other than the main display stage never use debug programs. A smoke run that starts in a view waits for the debug programs: it captures no frame in which a debug program it draws is still building, and it fails when one fails to build.
 
 ## Consequences
 
