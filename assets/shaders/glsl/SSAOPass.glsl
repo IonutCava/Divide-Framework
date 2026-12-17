@@ -246,9 +246,7 @@ layout(location = 0) out vec4 _output;
 //-------------------------------------------------------------------------
 
 float TestZ(in float depth) {
-    const float zNear = _zPlanes.x;
-    const float zFar = _zPlanes.y;
-    return (zNear * zFar) / (zFar - depth * (zFar - zNear));
+    return ToLinearDepth( depth, _zPlanes );
 }
 
 float BlurFunction(in vec2 uv, in int r, in float center_c, in float center_d, in vec3 center_n, inout float w_total) {

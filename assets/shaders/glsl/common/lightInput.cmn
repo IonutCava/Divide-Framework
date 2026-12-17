@@ -29,7 +29,8 @@ struct Light
     /// x = light type: 0 - directional, 1  - point, 2 - spot, 3 - none
     /// y = shadow index (-1 = no shadows)
     /// z = spot cone slant height (float bits, see SpotConeSlantHeight)
-    /// w = reserved
+    /// Rectangular point lights store half extents in _colour.w and _directionWV.w,
+    /// normal in _directionWV.xyz and right axis in _options.zw (half2 xy, float z).
     ivec4  _options;
 };
 

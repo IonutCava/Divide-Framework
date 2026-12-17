@@ -570,7 +570,7 @@ protected:
     void setShadowMSAASampleCountInternal(ShadowType type, U8 sampleCount);
 
     // returns true if the window and the viewport have different aspect ratios
-    [[nodiscard]] bool fitViewportInWindow(U16 w, U16 h);
+    void fitViewportInWindow();
 
     void drawToWindow( DisplayWindow& window );
     [[nodiscard]] bool flushWindow( DisplayWindow& window );

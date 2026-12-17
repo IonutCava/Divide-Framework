@@ -4,6 +4,8 @@
 
 //ref: https://github.com/nvpro-samples/gl_occlusion_culling
 
+#include "depthConvention.cmn"
+
 DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, IMAGE_0, r32f) uniform ACCESS_W image2D outImage;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D inImage;
 
@@ -30,12 +32,12 @@ void main() {
     first = max(first, ivec2(0));
     last = min(last, sizeIn - 1);
 
-    float depth = 0.f;
+    float depth = DEPTH_NEAR;
     for (int y = first.y; y <= last.y; ++y)
     {
         for (int x = first.x; x <= last.x; ++x)
         {
-            depth = max(depth, texelFetch(inImage, ivec2(x, y), 0).r);
+            depth = DEPTH_FARTHEST(depth, texelFetch(inImage, ivec2(x, y), 0).r);
         }
     }
 
