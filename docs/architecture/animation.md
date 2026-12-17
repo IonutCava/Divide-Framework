@@ -38,7 +38,7 @@ The new types below are built next to the old data at load and do not change ren
 - `SceneAnimator::init` puts the bind pose back into the `Bone` tree after baking. Before, the tree kept the last baked frame, and `SceneAnimator::save` wrote that frame to the animation cache as the bind pose.
 - The `AnimEvaluator` constructor keeps all of a channel's scale keys when any of them is not 1. Before, it dropped each unit key on its own, which stretched the neighbouring keys over its time.
 - `VertexBuffer::PackBoneWeights` renormalizes a vertex's weights and packs them to bytes that sum to exactly 255. Before, each weight was rounded on its own, so a vertex could skin to slightly more or less than its blended position.
-- The geometry cache version (`BYTE_BUFFER_VERSION` in `MeshImporter.cpp`) went up so cached vertices pick up the new weight packing, and the animation cache is only read when the geometry also came from its cache. A fresh geometry import therefore rebuilds the animation cache with the corrected bind pose and scale keys.
+- The geometry cache version (`Import::GEOMETRY_CACHE_VERSION` in `MeshImporter.h`) went up so cached vertices pick up the new weight packing, and the animation cache is only read when the geometry also came from its cache. A fresh geometry import therefore rebuilds the animation cache with the corrected bind pose and scale keys.
 
 ## Pose pipeline
 

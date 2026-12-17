@@ -233,6 +233,13 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     static vector<Camera*>& shadowCameras(const ShadowType type) noexcept { return s_shadowCameras[to_base(type)]; }
 
+    // Query variant-wide exclusions before the prepass knows which lights affect a pixel.
+    [[nodiscard]] static constexpr RenderStagePass LocalCasterPass(const ShadowType type) noexcept
+    {
+        return {RenderStage::SHADOW, RenderPassType::MAIN_PASS, g_AllIndicesID,
+                static_cast<RenderStagePass::VariantType>(type), RenderStagePass::PassIndex::COUNT};
+    }
+
     [[nodiscard]] static constexpr RenderStagePass WorldAOStagePass() noexcept
     {
         return {RenderStage::SHADOW, RenderPassType::COUNT, WORLD_AO_PASS_INDEX, WORLD_AO_VARIANT};

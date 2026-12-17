@@ -68,8 +68,58 @@ namespace Divide {
     class VertexBuffer;
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
-        /// Bump when the geometry cache layout changes, or when an edited mesh asset must replace caches built from the old file
-        constexpr U16 GEOMETRY_CACHE_VERSION = 26u;
+        struct GeometryCacheVersionBump
+        {
+            U16 _version;
+            const char* _change;
+        };
+
+        /// Every geometry cache version ever merged, oldest first. To bump the version, append one line with the next
+        /// number. Two branches that bump in parallel append at the same place, so git reports a conflict and the later
+        /// branch renumbers instead of reusing a version with a different layout.
+        constexpr GeometryCacheVersionBump GEOMETRY_CACHE_VERSION_HISTORY[] =
+        {
+            {  1u, "Initial geometry cache" },
+            {  4u, "#49: GLSL rendering and cross-backend integration" },
+            {  5u, "Cache write fixes" },
+            {  6u, "#166: source content hashes in the cache identity (#176 and #178 also used 6)" },
+            {  7u, "#166: review fixes" },
+            {  8u, "#180: merge of #166 and #178" },
+            {  9u, "#180 and #183: per-axis texture wrap modes, merge of #176" },
+            { 10u, "#183: glTF sampler filters, material factors, alpha cutoff and vertex colours" },
+            { 11u, "#183: merge of #180" },
+            { 12u, "#183: per-axis glTF texture wrap modes" },
+            { 13u, "glTF second UV set and per-texture transforms" },
+            { 14u, "#184: merge of #183" },
+            { 15u, "#184: CodeRabbit fixes for UV sets, transforms, and cache markers" },
+            { 16u, "#184: merge of #183 with #185's legacy material conversion" },
+            { 18u, "glTF KHR_materials_specular and KHR_materials_ior factors (17 is #191's transmission)" },
+            { 19u, "#183: skin imported vertices before generating tangents (20 is a local integration build, 21 is #191)" },
+            { 22u, "#187: merge of #183's skinning fix" },
+            { 23u, "#183: CodeRabbit fixes for glTF alpha, tangents and UV transforms (24 is #191)" },
+            { 25u, "#187: merge of #183's CodeRabbit fixes" },
+            { 26u, "#183: merge of master's #166 cooked assets and #229 tree materials" },
+            { 28u, "#187: merge of #183's cache version 26 (27 is #191)" },
+            { 29u, "#328: give tangent-less submeshes the default tangent (master)" },
+            { 30u, "#187: merge of master's #328 (default tangent)" },
+        };
+
+        /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
+        constexpr U16 GEOMETRY_CACHE_VERSION = std::rbegin( GEOMETRY_CACHE_VERSION_HISTORY )->_version;
+
+        [[nodiscard]] constexpr bool IsStrictlyIncreasing( const std::span<const GeometryCacheVersionBump> history ) noexcept
+        {
+            for ( size_t i = 1u; i < history.size(); ++i )
+            {
+                if ( history[i]._version <= history[i - 1u]._version )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        static_assert( IsStrictlyIncreasing( GEOMETRY_CACHE_VERSION_HISTORY ), "Geometry cache versions must strictly increase: renumber the entry a merge brought in" );
         /// UV sets a texture can sample: glTF TEXCOORD_0 and TEXCOORD_1
         constexpr U8 MAX_UV_SETS = Material::MAX_UV_SETS;
 
@@ -168,6 +218,12 @@ namespace Divide {
             PROPERTY_RW(FColour3, ambient, DefaultColours::BLACK);
             /// Specular-glossiness F0. Unused by the other shading modes.
             PROPERTY_RW(FColour3, specular, DefaultColours::BLACK);
+            /// glTF KHR_materials_specular colour factor. It may exceed 1: the F0 formula clamps the product, not the colour
+            PROPERTY_RW(FColour3, dielectricSpecularColour, FColour3(1.f, 1.f, 1.f));
+            /// glTF KHR_materials_specular strength factor: scales the dielectric F0 and F90
+            PROPERTY_RW(F32, dielectricSpecularFactor, 1.0f);
+            /// glTF KHR_materials_ior. 1.5 gives the dielectric F0 of 0.04 every other material uses
+            PROPERTY_RW(F32, ior, 1.5f);
             PROPERTY_RW(SpecularGlossiness, specGloss);
             PROPERTY_RW(F32, metallic, 0.0f);
             PROPERTY_RW(F32, roughness, 1.0f);
