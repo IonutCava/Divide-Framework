@@ -471,6 +471,8 @@ class Material final : public CachedResource {
     [[nodiscard]] bool advanceShaderBuildLocked(ShaderProgramInfo& info, RenderStagePass stagePass, bool debugProgram);
     /// True when the pass draws with the debug program while a material debug view is selected
     [[nodiscard]] bool usesDebugProgram(RenderStagePass stagePass) const noexcept;
+    /// True while a smoke run that requires a view must not capture: the pass will draw with a debug program that is not built yet
+    [[nodiscard]] bool requiredViewPending(RenderStagePass stagePass) const;
 
     void computeAndAppendShaderDefines( ShaderProgramDescriptor& shaderDescriptor, RenderStagePass renderStagePass) const;
     void appendTextureShaderDefines(ShaderProgramDescriptor& shaderDescriptor, bool isPrePass, bool isShadowPass) const;

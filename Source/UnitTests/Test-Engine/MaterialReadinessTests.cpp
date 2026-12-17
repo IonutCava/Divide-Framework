@@ -144,6 +144,16 @@ namespace Divide
             return material.debugShaderInfo( pass );
         }
 
+        static void RequireDebugView( const bool required ) noexcept
+        {
+            Material::s_debugViewRequired = required;
+        }
+
+        [[nodiscard]] static bool RequiredViewPending( const Material& material, const RenderStagePass pass )
+        {
+            return material.requiredViewPending( pass );
+        }
+
         static void SetTexturePresence( Material& material, const TextureSlot slot, const bool present, const bool useInGeometryPasses = false )
         {
             Material::TextureInfo& texture = material._textures[to_base( slot )];
@@ -1750,6 +1760,36 @@ namespace Divide
         Material::SelectDebugView( MaterialDebugFlag::COUNT );
         CHECK( material.getProgramHandle( colourPass ) == mainHandle );
         CHECK( mainInfo._shaderCompStage.load() == ShaderBuildStage::READY );
+    }
+
+    TEST_CASE( "A smoke run in a view waits while the main program builds, before its debug program is requested", "[materials][startup]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "required-view-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        SCOPE_EXIT
+        {
+            MaterialTestAccess::RequireDebugView( false );
+            Material::SelectDebugView( MaterialDebugFlag::COUNT );
+        };
+
+        const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const RenderStagePass prePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        ShaderProgramInfo& mainInfo = MaterialTestAccess::Slot( material, colourPass );
+        const ShaderProgramInfo& debugInfo = MaterialTestAccess::DebugSlot( material, colourPass );
+
+        mainInfo._shaderCompStage = ShaderBuildStage::QUEUED;
+        REQUIRE( debugInfo._shaderCompStage.load() == ShaderBuildStage::COUNT );
+        CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
+
+        MaterialTestAccess::RequireDebugView( true );
+        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        CHECK( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
+        CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, prePass ) );
+
+        // A failed main program never draws, so the run does not wait for it
+        mainInfo._shaderCompStage = ShaderBuildStage::FAILED;
+        CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
     }
 
     TEST_CASE( "Material skips a missing shader and reports failure without waiting", "[materials][startup]" )
