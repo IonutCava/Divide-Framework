@@ -99,6 +99,8 @@ public:
     [[nodiscard]] U64 errorCount() const noexcept { return _errorCount; }
     [[nodiscard]] size_t loggedErrorCount() const noexcept { return _loggedErrors.size(); }
     [[nodiscard]] U32 generation() const noexcept { return _generation; }
+    // True while eval() or a hot reload runs the script body, including any calls the body makes
+    [[nodiscard]] bool runningBody() const noexcept { return _runningBody; }
     [[nodiscard]] const string& name() const noexcept { return _name; }
 
 protected:
@@ -143,6 +145,7 @@ protected:
     U32 _activeCalls{ 0u };
     bool _sandboxed{ false };
     bool _registered{ false };
+    bool _runningBody{ false };
 };
 
 } //namespace Divide

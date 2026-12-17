@@ -37,11 +37,37 @@
 
 namespace Divide {
 
+class TransformComponent;
+
+struct RectangleEmitter
+{
+    float2 _size{ 1.f };
+    F32 _radiance = 1.f;
+    bool _enabled = false;
+
+    void registerFields(EditorComponent& component);
+
+    [[nodiscard]] bool active() const noexcept
+    {
+        return _enabled && _size.x > 0.f && _size.y > 0.f;
+    }
+
+    [[nodiscard]] F32 shadowRadius() const noexcept
+    {
+        return 0.5f * std::max(_size.x, _size.y);
+    }
+};
+
 BEGIN_COMPONENT_EXT1(PointLight, ComponentType::POINT_LIGHT, Light)
    public:
     explicit PointLightComponent(SceneGraphNode* sgn, PlatformContext& context);
 
+    PROPERTY_RW(RectangleEmitter, rectangle);
+    PROPERTY_R(float3, emitterRight);
+    PROPERTY_R(float3, emitterNormal);
+
    protected:
+    void updateEmitterAxes(const TransformComponent& transform);
     void OnData(const ECS::CustomEvent& data) override;
 
 END_COMPONENT(PointLight);

@@ -41,51 +41,77 @@ namespace Divide
             }
         }
 
+        /// Safe from any thread. A full queue overwrites its oldest entry.
         void push(const Console::OutputEntry& entry)
         {
             Entry queued{};
             queued._type = entry._type;
             AssignText(queued, std::string_view{ entry._text.c_str(), entry._text.length() });
 
-            // Reserve the slot before publishing so a concurrent drain can never subtract more than was added.
-            const size_t previous = _count.fetch_add(1u, std::memory_order_relaxed);
-            _queue.enqueue(queued);
-            if (previous >= CAPACITY)
+            const LockGuard<Mutex> lock( _lock );
+            Buffer& pending = _buffers[_pendingIndex];
+            if (pending._count < CAPACITY)
             {
-                if (_queue.try_dequeue(queued))
-                {
-                    _count.fetch_sub(1u, std::memory_order_relaxed);
-                }
+                pending._entries[(pending._head + pending._count) % CAPACITY] = std::move(queued);
+                ++pending._count;
             }
+            else
+            {
+                pending._entries[pending._head] = std::move(queued);
+                pending._head = (pending._head + 1u) % CAPACITY;
+            }
+            _pendingCount.store(pending._count, std::memory_order_release);
         }
 
+        /// Single consumer. Passes the entries pushed since the last drain to consume, oldest first,
+        /// without holding the producer lock.
         template<typename Consumer>
         size_t drain(Consumer&& consume)
         {
-            if (_count.load(std::memory_order_relaxed) == 0u)
+            if (_pendingCount.load(std::memory_order_acquire) == 0u)
             {
                 return 0u;
             }
 
-            size_t count = 0u;
-            while (_queue.try_dequeue(_drained))
+            const Buffer* drained = nullptr;
             {
-                consume(_drained);
-                ++count;
+                const LockGuard<Mutex> lock( _lock );
+                drained = &_buffers[_pendingIndex];
+                _pendingIndex ^= 1u;
+                _buffers[_pendingIndex]._head = 0u;
+                _buffers[_pendingIndex]._count = 0u;
+                _pendingCount.store(0u, std::memory_order_release);
             }
-            _count.fetch_sub(count, std::memory_order_relaxed);
-            return count;
+
+            for (size_t i = 0u; i < drained->_count; ++i)
+            {
+                consume(drained->_entries[(drained->_head + i) % CAPACITY]);
+            }
+            return drained->_count;
         }
 
         void clear()
         {
-            auto ret = drain([](const Entry&) noexcept {});
-            DIVIDE_UNUSED(ret);
+            const LockGuard<Mutex> lock( _lock );
+            Buffer& pending = _buffers[_pendingIndex];
+            pending._head = 0u;
+            pending._count = 0u;
+            _pendingCount.store(0u, std::memory_order_release);
         }
 
     private:
-        moodycamel::ConcurrentQueue<Entry> _queue;
-        Entry _drained{};
-        std::atomic<size_t> _count{ 0u };
+        struct Buffer
+        {
+            Buffer() : _entries( CAPACITY ) {}
+
+            vector<Entry> _entries;
+            size_t _head{ 0u };
+            size_t _count{ 0u };
+        };
+
+        Mutex _lock;
+        std::array<Buffer, 2u> _buffers;
+        size_t _pendingIndex{ 0u };
+        std::atomic<size_t> _pendingCount{ 0u };
     };
 }
