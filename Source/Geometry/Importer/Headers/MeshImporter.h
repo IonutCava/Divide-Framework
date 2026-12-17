@@ -100,6 +100,8 @@ namespace Divide {
             { 25u, "#187: merge of #183's CodeRabbit fixes" },
             { 26u, "#183: merge of master's #166 cooked assets and #229 tree materials" },
             { 28u, "#187: merge of #183's cache version 26 (27 is #191)" },
+            { 29u, "#328: give tangent-less submeshes the default tangent (master)" },
+            { 30u, "#187: merge of master's #328 (default tangent)" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
