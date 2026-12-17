@@ -412,6 +412,7 @@ namespace Divide
         cloneMat->_baseMaterial = src;
 
         cloneMat->_properties = srcMat->_properties;
+        cloneMat->_extensionsDirty.store( true, std::memory_order_release );
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
         cloneMat->_computeShaderCBK = srcMat->_computeShaderCBK;
@@ -495,6 +496,11 @@ namespace Divide
         {
             ret |= to_base( MaterialUpdateResult::NEW_CULL );
             properties()._cullUpdated = false;
+        }
+        if ( properties()._extensionsUpdated )
+        {
+            properties()._extensionsUpdated = false;
+            _extensionsDirty.store( true, std::memory_order_release );
         }
         if ( _extensionsDirty.exchange( false, std::memory_order_acq_rel ) )
         {
@@ -757,7 +763,7 @@ namespace Divide
         }
 
         vector<float4> block;
-        MaterialExtensions::BuildBlock( transforms, hasTexture, block );
+        MaterialExtensions::BuildBlock( transforms, hasTexture, properties().dielectricSpecular(), block );
 
         const U32 newOffset = block.empty() ? 0u : s_extensionPool.acquire( block );
         s_extensionPool.release( _extensionOffset.exchange( newOffset, std::memory_order_acq_rel ) );
@@ -1303,6 +1309,10 @@ namespace Divide
             if ( usesTextureTransforms() )
             {
                 shaderDescriptor._globalDefines.emplace_back( "USE_TEXTURE_TRANSFORM", true );
+            }
+            if ( !properties().dielectricSpecular().isDefault() )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "USE_DIELECTRIC_SPECULAR", true );
             }
             // A set the mesh lacks is sampled from the first one: the define stays off and the shader ignores the set mask
             if ( usesSecondUVSet() &&
