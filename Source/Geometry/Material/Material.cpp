@@ -955,13 +955,13 @@ namespace Divide
     bool Material::canDraw( const RenderStagePass renderStagePass, bool& shaderJustFinishedLoading )
     {
         shaderJustFinishedLoading = false;
-        if ( properties().needsNewShader() )
+        if ( properties().needsNewShader() || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
         {
-            return false;
-        }
-
-        if ( !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
-        {
+            // The debug program is requested only after the main one is ready, so a required view waits on both
+            if ( requiredViewPending( renderStagePass ) )
+            {
+                RenderSmokeTest::MarkMaterialViewPending();
+            }
             return false;
         }
 
@@ -985,6 +985,15 @@ namespace Divide
         }
 
         return true;
+    }
+
+    bool Material::requiredViewPending( const RenderStagePass renderStagePass ) const
+    {
+        // A failed main program never draws, so it cannot hold the capture back
+        return s_debugViewRequired &&
+               usesDebugProgram( renderStagePass ) &&
+               shaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::FAILED &&
+               shaderPending( renderStagePass );
     }
 
     bool Material::prepareDebugShader( const RenderStagePass renderStagePass, bool& shaderJustFinishedLoading )
