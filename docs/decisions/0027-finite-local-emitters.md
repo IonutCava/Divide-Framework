@@ -1,0 +1,17 @@
+# 0027 · Finite local emitters
+
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+
+Adopted.
+
+## Decision
+
+A one-sided rectangle is a shape of the [point light component](../../Source/ECS/Components/Headers/PointLightComponent.h). Its axes follow the node's rotation. Width and height are world lengths, independent of transform scale. The influence range is measured from the centre, keeping the same conservative sphere for scene and cluster culling. Radiance is per unit projected area in linear HDR, so increasing area increases power.
+
+The light owns direct illumination. A matching visible panel is optional geometry, with no additional punctual source. Future indirect lighting must count the first bounce once and exclude duplicate injection from the panel.
+
+## Trade-offs
+
+Integrate the [material BRDF](../../assets/shaders/glsl/fragmentatoms/lightingCalc.frag) at a bounded number of positions. This preserves material conventions without fitted linearly transformed cosine tables or new bindings, at the cost of undersampling very narrow specular lobes.
+
+Reuse the [local shadow maps](../../Source/Rendering/Lighting/ShadowMapping/) and their radial moments. Filtering a single central projection keeps the existing shadow budget and permits cheap hard shadows. Keep the spotlight shadow camera aligned with the light’s full world rotation. The sampling axes stay continuous through vertical directions. Spinning a circular spot about its beam also turns the filter, which can shift the grain on a stationary receiver. Anchor the filter pattern in world space and adapt its scale to the projected pixel footprint. This reduces shimmer on static receivers without a history buffer, but moving objects travel through the pattern. A grazing rectangle can still light a face when the centre projection is edge-on. Limit the normal offset towards the visible side to one shadow texel to keep contact detail. Two-sided receivers can therefore differ between opposing views. A central projection cannot recover surfaces hidden from the centre or resolve every blocker in a wide penumbra.
