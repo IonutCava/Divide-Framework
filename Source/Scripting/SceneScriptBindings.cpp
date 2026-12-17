@@ -6,6 +6,7 @@
 
 #include "Core/Headers/Console.h"
 #include "Graphs/Headers/SceneGraph.h"
+#include "Scenes/Headers/Scene.h"
 
 #include "ECS/Components/Headers/AnimationComponent.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
@@ -62,6 +63,8 @@ namespace
         "setLightColour",
         "setLightIntensity",
         "setLightRange",
+        "fadeToBlack",
+        "fadeFromBlack",
         "playAnimation",
         "setAnimationPlaying",
         "setAnimationSpeed",
@@ -91,12 +94,29 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour ) { setLightColour( handle, colour ); } ) && ret;
     ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
+    ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
+    ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
     ret = script.registerFunction( "playAnimation", [this]( const I32 handle, const std::string_view name ) { return playAnimation( handle, name ); } ) && ret;
     ret = script.registerFunction( "setAnimationPlaying", [this]( const I32 handle, const bool playing ) { setAnimationPlaying( handle, playing ); } ) && ret;
     ret = script.registerFunction( "setAnimationSpeed", [this]( const I32 handle, const F32 speed ) { setAnimationSpeed( handle, speed ); } ) && ret;
     ret = script.registerFunction( "setAnimationReverse", [this]( const I32 handle, const bool reverse ) { setAnimationReverse( handle, reverse ); } ) && ret;
     ret = script.registerFunction( "setAnimationTimeOffset", [this]( const I32 handle, const F32 seconds ) { setAnimationTimeOffset( handle, seconds ); } ) && ret;
     return ret;
+}
+
+bool SceneScriptBindings::fade( const Script& script, const bool toBlack, const D64 seconds ) const
+{
+    const D64 durationMS = Time::SecondsToMilliseconds<D64>( seconds );
+    if ( !std::isfinite( durationMS ) || durationMS <= 0.0 )
+    {
+        throw std::invalid_argument( "Expected positive finite seconds representable in milliseconds" );
+    }
+    // A hot reload then behaves like a scene load, and a rejected reload body cannot leave a fade running
+    if ( script.runningBody() )
+    {
+        return false;
+    }
+    return _sceneGraph != nullptr && _sceneGraph->parentScene().setScreenFade( toBlack, durationMS );
 }
 
 I32 SceneScriptBindings::findNode( const std::string_view name )
@@ -178,11 +198,6 @@ void SceneScriptBindings::setScale( const I32 handle, const vec3<F32> scale )
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
-        // A uniform-scaling node keeps only X, so a script that asks for distinct axes switches the node to non-uniform scaling
-        if ( !IsUniform( scale, EPSILON_F32 ) )
-        {
-            node->_transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
-        }
         node->_transform->setScale( scale );
     }
 }

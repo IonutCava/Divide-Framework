@@ -32,6 +32,7 @@
 #include "Scenes/Headers/ScenePool.h"
 #include "Scenes/Headers/SceneInput.h"
 #include "Scenes/Headers/SceneShaderData.h"
+#include "Scripting/Headers/SceneScript.h"
 #include "Graphs/Headers/SceneGraph.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -153,6 +154,10 @@ namespace Divide
         if (SerializerContext.read( projectPath, Config::PROJECT_CONFIG_FILE_NAME, "config" ) )
         {
             SerializerContext.get( "startupScene", _startupSceneConfig.startupScene );
+            for ( SceneEntry& entry : _sceneEntries )
+            {
+                entry._scriptEnabled = SceneScript::EnabledFor( SerializerContext.rootNode(), entry._name.c_str() );
+            }
         }
     }
 
