@@ -84,7 +84,7 @@ struct FrameStatus
     /// "[Project / Scene] - [Build] - [Render API]"
     string _prefix;
     F32 _fps = 0.f;
-    /// Main loop time without the frame-rate cap's wait
+    /// The last completed main loop's time, without the frame-rate cap's wait
     F32 _cpuTimeMS = 0.f;
     /// Last GPU frame time the render backend measured
     F32 _gpuTimeMS = 0.f;

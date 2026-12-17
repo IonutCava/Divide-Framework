@@ -568,7 +568,7 @@ void Kernel::onLoop()
                 constexpr const char* buildType = Config::Build::IS_DEBUG_BUILD ? "DEBUG" : Config::Build::IS_PROFILE_BUILD ? "PROFILE" : "RELEASE";
                 // The window title stays the framework name; the editor shows this status in its menu bar.
                 _frameStatus._fps = fps;
-                _frameStatus._cpuTimeMS = Time::MicrosecondsToMilliseconds<F32>(_appLoopTimerMain.get());
+                _frameStatus._cpuTimeMS = Time::MicrosecondsToMilliseconds<F32>(_appLoopTimerMain.getLast());
                 _frameStatus._gpuTimeMS = _platformContext.gfx().getPerformanceMetrics()._gpuTimeInMS;
                 _frameStatus._alpha = _timingData.alpha();
                 _frameStatus._runtimeSeconds = to_U32(std::round(Time::App::ElapsedSeconds()));
