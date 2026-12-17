@@ -12,6 +12,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/FieldEditStarts.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -85,15 +86,9 @@ namespace Divide
         {
             TransformValues _values;
             TransformValues _defaults;
-            I64 _ownerGUID{ -1 };
-            U32 _itemID{ 0u };
             TransformComponent::ScalingMode _scalingMode{ TransformComponent::ScalingMode::UNIFORM };
         };
-        /// Moving focus between fields ends one edit as the next begins, possibly in that order within one frame,
-        /// so the ending field's start must survive the new field's activation
-        std::array<TransformEditStart, 2> g_transformEditStarts;
-        size_t g_latestTransformEditStart = 0u;
-        TransformEditStart g_immediateTransformEdit;
+        FieldEditStarts<TransformEditStart> g_transformEditStarts;
 
         template<typename T, typename Pred>
         void RegisterTransformUndo( Editor& editor, const char* name, const TransformUndoState<T>& oldVal, const TransformUndoState<T>& newVal, const I64 ownerGUID, Pred&& dataSetter )
@@ -1335,33 +1330,15 @@ namespace Divide
             // An edit still held when Play starts ends while playing, and undo is for the edit states only
             if ( playing )
             {
-                g_transformEditStarts = {};
+                g_transformEditStarts.clear();
                 return nullptr;
             }
 
-            const TransformEditStart* ended = nullptr;
-            if ( result.wasDeactivatedAfterEdit && result.deactivatedItem != 0u )
-            {
-                for ( const TransformEditStart& start : g_transformEditStarts )
-                {
-                    if ( start._itemID == result.deactivatedItem && start._ownerGUID == undoOwnerGUID )
-                    {
-                        ended = &start;
-                    }
-                }
-            }
-            if ( result.activatedItem != 0u )
-            {
-                // The latest start belongs to the field that may still be ending, so the new one takes the other slot
-                g_latestTransformEditStart ^= 1u;
-                g_transformEditStarts[g_latestTransformEditStart] = { transformValues, defaultsBefore, undoOwnerGUID, result.activatedItem, scalingMode };
-            }
-            if ( ended == nullptr && result.wasReset )
-            {
-                g_immediateTransformEdit = { transformValues, defaultsBefore, undoOwnerGUID, 0u, scalingMode };
-                return &g_immediateTransformEdit;
-            }
-            return ended;
+            return g_transformEditStarts.update( { transformValues, defaultsBefore, scalingMode },
+                                                 undoOwnerGUID,
+                                                 result.activatedItem,
+                                                 result.wasDeactivatedAfterEdit ? result.deactivatedItem : 0u,
+                                                 result.wasReset );
         };
 
         const Util::DrawReturnValue positionResult = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, positionFlags );
