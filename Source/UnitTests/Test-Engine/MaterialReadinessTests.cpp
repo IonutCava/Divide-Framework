@@ -1639,6 +1639,26 @@ namespace Divide
         CHECK( HashMaterialData( base ) == baseHash );
     }
 
+    TEST_CASE( "Materials that differ only in HDR emissive channels get distinct hashes", "[materials][render_smoke]" )
+    {
+        NodeMaterialData base{};
+        base._emissiveAndParallax = { 1.f, 0.f, 0.f, 0.f };
+        const size_t baseHash = HashMaterialData( base );
+
+        for ( U8 component = 0u; component < 3u; ++component )
+        {
+            NodeMaterialData smallDelta = base;
+            smallDelta._emissiveAndParallax[component] += 0.001f;
+            CHECK( HashMaterialData( smallDelta ) != baseHash );
+        }
+
+        NodeMaterialData largeA{};
+        largeA._emissiveAndParallax = { 2e36f, 0.f, 0.f, 0.f };
+        NodeMaterialData largeB{};
+        largeB._emissiveAndParallax = { 3e36f, 0.f, 0.f, 0.f };
+        CHECK( HashMaterialData( largeA ) != HashMaterialData( largeB ) );
+    }
+
     TEST_CASE( "Material shader readiness distinguishes pending, ready and failed states", "[materials][resources][startup]" )
     {
         for ( const ResourceState state : { ResourceState::RES_CREATED, ResourceState::RES_LOADING, ResourceState::RES_THREAD_LOADED } )

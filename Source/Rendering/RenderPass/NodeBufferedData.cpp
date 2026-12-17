@@ -13,9 +13,10 @@ namespace Divide {
                                      dataIn._albedo.z * 255,
                                      dataIn._albedo.w * 255);
 
-        Util::Hash_combine(tempHash, dataIn._emissiveAndParallax.x * 255,
-                                     dataIn._emissiveAndParallax.y * 255,
-                                     dataIn._emissiveAndParallax.z * 255,
+        // Raw bits: emissive channels are unbounded linear HDR and must not overflow or merge after * 255 quantisation
+        Util::Hash_combine(tempHash, std::bit_cast<U32>(dataIn._emissiveAndParallax.x),
+                                     std::bit_cast<U32>(dataIn._emissiveAndParallax.y),
+                                     std::bit_cast<U32>(dataIn._emissiveAndParallax.z),
                                      dataIn._emissiveAndParallax.w * 255);
 
         Util::Hash_combine(tempHash, dataIn._colourData.x * 255,
