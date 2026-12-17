@@ -4,7 +4,7 @@
     <Transform>
         <position x="0" y="0" z="0" />
         <orientation x="-165.155212" y="8.60189438" z="-60.007431" />
-        <scale x="0.99987042" y="0.999870777" z="0.999772847" />
+        <scale x="0.99987042" y="0.99987042" z="0.99987042" />
     </Transform>
 </TRANSFORM>
 <BOUNDS />
