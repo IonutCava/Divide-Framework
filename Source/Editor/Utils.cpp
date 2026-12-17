@@ -619,6 +619,7 @@ namespace Divide
                     {
                         state._dragTrackMinX = frameBB.Min.x;
                         state._dragTrackMaxX = frameBB.Max.x;
+                        state._dragGrabMinSize = style.GrabMinSize;
                         state._dragging = true;
                     }
                 }
@@ -642,6 +643,12 @@ namespace Divide
                 : frameBB;
 
             ImRect grabBB;
+            // The grab size sets the usable track ends, so a drag keeps the size it started with
+            const bool pinGrabSize = state._dragging;
+            if ( pinGrabSize )
+            {
+                ImGui::PushStyleVar( ImGuiStyleVar_GrabMinSize, state._dragGrabMinSize );
+            }
             const bool valueChanged = ImGui::SliderBehavior( behaviorBB,
                                                              id,
                                                              ImGuiDataType_S32,
@@ -651,6 +658,10 @@ namespace Divide
                                                              format,
                                                              ImGuiSliderFlags_AlwaysClamp,
                                                              &grabBB );
+            if ( pinGrabSize )
+            {
+                ImGui::PopStyleVar();
+            }
             if ( valueChanged )
             {
                 ImGui::MarkItemEdited( id );
@@ -677,8 +688,9 @@ namespace Divide
                     const F32 grabWidth = std::clamp( grabBB.GetWidth() * (frameBB.GetWidth() / behaviorBB.GetWidth()),
                                                       std::min( style.GrabMinSize, visualUsable ),
                                                       visualUsable );
-                    const F32 range = to_F32( std::max( 1, maxValue - minValue ) );
-                    const F32 t = std::clamp( to_F32( value - minValue ) / range, 0.f, 1.f );
+                    // A reversed range (min above max) has a negative span, which flips the track like SliderBehavior does
+                    const F32 span = to_F32( maxValue ) - to_F32( minValue );
+                    const F32 t = span != 0.f ? std::clamp( (to_F32( value ) - to_F32( minValue )) / span, 0.f, 1.f ) : 0.f;
                     const F32 minX = frameBB.Min.x + grabPadding + t * (visualUsable - grabWidth);
                     visualGrab = ImRect( minX, frameBB.Min.y + grabPadding, minX + grabWidth, frameBB.Max.y - grabPadding );
                 }
