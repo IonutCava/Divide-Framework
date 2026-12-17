@@ -88,6 +88,8 @@ namespace Divide {
     {
         clearMeshPreview();
         frameEnded();
+        DestroyResource( _pendingPreviewMesh );
+        _discardPendingMesh = false;
         DestroyResource( _fileIcon );
         DestroyResource( _soundIcon );
         DestroyResource( _shaderIcon );

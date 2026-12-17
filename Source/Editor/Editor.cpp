@@ -1283,7 +1283,12 @@ namespace Divide
                 const BoundingSphere bounds = SceneGraph::GetBounds( subject );
                 NodePreviewWindow::UpdateCamera( *nodePreviewCamera(), bounds._sphere.center, bounds._sphere.radius,
                                                  _framedPreviewGUID != _previewNodeGUID );
-                if ( bounds._sphere.radius > EPSILON_F32 )
+                const auto* preview = static_cast<const NodePreviewWindow*>( _dockedWindows[to_base( WindowType::NodePreview )].get() );
+                const vec2<U16> previewSize = preview->previewSize();
+                const bool rtMatchesPreview = previewSize.x > 0 && previewSize.y > 0 &&
+                                              _nodePreviewRTHandle._rt != nullptr &&
+                                              previewSize == _nodePreviewRTHandle._rt->getResolution();
+                if ( bounds._sphere.radius > EPSILON_F32 && rtMatchesPreview )
                 {
                     _framedPreviewGUID = _previewNodeGUID;
                 }

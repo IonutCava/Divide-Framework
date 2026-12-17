@@ -1088,6 +1088,7 @@ namespace Divide
         else if ( renderStagePass._stage == RenderStage::NODE_PREVIEW )
         {
             shaderDescriptor._globalDefines.emplace_back( "NODE_PREVIEW_STUDIO", true );
+            shaderDescriptor._globalDefines.emplace_back( "NO_FOG", true );
             shaderDescriptor._globalDefines.emplace_back( "NO_SSAO", true );
             shaderDescriptor._globalDefines.emplace_back( "NO_SSR", true );
             shaderDescriptor._globalDefines.emplace_back( "DISABLE_WORLD_AO", true );
