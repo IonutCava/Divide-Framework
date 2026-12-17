@@ -181,12 +181,13 @@ namespace Util {
     {
         F32 _dragTrackMinX = 0.f;
         F32 _dragTrackMaxX = 0.f;
+        F32 _dragGrabMinSize = 0.f;
         bool _dragging = false;
         bool _active = false;
     };
 
-    // Int slider that anchors its horizontal mouse-drag track to its drag-start screen bounds so live UI
-    // rescaling can shift and resize the control without feeding back into the pointer position.
+    // Int slider that anchors its horizontal mouse-drag track to its drag-start screen bounds and grab size so live
+    // UI rescaling can shift and resize the control without feeding back into the pointer position.
     [[nodiscard]] bool AnchoredSliderInt( const char* label,
                                           I32& value,
                                           I32 minValue,
