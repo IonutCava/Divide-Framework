@@ -2,16 +2,80 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "Core/Headers/Application.h"
+#include "Core/Headers/Kernel.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
+#include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
+#include "Editor/Widgets/Headers/MenuBar.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 
 #include <charconv>
+#include <imgui_internal.h>
 
 namespace Divide
 {
+    TEST_CASE( "Editor frame timings respect the FPS cap and pacing tolerance", "[editor][timing][render_smoke]" )
+    {
+        ImGuiContext* previousGui = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( gui );
+            ImGui::SetCurrentContext( previousGui );
+        };
+        REQUIRE( gui != nullptr );
+        ImGui::SetCurrentContext( gui );
+        ImGui::GetIO().IniFilename = nullptr;
+
+        const auto checkColour = []( const ImVec4& actual, const ImVec4& expected )
+        {
+            CHECK( actual.x == Catch::Approx( expected.x ) );
+            CHECK( actual.y == Catch::Approx( expected.y ) );
+            CHECK( actual.z == Catch::Approx( expected.z ) );
+            CHECK( actual.w == Catch::Approx( expected.w ) );
+        };
+
+        constexpr std::array<I32, 2> themes{ EditorTheme::DIVIDE_LIGHT, EditorTheme::DIVIDE_DARK };
+        for ( const I32 theme : themes )
+        {
+            CAPTURE( theme );
+            Util::ApplyEditorTheme( theme );
+            const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+
+            constexpr std::array<I16, 5> limits{ 10, 30, 60, 144, 320 };
+            for ( const I16 limit : limits )
+            {
+                CAPTURE( limit );
+                const F32 budgetMS = 1000.f / to_F32( limit );
+                checkColour( MenuBar::FrameTimingColour( 0.f, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 0.5f, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.02f, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.0201f, limit ), palette._paused );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.249f, limit ), palette._paused );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.25f, limit ), palette._danger );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 2.f, limit ), palette._danger );
+            }
+
+            constexpr F32 targetBudgetMS = 1000.f / Config::TARGET_FRAME_RATE;
+            constexpr std::array<F32, 6> fractions{ 0.f, 0.5f, 0.6f, 0.75f, 1.f, 2.f };
+            for ( const F32 fraction : fractions )
+            {
+                CAPTURE( fraction );
+                const F32 elapsedMS = targetBudgetMS * fraction;
+                const ImVec4 expected = Util::BudgetColour( elapsedMS, targetBudgetMS );
+                checkColour( MenuBar::FrameTimingColour( elapsedMS, 0 ), expected );
+                checkColour( MenuBar::FrameTimingColour( elapsedMS, -1 ), expected );
+            }
+        }
+    }
+
     TEST_CASE( "Only the System editor theme follows the OS appearance", "[editor][render_smoke]" )
     {
         CHECK( EditorTheme::Resolve( EditorTheme::SYSTEM, SDL_SYSTEM_THEME_LIGHT ) == EditorTheme::DIVIDE_LIGHT );
@@ -110,6 +174,144 @@ namespace Divide
         CHECK(received.front() == "retained");
     }
 
+    TEST_CASE( "Editor output keeps serialized pushes from different threads in global order", "[editor][console][threading][render_smoke]" )
+    {
+        OutputLogQueue queue;
+        const size_t total = GENERATE( size_t{ 3u }, OutputLogQueue::CAPACITY + 11u );
+        const auto pushRange = [&]( const size_t first, const size_t end )
+        {
+            for ( size_t i = first; i < end; ++i )
+            {
+                queue.push( { Util::StringFormat<string>( "entry-{}", i ), Console::EntryType::INFO } );
+            }
+        };
+        pushRange( 0u, total / 3u );
+        std::thread( [&] { pushRange( total / 3u, 2u * total / 3u ); } ).join();
+        pushRange( 2u * total / 3u, total );
+
+        const size_t retained = std::min( total, OutputLogQueue::CAPACITY );
+        size_t next = total - retained;
+        const size_t drained = queue.drain( [&]( const OutputLogQueue::Entry& entry )
+        {
+            REQUIRE( entry._text.c_str() == Util::StringFormat<string>( "entry-{}", next ) );
+            ++next;
+        } );
+        CHECK( drained == retained );
+    }
+
+    TEST_CASE( "Application Output follows new lines without pulling a reader back to the bottom", "[editor][console]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto directory = getTemporaryDirectory().fileSystemPath() / ("divide-output-" + std::to_string( suffix ));
+        REQUIRE( createDirectory( ResourcePath{ directory / "Editor" } ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = ResourcePath{ directory.string() };
+        SCOPE_EXIT
+        {
+            Paths::g_xmlDataLocation = previousXML;
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
+        };
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( gui );
+            ImGui::SetCurrentContext( previous );
+        };
+        ImGui::SetCurrentContext( gui );
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize = ImVec2( 1024.f, 768.f );
+        OutputWindow output( context.editor(), { .name = "Output test" } );
+        const auto draw = [&]
+        {
+            output.backgroundUpdate();
+            ImGui::NewFrame();
+            ImGui::SetNextWindowSize( ImVec2( 900.f, 280.f ) );
+            ImGui::Begin( "Output test" );
+            output.drawInternal();
+            ImGui::End();
+            ImGui::Render();
+        };
+        for ( U32 i = 0; i < 60u; ++i )
+        {
+            output.PrintText( { "line\n", Console::EntryType::INFO } );
+        }
+        draw();
+        draw();
+        ImGuiWindow* parent = ImGui::FindWindowByName( "Output test" );
+        REQUIRE( parent->DC.ChildWindows.Size == 1 );
+        ImGuiWindow* log = parent->DC.ChildWindows[0];
+        REQUIRE( log->ScrollMax.y > 100.f );
+        REQUIRE( log->Scroll.y == log->ScrollMax.y );
+        {
+            OutputWindow other( context.editor(), { .name = "Independent output" } );
+            other.PrintText( { "unrelated\n", Console::EntryType::INFO } );
+            other.backgroundUpdate();
+        }
+        const F32 originalHeight = log->ScrollMax.y;
+        ImGui::SetScrollY( log, 50.f );
+        draw();
+        output.PrintText( { "new line\n", Console::EntryType::INFO } );
+        draw();
+        CHECK( log->ScrollMax.y == originalHeight );
+        draw();
+        CHECK( log->Scroll.y == 50.f );
+        ImGui::SetScrollY( log, log->ScrollMax.y );
+        draw();
+        output.PrintText( { "following\n", Console::EntryType::INFO } );
+        draw();
+        draw();
+        CHECK( log->Scroll.y == log->ScrollMax.y );
+
+        output.PrintText( { "hidden\n", Console::EntryType::INFO } );
+        output.PrintText( { "line one\nline two\n", Console::EntryType::WARNING } );
+        for ( U32 i = 2u; i < 256u; ++i )
+        {
+            output.PrintText( { "line\n", Console::EntryType::INFO } );
+        }
+        draw();
+        draw();
+        const F32 unfilteredHeight = log->ScrollMax.y;
+        ImGui::ActivateItemByID( parent->GetID( "##Filter" ) );
+        draw();
+        io.AddInputCharactersUTF8( "line" );
+        draw();
+        draw();
+        const F32 rowHeight = unfilteredHeight - log->ScrollMax.y;
+        REQUIRE( rowHeight > 0.f );
+        ImGui::SetScrollY( log, 100.f );
+        draw();
+        output.PrintText( { "line replacing a hidden message\n", Console::EntryType::INFO } );
+        draw();
+        CHECK( log->Scroll.y == 100.f );
+        output.PrintText( { "line replacing two visible rows\n", Console::EntryType::INFO } );
+        draw();
+        CHECK( log->Scroll.y == 100.f - 2.f * rowHeight );
+        for ( U32 i = 0u; i < 12u; ++i )
+        {
+            output.PrintText( { "line\n", Console::EntryType::INFO } );
+        }
+        draw();
+        CHECK( log->Scroll.y == 0.f );
+    }
+
     TEST_CASE( "Editor output safely publishes complete entries from concurrent producers", "[editor][console][threading][render_smoke]" )
     {
         OutputLogQueue queue;
@@ -191,7 +393,9 @@ namespace Divide
         }
 
         std::array<U32, total> seen{};
+        std::array<U32, producerCount> lastIndex{};
         U32 invalid = 0u;
+        U32 outOfOrder = 0u;
         const size_t drained = queue.drain([&](const OutputLogQueue::Entry& entry)
         {
             const std::string_view text{entry._text.c_str(), entry._text.length()};
@@ -202,12 +406,17 @@ namespace Divide
                 ++invalid;
                 return;
             }
-            ++seen[id];
+            const U32 producer = id / entriesPerProducer;
+            if (seen[id]++ == 0u && lastIndex[producer] != 0u && id <= lastIndex[producer] - 1u)
+            {
+                ++outOfOrder;
+            }
+            lastIndex[producer] = id + 1u;
         });
 
         CHECK(invalid == 0u);
-        CHECK(drained >= OutputLogQueue::CAPACITY);
-        CHECK(drained < 2u * OutputLogQueue::CAPACITY);
+        CHECK(outOfOrder == 0u);
+        CHECK(drained == OutputLogQueue::CAPACITY);
         for (const U32 count : seen)
         {
             CHECK(count <= 1u);
@@ -257,7 +466,7 @@ namespace Divide
     }
 
 #if DVD_ALLOCATION_TRACKING
-    TEST_CASE( "Editor output queues and drains warm entries without heap allocations", "[editor][console][mid_frame_alloc]" )
+    TEST_CASE( "Editor output queues and drains entries without heap allocations", "[editor][console][mid_frame_alloc]" )
     {
         Attorney::AllocationTrackerTest::ResetSession();
         SCOPE_EXIT
@@ -277,13 +486,6 @@ namespace Divide
         {
             ring[writeIndex++ % ring.size()] = entry;
         };
-
-        // Warm-up: the queue keeps its blocks and this thread's producer after the first burst.
-        for ( const Console::OutputEntry& line : lines )
-        {
-            queue.push( line );
-        }
-        CHECK( queue.drain( store ) == OutputLogQueue::CAPACITY );
 
         REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
         size_t drained = 0u;
@@ -348,5 +550,116 @@ namespace Divide
         CHECK( Util::FieldValueUnchanged( 1e-7f, 1e-7f ) );
         CHECK( Util::FieldValueUnchanged( 3, 3 ) );
         CHECK_FALSE( Util::FieldValueUnchanged( 3, 4 ) );
+    }
+
+    TEST_CASE( "UI scale clamps to its range and never compounds with monitor scale", "[editor]" )
+    {
+        CHECK( EditorUIScale::ClampPercent( 10 ) == EditorUIScale::MIN_PERCENT );
+        CHECK( EditorUIScale::ClampPercent( 999 ) == EditorUIScale::MAX_PERCENT );
+        CHECK( EditorUIScale::ClampPercent( 100 ) == 100 );
+        CHECK( EditorUIScale::DEFAULT_PERCENT == 100 );
+        CHECK( EditorUIScale::MIN_PERCENT == 75 );
+        CHECK( EditorUIScale::MAX_PERCENT == 200 );
+
+        CHECK( EditorUIScale::EffectiveScale( 1.f, 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( 1.5f, 100 ) == Catch::Approx( 1.5f ) );
+        CHECK( EditorUIScale::EffectiveScale( 1.5f, 150 ) == Catch::Approx( 2.25f ) );
+        CHECK( EditorUIScale::EffectiveScale( 2.f, 75 ) == Catch::Approx( 1.5f ) );
+        CHECK( EditorUIScale::EffectiveScale( 1.f, 500 ) == Catch::Approx( 2.f ) );
+        // Same inputs, same result: the value is derived, not accumulated.
+        CHECK( EditorUIScale::EffectiveScale( 1.25f, 120 ) == EditorUIScale::EffectiveScale( 1.25f, 120 ) );
+        // Invalid monitor scales fall back to 1.
+        CHECK( EditorUIScale::EffectiveScale( 0.f, 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( -2.f, 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( std::numeric_limits<F32>::quiet_NaN(), 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( std::numeric_limits<F32>::infinity(), 100 ) == Catch::Approx( 1.f ) );
+
+        // Presets are strictly ascending, span [MIN_PERCENT, MAX_PERCENT], include DEFAULT_PERCENT, and match their labels.
+        bool sawDefault = false;
+        for ( size_t i = 0u; i < EditorUIScale::PRESETS.size(); ++i )
+        {
+            if ( i > 0u )
+            {
+                CHECK( EditorUIScale::PRESETS[i] > EditorUIScale::PRESETS[i - 1u] );
+            }
+            if ( EditorUIScale::PRESETS[i] == EditorUIScale::DEFAULT_PERCENT )
+            {
+                sawDefault = true;
+            }
+            CHECK( std::string( EditorUIScale::PRESET_LABELS[i] ) == std::to_string( EditorUIScale::PRESETS[i] ) + "%" );
+        }
+        CHECK( sawDefault );
+    }
+
+    TEST_CASE( "Scene view camera resolves only a live player", "[editor]" )
+    {
+        CHECK( SceneViewCamera::ResolvePlayer( 0u, 0u ) == SceneViewCamera::NO_PLAYER );
+        CHECK( SceneViewCamera::ResolvePlayer( 1u, 0u ) == 0 );
+        CHECK( SceneViewCamera::ResolvePlayer( 2u, 1u ) == 1 );
+        CHECK( SceneViewCamera::ResolvePlayer( 1u, 1u ) == SceneViewCamera::NO_PLAYER );
+        CHECK( SceneViewCamera::ResolvePlayer( 1u, 200u ) == SceneViewCamera::NO_PLAYER );
+    }
+
+    TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )
+    {
+        EditorKeyRouting routing;
+        constexpr U8 key = 17u;
+        CHECK_FALSE( routing.route(key, true, false) );
+        CHECK_FALSE( routing.route(key, true, true) );
+        CHECK_FALSE( routing.route(key, false, true) );
+        CHECK( routing.route(key, true, true) );
+        CHECK( routing.consumedPress(key) );
+        CHECK( routing.route(key, false, false) );
+        CHECK_FALSE( routing.consumedPress(key) );
+        CHECK_FALSE( routing.route(key, true, false) );
+        CHECK_FALSE( routing.route(key, false, false) );
+
+        // An unconsumed press forwarded to ImGui still tracks the forwarded state until released.
+        routing.markForwarded(key);
+        CHECK_FALSE( routing.route(key, true, false) );
+        CHECK_FALSE( routing.consumedPress(key) );
+        CHECK( routing.forwardedPress(key) );
+        CHECK_FALSE( routing.route(key, false, false) );
+        CHECK_FALSE( routing.forwardedPress(key) );
+    }
+
+    TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )
+    {
+        EditorKeyRouting routing;
+        constexpr U8 owned = 17u;
+        constexpr U8 forwarded = 18u;
+        constexpr U8 game = 19u;
+        CHECK( routing.route(owned, true, true) );
+        CHECK_FALSE( routing.route(forwarded, true, false) );
+        routing.markForwarded(forwarded);
+        routing.suspend();
+        CHECK( routing.consumedPress(owned) );
+        CHECK_FALSE( routing.forwardedPress(forwarded) );
+        CHECK_FALSE( routing.routeWhileClosed(forwarded, false) );
+
+        // Pressed while closed and released after a reopen that captures the keyboard: still the game's
+        CHECK_FALSE( routing.routeWhileClosed(game, true) );
+        CHECK_FALSE( routing.route(game, true, true) );
+        CHECK_FALSE( routing.route(game, false, true) );
+
+        // A game key held across the close and reopen with no events in between
+        CHECK_FALSE( routing.route(game, true, false) );
+        routing.suspend();
+        CHECK_FALSE( routing.route(game, true, true) );
+        CHECK_FALSE( routing.route(game, false, true) );
+
+        // Held through the reopen: its repeats and, once reopened, its release stay the editor's
+        CHECK( routing.routeWhileClosed(owned, true) );
+        CHECK( routing.route(owned, false, false) );
+
+        // Released and pressed again while closed: the release is swallowed once and the new press is the game's
+        CHECK( routing.route(owned, true, true) );
+        routing.suspend();
+        CHECK( routing.routeWhileClosed(owned, false) );
+        CHECK_FALSE( routing.routeWhileClosed(owned, true) );
+        CHECK_FALSE( routing.consumedPress(owned) );
+        // Reopened with the keyboard captured: the repeat and the release still reach the game
+        CHECK_FALSE( routing.route(owned, true, true) );
+        CHECK_FALSE( routing.route(owned, false, true) );
     }
 }
