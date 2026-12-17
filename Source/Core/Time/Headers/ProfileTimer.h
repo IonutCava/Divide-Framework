@@ -47,6 +47,8 @@ class ProfileTimer {
     [[nodiscard]] string print(U32 level = 0) const;
 
     [[nodiscard]] U64 get() const;
+    /// The most recent start/stop interval; unlike get(), not averaged since the last reset
+    [[nodiscard]] U64 getLast() const noexcept { return _lastInterval; }
     [[nodiscard]] U64 getChildTotal() const;
     [[nodiscard]] const string& name() const noexcept;
 
@@ -61,6 +63,7 @@ class ProfileTimer {
     string _name = "";
     U64 _timer = 0UL;
     U64 _timerAverage = 0UL;
+    U64 _lastInterval = 0UL;
     U32 _timerCounter = 0;
     U32 _globalIndex = 0;
 

@@ -6,6 +6,7 @@
 
 #include "Core/Headers/Console.h"
 #include "Graphs/Headers/SceneGraph.h"
+#include "Scenes/Headers/Scene.h"
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
@@ -55,7 +56,9 @@ namespace
         "setLightColour",
         "getLightIntensity",
         "setLightIntensity",
-        "setLightRange"
+        "setLightRange",
+        "fadeToBlack",
+        "fadeFromBlack"
     };
 }
 
@@ -83,7 +86,24 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "getLightIntensity", [this]( const I32 handle ) { return getLightIntensity( handle ); } ) && ret;
     ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
+    ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
+    ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
     return ret;
+}
+
+bool SceneScriptBindings::fade( const Script& script, const bool toBlack, const D64 seconds ) const
+{
+    const D64 durationMS = Time::SecondsToMilliseconds<D64>( seconds );
+    if ( !std::isfinite( durationMS ) || durationMS <= 0.0 )
+    {
+        throw std::invalid_argument( "Expected positive finite seconds representable in milliseconds" );
+    }
+    // A hot reload then behaves like a scene load, and a rejected reload body cannot leave a fade running
+    if ( script.runningBody() )
+    {
+        return false;
+    }
+    return _sceneGraph != nullptr && _sceneGraph->parentScene().setScreenFade( toBlack, durationMS );
 }
 
 I32 SceneScriptBindings::findNode( const std::string_view name )

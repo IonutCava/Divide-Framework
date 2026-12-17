@@ -33,7 +33,7 @@ namespace Divide
 namespace
 {
     // 10x10 grid, scaled 4x down from WarScene's metres and centred on the
-    // origin so the grid and its orbits stay over the 400 m ground quad
+    // origin so the grid and its orbits stay over the ground quad
     constexpr U8 g_lightRowCount = 10u;
     constexpr U8 g_lightColCount = 10u;
     constexpr F32 g_lightGridSpacing = 28.75f;
@@ -199,10 +199,10 @@ void LightEngine::postLoadMainThread()
     Scene::postLoadMainThread();
 
     // The DEFAULT camera is shared with the main thread, so it is positioned here rather than in load()
-    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->lookAt(float3(0.0f, 110.0f, 230.0f),
-                                                                     float3(0.0f, 0.0f, 0.0f),
-                                                                     WORLD_Y_AXIS);
-    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setHorizontalFoV(110);
+    // Frame all three fixed shadow examples with the orbiting field behind them.
+    Camera* camera = Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT);
+    camera->lookAt(float3(0.f, 33.f, 250.f), float3(0.f, 1.f, 198.f), WORLD_Y_AXIS);
+    camera->setHorizontalFoV(78);
 
     // Every scene node exists by now, so the script can resolve any of them
     loadLightAnimationScript();
