@@ -335,6 +335,8 @@ namespace Water
 
 namespace Window
 {
+    /// Width, in window coordinates, of the resize grips along the edges of a borderless resizable window
+    constexpr I32 CUSTOM_CHROME_RESIZE_BORDER = 6;
     /// Longest wait, in milliseconds, for a window event between two main loop iterations while the main window is minimised
     constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
 } // namespace Window

@@ -78,6 +78,24 @@ namespace Time {
     class ProfileTimer;
 };
 
+/// Frame diagnostics for non-shipping builds, refreshed a few times per second. The editor draws them in its menu bar.
+struct FrameStatus
+{
+    /// "[Project / Scene] - [Build] - [Render API]"
+    string _prefix;
+    U64 _frameIndex = 0u;
+    F32 _fps = 0.f;
+    /// The last completed main loop's time, without the frame-rate cap's wait
+    F32 _cpuTimeMS = 0.f;
+    /// Last GPU frame time the render backend measured
+    F32 _gpuTimeMS = 0.f;
+    /// Interpolation factor between the last two simulation steps
+    F32 _alpha = 0.f;
+    U32 _runtimeSeconds = 0u;
+    /// Simulation steps run by the last frame
+    U8 _updateLoops = 0u;
+};
+
 /// The kernel is the main system that connects all of our various systems: windows, gfx, sfx, input, physics, timing, etc
 class Kernel final : public Input::InputAggregatorInterface,
                      NonCopyable
@@ -103,6 +121,9 @@ class Kernel final : public Input::InputAggregatorInterface,
         void idle(bool fast, U64 deltaTimeUSGame, U64 deltaTimeUSApp );
     
 
+        /// A windowed main window drops native decoration only while the editor draws its title band and custom chrome is available
+        void applyMainWindowChrome(bool editorTitleBand);
+
         /// InputConsumerType::COUNT locks all input consumers
         void lockInputToConsumer(InputConsumerType type);
         /// InputConsumerType::COUNT unlocks all input consumers
@@ -110,6 +131,7 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         PROPERTY_RW(LoopTimingData, timingData);
         PROPERTY_RW(bool, keepAlive, true);
+        PROPERTY_R(FrameStatus, frameStatus);
         PROPERTY_R(std::unique_ptr<ProjectManager>, projectManager);
         PROPERTY_R(std::unique_ptr<RenderPassManager>, renderPassManager);
 
