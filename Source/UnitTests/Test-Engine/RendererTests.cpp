@@ -4250,6 +4250,53 @@ namespace Divide
                                                 { 0u, 0u }, range ) );
     }
 
+    TEST_CASE( "RenderTarget attachment descriptors stay clean across resize and MSAA transitions", "[render_smoke][render_target]" )
+    {
+        TextureDescriptor baseTex{};
+        baseTex._mipMappingState = MipMappingState::AUTO;
+        AddImageUsageFlag( baseTex, ImageUsage::SHADER_READ );
+
+        const InternalRTAttachmentDescriptor colourAtt{ baseTex, SamplerDescriptor{}, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0, true };
+        const InternalRTAttachmentDescriptor depthAtt{ baseTex, SamplerDescriptor{}, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0, true };
+
+        // MSAA render textures strip SHADER_READ and RT_RESOLVE_TARGET and disable mipmapping;
+        // Vulkan initial usage must land on the attachment layout (never RT_RESOLVE_TARGET).
+        const TextureDescriptor msaaColourRender = RenderTarget::BuildRenderTextureDescriptor( colourAtt, 4u );
+        CHECK( msaaColourRender._msaaSamples == 4u );
+        CHECK( msaaColourRender._mipMappingState == MipMappingState::OFF );
+        CHECK_FALSE( HasUsageFlagSet( msaaColourRender, ImageUsage::SHADER_READ ) );
+        CHECK_FALSE( HasUsageFlagSet( msaaColourRender, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( HasUsageFlagSet( msaaColourRender, ImageUsage::RT_COLOUR_ATTACHMENT ) );
+        CHECK( vkTexture::InitialUsage( msaaColourRender ) == ImageUsage::RT_COLOUR_ATTACHMENT );
+
+        const TextureDescriptor msaaDepthRender = RenderTarget::BuildRenderTextureDescriptor( depthAtt, 4u );
+        CHECK( vkTexture::InitialUsage( msaaDepthRender ) == ImageUsage::RT_DEPTH_ATTACHMENT );
+
+        // Resolve textures carry SHADER_READ + RT_RESOLVE_TARGET at 0 MSAA samples while preserving mipMappingState.
+        const TextureDescriptor msaaColourResolve = RenderTarget::BuildResolveTextureDescriptor( colourAtt );
+        CHECK( msaaColourResolve._msaaSamples == 0u );
+        CHECK( msaaColourResolve._mipMappingState == MipMappingState::AUTO );
+        CHECK( HasUsageFlagSet( msaaColourResolve, ImageUsage::SHADER_READ ) );
+        CHECK( HasUsageFlagSet( msaaColourResolve, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( vkTexture::InitialUsage( msaaColourResolve ) == ImageUsage::SHADER_READ );
+
+        // Calling repeatedly (as resize() / updateSampleCount() do) preserves the source descriptor
+        // and even strips RT_RESOLVE_TARGET if it was already set on the input.
+        TextureDescriptor polluted = msaaColourResolve;
+        const InternalRTAttachmentDescriptor pollutedAtt{ polluted, SamplerDescriptor{}, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0, true };
+        const TextureDescriptor rebuiltMsaaRender = RenderTarget::BuildRenderTextureDescriptor( pollutedAtt, 4u );
+        CHECK_FALSE( HasUsageFlagSet( rebuiltMsaaRender, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( vkTexture::InitialUsage( rebuiltMsaaRender ) == ImageUsage::RT_COLOUR_ATTACHMENT );
+
+        // Stepping down from MSAA to 0 samples restores SHADER_READ and original mipMappingState.
+        const TextureDescriptor singleSampleRender = RenderTarget::BuildRenderTextureDescriptor( colourAtt, 0u );
+        CHECK( singleSampleRender._msaaSamples == 0u );
+        CHECK( singleSampleRender._mipMappingState == MipMappingState::AUTO );
+        CHECK( HasUsageFlagSet( singleSampleRender, ImageUsage::SHADER_READ ) );
+        CHECK_FALSE( HasUsageFlagSet( singleSampleRender, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( vkTexture::InitialUsage( singleSampleRender ) == ImageUsage::SHADER_READ );
+    }
+
     TEST_CASE( "Vulkan view barriers use the view's layer units", "[render_smoke][texture]" )
     {
         ImageSubRange input{ ._mipLevels = { 1u, 2u }, ._layerRange = { 2u, 3u } };
