@@ -841,6 +841,7 @@ namespace Divide
         STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_ViewPort) == 5u * sizeof(mat4<F32>) );
         STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_ViewPort) == 320u );
         STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_clipPlanes) == 5u * sizeof(mat4<F32>) + 4u * sizeof(float4) );
+        STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_shadowSettings) == 7u * sizeof(mat4<F32>) - sizeof(int4) );
         STATIC_CHECK( offsetof(GFXShaderData::CamData, _paddingMatrix) == 7u * sizeof(mat4<F32>) );
 
         SECTION( "Prefixed node records and their arrays" )
