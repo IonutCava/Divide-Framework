@@ -310,6 +310,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
 
 set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/Editor.inl
+                           Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
                            Editor/Headers/OutputLogQueue.h
                            Editor/Headers/PropertyEditState.h

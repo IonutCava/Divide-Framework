@@ -8,6 +8,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/FieldEditStarts.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
@@ -96,6 +97,68 @@ namespace Divide
         CHECK( EditorTheme::FromName( "" ) == EditorTheme::SYSTEM );
         CHECK( EditorTheme::FromName( "2" ) == EditorTheme::SYSTEM );
         CHECK( EditorTheme::FromName( "99" ) == EditorTheme::SYSTEM );
+    }
+
+    TEST_CASE( "Property field edits that overlap within a frame each undo to their own start", "[editor]" )
+    {
+        constexpr I64 owner = 7;
+        FieldEditStarts<I32> starts;
+        CHECK( starts.update( 10, owner, 1u, 0u, false ) == nullptr );
+
+        // Focus moves to a field drawn earlier: it activates before the field it left reports its deactivation
+        CHECK( starts.update( 20, owner, 2u, 0u, false ) == nullptr );
+        const I32* first = starts.update( 25, owner, 0u, 1u, false );
+        REQUIRE( first != nullptr );
+        CHECK( *first == 10 );
+
+        // Focus moves between components of one field: one call ends the old edit and begins the next
+        const I32* second = starts.update( 30, owner, 3u, 2u, false );
+        REQUIRE( second != nullptr );
+        CHECK( *second == 20 );
+        const I32* third = starts.update( 35, owner, 0u, 3u, false );
+        REQUIRE( third != nullptr );
+        CHECK( *third == 30 );
+        CHECK( starts.update( 35, owner, 0u, 3u, false ) == nullptr );
+
+        // Focus moves to a field drawn later: the left field reports its deactivation first
+        CHECK( starts.update( 40, owner, 4u, 0u, false ) == nullptr );
+        const I32* fourth = starts.update( 45, owner, 0u, 4u, false );
+        REQUIRE( fourth != nullptr );
+        CHECK( *fourth == 40 );
+        CHECK( starts.update( 50, owner, 5u, 0u, false ) == nullptr );
+        const I32* fifth = starts.update( 55, owner, 0u, 5u, false );
+        REQUIRE( fifth != nullptr );
+        CHECK( *fifth == 50 );
+    }
+
+    TEST_CASE( "A property field revisited without an edit undoes to its latest start", "[editor]" )
+    {
+        constexpr I64 owner = 7;
+        FieldEditStarts<I32> starts;
+        CHECK( starts.update( 10, owner, 1u, 0u, false ) == nullptr );
+        CHECK( starts.update( 15, owner, 1u, 0u, false ) == nullptr );
+        const I32* start = starts.update( 18, owner, 0u, 1u, false );
+        REQUIRE( start != nullptr );
+        CHECK( *start == 15 );
+    }
+
+    TEST_CASE( "Property field edit starts belong to their node and end on Play", "[editor]" )
+    {
+        FieldEditStarts<I32> starts;
+        CHECK( starts.update( 10, 7, 1u, 0u, false ) == nullptr );
+        CHECK( starts.update( 12, 8, 0u, 1u, false ) == nullptr );
+
+        CHECK( starts.update( 10, 7, 1u, 0u, false ) == nullptr );
+        starts.clear();
+        CHECK( starts.update( 12, 7, 0u, 1u, false ) == nullptr );
+    }
+
+    TEST_CASE( "A property reset with no open edit starts from the current values", "[editor]" )
+    {
+        FieldEditStarts<I32> starts;
+        const I32* start = starts.update( 4, 7, 0u, 0u, true );
+        REQUIRE( start != nullptr );
+        CHECK( *start == 4 );
     }
 
     TEST_CASE( "Spatial changes coalesce until the gizmo is idle", "[editor][threading][render_smoke]" )

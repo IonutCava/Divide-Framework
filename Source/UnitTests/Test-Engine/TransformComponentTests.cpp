@@ -167,4 +167,20 @@ namespace Divide
         CheckExactly( node.pendingScale(), { 5.f, 5.f, 5.f } );
         CHECK( transform.scalingMode() == ScalingMode::NON_UNIFORM );
     }
+
+    TEST_CASE( "A scale written this frame reads back as pending while the local values still hold the resolved scale", "[transform][editor]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        const TransformOnlyNode node{ context };
+        TransformComponent& transform = node.transform();
+        const float3 resolvedScale = transform.getLocalValues()._scale;
+
+        // The property window's reset records its redo state in the frame it writes the scale
+        transform.setScale( float3{ 4.f, 1.f, 0.5f } );
+        CheckExactly( node.pendingScale(), { 4.f, 1.f, 0.5f } );
+        CheckExactly( transform.getLocalValues()._scale, resolvedScale );
+    }
 } // namespace Divide
