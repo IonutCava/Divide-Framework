@@ -428,7 +428,9 @@ bool Script::runBody( const I32 resultCount )
     if ( succeeded )
     {
         ++_activeCalls;
+        _runningBody = true;
         succeeded = lua_pcall( thread, 0, resultCount, 0 ) == LUA_OK;
+        _runningBody = false;
         --_activeCalls;
     }
     if ( !succeeded )
