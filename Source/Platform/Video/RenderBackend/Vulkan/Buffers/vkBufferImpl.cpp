@@ -179,12 +179,24 @@ namespace Divide
                 }
                 if ( result != VK_SUCCESS )
                 {
-                    // 2) Device-local memory filled through the staging buffer. Exclude the mappable window so VMA
-                    //    does not pick it again for a buffer that was too large for it.
-                    attempt.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-                    attempt.memoryTypeBits = VK_API::GetStateTracker()._allocatorInstance._unmappableDeviceLocalTypeBits;
-                    attempt.flags |= VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT;
-                    result = vmaCreateBuffer( allocator, &bufferInfo, &attempt, &_buffer, &_allocation, &_allocInfo );
+                    const U32 unmappableDeviceLocalTypeBits = VK_API::GetStateTracker()._allocatorInstance._unmappableDeviceLocalTypeBits;
+                    if ( _params._usageType == BufferUsageType::CONSTANT_BUFFER )
+                    {
+                        // Constant buffers (such as UniformUploadArena pages) require supportsPersistentWrites(), so
+                        // fall back to host-visible system RAM instead of unmappable VRAM + staging when BAR is full.
+                        attempt = vmaallocInfo;
+                        attempt.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+                        result = vmaCreateBuffer( allocator, &bufferInfo, &attempt, &_buffer, &_allocation, &_allocInfo );
+                    }
+                    else if ( unmappableDeviceLocalTypeBits != 0u )
+                    {
+                        // 2) Device-local memory filled through the staging buffer. Exclude the mappable window so VMA
+                        //    does not pick it again for a buffer that was too large for it.
+                        attempt.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+                        attempt.memoryTypeBits = unmappableDeviceLocalTypeBits;
+                        attempt.flags |= VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT;
+                        result = vmaCreateBuffer( allocator, &bufferInfo, &attempt, &_buffer, &_allocation, &_allocInfo );
+                    }
                 }
             }
             if ( result != VK_SUCCESS )
@@ -283,11 +295,8 @@ namespace Divide
         {
             _stagingBuffer.reset();
         }
-        else
-        {
-            // Try and recover some VRAM
-            _stagingBuffer = VKUtil::createStagingBuffer( alignedBufferSize, bufferName, false );
-        }
+        // For dynamic non-mappable buffers, keep the _totalBufferSize _stagingBuffer so every ring slot and sub-range
+        // has a disjoint staging slice synchronized by LockManager via the returned BufferLock::_range.
     }
 
     BufferLock vkBufferImpl::writeBytes( const BufferRange<> range,
@@ -297,18 +306,14 @@ namespace Divide
     {
 
         Byte* mappedRange = nullptr;
-        size_t mappedOffset = 0u;
+        const size_t mappedOffset = range._startOffset;
         if ( !_isMemoryMappable )
         {
-            // _stagingBuffer holds one ring slot (_alignedBufferSize); place sub-range writes at their slot-relative
-            // offset so multiple disjoint writes in the same frame (e.g. terrain/vegetation chunks) do not overwrite each other.
-            mappedOffset = range._startOffset % to_size( _alignedBufferSize );
             DIVIDE_GPU_ASSERT(_stagingBuffer != nullptr && _stagingBuffer->_params._elementSize >= mappedOffset + range._length);
             mappedRange = (Byte*)_stagingBuffer->_allocInfo.pMappedData;
         }
         else
         {
-            mappedOffset = range._startOffset;
             mappedRange = (Byte*)_allocInfo.pMappedData;
         }
 
@@ -336,6 +341,7 @@ namespace Divide
         }
 
         BufferLock ret = {
+            ._range = range,
             ._type = BufferSyncUsage::CPU_WRITE_TO_GPU_READ,
             ._buffer = this
         };
@@ -352,10 +358,6 @@ namespace Divide
             request.dstAccessMask = dstAccessMask;
             request.dstStageMask = dstStageMask;
             VK_API::RegisterTransferRequest( request );
-        }
-        else
-        {
-            ret._range = range;
         }
 
         return ret;
