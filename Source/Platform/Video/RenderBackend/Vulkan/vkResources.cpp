@@ -578,6 +578,17 @@ namespace Divide
         memBarrierOut.buffer = request.dstBuffer;
     }
 
+    TransferRequestBarriers PrepareTransferRequestBarriers( const VKTransferQueue::TransferRequest& request )
+    {
+        TransferRequestBarriers ret{};
+        if ( request.srcBuffer != VK_NULL_HANDLE )
+        {
+            PrepareTransferRequest( request, true, ret._barriers[ret._count++] );
+        }
+        PrepareTransferRequest( request, false, ret._barriers[ret._count++] );
+        return ret;
+    }
+
     void VkBufferTransferProcessor::flushBarriers(VkCommandBuffer cmdBuffer) noexcept
     {
         if (0u == _barrierCount)
