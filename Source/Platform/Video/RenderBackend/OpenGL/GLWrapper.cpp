@@ -257,7 +257,7 @@ namespace Divide
             return data;
         }
 
-        [[nodiscard]] vector<Byte> CaptureSmokeEditor( const DisplayWindow& window )
+        [[nodiscard]] gl46core::GLuint CopySmokeEditor( const DisplayWindow& window )
         {
             const auto dimensions = window.getDrawableSize();
             size_t byteCount = 0u;
@@ -266,41 +266,45 @@ namespace Divide
                 RenderSmokeTest::Fail( "window_capture", "Unsupported OpenGL framebuffer dimensions",
                                        RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
-            vector<Byte> pixels( byteCount );
-            CheckSmokeGLError( "before editor readback" );
-
+            CheckSmokeGLError( "before editor copy" );
             gl46core::GLint previousFramebuffer = 0;
-            gl46core::GLint previousPackBuffer = 0;
-            gl46core::GLint previousAlignment = 0;
-            gl46core::GLint previousRowLength = 0;
-            gl46core::GLint previousSkipRows = 0;
-            gl46core::GLint previousSkipPixels = 0;
             gl46core::glGetIntegerv( gl46core::GL_READ_FRAMEBUFFER_BINDING, &previousFramebuffer );
-            gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
-            gl46core::glGetIntegerv( gl46core::GL_PACK_ALIGNMENT, &previousAlignment );
-            gl46core::glGetIntegerv( gl46core::GL_PACK_ROW_LENGTH, &previousRowLength );
-            gl46core::glGetIntegerv( gl46core::GL_PACK_SKIP_ROWS, &previousSkipRows );
-            gl46core::glGetIntegerv( gl46core::GL_PACK_SKIP_PIXELS, &previousSkipPixels );
-
             gl46core::glBindFramebuffer( gl46core::GL_READ_FRAMEBUFFER, 0u );
             gl46core::GLint previousReadBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_READ_BUFFER, &previousReadBuffer );
             gl46core::glReadBuffer( gl46core::GL_BACK );
-            gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
-            gl46core::glPixelStorei( gl46core::GL_PACK_ALIGNMENT, 1 );
-            gl46core::glPixelStorei( gl46core::GL_PACK_ROW_LENGTH, 0 );
-            gl46core::glPixelStorei( gl46core::GL_PACK_SKIP_ROWS, 0 );
-            gl46core::glPixelStorei( gl46core::GL_PACK_SKIP_PIXELS, 0 );
-            gl46core::glReadPixels( 0, 0, to_I32( dimensions.width ), to_I32( dimensions.height ),
-                                    gl46core::GL_RGBA, gl46core::GL_UNSIGNED_BYTE, pixels.data() );
 
-            gl46core::glPixelStorei( gl46core::GL_PACK_ALIGNMENT, previousAlignment );
-            gl46core::glPixelStorei( gl46core::GL_PACK_ROW_LENGTH, previousRowLength );
-            gl46core::glPixelStorei( gl46core::GL_PACK_SKIP_ROWS, previousSkipRows );
-            gl46core::glPixelStorei( gl46core::GL_PACK_SKIP_PIXELS, previousSkipPixels );
-            gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, to_U32( previousPackBuffer ) );
+            gl46core::GLuint copy = 0u;
+            gl46core::glCreateTextures( gl46core::GL_TEXTURE_2D, 1, &copy );
+            gl46core::glTextureStorage2D( copy, 1, gl46core::GL_RGBA8, to_I32( dimensions.width ), to_I32( dimensions.height ) );
+            gl46core::glCopyTextureSubImage2D( copy, 0, 0, 0, 0, 0, to_I32( dimensions.width ), to_I32( dimensions.height ) );
             gl46core::glReadBuffer( static_cast<gl46core::GLenum>( previousReadBuffer ) );
             gl46core::glBindFramebuffer( gl46core::GL_READ_FRAMEBUFFER, to_U32( previousFramebuffer ) );
+            CheckSmokeGLError( "editor copy" );
+            return copy;
+        }
+
+        [[nodiscard]] vector<Byte> CaptureSmokeEditor( const gl46core::GLuint copy )
+        {
+            gl46core::GLint width = 0, height = 0;
+            gl46core::glGetTextureLevelParameteriv( copy, 0, gl46core::GL_TEXTURE_WIDTH, &width );
+            gl46core::glGetTextureLevelParameteriv( copy, 0, gl46core::GL_TEXTURE_HEIGHT, &height );
+            size_t byteCount = 0u;
+            if ( !RenderSmokeTest::RGBA8ReadbackSize( to_U32( width ), to_U32( height ), byteCount ) || byteCount > to_size( I32_MAX ) )
+            {
+                RenderSmokeTest::Fail( "window_capture", "Unsupported editor readback size", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+            vector<Byte> pixels( byteCount );
+            gl46core::GLint previousPackBuffer = 0;
+            gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
+            gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
+            GLStateTracker& stateTracker = GL_API::GetStateTracker();
+            const PixelAlignment previousPackAlignment = stateTracker._packAlignment;
+            stateTracker.setPixelPackAlignment( {} );
+            gl46core::glGetTextureImage( copy, 0, gl46core::GL_RGBA, gl46core::GL_UNSIGNED_BYTE, to_I32( byteCount ), pixels.data() );
+            stateTracker.setPixelPackAlignment( previousPackAlignment );
+            gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, to_U32( previousPackBuffer ) );
+            gl46core::glDeleteTextures( 1, &copy );
             CheckSmokeGLError( "editor readback" );
             return pixels;
         }
@@ -888,16 +892,8 @@ namespace Divide
         const bool smokeEnabled = RenderSmokeTest::Enabled();
         const U32 presentsBeforeCapture = smokeEnabled ? RenderSmokeTest::PresentCount() : 0u;
         const bool capture = smokeEnabled && mainWindow && _screenPassRecorded && RenderSmokeTest::TryBeginCapture();
-        ImageReadbackData sceneData{};
-        vector<Byte> editorPixels{};
-        if ( capture )
-        {
-            sceneData = CaptureSmokeScene( _context );
-            if ( RenderSmokeTest::WindowCaptureRequested() )
-            {
-                editorPixels = CaptureSmokeEditor( window );
-            }
-        }
+        // Preserve the back buffer on the GPU so CPU pixel transfers do not serialize presentation.
+        const gl46core::GLuint editorCopy = capture && RenderSmokeTest::WindowCaptureRequested() ? CopySmokeEditor( window ) : 0u;
         if ( mainWindow )
         {
             endPerformanceQueries();
@@ -907,6 +903,10 @@ namespace Divide
         {
             PROFILE_SCOPE( "GL_API: Swap Buffers", Profiler::Category::Graphics );
             swapSucceeded = SDL_GL_SwapWindow( window.getRawWindow() );
+        }
+        if ( mainWindow )
+        {
+            _swapBufferTimer.stop();
         }
 
         if ( smokeEnabled ) [[unlikely]]
@@ -924,6 +924,8 @@ namespace Divide
                 RenderSmokeTest::Fail( "capture", "The captured scene frame was not presented successfully",
                                        RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
+            const ImageReadbackData sceneData = CaptureSmokeScene( _context );
+            const vector<Byte> editorPixels = editorCopy != 0u ? CaptureSmokeEditor( editorCopy ) : vector<Byte>{};
             const ResourcePath directory{ RenderSmokeTest::OutputDirectory() };
             if ( sceneData._data.empty() ||
                  !ImageTools::SaveImage( directory / "scene.png", sceneData._width, sceneData._height,
@@ -950,11 +952,7 @@ namespace Divide
             }
         }
 
-        if ( mainWindow )
-        {
-            _swapBufferTimer.stop();
-        }
-        else if ( window.userData()._glContext != _context.context().mainWindow().userData()._glContext )
+        if ( !mainWindow && window.userData()._glContext != _context.context().mainWindow().userData()._glContext )
         {
             gl46core::GLsync fence = CreateFenceSync();
             DIVIDE_GPU_ASSERT( fence != nullptr, "OpenGL: failed to create a window uniform upload completion fence" );
