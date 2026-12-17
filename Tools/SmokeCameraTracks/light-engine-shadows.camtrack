@@ -1,0 +1,11 @@
+# Copyright (c) 2026 DIVIDE-Studio
+# Keep the moving grid running. Hold on each receiver for a matched view.
+camtrack 1
+frame world
+path LINEAR
+key 0 eye -26 16 220 look -26 5.6 196 fov 44
+key 1 eye -26 16 220 look -26 5.6 196 fov 44
+key 2 eye 0 16 220 look 0 5.6 196 fov 44 ease IN_OUT_SINE
+key 3 eye 0 16 220 look 0 5.6 196 fov 44
+key 4 eye 26 16 220 look 26 5.6 196 fov 44 ease IN_OUT_SINE
+key 5 eye 26 16 220 look 26 5.6 196 fov 44

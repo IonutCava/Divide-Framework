@@ -4,6 +4,7 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/EditorComponent.h"
+#include "ECS/Components/Headers/PointLightComponent.h"
 #include "Editor/Headers/UndoManager.h"
 #include "Utility/Headers/XMLNode.h"
 
@@ -24,6 +25,31 @@ namespace Divide
                 component.loadFromXML(tree);
             }
         };
+    }
+
+    TEST_CASE("Rectangle fields round trip alongside legacy point light intensity", "[lighting][editor][serialization]")
+    {
+        platformInitRunListener::PlatformInit();
+        Application app;
+        PlatformContext context{app};
+        RectangleEmitter emitter{};
+        EditorComponent component{context, ComponentType::POINT_LIGHT, "POINT_LIGHT"};
+        emitter.registerFields(component);
+
+        emitter = { ._size = { 0.5f, 3.f }, ._radiance = 12.f, ._enabled = true };
+        XML::Document saved;
+        const XML::Node light = saved.root().appendChild("POINT_LIGHT");
+        light.appendChild("Intensity").setValue(2.f);
+        Attorney::EditorComponentTestAccess::Save(component, saved.root());
+        CHECK(light.child("Intensity").tryValue<F32>() == 2.f);
+        CHECK(light.child("Rectangular").tryValue<bool>() == true);
+        CHECK(light.child("Radiance").tryValue<F32>() == 12.f);
+        CHECK(light.child("Rectangle__Size").attribute<F32>("y", 0.f) == 3.f);
+        emitter = {};
+        Attorney::EditorComponentTestAccess::Load(component, saved.root());
+        REQUIRE(emitter.active());
+        CHECK(emitter._size == float2(0.5f, 3.f));
+        CHECK(emitter._radiance == 12.f);
     }
 
     TEST_CASE("Typed dropdown fields preserve automatic and explicit values through XML and undo", "[editor][serialization][worldAO]")
