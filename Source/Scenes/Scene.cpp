@@ -352,6 +352,10 @@ namespace Divide
 
         const D64 startMS = Time::App::ElapsedMilliseconds();
 
+        // A fade a script started while playing would otherwise leave the restored scene black or half faded. Cleared
+        // before the hook, so a fade the hook itself starts survives the reset
+        _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+
         // Runs first so scene state the hook writes, such as a re-run script body, is overwritten by the restored defaults
         onSimulationReset();
 
@@ -1990,6 +1994,15 @@ namespace Divide
         addPlayerInternal( false );
     }
 
+    bool Scene::setScreenFade( const bool toBlack, const D64 durationMS )
+    {
+        if ( !Runtime::isMainThread() || parent().getActiveScene() != this || parent().sceneLoadInFlight() )
+        {
+            return false;
+        }
+        return _context.gfx().getRenderer().postFX().setSceneFade( getGUID(), toBlack, durationMS );
+    }
+
     void Scene::onRemoveActive()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
@@ -2001,6 +2014,7 @@ namespace Divide
             applySimulationReset();
         }
 
+        _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
         _aiManager->pauseUpdate( true );
         sceneGraph()->GetECSManager().sceneActive( false );
 
