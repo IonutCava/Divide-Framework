@@ -1935,6 +1935,27 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         aiGetMaterialFloat(mat, AI_MATKEY_GLOSSINESS_FACTOR, &specGloss.y);
         material.specGloss(specGloss);
     }
+    // KHR_materials_specular and KHR_materials_ior. Assimp reports the extension's colour as the specular colour, which
+    // only a metallic-roughness glTF material reads this way. Every value is kept as authored: the F0 formula clamps.
+    const bool isGLTFMetallicRoughness = isGLTFMaterial && material.shadingMode() == ShadingMode::PBR_MR;
+    if (isGLTFMetallicRoughness)
+    {
+        aiColor4D specularColour;
+        if (AI_SUCCESS == aiGetMaterialColor(mat, AI_MATKEY_COLOR_SPECULAR, &specularColour))
+        {
+            material.dielectricSpecularColour({ specularColour.r, specularColour.g, specularColour.b });
+        }
+        F32 specularFactor = 1.f;
+        if (AI_SUCCESS == aiGetMaterialFloat(mat, AI_MATKEY_SPECULAR_FACTOR, &specularFactor))
+        {
+            material.dielectricSpecularFactor(specularFactor);
+        }
+        F32 ior = 1.5f;
+        if (AI_SUCCESS == aiGetMaterialFloat(mat, AI_MATKEY_REFRACTI, &ior))
+        {
+            material.ior(ior);
+        }
+    }
     { // Other material properties
         F32 bumpScaling = 0.0f;
         if (AI_SUCCESS == aiGetMaterialFloat(mat, AI_MATKEY_BUMPSCALING, &bumpScaling)) {
@@ -2137,6 +2158,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             }
         }
     }
+    // A metallic-roughness glTF material's specular slot 0 is the KHR_materials_specular strength texture, not a specular map
+    if (!isGLTFMetallicRoughness)
     { // Specular map. Only specular-glossiness shading binds it: RGB is F0 (sRGB), alpha is glossiness
         if (getTexture(aiTextureType_SPECULAR, 0))
         {

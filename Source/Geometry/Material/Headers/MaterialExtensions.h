@@ -45,7 +45,7 @@ namespace Divide
         enum class Feature : U32
         {
             TEXTURE_TRANSFORMS = 1u << 0u,
-            /// Bit 1 is reserved for dielectric specular, whose section will sit between the transforms and this one
+            DIELECTRIC_SPECULAR = 1u << 1u,
             TRANSMISSION = 1u << 2u
         };
 
@@ -55,13 +55,31 @@ namespace Divide
         constexpr U32 TRANSFORM_STRIDE = 2u;
         /// Texture slots a transform mask can describe: one bit each in the header's y
         constexpr U32 MAX_TRANSFORM_SLOTS = 32u;
+        /// One float4 after the transforms: (((ior - 1) / (ior + 1))^2 * colour.rgb, factor)
+        constexpr U32 DIELECTRIC_SPECULAR_STRIDE = 1u;
         /// One float4 after the earlier sections: (KHR_materials_transmission factor, 0, 0, 0). y, z and w are reserved
         constexpr U32 TRANSMISSION_STRIDE = 1u;
 
-        /// Builds a material's block from one transform per texture slot and its transmission factor. Slots without a
-        /// texture or with the identity transform are skipped, and so is a transmission of 0. Clears blockOut when the
-        /// material needs no block.
-        void BuildBlock( std::span<const UVTransform> slotTransforms, std::span<const bool> slotHasTexture, F32 transmission, vector<float4>& blockOut );
+        /// glTF KHR_materials_specular and KHR_materials_ior, as authored. The shader turns them into a dielectric's
+        /// F0 = min(reflectance(ior) * colour, 1) * factor and F90 = factor
+        struct DielectricSpecular
+        {
+            FColour3 _colour{ 1.f, 1.f, 1.f };
+            F32 _factor{ 1.f };
+            F32 _ior{ 1.5f };
+
+            /// F0 = 0.04 and F90 = 1: what the shader uses for a material without the section
+            [[nodiscard]] bool isDefault() const noexcept;
+            [[nodiscard]] bool operator==( const DielectricSpecular& ) const = default;
+        };
+
+        /// Fresnel reflectance at normal incidence between air and a medium with this index of refraction
+        [[nodiscard]] F32 IORReflectance( F32 ior ) noexcept;
+
+        /// Builds a material's block from one transform per texture slot, its dielectric specular terms, and its
+        /// transmission factor. Slots without a texture or with the identity transform are skipped, and so are default
+        /// specular terms and a transmission of 0. Clears blockOut when the material needs no block.
+        void BuildBlock( std::span<const UVTransform> slotTransforms, std::span<const bool> slotHasTexture, const DielectricSpecular& specular, F32 transmission, vector<float4>& blockOut );
     } //namespace MaterialExtensions
 
     /// Shares identical blocks between materials and hands out their offsets. Blocks change when a material is edited or
