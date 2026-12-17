@@ -890,6 +890,11 @@ namespace Divide
                 {
                     if ( debugInfo._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::COUNT )
                     {
+                        // The cache already released a program that failed to load: drop the handle so the retry builds a new one
+                        if ( ClassifyShaderResource( ResourceCache::Inspect( debugInfo._shaderRef )._state ) == ShaderResourceStatus::FAILED )
+                        {
+                            debugInfo._shaderRef = INVALID_HANDLE<ShaderProgram>;
+                        }
                         debugInfo._readyNotificationPending.store( false, std::memory_order_relaxed );
                         debugInfo._shaderCompStage.store( ShaderBuildStage::REQUESTED, std::memory_order_release );
                     }
@@ -965,9 +970,18 @@ namespace Divide
             bool debugJustFinishedLoading = false;
             const bool debugReady = prepareDebugShader( renderStagePass, debugJustFinishedLoading );
             shaderJustFinishedLoading = shaderJustFinishedLoading || debugJustFinishedLoading;
-            // A failed debug program has logged its error; the pass keeps drawing with the main program
-            return debugReady || !s_debugViewRequired ||
-                   debugShaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::FAILED;
+            if ( debugReady || !s_debugViewRequired )
+            {
+                return true;
+            }
+            // A smoke run in a view captures no frame that draws it with the main program; a failed debug program has logged its error
+            if ( debugShaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::FAILED )
+            {
+                RenderSmokeTest::FailMaterialView();
+                return true;
+            }
+            RenderSmokeTest::MarkMaterialViewPending();
+            return false;
         }
 
         return true;
