@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
+#include "Core/Headers/RenderResolution.h"
 #include "Headers/WindowManager.h"
 
 #include "Core/Headers/Application.h"
@@ -8,6 +9,8 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
+#include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/ImageTools.h"
 #include "Utility/Headers/Localization.h"
 
 namespace Divide
@@ -105,6 +108,46 @@ bool WindowManager::ResolveFullscreenMode( const DisplayManager::OutputDisplayPr
 
 const SDL_DisplayMode* WindowManager::s_mainDisplayMode = nullptr;
 std::array<SDL_Cursor*, to_base(CursorStyle::COUNT)> WindowManager::s_cursors = create_array<to_base(CursorStyle::COUNT), SDL_Cursor*>(nullptr);
+SDL_Surface* WindowManager::s_windowIcon = nullptr;
+
+namespace
+{
+    // Window managers scale icons into square slots, so the logo is centred on a transparent square to keep its aspect ratio
+    [[nodiscard]] SDL_Surface* LoadWindowIcon()
+    {
+        constexpr const char* iconName = "divide.png";
+
+        vector<U8> pixels;
+        U16 width = 0u, height = 0u;
+        if ( !ImageTools::LoadRGBA8( Paths::g_iconsPath, iconName, pixels, width, height ) )
+        {
+            Console::warnfn( "Window icon [ {} ] could not be loaded. Windows keep the default icon", (Paths::g_iconsPath / iconName).string() );
+            return nullptr;
+        }
+
+        const I32 side = std::max( width, height );
+        SDL_Surface* icon = SDL_CreateSurface( side, side, SDL_PIXELFORMAT_RGBA32 );
+        if ( icon == nullptr )
+        {
+            Console::warnfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+            return nullptr;
+        }
+
+        auto ret = SDL_FillSurfaceRect( icon, nullptr, 0u );
+        DIVIDE_UNUSED( ret );
+
+        const size_t rowBytes = to_size( width ) * 4u;
+        const size_t offsetX = to_size( side - width ) / 2u;
+        const size_t offsetY = to_size( side - height ) / 2u;
+        U8* destination = static_cast<U8*>(icon->pixels);
+        for ( size_t row = 0u; row < height; ++row )
+        {
+            std::memcpy( destination + (offsetY + row) * to_size( icon->pitch ) + offsetX * 4u, pixels.data() + row * rowBytes, rowBytes );
+        }
+
+        return icon;
+    }
+}
 
 WindowManager::WindowManager() noexcept
 {
@@ -192,6 +235,8 @@ ErrorCode WindowManager::init(PlatformContext& context,
     {
         s_cursors[i] = SDL_CreateSystemCursor( CursorToSDL( static_cast<CursorStyle>(i) ) );
     }
+
+    s_windowIcon = LoadWindowIcon();
 
     // Enumerated before the main window exists so DisplayWindow::init can apply the exclusive mode to the hidden window.
     {
@@ -387,6 +432,9 @@ void WindowManager::close()
 
     s_cursors.fill(nullptr);
 
+    SDL_DestroySurface( s_windowIcon );
+    s_windowIcon = nullptr;
+
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     GFX::DestroyPools();
 }
@@ -420,6 +468,11 @@ DisplayWindow* WindowManager::createWindow(const WindowDescriptor& descriptor, E
     if (err != ErrorCode::NO_ERR)
     {
         return nullptr;
+    }
+
+    if ( s_windowIcon != nullptr && !SDL_SetWindowIcon( window->getRawWindow(), s_windowIcon ) )
+    {
+        Console::warnfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
     }
 
     err = applyAPISettingsPostCreate(*_context, descriptor.targetAPI, window.get());
@@ -613,7 +666,8 @@ ErrorCode WindowManager::findAndApplyAPISettings(const PlatformContext& context,
             SDL_GLContext context = SDL_GL_CreateContext(testWindow);
             if (context == nullptr)
             {
-                Console::errorfn(LOCALE_STR("INVALID_OPENGL_CONTEXT_SETTINGS"), _apiSettings._isolateGraphicsContext, _apiSettings._createDebugContext, _apiSettings._enableCompatibilityLayer, _apiSettings._requestRobustContext, _apiSettings._requestSRGBFramebuffer);
+                // A rejected combination is expected on some drivers and is retried with weaker settings. Only running out of fallbacks is an error
+                Console::warnfn(LOCALE_STR("INVALID_OPENGL_CONTEXT_SETTINGS"), _apiSettings._isolateGraphicsContext, _apiSettings._createDebugContext, _apiSettings._enableCompatibilityLayer, _apiSettings._requestRobustContext, _apiSettings._requestSRGBFramebuffer);
                 return ErrorCode::GL_OLD_HARDWARE;
             }
             SDL_GL_DestroyContext(context);
@@ -621,14 +675,11 @@ ErrorCode WindowManager::findAndApplyAPISettings(const PlatformContext& context,
         };
 
         ErrorCode err = ErrorCode::GL_OLD_HARDWARE;
-        bool errorEncountered = false;
         do
         {
             err = applyCurrentSettings();
             if ( ErrorCode::GL_OLD_HARDWARE == err )
             {
-                errorEncountered = true;
-
                 _apiSettings._isolateGraphicsContext = false;
                 err = applyCurrentSettings();
 
@@ -650,6 +701,10 @@ ErrorCode WindowManager::findAndApplyAPISettings(const PlatformContext& context,
             {
                 if (err != ErrorCode::NO_ERR)
                 {
+                    if (ErrorCode::GL_OLD_HARDWARE == err)
+                    {
+                        Console::errorfn(LOCALE_STR("OPENGL_CONTEXT_SETTINGS_EXHAUSTED"));
+                    }
                     return err;
                 }
                 break;
@@ -663,12 +718,7 @@ ErrorCode WindowManager::findAndApplyAPISettings(const PlatformContext& context,
 
         if ( ErrorCode::NO_ERR == err )
         {
-            const auto contextString = Util::StringFormat<string>(LOCALE_STR("VALID_OPENGL_CONTEXT_SETTINGS"), _apiSettings._isolateGraphicsContext, _apiSettings._createDebugContext, _apiSettings._enableCompatibilityLayer, _apiSettings._requestRobustContext, _apiSettings._requestSRGBFramebuffer);
-            Console::printfn(contextString);
-            if (errorEncountered)
-            {
-                Console::errorfn(contextString);
-            }
+            Console::printfn(LOCALE_STR("VALID_OPENGL_CONTEXT_SETTINGS"), _apiSettings._isolateGraphicsContext, _apiSettings._createDebugContext, _apiSettings._enableCompatibilityLayer, _apiSettings._requestRobustContext, _apiSettings._requestSRGBFramebuffer);
         }
 
     }
@@ -838,63 +888,12 @@ void WindowManager::decreaseResolution()
 
 void WindowManager::stepResolution( const bool increment )
 {
-    const auto compare = []( const vec2<U16> a, const vec2<U16> b ) noexcept -> bool
+    const auto* mode = AdjacentDisplayMode( DisplayManager::GetDisplayModes(), mainWindow()->currentDisplayIndex(),
+                                            _context->gfx().renderingResolution(), increment );
+    if ( mode != nullptr )
     {
-        return a.x > b.x || a.y > b.y;
-    };
-
-    const SDL_DisplayID crtDisplayIndex = mainWindow()->currentDisplayIndex();
-
-    const auto& displayModes = DisplayManager::GetDisplayModes();
-
-    const auto renderingResolution = _context->gfx().renderingResolution();
-
-    bool found = false;
-    vec2<U16> foundRes;
-    if ( increment )
-    {
-        for ( auto it = displayModes.rbegin(); it != displayModes.rend(); ++it )
-        {
-            if ( it->_internalMode.displayID != crtDisplayIndex)
-            {
-                continue;
-            }
-
-            const vec2<U16> res = it->_resolution;
-            if ( compare( res, renderingResolution ) )
-            {
-                found = true;
-                foundRes.set( res );
-                _fullscreenMode = it->_internalMode;
-                break;
-            }
-        }
-    }
-    else
-    {
-        for ( const auto& mode : displayModes )
-        {
-            if (mode._internalMode.displayID != crtDisplayIndex)
-            {
-                continue;
-            }
-
-            const vec2<U16> res = mode._resolution;
-            if ( compare( renderingResolution, res ) )
-            {
-                found = true;
-                foundRes.set( res );
-                _fullscreenMode = mode._internalMode;
-                break;
-            }
-        }
-    }
-
-    if ( found )
-    {
-        _resolutionChangeQueued.first.set( foundRes );
-        _resolutionChangeQueued.second = true;
-        
+        _fullscreenMode = mode->_internalMode;
+        _resolutionChangeQueued = { mode->_resolution, true };
     }
 }
 

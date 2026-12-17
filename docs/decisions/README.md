@@ -12,8 +12,10 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0006 · Luau scripting runtime](0006-luau-scripting-runtime.md)
 - [0007 · Clustered forward decals](0007-clustered-decals.md)
 - [0008 · Stencil buffer](0008-stencil-buffer.md)
+- [0009 · Parallax occlusion mapping](0009-parallax-occlusion-mapping.md)
 - [0010 · Cooked assets](0010-cooked-assets.md)
 - [0011 · glTF as the asset convention reference](0011-gltf-asset-conventions.md)
+- [0012 · Skeletal animation pipeline](0012-skeletal-animation-pipeline.md)
 - [0013 · Legacy materials and physically based shading](0013-legacy-material-conversion.md)
 - [0014 · Shader and pipeline warm-up](0014-shader-pipeline-warmup.md)
 - [0015 · Selection and picking](0015-selection-picking.md)
@@ -21,11 +23,14 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0017 · Input and mouse ownership](0017-input-ownership.md)
 - [0018 · Render recording and submission order](0018-render-ordering.md)
 - [0019 · Vegetation tree LoD](0019-vegetation-tree-lod.md)
+- [0021 · Depth convention](0021-depth-convention.md)
 - [0022 · Sampler descriptors in XML](0022-sampler-xml.md)
 - [0023 · Load-time asset workers](0023-load-time-asset-workers.md)
 - [0024 · Render API validation levels](0024-render-api-validation.md)
 - [0026 · Cached directional shadow coverage](0026-cached-directional-shadow-coverage.md)
+- [0027 · Finite local emitters](0027-finite-local-emitters.md)
 - [0028 · Scene lighting inputs](0028-scene-lighting.md)
+- [0032 · Unfiltered caster depth for directional shadows](0032-csm-caster-depth.md)
 
 ## Recording a decision
 

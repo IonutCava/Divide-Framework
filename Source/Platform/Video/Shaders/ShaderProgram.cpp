@@ -19,6 +19,7 @@
 #include "Core/Time/Headers/ApplicationTimer.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Shaders/glsw/Headers/glsw.h"
 
@@ -867,6 +868,14 @@ namespace Divide
             passData.append( Util::StringFormat( baseString, "_tbnWV", "_tbnWV" ) );
             passData.append( "\n#endif //ENABLE_TBN\n" );
 
+            passData.append( "#if defined(USE_VERTEX_COLOUR)\n" );
+            passData.append( Util::StringFormat( baseString, "_vertexColour", "_vertexColour" ) );
+            passData.append( "\n#endif //USE_VERTEX_COLOUR\n" );
+
+            passData.append( "#if defined(USE_SECOND_UV)\n" );
+            passData.append( Util::StringFormat( baseString, "_texCoord1", "_texCoord1" ) );
+            passData.append( "\n#endif //USE_SECOND_UV\n" );
+
             passData.append( "}\n" );
 
             return passData;
@@ -885,6 +894,14 @@ namespace Divide
             AppendToShaderHeader( type, "#if defined(ENABLE_TBN)" );
             AppendToShaderHeader( type, "    mat3 _tbnWV;" );
             AppendToShaderHeader( type, "#endif //ENABLE_TBN" );
+
+            AppendToShaderHeader( type, "#if defined(USE_VERTEX_COLOUR)" );
+            AppendToShaderHeader( type, "    vec4 _vertexColour;" );
+            AppendToShaderHeader( type, "#endif //USE_VERTEX_COLOUR" );
+
+            AppendToShaderHeader( type, "#if defined(USE_SECOND_UV)" );
+            AppendToShaderHeader( type, "    vec2 _texCoord1;" );
+            AppendToShaderHeader( type, "#endif //USE_SECOND_UV" );
         };
 
         // Initialize GLSW
@@ -963,6 +980,10 @@ namespace Divide
         constexpr float Z_TEST_SIGMA = 0.00001f;
         // ToDo: Automate adding of buffer bindings by using, for example, a TypeUtil::bufferBindingToString -Ionut
         AppendToShaderHeader( ShaderType::COUNT, "#define ALPHA_DISCARD_THRESHOLD " + Util::to_string( Config::ALPHA_DISCARD_THRESHOLD ) + "f" );
+        for ( const std::string_view define : DepthConventionShaderDefines() )
+        {
+            AppendToShaderHeader( ShaderType::COUNT, string{ define } );
+        }
         AppendToShaderHeader( ShaderType::COUNT, "#define Z_TEST_SIGMA " + Util::to_string( Z_TEST_SIGMA ) + "f" );
         AppendToShaderHeader( ShaderType::COUNT, "#define INV_Z_TEST_SIGMA " + Util::to_string( 1.f - Z_TEST_SIGMA ) + "f" );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_CSM_SPLITS_PER_LIGHT " + Util::to_string( Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT ) );
@@ -1066,7 +1087,12 @@ namespace Divide
         AppendToShaderHeader( ShaderType::VERTEX, "#define ATTRIB_BONE_INDICE " + Util::to_string( to_base( AttribLocation::BONE_INDICE ) ) );
         AppendToShaderHeader( ShaderType::VERTEX, "#define ATTRIB_WIDTH " + Util::to_string( to_base( AttribLocation::WIDTH ) ) );
         AppendToShaderHeader( ShaderType::VERTEX, "#define ATTRIB_GENERIC " + Util::to_string( to_base( AttribLocation::GENERIC ) ) );
+        AppendToShaderHeader( ShaderType::VERTEX, "#define ATTRIB_TEXCOORD1 " + Util::to_string( to_base( AttribLocation::TEXCOORD1 ) ) );
         AppendToShaderHeader( ShaderType::COUNT,  "#define ATTRIB_FREE_START 12" );
+        for ( U8 slot = 0u; slot < to_U8( TextureSlot::COUNT ); ++slot )
+        {
+            AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define TEXTURE_SLOT_{} {}u", Names::textureSlot[slot], slot ) );
+        }
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_PIXEL_VARIANCE " + Util::to_string( Config::SPECULAR_AA_PIXEL_VARIANCE ) );
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_MAX_KERNEL " + Util::to_string( Config::SPECULAR_AA_MAX_KERNEL ) );
 

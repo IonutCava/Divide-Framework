@@ -146,6 +146,7 @@ struct DragSelectData
 struct SceneEntry
 {
     Str<256> _name{};
+    bool _scriptEnabled{ false };
 };
 
 using SceneEntries = vector<SceneEntry>;
@@ -201,6 +202,8 @@ class Scene : public Resource, public PlatformContextComponent {
 
         [[nodiscard]] inline Project& parent() noexcept { return _parent; }
         [[nodiscard]] inline const Project& parent() const noexcept { return _parent; }
+
+        [[nodiscard]] bool setScreenFade( bool toBlack, D64 durationMS );
 
 #pragma region Logic Loop
         virtual void processInput(PlayerIndex idx, U64 gameDeltaTimeUS, U64 appDeltaTimeUS );

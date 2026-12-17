@@ -6,7 +6,7 @@
 
 #if !defined(DISABLE_SHADOW_MAPPING) || !defined(DISABLE_WORLD_AO)
 
-//dvd_shadowLightDetails:  x = light type, y =  arrayOffset, z - bias, w - strength
+//dvd_shadowLightDetails:  x = local source radius in metres (directional unused), y =  arrayOffset, z - bias, w - strength
 
 struct PointShadowProperties
 {
@@ -24,7 +24,7 @@ struct SpotShadowProperties
 struct CSMShadowProperties
 {
     vec4  dvd_shadowLightDetails;
-    // x = penumbra width per metre of occluder distance, y = blocker search distance in metres, z = penumbra cap in metres (0 = hard), w unused
+    // x = penumbra width per metre of occluder distance, y = blocker search distance in metres, z = penumbra cap in metres (0 = hard), w = 1 when the blur wrote the caster depths
     vec4  dvd_shadowLightSoftness;
     // xyz = volumetric in-scatter colour (zero = no scattering), w = 1 when scattering
     vec4  dvd_shadowLightScattering;

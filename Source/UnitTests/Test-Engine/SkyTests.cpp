@@ -34,6 +34,10 @@ namespace Divide
             UnitTests::PutXML( input.root(), "SKY.Enable__Procedural__Clouds", false );
             UnitTests::PutXML( input.root(), "SKY.Use__Day__Skybox", false );
             UnitTests::PutXML( input.root(), "SKY.Moon__Scale", 0.25f );
+            UnitTests::PutXML( input.root(), "SKY.Moon__Colour@r", 0.75f );
+            UnitTests::PutXML( input.root(), "SKY.Moon__Colour@g", 0.9f );
+            UnitTests::PutXML( input.root(), "SKY.Moon__Colour@b", 1.2f );
+            UnitTests::PutXML( input.root(), "SKY.Moon__Colour@a", 1.f );
             UnitTests::PutXML( input.root(), "SKY.Cloud__height__range____m__@x", 1000.f );
             UnitTests::PutXML( input.root(), "SKY.Cloud__height__range____m__@y", 2300.f );
             return input;
@@ -47,6 +51,9 @@ namespace Divide
             CHECK_FALSE( sky.enableProceduralClouds() );
             CHECK_FALSE( sky.useDaySkybox() );
             CHECK( sky.moonScale() == Catch::Approx( 0.25f ) );
+            CHECK( sky.moonColour().r == Catch::Approx( 0.75f ) );
+            CHECK( sky.moonColour().g == Catch::Approx( 0.9f ) );
+            CHECK( sky.moonColour().b == Catch::Approx( 1.2f ) );
             CHECK( sky.atmosphere()._cloudLayerMinMaxHeight.min == Catch::Approx( 1000.f ) );
             CHECK( sky.atmosphere()._cloudLayerMinMaxHeight.max == Catch::Approx( 2300.f ) );
         }
