@@ -493,6 +493,7 @@ namespace Divide
             // Evict expired material slots here (single-threaded after all workers join) so
             // populated slots stay immutable during parallel parseMaterialRange lookups.
             size_t highestUsedSlot = 0u;
+            size_t activeSlotCount = 0u;
             auto& freeList = s_materialBuffer._data._freeList;
             const size_t bound = s_materialUsedSlotBound.load( std::memory_order_relaxed );
             for ( size_t idx = 0u; idx < bound; ++idx )
@@ -507,8 +508,31 @@ namespace Divide
                     else
                     {
                         highestUsedSlot = idx + 1u;
+                        ++activeSlotCount;
                     }
                 }
+            }
+            if ( activeSlotCount > Config::MAX_CONCURRENT_MATERIALS / 2u )
+            {
+                // Under high material churn (e.g. per-frame scripted emissive overrides), drop entries
+                // not used this frame so stale animated variants do not exhaust MAX_CONCURRENT_MATERIALS.
+                size_t trimmedHighestSlot = 0u;
+                for ( size_t idx = 0u; idx < highestUsedSlot; ++idx )
+                {
+                    auto& it = freeList[idx];
+                    if ( it._hash != INVALID_MAT_HASH )
+                    {
+                        if ( it._framesSinceLastUsed > 1u )
+                        {
+                            it._hash = INVALID_MAT_HASH;
+                        }
+                        else
+                        {
+                            trimmedHighestSlot = idx + 1u;
+                        }
+                    }
+                }
+                highestUsedSlot = trimmedHighestSlot;
             }
             s_materialUsedSlotBound.store( highestUsedSlot, std::memory_order_release );
         }
