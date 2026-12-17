@@ -132,6 +132,8 @@ namespace Vulkan
 
 namespace Shaders
 {
+    /// Bound simultaneous OpenGL driver jobs when a new material view becomes visible.
+    constexpr size_t MAX_ACTIVE_GL_PRELINKS = 4u;
     /// Shader cache variant folders kept per build type and backend: the one in use plus the most recently used others
     constexpr size_t MAX_CACHE_VARIANTS = 4u;
     /// A folder used more recently than this is never pruned, so another running instance keeps the folder it is using

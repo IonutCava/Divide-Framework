@@ -527,6 +527,14 @@ class Material final : public CachedResource {
     StatePassesPerStage<ShaderProgramInfo> _shaderInfo{};
     /// Display colour programs with the material debug views compiled in, built the first time a view needs them
     StateVariantsPerPass<ShaderProgramInfo> _debugShaderInfo{};
+    StateVariantsPerPass<std::atomic<MaterialDebugFlag>> _debugViews{};
+    struct CachedDebugView
+    {
+        const ShaderProgramInfo* _slot;
+        MaterialDebugFlag _view;
+        ShaderProgramInfo _program;
+    };
+    vector<CachedDebugView> _inactiveDebugViews;
     /// Serialises cold shader-build transitions only; READY/FAILED are read lock-free via ShaderProgramInfo::_shaderCompStage
     Mutex _shaderBuildLock;
     StatePassesPerStage<RenderStateBlockEntry> _defaultRenderStates{};
@@ -547,7 +555,7 @@ class Material final : public CachedResource {
     std::atomic_bool _extensionsDirty{ false };
 
     static bool s_shadersDirty;
-    static std::atomic_bool s_debugViewActive;
+    static std::atomic<MaterialDebugFlag> s_debugView;
     /// A smoke run that starts in a view waits for the debug programs instead of drawing with the main ones
     static bool s_debugViewRequired;
     static MaterialExtensionPool s_extensionPool;

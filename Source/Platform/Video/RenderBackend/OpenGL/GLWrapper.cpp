@@ -800,6 +800,7 @@ namespace Divide
     void GL_API::closeRenderingAPI()
     {
         discardBufferReadbacks();
+        glShaderProgram::ClearPrelinks();
         glShaderProgram::DestroyStaticData();
         _stableSampledBindingCache.Clear();
         glLockManager::Clear();
@@ -994,6 +995,8 @@ namespace Divide
         {
             return false;
         }
+
+        glShaderProgram::AdvancePrelinks( _context.context().config(), _setShaderCompilerThreads != nullptr );
 
         // A failed frame can skip the main-window flush. Reuse its write slot without publishing it.
         if ( _performanceQueriesActive ) [[unlikely]]

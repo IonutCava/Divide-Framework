@@ -1745,6 +1745,14 @@ namespace Divide
         CHECK( debugInfo._shaderCompStage.load() != ShaderBuildStage::COUNT );
         CHECK_FALSE( material.shaderPending( colourPass ) );
 
+        // Replacing an outstanding request must not publish either view early.
+        Material::SelectDebugView( MaterialDebugFlag::LIGHTING );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+
         debugInfo._shaderRef = debugHandle;
         debugInfo._shaderCompStage = ShaderBuildStage::COMPUTED;
         REQUIRE( debugInfo.updateReadiness( ResourceState::RES_LOADED, 29 ) == ShaderResourceStatus::READY );
@@ -1755,6 +1763,21 @@ namespace Divide
         // Depth passes never use the debug program
         REQUIRE( material.canDraw( prePass, justFinished ) );
         CHECK( material.getProgramHandle( prePass ) == depthHandle );
+
+        // A different view must never draw with the previous view's specialization.
+        Material::SelectDebugView( MaterialDebugFlag::LIGHTING );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        CHECK( debugInfo._shaderRef == debugHandle );
+        CHECK( debugInfo._shaderCompStage == ShaderBuildStage::COMPUTED );
+        REQUIRE( debugInfo.updateReadiness( ResourceState::RES_LOADED, 29 ) == ShaderResourceStatus::READY );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( justFinished );
+        CHECK( material.getProgramHandle( colourPass ) == debugHandle );
 
         // Clearing the view returns to the main program without rebuilding it
         Material::SelectDebugView( MaterialDebugFlag::COUNT );

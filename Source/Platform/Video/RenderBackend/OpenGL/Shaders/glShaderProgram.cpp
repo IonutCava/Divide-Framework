@@ -5,6 +5,7 @@
 #include "Headers/glShader.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Resources/Headers/ResourceCache.h"
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/GLWrapper.h"
@@ -17,8 +18,70 @@ namespace
     constexpr size_t g_validationBufferMaxSize = 64 * 1024;
     NO_DESTROY moodycamel::BlockingConcurrentQueue<ValidationEntry> g_sValidationQueue;
 
+    // Queue generation-checked handles so unloading a material can retire its request.
+    NO_DESTROY moodycamel::ConcurrentQueue<Handle<ShaderProgram>> g_prelinks;
+    NO_DESTROY fixed_vector<Handle<ShaderProgram>, Config::Shaders::MAX_ACTIVE_GL_PRELINKS> g_activePrelinks;
+
     SharedMutex      g_deletionSetLock;
     NO_DESTROY eastl::set<gl46core::GLuint> g_deletionSet;
+}
+
+ShaderResult glShaderProgram::requestPrelink( const Handle<ShaderProgram> handle )
+{
+    ShaderResult expected = ShaderResult::COUNT;
+    if ( _prelink.compare_exchange_strong( expected, ShaderResult::Pending ) )
+    {
+        g_prelinks.enqueue( handle );
+        return ShaderResult::Pending;
+    }
+    return expected;
+}
+
+void glShaderProgram::ClearPrelinks()
+{
+    g_activePrelinks.clear();
+    Handle<ShaderProgram> handle{};
+    while ( g_prelinks.try_dequeue( handle ) )
+    {
+    }
+}
+
+void glShaderProgram::AdvancePrelinks( const Configuration& config, const bool parallel )
+{
+    // Admit one program per frame. Never poll on a worker or spin waiting for the driver.
+    Handle<ShaderProgram> next{};
+    if ( g_activePrelinks.size() < Config::Shaders::MAX_ACTIVE_GL_PRELINKS && g_prelinks.try_dequeue( next ) )
+    {
+        g_activePrelinks.push_back( next );
+    }
+    const auto end = eastl::remove_if( g_activePrelinks.begin(), g_activePrelinks.end(), [&config, parallel]( const Handle<ShaderProgram> handle )
+    {
+        if ( ResourceCache::Inspect( handle )._state != ResourceState::RES_LOADED )
+        {
+            return true;
+        }
+        auto* program = static_cast<glShaderProgram*>( Get( handle ) );
+        if ( program == nullptr || program->_prelink.load() != ShaderResult::Pending )
+        {
+            return true;
+        }
+        for ( glShaderEntry& stage : program->_shaderStage )
+        {
+            const ShaderResult result = stage._shader->uploadToGPU( config, parallel );
+            if ( result == ShaderResult::Pending )
+            {
+                return false;
+            }
+            if ( result == ShaderResult::Failed )
+            {
+                program->_prelink.store( result );
+                return true;
+            }
+        }
+        program->_prelink.store( ShaderResult::OK );
+        return true;
+    } );
+    g_activePrelinks.erase( end, g_activePrelinks.end() );
 }
 
 void glShaderProgram::Idle( [[maybe_unused]] PlatformContext& platformContext )
@@ -203,6 +266,7 @@ bool glShaderProgram::loadInternal(hashMap<U64, PerFileShaderData>& fileData, co
 
     if (ShaderProgram::loadInternal(fileData, overwrite))
     {
+        _prelink.store( ShaderResult::COUNT );
         _stagesBound = false;
 
         for (auto& [fileHash, loadDataPerFile] : fileData)
