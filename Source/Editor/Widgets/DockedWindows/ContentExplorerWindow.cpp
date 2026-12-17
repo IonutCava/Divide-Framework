@@ -256,14 +256,7 @@ namespace Divide {
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
 
         {
-            ImGui::BeginChild("Folders", ImVec2(ImGui::GetContentRegionAvail().x * 0.3f, -1), true, ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_HorizontalScrollbar);
-            if (ImGui::BeginMenuBar()) {
-                if (ImGui::BeginMenu("Menu")) {
-                    ImGui::MenuItem("Refresh", nullptr, nullptr, false);
-                    ImGui::EndMenu();
-                }
-                ImGui::EndMenuBar();
-            }
+            ImGui::BeginChild("Folders", ImVec2(ImGui::GetContentRegionAvail().x * 0.3f, -1), true, ImGuiWindowFlags_HorizontalScrollbar);
 
             for (const Directory& dir : _currentDirectories) {
                 printDirectoryStructure(dir, true);
@@ -273,18 +266,12 @@ namespace Divide {
         }
         ImGui::SameLine();
         {
-            ImGui::BeginChild("Contents", ImVec2(0, -1), true, ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_HorizontalScrollbar);
-            if (ImGui::BeginMenuBar()) {
-                if (ImGui::BeginMenu("Menu")) {
-                    ImGui::MenuItem("Refresh", nullptr, nullptr, false);
-                    ImGui::EndMenu();
-                }
-                ImGui::EndMenuBar();
-            }
+            ImGui::BeginChild("Contents", ImVec2(0, -1), true, ImGuiWindowFlags_HorizontalScrollbar);
 
             if (_selectedDir != nullptr)
             {
-                ImGui::Columns(CLAMPED(to_I32(_selectedDir->_files.size()), 1, 4));
+                const I32 fittingColumns = std::max( 1, to_I32( ImGui::GetContentRegionAvail().x / (ImGui::GetFontSize() * 8.f) ) );
+                ImGui::Columns( std::clamp( to_I32( _selectedDir->_files.size() ), 1, fittingColumns ) );
                 bool lockTextureQueue = false;
 
                 size_t imageButtonIndex = 0u;
