@@ -512,6 +512,21 @@ namespace Divide
             colours[ImGuiCol_ModalWindowDimBg]          = rgb( 0x000000, 0.55f );
         }
 
+        ImVec4 BudgetColour( const F32 used, const F32 budget )
+        {
+            constexpr F32 greenUntil = 0.5f;
+            const ThemeColours::Palette& palette = ThemeColours::Current();
+
+            if ( budget <= 0.f )
+            {
+                return palette._danger;
+            }
+
+            const F32 spent = std::clamp( (used / budget - greenUntil) / (1.f - greenUntil), 0.f, 1.f );
+            return spent < 0.5f ? ImLerp( palette._playing, palette._paused, spent * 2.f )
+                                : ImLerp( palette._paused, palette._danger, spent * 2.f - 1.f );
+        }
+
         static bool ColouredButton( const char* label, const ImVec2& size, const ImVec4& colour )
         {
             const bool light = &ThemeColours::Current() == &LIGHT_THEME_COLOURS;
