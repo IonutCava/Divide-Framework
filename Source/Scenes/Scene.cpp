@@ -706,8 +706,9 @@ namespace Divide
             DIVIDE_ASSERT( crtNode->getNode().getState() == ResourceState::RES_LOADED,
                            "Cannot restore submeshes of a failed mesh resource!" );
         }
-        // Children name their files after the node they load under, as SceneGraphNode::saveToXML does
-        const NodeSaveLocation childrenParentLocation = childCount > 0u && crtNode != parent ? crtNode->saveLocation() : parentLocation;
+        // Children's files were saved under this node's saved location. A node moved up because its generated parent is missing
+        // keeps that location for its whole subtree. Nodes that load into their parent (crtNode == parent) pass the parent's on
+        const NodeSaveLocation& childrenParentLocation = crtNode != parent ? location : parentLocation;
         if ( childCount == 1u ||
              (childCount > 1u && eastl::any_of( sceneNode.children.begin(), sceneNode.children.end(),
                  []( const XML::SceneNode& node ) { return node.typeHash == _ID( "SUBMESH" ); } )) )
