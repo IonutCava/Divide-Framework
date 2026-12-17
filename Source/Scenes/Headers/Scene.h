@@ -51,6 +51,7 @@ namespace Divide {
 
 class Camera;
 struct Task;
+struct NodeSaveLocation;
 
 namespace Input {
     struct MouseMoveEvent;
@@ -365,7 +366,9 @@ class Scene : public Resource, public PlatformContextComponent {
         void       onNodeDestroy(SceneGraphNode* node);
         /// Runs on the thread destroying the node, before its components and children are destroyed
         virtual void onNodeDestroyInternal(SceneGraphNode& node);
-        void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, U64 xmlLoadPath);
+        /// parentLocation: where the parent's node file was saved. It names the parent the node was saved under, which differs
+        /// from parent when the node moves up because the model no longer generates that parent
+        void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, const NodeSaveLocation& parentLocation, U64 xmlLoadPath);
 
         virtual void debugDraw(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         virtual void drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );

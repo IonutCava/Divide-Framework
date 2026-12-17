@@ -270,6 +270,8 @@ namespace Divide::RenderSmokeTest
         void markSceneReady() noexcept;
         void beginFrame() noexcept;
         void markSceneFrame() noexcept;
+        /// A program the requested material view needs was still building this frame: the capture waits for a later one
+        void markViewPending() noexcept;
         [[nodiscard]] bool recordPresent( bool mainWindow, bool successful, bool recreating ) noexcept;
         [[nodiscard]] bool tryBeginCapture() noexcept;
         void finishCapture( bool successful ) noexcept;
@@ -286,6 +288,7 @@ namespace Divide::RenderSmokeTest
         std::atomic<U32> _presentCount{ 0u };
         std::atomic_bool _sceneReady{ false };
         std::atomic_bool _sceneFrame{ false };
+        std::atomic_bool _viewPending{ false };
         std::atomic_bool _captureStarted{ false };
         std::atomic_bool _captureComplete{ false };
         std::atomic_bool _windowCaptureComplete{ false };
@@ -498,6 +501,10 @@ namespace Divide::RenderSmokeTest
     void EndSceneCheck() noexcept;
     void BeginFrame() noexcept;
     void MarkSceneFrame() noexcept;
+    /// The requested material view is still building this frame, so no capture is taken from it
+    void MarkMaterialViewPending() noexcept;
+    /// A program the requested material view needs failed to build: the run fails instead of capturing the fallback
+    void FailMaterialView() noexcept;
     void RecordPresent( bool mainWindow, bool successful, bool recreating ) noexcept;
     [[nodiscard]] bool TryBeginCapture() noexcept;
     void FinishCapture( bool successful ) noexcept;

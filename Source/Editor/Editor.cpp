@@ -3279,8 +3279,10 @@ namespace Divide
         }
 
         Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-        activeScene->sceneGraph()->removeNode( nodeGUID );
-        unsavedSceneChanges( true );
+        if ( activeScene->sceneGraph()->removeNode( nodeGUID ) )
+        {
+            unsavedSceneChanges( true );
+        }
     }
 
     bool Editor::addComponent( SceneGraphNode* selection,
