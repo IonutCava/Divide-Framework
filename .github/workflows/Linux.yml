@@ -20,6 +20,21 @@ on:
         description: 'master or pr-N'
         required: true
         type: string
+  workflow_call:
+    inputs:
+      runner_type:
+        description: 'Runner type to run on (GitHub or Self Hosted)'
+        required: false
+        default: 'GitHub'
+        type: string
+      ci_sha:
+        description: 'Commit selected by the daily scheduler'
+        required: true
+        type: string
+      ci_target:
+        description: 'master or pr-N'
+        required: true
+        type: string
 
 run-name: Linux Build - ${{ inputs.ci_target }} - ${{ inputs.ci_sha }}
 
@@ -33,7 +48,7 @@ concurrency:
 jobs:
   info_job:
     name: Ubuntu latest - Print Info
-    runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
 
     steps:
     - name: Print GCC version
@@ -44,7 +59,7 @@ jobs:
 
   build:
     name: ${{ matrix.name }}
-    runs-on: ${{ github.event.inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.runner_type == 'self-hosted' && fromJson('["self-hosted","Linux"]') || 'ubuntu-24.04' }}
     strategy:
       fail-fast: true
       matrix:
@@ -126,7 +141,8 @@ jobs:
       - uses: ./.github/actions/build-setup/linux
         with:
           compiler: ${{ matrix.compiler }}
-          runner_type: ${{ github.event.inputs.runner_type || 'GitHub' }}
+          runner_type: ${{ inputs.runner_type || 'GitHub' }}
+          ci_sha: ${{ inputs.ci_sha }}
 
       - uses: ./.github/actions/cmake-build/linux
         with:
