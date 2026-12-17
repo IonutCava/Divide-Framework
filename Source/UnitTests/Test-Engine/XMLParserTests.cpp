@@ -185,6 +185,7 @@ namespace Divide
         const std::string_view assets{ R"(<node name="Root" type="TRANSFORM">
             <node name="Soldier" type="MESH">
                 <node name="Soldier_0" type="SUBMESH"/>
+                <node name="spine" type="TRANSFORM"/>
                 <node name="spine" type="TRANSFORM" generated="true">
                     <node name="neck" type="TRANSFORM" generated="true"/>
                 </node>
@@ -205,23 +206,28 @@ namespace Divide
 
         const XML::SceneNode& mesh = root.children[0];
         CHECK( mesh.typeHash == _ID( "MESH" ) );
-        REQUIRE( mesh.children.size() == 4u );
+        REQUIRE( mesh.children.size() == 5u );
 
         CHECK_FALSE( mesh.children[0].generated );
         CHECK( mesh.children[0].typeHash == _ID( "SUBMESH" ) );
 
-        CHECK( mesh.children[1].generated );
+        // A hand-added node named like a generated one does not shift the generated nodes' indices
+        CHECK( mesh.children[1].name == "spine" );
+        CHECK_FALSE( mesh.children[1].generated );
         CHECK( mesh.children[1].sameNameIndex == 0u );
-        REQUIRE( mesh.children[1].children.size() == 1u );
-        CHECK( mesh.children[1].children[0].name == "neck" );
-        CHECK( mesh.children[1].children[0].generated );
 
-        CHECK( mesh.children[2].name == "spine" );
         CHECK( mesh.children[2].generated );
-        CHECK( mesh.children[2].sameNameIndex == 1u );
+        CHECK( mesh.children[2].sameNameIndex == 0u );
+        REQUIRE( mesh.children[2].children.size() == 1u );
+        CHECK( mesh.children[2].children[0].name == "neck" );
+        CHECK( mesh.children[2].children[0].generated );
 
-        CHECK( mesh.children[3].name == "Probe" );
-        CHECK_FALSE( mesh.children[3].generated );
-        CHECK( mesh.children[3].sameNameIndex == 0u );
+        CHECK( mesh.children[3].name == "spine" );
+        CHECK( mesh.children[3].generated );
+        CHECK( mesh.children[3].sameNameIndex == 1u );
+
+        CHECK( mesh.children[4].name == "Probe" );
+        CHECK_FALSE( mesh.children[4].generated );
+        CHECK( mesh.children[4].sameNameIndex == 0u );
     }
 }

@@ -594,6 +594,79 @@ SceneGraphNode* SceneGraphNode::findGeneratedChild( const U64 nameHash, const U3
     return nullptr;
 }
 
+U32 SceneGraphNode::generatedOccurrence() const
+{
+    if ( !generated() || parent() == nullptr )
+    {
+        return 0u;
+    }
+
+    SharedLock<SharedMutex> r_lock( parent()->_children._lock );
+    U32 matches = 0u;
+    for ( U32 i = 0u; i < parent()->_children._count; ++i )
+    {
+        const SceneGraphNode* sibling = parent()->_children._data[i];
+        if ( sibling == this )
+        {
+            break;
+        }
+        if ( sibling->generated() && sibling->nameHash() == nameHash() )
+        {
+            ++matches;
+        }
+    }
+
+    return matches;
+}
+
+NodeSaveLocation SceneGraphNode::saveLocation() const
+{
+    if ( parent() == nullptr )
+    {
+        return NodeSaveLocation::Root( name().c_str() );
+    }
+
+    return parent()->saveLocation().child( name().c_str(), generated(), generatedOccurrence() );
+}
+
+string SceneGraphNode::saveFileName() const
+{
+    return saveLocation().fileName();
+}
+
+NodeSaveLocation NodeSaveLocation::Root( const std::string_view name ) noexcept
+{
+    return NodeSaveLocation
+    {
+        ._name = name,
+        ._pathHash = _ID( name )
+    };
+}
+
+NodeSaveLocation NodeSaveLocation::child( const std::string_view name, const bool generated, const U32 sameNameIndex ) const noexcept
+{
+    NodeSaveLocation ret
+    {
+        ._name = name,
+        ._parentName = _name,
+        ._pathHash = _pathHash,
+        ._generatedPath = _generatedPath || generated
+    };
+
+    Util::Hash_combine( ret._pathHash, _ID( name ), generated ? 1u : 0u, generated ? sameNameIndex : 0u );
+    return ret;
+}
+
+string NodeSaveLocation::fileName() const
+{
+    string ret = Util::MakeFileNameSafe( Util::StringFormat( "{}_{}", _parentName, _name ) );
+    if ( _generatedPath )
+    {
+        ret.append( Util::StringFormat( "_{:016x}", _pathHash ) );
+    }
+    return ret;
+}
+
 SceneGraphNode* SceneGraphNode::findChildBySceneNodeName(const U64 nameHash, const bool recursive) const
 {
     if (nameHash != 0u)
@@ -1358,7 +1431,7 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnaps
 
     XML::FileSnapshot& file = snapshotOut._files.emplace_back();
     file._folder = sceneLocation / Paths::g_nodesSaveLocation;
-    file._fileName = (Util::MakeFileNameSafe( Util::StringFormat("{}_{}", parent()->name(), name()) ) + ".xml").c_str();
+    file._fileName = (saveFileName() + ".xml").c_str();
     file._progressMessage = Util::StringFormat("Saving node [ {} ] ...", name().c_str()).c_str();
     const XML::Node root = file._document.root();
     root.appendChild("static").setValue(usageContext() == NodeUsageContext::NODE_STATIC);
@@ -1380,7 +1453,7 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnaps
 
 void SceneGraphNode::loadFromXML(const ResourcePath& sceneLocation)
 {
-    const ResourcePath targetFile{ Util::MakeFileNameSafe( Util::StringFormat( "{}_{}", parent()->name(), name()) ) + ".xml" };
+    const ResourcePath targetFile{ saveFileName() + ".xml" };
     const ResourcePath savePath = sceneLocation / Paths::g_nodesSaveLocation / targetFile;
 
     XML::Document document;

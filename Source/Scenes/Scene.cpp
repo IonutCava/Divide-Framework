@@ -464,12 +464,12 @@ namespace Divide
         return crtNode;
     }
 
-    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const U64 xmlLoadPath, const char* savedParentName )
+    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const NodeSaveLocation& parentLocation, const U64 xmlLoadPath )
     {
         DIVIDE_ASSERT( parent != nullptr );
 
-        const string targetFile = Util::MakeFileNameSafe( Util::StringFormat( "{}_{}", savedParentName != nullptr ? savedParentName : parent->name().c_str(), sceneNode.name.c_str() ) );
-        const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (targetFile + ".xml");
+        const NodeSaveLocation location = parentLocation.child( sceneNode.name.c_str(), sceneNode.generated, sceneNode.sameNameIndex );
+        const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (location.fileName() + ".xml");
 
         SceneGraphNode* crtNode = parent;
         if ( sceneNode.generated )
@@ -481,8 +481,8 @@ namespace Divide
                 Console::warnfn( LOCALE_STR( "WARN_SCENE_GENERATED_NODE_MISSING" ), parent->name().c_str(), sceneNode.name.c_str(), sceneNode.sameNameIndex );
 
                 // The model no longer has this part of its hierarchy: drop the generated subtree with one warning and move
-                // the nodes that were added to it by hand to the parent. Their node files keep the name of the node they were saved under
-                const auto loadAddedDescendants = [this, parent]( const auto& self, const XML::SceneNode& entry, const U64 entryPath ) -> void
+                // the nodes that were added to it by hand to the parent. Their node files keep the location they were saved under
+                const auto loadAddedDescendants = [this, parent]( const auto& self, const XML::SceneNode& entry, const NodeSaveLocation& entryLocation, const U64 entryPath ) -> void
                 {
                     for ( U32 i = 0u; i < to_U32( entry.children.size() ); ++i )
                     {
@@ -490,15 +490,15 @@ namespace Divide
                         const U64 childPath = XMLChildLoadPath( entryPath, i );
                         if ( child.generated )
                         {
-                            self( self, child, childPath );
+                            self( self, child, entryLocation.child( child.name.c_str(), true, child.sameNameIndex ), childPath );
                         }
                         else
                         {
-                            loadAsset( child, parent, childPath, entry.name.c_str() );
+                            loadAsset( child, parent, entryLocation, childPath );
                         }
                     }
                 };
-                loadAddedDescendants( loadAddedDescendants, sceneNode, xmlLoadPath );
+                loadAddedDescendants( loadAddedDescendants, sceneNode, location, xmlLoadPath );
                 return;
             }
             else
@@ -706,6 +706,8 @@ namespace Divide
             DIVIDE_ASSERT( crtNode->getNode().getState() == ResourceState::RES_LOADED,
                            "Cannot restore submeshes of a failed mesh resource!" );
         }
+        // Children name their files after the node they load under, as SceneGraphNode::saveToXML does
+        const NodeSaveLocation childrenParentLocation = childCount > 0u && crtNode != parent ? crtNode->saveLocation() : parentLocation;
         if ( childCount == 1u ||
              (childCount > 1u && eastl::any_of( sceneNode.children.begin(), sceneNode.children.end(),
                  []( const XML::SceneNode& node ) { return node.typeHash == _ID( "SUBMESH" ); } )) )
@@ -713,7 +715,7 @@ namespace Divide
             // Synchronous material loads can contend on shared textures; do not enqueue sibling waiters.
             for ( U32 i = 0u; i < childCount; ++i )
             {
-                loadAsset( sceneNode.children[i], crtNode, XMLChildLoadPath( xmlLoadPath, i ) );
+                loadAsset( sceneNode.children[i], crtNode, childrenParentLocation, XMLChildLoadPath( xmlLoadPath, i ) );
             }
         }
         else if ( childCount > 1u )
@@ -722,11 +724,11 @@ namespace Divide
             descriptor._iterCount = childCount;
             descriptor._partitionSize = 3u;
             descriptor._priority = TaskPriority::HIGH;
-            Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &sceneNode, &crtNode, xmlLoadPath]( const U32 start, const U32 end )
+            Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &sceneNode, &crtNode, &childrenParentLocation, xmlLoadPath]( const U32 start, const U32 end )
             {
                 for ( U32 i = start; i < end; ++i )
                 {
-                    loadAsset( sceneNode.children[i], crtNode, XMLChildLoadPath( xmlLoadPath, i ) );
+                    loadAsset( sceneNode.children[i], crtNode, childrenParentLocation, XMLChildLoadPath( xmlLoadPath, i ) );
                 }
             });
         }
@@ -1495,11 +1497,12 @@ namespace Divide
         // One root child per task, so heavy assets such as terrain and large meshes never share a task and load in sequence
         descriptor._partitionSize = 1u;
         descriptor._priority = TaskPriority::HIGH;
-        Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &rootNode, &rootChildren]( const U32 start, const U32 end )
+        const NodeSaveLocation rootLocation = rootNode->saveLocation();
+        Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &rootNode, &rootChildren, &rootLocation]( const U32 start, const U32 end )
         {
             for ( U32 i = start; i < end; ++i )
             {
-                loadAsset( rootChildren[i], rootNode, XMLChildLoadPath( 0u, i ) );
+                loadAsset( rootChildren[i], rootNode, rootLocation, XMLChildLoadPath( 0u, i ) );
             }
         });
 

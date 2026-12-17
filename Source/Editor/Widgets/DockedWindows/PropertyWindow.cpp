@@ -2542,6 +2542,11 @@ namespace Divide
                     tempField._readOnly = readOnly;
                     tempField._data = &value;
                     tempField._range = range;
+                    tempField._undoOwnerGUID = undoOwnerGUID;
+                    tempField._dataGetter = [material, get]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<F32*>( dataOut ) = get( *material );
+                    };
                     tempField._dataSetter = [material, set]( const void* p, [[maybe_unused]] void* user_data )
                     {
                         set( *material, *static_cast<const F32*>( p ) );

@@ -201,7 +201,7 @@ namespace XML
         U64 typeHash = 0u;
 
         vector<SceneNode> children;
-        /// How many earlier siblings have the same name
+        /// How many earlier siblings have the same name and the same generated mark
         U32 sameNameIndex = 0u;
         /// Saved from a node its parent's scene node generates (a model's transform hierarchy): it restores that node
         /// and never creates one

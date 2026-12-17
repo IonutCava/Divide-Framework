@@ -301,7 +301,8 @@ void ReadSceneNode( const Node& node, SceneNode& nodeOut )
 
         for ( size_t i = 0u; i + 1u < nodeOut.children.size(); ++i )
         {
-            if ( nodeOut.children[i].name == child.name )
+            // Generated entries index only the parent's generated children (SceneGraphNode::findGeneratedChild)
+            if ( nodeOut.children[i].generated == child.generated && nodeOut.children[i].name == child.name )
             {
                 ++child.sameNameIndex;
             }
