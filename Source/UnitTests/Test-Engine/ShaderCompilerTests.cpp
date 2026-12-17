@@ -1651,6 +1651,11 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             #define dvd_MinVariance 1e-7f
             #define dvd_LightBleedBias 0.2f
             #define dvd_shadowSettings ivec4(32, 0, 0, 0)
+            #define dvd_ViewProjectionMatrix mat4(1.f)
+            #define dvd_InverseViewMatrix mat4(1.f)
+            #define dvd_ProjectionMatrix mat4(1.f)
+            #define unpackNormal(N) vec3(N, 1.f)
+            DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
             #define dvd_CameraPosition vec3(0.f, 2.f, 6.f)
             layout(location = 0) in Vertex { vec4 _vertexW; } VAR;
             layout(location = 0) out vec2 visibility;
@@ -1669,7 +1674,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         REQUIRE( atoms.contains( _ID( "shadowMapping.frag" ) ) );
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
-            for ( const char* defines : { "", "#define DISABLE_SHADOW_MAPPING_SPOT\n", "#define DISABLE_SHADOW_MAPPING_POINT\n",
+            for ( const char* defines : { "", "#define MAIN_DISPLAY_PASS\n", "#define MAIN_DISPLAY_PASS\n#define PREFILTERED_SPOT_SHADOWS\n",
+                                          "#define DISABLE_SHADOW_MAPPING_SPOT\n", "#define DISABLE_SHADOW_MAPPING_POINT\n",
                                           "#define DISABLE_SHADOW_MAPPING\n" } )
             {
                 CAPTURE( api, defines );

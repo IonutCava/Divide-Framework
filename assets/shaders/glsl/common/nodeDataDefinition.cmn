@@ -29,7 +29,7 @@ struct NodeTransformData
     TransformData _transform;
     TransformData _prevTransform;
     vec4          _boundingSphere;
-    vec4          _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, unused, unused
+    vec4          _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, casts local shadows, unused
 };
 
 vec4 Transform(in vec4 positionIn, in TransformData transform)
@@ -111,6 +111,7 @@ struct NodeMaterialData
 
 #define dvd_NodeData(transformData) unpackUnorm4x8(uint(transformData._data.w))
 #define dvd_CullNode(transformData) (uint(dvd_NodeData(transformData).x * 255) == 1u)
+#define dvd_CastsLocalShadows(transformData) (dvd_NodeData(transformData).z > 0.f)
 #define dvd_SelectionFlag(transformData) uint(dvd_NodeData(transformData).y * 255)
 #define dvd_LoDLevel(transformData) uint(transformData._data.z)
 #define dvd_AnimationFrame(transformData) uint(transformData._data.x)
