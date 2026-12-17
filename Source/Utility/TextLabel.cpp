@@ -129,6 +129,8 @@ void TextElement::assignRetaining(const TextElement& source) {
 
     _textLabelStyleHash = source._textLabelStyleHash;
     _position = source._position;
+    _backgroundColour = source._backgroundColour;
+    _backgroundPadding = source._backgroundPadding;
 
     const TextType& incoming = source._text;
     if (_text.size() < incoming.size()) {

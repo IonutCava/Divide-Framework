@@ -152,6 +152,17 @@ enum class WindowFlags : U16 {
 };
 DIVIDE_ENUM_FLAGS(WindowFlags);
 
+/// A borderless window has no title bar, so the application reports where it can be dragged from.
+/// Read by the hit test the operating system runs on every mouse move over the window.
+struct WindowChromeState
+{
+    std::atomic<I32> _dragAreaX{ 0 };
+    std::atomic<I32> _dragAreaY{ 0 };
+    std::atomic<I32> _dragAreaWidth{ 0 };
+    std::atomic<I32> _dragAreaHeight{ 0 };
+    std::atomic<bool> _enabled{ false };
+};
+
 class WindowManager;
 class PlatformContext;
 
@@ -206,12 +217,21 @@ public:
 
     [[nodiscard]] inline bool maximized() const noexcept;
                          void maximized(bool state) noexcept;
+    [[nodiscard]]        bool resizable() const noexcept;
 
     [[nodiscard]] inline bool hidden() const noexcept;
                          void hidden(bool state) noexcept;
 
     [[nodiscard]] inline bool decorated() const noexcept;
                          void decorated(bool state) noexcept;
+
+    /// With custom chrome a borderless window can be dragged from its drag area and resized from its edges
+    [[nodiscard]] inline bool customChrome() const noexcept;
+    /// Returns whether custom chrome is on: it needs the hit test that replaces native moving and resizing. Once set, a switch back
+    /// to a window gives it native decoration exactly when custom chrome is off.
+    [[nodiscard]]        bool customChrome(bool state) noexcept;
+    /// Area, in window coordinates, that moves the window when dragged. An empty area disables dragging
+                         void customChromeDragArea(const Rect<I32>& area) noexcept;
 
     [[nodiscard]] inline bool fullscreen() const noexcept;
 
@@ -295,6 +315,7 @@ private:
 
     WindowManager& _parent;
     SDL_Window* _sdlWindow = nullptr;
+    WindowChromeState _chrome;
 
     WindowType _previousType = WindowType::COUNT;
     U8 _prevOpacity = 255u;
@@ -303,6 +324,8 @@ private:
     /// Did we generate the window move event?
     bool _internalMoveEvent = false;
     bool _internalResizeEvent = false;
+    bool _hitTestInstalled = false;
+    bool _chromeManaged = false;
 
     static I64 s_cursorWindowGUID;
 
