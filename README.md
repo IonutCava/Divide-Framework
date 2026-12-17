@@ -1,28 +1,29 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
-[![Windows Builds](https://github.com/IonutCava/Divide-Framework/actions/workflows/Windows.yml/badge.svg)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Windows.yml)
-[![Linux Builds](https://github.com/IonutCava/Divide-Framework/actions/workflows/Linux.yml/badge.svg)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Linux.yml)
-[![MacOS Builds](https://github.com/IonutCava/Divide-Framework/actions/workflows/MacOS.yml/badge.svg)](https://github.com/IonutCava/Divide-Framework/actions/workflows/MacOS.yml)
+[![Windows (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Windows.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Windows.yml)
+[![Linux (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Linux.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Linux.yml)
+[![macOS arm64 (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml)
+[![macOS x86_64 (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml)
 
 # Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Website: [divide-studio.com](http://www.divide-studio.com)
+Website: [divide-studio.com](https://www.divide-studio.com) · [Media Gallery](https://divide-studio.co.uk/index.php/media-gallery) · [Doxygen](https://www.divide-studio.co.uk/DoxyGen/index.html)
+
+YouTube: [@DivideStudio](https://www.youtube.com/@DivideStudio) · Twitter: [x.com/ionutcava](https://x.com/ionutcava)
 
 ToDo List: [Trello.com/divide-todo](https://trello.com/b/mujYqtxR/divide-todo)
-
-Twitter: [x.com/ionutcava](https://x.com/ionutcava)
 
 ## The How and the Why
 Yup, YAGE. Yet Another Game Engine. A toy engine, mind you, never intended for general release or something people will ever require support with.
 It is something I use to experiment on, learn new things, practice, prototype and eventually, try and ship a game or two with.
 
-This code started during my first days in university. The first iteration looked like this: [Youtube link](https://www.youtube.com/watch?v=VWNjdmhz-lM).
+This code started during my first days in university. The first iteration looked like this: [YouTube link](https://www.youtube.com/watch?v=VWNjdmhz-lM).
 
-Next to no programming experience and it shows in the parts of code that survived since then (all the SceneNode and Resource stuff). Started with a lot of OOP and "Clean Code" with C++98 and currently developed using as much DoD as possible (basic structs and enums, inheritance mostly for interfaces or restrictions {NonCopyable, NonMovable, etc}) but with C++23 for ease of use (constexpr and concepts over templates, threading and filesystem builtin, lambdas over function pointers etc).
+Next to no programming experience and it shows in the parts of code that survived since then (all the SceneNode and Resource stuff). Started with a lot of OOP and "Clean Code" with C++98 and currently developed using as much DoD as possible (basic structs and enums, inheritance mostly for interfaces or restrictions {NonCopyable, NonMovable, etc}) but with C++23 for ease of use (constexpr and concepts over templates, threading and filesystem built-in, lambdas over function pointers etc).
 
 It got me through learning old-school OpenGL (1.x, 2.x), core GL (3.x, 4.x) and some AZDO techniques (indirect rendering, bindless textures, persistently mapped buffers, etc).
-Currently using it to learn Vulkan 1.4 (the minimum supported Vulkan version; why would I learn about framebuffers, subpasses and renderpasses now? Maybe for mobile, but I don't see myself doing that now, and if I did, I'd learn that as required).
+Currently using it to learn and experiment with modern rendering APIs (Vulkan 1.4 is the minimum supported Vulkan version; why would I learn about framebuffers, subpasses and renderpasses now? Maybe for mobile, but I don't see myself doing that now, and if I did, I'd learn that as required).
 
-The reason it's published on GitHub are:
+The reasons it's published on GitHub are:
 * so I can store the code somewhere central and keep track of changes.
 * if people do as I do and search for various things (functions, enums, etc) on GitHub, maybe my code can help.
 * if anyone is struggling with solving a problem that I already banged my head against, feel free to get inspired by it.
@@ -30,43 +31,105 @@ The reason it's published on GitHub are:
 If you plan to use any parts of this code in a commercial product, a couple of things:
 * Are you sure?
 * Please let me know as I'm curious to see where and why and also, I'd highly appreciate it.
-  
+
+## Showcase
+
+### Feature Clips
+
+| Neon Alley · Real-time lighting *(showcase)* | Canopy · Forest flyover |
+| :---: | :---: |
+| ![Neon Alley power failure](https://divide-studio.co.uk/images/divide_framework/showcase-neon-circuit.gif) | ![Canopy flyover](https://divide-studio.co.uk/images/divide_framework/showcase-canopy-flight.gif) |
+| **Jolt rigid bodies & per-object motion blur** | **Clustered normal-mapped decals** |
+| ![Rigid bodies with per-object motion blur](https://divide-studio.co.uk/images/divide_framework/loop-physics-blur.gif) | ![Normal-mapped decals](https://divide-studio.co.uk/images/divide_framework/loop-decals-normals.gif) |
+| **Emissive materials, bloom & SSR** | **Editor · Node preview** |
+| ![Emissive materials bloom and SSR](https://divide-studio.co.uk/images/divide_framework/loop-bloom-ssr.gif) | ![Editor node preview](https://divide-studio.co.uk/images/divide_framework/loop-node-preview.gif) |
+
+### Screenshots
+
+| Neon Alley · Real-time lighting *(showcase)* | Canopy · Terrain & instanced vegetation |
+| :---: | :---: |
+| ![Neon Alley](https://divide-studio.co.uk/images/divide_framework/showcase-neon-alley.webp) | ![Canopy vegetation](https://divide-studio.co.uk/images/divide_framework/showcase-canopy.webp) |
+| **Rectangular area light & contact-hardening shadows** | **Global illumination · Sealed room** *(experimental)* |
+| ![Rectangular area light](https://divide-studio.co.uk/images/divide_framework/showcase-light-rectangle.webp) | ![Global illumination sealed room](https://divide-studio.co.uk/images/divide_framework/showcase-gi-sealed-room.webp) |
+| **glTF 2.0 PBR ("A Beautiful Game")** | **TestPBR · Metallic & roughness chart** |
+| ![glTF PBR camera orbit](https://divide-studio.co.uk/images/divide_framework/showcase-camera-orbit.webp) | ![TestPBR materials](https://divide-studio.co.uk/images/divide_framework/showcase-testpbr.webp) |
+| **God rays · Sponza** | **Volumetric lighting · Sponza** |
+| ![God rays Sponza](https://divide-studio.co.uk/images/divide_framework/showcase-god-rays.webp) | ![Volumetric lighting Sponza](https://divide-studio.co.uk/images/divide_framework/showcase-volumetrics.webp) |
+| **Night sky & detailed moonlight** | **GPU-tessellated terrain wireframe** |
+| ![Moonlight](https://divide-studio.co.uk/images/divide_framework/showcase-moonlight.webp) | ![Terrain tessellated triangles](https://divide-studio.co.uk/images/divide_framework/showcase-triangles.webp) |
+| **Recast/Detour navigation mesh & pathfinding** | **Parallax occlusion mapping** |
+| ![Navigation mesh and route](https://divide-studio.co.uk/images/divide_framework/showcase-navigation.webp) | ![Parallax occlusion mapping](https://divide-studio.co.uk/images/divide_framework/005_parallax_occlusion_mapping.png) |
+| **Editor · Divide Dark theme & docking** | **Editor · Divide Light theme** |
+| ![Editor dark theme](https://divide-studio.co.uk/images/divide_framework/002_editor_dark.png) | ![Editor light theme](https://divide-studio.co.uk/images/divide_framework/001_editor_light.png) |
+
+More screenshots, full-size clips (including underwater caustics, 90 animated characters, and day/night loops), interactive before/after comparisons, and videos are hosted in the [Media Gallery](https://divide-studio.co.uk/index.php/media-gallery) ([Clips](https://divide-studio.co.uk/index.php/media-gallery?media=gifs) · [Interactive](https://divide-studio.co.uk/index.php/media-gallery?media=interactive) · [Videos](https://divide-studio.co.uk/index.php/media-gallery?media=videos)).
+
+## Features
+
+See the [component map](docs/architecture/index.md) for source locations, the [glossary](GLOSSARY.md) for terminology, and [docs/decisions](docs/decisions/README.md) for architectural decisions.
+
+### Rendering & Lighting
+* **Dual rendering backends:** Vulkan 1.4 (dynamic rendering, VMA, vk-bootstrap, GLSL-to-SPIR-V with SPIRV-Reflect) and OpenGL 4.6 (AZDO), plus early NVIDIA NRI scaffolding
+* **Clustered Forward+ PBR pipeline:** metallic-roughness materials, glTF 2.0 import (Assimp + Draco, per-axis wrap/filter modes, material factors, alpha cutoff, 16-bit vertex colours), automatic legacy Blinn-Phong-to-PBR conversion, and opt-in specular anti-aliasing
+* **Lighting & shadows:** directional, point, spot, and rectangular area lights; contact-hardening local shadows; 4-cascade Cascaded Shadow Maps (CSM) with depth-aware filtering; cubemap/spot shadow maps; HDR sky and environment reflection probes
+* **Surface & transparency features:** clustered normal-mapped decals (with heat-map debug view), shared Parallax Occlusion Mapping (POM) shader core, and stencil-masked Weighted Blended Order-Independent Transparency (WBOIT)
+* **Post-processing:** physically based bloom, Screen-Space Reflections (SSR), SSAO, volumetric scattering & god rays, depth of field, per-object motion blur, post-AA, tone mapping, and scene-owned screen fades
+
+### World, Environment & Animation
+* **Terrain & vegetation:** quadtree / tile-ring GPU-tessellated terrain (with eye-driven shadow-caster tessellation) and instanced vegetation with LODs and wind sway
+* **Sky & water:** dynamic day/night cycle with sun, detailed moon disc, atmospheric fog, and animated water with reflections and twilight glints
+* **Particles & animation:** particle emitters/generators and flat-skeleton skeletal animation with sampled clips and joint bounds
+
+### Simulation, Physics, Scripting, AI & Audio
+* **Physics (Jolt):** rigid bodies, broadphase collision queries, character controller component, and play-mode physics tools (grab, drag, poke, spawn, grenades)
+* **Scripting (Luau):** project-authorised fixed-step scene scripts, keyframed camera tracks/animators, and PostFX fade bindings
+* **AI & navigation:** Recast/Detour navigation meshes, tiled navmesh caching, crowd simulation, and a GOAP planner
+* **Audio & networking:** spatialized audio via SDL3_mixer (FLAC, Vorbis, FluidSynth) and OpenAL Soft backends; client/server networking over Boost.Asio
+
+### Editor, Tooling & Core
+* **Dockable Dear ImGui editor:** Divide Dark (default) and Divide Light themes following system appearance, Scene View play/pause toolbars, ImGuizmo transform gizmos, undo/redo, node preview, content/solution explorers, property inspector, PostFX editor, output console, and hot-reloading of assets and shaders
+* **In-game UI & text:** CEGUI integration and FreeType / Fontstash SDF text rendering
+* **Core architecture:** C++23, fixed simulation tick decoupled from rendering, multithreaded `TaskPool` and parallel asset loading, `FrameArena` scratch allocators, handle-based resource/object pools, content-hashed cooked asset caches (Basis Universal texture compression, meshoptimizer), optional mimalloc allocator and Optick profiling
+* **Cross-platform & validation:** [CMake build presets](CMakePresets.json) for Windows (MSVC / Clang), Linux (GCC / Clang, X11 / Wayland), and macOS (`arm64` / `x86_64`), Project Manager launcher, Catch2 unit test suite, and automated smoke-test harness with camera tracks and frame comparison
+
 ## How to build & run
-### Minimum CPU requirements:
-- x86: SSE4.2
-- ARM: NEON
 
-Presets request AVX2 by default on x86. For older CPUs, configure with
-`-DDIVIDE_VECTOR_EXTENSION_SET=SSE42` (or `AVX` for an AVX-only target).
-Unsupported requested levels fail configuration before dependency installation.
-Jolt uses the selected dependency ISA; ARM uses NEON.
-The engine's macOS x86_64 presets default to AVX on Intel hosts. On Apple Silicon,
-the CMake Rosetta detector automatically overrides the engine request with
-SSE4.2 and reports the override, including during dependency-free preflight.
-Jolt follows the same AVX/Intel and SSE4.2/Rosetta selection.
+### Minimum CPU requirements
+* **x86:** SSE4.2
+* **ARM:** NEON
 
-### All:
-- Clone with recursive submodules (e.g. git clone --recurse-submodules). Needed for vcpkg.
-- Install CMake >= 3.29.2, Ninja, and a C++23-capable compiler.
-### Visual Studio Code:
-- Open the root folder in VSCode (with CMake and C++ extensions installed).
-- Under CMake Project Status view, select the desired Configure preset followed by the desired Build preset.
-- Build and Run as needed.
-- Works on both Windows and Linux.
-### Windows:
-- Engine / Game builds:
-   - Open the root folder in Visual Studio (with CMake tools installed).
-   - Select the desired preset from the Build Preset dropdown.
-   - Build and Run as needed.
-- Project Manager:
-   - Open the repository root in VS/VSCode and build the `Divide-Project-Manager` target.
-   - This also builds `Divide-Framework` in the same configuration and places it beside the launcher.
-   - Alternatively, `RUN.bat` launches the Release manager from `out\build\windows-msvc-editor\bin\Release`, falling back to an existing Debug build. Use `RUN.bat -D` (or `Debug`) to select Debug explicitly.
-   - If no suitable executable exists, the script configures `windows-msvc-editor` and builds the manager with the matching build preset. This requires a developer command prompt with CMake and Ninja on `PATH`.
-   - The manager includes a separate button to open the framework workspace in VS Code when detected.
+Presets request `AVX2` by default on x86. For older CPUs, configure with `-DDIVIDE_VECTOR_EXTENSION_SET=SSE42` (or `AVX` for an AVX-only target). Unsupported requested levels fail configuration before dependency installation. Jolt uses the selected dependency ISA; ARM uses NEON.
 
-### Linux:
-Install the [native packages used by Linux CI](.github/actions/build-tools/linux/action.yml). From the repository root, build and start the Project Manager with GCC.
+The engine's macOS `x86_64` presets default to `AVX` on Intel hosts. On Apple Silicon, the CMake Rosetta detector automatically overrides the engine request with `SSE42` and reports the override, including during dependency-free preflight. Jolt follows the same AVX/Intel and SSE4.2/Rosetta selection.
+
+### All platforms
+* Clone with recursive submodules (`git clone --recurse-submodules`), needed for `vcpkg`. If cloned without submodules, CMake attempts to initialize `vcpkg` automatically during configure, or you can run `git submodule update --init vcpkg`.
+* Install **CMake >= 3.29.2**, **Ninja**, and a **C++23-capable compiler**.
+
+### Visual Studio Code
+* Open the repository root in VS Code (with the CMake Tools and C++ extensions installed).
+* Under the **CMake Project Status** view, select the desired Configure preset followed by the desired Build preset.
+* Build and run as needed.
+* Works on Windows, Linux, and macOS.
+
+### Windows
+* Debug and RelWithDebInfo presets embed compiler debug information in object files (`/Z7`) to avoid long PDB paths; the linker still emits PDBs for debugging.
+* Debug builds disable MSVC iterator debugging (`DIVIDE_DEBUG_ITERATORS=OFF`) and enable standard library hardening by default for faster multithreaded asset loading. To opt into `_ITERATOR_DEBUG_LEVEL=2`, use `windows-msvc-editor-instrumentation-iterator-debug` (or pass `-DDIVIDE_DEBUG_ITERATORS=ON`); it uses a separate vcpkg triplet, so its first configure rebuilds dependencies.
+* **Visual Studio:** open the repository root in Visual Studio (with CMake tools installed), pick a preset from the Build Preset dropdown (e.g. `windows-msvc-debug-editor`, `windows-msvc-release-editor`, or the `windows-clang-*` equivalents), and build/run.
+* **Command line (Developer PowerShell / Command Prompt with CMake and Ninja on `PATH`):**
+  ```powershell
+  cmake --preset windows-msvc-editor
+  cmake --build --preset windows-msvc-debug-editor --target Divide-Project-Manager
+  .\out\build\windows-msvc-editor\bin\Debug\Divide-Project-Manager.exe
+  ```
+* **Project Manager & `RUN.bat`:**
+  * Building `Divide-Project-Manager` also builds `Divide-Framework` in the same configuration and places it beside the launcher.
+  * `RUN.bat` launches the Release manager from `out\build\windows-msvc-editor\bin\Release`, falling back to an existing Debug build. Use `RUN.bat -D` (or `Debug`) for Debug, or `RUN.bat -R` (or `Release`) for Release.
+  * If no suitable executable exists, `RUN.bat` configures `windows-msvc-editor` and builds `Divide-Project-Manager` with the matching build preset (requires a developer command prompt with CMake and Ninja on `PATH`).
+  * The manager includes a button to open the framework workspace in VS Code when detected.
+
+### Linux
+Install the [native packages used by Linux CI](.github/actions/build-tools/linux/action.yml). From the repository root, build and start the Project Manager with GCC (or replace `gcc` with `clang` for Clang presets):
 
 ```sh
 cmake --preset linux-gcc-editor
@@ -74,8 +137,8 @@ cmake --build --preset linux-gcc-debug-editor --target Divide-Project-Manager
 ./out/build/linux-gcc-editor/bin/Debug/Divide-Project-Manager
 ```
 
-### macOS:
-Install the Xcode Command Line Tools and the [build tools](.github/actions/build-setup/macos/action.yml) and [vcpkg prerequisites](.github/actions/cmake-build/macos/action.yml) used by macOS CI. Run these commands from the repository root on Apple Silicon. On Intel Macs, replace `arm64` with `x86_64` in all three commands.
+### macOS
+Install the Xcode Command Line Tools and the Homebrew prerequisites used by macOS CI (`nasm`, `autoconf`, `autoconf-archive`, `automake`, `libtool`, `bison` with `brew link --force bison`; see [build setup](.github/actions/build-setup/macos/action.yml) and [CMake build](.github/actions/cmake-build/macos/action.yml)). Run these commands from the repository root on Apple Silicon; on Intel Macs, replace `arm64` with `x86_64` in all three commands:
 
 ```sh
 cmake --preset macos-clang-arm64-editor
@@ -83,131 +146,117 @@ cmake --build --preset macos-clang-arm64-debug-editor --target Divide-Project-Ma
 ./out/build/macos-clang-arm64-editor/bin/Debug/Divide-Project-Manager
 ```
 
+### Running unit tests
+Internal Catch2 unit tests (`BUILD_TESTING_INTERNAL`) are enabled by default. After building, run the matching test preset from the repository root:
+
+```sh
+ctest --preset test-windows-msvc-debug-editor   # Windows (MSVC)
+ctest --preset test-linux-gcc-debug-editor      # Linux (GCC)
+ctest --preset test-macos-clang-arm64-debug-editor  # macOS (arm64)
+```
+
 ## Selecting a project and scene
 
 In the Project Manager, select a project in the left column, choose a scene tile on the right, select **Editor** or **Game**, then click **Launch**. The project list scrolls independently; **Duplicate** and **Delete** below it require a selection, and the default project cannot be deleted. **Open VS Code** opens the framework workspace without launching a scene; when VS Code is not detected, the disabled button explains why in its tooltip.
 
+Bundled projects under `Projects/` include `Default`, `Feature Tests`, `Games` (e.g. `WarScene`), and `Rendering Experiments` (e.g. `TestPBR`, `TestGLTF`, `TestDecals`, `TestOIT`, `LocalEmitters`).
+
 To bypass the launcher, run the built engine from the repository root with explicit startup flags. For example, with the Windows Debug editor preset:
 
 ```powershell
-.\out\build\windows-msvc-editor\bin\Debug\Divide-Framework.exe "--project=<project-name>" "--scene=<scene-name>" --enableEditor
+.\out\build\windows-msvc-editor\bin\Debug\Divide-Framework.exe "--project=Games" "--scene=WarScene" --enableEditor
 ```
 
-Replace the placeholders with existing project and scene names. Use `--disableEditor` for Game mode. Project and scene names must match exactly; an explicit missing selection fails instead of loading another target. These overrides apply only to that launch and do not replace saved startup settings. See [StartupLaunch.cpp](Source/Core/StartupLaunch.cpp) for project and scene selection rules.
+Replace the project and scene names with existing targets (`--scene` requires `--project`). Use `--disableEditor` for Game mode. Project and scene names must match exactly; an explicit missing selection fails instead of loading another target. These overrides apply only to that launch and do not replace saved startup settings. See [StartupLaunch.cpp](Source/Core/StartupLaunch.cpp) for project and scene selection rules.
 
-## Features:
+## Third-Party Libraries & Credits
 
-* OpenGL 4.6 (AZDO) renderer
+> If I accidentally breached any license, please open an issue and I will address it immediately.
+> I did try to comply with all of them, but I may have missed something.
 
-* Experimental Vulkan renderer
+Vendored library revisions, licenses, overlay port patches, and legacy asset provenance are tracked in [docs/dependencies.md](docs/dependencies.md).
 
-* C++23
+### Core, Containers, Threading & Memory
+* **EASTL:** https://github.com/electronicarts/EASTL
+* **{fmt}:** https://github.com/fmtlib/fmt
+* **GLM:** https://github.com/g-truc/glm
+* **EntityComponentSystem:** https://github.com/tobias-stein/EntityComponentSystem
+* **moodycamel::ConcurrentQueue:** https://github.com/cameron314/concurrentqueue
+* **skarupke flat_hash_map / bytell_hash_map:** https://github.com/skarupke/flat_hash_map
+* **mimalloc:** https://github.com/microsoft/mimalloc
+* **MemoryPool:** https://github.com/cacay/MemoryPool
+* **CTRE (Compile Time Regular Expressions):** https://github.com/hanickadot/compile-time-regular-expressions
+* **sse2neon:** https://github.com/DLTcollab/sse2neon
+* **Boost** (`boost-asio` for networking; `boost-property-tree` in manifest): https://www.boost.org
+* **SimpleFileWatcher:** https://github.com/jameswynn/simplefilewatcher
+* **SimpleIni:** https://github.com/brofield/simpleini
+* **pugixml:** https://github.com/zeux/pugixml
+* **Expat** (XML parser for CEGUI): https://libexpat.github.io
+* **Optick** (optional profiling): https://github.com/bombomby/optick
+* **Catch2** (internal test builds only): https://github.com/catchorg/Catch2
 
-* [CMake build presets](CMakePresets.json) for Windows, Linux and macOS.
+### Windowing, Platform & Audio
+* **SDL3:** https://github.com/libsdl-org/SDL
+* **SDL3_image** (with `libjpeg` / `libpng`): https://github.com/libsdl-org/SDL_image
+* **SDL3_mixer** (with **FluidSynth**, **libFLAC**, and **libvorbis**): https://github.com/libsdl-org/SDL_mixer
+* **OpenAL Soft:** https://github.com/kcat/openal-soft
+* **Wayland** (Linux): https://wayland.freedesktop.org
 
-## Screenshots
-Framework Screenshot
-![Framework Screenshot](http://divide-studio.co.uk/Editor.png)  
+### Graphics & Shaders
+* **OpenGL:**
+  * **glbinding:** https://github.com/cginternals/glbinding
+  * **GLIM (OpenGL Immediate Mode for OpenGL 3.0)** by Jan Krassnigg: https://community.khronos.org/t/glim-opengl-immediate-mode-for-opengl-3-0/56957
+* **Vulkan:**
+  * **Vulkan Headers / Loader:** https://github.com/KhronosGroup/Vulkan-Headers
+  * **glslang:** https://github.com/KhronosGroup/glslang
+  * **SPIRV-Reflect:** https://github.com/KhronosGroup/SPIRV-Reflect
+  * **Vulkan Memory Allocator (VMA):** https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
+  * **vk-bootstrap:** https://github.com/charles-lunarg/vk-bootstrap
+  * **Vulkan-Descriptor-Allocator:** https://github.com/vblanco20-1/Vulkan-Descriptor-Allocator
+* **NVIDIA NRI:** https://github.com/NVIDIA-RTX/NRI
+* **Frexx CPP (C Preprocessor / `fcpp`):** https://github.com/bagder/fcpp
 
-Scene Manipulation Screenshot
-![Scene Manipulation Screenshot](http://divide-studio.co.uk/Editor2.png)  
+### Physics, AI, Scripting & Procedural
+* **Jolt Physics:** https://github.com/jrouwe/JoltPhysics
+* **Luau:** https://luau.org
+* **Recast & Detour (RecastNavigation):** https://github.com/recastnavigation/recastnavigation
+* **cppGOAP** (Prylis Inc.): https://github.com/cpowell/cppGOAP
+* **CurlNoise:** https://github.com/rajabala/CurlNoise
+* **Tileable Volume Noise:** https://github.com/sebh/TileableVolumeNoise
 
-Vulkan Rendering Backend
-![Vulkan Rendering Backend](http://divide-studio.co.uk/VulkanRenderer.png)  
+### UI & Fonts
+* **Dear ImGui:** https://github.com/ocornut/imgui
+* **ImGuizmo:** https://github.com/CedricGuillemet/ImGuizmo
+* **imgui_club** (`imgui_memory_editor`): https://github.com/ocornut/imgui_club
+* **imgui-node-editor:** https://github.com/thedmd/imgui-node-editor
+* **imguifilesystem** (including **minizip** by Gilles Vollant): https://github.com/Flix01/imgui/tree/imgui_with_addons/addons/imguifilesystem
+* **imguistyleserializer:** https://github.com/Flix01/imgui/tree/imgui_with_addons/addons/imguistyleserializer
+* **IconFontCppHeaders:** https://github.com/juliettef/IconFontCppHeaders
+* **CEGUI:** http://cegui.org.uk
+* **FreeType:** https://freetype.org
+* **fontstash** (with Bjoern Hoehrmann's UTF-8 decoder): https://github.com/memononen/fontstash
 
-Day night cycle
-![Day night cycle](http://divide-studio.co.uk/fun2.png)  
+### Asset Import & Compression
+* **Assimp (Open Asset Import Library):** https://github.com/assimp/assimp
+* **Draco** (glTF mesh decompression in Assimp): https://github.com/google/draco
+* **STB:** https://github.com/nothings/stb
+* **meshoptimizer:** https://github.com/zeux/meshoptimizer
+* **Basis Universal** (block compression & DDS reading): https://github.com/BinomialLLC/basis_universal
+* **zlib:** https://zlib.net
+* **libpng:** http://www.libpng.org
+* **libjpeg:** https://libjpeg.sourceforge.net
 
-Editor Grid
-![Editor_Grid](http://divide-studio.co.uk/EditorGrid.png)  
+### Adapted Source Modules & Build Scripts
+* **Vulkan initializers:** Sascha Willems (`vkInitializers.h`) — https://github.com/SaschaWillems/Vulkan
+* **Networking base:** OneLoneCoder (`olc::net` in `Source/Networking/Headers/Common.h`)
+* **Navigation & crowd wrappers:** Jonas Hauquier (`DivideCrowd.h`, `DivideRecast.h`, `Character.h`) and Lethal Concept (`NavMesh.h`, `NavMeshLoader.h`)
+* **Terrain tile ring:** NVIDIA Corporation (`Source/Environment/Terrain/TileRing.*`)
+* **Clustered clip region:** Ola Olsson (`Source/Rendering/Headers/ClipRegion.h`)
+* **ByteBuffer:** MaNGOS (`Source/Core/Headers/ByteBuffer.h`)
+* **Math helpers:** Alexander Zaprjagaev, NoLimitsDesigns, and Google Closure Library (`Source/Core/Math/`)
+* **CMake modules:** Matthias Kretz (`Vc` — `OptimizeForArchitecture.cmake`, `AddCompilerFlag.cmake`), Kitware / Alexander Neundorf (`CheckC/CXXCompilerFlag.cmake`), Martin Gräßlin (`FindWayland.cmake`)
 
-PBR Materials
-![PBR](http://divide-studio.co.uk/pbr.png)  
-
-PBR Materials at night
-![PBR](http://divide-studio.co.uk/pbr2.png)  
-
-Sponza rendering  
-![Sponza rendering](http://divide-studio.co.uk/Rendering.png)  
-
-ImGUI Docking  
-![ImGUI Docking](http://divide-studio.co.uk/Windows.png)  
-
-SSR  
-![SSR](http://divide-studio.co.uk/SSR.png)  
-
-Grass/Sky/Fog  
-![Grass/Sky/Fog](http://divide-studio.co.uk/sky_fog_2.png)  
-
-God Rays  
-![GodRays](http://divide-studio.co.uk/god-rays-canopy.jpg)  
-
-Physically Based Bloom:
-![Bloom](http://divide-studio.co.uk/Bloom.png)  
-
-# Third Party libs:
-```
-If I accidentally breached any license, please open an issue and I will address it immediately.
-I did try to comply with all of them, but I may have missed something.
-```
-
-Vendored library revisions, licenses, and local patches are listed in
-[docs/dependencies.md](docs/dependencies.md).
-
-* EASTL: https://github.com/electronicarts/EASTL
-* SDL: https://github.com/libsdl-org
-* {fmt}: https://github.com/fmtlib/fmt
-* ECS: https://github.com/tobias-stein/EntityComponentSystem
-* JoltPhysics: https://github.com/jrouwe/JoltPhysics
-* Luau: https://luau.org
-* Optick: https://github.com/bombomby/optick
-* ReCast: https://github.com/recastnavigation/recastnavigation
-* UI
-    * CEGUI: http://cegui.org.uk
-    * Dear ImGui: https://github.com/ocornut/imgui
-    * ImGuizmo: https://github.com/CedricGuillemet/ImGuizmo
-    * imgui_club: https://github.com/ocornut/imgui_club
-    * ImGuiAl: https://github.com/leiradel/ImGuiAl
-    * imguifilesystem: https://github.com/Flix01/imgui/tree/imgui_with_addons/addons/imguifilesystem
-    * imguistyleserializer: https://github.com/Flix01/imgui/tree/imgui_with_addons/addons/imguistyleserializer
-    * Node Editor in ImGui: https://github.com/thedmd/imgui-node-editor
-    * fontstash: https://github.com/memononen/fontstash
-    * IconFontCppHeaders: https://github.com/juliettef/IconFontCppHeaders
-* Asset Management:
-    * Open-Asset-Importer-Library: https://github.com/assimp/assimp
-    * Draco (glTF mesh decompression in Assimp): https://github.com/google/draco
-    * STB: https://github.com/nothings/stb
-    * meshoptimizer: https://github.com/zeux/meshoptimizer
-    * Basis Universal (block compression and DDS reading): https://github.com/BinomialLLC/basis_universal
-    * Frexx CPP (C Preprocessor): https://github.com/bagder/fcpp
-* OpenAL-soft: https://github.com/kcat/openal-soft
-* OpenGL:
-    * glbinding: https://github.com/cginternals/glbinding
-    * OpenGL Immediate Mode for OpenGL 3.0: https://community.khronos.org/t/glim-opengl-immediate-mode-for-opengl-3-0/56957
-* Vulkan:
-    * glslang: https://github.com/KhronosGroup/glslang
-    * SPIRV-Reflect: https://github.com/KhronosGroup/SPIRV-Reflect
-    * VMA: https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
-    * vk-bootstrap: https://github.com/charles-lunarg/vk-bootstrap
-    * Vulkan-Descriptor-Allocator: https://github.com/vblanco20-1/Vulkan-Descriptor-Allocator
-* NRI: https://github.com/NVIDIA-RTX/NRI
-* Memory Management:
-    * Fixed Block Allocator: https://www.codeproject.com/Articles/1083210/An-efficient-Cplusplus-fixed-block-memory-allocato
-    * Arena Allocator: https://www.codeproject.com/Articles/44850/Arena-Allocator-DTOR-and-Embedded-Preallocated-Buf
-    * Memory Pool: https://github.com/cacay/MemoryPool
-* moodycamel::ConcurrentQueue: https://github.com/cameron314/concurrentqueue
-* Boost (for ASIO and faster regex + 3rd party libs) : https://www.boost.org
-* cppGOAP: https://github.com/cpowell/cppGOAP
-* CurlNoise: https://github.com/rajabala/CurlNoise
-* Tileable Volume Noise: https://github.com/sebh/TileableVolumeNoise/
-* simplefilewatcher: https://code.google.com/archive/p/simplefilewatcher/
-* simpleini: https://github.com/brofield/simpleini
-* GLM: https://github.com/g-truc/glm
-* skarupke hash maps: https://github.com/skarupke
-* Catch2 (internal test builds only): https://github.com/catchorg/Catch2
-* various 3rd party parser libs:
-    * freetype: https://freetype.org
-    * freeimage: https://freeimage.sourceforge.io
-    * libjpeg: https://libjpeg.sourceforge.net
-    * libpng:http://www.libpng.org
-    * zlib: https://zlib.net
+### Third-Party Sample Assets & Fonts
+* **Khronos glTF Sample Assets** (`assets/models/glTF-Sample-Assets/`, see per-model `LICENSE.md` files): https://github.com/KhronosGroup/glTF-Sample-Assets
+* **Legacy character test assets:** *Bob* by Ken Beyer / KatsBits ([bob.source.txt](assets/models/bob.source.txt)) and *Dwarf* by Psionic Design ([dwarf-Read-Me.txt](assets/models/dwarf-Read-Me.txt))
+* **Bundled fonts & icon sets** (`assets/gui/fonts/`, individual licenses included alongside each font): DejaVu, Droid, Open Sans, Ubuntu, ProggyClean (via Dear ImGui), Font Awesome, Fork Awesome, Kenney Icons, and Material Design Icons
