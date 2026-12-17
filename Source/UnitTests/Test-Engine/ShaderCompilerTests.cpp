@@ -457,14 +457,14 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
 
     SECTION( "A white metal in a white furnace reflects everything at any roughness" )
     {
-        checkColour( combineIBL( black, white, white, smoothBRDF, white, white, 1.f ), white );
-        checkColour( combineIBL( black, white, white, roughBRDF, white, white, 1.f ), white );
+        checkColour( combineIBL( black, white, 1.f, white, smoothBRDF, white, white, 1.f ), white );
+        checkColour( combineIBL( black, white, 1.f, white, roughBRDF, white, white, 1.f ), white );
     }
     SECTION( "A white dielectric never reflects more than it receives, and a rough one gets its lost specular back" )
     {
         const float3 diffuse{ 0.96f };
         const float3 F0{ 0.04f };
-        const float3 result = combineIBL( diffuse, F0, F0, roughBRDF, white, white, 1.f );
+        const float3 result = combineIBL( diffuse, F0, 1.f, F0, roughBRDF, white, white, 1.f );
         const F32 singleScatterOnly = 0.04f * roughBRDF.x + roughBRDF.y;
         CHECK( result.r <= 1.f );
         CHECK( result.r > singleScatterOnly + 0.96f * ( 1.f - singleScatterOnly ) );
@@ -474,7 +474,22 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
         const float3 reflected{ 10.f, 6.f, 2.f };
         const float3 F0{ 0.5f };
         const float3 singleScatter = F0 * roughBRDF.x + float3{ roughBRDF.y };
-        checkColour( combineIBL( float3{ 0.3f }, F0, F0, roughBRDF, white, reflected, 0.f ), singleScatter * reflected );
+        checkColour( combineIBL( float3{ 0.3f }, F0, 1.f, F0, roughBRDF, white, reflected, 0.f ), singleScatter * reflected );
+    }
+    SECTION( "A glTF dielectric with no specular sends everything it receives to its diffuse lobe" )
+    {
+        const float3 diffuse{ 0.5f };
+        checkColour( combineIBL( diffuse, black, 0.f, black, roughBRDF, white, white, 1.f ), diffuse );
+        checkColour( combineIBL( diffuse, black, 0.f, black, smoothBRDF, white, float3{ 8.f }, 1.f ), diffuse );
+    }
+    SECTION( "A lower grazing reflectance removes reflected light and never adds any" )
+    {
+        const float3 diffuse{ 0.96f };
+        const float3 F0{ 0.01f };
+        const float3 full = combineIBL( diffuse, F0, 1.f, F0, roughBRDF, black, white, 1.f );
+        const float3 quarter = combineIBL( diffuse, F0, 0.25f, F0, roughBRDF, black, white, 1.f );
+        CHECK( quarter.r < full.r );
+        CHECK( quarter.r == Catch::Approx( 0.01f * roughBRDF.x + 0.25f * roughBRDF.y ) );
     }
     SECTION( "Specular occlusion stays between none and all" )
     {
@@ -1606,6 +1621,67 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 INFO( diagnostics.c_str() );
                 REQUIRE( compiled );
                 CHECK_FALSE( spirv.empty() );
+            }
+        }
+    }
+
+    TEST_CASE( "Local shadow samplers can be disabled independently on both backends", "[shader][lighting][shadows][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        SCOPE_EXIT { Attorney::ShaderProgramTestAccess::ClearAtoms(); };
+
+        constexpr char host[] = R"(
+            #define DISABLE_WORLD_AO
+            #define DISABLE_SHADOW_MAPPING_CSM
+            #define MAX_CSM_SPLITS_PER_LIGHT 4
+            #define MAX_SHADOW_CASTING_DIR_LIGHTS 1
+            #define MAX_SHADOW_CASTING_POINT_LIGHTS 1
+            #define MAX_SHADOW_CASTING_SPOT_LIGHTS 1
+            #define DESCRIPTOR_SET_RESOURCE(S, B) layout(binding = B)
+            #define DESCRIPTOR_SET_RESOURCE_LAYOUT(S, B, L) layout(binding = B, L)
+            #define ACCESS_R readonly
+            #define Squared(X) ((X) * (X))
+            #define Saturate(X) clamp(X, 0.f, 1.f)
+            #define dvd_MinVariance 1e-7f
+            #define dvd_LightBleedBias 0.2f
+            #define dvd_shadowSettings ivec4(32, 0, 0, 0)
+            #define dvd_ViewProjectionMatrix mat4(1.f)
+            #define dvd_InverseViewMatrix mat4(1.f)
+            #define dvd_ProjectionMatrix mat4(1.f)
+            #define unpackNormal(N) vec3(N, 1.f)
+            DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
+            #define dvd_CameraPosition vec3(0.f, 2.f, 6.f)
+            layout(location = 0) in Vertex { vec4 _vertexW; } VAR;
+            layout(location = 0) out vec2 visibility;
+            #include "shadowMapping.frag"
+            void main()
+            {
+                vec4 dx = dFdx(VAR._vertexW);
+                vec4 dy = dFdy(VAR._vertexW);
+                visibility.x = getShadowMultiplierSpot(0, 0.1f, dx, dy);
+                visibility.y = getShadowMultiplierPoint(0, 0.1f, dx, dy, vec3(1, 0, 0), vec3(0, 0, 0.5));
+            }
+        )";
+        string expanded = host;
+        eastl::vector_set<U64> atoms;
+        Attorney::ShaderProgramTestAccess::ExpandIncludes( expanded, atoms );
+        REQUIRE( atoms.contains( _ID( "shadowMapping.frag" ) ) );
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            for ( const char* defines : { "", "#define MAIN_DISPLAY_PASS\n", "#define MAIN_DISPLAY_PASS\n#define PREFILTERED_SPOT_SHADOWS\n",
+                                          "#define DISABLE_SHADOW_MAPPING_SPOT\n", "#define DISABLE_SHADOW_MAPPING_POINT\n",
+                                          "#define DISABLE_SHADOW_MAPPING\n" } )
+            {
+                CAPTURE( api, defines );
+                const string source = string{ "#version 460 core\n" } + defines + expanded;
+                std::vector<unsigned int> spirv;
+                REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api ) );
             }
         }
     }

@@ -702,6 +702,7 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setPosition(handle, position + vector.create(1, 2, 3))
             setRotation(handle, 90, 45, 10)
             setScale(handle, vector.create(2, 2, 2))
+            setEmissive(handle, vector.create(-1, 2, 3))
             setLightColour(handle, vector.create(1, 0, 0))
             setLightIntensity(handle, 3)
             setLightRange(handle, 25)
@@ -712,19 +713,28 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setAnimationTimeOffset(handle, 1.5)
             setAnimationSpeed(handle, -1)
             setAnimationTimeOffset(handle, 0/0)
-            report(position)
+            report(position, getEmissive(handle), getLightIntensity(handle))
         end
     )" );
 
     vec3<F32> reported{ -1.f };
+    vec3<F32> emission{ -1.f };
+    F32 intensity = -1.f;
     CHECK_TRUE( bindings.registerWith( input ) );
-    CHECK_TRUE( input.registerFunction( "report", [&reported]( const vec3<F32> value ) { reported = value; } ) );
+    CHECK_TRUE( input.registerFunction( "report", [&]( const vec3<F32> position, const vec3<F32> colour, const F32 lightIntensity )
+    {
+        reported = position;
+        emission = colour;
+        intensity = lightIntensity;
+    } ) );
     CHECK_TRUE( input.eval() );
 
     const Script::FunctionHandle touch = input.findFunction( "touch" );
     REQUIRE( touch.valid() );
     CHECK_TRUE( input.call( touch, -1 ) );
     CHECK_EQUAL( reported, VECTOR3_ZERO );
+    CHECK_EQUAL( emission, VECTOR3_ZERO );
+    CHECK_EQUAL( intensity, 0.f );
 
     const U64 allocationsBefore = input.allocationCount();
     for ( I32 handle = -1; handle < 100; ++handle )

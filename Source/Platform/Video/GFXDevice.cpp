@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 // Copyright (c) 2009-2026 Ionut Cava
 
+#include "Core/Headers/RenderResolution.h"
 #include "Headers/GFXDevice.h"
 #include "Headers/GFXRTPool.h"
 #include "Headers/BlurPass.h"
@@ -24,6 +25,7 @@
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
+#include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 
 #include "Geometry/Material/Headers/Material.h"
@@ -777,7 +779,8 @@ namespace Divide
         velocityDescriptor._packing = GFXImagePacking::UNNORMALIZED;
         velocityDescriptor._mipMappingState = MipMappingState::OFF;
 
-        //RG - packed normal, B - roughness, A - unused
+        STUBBED( "ToDo: Prevent local shadow leaks when the camera prepass misses an edge-on, hidden or off-screen blocker." );
+        //RG - packed normal, B - roughness, A - local caster view depth (zero for non-casters)
         TextureDescriptor normalsDescriptor{};
         normalsDescriptor._dataType = GFXDataFormat::FLOAT_16;
         normalsDescriptor._packing = GFXImagePacking::UNNORMALIZED;
@@ -1772,6 +1775,7 @@ namespace Divide
         if ( _queuedMaterialDebugFlag.has_value() )
         {
             materialDebugFlag( *_queuedMaterialDebugFlag );
+            Material::SelectDebugView( *_queuedMaterialDebugFlag );
             _queuedMaterialDebugFlag.reset();
         }
 
@@ -1980,7 +1984,8 @@ namespace Divide
 
             // Set a 90 degree horizontal FoV perspective projection
             camera->setProjection( 1.f, Angle::to_VerticalFoV( Angle::DEGREES_F( 90.f ), 1.f ), zPlanes );
-            camera->lookAt( pos, pos + (CameraDirections[i] * zPlanes.max), CameraUpVectors[i] );
+            const float3 up = params._stagePass._stage == RenderStage::SHADOW ? ShadowCubeUp( CameraDirections[i] ) : CameraUpVectors[i];
+            camera->lookAt( pos, pos + (CameraDirections[i] * zPlanes.max), up );
             passMgr->doCustomPass( camera, params, commandsInOut, memCmdInOut );
 
             if ( viewProjectionOut != nullptr )
@@ -2218,9 +2223,9 @@ namespace Divide
     /// The main entry point for any resolution change request
     void GFXDevice::onWindowSizeChange( const SizeChangeParams& params )
     {
-        if ( params.isMainWindow && !fitViewportInWindow( params.width, params.height ) )
+        if ( params.isMainWindow )
         {
-            NOP();
+            fitViewportInWindow();
         }
     }
 
@@ -2256,9 +2261,15 @@ namespace Divide
         {
             Camera::GetUtilityCamera( Camera::UtilityCamera::_2D_FLIP_Y )->updateLookAt();
         }
-        if ( Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->setProjection( aspectRatio, vFoV, zPlanes ) )
+        Camera& defaultCamera = *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
+        if ( _renderingResolution.x == 0 || _renderingResolution.y == 0 )
         {
-            Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->updateLookAt();
+            defaultCamera.setProjection( aspectRatio, vFoV, zPlanes );
+            defaultCamera.updateLookAt();
+        }
+        else
+        {
+            ResizePerspectiveCamera( defaultCamera, aspectRatio );
         }
 
         _rtPool->getRenderTarget( RenderTargetNames::BACK_BUFFER )->resize( w, h );
@@ -2285,39 +2296,17 @@ namespace Divide
         _renderer->updateResolution( w, h );
         _renderingResolution.set( w, h );
 
-        if (!fitViewportInWindow( w, h ))
-        {
-            NOP();
-        }
+        fitViewportInWindow();
     }
 
-    bool GFXDevice::fitViewportInWindow( const U16 w, const U16 h )
+    void GFXDevice::fitViewportInWindow()
     {
-        const F32 currentAspectRatio = renderingAspectRatio();
-
-        I32 left = 0, bottom = 0;
-        I32 newWidth = w;
-        I32 newHeight = h;
-
-        const I32 tempWidth = to_I32( h * currentAspectRatio );
-        const I32 tempHeight = to_I32( w / currentAspectRatio );
-
-        const F32 newAspectRatio = to_F32( tempWidth ) / tempHeight;
-
-        if ( newAspectRatio <= currentAspectRatio )
+        DisplayWindow& window = context().mainWindow();
+        const auto drawable = window.getDrawableSize();
+        if ( drawable.x > 0 && drawable.y > 0 )
         {
-            newWidth = tempWidth;
-            left = to_I32( (w - newWidth) * 0.5f );
+            window.renderingViewport( FitRenderViewport( drawable, _renderingResolution ) );
         }
-        else
-        {
-            newHeight = tempHeight;
-            bottom = to_I32( (h - newHeight) * 0.5f );
-        }
-
-        context().mainWindow().renderingViewport( Rect<I32>( left, bottom, newWidth, newHeight ) );
-
-        return COMPARE(newAspectRatio, currentAspectRatio);
     }
 #pragma endregion
 
@@ -2487,9 +2476,12 @@ namespace Divide
     {
         GFXShaderData::CamData& data = _gpuBlock._camData;
 
-        if ( !COMPARE( data.dvd_lightingTweakValues.z, lightBleedBias ) ||
+        const I32 localSamples = _context.config().rendering.shadowMapping.lowQualityLocalShadows ? 16 : 32;
+        if ( data.dvd_shadowSettings.x != localSamples ||
+             !COMPARE( data.dvd_lightingTweakValues.z, lightBleedBias ) ||
              !COMPARE_TOLERANCE_ACCURATE( data.dvd_lightingTweakValues.w, minShadowVariance, 0.f ) )
         {
+            data.dvd_shadowSettings.x = localSamples;
             data.dvd_lightingTweakValues.zw = { lightBleedBias, minShadowVariance };
             _gpuBlock._camNeedsUpload = true;
         }
