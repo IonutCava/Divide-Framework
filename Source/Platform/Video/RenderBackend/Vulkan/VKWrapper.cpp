@@ -3642,14 +3642,7 @@ namespace Divide
                     continue;
                 }
 
-                STUBBED("ToDo: Move this logic inside the VkBufferTransferProcessor struct itself. - Ionut");
-                s_processor._transferQueueBatched[s_processor._transferBatchedCount++] = request;
-                if ( VkBufferTransferProcessor::MAX_BUFFER_COPIES_PER_FLUSH == s_processor._transferBatchedCount )
-                {
-                    s_processor.processCurrentBatch( cmdBuffer );
-                    // flush any barriers produced by the batch (processCurrentBatch leaves barriers in s_barriers)
-                    s_processor.flushBarriers( cmdBuffer);
-                }
+                s_processor.enqueueTransfer( request, cmdBuffer );
             }
         }
 

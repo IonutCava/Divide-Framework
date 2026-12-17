@@ -295,8 +295,13 @@ namespace Divide
         {
             _stagingBuffer.reset();
         }
-        // For dynamic non-mappable buffers, keep the _totalBufferSize _stagingBuffer so every ring slot and sub-range
-        // has a disjoint staging slice synchronized by LockManager via the returned BufferLock::_range.
+        else
+        {
+            // Keep a full-ring _totalBufferSize staging buffer for disjoint ring-slot slices, but allocate a fresh
+            // buffer here so the initial upload's staging allocation retires through deferred deletion instead of
+            // racing with an immediate dynamic write (which has no BufferLock covering the constructor's async copy).
+            _stagingBuffer = VKUtil::createStagingBuffer( _totalBufferSize, bufferName, false );
+        }
     }
 
     BufferLock vkBufferImpl::writeBytes( const BufferRange<> range,
