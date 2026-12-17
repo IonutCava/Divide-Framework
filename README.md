@@ -163,6 +163,10 @@ cmake --build --preset macos-clang-arm64-debug-editor --target Divide-Test-Platf
 ctest --preset test-macos-clang-arm64-debug-editor
 ```
 
+### Generating API documentation
+
+CMake generates a Doxyfile in the build directory from [ToolConfig/Doxyfile.in](ToolConfig/Doxyfile.in). With Doxygen installed at configure time, run `cmake --build <build-directory> --target docs` to generate `Doxygen/html/index.html`. In Doxywizard, open the generated Doxyfile and set the working directory to the repository root.
+
 ## Selecting a project and scene
 
 In the Project Manager, select a project in the left column, choose a scene tile on the right, select **Editor** or **Game**, then click **Launch**. The project list scrolls independently; **Duplicate** and **Delete** below it require a selection, and the default project cannot be deleted. **Open VS Code** opens the framework workspace without launching a scene; when VS Code is not detected, the disabled button explains why in its tooltip.

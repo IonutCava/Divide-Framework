@@ -33,6 +33,7 @@
 #ifndef DVD_CONFIG_H_
 #define DVD_CONFIG_H_
 
+#include "EngineMetadata.h"
 #include "Platform/Headers/PlatformDataTypes.h"
 
 namespace Divide {
@@ -705,10 +706,6 @@ constexpr char DEFAULT_PROJECT_NAME[] = "Default";
 constexpr char DEFAULT_SCENE_NAME[] = "Default";
 constexpr char DELETED_FOLDER_NAME[] = "Deleted";
 constexpr char PROJECT_CONFIG_FILE_NAME[] = "config.xml";
-constexpr char ENGINE_NAME[] = "Divide Framework";
-constexpr auto ENGINE_VERSION_MAJOR = 0u;
-constexpr auto ENGINE_VERSION_MINOR = 5u;
-constexpr auto ENGINE_VERSION_PATCH = 0u;
 
 }  // namespace Config
 }  // namespace Divide
