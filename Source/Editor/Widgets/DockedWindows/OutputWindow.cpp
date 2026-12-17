@@ -341,7 +341,8 @@ namespace Divide
             }
             else
             {
-                ImGui::SameLine();
+                // Too narrow to share the input's row: wrap to a row of its own, right-aligned when it fits
+                ImGui::SetCursorPosX( std::max( ImGui::GetCursorPosX(), rightEdge - autoScrollWidth ) );
             }
             ImGui::Text( ICON_FK_ARROW_CIRCLE_DOWN ); tooltip = tooltip || ImGui::IsItemHovered();
             ImGui::SameLine();

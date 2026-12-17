@@ -1039,6 +1039,15 @@ namespace Divide
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
             _context.kernel().applyMainWindowChrome( false );
+            // Key releases reach a closed editor no more, so a key held now would stay owned until reopened
+            _keyRouting.reset();
+            for ( ImGuiContext* imguiContext : _imguiContexts )
+            {
+                if ( imguiContext != nullptr )
+                {
+                    imguiContext->IO.ClearInputKeys();
+                }
+            }
 
             _context.config().save();
             playerState.overrideCamera( nullptr );

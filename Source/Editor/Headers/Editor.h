@@ -168,6 +168,13 @@ namespace Divide
             return _down[key] && _forwarded[key];
         }
 
+        void reset() noexcept
+        {
+            _down = {};
+            _consumed = {};
+            _forwarded = {};
+        }
+
     private:
         std::array<bool, 256> _down{};
         std::array<bool, 256> _consumed{};

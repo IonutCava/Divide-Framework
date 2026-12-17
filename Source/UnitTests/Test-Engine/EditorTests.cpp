@@ -622,4 +622,16 @@ namespace Divide
         CHECK_FALSE( routing.route(key, false, false) );
         CHECK_FALSE( routing.forwardedPress(key) );
     }
+
+    TEST_CASE( "Closing the editor drops key ownership whose release it will not see", "[editor][input]" )
+    {
+        EditorKeyRouting routing;
+        constexpr U8 key = 17u;
+        CHECK( routing.route(key, true, true) );
+        routing.markForwarded(key);
+        routing.reset();
+        CHECK_FALSE( routing.consumedPress(key) );
+        CHECK_FALSE( routing.forwardedPress(key) );
+        CHECK_FALSE( routing.route(key, true, false) );
+    }
 }

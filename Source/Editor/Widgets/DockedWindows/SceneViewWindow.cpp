@@ -106,9 +106,9 @@ namespace Divide
         {
             const ImGuiWindow* window = ImGui::GetCurrentWindow();
             const F32 inset = ToolbarInset();
-            const F32 regionMin = window->ContentRegionRect.Min.x - window->Pos.x + inset;
-            const F32 regionMax = window->ContentRegionRect.Max.x - window->Pos.x - inset;
-            const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x + ImGui::GetStyle().ItemSpacing.x * 4.f;
+            const F32 regionMin = window->ContentRegionRect.Min.x - window->Pos.x + window->Scroll.x + inset;
+            const F32 regionMax = window->ContentRegionRect.Max.x - window->Pos.x + window->Scroll.x - inset;
+            const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x + window->Scroll.x + ImGui::GetStyle().ItemSpacing.x * 4.f;
             const F32 start = std::max( regionMin + (regionMax - regionMin - width) * fraction, previousEnd );
             if ( start + width <= regionMax )
             {
@@ -339,7 +339,7 @@ namespace Divide
         const F32 rowHeight = ImGui::GetFrameHeight();
         const ImGuiWindow* window = ImGui::GetCurrentWindow();
         const F32 regionMin = ImGui::GetCursorPosX();
-        const F32 regionMax = std::max( regionMin + 1.f, window->ContentRegionRect.Max.x - window->Pos.x - ToolbarInset() );
+        const F32 regionMax = std::max( regionMin + 1.f, window->ContentRegionRect.Max.x - window->Pos.x + window->Scroll.x - ToolbarInset() );
         const F32 availableWidth = regionMax - regionMin;
         constexpr std::array<const char*, 4> labels
         {
@@ -363,7 +363,7 @@ namespace Divide
         };
         ImGui::SetCursorPosX( regionMin );
         StateChip( play ? "Playing" : "Paused", StateColour( play ), rowHeight, availableWidth );
-        const ImVec2 stateMax = ImGui::GetItemRectMax() - window->Pos;
+        const ImVec2 stateMax = ImGui::GetItemRectMax() - window->Pos + window->Scroll;
 
         const auto& buttonLabels = stateWidth + style.ItemSpacing.x + groupWidth( labels ) <= availableWidth ? labels : compactLabels;
         const F32 playbackWidth = groupWidth( buttonLabels );
@@ -372,7 +372,7 @@ namespace Divide
         ImGui::SetCursorPos( ImVec2( playbackLeft, playbackRowTop ) );
         const auto nextItem = [&]( const F32 width )
         {
-            const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x;
+            const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x + window->Scroll.x;
             if ( previousEnd + style.ItemSpacing.x + width <= regionMax )
             {
                 ImGui::SameLine();
@@ -426,7 +426,7 @@ namespace Divide
             ImGui::PopID();
         }
         ImGui::EndGroup();
-        const ImVec2 playbackMax = ImGui::GetItemRectMax() - window->Pos;
+        const ImVec2 playbackMax = ImGui::GetItemRectMax() - window->Pos + window->Scroll;
 
         // The camera the scene view is actually rendering through right now: the player's camera, or the editor
         // camera while it overrides it. Read from the live player state rather than inferred from the play flag.

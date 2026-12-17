@@ -2611,6 +2611,8 @@ bool LoadRGBA8( const ResourcePath& path, const std::string_view name, vector<U8
     }
 
     I32 width = 0, height = 0, components = 0;
+    // The flip flag is per thread and other loaders leave it set
+    stbi_set_flip_vertically_on_load_thread( 0 );
     stbi_uc* pixels = stbi_load_from_memory( reinterpret_cast<const stbi_uc*>(content.data()), to_I32( content.size() ), &width, &height, &components, STBI_rgb_alpha );
     if ( pixels == nullptr )
     {
