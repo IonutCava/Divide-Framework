@@ -29,7 +29,7 @@ $frames = Join-Path $state.attempt 'frames'
 .\Tools\SmokeFrameDiff.ps1 -Directory $frames -Threshold 8
 ```
 
-Choose a per-channel threshold and `-MaxChangedFraction` for the symptom. Exclude known dynamic rectangles with `-Mask 'x,y,width,height'`. Inspect outliers with `-HeatmapDirectory`. Report skipped frames, masks and tolerances. A low whole-frame difference can still hide a missing object.
+Choose a per-channel threshold and `-MaxChangedFraction` for the symptom. Exclude known dynamic rectangles with `-Mask 'x,y,width,height'`, or measure one rectangle with `-Region 'x,y,width,height'`, which adds it to the CSV name so one run can be measured per region. Inspect outliers with `-HeatmapDirectory`. Report skipped frames, masks and tolerances. A low whole-frame difference can still hide a missing object.
 
 ## Clustered decals
 
