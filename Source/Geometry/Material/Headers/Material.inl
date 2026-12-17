@@ -105,6 +105,16 @@ inline const ShaderProgramInfo& Material::shaderInfo(const RenderStagePass rende
     return _shaderInfo[to_base(renderStagePass._stage)][to_base(renderStagePass._passType)][to_base(renderStagePass._variant)];
 }
 
+inline ShaderProgramInfo& Material::debugShaderInfo(const RenderStagePass renderStagePass)
+{
+    return _debugShaderInfo[to_base(renderStagePass._passType)][to_base(renderStagePass._variant)];
+}
+
+inline const ShaderProgramInfo& Material::debugShaderInfo(const RenderStagePass renderStagePass) const
+{
+    return _debugShaderInfo[to_base(renderStagePass._passType)][to_base(renderStagePass._variant)];
+}
+
 inline const Material::TextureInfo& Material::getTextureInfo(const TextureSlot usage) const
 {
     return _textures[to_base(usage)];
