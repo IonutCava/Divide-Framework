@@ -222,6 +222,7 @@ namespace Divide
         }
 
         prepareBuffers( {} );
+        _previousPolicy = {};
 
         return checkStatus();
     }

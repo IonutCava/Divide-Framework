@@ -59,14 +59,15 @@ namespace
     }
 
     // Per-thread order is the queue's FIFO order; the ticket restores cross-thread order when a batch is flushed.
-    void EnqueueOutput(const Console::OutputEntry& entry)
+    void EnqueueOutput(Console::OutputEntry&& entry)
     {
         OutputQueue& outputQueue = OutBuffer();
         thread_local moodycamel::ProducerToken producer{ outputQueue };
         const U64 ticket = g_entryTicket.fetch_add(1u, std::memory_order_relaxed);
-        if (!outputQueue.enqueue(producer, QueuedEntry{ ticket, entry }))
+        QueuedEntry queued{ ticket, std::move(entry) };
+        if (!outputQueue.enqueue(producer, std::move(queued)))
         {
-            ::fprintf(stderr, "Console output queue allocation failed: %s", entry._text.c_str());
+            ::fprintf(stderr, "Console output queue allocation failed: %s", queued._entry._text.c_str());
             ::fflush(stderr);
             std::abort();
         }
@@ -163,9 +164,9 @@ void Console::Output(const std::string_view text, const bool newline, const Entr
     stringstream outStream;
     DecorateAndPrint(outStream, text, newline, type, flags);
 
-    const OutputEntry entry
+    OutputEntry entry
     {
-        ._text = outStream.str().c_str(),
+        ._text = std::move(outStream).str(),
         ._type = type
     };
 
@@ -178,12 +179,20 @@ void Console::Output(const std::string_view text, const bool newline, const Entr
         const UniqueLock<Mutex> lock( g_outputMutex );
         if (s_running.load(std::memory_order_relaxed))
         {
+            if (flushOnPrint)
+            {
+                // Older buffered entries must reach the callbacks before this one.
+                EnqueueOutput(std::move(entry));
+                FlushLocked();
+                return;
+            }
+
             {
                 t_dispatching = true;
                 SCOPE_EXIT { t_dispatching = false; };
                 PrintToFile(entry);
             }
-            if (flushOnPrint || g_flushRequested)
+            if (g_flushRequested)
             {
                 FlushLocked();
             }
@@ -196,7 +205,7 @@ void Console::Output(const std::string_view text, const bool newline, const Entr
         }
     }
 
-    EnqueueOutput(entry);
+    EnqueueOutput(std::move(entry));
     if (immediate || flushOnPrint)
     {
         Flush();
