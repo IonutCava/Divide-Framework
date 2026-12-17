@@ -21,4 +21,24 @@
 #define SOFT_SHADOW_PENUMBRA_METRES(WIDTH_PER_METRE, DISTANCE_M, MAX_METRES) \
     ((WIDTH_PER_METRE) * (DISTANCE_M) < (MAX_METRES) ? (WIDTH_PER_METRE) * (DISTANCE_M) : (MAX_METRES))
 
+// Radial moment depths are linear fractions of the light's far plane. Similar triangles
+// project an emitter half-axis onto the receiver by (receiver - blocker) / blocker.
+// Limit the footprint to a quarter of the receiver distance near the light.
+#define LOCAL_SHADOW_SEARCH(RECEIVER, RADIUS, FAR_PLANE) \
+    (0.25f * (RECEIVER) * (FAR_PLANE) / max((RADIUS), 1e-6f))
+#define LOCAL_SHADOW_SCALE(GAP, RECEIVER, RADIUS, FAR_PLANE) \
+    min((GAP) / max((RECEIVER) - (GAP), 1e-6f), LOCAL_SHADOW_SEARCH(RECEIVER, RADIUS, FAR_PLANE))
+
+// Use the longer pixel edge so a foreshortened surface cannot undersample the pattern.
+// Select inverse pixel width in octaves and cross-fade the two adjacent patterns.
+#define LOCAL_SHADOW_OCTAVE(WIDTH_SQUARED) (-0.5f * log2(max((WIDTH_SQUARED), 1e-10f)))
+#define LOCAL_SHADOW_ANCHOR(POSITION, OCTAVE) ((POSITION) * exp2(floor(OCTAVE)))
+#define LOCAL_SHADOW_WAVE(PHASE) abs(2.f * fract(PHASE) - 1.f)
+#define LOCAL_SHADOW_NOISE(WAVE, OCTAVE) \
+    mix(LOCAL_SHADOW_WAVE(WAVE), LOCAL_SHADOW_WAVE(2.f * (WAVE)), smoothstep(0.f, 1.f, fract(OCTAVE)))
+
+// A mixed tap with clear space behind a near blocker can otherwise imply a blocker at the source.
+#define LOCAL_SHADOW_GAP(MEAN, VARIANCE, RECEIVER, FLOOR) \
+    min(SOFT_SHADOW_BLOCKER_DISTANCE(MEAN, VARIANCE, RECEIVER, FLOOR), max(0.f, 2.f * ((RECEIVER) - (MEAN))))
+
 #endif //_SOFT_SHADOWS_CMN_

@@ -276,6 +276,8 @@
 				<treeShadowMaxCascade>2</treeShadowMaxCascade>
 				<treeWindMaxCascade>1</treeWindMaxCascade>
 			</csm>
+			<localSoftShadows>true</localSoftShadows>
+			<lowQualityLocalShadows>false</lowQualityLocalShadows>
 			<spot>
 				<enabled>true</enabled>
 				<staticCaching>true</staticCaching>

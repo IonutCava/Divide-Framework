@@ -3,15 +3,15 @@
 <TRANSFORM>
     <Transform>
         <position x="0" y="0" z="0" />
-        <orientation x="-126.983833" y="-34.3515549" z="63.5895309" />
-        <scale x="0.99987042" y="0.99987042" z="0.99987042" />
+        <orientation x="-8" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
 <BOUNDS />
 <RENDERING />
 <NETWORKING />
 <DIRECTIONAL_LIGHT>
-    <Direction x="0.564475298" y="-0.659491122" z="0.496426344" />
+    <Direction x="0" y="-0.1391731" z="-0.9902681" />
     <Fit__CSM__To__AABB______0____>true</Fit__CSM__To__AABB______0____>
     <Fit__CSM__To__AABB______1____>true</Fit__CSM__To__AABB______1____>
     <Fit__CSM__To__AABB______2____>true</Fit__CSM__To__AABB______2____>
@@ -19,10 +19,10 @@
     <CSM__Near__Clip__Offset>0</CSM__Near__Clip__Offset>
     <Show__direction__cone>false</Show__direction__cone>
     <Range>500</Range>
-    <Intensity>1</Intensity>
-    <Colour r="1" g="1" b="1" />
-    <Is__Shadow__Caster>true</Is__Shadow__Caster>
+    <Intensity>1.6</Intensity>
+    <Colour r="0.2" g="0.23" b="0.25" />
+    <Is__Shadow__Caster>false</Is__Shadow__Caster>
     <Shadow__Bias>0</Shadow__Bias>
     <Shadow__Strength>1</Shadow__Strength>
-    <Light__Tag__Value>16773360</Light__Tag__Value>
+    <Light__Tag__Value>0</Light__Tag__Value>
 </DIRECTIONAL_LIGHT>
