@@ -179,6 +179,17 @@ void Kernel::stopSplashScreen()
     _splashScreen.reset();
 }
 
+void Kernel::applyMainWindowChrome(const bool editorTitleBand)
+{
+    DisplayWindow& window = _platformContext.mainWindow();
+    const bool customChrome = window.customChrome(editorTitleBand && !_platformContext.config().runtime.windowTitleBar);
+    // Fullscreen has no decoration; the switch back to a window applies it
+    if (window.type() == WindowType::WINDOW)
+    {
+        window.decorated(!customChrome);
+    }
+}
+
 void Kernel::restoreMainWindowGeometry()
 {
     DisplayWindow& window = _platformContext.mainWindow();
@@ -186,9 +197,7 @@ void Kernel::restoreMainWindowGeometry()
 
     // Restore the windowed geometry while still windowed: setDimensions would otherwise
     // replace the exclusive mode or drop borderless fullscreen back to a window.
-    const bool titleBar = _platformContext.config().runtime.windowTitleBar;
-    window.decorated(titleBar);
-    window.customChrome(!titleBar);
+    applyMainWindowChrome(_openEditorAtStartup);
     auto ret = window.setDimensions(previousDimensions);
     DIVIDE_UNUSED(ret);
     window.setPosition(int2(-1));
@@ -553,13 +562,14 @@ void Kernel::onLoop()
             {
                 F32 fps = 0.f, frameTime = 0.f;
                 _platformContext.app().timer().getFrameRateAndTime(fps, frameTime);
+                DIVIDE_UNUSED(frameTime);
                 const Project& activeProject = *_projectManager->activeProject();
                 const Str<256>& activeSceneName = activeProject.getActiveScene()->resourceName();
                 constexpr const char* buildType = Config::Build::IS_DEBUG_BUILD ? "DEBUG" : Config::Build::IS_PROFILE_BUILD ? "PROFILE" : "RELEASE";
                 // The window title stays the framework name; the editor shows this status in its menu bar.
                 _frameStatus._frameIndex = GFXDevice::FrameCount();
                 _frameStatus._fps = fps;
-                _frameStatus._frameTimeMS = frameTime;
+                _frameStatus._cpuTimeMS = Time::MicrosecondsToMilliseconds<F32>(_appLoopTimerMain.getLast());
                 _frameStatus._gpuTimeMS = _platformContext.gfx().getPerformanceMetrics()._gpuTimeInMS;
                 _frameStatus._alpha = _timingData.alpha();
                 _frameStatus._runtimeSeconds = to_U32(std::round(Time::App::ElapsedSeconds()));

@@ -229,7 +229,6 @@ namespace Divide
         ImFontAtlas* atlas = ImGui::GetIO().Fonts;
         // Standalone contexts may only have a default font. Never use another context's atlas.
         ImGui::PushFont( atlas->Fonts.Size > LOG_FONT_INDEX ? atlas->Fonts[LOG_FONT_INDEX] : ImGui::GetFont(), 0.f );
-
         const Util::ThemeColours::Palette& theme = Util::ThemeColours::Current();
         const ImVec4 colours[] = {
             ImGui::GetStyleColorVec4( ImGuiCol_Text ),

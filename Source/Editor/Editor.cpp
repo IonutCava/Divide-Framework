@@ -1276,6 +1276,7 @@ namespace Divide
         {
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
+            _context.kernel().applyMainWindowChrome( false );
 
             // The scene runs as a game while the editor is closed, so its defaults are captured before it does
             if ( _simulationState == SimulationState::STOPPED )
@@ -1296,6 +1297,7 @@ namespace Divide
         }
         else
         {
+            _context.kernel().applyMainWindowChrome( true );
             _stepQueue = 0;
             sceneGizmoEnabled( true );
             activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
