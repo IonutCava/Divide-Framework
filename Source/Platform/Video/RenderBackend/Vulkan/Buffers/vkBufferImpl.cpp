@@ -160,12 +160,50 @@ namespace Divide
         VkBufferCreateInfo bufferInfo = vk::bufferCreateInfo( usageFlags, _totalBufferSize );
         {
             LockGuard<Mutex> w_lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
-            VK_CHECK( vmaCreateBuffer( *VK_API::GetStateTracker()._allocatorInstance._allocator,
-                                       &bufferInfo,
-                                       &vmaallocInfo,
-                                       &_buffer,
-                                       &_allocation,
-                                       &_allocInfo ) );
+            const VmaAllocator allocator = *VK_API::GetStateTracker()._allocatorInstance._allocator;
+
+            // Without resizable BAR the device-local, host-visible heap is a small window (often 256 MiB), so try
+            // placements from best to worst instead of letting the driver fail an allocation there. Large buffers skip
+            // the window outright: its budget is only an estimate and a failed allocation is reported by validation.
+            // Budget-checked attempts skip a heap that cannot fit the buffer without calling the driver.
+            VkResult result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+            if ( !_params._hostVisible && _params._updateFrequency != BufferUpdateFrequency::ONCE )
+            {
+                VmaAllocationCreateInfo attempt = vmaallocInfo;
+                attempt.flags |= VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
+                if ( to_size( _totalBufferSize ) <= VK_API::GetStateTracker()._allocatorInstance._maxMappableDeviceLocalBytes )
+                {
+                    // 1) Device-local memory the CPU can write directly (the BAR window, or all VRAM with resizable BAR)
+                    attempt.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+                    result = vmaCreateBuffer( allocator, &bufferInfo, &attempt, &_buffer, &_allocation, &_allocInfo );
+                }
+                if ( result != VK_SUCCESS )
+                {
+                    const U32 unmappableDeviceLocalTypeBits = VK_API::GetStateTracker()._allocatorInstance._unmappableDeviceLocalTypeBits;
+                    if ( _params._usageType == BufferUsageType::CONSTANT_BUFFER )
+                    {
+                        // Constant buffers (such as UniformUploadArena pages) require supportsPersistentWrites(), so
+                        // fall back to host-visible system RAM instead of unmappable VRAM + staging when BAR is full.
+                        attempt = vmaallocInfo;
+                        attempt.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+                        result = vmaCreateBuffer( allocator, &bufferInfo, &attempt, &_buffer, &_allocation, &_allocInfo );
+                    }
+                    else if ( unmappableDeviceLocalTypeBits != 0u )
+                    {
+                        // 2) Device-local memory filled through the staging buffer. Exclude the mappable window so VMA
+                        //    does not pick it again for a buffer that was too large for it.
+                        attempt.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+                        attempt.memoryTypeBits = unmappableDeviceLocalTypeBits;
+                        attempt.flags |= VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT;
+                        result = vmaCreateBuffer( allocator, &bufferInfo, &attempt, &_buffer, &_allocation, &_allocInfo );
+                    }
+                }
+            }
+            if ( result != VK_SUCCESS )
+            {
+                // 3) Any memory type VMA allows, even past the reported budget
+                VK_CHECK( vmaCreateBuffer( allocator, &bufferInfo, &vmaallocInfo, &_buffer, &_allocation, &_allocInfo ) );
+            }
 
             VkMemoryPropertyFlags memPropFlags;
             vmaGetAllocationMemoryProperties( *VK_API::GetStateTracker()._allocatorInstance._allocator,
@@ -259,8 +297,10 @@ namespace Divide
         }
         else
         {
-            // Try and recover some VRAM
-            _stagingBuffer = VKUtil::createStagingBuffer( alignedBufferSize, bufferName, false );
+            // Keep a full-ring _totalBufferSize staging buffer for disjoint ring-slot slices, but allocate a fresh
+            // buffer here so the initial upload's staging allocation retires through deferred deletion instead of
+            // racing with an immediate dynamic write (which has no BufferLock covering the constructor's async copy).
+            _stagingBuffer = VKUtil::createStagingBuffer( _totalBufferSize, bufferName, false );
         }
     }
 
@@ -271,15 +311,14 @@ namespace Divide
     {
 
         Byte* mappedRange = nullptr;
-        size_t mappedOffset = 0u;
+        const size_t mappedOffset = range._startOffset;
         if ( !_isMemoryMappable )
         {
-            DIVIDE_GPU_ASSERT(_stagingBuffer != nullptr && _stagingBuffer->_params._elementSize >= range._length);
+            DIVIDE_GPU_ASSERT(_stagingBuffer != nullptr && _stagingBuffer->_params._elementSize >= mappedOffset + range._length);
             mappedRange = (Byte*)_stagingBuffer->_allocInfo.pMappedData;
         }
         else
         {
-            mappedOffset = range._startOffset;
             mappedRange = (Byte*)_allocInfo.pMappedData;
         }
 
@@ -307,6 +346,7 @@ namespace Divide
         }
 
         BufferLock ret = {
+            ._range = range,
             ._type = BufferSyncUsage::CPU_WRITE_TO_GPU_READ,
             ._buffer = this
         };
@@ -323,10 +363,6 @@ namespace Divide
             request.dstAccessMask = dstAccessMask;
             request.dstStageMask = dstStageMask;
             VK_API::RegisterTransferRequest( request );
-        }
-        else
-        {
-            ret._range = range;
         }
 
         return ret;
