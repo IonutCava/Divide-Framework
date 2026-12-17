@@ -994,6 +994,10 @@ namespace Divide
         SceneStatePerPlayer& playerState = activeScene->state()->playerState( sMgr->playerPass() );
         if ( !state )
         {
+            // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
+            _context.mainWindow().customChromeDragArea( {} );
+            _context.kernel().applyMainWindowChrome( false );
+
             _context.config().save();
             playerState.overrideCamera( nullptr );
             sceneGizmoEnabled( false );
@@ -1006,6 +1010,7 @@ namespace Divide
         }
         else
         {
+            _context.kernel().applyMainWindowChrome( true );
             _stepQueue = 0;
             playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );
@@ -1494,6 +1499,7 @@ namespace Divide
         if ( render() ) [[likely]]
         {
             ImGui::Render();
+            _menuBar->updateTitleDragArea();
 
             ImDrawData* pDrawData = ImGui::GetDrawData();
             const I32 fb_width = to_I32( pDrawData->DisplaySize.x * ctx->IO.DisplayFramebufferScale.x );

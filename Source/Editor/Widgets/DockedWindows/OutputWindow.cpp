@@ -80,7 +80,7 @@ namespace Divide
         static bool warningFlag = true;
         static bool errorFlag = true;
 
-        ImGui::PushStyleColor( ImGuiCol_ChildBg, ImVec4( 0.3f, 0.3f, 0.3f, 1.0f ) );
+        ImGui::PushStyleColor( ImGuiCol_ChildBg, ImGui::GetStyleColorVec4( ImGuiCol_FrameBg ) );
         {
             bool tooltip = false;
             ImGui::Text( ICON_FK_SEARCH ); tooltip = tooltip || ImGui::IsItemHovered();
@@ -138,11 +138,12 @@ namespace Divide
             ImGui::EndPopup();
         }
 
-        static ImVec4 colours[] = {
-            ImVec4( 1.0f, 1.0f, 1.0f, 1.0f ),
-            ImVec4( 1.0f, 1.0f, 0.0f, 1.0f ),
-            ImVec4( 1.0f, 0.4f, 0.4f, 1.0f ),
-            ImVec4( 0.0f, 0.0f, 1.0f, 1.0f )
+        const Util::ThemeColours::Palette& theme = Util::ThemeColours::Current();
+        const ImVec4 colours[] = {
+            ImGui::GetStyleColorVec4( ImGuiCol_Text ),
+            theme._paused,
+            theme._danger,
+            theme._accent
         };
 
         size_t readIndex = 0u;
