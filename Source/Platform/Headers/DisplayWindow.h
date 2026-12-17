@@ -217,6 +217,7 @@ public:
 
     [[nodiscard]] inline bool maximized() const noexcept;
                          void maximized(bool state) noexcept;
+    [[nodiscard]]        bool resizable() const noexcept;
 
     [[nodiscard]] inline bool hidden() const noexcept;
                          void hidden(bool state) noexcept;
@@ -226,7 +227,9 @@ public:
 
     /// With custom chrome a borderless window can be dragged from its drag area and resized from its edges
     [[nodiscard]] inline bool customChrome() const noexcept;
-                         void customChrome(bool state) noexcept;
+    /// Returns whether custom chrome is on: it needs the hit test that replaces native moving and resizing. Once set, a switch back
+    /// to a window gives it native decoration exactly when custom chrome is off.
+    [[nodiscard]]        bool customChrome(bool state) noexcept;
     /// Area, in window coordinates, that moves the window when dragged. An empty area disables dragging
                          void customChromeDragArea(const Rect<I32>& area) noexcept;
 
@@ -321,6 +324,8 @@ private:
     /// Did we generate the window move event?
     bool _internalMoveEvent = false;
     bool _internalResizeEvent = false;
+    bool _hitTestInstalled = false;
+    bool _chromeManaged = false;
 
     static I64 s_cursorWindowGUID;
 

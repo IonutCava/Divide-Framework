@@ -352,7 +352,10 @@ namespace Divide
                     ImGui::Text( "Are you sure you want to quit?" );
                     ImGui::NewLine();
                     static bool clearCache = false;
+                    // Quitting stays allowed while the editor is read-only; deleting the cache does not
+                    ImGui::BeginDisabled( readOnly );
                     ImGui::Checkbox( "Clear All Cache Items", &clearCache );
+                    ImGui::EndDisabled();
                     ImGui::NewLine();
                     ImGui::Separator();
 
@@ -367,7 +370,7 @@ namespace Divide
                     {
                         ImGui::CloseCurrentPopup();
                         _quitPopup = false;
-                        context().app().RequestShutdown( clearCache );
+                        context().app().RequestShutdown( clearCache && !readOnly );
                     }
                     ImGui::EndPopup();
                 }
@@ -672,10 +675,11 @@ namespace Divide
             const ImVec2 logoPos( bar.Min.x + fontSize * 0.6f, bar.Min.y + (barHeight - logoHeight) * 0.5f );
 
             ImGui::SetCursorScreenPos( logoPos );
-            if ( ImGui::InvisibleButton( "##AboutLogo", logoSize ) )
+            if ( ImGui::InvisibleButton( "##AboutLogo", logoSize, ImGuiButtonFlags_EnableNav ) )
             {
                 _aboutPopup = true;
             }
+            ImGui::RenderNavCursor( ImRect( logoPos, logoPos + logoSize ), ImGui::GetItemID() );
             const bool hovered = ImGui::IsItemHovered();
             if ( hovered )
             {
@@ -728,15 +732,24 @@ namespace Divide
             ImGui::EndDisabled();
         }
 
-        if ( customChrome )
+        const bool maximized = mainWindow.maximized();
+        // A fixed-size window cannot maximise, but one that is maximised can still be restored
+        const bool canMaximize = maximized || mainWindow.resizable();
+        // Restored and resizable, the hit test turns the window's top and right edges into resize grips
+        const F32 grip = mainWindow.resizable() && !maximized ? to_F32( Config::Window::CUSTOM_CHROME_RESIZE_BORDER ) : 0.f;
+        const ImVec2 buttonSize( fontSize * 2.8f, barHeight - grip );
+        const F32 chromeButtonsWidth = buttonSize.x * (canMaximize ? 3.f : 2.f) + grip;
+        // Left without room past the menus, the buttons would overlap them; File > Quit still quits
+        if ( customChrome && bar.Max.x - chromeButtonsWidth >= menusEnd )
         {
-            const ImVec2 buttonSize( fontSize * 2.8f, barHeight );
+            controlsStart -= grip;
             const auto chromeButton = [&]( const char* id, const char* glyph, const char* tooltip, const ImVec4& hoverColour, const bool danger = false )
             {
                 controlsStart -= buttonSize.x;
-                const ImVec2 buttonPos( controlsStart, bar.Min.y );
+                const ImVec2 buttonPos( controlsStart, bar.Min.y + grip );
                 ImGui::SetCursorScreenPos( buttonPos );
-                const bool pressed = ImGui::InvisibleButton( id, buttonSize );
+                const bool pressed = ImGui::InvisibleButton( id, buttonSize, ImGuiButtonFlags_EnableNav );
+                ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + buttonSize ), ImGui::GetItemID() );
                 const bool hovered = ImGui::IsItemHovered();
                 if ( hovered )
                 {
@@ -755,11 +768,10 @@ namespace Divide
                 _quitPopup = true;
             }
 
-            const bool maximized = mainWindow.maximized();
-            if ( chromeButton( "##MaximizeButton",
-                               maximized ? ICON_FK_WINDOW_RESTORE : ICON_FK_WINDOW_MAXIMIZE,
-                               maximized ? "Restore" : "Maximise",
-                               ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
+            if ( canMaximize && chromeButton( "##MaximizeButton",
+                                              maximized ? ICON_FK_WINDOW_RESTORE : ICON_FK_WINDOW_MAXIMIZE,
+                                              maximized ? "Restore" : "Maximise",
+                                              ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
             {
                 mainWindow.maximized( !maximized );
             }
@@ -795,12 +807,35 @@ namespace Divide
                     const char* _text;
                     ImU32 _colour;
                     U8 _minDigits;
+                    bool _fraction;
                 };
 
+                // Each timing keeps a fixed width up to its cap, past which it shows the cap and a '+'
+                const auto formatBounded = []( char( &text )[16], const F32 value, const F32 cap )
+                {
+                    // Compared after rounding to the two printed decimals, so 999.995 does not print as 1000.00
+                    if ( value < cap - 0.005f )
+                    {
+                        FormatInto( text, "{:.2f}", value );
+                    }
+                    else
+                    {
+                        FormatInto( text, "{:.0f}+", cap - 1.f );
+                    }
+                };
                 char fpsText[16], cpuText[16], gpuText[16], frameText[24], runtimeText[16], alphaText[16], updatesText[8];
-                FormatInto( fpsText, "{:.2f}", status._fps );
-                FormatInto( cpuText, "{:.2f}", status._frameTimeMS );
-                FormatInto( gpuText, "{:.2f}", status._gpuTimeMS );
+                formatBounded( fpsText, status._fps, 10000.f );
+                formatBounded( cpuText, status._cpuTimeMS, 1000.f );
+                // An OpenGL timing query that has not finished yet reports zero
+                const bool gpuTimeValid = status._gpuTimeMS > 0.f;
+                if ( gpuTimeValid )
+                {
+                    formatBounded( gpuText, status._gpuTimeMS, 1000.f );
+                }
+                else
+                {
+                    FormatInto( gpuText, "N/A" );
+                }
                 FormatInto( frameText, "{}", status._frameIndex );
                 FormatInto( runtimeText, "{}", status._runtimeSeconds );
                 FormatInto( alphaText, "{:.2f}", status._alpha );
@@ -808,30 +843,30 @@ namespace Divide
 
                 const ImU32 neutral = ImGui::GetColorU32( ImGuiCol_TextDisabled );
                 const ImU32 fpsColour = ImGui::GetColorU32( Util::BudgetColour( status._fps > 0.f ? 1000.f / status._fps : frameBudgetMS, frameBudgetMS ) );
-                const ImU32 cpuColour = ImGui::GetColorU32( Util::BudgetColour( status._frameTimeMS, frameBudgetMS ) );
-                const ImU32 gpuColour = ImGui::GetColorU32( Util::BudgetColour( status._gpuTimeMS, frameBudgetMS ) );
+                const ImU32 cpuColour = ImGui::GetColorU32( Util::BudgetColour( status._cpuTimeMS, frameBudgetMS ) );
+                const ImU32 gpuColour = gpuTimeValid ? ImGui::GetColorU32( Util::BudgetColour( status._gpuTimeMS, frameBudgetMS ) ) : neutral;
                 const Segment segments[] = {
-                    { status._prefix.c_str(), neutral, 0u },
-                    { " - [", neutral, 0u },
-                    { fpsText, fpsColour, 5u },
-                    { " FPS", fpsColour, 0u },
-                    { " | ", neutral, 0u },
-                    { "CPU: ", cpuColour, 0u },
-                    { cpuText, cpuColour, 4u },
-                    { " ms", cpuColour, 0u },
-                    { " | ", neutral, 0u },
-                    { "GPU: ", gpuColour, 0u },
-                    { gpuText, gpuColour, 4u },
-                    { " ms", gpuColour, 0u },
-                    { "] - [Frame Index: ", neutral, 0u },
-                    { frameText, neutral, 1u },
-                    { " | Runtime: ", neutral, 0u },
-                    { runtimeText, neutral, 1u },
-                    { " sec] - [Alpha: ", neutral, 0u },
-                    { alphaText, neutral, 3u },
-                    { " | Updates: ", neutral, 0u },
-                    { updatesText, neutral, 1u },
-                    { "]", neutral, 0u }
+                    { status._prefix.c_str(), neutral, 0u, false },
+                    { " - [", neutral, 0u, false },
+                    { fpsText, fpsColour, 6u, true },
+                    { " FPS", fpsColour, 0u, false },
+                    { " | ", neutral, 0u, false },
+                    { "CPU: ", cpuColour, 0u, false },
+                    { cpuText, cpuColour, 5u, true },
+                    { " ms", cpuColour, 0u, false },
+                    { " | ", neutral, 0u, false },
+                    { "GPU: ", gpuColour, 0u, false },
+                    { gpuText, gpuColour, 5u, true },
+                    { " ms", gpuColour, 0u, false },
+                    { "] - [Frame Index: ", neutral, 0u, false },
+                    { frameText, neutral, 1u, false },
+                    { " | Runtime: ", neutral, 0u, false },
+                    { runtimeText, neutral, 1u, false },
+                    { " sec] - [Alpha: ", neutral, 0u, false },
+                    { alphaText, neutral, 3u, true },
+                    { " | Updates: ", neutral, 0u, false },
+                    { updatesText, neutral, 1u, false },
+                    { "]", neutral, 0u, false }
                 };
 
                 F32 digitWidth = 0.f;
@@ -861,7 +896,8 @@ namespace Divide
                             ++digits;
                         }
                     }
-                    return width + digitWidth * to_F32( std::max( digits, segment._minDigits ) );
+                    const F32 reserved = digitWidth * to_F32( segment._minDigits ) + (segment._fraction ? pointWidth : 0.f);
+                    return std::max( width + digitWidth * to_F32( digits ), reserved );
                 };
 
                 F32 textWidth = 0.f;
@@ -1007,7 +1043,8 @@ namespace Divide
         {
             const ImVec2 buttonPos( buttonX, top );
             ImGui::SetCursorScreenPos( buttonPos );
-            const bool pressed = ImGui::InvisibleButton( theme._id, size );
+            const bool pressed = ImGui::InvisibleButton( theme._id, size, ImGuiButtonFlags_EnableNav );
+            ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + size ), ImGui::GetItemID() );
             const bool hovered = ImGui::IsItemHovered();
             const bool selected = selection == theme._selection;
             const ImGuiCol buttonColour = selected ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered;
