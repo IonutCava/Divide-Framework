@@ -24,5 +24,33 @@
             <node name="SpotShadowLight_1" type="TRANSFORM" />
             <node name="SpotShadowLight_2" type="TRANSFORM" />
         </node>
+        <node name="PointStage" type="TRANSFORM">
+            <node name="PointPlinth" type="BOX_3D" />
+            <node name="PointReceiver" type="BOX_3D" />
+            <node name="PointSphere" type="SPHERE_3D" />
+            <node name="PointTower" type="BOX_3D" />
+            <node name="PointTrim" type="BOX_3D" />
+            <node name="PointEmitter" type="TRANSFORM" />
+            <node name="PointLamp" type="SPHERE_3D" />
+        </node>
+        <node name="SpotStage" type="TRANSFORM">
+            <node name="SpotPlinth" type="BOX_3D" />
+            <node name="SpotReceiver" type="BOX_3D" />
+            <node name="SpotSphere" type="SPHERE_3D" />
+            <node name="SpotTower" type="BOX_3D" />
+            <node name="SpotTrim" type="BOX_3D" />
+            <node name="SpotEmitter" type="TRANSFORM" />
+            <node name="SpotLamp" type="MESH" />
+            <node name="BeamWall" type="BOX_3D" />
+        </node>
+        <node name="AreaStage" type="TRANSFORM">
+            <node name="AreaPlinth" type="BOX_3D" />
+            <node name="AreaReceiver" type="BOX_3D" />
+            <node name="AreaSphere" type="SPHERE_3D" />
+            <node name="AreaTower" type="BOX_3D" />
+            <node name="AreaTrim" type="BOX_3D" />
+            <node name="AreaEmitter" type="TRANSFORM" />
+            <node name="AreaLamp" type="BOX_3D" />
+        </node>
     </node>
 </entities>

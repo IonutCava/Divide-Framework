@@ -212,6 +212,8 @@ bool ParticleEmitter::initData(const std::shared_ptr<ParticleData>& particleData
             state._zFunc = ComparisonFunction::LEQUAL;
         });
 
+        // Its shaders handle or ignore the material debug views themselves
+        mat->debugViewPrograms( false );
         mat->computeShaderCBK([](Material*, RenderStagePass)
         {
             ShaderProgramDescriptor program{};

@@ -740,6 +740,23 @@ namespace Divide
         CHECK_FALSE( progress.readyToStop() );
     }
 
+    TEST_CASE( "A frame that still builds the requested material view is not captured", "[render_smoke][progress]" )
+    {
+        RenderSmokeTest::Progress progress{ 1u };
+        progress.markSceneReady();
+        progress.beginFrame();
+        progress.markSceneFrame();
+        progress.markViewPending();
+        REQUIRE( progress.recordPresent( true, true, false ) );
+        CHECK_FALSE( progress.tryBeginCapture() );
+
+        // The next frame starts with the view ready
+        progress.beginFrame();
+        progress.markSceneFrame();
+        REQUIRE( progress.recordPresent( true, true, false ) );
+        CHECK( progress.tryBeginCapture() );
+    }
+
     TEST_CASE( "Requested editor captures gate a successful smoke shutdown", "[render_smoke][progress]" )
     {
         RenderSmokeTest::Progress progress{ 1u, true };

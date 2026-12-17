@@ -231,6 +231,7 @@ namespace Divide
             }
             DestroyResource( _materialInstance );
             _materialInstance = newInstance;
+            _emissiveOverride.reset();
             _materialCoverageRevision = U64_MAX;
             ResourcePtr<Material> mat = Get(_materialInstance);
 
@@ -402,6 +403,20 @@ namespace Divide
         return !_drawCommands._data.empty();
     }
 
+    float3 RenderingComponent::getEmissive() const
+    {
+        if ( _emissiveOverride )
+        {
+            return *_emissiveOverride;
+        }
+        return _materialInstance != INVALID_HANDLE<Material> ? Get( _materialInstance )->properties().emissive() : VECTOR3_ZERO;
+    }
+
+    void RenderingComponent::setEmissiveOverride( const float3& colour ) noexcept
+    {
+        _emissiveOverride = colour;
+    }
+
     void RenderingComponent::getMaterialData( NodeMaterialData& dataOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -409,6 +424,10 @@ namespace Divide
         if ( _materialInstance != INVALID_HANDLE<Material> )
         {
             Get(_materialInstance)->getData( _reflectionProbeIndex, dataOut );
+            if ( _emissiveOverride )
+            {
+                dataOut._emissiveAndParallax.set( *_emissiveOverride, dataOut._emissiveAndParallax.w );
+            }
         }
     }
 
@@ -633,6 +652,25 @@ namespace Divide
                 if ( renderStagePass._stage == RenderStage::DISPLAY || renderStagePass._stage == RenderStage::NODE_PREVIEW )
                 {
                     _lodLevels[to_base( renderStagePass._stage )] = lodLevel;
+                }
+            }
+
+            if ( pkg.pipelineCmd()._pipeline != nullptr &&
+                 renderStagePass._stage == RenderStage::DISPLAY &&
+                 _materialInstance != INVALID_HANDLE<Material> )
+            {
+                if ( material == nullptr )
+                {
+                    material = Get( _materialInstance );
+                }
+                // Selecting or clearing a material debug view switches display colour passes between the main and debug programs
+                if ( material != nullptr )
+                {
+                    const Handle<ShaderProgram> drawProgram = material->drawProgramHandle( renderStagePass );
+                    if ( drawProgram != INVALID_HANDLE<ShaderProgram> && drawProgram != pkg.pipelineCmd()._pipeline->descriptor()._shaderProgramHandle )
+                    {
+                        pkg.pipelineCmd()._pipeline = nullptr;
+                    }
                 }
             }
 

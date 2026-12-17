@@ -1,0 +1,16 @@
+# Copyright (c) 2026 DIVIDE-Studio
+# 20 ms per present. Track the floor in front of FrontWall.
+# Frames 21-45 slide, 46-70 approach, 71-95 lower the eye, 96-120 cross at grazing incidence.
+camtrack 1
+frame world
+path LINEAR
+key 0 eye 2 5 5 look 2 0 0 fov 46
+key 0.40 eye 2 5 5 look 2 0 0 fov 46
+key 0.88 eye 6 5 5 look 6 0 0 fov 46
+key 1.38 eye 4 2.5 2.5 look 4 0 0 fov 46
+key 1.88 eye 4 0.9 5 look 4 0 0 fov 46
+key 2.38 eye 2 0.9 5 look 2 0 0 fov 46
+# Skip the transition. Frames 131-210 approach an edge-on view of the wall face.
+key 2.60 eye 4 7 5 look 4 0 0 fov 46
+key 4.18 eye 4 7 0.04 look 4 0 0 fov 46
+key 4.38 eye 4 7 0.04 look 4 0 0 fov 46

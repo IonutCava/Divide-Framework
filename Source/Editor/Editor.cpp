@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
+#include "Core/Headers/RenderResolution.h"
 #include "Headers/Editor.h"
 
 #include "Headers/Utils.h"
@@ -43,6 +44,7 @@ namespace Divide
     {
         const string g_editorFontFile{ "Roboto-Medium.ttf" };
         const string g_editorFontFileBold{ "OpenSans-Bold.ttf" };
+        const string g_editorLogFontFile{ "Cousine-Regular.ttf" };
         const string g_editorIconFile{ FONT_ICON_FILE_NAME_FK };
         const string g_editorSaveFile{ "Editor.xml" };
         const string g_editorSaveFileBak{ "Editor.xml.bak" };
@@ -231,9 +233,11 @@ namespace Divide
     {
         constexpr F32 fontSize = 13.f;
         constexpr F32 fontSizeBold = 16.f;
+        constexpr F32 logFontSize = 12.f;
         constexpr F32 iconSize = 16.f;
         const string textFontPath = ( Paths::g_fontsPath / g_editorFontFile ).string();
         const string textFontBoldPath = ( Paths::g_fontsPath / g_editorFontFileBold ).string();
+        const string logFontPath = ( Paths::g_fontsPath / g_editorLogFontFile ).string();
         const string iconFontPath = ( Paths::g_fontsPath / g_editorIconFile ).string();
 
         ImFontConfig font_cfg;
@@ -262,6 +266,15 @@ namespace Divide
         font_cfg.SizePixels = fontSizeBold;
         font_cfg.GlyphOffset.y = 0.f;
         io.Fonts->AddFontFromFileTTF( textFontBoldPath.c_str(), fontSizeBold, &font_cfg );
+
+        // Append the log font without changing the regular or bold font slots.
+        DIVIDE_ASSERT( io.Fonts->Fonts.Size == OutputWindow::LOG_FONT_INDEX );
+        ImFontConfig logFontConfig;
+        logFontConfig.OversampleH = logFontConfig.OversampleV = 1;
+        logFontConfig.PixelSnapH = true;
+        ImFormatString( logFontConfig.Name, IM_ARRAYSIZE( logFontConfig.Name ), "%s, %dpx",
+                        g_editorLogFontFile.c_str(), to_I32( logFontSize ) );
+        io.Fonts->AddFontFromFileTTF( logFontPath.c_str(), logFontSize, &logFontConfig );
 
         io.Fonts->TexDesiredFormat = ImTextureFormat_RGBA32;
     }
@@ -477,7 +490,8 @@ namespace Divide
 
         ImGuiContext*& editorContext = _imguiContexts[to_base(ImGuiContextType::Editor)];
         editorContext = ImGui::CreateContext();
-        editorContext->Style.FontScaleDpi = mainMonitor.dpi / PlatformDefaultDPI();
+        _monitorDPIScale = mainMonitor.dpi / PlatformDefaultDPI();
+        editorContext->Style.FontScaleDpi = _monitorDPIScale;
 
         ImGuiPlatformIO& platform_io = editorContext->PlatformIO;
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
@@ -742,13 +756,11 @@ namespace Divide
 
         platform_io.Platform_OnChangedViewport = []( ImGuiViewport* viewport )
         {
-            static F32 previousDPIScale = 1.f;
-            if ( ImGuiViewportData* data = (ImGuiViewportData*)viewport->PlatformUserData )
+            if ( viewport == ImGui::GetMainViewport() && viewport->DpiScale > 0.f )
             {
-                if ( viewport->DpiScale != previousDPIScale )
+                if ( const auto* data = static_cast<ImGuiViewportData*>( viewport->PlatformUserData ) )
                 {
-                    previousDPIScale = viewport->DpiScale;
-                    data->_window->context().editor()._queuedDPIValue = previousDPIScale;
+                    data->_window->context().editor()._queuedDPIValue = viewport->DpiScale;
                 }
             }
         };
@@ -800,7 +812,13 @@ namespace Divide
         descriptor.showCornerButton = true;
         _dockedWindows[to_base( WindowType::SolutionExplorer )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor );
 
+        descriptor.position = ImVec2( 0, 550 );
+        descriptor.size = ImVec2( 300, 400 );
+        descriptor.name = ICON_FK_TACHOMETER " Diagnostics";
+        _dockedWindows[to_base( WindowType::Diagnostics )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor, SolutionExplorerWindow::Content::Diagnostics );
+
         descriptor.position = ImVec2( 0, 0 );
+        descriptor.size = ImVec2( 300, 550 );
         descriptor.minSize = ImVec2( 200, 200 );
         descriptor.name = ICON_FK_PICTURE_O " PostFX Settings";
         _dockedWindows[to_base( WindowType::PostFX )] = std::make_unique<PostFXWindow>( *this, _context, descriptor );
@@ -810,16 +828,17 @@ namespace Divide
         descriptor.name = ICON_FK_PENCIL_SQUARE_O " Property Explorer";
         _dockedWindows[to_base( WindowType::Properties )] = std::make_unique<PropertyWindow>( *this, _context, descriptor );
 
-        descriptor.position = ImVec2( 0, 550.0f );
-        descriptor.size = ImVec2( to_F32( renderResolution.width * 0.5f ),
-                                  to_F32( renderResolution.height ) - 550 - 3 );
+        const F32 bottomHeight = std::max( 120.f, (to_F32( renderResolution.height ) - 550.f - 3.f) * 0.5f );
+        descriptor.position = ImVec2( 0, to_F32( renderResolution.height ) - bottomHeight - 3.f );
+        descriptor.size = ImVec2( to_F32( renderResolution.width * 0.5f ), bottomHeight );
+        descriptor.minSize = ImVec2( 200, 120 );
         descriptor.name = ICON_FK_FOLDER_OPEN " Content Explorer";
         descriptor.flags |= ImGuiWindowFlags_NoTitleBar;
         _dockedWindows[to_base( WindowType::ContentExplorer )] = std::make_unique<ContentExplorerWindow>( *this, descriptor );
 
-        descriptor.position = ImVec2( to_F32( renderResolution.width * 0.5f ), 550 );
-        descriptor.size = ImVec2( to_F32( renderResolution.width * 0.5f ),
-                                  to_F32( renderResolution.height ) - 550 - 3 );
+        descriptor.position = ImVec2( to_F32( renderResolution.width * 0.5f ), to_F32( renderResolution.height ) - bottomHeight - 3.f );
+        descriptor.size = ImVec2( to_F32( renderResolution.width * 0.5f ), bottomHeight );
+        descriptor.minSize = ImVec2( 200, 120 );
         descriptor.name = ICON_FK_PRINT " Application Output";
         _dockedWindows[to_base( WindowType::Output )] = std::make_unique<OutputWindow>( *this, descriptor );
 
@@ -871,7 +890,7 @@ namespace Divide
         PushImGuiContext(editorContext);
         _systemTheme.store( SDL_GetSystemTheme(), std::memory_order_relaxed );
         _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
-        Util::ApplyEditorTheme( _appliedTheme );
+        applyUIScale();
         
         if ( loadFromXML() )
         {
@@ -950,6 +969,29 @@ namespace Divide
         Camera::DestroyCamera( _nodePreviewCamera );
     }
 
+    void Editor::applyUIScale()
+    {
+        const F32 scale = EditorUIScale::EffectiveScale( _monitorDPIScale, _uiScalePercent );
+        _imguiContexts[to_base( ImGuiContextType::Editor )]->Style.FontScaleDpi = scale;
+        _imguiContexts[to_base( ImGuiContextType::Gizmo )]->Style.FontScaleDpi = scale;
+        // ApplyEditorTheme starts from the unscaled theme and scales it once by FontScaleDpi, so this never compounds.
+        // It styles the current ImGui context, which is the editor's.
+        Util::ApplyEditorTheme( _appliedTheme );
+        _appliedEffectiveScale = scale;
+    }
+
+    const Camera* Editor::effectiveSceneViewCamera() const noexcept
+    {
+        const auto& projectManager = _context.kernel().projectManager();
+        if ( projectManager == nullptr || projectManager->activeProject() == nullptr || projectManager->activeProject()->getActiveScene() == nullptr )
+        {
+            return nullptr;
+        }
+
+        const I32 player = SceneViewCamera::ResolvePlayer( projectManager->activePlayerCount(), projectManager->playerPass() );
+        return player == SceneViewCamera::NO_PLAYER ? nullptr : Attorney::ProjectManagerEditor::playerCamera( projectManager.get(), to_U8( player ), false );
+    }
+
     void Editor::updateEditorFocus()
     {
         const bool editorHasFocus = hasFocus();
@@ -994,6 +1036,19 @@ namespace Divide
         SceneStatePerPlayer& playerState = activeScene->state()->playerState( sMgr->playerPass() );
         if ( !state )
         {
+            // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
+            _context.mainWindow().customChromeDragArea( {} );
+            _context.kernel().applyMainWindowChrome( false );
+            // Held keys keep their owner; the Kernel routes a closed editor's key events to settle them
+            _keyRouting.suspend();
+            for ( ImGuiContext* imguiContext : _imguiContexts )
+            {
+                if ( imguiContext != nullptr )
+                {
+                    imguiContext->IO.ClearInputKeys();
+                }
+            }
+
             _context.config().save();
             playerState.overrideCamera( nullptr );
             sceneGizmoEnabled( false );
@@ -1006,6 +1061,7 @@ namespace Divide
         }
         else
         {
+            _context.kernel().applyMainWindowChrome( true );
             _stepQueue = 0;
             playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );
@@ -1253,9 +1309,17 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
+        const bool readOnly = Focused( _windowFocusState ) || _showOptionsWindow;
+
+        // Submit the top menu bar and bottom status bar before sizing the dockspace host so WorkPos/WorkSize
+        // reflect scale changes in the same frame instead of lagging one frame behind.
+        _menuBar->draw( readOnly, _showOptionsWindow );
+        _statusBar->draw( readOnly );
+
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos( viewport->WorkPos );
-        ImGui::SetNextWindowSize( viewport->WorkSize );
+        const ImRect workRect = static_cast<const ImGuiViewportP*>(viewport)->GetBuildWorkRect();
+        ImGui::SetNextWindowPos( workRect.Min );
+        ImGui::SetNextWindowSize( workRect.GetSize() );
         ImGui::SetNextWindowViewport( viewport->ID );
         ImGui::PushStyleVar( ImGuiStyleVar_WindowRounding, 0.0f );
         ImGui::PushStyleVar( ImGuiStyleVar_WindowBorderSize, 0.0f );
@@ -1277,6 +1341,16 @@ namespace Divide
         const F32 originalSize = style.WindowMinSize.x;
         style.WindowMinSize.x = 300.f;
         const ImGuiID dockspace_id = ImGui::GetID( "EditorDockspace" );
+        DockedWindow::BuildDefaultLayoutIfNeeded( dockspace_id, workRect.GetSize(), {
+            _dockedWindows[to_base( WindowType::ContentExplorer )]->descriptor().name.c_str(),
+            _dockedWindows[to_base( WindowType::Output )]->descriptor().name.c_str(),
+            _dockedWindows[to_base( WindowType::SolutionExplorer )]->descriptor().name.c_str(),
+            _dockedWindows[to_base( WindowType::PostFX )]->descriptor().name.c_str(),
+            _dockedWindows[to_base( WindowType::Properties )]->descriptor().name.c_str(),
+            _dockedWindows[to_base( WindowType::NodePreview )]->descriptor().name.c_str(),
+            _dockedWindows[to_base( WindowType::SceneView )]->descriptor().name.c_str(),
+            _dockedWindows[to_base( WindowType::Diagnostics )]->descriptor().name.c_str()
+        } );
         ImGui::DockSpace( dockspace_id, ImVec2( 0.0f, 0.0f ), ImGuiDockNodeFlags_PassthruCentralNode );
         style.WindowMinSize.x = originalSize;
         if ( useClearColour )
@@ -1284,9 +1358,6 @@ namespace Divide
             ImGui::PopStyleColor();
         }
 
-        const bool readOnly = Focused( _windowFocusState ) || _showOptionsWindow;
-
-        _menuBar->draw( readOnly, _showOptionsWindow );
         for ( auto& window : _dockedWindows )
         {
             // Only panes in this dockspace have the screen clear behind them. DockIsActive
@@ -1303,7 +1374,6 @@ namespace Divide
             }
             window->draw( readOnly );
         }
-        _statusBar->draw( readOnly );
 
         if (readOnly)
         {
@@ -1474,19 +1544,18 @@ namespace Divide
         }
 
         ScopedImGuiContext ctxSwitch(ctx);
-        const bool dpiChanged = _queuedDPIValue >= 0.f;
-        if ( dpiChanged )
+        if ( _queuedDPIValue >= 0.f )
         {
-            ctx->Style.FontScaleDpi = _queuedDPIValue;
-            _imguiContexts[to_base( ImGuiContextType::Gizmo )]->Style.FontScaleDpi = _queuedDPIValue;
+            _monitorDPIScale = _queuedDPIValue;
             _queuedDPIValue = -1.f;
         }
 
         const I32 resolvedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
-        if ( dpiChanged || resolvedTheme != _appliedTheme )
+        const F32 effectiveScale = EditorUIScale::EffectiveScale( _monitorDPIScale, _uiScalePercent );
+        if ( resolvedTheme != _appliedTheme || std::abs( effectiveScale - _appliedEffectiveScale ) > 0.0001f )
         {
-            Util::ApplyEditorTheme( resolvedTheme );
             _appliedTheme = resolvedTheme;
+            applyUIScale();
         }
 
         ImGui::NewFrame();
@@ -1494,6 +1563,7 @@ namespace Divide
         if ( render() ) [[likely]]
         {
             ImGui::Render();
+            _menuBar->updateTitleDragArea();
 
             ImDrawData* pDrawData = ImGui::GetDrawData();
             const I32 fb_width = to_I32( pDrawData->DisplaySize.x * ctx->IO.DisplayFramebufferScale.x );
@@ -1888,24 +1958,59 @@ namespace Divide
         return false;
     }
 
+    bool Editor::routeKeyWhileClosed( const Input::KeyEvent& key ) noexcept
+    {
+        return _keyRouting.routeWhileClosed( to_U8( key._key ), key._state == Input::InputState::PRESSED );
+    }
+
     /// Key pressed: return true if input was consumed
     bool Editor::onKeyInternal( Input::KeyEvent& argInOut )
     {
-        if ( !hasFocus() || !simulationPaused() )
-        {
-            return false;
-        }
         const bool isPressed = argInOut._state == Input::InputState::PRESSED;
+        const U8 keyIndex = to_U8( argInOut._key );
+        const auto routeKey = [&](const bool consume)
+        {
+            return _keyRouting.route(keyIndex, isPressed, consume);
+        };
+        if ( !hasFocus() )
+        {
+            if (!isPressed && _keyRouting.forwardedPress(keyIndex))
+            {
+                ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
+                if (argInOut._key == Input::KeyCode::KC_LCONTROL || argInOut._key == Input::KeyCode::KC_RCONTROL)
+                {
+                    io.AddKeyEvent(ImGuiMod_Ctrl, false);
+                }
+                if (argInOut._key == Input::KeyCode::KC_LSHIFT || argInOut._key == Input::KeyCode::KC_RSHIFT)
+                {
+                    io.AddKeyEvent(ImGuiMod_Shift, false);
+                }
+                if (argInOut._key == Input::KeyCode::KC_LMENU || argInOut._key == Input::KeyCode::KC_RMENU)
+                {
+                    io.AddKeyEvent(ImGuiMod_Alt, false);
+                }
+                if (argInOut._key == Input::KeyCode::KC_LWIN || argInOut._key == Input::KeyCode::KC_RWIN)
+                {
+                    io.AddKeyEvent(ImGuiMod_Super, false);
+                }
+                const ImGuiKey imguiKey = DivideKeyToImGuiKey(argInOut._key);
+                io.AddKeyEvent(imguiKey, false);
+            }
+            return routeKey(false);
+        }
+        // While playing, keys reach the editor's UI only when it has focus (the game viewport is not focused),
+        // so menu-bar and dialog controls stay keyboard accessible without the gizmo or undo stealing game keys.
+        const bool editing = simulationPaused();
 
-        const bool gizmoConsumed = isPressed ? _gizmo->onKeyDown(argInOut) : _gizmo->onKeyUp(argInOut);
+        const bool gizmoConsumed = editing && (isPressed ? _gizmo->onKeyDown(argInOut) : _gizmo->onKeyUp(argInOut));
         if (gizmoConsumed)
         {
-            return true;
+            return routeKey(true);
         }
 
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
         bool ret = false;
-        if ( isPressed )
+        if ( isPressed && editing )
         {
             if (io.KeyCtrl)
             {
@@ -1945,8 +2050,17 @@ namespace Divide
         const ImGuiKey imguiKey = DivideKeyToImGuiKey( argInOut._key );
         io.AddKeyEvent( imguiKey, isPressed);
         io.SetKeyEventNativeData( imguiKey, argInOut._sdlKey, argInOut._sdlScancode, argInOut._sdlScancode);
+        if ( isPressed )
+        {
+            _keyRouting.markForwarded( keyIndex );
+        }
 
-        return wantsKeyboard() || ret;
+        if ( !editing )
+        {
+            // The game still gets its keys unless a shortcut matched, or the UI is being typed into or keyboard-navigated, or a dialog is open
+            return routeKey(ret || (wantsKeyboard() && (io.WantTextInput || io.NavVisible || _showOptionsWindow)));
+        }
+        return routeKey(wantsKeyboard() || ret);
     }
 
     ImGuiViewport* Editor::FindViewportByPlatformHandle( ImGuiContext* context, const DisplayWindow* window )
@@ -2018,19 +2132,12 @@ namespace Divide
     {
         int2 absPositionIn = { eventInOut.state().X.abs, eventInOut.state().Y.abs };
 
-        const Rect<I32> renderingViewport = _mainWindow->renderingViewport();
-        CLAMP_IN_RECT(absPositionIn.x, absPositionIn.y, renderingViewport);
-
-        if (!hasFocus())
+        const Rect<I32> renderingViewport = running() && !hasFocus() ? scenePreviewRect( false ) : _mainWindow->renderingViewport();
+        if ( renderingViewport.z <= 0 || renderingViewport.w <= 0 )
         {
-            const Rect<I32> previewRect = scenePreviewRect(false);
-            absPositionIn = COORD_REMAP(absPositionIn, previewRect, renderingViewport);
-            if (!previewRect.contains(absPositionIn))
-            {
-                CLAMP_IN_RECT(absPositionIn.x, absPositionIn.y, renderingViewport);
-            }
+            return;
         }
-
+        CLAMP_IN_RECT( absPositionIn.x, absPositionIn.y, renderingViewport );
         const vec2<U16> resolution = _context.gfx().renderingResolution();
         absPositionIn = COORD_REMAP(absPositionIn, renderingViewport, { 0, 0, to_I32(resolution.width), to_I32(resolution.height) });
 
@@ -2360,13 +2467,14 @@ namespace Divide
         const U16 h = params.height;
 
         // Avoid resolution change on minimize so we don't thrash render targets
-        if (w < 1 || h < 1 ||
-            !isInit())
+        if ( !params.isMainWindow || w == 0 || h == 0 || !isInit() )
         {
             return;
         }
 
-        // Avoid resolution change on minimize so we don't thrash render targets
+        const F32 aspectRatio = to_F32( w ) / h;
+        ResizePerspectiveCamera( *_editorCamera, aspectRatio );
+        ResizePerspectiveCamera( *_nodePreviewCamera, aspectRatio );
         if (_nodePreviewRTHandle._rt->getResolution() != vec2<U16>( w, h ) )
         {
             _nodePreviewRTHandle._rt->resize( w, h );
@@ -2968,8 +3076,10 @@ namespace Divide
     void Editor::queueRemoveNode( const I64 nodeGUID )
     {
         Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-        activeScene->sceneGraph()->removeNode( nodeGUID );
-        unsavedSceneChanges( true );
+        if ( activeScene->sceneGraph()->removeNode( nodeGUID ) )
+        {
+            unsavedSceneChanges( true );
+        }
     }
 
     bool Editor::addComponent( SceneGraphNode* selection,
@@ -3041,6 +3151,7 @@ namespace Divide
         pt.ensureChild("editor").ensureChild("showMemEditor").setValue(_showMemoryEditor);
         pt.ensureChild("editor").ensureChild("showSampleWindow").setValue(_showSampleWindow);
         pt.ensureChild("editor").ensureChild("theme").setText( EditorTheme::NAMES[_currentTheme] );
+        pt.ensureChild("editor").ensureChild("uiScalePercent").setValue( _uiScalePercent );
         pt.ensureChild("editor").ensureChild("textEditor").setText(_externalTextEditorPath.string());
         pt.ensureChild("editor").ensureChild("lastOpenSceneName").setText(_lastOpenSceneName);
         pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_scene", infiniteGridEnabledScene());
@@ -3105,8 +3216,9 @@ namespace Divide
             _showMemoryEditor = pt.child("editor").child("showMemEditor").value(false);
             _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
             _currentTheme = EditorTheme::FromName( pt.child("editor").child("theme").textOr( EditorTheme::NAMES[_currentTheme] ) );
+            _uiScalePercent = EditorUIScale::ClampPercent( pt.child("editor").child("uiScalePercent").value( EditorUIScale::DEFAULT_PERCENT ) );
             _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
-            Util::ApplyEditorTheme( _appliedTheme );
+            applyUIScale();
             _externalTextEditorPath = ResourcePath { pt.child("editor").child("textEditor").textOr("notepad") };
             if ( _lastOpenSceneName == string{ pt.child("editor").child("lastOpenSceneName").textOr("") } )
             {

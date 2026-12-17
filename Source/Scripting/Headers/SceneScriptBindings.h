@@ -22,8 +22,11 @@ class TransformComponent;
 ///   setRotation(handle, yaw, pitch, roll)   degrees
 ///   setScale(handle, scale)                 vector; unequal components make the node
 ///                                              scale non-uniformly
+///   getEmissive(handle)                     -> current linear RGB factor before texturing
+///   setEmissive(handle, colour)             absolute linear RGB, finite and non-negative, HDR allowed
 ///   setLightColour(handle, colour)          vector (r, g, b), each channel in [0, 1];
 ///                                              point, spot or directional light
+///   getLightIntensity(handle)               -> current light intensity
 ///   setLightIntensity(handle, value)
 ///   setLightRange(handle, metres)
 ///   fadeToBlack(seconds)                  -> true if started, holds black until reversed
@@ -47,9 +50,9 @@ class TransformComponent;
 ///
 /// Resolve handles once (for example when the script body runs) and reuse them
 /// every tick: findNode searches the scene graph, the other calls do not and
-/// allocate nothing. When a resolved node is destroyed its handle becomes
-/// invalid; when it loses its light, light calls on it do nothing. Calls with
-/// an invalid handle, or a light call on a node without a light, do nothing.
+/// allocate nothing. Destroyed nodes invalidate their handles. For invalid
+/// handles or missing components or materials, getters return zero and setters
+/// do nothing. Retain the initial values before animating them.
 class SceneScriptBindings
 {
 public:
@@ -64,9 +67,12 @@ public:
     void setPosition( I32 handle, vec3<F32> position );
     void setRotation( I32 handle, F32 yaw, F32 pitch, F32 roll );
     void setScale( I32 handle, vec3<F32> scale );
+    [[nodiscard]] vec3<F32> getEmissive( I32 handle );
+    void setEmissive( I32 handle, vec3<F32> colour );
     /// Each channel must be finite and in [0, 1]. For a live light anything else throws
     /// std::invalid_argument, which scripts see as a Luau error; without a live light the call does nothing.
     void setLightColour( I32 handle, vec3<F32> colour );
+    [[nodiscard]] F32 getLightIntensity( I32 handle );
     void setLightIntensity( I32 handle, F32 intensity );
     void setLightRange( I32 handle, F32 range );
     [[nodiscard]] bool playAnimation( I32 handle, std::string_view name );

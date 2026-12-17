@@ -15,7 +15,20 @@
 
 namespace Divide {
 
-Mesh::Mesh( const ResourceDescriptor<Mesh>& descriptor )
+string TransformNodeName( const MeshNodeData& parent, const size_t childIndex )
+{
+    DIVIDE_ASSERT( childIndex < parent._children.size() );
+
+    const MeshNodeData& child = parent._children[childIndex];
+    if ( !child._name.empty() )
+    {
+        return child._name;
+    }
+
+    return Util::StringFormat<string>( "{}_{}", parent._name, childIndex );
+}
+
+Mesh::Mesh(const ResourceDescriptor<Mesh>& descriptor )
     : Object3D(descriptor, GetSceneNodeType<Mesh>() )
 {
     setBounds(_boundingBox);
@@ -121,17 +134,20 @@ void Mesh::processNode(SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode,
 
     if (!node._children.empty())
     {
-        for (const MeshNodeData& it : node._children)
+        for (size_t childIndex = 0u; childIndex < node._children.size(); ++childIndex)
         {
-            const Handle<TransformNode> transformHandle = CreateResource(ResourceDescriptor<TransformNode>{ node._name + "_transform" });
+            const MeshNodeData& it = node._children[childIndex];
+            const string childName = TransformNodeName( node, childIndex );
+            const Handle<TransformNode> transformHandle = CreateResource(ResourceDescriptor<TransformNode>{ childName + "_transform" });
             SceneGraphNodeDescriptor tempNodeDescriptor
             {
-                ._name = node._name.c_str(),
+                ._name = childName.c_str(),
                 ._instanceCount = parentNode->instanceCount(),
                 ._nodeHandle = FromHandle(transformHandle),
                 ._componentMask = to_base(ComponentType::TRANSFORM) |
                                   to_base(ComponentType::NETWORKING),
-                ._usageContext = parentNode->usageContext()
+                ._usageContext = parentNode->usageContext(),
+                ._generated = true
             };
 
             SceneGraphNode* targetSGN = parentNode;
