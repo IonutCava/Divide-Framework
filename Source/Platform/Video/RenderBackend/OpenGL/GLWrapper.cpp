@@ -29,6 +29,7 @@
 
 #include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShader.h"
 #include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 
 #include "Platform/Video/RenderBackend/OpenGL/Textures/Headers/glTexture.h"
 #include "Platform/Video/RenderBackend/OpenGL/Textures/Headers/glSamplerObject.h"
@@ -1686,6 +1687,12 @@ namespace Divide
                 {
                     const auto handle = pipeline->descriptor()._shaderProgramHandle;
                     Console::errorfn( LOCALE_STR( "ERROR_GLSL_INVALID_BIND" ), handle._index, handle._generation );
+                    // A failed bind clears the active pipeline, so the following draws are skipped.
+                    // While the splash is up, that frame is incomplete for the reveal gate.
+                    if ( Warmup::GetRevealGate().armed() )
+                    {
+                        Warmup::GetRevealGate().noteUnsettled();
+                    }
                 }
                 else if ( _lastPushConstants.dataFlags() != PushConstantsStruct::DataFlags::NONE )
                 {

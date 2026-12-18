@@ -178,7 +178,9 @@ ShaderResult glShaderProgram::validatePreBind(const Configuration& config, const
                 {
                     ret = shader._shader->uploadToGPU(config);
                     if (ret != ShaderResult::OK) {
-                        _stagesBound = true;
+                        // Leave _stagesBound false so the next bind retries. Marking the
+                        // program attached here would skip upload and return OK with
+                        // missing stages.
                         break;
                     }
 
