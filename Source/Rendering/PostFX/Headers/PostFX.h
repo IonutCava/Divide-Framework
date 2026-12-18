@@ -67,7 +67,7 @@ public:
     ~PostFX() override;
 
     void prePass(PlayerIndex idx, const CameraSnapshot& cameraSnapshot,GFX::CommandBuffer& bufferInOut);
-    void apply(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut);
+    void apply(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, GFX::CommandBuffer& bufferInOut);
 
     void idle(const Configuration& config, U64 deltaTimeUSGame);
     void update(U64 deltaTimeUSFixed, U64 deltaTimeUSApp);
@@ -147,6 +147,10 @@ public:
     void setFadeOutIn(const UColour3& targetColour, D64 durationFadeOutMS, D64 waitDurationMS);
     void setFadeOutIn(const UColour3& targetColour, D64 durationFadeOutMS, D64 durationFadeInMS, D64 waitDurationMS);
 
+    /// A scene may reverse its own fade, but never take over an engine transition.
+    [[nodiscard]] bool setSceneFade(I64 sceneGUID, bool toBlack, D64 durationMS);
+    void clearSceneFade(I64 sceneGUID);
+
     [[nodiscard]] static const char* FilterName(FilterType filter) noexcept;
 
     // Use this to change various PostFX settings that depend on the time of day (e.g. exterior cube reflections, LUT correction, etc)
@@ -176,6 +180,9 @@ private:
     D64 _currentFadeTimeMS = 0.0;
     D64 _targetFadeTimeMS = 0.0;
     D64 _fadeWaitDurationMS = 0.0;
+    std::optional<I64> _sceneFadeOwner;
+    F32 _fadeStartStrength = 0.f;
+    F32 _fadeStrength = 0.f;
     bool _fadeOut = false;
     bool _fadeActive = false;
     DELEGATE<void> _fadeOutComplete;

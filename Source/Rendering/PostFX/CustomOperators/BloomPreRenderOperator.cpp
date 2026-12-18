@@ -205,9 +205,8 @@ bool BloomPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, [[m
             pushConstants.data[0]._vec[1].set( _threshold, _threshold - knee, 2.f * knee, 0.f );
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
             {
-                DescriptorSetBinding& binding = AddBinding(cmd->_set, 0u, ShaderStageVisibility::FRAGMENT);
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT);
                 Set( binding._data, inputView, bloomAtt->_descriptor._sampler );
             }
 
@@ -239,9 +238,8 @@ bool BloomPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, [[m
             pushConstants.data[0]._vec[0].y = std::min(_filterRadius * aspectRatio, Config::BLOOM_MAX_TAP_SPACING_TEXELS / _mipSizes[i].height);
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
             {
-                DescriptorSetBinding& binding = AddBinding(cmd->_set, 0u, ShaderStageVisibility::FRAGMENT);
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT);
                 Set( binding._data, bloomTex->getView({ ._offset = i, ._count = 1u }), bloomAtt->_descriptor._sampler );
             }
 

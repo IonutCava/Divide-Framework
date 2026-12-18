@@ -11,9 +11,27 @@ Choose the smallest scene that exercises the change. Check its [project data](..
 
 | Project | Useful scenes |
 |---|---|
-| [Rendering Experiments](../../../Projects/Rendering%20Experiments/Scenes/) | `TestPBR`, `TestLegacyMaterials`, `TestGLTF`, `TestReflections`, `LightEngine` for clustered lights, [TestDecals](../divide-visual-debug/SKILL.md#clustered-decals) for decal culling, `TestOIT` for transparency, `test-particles` and `test-particles-stress` |
+| [Rendering Experiments](../../../Projects/Rendering%20Experiments/Scenes/) | `TestPBR`, `TestLegacyMaterials`, `TestGLTF`, `TestReflections`, `LightEngine` for clustered lights, [LocalEmitters](../../../Projects/Rendering%20Experiments/Scenes/LocalEmitters/) with its [fixed camera](../../../Tools/SmokeCameraTracks/local-emitters.camtrack) for local shadows, [ShadowContacts](../../../Projects/Rendering%20Experiments/Scenes/ShadowContacts/) for leaks, [TestDecals](../divide-visual-debug/SKILL.md#clustered-decals) for decal culling, `TestOIT` for transparency, `TestDepthPrecision` for depth precision at range, `test-particles` and `test-particles-stress` |
 | [Feature Tests](../../../Projects/Feature%20Tests/Scenes/) | `TestPhysics` and `TestNavigation` |
 | [Games](../../../Projects/Games/Scenes/) | `WarScene` for general coverage |
+
+### Local emitter comparisons
+
+For [LightEngine](../../../Projects/Rendering%20Experiments/Scenes/LightEngine/), leave simulation running for the scripting check. The opening camera faces the point, spot and area stages from left to right. The [stage track](../../../Tools/SmokeCameraTracks/light-engine-shadows.camtrack) holds each close-up for a second. Keep the receivers beyond the animated grid's maximum reach, including orbit radius and light range.
+
+Use the fixed camera with frozen simulation, manual exposure 1, tone mapping off and bloom, god rays and volumetric scattering disabled. Keep the single [emitter](../../../Projects/Rendering%20Experiments/Scenes/LocalEmitters/nodes/ROOT_Emitter.xml) and compare **Hard**, **Low** and **High** under **Local Shadows**. Check the short box for contact detail, the tall box for leaks and the walls for cube seams. For a direct-only reference use the panel underside as the only emitter.
+
+For leaks, use [ShadowContacts](../../../Projects/Rendering%20Experiments/Scenes/ShadowContacts/) with the [fixed camera](../../../Tools/SmokeCameraTracks/shadow-contacts.camtrack) and the same direct-only settings. From left to right, compare a thin wall, an inside corner and overlapping blockers. All three front faces meet the floor at Z = 0. Compare Hard, Low and High against a scratch copy with `Is__Shadow__Caster` disabled on the emitter. Check the contact line separately from the penumbra. For a fully blocked floor sample, rays to all four emitter corners must cross the same solid wall face. To isolate overlap, move only `RearBlocker` beyond light range in a scratch copy. Adding it back should leave the fully blocked region behind the front wall dark. Compare at fixed exposure with a tolerance of four display levels per pixel. Exclude silhouettes and the axes overlay.
+
+For camera-dependent leaks, replay the [contact track](../../../Tools/SmokeCameraTracks/shadow-contact-motion.camtrack) in ShadowContacts on Vulkan with `-FreezeSimulation -CameraStepUS 20000 -DiagnosticPresents 220 -CaptureRange 21-210 -CaptureEvery 1`. Set `rendering.postFX.motionBlur.velocityScale` to zero. Compare frames 21–120 and 131–210 separately. Skip the transition between them. Track fixed floor points through the camera poses, excluding silhouettes and the axes. Check frame-to-frame changes and absolute brightness against the front-wall-only control. A steady leak can pass a motion check.
+
+To check motion, use the [local shadow track](../../../Tools/SmokeCameraTracks/local-shadow-motion.camtrack) in LightEngine with `-CameraStepUS 20000 -DiagnosticPresents 150 -CaptureRange 21-145 -CaptureEvery 1` on Vulkan. Set `rendering.postFX.motionBlur.velocityScale` to zero in `XML/config.xml`. Leave the simulation running for the binding check. Compare the three lateral moves, the approach and the grazing pass separately using the frame ranges in the track. Exclude the moving grid, axes and camera cuts. Track the same points on the receiver plane as the camera moves. Check both sample budgets. OpenGL can replay the track and capture the endpoint.
+
+To isolate light motion, hold the area camera and use a scratch copy of the scene script. Move `AreaEmitter` and `AreaLamp` together along local X from -1.5 to +1.5 m relative to their starting positions. Compare by lamp position because the number of simulation steps per present can vary. Inspect the tower's left face at the positive end for grazing self-shadow and the floor for detached contacts.
+
+To check spotlight motion in a scratch copy of LightEngine, hold the camera and tower still. Tilt the ceiling beam across vertical in equal steps about the stage Z axis. Turn it about its own axis separately. Repeat with the stage parent rotated 180 degrees about Z, elevated above the ground, and the camera looking up from below. Compare adjacent steps in the same soft edge inside the cone for both sample budgets. Match OpenGL endpoints by angle because simulation ticks per present vary.
+
+For punctual controls, replace the rectangle fields in a scratch scene with intensity 1.25 and compare shadow source radii 0 and 0.55. Repeat with the same transform and a spot light with 37 degrees inner and 44 degrees outer cutoff. Leave geometry and shadow bias fixed.
 
 ## Windows
 

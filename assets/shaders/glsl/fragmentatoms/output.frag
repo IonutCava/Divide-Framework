@@ -3,9 +3,28 @@
 #ifndef _OUTPUT_FRAG_
 #define _OUTPUT_FRAG_
 
+// Lowest share of a fragment's coverage that transmission leaves. The blend divides the reflected colour by the coverage
+// and scales it back, so for a single layer the floor only keeps the division stable. Callers cap the colour first
+// (material.glsl) so the division stays within half-float range
+#define MIN_TRANSMISSION_COVERAGE 0.01f
+
+float transmissionCoverage(in vec3 transmissionCoefficient)
+{
+    return max(1.0f - Saturate((transmissionCoefficient.r + transmissionCoefficient.g + transmissionCoefficient.b) * 0.33f), MIN_TRANSMISSION_COVERAGE);
+}
+
 #if !defined(OIT_PASS)
 
 layout(location = TARGET_ALBEDO) out vec4 _colourOut;
+
+#if defined(NODE_PREVIEW_STUDIO)
+vec4 studioLDRColour(in vec4 colour)
+{
+    const vec3 linearColour = max(colour.rgb, vec3(0.f));
+    const vec3 mappedColour = linearColour / (vec3(1.f) + linearColour);
+    return vec4(mappedColour, colour.a);
+}
+#endif
 
 #if defined(ALPHA_TEST_PASS) && defined(MAIN_DISPLAY_PASS)
 
@@ -21,15 +40,24 @@ void writeScreenColour(in vec4 colour, in vec3 transmissionCoefficient, in vec3 
     _velocityOut = velocityCalc();
 }
 
+#elif defined(TRANSPARENCY_PASS) && defined(USE_TRANSMISSION)
+
+// Sorted forward blending (SRC_ALPHA, INV_SRC_ALPHA) without the OIT modulate target: dst' = colour.rgb * colour.a +
+// dst * (1 - colour.a * coverage). The background shows through untinted, as the average of the transmission colour
+void writeScreenColour(in vec4 colour, in vec3 transmissionCoefficient, in vec3 normalWV)
+{
+    const float coverage = transmissionCoverage(transmissionCoefficient);
+    const vec4 outColour = vec4(colour.rgb / coverage, colour.a * coverage);
+#if defined(NODE_PREVIEW_STUDIO)
+    _colourOut = studioLDRColour(outColour);
+#else
+    _colourOut = outColour;
+#endif
+}
+
 #else //ALPHA_TEST_PASS && MAIN_DISPLAY_PASS
 
 #if defined(NODE_PREVIEW_STUDIO)
-vec4 studioLDRColour(in vec4 colour)
-{
-    const vec3 linearColour = max(colour.rgb, vec3(0.f));
-    const vec3 mappedColour = linearColour / (vec3(1.f) + linearColour);
-    return vec4(mappedColour, colour.a);
-}
 #define writeScreenColour(COLOUR, TRANSMIT, NORMAL) _colourOut = studioLDRColour(COLOUR)
 #else
 #define writeScreenColour(COLOUR, TRANSMIT, NORMAL) _colourOut = COLOUR
@@ -45,7 +73,7 @@ layout(location = TARGET_ACCUMULATION) out vec4  _accum;
 layout(location = TARGET_NORMALS) out vec4 _normalsOut;
 layout(location = TARGET_MODULATE) out vec4  _modulate;
 
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 1) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, DEPTH) uniform sampler2D texDepth;
 
 // Shameless copy-paste from http://casual-effects.blogspot.co.uk/2015/03/colored-blended-order-independent.html
 float writePixel(in vec4 colourIn, in vec3 transmissionCoefficient)
@@ -63,7 +91,7 @@ float writePixel(in vec4 colourIn, in vec3 transmissionCoefficient)
     //http://graphics.cs.williams.edu/papers/CSSM/
 
     //for a full explanation and derivation.
-    premultipliedReflect.a *= 1.0f - Saturate((transmissionCoefficient.r + transmissionCoefficient.g + transmissionCoefficient.b) * 0.33f);
+    premultipliedReflect.a *= transmissionCoverage(transmissionCoefficient);
 
     // Weight by linear view depth so nearer layers dominate the average (McGuire and Bavoil 2013, eq. 8, http://jcgt.org/published/0002/02/09/).
     // Window-space depth is too non-linear for this: with a distant far plane it saturates the weight at every depth.

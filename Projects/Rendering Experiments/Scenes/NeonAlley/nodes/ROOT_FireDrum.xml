@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>NeonAlley/barrel_stove/barrel_stove_2k.gltf</model>
+<MESH/>
+<TRANSFORM><Transform><position x="1.53" y="0.006" z="-0.22"/><orientation x="0" y="32" z="0"/><scale x="1" y="1" z="1"/></Transform></TRANSFORM>
+<BOUNDS/>

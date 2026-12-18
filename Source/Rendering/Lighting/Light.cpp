@@ -88,6 +88,29 @@ namespace Divide
         }
     }
 
+    void Light::RegisterVolumetricFields( EditorComponent& comp, bool& enabled, F32& intensity )
+    {
+        EditorComponentField volumetricField = {};
+        volumetricField._name = "Volumetric Scattering";
+        volumetricField._tooltip = "Shadowed light shafts. Requires 'Is Shadow Caster' and the Volumetric Scattering PostFX filter.";
+        volumetricField._data = &enabled;
+        volumetricField._type = EditorComponentFieldType::PUSH_TYPE;
+        volumetricField._readOnly = false;
+        volumetricField._basicType = PushConstantType::BOOL;
+
+        comp.registerField(MOV(volumetricField));
+
+        EditorComponentField volumetricIntensityField = {};
+        volumetricIntensityField._name = "Volumetric Intensity";
+        volumetricIntensityField._data = &intensity;
+        volumetricIntensityField._range = { 0.f, 10.f };
+        volumetricIntensityField._type = EditorComponentFieldType::PUSH_TYPE;
+        volumetricIntensityField._readOnly = false;
+        volumetricIntensityField._basicType = PushConstantType::FLOAT;
+
+        comp.registerField(MOV(volumetricIntensityField));
+    }
+
     void Light::registerFields( EditorComponent& comp )
     {
         EditorComponentField rangeField = {};
@@ -135,6 +158,18 @@ namespace Divide
         castsShadowsField._basicType = PushConstantType::BOOL;
         comp.registerField( MOV( castsShadowsField ) );
 
+        if ( _type != LightType::DIRECTIONAL )
+        {
+            EditorComponentField radiusField = {};
+            radiusField._name = "Shadow Source Radius";
+            radiusField._data = &_shadowSourceRadius;
+            radiusField._type = EditorComponentFieldType::PUSH_TYPE;
+            radiusField._readOnly = false;
+            radiusField._range = { 0.f, 100.f };
+            radiusField._basicType = PushConstantType::FLOAT;
+            comp.registerField( MOV( radiusField ) );
+        }
+
         EditorComponentField shadowBiasField = {};
         shadowBiasField._name = "Shadow Bias";
         shadowBiasField._data = &_shadowProperties._lightDetails.z;
@@ -173,7 +208,9 @@ namespace Divide
         DIVIDE_ASSERT( tComp != nullptr );
 
         bool transformChanged = false;
-        if ( _type != LightType::DIRECTIONAL && ( event._flag & to_U32( TransformType::TRANSLATION ) ) )
+        // A parent rotation or scale can move an offset light without a translation event.
+        if ( _type != LightType::DIRECTIONAL &&
+             ( ( event._flag & to_U32( TransformType::TRANSLATION ) ) || _positionCache != tComp->getWorldPosition() ) )
         {
             _positionCache = tComp->getWorldPosition();
             transformChanged = true;

@@ -352,7 +352,10 @@ namespace Divide
                     ImGui::Text( "Are you sure you want to quit?" );
                     ImGui::NewLine();
                     static bool clearCache = false;
+                    // Quitting stays allowed while the editor is read-only; deleting the cache does not
+                    ImGui::BeginDisabled( readOnly );
                     ImGui::Checkbox( "Clear All Cache Items", &clearCache );
+                    ImGui::EndDisabled();
                     ImGui::NewLine();
                     ImGui::Separator();
 
@@ -367,7 +370,7 @@ namespace Divide
                     {
                         ImGui::CloseCurrentPopup();
                         _quitPopup = false;
-                        context().app().RequestShutdown( clearCache );
+                        context().app().RequestShutdown( clearCache && !readOnly );
                     }
                     ImGui::EndPopup();
                 }
@@ -636,6 +639,7 @@ namespace Divide
             ResourceDescriptor<Texture> logoResource( "EditorMenuLogo" );
             logoResource.assetName( "divide.png" );
             logoResource.assetLocation( Paths::g_iconsPath );
+            logoResource._propertyDescriptor._textureOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
             _logoIcon = CreateResource( logoResource );
         }
 
@@ -671,10 +675,11 @@ namespace Divide
             const ImVec2 logoPos( bar.Min.x + fontSize * 0.6f, bar.Min.y + (barHeight - logoHeight) * 0.5f );
 
             ImGui::SetCursorScreenPos( logoPos );
-            if ( ImGui::InvisibleButton( "##AboutLogo", logoSize ) )
+            if ( ImGui::InvisibleButton( "##AboutLogo", logoSize, ImGuiButtonFlags_EnableNav ) )
             {
                 _aboutPopup = true;
             }
+            const ImGuiID logoID = ImGui::GetItemID();
             const bool hovered = ImGui::IsItemHovered();
             if ( hovered )
             {
@@ -689,6 +694,8 @@ namespace Divide
                                 ImVec2( 0.f, flipImage ? 1.f : 0.f ),
                                 ImVec2( 1.f, flipImage ? 0.f : 1.f ),
                                 ImGui::GetColorU32( ImVec4( 1.f, 1.f, 1.f, hovered ? 1.f : 0.9f ) ) );
+            // Compact keeps the focus frame inside the item, clear of the window edge's clip
+            ImGui::RenderNavCursor( ImRect( logoPos, logoPos + logoSize ), logoID, ImGuiNavRenderCursorFlags_Compact );
             contentStart = logoPos.x + logoSize.x + fontSize * 0.8f;
         }
 
@@ -727,15 +734,26 @@ namespace Divide
             ImGui::EndDisabled();
         }
 
-        if ( customChrome )
+        const bool maximized = mainWindow.maximized();
+        // A fixed-size window cannot maximise, but one that is maximised can still be restored
+        const bool canMaximize = maximized || mainWindow.resizable();
+        // Restored and resizable, the hit test turns the window's top and right edges into resize grips
+        const F32 grip = mainWindow.resizable() && !maximized ? to_F32( Config::Window::CUSTOM_CHROME_RESIZE_BORDER ) : 0.f;
+        const ImVec2 buttonSize( fontSize * 3.1f, barHeight - grip );
+        const F32 roomAfterMenus = bar.Max.x - grip - menusEnd;
+        // Without room past the menus the buttons would overlap them. Quit stays while it alone fits, since a
+        // read-only editor disables the File menu and leaves the title band as the only on-screen way out.
+        const bool showWindowButtons = roomAfterMenus >= buttonSize.x * (canMaximize ? 3.f : 2.f);
+        if ( customChrome && roomAfterMenus >= buttonSize.x )
         {
-            const ImVec2 buttonSize( fontSize * 3.1f, barHeight );
+            controlsStart -= grip;
             const auto chromeButton = [&]( const char* id, const char* glyph, const char* tooltip, const ImVec4& hoverColour, const bool danger = false )
             {
                 controlsStart -= buttonSize.x;
-                const ImVec2 buttonPos( controlsStart, bar.Min.y );
+                const ImVec2 buttonPos( controlsStart, bar.Min.y + grip );
                 ImGui::SetCursorScreenPos( buttonPos );
-                const bool pressed = ImGui::InvisibleButton( id, buttonSize );
+                const bool pressed = ImGui::InvisibleButton( id, buttonSize, ImGuiButtonFlags_EnableNav );
+                const ImGuiID buttonID = ImGui::GetItemID();
                 const bool hovered = ImGui::IsItemHovered();
                 if ( hovered )
                 {
@@ -746,6 +764,7 @@ namespace Divide
                 const ImU32 glyphColour = (hovered && danger) ? IM_COL32_WHITE : ImGui::GetColorU32( ImGuiCol_Text );
                 const ImVec2 glyphSize = ImGui::CalcTextSize( glyph );
                 drawList->AddText( buttonPos + (buttonSize - glyphSize) * 0.5f, glyphColour, glyph );
+                ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + buttonSize ), buttonID, ImGuiNavRenderCursorFlags_Compact );
                 return pressed;
             };
 
@@ -754,132 +773,202 @@ namespace Divide
                 _quitPopup = true;
             }
 
-            const bool maximized = mainWindow.maximized();
-            if ( chromeButton( "##MaximizeButton",
-                               maximized ? ICON_FK_WINDOW_RESTORE : ICON_FK_WINDOW_MAXIMIZE,
-                               maximized ? "Restore" : "Maximise",
-                               ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
+            if ( showWindowButtons && canMaximize && chromeButton( "##MaximizeButton",
+                                              maximized ? ICON_FK_WINDOW_RESTORE : ICON_FK_WINDOW_MAXIMIZE,
+                                              maximized ? "Restore" : "Maximise",
+                                              ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
             {
                 mainWindow.maximized( !maximized );
             }
 
-            if ( chromeButton( "##MinimizeButton", ICON_FK_WINDOW_MINIMIZE, "Minimise", ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
+            if ( showWindowButtons && chromeButton( "##MinimizeButton", ICON_FK_WINDOW_MINIMIZE, "Minimise", ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
             {
                 mainWindow.minimized( true );
             }
         }
 
+        const F32 chromeStart = controlsStart;
+
+        // A number is right-aligned in a slot sized for `_minIntegerDigits` of the widest digit, so the line keeps its
+        // width while the values change. Zero digits marks plain text, drawn at its own width.
+        struct Segment
+        {
+            const char* _text;
+            ImU32 _colour;
+            U8 _minIntegerDigits;
+        };
+
+        F32 digitWidth = 0.f;
+        for ( char digit[] = "0"; digit[0] <= '9'; ++digit[0] )
+        {
+            digitWidth = std::max( digitWidth, ImGui::CalcTextSize( digit ).x );
+        }
+        const F32 pointWidth = ImGui::CalcTextSize( "." ).x;
+
+        const auto slotWidth = [digitWidth, pointWidth]( const Segment& segment )
+        {
+            if ( segment._minIntegerDigits == 0u )
+            {
+                return ImGui::CalcTextSize( segment._text ).x;
+            }
+
+            U8 digits = 0u;
+            F32 width = 0.f;
+            bool fractionalPart = false;
+            for ( const char* character = segment._text; *character != '\0'; ++character )
+            {
+                if ( *character == '.' )
+                {
+                    width += pointWidth;
+                    fractionalPart = true;
+                }
+                else if ( fractionalPart )
+                {
+                    width += digitWidth;
+                }
+                else
+                {
+                    ++digits;
+                }
+            }
+            // Every numeric slot holds a two-decimal value; overflow text such as "999+" or "N/A" fits the same slot
+            const F32 reserved = digitWidth * to_F32( segment._minIntegerDigits + 2u ) + pointWidth;
+            return std::max( width + digitWidth * to_F32( digits ), reserved );
+        };
+
+        const auto groupWidth = [&slotWidth]( const std::span<const Segment> group )
+        {
+            F32 width = 0.f;
+            for ( const Segment& segment : group )
+            {
+                width += slotWidth( segment );
+            }
+            return width;
+        };
+
+        // The GPU name and the live frame index are always shown: the optional controls give way to them first.
+        const ImU32 neutral = ImGui::GetColorU32( ImGuiCol_TextDisabled );
+        const ImU32 pinnedColour = ImGui::GetColorU32( ImGuiCol_Text );
+        const Str<256>& deviceName = GFXDevice::GetDeviceInformation()._deviceName;
+        char frameIndexText[24];
+        FormatInto( frameIndexText, "{}", GFXDevice::FrameCount() );
+        const Segment pinned[] = {
+            { "[", neutral, 0u },
+            { deviceName.empty() ? "Unknown GPU" : deviceName.c_str(), pinnedColour, 0u },
+            { "] - [Frame #", neutral, 0u },
+            { frameIndexText, pinnedColour, 0u },
+            { "]", neutral, 0u }
+        };
+        const F32 pinnedWidth = groupWidth( pinned );
+        const F32 textMin = menusEnd + fontSize * 1.5f;
+        const F32 controlsLimit = textMin + pinnedWidth + fontSize;
+
         // Diagnostics takes priority over optional theme/scale controls on narrow title bands.
         const F32 diagnosticsReserve = _isMainMenu ? ImGui::CalcTextSize( ICON_FK_INFO_CIRCLE ).x +
                                                      ImGui::GetStyle().FramePadding.x * 2.f + fontSize : 0.f;
         ImGui::BeginDisabled( optionsOpen );
-        controlsStart = drawThemeSelector( menusEnd + diagnosticsReserve, controlsStart, customChrome );
-        controlsStart = drawUIScaleControl( menusEnd + diagnosticsReserve, controlsStart );
+        controlsStart = drawThemeSelector( controlsLimit + diagnosticsReserve, controlsStart, customChrome );
+        controlsStart = drawUIScaleControl( controlsLimit + diagnosticsReserve, controlsStart );
         ImGui::EndDisabled();
-        controlsStart = drawDiagnosticsControl( menusEnd, controlsStart );
+        controlsStart = drawDiagnosticsControl( controlsLimit, controlsStart );
         if ( readOnly )
         {
             ImGui::BeginDisabled();
         }
 
         const FrameStatus& status = _context.kernel().frameStatus();
-        if ( !status._prefix.empty() )
+        const I16 frameRateLimit = _context.config().runtime.frameRateLimit;
+        const F32 frameBudgetMS = 1000.f / (frameRateLimit > 0 ? to_F32( frameRateLimit ) : to_F32( Config::TARGET_FRAME_RATE ));
+
+        // Each timing keeps a fixed width up to its cap, past which it shows the cap and a '+'
+        const auto formatBounded = []( char( &text )[16], const F32 value, const F32 cap )
         {
-            const F32 textMin = menusEnd + fontSize * 1.5f;
-            const F32 textMax = controlsStart - fontSize;
-            if ( textMax > textMin )
+            // Compared after rounding to the two printed decimals, so 999.995 does not print as 1000.00
+            if ( value < cap - 0.005f )
             {
-                const I16 frameRateLimit = _context.config().runtime.frameRateLimit;
-                const F32 frameBudgetMS = 1000.f / (frameRateLimit > 0 ? to_F32( frameRateLimit ) : to_F32( Config::TARGET_FRAME_RATE ));
-
-                // A number is right-aligned in a slot sized for `_minIntegerDigits` of the widest digit, so the line keeps its
-                // width while the values change. Zero digits marks plain text, drawn at its own width.
-                struct Segment
-                {
-                    const char* _text;
-                    ImU32 _colour;
-                    U8 _minIntegerDigits;
-                };
-
-                char fpsText[16], frameText[16], gpuText[16];
-                FormatInto( fpsText, "{:.2f}", status._fps );
-                FormatInto( frameText, "{:.2f}", status._frameTimeMS );
-                FormatInto( gpuText, "{:.2f}", status._gpuTimeMS );
-
-                const ImU32 neutral = ImGui::GetColorU32( ImGuiCol_TextDisabled );
-                const ImU32 fpsColour = ImGui::GetColorU32( FrameTimingColour( status._fps > 0.f ? 1000.f / status._fps : frameBudgetMS, frameRateLimit ) );
-                const ImU32 frameColour = ImGui::GetColorU32( FrameTimingColour( status._frameTimeMS, frameRateLimit ) );
-                const ImU32 gpuColour = ImGui::GetColorU32( FrameTimingColour( status._gpuTimeMS, frameRateLimit ) );
-                const Segment segments[] = {
-                    { status._prefix.c_str(), neutral, 0u },
-                    { " - [", neutral, 0u },
-                    { fpsText, fpsColour, 3u },
-                    { " FPS", fpsColour, 0u },
-                    { " | ", neutral, 0u },
-                    { "Frame: ", frameColour, 0u },
-                    { frameText, frameColour, 2u },
-                    { " ms", frameColour, 0u },
-                    { " | ", neutral, 0u },
-                    { "GPU: ", gpuColour, 0u },
-                    { gpuText, gpuColour, 2u },
-                    { " ms", gpuColour, 0u },
-                    { "  ]", neutral, 0u }
-                };
-
-                F32 digitWidth = 0.f;
-                for ( char digit[] = "0"; digit[0] <= '9'; ++digit[0] )
-                {
-                    digitWidth = std::max( digitWidth, ImGui::CalcTextSize( digit ).x );
-                }
-                const F32 pointWidth = ImGui::CalcTextSize( "." ).x;
-
-                const auto slotWidth = [digitWidth, pointWidth]( const Segment& segment )
-                {
-                    if ( segment._minIntegerDigits == 0u )
-                    {
-                        return ImGui::CalcTextSize( segment._text ).x;
-                    }
-
-                    U8 digits = 0u;
-                    F32 width = 0.f;
-                    bool fractionalPart = false;
-                    for ( const char* character = segment._text; *character != '\0'; ++character )
-                    {
-                        if ( *character == '.' )
-                        {
-                            width += pointWidth;
-                            fractionalPart = true;
-                        }
-                        else if ( fractionalPart )
-                        {
-                            width += digitWidth;
-                        }
-                        else
-                        {
-                            ++digits;
-                        }
-                    }
-                    return width + digitWidth * to_F32( std::max( digits, segment._minIntegerDigits ) );
-                };
-
-                F32 textWidth = 0.f;
-                for ( const Segment& segment : segments )
-                {
-                    textWidth += slotWidth( segment );
-                }
-
-                ImVec2 textPos( std::max( textMin, (bar.Min.x + bar.Max.x - textWidth) * 0.5f ), bar.Min.y + fontSize * 0.55f );
-                drawList->PushClipRect( ImVec2( textMin, bar.Min.y ), ImVec2( textMax, bar.Max.y ), true );
-                for ( const Segment& segment : segments )
-                {
-                    const F32 width = slotWidth( segment );
-                    const F32 rightAlign = segment._minIntegerDigits > 0u ? width - ImGui::CalcTextSize( segment._text ).x : 0.f;
-                    drawList->AddText( ImVec2( textPos.x + rightAlign, textPos.y ), segment._colour, segment._text );
-                    textPos.x += width;
-                }
-                drawList->PopClipRect();
+                FormatInto( text, "{:.2f}", value );
             }
+            else
+            {
+                FormatInto( text, "{:.0f}+", cap - 1.f );
+            }
+        };
+        const F32 frameTimeMS = status._fps > 0.f ? 1000.f / status._fps : 0.f;
+        // An OpenGL timing query that has not finished yet reports zero
+        const bool gpuTimeValid = status._gpuTimeMS > 0.f;
+        char fpsText[16], frameText[16], gpuText[16];
+        formatBounded( fpsText, status._fps, 10000.f );
+        formatBounded( frameText, frameTimeMS, 1000.f );
+        if ( gpuTimeValid )
+        {
+            formatBounded( gpuText, status._gpuTimeMS, 1000.f );
         }
+        else
+        {
+            FormatInto( gpuText, "N/A" );
+        }
+
+        const ImU32 fpsColour = ImGui::GetColorU32( FrameTimingColour( status._fps > 0.f ? frameTimeMS : frameBudgetMS, frameRateLimit ) );
+        const ImU32 frameColour = ImGui::GetColorU32( FrameTimingColour( frameTimeMS, frameRateLimit ) );
+        const ImU32 gpuColour = gpuTimeValid ? ImGui::GetColorU32( FrameTimingColour( status._gpuTimeMS, frameRateLimit ) ) : neutral;
+        const Segment prefix[] = {
+            { " - ", neutral, 0u },
+            { status._prefix.c_str(), neutral, 0u }
+        };
+        const Segment timings[] = {
+            { " - [", neutral, 0u },
+            { fpsText, fpsColour, 4u },
+            { " FPS", fpsColour, 0u },
+            { " | ", neutral, 0u },
+            { "Frame: ", frameColour, 0u },
+            { frameText, frameColour, 3u },
+            { " ms", frameColour, 0u },
+            { " | ", neutral, 0u },
+            { "GPU: ", gpuColour, 0u },
+            { gpuText, gpuColour, 3u },
+            { " ms", gpuColour, 0u },
+            { "  ]", neutral, 0u }
+        };
+
+        // The status arrives a few frames after startup. Until then, and whenever space runs short, the project
+        // prefix goes first, then the timings.
+        const F32 textMax = controlsStart - fontSize;
+        const F32 available = textMax - textMin;
+        const bool hasStatus = !status._prefix.empty();
+        const F32 prefixWidth = groupWidth( prefix );
+        const F32 timingsWidth = groupWidth( timings );
+        const bool showTimings = hasStatus && pinnedWidth + timingsWidth <= available;
+        const bool showPrefix = showTimings && pinnedWidth + prefixWidth + timingsWidth <= available;
+        const F32 textWidth = pinnedWidth + (showPrefix ? prefixWidth : 0.f) + (showTimings ? timingsWidth : 0.f);
+
+        ImVec2 textPos( std::max( textMin, (bar.Min.x + bar.Max.x - textWidth) * 0.5f ), bar.Min.y + fontSize * 0.55f );
+        if ( textPos.x + textWidth > textMax )
+        {
+            textPos.x = textMin;
+        }
+        const auto drawGroup = [&]( const std::span<const Segment> group )
+        {
+            for ( const Segment& segment : group )
+            {
+                const F32 width = slotWidth( segment );
+                const F32 rightAlign = segment._minIntegerDigits > 0u ? width - ImGui::CalcTextSize( segment._text ).x : 0.f;
+                drawList->AddText( ImVec2( textPos.x + rightAlign, textPos.y ), segment._colour, segment._text );
+                textPos.x += width;
+            }
+        };
+        // A Diagnostics button that did not fit sits on the row below the text, so only same-row controls clip it
+        const F32 textClip = std::max( controlsStart, std::min( controlsLimit, chromeStart ) );
+        drawList->PushClipRect( ImVec2( textMin, bar.Min.y ), ImVec2( textClip, bar.Max.y ), true );
+        drawGroup( pinned );
+        if ( showPrefix )
+        {
+            drawGroup( prefix );
+        }
+        if ( showTimings )
+        {
+            drawGroup( timings );
+        }
+        drawList->PopClipRect();
 
         if ( customChrome )
         {
@@ -939,7 +1028,7 @@ namespace Divide
         {
             ImGui::OpenPopup( "Frame diagnostics" );
         }
-        ImGui::SetItemTooltip( "Frame diagnostics: frame index, runtime, interpolation alpha and simulation updates" );
+        ImGui::SetItemTooltip( "Frame diagnostics: runtime, interpolation alpha and simulation updates" );
 
         const F32 popupWidth = std::max( 1.f, std::min( fontSize * 36.f, ImGui::GetMainViewport()->WorkSize.x - fontSize * 2.f ) );
         ImGui::SetNextWindowSizeConstraints( ImVec2( 0.f, 0.f ), ImVec2( popupWidth, FLT_MAX ) );
@@ -949,8 +1038,6 @@ namespace Divide
             const FrameStatus& status = _context.kernel().frameStatus();
             ImGui::TextUnformatted( "Frame diagnostics" );
             ImGui::Separator();
-            char frameIndex[24];
-            ImGui::Text( "Frame index: %s", FormatInto( frameIndex, "{}", status._frameIndex ) );
             ImGui::Text( "Runtime: %u s", status._runtimeSeconds );
             ImGui::Text( "Interpolation alpha: %.2f", status._alpha );
             ImGui::Text( "Simulation updates: %u", to_U32( status._updateLoops ) );
@@ -1089,7 +1176,8 @@ namespace Divide
         {
             const ImVec2 buttonPos( buttonX, top );
             ImGui::SetCursorScreenPos( buttonPos );
-            const bool pressed = ImGui::InvisibleButton( theme._id, size );
+            const bool pressed = ImGui::InvisibleButton( theme._id, size, ImGuiButtonFlags_EnableNav );
+            const ImGuiID buttonID = ImGui::GetItemID();
             const bool hovered = ImGui::IsItemHovered();
             const bool selected = selection == theme._selection;
             const ImGuiCol buttonColour = selected ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered;
@@ -1105,6 +1193,7 @@ namespace Divide
             const ImVec2 iconPos( buttonPos.x + (size.x - iconSize.x) * 0.5f,
                                   buttonPos.y + (size.y - iconSize.y) * 0.5f );
             drawList->AddText( iconPos, ImGui::GetColorU32( ImGuiCol_Text ), theme._icon );
+            ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + size ), buttonID, ImGuiNavRenderCursorFlags_Compact );
 
             if ( pressed )
             {
@@ -1357,6 +1446,30 @@ namespace Divide
                 {
                     _context.config().rendering.shadowMapping.csm.softShadows = softShadows;
                     _context.config().changed( true );
+                }
+                if ( ImGui::BeginMenu( "Local Shadows" ) )
+                {
+                    auto& shadows = _context.config().rendering.shadowMapping;
+                    const bool soft = shadows.localSoftShadows;
+                    const bool low = shadows.lowQualityLocalShadows;
+                    if ( ImGui::MenuItem( "Hard", "", !soft ) )
+                    {
+                        shadows.localSoftShadows = false;
+                        _context.config().changed( true );
+                    }
+                    if ( ImGui::MenuItem( "Low (16 samples)", "", soft && low ) )
+                    {
+                        shadows.localSoftShadows = true;
+                        shadows.lowQualityLocalShadows = true;
+                        _context.config().changed( true );
+                    }
+                    if ( ImGui::MenuItem( "High (32 samples)", "", soft && !low ) )
+                    {
+                        shadows.localSoftShadows = true;
+                        shadows.lowQualityLocalShadows = false;
+                        _context.config().changed( true );
+                    }
+                    ImGui::EndMenu();
                 }
 
                 ImGui::EndMenu();

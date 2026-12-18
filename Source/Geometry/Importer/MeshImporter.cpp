@@ -537,12 +537,16 @@ namespace Import
         dataOut << ambient();
         dataOut << specular();
         dataOut << specGloss();
+        dataOut << dielectricSpecularColour();
+        dataOut << dielectricSpecularFactor();
+        dataOut << ior();
         dataOut << CLAMPED_01(metallic());
         dataOut << CLAMPED_01(roughness());
         dataOut << CLAMPED_01(parallaxFactor());
         dataOut << normalScale();
         dataOut << occlusionStrength();
         dataOut << alphaCutoff();
+        dataOut << transmission();
         for (const TextureEntry& texture : _textures)
         {
             if (!texture.serialize(dataOut))
@@ -574,12 +578,16 @@ namespace Import
         dataIn >> tempColourRGB;  ambient(tempColourRGB);
         dataIn >> tempColourRGB;  specular(tempColourRGB);
         dataIn >> tempSG; specGloss(tempSG);
+        dataIn >> tempColourRGB;  dielectricSpecularColour(tempColourRGB);
+        dataIn >> temp2; dielectricSpecularFactor(temp2);
+        dataIn >> temp2; ior(temp2);
         dataIn >> temp2; metallic(temp2);
         dataIn >> temp2; roughness(temp2);
         dataIn >> temp2; parallaxFactor(temp2);
         dataIn >> temp2; normalScale(temp2);
         dataIn >> temp2; occlusionStrength(temp2);
         dataIn >> temp2; alphaCutoff(temp2);
+        dataIn >> temp2; transmission(temp2);
         for (TextureEntry& texture : _textures)
         {
             if (!texture.deserialize(dataIn))
@@ -1062,6 +1070,16 @@ namespace Import
         tempMaterial->properties().normalScale(importData.normalScale());
         tempMaterial->properties().occlusionStrength(importData.occlusionStrength());
         tempMaterial->properties().alphaCutoff(importData.alphaCutoff());
+        tempMaterial->properties().transmission(importData.transmission());
+        if ( importData.transmission() > 0.f )
+        {
+            Console::warnfn( LOCALE_STR( "MATERIAL_TRANSMISSION_BLEND_FALLBACK" ), importData.name().c_str(), importData.transmission() );
+        }
+        tempMaterial->properties().dielectricSpecular(MaterialExtensions::DielectricSpecular{
+            ._colour = importData.dielectricSpecularColour(),
+            ._factor = importData.dielectricSpecularFactor(),
+            ._ior = importData.ior()
+        });
 
         tempMaterial->properties().baseColour(importData.baseColour());
         tempMaterial->properties().ignoreTexDiffuseAlpha(importData.ignoreTexDiffuseAlpha());

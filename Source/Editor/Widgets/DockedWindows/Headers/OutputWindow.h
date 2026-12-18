@@ -34,6 +34,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_EDITOR_OUTPUT_WINDOW_H_
 
 #include "Editor/Widgets/Headers/DockedWindow.h"
+#include "Editor/Headers/OutputLogQueue.h"
 
 namespace Divide {
 
@@ -47,21 +48,34 @@ class OutputWindow final : public DockedWindow {
 
         void drawInternal() override;
         void backgroundUpdateInternal() override;
-        static void PrintText(const Console::OutputEntry& entry);
+        void PrintText(const Console::OutputEntry& entry);
         static I32 TextEditCallback(const ImGuiInputTextCallbackData* data) noexcept;
 
     protected:
         void clearLog();
         void executeCommand(const char* command_line);
+        [[nodiscard]] size_t displayEntryCount() const noexcept;
+        [[nodiscard]] size_t displayReadIndex() const noexcept;
+        [[nodiscard]] bool passesFilters(const OutputLogQueue::Entry& entry) const;
 
     protected:
+        OutputLogQueue _pendingLog;
+        vector<OutputLogQueue::Entry> _log;
+        size_t _writeIndex = 0u;
+        size_t _retainedEntries = 0u;
+        U16 _logEntries = 256u;
         size_t _consoleCallbackIndex;
 
-        bool _scrollToBottom = true;
-        bool _scrollToButtomReset = false;
+        ImGuiID _scrollingRegion = 0u;
+        F32 _rowHeight = 0.f;
+        size_t _expiredRows = 0u;
+        bool _autoScroll = true;
+        bool _scrollToBottom = false;
+        bool _newEntries = false;
         I32 _lastDrawnFrame = -1;
         char _inputBuf[256];
         ImGuiTextFilter _filter;
+        std::array<bool, 3> _severityEnabled{ true, true, true };
         std::array<size_t, 3> _severityCounts{};
         string _output;
 };

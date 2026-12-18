@@ -2,7 +2,6 @@
 
 #include "Headers/OutputWindow.h"
 #include "Editor/Headers/Editor.h"
-#include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
 
 #include <imgui_internal.h>
@@ -10,14 +9,7 @@
 
 namespace Divide
 {
-    constexpr U16 g_maxLogEntries = 1024u;
-    static_assert(g_maxLogEntries == OutputLogQueue::CAPACITY);
-    static U16 g_logEntries = 256;
-
-    static size_t g_writeIndex = 0u;
-    static size_t g_retainedEntries = 0u;
-    static vector<OutputLogQueue::Entry> g_log;
-    static OutputLogQueue g_pendingLog;
+    constexpr U16 g_maxLogEntries = OutputLogQueue::CAPACITY;
 
     namespace 
     {
@@ -31,16 +23,6 @@ namespace Divide
                 case Console::EntryType::ERR: return 2u;
                 default: DIVIDE_UNEXPECTED_CALL();
             }
-        }
-
-        size_t DisplayEntryCount() noexcept
-        {
-            return std::min( g_retainedEntries, size_t{ g_logEntries } );
-        }
-
-        size_t DisplayReadIndex() noexcept
-        {
-            return (g_writeIndex + g_maxLogEntries - DisplayEntryCount()) % g_maxLogEntries;
         }
 
         void PrintColouredText(const string& text, const ImVec4& colour)
@@ -63,16 +45,13 @@ namespace Divide
 
     OutputWindow::OutputWindow( Editor& parent, const Descriptor& descriptor )
         : DockedWindow( parent, descriptor ),
+        _log( g_maxLogEntries ),
         _inputBuf{}
     {
         memset( _inputBuf, 0, sizeof _inputBuf );
 
-        g_writeIndex = 0u;
-        g_retainedEntries = 0u;
-        g_pendingLog.clear();
-        g_log.resize( g_maxLogEntries );
         _output.reserve( g_maxLogEntries * (OutputLogQueue::MAX_TEXT_LENGTH + 1u) );
-        _consoleCallbackIndex = Console::BindConsoleOutput( []( const Console::OutputEntry& entry )
+        _consoleCallbackIndex = Console::BindConsoleOutput( [this]( const Console::OutputEntry& entry )
                                                             {
                                                                 PrintText( entry );
                                                             } );
@@ -81,44 +60,62 @@ namespace Divide
     OutputWindow::~OutputWindow()
     {
         DIVIDE_EXPECTED_CALL( Console::UnbindConsoleOutput( _consoleCallbackIndex ) );
-
-        clearLog();
     }
 
+    size_t OutputWindow::displayEntryCount() const noexcept
+    {
+        return std::min( _retainedEntries, size_t{ _logEntries } );
+    }
+
+    size_t OutputWindow::displayReadIndex() const noexcept
+    {
+        return (_writeIndex + g_maxLogEntries - displayEntryCount()) % g_maxLogEntries;
+    }
+
+    bool OutputWindow::passesFilters( const OutputLogQueue::Entry& entry ) const
+    {
+        const char* begin = entry._text.c_str();
+        return _severityEnabled[SeverityIndex( entry._type )] && _filter.PassFilter( begin, begin + entry._text.length() );
+    }
 
     void OutputWindow::clearLog()
     {
-        g_pendingLog.clear();
-        for ( auto& entry : g_log)
-        {
-            entry._text.clear();
-            entry._type = Console::EntryType::INFO;
-        }
-
-        g_writeIndex = 0u;
-        g_retainedEntries = 0u;
+        _pendingLog.clear();
+        _writeIndex = 0u;
+        _retainedEntries = 0u;
+        _expiredRows = 0u;
         _severityCounts.fill( 0u );
         _output.clear();
+        _autoScroll = true;
         _scrollToBottom = true;
-        _scrollToButtomReset = true;
+        _newEntries = false;
     }
 
     void OutputWindow::backgroundUpdateInternal()
     {
-        if ( g_pendingLog.drain( [this]( const OutputLogQueue::Entry& entry )
+        if ( _pendingLog.drain( [this]( const OutputLogQueue::Entry& entry )
         {
-            if ( g_retainedEntries >= g_logEntries )
+            if ( _retainedEntries >= _logEntries )
             {
-                const size_t expiredIndex = (g_writeIndex + g_maxLogEntries - g_logEntries) % g_maxLogEntries;
-                --_severityCounts[SeverityIndex( g_log[expiredIndex]._type )];
+                const OutputLogQueue::Entry& expired = _log[displayReadIndex()];
+                --_severityCounts[SeverityIndex( expired._type )];
+                if ( _rowHeight > 0.f && passesFilters( expired ) )
+                {
+                    const auto& text = expired._text;
+                    _expiredRows += to_size( std::count( text.begin(), text.end(), '\n' ) );
+                    if ( text.empty() || text.back() != '\n' )
+                    {
+                        ++_expiredRows;
+                    }
+                }
             }
-            g_log[g_writeIndex] = entry;
-            g_writeIndex = (g_writeIndex + 1u) % g_maxLogEntries;
-            g_retainedEntries = std::min( g_retainedEntries + 1u, size_t{ g_maxLogEntries } );
+            _log[_writeIndex] = entry;
+            _writeIndex = (_writeIndex + 1u) % g_maxLogEntries;
+            _retainedEntries = std::min( _retainedEntries + 1u, size_t{ g_maxLogEntries } );
             ++_severityCounts[SeverityIndex( entry._type )];
         } ) > 0u )
         {
-            _scrollToButtomReset = true;
+            _newEntries = true;
         }
     }
 
@@ -130,13 +127,9 @@ namespace Divide
         const I32 frame = ImGui::GetFrameCount();
         if ( _lastDrawnFrame < 0 || frame - _lastDrawnFrame > 1 )
         {
-            _scrollToButtomReset = true;
+            _scrollToBottom = true;
         }
         _lastDrawnFrame = frame;
-
-        static bool infoFlag = true;
-        static bool warningFlag = true;
-        static bool errorFlag = true;
 
         ImGui::PushStyleColor( ImGuiCol_ChildBg, ImGui::GetStyleColorVec4( ImGuiCol_FrameBg ) );
         {
@@ -153,18 +146,18 @@ namespace Divide
             ImGui::Text( "Max log entries: ");
             ImGui::SameLine();
             ImGui::SetNextItemWidth( 100 );
-            U16 logSize = g_logEntries;
+            U16 logSize = _logEntries;
             ImGui::InputScalar( "##MaxLogEntries", ImGuiDataType_U16, &logSize, nullptr, nullptr, nullptr );
-            if ( ImGui::IsItemDeactivatedAfterEdit() && logSize != g_logEntries)
+            if ( ImGui::IsItemDeactivatedAfterEdit() && logSize != _logEntries)
             {
-                g_logEntries = CLAMPED<U16>( logSize, 1u, g_maxLogEntries );
+                _logEntries = CLAMPED<U16>( logSize, 1u, g_maxLogEntries );
                 _severityCounts.fill( 0u );
-                const size_t readIndex = DisplayReadIndex();
-                for ( size_t i = 0u; i < DisplayEntryCount(); ++i )
+                const size_t readIndex = displayReadIndex();
+                for ( size_t i = 0u; i < displayEntryCount(); ++i )
                 {
-                    ++_severityCounts[SeverityIndex( g_log[(readIndex + i) % g_maxLogEntries]._type )];
+                    ++_severityCounts[SeverityIndex( _log[(readIndex + i) % g_maxLogEntries]._type )];
                 }
-                _scrollToButtomReset = true;
+                _scrollToBottom = true;
             }
         }
         ImGui::PopStyleVar();
@@ -186,7 +179,7 @@ namespace Divide
         ImGui::SameLine();
         const bool copy_to_clipboard = ImGui::SmallButton( "Copy" );
         ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 0, 0 ) );
-        const auto drawSeverityFilter = [this, window]( const char* name, bool& enabled, const size_t index )
+        const auto drawSeverityFilter = [this, window]( const char* name, const size_t index )
         {
             char label[48];
             ImFormatString( label, IM_ARRAYSIZE( label ), "%s (%zu)###%s", name, _severityCounts[index], name );
@@ -197,22 +190,33 @@ namespace Divide
             {
                 ImGui::SameLine();
             }
-            if ( ImGui::Checkbox( label, &enabled ) )
+            if ( ImGui::Checkbox( label, &_severityEnabled[index] ) )
             {
-                _scrollToButtomReset = true;
+                _scrollToBottom = true;
             }
             if ( ImGui::IsItemHovered() )
             {
                 ImGui::SetTooltip( "Retained entries before search and severity filters; commands count as Info." );
             }
         };
-        drawSeverityFilter( "Info", infoFlag, 0u );
-        drawSeverityFilter( "Warning", warningFlag, 1u );
-        drawSeverityFilter( "Error", errorFlag, 2u );
+        drawSeverityFilter( "Info", 0u );
+        drawSeverityFilter( "Warning", 1u );
+        drawSeverityFilter( "Error", 2u );
         ImGui::PopStyleVar();
         ImGui::Separator();
 
+        // Apply the offset before BeginChild so continuous output never jumps for one frame.
+        if ( _expiredRows > 0u && !_scrollToBottom )
+        {
+            const ImGuiWindow* region = ImGui::FindWindowByID( _scrollingRegion );
+            if ( region != nullptr && region->ScrollTarget.y == FLT_MAX )
+            {
+                ImGui::SetNextWindowScroll( ImVec2( -1.f, std::max( 0.f, region->Scroll.y - _rowHeight * to_F32( _expiredRows ) ) ) );
+            }
+        }
+        _expiredRows = 0u;
         ImGui::BeginChild( "ScrollingRegion", ImVec2( 0, -ImGui::GetFrameHeightWithSpacing() ), false, ImGuiWindowFlags_HorizontalScrollbar );
+        _scrollingRegion = ImGui::GetCurrentWindow()->ID;
         if ( ImGui::BeginPopupContextWindow() )
         {
             if ( ImGui::Selectable( "Clear" ) )
@@ -234,8 +238,8 @@ namespace Divide
             theme._accent
         };
 
-        const size_t readIndex = DisplayReadIndex();
-        const size_t entryCount = DisplayEntryCount();
+        const size_t readIndex = displayReadIndex();
+        const size_t entryCount = displayEntryCount();
         ImGui::PushStyleVar( ImGuiStyleVar_ItemSpacing, ImVec2( ImGui::GetStyle().ItemSpacing.x, 0.f ) );
 
         if ( copy_to_clipboard )
@@ -251,43 +255,11 @@ namespace Divide
 
             for ( size_t i = 0u; i < entryCount; ++i )
             {
-                const OutputLogQueue::Entry& message = g_log[(readIndex + i) % g_maxLogEntries];
-                const char* msgBegin = message._text.c_str();
-                const char* msgEnd = message._text.c_str() + message._text.length();
-
-                if ( !_filter.PassFilter( msgBegin, msgEnd ) ) [[unlikely]]
+                const OutputLogQueue::Entry& message = _log[(readIndex + i) % g_maxLogEntries];
+                if ( !passesFilters( message ) ) [[unlikely]]
                 {
                     continue;
                 }
-                switch (message._type)
-                {
-                    default:
-                    case Console::EntryType::COUNT: 
-                        DIVIDE_UNEXPECTED_CALL();
-
-                    case Console::EntryType::INFO:
-                    case Console::EntryType::COMMAND:
-                    {
-                        if ( !infoFlag )
-                        {
-                            continue;
-                        }
-                    } break;
-                    case Console::EntryType::WARNING:
-                    {
-                        if ( !warningFlag )
-                        {
-                            continue;
-                        }
-                    } break;
-                    case Console::EntryType::ERR:
-                    {
-                        if ( !errorFlag)
-                        {
-                            continue;
-                        }
-                    } break;
-                };
 
                 if ( previousType != message._type )
                 {
@@ -313,11 +285,14 @@ namespace Divide
         }
 
 
-        if ( _scrollToBottom && _scrollToButtomReset )
+        const bool following = _autoScroll && (_scrollToBottom || ImGui::GetScrollY() >= ImGui::GetScrollMaxY());
+        _rowHeight = following ? 0.f : ImGui::GetTextLineHeight();
+        if ( following && (_scrollToBottom || _newEntries) )
         {
             ImGui::SetScrollHereY( 1.f );
-            _scrollToButtomReset = false;
         }
+        _scrollToBottom = false;
+        _newEntries = false;
 
         if ( copy_to_clipboard )
         {
@@ -329,7 +304,11 @@ namespace Divide
         ImGui::EndChild();
         ImGui::Separator();
 
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const F32 autoScrollWidth = ImGui::CalcTextSize( ICON_FK_ARROW_CIRCLE_DOWN ).x + ImGui::GetFrameHeight() + style.ItemSpacing.x;
         ImGui::Text( "Input:" ); ImGui::SameLine();
+        // The input gives way to Auto-scroll, so both stay on the one row the log's height leaves free
+        ImGui::SetNextItemWidth( -(autoScrollWidth + style.ItemSpacing.x) );
         if ( ImGui::InputText( "##Input:",
                                _inputBuf,
                                IM_ARRAYSIZE( _inputBuf ),
@@ -356,22 +335,15 @@ namespace Divide
         }
         {
             bool tooltip = false;
-            const ImGuiStyle& style = ImGui::GetStyle();
-            const F32 autoScrollWidth = ImGui::CalcTextSize( ICON_FK_ARROW_CIRCLE_DOWN ).x + ImGui::GetFrameHeight() + style.ItemSpacing.x;
-            const F32 rightEdge = window->ContentRegionRect.Max.x - window->Pos.x;
-            const F32 prevItemRight = ImGui::GetItemRectMax().x - window->Pos.x;
-            if ( rightEdge - autoScrollWidth > prevItemRight + style.ItemSpacing.x )
-            {
-                ImGui::SameLine( rightEdge - autoScrollWidth );
-            }
-            else
-            {
-                ImGui::SameLine();
-            }
+            ImGui::SameLine();
             ImGui::Text( ICON_FK_ARROW_CIRCLE_DOWN ); tooltip = tooltip || ImGui::IsItemHovered();
             ImGui::SameLine();
             ImGui::PushID( ICON_FK_ARROW_CIRCLE_DOWN"_ID" );
-            ImGui::Checkbox( "", &_scrollToBottom ); tooltip = tooltip || ImGui::IsItemHovered();
+            if ( ImGui::Checkbox( "", &_autoScroll ) )
+            {
+                _scrollToBottom = _autoScroll;
+            }
+            tooltip = tooltip || ImGui::IsItemHovered();
             ImGui::PopID();
             if ( tooltip )
             {
@@ -389,7 +361,7 @@ namespace Divide
 
     void OutputWindow::PrintText( const Console::OutputEntry& entry )
     {
-        g_pendingLog.push(entry);
+        _pendingLog.push(entry);
     }
 
     void OutputWindow::executeCommand( const char* command_line )
@@ -400,7 +372,7 @@ namespace Divide
                 Console::EntryType::COMMAND
             }
         );
-        _scrollToButtomReset = true;
+        _scrollToBottom = true;
     }
 
     I32 OutputWindow::TextEditCallback( const ImGuiInputTextCallbackData* data ) noexcept

@@ -32,8 +32,6 @@ namespace Divide {
 
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        // Changes apply live but stay out of the global undo stack until Save, so Cancel restores the opening
-        // values directly and never undoes unrelated editor edits
         if (!_sessionOpen)
         {
             _initialTheme = Attorney::EditorOptionsWindow::getTheme(_context.editor());

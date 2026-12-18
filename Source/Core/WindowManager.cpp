@@ -9,6 +9,8 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
+#include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/ImageTools.h"
 #include "Utility/Headers/Localization.h"
 
 namespace Divide
@@ -106,6 +108,46 @@ bool WindowManager::ResolveFullscreenMode( const DisplayManager::OutputDisplayPr
 
 const SDL_DisplayMode* WindowManager::s_mainDisplayMode = nullptr;
 std::array<SDL_Cursor*, to_base(CursorStyle::COUNT)> WindowManager::s_cursors = create_array<to_base(CursorStyle::COUNT), SDL_Cursor*>(nullptr);
+SDL_Surface* WindowManager::s_windowIcon = nullptr;
+
+namespace
+{
+    // Window managers scale icons into square slots, so the logo is centred on a transparent square to keep its aspect ratio
+    [[nodiscard]] SDL_Surface* LoadWindowIcon()
+    {
+        constexpr const char* iconName = "divide.png";
+
+        vector<U8> pixels;
+        U16 width = 0u, height = 0u;
+        if ( !ImageTools::LoadRGBA8( Paths::g_iconsPath, iconName, pixels, width, height ) )
+        {
+            Console::warnfn( "Window icon [ {} ] could not be loaded. Windows keep the default icon", (Paths::g_iconsPath / iconName).string() );
+            return nullptr;
+        }
+
+        const I32 side = std::max( width, height );
+        SDL_Surface* icon = SDL_CreateSurface( side, side, SDL_PIXELFORMAT_RGBA32 );
+        if ( icon == nullptr )
+        {
+            Console::warnfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+            return nullptr;
+        }
+
+        auto ret = SDL_FillSurfaceRect( icon, nullptr, 0u );
+        DIVIDE_UNUSED( ret );
+
+        const size_t rowBytes = to_size( width ) * 4u;
+        const size_t offsetX = to_size( side - width ) / 2u;
+        const size_t offsetY = to_size( side - height ) / 2u;
+        U8* destination = static_cast<U8*>(icon->pixels);
+        for ( size_t row = 0u; row < height; ++row )
+        {
+            std::memcpy( destination + (offsetY + row) * to_size( icon->pitch ) + offsetX * 4u, pixels.data() + row * rowBytes, rowBytes );
+        }
+
+        return icon;
+    }
+}
 
 WindowManager::WindowManager() noexcept
 {
@@ -193,6 +235,8 @@ ErrorCode WindowManager::init(PlatformContext& context,
     {
         s_cursors[i] = SDL_CreateSystemCursor( CursorToSDL( static_cast<CursorStyle>(i) ) );
     }
+
+    s_windowIcon = LoadWindowIcon();
 
     // Enumerated before the main window exists so DisplayWindow::init can apply the exclusive mode to the hidden window.
     {
@@ -388,6 +432,9 @@ void WindowManager::close()
 
     s_cursors.fill(nullptr);
 
+    SDL_DestroySurface( s_windowIcon );
+    s_windowIcon = nullptr;
+
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     GFX::DestroyPools();
 }
@@ -421,6 +468,11 @@ DisplayWindow* WindowManager::createWindow(const WindowDescriptor& descriptor, E
     if (err != ErrorCode::NO_ERR)
     {
         return nullptr;
+    }
+
+    if ( s_windowIcon != nullptr && !SDL_SetWindowIcon( window->getRawWindow(), s_windowIcon ) )
+    {
+        Console::warnfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
     }
 
     err = applyAPISettingsPostCreate(*_context, descriptor.targetAPI, window.get());

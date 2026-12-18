@@ -1054,8 +1054,17 @@ namespace Divide
         {
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
-
             static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->clearMeshPreview();
+            _context.kernel().applyMainWindowChrome( false );
+            // Held keys keep their owner; the Kernel routes a closed editor's key events to settle them
+            _keyRouting.suspend();
+            for ( ImGuiContext* imguiContext : _imguiContexts )
+            {
+                if ( imguiContext != nullptr )
+                {
+                    imguiContext->IO.ClearInputKeys();
+                }
+            }
             _context.config().save();
             playerState.overrideCamera( nullptr );
             sceneGizmoEnabled( false );
@@ -1068,6 +1077,7 @@ namespace Divide
         }
         else
         {
+            _context.kernel().applyMainWindowChrome( true );
             _stepQueue = 0;
             playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );
@@ -1870,14 +1880,13 @@ namespace Divide
                         const Handle<Texture> tex = from_TexID( imguiTexID );
 
                         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-                        cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
                         {
-                            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+                            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
                             Set(binding._data, (tex == INVALID_HANDLE<Texture> ? Texture::DefaultTexture2D() : tex), _editorSampler );
                         }
                         {
-                            DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+                            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
                             Set(binding._data, Texture::DefaultTexture2DArray(), Texture::DefaultSampler());
                         }
                         crtImguiTexID = imguiTexID;
@@ -2003,6 +2012,11 @@ namespace Divide
 
         showStatusMessage( "Nothing to Redo", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
         return false;
+    }
+
+    bool Editor::routeKeyWhileClosed( const Input::KeyEvent& key ) noexcept
+    {
+        return _keyRouting.routeWhileClosed( to_U8( key._key ), key._state == Input::InputState::PRESSED );
     }
 
     /// Key pressed: return true if input was consumed
@@ -2738,16 +2752,15 @@ namespace Divide
                     isArrayTexture = true;
 
                     auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( buffer );
-                    cmd->_usage = DescriptorSetUsage::PER_DRAW;
                     {
-                        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+                        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
                         const ImageView texView = Get(Texture::DefaultTexture2D())->getView(TextureType::TEXTURE_2D,
                                                                                             { 0u, 1u },
                                                                                             { 0u, 1u });
                         Set( binding._data, texView, Texture::DefaultSampler() );
                     }
                     {
-                        DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+                        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
 
                         if ( isTextureCube )
                         {
@@ -3189,8 +3202,10 @@ namespace Divide
     void Editor::queueRemoveNode( const I64 nodeGUID )
     {
         Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-        activeScene->sceneGraph()->removeNode( nodeGUID );
-        unsavedSceneChanges( true );
+        if ( activeScene->sceneGraph()->removeNode( nodeGUID ) )
+        {
+            unsavedSceneChanges( true );
+        }
     }
 
     bool Editor::addComponent( SceneGraphNode* selection,

@@ -16,8 +16,8 @@ vec3 UnprojectPoint(in float x, in  float y, in  float z)
 
 void main()
 {
-    nearPoint = UnprojectPoint(inVertexData.x, inVertexData.y, 0.f);
-    farPoint = UnprojectPoint(inVertexData.x, inVertexData.y, 1.f);
+    nearPoint = UnprojectPoint(inVertexData.x, inVertexData.y, DEPTH_NEAR);
+    farPoint = UnprojectPoint(inVertexData.x, inVertexData.y, DEPTH_FAR);
     gl_Position = vec4(inVertexData, 1.f);
 }
 
