@@ -1819,6 +1819,27 @@ namespace Divide
         CHECK( unpacked.x < -0.98f );
     }
 
+    TEST_CASE( "A tangent-less submesh stores a tangent that stays off its normal after packing", "[mesh_import]" )
+    {
+        using DVDConverter::detail::DefaultTangentFor;
+
+        // +X and -X normals: a fixed +X filler packs to the same bytes as the +X normal and collapses the shader's tangent frame
+        for ( const float3& normal : { WORLD_X_AXIS, float3{ -1.f, 0.f, 0.f }, WORLD_Y_AXIS, WORLD_Z_AXIS, float3{ 0.6f, 0.f, 0.8f } } )
+        {
+            float3 decodedNormal = Util::UNPACK_VEC3( Util::PACK_VEC3( normal ) );
+            decodedNormal.normalize();
+
+            float3 decodedTangent;
+            CHECK( VertexBuffer::UnpackTangent( VertexBuffer::PackTangent( DefaultTangentFor( normal ), 1.f ), decodedTangent ) == 1.f );
+            decodedTangent.normalize();
+            CHECK( std::abs( Dot( decodedTangent, decodedNormal ) ) < 0.05f );
+        }
+
+        // Away from +X the stored tangent is the shader's default +X tangent projected off the normal
+        const float3 tangent = DefaultTangentFor( WORLD_Z_AXIS );
+        CHECK( tangent.x > 0.99f );
+    }
+
     TEST_CASE( "Faces that need the opposite handedness on a corner share one split vertex", "[mesh_import]" )
     {
         // A fan around corner 0: the first face keeps the UV orientation, the next two mirror it

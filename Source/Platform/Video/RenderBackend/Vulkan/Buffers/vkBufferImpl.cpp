@@ -297,7 +297,7 @@ namespace Divide
 
                 VkBufferMemoryBarrier2 acquire{};
                 PrepareTransferRequest( request, false, acquire );
-                MakeQueueAcquire( acquire, families._copy, families._graphics, VKUploadFamilies::ACQUIRE_WAIT_STAGES );
+                MakeQueueAcquire( acquire, families._copy, families._graphics );
                 VkDependencyInfo dependencyInfo = vk::dependencyInfo();
                 dependencyInfo.bufferMemoryBarrierCount = 1u;
                 dependencyInfo.pBufferMemoryBarriers = &acquire;
