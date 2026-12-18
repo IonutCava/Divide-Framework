@@ -285,9 +285,8 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
         GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut)->_uniformData = &_marchUniforms;
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
         {
-            DescriptorSetBinding& binding = AddBinding(cmd->_set, 0u, ShaderStageVisibility::FRAGMENT);
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT);
             Set(binding._data, depthAtt->texture(), depthAtt->_descriptor._sampler);
         }
 
@@ -318,13 +317,12 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
         GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut)->_uniformData = &_temporalUniforms;
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
         {
-            DescriptorSetBinding& binding = AddBinding(cmd->_set, 0u, ShaderStageVisibility::FRAGMENT);
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT);
             Set(binding._data, marchAtt->texture(), _nearestSampler);
         }
         {
-            DescriptorSetBinding& binding = AddBinding(cmd->_set, 1u, ShaderStageVisibility::FRAGMENT);
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT);
             Set(binding._data, historyAtt->texture(), _linearSampler);
         }
 
@@ -350,17 +348,16 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
         GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut)->_uniformData = &_compositeUniforms;
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
         {
-            DescriptorSetBinding& binding = AddBinding(cmd->_set, 0u, ShaderStageVisibility::FRAGMENT);
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT);
             Set(binding._data, screenAtt->texture(), screenAtt->_descriptor._sampler);
         }
         {
-            DescriptorSetBinding& binding = AddBinding(cmd->_set, 1u, ShaderStageVisibility::FRAGMENT);
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT);
             Set(binding._data, scatterAtt->texture(), _nearestSampler);
         }
         {
-            DescriptorSetBinding& binding = AddBinding(cmd->_set, 2u, ShaderStageVisibility::FRAGMENT);
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_2, ShaderStageVisibility::FRAGMENT);
             Set(binding._data, depthAtt->texture(), depthAtt->_descriptor._sampler);
         }
 

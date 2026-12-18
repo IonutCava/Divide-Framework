@@ -35,7 +35,7 @@ struct Light
 };
 
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 9, std430) coherent ACCESS_R buffer dvd_LightBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, LIGHT_NORMAL, std430) coherent ACCESS_R buffer dvd_LightBlock
 {
     Light dvd_LightSource[];
     //RenderDoc: vec3 colour; float cosOuterCone; vec3 positionWV; float range; vec3 directionWV; float cosInnerCone; int lightType; int shadowIndex; int spotConeSlantHeightBits; int reserved;
@@ -73,7 +73,7 @@ vec4 getPositionAndRangeForLight(in Light source)
 
 }
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 8, std140) uniform dvd_LightSceneDataBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, LIGHT_SCENE, std140) uniform dvd_LightSceneDataBlock
 {
     // x = directional light count, y = point light count, z = spot light count, w = unused
     uvec4 dvd_LightData;
@@ -85,12 +85,12 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 8, std140) uniform dvd_LightSceneDataBl
 
 #if defined(FRAG_SHADER) || defined(COMPUTE_SHADER)
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT( PER_PASS, 10, std430 ) COMP_ONLY_W buffer lightIndexSSBO
+DESCRIPTOR_SET_RESOURCE_LAYOUT( PER_PASS, LIGHT_INDICES, std430 ) COMP_ONLY_W buffer lightIndexSSBO
 {
     uint globalLightIndexList[];
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 11, std430)  COMP_ONLY_W buffer lightGridSSBO
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, LIGHT_GRID, std430)  COMP_ONLY_W buffer lightGridSSBO
 {
     uvec4 lightGrid[CLUSTERS_X * CLUSTERS_Y * CLUSTERS_Z];
 };
@@ -139,12 +139,12 @@ uint GetClusterIndex(in vec4 fragCoord)
 #else //COMPUTE_SHADER
 
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 12, std430) COMP_ONLY_RW buffer lightClusterAABBsBuffer
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, LIGHT_CLUSTER_AABB, std430) COMP_ONLY_RW buffer lightClusterAABBsBuffer
 {
     VolumeTileAABB lightClusterAABBs[CLUSTERS_X * CLUSTERS_Y * CLUSTERS_Z];
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 13, std430) COMP_ONLY_W buffer globalIndexCountSSBO
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, LIGHT_GLOBAL_INDEX_COUNT, std430) COMP_ONLY_W buffer globalIndexCountSSBO
 {
     uint globalIndexCount[];
 };

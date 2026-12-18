@@ -1,5 +1,5 @@
 # Copyright (c) 2026 DIVIDE-Studio
-name: Linux (master)
+name: Linux
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ on:
         required: false
         type: string
 
-run-name: Linux (master) - ${{ inputs.ci_sha || github.sha }}
+run-name: Linux - ${{ inputs.ci_sha || github.sha }}
 
 permissions:
   contents: read
