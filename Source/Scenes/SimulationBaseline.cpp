@@ -55,6 +55,7 @@ SimulationResetPolicy ResetPolicyFor( const ComponentType type ) noexcept
         case ComponentType::INVERSE_KINEMATICS:
         case ComponentType::RAGDOLL:
         case ComponentType::NETWORKING:
+        case ComponentType::DECAL:
             return SimulationResetPolicy::NONE;
 
         case ComponentType::RENDERING:
