@@ -87,6 +87,27 @@ namespace Divide
             }
             return any;
         }
+
+        [[nodiscard]] SceneGraphNode* OwningMeshOrSelf(SceneGraphNode* node)
+        {
+            if (node == nullptr || node->getNode().type() != SceneNodeType::TYPE_SUBMESH)
+            {
+                return node;
+            }
+            for (SceneGraphNode* p = node->parent(); p != nullptr; p = p->parent())
+            {
+                const SceneNodeType type = p->getNode().type();
+                if (type == SceneNodeType::TYPE_MESH)
+                {
+                    return p;
+                }
+                if (type != SceneNodeType::TYPE_TRANSFORM)
+                {
+                    break;
+                }
+            }
+            return node;
+        }
     } // namespace
 
     SelectionPicker::SelectionPicker(SceneGraph& sceneGraph) noexcept
@@ -103,36 +124,34 @@ namespace Divide
                  : nullptr;
         }
 
-        // A mesh's selection component covers the submeshes its colliders belong to
-        SceneGraphNode* target = hitNode;
-        if (!HasEnabledSelection(*target) && target->getNode().type() == SceneNodeType::TYPE_SUBMESH)
-        {
-            target = target->parent();
-        }
+        // A mesh's selection component covers its submeshes even across intermediate transform nodes
+        SceneGraphNode* target = OwningMeshOrSelf(hitNode);
         return target != nullptr && HasEnabledSelection(*target) && AcceptedByFilter(query, *target, priorityOut) ? target : nullptr;
     }
 
-    bool SelectionPicker::rectEligible(const SceneGraphNode& node, const PickQuery& query, I32& priorityOut) const
+    SceneGraphNode* SelectionPicker::rectTarget(SceneGraphNode* node, const PickQuery& query, I32& priorityOut) const
     {
         if (query._eligibility == PickEligibility::EDITOR)
         {
-            const SceneNodeType type = node.getNode().type();
+            const SceneNodeType type = node->getNode().type();
             if (!TypeAllowed(query._editorExcludedTypes, type))
             {
-                return false;
+                return nullptr;
             }
-            // A submesh is covered by its mesh's samples when the mesh itself is pickable
-            if (type == SceneNodeType::TYPE_SUBMESH && node.parent() != nullptr &&
-                TypeAllowed(query._editorExcludedTypes, node.parent()->getNode().type()))
+            // A submesh is covered by its owning mesh's samples when the mesh itself is pickable
+            if (type == SceneNodeType::TYPE_SUBMESH)
             {
-                return false;
+                const SceneGraphNode* owner = OwningMeshOrSelf(node);
+                if (owner != node && TypeAllowed(query._editorExcludedTypes, owner->getNode().type()))
+                {
+                    return nullptr;
+                }
             }
+            return AcceptedByFilter(query, *node, priorityOut) ? node : nullptr;
         }
-        else if (!HasEnabledSelection(node))
-        {
-            return false;
-        }
-        return AcceptedByFilter(query, node, priorityOut);
+
+        SceneGraphNode* target = OwningMeshOrSelf(node);
+        return target != nullptr && HasEnabledSelection(*target) && AcceptedByFilter(query, *target, priorityOut) ? target : nullptr;
     }
 
     bool SelectionPicker::occludes(const I64 guid) const
@@ -228,7 +247,7 @@ namespace Divide
         // Bounded top-K: the heap front is the worst kept candidate (lowest priority, then furthest)
         const auto rectCandidateBefore = [](const RectCandidate& a, const RectCandidate& b) noexcept
         {
-            return PickHitBefore({ a._node->getGUID(), a._dist, a._priority }, { b._node->getGUID(), b._dist, b._priority });
+            return PickHitBefore({ a._target->getGUID(), a._dist, a._priority }, { b._target->getGUID(), b._dist, b._priority });
         };
         const PickScreenBox rectBox
         {
@@ -248,7 +267,8 @@ namespace Divide
             {
                 const BoundsComponent* bounds = node->get<BoundsComponent>();
                 I32 priority = 0;
-                if (bounds == nullptr || !rectEligible(*node, query, priority))
+                SceneGraphNode* target = bounds != nullptr ? rectTarget(node, query, priority) : nullptr;
+                if (target == nullptr)
                 {
                     continue;
                 }
@@ -272,6 +292,7 @@ namespace Divide
                     continue;
                 }
                 candidate._node = node;
+                candidate._target = target;
                 candidate._priority = priority;
                 candidate._dist = bounds->getBoundingSphere().getDistanceFromPoint(snapshot._eye);
                 if (_rectCandidates.size() < Config::Selection::MAX_RECT_CANDIDATES)
@@ -309,13 +330,13 @@ namespace Divide
                     });
                 if (index != -1)
                 {
-                    hitsOut.push_back({ candidate._node->getGUID(), _rayHits[index].dist, candidate._priority });
+                    hitsOut.push_back({ candidate._target->getGUID(), _rayHits[index].dist, candidate._priority });
                     break;
                 }
             }
         }
 
-        std::sort(hitsOut.begin(), hitsOut.end(), PickHitBefore);
+        DeduplicateAndSortPickHits(hitsOut);
 
         _stats._timeUS += Time::App::ElapsedMicroseconds() - startUS;
         return !hitsOut.empty();

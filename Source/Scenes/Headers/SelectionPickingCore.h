@@ -60,6 +60,24 @@ namespace Divide
         return a._guid < b._guid;
     }
 
+    /// Keep only the best hit by PickHitBefore for each GUID, then sort the surviving hits by PickHitBefore
+    inline void DeduplicateAndSortPickHits(vector<PickHit>& hitsInOut)
+    {
+        std::sort(hitsInOut.begin(), hitsInOut.end(), [](const PickHit& a, const PickHit& b) noexcept
+        {
+            if (a._guid != b._guid)
+            {
+                return a._guid < b._guid;
+            }
+            return PickHitBefore(a, b);
+        });
+        hitsInOut.erase(std::unique(hitsInOut.begin(), hitsInOut.end(), [](const PickHit& a, const PickHit& b) noexcept
+        {
+            return a._guid == b._guid;
+        }), hitsInOut.end());
+        std::sort(hitsInOut.begin(), hitsInOut.end(), PickHitBefore);
+    }
+
     /// Window-space box (bottom-left origin) of a candidate's projected bounds
     struct PickScreenBox
     {

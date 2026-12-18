@@ -1248,10 +1248,14 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        Attorney::SceneProjectManager::setSelected( activeProject()->getActiveScene(), idx, SGNs, recursive );
+        vector<SceneGraphNode*> committed;
+        if ( !Attorney::SceneProjectManager::setSelected( activeProject()->getActiveScene(), idx, SGNs, recursive, &committed ) )
+        {
+            return;
+        }
         for ( auto& cbk : _selectionChangeCallbacks )
         {
-            cbk.second( idx, SGNs );
+            cbk.second( idx, committed );
         }
     }
 

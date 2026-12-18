@@ -127,6 +127,7 @@ namespace Divide
         {
             std::array<float2, Config::Selection::RECT_SAMPLES_PER_CANDIDATE> _samples;
             SceneGraphNode* _node = nullptr;
+            SceneGraphNode* _target = nullptr;
             I32 _priority = 0;
             /// Distance from the eye to the bounding sphere; ranks candidates when there are more than the cap
             F32 _dist = 0.f;
@@ -135,8 +136,8 @@ namespace Divide
 
         /// The node a point hit selects, or nullptr when the hit is not eligible
         [[nodiscard]] SceneGraphNode* pointTarget(SceneGraphNode* hitNode, const PickQuery& query, I32& priorityOut) const;
-        /// True when the node itself is eligible for a rectangle pick
-        [[nodiscard]] bool rectEligible(const SceneGraphNode& node, const PickQuery& query, I32& priorityOut) const;
+        /// The node a rectangle candidate selects when `node`'s bounds are visible, or nullptr when ineligible
+        [[nodiscard]] SceneGraphNode* rectTarget(SceneGraphNode* node, const PickQuery& query, I32& priorityOut) const;
         [[nodiscard]] bool occludes(I64 guid) const;
         void castRay(const Ray& ray, float2 range);
 

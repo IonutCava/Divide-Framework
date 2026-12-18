@@ -2508,9 +2508,10 @@ namespace Divide
         return tempSelections._selectionCount == 0u;
     }
 
-    void Scene::setSelected( const PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, const bool recursive )
+    bool Scene::setSelected( const PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, const bool recursive, vector<SceneGraphNode*>* committedOut )
     {
         Selections& playerSelections = _currentSelection[idx];
+        const U8 prevCount = playerSelections._selectionCount;
 
         for ( SceneGraphNode* sgn : SGNs )
         {
@@ -2518,12 +2519,32 @@ namespace Divide
             {
                 break;
             }
-            if ( !sgn->hasFlag( SceneGraphNode::Flags::SELECTED ) )
+            if ( sgn != nullptr && !sgn->hasFlag( SceneGraphNode::Flags::SELECTED ) )
             {
                 playerSelections._selections[playerSelections._selectionCount++] = sgn->getGUID();
                 sgn->setFlag( SceneGraphNode::Flags::SELECTED, recursive );
             }
         }
+
+        if ( playerSelections._selectionCount == prevCount )
+        {
+            return false;
+        }
+
+        if ( committedOut != nullptr )
+        {
+            committedOut->clear();
+            committedOut->reserve( playerSelections._selectionCount );
+            for ( U8 i = 0u; i < playerSelections._selectionCount; ++i )
+            {
+                if ( SceneGraphNode* node = _sceneGraph->findNodeByGUID( playerSelections._selections[i] ) )
+                {
+                    committedOut->push_back( node );
+                }
+            }
+        }
+
+        return true;
     }
 
     const Selections& Scene::getCurrentSelection( const PlayerIndex index ) const
@@ -2705,6 +2726,7 @@ namespace Divide
         }
         if ( data._startDragPos.distanceSquared( data._endDragPos ) < DRAG_SELECTION_THRESHOLD_PX_SQ )
         {
+            findHoverTarget( idx, data._endDragPos, data._simulationPaused );
             return findSelection( idx, true, data._simulationPaused );
         }
 

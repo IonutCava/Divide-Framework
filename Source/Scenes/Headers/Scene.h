@@ -231,7 +231,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] bool              findSelection(PlayerIndex idx, bool clearOld, bool recursive);
 
         [[nodiscard]] bool resetSelection(PlayerIndex idx, const bool resetIfLocked);
-        void setSelected(PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive);
+        bool setSelected(PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive, vector<SceneGraphNode*>* committedOut = nullptr);
 
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
         /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
@@ -547,8 +547,8 @@ class SceneProjectManager
         return scene->resetSelection(idx, resetIfLocked);
     }
 
-    static void setSelected(Scene* scene, const PlayerIndex idx, const vector<SceneGraphNode*>& sgns, const bool recursive) {
-        scene->setSelected(idx, sgns, recursive);
+    static bool setSelected(Scene* scene, const PlayerIndex idx, const vector<SceneGraphNode*>& sgns, const bool recursive, vector<SceneGraphNode*>* committedOut = nullptr) {
+        return scene->setSelected(idx, sgns, recursive, committedOut);
     }
 
     static void clearHoverTarget(Scene* scene, const Input::MouseMoveEvent& arg);

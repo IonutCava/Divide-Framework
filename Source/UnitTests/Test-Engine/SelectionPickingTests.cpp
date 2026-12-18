@@ -138,4 +138,23 @@ namespace Divide
         CHECK(hits[2]._guid == 4);
         CHECK(hits[3]._guid == 7);
     }
+
+    TEST_CASE("DeduplicateAndSortPickHits keeps the best hit per GUID and orders survivors", "[selection]")
+    {
+        vector<PickHit> hits
+        {
+            PickHit{ 10, 8.f, 0 },
+            PickHit{ 20, 4.f, 5 },
+            PickHit{ 10, 2.f, 0 },
+            PickHit{ 30, 1.f, 0 },
+            PickHit{ 20, 9.f, 5 },
+            PickHit{ 10, 5.f, 1 }
+        };
+        DeduplicateAndSortPickHits(hits);
+
+        REQUIRE(hits.size() == 3u);
+        CHECK(hits[0] == PickHit{ 20, 4.f, 5 });
+        CHECK(hits[1] == PickHit{ 10, 5.f, 1 });
+        CHECK(hits[2] == PickHit{ 30, 1.f, 0 });
+    }
 } // namespace Divide
