@@ -842,6 +842,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Lighting/ShadowMapping/Headers/CubeShadowMapGenerator.h
                               Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h
                               Rendering/Lighting/ShadowMapping/Headers/SingleShadowMapGenerator.h
+                              Rendering/Lighting/ShadowMapping/Headers/WorldAOGenerator.h
                               Rendering/PostFX/CustomOperators/Headers/BloomPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/DoFPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/GodRaysPreRenderOperator.h
@@ -877,6 +878,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Lighting/ShadowMapping/CubeShadowMapGenerator.cpp
                       Rendering/Lighting/ShadowMapping/ShadowMap.cpp
                       Rendering/Lighting/ShadowMapping/SingleShadowMapGenerator.cpp
+                      Rendering/Lighting/ShadowMapping/WorldAOGenerator.cpp
                       Rendering/PostFX/PostFX.cpp
                       Rendering/PostFX/PreRenderBatch.cpp
                       Rendering/PostFX/PreRenderOperator.cpp

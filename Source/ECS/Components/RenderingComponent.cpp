@@ -136,6 +136,7 @@ namespace Divide
             receivesShadowsField._readOnly = false;
             _editorComponent.registerField( MOV( receivesShadowsField ) );
         }
+        if ( DrawsInWorldAO( _nodeType ) )
         {
             EditorComponentField worldAOField = {};
             worldAOField._name = "World AO Participation";

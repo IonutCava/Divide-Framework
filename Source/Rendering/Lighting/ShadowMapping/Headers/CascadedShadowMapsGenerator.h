@@ -60,7 +60,6 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
     ~CascadedShadowMapsGenerator() override;
 
     void render(const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan) override;
-    [[nodiscard]] mat4<F32> generateWorldAO( const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
    protected:
     using SplitDepths = std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT>;
@@ -83,15 +82,11 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
         bool _pendingCasters = false;
         bool _rebuilt = false;
     };
-    std::array<StaticCacheLayer, ShadowMap::WORLD_AO_LAYER_INDEX> _staticLayers{};
+    std::array<StaticCacheLayer, ShadowMap::CSM_LAYER_COUNT> _staticLayers{};
 
     void blurTarget(U16 layerOffset, U16 layerCount, GFX::CommandBuffer& bufferInOut, U8 firstLayer = 0u);
 
   protected:
-    Camera* _worldAOCamera = nullptr;
-    WorldAOCacheState _worldAOCache{};
-    mat4<F32> _worldAOVP{};
-    bool _worldAOPendingCasters = false;
     Pipeline* _blurPipelineCSM = nullptr;
     Pipeline* _blurPipelineAO = nullptr;
     Handle<ShaderProgram> _blurDepthMapShader = INVALID_HANDLE<ShaderProgram>;
