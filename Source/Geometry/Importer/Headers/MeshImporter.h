@@ -102,6 +102,7 @@ namespace Divide {
             { 28u, "#187: merge of #183's cache version 26 (27 is #191)" },
             { 29u, "#328: give tangent-less submeshes the default tangent (master)" },
             { 30u, "#187: merge of master's #328 (default tangent)" },
+            { 31u, "#191: glTF KHR_materials_transmission factor and blend fallback" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
@@ -231,6 +232,8 @@ namespace Divide {
             PROPERTY_RW(F32, normalScale, 1.0f);
             PROPERTY_RW(F32, occlusionStrength, 1.0f);
             PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
+            /// KHR_materials_transmission factor, as authored
+            PROPERTY_RW(F32, transmission, 0.f);
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
 
