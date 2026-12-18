@@ -491,7 +491,8 @@ namespace Divide
         fastData.data[0]._vec[0].set( refractionTint(), specularShininess() );
         fastData.data[0]._vec[1].set( waterDistanceFogColour(), foamWidth() );
         fastData.data[0]._vec[2].set( noiseTile(), noiseFactor() );
-        fastData.data[0]._vec[3].set( fogStartEnd(), float2( foamIntensity(), 0.f ) );
+        const F32 effectiveFoamIntensity = _foamEdgePipeline != nullptr ? foamIntensity() : 0.f;
+        fastData.data[0]._vec[3].set( fogStartEnd(), float2( effectiveFoamIntensity, 0.f ) );
 
         VertexBuffer* waterBuffer = Get(_plane)->geometryBuffer();
         waterBuffer->commitData(postDrawMemCmd);
