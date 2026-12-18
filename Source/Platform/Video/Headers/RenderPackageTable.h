@@ -56,7 +56,8 @@ class RenderPackageTable
     RenderPackageTable( RenderPackageTable&& ) = delete;
     RenderPackageTable& operator=( RenderPackageTable&& ) = delete;
 
-    [[nodiscard]] RenderPackage& getOrCreate( RenderStagePass stagePass );
+    /// `created`, when given, is set to whether this call made the package: one caller per stage pass sees true.
+    [[nodiscard]] RenderPackage& getOrCreate( RenderStagePass stagePass, bool* created = nullptr );
     [[nodiscard]] RenderPackage* find( RenderStagePass stagePass ) const noexcept;
 
     /// Visits every package with the stage pass it was created for. Packages created concurrently may be skipped.
