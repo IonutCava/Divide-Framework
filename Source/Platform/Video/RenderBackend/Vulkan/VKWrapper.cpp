@@ -93,10 +93,13 @@ namespace
                 return VK_FALSE;
             }
 
-            const bool deferQueueDeviceLoss = RenderSmokeTest::IsQueueSubmitDeviceLossResult( VKDevice::SmokeQueueSubmitActive(),
-                                                                                             messageID,
-                                                                                             message );
-            std::FILE* output = RenderSmokeTest::BeginFailure( deferQueueDeviceLoss ? "device_lost" : "validation" );
+            const bool deferDeviceLoss = RenderSmokeTest::IsQueueSubmitDeviceLossResult( VKDevice::SmokeQueueSubmitActive(),
+                                                                                         messageID,
+                                                                                         message ) ||
+                                         RenderSmokeTest::IsTimelineDeviceLossResult( VKDevice::SmokeTimelineOpActive(),
+                                                                                      messageID,
+                                                                                      message );
+            std::FILE* output = RenderSmokeTest::BeginFailure( deferDeviceLoss ? "device_lost" : "validation" );
             std::fprintf( output, "severity=%s\ntype=%u\nthread=%zu\nmessage_id=%s\n",
                           error ? "error" : "warning",
                           to_U32( messageType ),
@@ -124,7 +127,7 @@ namespace
                 }
             }
             std::fprintf( output, "message:\n%s\n", message );
-            if ( deferQueueDeviceLoss )
+            if ( deferDeviceLoss )
             {
                 if ( std::ferror( output ) != 0 || std::fflush( output ) != 0 )
                 {
@@ -700,7 +703,20 @@ namespace Divide
         }
 
         // The slot's previous submission must complete before its command buffer is recorded again
-        waitForSerial( _bufferSerials[_bufferIndex] );
+        const VkResult waitResult = waitForSerial( _bufferSerials[_bufferIndex] );
+        if ( !submitStatus.record( waitResult ) )
+        {
+            Console::errorfn( "vkWaitSemaphores failed [queue={}, serial={}]: {} ({})",
+                              to_base( _type ),
+                              _bufferSerials[_bufferIndex],
+                              VKErrorString( waitResult ).c_str(),
+                              static_cast<int>( waitResult ) );
+            if ( RenderSmokeTest::Enabled() )
+            {
+                RenderSmokeTest::Fail( "timeline_wait", VKErrorString( waitResult ).c_str(), RenderSmokeTest::VALIDATION_FAILURE_EXIT );
+            }
+            return 0u;
+        }
 
         const U64 serial = _submitSerial.load( std::memory_order_relaxed ) + 1u;
         _bufferSerials[_bufferIndex] = serial;
@@ -846,16 +862,22 @@ namespace Divide
     U64 VKImmediateCmdContext::pollCompletedSerial() const
     {
         U64 counterValue = 0u;
-        if ( vkGetSemaphoreCounterValue( _context.getVKDevice(), _timeline, &counterValue ) != VK_SUCCESS )
+        VkResult result = VK_SUCCESS;
         {
-            // A lost device never completes anything; the deferred deletions it holds are flushed at shutdown
+            const VKDevice::ScopedSmokeTimelineOp smokeOp;
+            result = vkGetSemaphoreCounterValue( _context.getVKDevice(), _timeline, &counterValue );
+        }
+        _context.finishSmokeDeviceLossCheck( "vkGetSemaphoreCounterValue", result );
+        if ( result != VK_SUCCESS )
+        {
+            // Deferred deletions wait on pending serials until shutdown when the counter cannot be queried
             return 0u;
         }
 
         return CompletedSerial( counterValue, _abandonedSerial.load( std::memory_order_acquire ) );
     }
 
-    void VKImmediateCmdContext::waitForSerial( U64 serial ) const
+    VkResult VKImmediateCmdContext::waitForSerial( U64 serial ) const
     {
         const U64 abandonedSerial = _abandonedSerial.load( std::memory_order_acquire );
         if ( abandonedSerial != 0u )
@@ -865,7 +887,7 @@ namespace Divide
 
         if ( serial == 0u || pollCompletedSerial() >= serial )
         {
-            return;
+            return VK_SUCCESS;
         }
 
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -875,11 +897,13 @@ namespace Divide
         waitInfo.semaphoreCount = 1u;
         waitInfo.pSemaphores = &_timeline;
         waitInfo.pValues = &serial;
-        const VkResult result = vkWaitSemaphores( _context.getVKDevice(), &waitInfo, U64_MAX );
-        if ( result == VK_ERROR_DEVICE_LOST && RenderSmokeTest::Enabled() )
+        VkResult result = VK_SUCCESS;
         {
-            ReportVulkanDeviceLost( "vkWaitSemaphores", &_context );
+            const VKDevice::ScopedSmokeTimelineOp smokeOp;
+            result = vkWaitSemaphores( _context.getVKDevice(), &waitInfo, U64_MAX );
         }
+        _context.finishSmokeDeviceLossCheck( "vkWaitSemaphores", result );
+        return result;
     }
 
     VKRenderingSignature VKRenderingSignature::From( const VkPipelineRenderingCreateInfo& info, const U8 sampleCount ) noexcept

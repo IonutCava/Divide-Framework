@@ -113,6 +113,20 @@ struct VKQueue {
 /// A submission waits until the immediate context of _queue has completed _serial before running _stages
 struct VKQueueWait
 {
+    /// Queue family ownership transfer waits must cover ALL_COMMANDS so the acquire barrier on the receiving queue
+    /// chains after the semaphore wait even without VK_KHR_maintenance8.
+    static constexpr VkPipelineStageFlags2 OWNERSHIP_ACQUIRE_STAGES = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+    [[nodiscard]] static constexpr VKQueueWait ForOwnershipAcquire( const QueueType queue, const U64 serial ) noexcept
+    {
+        return
+        {
+            ._serial = serial,
+            ._stages = OWNERSHIP_ACQUIRE_STAGES,
+            ._queue = queue
+        };
+    }
+
     U64 _serial{ 0u };
     VkPipelineStageFlags2 _stages{ VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
     QueueType _queue{ QueueType::COUNT };
@@ -129,14 +143,26 @@ constexpr void MakeQueueRelease( Barrier& barrier, const U32 srcFamily, const U3
     barrier.dstAccessMask = VK_ACCESS_2_NONE;
 }
 
-/// Turns a barrier into the acquire half of a queue family ownership transfer. Its source scope is the stages the
-/// submission waits on for the release, so the acquire chains after that wait.
+/// Turns a barrier into the acquire half of a queue family ownership transfer and widens the paired timeline wait to
+/// ALL_COMMANDS so the acquire always orders after the release without relying on VK_KHR_maintenance8.
 template<typename Barrier>
-constexpr void MakeQueueAcquire( Barrier& barrier, const U32 srcFamily, const U32 dstFamily, const VkPipelineStageFlags2 waitStages ) noexcept
+constexpr void MakeQueueAcquire( Barrier& barrier, const U32 srcFamily, const U32 dstFamily, VKQueueWait& wait ) noexcept
+{
+    wait._stages = VKQueueWait::OWNERSHIP_ACQUIRE_STAGES;
+    barrier.srcQueueFamilyIndex = srcFamily;
+    barrier.dstQueueFamilyIndex = dstFamily;
+    barrier.srcStageMask = VKQueueWait::OWNERSHIP_ACQUIRE_STAGES;
+    barrier.srcAccessMask = VK_ACCESS_2_NONE;
+}
+
+/// Turns a barrier into the acquire half of a queue family ownership transfer whose submission wait was built with
+/// VKQueueWait::ForOwnershipAcquire.
+template<typename Barrier>
+constexpr void MakeQueueAcquire( Barrier& barrier, const U32 srcFamily, const U32 dstFamily ) noexcept
 {
     barrier.srcQueueFamilyIndex = srcFamily;
     barrier.dstQueueFamilyIndex = dstFamily;
-    barrier.srcStageMask = waitStages;
+    barrier.srcStageMask = VKQueueWait::OWNERSHIP_ACQUIRE_STAGES;
     barrier.srcAccessMask = VK_ACCESS_2_NONE;
 }
 
@@ -296,7 +322,7 @@ struct VKImmediateCmdContext
     [[nodiscard]] U64 pollCompletedSerial() const;
 
     /// Blocks until the given serial completes. The caller must not hold a lock the frame path needs.
-    void waitForSerial( U64 serial ) const;
+    [[nodiscard]] VkResult waitForSerial( U64 serial ) const;
 
     [[nodiscard]] VkSemaphore timeline() const noexcept { return _timeline; }
     [[nodiscard]] U32 queueFamily() const noexcept { return _queueIndex; }

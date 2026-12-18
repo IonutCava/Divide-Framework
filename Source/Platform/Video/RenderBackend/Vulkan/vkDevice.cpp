@@ -159,9 +159,25 @@ namespace Divide
         FinishVulkanDeviceLost( RenderSmokeTest::BeginFailure( "device_lost" ), operation, device );
     }
 
+    VKDevice::ScopedSmokeTimelineOp::ScopedSmokeTimelineOp() noexcept
+        : _previous( s_smokeFailureState._timelineOpActive )
+    {
+        s_smokeFailureState._timelineOpActive = RenderSmokeTest::Enabled();
+    }
+
+    VKDevice::ScopedSmokeTimelineOp::~ScopedSmokeTimelineOp()
+    {
+        s_smokeFailureState._timelineOpActive = _previous;
+    }
+
     bool VKDevice::SmokeQueueSubmitActive() noexcept
     {
         return s_smokeFailureState._queueSubmitActive;
+    }
+
+    bool VKDevice::SmokeTimelineOpActive() noexcept
+    {
+        return s_smokeFailureState._timelineOpActive;
     }
 
     std::FILE* VKDevice::PendingSmokeDeviceLossFailure() noexcept
@@ -172,6 +188,24 @@ namespace Divide
     void VKDevice::SetPendingSmokeDeviceLossFailure( std::FILE* output ) noexcept
     {
         s_smokeFailureState._deviceLossFailure = output;
+    }
+
+    void VKDevice::finishSmokeDeviceLossCheck( const char* operation, const VkResult result ) const noexcept
+    {
+        std::FILE* deferredFailure = s_smokeFailureState._deviceLossFailure;
+        if ( deferredFailure != nullptr )
+        {
+            if ( result == VK_ERROR_DEVICE_LOST )
+            {
+                FinishVulkanDeviceLost( deferredFailure, operation, this );
+            }
+            std::fprintf( deferredFailure, "deferred_result=%d\n", to_I32( result ) );
+            RenderSmokeTest::EndFailure( deferredFailure, RenderSmokeTest::VALIDATION_FAILURE_EXIT );
+        }
+        if ( result == VK_ERROR_DEVICE_LOST && RenderSmokeTest::Enabled() )
+        {
+            ReportVulkanDeviceLost( operation, this );
+        }
     }
 
     VKDevice::VKDevice( vkb::Instance& instance, VkSurfaceKHR targetSurface, const std::string_view preferredGPUUUID, const std::string_view preferredGPUName )
@@ -651,7 +685,7 @@ namespace Divide
             s_smokeFailureState._queueSubmitActive = false;
         }
 
-        return reportSubmitResult( queue, submitResult, fence, submitInfo.waitSemaphoreCount, submitInfo.commandBufferCount, submitInfo.signalSemaphoreCount );
+        return reportSubmitResult( "vkQueueSubmit", queue, submitResult, fence, submitInfo.waitSemaphoreCount, submitInfo.commandBufferCount, submitInfo.signalSemaphoreCount );
     }
 
     VkResult VKDevice::submitToQueue( const QueueType queue, const VkSubmitInfo2& submitInfo, VkFence fence ) const
@@ -673,28 +707,16 @@ namespace Divide
             s_smokeFailureState._queueSubmitActive = false;
         }
 
-        return reportSubmitResult( queue, submitResult, fence, submitInfo.waitSemaphoreInfoCount, submitInfo.commandBufferInfoCount, submitInfo.signalSemaphoreInfoCount );
+        return reportSubmitResult( "vkQueueSubmit2", queue, submitResult, fence, submitInfo.waitSemaphoreInfoCount, submitInfo.commandBufferInfoCount, submitInfo.signalSemaphoreInfoCount );
     }
 
-    VkResult VKDevice::reportSubmitResult( const QueueType queue, const VkResult submitResult, const void* fence, const U32 waitCount, const U32 commandBufferCount, const U32 signalCount ) const
+    VkResult VKDevice::reportSubmitResult( const char* operation, const QueueType queue, const VkResult submitResult, const void* fence, const U32 waitCount, const U32 commandBufferCount, const U32 signalCount ) const
     {
-        std::FILE* deferredFailure = s_smokeFailureState._deviceLossFailure;
-        if ( deferredFailure != nullptr )
-        {
-            if ( submitResult == VK_ERROR_DEVICE_LOST )
-            {
-                FinishVulkanDeviceLost( deferredFailure, "vkQueueSubmit", this );
-            }
-            std::fprintf( deferredFailure, "deferred_submit_result=%d\n", to_I32( submitResult ) );
-            RenderSmokeTest::EndFailure( deferredFailure, RenderSmokeTest::VALIDATION_FAILURE_EXIT );
-        }
-        if ( submitResult == VK_ERROR_DEVICE_LOST && RenderSmokeTest::Enabled() )
-        {
-            ReportVulkanDeviceLost( "vkQueueSubmit", this );
-        }
+        finishSmokeDeviceLossCheck( operation, submitResult );
         if ( submitResult != VK_SUCCESS )
         {
-            Console::errorfn( "vkQueueSubmit failed [queue={}, fence={}, waitSemaphores={}, commandBuffers={}, signalSemaphores={}]: {} ({})",
+            Console::errorfn( "{} failed [queue={}, fence={}, waitSemaphores={}, commandBuffers={}, signalSemaphores={}]: {} ({})",
+                              operation,
                               to_base( queue ),
                               fence,
                               waitCount,

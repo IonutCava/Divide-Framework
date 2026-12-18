@@ -175,10 +175,21 @@ namespace Divide
         CHECK( release.dstStageMask == VK_PIPELINE_STAGE_2_NONE );
         CHECK( release.dstAccessMask == VK_ACCESS_2_NONE );
 
+        // Waits without an ownership transfer keep their stage-specific mask
+        VKQueueWait stageSpecificWait{ ._serial = 5u, ._stages = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, ._queue = QueueType::TRANSFER };
+        CHECK( stageSpecificWait._stages == VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT );
+
+        const VKQueueWait ownershipWait = VKQueueWait::ForOwnershipAcquire( QueueType::TRANSFER, 7u );
+        CHECK( ownershipWait._queue == QueueType::TRANSFER );
+        CHECK( ownershipWait._serial == 7u );
+        CHECK( ownershipWait._stages == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT );
+
         VkImageMemoryBarrier2 acquire = transition;
-        MakeQueueAcquire( acquire, transferFamily, graphicsFamily, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT );
+        VKQueueWait acquireWait = stageSpecificWait;
+        MakeQueueAcquire( acquire, transferFamily, graphicsFamily, acquireWait );
         CHECK( acquire.srcQueueFamilyIndex == transferFamily );
         CHECK( acquire.dstQueueFamilyIndex == graphicsFamily );
+        CHECK( acquireWait._stages == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT );
         CHECK( acquire.srcStageMask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT );
         CHECK( acquire.srcAccessMask == VK_ACCESS_2_NONE );
         CHECK( acquire.dstStageMask == transition.dstStageMask );
@@ -196,6 +207,15 @@ namespace Divide
         CHECK( bufferRelease.dstStageMask == VK_PIPELINE_STAGE_2_NONE );
         CHECK( bufferRelease.dstAccessMask == VK_ACCESS_2_NONE );
         CHECK( bufferRelease.srcQueueFamilyIndex == transferFamily );
+
+        VkBufferMemoryBarrier2 bufferAcquire = bufferRelease;
+        bufferAcquire.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        bufferAcquire.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        MakeQueueAcquire( bufferAcquire, transferFamily, graphicsFamily );
+        CHECK( bufferAcquire.srcQueueFamilyIndex == transferFamily );
+        CHECK( bufferAcquire.dstQueueFamilyIndex == graphicsFamily );
+        CHECK( bufferAcquire.srcStageMask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT );
+        CHECK( bufferAcquire.srcAccessMask == VK_ACCESS_2_NONE );
     }
 
     TEST_CASE( "Vulkan deletion queue holds a transient deletion while its immediate submission is pending", "[vulkan][memory]" )
