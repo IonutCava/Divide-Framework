@@ -58,13 +58,11 @@ namespace
         U32 _generation{ 0u };
     };
 
-    constexpr size_t EARLY_COMPILE_QUEUE_CAPACITY = 2048u;
-
     /// Fixed-capacity ring so queueing loaded programs never heap-allocates; overflow entries compile lazily on first bind
     struct EarlyCompileQueue
     {
         Mutex _lock;
-        std::array<EarlyCompile, EARLY_COMPILE_QUEUE_CAPACITY> _entries{};
+        std::array<EarlyCompile, Config::OpenGL::EARLY_COMPILE_QUEUE_CAPACITY> _entries{};
         size_t _head{ 0u };
         size_t _tail{ 0u };
         size_t _count{ 0u };
@@ -72,12 +70,12 @@ namespace
         void enqueue( const EarlyCompile entry ) noexcept
         {
             LockGuard<Mutex> lock( _lock );
-            if ( _count == EARLY_COMPILE_QUEUE_CAPACITY )
+            if ( _count == Config::OpenGL::EARLY_COMPILE_QUEUE_CAPACITY )
             {
                 return;
             }
             _entries[_tail] = entry;
-            _tail = ( _tail + 1u ) % EARLY_COMPILE_QUEUE_CAPACITY;
+            _tail = ( _tail + 1u ) % Config::OpenGL::EARLY_COMPILE_QUEUE_CAPACITY;
             ++_count;
         }
 
@@ -89,7 +87,7 @@ namespace
                 return false;
             }
             entryOut = _entries[_head];
-            _head = ( _head + 1u ) % EARLY_COMPILE_QUEUE_CAPACITY;
+            _head = ( _head + 1u ) % Config::OpenGL::EARLY_COMPILE_QUEUE_CAPACITY;
             --_count;
             return true;
         }
@@ -448,52 +446,69 @@ void glShader::SubmitEarlyCompiles( const Configuration& config, const U64 budge
     }
 }
 
+namespace
+{
+    template<typename ReadFn, typename ConsumeFn>
+    void WithBoundedInfoLog( const gl46core::GLint logSize, const size_t maxLogBytes, ReadFn&& readLog, ConsumeFn&& consume )
+    {
+        if ( logSize <= 0 )
+        {
+            consume( "" );
+            return;
+        }
+
+        constexpr std::string_view ELLIPSIS = " ... ";
+        const size_t requested = to_size( logSize );
+
+        const auto runWithBuffer = [&]( const std::span<char> buffer, const size_t copyBytes, const bool truncated )
+        {
+            gl46core::GLsizei written = 0;
+            readLog( to_I32( copyBytes ), &written, buffer.data() );
+            const size_t len = std::min( to_size( std::max( written, 0 ) ), copyBytes );
+            if ( truncated )
+            {
+                std::memcpy( buffer.data() + len, ELLIPSIS.data(), ELLIPSIS.size() );
+                buffer[len + ELLIPSIS.size()] = '\0';
+            }
+            else
+            {
+                buffer[len] = '\0';
+            }
+            consume( buffer.data() );
+        };
+
+        if ( Memory::ThreadFrameArenaAvailable() )
+        {
+            const bool truncated = requested > maxLogBytes;
+            const size_t copyBytes = std::min( requested, maxLogBytes );
+            const size_t bufferBytes = copyBytes + ( truncated ? ELLIPSIS.size() : 0u ) + 1u;
+            Memory::ScopedArenaMarker marker{};
+            runWithBuffer( Memory::ThreadFrameArena().allocateArray<char>( bufferBytes ), copyBytes, truncated );
+            return;
+        }
+
+        std::array<char, 4096> stackBuffer{};
+        const size_t stackCap = stackBuffer.size() - ELLIPSIS.size() - 1u;
+        const bool truncated = requested > stackCap;
+        const size_t copyBytes = std::min( requested, stackCap );
+        runWithBuffer( stackBuffer, copyBytes, truncated );
+    }
+} // namespace
+
 void glShader::reportCompileFailure( const gl46core::GLuint shader, const ShaderType type ) const
 {
     gl46core::GLint logSize = 0;
     gl46core::glGetShaderiv(shader, gl46core::GL_INFO_LOG_LENGTH, &logSize);
-    if (logSize <= 0)
-    {
-        Console::errorfn(LOCALE_STR("ERROR_GLSL_COMPILE"), _name.c_str(), shader, Names::shaderTypes[to_base(type)], "");
-        return;
-    }
-
-    constexpr std::string_view ELLIPSIS = " ... ";
     const size_t maxLogBytes = std::strlen(LOCALE_STR("ERROR_GLSL_COMPILE")) * 2u + g_validationBufferMaxSize;
-    const size_t requested = to_size(logSize);
-
-    const auto logWithBuffer = [&](const std::span<char> buffer, const size_t copyBytes, const bool truncated)
-    {
-        gl46core::GLsizei written = 0;
-        gl46core::glGetShaderInfoLog(shader, to_I32(copyBytes), &written, buffer.data());
-        const size_t len = std::min(to_size(std::max(written, 0)), copyBytes);
-        if (truncated)
-        {
-            std::memcpy(buffer.data() + len, ELLIPSIS.data(), ELLIPSIS.size());
-            buffer[len + ELLIPSIS.size()] = '\0';
-        }
-        else
-        {
-            buffer[len] = '\0';
-        }
-        Console::errorfn(LOCALE_STR("ERROR_GLSL_COMPILE"), _name.c_str(), shader, Names::shaderTypes[to_base(type)], buffer.data());
-    };
-
-    if (Memory::ThreadFrameArenaAvailable())
-    {
-        const bool truncated = requested > maxLogBytes;
-        const size_t copyBytes = std::min(requested, maxLogBytes);
-        const size_t bufferBytes = copyBytes + (truncated ? ELLIPSIS.size() : 0u) + 1u;
-        Memory::ScopedArenaMarker marker{};
-        logWithBuffer(Memory::ThreadFrameArena().allocateArray<char>(bufferBytes), copyBytes, truncated);
-        return;
-    }
-
-    std::array<char, 4096> stackBuffer{};
-    const size_t stackCap = stackBuffer.size() - ELLIPSIS.size() - 1u;
-    const bool truncated = requested > stackCap;
-    const size_t copyBytes = std::min(requested, stackCap);
-    logWithBuffer(stackBuffer, copyBytes, truncated);
+    WithBoundedInfoLog( logSize, maxLogBytes,
+                        [shader]( const gl46core::GLsizei bufSize, gl46core::GLsizei* written, char* dst )
+                        {
+                            gl46core::glGetShaderInfoLog( shader, bufSize, written, dst );
+                        },
+                        [this, shader, type]( const char* logText )
+                        {
+                            Console::errorfn(LOCALE_STR("ERROR_GLSL_COMPILE"), _name.c_str(), shader, Names::shaderTypes[to_base(type)], logText);
+                        } );
 }
 
 bool glShader::submitCompile(const Configuration& config)
@@ -764,19 +779,23 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
         {
             gl46core::GLint logSize = 0;
             gl46core::glGetProgramiv(_handle, gl46core::GL_INFO_LOG_LENGTH, &logSize);
-            string validationBuffer;
-            validationBuffer.resize(to_size(logSize));
-
-            gl46core::glGetProgramInfoLog(_handle, logSize, nullptr, &validationBuffer[0]);
-            if (validationBuffer.size() > g_validationBufferMaxSize)
+            const size_t maxLogBytes = std::strlen(LOCALE_STR("GLSL_LINK_PROGRAM_LOG")) + g_validationBufferMaxSize;
+            WithBoundedInfoLog( logSize, maxLogBytes,
+                                [handle = _handle]( const gl46core::GLsizei bufSize, gl46core::GLsizei* written, char* dst )
+                                {
+                                    gl46core::glGetProgramInfoLog( handle, bufSize, written, dst );
+                                },
+                                [this]( const char* logText )
+                                {
+                                    Console::errorfn(LOCALE_STR("GLSL_LINK_PROGRAM_LOG"), _name.c_str(), logText, getGUID());
+                                } );
+            // Release attached stages and reset compilation state so another parent retrying uploadToGPU starts clean
+            onParentValidation();
+            _linked = false;
+            for (ShaderProgram::LoadData& data : _loadData)
             {
-                // On some systems, the program's disassembly is printed, and that can get quite large
-                validationBuffer.resize(std::strlen(LOCALE_STR("GLSL_LINK_PROGRAM_LOG")) + g_validationBufferMaxSize);
-                // Use the simple "truncate and inform user" system (a.k.a. add dots and delete the rest)
-                validationBuffer.append(" ... ");
+                data._compiled = false;
             }
-
-            Console::errorfn(LOCALE_STR("GLSL_LINK_PROGRAM_LOG"), _name.c_str(), validationBuffer.c_str(), getGUID());
             glShaderProgram::Idle(_context.context());
         }
         else
