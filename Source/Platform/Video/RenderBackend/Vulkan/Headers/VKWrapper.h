@@ -154,11 +154,18 @@ public:
     static void RegisterTransferRequest(const VKTransferQueue::TransferRequest& request);
     static void FlushBufferTransferRequests( VkCommandBuffer cmdBuffer );
     static void SubmitTransferRequest(const VKTransferQueue::TransferRequest& request, VkCommandBuffer cmd);
+
+    using UploadCallback = std::function<void( VkCommandBuffer cmd, const VKUploadFamilies& families )>;
+    /// Records copy on the upload queue, then finish on graphics after the copy completes. Without a separate transfer
+    /// queue, or when the copy needs graphics (copyNeedsGraphics), both record into one graphics submission (decision 0035).
+    /// The resource must not have been used on graphics yet.
+    static void SubmitUpload( UploadCallback&& copy, UploadCallback&& finish, const char* scopeName, bool copyNeedsGraphics = false );
     static void PushPendingSubmitSemaphore(VkSemaphore semaphore);
 
     static void AddDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const char* message, U32 id = U32_MAX);
-    static void PushDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const char* message, U32 id = U32_MAX);
-    static void PopDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer);
+    /// gpuProfile adds a GPU profiler zone, which only command buffers for the graphics queue may record
+    static void PushDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const char* message, U32 id = U32_MAX, bool gpuProfile = true);
+    static void PopDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, bool gpuProfile = true);
 
     static void OnShaderReloaded( I64 programGUID );
 private:
