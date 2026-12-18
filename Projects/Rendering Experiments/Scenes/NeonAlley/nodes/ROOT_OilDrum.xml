@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>NeonAlley/barrel_03/barrel_03_2k.gltf</model>
+<MESH/>
+<TRANSFORM><Transform><position x="2.292" y="0.12" z="-0.29"/><orientation x="0" y="-29" z="0"/><scale x="0.94" y="0.94" z="0.94"/></Transform></TRANSFORM>
+<BOUNDS/>
