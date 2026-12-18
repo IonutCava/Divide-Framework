@@ -2076,9 +2076,51 @@ namespace Divide
         allocatorInfo.instance = _vkbInstance.instance;
         allocatorInfo.vulkanApiVersion = VK_API_VERSION_1_4;
         allocatorInfo.preferredLargeHeapBlockSize = 0;
+        if ( _device->supportsMemoryBudget() )
+        {
+            // Lets budget-checked allocations (vkBufferImpl) see what each heap really has left
+            allocatorInfo.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
+        }
 
         vmaCreateAllocator( &allocatorInfo, &_allocator );
         GetStateTracker()._allocatorInstance._allocator = &_allocator;
+        {
+            const VkPhysicalDeviceMemoryProperties* memoryProperties = nullptr;
+            vmaGetMemoryProperties( _allocator, &memoryProperties );
+
+            VkDeviceSize largestDeviceLocalHeap = 0u;
+            VkDeviceSize largestMappableDeviceLocalHeap = 0u;
+            GetStateTracker()._allocatorInstance._unmappableDeviceLocalTypeBits = 0u;
+            for ( U32 i = 0u; i < memoryProperties->memoryTypeCount; ++i )
+            {
+                const VkMemoryType& type = memoryProperties->memoryTypes[i];
+                if ( (type.propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0u )
+                {
+                    continue;
+                }
+                const VkDeviceSize heapSize = memoryProperties->memoryHeaps[type.heapIndex].size;
+                largestDeviceLocalHeap = std::max( largestDeviceLocalHeap, heapSize );
+                if ( (type.propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0u )
+                {
+                    largestMappableDeviceLocalHeap = std::max( largestMappableDeviceLocalHeap, heapSize );
+                }
+                else
+                {
+                    GetStateTracker()._allocatorInstance._unmappableDeviceLocalTypeBits |= 1u << i;
+                }
+            }
+
+            size_t& maxMappableBytes = GetStateTracker()._allocatorInstance._maxMappableDeviceLocalBytes;
+            maxMappableBytes = std::numeric_limits<size_t>::max();
+            if ( largestMappableDeviceLocalHeap * Config::Vulkan::SMALL_BAR_HEAP_DIVISOR < largestDeviceLocalHeap )
+            {
+                maxMappableBytes = to_size( largestMappableDeviceLocalHeap / Config::Vulkan::SMALL_BAR_MAX_ALLOCATION_DIVISOR );
+            }
+            Console::printfn( "Vulkan device-local host-visible memory: {} MiB of {} MiB device-local. Largest mappable device-local buffer: {}",
+                              largestMappableDeviceLocalHeap / (1024u * 1024u),
+                              largestDeviceLocalHeap / (1024u * 1024u),
+                              maxMappableBytes == std::numeric_limits<size_t>::max() ? string( "unlimited" ) : Util::StringFormat( "{} MiB", maxMappableBytes / (1024u * 1024u) ) );
+        }
 
         if ( _context.context().config().runtime.usePipelineCache )
         {
@@ -2836,8 +2878,8 @@ namespace Divide
                         {
                             if ( measureBindings )
                             {
-                                bindingCounters._materialWrites += slot.isImage() && srcBinding._slot < 10u ? 1u : 0u;
-                                bindingCounters._viewWrites += slot.isImage() && (srcBinding._slot == 10u || srcBinding._slot == 11u) ? 1u : 0u;
+                                bindingCounters._materialWrites += slot.isImage() && srcBinding._slot < to_base( PerDrawSlot::TEX_10 ) ? 1u : 0u;
+                                bindingCounters._viewWrites += slot.isImage() && (srcBinding._slot == to_base( PerDrawSlot::TEX_10 ) || srcBinding._slot == to_base( PerDrawSlot::TEX_11 )) ? 1u : 0u;
                                 bindingCounters._bufferWrites += !slot.isImage() ? 1u : 0u;
                             }
                             descriptorWrites.push_back( slot.isImage()
@@ -3600,14 +3642,7 @@ namespace Divide
                     continue;
                 }
 
-                STUBBED("ToDo: Move this logic inside the VkBufferTransferProcessor struct itself. - Ionut");
-                s_processor._transferQueueBatched[s_processor._transferBatchedCount++] = request;
-                if ( VkBufferTransferProcessor::MAX_BUFFER_COPIES_PER_FLUSH == s_processor._transferBatchedCount )
-                {
-                    s_processor.processCurrentBatch( cmdBuffer );
-                    // flush any barriers produced by the batch (processCurrentBatch leaves barriers in s_barriers)
-                    s_processor.flushBarriers( cmdBuffer);
-                }
+                s_processor.enqueueTransfer( request, cmdBuffer );
             }
         }
 

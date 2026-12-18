@@ -1,0 +1,14 @@
+// Copyright (c) 2026 DIVIDE-Studio
+// Copyright (c) 2009-2026 Ionut Cava
+
+#ifndef _SPOT_ATTENUATION_CMN_
+#define _SPOT_ATTENUATION_CMN_
+
+float SpotAttenuation(in float theta, in float cosInner, in float cosOuter, in float range, in float slant, in float distanceSq)
+{
+    const float cone = cosInner > cosOuter ? Saturate((theta - cosOuter) / (cosInner - cosOuter)) : step(cosOuter, theta);
+    const float radius = mix(range, slant, cone);
+    return radius > 0.f ? Saturate(1.f - distanceSq / Squared(radius)) * cone : 0.f;
+}
+
+#endif
