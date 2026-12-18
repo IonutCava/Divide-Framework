@@ -96,10 +96,10 @@ layout(location = ATTRIB_FREE_START + 1) in vec3 _blurCoords[7];
 
 #if defined(LAYERED)
 #define COORDS(X) _blurCoords[X]
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2DArray texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2DArray texScreen;
 #else
 #define COORDS(X) _blurCoords[X].xy
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
 #endif
 
 layout(location = 0) out vec4 _outColour;
@@ -108,7 +108,7 @@ layout(location = 0) out vec4 _outColour;
 #include "csmShadow.cmn"
 
 // The vertical pass copies the horizontal pass's unfiltered caster depths into the shadow map.
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2DArray texCasterDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2DArray texCasterDepth;
 layout(location = 1) out float _outCasterDepth;
 
 vec3 weightedMoments(in int tap, in vec2 centre, in float spacingSq, in float gaussian)
@@ -170,9 +170,9 @@ void main(void)
 layout(location = 0) out vec4 _colourOut;
 
 #if defined(LAYERED)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2DArray texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2DArray texScreen;
 #else
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
 #endif
 
 #if defined(LAYERED)
@@ -251,8 +251,8 @@ void main() {
 #include "utility.frag"
 
 //ref: http://john-chapman-graphics.blogspot.com/2013/01/per-object-motion-blur.html
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texVelocity;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texVelocity;
 
 layout(location = 0) out vec4 _outColour;
 

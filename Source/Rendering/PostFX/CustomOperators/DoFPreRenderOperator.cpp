@@ -155,13 +155,12 @@ bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const
     const auto& extraTex  = Get(extraAtt->texture())->getView();
 
     auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-    cmd->_usage = DescriptorSetUsage::PER_DRAW;
     {
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, screenTex, screenAtt->_descriptor._sampler );
     }
     {
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, extraTex, extraAtt->_descriptor._sampler );
     }
 

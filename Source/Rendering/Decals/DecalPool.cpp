@@ -20,7 +20,6 @@ namespace Divide
         constexpr U32 RECORD_BUFFER_ELEMENT_SIZE = sizeof( float4 );
         static_assert(RECORD_RING_LENGTH <= Decals::DecalStore::MAX_RING_SLOTS);
         static_assert(Decals::DecalStore::BUFFER_BYTES % RECORD_BUFFER_ELEMENT_SIZE == 0u);
-        constexpr U8 FIRST_TEXTURE_ARRAY_SLOT = 12u;
     }
 
     DecalPool::StageViews::StageViews() = default;
@@ -241,15 +240,21 @@ namespace Divide
         }
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-        cmd->_usage = DescriptorSetUsage::PER_FRAME;
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 10u, ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerFrameSlot::DECAL_RECORDS, ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
         Set( binding._data, _recordBuffer.get() );
+
+        constexpr std::array<PerFrameSlot, to_base( TextureArray::COUNT )> textureArraySlots
+        {
+            PerFrameSlot::DECAL_COLOUR_ARRAY,
+            PerFrameSlot::DECAL_NORMAL_ARRAY,
+            PerFrameSlot::DECAL_SURFACE_ARRAY
+        };
         for ( U8 i = 0u; i < to_base( TextureArray::COUNT ); ++i )
         {
             // Shaders declare these slots even when they shade no decals, and Vulkan resolves every bound view.
             // An array whose upload failed has no image, so bind the engine's default array in its place.
             const Handle<Texture> texture = _textureArraysReady ? _textureArrays[i] : Texture::DefaultTexture2DArray();
-            DescriptorSetBinding& textureBinding = AddBinding( cmd->_set, FIRST_TEXTURE_ARRAY_SLOT + i, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& textureBinding = AddBinding( *cmd, textureArraySlots[i], ShaderStageVisibility::FRAGMENT );
             Set( textureBinding._data, texture, _textureSampler );
         }
     }

@@ -5,7 +5,7 @@
 #define _SHADOW_MAPPING_FRAG_
 
 // Can't disable CSM maps as it also contains our worldAO
-DESCRIPTOR_SET_RESOURCE(PER_FRAME, 5) uniform sampler2DArray    layeredDepthMaps;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, SHADOW_LAYERED) uniform sampler2DArray    layeredDepthMaps;
 
 #include "shadowUtils.frag"
 #include "shadowStrength.cmn"
@@ -55,11 +55,11 @@ float getWorldAO(in vec4 positionDx, in vec4 positionDy)
 #if !defined(DISABLE_SHADOW_MAPPING)
 
 #if !defined(DISABLE_SHADOW_MAPPING_SPOT)
-DESCRIPTOR_SET_RESOURCE(PER_FRAME, 4) uniform sampler2DArray    singleDepthMaps;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, SHADOW_SINGLE) uniform sampler2DArray    singleDepthMaps;
 #endif //DISABLE_SHADOW_MAPPING_SPOT
 
 #if !defined(DISABLE_SHADOW_MAPPING_POINT)
-DESCRIPTOR_SET_RESOURCE(PER_FRAME, 6) uniform samplerCubeArray  cubeDepthMaps;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, SHADOW_CUBE) uniform samplerCubeArray  cubeDepthMaps;
 #endif //DISABLE_SHADOW_MAPPING_POINT
 
 #if !defined(DISABLE_SHADOW_MAPPING_CSM)
@@ -99,7 +99,7 @@ float footprintMajorUV(in vec2 uvDx, in vec2 uvDy)
     return sqrt(0.5f * (a + c) + sqrt(Squared(0.5f * (a - c)) + b * b));
 }
 
-DESCRIPTOR_SET_RESOURCE(PER_FRAME, 11) uniform sampler2DArray layeredCasterDepths;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, CSM_CASTER_DEPTH) uniform sampler2DArray layeredCasterDepths;
 
 // Visibility bound from the 2x2 unfiltered caster depths around the lookup, tested against the receiver's plane.
 // lightU, lightV and lightZ are the world-space gradients of the shadow map's u, v and depth.
