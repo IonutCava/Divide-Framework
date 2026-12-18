@@ -1069,6 +1069,26 @@ namespace Divide
         AnimationComponent loaded{ nullptr, context };
         loaded.loadFromXML( node );
         CHECK( loaded.timeOffset() == 601.f );
+
+        SECTION( "Negative and non-finite XML offsets fall back to zero" )
+        {
+            const XML::Node offsetNode = node.firstChild().child( "Time__Offset" );
+            REQUIRE( offsetNode.valid() );
+
+            offsetNode.setValue( -5.f );
+            AnimationComponent negativeLoaded{ nullptr, context };
+            negativeLoaded.timeOffset( 12.f );
+            negativeLoaded.loadFromXML( node );
+            CHECK( negativeLoaded.timeOffset() == 0.f );
+
+            for ( const F32 nonFiniteValue : { std::numeric_limits<F32>::quiet_NaN(), std::numeric_limits<F32>::infinity() } )
+            {
+                offsetNode.setValue( nonFiniteValue );
+                AnimationComponent nonFiniteLoaded{ nullptr, context };
+                nonFiniteLoaded.loadFromXML( node );
+                CHECK( nonFiniteLoaded.timeOffset() == 0.f );
+            }
+        }
     }
 
     TEST_CASE( "Large animation speeds do not overflow PreUpdate timestamps", "[animation]" )
