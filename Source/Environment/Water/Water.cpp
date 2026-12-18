@@ -621,8 +621,8 @@ namespace Divide
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
         cmd->_usage = DescriptorSetUsage::PER_DRAW;
-        Set( AddBinding( cmd->_set, 12u, ShaderStageVisibility::COMPUTE )._data, colourView, ImageUsage::SHADER_READ_WRITE );
-        Set( AddBinding( cmd->_set, 1u, ShaderStageVisibility::COMPUTE )._data, depthAtt->texture(), depthAtt->_descriptor._sampler );
+        Set( AddBinding( cmd->_set, PerDrawSlot::IMAGE_0, ShaderStageVisibility::COMPUTE )._data, colourView, ImageUsage::SHADER_READ_WRITE );
+        Set( AddBinding( cmd->_set, PerDrawSlot::TEX_1, ShaderStageVisibility::COMPUTE )._data, depthAtt->texture(), depthAtt->_descriptor._sampler );
 
         PushConstantsStruct& pushConstants = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
         pushConstants.data[0] = snapshot._invProjectionMatrix;
