@@ -138,6 +138,18 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
    public:
        static constexpr U8 MAX_LOD_LEVEL = 4u;
 
+       static constexpr U8 MAX_LOD_COUNTER_GROUPS = 4u;
+       static constexpr U8 NO_LOD_COUNTER_GROUP = U8_MAX;
+
+       /// Display-stage nodes per drawn LoD level, summed over the frames since the last ConsumeDisplayLoDCounts():
+       /// every node, and the nodes of each registered counter group.
+       struct DisplayLoDCounts
+       {
+           using LevelCounts = std::array<U32, MAX_LOD_LEVEL>;
+           LevelCounts _nodes{};
+           std::array<LevelCounts, MAX_LOD_COUNTER_GROUPS> _groups{};
+       };
+
        enum class RenderOptions : U16
        {
            RENDER_GEOMETRY = toBit(1),
@@ -175,6 +187,25 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                   inline void unlockLoD(const RenderStage stage)         noexcept { _lodLockLevels[to_base(stage)] = { false, U8_ZERO }; }
     [[nodiscard]]          U8 getLoDLevel(RenderStage renderStage) const noexcept;
     [[nodiscard]]          U8 getLoDLevel(const F32 distSQtoCenter, RenderStage renderStage, vec4<U16> lodThresholds);
+    /// The LoD level the display stage last drew: the selected level, clamped to the mesh's own levels. With several players, the last view prepared wins.
+    [[nodiscard]] inline   U8 displayLoDLevel() const noexcept { return _displayLoDLevel.load(std::memory_order_relaxed); }
+    /// Levels past a mesh's last one repeat its index range, so they draw the first level with that range.
+    [[nodiscard]] static   U8 DrawnLoDLevel(std::span<const std::pair<size_t, size_t>> lodIndexOffsets, U8 lodLevel) noexcept;
+    /// Counting is off by default: it adds shared atomic increments to every display node's preparation.
+                  static   void CountDisplayLoDs(bool state) noexcept;
+    [[nodiscard]] static   bool CountingDisplayLoDs() noexcept;
+    /// A new id for each display view, so a node admitted by several of its passes counts once.
+    [[nodiscard]] static   U32 NextDisplayLoDView() noexcept;
+    [[nodiscard]] static   DisplayLoDCounts ConsumeDisplayLoDCounts() noexcept;
+    /// Registers a named group of nodes whose drawn LoD levels are counted apart, or returns the existing group of
+    /// that name. Returns NO_LOD_COUNTER_GROUP once MAX_LOD_COUNTER_GROUPS groups exist.
+    [[nodiscard]] static   U8 RegisterLoDCounterGroup(std::string_view name);
+    [[nodiscard]] static   U8 LoDCounterGroupCount() noexcept;
+    [[nodiscard]] static   std::string_view LoDCounterGroupName(U8 group) noexcept;
+                  inline   void lodCounterGroup(const U8 group) noexcept { _lodCounterGroup = group; }
+    /// Render packages allocated by every live RenderingComponent.
+    [[nodiscard]] static   U32 RenderPackageCount() noexcept;
+    [[nodiscard]] static   size_t RenderPackageBytes() noexcept;
 
                          void setIndexBufferElementOffset(size_t indexOffset) noexcept;
                          void setLoDIndexOffset(U8 lodIndex, size_t indexOffset, size_t indexCount) noexcept;
@@ -246,6 +277,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                             const RenderStagePass& renderStagePass,
                             GFX::MemoryBarrierCommand& postDrawMemCmd,
                             bool refreshData);
+    /// Called when a display pass admits the node to its queue while counting: culling passes nodes that no pass draws.
+    void countDisplayLoD(U32 displayView) noexcept;
     RenderPackage& prepareDependency(const CameraSnapshot& cameraSnapshot,
                                      const RenderStagePass& renderStagePass,
                                      GFX::MemoryBarrierCommand& postDrawMemCmd);
@@ -312,9 +345,12 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     U32 _indirectionBufferEntry{ NodeIndirectionData::INVALID_IDX };
     U32 _renderMask{ 0u };
+    std::atomic<U32> _lodCountedView{ 0u };
     U16 _reflectionProbeIndex{ 0u };
 
 
+    std::atomic<U8> _displayLoDLevel{ 0u };
+    U8 _lodCounterGroup{ NO_LOD_COUNTER_GROUP };
     bool _selectionGizmoDirty{ true };
     bool _updateReflection{ false };
     bool _updateRefraction{ false };
@@ -367,6 +403,11 @@ class RenderingCompRenderPass
                                                  const bool refreshData)
     {
         return renderable.prepareDrawPackage(cameraSnapshot, sceneRenderState, renderStagePass, postDrawMemCmd, refreshData);
+    }
+
+    static void countDisplayLoD(RenderingComponent& renderable, const U32 displayView) noexcept
+    {
+        renderable.countDisplayLoD(displayView);
     }
 
     [[nodiscard]] static bool hasDrawCommands(RenderingComponent& renderable) noexcept
