@@ -16,6 +16,7 @@ local area = findNode("AreaEmitter")
 local spot = findNode("SpotEmitter")
 
 local TARGET = vector.create(1.5, 2.5, -3.5)
+local BASE_EMISSION = vector.create(0.25, 0.5, 2)
 
 local function expectPosition(handle: number, expected: vector, what: string)
     local actual = getPosition(handle)
@@ -76,6 +77,36 @@ function checkLiveNodes(originalRadiance: number, targetRadiance: number)
         checkFailed("setLightColour accepted an out-of-range colour for a live light")
     end
 
+    local intensity = getLightIntensity(light)
+    setLightIntensity(light, 3.5)
+    if intensity <= 0 or getLightIntensity(light) ~= 3.5 or getLightIntensity(yaw) ~= 0 then
+        checkFailed("getLightIntensity did not reflect the live light")
+    end
+    setLightIntensity(light, intensity)
+
+    setEmissive(yaw, vector.create(-1, 0, 0))
+    if getEmissive(yaw) ~= vector.zero then
+        checkFailed("a node without a material reported emission")
+    end
+
+    local base = getEmissive(destroyed)
+    if base ~= BASE_EMISSION then
+        checkFailed("getEmissive did not read the authored HDR colour")
+    end
+    setEmissive(destroyed, vector.zero)
+    if getEmissive(destroyed) ~= vector.zero then
+        checkFailed("setEmissive did not turn emission off")
+    end
+    setEmissive(destroyed, base * 4)
+    for _, invalid in { vector.create(-1, 0, 0), vector.create(0, math.huge, 0), vector.create(0, 0, 0/0) } do
+        if pcall(setEmissive, destroyed, invalid) or getEmissive(destroyed) ~= base * 4 then
+            checkFailed("setEmissive failed to reject an invalid channel without changing emission")
+        end
+    end
+    if getEmissive(roll) ~= base then
+        checkFailed("setEmissive changed another instance of the same box")
+    end
+
     setPosition(destroyed, TARGET)
     expectPosition(destroyed, TARGET, "getPosition on the node about to be destroyed")
 
@@ -93,6 +124,10 @@ function checkDestroyedNode()
     setScale(destroyed, vector.one)
     setLightColour(destroyed, vector.one)
     expectNoRectangle(destroyed)
+    setEmissive(destroyed, vector.one)
+    if getEmissive(destroyed) ~= vector.zero or getLightIntensity(destroyed) ~= 0 or getEmissive(roll) ~= BASE_EMISSION then
+        checkFailed("emission or intensity handles did not survive node removal correctly")
+    end
     expectPosition(destroyed, vector.zero, "getPosition after calls on a destroyed node")
 
     -- Other handles keep working after the graph changed

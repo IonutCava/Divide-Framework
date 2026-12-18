@@ -49,6 +49,14 @@ namespace Divide
 {
     namespace
     {
+        template<size_t N, typename... Args>
+        const char* FormatInto( char( &buffer )[N], fmt::format_string<Args...> format, Args&&... args )
+        {
+            const auto result = fmt::format_to_n( buffer, N - 1u, format, FWD( args )... );
+            *result.out = '\0';
+            return buffer;
+        }
+
         void DrawRenderGPUMenu( Configuration& config )
         {
             const GPUSelectionState& selection = GFXDevice::GetGPUSelection();
@@ -151,20 +159,31 @@ namespace Divide
     {
     }
 
+    MenuBar::~MenuBar()
+    {
+        DestroyResource( _logoIcon );
+    }
+
     void MenuBar::draw( const bool readOnly, const bool optionsOpen )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
         const ImGuiContext& imguiContext = Attorney::EditorGeneralWidget::getImGuiContext( _context.editor(), Editor::ImGuiContextType::Editor );
         const bool modifierPressed = imguiContext.IO.KeyShift;
+        _titleDragArea = {};
 
         if ( readOnly )
         {
             ImGui::BeginDisabled();
         }
 
-        if ( ImGui::BeginMainMenuBar() )
+        // The bar is a title band: BeginMainMenuBar sizes it from this padding, menu contents keep the normal padding.
+        ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( ImGui::GetStyle().FramePadding.x, ImGui::GetFontSize() * 1.2f ) );
+        const bool menuBarOpen = ImGui::BeginMainMenuBar();
+        ImGui::PopStyleVar();
+        if ( menuBarOpen )
         {
+            drawTitleBand();
             drawFileMenu( modifierPressed );
             drawEditMenu( modifierPressed );
             drawProjectMenu( modifierPressed );
@@ -173,18 +192,7 @@ namespace Divide
             drawPostFXMenu( modifierPressed );
             drawDebugMenu( modifierPressed );
             drawHelpMenu( modifierPressed );
-            if ( readOnly )
-            {
-                ImGui::EndDisabled();
-            }
-            ImGui::BeginDisabled( optionsOpen );
-            drawThemeSelector( ImGui::GetCursorScreenPos().x,
-                               ImGui::GetCurrentWindow()->MenuBarRect().Max.x - ImGui::GetStyle().ItemSpacing.x );
-            ImGui::EndDisabled();
-            if ( readOnly )
-            {
-                ImGui::BeginDisabled();
-            }
+            drawTitleBandControls( readOnly, optionsOpen );
 
             ImGui::EndMainMenuBar();
 
@@ -199,6 +207,8 @@ namespace Divide
                     ++it;
                 }
             }
+
+            drawAboutDialog();
 
             if ( _closePopup )
             {
@@ -331,13 +341,21 @@ namespace Divide
 
             if ( _quitPopup )
             {
+                if ( readOnly )
+                {
+                    ImGui::EndDisabled();
+                }
+
                 Util::OpenCenteredPopup( "Confirm Quit" );
                 if ( ImGui::BeginPopupModal( "Confirm Quit", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
                     ImGui::Text( "Are you sure you want to quit?" );
                     ImGui::NewLine();
                     static bool clearCache = false;
+                    // Quitting stays allowed while the editor is read-only; deleting the cache does not
+                    ImGui::BeginDisabled( readOnly );
                     ImGui::Checkbox( "Clear All Cache Items", &clearCache );
+                    ImGui::EndDisabled();
                     ImGui::NewLine();
                     ImGui::Separator();
 
@@ -352,9 +370,14 @@ namespace Divide
                     {
                         ImGui::CloseCurrentPopup();
                         _quitPopup = false;
-                        context().app().RequestShutdown( clearCache );
+                        context().app().RequestShutdown( clearCache && !readOnly );
                     }
                     ImGui::EndPopup();
+                }
+
+                if ( readOnly )
+                {
+                    ImGui::BeginDisabled();
                 }
             }
             if ( _restartPopup )
@@ -607,41 +630,572 @@ namespace Divide
         }
     }
 
-    F32 MenuBar::drawThemeSelector( const F32 leftLimit, const F32 rightLimit ) const
+
+    // Draws the state-coloured gradient and the logo (an About shortcut), then places the menu labels on the band's top row.
+    void MenuBar::drawTitleBand()
     {
-        const ImVec2 size( ImGui::GetFontSize() * 1.85f, ImGui::GetFrameHeight() );
-        const F32 left = rightLimit - size.x * 3.f;
+        if ( _logoIcon == INVALID_HANDLE<Texture> )
+        {
+            ResourceDescriptor<Texture> logoResource( "EditorMenuLogo" );
+            logoResource.assetName( "divide.png" );
+            logoResource.assetLocation( Paths::g_iconsPath );
+            logoResource._propertyDescriptor._textureOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
+            _logoIcon = CreateResource( logoResource );
+        }
+
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        const ImRect bar = window->MenuBarRect();
+        const F32 barHeight = bar.GetHeight();
+        const F32 fontSize = ImGui::GetFontSize();
+        ImDrawList* drawList = window->DrawList;
+
+        const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+        const bool sceneStopped = _context.kernel().projectManager()->activeProject()->getActiveScene() == nullptr;
+        const ImVec4 background = ImGui::GetStyleColorVec4( ImGuiCol_WindowBg );
+        const F32 backgroundLuminance = background.x * 0.2126f + background.y * 0.7152f + background.z * 0.0722f;
+        const bool lightTheme = backgroundLuminance >= 0.5f;
+        const ImVec4 lightGradientPaused( 1.f, 0.82f, 0.1f, 1.f );
+        const ImVec4 lightGradientStopped( 0.878f, 0.302f, 0.302f, 1.f );
+        const ImVec4 stateColour = sceneStopped ? (lightTheme ? lightGradientStopped : palette._danger) :
+                                   _context.editor().simulationPaused() ? (lightTheme ? lightGradientPaused : palette._paused) :
+                                                                         palette._playing;
+        const F32 gradientAlpha = lightTheme ? 1.f : 0.14f;
+        const ImU32 gradientStart = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, gradientAlpha ) );
+        const ImU32 gradientEnd = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, 0.f ) );
+        const F32 gradientWidth = std::max( fontSize * 30.f, bar.GetWidth() * 0.45f );
+        const ImVec2 gradientMax( std::min( bar.Min.x + gradientWidth, bar.Max.x ), bar.Max.y );
+        drawList->AddRectFilledMultiColor( bar.Min, gradientMax, gradientStart, gradientEnd, gradientEnd, gradientStart );
+
+        F32 contentStart = window->DC.CursorPos.x;
+        const Texture* logo = Get( _logoIcon );
+        if ( logo != nullptr && logo->width() > 0u && logo->height() > 0u )
+        {
+            const F32 logoHeight = barHeight * 0.84f;
+            const ImVec2 logoSize( logoHeight * to_F32( logo->width() ) / to_F32( logo->height() ), logoHeight );
+            const ImVec2 logoPos( bar.Min.x + fontSize * 0.6f, bar.Min.y + (barHeight - logoHeight) * 0.5f );
+
+            ImGui::SetCursorScreenPos( logoPos );
+            if ( ImGui::InvisibleButton( "##AboutLogo", logoSize, ImGuiButtonFlags_EnableNav ) )
+            {
+                _aboutPopup = true;
+            }
+            const ImGuiID logoID = ImGui::GetItemID();
+            const bool hovered = ImGui::IsItemHovered();
+            if ( hovered )
+            {
+                ImGui::SetMouseCursor( ImGuiMouseCursor_Hand );
+                ImGui::SetTooltip( "About Divide Framework" );
+            }
+
+            const bool flipImage = !ImageTools::UseUpperLeftOrigin();
+            drawList->AddImage( to_TexID( _logoIcon ),
+                                logoPos,
+                                logoPos + logoSize,
+                                ImVec2( 0.f, flipImage ? 1.f : 0.f ),
+                                ImVec2( 1.f, flipImage ? 0.f : 1.f ),
+                                ImGui::GetColorU32( ImVec4( 1.f, 1.f, 1.f, hovered ? 1.f : 0.9f ) ) );
+            // Compact keeps the focus frame inside the item, clear of the window edge's clip
+            ImGui::RenderNavCursor( ImRect( logoPos, logoPos + logoSize ), logoID, ImGuiNavRenderCursorFlags_Compact );
+            contentStart = logoPos.x + logoSize.x + fontSize * 0.8f;
+        }
+
+        const F32 labelTop = bar.Min.y + fontSize * 0.55f;
+
+        // Menu labels go on the top row.
+        window->DC.CursorPos = ImVec2( contentStart, bar.Min.y );
+        window->DC.CursorPosPrevLine.y = bar.Min.y;
+        window->DC.CurrLineTextBaseOffset = labelTop - bar.Min.y;
+
+        // Dear ImGui opens a menu's dropdown just below the menu bar's clip rectangle. Ending that rectangle under the label row
+        // while the menus are submitted opens the dropdowns there instead of under the whole band. drawTitleBandControls restores it.
+        const ImGuiStyle& style = ImGui::GetStyle();
+        _menuBarClipBottom = window->ClipRect.Max.y;
+        window->ClipRect.Max.y = std::min( _menuBarClipBottom, labelTop + fontSize + std::max( style.FramePadding.y, style.ItemSpacing.y * 0.5f ) );
+    }
+
+    // Drawn after the menus: the status text centred on the top row, and on a borderless window the quit button and the drag area.
+    void MenuBar::drawTitleBandControls( const bool readOnly, const bool optionsOpen )
+    {
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        const ImRect bar = window->MenuBarRect();
+        const F32 barHeight = bar.GetHeight();
+        const F32 fontSize = ImGui::GetFontSize();
+        const F32 menusEnd = window->DC.CursorPos.x;
+        ImDrawList* drawList = window->DrawList;
+        window->ClipRect.Max.y = _menuBarClipBottom;
+
+        DisplayWindow& mainWindow = _context.mainWindow();
+        const bool customChrome = _isMainMenu && mainWindow.customChrome() && mainWindow.type() == WindowType::WINDOW;
+
+        F32 controlsStart = bar.Max.x;
+
+        if ( readOnly )
+        {
+            ImGui::EndDisabled();
+        }
+
+        const bool maximized = mainWindow.maximized();
+        // A fixed-size window cannot maximise, but one that is maximised can still be restored
+        const bool canMaximize = maximized || mainWindow.resizable();
+        // Restored and resizable, the hit test turns the window's top and right edges into resize grips
+        const F32 grip = mainWindow.resizable() && !maximized ? to_F32( Config::Window::CUSTOM_CHROME_RESIZE_BORDER ) : 0.f;
+        const ImVec2 buttonSize( fontSize * 3.1f, barHeight - grip );
+        const F32 roomAfterMenus = bar.Max.x - grip - menusEnd;
+        // Without room past the menus the buttons would overlap them. Quit stays while it alone fits, since a
+        // read-only editor disables the File menu and leaves the title band as the only on-screen way out.
+        const bool showWindowButtons = roomAfterMenus >= buttonSize.x * (canMaximize ? 3.f : 2.f);
+        if ( customChrome && roomAfterMenus >= buttonSize.x )
+        {
+            controlsStart -= grip;
+            const auto chromeButton = [&]( const char* id, const char* glyph, const char* tooltip, const ImVec4& hoverColour, const bool danger = false )
+            {
+                controlsStart -= buttonSize.x;
+                const ImVec2 buttonPos( controlsStart, bar.Min.y + grip );
+                ImGui::SetCursorScreenPos( buttonPos );
+                const bool pressed = ImGui::InvisibleButton( id, buttonSize, ImGuiButtonFlags_EnableNav );
+                const ImGuiID buttonID = ImGui::GetItemID();
+                const bool hovered = ImGui::IsItemHovered();
+                if ( hovered )
+                {
+                    drawList->AddRectFilled( buttonPos, buttonPos + buttonSize, ImGui::GetColorU32( hoverColour ) );
+                    ImGui::SetTooltip( "%s", tooltip );
+                }
+                // White on the danger fill keeps contrast in the light theme, where the text colour is dark.
+                const ImU32 glyphColour = (hovered && danger) ? IM_COL32_WHITE : ImGui::GetColorU32( ImGuiCol_Text );
+                const ImVec2 glyphSize = ImGui::CalcTextSize( glyph );
+                drawList->AddText( buttonPos + (buttonSize - glyphSize) * 0.5f, glyphColour, glyph );
+                ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + buttonSize ), buttonID, ImGuiNavRenderCursorFlags_Compact );
+                return pressed;
+            };
+
+            if ( chromeButton( "##QuitButton", ICON_FK_TIMES, "Quit", Util::ThemeColours::Current()._danger, true ) )
+            {
+                _quitPopup = true;
+            }
+
+            if ( showWindowButtons && canMaximize && chromeButton( "##MaximizeButton",
+                                              maximized ? ICON_FK_WINDOW_RESTORE : ICON_FK_WINDOW_MAXIMIZE,
+                                              maximized ? "Restore" : "Maximise",
+                                              ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
+            {
+                mainWindow.maximized( !maximized );
+            }
+
+            if ( showWindowButtons && chromeButton( "##MinimizeButton", ICON_FK_WINDOW_MINIMIZE, "Minimise", ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
+            {
+                mainWindow.minimized( true );
+            }
+        }
+
+        const F32 chromeStart = controlsStart;
+
+        // A number is right-aligned in a slot sized for `_minIntegerDigits` of the widest digit, so the line keeps its
+        // width while the values change. Zero digits marks plain text, drawn at its own width.
+        struct Segment
+        {
+            const char* _text;
+            ImU32 _colour;
+            U8 _minIntegerDigits;
+        };
+
+        F32 digitWidth = 0.f;
+        for ( char digit[] = "0"; digit[0] <= '9'; ++digit[0] )
+        {
+            digitWidth = std::max( digitWidth, ImGui::CalcTextSize( digit ).x );
+        }
+        const F32 pointWidth = ImGui::CalcTextSize( "." ).x;
+
+        const auto slotWidth = [digitWidth, pointWidth]( const Segment& segment )
+        {
+            if ( segment._minIntegerDigits == 0u )
+            {
+                return ImGui::CalcTextSize( segment._text ).x;
+            }
+
+            U8 digits = 0u;
+            F32 width = 0.f;
+            bool fractionalPart = false;
+            for ( const char* character = segment._text; *character != '\0'; ++character )
+            {
+                if ( *character == '.' )
+                {
+                    width += pointWidth;
+                    fractionalPart = true;
+                }
+                else if ( fractionalPart )
+                {
+                    width += digitWidth;
+                }
+                else
+                {
+                    ++digits;
+                }
+            }
+            // Every numeric slot holds a two-decimal value; overflow text such as "999+" or "N/A" fits the same slot
+            const F32 reserved = digitWidth * to_F32( segment._minIntegerDigits + 2u ) + pointWidth;
+            return std::max( width + digitWidth * to_F32( digits ), reserved );
+        };
+
+        const auto groupWidth = [&slotWidth]( const std::span<const Segment> group )
+        {
+            F32 width = 0.f;
+            for ( const Segment& segment : group )
+            {
+                width += slotWidth( segment );
+            }
+            return width;
+        };
+
+        // The GPU name and the live frame index are always shown: the optional controls give way to them first.
+        const ImU32 neutral = ImGui::GetColorU32( ImGuiCol_TextDisabled );
+        const ImU32 pinnedColour = ImGui::GetColorU32( ImGuiCol_Text );
+        const Str<256>& deviceName = GFXDevice::GetDeviceInformation()._deviceName;
+        char frameIndexText[24];
+        FormatInto( frameIndexText, "{}", GFXDevice::FrameCount() );
+        const Segment pinned[] = {
+            { "[", neutral, 0u },
+            { deviceName.empty() ? "Unknown GPU" : deviceName.c_str(), pinnedColour, 0u },
+            { "] - [Frame #", neutral, 0u },
+            { frameIndexText, pinnedColour, 0u },
+            { "]", neutral, 0u }
+        };
+        const F32 pinnedWidth = groupWidth( pinned );
+        const F32 textMin = menusEnd + fontSize * 1.5f;
+        const F32 controlsLimit = textMin + pinnedWidth + fontSize;
+
+        // Diagnostics takes priority over optional theme/scale controls on narrow title bands.
+        const F32 diagnosticsReserve = _isMainMenu ? ImGui::CalcTextSize( ICON_FK_INFO_CIRCLE ).x +
+                                                     ImGui::GetStyle().FramePadding.x * 2.f + fontSize : 0.f;
+        ImGui::BeginDisabled( optionsOpen );
+        controlsStart = drawThemeSelector( controlsLimit + diagnosticsReserve, controlsStart, customChrome );
+        controlsStart = drawUIScaleControl( controlsLimit + diagnosticsReserve, controlsStart );
+        ImGui::EndDisabled();
+        controlsStart = drawDiagnosticsControl( controlsLimit, controlsStart );
+        if ( readOnly )
+        {
+            ImGui::BeginDisabled();
+        }
+
+        const FrameStatus& status = _context.kernel().frameStatus();
+        const I16 frameRateLimit = _context.config().runtime.frameRateLimit;
+        const F32 frameBudgetMS = 1000.f / (frameRateLimit > 0 ? to_F32( frameRateLimit ) : to_F32( Config::TARGET_FRAME_RATE ));
+
+        // Each timing keeps a fixed width up to its cap, past which it shows the cap and a '+'
+        const auto formatBounded = []( char( &text )[16], const F32 value, const F32 cap )
+        {
+            // Compared after rounding to the two printed decimals, so 999.995 does not print as 1000.00
+            if ( value < cap - 0.005f )
+            {
+                FormatInto( text, "{:.2f}", value );
+            }
+            else
+            {
+                FormatInto( text, "{:.0f}+", cap - 1.f );
+            }
+        };
+        const F32 frameTimeMS = status._fps > 0.f ? 1000.f / status._fps : 0.f;
+        // An OpenGL timing query that has not finished yet reports zero
+        const bool gpuTimeValid = status._gpuTimeMS > 0.f;
+        char fpsText[16], frameText[16], gpuText[16];
+        formatBounded( fpsText, status._fps, 10000.f );
+        formatBounded( frameText, frameTimeMS, 1000.f );
+        if ( gpuTimeValid )
+        {
+            formatBounded( gpuText, status._gpuTimeMS, 1000.f );
+        }
+        else
+        {
+            FormatInto( gpuText, "N/A" );
+        }
+
+        const ImU32 fpsColour = ImGui::GetColorU32( FrameTimingColour( status._fps > 0.f ? frameTimeMS : frameBudgetMS, frameRateLimit ) );
+        const ImU32 frameColour = ImGui::GetColorU32( FrameTimingColour( frameTimeMS, frameRateLimit ) );
+        const ImU32 gpuColour = gpuTimeValid ? ImGui::GetColorU32( FrameTimingColour( status._gpuTimeMS, frameRateLimit ) ) : neutral;
+        const Segment prefix[] = {
+            { " - ", neutral, 0u },
+            { status._prefix.c_str(), neutral, 0u }
+        };
+        const Segment timings[] = {
+            { " - [", neutral, 0u },
+            { fpsText, fpsColour, 4u },
+            { " FPS", fpsColour, 0u },
+            { " | ", neutral, 0u },
+            { "Frame: ", frameColour, 0u },
+            { frameText, frameColour, 3u },
+            { " ms", frameColour, 0u },
+            { " | ", neutral, 0u },
+            { "GPU: ", gpuColour, 0u },
+            { gpuText, gpuColour, 3u },
+            { " ms", gpuColour, 0u },
+            { "  ]", neutral, 0u }
+        };
+
+        // The status arrives a few frames after startup. Until then, and whenever space runs short, the project
+        // prefix goes first, then the timings.
+        const F32 textMax = controlsStart - fontSize;
+        const F32 available = textMax - textMin;
+        const bool hasStatus = !status._prefix.empty();
+        const F32 prefixWidth = groupWidth( prefix );
+        const F32 timingsWidth = groupWidth( timings );
+        const bool showTimings = hasStatus && pinnedWidth + timingsWidth <= available;
+        const bool showPrefix = showTimings && pinnedWidth + prefixWidth + timingsWidth <= available;
+        const F32 textWidth = pinnedWidth + (showPrefix ? prefixWidth : 0.f) + (showTimings ? timingsWidth : 0.f);
+
+        ImVec2 textPos( std::max( textMin, (bar.Min.x + bar.Max.x - textWidth) * 0.5f ), bar.Min.y + fontSize * 0.55f );
+        if ( textPos.x + textWidth > textMax )
+        {
+            textPos.x = textMin;
+        }
+        const auto drawGroup = [&]( const std::span<const Segment> group )
+        {
+            for ( const Segment& segment : group )
+            {
+                const F32 width = slotWidth( segment );
+                const F32 rightAlign = segment._minIntegerDigits > 0u ? width - ImGui::CalcTextSize( segment._text ).x : 0.f;
+                drawList->AddText( ImVec2( textPos.x + rightAlign, textPos.y ), segment._colour, segment._text );
+                textPos.x += width;
+            }
+        };
+        // A Diagnostics button that did not fit sits on the row below the text, so only same-row controls clip it
+        const F32 textClip = std::max( controlsStart, std::min( controlsLimit, chromeStart ) );
+        drawList->PushClipRect( ImVec2( textMin, bar.Min.y ), ImVec2( textClip, bar.Max.y ), true );
+        drawGroup( pinned );
+        if ( showPrefix )
+        {
+            drawGroup( prefix );
+        }
+        if ( showTimings )
+        {
+            drawGroup( timings );
+        }
+        drawList->PopClipRect();
+
+        if ( customChrome )
+        {
+            _titleDragArea = Rect<I32>{ to_I32( menusEnd - bar.Min.x ),
+                                        0,
+                                        to_I32( std::max( controlsStart - menusEnd, 0.f ) ),
+                                        to_I32( barHeight ) };
+        }
+    }
+
+    ImVec4 MenuBar::FrameTimingColour( const F32 elapsedMS, const I16 frameRateLimit )
+    {
+        if ( frameRateLimit <= 0 )
+        {
+            return Util::BudgetColour( elapsedMS, 1000.f / Config::TARGET_FRAME_RATE );
+        }
+
+        constexpr F32 pacingTolerance = 1.02f;
+        constexpr F32 severeMiss = 1.25f;
+        const F32 budgetMS = 1000.f / to_F32( frameRateLimit );
+        const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+        if ( elapsedMS <= budgetMS * pacingTolerance )
+        {
+            return palette._playing;
+        }
+        return elapsedMS < budgetMS * severeMiss ? palette._paused : palette._danger;
+    }
+
+    F32 MenuBar::drawDiagnosticsControl( const F32 leftLimit, const F32 rightLimit ) const
+    {
+        if ( !_isMainMenu )
+        {
+            return rightLimit;
+        }
+
+        const F32 fontSize = ImGui::GetFontSize();
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
+        const F32 height = ImGui::GetFrameHeight();
+        const F32 gap = fontSize * 0.6f;
+        const char* label = ICON_FK_INFO_CIRCLE " Diagnostics###FrameDiagnosticsButton";
+        F32 width = ImGui::CalcTextSize( label, nullptr, true ).x + style.FramePadding.x * 2.f;
+        if ( rightLimit - gap - width < leftLimit )
+        {
+            label = ICON_FK_INFO_CIRCLE "###FrameDiagnosticsButton";
+            width = ImGui::CalcTextSize( label, nullptr, true ).x + style.FramePadding.x * 2.f;
+        }
+
+        const bool fits = rightLimit - gap - width >= leftLimit;
+        // If even the compact button cannot fit, put it under the menu labels, left of the drag area.
+        const F32 left = fits ? rightLimit - gap - width : std::max( bar.Min.x, std::min( leftLimit, rightLimit ) - width );
+        const F32 menuBottom = bar.Min.y + fontSize * 1.55f + std::max( style.FramePadding.y, style.ItemSpacing.y * 0.5f );
+        const F32 buttonHeight = fits ? height : std::max( 1.f, std::min( height, bar.Max.y - menuBottom ) );
+        const F32 top = fits ? bar.Min.y + (bar.GetHeight() - height) * 0.5f : bar.Max.y - buttonHeight;
+        ImGui::SetCursorScreenPos( ImVec2( left, top ) );
+        if ( ImGui::Button( label, ImVec2( width, buttonHeight ) ) )
+        {
+            ImGui::OpenPopup( "Frame diagnostics" );
+        }
+        ImGui::SetItemTooltip( "Frame diagnostics: runtime, interpolation alpha and simulation updates" );
+
+        const F32 popupWidth = std::max( 1.f, std::min( fontSize * 36.f, ImGui::GetMainViewport()->WorkSize.x - fontSize * 2.f ) );
+        ImGui::SetNextWindowSizeConstraints( ImVec2( 0.f, 0.f ), ImVec2( popupWidth, FLT_MAX ) );
+        if ( ImGui::BeginPopup( "Frame diagnostics" ) )
+        {
+            ImGui::PushTextWrapPos( 0.f );
+            const FrameStatus& status = _context.kernel().frameStatus();
+            ImGui::TextUnformatted( "Frame diagnostics" );
+            ImGui::Separator();
+            ImGui::Text( "Runtime: %u s", status._runtimeSeconds );
+            ImGui::Text( "Interpolation alpha: %.2f", status._alpha );
+            ImGui::Text( "Simulation updates: %u", to_U32( status._updateLoops ) );
+            ImGui::Separator();
+            ImGui::TextDisabled( "Frame includes presentation, GPU and frame-cap waits." );
+            const I16 frameRateLimit = _context.config().runtime.frameRateLimit;
+            if ( frameRateLimit > 0 )
+            {
+                ImGui::Text( "Limit: %d FPS (%.2f ms budget, 2%% pacing tolerance)",
+                             to_I32( frameRateLimit ), 1000.f / to_F32( frameRateLimit ) );
+                ImGui::TextDisabled( "Amber: budget missed. Red: 25%% or more over budget." );
+            }
+            else
+            {
+                ImGui::TextDisabled( "Uncapped (%.2f ms target budget)", 1000.f / Config::TARGET_FRAME_RATE );
+            }
+            ImGui::PopTextWrapPos();
+            ImGui::EndPopup();
+        }
+        return std::min( left, rightLimit );
+    }
+
+    void MenuBar::updateTitleDragArea() const
+    {
+        DisplayWindow& mainWindow = _context.mainWindow();
+        if ( !_isMainMenu || !mainWindow.customChrome() )
+        {
+            return;
+        }
+
+        if ( _titleDragArea.z > 0 )
+        {
+            const ImGuiViewport* viewport = ImGui::GetMainViewport();
+            const ImGuiID menuBarId = ImHashStr( "##MainMenuBar" );
+            const ImGuiID dockspaceHostId = ImHashStr( "Editor" );
+            const ImRect dragArea( viewport->Pos.x + _titleDragArea.x,
+                                   viewport->Pos.y,
+                                   viewport->Pos.x + _titleDragArea.x + _titleDragArea.z,
+                                   viewport->Pos.y + _titleDragArea.w );
+            for ( const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows )
+            {
+                if ( window->Active && !window->Hidden && window->Viewport == viewport &&
+                     (window->Flags & ImGuiWindowFlags_NoMouseInputs) == 0 &&
+                     window->ID != menuBarId &&
+                     ((window->Flags & ImGuiWindowFlags_Popup) != 0 || window->RootWindowDockTree->ID != dockspaceHostId) &&
+                     window->OuterRectClipped.Overlaps( dragArea ) )
+                {
+                    mainWindow.customChromeDragArea( {} );
+                    return;
+                }
+            }
+        }
+
+        mainWindow.customChromeDragArea( _titleDragArea );
+    }
+
+    void MenuBar::drawAboutDialog()
+    {
+        if ( !_aboutPopup )
+        {
+            return;
+        }
+
+        constexpr const char* popupName = "About Divide Framework";
+        Util::OpenCenteredPopup( popupName );
+        if ( ImGui::BeginPopupModal( popupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
+        {
+            const Texture* logo = Get( _logoIcon );
+            if ( logo != nullptr && logo->width() > 0u && logo->height() > 0u )
+            {
+                const F32 logoWidth = ImGui::GetFontSize() * 14.f;
+                const bool flipImage = !ImageTools::UseUpperLeftOrigin();
+                ImGui::Image( to_TexID( _logoIcon ),
+                              ImVec2( logoWidth, logoWidth * to_F32( logo->height() ) / to_F32( logo->width() ) ),
+                              ImVec2( 0.f, flipImage ? 1.f : 0.f ),
+                              ImVec2( 1.f, flipImage ? 0.f : 1.f ) );
+            }
+
+            Util::PushBoldFont();
+            ImGui::TextUnformatted( "Divide Framework" );
+            Util::PopBoldFont();
+            ImGui::TextDisabled( "A C++23 game engine and editor" );
+            ImGui::Spacing();
+            ImGui::TextUnformatted( "Copyright(c) 2018 DIVIDE - Studio" );
+            ImGui::TextUnformatted( "Copyright(c) 2009 Ionut Cava" );
+            ImGui::TextLinkOpenURL( "github.com/IonutCava/Divide-Framework", "https://github.com/IonutCava/Divide-Framework" );
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            const bool close = ImGui::Button( "Close", ImVec2( ImGui::GetFontSize() * 8.f, 0.f ) ) || ImGui::IsKeyPressed( ImGuiKey_Escape );
+            ImGui::SetItemDefaultFocus();
+            if ( close )
+            {
+                ImGui::CloseCurrentPopup();
+                _aboutPopup = false;
+            }
+            ImGui::EndPopup();
+        }
+    }
+
+    // Draws the Light/Dark/System buttons before rightLimit. Returns their left edge, or rightLimit if they don't fit.
+    F32 MenuBar::drawThemeSelector( const F32 leftLimit, const F32 rightLimit, const bool hasWindowControls ) const
+    {
+        const F32 fontSize = ImGui::GetFontSize();
+        const ImVec2 size( fontSize * 1.95f, ImGui::GetFrameHeight() );
+        const F32 buttonSpacing = fontSize * 0.55f;
+        const F32 controlsSpacing = fontSize * (hasWindowControls ? 2.4f : 0.8f);
+        const F32 left = rightLimit - controlsSpacing - size.x * 3.f - buttonSpacing * 2.f;
         if ( !_isMainMenu || left < leftLimit )
         {
             return rightLimit;
         }
 
         const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
-        ImGui::SetCursorScreenPos( ImVec2( left, bar.GetCenter().y - size.y * 0.5f ) );
+        const F32 top = bar.Min.y + (bar.GetHeight() - size.y) * 0.5f;
 
         struct ThemeButton
         {
             I32 _selection;
-            const char* _label;
+            const char* _icon;
+            const char* _id;
             const char* _tooltip;
         };
         constexpr ThemeButton buttons[] = {
-            { EditorTheme::DIVIDE_LIGHT, ICON_FK_SUN_O "##ThemeLight", "Light" },
-            { EditorTheme::DIVIDE_DARK, ICON_FK_MOON_O "##ThemeDark", "Dark" },
-            { EditorTheme::SYSTEM, ICON_FK_DESKTOP "##ThemeSystem", "Follow system appearance" },
+            { EditorTheme::DIVIDE_LIGHT, ICON_FK_SUN_O, "##ThemeLight", "Light" },
+            { EditorTheme::DIVIDE_DARK, ICON_FK_MOON_O, "##ThemeDark", "Dark" },
+            { EditorTheme::SYSTEM, ICON_FK_DESKTOP, "##ThemeSystem", "Follow system appearance" },
         };
 
         Editor& editor = _context.editor();
         const I32 selection = Attorney::EditorMenuBar::getTheme( editor );
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        F32 buttonX = left;
         for ( const ThemeButton& theme : buttons )
         {
-            if ( &theme != buttons )
-            {
-                ImGui::SameLine( 0.f, 0.f );
-            }
+            const ImVec2 buttonPos( buttonX, top );
+            ImGui::SetCursorScreenPos( buttonPos );
+            const bool pressed = ImGui::InvisibleButton( theme._id, size, ImGuiButtonFlags_EnableNav );
+            const ImGuiID buttonID = ImGui::GetItemID();
+            const bool hovered = ImGui::IsItemHovered();
             const bool selected = selection == theme._selection;
-            ImGui::PushStyleColor( ImGuiCol_Button, selected ? ImGui::GetStyleColorVec4( ImGuiCol_ButtonActive ) : ImVec4( 0.f, 0.f, 0.f, 0.f ) );
-            if ( ImGui::Button( theme._label, size ) )
+            const ImGuiCol buttonColour = selected ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered;
+            if ( selected || hovered )
+            {
+                drawList->AddRectFilled( buttonPos,
+                                         buttonPos + size,
+                                         ImGui::GetColorU32( buttonColour ),
+                                         ImGui::GetStyle().FrameRounding );
+            }
+
+            const ImVec2 iconSize = ImGui::CalcTextSize( theme._icon );
+            const ImVec2 iconPos( buttonPos.x + (size.x - iconSize.x) * 0.5f,
+                                  buttonPos.y + (size.y - iconSize.y) * 0.5f );
+            drawList->AddText( iconPos, ImGui::GetColorU32( ImGuiCol_Text ), theme._icon );
+            ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + size ), buttonID, ImGuiNavRenderCursorFlags_Compact );
+
+            if ( pressed )
             {
                 if ( selection != theme._selection )
                 {
@@ -658,9 +1212,73 @@ namespace Divide
                 }
                 Attorney::EditorMenuBar::setTheme( editor, theme._selection );
             }
-            ImGui::PopStyleColor();
             ImGui::SetItemTooltip( "%s", theme._tooltip );
+            buttonX += size.x + buttonSpacing;
         }
+        if ( hasWindowControls )
+        {
+            const F32 dividerX = rightLimit - controlsSpacing * 0.5f;
+            const F32 dividerPad = size.y * 0.15f;
+            drawList->AddLine( ImVec2( dividerX, top + dividerPad ),
+                               ImVec2( dividerX, top + size.y - dividerPad ),
+                               ImGui::GetColorU32( ImGuiCol_Separator ) );
+        }
+        return left;
+    }
+
+    F32 MenuBar::drawUIScaleControl( const F32 leftLimit, const F32 rightLimit ) const
+    {
+        constexpr const char* label = "Scale";
+        const F32 fontSize = ImGui::GetFontSize();
+        const F32 frameHeight = ImGui::GetFrameHeight();
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const ImVec2 labelSize = ImGui::CalcTextSize( label );
+        const F32 labelGap = fontSize * 0.6f;
+        const F32 comboWidth = ImGui::CalcTextSize( "200%" ).x + style.FramePadding.x * 2.f + frameHeight;
+        const F32 groupGap = fontSize * 2.4f;
+        const F32 left = rightLimit - groupGap - labelSize.x - labelGap - comboWidth;
+        if ( !_isMainMenu || left < leftLimit )
+        {
+            return rightLimit;
+        }
+
+        Editor& editor = _context.editor();
+        const I32 current = Attorney::EditorMenuBar::getUIScalePercent( editor );
+        const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
+        const F32 top = bar.Min.y + (bar.GetHeight() - frameHeight) * 0.5f;
+        const F32 labelTop = bar.Min.y + (bar.GetHeight() - labelSize.y) * 0.5f;
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+        drawList->AddText( ImVec2( left, labelTop ), ImGui::GetColorU32( ImGuiCol_Text ), label );
+
+        char preview[16]{};
+        FormatInto( preview, "{}%", current );
+
+        ImGui::SetCursorScreenPos( ImVec2( left + labelSize.x + labelGap, top ) );
+        ImGui::SetNextItemWidth( comboWidth );
+        if ( ImGui::BeginCombo( "##UIScale", preview, ImGuiComboFlags_HeightLarge ) )
+        {
+            for ( size_t i = 0u; i < EditorUIScale::PRESETS.size(); ++i )
+            {
+                const bool selected = current == EditorUIScale::PRESETS[i];
+                if ( ImGui::Selectable( EditorUIScale::PRESET_LABELS[i], selected ) )
+                {
+                    Attorney::EditorMenuBar::setUIScalePercent( editor, EditorUIScale::PRESETS[i] );
+                }
+                if ( selected )
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip( "UI scale" );
+
+        const F32 dividerX = rightLimit - groupGap * 0.5f;
+        const F32 dividerPad = frameHeight * 0.15f;
+        drawList->AddLine( ImVec2( dividerX, top + dividerPad ),
+                           ImVec2( dividerX, top + frameHeight - dividerPad ),
+                           ImGui::GetColorU32( ImGuiCol_Separator ) );
         return left;
     }
 
@@ -1468,10 +2086,14 @@ namespace Divide
         }
     }
 
-    void MenuBar::drawHelpMenu( [[maybe_unused]] const bool modifierPressed ) const
+    void MenuBar::drawHelpMenu( [[maybe_unused]] const bool modifierPressed )
     {
         if ( ImGui::BeginMenu( "Help" ) )
         {
+            if ( ImGui::MenuItem( "About" ) )
+            {
+                _aboutPopup = true;
+            }
             bool& sampleWindowEnabled = Attorney::EditorMenuBar::sampleWindowEnabled( _context.editor() );
             if ( ImGui::MenuItem( "Sample Window", nullptr, &sampleWindowEnabled ) )
             {

@@ -20,7 +20,7 @@ void main()
     }
 
     gl_Position = dvd_ProjectionMatrix * VAR._vertexWV;
-    gl_Position.z = gl_Position.w - Z_TEST_SIGMA;
+    gl_Position.z = SKY_CLIP_Z( gl_Position.w );
 }
 
 --Fragment
@@ -34,13 +34,13 @@ void main()
 layout(early_fragment_tests) in;
 #endif //!PRE_PASS
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform samplerCubeArray texSky;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform samplerCubeArray texSky;
 
 #if !defined(NO_ATMOSPHERE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler3D perlworlnoise;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 3) uniform sampler2DArray weathermap;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 4) uniform sampler3D worlnoise;
-DESCRIPTOR_SET_RESOURCE( PER_DRAW, 9 ) uniform sampler2DArray curl;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler3D perlworlnoise;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_3) uniform sampler2DArray weathermap;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_4) uniform sampler3D worlnoise;
+DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_9 ) uniform sampler2DArray curl;
 #endif //NO_ATMOSPHERE
 
 #define NO_POST_FX

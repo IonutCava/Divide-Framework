@@ -24,21 +24,21 @@ struct VegetationData {
 
 #if defined(MAX_TREE_INSTANCES)
 #if defined(VEGETATION_TREE_DRAW)
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, 13, std430) coherent COMP_ONLY_RW buffer dvd_treeTransformBlock {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) coherent COMP_ONLY_RW buffer dvd_treeTransformBlock {
 #else
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 5, std430) coherent COMP_ONLY_RW buffer dvd_treeTransformBlock {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, TREE_DATA, std430) coherent COMP_ONLY_RW buffer dvd_treeTransformBlock {
 #endif
     VegetationData treeData[];
 };
 
 #if defined(CULL_TREES)
 // Per chunk and species, visible instances compacted by the cull shader. Tree draws read this buffer.
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 14, std430) coherent buffer dvd_treeDrawBlock {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, COMPACTED_INSTANCE_DATA, std430) coherent buffer dvd_treeDrawBlock {
     VegetationData treeDrawData[];
 };
 
 // One visible instance count per chunk and species. Patched into the indirect draw commands.
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 15, std430) coherent buffer dvd_treeVisibleCountBlock {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, VISIBLE_INSTANCE_COUNTS, std430) coherent buffer dvd_treeVisibleCountBlock {
     uint treeVisibleCounts[];
 };
 #endif //CULL_TREES
@@ -47,18 +47,18 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 15, std430) coherent buffer dvd_treeVis
 
 #if defined(MAX_GRASS_INSTANCES)
 #if defined(VEGETATION_GRASS_DRAW)
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, 13, std430) coherent COMP_ONLY_RW buffer dvd_grassTransformBlock {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) coherent COMP_ONLY_RW buffer dvd_grassTransformBlock {
 #else
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 6, std430) coherent COMP_ONLY_RW buffer dvd_grassTransformBlock {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, GRASS_DATA, std430) coherent COMP_ONLY_RW buffer dvd_grassTransformBlock {
 #endif
     VegetationData grassData[];
 };
 
 #if defined(COMPUTE_SHADER) && !defined(CULL_TREES)
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 14, std430) coherent buffer dvd_grassDrawBlock {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, COMPACTED_INSTANCE_DATA, std430) coherent buffer dvd_grassDrawBlock {
     VegetationData grassDrawData[];
 };
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 15, std430) coherent buffer dvd_grassVisibleCountBlock {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, VISIBLE_INSTANCE_COUNTS, std430) coherent buffer dvd_grassVisibleCountBlock {
     uint grassVisibleCounts[];
 };
 #endif
