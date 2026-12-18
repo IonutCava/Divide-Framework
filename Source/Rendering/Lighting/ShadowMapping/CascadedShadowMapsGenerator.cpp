@@ -33,14 +33,10 @@ namespace Divide
     namespace
     {
         Configuration::Rendering::ShadowMapping g_shadowSettings;
-
-        // World AO covers a wide area at a coarse texel size; small casters do not register in it.
-        constexpr F32 g_worldAOMinCasterExtent = 1.75f;
     }
 
     CascadedShadowMapsGenerator::CascadedShadowMapsGenerator( GFXDevice& context )
         : ShadowMapGenerator( context, ShadowType::CSM )
-        , _worldAOCamera( Camera::CreateCamera( "WorldAOCamera", Camera::Mode::STATIC ) )
     {
         Console::printfn( LOCALE_STR( "LIGHT_CREATE_SHADOW_FB"), "EVCSM" );
 
@@ -201,7 +197,6 @@ namespace Divide
 
         DestroyResource( _blurDepthMapShader );
         DestroyResource( _blurAOMapShader );
-        Camera::DestroyCamera( _worldAOCamera );
     }
 
     CascadedShadowMapsGenerator::SplitDepths CascadedShadowMapsGenerator::calculateSplitDepths( DirectionalLightComponent& light, const float2 nearFarPlanes ) const noexcept
@@ -430,81 +425,6 @@ namespace Divide
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
     }
 
-    mat4<F32> CascadedShadowMapsGenerator::generateWorldAO( const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
-    {
-        const bool refresh = _worldAOCache.needsRefresh(key, _worldAOPendingCasters);
-        if ( RenderSmokeTest::PerfModeRequested() && GFXDevice::FrameCount() % 64u == 0u )
-        {
-            Console::printfn("[WorldAOMetrics] frame={} revision={} refresh={} pendingCasters={}",
-                             GFXDevice::FrameCount(), key._revision, refresh, _worldAOPendingCasters);
-        }
-        if ( !refresh )
-        {
-            return _worldAOVP;
-        }
-        _worldAOCache._key = key;
-        _worldAOCache._valid = true;
-        _worldAOPendingCasters = false;
-
-        constexpr F32 horizontalExtent = WorldAOCacheState::HORIZONTAL_EXTENT;
-        constexpr F32 verticalMargin = 50.f;
-        const F32 top = key._height[1] + verticalMargin;
-        const F32 bottom = key._height[0] - verticalMargin;
-        const float3 eye{ key._center[0], top, key._center[1] };
-        const float3 target{ key._center[0], top - 1.f, key._center[1] };
-
-        const float2 maxExtents( horizontalExtent, horizontalExtent );
-        const float2 minExtents = -maxExtents;
-
-        const Rect<I32> orthoRect = { minExtents.x, maxExtents.x, minExtents.y, maxExtents.y };
-        const float2 zPlanes = { 1.f, top - bottom };
-
-        const mat4<F32> viewMatrix = _worldAOCamera->lookAt( eye, target, WORLD_Z_NEG_AXIS );
-        const mat4<F32> projMatrix = _worldAOCamera->setProjection( orthoRect, zPlanes );
-        _worldAOCamera->updateLookAt();
-
-        // Render large(ish) objects into shadow map
-        RenderPassParams params = {};
-        params._sourceNode = nullptr;
-        params._stagePass = ShadowMap::WorldAOStagePass();
-        params._target = _drawBufferDepth._targetID;
-        params._maxLoD = -1;
-        params._refreshLightData = false;
-        params._passName = "WorldAOPass";
-        params._pendingShaderOut = &_worldAOPendingCasters;
-        params._cullFlags = ShadowMap::WorldAOCullFlags();
-        params._minExtents.set( g_worldAOMinCasterExtent );
-        params._clearDescriptorMainPass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
-        params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
-        params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
-
-        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "World AO Render Pass";
-        _context.context().kernel().renderPassManager()->doCustomPass( _worldAOCamera, params, bufferInOut, memCmdInOut );
-
-        const RenderTargetHandle& handle = ShadowMap::getShadowMap( _type );
-
-        GFX::BlitRenderTargetCommand blitRenderTargetCommand = {};
-        blitRenderTargetCommand._source = _drawBufferDepth._targetID;
-        blitRenderTargetCommand._destination = handle._targetID;
-        blitRenderTargetCommand._params.emplace_back( ShadowMap::ScratchBlit( ShadowMap::WORLD_AO_LAYER_INDEX ) );
-
-        GFX::EnqueueCommand( bufferInOut, blitRenderTargetCommand );
-
-        GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
-        computeMipMapsCommand._texture = handle._rt->getAttachment( RTAttachmentType::COLOUR )->texture();
-        computeMipMapsCommand._usage = ImageUsage::SHADER_READ;
-        SubRange& layerRange = computeMipMapsCommand._layerRange;
-        layerRange._offset = ShadowMap::WORLD_AO_LAYER_INDEX;
-        layerRange._count = 1u;
-        GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
-
-        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
-
-        const mat4<F32> worldAOVP = mat4<F32>::Multiply( projMatrix, viewMatrix );
-        _worldAOVP = ShadowMap::BiasedViewProjection( worldAOVP );
-        return _worldAOVP;
-    }
-
     void CascadedShadowMapsGenerator::blurTarget( const U16 layerOffset, const U16 layerCount, GFX::CommandBuffer & bufferInOut, const U8 firstLayer )
     {
         const RenderTargetHandle& rtHandle = ShadowMap::getShadowMap( _type );
@@ -615,7 +535,6 @@ namespace Divide
             {
                 cache._state._valid = false;
             }
-            _worldAOCache._valid = false;
         }
     }
 }

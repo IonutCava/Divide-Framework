@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/RenderSmokeTest.h"
+#include "Headers/LoopTimingData.h"
 #include "Headers/Profiler.h"
 #include "Headers/SmokeCameraScript.h"
 #include "Headers/SmokeOutput.h"
@@ -24,6 +25,14 @@ namespace Divide::RenderSmokeTest
 {
     std::atomic<U32> RuntimeOptions::g_options{ 0u };
     std::atomic<U8> RuntimeOptions::g_msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
+
+    void UpdateCaptureTiming( LoopTimingData& timing, const U64 elapsedTimeUSApp, const U32 presentsBefore ) noexcept
+    {
+        // Present one samples time zero. Retrying an uncounted frame must show the same pose.
+        const U64 targetUS = CameraScriptTimeUS( presentsBefore, FIXED_UPDATE_RATE_US );
+        timing.update( elapsedTimeUSApp, timing.gameCurrentTimeUS() < targetUS ? FIXED_UPDATE_RATE_US : 0u );
+        timing.accumulator( timing.gameTimeDeltaUS() );
+    }
 
     std::FILE* OpenSharedOutput( const std::filesystem::path& path ) noexcept
     {
@@ -86,12 +95,14 @@ namespace Divide::RenderSmokeTest
             std::FILE* _events{ nullptr };
             // Camera script and frame capture state is written on the main thread and read by Complete() after the loop
             U64 _cameraTrackDurationUS{ 0u };
+            U64 _sceneRuntimeUS{ 0u };
             U64 _frameCaptureBytes{ 0u };
             std::atomic<U32> _pendingSceneChecks{ 0u };
             U32 _frameCaptures{ 0u };
             U32 _frameFirst{ 0u };
             U32 _frameLast{ 0u };
             bool _cameraScriptStarted{ false };
+            bool _skipCaptureFrame{ false };
             bool _frameCaptureTruncated{ false };
             bool _normalStop{ false };
         };
@@ -594,6 +605,16 @@ namespace Divide::RenderSmokeTest
                 options._cameraStepUS = stepUS;
                 hasCameraStep = true;
             }
+            else if ( argument.starts_with( "--smokeFixedCaptureStep" ) )
+            {
+                sawOption = true;
+                if ( options._fixedCaptureStep || argument != "--smokeFixedCaptureStep" )
+                {
+                    errorOut = "Invalid or duplicate --smokeFixedCaptureStep flag";
+                    return ParseResult::ERROR;
+                }
+                options._fixedCaptureStep = true;
+            }
             else if ( argument == "--smokeFreezeSimulation" )
             {
                 sawOption = true;
@@ -748,6 +769,22 @@ namespace Divide::RenderSmokeTest
 #endif
         }
 
+        if ( options._fixedCaptureStep )
+        {
+            if ( !hasCaptureEvery && !hasCaptureRange )
+            {
+                errorOut = "--smokeFixedCaptureStep requires --smokeCaptureEvery or --smokeCaptureRange";
+                return ParseResult::ERROR;
+            }
+            if ( options._freezeSimulation || options._pausedEditor || hasCameraStep )
+            {
+                errorOut = "--smokeFixedCaptureStep sets the camera step to one simulation tick and cannot be combined with "
+                           "--smokeCameraStepUS, --smokeFreezeSimulation or --smokeEditorPaused";
+                return ParseResult::ERROR;
+            }
+            options._cameraStepUS = FIXED_UPDATE_RATE_US;
+        }
+
         if ( hasCameraStep && !hasCameraScript )
         {
             errorOut = "--smokeCameraStepUS requires --smokeCameraScript";
@@ -887,10 +924,11 @@ namespace Divide::RenderSmokeTest
         return true;
     }
 
-    bool Progress::tryBeginCapture() noexcept
+    bool Progress::tryBeginCapture( const bool requireSceneFrame ) noexcept
     {
         if ( _failed.load( std::memory_order_acquire ) ||
              !_sceneReady.load( std::memory_order_acquire ) ||
+             ( requireSceneFrame && !_sceneFrame.load( std::memory_order_acquire ) ) ||
              _viewPending.load( std::memory_order_acquire ) ||
              presentCount() < _targetPresents )
         {
@@ -1508,6 +1546,7 @@ namespace Divide::RenderSmokeTest
                                      bit( options._midFrameAllocs == MidFrameAllocMode::GATE, OptionBit::MID_FRAME_ALLOCS_GATE ) |
                                      bit( !options._cameraScript.empty(), OptionBit::CAMERA_SCRIPT ) |
                                      bit( options._freezeSimulation, OptionBit::FREEZE_SIMULATION ) |
+                                     bit( options._fixedCaptureStep, OptionBit::FIXED_CAPTURE_STEP ) |
                                      bit( options._frameCapture._every != 0u, OptionBit::FRAME_CAPTURE ),
                                      std::memory_order_relaxed );
             RuntimeOptions::g_msaaSamples.store( options._msaaSamples, std::memory_order_relaxed );
@@ -1527,6 +1566,10 @@ namespace Divide::RenderSmokeTest
               state._options._apiBestPractices ? 1u : 0u,
               state._options._apiSyncValidation ? 1u : 0u,
               state._options._apiSyncDebugOutput ? 1u : 0u );
+        if ( state._options._fixedCaptureStep )
+        {
+            Emit( "FIXED_CAPTURE_STEP step_us=%" PRIu64, FIXED_UPDATE_RATE_US );
+        }
         if ( state._options._supervisorGate )
         {
 #if defined(IS_WINDOWS_BUILD)
@@ -1758,15 +1801,42 @@ namespace Divide::RenderSmokeTest
     {
         if ( Enabled() )
         {
-            State()._progress.beginFrame();
+            Runtime& state = State();
+            state._skipCaptureFrame = false;
+            state._progress.beginFrame();
         }
     }
 
-    void MarkSceneFrame() noexcept
+    void SkipCaptureFrame() noexcept
+    {
+        State()._skipCaptureFrame = true;
+    }
+
+    U64 CapturePostFXStepUS( const U64 gameTimeUS ) noexcept
+    {
+        // A missed acquisition drops the GPU commands, so the next draw still owes that exposure step.
+        const Runtime& state = State();
+        return state._skipCaptureFrame ? 0u : gameTimeUS - state._sceneRuntimeUS;
+    }
+
+    void MarkSceneFrame( const U64 sceneRuntimeUS ) noexcept
     {
         if ( Enabled() )
         {
-            State()._progress.markSceneFrame();
+            Runtime& state = State();
+            if ( state._options._fixedCaptureStep && state._progress.sceneReady() )
+            {
+                if ( state._skipCaptureFrame )
+                {
+                    return;
+                }
+                if ( sceneRuntimeUS != CameraScriptTimeUS( state._progress.presentCount(), FIXED_UPDATE_RATE_US ) )
+                {
+                    Fail( "capture_timing", "Scene time diverged from the fixed capture clock", CAPTURE_FAILURE_EXIT );
+                }
+                state._sceneRuntimeUS = sceneRuntimeUS;
+            }
+            state._progress.markSceneFrame();
         }
     }
 
@@ -1863,7 +1933,7 @@ namespace Divide::RenderSmokeTest
     bool TryBeginCapture() noexcept
     {
         Runtime& state = State();
-        if ( Enabled() && state._progress.tryBeginCapture() )
+        if ( Enabled() && state._progress.tryBeginCapture( state._options._fixedCaptureStep ) )
         {
             Warmup::GetCounters().closeFrameGapWindow();
             Emit( "CAPTURE_START" );
@@ -1977,6 +2047,10 @@ namespace Divide::RenderSmokeTest
 
         std::array<char, 64> file{};
         FrameCaptureRelativePath( present, file );
+        if ( state._options._fixedCaptureStep )
+        {
+            Emit( "CAPTURE_TIMING present=%u scene_us=%" PRIu64, present, state._sceneRuntimeUS );
+        }
         if ( state._cameraScriptStarted )
         {
             const U64 trackUS = std::min( CameraScriptTimeUS( present - 1u, state._options._cameraStepUS ), state._cameraTrackDurationUS );
@@ -2070,11 +2144,12 @@ namespace Divide::RenderSmokeTest
         {
             std::array<char, 2048> line{};
             const int length = std::snprintf( line.data(), line.size(),
-                                              "camera_script=%s\ncamera_step_us=%" PRIu64 "\nfreeze_simulation=%u\nframe_captures=%u\n"
+                                              "camera_script=%s\ncamera_step_us=%" PRIu64 "\nfreeze_simulation=%u\nfixed_capture_step=%u\nframe_captures=%u\n"
                                               "frame_capture_bytes=%" PRIu64 "\nframe_capture_truncated=%u\nframe_first=%u\nframe_last=%u\n",
                                               state._options._cameraScript.empty() ? "none" : state._options._cameraScript.c_str(),
                                               state._options._cameraStepUS,
                                               state._options._freezeSimulation ? 1u : 0u,
+                                              state._options._fixedCaptureStep ? 1u : 0u,
                                               state._frameCaptures,
                                               state._frameCaptureBytes,
                                               state._frameCaptureTruncated ? 1u : 0u,

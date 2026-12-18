@@ -63,6 +63,7 @@ namespace Decals
         [[nodiscard]] bool remove( U32 slot ) noexcept;
         [[nodiscard]] bool isLive( U32 slot ) const noexcept;
         [[nodiscard]] U32 liveCount() const noexcept { return _liveCount; }
+        [[nodiscard]] U32 freeAuthoredCount() const noexcept { return _freeAuthoredCount; }
 
         /// Every change marks its record or definition dirty for every ring slot, and a slot stays dirty until
         /// acknowledgeUploadRange confirms a write that fully covered it into that ring slot.

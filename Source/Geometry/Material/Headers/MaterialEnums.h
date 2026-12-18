@@ -65,6 +65,7 @@ namespace Divide {
         SHADOW_PENUMBRA,
         VOLUMETRIC_SCATTERING,
         DECAL_HEATMAP,
+        LOD_LEVELS,
         COUNT
     };
     namespace Names {
@@ -99,6 +100,7 @@ namespace Divide {
             "SHADOW_PENUMBRA",
             "VOLUMETRIC_SCATTERING",
             "DECAL_HEATMAP",
+            "LOD_LEVELS",
             "NONE"
         };
     };
