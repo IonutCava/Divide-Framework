@@ -887,6 +887,16 @@ namespace Divide
         const U16 numMips = std::min<U16>( imageData.mipCount(), mipCount() );
         _mipData.resize(numLayers, vector<Mip>(numMips));
 
+        // Transfer-only queues need buffer offsets that are multiples of 4 as well as of the texel size. Compressed mips
+        // are whole blocks of at least 8 bytes, so their tightly packed offsets already qualify.
+        const size_t regionAlignment = IsCompressed( _descriptor._baseFormat )
+                                     ? 4u
+                                     : StagingOffsetAlignment( GetBytesPerPixel( _descriptor._dataType, _descriptor._baseFormat, _descriptor._packing ) );
+        const auto alignRegion = [regionAlignment]( const size_t offset ) noexcept
+        {
+            return (offset + regionAlignment - 1u) / regionAlignment * regionAlignment;
+        };
+
         U16 maxDepth = 0u;
         size_t totalSize = 0u;
         for (U32 l = 0u; l < numLayers; ++l)
@@ -896,7 +906,7 @@ namespace Divide
             for (U16 m = 0u; m < numMips; ++m)
             {
                 const ImageTools::LayerData* mip = layer.getMip(m);
-                totalSize += mip->_size;
+                totalSize = alignRegion( totalSize ) + mip->_size;
                 mips[m]._size = mip->_size;
                 mips[m]._dimensions = mip->_dimensions;
                 maxDepth = std::max(maxDepth, mip->_dimensions.depth);
@@ -907,6 +917,19 @@ namespace Divide
         const auto stagingBuffer = VKUtil::createStagingBuffer( totalSize, resourceName().c_str(), false );
         Byte* target = reinterpret_cast<Byte*>( stagingBuffer->_allocInfo.pMappedData );
 
+        const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), HasUsageFlagSet(descriptor(), ImageUsage::RT_RESOLVE_TARGET) };
+        const VkImageSubresourceRange fullRange
+        {
+            .aspectMask = GetAspectFlags(_descriptor),
+            .baseMipLevel = 0,
+            .levelCount = VK_REMAINING_MIP_LEVELS,
+            .baseArrayLayer = 0,
+            .layerCount = VK_REMAINING_ARRAY_LAYERS
+        };
+
+        vector<VkBufferImageCopy> copyRegions;
+        copyRegions.reserve( to_size( numLayers ) * numMips );
+
         size_t dataOffset = 0u;
         for (U32 l = 0u; l < numLayers; ++l)
         {
@@ -914,7 +937,21 @@ namespace Divide
             for (U16 m = 0u; m < numMips; ++m)
             {
                 const ImageTools::LayerData* mip = layer.getMip(m);
+                dataOffset = alignRegion( dataOffset );
                 memcpy(&target[dataOffset], mip->data(), mip->_size);
+
+                VkBufferImageCopy& copyRegion = copyRegions.emplace_back();
+                copyRegion.bufferOffset = dataOffset;
+                copyRegion.bufferRowLength = to_U32(pixelUnpackAlignment._rowLength);
+                copyRegion.bufferImageHeight = 0;
+                copyRegion.imageSubresource.aspectMask = fullRange.aspectMask;
+                copyRegion.imageSubresource.mipLevel = m;
+                copyRegion.imageSubresource.baseArrayLayer = l;
+                copyRegion.imageSubresource.layerCount = 1;
+                copyRegion.imageOffset = { 0, 0, 0 };
+                copyRegion.imageExtent.width = mip->_dimensions.width;
+                copyRegion.imageExtent.height = mip->_dimensions.height;
+                copyRegion.imageExtent.depth = mip->_dimensions.depth;
                 dataOffset += mip->_size;
             }
         }
@@ -923,63 +960,66 @@ namespace Divide
 
         const bool needsMipMaps = _descriptor._mipMappingState == MipMappingState::AUTO && numMips < mipCount();
 
-        VK_API::GetStateTracker().IMCmdContext(QueueType::GRAPHICS)->flushCommandBuffer([&](VkCommandBuffer cmdBuffer, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const bool isDedicatedQueue)
+        // The image was just created, so the copy may run on the transfer queue. Every barrier it records names transfer
+        // stages only; shader stages and mipmap blits belong to the graphics follow-up.
+        VK_API::SubmitUpload( [&]( VkCommandBuffer cmdBuffer, const VKUploadFamilies& families )
         {
-            PROFILE_VK_EVENT_AUTO_AND_CONTEXT(cmdBuffer);
-
             if constexpr (ENABLED_DEBUG_PRINTING)
             {
-                Console::d_errorfn("vkTexture::loadDataInternal: IMCmdContext flush upload file data [ {} ]!", resourceName().c_str());
+                Console::d_errorfn("vkTexture::loadDataInternal: upload file data [ {} ]!", resourceName().c_str());
             }
 
-            const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), HasUsageFlagSet(descriptor(), ImageUsage::RT_RESOLVE_TARGET) };
+            VkImageMemoryBarrier2 barrier = vk::imageMemoryBarrier2();
+            VkDependencyInfo dependencyInfo = vk::dependencyInfo();
+            dependencyInfo.imageMemoryBarrierCount = 1u;
+            dependencyInfo.pImageMemoryBarriers = &barrier;
 
-            VkImageSubresourceRange fullRange
+            TransitionTexture( TransitionType::UNDEFINED_TO_COPY_WRITE, fullRange, namedImage, barrier );
+            vkCmdPipelineBarrier2( cmdBuffer, &dependencyInfo );
+
+            vkCmdCopyBufferToImage( cmdBuffer, stagingBuffer->_buffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, to_U32( copyRegions.size() ), copyRegions.data() );
+
+            if ( !families.transfersOwnership() )
             {
-                .aspectMask = GetAspectFlags(_descriptor),
-                .baseMipLevel = 0,
-                .levelCount = VK_REMAINING_MIP_LEVELS,
-                .baseArrayLayer = 0,
-                .layerCount = VK_REMAINING_ARRAY_LAYERS
-            };
-
-            FlushPipelineBarrier(cmdBuffer, TransitionType::UNDEFINED_TO_COPY_WRITE, fullRange, namedImage );
-
-            size_t dataOffset = 0u;
-            for (U32 l = 0u; l < numLayers; ++l)
+                TransitionTexture( TransitionType::COPY_WRITE_TO_SHADER_READ, fullRange, namedImage, barrier );
+                vkCmdPipelineBarrier2( cmdBuffer, &dependencyInfo );
+            }
+            else if ( families.transfersOptimalImageOwnership( _createdImageUsageMask ) )
             {
-                const ImageTools::ImageLayer& layer = imageData.imageLayers()[l];
-
-                for (U16 m = 0u; m < numMips; ++m)
+                TransitionTexture( TransitionType::COPY_WRITE_TO_SHADER_READ, fullRange, namedImage, barrier );
+                MakeQueueRelease( barrier, families._copy, families._graphics );
+                vkCmdPipelineBarrier2( cmdBuffer, &dependencyInfo );
+            }
+        },
+        [&]( VkCommandBuffer cmdBuffer, const VKUploadFamilies& families )
+        {
+            if ( families.transfersOwnership() )
+            {
+                VkImageMemoryBarrier2 barrier = vk::imageMemoryBarrier2();
+                TransitionTexture( TransitionType::COPY_WRITE_TO_SHADER_READ, fullRange, namedImage, barrier );
+                if ( families.transfersOptimalImageOwnership( _createdImageUsageMask ) )
                 {
-                    const ImageTools::LayerData* mip = layer.getMip(m);
-
-                    VkBufferImageCopy copyRegion = {};
-                    copyRegion.bufferOffset = dataOffset;
-                    copyRegion.bufferRowLength = to_U32(pixelUnpackAlignment._rowLength);
-                    copyRegion.bufferImageHeight = 0;
-                    copyRegion.imageSubresource.aspectMask = GetAspectFlags(_descriptor);
-                    copyRegion.imageSubresource.mipLevel = m;
-                    copyRegion.imageSubresource.baseArrayLayer = l;
-                    copyRegion.imageSubresource.layerCount = 1;
-                    copyRegion.imageOffset.x = 0u;
-                    copyRegion.imageOffset.y = 0u;
-                    copyRegion.imageOffset.z = 0u;
-                    copyRegion.imageExtent.width = mip->_dimensions.width;
-                    copyRegion.imageExtent.height = mip->_dimensions.height;
-                    copyRegion.imageExtent.depth = mip->_dimensions.depth;
-
-                    VK_PROFILE(vkCmdCopyBufferToImage, cmdBuffer, stagingBuffer->_buffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion);
-                    dataOffset += mip->_size;
+                    MakeQueueAcquire( barrier, families._copy, families._graphics );
                 }
+                else
+                {
+                    // maintenance9 lets graphics implicitly acquire this optimal image without QFOT; the semaphore wait
+                    // already ordered and published the transfer copy, so only transition the layout on graphics.
+                    barrier.srcStageMask = VKUploadFamilies::ACQUIRE_WAIT_STAGES;
+                    barrier.srcAccessMask = VK_ACCESS_2_NONE;
+                }
+
+                VkDependencyInfo dependencyInfo = vk::dependencyInfo();
+                dependencyInfo.imageMemoryBarrierCount = 1u;
+                dependencyInfo.pImageMemoryBarriers = &barrier;
+                FlushPipelineBarriers( cmdBuffer, dependencyInfo );
             }
 
-            FlushPipelineBarrier(cmdBuffer, TransitionType::COPY_WRITE_TO_SHADER_READ, fullRange, namedImage );
             if (needsMipMaps)
             {
                 generateMipmaps(cmdBuffer, 0u, 0u, ALL_LAYERS, ImageUsage::SHADER_READ);
             }
-        }, "vkTexture::loadDataInternal");
+        }, "vkTexture::loadDataInternal", !CopyQueueSupportsAspects( fullRange.aspectMask ));
     }
 
     /*static*/ vkTexture::StagingPlan vkTexture::PlanStagingBatches( const std::span<const size_t> regionSizes, const size_t maxBatchSize, const size_t offsetAlignment )
