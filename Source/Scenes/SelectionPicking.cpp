@@ -110,9 +110,11 @@ namespace Divide
         }
     } // namespace
 
-    SelectionPicker::SelectionPicker(SceneGraph& sceneGraph) noexcept
+    SelectionPicker::SelectionPicker(SceneGraph& sceneGraph)
         : _sceneGraph(sceneGraph)
     {
+        _rayHits.reserve(64u);
+        _rectCandidates.reserve(Config::Selection::MAX_RECT_CANDIDATES);
     }
 
     SceneGraphNode* SelectionPicker::pointTarget(SceneGraphNode* hitNode, const PickQuery& query, I32& priorityOut) const

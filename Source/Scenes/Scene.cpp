@@ -93,6 +93,8 @@ namespace Divide
         _cameraUpdateListeners.fill( 0u );
         _sceneGraph = std::make_unique<SceneGraph>( *this );
         _selectionPicker = std::make_unique<SelectionPicker>( *_sceneGraph );
+        _rectPickHits.reserve( Config::Selection::MAX_RECT_CANDIDATES );
+        _rectPickNodes.reserve( Selections::MAX_SELECTIONS );
         _state = std::make_unique<SceneState>( *this );
         _input = std::make_unique<SceneInput>( *this );
         _aiManager = std::make_unique<AI::AIManager>( *this, _context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
@@ -2582,7 +2584,9 @@ namespace Divide
         SceneGraphNode* selectedNode = _sceneGraph->findNode( hoverGUID );
         if ( selectedNode != nullptr )
         {
-            _parent.parent().setSelected( idx, { selectedNode }, recursive);
+            _rectPickNodes.resize( 0 );
+            _rectPickNodes.push_back( selectedNode );
+            _parent.parent().setSelected( idx, _rectPickNodes, recursive );
             return true;
         }
         if ( !_parent.parent().resetSelection( idx, false ) )

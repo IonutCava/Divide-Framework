@@ -390,6 +390,7 @@ namespace Divide
         SwitchProjectTarget _projectSwitchTarget{};
 
         vector<std::pair<size_t, DELEGATE<void, U8 /*player index*/, const vector<SceneGraphNode*>& /*nodes*/>> > _selectionChangeCallbacks;
+        vector<SceneGraphNode*> _committedSelection;
         VisibleNodeList<> _recentlyRenderedNodes;
 
     };

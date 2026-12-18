@@ -459,6 +459,7 @@ namespace Divide
         , KernelComponent( parentKernel )
     {
         processInput(false);
+        _committedSelection.reserve( Selections::MAX_SELECTIONS );
     }
 
     ProjectManager::~ProjectManager()
@@ -1248,14 +1249,13 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        vector<SceneGraphNode*> committed;
-        if ( !Attorney::SceneProjectManager::setSelected( activeProject()->getActiveScene(), idx, SGNs, recursive, &committed ) )
+        if ( !Attorney::SceneProjectManager::setSelected( activeProject()->getActiveScene(), idx, SGNs, recursive, &_committedSelection ) )
         {
             return;
         }
         for ( auto& cbk : _selectionChangeCallbacks )
         {
-            cbk.second( idx, committed );
+            cbk.second( idx, _committedSelection );
         }
     }
 

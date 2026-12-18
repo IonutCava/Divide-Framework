@@ -104,7 +104,7 @@ namespace Divide
     class SelectionPicker final
     {
     public:
-        explicit SelectionPicker(SceneGraph& sceneGraph) noexcept;
+        explicit SelectionPicker(SceneGraph& sceneGraph);
 
         /// The pick ray through a window point (bottom-left origin) and the ray distances between the camera's near and
         /// far planes. Orthographic cameras get parallel rays from the near plane.
