@@ -172,24 +172,16 @@ configure_file(Source/CMakeHelpers/EngineMetadata.h.in generated/EngineMetadata.
 include(Source/CMakeHelpers/Doxygen.cmake)
 configure_file(ToolConfig/Doxyfile.in Doxyfile @ONLY)
 
-option(DIVIDE_DOCS_ON_CONFIGURE "Generate HTML documentation on each configure when Doxygen is available" ON)
 find_program(DIVIDE_DOXYGEN_EXECUTABLE NAMES doxygen)
 if(DIVIDE_DOXYGEN_EXECUTABLE)
-    set(docs_command "${CMAKE_COMMAND}"
+    add_custom_target(docs
+        COMMAND "${CMAKE_COMMAND}"
         "-DDOXYGEN=${DIVIDE_DOXYGEN_EXECUTABLE}"
         "-DDOXYFILE=${CMAKE_CURRENT_BINARY_DIR}/Doxyfile"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/ToolConfig/GenerateDocs.cmake"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        VERBATIM
     )
-    add_custom_target(docs COMMAND ${docs_command} WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
-    if(DIVIDE_DOCS_ON_CONFIGURE)
-        message(STATUS "Generating Doxygen HTML documentation")
-        execute_process(COMMAND ${docs_command} WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" RESULT_VARIABLE docs_result)
-        if(NOT docs_result STREQUAL "0")
-            message(WARNING "Documentation generation failed. Retry with the docs target.")
-        endif()
-    endif()
-elseif(DIVIDE_DOCS_ON_CONFIGURE)
-    message(STATUS "Doxygen not found, skipping HTML documentation")
 endif()
 
 set(PROJECT_LICENSE_FILE "${CMAKE_SOURCE_DIR}/../LICENSE" CACHE FILEPATH "Path to the license file for this project.")
