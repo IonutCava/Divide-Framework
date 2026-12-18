@@ -1033,7 +1033,7 @@ void SceneGraphNode::prepareRender( RenderingComponent& rComp,
             {
                 DescriptorSetBinding& entry = set._bindings[i];
 
-                if (entry._slot == 13u )
+                if ( entry._slot == to_base( PerDrawSlot::SSBO_0 ) )
                 {
                     boneEntry = &entry;
                     break;
@@ -1042,7 +1042,7 @@ void SceneGraphNode::prepareRender( RenderingComponent& rComp,
 
             if (!boneEntry)
             {
-                boneEntry = &AddBinding( set, 13u, ShaderStageVisibility::VERTEX );
+                boneEntry = &AddBinding( set, PerDrawSlot::SSBO_0, ShaderStageVisibility::VERTEX );
             }
 
             Set(boneEntry->_data, boneBuffer, {0u, boneBuffer->getPrimitiveCount()});

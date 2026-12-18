@@ -125,6 +125,9 @@ namespace Vulkan
     constexpr U64 PIPELINE_CACHE_SAVE_QUIET_US = 2'000'000u;
     /// ...or, while pipelines keep arriving, once the oldest unsaved one has waited this long
     constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
+    /// Copy the initial contents of new textures and buffers on a separate transfer queue when the device has one.
+    /// Off keeps every upload on the graphics queue, as on devices without one (decision 0035).
+    constexpr bool TRANSFER_QUEUE_UPLOADS = true;
 
     /// vkEnumeratePhysicalDevices returns VK_INCOMPLETE when an adapter appears between its count and data queries.
     /// Device creation fails after this many incomplete attempts in a row.
@@ -346,6 +349,12 @@ namespace Water
 {
     /// Upper bound of the editor slider for the exponent of the water's sun highlight
     constexpr F32 MAX_SUN_HIGHLIGHT_EXPONENT = 255.f;
+    /// Metres of scene the refraction pass keeps beyond the surface, so geometry at the waterline is never clipped
+    constexpr F32 REFRACTION_CLIP_MARGIN = 0.5f;
+    /// Upper bound of the editor slider for the foam band, in metres of water below the surface
+    constexpr F32 MAX_FOAM_WIDTH = 5.f;
+    /// Workgroup width and height of waterFoamEdge.glsl
+    constexpr U32 FOAM_EDGE_GROUP_SIZE = 8u;
 } // namespace Water
 
 namespace Window
