@@ -43,6 +43,7 @@ Read the matching guide before starting a task below, even if your agent's skill
 - Register new C++ scenes through [ScenePool](Source/Scenes/ScenePool.cpp). Keep loading scenes private until ready. Update readers and writers together and preserve imported hierarchy overrides.
 - Use owned snapshots for background navigation builds. Never mutate tiles in active use. Keep long bakes and texture encodes out of frame-thread task waits.
 - Keep Jolt types inside [the backend](Source/Physics/Jolt/). Preserve scale on pose write-back. Keep terrain and instanced vegetation static and avoid a body per tree.
+- Name descriptor slots by their [slot enums](Source/Platform/Video/Headers/DescriptorSetsFwd.h), never by number, in registration, bindings and shaders. A new fixed slot needs a named entry.
 - Check actual GPU completion before reusing buffers. A mapped pointer or elapsed frame count is insufficient. Check [recording and submission dependencies](docs/decisions/0018-render-ordering.md) separately.
 - Distinguish window units from drawable pixels. Keep docking IDs stable and remove undo entries before their owners die. Respect [input ownership](docs/decisions/0017-input-ownership.md).
 - Use bounded loopback tests for networking. Keep context shutdown and joins outside the context's own callbacks.

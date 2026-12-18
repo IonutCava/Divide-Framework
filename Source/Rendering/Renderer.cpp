@@ -207,30 +207,29 @@ void Renderer::prepareLighting(const RenderStage stage,
         PerRenderStageData& data = _lightDataPerStage[to_base(stage)];
         {
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_PASS;
 
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 8u, ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::LIGHT_SCENE, ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
                 Set(binding._data, lightData._scene, {0u, 1u});
             }
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 9u, ShaderStageVisibility::VERTEX_FRAGMENT_COMPUTE );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::LIGHT_NORMAL, ShaderStageVisibility::VERTEX_FRAGMENT_COMPUTE );
                 Set(binding._data, lightData._lights);
             }
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 10u, ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::LIGHT_INDICES, ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
                 Set(binding._data, data._lightIndexBuffer.get() );
             }
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 11u, ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::LIGHT_GRID, ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
                 Set(binding._data, data._lightGridBuffer.get() );
             }
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 12u, ShaderStageVisibility::COMPUTE );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::LIGHT_CLUSTER_AABB, ShaderStageVisibility::COMPUTE );
                 Set(binding._data, data._lightClusterAABBsBuffer.get() );
             }
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 13u, ShaderStageVisibility::COMPUTE );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::LIGHT_GLOBAL_INDEX_COUNT, ShaderStageVisibility::COMPUTE );
                 Set(binding._data, data._globalIndexCountBuffer.get() );
             }
         }
@@ -344,8 +343,7 @@ void Renderer::prepareLighting(const RenderStage stage,
 
             {
                 auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-                cmd->_usage = DescriptorSetUsage::PER_DRAW;
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 13u, ShaderStageVisibility::COMPUTE );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::SSBO_0, ShaderStageVisibility::COMPUTE );
                 Set( binding._data, lightData._decals, { 0u, lightData._decalCount } );
             }
 

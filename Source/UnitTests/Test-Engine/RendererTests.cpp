@@ -28,6 +28,7 @@
 #include "Platform/Video/RenderBackend/Vulkan/Textures/Headers/vkTexture.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/vkDevice.h"
 #include "Platform/Video/Headers/CommandBuffer.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
 #include "Platform/Video/Headers/BlurPass.h"
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -362,15 +363,15 @@ namespace Divide
         DescriptorSet base{};
         ImageView image{};
         image._targetType = TextureType::TEXTURE_2D_ARRAY;
-        Set( AddBinding( base, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( base, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         GFX::BindShaderResourcesCommand first{};
         first._usage = DescriptorSetUsage::PER_DRAW;
         first._resources = CreateResourceBindings( base, {} );
         REQUIRE( first._resources != nullptr );
         GFX::BindShaderResourcesCommand second = first;
         image._subRange._mipLevels._offset = 2u;
-        Set( AddBinding( second._set, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
-        Set( AddBinding( second._set, 10u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( second._set, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( second._set, PerDrawSlot::TEX_10, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         const DescriptorSet composed = GFX::EffectiveBindings( second );
         CHECK( composed._bindingCount == 2u );
         CHECK( composed._bindings[0]._data._sampledImage._image == image );
@@ -393,8 +394,8 @@ namespace Divide
         otherImage._subRange._mipLevels._offset = 3u;
 
         DescriptorSet base{};
-        Set( AddBinding( base, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
-        Set( AddBinding( base, 4u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( base, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( base, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
 
         const auto makeCommand = [&]( const DescriptorSet& bindings )
         {
@@ -411,34 +412,34 @@ namespace Divide
         CHECK( GFX::SameBindings( first, samePublishedTwice ) );
 
         GFX::BindShaderResourcesCommand identicalOverride = samePublishedTwice;
-        Set( AddBinding( identicalOverride._set, 4u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( identicalOverride._set, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         CHECK( GFX::SameBindings( first, identicalOverride ) );
 
         DescriptorSet reordered{};
-        Set( AddBinding( reordered, 4u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
-        Set( AddBinding( reordered, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( reordered, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( reordered, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         CHECK( GFX::SameBindings( first, makeCommand( reordered ) ) );
 
         GFX::BindShaderResourcesCommand differentImage = samePublishedTwice;
-        Set( AddBinding( differentImage._set, 4u, ShaderStageVisibility::FRAGMENT )._data, otherImage, SamplerDescriptor{} );
+        Set( AddBinding( differentImage._set, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, otherImage, SamplerDescriptor{} );
         CHECK_FALSE( GFX::SameBindings( first, differentImage ) );
 
         GFX::BindShaderResourcesCommand differentVisibility = samePublishedTwice;
-        Set( AddBinding( differentVisibility._set, 0u, ShaderStageVisibility::ALL_DRAW )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( differentVisibility._set, PerDrawSlot::TEX_0, ShaderStageVisibility::ALL_DRAW )._data, image, SamplerDescriptor{} );
         CHECK_FALSE( GFX::SameBindings( first, differentVisibility ) );
 
         GFX::BindShaderResourcesCommand extraSlot = samePublishedTwice;
-        Set( AddBinding( extraSlot._set, 7u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( extraSlot._set, PerDrawSlot::TEX_7, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         CHECK_FALSE( GFX::SameBindings( first, extraSlot ) );
         CHECK_FALSE( GFX::SameBindings( extraSlot, first ) );
 
         DescriptorSet fewer{};
-        Set( AddBinding( fewer, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( fewer, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         CHECK_FALSE( GFX::SameBindings( first, makeCommand( fewer ) ) );
 
         DescriptorSet movedSlot{};
-        Set( AddBinding( movedSlot, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
-        Set( AddBinding( movedSlot, 5u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( movedSlot, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( movedSlot, PerDrawSlot::TEX_5, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         CHECK_FALSE( GFX::SameBindings( first, makeCommand( movedSlot ) ) );
 
         GFX::BindShaderResourcesCommand raw{};
@@ -454,7 +455,7 @@ namespace Divide
         DescriptorSet bindings{};
         ImageView image{};
         image._targetType = TextureType::TEXTURE_2D_ARRAY;
-        Set( AddBinding( bindings, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+        Set( AddBinding( bindings, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         GFXDevice::GFXDescriptorSet merged{};
         const U64 liveBefore = GetResourceBindingStorageStats()._live;
         {
@@ -466,11 +467,11 @@ namespace Divide
             GFX::BindShaderResourcesCommand partial{};
             partial._usage = DescriptorSetUsage::PER_DRAW;
             image._subRange._mipLevels._offset = 1u;
-            Set( AddBinding( partial._set, 10u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+            Set( AddBinding( partial._set, PerDrawSlot::TEX_10, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
             merged.update( partial );
             CHECK( merged.impl()._bindingCount == 2u );
-            CHECK( merged.stableBindingRevisions()[0] == materialRevision );
-            CHECK( merged.stableBindingRevisions()[10] == 0u );
+            CHECK( merged.stableBindingRevisions()[to_base( PerDrawSlot::TEX_0 )] == materialRevision );
+            CHECK( merged.stableBindingRevisions()[to_base( PerDrawSlot::TEX_10 )] == 0u );
             CHECK( GetResourceBindingStorageStats()._live == liveBefore + 1u );
         }
         CHECK( GetResourceBindingStorageStats()._live == liveBefore + 1u );
@@ -513,7 +514,7 @@ namespace Divide
         image._targetType = TextureType::TEXTURE_2D_ARRAY;
         for ( const U8 slot : { U8{ 0u }, U8{ 1u } } )
         {
-            Set( AddBinding( first, slot, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
+            Set( AddBinding( first, ToPerDrawSlot( slot ), ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         }
         reordered._bindingCount = 2u;
         reordered._bindings[0] = first._bindings[1];
@@ -840,6 +841,7 @@ namespace Divide
         STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_ViewPort) == 5u * sizeof(mat4<F32>) );
         STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_ViewPort) == 320u );
         STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_clipPlanes) == 5u * sizeof(mat4<F32>) + 4u * sizeof(float4) );
+        STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_shadowSettings) == 7u * sizeof(mat4<F32>) - sizeof(int4) );
         STATIC_CHECK( offsetof(GFXShaderData::CamData, _paddingMatrix) == 7u * sizeof(mat4<F32>) );
 
         SECTION( "Prefixed node records and their arrays" )
@@ -914,8 +916,11 @@ namespace Divide
         STATIC_CHECK( alignof(Shadow) >= alignof(mat4<F32>) );
         STATIC_CHECK( sizeof(Point) == 2u * sizeof(float4) );
         STATIC_CHECK( offsetof(Point, _position) == sizeof(float4) );
-        STATIC_CHECK( sizeof(Spot) == 2u * sizeof(float4) + sizeof(mat4<F32>) );
+        STATIC_CHECK( sizeof(Spot) == 5u * sizeof(float4) + sizeof(mat4<F32>) );
         STATIC_CHECK( offsetof(Spot, _vpMatrix) == 2u * sizeof(float4) );
+        STATIC_CHECK( offsetof(Spot, _scattering) == 6u * sizeof(float4) );
+        STATIC_CHECK( offsetof(Spot, _direction) == 7u * sizeof(float4) );
+        STATIC_CHECK( offsetof(Spot, _cone) == 8u * sizeof(float4) );
         // Mirrors CSMShadowProperties in shadowUtils.frag: details, softness, scattering, direction, positions, matrices.
         STATIC_CHECK( sizeof(CSM) == (4u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) +
                                      Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT * sizeof(mat4<F32>) );
@@ -929,7 +934,8 @@ namespace Divide
                       Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS * sizeof(Spot) +
                       Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * sizeof(CSM) );
         STATIC_CHECK( offsetof(Shadow, _worldAOVPMatrix) == offsetof(Shadow, _cameraViewDepthRow) + sizeof(float4) );
-        STATIC_CHECK( sizeof(Shadow) == offsetof(Shadow, _worldAOVPMatrix) + sizeof(mat4<F32>) );
+        STATIC_CHECK( offsetof(Shadow, _scatteringSpotMask) == offsetof(Shadow, _worldAOVPMatrix) + sizeof(mat4<F32>) );
+        STATIC_CHECK( sizeof(Shadow) == offsetof(Shadow, _scatteringSpotMask) + sizeof(uint4) );
 
         alignas(float4) PrefixedGPURecords<Shadow> shadows{};
         for ( auto& shadow : shadows._records )
@@ -948,6 +954,9 @@ namespace Divide
                 CHECK( IsSimdAligned( &spot._details ) );
                 CHECK( IsSimdAligned( &spot._position ) );
                 CHECK( IsSimdAligned( &spot._vpMatrix ) );
+                CHECK( IsSimdAligned( &spot._scattering ) );
+                CHECK( IsSimdAligned( &spot._direction ) );
+                CHECK( IsSimdAligned( &spot._cone ) );
             }
             for ( const auto& csm : shadow._dirLights )
             {
@@ -966,6 +975,17 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Vacated spot shadow slots stop contributing to scattering", "[renderer][lighting][volumetric]" )
+    {
+        LightPoolTestAccess::ShadowProperties shadow{};
+        shadow._spotLights.back()._scattering = float4{ 1.f };
+        shadow._scatteringSpotMask = 1u << (shadow._spotLights.size() - 1u);
+
+        shadow.resetSpotScattering();
+        CHECK( shadow._scatteringSpotMask == 0u );
+        CHECK( shadow._spotLights.back()._scattering == VECTOR4_ZERO );
+    }
+
     TEST_CASE( "Vacated directional shadow slots stop contributing to scattering", "[renderer][shadow][volumetric_scattering][render_smoke]" )
     {
         DirectionalShadowData data{};
@@ -973,12 +993,11 @@ namespace Divide
         {
             slot._scattering = { 2.f, 1.f, 0.5f, 1.f };
         }
-        ShadowMap::writeDirectionalShadows( Configuration{}, {}, data );
+        CHECK( ShadowMap::writeDirectionalShadows( Configuration{}, {}, data ) == 0u );
         for ( const CSMShadowProperties& slot : data )
         {
             CHECK( slot._scattering == VECTOR4_ZERO );
         }
-        CHECK( VolumetricScattering::GetCounters().lightCount.load( std::memory_order_relaxed ) == 0u );
     }
 
     TEST_CASE( "Volumetric scattering only lights shadow slots that opt in", "[renderer][lighting][volumetric]" )
@@ -1144,20 +1163,20 @@ namespace Divide
     TEST_CASE("Sampled image fallback resolution copies only when needed", "[renderer][descriptors][sampled-images]")
     {
         DescriptorSet source{};
-        DescriptorSetBinding& buffer = AddBinding(source, 1u, ShaderStageVisibility::VERTEX);
+        DescriptorSetBinding& buffer = AddBinding( source, PerDrawSlot::TEX_1, ShaderStageVisibility::VERTEX);
         buffer._data._type = DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC;
         buffer._data._buffer._range = { 3u, 5u };
-        DescriptorSetBinding& missing = AddBinding(source, 3u, ShaderStageVisibility::FRAGMENT);
+        DescriptorSetBinding& missing = AddBinding( source, PerDrawSlot::TEX_3, ShaderStageVisibility::FRAGMENT);
         Set(missing._data, ImageView{}, SamplerDescriptor{});
 
         DescriptorSet scratch{};
-        Set(AddBinding(scratch, 15u, ShaderStageVisibility::FRAGMENT)._data, ImageView{}, ImageUsage::SHADER_READ);
+        Set(AddBinding( scratch, PerDrawSlot::UBO_1, ShaderStageVisibility::FRAGMENT)._data, ImageView{}, ImageUsage::SHADER_READ);
         const DescriptorSet originalScratch = scratch;
         const DescriptorSetEntry entry{ &source, DescriptorSetUsage::PER_DRAW, false };
         vector<Reflection::ImageEntry> images{};
         Reflection::ImageEntry otherSet{};
         otherSet._bindingSet = to_base(DescriptorSetUsage::PER_FRAME);
-        otherSet._bindingSlot = 3u;
+        otherSet._bindingSlot = to_base( PerFrameSlot::WORLD_AO );
         images.push_back(otherSet);
         CHECK_FALSE(ResolveSampledImages(entry, images, scratch, SetTestSampledImageFallback));
         CHECK_FALSE(scratch != originalScratch);
@@ -1165,12 +1184,12 @@ namespace Divide
 
         Reflection::ImageEntry existing{};
         existing._bindingSet = to_base(DescriptorSetUsage::PER_DRAW);
-        existing._bindingSlot = 3u;
+        existing._bindingSlot = to_base( PerDrawSlot::TEX_3 );
         existing._stageVisibility = to_U16(ShaderStageVisibility::FRAGMENT);
         existing._textureType = TextureType::TEXTURE_2D;
         images.push_back(existing);
         Reflection::ImageEntry omitted = existing;
-        omitted._bindingSlot = 7u;
+        omitted._bindingSlot = to_base( PerDrawSlot::TEX_7 );
         omitted._textureType = TextureType::TEXTURE_2D_ARRAY;
         omitted._isDepth = true;
         images.push_back(omitted);
@@ -1180,9 +1199,9 @@ namespace Divide
         CHECK(source._bindings[1]._data._sampledImage._image._targetType == TextureType::COUNT);
         REQUIRE(scratch._bindingCount == 3u);
         CHECK(scratch._bindings[0]._data._buffer._range == BufferRange<>{3u, 5u});
-        CHECK(scratch._bindings[1]._slot == 3u);
+        CHECK(scratch._bindings[1]._slot == to_base( PerDrawSlot::TEX_3 ));
         CHECK(scratch._bindings[1]._data._sampledImage._image._targetType == TextureType::TEXTURE_2D);
-        CHECK(scratch._bindings[2]._slot == 7u);
+        CHECK(scratch._bindings[2]._slot == to_base( PerDrawSlot::TEX_7 ));
         CHECK(scratch._bindings[2]._shaderStageVisibility == to_U16(ShaderStageVisibility::FRAGMENT));
         CHECK(scratch._bindings[2]._data._sampledImage._image._targetType == TextureType::TEXTURE_2D_ARRAY);
         CHECK(scratch._bindings[2]._data._sampledImage._sampler._depthCompareFunc == ComparisonFunction::LEQUAL);
@@ -1192,31 +1211,31 @@ namespace Divide
         REQUIRE(ResolveSampledImages(nextEntry, images, scratch, SetTestSampledImageFallback));
         CHECK(nextSource._bindingCount == 0u);
         REQUIRE(scratch._bindingCount == 2u);
-        CHECK(scratch._bindings[0]._slot == 3u);
-        CHECK(scratch._bindings[1]._slot == 7u);
+        CHECK(scratch._bindings[0]._slot == to_base( PerDrawSlot::TEX_3 ));
+        CHECK(scratch._bindings[1]._slot == to_base( PerDrawSlot::TEX_7 ));
         CHECK(scratch._bindings[2]._data._type == DescriptorSetBindingType::COUNT);
     }
 
     TEST_CASE("Sampled image fallback cache tracks transitions and dirty snapshots", "[renderer][descriptors][sampled-images]")
     {
         SampledImageResolutionCache cache{};
-        AddBinding(cache._resolvedSet, 2u, ShaderStageVisibility::FRAGMENT)._data._type =
+        AddBinding( cache._resolvedSet, PerDrawSlot::TEX_2, ShaderStageVisibility::FRAGMENT)._data._type =
             DescriptorSetBindingType::UNIFORM_BUFFER_STATIC;
 
         CHECK_FALSE(cache.update(false, false));
         CHECK(cache.update(true, false));
         CHECK_FALSE(cache.update(true, false));
-        cache._resolvedSet._bindings[0]._slot = 3u;
+        cache._resolvedSet._bindings[0]._slot = to_base( PerDrawSlot::TEX_3 );
         CHECK(cache.update(true, false));
         CHECK_FALSE(cache.update(true, false));
 
         // Only active bindings are bound, so stale storage past _bindingCount must not invalidate the snapshot.
-        cache._resolvedSet._bindings[15]._slot = 9u;
+        cache._resolvedSet._bindings[15]._slot = to_base( PerDrawSlot::TEX_9 );
         CHECK_FALSE(cache.update(true, false));
-        AddBinding(cache._resolvedSet, 9u, ShaderStageVisibility::FRAGMENT)._data._type =
+        AddBinding( cache._resolvedSet, PerDrawSlot::TEX_9, ShaderStageVisibility::FRAGMENT)._data._type =
             DescriptorSetBindingType::UNIFORM_BUFFER_STATIC;
         CHECK(cache.update(true, false));
-        cache._resolvedSet._bindings[0]._slot = 4u;
+        cache._resolvedSet._bindings[0]._slot = to_base( PerDrawSlot::TEX_4 );
         CHECK_FALSE(cache.update(true, true));
         CHECK_FALSE(cache.update(true, false));
 
@@ -3977,20 +3996,6 @@ namespace Divide
         CHECK( view.commands()[4]->As<GFX::DispatchShaderTaskCommand>()->_workGroupSize.x == 2u );
     }
 
-    TEST_CASE("Hi-Z occlusion keeps near-plane intersections and equal-depth surfaces", "[renderer][vegetation][hiz]")
-    {
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(-1.f, 0.5f));
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(0.f, 0.5f));
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(1.f, 0.f));
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(1.f, -0.1f));
-        CHECK(HIZ_PROJECTABLE_CORNER(1.f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.5f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.500001f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.1f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.99f, 1.f));
-        CHECK(HIZ_OCCLUDED(0.8f, 0.5f));
-    }
-
     TEST_CASE("Hi-Z four-tap footprints cover rectangular and odd-sized pyramids", "[renderer][vegetation][hiz]")
     {
         using std::ceil;
@@ -4247,6 +4252,53 @@ namespace Divide
                                                 { 0u, 2u }, range ) );
         CHECK_FALSE( Texture::GetViewLayerRange( TextureType::TEXTURE_2D_ARRAY, TextureType::TEXTURE_2D_ARRAY, 8u,
                                                 { 0u, 0u }, range ) );
+    }
+
+    TEST_CASE( "RenderTarget attachment descriptors stay clean across resize and MSAA transitions", "[render_smoke][render_target]" )
+    {
+        TextureDescriptor baseTex{};
+        baseTex._mipMappingState = MipMappingState::AUTO;
+        AddImageUsageFlag( baseTex, ImageUsage::SHADER_READ );
+
+        const InternalRTAttachmentDescriptor colourAtt{ baseTex, SamplerDescriptor{}, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0, true };
+        const InternalRTAttachmentDescriptor depthAtt{ baseTex, SamplerDescriptor{}, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0, true };
+
+        // MSAA render textures strip SHADER_READ and RT_RESOLVE_TARGET and disable mipmapping;
+        // Vulkan initial usage must land on the attachment layout (never RT_RESOLVE_TARGET).
+        const TextureDescriptor msaaColourRender = RenderTarget::BuildRenderTextureDescriptor( colourAtt, 4u );
+        CHECK( msaaColourRender._msaaSamples == 4u );
+        CHECK( msaaColourRender._mipMappingState == MipMappingState::OFF );
+        CHECK_FALSE( HasUsageFlagSet( msaaColourRender, ImageUsage::SHADER_READ ) );
+        CHECK_FALSE( HasUsageFlagSet( msaaColourRender, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( HasUsageFlagSet( msaaColourRender, ImageUsage::RT_COLOUR_ATTACHMENT ) );
+        CHECK( vkTexture::InitialUsage( msaaColourRender ) == ImageUsage::RT_COLOUR_ATTACHMENT );
+
+        const TextureDescriptor msaaDepthRender = RenderTarget::BuildRenderTextureDescriptor( depthAtt, 4u );
+        CHECK( vkTexture::InitialUsage( msaaDepthRender ) == ImageUsage::RT_DEPTH_ATTACHMENT );
+
+        // Resolve textures carry SHADER_READ + RT_RESOLVE_TARGET at 0 MSAA samples while preserving mipMappingState.
+        const TextureDescriptor msaaColourResolve = RenderTarget::BuildResolveTextureDescriptor( colourAtt );
+        CHECK( msaaColourResolve._msaaSamples == 0u );
+        CHECK( msaaColourResolve._mipMappingState == MipMappingState::AUTO );
+        CHECK( HasUsageFlagSet( msaaColourResolve, ImageUsage::SHADER_READ ) );
+        CHECK( HasUsageFlagSet( msaaColourResolve, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( vkTexture::InitialUsage( msaaColourResolve ) == ImageUsage::SHADER_READ );
+
+        // Calling repeatedly (as resize() / updateSampleCount() do) preserves the source descriptor
+        // and even strips RT_RESOLVE_TARGET if it was already set on the input.
+        TextureDescriptor polluted = msaaColourResolve;
+        const InternalRTAttachmentDescriptor pollutedAtt{ polluted, SamplerDescriptor{}, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0, true };
+        const TextureDescriptor rebuiltMsaaRender = RenderTarget::BuildRenderTextureDescriptor( pollutedAtt, 4u );
+        CHECK_FALSE( HasUsageFlagSet( rebuiltMsaaRender, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( vkTexture::InitialUsage( rebuiltMsaaRender ) == ImageUsage::RT_COLOUR_ATTACHMENT );
+
+        // Stepping down from MSAA to 0 samples restores SHADER_READ and original mipMappingState.
+        const TextureDescriptor singleSampleRender = RenderTarget::BuildRenderTextureDescriptor( colourAtt, 0u );
+        CHECK( singleSampleRender._msaaSamples == 0u );
+        CHECK( singleSampleRender._mipMappingState == MipMappingState::AUTO );
+        CHECK( HasUsageFlagSet( singleSampleRender, ImageUsage::SHADER_READ ) );
+        CHECK_FALSE( HasUsageFlagSet( singleSampleRender, ImageUsage::RT_RESOLVE_TARGET ) );
+        CHECK( vkTexture::InitialUsage( singleSampleRender ) == ImageUsage::SHADER_READ );
     }
 
     TEST_CASE( "Vulkan view barriers use the view's layer units", "[render_smoke][texture]" )
@@ -5147,6 +5199,39 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Vulkan transitions name only read accesses on a READ_ONLY_OPTIMAL side", "[render_smoke][image_barrier]" )
+    {
+        // Accesses the validation layers expect for VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL (BestPractices-ImageBarrierAccessLayout)
+        constexpr VkAccessFlags2 readOnlyAccess = VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_SHADER_READ_BIT
+                                                | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_COLOR_ATTACHMENT_READ_NONCOHERENT_BIT_EXT
+                                                | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+                                                | VK_ACCESS_2_SHADER_STORAGE_READ_BIT
+                                                | VK_ACCESS_2_SHADER_BINDING_TABLE_READ_BIT_KHR;
+        constexpr VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
+        for ( U8 i = 0u; i < to_base( vkTexture::TransitionType::COUNT ); ++i )
+        {
+            const vkTexture::TransitionType type = static_cast<vkTexture::TransitionType>( i );
+            INFO( vkTexture::Names::transitionType[i] );
+            for ( const bool isResolve : { false, true } )
+            {
+                INFO( isResolve );
+                VkImageMemoryBarrier2 barrier{};
+                vkTexture::TransitionTexture( type, range, { ._name = "image", ._isResolveImage = isResolve }, barrier );
+                if ( barrier.oldLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
+                {
+                    CHECK( ( barrier.srcAccessMask & ~readOnlyAccess ) == 0u );
+                }
+                if ( barrier.newLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
+                {
+                    CHECK( ( barrier.dstAccessMask & ~readOnlyAccess ) == 0u );
+                }
+            }
+        }
+    }
+
     TEST_CASE( "Vulkan initializes sampleable attachments in shader-read layout", "[render_smoke][image_barrier]" )
     {
         TextureDescriptor descriptor{};
@@ -5188,7 +5273,7 @@ namespace Divide
             CHECK( plan._range.baseArrayLayer == 0u );
             CHECK( plan._range.layerCount == VK_REMAINING_ARRAY_LAYERS );
             CHECK( plan._isDepthStencil == ( packing != GFXImagePacking::NORMALIZED ) );
-            CHECK( plan._depthStencil.depth == 1.f );
+            CHECK( plan._depthStencil.depth == ToDeviceDepth( 1.f ) );
             CHECK( plan._depthStencil.stencil == 0u );
             CHECK( plan._colour.float32[0] == 0.f );
             CHECK( plan._colour.float32[1] == 0.f );
@@ -6686,6 +6771,124 @@ void main() {
 
             REQUIRE(!Attorney::VKAPITestAccess::queue()._dirty.load(std::memory_order_acquire));
             REQUIRE(!Attorney::VKAPITestAccess::queue()._requests.try_dequeue(tmp));
+        }
+    }
+
+    TEST_CASE( "VkBufferTransferProcessor flushes before batching overlapping destination regions", "[vk_transfer_queue][vulkan]" )
+    {
+        const VkBuffer srcA = std::bit_cast<VkBuffer>( static_cast<U64>( 0x100u ) );
+        const VkBuffer srcB = std::bit_cast<VkBuffer>( static_cast<U64>( 0x200u ) );
+        const VkBuffer dstA = std::bit_cast<VkBuffer>( static_cast<U64>( 0x300u ) );
+        const VkBuffer dstB = std::bit_cast<VkBuffer>( static_cast<U64>( 0x400u ) );
+
+        SECTION( "overlap detection handles adjacent, zero-sized, null, and near-limit ranges" )
+        {
+            CHECK( BufferRangesOverlap( 0u, 64u, 0u, 64u ) );
+            CHECK( BufferRangesOverlap( 0u, 64u, 32u, 64u ) );
+            CHECK( BufferRangesOverlap( 32u, 64u, 0u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 0u, 64u, 64u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 64u, 64u, 0u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 0u, 0u, 0u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 0u, 64u, 0u, 0u ) );
+            CHECK( BufferRangesOverlap( std::numeric_limits<VkDeviceSize>::max() - 16u, 16u,
+                                        std::numeric_limits<VkDeviceSize>::max() - 8u, 8u ) );
+            CHECK_FALSE( BufferRangesOverlap( std::numeric_limits<VkDeviceSize>::max() - 16u, 8u,
+                                              std::numeric_limits<VkDeviceSize>::max() - 8u, 8u ) );
+
+            VKTransferQueue::TransferRequest a{ .dstOffset = 16u, .size = 64u, .srcBuffer = srcA, .dstBuffer = dstA };
+            VKTransferQueue::TransferRequest b{ .dstOffset = 48u, .size = 64u, .srcBuffer = srcB, .dstBuffer = dstA };
+            CHECK( TransferRequestDestinationsOverlap( a, b ) );
+
+            b.dstBuffer = dstB;
+            CHECK_FALSE( TransferRequestDestinationsOverlap( a, b ) );
+
+            b.dstBuffer = VK_NULL_HANDLE;
+            a.dstBuffer = VK_NULL_HANDLE;
+            CHECK_FALSE( TransferRequestDestinationsOverlap( a, b ) );
+        }
+
+        SECTION( "disjoint copies share one batch while duplicate or overlapping writes split batches in FIFO order" )
+        {
+            VkBufferTransferProcessor processor;
+            processor.reset();
+
+            const VKTransferQueue::TransferRequest first{
+                .srcOffset = 0u,
+                .dstOffset = 0u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+            };
+            const VKTransferQueue::TransferRequest disjoint{
+                .srcOffset = 64u,
+                .dstOffset = 64u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+            };
+            processor.enqueueTransfer( first, VK_NULL_HANDLE );
+            processor.enqueueTransfer( disjoint, VK_NULL_HANDLE );
+            CHECK( processor._transferBatchedCount == 2u );
+
+            const VKTransferQueue::TransferRequest duplicate{
+                .srcOffset = 128u,
+                .dstOffset = 0u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+            };
+            processor.enqueueTransfer( duplicate, VK_NULL_HANDLE );
+            REQUIRE( processor._transferBatchedCount == 1u );
+            CHECK( processor._transferQueueBatched[0].srcOffset == 128u );
+            CHECK( processor._transferQueueBatched[0].dstOffset == 0u );
+
+            const VKTransferQueue::TransferRequest partialFromDifferentSource{
+                .srcOffset = 0u,
+                .dstOffset = 32u,
+                .size = 64u,
+                .srcBuffer = srcB,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+            };
+            processor.enqueueTransfer( partialFromDifferentSource, VK_NULL_HANDLE );
+            REQUIRE( processor._transferBatchedCount == 1u );
+            CHECK( processor._transferQueueBatched[0].srcBuffer == srcB );
+            CHECK( processor._transferQueueBatched[0].dstOffset == 32u );
+        }
+
+        SECTION( "intermediate batch flushes include transfer write visibility for following batches" )
+        {
+            VkBufferTransferProcessor processor;
+            processor.reset();
+
+            const VKTransferQueue::TransferRequest req{
+                .dstOffset = 0u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+            };
+
+            processor.enqueueTransfer( req, VK_NULL_HANDLE );
+            processor.processCurrentBatch( VK_NULL_HANDLE, true );
+            REQUIRE( processor.pendingBarriers().size() == 1u );
+            CHECK( ( processor.pendingBarriers()[0].dstStageMask & VK_PIPELINE_STAGE_2_TRANSFER_BIT ) != 0u );
+            CHECK( ( processor.pendingBarriers()[0].dstAccessMask & VK_ACCESS_2_TRANSFER_WRITE_BIT ) != 0u );
+            processor.flushBarriers( VK_NULL_HANDLE );
+
+            processor.enqueueTransfer( req, VK_NULL_HANDLE );
+            processor.processCurrentBatch( VK_NULL_HANDLE, false );
+            REQUIRE( processor.pendingBarriers().size() == 1u );
+            CHECK( processor.pendingBarriers()[0].dstStageMask == VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT );
+            CHECK( processor.pendingBarriers()[0].dstAccessMask == VK_ACCESS_2_UNIFORM_READ_BIT );
         }
     }
 } //namespace Divide

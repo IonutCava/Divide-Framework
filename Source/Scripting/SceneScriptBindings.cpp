@@ -6,9 +6,11 @@
 
 #include "Core/Headers/Console.h"
 #include "Graphs/Headers/SceneGraph.h"
+#include "Scenes/Headers/Scene.h"
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 
@@ -29,12 +31,12 @@ namespace
         return node->get<DirectionalLightComponent>();
     }
 
-    [[nodiscard]] bool IsUnormColour( const vec3<F32> colour ) noexcept
+    [[nodiscard]] bool IsColourInRange( const vec3<F32> colour, const F32 maxChannel ) noexcept
     {
         for ( const F32 channel : { colour.x, colour.y, colour.z } )
         {
             // Written so NaN fails the check
-            if ( !(channel >= 0.f && channel <= 1.f) )
+            if ( !(channel >= 0.f && channel <= maxChannel) )
             {
                 return false;
             }
@@ -49,9 +51,14 @@ namespace
         "setPosition",
         "setRotation",
         "setScale",
+        "getEmissive",
+        "setEmissive",
         "setLightColour",
+        "getLightIntensity",
         "setLightIntensity",
-        "setLightRange"
+        "setLightRange",
+        "fadeToBlack",
+        "fadeFromBlack"
     };
 }
 
@@ -73,10 +80,30 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setPosition", [this]( const I32 handle, const vec3<F32> position ) { setPosition( handle, position ); } ) && ret;
     ret = script.registerFunction( "setRotation", [this]( const I32 handle, const F32 yaw, const F32 pitch, const F32 roll ) { setRotation( handle, yaw, pitch, roll ); } ) && ret;
     ret = script.registerFunction( "setScale", [this]( const I32 handle, const vec3<F32> scale ) { setScale( handle, scale ); } ) && ret;
+    ret = script.registerFunction( "getEmissive", [this]( const I32 handle ) { return getEmissive( handle ); } ) && ret;
+    ret = script.registerFunction( "setEmissive", [this]( const I32 handle, const vec3<F32> colour ) { setEmissive( handle, colour ); } ) && ret;
     ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour ) { setLightColour( handle, colour ); } ) && ret;
+    ret = script.registerFunction( "getLightIntensity", [this]( const I32 handle ) { return getLightIntensity( handle ); } ) && ret;
     ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
+    ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
+    ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
     return ret;
+}
+
+bool SceneScriptBindings::fade( const Script& script, const bool toBlack, const D64 seconds ) const
+{
+    const D64 durationMS = Time::SecondsToMilliseconds<D64>( seconds );
+    if ( !std::isfinite( durationMS ) || durationMS <= 0.0 )
+    {
+        throw std::invalid_argument( "Expected positive finite seconds representable in milliseconds" );
+    }
+    // A hot reload then behaves like a scene load, and a rejected reload body cannot leave a fade running
+    if ( script.runningBody() )
+    {
+        return false;
+    }
+    return _sceneGraph != nullptr && _sceneGraph->parentScene().setScreenFade( toBlack, durationMS );
 }
 
 I32 SceneScriptBindings::findNode( const std::string_view name )
@@ -162,6 +189,29 @@ void SceneScriptBindings::setScale( const I32 handle, const vec3<F32> scale )
     }
 }
 
+vec3<F32> SceneScriptBindings::getEmissive( const I32 handle )
+{
+    const NodeEntry* node = entry( handle );
+    const RenderingComponent* rendering = node != nullptr ? node->_node->get<RenderingComponent>() : nullptr;
+    return rendering != nullptr ? rendering->getEmissive() : VECTOR3_ZERO;
+}
+
+void SceneScriptBindings::setEmissive( const I32 handle, const vec3<F32> colour )
+{
+    const NodeEntry* node = entry( handle );
+    RenderingComponent* rendering = node != nullptr ? node->_node->get<RenderingComponent>() : nullptr;
+    if ( rendering == nullptr || rendering->getMaterialInstance() == INVALID_HANDLE<Material> )
+    {
+        return;
+    }
+
+    if ( !IsColourInRange( colour, F32_MAX ) )
+    {
+        throw std::invalid_argument( "setEmissive: each colour channel must be finite and non-negative" );
+    }
+    rendering->setEmissiveOverride( colour );
+}
+
 void SceneScriptBindings::setLightColour( const I32 handle, const vec3<F32> colour )
 {
     const NodeEntry* node = entry( handle );
@@ -170,11 +220,17 @@ void SceneScriptBindings::setLightColour( const I32 handle, const vec3<F32> colo
         return;
     }
 
-    if ( !IsUnormColour( colour ) )
+    if ( !IsColourInRange( colour, 1.f ) )
     {
         throw std::invalid_argument( "setLightColour: each colour channel must be finite and in [0, 1]" );
     }
     node->_light->setDiffuseColour( colour );
+}
+
+F32 SceneScriptBindings::getLightIntensity( const I32 handle )
+{
+    const NodeEntry* node = entry( handle );
+    return node != nullptr && node->_light != nullptr ? node->_light->intensity() : 0.f;
 }
 
 void SceneScriptBindings::setLightIntensity( const I32 handle, const F32 intensity )

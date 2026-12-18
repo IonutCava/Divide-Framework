@@ -77,7 +77,8 @@ class LightPool final : public FrameListener, public PlatformContextComponent
           /// x = light type: 0 - directional, 1 - point, 2 - spot, 3 - none
           /// y = shadow index (-1 = no shadows)
           /// z = spot cone slant height, stored as raw float bits (std::bit_cast). Read with intBitsToFloat in shaders.
-          /// w = reserved
+          /// Rectangle uses diffuse.w and direction.w for half extents, direction.xyz for the normal,
+          /// options.zw for the right axis (half2 xy, float z). Both axes are in view space.
           int4 _options = { 3, -1, 0, 0 };
       };
 
@@ -91,6 +92,9 @@ class LightPool final : public FrameListener, public PlatformContextComponent
           float4 _details;
           float4 _position;
           mat4<F32> _vpMatrix;
+          float4 _scattering; // xyz = radiance, w = squared bounding sphere radius
+          float4 _direction; // xyz = world-space direction, w = inner cosine
+          float4 _cone; // outer cosine, range, slant height, bounding sphere offset along direction
       };
       struct ShadowProperties {
           std::array<PointShadowProperties, Config::Lighting::MAX_SHADOW_CASTING_POINT_LIGHTS> _pointLights{};
@@ -98,6 +102,18 @@ class LightPool final : public FrameListener, public PlatformContextComponent
           DirectionalShadowData _dirLights{};
           float4 _cameraViewDepthRow{};
           mat4<F32> _worldAOVPMatrix = MAT4_IDENTITY;
+          U32 _scatteringSpotMask = 0u;
+          std::array<U32, 3> _padding{};
+
+          /// Directional slots are cleared by ShadowMap::writeDirectionalShadows.
+          void resetSpotScattering() noexcept
+          {
+              _scatteringSpotMask = 0u;
+              for ( auto& light : _spotLights )
+              {
+                  light._scattering = VECTOR4_ZERO;
+              }
+          }
 
           [[nodiscard]] bufferPtr data() const noexcept { return (bufferPtr)_pointLights.data(); }
       };
@@ -179,10 +195,6 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     void debugLight(Light* light);
     [[nodiscard]] Light* debugLight() const noexcept;
 
-    [[nodiscard]] static U8 GetShadowBindSlotOffset(const ShadowType type) noexcept {
-        return s_shadowLocation[to_U32(type)];
-    }
-
     PROPERTY_RW(bool, lightImpostorsEnabled, false);
 
   protected:
@@ -210,6 +222,10 @@ class LightPool final : public FrameListener, public PlatformContextComponent
 
     friend class ShadowMap;
     static ShaderBuffer* ShadowBuffer() { return s_shadowBuffer.get(); }
+
+  public:
+    /// Main thread only. PostFX records after preRenderAllPasses and before shadow slots are assigned.
+    [[nodiscard]] static bool HasVolumetricScatterCandidate() noexcept { return s_hasVolumetricScatterCandidate; }
 
   private:
       void setDebugLightLocked(Light* light);
@@ -275,10 +291,10 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     U32                 _totalLightCount = 0u;
     bool                _shadowBufferDirty = false;
 
-    static std::array<U8, to_base(ShadowType::COUNT)> s_shadowLocation;
     static Handle<Texture>       s_lightIconsTexture;
     static Handle<ShaderProgram> s_lightImpostorShader;
     static ShaderBuffer_uptr s_shadowBuffer;
+    static bool s_hasVolumetricScatterCandidate;
 };
 
 FWD_DECLARE_MANAGED_CLASS(LightPool);
