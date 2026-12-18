@@ -217,6 +217,9 @@ namespace Divide
         _memoryEditorData = std::make_pair( nullptr, 0 );
         _nodePreviewBGColour = { 0.35f, 0.32f, 0.45f };
 
+        _keptSelectionNodes.reserve( 254u );
+        _simulationStopStatusMessage.reserve( 64u );
+
         processInput(false);
     }
 
@@ -924,6 +927,9 @@ namespace Divide
     void Editor::close()
     {
         _cameraLinkEnabled = false;
+        _keptSelectionNodes.reserve( 254u );
+        _simulationStopStatusMessage.reserve( 64u );
+
         processInput(false);
 
         if ( !RenderSmokeTest::Enabled() && saveToXML() )
@@ -1471,8 +1477,10 @@ namespace Divide
             {
                 _simulationStopStatusPending = false;
                 _gizmoSelectionRefresh.request();
-                showStatusMessage( Util::StringFormat( "Simulation stopped: {} nodes restored",
-                                                       activeScene->simulationBaseline().stats()._restoredTransforms ),
+                Util::StringFormatTo( _simulationStopStatusMessage,
+                                      "Simulation stopped: {} nodes restored",
+                                      activeScene->simulationBaseline().stats()._restoredTransforms );
+                showStatusMessage( _simulationStopStatusMessage,
                                    Time::SecondsToMilliseconds<F32>( 3.0f ),
                                    false );
             }
@@ -1487,16 +1495,15 @@ namespace Divide
                     // Stop keeps the current selection and hands it back to the gizmo. Nodes the reset removes
                     // clear it again when they are destroyed
                     const Selections& selection = activeScene->getCurrentSelection( 0 );
-                    vector<SceneGraphNode*> keptNodes;
-                    keptNodes.reserve( selection._selectionCount );
+                    _keptSelectionNodes.clear();
                     for ( U8 i = 0u; i < selection._selectionCount; ++i )
                     {
                         if ( SceneGraphNode* node = activeScene->sceneGraph()->findNode( selection._selections[i] ) )
                         {
-                            keptNodes.push_back( node );
+                            _keptSelectionNodes.push_back( node );
                         }
                     }
-                    selectionChangeCallback( 0, keptNodes );
+                    selectionChangeCallback( 0, _keptSelectionNodes );
                 }
                 // ToDo: Find a way to keep current selection between running and editing
                 // states. Maybe have 2 different selections flags?(i.e. in-editor and

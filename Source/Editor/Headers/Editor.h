@@ -621,6 +621,8 @@ namespace Divide
         };
 
         eastl::queue<QueueModelSpawn> _queuedModelSpawns;
+        vector<SceneGraphNode*> _keptSelectionNodes;
+        string _simulationStopStatusMessage;
 
     }; //Editor
 
