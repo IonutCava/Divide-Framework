@@ -159,7 +159,7 @@ namespace Physics
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
 
-    /// Per-scene simulation settings (scene XML <physics>); the Kernel fixed tick is not affected
+    /// Per-scene simulation settings (scene XML `<physics>`); the Kernel fixed tick is not affected
     constexpr U32 DEFAULT_COLLISION_STEPS_PER_SECOND = 60u;
     constexpr U32 MIN_COLLISION_STEPS_PER_SECOND = 1u;
     constexpr U32 MAX_COLLISION_STEPS_PER_SECOND = 480u;
@@ -689,7 +689,7 @@ namespace DayNight {
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
 
-    /// Sun calendar date used when a scene's <dayNight><timeOfDay> omits day or month: 21 June, the northern summer solstice
+    /// Sun calendar date used when a scene's `<dayNight><timeOfDay>` omits day or month: 21 June, the northern summer solstice
     constexpr U8 DEFAULT_SUN_DAY = 21u;
     constexpr U8 DEFAULT_SUN_MONTH = 6u;
     /// Year for every scene sun date. It is not authored; a non-leap year keeps 29 February out of scene data

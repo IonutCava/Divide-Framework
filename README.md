@@ -165,7 +165,7 @@ ctest --preset test-macos-clang-arm64-debug-editor
 
 ### Generating API documentation
 
-CMake generates a Doxyfile in the build directory from [ToolConfig/Doxyfile.in](ToolConfig/Doxyfile.in). With Doxygen installed at configure time, run `cmake --build <build-directory> --target docs` to generate `Doxygen/html/index.html`. In Doxywizard, open the generated Doxyfile and set the working directory to the repository root.
+CMake generates a Doxyfile in the build directory from [ToolConfig/Doxyfile.in](ToolConfig/Doxyfile.in). With Doxygen installed, every configure refreshes `Doxygen/html/index.html`. To skip automatic generation, configure with `-DDIVIDE_DOCS_ON_CONFIGURE=OFF`. Run `cmake --build <build-directory> --target docs` for a manual refresh. In Doxywizard, open the generated Doxyfile and set the working directory to the repository root.
 
 ## Selecting a project and scene
 

@@ -516,9 +516,10 @@ public:
     // Render the texture using a custom viewport
     void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool drawBlend, GFX::CommandBuffer& bufferInOut);
 
-    void blurTarget(RenderTargetHandle& blurSource, 
+    /// The destination may be the source render target.
+    void blurTarget(RenderTargetHandle& blurSource,
                     RenderTargetHandle& blurBuffer,
-                    const RenderTargetHandle& blurTarget, ///< can be the same as source
+                    const RenderTargetHandle& blurTarget,
                     RTAttachmentType att,
                     RTColourAttachmentSlot slot,
                     I32 kernelSize,

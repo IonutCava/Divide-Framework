@@ -751,6 +751,7 @@ namespace SSE
     *  vec4 inline definitions
     */
 
+/// @cond
     template<>
     template<>
     FORCE_INLINE float4 float4::operator-( const F32 _f ) const noexcept
@@ -885,6 +886,7 @@ namespace SSE
     {
         return !SSE::Fneq128( this->_reg._reg, v._reg._reg, epsi );
     }
+/// @endcond
 
     template <typename T>
     template<ValidMathType U>
@@ -921,11 +923,13 @@ namespace SSE
         std::swap( this->w, iv->w );
     }
 
+/// @cond
     template <>
     FORCE_INLINE void float4::swap( float4* iv ) noexcept
     {
         std::swap( this->_reg._reg, iv->_reg._reg );
     }
+/// @endcond
 
     template <typename T>
     FORCE_INLINE void vec4<T>::swap( vec4& iv ) noexcept

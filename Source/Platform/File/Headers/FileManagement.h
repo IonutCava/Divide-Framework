@@ -154,12 +154,12 @@ struct Paths {
         }; //class GLSL
     }; //class Shaders
 
+    [[nodiscard]] static ErrorCode initPaths();
+
     static constexpr auto g_includePattern = ctll::fixed_string{ R"(\s*#\s*include\s+["<]([^">]+)*[">][ \t]*(?://[^\r\n]*|/\*[^\r\n]*\*/[ \t]*)?)" };
     static constexpr auto g_definePattern = ctll::fixed_string{ R"(([#!][A-z]{2,}[\s]{1,}?([A-z]{2,}[\s]{1,}?)?)([\\(]?[^\s\\)]{1,}[\\)]?)?)" };
     static constexpr auto g_usePattern = ctll::fixed_string{ R"(\s*use\s*\(\s*\"(.+)\"\s*\).*)" };
     static constexpr auto g_uniformPattern = ctll::fixed_string{ R"(\s*uniform\s+\s*([^),^;^\s]*)\s+([^),^;^\s]*\[*\s*\]*)\s*(?:=*)\s*(?:\d*.*)\s*(?:;+).*)" };
-
-    [[nodiscard]] static ErrorCode initPaths();
 }; //class Paths
 
 struct FileEntry

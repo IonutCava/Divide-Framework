@@ -47,7 +47,10 @@ namespace ScriptDetail
     concept ScriptArgument = ScriptValue<T> || std::is_same_v<T, std::string_view>;
 
     template<typename T>
-    struct CallableTraits : CallableTraits<decltype(&T::operator())>
+    struct CallableTraits
+#ifndef DOXYGEN
+        : CallableTraits<decltype(&T::operator())>
+#endif
     {
     };
 

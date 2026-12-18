@@ -93,6 +93,7 @@ namespace Divide
     concept is_string = is_stl_string<T> || is_eastl_string<T>;
 }//namespace Divide
 
+/// @cond
 template<size_t N>
 struct fmt::formatter<Divide::Str<N>>
 {
@@ -104,6 +105,7 @@ struct fmt::formatter<Divide::Str<N>>
         return fmt::format_to( ctx.out(), "{}", str.c_str() );
     }
 };
+/// @endcond
 
 namespace std
 {
