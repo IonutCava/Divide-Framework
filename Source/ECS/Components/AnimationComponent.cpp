@@ -30,7 +30,11 @@ namespace
         const U32 childCount = children._count;
         for (U32 i = 0u; i < childCount; ++i)
         {
-            ForEachAnimationComponent(children._data[i], func);
+            SceneGraphNode* child = children._data[i];
+            if (child->getNode().type() != SceneNodeType::TYPE_MESH)
+            {
+                ForEachAnimationComponent(child, func);
+            }
         }
     }
 
@@ -90,6 +94,7 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     timeOffsetField._basicType = PushConstantType::FLOAT;
     timeOffsetField._range = { 0.0f, 600.0f };
     timeOffsetField._readOnly = false;
+    timeOffsetField._clampOnLoad = false;
     _editorComponent.registerField(MOV(timeOffsetField));
 
     EditorComponentField animationFrameIndexInfoField = {};

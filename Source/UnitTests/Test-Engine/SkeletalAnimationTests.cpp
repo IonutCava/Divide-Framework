@@ -1050,4 +1050,58 @@ namespace Divide
         CHECK_FALSE( withoutAnimator.playNextAnimation() );
         CHECK_FALSE( withoutAnimator.playPreviousAnimation() );
     }
+
+    TEST_CASE( "Time offsets above the editor range survive XML round trips", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        AnimationComponent saved{ nullptr, context };
+        saved.timeOffset( 601.f );
+
+        XML::Document doc{};
+        const XML::Node node = doc.root().appendChild( "ANIMATION" );
+        saved.saveToXML( node );
+
+        AnimationComponent loaded{ nullptr, context };
+        loaded.loadFromXML( node );
+        CHECK( loaded.timeOffset() == 601.f );
+    }
+
+    TEST_CASE( "Large animation speeds do not overflow PreUpdate timestamps", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+        ECS::ECSEngine engine;
+        AnimationSystem system{ engine, context };
+
+        GreyboxCharacter character = BuildGreyboxCharacter( GreyboxCharacterDescriptor{} );
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        const AnimEvaluator& clip = animator.animationByIndex( 0u );
+        AnimationComponent component{ nullptr, context };
+        component.setAnimator( &animator );
+        component.animationSpeed( std::numeric_limits<F32>::max() * 0.5f );
+        Attorney::AnimationSystemTestAccess::SetComponents( system, { &component } );
+
+        const bool previousGlobalState = system.getAnimationState();
+        SCOPE_EXIT
+        {
+            system.toggleAnimationState( previousGlobalState );
+        };
+        system.toggleAnimationState( true );
+
+        system.PreUpdate( 16.f );
+        system.Update( 16.f );
+        CHECK( std::isfinite( Attorney::AnimationSystemTestAccess::CurrentTimeStamp( component ) ) );
+        CHECK( component.renderedFrameIndex() < clip.frameCount() );
+    }
 } // namespace Divide

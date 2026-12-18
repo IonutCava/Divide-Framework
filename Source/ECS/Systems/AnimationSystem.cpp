@@ -31,7 +31,7 @@ namespace Divide {
                 comp->playAnimation(0);
             }
 
-            comp->_parentTimeStamp += comp->playAnimations() ? dt * comp->animationSpeed() : 0.0;
+            comp->_parentTimeStamp += comp->playAnimations() ? static_cast<D64>(dt) * comp->animationSpeed() : 0.0;
         }
     }
 

@@ -158,6 +158,7 @@ namespace XML
 
         bool _readOnly = false;
         bool _serialise = true;
+        bool _clampOnLoad = true;
         bool _hexadecimal = false;
 
         template<typename T>
