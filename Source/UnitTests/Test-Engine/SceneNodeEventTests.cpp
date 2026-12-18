@@ -8,6 +8,7 @@
 #include "Graphs/Headers/SceneNodeNotifications.h"
 #include "Graphs/Headers/SceneGraphIntersection.h"
 #include "Graphs/Headers/SceneGraphCollisionBroadphase.h"
+#include "Graphs/Headers/SceneGraphNode.h"
 
 #include <limits>
 
@@ -864,5 +865,47 @@ namespace Divide
             worker.join();
         }
         CHECK_FALSE( mismatch.load() );
+    }
+
+    TEST_CASE( "Node save locations keep existing file names and qualify generated hierarchies", "[scene_graph][serialisation]" )
+    {
+        const NodeSaveLocation root = NodeSaveLocation::Root( "ROOT" );
+
+        SECTION( "Nodes outside generated hierarchies keep the parent and node name" )
+        {
+            const NodeSaveLocation box = root.child( "Box 2", false, 0u );
+            CHECK( box.fileName() == Util::MakeFileNameSafe( "ROOT_Box 2" ) );
+            CHECK( box.child( "Light", false, 0u ).fileName() == Util::MakeFileNameSafe( "Box 2_Light" ) );
+        }
+
+        const NodeSaveLocation robot1 = root.child( "Robot1", false, 0u );
+        const NodeSaveLocation robot2 = root.child( "Robot2", false, 0u );
+
+        SECTION( "Generated nodes of two model instances get different files" )
+        {
+            const NodeSaveLocation arm1 = robot1.child( "Arm", true, 0u ).child( "Hand", true, 0u );
+            const NodeSaveLocation arm2 = robot2.child( "Arm", true, 0u ).child( "Hand", true, 0u );
+            CHECK( arm1.fileName() != arm2.fileName() );
+            CHECK( arm1.fileName().starts_with( "Arm_Hand_" ) );
+            CHECK( arm1.fileName() == robot1.child( "Arm", true, 0u ).child( "Hand", true, 0u ).fileName() );
+        }
+
+        SECTION( "Repeated generated names and hand-added namesakes get different files" )
+        {
+            const NodeSaveLocation first = robot1.child( "spine", true, 0u );
+            const NodeSaveLocation second = robot1.child( "spine", true, 1u );
+            const NodeSaveLocation handAdded = robot1.child( "spine", false, 0u );
+            CHECK( first.fileName() != second.fileName() );
+            CHECK( first.fileName() != handAdded.fileName() );
+            CHECK( handAdded.fileName() == Util::MakeFileNameSafe( "Robot1_spine" ) );
+        }
+
+        SECTION( "Nodes added by hand under a generated node are qualified too" )
+        {
+            const NodeSaveLocation light1 = robot1.child( "Arm", true, 0u ).child( "Torch", false, 0u );
+            const NodeSaveLocation light2 = robot2.child( "Arm", true, 0u ).child( "Torch", false, 0u );
+            CHECK( light1.fileName() != light2.fileName() );
+            CHECK( light1.fileName().starts_with( "Arm_Torch_" ) );
+        }
     }
 }

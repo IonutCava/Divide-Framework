@@ -6,8 +6,8 @@
 
 #include "depthConvention.cmn"
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, 12, r32f) uniform ACCESS_W image2D outImage;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D inImage;
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, IMAGE_0, r32f) uniform ACCESS_W image2D outImage;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D inImage;
 
 layout(local_size_x = LOCAL_SIZE, local_size_y = LOCAL_SIZE, local_size_z = 1) in;
 void main() {

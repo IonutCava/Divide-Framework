@@ -151,18 +151,20 @@ namespace Divide
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
     }
 
-    void PostFX::apply( const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut )
+    void PostFX::apply( const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, GFX::CommandBuffer& bufferInOut )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::POST_PROCESSING };
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "PostFX: Apply";
         GFX::EnqueueCommand( bufferInOut, _setCameraCmd );
 
-        _preRenderBatch.execute( idx, cameraSnapshot, activeFilterMask(), bufferInOut );
+        _preRenderBatch.execute( idx, cameraSnapshot, sceneSettings, activeFilterMask(), bufferInOut );
 
         GFX::BeginRenderPassCommand beginRenderPassCmd{};
         beginRenderPassCmd._target = RenderTargetNames::SCREEN;
         std::ranges::fill(beginRenderPassCmd._descriptor._drawMask, false);
         beginRenderPassCmd._descriptor._drawMask[to_base(GFXDevice::ScreenTargets::ALBEDO)] = true;
+        // DO_IN_SCENE_UI_PASS immediately reloads SCREEN without clearing, so keep the MSAA samples after resolve.
+        beginRenderPassCmd._descriptor._keepMSAADataAfterResolve = true;
         beginRenderPassCmd._name = "DO_POSTFX_PASS";
         beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
         GFX::EnqueueCommand( bufferInOut, beginRenderPassCmd );
@@ -194,34 +196,33 @@ namespace Divide
         };
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 6u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_6, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, velocityAtt->texture(), defaultSampler );
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 5u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_5, ShaderStageVisibility::FRAGMENT );
             const RTAttachment* ssrDataAtt = rtPool.getRenderTarget( RenderTargetNames::SSR_RESULT )->getAttachment( RTAttachmentType::COLOUR );
             Set( binding._data, _preRenderBatch.ssrTexture( getFilterState( FilterType::FILTER_SS_REFLECTIONS ) ), ssrDataAtt->_descriptor._sampler );
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 4u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, linDepthDataAtt->texture(), defaultSampler );
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 3u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_3, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, _underwaterTexture, defaultSampler );
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 2u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_2, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, _noise, defaultSampler );
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, _screenBorder, defaultSampler );
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, prbAtt->texture(), prbAtt->_descriptor._sampler );
         }
         GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();

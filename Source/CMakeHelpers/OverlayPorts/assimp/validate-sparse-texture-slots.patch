@@ -1,0 +1,69 @@
+diff --git a/code/PostProcessing/ValidateDataStructure.cpp b/code/PostProcessing/ValidateDataStructure.cpp
+index 166eb9e..4a41186 100644
+--- a/code/PostProcessing/ValidateDataStructure.cpp
++++ b/code/PostProcessing/ValidateDataStructure.cpp
+@@ -49,6 +49,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ #include "ProcessHelper.h"
+ #include <assimp/BaseImporter.h>
+ #include <assimp/fast_atof.h>
++#include <algorithm>
+ #include <memory>
+ 
+ // CRT headers
+@@ -493,32 +494,36 @@ void ValidateDSProcess::SearchForInvalidTextures(const aiMaterial *pMaterial,
+ 
+     // ****************************************************************************
+     // Search all keys of the material ...
+-    // textures must be specified with ascending indices
+-    // (e.g. diffuse #2 may not be specified if diffuse #1 is not there ...)
++    // each texture slot may be used once. Slots may be left empty, because some
++    // importers give a slot index a meaning (glTF2 puts KHR_materials_specular's
++    // colour texture in slot 1 even when there is no slot 0 texture)
+     // ****************************************************************************
+ 
+     int iNumIndices = 0;
+     int iIndex = -1;
++    std::vector<unsigned int> usedSlots;
+     for (unsigned int i = 0; i < pMaterial->mNumProperties; ++i) {
+         aiMaterialProperty *prop = pMaterial->mProperties[i];
+         ai_assert(nullptr != prop);
+         if (!::strcmp(prop->mKey.data, "$tex.file") && prop->mSemantic == static_cast<unsigned int>(type)) {
+             iIndex = std::max(iIndex, (int)prop->mIndex);
+             ++iNumIndices;
++            usedSlots.push_back(prop->mIndex);
+ 
+             if (aiPTI_String != prop->mType) {
+                 ReportError("Material property %s is expected to be a string", prop->mKey.data);
+             }
+         }
+     }
+-    if (iIndex + 1 != iNumIndices) {
+-        ReportError("%s #%i is set, but there are only %i %s textures",
+-                szType, iIndex, iNumIndices, szType);
++    std::sort(usedSlots.begin(), usedSlots.end());
++    if (std::adjacent_find(usedSlots.begin(), usedSlots.end()) != usedSlots.end()) {
++        ReportError("%s textures use the same slot more than once", szType);
+     }
+     if (!iNumIndices) {
+         return;
+     }
+-    std::vector<aiTextureMapping> mappings(iNumIndices);
++    const int iNumSlots = iIndex + 1;
++    std::vector<aiTextureMapping> mappings(iNumSlots);
+ 
+     // Now check whether all UV indices are valid ...
+     bool bNoSpecified = true;
+@@ -528,10 +533,10 @@ void ValidateDSProcess::SearchForInvalidTextures(const aiMaterial *pMaterial,
+             continue;
+         }
+ 
+-        if ((int)prop->mIndex >= iNumIndices) {
++        if ((int)prop->mIndex >= iNumSlots) {
+             ReportError("Found texture property with index %i, although there "
+-                        "are only %i textures of type %s",
+-                    prop->mIndex, iNumIndices, szType);
++                        "are only %i texture slots of type %s",
++                    prop->mIndex, iNumSlots, szType);
+         }
+ 
+         if (!::strcmp(prop->mKey.data, "$tex.mapping")) {
