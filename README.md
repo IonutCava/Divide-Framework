@@ -1,8 +1,8 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
-[![Windows (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Windows.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Windows.yml)
-[![Linux (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Linux.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Linux.yml)
-[![macOS arm64 (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml)
-[![macOS x86_64 (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml)
+[![Windows](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Windows.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Windows.yml)
+[![Linux](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Linux.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Linux.yml)
+[![macOS arm64](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml)
+[![macOS x86_64](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml)
 
 # Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
