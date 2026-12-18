@@ -171,7 +171,7 @@ jobs:
   output_job:
     needs: [info_job, build]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     permissions:
       contents: read
       actions: read
@@ -180,6 +180,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Report commit status
         if: ${{ !inputs.validation_only && inputs.ci_sha != '' && inputs.ci_target != '' }}
@@ -194,38 +196,35 @@ jobs:
             await report({ github, context, core, platform: 'windows' });
       - name: Retrieve results
         id: results
-        shell: pwsh
         run: |
-          $buildResult = "${{ needs.build.result }}"
-          $infoResult = "${{ needs.info_job.result }}"
-
-          $results = @($buildResult)
-          if ("${{ inputs.validation_only }}" -ne "true") {
-            $results += @($infoResult)
-          }
-          if ($results -contains "failure") {
-            $status = "Build or Info job failed"
-          } elseif ($results -contains "cancelled") {
-            $status = "Build or Info job cancelled"
-          } elseif ($results -contains "skipped") {
-            $status = "Required validation unexpectedly skipped"
-          } else {
-            $status = "Success"
-          }
-          echo "status=$status" >> $env:GITHUB_OUTPUT
+          build_result="${{ needs.build.result }}"
+          info_result="${{ needs.info_job.result }}"
+          if [[ "${{ inputs.validation_only }}" == "true" ]]; then
+            results="$build_result"
+          else
+            results="$build_result $info_result"
+          fi
+          if [[ "$results" == *failure* ]]; then
+            status="Build or Info job failed"
+          elif [[ "$results" == *cancelled* ]]; then
+            status="Build or Info job cancelled"
+          elif [[ "$results" == *skipped* ]]; then
+            status="Required validation unexpectedly skipped"
+          else
+            status="Success"
+          fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
 
       - name: Generate Build Summary
-        shell: pwsh
         run: |
-          echo "## Build Summary" >> $env:GITHUB_STEP_SUMMARY
-          echo "Status: ${{ steps.results.outputs.status }}" >> $env:GITHUB_STEP_SUMMARY
-          echo "MSVC Version: ${{ needs.info_job.outputs.msvc_version }}" >> $env:GITHUB_STEP_SUMMARY
-          echo "Clang Version: ${{ needs.info_job.outputs.clang_version }}" >> $env:GITHUB_STEP_SUMMARY
-          echo "Builds: ${{ needs.build.result }}" >> $env:GITHUB_STEP_SUMMARY
+          echo "## Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "Status: ${{ steps.results.outputs.status }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "MSVC Version: ${{ needs.info_job.outputs.msvc_version }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Clang Version: ${{ needs.info_job.outputs.clang_version }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Builds: ${{ needs.build.result }}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fail workflow on cancelled/failed dependency jobs
         if: ${{ steps.results.outputs.status != 'Success' }}
-        shell: pwsh
         run: |
-          Write-Error "One or more required jobs did not complete successfully: ${{ steps.results.outputs.status }}"
+          echo "::error::One or more required jobs did not complete successfully: ${{ steps.results.outputs.status }}"
           exit 1

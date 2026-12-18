@@ -74,6 +74,8 @@ namespace Divide {
         I64 sgnGUID = -1;
         F32 dist = F32_MAX;
         bool inside = false;
+        /// The hit came from a collision shape rather than a bounds fallback; only collision shapes occlude picks
+        bool collider = false;
         const char* name = nullptr;
     };
 
@@ -124,6 +126,13 @@ namespace Divide {
                (IsPrimitive(type) || type == SceneNodeType::TYPE_SUBMESH ||
                 type == SceneNodeType::TYPE_TERRAIN || type == SceneNodeType::TYPE_VEGETATION ||
                 type == SceneNodeType::TYPE_PARTICLE_EMITTER);
+    }
+
+    /// World AO is a depth-only target, so it takes only node types whose materials have a depth-only shadow shader.
+    /// A per-node override cannot add the others.
+    [[nodiscard]] constexpr bool DrawsInWorldAO( const SceneNodeType type ) noexcept
+    {
+        return IsPrimitive(type) || type == SceneNodeType::TYPE_SUBMESH || type == SceneNodeType::TYPE_TERRAIN;
     }
 
     template<typename T>

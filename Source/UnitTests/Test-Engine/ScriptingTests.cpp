@@ -706,6 +706,8 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setLightColour(handle, vector.create(1, 0, 0))
             setLightIntensity(handle, 3)
             setLightRange(handle, 25)
+            setRectangleRadiance(handle, -1)
+            assert(getRectangleRadiance(handle) == 0)
             report(position, getEmissive(handle), getLightIntensity(handle))
         end
     )" );

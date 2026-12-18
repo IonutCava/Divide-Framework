@@ -912,7 +912,7 @@ namespace Divide
         _root->intersect( GetIntersectionRay(params._ray), params._range, status == PhysicsQueryStatus::UNAVAILABLE, intersectionsOut );
         const auto resolveNode = [this](const I64 guid)
         {
-            const SceneGraphNode* node = findNode(guid);
+            const SceneGraphNode* node = findNodeByGUID(guid);
             if (node == nullptr)
             {
                 return SceneRayNodeInfo{};
