@@ -80,8 +80,13 @@ namespace Divide
         return table != nullptr ? Find( *table, stagePass ) : nullptr;
     }
 
-    RenderPackage& RenderPackageTable::getOrCreate( const RenderStagePass stagePass )
+    RenderPackage& RenderPackageTable::getOrCreate( const RenderStagePass stagePass, bool* const created )
     {
+        if ( created != nullptr )
+        {
+            *created = false;
+        }
+
         if ( RenderPackage* package = find( stagePass ); package != nullptr ) [[likely]]
         {
             return *package;
@@ -124,6 +129,10 @@ namespace Divide
         RenderPackage& ret = *package;
         Insert( *table, stagePass, package.release() );
         _size.store( size, std::memory_order_relaxed );
+        if ( created != nullptr )
+        {
+            *created = true;
+        }
 
         return ret;
     }
