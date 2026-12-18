@@ -10,10 +10,14 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Time/Headers/ProfileTimer.h"
+#include "ECS/Components/Headers/BoundsComponent.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 #include "Editor/Headers/Editor.h"
 
 #include "GUI/Headers/GUI.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -176,6 +180,7 @@ void RenderPassManager::startRenderTasks(const RenderParams& params, TaskPool& p
 
     _stageSchedule.prepare();
     const bool measureStageRecording = RenderSmokeTest::PerfModeRequested();
+    RenderingComponent::CountDisplayLoDs( measureStageRecording );
     for ( U8 i = 0u; i < to_base( RenderStage::COUNT ); ++i )
     {
         _renderPassData[i]._workTask = CreateTask( parentTask,
@@ -491,11 +496,32 @@ void RenderPassManager::logPerfMetrics()
     }
     _stageRecordingFrames = 0u;
 
+    const RenderingComponent::DisplayLoDCounts lodCounts = RenderingComponent::ConsumeDisplayLoDCounts();
+    const auto appendLoDCounts = [recordedFrames]( string& target, const RenderingComponent::DisplayLoDCounts::LevelCounts& counts )
+    {
+        for ( U8 i = 0u; i < RenderingComponent::MAX_LOD_LEVEL; ++i )
+        {
+            target.append( Util::StringFormat( "L{}={:.1f} ", i, to_D64( counts[i] ) / to_D64( recordedFrames ) ) );
+        }
+    };
+    string displayLoDs;
+    appendLoDCounts( displayLoDs, lodCounts._nodes );
+    for ( U8 group = 0u; group < RenderingComponent::LoDCounterGroupCount(); ++group )
+    {
+        displayLoDs.append( Util::StringFormat( "{}: ", RenderingComponent::LoDCounterGroupName( group ) ) );
+        appendLoDCounts( displayLoDs, lodCounts._groups[group] );
+    }
+    // Fixed sizes only: render packages allocate per stage pass on first use, and their command buffers come from a pool.
+    constexpr size_t renderedNodeBytes = sizeof( SceneGraphNode ) + sizeof( RenderingComponent ) + sizeof( TransformComponent ) + sizeof( BoundsComponent );
+
     const uint4& cullCount = _context.lastCullCount();
     Console::printfn( "[PerfMetrics] frame={} gpuMS={:.2f} backendDraws={} hiZCulled={} hiZOverflow={} hiZSkipped={} stageDraws/binItems: {}",
                       GFXDevice::FrameCount(), metrics._gpuTimeInMS, _context.frameDrawCallsPrev(), cullCount.x, cullCount.y, cullCount.w, stageCounts );
     // Per-frame means since the previous log. Stages record in parallel, so the sum is CPU work, not frame latency.
     Console::printfn( "[PerfMetrics] cpuStageMS frames={} sumMS={:.2f} stages: {}", recordedFrames, totalRecordingMS, stageRecording );
+    // Per-frame means of the display stage's nodes per drawn LoD level: every node, then each registered counter group.
+    Console::printfn( "[PerfMetrics] lodLevels frames={} display: {}renderPackages={} packageBytes={} nodeBytes={}", recordedFrames, displayLoDs,
+                      RenderingComponent::RenderPackageCount(), RenderingComponent::RenderPackageBytes(), renderedNodeBytes );
 
     FrameSlotIdleStats& slotIdles = _context.frameSlotIdleStats();
     const U64 pacingFrame = GFXDevice::FrameCount();
