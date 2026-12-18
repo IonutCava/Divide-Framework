@@ -64,6 +64,7 @@ SimulationResetPolicy ResetPolicyFor( const ComponentType type ) noexcept
         case ComponentType::DIRECTIONAL_LIGHT:
         case ComponentType::POINT_LIGHT:
         case ComponentType::SPOT_LIGHT:
+        case ComponentType::DECAL:
             return SimulationResetPolicy::UNSUPPORTED;
 
         case ComponentType::COUNT:

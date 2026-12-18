@@ -3788,7 +3788,7 @@ namespace Divide
             }
             if (node != nullptr)
             {
-                intersectionsOut.push_back({ node->getGUID(), hit.dist, hit.inside, node->name().c_str() });
+                intersectionsOut.push_back({ node->getGUID(), hit.dist, hit.inside, true, node->name().c_str() });
             }
         });
         return PhysicsQueryStatus::EXECUTED;
@@ -3836,7 +3836,7 @@ namespace Divide
             const auto it = std::find(bodyIDs.begin(), bodyIDs.end(), hitID);
             if (it != bodyIDs.end())
             {
-                hitsOut.push_back({ to_I64(it - bodyIDs.begin()), hit.dist, hit.inside, nullptr });
+                hitsOut.push_back({ to_I64(it - bodyIDs.begin()), hit.dist, hit.inside, true, nullptr });
             }
         });
         return true;

@@ -5,6 +5,7 @@
 #include "Headers/SceneAssetIdentity.h"
 #include "Headers/SceneInput.h"
 #include "Headers/PhysicsPlayTools.h"
+#include "Headers/SelectionPicking.h"
 #include "Headers/SceneEnvironmentProbePool.h"
 
 #include "Graphs/Headers/SceneGraph.h"
@@ -27,6 +28,9 @@
 #include "Rendering/Lighting/Headers/LightingFrame.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
+#include "ECS/Systems/Headers/DecalSystem.h"
+
+#include <ECS/SystemManager.h>
 
 #include "Utility/Headers/XMLParser.h"
 
@@ -106,6 +110,9 @@ namespace Divide
         _currentHoverTarget.fill( -1 );
         _cameraUpdateListeners.fill( 0u );
         _sceneGraph = std::make_unique<SceneGraph>( *this );
+        _selectionPicker = std::make_unique<SelectionPicker>( *_sceneGraph );
+        _rectPickHits.reserve( Config::Selection::MAX_RECT_CANDIDATES );
+        _rectPickNodes.reserve( Selections::MAX_SELECTIONS );
         _state = std::make_unique<SceneState>( *this );
         _input = std::make_unique<SceneInput>( *this );
         _aiManager = std::make_unique<AI::AIManager>( *this, _context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
@@ -467,6 +474,14 @@ namespace Divide
                 }
                 Console::printfn("[PerfMetrics] particles present={} alive={} emitted={} retired={} dropped={} uploadBytes={} uploadOverflow={}",
                                  present, alive, emitted, retired, dropped, uploaded, overflow);
+            }
+
+            const PickStats& pickStats = _selectionPicker->stats();
+            if ( present > 0u && present % Config::Selection::PERF_LOG_INTERVAL_PRESENTS == 0u && pickStats._pointPicks + pickStats._rectPicks > 0u )
+            {
+                Console::printfn( "[PerfMetrics] selection present={} pointPicks={} rectPicks={} rays={} candidates={} timeUS={:.1f}",
+                                  present, pickStats._pointPicks, pickStats._rectPicks, pickStats._rays, pickStats._candidates, pickStats._timeUS );
+                _selectionPicker->resetStats();
             }
         }
         return true;
@@ -1654,8 +1669,7 @@ namespace Divide
                 _physicsPlayTools->player( idx ).releaseGrab();
                 return;
             }
-            const bool wasDragging = _dragSelectData[idx]._isDragging;
-            if ( endDragSelection( idx, true ) && wasDragging )
+            if ( endDragSelection( idx, true ) )
             {
                 onSelectionGestureComplete( idx, _dragSelectData[idx]._simulationPaused );
             }
@@ -1942,6 +1956,14 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         _sceneGraph->postLoad();
+
+        // Every node has loaded, so the components name every definition the scene starts with
+        if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
+        {
+            vector<Str<64>> definitionNames;
+            decals->collectDefinitionNames( definitionNames );
+            _decalPool->loadDefinitions( definitionNames );
+        }
 
         return _context.pfx().initPhysicsScene( *this );
     }
@@ -2444,6 +2466,11 @@ namespace Divide
         _sceneGraph->tickPhysics( deltaTimeUS );
         _sceneGraph->sceneUpdate( deltaTimeUS, *_state );
         flushDirtySceneData();
+        // After the step's transforms and their events, so decals follow their nodes within the same step
+        if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
+        {
+            decals->syncToPool( *_decalPool );
+        }
 
         _sceneGraph->updateStaticGeometryBounds();
         _aiManager->update( deltaTimeUS );
@@ -2748,109 +2775,44 @@ namespace Divide
         return false;
     }
 
+    PickQuery Scene::selectionQuery() const
+    {
+        PickQuery query{};
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            if ( _context.editor().inEditMode() )
+            {
+                query._eligibility = PickEligibility::EDITOR;
+            }
+        }
+        return query;
+    }
+
     void Scene::findHoverTarget( PlayerIndex idx, const int2 aimPos, const bool recursive )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        constexpr SceneNodeType s_ignoredNodes[6]
-        {
-            SceneNodeType::TYPE_TRANSFORM,
-            SceneNodeType::TYPE_WATER,
-            SceneNodeType::TYPE_SKY,
-            SceneNodeType::TYPE_PARTICLE_EMITTER,
-            SceneNodeType::TYPE_INFINITEPLANE,
-            SceneNodeType::TYPE_VEGETATION
-        };
-
         const Camera* crtCamera = playerCamera( idx );
-        const vec2<U16> renderingResolution = _context.gfx().renderingResolution();
-        const float3 direction = crtCamera->unProject( to_F32( aimPos.x ),
-                                                         renderingResolution.height - to_F32( aimPos.y ),
-                                                         {
-                                                              0,
-                                                              0,
-                                                              renderingResolution.width,
-                                                              renderingResolution.height
-                                                          } );
+        const vec2<U16> resolution = _context.gfx().renderingResolution();
+        const Rect<I32> viewport{ 0, 0, resolution.width, resolution.height };
 
-        _sceneSelectionCandidates.resize( 0 );
+        Ray ray{};
+        float2 range{};
+        SelectionPicker::ScreenPickRay( crtCamera->snapshot(), viewport, { to_F32( aimPos.x ), to_F32( resolution.height - aimPos.y ) }, ray, range );
 
-        SGNIntersectionParams intersectionParams = {};
-        intersectionParams._ray = { crtCamera->snapshot()._eye, direction };
-        intersectionParams._range = crtCamera->snapshot()._zPlanes;
-        intersectionParams._includeTransformNodes = true;
-        intersectionParams._ignoredTypes = &s_ignoredNodes[0];
-        intersectionParams._ignoredTypesCount = std::size(s_ignoredNodes);
+        PickHit hit{};
+        const bool found = _selectionPicker->pickPoint( ray, range, selectionQuery(), hit );
 
-        // Cast the picking ray and find items between the nearPlane and far Plane
-        sceneGraph()->intersect( intersectionParams, _sceneSelectionCandidates, _sceneRayScratch );
+        clearHoverTarget( idx );
 
-        if ( !_sceneSelectionCandidates.empty() )
+        SceneGraphNode* target = found ? _sceneGraph->findNodeByGUID( hit._guid ) : nullptr;
+        if ( target != nullptr )
         {
-            // If we don't force selections, remove all of the nodes that lack a SelectionComponent
-            eastl::sort( begin( _sceneSelectionCandidates ),
-                        end( _sceneSelectionCandidates ),
-                        []( const SGNRayResult& A, const SGNRayResult& B ) noexcept -> bool
+            _currentHoverTarget[idx] = target->getGUID();
+            if ( !target->hasFlag( SceneGraphNode::Flags::SELECTED ) )
             {
-                return A.dist < B.dist;
-            } );
-
-            SceneGraphNode* target = nullptr;
-            for ( const SGNRayResult& result : _sceneSelectionCandidates )
-            {
-                if ( result.inside || result.dist < 0.0f )
-                {
-                    continue;
-                }
-
-                SceneGraphNode* crtNode = _sceneGraph->findNode( result.sgnGUID );
-                if ( DebugBreak( crtNode == nullptr ) )
-                {
-                    continue;
-                }
-
-                // In the editor, we can select ... anything ...
-                if ( Config::Build::ENABLE_EDITOR && _context.editor().inEditMode() )
-                {
-                    target = crtNode;
-                    break;
-                }
-
-            testNode:
-                // Outside of the editor, we only select nodes that have a selection component
-                if ( crtNode->get<SelectionComponent>() != nullptr && crtNode->get<SelectionComponent>()->enabled() )
-                {
-                    target = crtNode;
-                    break;
-                }
-
-                if ( crtNode->getNode().type() == SceneNodeType::TYPE_SUBMESH )
-                {
-                    // In normal gameplay, we need to top node for the selection (i.e. a mesh for submeshe intersections)
-                    // Because we use either the physics system or a recursive scenegraph intersection loop, we may end up with
-                    // child-node data as a result
-                    crtNode = crtNode->parent();
-                    if ( crtNode != nullptr )
-                    {
-                        goto testNode;
-                    }
-                }
+                target->setFlag( SceneGraphNode::Flags::HOVERED, recursive );
             }
-
-            clearHoverTarget( idx );
-
-            if ( target != nullptr )
-            {
-                _currentHoverTarget[idx] = target->getGUID();
-                if ( !target->hasFlag( SceneGraphNode::Flags::SELECTED ) )
-                {
-                    target->setFlag( SceneGraphNode::Flags::HOVERED, recursive);
-                }
-            }
-        }
-        else
-        {
-            clearHoverTarget( idx );
         }
     }
 
@@ -2955,18 +2917,43 @@ namespace Divide
         return tempSelections._selectionCount == 0u;
     }
 
-    void Scene::setSelected( const PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, const bool recursive )
+    bool Scene::setSelected( const PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, const bool recursive, vector<SceneGraphNode*>* committedOut )
     {
         Selections& playerSelections = _currentSelection[idx];
+        const U8 prevCount = playerSelections._selectionCount;
 
         for ( SceneGraphNode* sgn : SGNs )
         {
-            if ( !sgn->hasFlag( SceneGraphNode::Flags::SELECTED ) )
+            if ( playerSelections._selectionCount == Selections::MAX_SELECTIONS )
+            {
+                break;
+            }
+            if ( sgn != nullptr && !sgn->hasFlag( SceneGraphNode::Flags::SELECTED ) )
             {
                 playerSelections._selections[playerSelections._selectionCount++] = sgn->getGUID();
                 sgn->setFlag( SceneGraphNode::Flags::SELECTED, recursive );
             }
         }
+
+        if ( playerSelections._selectionCount == prevCount )
+        {
+            return false;
+        }
+
+        if ( committedOut != nullptr )
+        {
+            committedOut->clear();
+            committedOut->reserve( playerSelections._selectionCount );
+            for ( U8 i = 0u; i < playerSelections._selectionCount; ++i )
+            {
+                if ( SceneGraphNode* node = _sceneGraph->findNodeByGUID( playerSelections._selections[i] ) )
+                {
+                    committedOut->push_back( node );
+                }
+            }
+        }
+
+        return true;
     }
 
     const Selections& Scene::getCurrentSelection( const PlayerIndex index ) const
@@ -3004,7 +2991,9 @@ namespace Divide
         SceneGraphNode* selectedNode = _sceneGraph->findNode( hoverGUID );
         if ( selectedNode != nullptr )
         {
-            _parent.parent().setSelected( idx, { selectedNode }, recursive);
+            _rectPickNodes.resize( 0 );
+            _rectPickNodes.push_back( selectedNode );
+            _parent.parent().setSelected( idx, _rectPickNodes, recursive );
             return true;
         }
         if ( !_parent.parent().resetSelection( idx, false ) )
@@ -3068,6 +3057,23 @@ namespace Divide
         data._selectionApplied = false;
     }
 
+    namespace
+    {
+        [[nodiscard]] Rect<I32> DragSelectionRect( const DragSelectData& data, const vec2<U16> resolution )
+        {
+            const int2 startPos = { data._startDragPos.x, resolution.height - data._startDragPos.y };
+            const int2 endPos = { data._endDragPos.x, resolution.height - data._endDragPos.y };
+
+            return Rect<I32>
+            {
+                std::min( startPos.x, endPos.x ),
+                std::min( startPos.y, endPos.y ),
+                std::abs( endPos.x - startPos.x ),
+                std::abs( endPos.y - startPos.y )
+            };
+        }
+    } // namespace
+
     void Scene::updateSelectionData( PlayerIndex idx, DragSelectData& data )
     {
         static std::array<Line, 4> s_lines = {
@@ -3089,21 +3095,7 @@ namespace Divide
 
         _context.kernel().lockInputToConsumer(Kernel::InputConsumerType::Scene);
 
-        const vec2<U16> resolution = _context.gfx().renderingResolution();
-
-        const int2 startPos = { data._startDragPos.x, resolution.height - data._startDragPos.y };
-
-        const int2 endPos  = { data._endDragPos.x, resolution.height - data._endDragPos.y };
-
-        const I32 startX = std::min( startPos.x, endPos.x );
-        const I32 startY = std::min( startPos.y, endPos.y );
-
-        const Rect<I32> selectionRect {
-            startX,
-            startY,
-            std::abs( endPos.x - startPos.x ),
-            std::abs( endPos.y - startPos.y )
-        };
+        const Rect<I32> selectionRect = DragSelectionRect( data, _context.gfx().renderingResolution() );
 
         //X0, Y0 -> X1, Y0
         s_lines[0]._positionStart =  { selectionRect.x, selectionRect.y, 0 };
@@ -3122,39 +3114,67 @@ namespace Divide
         s_lines[3]._positionEnd =  s_lines[0]._positionStart;
 
         _linesPrimitive->fromLines( s_lines.data(), s_lines.size() );
-
-        if ( GFXDevice::FrameCount() % 2 == 0 )
-        {
-            clearHoverTarget( idx );
-            if ( _parent.parent().resetSelection( idx, false ) )
-            {
-                const Camera* crtCamera = playerCamera( idx );
-
-                NO_DESTROY thread_local vector<SceneGraphNode*> nodes;
-                Attorney::ProjectManagerScene::getNodesInScreenRect( _parent.parent(), selectionRect, *crtCamera, nodes, _sceneSelectionCandidates, _sceneRayScratch );
-
-                _parent.parent().setSelected( idx, nodes, false );
-                data._selectionApplied = _currentSelection[idx]._selectionCount > 0u;
-            }
-        }
     }
 
-    bool Scene::endDragSelection( const PlayerIndex idx, const bool clearSelection )
+    bool Scene::endDragSelection( const PlayerIndex idx, const bool applySelection )
     {
         constexpr F32 DRAG_SELECTION_THRESHOLD_PX_SQ = 9.f;
 
         DragSelectData& data = _dragSelectData[idx];
+        if ( !data._isDragging )
+        {
+            return false;
+        }
 
         _linesPrimitive->clearBatch();
         _context.kernel().unlockInputFromConsumer(Kernel::InputConsumerType::Scene);
 
         data._isDragging = false;
+        if ( !applySelection )
+        {
+            // Focus loss cancels a gesture. It must never pick the last hover target.
+            return false;
+        }
         if ( data._startDragPos.distanceSquared( data._endDragPos ) < DRAG_SELECTION_THRESHOLD_PX_SQ )
         {
-            return findSelection( idx, clearSelection, data._simulationPaused );
+            findHoverTarget( idx, data._endDragPos, data._simulationPaused );
+            return findSelection( idx, true, data._simulationPaused );
         }
 
+        pickDragRectangle( idx, data );
         return data._selectionApplied;
+    }
+
+    void Scene::pickDragRectangle( const PlayerIndex idx, DragSelectData& data )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        clearHoverTarget( idx );
+        data._selectionApplied = false;
+        if ( !_parent.parent().resetSelection( idx, false ) )
+        {
+            return;
+        }
+
+        const vec2<U16> resolution = _context.gfx().renderingResolution();
+        const Rect<I32> viewport{ 0, 0, resolution.width, resolution.height };
+        _selectionPicker->pickRect( *playerCamera( idx ), viewport, DragSelectionRect( data, resolution ), selectionQuery(), _rectPickHits );
+
+        _rectPickNodes.resize( 0 );
+        for ( const PickHit& hit : _rectPickHits )
+        {
+            if ( _rectPickNodes.size() == Selections::MAX_SELECTIONS )
+            {
+                break;
+            }
+            if ( SceneGraphNode* node = _sceneGraph->findNodeByGUID( hit._guid ); node != nullptr && !node->hasFlag( SceneGraphNode::Flags::SELECTED ) )
+            {
+                _rectPickNodes.push_back( node );
+            }
+        }
+
+        _parent.parent().setSelected( idx, _rectPickNodes, false );
+        data._selectionApplied = _currentSelection[idx]._selectionCount > 0u;
     }
 
     void Scene::onSelectionGestureComplete( [[maybe_unused]] const PlayerIndex idx, [[maybe_unused]] const bool simulationPaused )

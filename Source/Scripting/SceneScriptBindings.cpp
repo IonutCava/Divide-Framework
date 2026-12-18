@@ -57,6 +57,8 @@ namespace
         "getLightIntensity",
         "setLightIntensity",
         "setLightRange",
+        "getRectangleRadiance",
+        "setRectangleRadiance",
         "fadeToBlack",
         "fadeFromBlack"
     };
@@ -86,6 +88,8 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "getLightIntensity", [this]( const I32 handle ) { return getLightIntensity( handle ); } ) && ret;
     ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
+    ret = script.registerFunction( "getRectangleRadiance", [this]( const I32 handle ) { return getRectangleRadiance( handle ); } ) && ret;
+    ret = script.registerFunction( "setRectangleRadiance", [this]( const I32 handle, const D64 radiance ) { setRectangleRadiance( handle, radiance ); } ) && ret;
     ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
     ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
     return ret;
@@ -249,6 +253,40 @@ void SceneScriptBindings::setLightRange( const I32 handle, const F32 range )
     {
         node->_light->range( range );
     }
+}
+
+RectangleEmitter* SceneScriptBindings::activeRectangle( const I32 handle )
+{
+    const NodeEntry* node = entry( handle );
+    if ( node == nullptr || node->_light == nullptr || node->_light->getLightType() != LightType::POINT )
+    {
+        return nullptr;
+    }
+
+    RectangleEmitter& rectangle = static_cast<PointLightComponent*>(node->_light)->rectangle();
+    return rectangle.active() ? &rectangle : nullptr;
+}
+
+F32 SceneScriptBindings::getRectangleRadiance( const I32 handle )
+{
+    const RectangleEmitter* rectangle = activeRectangle( handle );
+    return rectangle != nullptr ? rectangle->_radiance : 0.f;
+}
+
+void SceneScriptBindings::setRectangleRadiance( const I32 handle, const D64 radiance )
+{
+    RectangleEmitter* rectangle = activeRectangle( handle );
+    if ( rectangle == nullptr )
+    {
+        return;
+    }
+
+    // Check the Luau number before narrowing so tiny negative values cannot round to zero.
+    if ( !(radiance >= 0.0 && radiance <= F32_MAX) )
+    {
+        throw std::invalid_argument( "setRectangleRadiance: radiance must be finite, non-negative and in float range" );
+    }
+    rectangle->_radiance = to_F32( radiance );
 }
 
 } //namespace Divide

@@ -270,7 +270,7 @@ namespace Divide
 
     TEST_CASE( "Only the documented component types have no simulation reset yet", "[simulation_reset]" )
     {
-        constexpr std::array<ComponentType, 7> expectedUnsupported
+        constexpr std::array<ComponentType, 8> expectedUnsupported
         {
             ComponentType::RENDERING,
             ComponentType::NAVIGATION,
@@ -278,7 +278,8 @@ namespace Divide
             ComponentType::SCRIPT,
             ComponentType::DIRECTIONAL_LIGHT,
             ComponentType::POINT_LIGHT,
-            ComponentType::SPOT_LIGHT
+            ComponentType::SPOT_LIGHT,
+            ComponentType::DECAL
         };
 
         for ( U32 i = 1u; i <= to_U32( ComponentType::COUNT ); ++i )

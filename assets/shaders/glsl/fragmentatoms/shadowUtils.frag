@@ -43,7 +43,9 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, LIGHT_SHADOW, std430) coherent ACCESS_
     SpotShadowProperties dvd_SpotShadowTransforms[MAX_SHADOW_CASTING_SPOT_LIGHTS];
     CSMShadowProperties dvd_CSMShadowTransforms[MAX_SHADOW_CASTING_DIR_LIGHTS];
     vec4 dvd_CSMCameraViewDepthRow;
-    mat4 dvd_WorldAOVPMatrix;
+    mat4 dvd_WorldAOVPMatrix[WORLD_AO_LEVEL_COUNT];
+    // x = texel size in metres (zero until the level has rendered), y = depth range per metre of height
+    vec4 dvd_WorldAOLevelDetails[WORLD_AO_LEVEL_COUNT];
     uint dvd_ScatteringSpotMask;
 };
 
