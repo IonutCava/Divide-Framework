@@ -2039,7 +2039,7 @@ namespace Divide
         {
             if ( !HasBinding( descriptor, to_U8( slot ) ) )
             {
-                DescriptorSetBinding& binding = AddBinding( descriptor, to_U8( slot ), ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( descriptor, ToPerDrawSlot( to_U8( slot ) ), ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, fallback, sampler );
             }
         }
@@ -2145,7 +2145,7 @@ namespace Divide
             {
                 if ( usesTextureInShader( static_cast<TextureSlot>(i), isPrePass, isShadowPass ) )
                 {
-                    DescriptorSetBinding& binding = AddBinding( descriptor, i, texVisibility );
+                    DescriptorSetBinding& binding = AddBinding( descriptor, ToPerDrawSlot( i ), texVisibility );
                     Set( binding._data, _textures[i]._ptr, _textures[i]._sampler );
                 }
             }

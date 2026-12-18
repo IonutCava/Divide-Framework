@@ -43,6 +43,7 @@
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Headers/AttributeDescriptor.h"
+#include "Platform/Video/Headers/DescriptorSetsFwd.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgramFwd.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
@@ -90,6 +91,9 @@ enum class TextureSlot : U8 {
     UNIT1,
     COUNT
 };
+// Material textures bind to the PER_DRAW slot with the same index.
+static_assert( to_base( TextureSlot::UNIT0 ) == to_base( PerDrawSlot::TEX_0 ) &&
+               to_base( TextureSlot::UNIT1 ) == to_base( PerDrawSlot::TEX_9 ) );
 namespace Names {
     static constexpr const char* textureSlot[] = {
         "UNIT0",

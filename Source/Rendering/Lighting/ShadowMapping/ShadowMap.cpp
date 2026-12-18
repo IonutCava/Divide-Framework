@@ -627,8 +627,14 @@ namespace Divide
 
     void ShadowMap::bindShadowMaps( GFX::CommandBuffer& bufferInOut )
     {
+        constexpr std::array<PerFrameSlot, to_base( ShadowType::COUNT )> shadowBindSlots
+        {
+            PerFrameSlot::SHADOW_SINGLE,  // SINGLE
+            PerFrameSlot::SHADOW_LAYERED, // CSM
+            PerFrameSlot::SHADOW_CUBE     // CUBEMAP
+        };
+
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-        cmd->_usage = DescriptorSetUsage::PER_FRAME;
 
         for ( U8 i = 0u; i < to_base( ShadowType::COUNT ); ++i )
         {
@@ -639,15 +645,14 @@ namespace Divide
             }
 
             const ShadowType shadowType = static_cast<ShadowType>(i);
-            const U8 bindSlot = LightPool::GetShadowBindSlotOffset( shadowType );
             RTAttachment* shadowTexture = sm._rt->getAttachment( RTAttachmentType::COLOUR );
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, bindSlot, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, shadowBindSlots[i], ShaderStageVisibility::FRAGMENT );
             Set( binding._data, shadowTexture->texture(), shadowTexture->_descriptor._sampler );
 
             if ( shadowType == ShadowType::CSM )
             {
                 RTAttachment* casterDepth = sm._rt->getAttachment( RTAttachmentType::COLOUR, CSM_CASTER_DEPTH_SLOT );
-                DescriptorSetBinding& depthBinding = AddBinding( cmd->_set, CSM_CASTER_DEPTH_BIND_SLOT, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& depthBinding = AddBinding( *cmd, PerFrameSlot::CSM_CASTER_DEPTH, ShaderStageVisibility::FRAGMENT );
                 Set( depthBinding._data, casterDepth->texture(), casterDepth->_descriptor._sampler );
             }
         }
@@ -655,11 +660,11 @@ namespace Divide
         if ( s_worldAOGenerator != nullptr )
         {
             RTAttachment* worldAODepth = s_worldAOGenerator->target()._rt->getAttachment( RTAttachmentType::DEPTH );
-            DescriptorSetBinding& worldAOBinding = AddBinding( cmd->_set, WORLD_AO_BIND_SLOT, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& worldAOBinding = AddBinding( *cmd, PerFrameSlot::WORLD_AO, ShaderStageVisibility::FRAGMENT );
             Set( worldAOBinding._data, worldAODepth->texture(), worldAODepth->_descriptor._sampler );
         }
 
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 9u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerFrameSlot::LIGHT_SHADOW, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, LightPool::ShadowBuffer(), { 0u, 1u } );
     }
 

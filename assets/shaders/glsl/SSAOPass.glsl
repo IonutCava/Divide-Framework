@@ -26,13 +26,13 @@ uniform float maxRange;
 uniform float fadeStart;
 uniform vec4 sampleKernel[SSAO_SAMPLE_COUNT];
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texNoise;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texDepthMap;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texNoise;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepthMap;
 
 #if !defined(COMPUTE_HALF_RES)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler2D texNormals;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texNormals;
 #else //!COMPUTE_HALF_RES
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler2D texFullDepthMap;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texFullDepthMap;
 #endif //!COMPUTE_HALF_RES
 
 // This constant removes artifacts caused by neighbour fragments with minimal depth difference.
@@ -141,9 +141,9 @@ void main(void) {
 #include "utility.frag"
 
 //ref: https://github.com/itoral/vkdf/blob/9622f6a9e6602e06c5a42507202ad5a7daf917a4/data/spirv/ssao-blur.deferred.frag.input
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texSSAO;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texDepthMap;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler2D texNormal;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texSSAO;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepthMap;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texNormal;
 
 #define invProjectionMatrix PushData0
 uniform vec2 _zPlanes;
@@ -223,9 +223,9 @@ void main() {
 #include "utility.frag"
 
 //ref: https://github.com/itoral/vkdf/blob/9622f6a9e6602e06c5a42507202ad5a7daf917a4/data/spirv/ssao-blur.deferred.frag.input
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texSSAO;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texDepthMap;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler2D texNormal;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texSSAO;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepthMap;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texNormal;
 
 #define invProjectionMatrix PushData0
 
@@ -299,7 +299,7 @@ void main() {
 
 --Fragment.SSAOPassThrough
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texSSAO;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texSSAO;
 
 //r - ssao
 layout(location = 0) out vec2 _output;
@@ -313,8 +313,8 @@ void main() {
 
 #include "ssaoResampling.cmn"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texDepthMap;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler2D texNormal;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepthMap;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texNormal;
 
 layout(location = 0) out vec4 _outColour;
 
@@ -372,10 +372,10 @@ void main()
 #include "utility.frag"
 #include "ssaoResampling.cmn"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texSSAOLinear;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texDepthMap;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler2D texSSAONormalsDepth;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 3) uniform sampler2D texSSAONearest;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texSSAOLinear;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepthMap;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texSSAONormalsDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_3) uniform sampler2D texSSAONearest;
 
 layout(location = 0) out float _ssaoOut;
 
