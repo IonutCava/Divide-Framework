@@ -381,6 +381,10 @@ struct VKImmediateCmdContext
     /// retired from inside the callback are covered by the submission that uses them.
     [[nodiscard]] U64 submitSerial() const noexcept { return _submitSerial.load( std::memory_order_acquire ); }
 
+    /// Queries the timeline semaphore without blocking. Writes the completed serial on VK_SUCCESS and 0 otherwise,
+    /// allowing callers that require a valid cross-queue dependency to distinguish a failed query from serial 0.
+    [[nodiscard]] VkResult queryCompletedSerial( U64& serialOut ) const;
+
     /// Newest serial at or below which every submission is complete, read from the timeline semaphore. Never blocks.
     [[nodiscard]] U64 pollCompletedSerial() const;
 

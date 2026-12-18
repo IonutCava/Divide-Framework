@@ -859,7 +859,7 @@ namespace Divide
         return abandonedSerial != 0u && counterValue + 1u >= abandonedSerial ? std::max( counterValue, abandonedSerial ) : counterValue;
     }
 
-    U64 VKImmediateCmdContext::pollCompletedSerial() const
+    VkResult VKImmediateCmdContext::queryCompletedSerial( U64& serialOut ) const
     {
         U64 counterValue = 0u;
         VkResult result = VK_SUCCESS;
@@ -870,11 +870,19 @@ namespace Divide
         _context.finishSmokeDeviceLossCheck( "vkGetSemaphoreCounterValue", result );
         if ( result != VK_SUCCESS )
         {
-            // Deferred deletions wait on pending serials until shutdown when the counter cannot be queried
-            return 0u;
+            serialOut = 0u;
+            return result;
         }
 
-        return CompletedSerial( counterValue, _abandonedSerial.load( std::memory_order_acquire ) );
+        serialOut = CompletedSerial( counterValue, _abandonedSerial.load( std::memory_order_acquire ) );
+        return VK_SUCCESS;
+    }
+
+    U64 VKImmediateCmdContext::pollCompletedSerial() const
+    {
+        U64 completedSerial = 0u;
+        // Deferred deletions wait on pending serials until shutdown when the counter cannot be queried
+        return queryCompletedSerial( completedSerial ) == VK_SUCCESS ? completedSerial : 0u;
     }
 
     VkResult VKImmediateCmdContext::waitForSerial( U64 serial ) const
@@ -3616,11 +3624,32 @@ namespace Divide
             return;
         }
 
+        if ( s_stateTracker._immediateSubmitStatus.failed() )
+        {
+            return;
+        }
+
         // New resources may reuse memory that graphics released once the host saw its serial complete. Waiting on that
         // already-signalled serial costs nothing and orders those graphics accesses before the copy on the device too.
+        // If querying the graphics timeline fails, abort instead of treating the error as a valid serial 0 wait.
+        U64 graphicsSerial = 0u;
+        const VkResult queryResult = graphicsContext->queryCompletedSerial( graphicsSerial );
+        if ( !s_stateTracker._immediateSubmitStatus.record( queryResult ) )
+        {
+            Console::errorfn( "vkGetSemaphoreCounterValue failed [queue={}]: {} ({})",
+                              to_base( QueueType::GRAPHICS ),
+                              VKErrorString( queryResult ).c_str(),
+                              static_cast<int>( queryResult ) );
+            if ( RenderSmokeTest::Enabled() )
+            {
+                RenderSmokeTest::Fail( "timeline_query", VKErrorString( queryResult ).c_str(), RenderSmokeTest::VALIDATION_FAILURE_EXIT );
+            }
+            return;
+        }
+
         const VKQueueWait graphicsDone
         {
-            ._serial = graphicsContext->pollCompletedSerial(),
+            ._serial = graphicsSerial,
             ._stages = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
             ._queue = QueueType::GRAPHICS
         };
