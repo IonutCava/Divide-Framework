@@ -759,6 +759,23 @@ namespace Divide
         CHECK_FALSE( progress.readyToStop() );
     }
 
+    TEST_CASE( "Fixed capture waits for a scene frame if paused at the target", "[render_smoke][progress]" )
+    {
+        RenderSmokeTest::Progress progress{ 1u };
+        progress.markSceneReady();
+        progress.markSceneFrame();
+        REQUIRE( progress.recordPresent( true, true, false ) );
+        progress.beginFrame();
+        CHECK_FALSE( progress.tryBeginCapture( true ) );
+        CHECK_FALSE( progress.recordPresent( true, true, false ) );
+        progress.beginFrame();
+        progress.markSceneFrame();
+        REQUIRE( progress.tryBeginCapture( true ) );
+        REQUIRE( progress.recordPresent( true, true, false ) );
+        progress.finishCapture( true );
+        CHECK( progress.readyToStop() );
+    }
+
     TEST_CASE( "A frame that still builds the requested material view is not captured", "[render_smoke][progress]" )
     {
         RenderSmokeTest::Progress progress{ 1u };
@@ -862,6 +879,7 @@ namespace Divide
         CHECK_FALSE( RenderSmokeTest::GPUScopeTimingsRequested() );
         CHECK_FALSE( RenderSmokeTest::SerialViewRecordingRequested() );
         CHECK_FALSE( RenderSmokeTest::BindingCacheDisabledRequested() );
+        CHECK_FALSE( RenderSmokeTest::FixedCaptureStepRequested() );
         CHECK_FALSE( RenderSmokeTest::MusicRequested() );
         CHECK( RenderSmokeTest::RequestedMSAASamples() == RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG );
         CHECK_FALSE( RenderSmokeTest::MidFrameAllocsActive() );
@@ -870,7 +888,7 @@ namespace Divide
         CHECK_FALSE( RenderSmokeTest::ReadyToStop() );
 
         RenderSmokeTest::BeginFrame();
-        RenderSmokeTest::MarkSceneFrame();
+        RenderSmokeTest::MarkSceneFrame( 0u );
         RenderSmokeTest::RecordPresent( true, true, false );
         CHECK_FALSE( RenderSmokeTest::TryBeginCapture() );
         CHECK( RenderSmokeTest::PresentCount() == 0u );
