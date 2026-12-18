@@ -4,8 +4,10 @@
 #ifndef _LIGHTING_CALC_FRAG_
 #define _LIGHTING_CALC_FRAG_
 
+#if !defined(NODE_PREVIEW_STUDIO)
 #include "lightInput.cmn"
 #include "spotAttenuation.cmn"
+#endif
 
 #include "IBL.frag"
 
@@ -19,6 +21,7 @@
 #define TanAcosNdL(NdL) (Saturate(sqrt(1.f - Squared(NdL)) / NdL))
 #define GetNdotL(N, L) clamp(dot(N, L), M_EPSILON, 1.f)
 
+#if !defined(NODE_PREVIEW_STUDIO)
 void rectangleAxes(in Light light, out vec3 halfU, out vec3 halfV)
 {
     const vec3 right = vec3(unpackHalf2x16(uint(light._options.z)), intBitsToFloat(light._options.w));
@@ -120,13 +123,29 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
 
     return ret;
 }
+#endif
 
 vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool receivesShadows,
                           in vec4 positionDx, in vec4 positionDy, vec3 radianceIn)
 {
     radianceIn += material._emissive;
 
+#if defined(NODE_PREVIEW_STUDIO)
+    const float ndv = max(abs(dot(N, V)), M_EPSILON);
+    const mat3 worldToView = mat3(dvd_ViewMatrix);
+    const vec3 keyDirection = normalize(worldToView * vec3(-0.45f, 0.72f, 0.52f));
+    const vec3 fillDirection = normalize(worldToView * vec3(0.62f, 0.35f, 0.70f));
+    const vec3 rimDirection = normalize(worldToView * vec3(0.12f, 0.82f, -0.56f));
 #if defined(SHADING_MODE_FLAT)
+    radianceIn += material._diffuseColour * (vec3(1.0f, 0.91f, 0.78f) * max(dot(N, keyDirection), 0.f) * 0.76f);
+    radianceIn += material._diffuseColour * (vec3(0.62f, 0.76f, 1.0f) * max(dot(N, fillDirection), 0.f) * 0.37f);
+    radianceIn += material._diffuseColour * (vec3(1.0f) * max(dot(N, rimDirection), 0.f) * 0.54f);
+#else
+    radianceIn += GetBRDF(keyDirection, V, N, vec3(1.0f, 0.91f, 0.78f), 2.4f, GetNdotL(N, keyDirection), ndv, material);
+    radianceIn += GetBRDF(fillDirection, V, N, vec3(0.62f, 0.76f, 1.0f), 1.15f, GetNdotL(N, fillDirection), ndv, material);
+    radianceIn += GetBRDF(rimDirection, V, N, vec3(1.0f, 1.0f, 1.0f), 1.7f, GetNdotL(N, rimDirection), ndv, material);
+#endif
+#elif defined(SHADING_MODE_FLAT)
     radianceIn += material._diffuseColour * material._occlusion * (receivesShadows ? getShadowMultiplier(N, positionDx, positionDy) : 1.f);
 #else //SHADING_MODE_FLAT
 

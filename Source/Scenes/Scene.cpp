@@ -1017,7 +1017,7 @@ namespace Divide
 
         const auto increaseCameraSpeed = [this]( const InputParams params )
         {
-            Camera* cam = cameraForInput( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
+            Camera* cam = playerCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
             if ( cam->mode() != Camera::Mode::STATIC &&
                 cam->mode() != Camera::Mode::SCRIPTED )
             {
@@ -1034,7 +1034,7 @@ namespace Divide
 
         const auto decreaseCameraSpeed = [this]( const InputParams params )
         {
-            Camera* cam = cameraForInput( getPlayerIndexForDevice(params._deviceType, params._deviceIndex ) );
+            Camera* cam = playerCamera( getPlayerIndexForDevice(params._deviceType, params._deviceIndex ) );
             if ( cam->mode() != Camera::Mode::STATIC &&
                  cam->mode() != Camera::Mode::SCRIPTED )
             {
@@ -1330,8 +1330,7 @@ namespace Divide
                 _physicsPlayTools->player( idx ).releaseGrab();
                 return;
             }
-            const bool wasDragging = _dragSelectData[idx]._isDragging;
-            if ( endDragSelection( idx, true ) && wasDragging )
+            if ( endDragSelection( idx, true ) )
             {
                 onSelectionGestureComplete( idx, _dragSelectData[idx]._simulationPaused );
             }
@@ -1881,31 +1880,16 @@ namespace Divide
         return false;
     }
 
-    Camera* Scene::cameraForInput( const PlayerIndex idx ) const
-    {
-        if constexpr ( Config::Build::ENABLE_EDITOR )
-        {
-            const Editor& editor = _context.editor();
-            if ( editor.inEditMode() && editor.stepQueue() == 0u && editor.nodePreviewWindowVisible() &&
-                 editor.windowFocusState()._focusedNodePreview )
-            {
-                return editor.nodePreviewCamera();
-            }
-        }
-        return playerCamera( idx );
-    }
-
     bool Scene::updateCameraControls( const PlayerIndex idx ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         SceneStatePerPlayer& playerState = state()->playerState( idx );
-        Camera* activeCamera = playerCamera( idx );
-        Camera* inputCamera = cameraForInput( idx );
-        const bool canMove = inputCamera->mode() != Camera::Mode::STATIC &&
-                             inputCamera->mode() != Camera::Mode::SCRIPTED;
-        const bool updated = canMove && inputCamera->moveFromPlayerState( playerState );
-        playerState.cameraUpdated( updated && inputCamera == activeCamera );
+        Camera* camera = playerCamera( idx );
+        const bool canMove = camera->mode() != Camera::Mode::STATIC &&
+                             camera->mode() != Camera::Mode::SCRIPTED;
+        const bool updated = canMove && camera->moveFromPlayerState( playerState );
+        playerState.cameraUpdated( updated );
 
         if ( updated )
         {
@@ -2713,7 +2697,12 @@ namespace Divide
                     return;
                 }
 
-                simulationPaused  = _context.editor().simulationPaused();
+                simulationPaused = _context.editor().simulationPaused();
+                if ( !_context.editor().hasFocus() )
+                {
+                    // The first drag motion may already be over a different panel.
+                    _context.kernel().lockInputToConsumer( Kernel::InputConsumerType::Scene );
+                }
             }
         }
 
@@ -2796,19 +2785,28 @@ namespace Divide
         }
     }
 
-    bool Scene::endDragSelection( const PlayerIndex idx, const bool clearSelection )
+    bool Scene::endDragSelection( const PlayerIndex idx, const bool applySelection )
     {
         constexpr F32 DRAG_SELECTION_THRESHOLD_PX_SQ = 9.f;
 
         DragSelectData& data = _dragSelectData[idx];
+        if ( !data._isDragging )
+        {
+            return false;
+        }
 
         _linesPrimitive->clearBatch();
         _context.kernel().unlockInputFromConsumer(Kernel::InputConsumerType::Scene);
 
         data._isDragging = false;
+        if ( !applySelection )
+        {
+            // Focus loss cancels a gesture. It must never pick the last hover target.
+            return false;
+        }
         if ( data._startDragPos.distanceSquared( data._endDragPos ) < DRAG_SELECTION_THRESHOLD_PX_SQ )
         {
-            return findSelection( idx, clearSelection, data._simulationPaused );
+            return findSelection( idx, true, data._simulationPaused );
         }
 
         return data._selectionApplied;
