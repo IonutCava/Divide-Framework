@@ -31,4 +31,17 @@
 #define WORLD_AO_DEPTH_BIAS_FOR_FACING(UP) \
     (WORLD_AO_UNDERSIDE_DEPTH_BIAS + (WORLD_AO_DEPTH_BIAS - WORLD_AO_UNDERSIDE_DEPTH_BIAS) * clamp((UP) / WORLD_AO_UP_FACING_FULL_BIAS, 0.f, 1.f))
 
+// A wall is tested at a point moved this many metres off its face along the horizontal part of its normal, so the roof
+// above it does not count against it. A narrower overhang leaves the wall below it open to the sky, a wider one covers it.
+// Every level tests the same point, so levels differ only by their own texel size around that width. A room shallower
+// than the probe distance lets the test reach past its far wall, which is why the reach stays short.
+#define WORLD_AO_PROBE_DISTANCE 0.85f
+
+// Share of a level in the result by position inside its window: EDGE is 0 at the centre and 1 on the border. A level hands
+// over to the next, coarser one across the outer WORLD_AO_LEVEL_FADE of its window, so the change of texel size is gradual.
+#define WORLD_AO_LEVEL_FADE 0.1f
+#define WORLD_AO_LEVEL_WEIGHT(EDGE) clamp((1.f - (EDGE)) / WORLD_AO_LEVEL_FADE, 0.f, 1.f)
+// Finer levels only apply inside the coarsest level's coverage so a stale fine map outside a refreshed coarse window stays open sky.
+#define WORLD_AO_FINER_WEIGHT(EDGE, COARSE_COVERAGE) (WORLD_AO_LEVEL_WEIGHT(EDGE) * (COARSE_COVERAGE))
+
 #endif //_SHADOW_STRENGTH_CMN_

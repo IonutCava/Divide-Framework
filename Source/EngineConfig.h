@@ -242,6 +242,18 @@ namespace Physics
     constexpr F32 PLAY_TOOL_EXPLOSION_MAX_SPEED_CHANGE = 40.f;
 } // namespace Physics
 
+namespace Selection
+{
+    /// Rays cast per rectangle-pick candidate: the centre of its projected bounds plus four inset corners
+    constexpr U8 RECT_SAMPLES_PER_CANDIDATE = 5u;
+    /// Candidates a rectangle pick tests before it stops looking for more
+    constexpr U32 MAX_RECT_CANDIDATES = 1024u;
+    /// Fraction of the sampled screen box the corner samples move toward its centre, so they land on the object
+    constexpr F32 RECT_SAMPLE_CORNER_INSET = 0.15f;
+    /// Presents between two selection [PerfMetrics] lines
+    constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 64u;
+} // namespace Selection
+
 namespace Particles
 {
     constexpr U32 MAX_AUTHORED_CAPACITY = 32768u;
@@ -355,6 +367,12 @@ namespace Water
 {
     /// Upper bound of the editor slider for the exponent of the water's sun highlight
     constexpr F32 MAX_SUN_HIGHLIGHT_EXPONENT = 255.f;
+    /// Metres of scene the refraction pass keeps beyond the surface, so geometry at the waterline is never clipped
+    constexpr F32 REFRACTION_CLIP_MARGIN = 0.5f;
+    /// Upper bound of the editor slider for the foam band, in metres of water below the surface
+    constexpr F32 MAX_FOAM_WIDTH = 5.f;
+    /// Workgroup width and height of waterFoamEdge.glsl
+    constexpr U32 FOAM_EDGE_GROUP_SIZE = 8u;
 } // namespace Water
 
 namespace Window
@@ -638,6 +656,16 @@ namespace Lighting {
     constexpr F32 SOFT_SHADOW_MAX_FILTER_TEXELS = 64.f;
     /// Largest directional light source angle, in degrees, that the editor accepts
     constexpr F32 MAX_SHADOW_SOURCE_ANGLE_DEGREES = 10.f;
+
+    /// World AO keeps one top-down depth map per level, each centred on the camera. Finer levels come first
+    constexpr U8 WORLD_AO_LEVEL_COUNT = 2u;
+    /// Distance, in whole metres, from the centre of each world AO level to its edges
+    constexpr U16 WORLD_AO_LEVEL_EXTENTS[WORLD_AO_LEVEL_COUNT] = { 75u, 500u };
+    /// Texels along each side of every world AO level
+    constexpr U16 WORLD_AO_RESOLUTION = 2048u;
+    /// Bits per world AO depth texel: 16 (unsigned normalised) or 32 (float). 16 bits resolve about 1/65535 of the scene's
+    /// static height range plus margins, so a world several kilometres tall needs 32
+    constexpr U8 WORLD_AO_DEPTH_BITS = 16u;
 
     /// Maximum number of lights we process per frame. We need this upper bound for pre-allocating arrays and setting up shaders. Increasing it shouldn't hurt performance in a linear fashion
     constexpr U16 MAX_ACTIVE_LIGHTS_PER_FRAME = 1 << 12;

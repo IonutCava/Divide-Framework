@@ -842,6 +842,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Lighting/ShadowMapping/Headers/CubeShadowMapGenerator.h
                               Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h
                               Rendering/Lighting/ShadowMapping/Headers/SingleShadowMapGenerator.h
+                              Rendering/Lighting/ShadowMapping/Headers/WorldAOGenerator.h
                               Rendering/PostFX/CustomOperators/Headers/BloomPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/DoFPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/GodRaysPreRenderOperator.h
@@ -877,6 +878,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Lighting/ShadowMapping/CubeShadowMapGenerator.cpp
                       Rendering/Lighting/ShadowMapping/ShadowMap.cpp
                       Rendering/Lighting/ShadowMapping/SingleShadowMapGenerator.cpp
+                      Rendering/Lighting/ShadowMapping/WorldAOGenerator.cpp
                       Rendering/PostFX/PostFX.cpp
                       Rendering/PostFX/PreRenderBatch.cpp
                       Rendering/PostFX/PreRenderOperator.cpp
@@ -912,6 +914,8 @@ Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/ScenePool.h
                            Scenes/Headers/SceneShaderData.h
                            Scenes/Headers/SceneState.h
+                           Scenes/Headers/SelectionPicking.h
+                           Scenes/Headers/SelectionPickingCore.h
                            Scenes/WarScene/AESOPActions/Headers/WarSceneActions.h
                            Scenes/WarScene/Headers/WarScene.h
                            Scenes/WarScene/Headers/WarSceneAIProcessor.h
@@ -925,6 +929,7 @@ set( SCENES_SOURCE Scenes/Scene.cpp
                    Scenes/ScenePool.cpp
                    Scenes/SceneShaderData.cpp
                    Scenes/SceneState.cpp
+                   Scenes/SelectionPicking.cpp
                    Scenes/DefaultScene/DefaultScene.cpp
                    Scenes/LightEngine/LightEngine.cpp
                    Scenes/TestDecals/TestDecals.cpp
@@ -1029,6 +1034,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
+                        UnitTests/Test-Engine/SelectionPickingTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
                         UnitTests/Test-Engine/GPUSelectionTests.cpp
                         UnitTests/Test-Engine/RendererTests.cpp

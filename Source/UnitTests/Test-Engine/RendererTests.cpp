@@ -933,15 +933,20 @@ namespace Divide
                       Config::Lighting::MAX_SHADOW_CASTING_POINT_LIGHTS * sizeof(Point) +
                       Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS * sizeof(Spot) +
                       Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * sizeof(CSM) );
-        STATIC_CHECK( offsetof(Shadow, _worldAOVPMatrix) == offsetof(Shadow, _cameraViewDepthRow) + sizeof(float4) );
-        STATIC_CHECK( offsetof(Shadow, _scatteringSpotMask) == offsetof(Shadow, _worldAOVPMatrix) + sizeof(mat4<F32>) );
+        // Mirrors the end of dvd_ShadowBlock in shadowUtils.frag: one matrix per world AO level, then one vec4 per level, then spotlight scattering mask + padding.
+        STATIC_CHECK( offsetof(Shadow, _worldAO) == offsetof(Shadow, _cameraViewDepthRow) + sizeof(float4) );
+        STATIC_CHECK( offsetof(WorldAOLevelData, _viewProjection) == 0u );
+        STATIC_CHECK( offsetof(WorldAOLevelData, _details) == Config::Lighting::WORLD_AO_LEVEL_COUNT * sizeof(mat4<F32>) );
+        STATIC_CHECK( sizeof(WorldAOLevelData) == Config::Lighting::WORLD_AO_LEVEL_COUNT * (sizeof(mat4<F32>) + sizeof(float4)) );
+        STATIC_CHECK( offsetof(Shadow, _scatteringSpotMask) == offsetof(Shadow, _worldAO) + sizeof(WorldAOLevelData) );
         STATIC_CHECK( sizeof(Shadow) == offsetof(Shadow, _scatteringSpotMask) + sizeof(uint4) );
 
         alignas(float4) PrefixedGPURecords<Shadow> shadows{};
         for ( auto& shadow : shadows._records )
         {
             CHECK( IsSimdAligned( &shadow._cameraViewDepthRow ) );
-            CHECK( IsSimdAligned( &shadow._worldAOVPMatrix ) );
+            CHECK( IsSimdAligned( &shadow._worldAO._viewProjection ) );
+            CHECK( IsSimdAligned( &shadow._worldAO._details ) );
             for ( auto& point : shadow._pointLights )
             {
                 CHECK( IsSimdAligned( &point._details ) );

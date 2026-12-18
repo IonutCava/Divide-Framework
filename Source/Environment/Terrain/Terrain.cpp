@@ -592,12 +592,14 @@ bool Terrain::load( PlatformContext& context )
         }
 
         if (stagePass._stage == RenderStage::SHADOW) {
+            // World AO is a depth-only target. Every other shadow map stores moments.
+            const bool storesMoments = !ShadowMap::IsWorldAOPass(stagePass);
             for (ShaderModuleDescriptor& shaderModule : shaderDescriptor._modules) {
                 if (shaderModule._moduleType == ShaderType::FRAGMENT) {
-                    shaderModule._variant = "Shadow.VSM";
+                    shaderModule._variant = storesMoments ? "Shadow.VSM" : "Shadow";
                 }
             }
-            shaderDescriptor._name = ("Terrain_ShadowVSM-" + name + propName).c_str();
+            shaderDescriptor._name = ((storesMoments ? "Terrain_ShadowVSM-" : "Terrain_ShadowDepth-") + name + propName).c_str();
         } else if (stagePass._stage == RenderStage::DISPLAY) {
             if (stagePass._passType == RenderPassType::PRE_PASS) {
                 for (ShaderModuleDescriptor& shaderModule : shaderDescriptor._modules) {

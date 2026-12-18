@@ -1,8 +1,8 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
-[![Windows (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Windows.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Windows.yml)
-[![Linux (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Linux.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Linux.yml)
-[![macOS arm64 (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml)
-[![macOS x86_64 (master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml/badge.svg?branch=master)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml)
+[![Windows](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-Windows.yml?branch=master&label=Windows&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Windows.yml)
+[![Linux](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-Linux.yml?branch=master&label=Linux&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-Linux.yml)
+[![macOS arm64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-arm64.yml?branch=master&label=macOS%20arm64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml)
+[![macOS x64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-x86_64.yml?branch=master&label=macOS%20x64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml)
 
 # Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
