@@ -1,0 +1,31 @@
+# Copyright (c) 2026 DIVIDE-Studio
+name: macOS arm64 (master)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ci_sha:
+        description: 'Master commit selected by the daily scheduler (defaults to HEAD)'
+        required: false
+        type: string
+
+run-name: macOS arm64 (master) - ${{ inputs.ci_sha || github.sha }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: master-wrapper-${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+      actions: read
+      statuses: write
+    uses: ./.github/workflows/_macos.yml
+    with:
+      architecture: arm64
+      ci_sha: ${{ inputs.ci_sha || github.sha }}
+      ci_target: master
