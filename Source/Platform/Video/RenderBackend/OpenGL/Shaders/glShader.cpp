@@ -11,6 +11,7 @@
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Memory/Headers/FrameArena.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Time/Headers/ProfileTimer.h"
 
@@ -57,7 +58,52 @@ namespace
         U32 _generation{ 0u };
     };
 
-    NO_DESTROY moodycamel::ConcurrentQueue<EarlyCompile> g_earlyCompiles;
+    constexpr size_t EARLY_COMPILE_QUEUE_CAPACITY = 2048u;
+
+    /// Fixed-capacity ring so queueing loaded programs never heap-allocates; overflow entries compile lazily on first bind
+    struct EarlyCompileQueue
+    {
+        Mutex _lock;
+        std::array<EarlyCompile, EARLY_COMPILE_QUEUE_CAPACITY> _entries{};
+        size_t _head{ 0u };
+        size_t _tail{ 0u };
+        size_t _count{ 0u };
+
+        void enqueue( const EarlyCompile entry ) noexcept
+        {
+            LockGuard<Mutex> lock( _lock );
+            if ( _count == EARLY_COMPILE_QUEUE_CAPACITY )
+            {
+                return;
+            }
+            _entries[_tail] = entry;
+            _tail = ( _tail + 1u ) % EARLY_COMPILE_QUEUE_CAPACITY;
+            ++_count;
+        }
+
+        [[nodiscard]] bool tryDequeue( EarlyCompile& entryOut ) noexcept
+        {
+            LockGuard<Mutex> lock( _lock );
+            if ( _count == 0u )
+            {
+                return false;
+            }
+            entryOut = _entries[_head];
+            _head = ( _head + 1u ) % EARLY_COMPILE_QUEUE_CAPACITY;
+            --_count;
+            return true;
+        }
+
+        void clear() noexcept
+        {
+            LockGuard<Mutex> lock( _lock );
+            _head = 0u;
+            _tail = 0u;
+            _count = 0u;
+        }
+    };
+
+    EarlyCompileQueue g_earlyCompiles;
     std::atomic_bool g_earlyCompilesEnabled{ false };
 
     /// Zero until the first upload queries the driver, and for drivers without program binary support
@@ -373,10 +419,7 @@ void glShader::EnableEarlyCompiles( const bool state ) noexcept
     g_earlyCompilesEnabled.store( state, std::memory_order_release );
     if ( !state )
     {
-        EarlyCompile discarded{};
-        while ( g_earlyCompiles.try_dequeue( discarded ) )
-        {
-        }
+        g_earlyCompiles.clear();
     }
 }
 
@@ -391,7 +434,7 @@ void glShader::SubmitEarlyCompiles( const Configuration& config, const U64 budge
 
     const D64 startUS = Time::App::ElapsedMicroseconds();
     EarlyCompile entry{};
-    while ( Time::App::ElapsedMicroseconds() - startUS < to_D64( budgetUS ) && g_earlyCompiles.try_dequeue( entry ) )
+    while ( Time::App::ElapsedMicroseconds() - startUS < to_D64( budgetUS ) && g_earlyCompiles.tryDequeue( entry ) )
     {
         // The shared lock keeps a reload from replacing the module while it is submitted
         SharedLock<SharedMutex> r_lock( ShaderModule::s_shaderNameLock );
@@ -409,19 +452,48 @@ void glShader::reportCompileFailure( const gl46core::GLuint shader, const Shader
 {
     gl46core::GLint logSize = 0;
     gl46core::glGetShaderiv(shader, gl46core::GL_INFO_LOG_LENGTH, &logSize);
-    string validationBuffer;
-    validationBuffer.resize(to_size(logSize) );
-
-    gl46core::glGetShaderInfoLog(shader, logSize, &logSize, &validationBuffer[0]);
-    if (validationBuffer.size() > g_validationBufferMaxSize)
+    if (logSize <= 0)
     {
-        // On some systems, the program's disassembly is printed, and that can get quite large
-        validationBuffer.resize(std::strlen(LOCALE_STR("ERROR_GLSL_COMPILE")) * 2 + g_validationBufferMaxSize);
-        // Use the simple "truncate and inform user" system (a.k.a. add dots and delete the rest)
-        validationBuffer.append(" ... ");
+        Console::errorfn(LOCALE_STR("ERROR_GLSL_COMPILE"), _name.c_str(), shader, Names::shaderTypes[to_base(type)], "");
+        return;
     }
 
-    Console::errorfn(LOCALE_STR("ERROR_GLSL_COMPILE"), _name.c_str(), shader, Names::shaderTypes[to_base(type)], validationBuffer.c_str());
+    constexpr std::string_view ELLIPSIS = " ... ";
+    const size_t maxLogBytes = std::strlen(LOCALE_STR("ERROR_GLSL_COMPILE")) * 2u + g_validationBufferMaxSize;
+    const size_t requested = to_size(logSize);
+
+    const auto logWithBuffer = [&](const std::span<char> buffer, const size_t copyBytes, const bool truncated)
+    {
+        gl46core::GLsizei written = 0;
+        gl46core::glGetShaderInfoLog(shader, to_I32(copyBytes), &written, buffer.data());
+        const size_t len = std::min(to_size(std::max(written, 0)), copyBytes);
+        if (truncated)
+        {
+            std::memcpy(buffer.data() + len, ELLIPSIS.data(), ELLIPSIS.size());
+            buffer[len + ELLIPSIS.size()] = '\0';
+        }
+        else
+        {
+            buffer[len] = '\0';
+        }
+        Console::errorfn(LOCALE_STR("ERROR_GLSL_COMPILE"), _name.c_str(), shader, Names::shaderTypes[to_base(type)], buffer.data());
+    };
+
+    if (Memory::ThreadFrameArenaAvailable())
+    {
+        const bool truncated = requested > maxLogBytes;
+        const size_t copyBytes = std::min(requested, maxLogBytes);
+        const size_t bufferBytes = copyBytes + (truncated ? ELLIPSIS.size() : 0u) + 1u;
+        Memory::ScopedArenaMarker marker{};
+        logWithBuffer(Memory::ThreadFrameArena().allocateArray<char>(bufferBytes), copyBytes, truncated);
+        return;
+    }
+
+    std::array<char, 4096> stackBuffer{};
+    const size_t stackCap = stackBuffer.size() - ELLIPSIS.size() - 1u;
+    const bool truncated = requested > stackCap;
+    const size_t copyBytes = std::min(requested, stackCap);
+    logWithBuffer(stackBuffer, copyBytes, truncated);
 }
 
 bool glShader::submitCompile(const Configuration& config)

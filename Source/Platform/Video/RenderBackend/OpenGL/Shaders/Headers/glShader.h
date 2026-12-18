@@ -129,7 +129,7 @@ class glShader final : public ShaderModule
     /// The stages to compile, released once the program has linked
     ShaderProgram::ShaderLoadData _loadData;
     /// The stages attached to the program. A submitted program holds one per stage, in _loadData order.
-    vector<gl46core::GLuint> _shaderIDs;
+    fixed_vector<gl46core::GLuint, to_base( ShaderType::COUNT ), false> _shaderIDs;
     /// The cached program binary file, released by the first upload
     vector<Byte> _programBinary;
     /// ShaderProgram::DriverInputKey of the linked stages. Zero: the program is not cacheable.
