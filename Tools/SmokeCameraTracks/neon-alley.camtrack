@@ -1,0 +1,5 @@
+camtrack 1
+frame world
+path LINEAR
+key 0 eye -0.31 1.37 3.82 look 0.096 1.717 -6.18 fov 60
+key 40 eye -0.31 1.37 3.82 look 0.096 1.717 -6.18 fov 60

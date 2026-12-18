@@ -557,8 +557,19 @@ namespace Divide
                 }
                 ImGui::Separator();
                 vector<EditorComponentField>& fields = Attorney::EditorComponentEditor::fields( *comp );
+                PointLightComponent* point = comp->componentType() == ComponentType::POINT_LIGHT ? sgnNode->get<PointLightComponent>() : nullptr;
                 for ( EditorComponentField& field : fields )
                 {
+                    if ( point != nullptr )
+                    {
+                        const RectangleEmitter& panel = point->rectangle();
+                        const bool punctualField = field._data == &point->intensity() || field._data == &point->shadowSourceRadius();
+                        const bool panelField = field._data == &panel._size || field._data == &panel._radiance;
+                        if ( panel._enabled ? punctualField : panelField )
+                        {
+                            continue;
+                        }
+                    }
                     if ( processField( field ) && !field._readOnly )
                     {
                         Attorney::EditorComponentEditor::onChanged( *comp, field );
@@ -977,7 +988,7 @@ namespace Divide
             {
                 const Str<256> previous = field.get<Str<256>>();
                 std::array<char, 256> value{};
-                eastl::copy(previous.begin(), previous.end(), value.begin());
+                eastl::copy_n(previous.begin(), eastl::min(previous.size(), value.size() - 1u), value.begin());
                 ImGui::BeginDisabled(field._readOnly);
                 if (ImGui::InputText(field._name.c_str(), value.data(), 256, ImGuiInputTextFlags_EnterReturnsTrue))
                 {
@@ -2526,6 +2537,99 @@ namespace Divide
                                 {
                                     matInstance->properties().parallaxFactor( baseMaterial.properties().parallaxFactor() );
                                 } );
+                ImGui::Separator();
+            }
+            { // Imported factors: glTF normal scale, occlusion strength, alpha cutoff, transmission, specular and IOR
+                using Getter = F32 ( * )( const Material& );
+                using Setter = void ( * )( Material&, F32 );
+                const auto factorField = [&]( const char* name, const char* tooltip, const EditorComponentFieldType type, const float2 range, const Getter get, const Setter set )
+                {
+                    F32 value = get( *material );
+                    EditorComponentField tempField = {};
+                    tempField._name = name;
+                    tempField._tooltip = tooltip;
+                    tempField._basicType = PushConstantType::FLOAT;
+                    tempField._type = type;
+                    tempField._readOnly = readOnly;
+                    tempField._data = &value;
+                    tempField._range = range;
+                    tempField._undoOwnerGUID = undoOwnerGUID;
+                    tempField._dataGetter = [material, get]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<F32*>( dataOut ) = get( *material );
+                    };
+                    tempField._dataSetter = [material, set]( const void* p, [[maybe_unused]] void* user_data )
+                    {
+                        set( *material, *static_cast<const F32*>( p ) );
+                    };
+                    ImGui::PushItemWidth( 175 );
+                    ret = processBasicField( tempField ) || ret;
+                    ImGui::PopItemWidth();
+                    ImGui::SameLine();
+                    ret = ApplyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
+                                          {
+                                              set( *matInstance, get( baseMaterial ) );
+                                          } ) || ret;
+                };
+
+                factorField( "Normal Scale", "Scales the X and Y of the sampled normal map (glTF normalTexture.scale). Negative values flip the bumps.",
+                             EditorComponentFieldType::PUSH_TYPE, { 0.f, 0.f },
+                             []( const Material& mat ) { return mat.properties().normalScale(); },
+                             []( Material& mat, const F32 value ) { mat.properties().normalScale( value ); } );
+                factorField( "Occlusion Strength", "How much of the occlusion map is applied (glTF occlusionTexture.strength).",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().occlusionStrength(); },
+                             []( Material& mat, const F32 value ) { mat.properties().occlusionStrength( value ); } );
+                factorField( "Alpha Cutoff", "Alpha-tested texels below this alpha are cut away (glTF alphaCutoff).",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().alphaCutoff(); },
+                             []( Material& mat, const F32 value ) { mat.properties().alphaCutoff( value ); } );
+                factorField( "Transmission", "Share of light that passes through the surface (glTF KHR_materials_transmission). Above 0 the material blends, tinted by its base colour, without refraction. With transparency off, the surface's own alpha stays ignored.",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().transmission(); },
+                             []( Material& mat, const F32 value ) { mat.properties().transmission( value ); } );
+                factorField( "Specular Factor", "Strength of a dielectric's specular reflection, and its F90 (glTF KHR_materials_specular specularFactor).",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().dielectricSpecular()._factor; },
+                             []( Material& mat, const F32 value )
+                             {
+                                 MaterialExtensions::DielectricSpecular specular = mat.properties().dielectricSpecular();
+                                 specular._factor = value;
+                                 mat.properties().dielectricSpecular( specular );
+                             } );
+                factorField( "IOR", "Index of refraction: sets a dielectric's reflectance at normal incidence, 0.04 at 1.5 (glTF KHR_materials_ior).",
+                             EditorComponentFieldType::PUSH_TYPE, { 0.f, 0.f },
+                             []( const Material& mat ) { return mat.properties().dielectricSpecular()._ior; },
+                             []( Material& mat, const F32 value )
+                             {
+                                 MaterialExtensions::DielectricSpecular specular = mat.properties().dielectricSpecular();
+                                 specular._ior = value;
+                                 mat.properties().dielectricSpecular( specular );
+                             } );
+                {
+                    ImGui::PushItemWidth( 250 );
+                    // The glTF specular colour may exceed one; the F0 it tints is clamped to one in the shader
+                    FColour3 specularColour = material->properties().dielectricSpecular()._colour;
+                    constexpr ImGuiColorEditFlags specularColourFlags = ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoOptions;
+                    if ( Util::colourInput3( _parent, "[Specular Colour]", specularColour, readOnly, specularColourFlags, [material]( const FColour3& col )
+                                             {
+                                                 MaterialExtensions::DielectricSpecular specular = material->properties().dielectricSpecular();
+                                                 specular._colour = col;
+                                                 material->properties().dielectricSpecular( specular );
+                                                 return true;
+                                             }, undoOwnerGUID ) )
+                    {
+                        ret = true;
+                    }
+                    ImGui::PopItemWidth();
+                    ImGui::SameLine();
+                    ret = ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                          {
+                                              MaterialExtensions::DielectricSpecular specular = matInstance->properties().dielectricSpecular();
+                                              specular._colour = baseMaterial.properties().dielectricSpecular()._colour;
+                                              matInstance->properties().dielectricSpecular( specular );
+                                          } ) || ret;
+                }
                 ImGui::Separator();
             }
             { // Texture operations

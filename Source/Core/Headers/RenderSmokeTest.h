@@ -10,6 +10,7 @@
 
 namespace Divide
 {
+    struct LoopTimingData;
     enum class MaterialDebugFlag : U8;
 }
 
@@ -82,6 +83,9 @@ namespace Divide::RenderSmokeTest
              : to_U64( presentsBefore ) * stepUS;
     }
 
+    /// Schedule the simulation pose for the next counted present, keeping application time real.
+    void UpdateCaptureTiming( LoopTimingData& timing, U64 elapsedTimeUSApp, U32 presentsBefore ) noexcept;
+
     /// Options::_msaaSamples value when the run keeps rendering.MSAASamples from config.xml
     inline constexpr U8 MSAA_SAMPLES_FROM_CONFIG = U8_MAX;
 
@@ -118,6 +122,7 @@ namespace Divide::RenderSmokeTest
         bool _serialViewRecording{ false };
         bool _disableBindingCache{ false };
         bool _freezeSimulation{ false };
+        bool _fixedCaptureStep{ false };
         // Scene music stays off in smoke runs unless explicitly requested.
         bool _music{ false };
         // Effective render API validation features. Perf mode clears all three; sync validation is Vulkan-only and
@@ -229,7 +234,18 @@ namespace Divide::RenderSmokeTest
     {
         return submitActive &&
                messageID == "BestPractices-Error-Result" &&
-               message.starts_with( "vkQueueSubmit(): Returned error VK_ERROR_DEVICE_LOST." );
+               ( message.starts_with( "vkQueueSubmit(): Returned error VK_ERROR_DEVICE_LOST." ) ||
+                 message.starts_with( "vkQueueSubmit2(): Returned error VK_ERROR_DEVICE_LOST." ) );
+    }
+
+    [[nodiscard]] constexpr bool IsTimelineDeviceLossResult( const bool timelineOpActive,
+                                                             const std::string_view messageID,
+                                                             const std::string_view message ) noexcept
+    {
+        return timelineOpActive &&
+               messageID == "BestPractices-Error-Result" &&
+               ( message.starts_with( "vkGetSemaphoreCounterValue(): Returned error VK_ERROR_DEVICE_LOST." ) ||
+                 message.starts_with( "vkWaitSemaphores(): Returned error VK_ERROR_DEVICE_LOST." ) );
     }
 
     [[nodiscard]] constexpr bool IsEligiblePresent( const bool sceneReady,
@@ -268,8 +284,10 @@ namespace Divide::RenderSmokeTest
         void markSceneReady() noexcept;
         void beginFrame() noexcept;
         void markSceneFrame() noexcept;
+        /// A program the requested material view needs was still building this frame: the capture waits for a later one
+        void markViewPending() noexcept;
         [[nodiscard]] bool recordPresent( bool mainWindow, bool successful, bool recreating ) noexcept;
-        [[nodiscard]] bool tryBeginCapture() noexcept;
+        [[nodiscard]] bool tryBeginCapture( bool requireSceneFrame = false ) noexcept;
         void finishCapture( bool successful ) noexcept;
         [[nodiscard]] bool awaitingWindowCapture() const noexcept;
         void finishWindowCapture( bool successful ) noexcept;
@@ -284,6 +302,7 @@ namespace Divide::RenderSmokeTest
         std::atomic<U32> _presentCount{ 0u };
         std::atomic_bool _sceneReady{ false };
         std::atomic_bool _sceneFrame{ false };
+        std::atomic_bool _viewPending{ false };
         std::atomic_bool _captureStarted{ false };
         std::atomic_bool _captureComplete{ false };
         std::atomic_bool _windowCaptureComplete{ false };
@@ -312,7 +331,8 @@ namespace Divide::RenderSmokeTest
             MUSIC = 1u << 14u,
             API_BEST_PRACTICES = 1u << 15u,
             API_SYNC_VALIDATION = 1u << 16u,
-            API_SYNC_DEBUG_OUTPUT = 1u << 17u
+            API_SYNC_DEBUG_OUTPUT = 1u << 17u,
+            FIXED_CAPTURE_STEP = 1u << 18u
         };
 
         // Written once by Configure() before the engine starts any other thread, then only read.
@@ -341,6 +361,7 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] inline bool BindingCacheDisabledRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::BINDING_CACHE_DISABLED ); }
     [[nodiscard]] inline bool CameraScriptRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::CAMERA_SCRIPT ); }
     [[nodiscard]] inline bool FreezeSimulationRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::FREEZE_SIMULATION ); }
+    [[nodiscard]] inline bool FixedCaptureStepRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::FIXED_CAPTURE_STEP ); }
     [[nodiscard]] inline bool FrameCaptureRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::FRAME_CAPTURE ); }
     [[nodiscard]] inline bool MusicRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::MUSIC ); }
     [[nodiscard]] inline bool APIBestPracticesRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::API_BEST_PRACTICES ); }
@@ -495,7 +516,13 @@ namespace Divide::RenderSmokeTest
     void BeginSceneCheck() noexcept;
     void EndSceneCheck() noexcept;
     void BeginFrame() noexcept;
-    void MarkSceneFrame() noexcept;
+    void SkipCaptureFrame() noexcept;
+    [[nodiscard]] U64 CapturePostFXStepUS( U64 gameTimeUS ) noexcept;
+    void MarkSceneFrame( U64 sceneRuntimeUS ) noexcept;
+    /// The requested material view is still building this frame, so no capture is taken from it
+    void MarkMaterialViewPending() noexcept;
+    /// A program the requested material view needs failed to build: the run fails instead of capturing the fallback
+    void FailMaterialView() noexcept;
     void RecordPresent( bool mainWindow, bool successful, bool recreating ) noexcept;
     [[nodiscard]] bool TryBeginCapture() noexcept;
     void FinishCapture( bool successful ) noexcept;

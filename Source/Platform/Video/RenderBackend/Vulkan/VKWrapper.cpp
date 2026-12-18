@@ -23,6 +23,7 @@
 #include "Platform/Video/Headers/LockManager.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Platform/Video/Shaders/Headers/SampledImageResolver.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
@@ -92,10 +93,13 @@ namespace
                 return VK_FALSE;
             }
 
-            const bool deferQueueDeviceLoss = RenderSmokeTest::IsQueueSubmitDeviceLossResult( VKDevice::SmokeQueueSubmitActive(),
-                                                                                             messageID,
-                                                                                             message );
-            std::FILE* output = RenderSmokeTest::BeginFailure( deferQueueDeviceLoss ? "device_lost" : "validation" );
+            const bool deferDeviceLoss = RenderSmokeTest::IsQueueSubmitDeviceLossResult( VKDevice::SmokeQueueSubmitActive(),
+                                                                                         messageID,
+                                                                                         message ) ||
+                                         RenderSmokeTest::IsTimelineDeviceLossResult( VKDevice::SmokeTimelineOpActive(),
+                                                                                      messageID,
+                                                                                      message );
+            std::FILE* output = RenderSmokeTest::BeginFailure( deferDeviceLoss ? "device_lost" : "validation" );
             std::fprintf( output, "severity=%s\ntype=%u\nthread=%zu\nmessage_id=%s\n",
                           error ? "error" : "warning",
                           to_U32( messageType ),
@@ -123,7 +127,7 @@ namespace
                 }
             }
             std::fprintf( output, "message:\n%s\n", message );
-            if ( deferQueueDeviceLoss )
+            if ( deferDeviceLoss )
             {
                 if ( std::ferror( output ) != 0 || std::fflush( output ) != 0 )
                 {
@@ -658,17 +662,23 @@ namespace Divide
 
     VKImmediateCmdContext::VKImmediateCmdContext( const Configuration& config, VKDevice& context, const QueueType type )
         : _context( context )
-        , _config(config)
-        , _type(type)
-        , _queueIndex(context.getQueue(type)._index)
+        , _config( config )
+        , _queueIndex( context.getQueue( type )._index )
+        , _type( type )
+        , _joinsFrameChain( context.getQueue( type )._queue == context.getQueue( QueueType::GRAPHICS )._queue )
     {
-        const VkFenceCreateInfo fenceCreateInfo = vk::fenceCreateInfo();
-        for (U8 i = 0u; i < BUFFER_COUNT; ++i )
-        {
-            vkCreateFence( _context.getVKDevice(), &fenceCreateInfo, nullptr, &_bufferFences[i]);
-        }
+        constexpr const char* TimelineName[] = { "Immediate timeline [ Graphics ]", "Immediate timeline [ Compute ]", "Immediate timeline [ Transfer ]" };
 
-        _commandPool = _context.createCommandPool( _context.getQueue( type )._index, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT );
+        VkSemaphoreTypeCreateInfo timelineInfo{};
+        timelineInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+        timelineInfo.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+        timelineInfo.initialValue = 0u;
+        VkSemaphoreCreateInfo semaphoreInfo = vk::semaphoreCreateInfo();
+        semaphoreInfo.pNext = &timelineInfo;
+        VK_CHECK( vkCreateSemaphore( _context.getVKDevice(), &semaphoreInfo, nullptr, &_timeline ) );
+        Debug::SetObjectName( _context.getVKDevice(), (uint64_t)_timeline, VK_OBJECT_TYPE_SEMAPHORE, TimelineName[to_base( type )] );
+
+        _commandPool = _context.createCommandPool( _queueIndex, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT );
 
         const VkCommandBufferAllocateInfo cmdBufAllocateInfo = vk::commandBufferAllocateInfo( _commandPool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, BUFFER_COUNT );
 
@@ -678,167 +688,262 @@ namespace Divide
     VKImmediateCmdContext::~VKImmediateCmdContext()
     {
         vkDestroyCommandPool( _context.getVKDevice(), _commandPool, nullptr );
-        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
-        {
-            vkDestroyFence( _context.getVKDevice(), _bufferFences[i], nullptr);
-            _bufferFences[i] = VK_NULL_HANDLE;
-        }
+        vkDestroySemaphore( _context.getVKDevice(), _timeline, nullptr );
+        _timeline = VK_NULL_HANDLE;
     }
 
-    void VKImmediateCmdContext::flushCommandBuffer(FlushCallback&& function, const char* scopeName, const bool waitForFinish )
+    U64 VKImmediateCmdContext::flushCommandBuffer( FlushCallback&& function, const char* scopeName, const std::span<const VKQueueWait> waits )
     {
-        LockGuard<Mutex> w_lock( _submitLock );
-
         auto& submitStatus = VK_API::GetStateTracker()._immediateSubmitStatus;
+
+        size_t slot = 0u;
+        U64 previousSerial = 0u;
+        {
+            UniqueLock<Mutex> w_lock( _submitLock );
+            _slotReleased.wait( w_lock, [&]() { return submitStatus.failed() || _slots.hasFree(); } );
+            if ( submitStatus.failed() )
+            {
+                // The failure may come from another context and wake nobody here, so pass it on to the other waiters
+                _slotReleased.notify_all();
+                return 0u;
+            }
+            slot = _slots.claim();
+            previousSerial = _slots.serial( slot );
+        }
+
+        // The slot's previous submission must complete before its command buffer is recorded again. Wait without the
+        // lock so other submitters on this context keep going.
+        const VkResult waitResult = waitForSerial( previousSerial );
+
+        // Serials are taken and submitted under one lock so the timeline is signalled in increasing order
+        LockGuard<Mutex> w_lock( _submitLock );
+        if ( !submitStatus.record( waitResult ) )
+        {
+            Console::errorfn( "vkWaitSemaphores failed [queue={}, serial={}]: {} ({})",
+                              to_base( _type ),
+                              previousSerial,
+                              VKErrorString( waitResult ).c_str(),
+                              static_cast<int>( waitResult ) );
+            releaseSlot( slot, previousSerial, true );
+            if ( RenderSmokeTest::Enabled() )
+            {
+                RenderSmokeTest::Fail( "timeline_wait", VKErrorString( waitResult ).c_str(), RenderSmokeTest::VALIDATION_FAILURE_EXIT );
+            }
+            return 0u;
+        }
         if ( submitStatus.failed() )
         {
-            return;
+            releaseSlot( slot, previousSerial, true );
+            return 0u;
         }
-
-        const VkCommandBufferBeginInfo cmdBeginInfo = vk::commandBufferBeginInfo( VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT );
-
-        VkFence fence = _bufferFences[_bufferIndex];
-
-        if ( _wrapCounter > 0u )
-        {
-            vkWaitForFences( _context.getVKDevice(), 1, &fence, true, 9999999999 );
-            vkResetFences( _context.getVKDevice(), 1, &fence );
-        }
-        _unobservedFenceMask &= to_U8( ~(1u << _bufferIndex) & 0xFFu );
-
         const U64 serial = _submitSerial.load( std::memory_order_relaxed ) + 1u;
-        _bufferSerials[_bufferIndex] = serial;
         _submitSerial.store( serial, std::memory_order_release );
 
-        VkCommandBuffer cmd = _commandBuffers[_bufferIndex];
+        VkCommandBuffer cmd = _commandBuffers[slot];
+        const VkCommandBufferBeginInfo cmdBeginInfo = vk::commandBufferBeginInfo( VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT );
         VK_CHECK( vkBeginCommandBuffer( cmd, &cmdBeginInfo ) );
-        PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmd );
 
-        VK_API::PushDebugMessage( _config, cmd, scopeName );
-
-        function( cmd, _type, _queueIndex );
-
-        VK_API::PopDebugMessage( _config, cmd ) ;
+        VK_API::PushDebugMessage( _config, cmd, scopeName, U32_MAX, _joinsFrameChain );
+        if ( _joinsFrameChain )
+        {
+            // The GPU profiler only knows the graphics queue
+            PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmd );
+            function( cmd, _type, _queueIndex );
+        }
+        else
+        {
+            function( cmd, _type, _queueIndex );
+        }
+        VK_API::PopDebugMessage( _config, cmd, _joinsFrameChain );
         VK_CHECK( vkEndCommandBuffer( cmd ) );
 
-        VkSubmitInfo submitInfo = vk::submitInfo();
-        submitInfo.commandBufferCount = 1;
-        submitInfo.pCommandBuffers = &cmd;
+        thread_local VKSubmitSempahore::Container chainWaits;
+        thread_local fixed_vector<VkSemaphoreSubmitInfo, VKSubmitSempahore::CAPACITY + MAX_QUEUE_WAITS, true> waitInfos;
+        chainWaits.reset_lose_memory();
+        waitInfos.reset_lose_memory();
 
-        thread_local VKSubmitSempahore::Container waitSems;
-        thread_local fixed_vector<VkPipelineStageFlags, 8, true > waitStages;
-
+        if ( _joinsFrameChain )
         {
-            LockGuard<Mutex> submitLock(VK_API::s_submitSemaphores._lock);
+            LockGuard<Mutex> submitLock( VK_API::s_submitSemaphores._lock );
             // Transfer the pending waits to this submission.
-            waitSems = VK_API::s_submitSemaphores._pendingSubmitSemaphores;
+            chainWaits = VK_API::s_submitSemaphores._pendingSubmitSemaphores;
             VK_API::s_submitSemaphores._pendingSubmitSemaphores.reset_lose_memory();
         }
 
-        for (VkSemaphore semaphore : waitSems)
+        for ( VkSemaphore semaphore : chainWaits )
         {
-            VK_API::RegisterCustomAPIDelete([semaphore](VkDevice device)
+            waitInfos.push_back( VkSemaphoreSubmitInfo
             {
-                vkDestroySemaphore(device, semaphore, nullptr);
-            }, true);
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                .semaphore = semaphore,
+                .value = 0u,
+                .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+            } );
+            VK_API::RegisterCustomAPIDelete( [semaphore]( VkDevice device )
+            {
+                vkDestroySemaphore( device, semaphore, nullptr );
+            }, true );
         }
 
-        VkSemaphoreCreateInfo semCreate = vk::semaphoreCreateInfo();
-        VkSemaphore submitSemaphore = VK_NULL_HANDLE;
-        VK_CHECK(vkCreateSemaphore(_context.getVKDevice(), &semCreate, nullptr, &submitSemaphore));
-
-        if ( !waitSems.empty() )
+        const VKStateTracker& stateTracker = VK_API::GetStateTracker();
+        for ( const VKQueueWait& wait : waits )
         {
-            waitStages.resize(waitSems.size(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+            if ( wait._serial == 0u || wait._queue >= QueueType::COUNT )
+            {
+                continue;
+            }
 
-            submitInfo.waitSemaphoreCount = to_U32(waitSems.size());
-            submitInfo.pWaitSemaphores = waitSems.data();
-            submitInfo.pWaitDstStageMask = waitStages.data();
+            waitInfos.push_back( VkSemaphoreSubmitInfo
+            {
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                .semaphore = stateTracker.IMCmdContext( wait._queue )->timeline(),
+                .value = wait._serial,
+                .stageMask = wait._stages
+            } );
         }
 
-        // Signal our transient semaphore when done so the frame submit can wait on it.
-        submitInfo.signalSemaphoreCount = 1;
-        submitInfo.pSignalSemaphores = &submitSemaphore;
+        std::array<VkSemaphoreSubmitInfo, 2> signalInfos{};
+        U32 signalCount = 0u;
+        signalInfos[signalCount++] = VkSemaphoreSubmitInfo
+        {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = _timeline,
+            .value = serial,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+        };
 
-        const VkResult submitResult = _context.submitToQueue( _type, submitInfo, fence );
+        VkSemaphore chainSemaphore = VK_NULL_HANDLE;
+        if ( _joinsFrameChain )
+        {
+            // Signal a transient semaphore when done so the frame submit can wait on it.
+            const VkSemaphoreCreateInfo semCreate = vk::semaphoreCreateInfo();
+            VK_CHECK( vkCreateSemaphore( _context.getVKDevice(), &semCreate, nullptr, &chainSemaphore ) );
+            signalInfos[signalCount++] = VkSemaphoreSubmitInfo
+            {
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                .semaphore = chainSemaphore,
+                .value = 0u,
+                .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+            };
+        }
+
+        const VkCommandBufferSubmitInfo commandBufferInfo
+        {
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+            .commandBuffer = cmd
+        };
+
+        VkSubmitInfo2 submitInfo{};
+        submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+        submitInfo.waitSemaphoreInfoCount = to_U32( waitInfos.size() );
+        submitInfo.pWaitSemaphoreInfos = waitInfos.empty() ? nullptr : waitInfos.data();
+        submitInfo.commandBufferInfoCount = 1u;
+        submitInfo.pCommandBufferInfos = &commandBufferInfo;
+        submitInfo.signalSemaphoreInfoCount = signalCount;
+        submitInfo.pSignalSemaphoreInfos = signalInfos.data();
+
+        const VkResult submitResult = _context.submitToQueue( _type, submitInfo, VK_NULL_HANDLE );
         if ( !submitStatus.record( submitResult ) )
         {
-            VK_API::RegisterCustomAPIDelete( [submitSemaphore]( VkDevice device )
+            // Nothing will signal this serial; later flushes are refused, so retirement treats it as complete
+            _abandonedSerial.store( serial, std::memory_order_release );
+            releaseSlot( slot, 0u, true );
+            if ( chainSemaphore != VK_NULL_HANDLE )
             {
-                vkDestroySemaphore( device, submitSemaphore, nullptr );
-            }, true );
+                VK_API::RegisterCustomAPIDelete( [chainSemaphore]( VkDevice device )
+                {
+                    vkDestroySemaphore( device, chainSemaphore, nullptr );
+                }, true );
+            }
             if ( RenderSmokeTest::Enabled() )
             {
                 RenderSmokeTest::Fail( "queue_submit", VKErrorString( submitResult ).c_str(), RenderSmokeTest::VALIDATION_FAILURE_EXIT );
             }
-            return;
+            return 0u;
         }
 
-        VK_API::PushPendingSubmitSemaphore(submitSemaphore);
-
-        if ( !waitForFinish )
+        if ( chainSemaphore != VK_NULL_HANDLE )
         {
-            _unobservedFenceMask |= to_U8( 1u << _bufferIndex );
+            VK_API::PushPendingSubmitSemaphore( chainSemaphore );
         }
 
-        _bufferIndex = (_bufferIndex + 1u) % BUFFER_COUNT;
-
-        if ( _bufferIndex == 0u )
-        {
-            ++_wrapCounter;
-        }
-
-        if ( waitForFinish )
-        {
-            vkWaitForFences(_context.getVKDevice(), 1, &fence, true, UINT64_MAX);
-            vkResetFences(_context.getVKDevice(), 1, &fence);
-        }
-
-        // Back-to-back uploads can hold _submitLock at every frame end, so the frame path's try_lock would keep
-        // missing; refresh here while the lock is already held.
-        refreshCompletedSerialLocked();
+        releaseSlot( slot, serial, false );
+        return serial;
     }
 
-    U64 VKImmediateCmdContext::CompletedSerial( const U64 submitSerial, const std::array<U64, BUFFER_COUNT>& bufferSerials, const U8 pendingMask ) noexcept
+    void VKImmediateCmdContext::releaseSlot( const size_t slot, const U64 serial, const bool wakeAll )
     {
-        U64 completed = submitSerial;
-        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
+        // Called with _submitLock held
+        _slots.release( slot, serial );
+        if ( wakeAll )
         {
-            if ( (pendingMask & to_U8( 1u << i )) != 0u )
-            {
-                completed = std::min( completed, bufferSerials[i] - 1u );
-            }
+            // After a failure every waiter must see it and return
+            _slotReleased.notify_all();
         }
-        return completed;
+        else
+        {
+            _slotReleased.notify_one();
+        }
     }
 
-    U64 VKImmediateCmdContext::refreshCompletedSerialLocked()
+    U64 VKImmediateCmdContext::CompletedSerial( const U64 counterValue, const U64 abandonedSerial ) noexcept
     {
-        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
-        {
-            const U8 bit = to_U8( 1u << i );
-            if ( (_unobservedFenceMask & bit) != 0u && vkGetFenceStatus( _context.getVKDevice(), _bufferFences[i] ) == VK_SUCCESS )
-            {
-                _unobservedFenceMask &= to_U8( ~to_U32( bit ) & 0xFFu );
-            }
-        }
-
-        const U64 completed = CompletedSerial( _submitSerial.load( std::memory_order_relaxed ), _bufferSerials, _unobservedFenceMask );
-        _completedSerial.store( completed, std::memory_order_release );
-        return completed;
+        return abandonedSerial != 0u && counterValue + 1u >= abandonedSerial ? std::max( counterValue, abandonedSerial ) : counterValue;
     }
 
-    U64 VKImmediateCmdContext::pollCompletedSerial()
+    VkResult VKImmediateCmdContext::queryCompletedSerial( U64& serialOut ) const
     {
-        // flushCommandBuffer holds _submitLock across fence waits, so the frame path never blocks on it. A stale
-        // answer is always lower than the true one and only delays deleting transient resources.
-        UniqueLock<Mutex> w_lock( _submitLock, std::try_to_lock );
-        if ( !w_lock.owns_lock() )
+        U64 counterValue = 0u;
+        VkResult result = VK_SUCCESS;
         {
-            return _completedSerial.load( std::memory_order_acquire );
+            const VKDevice::ScopedSmokeTimelineOp smokeOp;
+            result = vkGetSemaphoreCounterValue( _context.getVKDevice(), _timeline, &counterValue );
+        }
+        _context.finishSmokeDeviceLossCheck( "vkGetSemaphoreCounterValue", result );
+        if ( result != VK_SUCCESS )
+        {
+            serialOut = 0u;
+            return result;
         }
 
-        return refreshCompletedSerialLocked();
+        serialOut = CompletedSerial( counterValue, _abandonedSerial.load( std::memory_order_acquire ) );
+        return VK_SUCCESS;
+    }
+
+    U64 VKImmediateCmdContext::pollCompletedSerial() const
+    {
+        U64 completedSerial = 0u;
+        // Deferred deletions wait on pending serials until shutdown when the counter cannot be queried
+        return queryCompletedSerial( completedSerial ) == VK_SUCCESS ? completedSerial : 0u;
+    }
+
+    VkResult VKImmediateCmdContext::waitForSerial( U64 serial ) const
+    {
+        const U64 abandonedSerial = _abandonedSerial.load( std::memory_order_acquire );
+        if ( abandonedSerial != 0u )
+        {
+            serial = std::min( serial, abandonedSerial - 1u );
+        }
+
+        if ( serial == 0u || pollCompletedSerial() >= serial )
+        {
+            return VK_SUCCESS;
+        }
+
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        VkSemaphoreWaitInfo waitInfo{};
+        waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+        waitInfo.semaphoreCount = 1u;
+        waitInfo.pSemaphores = &_timeline;
+        waitInfo.pValues = &serial;
+        VkResult result = VK_SUCCESS;
+        {
+            const VKDevice::ScopedSmokeTimelineOp smokeOp;
+            result = vkWaitSemaphores( _context.getVKDevice(), &waitInfo, U64_MAX );
+        }
+        _context.finishSmokeDeviceLossCheck( "vkWaitSemaphores", result );
+        return result;
     }
 
     VKRenderingSignature VKRenderingSignature::From( const VkPipelineRenderingCreateInfo& info, const U8 sampleCount ) noexcept
@@ -894,6 +999,15 @@ namespace Divide
             _cmdContexts[t] = std::make_unique<VKImmediateCmdContext>( config, *device, static_cast<QueueType>(t) );
         }
 
+        _maintenance9 = device->supportsMaintenance9();
+        _uploadQueue = SelectUploadQueue( Config::Vulkan::TRANSFER_QUEUE_UPLOADS,
+                                          device->getQueue( QueueType::GRAPHICS )._index,
+                                          device->getQueue( QueueType::TRANSFER )._index );
+        _uploadOptimalImageTransferToQueueFamilies = device->getQueue( _uploadQueue )._optimalImageTransferToQueueFamilies;
+        Console::printfn( LOCALE_STR( "VK_UPLOAD_QUEUE" ),
+                          _uploadQueue == QueueType::TRANSFER ? "transfer" : "graphics",
+                          device->getQueue( QueueType::GRAPHICS )._index,
+                          device->getQueue( QueueType::TRANSFER )._index );
     }
 
     void VKStateTracker::reset()
@@ -1859,6 +1973,7 @@ namespace Divide
         }
 
         DeviceInformation deviceInformation{};
+        deviceInformation._deviceName = deviceProperties.deviceName;
         deviceInformation._renderer = GPURenderer::UNKNOWN;
         switch ( deviceProperties.vendorID )
         {
@@ -2074,9 +2189,51 @@ namespace Divide
         allocatorInfo.instance = _vkbInstance.instance;
         allocatorInfo.vulkanApiVersion = VK_API_VERSION_1_4;
         allocatorInfo.preferredLargeHeapBlockSize = 0;
+        if ( _device->supportsMemoryBudget() )
+        {
+            // Lets budget-checked allocations (vkBufferImpl) see what each heap really has left
+            allocatorInfo.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
+        }
 
         vmaCreateAllocator( &allocatorInfo, &_allocator );
         GetStateTracker()._allocatorInstance._allocator = &_allocator;
+        {
+            const VkPhysicalDeviceMemoryProperties* memoryProperties = nullptr;
+            vmaGetMemoryProperties( _allocator, &memoryProperties );
+
+            VkDeviceSize largestDeviceLocalHeap = 0u;
+            VkDeviceSize largestMappableDeviceLocalHeap = 0u;
+            GetStateTracker()._allocatorInstance._unmappableDeviceLocalTypeBits = 0u;
+            for ( U32 i = 0u; i < memoryProperties->memoryTypeCount; ++i )
+            {
+                const VkMemoryType& type = memoryProperties->memoryTypes[i];
+                if ( (type.propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0u )
+                {
+                    continue;
+                }
+                const VkDeviceSize heapSize = memoryProperties->memoryHeaps[type.heapIndex].size;
+                largestDeviceLocalHeap = std::max( largestDeviceLocalHeap, heapSize );
+                if ( (type.propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0u )
+                {
+                    largestMappableDeviceLocalHeap = std::max( largestMappableDeviceLocalHeap, heapSize );
+                }
+                else
+                {
+                    GetStateTracker()._allocatorInstance._unmappableDeviceLocalTypeBits |= 1u << i;
+                }
+            }
+
+            size_t& maxMappableBytes = GetStateTracker()._allocatorInstance._maxMappableDeviceLocalBytes;
+            maxMappableBytes = std::numeric_limits<size_t>::max();
+            if ( largestMappableDeviceLocalHeap * Config::Vulkan::SMALL_BAR_HEAP_DIVISOR < largestDeviceLocalHeap )
+            {
+                maxMappableBytes = to_size( largestMappableDeviceLocalHeap / Config::Vulkan::SMALL_BAR_MAX_ALLOCATION_DIVISOR );
+            }
+            Console::printfn( "Vulkan device-local host-visible memory: {} MiB of {} MiB device-local. Largest mappable device-local buffer: {}",
+                              largestMappableDeviceLocalHeap / (1024u * 1024u),
+                              largestDeviceLocalHeap / (1024u * 1024u),
+                              maxMappableBytes == std::numeric_limits<size_t>::max() ? string( "unlimited" ) : Util::StringFormat( "{} MiB", maxMappableBytes / (1024u * 1024u) ) );
+        }
 
         if ( _context.context().config().runtime.usePipelineCache )
         {
@@ -2834,8 +2991,8 @@ namespace Divide
                         {
                             if ( measureBindings )
                             {
-                                bindingCounters._materialWrites += slot.isImage() && srcBinding._slot < 10u ? 1u : 0u;
-                                bindingCounters._viewWrites += slot.isImage() && (srcBinding._slot == 10u || srcBinding._slot == 11u) ? 1u : 0u;
+                                bindingCounters._materialWrites += slot.isImage() && srcBinding._slot < to_base( PerDrawSlot::TEX_10 ) ? 1u : 0u;
+                                bindingCounters._viewWrites += slot.isImage() && (srcBinding._slot == to_base( PerDrawSlot::TEX_10 ) || srcBinding._slot == to_base( PerDrawSlot::TEX_11 )) ? 1u : 0u;
                                 bindingCounters._bufferWrites += !slot.isImage() ? 1u : 0u;
                             }
                             descriptorWrites.push_back( slot.isImage()
@@ -3092,7 +3249,7 @@ namespace Divide
 
         if ( !activeState._isSet || activeState._block._zFunc != currentState._zFunc )
         {
-            vkCmdSetDepthCompareOp( cmdBuffer, vkCompareFuncTable[to_base( currentState._zFunc )] );
+            vkCmdSetDepthCompareOp( cmdBuffer, vkCompareFuncTable[to_base( ToDeviceDepthCompare( currentState._zFunc ) )] );
             ret = true;
         }
 
@@ -3107,7 +3264,7 @@ namespace Divide
             if ( !IS_ZERO( currentState._zBias ) )
             {
                 vkCmdSetDepthBiasEnable(cmdBuffer, VK_TRUE);
-                vkCmdSetDepthBias( cmdBuffer, currentState._zUnits, 0.f, currentState._zBias );
+                vkCmdSetDepthBias( cmdBuffer, ToDeviceDepthBias( currentState._zUnits ), 0.f, ToDeviceDepthBias( currentState._zBias ) );
             }
             else
             {
@@ -3267,14 +3424,15 @@ namespace Divide
             stencilOpState.writeMask = defaultState._stencilWriteMask;
             stencilOpState.reference = defaultState._stencilRef;
 
-            builder._depthStencil = vk::pipelineDepthStencilStateCreateInfo( defaultState._depthTestEnabled, defaultState._depthWriteEnabled, vkCompareFuncTable[to_base(defaultState._zFunc)]);
+            builder._depthStencil = vk::pipelineDepthStencilStateCreateInfo( defaultState._depthTestEnabled, defaultState._depthWriteEnabled,
+                                                                              vkCompareFuncTable[to_base(ToDeviceDepthCompare(defaultState._zFunc))]);
             builder._depthStencil.stencilTestEnable = defaultState._stencilEnabled;
             builder._depthStencil.front = stencilOpState;
             builder._depthStencil.back = stencilOpState;
             builder._rasterizer.depthBiasEnable = !IS_ZERO(defaultState._zBias);
-            builder._rasterizer.depthBiasConstantFactor = defaultState._zUnits;
-            builder._rasterizer.depthBiasClamp = defaultState._zUnits;
-            builder._rasterizer.depthBiasSlopeFactor = defaultState._zBias;
+            builder._rasterizer.depthBiasConstantFactor = ToDeviceDepthBias(defaultState._zUnits);
+            builder._rasterizer.depthBiasClamp = ToDeviceDepthBias(defaultState._zUnits);
+            builder._rasterizer.depthBiasSlopeFactor = ToDeviceDepthBias(defaultState._zBias);
 
             if ( !VK_API::s_hasDynamicBlendStateSupport )
             {
@@ -3515,17 +3673,84 @@ namespace Divide
         return compiledPipeline._program->validatePreBind(_context.context().config(), false);
     }
 
+    void VK_API::SubmitUpload( UploadCallback&& copy, UploadCallback&& finish, const char* scopeName, const bool copyNeedsGraphics )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        const QueueType uploadQueue = copyNeedsGraphics ? QueueType::GRAPHICS : s_stateTracker.uploadQueue();
+        VKImmediateCmdContext* graphicsContext = s_stateTracker.IMCmdContext( QueueType::GRAPHICS );
+        VKImmediateCmdContext* copyContext = s_stateTracker.IMCmdContext( uploadQueue );
+        const VKUploadFamilies families
+        {
+            ._copy = copyContext->queueFamily(),
+            ._graphics = graphicsContext->queueFamily(),
+            ._maintenance9 = s_stateTracker.supportsMaintenance9(),
+            ._optimalImageTransferToQueueFamilies = s_stateTracker.uploadOptimalImageTransferToQueueFamilies()
+        };
+
+        if ( !families.transfersOwnership() )
+        {
+            graphicsContext->flushCommandBuffer( [&]( VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const U32 queueIndex )
+            {
+                copy( cmd, families );
+                finish( cmd, families );
+            }, scopeName );
+            return;
+        }
+
+        if ( s_stateTracker._immediateSubmitStatus.failed() )
+        {
+            return;
+        }
+
+        // New resources may reuse memory that graphics released once the host saw its serial complete. Waiting on that
+        // already-signalled serial costs nothing and orders those graphics accesses before the copy on the device too.
+        // If querying the graphics timeline fails, abort instead of treating the error as a valid serial 0 wait.
+        U64 graphicsSerial = 0u;
+        const VkResult queryResult = graphicsContext->queryCompletedSerial( graphicsSerial );
+        if ( !s_stateTracker._immediateSubmitStatus.record( queryResult ) )
+        {
+            Console::errorfn( "vkGetSemaphoreCounterValue failed [queue={}]: {} ({})",
+                              to_base( QueueType::GRAPHICS ),
+                              VKErrorString( queryResult ).c_str(),
+                              static_cast<int>( queryResult ) );
+            if ( RenderSmokeTest::Enabled() )
+            {
+                RenderSmokeTest::Fail( "timeline_query", VKErrorString( queryResult ).c_str(), RenderSmokeTest::VALIDATION_FAILURE_EXIT );
+            }
+            return;
+        }
+
+        const VKQueueWait graphicsDone
+        {
+            ._serial = graphicsSerial,
+            ._stages = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            ._queue = QueueType::GRAPHICS
+        };
+        const U64 copySerial = copyContext->flushCommandBuffer( [&]( VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const U32 queueIndex )
+        {
+            copy( cmd, families );
+        }, scopeName, { &graphicsDone, 1u } );
+
+        if ( copySerial == 0u )
+        {
+            return;
+        }
+
+        // Submitted right away, so any later graphics use of the resource follows its acquire in queue order
+        const VKQueueWait copyDone = VKQueueWait::ForOwnershipAcquire( uploadQueue, copySerial );
+        graphicsContext->flushCommandBuffer( [&]( VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const U32 queueIndex )
+        {
+            finish( cmd, families );
+        }, scopeName, { &copyDone, 1u } );
+    }
+
     void VK_API::SubmitTransferRequest( const VKTransferQueue::TransferRequest& request, VkCommandBuffer cmd )
     {
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmd );
 
-        VkBufferMemoryBarrier2 barriers[2] = {};
-        VkDependencyInfo dependencyInfo = vk::dependencyInfo();
-        dependencyInfo.bufferMemoryBarrierCount = 1u;
         if ( request.srcBuffer != VK_NULL_HANDLE )
         {
-            PrepareTransferRequest( request, true, barriers[0] );
-
             VkBufferCopy2 copy{ .sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2 };
             copy.dstOffset = request.dstOffset;
             copy.srcOffset = request.srcOffset;
@@ -3538,11 +3763,12 @@ namespace Divide
             copyInfo.pRegions = &copy;
 
             vkCmdCopyBuffer2( cmd, &copyInfo );
-            dependencyInfo.bufferMemoryBarrierCount = 2u;
         }
 
-        PrepareTransferRequest( request, false, barriers[1] );
-        dependencyInfo.pBufferMemoryBarriers = barriers;
+        const TransferRequestBarriers barriers = PrepareTransferRequestBarriers( request );
+        VkDependencyInfo dependencyInfo = vk::dependencyInfo();
+        dependencyInfo.bufferMemoryBarrierCount = barriers._count;
+        dependencyInfo.pBufferMemoryBarriers = barriers._barriers.data();
         VK_PROFILE( vkCmdPipelineBarrier2, cmd, &dependencyInfo );
     }
 
@@ -3597,14 +3823,7 @@ namespace Divide
                     continue;
                 }
 
-                STUBBED("ToDo: Move this logic inside the VkBufferTransferProcessor struct itself. - Ionut");
-                s_processor._transferQueueBatched[s_processor._transferBatchedCount++] = request;
-                if ( VkBufferTransferProcessor::MAX_BUFFER_COPIES_PER_FLUSH == s_processor._transferBatchedCount )
-                {
-                    s_processor.processCurrentBatch( cmdBuffer );
-                    // flush any barriers produced by the batch (processCurrentBatch leaves barriers in s_barriers)
-                    s_processor.flushBarriers( cmdBuffer);
-                }
+                s_processor.enqueueTransfer( request, cmdBuffer );
             }
         }
 
@@ -4592,31 +4811,48 @@ namespace Divide
         GFXDevice::AddDebugMessage(message, id);
     }
 
-    void VK_API::PushDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const char* message, const U32 id )
+    void VK_API::PushDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const char* message, const U32 id, const bool gpuProfile )
     {
         if ( s_hasDebugMarkerSupport && config.debug.renderer.enableRenderAPIDebugGrouping  )
         {
-            PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
+            const auto beginLabel = [cmdBuffer, message]()
+            {
+                constexpr F32 color[4] = { 0.5f, 0.5f, 0.5f, 1.f };
 
-            constexpr F32 color[4] = { 0.5f, 0.5f, 0.5f, 1.f };
+                VkDebugUtilsLabelEXT labelInfo{};
+                labelInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
+                labelInfo.pLabelName = message;
+                memcpy( labelInfo.color, &color[0], sizeof( F32 ) * 4 );
+                Debug::vkCmdBeginDebugUtilsLabelEXT( cmdBuffer, &labelInfo );
+            };
 
-            VkDebugUtilsLabelEXT labelInfo{};
-            labelInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
-            labelInfo.pLabelName = message;
-            memcpy( labelInfo.color, &color[0], sizeof( F32 ) * 4 );
-            Debug::vkCmdBeginDebugUtilsLabelEXT( cmdBuffer, &labelInfo );
+            if ( gpuProfile )
+            {
+                PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
+                beginLabel();
+            }
+            else
+            {
+                beginLabel();
+            }
         }
 
         GFXDevice::PushDebugMessage(message, id);
     }
 
-    void VK_API::PopDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer )
+    void VK_API::PopDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const bool gpuProfile )
     {
         if ( s_hasDebugMarkerSupport && config.debug.renderer.enableRenderAPIDebugGrouping )
         {
-            PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
-
-            Debug::vkCmdEndDebugUtilsLabelEXT( cmdBuffer );
+            if ( gpuProfile )
+            {
+                PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
+                Debug::vkCmdEndDebugUtilsLabelEXT( cmdBuffer );
+            }
+            else
+            {
+                Debug::vkCmdEndDebugUtilsLabelEXT( cmdBuffer );
+            }
         }
 
         GFXDevice::PopDebugMessage();

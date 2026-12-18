@@ -27,6 +27,17 @@ bool RenderingComponent::drawState(const RenderStagePass stagePass, const bool d
     return _drawStateOverrides.drawState(stagePass, defaultState, &source);
 }
 
+bool RenderingComponent::drawStateForAllSubPasses(const RenderStagePass stagePass, const bool defaultState) const
+{
+    if (stagePass._stage == RenderStage::SHADOW &&
+        !IsShadowCaster(_nodeType, renderOptionEnabled(RenderOptions::CAST_SHADOWS)))
+    {
+        return false;
+    }
+    const SceneNodeRenderState& source = _parentSGN->getNode().renderState();
+    return _drawStateOverrides.drawStateForAllSubPasses(stagePass, defaultState, &source);
+}
+
 std::optional<bool> RenderingComponent::drawStateOverride(const RenderStagePass stagePass) const
 {
     return _drawStateOverrides.drawStateOverride(stagePass);

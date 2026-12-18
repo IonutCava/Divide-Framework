@@ -8,6 +8,7 @@
 #include "Graphs/Headers/SceneNodeNotifications.h"
 #include "Graphs/Headers/SceneGraphIntersection.h"
 #include "Graphs/Headers/SceneGraphCollisionBroadphase.h"
+#include "Graphs/Headers/SceneGraphNode.h"
 
 #include <limits>
 
@@ -36,13 +37,13 @@ namespace Divide
         {
             vector<SGNRayResult> results
             {
-                { 2, 4.f, false, "mesh" },
-                { 3, 3.f, false, "transform" },
-                { 4, 2.f, false, "water" },
-                { 5, -1.f, false, "behind" },
-                { 99, 1.f, false, "stale" },
-                { -1, 1.f, false, "invalid" },
-                { 1, std::numeric_limits<F32>::quiet_NaN(), false, "nan" }
+                { 2, 4.f, false, false, "mesh" },
+                { 3, 3.f, false, false, "transform" },
+                { 4, 2.f, false, false, "water" },
+                { 5, -1.f, false, false, "behind" },
+                { 99, 1.f, false, false, "stale" },
+                { -1, 1.f, false, false, "invalid" },
+                { 1, std::numeric_limits<F32>::quiet_NaN(), false, false, "nan" }
             };
             FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 2u);
@@ -54,11 +55,11 @@ namespace Divide
         {
             vector<SGNRayResult> results
             {
-                { 1, 5.f, false, "sphere" },
-                { 1, 2.f, false, "sphere" },
-                { 99, 0.5f, false, "stale" },
-                { 2, 4.f, false, "mesh" },
-                { 3, 3.f, false, "transform" }
+                { 1, 5.f, false, false, "sphere" },
+                { 1, 2.f, false, false, "sphere" },
+                { 99, 0.5f, false, false, "stale" },
+                { 2, 4.f, false, false, "mesh" },
+                { 3, 3.f, false, false, "transform" }
             };
             FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 3u);
@@ -68,14 +69,27 @@ namespace Divide
             CHECK(results[2].sgnGUID == 2);
         }
 
+        SECTION( "A node keeps its collision-shape hit over a nearer bounds hit" )
+        {
+            vector<SGNRayResult> results
+            {
+                { 1, 4.f, false, false, "sphere bounds" },
+                { 1, 4.2f, false, true, "sphere body" }
+            };
+            FinalizeSceneRayHits(params, results, resolveNode);
+            REQUIRE(results.size() == 1u);
+            CHECK(results[0].collider);
+            CHECK(results[0].dist == 4.2f);
+        }
+
         SECTION( "LOS excludes transforms" )
         {
             params._includeTransformNodes = false;
             vector<SGNRayResult> results
             {
-                { 1, 1.f, false, "sphere" },
-                { 2, 4.f, false, "mesh" },
-                { 3, 3.f, false, "transform" }
+                { 1, 1.f, false, false, "sphere" },
+                { 2, 4.f, false, false, "mesh" },
+                { 3, 3.f, false, false, "transform" }
             };
             FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 2u);
@@ -87,8 +101,8 @@ namespace Divide
         {
             vector<SGNRayResult> results
             {
-                { 2, 2.f, false, "mesh" },
-                { 1, 2.f, false, "sphere" }
+                { 2, 2.f, false, false, "mesh" },
+                { 1, 2.f, false, false, "sphere" }
             };
             FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 2u);
@@ -851,5 +865,47 @@ namespace Divide
             worker.join();
         }
         CHECK_FALSE( mismatch.load() );
+    }
+
+    TEST_CASE( "Node save locations keep existing file names and qualify generated hierarchies", "[scene_graph][serialisation]" )
+    {
+        const NodeSaveLocation root = NodeSaveLocation::Root( "ROOT" );
+
+        SECTION( "Nodes outside generated hierarchies keep the parent and node name" )
+        {
+            const NodeSaveLocation box = root.child( "Box 2", false, 0u );
+            CHECK( box.fileName() == Util::MakeFileNameSafe( "ROOT_Box 2" ) );
+            CHECK( box.child( "Light", false, 0u ).fileName() == Util::MakeFileNameSafe( "Box 2_Light" ) );
+        }
+
+        const NodeSaveLocation robot1 = root.child( "Robot1", false, 0u );
+        const NodeSaveLocation robot2 = root.child( "Robot2", false, 0u );
+
+        SECTION( "Generated nodes of two model instances get different files" )
+        {
+            const NodeSaveLocation arm1 = robot1.child( "Arm", true, 0u ).child( "Hand", true, 0u );
+            const NodeSaveLocation arm2 = robot2.child( "Arm", true, 0u ).child( "Hand", true, 0u );
+            CHECK( arm1.fileName() != arm2.fileName() );
+            CHECK( arm1.fileName().starts_with( "Arm_Hand_" ) );
+            CHECK( arm1.fileName() == robot1.child( "Arm", true, 0u ).child( "Hand", true, 0u ).fileName() );
+        }
+
+        SECTION( "Repeated generated names and hand-added namesakes get different files" )
+        {
+            const NodeSaveLocation first = robot1.child( "spine", true, 0u );
+            const NodeSaveLocation second = robot1.child( "spine", true, 1u );
+            const NodeSaveLocation handAdded = robot1.child( "spine", false, 0u );
+            CHECK( first.fileName() != second.fileName() );
+            CHECK( first.fileName() != handAdded.fileName() );
+            CHECK( handAdded.fileName() == Util::MakeFileNameSafe( "Robot1_spine" ) );
+        }
+
+        SECTION( "Nodes added by hand under a generated node are qualified too" )
+        {
+            const NodeSaveLocation light1 = robot1.child( "Arm", true, 0u ).child( "Torch", false, 0u );
+            const NodeSaveLocation light2 = robot2.child( "Arm", true, 0u ).child( "Torch", false, 0u );
+            CHECK( light1.fileName() != light2.fileName() );
+            CHECK( light1.fileName().starts_with( "Arm_Torch_" ) );
+        }
     }
 }

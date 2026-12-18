@@ -9,6 +9,8 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 
+#include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Shapes/Predefined/Headers/Box3D.h"
 #include "Rendering/Camera/Headers/Camera.h"
 
 #include "Graphs/Headers/SceneGraph.h"
@@ -22,6 +24,7 @@
 
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 
 namespace Divide
@@ -30,7 +33,7 @@ namespace Divide
 namespace
 {
     // 10x10 grid, scaled 4x down from WarScene's metres and centred on the
-    // origin so the grid and its orbits stay over the 400 m ground quad
+    // origin so the grid and its orbits stay over the ground quad
     constexpr U8 g_lightRowCount = 10u;
     constexpr U8 g_lightColCount = 10u;
     constexpr F32 g_lightGridSpacing = 28.75f;
@@ -46,13 +49,8 @@ namespace
     constexpr const char* g_bindingCheckPitchNode = "BindingCheck_Pitch";
     constexpr const char* g_bindingCheckRollNode = "BindingCheck_Roll";
     constexpr const char* g_bindingCheckDestroyedNode = "BindingCheck_Destroyed";
-    constexpr const char* g_bindingCheckNodes[] =
-    {
-        g_bindingCheckYawNode,
-        g_bindingCheckPitchNode,
-        g_bindingCheckRollNode,
-        g_bindingCheckDestroyedNode
-    };
+    const float3 g_bindingCheckEmission(0.25f, 0.5f, 2.f);
+    constexpr F32 g_bindingCheckParallax = 0.375f;
     // A queued deletion is marked at the next frame end and leaves the graph in the following fixed
     // step's scene update; a frame runs at most a few fixed steps (Kernel's MAX_FRAME_SKIP), so
     // waiting longer than this means removal is broken
@@ -134,12 +132,25 @@ bool LightEngine::load()
         checkNodeDescriptor._componentMask = to_base(ComponentType::TRANSFORM) |
                                              to_base(ComponentType::BOUNDS) |
                                              to_base(ComponentType::NETWORKING);
-        for (const char* name : g_bindingCheckNodes)
+        for (const char* name : { g_bindingCheckYawNode, g_bindingCheckPitchNode })
         {
             checkNodeDescriptor._name = name;
             checkNodeDescriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ checkNodeDescriptor._name } ) );
             _sceneGraph->getRoot()->addChildNode(checkNodeDescriptor)->get<BoundsComponent>()->collisionsEnabled(false);
         }
+
+        // Give two nodes the same geometry and authored material, then animate just one.
+        const Handle<Box3D> box = CreateResource(ResourceDescriptor<Box3D>{ "BindingCheck_Box" });
+        auto& properties = Get(Get(box)->getMaterialTemplate())->properties();
+        properties.emissive(g_bindingCheckEmission);
+        properties.parallaxFactor(g_bindingCheckParallax);
+        checkNodeDescriptor._componentMask |= to_base(ComponentType::RENDERING);
+        checkNodeDescriptor._name = g_bindingCheckRollNode;
+        checkNodeDescriptor._nodeHandle = FromSharedHandle(box);
+        _sceneGraph->getRoot()->addChildNode(checkNodeDescriptor)->get<BoundsComponent>()->collisionsEnabled(false);
+        checkNodeDescriptor._name = g_bindingCheckDestroyedNode;
+        checkNodeDescriptor._nodeHandle = FromHandle(box);
+        _sceneGraph->getRoot()->addChildNode(checkNodeDescriptor)->get<BoundsComponent>()->collisionsEnabled(false);
     }
 
     return loadState;
@@ -188,10 +199,10 @@ void LightEngine::postLoadMainThread()
     Scene::postLoadMainThread();
 
     // The DEFAULT camera is shared with the main thread, so it is positioned here rather than in load()
-    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->lookAt(float3(0.0f, 110.0f, 230.0f),
-                                                                     float3(0.0f, 0.0f, 0.0f),
-                                                                     WORLD_Y_AXIS);
-    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setHorizontalFoV(110);
+    // Frame all three fixed shadow examples with the orbiting field behind them.
+    Camera* camera = Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT);
+    camera->lookAt(float3(0.f, 33.f, 250.f), float3(0.f, 1.f, 198.f), WORLD_Y_AXIS);
+    camera->setHorizontalFoV(78);
 
     // Every scene node exists by now, so the script can resolve any of them
     loadLightAnimationScript();
@@ -253,9 +264,42 @@ void LightEngine::runBindingCheckStep()
 
     if (_bindingCheck._stage == BindingCheckStage::CHECK_LIVE_NODES)
     {
-        if (!script.call(script.findFunction("checkLiveNodes")))
+        const SceneGraphNode* area = _sceneGraph->findNode(Str<128>("AreaEmitter"));
+        PointLightComponent* point = area != nullptr ? area->get<PointLightComponent>() : nullptr;
+        if (point == nullptr || !point->rectangle().active())
+        {
+            failBindingCheck("AreaEmitter has no active rectangle");
+        }
+
+        const F32 radiance = point->rectangle()._radiance;
+        const F32 intensity = point->intensity();
+        constexpr F32 checkRadiance = 12.5f;
+        if (!script.call(script.findFunction("checkLiveNodes"), radiance, checkRadiance))
         {
             failBindingCheck("checkLiveNodes raised an error");
+        }
+        if (point->rectangle()._radiance != checkRadiance || point->intensity() != intensity)
+        {
+            failBindingCheck("setRectangleRadiance must change the emitter radiance alone");
+        }
+        point->rectangle()._radiance = radiance;
+
+        const SceneGraphNode* node = _sceneGraph->findNodeByGUID(_bindingCheck._destroyedNodeGUID);
+        const RenderingComponent* rendering = node != nullptr ? node->get<RenderingComponent>() : nullptr;
+        if (rendering == nullptr || rendering->getMaterialInstance() == INVALID_HANDLE<Material>)
+        {
+            failBindingCheck("the emissive check node has no material");
+        }
+        const auto& properties = Get(rendering->getMaterialInstance())->properties();
+        if (properties.emissive() != g_bindingCheckEmission || properties.parallaxFactor() != g_bindingCheckParallax)
+        {
+            failBindingCheck("setEmissive changed the cached material");
+        }
+        NodeMaterialData data{};
+        rendering->getMaterialData(data);
+        if (data._emissiveAndParallax != float4(g_bindingCheckEmission * 4.f, g_bindingCheckParallax))
+        {
+            failBindingCheck("the node's render data has incorrect emission or parallax");
         }
 
         // Applied at frame end, so the next steps see the node gone and the rotations committed

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>NeonAlley/wine_bottles_01/wine_bottles_01_1k.gltf</model>
+<MESH/>
+<TRANSFORM><Transform><position x="-2.086" y="0.952" z="-0.66"/><orientation x="0" y="90" z="0"/><scale x="0.63" y="0.63" z="0.63"/></Transform></TRANSFORM>
+<BOUNDS/>

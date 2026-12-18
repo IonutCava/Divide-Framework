@@ -13,7 +13,7 @@ uniform uint scaleAndBias;
 uniform uint normalizeOutput;
 uniform uint skipLinearisation;
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDiffuse0;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDiffuse0;
 
 vec3 error() {
     const float total = floor(VAR._texCoord.x * float(dvd_ScreenDimensions.x)) +
@@ -78,7 +78,7 @@ layout(location = 0) out vec4 _colourOut;
 uniform vec2 _zPlanes;
 uniform float lodLevel;
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDiffuse0;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDiffuse0;
 
 void main()
 {
@@ -92,7 +92,7 @@ void main()
 
 layout(location = 0) out vec4 _colourOut;
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2DArray texDiffuse0;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2DArray texDiffuse0;
 
 uniform float lodLevel;
 uniform int layer;
@@ -109,7 +109,7 @@ void main()
 
 layout(location = 0) out vec4 _colourOut;
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2DArray texDiffuse0;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2DArray texDiffuse0;
 
 uniform int layer;
 uniform float lodLevel;
@@ -126,7 +126,7 @@ void main()
 
 layout(location = 0) out vec4 _colourOut;
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform samplerCubeArray texDiffuse0;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform samplerCubeArray texDiffuse0;
 
 uniform int layer;
 uniform int face;

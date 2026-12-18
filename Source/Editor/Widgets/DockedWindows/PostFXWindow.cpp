@@ -22,6 +22,7 @@
 #include "Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
+#include "Rendering/PostFX/Headers/ToneMapSettings.h"
 
 namespace Divide
 {
@@ -52,6 +53,64 @@ namespace
         }
         ImGui::PopID();
         return ret;
+    }
+
+    bool DrawToneMapOverrides( const Configuration& config, SceneToneMapSettings& settings )
+    {
+        const SceneToneMapSettings previous = settings;
+        const auto& global = config.rendering.postFX.toneMap;
+        const ToneMapParams inherited = ResolveToneMap( config, {} );
+        ImGui::TextWrapped( "Unchecked fields inherit global settings. Use Save Scene to keep changes." );
+
+        const auto beginOverride = []( const char* label, auto& field, const auto fallback )
+        {
+            bool enabled = field.has_value();
+            if ( ImGui::Checkbox( label, &enabled ) )
+            {
+                if ( enabled )
+                {
+                    field = fallback;
+                }
+                else
+                {
+                    field.reset();
+                }
+            }
+            ImGui::SameLine();
+            ImGui::BeginDisabled( !enabled );
+        };
+
+        beginOverride( "Function", settings._function, inherited._function );
+        I32 function = to_I32( settings._function.value_or( inherited._function ) );
+        if ( ImGui::Combo( "##sceneFunction", &function, Names::toneMapFunctions, to_I32( ToneMapFunction::COUNT ) ) )
+        {
+            settings._function = static_cast<ToneMapFunction>( function );
+        }
+        ImGui::EndDisabled();
+
+        beginOverride( "Manual factor", settings._manualExposureFactor, global.manualExposureFactor );
+        F32 manual = settings._manualExposureFactor.value_or( global.manualExposureFactor );
+        if ( ImGui::DragFloat( "##sceneManual", &manual, 0.01f, 0.01f, 100.f, "%.3f", ImGuiSliderFlags_AlwaysClamp ) )
+        {
+            settings._manualExposureFactor = manual;
+        }
+        ImGui::EndDisabled();
+
+        beginOverride( "Adaptive exposure", settings._adaptive, global.adaptive );
+        bool adaptive = settings._adaptive.value_or( global.adaptive );
+        if ( ImGui::Checkbox( "Enabled##sceneAdaptive", &adaptive ) )
+        {
+            settings._adaptive = adaptive;
+        }
+        ImGui::EndDisabled();
+
+        ImGui::BeginDisabled( settings == SceneToneMapSettings{} );
+        if ( ImGui::Button( "Clear scene overrides" ) )
+        {
+            settings = {};
+        }
+        ImGui::EndDisabled();
+        return settings != previous;
     }
 
     constexpr I32 g_exposureRefreshFrameCount = 3;
@@ -353,7 +412,7 @@ namespace
         if (ImGui::CollapsingHeader("Volumetric Scattering"))
         {
             checkBox(FilterType::FILTER_VOLUMETRIC_SCATTERING);
-            ImGui::TextDisabled("Per light: Directional Light > Volumetric Scattering");
+            ImGui::TextDisabled("Directional Light or Spot Light > Volumetric Scattering");
 
             auto& params = context().config().rendering.postFX.volumetricScattering;
 
@@ -604,35 +663,42 @@ namespace
 
         if (ImGui::CollapsingHeader("Tone Mapping"))
         {
-            bool adaptiveExposure = batch.adaptiveExposureControl();
-            if (ImGui::Checkbox("Adaptive Exposure", &adaptiveExposure))
+            Scene* scene = _context.kernel().projectManager()->activeProject()->getActiveScene();
+            auto& settings = scene->state()->renderState().toneMapSettings();
+            ImGui::SeparatorText( "Scene overrides" );
+            ImGui::PushID( scene );
+            if ( DrawToneMapOverrides( _context.config(), settings ) )
             {
-                batch.adaptiveExposureControl(adaptiveExposure);
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
+            }
+            ImGui::PopID();
+
+            if ( ImGui::TreeNode( "Global settings" ) )
+            {
+                auto& global = _context.config().rendering.postFX.toneMap;
+                I32 function = to_I32( ResolveToneMap( _context.config(), {} )._function );
+                bool dirty = ImGui::Combo( "Function", &function, Names::toneMapFunctions, to_I32( ToneMapFunction::COUNT ) );
+                if ( dirty )
+                {
+                    global.mappingFunction = Names::toneMapFunctions[function];
+                }
+                dirty |= ImGui::SliderFloat( "Manual exposure", &global.manualExposureFactor, 0.01f, 100.f );
+                dirty |= ImGui::Checkbox( "Adaptive exposure", &global.adaptive );
+                dirty |= ImGui::SliderFloat( "Min Log Luminance", &global.minLogLuminance, -16.f, 0.f );
+                dirty |= ImGui::SliderFloat( "Max Log Luminance", &global.maxLogLuminance, 0.f, 16.f );
+                dirty |= ImGui::SliderFloat( "Tau", &global.tau, 0.1f, 2.f );
+                if ( dirty )
+                {
+                    _context.config().changed( true );
+                }
+                ImGui::TreePop();
             }
 
-            bool dirty = false;
-            ToneMapParams params = batch.toneMapParams();
-            if (!adaptiveExposure)
-            {
-                ImGui::BeginDisabled();
-            }
-
-            if (ImGui::SliderFloat("Min Log Luminance", &params._minLogLuminance, -16.0f, 0.0f))
-            {
-                dirty = true;
-            }
-            if (ImGui::SliderFloat("Max Log Luminance", &params._maxLogLuminance, 0.0f, 16.0f))
-            {
-                dirty = true;
-            }
-            if (ImGui::SliderFloat("Tau", &params._tau, 0.1f, 2.0f))
-            {
-                dirty = true;
-            }
-
+            const bool adaptiveExposure = ResolveToneMap( _context.config(), settings )._adaptive;
+            ImGui::BeginDisabled( !adaptiveExposure );
             static I32 exposureRefreshFrameCount = 1;
             static F32 exposure = 1.0f;
-            if (--exposureRefreshFrameCount == 0)
+            if (adaptiveExposure && --exposureRefreshFrameCount == 0)
             {
                 exposure = batch.adaptiveExposureValue();
                 exposureRefreshFrameCount = g_exposureRefreshFrameCount;
@@ -644,28 +710,7 @@ namespace
             {
                 _previewTexture = batch.luminanceTex();
             }
-            if (!adaptiveExposure)
-            {
-                ImGui::EndDisabled();
-            }
-
-            if (ImGui::SliderFloat("Manual exposure", &params._manualExposureFactor, 0.01f, 100.0f))
-            {
-                dirty = true;
-            }
-
-            I32 crtFunc = to_I32(params._function);
-            const char* crtFuncName = TypeUtil::ToneMapFunctionsToString(params._function);
-            if (ImGui::SliderInt("ToneMap Function", &crtFunc, 0, to_base(ToneMapParams::MapFunctions::COUNT), crtFuncName))
-            {
-                params._function = static_cast<ToneMapParams::MapFunctions>(crtFunc);
-                dirty = true;
-            }
-
-            if (dirty)
-            {
-                batch.toneMapParams(params);
-            }
+            ImGui::EndDisabled();
         }
 
         if (ImGui::CollapsingHeader("Test Effects"))

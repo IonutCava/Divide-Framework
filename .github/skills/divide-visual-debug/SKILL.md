@@ -19,6 +19,16 @@ On Windows, use the smoke skill's `$run` settings for a Vulkan diagnostic. Keep 
 
 For GIFs and videos, use a Release build. On Windows, add `-Configuration Release` to a Vulkan diagnostic with `-CaptureRange` or `-CaptureEvery`. Leave `-PerfMode` off and record after the scene has warmed up. Run acceptance separately in Debug.
 
+For offline animation, add `-FixedCaptureStep` (direct mode `--smokeFixedCaptureStep`). For example, with `$run` set to `Rendering Experiments / LightEngine`:
+
+```powershell
+.\Tools\FrameworkSmokeTest.ps1 @run -Configuration Release -DiagnosticPresents 84 -CameraScript orbit -FixedCaptureStep -CaptureRange 61-84 -CaptureEvery 4
+```
+
+The first counted present samples scene time zero. Each following present advances one [fixed tick](../../../Source/Core/Headers/LoopTimingData.h), including presents skipped by the PNG selection. Exposure and fades follow that clock, as does an optional camera script until its last key. Omit `-CameraStepUS`, `-FreezeSimulation` and `-EditorPaused`. Other step sizes are unsupported. Without the switch, `-CameraStepUS` controls only the camera and simulation keeps its usual timing.
+
+Check `FIXED_CAPTURE_STEP`, `CAPTURE_TIMING` and `FRAME_CAPTURE` in `events.log` for tick duration, scene time and track time. Application-time effects and load-time variation can still differ between runs. Keep offline captures separate from performance, allocation and acceptance runs.
+
 Check the current attempt's `events.log` for the camera and capture times. Check `frame_capture_truncated` in `result.txt`. Freezing game time cannot remove variation introduced at load. Check animated lights, wind, particles and overlays in the actual scene.
 
 After a successful run, compare consecutive captures with [SmokeFrameDiff](../../../Tools/SmokeFrameDiff.ps1). For a before/after comparison, save the first attempt's frames path and pass it as `-ReferenceDirectory` on the second run.
@@ -29,11 +39,11 @@ $frames = Join-Path $state.attempt 'frames'
 .\Tools\SmokeFrameDiff.ps1 -Directory $frames -Threshold 8
 ```
 
-Choose a per-channel threshold and `-MaxChangedFraction` for the symptom. Exclude known dynamic rectangles with `-Mask 'x,y,width,height'`. Inspect outliers with `-HeatmapDirectory`. Report skipped frames, masks and tolerances. A low whole-frame difference can still hide a missing object.
+Choose a per-channel threshold and `-MaxChangedFraction` for the symptom. Exclude known dynamic rectangles with `-Mask 'x,y,width,height'`, or measure one rectangle with `-Region 'x,y,width,height'`, which adds it to the CSV name so one run can be measured per region. Inspect outliers with `-HeatmapDirectory`. Report skipped frames, masks and tolerances. A low whole-frame difference can still hide a missing object.
 
 ## Clustered decals
 
-Run a Windows diagnostic on `Rendering Experiments / TestDecals` with `-MaterialDebugView DECAL_HEATMAP`. Let the simulation advance. Check the [scene's overlapping decals](../../../Source/Scenes/TestDecals/TestDecals.cpp) for white overflow and follow the moving box. The heat map shows cluster coverage. It cannot verify surface shading.
+Run a Windows diagnostic on `Rendering Experiments / TestDecals` with `-MaterialDebugView DECAL_HEATMAP`. Let the simulation advance. Check the overlap stack from the [greybox generator](../../../Tools/GenerateDecalGreybox.py) for white overflow and follow the moving box. The heat map shows cluster coverage. It cannot verify surface shading. For shading, run the [tour track](../../../Tools/SmokeCameraTracks/testdecals-tour.camtrack) with `-FreezeSimulation`, `-CameraStepUS 16667`, `-CaptureEvery 120` and the debug view off. Each capture lands in the middle of a hold.
 
 For a lighting regression, compare matching `LightEngine` captures with simulation frozen and the debug view off. Use `-ReferenceDirectory` and report the tolerance.
 

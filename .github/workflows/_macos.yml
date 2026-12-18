@@ -1,0 +1,130 @@
+# Copyright (c) 2026 DIVIDE-Studio
+name: macOS Builds (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      architecture:
+        description: 'Target architecture (x86_64 or arm64)'
+        required: true
+        type: string
+      ci_sha:
+        description: 'Commit selected by the daily scheduler'
+        required: true
+        type: string
+      ci_target:
+        description: 'master or pr-N'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  info_job:
+    name: macOS ${{ inputs.architecture }} - Print Info
+    runs-on: ${{ inputs.architecture == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
+    outputs:
+      clang_version: ${{ steps.clang_info.outputs.version }}
+
+    steps:
+      - name: Get CLANG version
+        id: clang_info
+        run: |
+          version=$(clang --version | head -n 1)
+          echo "version=$version" >> $GITHUB_OUTPUT
+
+  build:
+    name: macOS ${{ inputs.architecture }} - Clang ${{ matrix.build-type }} ${{ matrix.configuration }}
+    runs-on: ${{ inputs.architecture == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - build-type: editor
+            configuration: debug
+          - build-type: editor
+            configuration: release
+          - build-type: game
+            configuration: debug
+          - build-type: game
+            configuration: release
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/build-setup/macos
+        with:
+          architecture: ${{ inputs.architecture }}
+          ci_sha: ${{ inputs.ci_sha }}
+
+      - uses: ./.github/actions/cmake-build/macos
+        with:
+          architecture: ${{ inputs.architecture }}
+          build-type: ${{ matrix.build-type }}
+          configuration: ${{ matrix.configuration }}
+
+  output_job:
+    needs: [info_job, build]
+    if: always()
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      actions: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Report commit status
+        if: ${{ inputs.ci_sha != '' && inputs.ci_target != '' }}
+        uses: actions/github-script@v7
+        env:
+          CI_SHA: ${{ inputs.ci_sha }}
+          CI_TARGET: ${{ inputs.ci_target }}
+          CI_PLATFORM: macos-${{ inputs.architecture }}
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        with:
+          script: |
+            const report = require('./.github/scripts/report-ci.cjs');
+            await report({ github, context, core, platform: process.env.CI_PLATFORM });
+      - name: Retrieve results
+        id: results
+        run: |
+          build_status="${{ needs.build.result }}"
+          info_status="${{ needs.info_job.result }}"
+
+          if [[ "$info_status" == "failure" ]]; then
+            echo "status=Info job failed" >> $GITHUB_OUTPUT
+          elif [[ "$info_status" == "cancelled" ]]; then
+            echo "status=Info job cancelled" >> $GITHUB_OUTPUT
+          elif [[ "$build_status" == "failure" ]]; then
+            echo "status=Build failed" >> $GITHUB_OUTPUT
+          elif [[ "$build_status" == "cancelled" ]]; then
+            echo "status=Builds cancelled" >> $GITHUB_OUTPUT
+          elif [[ "$info_status" == "skipped" || "$build_status" == "skipped" ]]; then
+            echo "status=Required validation unexpectedly skipped" >> $GITHUB_OUTPUT
+          else
+            echo "status=Success" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Build Summary
+        run: |
+          echo "## Build Summary" >> $GITHUB_STEP_SUMMARY
+          echo "Architecture: ${{ inputs.architecture }}" >> $GITHUB_STEP_SUMMARY
+          echo "Status: ${{ steps.results.outputs.status }}" >> $GITHUB_STEP_SUMMARY
+          echo "Clang Version: ${{ needs.info_job.outputs.clang_version }}" >> $GITHUB_STEP_SUMMARY
+          echo "Builds: ${{ needs.build.result }}" >> $GITHUB_STEP_SUMMARY
+
+      - name: Fail workflow on incomplete validation
+        if: ${{ steps.results.outputs.status != 'Success' }}
+        run: |
+          echo "Required validation did not succeed: ${{ steps.results.outputs.status }}"
+          exit 1

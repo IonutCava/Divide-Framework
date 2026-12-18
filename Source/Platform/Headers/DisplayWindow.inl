@@ -96,6 +96,11 @@ namespace Divide {
         changeType(_previousType);
     }
 
+    inline bool DisplayWindow::customChrome() const noexcept
+    {
+        return _chrome._enabled.load( std::memory_order_relaxed );
+    }
+
     inline const char* DisplayWindow::title() const noexcept
     {
         return SDL_GetWindowTitle(_sdlWindow);

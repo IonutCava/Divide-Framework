@@ -69,19 +69,7 @@ namespace Divide
 
     const WorldAOLevelData& WorldAOGenerator::generate( const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
-        WorldAOStaleLevels stale{};
-        for ( U8 level = 0u; level < Config::Lighting::WORLD_AO_LEVEL_COUNT; ++level )
-        {
-            const WorldAOCacheState& cache = _levels[level]._cache;
-            stale[level] = cache.needsRefresh( key, _levels[level]._pendingCasters, WorldAORecenterDistance( level ) );
-            if ( cache._valid && cache._key._sceneGUID != key._sceneGUID )
-            {
-                // A level that still holds another scene stays unused until its turn to render.
-                _levelData._details[level].x = 0.f;
-            }
-        }
-
-        const U8 level = WorldAONextLevel( stale, _lastRendered );
+        const U8 level = WorldAOPrepareRefresh( _levels, _levelData, key, _lastRendered );
         if ( RenderSmokeTest::PerfModeRequested() && GFXDevice::FrameCount() % 64u == 0u )
         {
             Console::printfn( "[WorldAOMetrics] frame={} revision={} refresh={} level={}",

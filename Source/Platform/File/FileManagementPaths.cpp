@@ -25,6 +25,8 @@ ResourcePath Paths::g_saveLocation;
 ResourcePath Paths::g_nodesSaveLocation;
 ResourcePath Paths::g_imagesLocation;
 ResourcePath Paths::g_materialsLocation;
+ResourcePath Paths::g_decalsLocation;
+ResourcePath Paths::g_decalTexturesLocation;
 ResourcePath Paths::g_navMeshesLocation;
 ResourcePath Paths::g_GUILocation;
 ResourcePath Paths::g_fontsPath;
@@ -106,6 +108,9 @@ ErrorCode Paths::initPaths()
     g_musicLocation     = g_assetsLocation / "music";
     g_texturesLocation  = g_assetsLocation / "textures";
     g_heightmapLocation = g_assetsLocation / "terrain";
+    g_decalsLocation    = g_assetsLocation / "decals";
+
+    g_decalTexturesLocation = g_decalsLocation / "textures";
 
     g_fontsPath = g_GUILocation / "fonts";
 

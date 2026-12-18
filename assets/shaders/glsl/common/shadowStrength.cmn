@@ -7,9 +7,20 @@
 #define SHADOW_REDUCE_LIGHT_BLEED(BOUND, BIAS) \
     ((BIAS) == 1.f ? ((BOUND) >= 1.f ? 1.f : 0.f) : clamp(((BOUND) - (BIAS)) / (1.f - (BIAS)), 0.f, 1.f))
 
-// Half-float moment maps (spot and point lights) cannot resolve a smaller variance without acne.
-#define SHADOW_HALF_FLOAT_MIN_VARIANCE 0.00001f
-#define SHADOW_MIN_VARIANCE_HALF_FLOAT(MIN_VARIANCE) max((MIN_VARIANCE), SHADOW_HALF_FLOAT_MIN_VARIANCE)
+// Local RG16F maps round the two moments independently. At a single depth, rounding
+// the second moment and squaring the rounded mean can add three half steps with round-to-nearest.
+#define LOCAL_SHADOW_DEPTH_STEP (1.f / 1024.f)
+#define LOCAL_SHADOW_MOMENT_SCALE(WEIGHT) (1.f + 1.5f * LOCAL_SHADOW_DEPTH_STEP * (WEIGHT))
+#define LOCAL_SHADOW_VARIANCE(MEAN, SECOND, SCALE, FLOOR) \
+    max((SECOND) - (MEAN) * (MEAN) * (SCALE), (FLOOR))
+
+// Reserve one relative depth step for self-shadowing, even at normal incidence
+// where the slope bias vanishes. Keep the scene's variance floor in force.
+// The smallest binary16 subnormal also bounds rounding of a near-zero second moment.
+#define LOCAL_SHADOW_GRAZING_VARIANCE(SCENE_MIN) max((SCENE_MIN), 1e-5f)
+#define LOCAL_SHADOW_MIN_VARIANCE(RECEIVER, SCENE_MIN) \
+    max(max((SCENE_MIN), 5.96046448e-8f), (RECEIVER) * (RECEIVER) * (LOCAL_SHADOW_DEPTH_STEP * LOCAL_SHADOW_DEPTH_STEP))
+#define LOCAL_SHADOW_DELTA(MEAN, DEPTH, STEP) max((DEPTH) - (MEAN) * (1.f + (STEP)), 0.f)
 
 // World-AO depth bias in metres below the coverage height, by how far the surface faces up (the Y of its unit world normal).
 // Up-facing surfaces may be the coverage surface itself and need the margin. Walls and undersides never are: they get a
@@ -30,5 +41,7 @@
 // over to the next, coarser one across the outer WORLD_AO_LEVEL_FADE of its window, so the change of texel size is gradual.
 #define WORLD_AO_LEVEL_FADE 0.1f
 #define WORLD_AO_LEVEL_WEIGHT(EDGE) clamp((1.f - (EDGE)) / WORLD_AO_LEVEL_FADE, 0.f, 1.f)
+// Finer levels only apply inside the coarsest level's coverage so a stale fine map outside a refreshed coarse window stays open sky.
+#define WORLD_AO_FINER_WEIGHT(EDGE, COARSE_COVERAGE) (WORLD_AO_LEVEL_WEIGHT(EDGE) * (COARSE_COVERAGE))
 
 #endif //_SHADOW_STRENGTH_CMN_

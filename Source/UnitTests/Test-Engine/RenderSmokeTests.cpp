@@ -691,13 +691,32 @@ namespace Divide
     {
         using RenderSmokeTest::IsQueueSubmitDeviceLossResult;
         constexpr std::string_view id = "BestPractices-Error-Result";
-        constexpr std::string_view message = "vkQueueSubmit(): Returned error VK_ERROR_DEVICE_LOST. Details";
-        CHECK( IsQueueSubmitDeviceLossResult( true, id, message ) );
-        CHECK_FALSE( IsQueueSubmitDeviceLossResult( false, id, message ) );
-        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, "different-id", message ) );
+        constexpr std::string_view submitMessage = "vkQueueSubmit(): Returned error VK_ERROR_DEVICE_LOST. Details";
+        constexpr std::string_view submit2Message = "vkQueueSubmit2(): Returned error VK_ERROR_DEVICE_LOST. Details";
+        CHECK( IsQueueSubmitDeviceLossResult( true, id, submitMessage ) );
+        CHECK( IsQueueSubmitDeviceLossResult( true, id, submit2Message ) );
+        CHECK_FALSE( IsQueueSubmitDeviceLossResult( false, id, submitMessage ) );
+        CHECK_FALSE( IsQueueSubmitDeviceLossResult( false, id, submit2Message ) );
+        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, "different-id", submit2Message ) );
         CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, id, "vkQueuePresentKHR(): Returned error VK_ERROR_DEVICE_LOST." ) );
-        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, id, "vkQueueSubmit(): Returned error VK_ERROR_OUT_OF_HOST_MEMORY." ) );
-        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, id, "Earlier warning: vkQueueSubmit(): Returned error VK_ERROR_DEVICE_LOST." ) );
+        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, id, "vkQueueSubmit2(): Returned error VK_ERROR_OUT_OF_HOST_MEMORY." ) );
+        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, id, "Earlier warning: vkQueueSubmit2(): Returned error VK_ERROR_DEVICE_LOST." ) );
+    }
+
+    TEST_CASE( "Only a timeline device-loss result defers validation termination", "[render_smoke][device_fault]" )
+    {
+        using RenderSmokeTest::IsTimelineDeviceLossResult;
+        constexpr std::string_view id = "BestPractices-Error-Result";
+        constexpr std::string_view counterMessage = "vkGetSemaphoreCounterValue(): Returned error VK_ERROR_DEVICE_LOST. Details";
+        constexpr std::string_view waitMessage = "vkWaitSemaphores(): Returned error VK_ERROR_DEVICE_LOST. Details";
+        CHECK( IsTimelineDeviceLossResult( true, id, counterMessage ) );
+        CHECK( IsTimelineDeviceLossResult( true, id, waitMessage ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( false, id, counterMessage ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( false, id, waitMessage ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( true, "different-id", waitMessage ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( true, id, "vkQueueSubmit2(): Returned error VK_ERROR_DEVICE_LOST." ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( true, id, "vkWaitSemaphores(): Returned error VK_ERROR_OUT_OF_HOST_MEMORY." ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( true, id, "Earlier warning: vkGetSemaphoreCounterValue(): Returned error VK_ERROR_DEVICE_LOST." ) );
     }
 
     TEST_CASE( "Vulkan smoke completion requires scene presents and a completed capture", "[render_smoke][progress]" )
@@ -738,6 +757,40 @@ namespace Divide
         REQUIRE( progress.tryBeginCapture() );
         progress.finishCapture( false );
         CHECK_FALSE( progress.readyToStop() );
+    }
+
+    TEST_CASE( "Fixed capture waits for a scene frame if paused at the target", "[render_smoke][progress]" )
+    {
+        RenderSmokeTest::Progress progress{ 1u };
+        progress.markSceneReady();
+        progress.markSceneFrame();
+        REQUIRE( progress.recordPresent( true, true, false ) );
+        progress.beginFrame();
+        CHECK_FALSE( progress.tryBeginCapture( true ) );
+        CHECK_FALSE( progress.recordPresent( true, true, false ) );
+        progress.beginFrame();
+        progress.markSceneFrame();
+        REQUIRE( progress.tryBeginCapture( true ) );
+        REQUIRE( progress.recordPresent( true, true, false ) );
+        progress.finishCapture( true );
+        CHECK( progress.readyToStop() );
+    }
+
+    TEST_CASE( "A frame that still builds the requested material view is not captured", "[render_smoke][progress]" )
+    {
+        RenderSmokeTest::Progress progress{ 1u };
+        progress.markSceneReady();
+        progress.beginFrame();
+        progress.markSceneFrame();
+        progress.markViewPending();
+        REQUIRE( progress.recordPresent( true, true, false ) );
+        CHECK_FALSE( progress.tryBeginCapture() );
+
+        // The next frame starts with the view ready
+        progress.beginFrame();
+        progress.markSceneFrame();
+        REQUIRE( progress.recordPresent( true, true, false ) );
+        CHECK( progress.tryBeginCapture() );
     }
 
     TEST_CASE( "Requested editor captures gate a successful smoke shutdown", "[render_smoke][progress]" )
@@ -826,6 +879,7 @@ namespace Divide
         CHECK_FALSE( RenderSmokeTest::GPUScopeTimingsRequested() );
         CHECK_FALSE( RenderSmokeTest::SerialViewRecordingRequested() );
         CHECK_FALSE( RenderSmokeTest::BindingCacheDisabledRequested() );
+        CHECK_FALSE( RenderSmokeTest::FixedCaptureStepRequested() );
         CHECK_FALSE( RenderSmokeTest::MusicRequested() );
         CHECK( RenderSmokeTest::RequestedMSAASamples() == RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG );
         CHECK_FALSE( RenderSmokeTest::MidFrameAllocsActive() );
@@ -834,7 +888,7 @@ namespace Divide
         CHECK_FALSE( RenderSmokeTest::ReadyToStop() );
 
         RenderSmokeTest::BeginFrame();
-        RenderSmokeTest::MarkSceneFrame();
+        RenderSmokeTest::MarkSceneFrame( 0u );
         RenderSmokeTest::RecordPresent( true, true, false );
         CHECK_FALSE( RenderSmokeTest::TryBeginCapture() );
         CHECK( RenderSmokeTest::PresentCount() == 0u );

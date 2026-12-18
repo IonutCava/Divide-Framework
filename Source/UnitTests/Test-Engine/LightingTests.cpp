@@ -8,8 +8,11 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
+#include "Core/Math/Headers/MathHelper.h"
+#include "Core/Math/Headers/Quaternion.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
+#include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/Lighting/Headers/LightUploadState.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 #include "Rendering/Lighting/Headers/ShadowPassState.h"
@@ -25,6 +28,7 @@
 #include "../../../assets/shaders/glsl/common/softShadows.cmn"
 
 #include <algorithm>
+#include <glm/common.hpp>
 
 namespace Divide
 {
@@ -193,6 +197,64 @@ namespace Divide
         CHECK_FALSE(RenderPassCuller::CullGeometryCategory(trees, true, false, false, false, false));
         CHECK(RenderPassCuller::CullGeometryCategory(trees, false, false, false, false, true));
         CHECK_FALSE(RenderPassCuller::CullGeometryCategory(0u, false, false, false, false, true));
+    }
+
+    TEST_CASE("Local contact casters respect shadow variant exclusions and instance overrides", "[lighting][shadows][local]")
+    {
+        const RenderStagePass cube = ShadowMap::LocalCasterPass(ShadowType::CUBEMAP);
+        const RenderStagePass spot = ShadowMap::LocalCasterPass(ShadowType::SINGLE);
+        SceneNodeRenderState source{};
+        SceneNodeRenderState instance{};
+        source.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT, static_cast<RenderStagePass::VariantType>(ShadowType::CUBEMAP));
+        CHECK_FALSE(instance.drawState(cube, true, &source));
+        CHECK(instance.drawState(spot, true, &source));
+        source.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT, static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE));
+        CHECK_FALSE(instance.drawState(spot, true, &source));
+        CHECK(instance.drawState(ShadowMap::WorldAOStagePass(), true, &source));
+        instance.setDrawStateOverride(cube, true);
+        CHECK(instance.drawState(cube, true, &source));
+        CHECK_FALSE(instance.drawState(spot, true, &source));
+    }
+
+    TEST_CASE("Local contact casters conservatively reject per-light and cubemap-face exclusions", "[lighting][shadows][local]")
+    {
+        const RenderStagePass cube = ShadowMap::LocalCasterPass(ShadowType::CUBEMAP);
+        const RenderStagePass spot = ShadowMap::LocalCasterPass(ShadowType::SINGLE);
+
+        {
+            SceneNodeRenderState source{};
+            SceneNodeRenderState instance{};
+            // CSM / World AO exclusions must leave unrestricted local shadow casters eligible.
+            source.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT,
+                                          static_cast<RenderStagePass::VariantType>(ShadowType::CSM));
+            source.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT,
+                                          ShadowMap::WORLD_AO_VARIANT,
+                                          ShadowMap::WORLD_AO_PASS_INDEX);
+            CHECK(instance.drawStateForAllSubPasses(cube, true, &source));
+            CHECK(instance.drawStateForAllSubPasses(spot, true, &source));
+
+            // Excluding one spot light index must keep the shared local-caster flag conservative.
+            source.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT,
+                                          static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE), 0u);
+            CHECK(instance.drawStateForAllSubPasses(cube, true, &source));
+            CHECK_FALSE(instance.drawStateForAllSubPasses(spot, true, &source));
+
+            // An explicit instance override re-enabling that light restores shared eligibility.
+            instance.setDrawStateOverride({RenderStage::SHADOW, RenderPassType::COUNT, 0u,
+                                           static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE),
+                                           RenderStagePass::PassIndex::COUNT}, true);
+            CHECK(instance.drawStateForAllSubPasses(spot, true, &source));
+        }
+
+        {
+            SceneNodeRenderState source{};
+            SceneNodeRenderState instance{};
+            instance.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT,
+                                            static_cast<RenderStagePass::VariantType>(ShadowType::CUBEMAP),
+                                            g_AllIndicesID, RenderStagePass::PassIndex::PASS_2);
+            CHECK_FALSE(instance.drawStateForAllSubPasses(cube, true, &source));
+            CHECK(instance.drawStateForAllSubPasses(spot, true, &source));
+        }
     }
 
     TEST_CASE("Generic draw masks resolve defaults and per-instance overrides without changing shared resources", "[rendering][worldAO]")
@@ -411,6 +473,168 @@ namespace Divide
             CHECK(transition > 0.f);
             CHECK(transition < 1.f);
         }
+    }
+
+    TEST_CASE("Cube shadow cameras agree with sampler coordinates along every shared edge", "[lighting][shadows][local]")
+    {
+        // Invert the cube sampler's (s,t) coordinates on each face, including all
+        // twelve edges. Off-centre witnesses distinguish mirrored seams.
+        for (const F32 s : { -1.f, 0.25f, 1.f })
+        {
+            for (const F32 t : { -1.f, -0.5f, 1.f })
+            {
+                const std::array<float3, 6> rays
+                {{
+                    { 1.f, -t, -s }, { -1.f, -t, s }, { s, 1.f, t },
+                    { s, -1.f, -t }, { s, -t, 1.f }, { -s, -t, -1.f }
+                }};
+                const std::array directions{ WORLD_X_AXIS, WORLD_X_NEG_AXIS, WORLD_Y_AXIS, WORLD_Y_NEG_AXIS, WORLD_Z_AXIS, WORLD_Z_NEG_AXIS };
+                for (size_t i = 0u; i < directions.size(); ++i)
+                {
+                    CAPTURE(i, s, t);
+                    const mat4<F32> view = Camera::LookAt(VECTOR3_ZERO, directions[i], ShadowCubeUp(directions[i]));
+                    const float4 position = view * float4(rays[i], 1.f);
+                    CHECK(position.x == Catch::Approx(s));
+                    CHECK(position.y == Catch::Approx(t));
+                    CHECK(position.z == Catch::Approx(-1.f));
+                }
+            }
+        }
+    }
+
+    TEST_CASE("Spot shadow projection follows the light through both vertical directions", "[lighting][shadows][local][render_smoke]")
+    {
+        Camera camera{ "spot-shadow-test", Camera::Mode::STATIC };
+        const float3 eye{ 3.f, 7.f, -2.f };
+        const auto checkProjection = [&](const F32 pitch, const F32 yaw, const F32 roll)
+        {
+            CAPTURE(pitch, yaw, roll);
+            const quatf rotation(Angle::to_RADIANS(Angle::DEGREES_F{ pitch }),
+                                 Angle::to_RADIANS(Angle::DEGREES_F{ yaw }),
+                                 Angle::to_RADIANS(Angle::DEGREES_F{ roll }));
+            ConfigureSpotShadowCamera(camera, eye, rotation, 20.f);
+
+            // A centre ray alone cannot reveal a quarter-turn of the sampling pattern.
+            const float3 witness = eye + Rotate(float3{ 1.f, -0.5f, -4.f }, rotation);
+            const mat4<F32> biased = ShadowMap::BiasedViewProjection(mat4<F32>::Multiply(camera.projectionMatrix(), camera.viewMatrix()));
+            const float4 projected = biased * float4(witness, 1.f);
+            REQUIRE(projected.w == Catch::Approx(4.f).margin(1e-4f));
+            CHECK(projected.x / projected.w == Catch::Approx(0.625f).margin(1e-4f));
+            CHECK(projected.y / projected.w == Catch::Approx(0.4375f).margin(1e-4f));
+        };
+
+        for (const F32 pitch : { -90.f, 90.f })
+        {
+            // With the beam vertical, world Z tilts it and world Y spins it in place.
+            for (const F32 tilt : { -8.2f, -8.1f, -0.1f, 0.f, 0.1f, 8.1f, 8.2f })
+            {
+                checkProjection(pitch, 0.f, tilt);
+            }
+            checkProjection(pitch, 90.f, 0.f);
+        }
+        checkProjection(-20.f, 37.f, 15.f);
+    }
+
+    TEST_CASE("A subpixel penumbra does not hide an overlapping blocker from the contact search", "[lighting][shadows][local]")
+    {
+        using glm::mix;
+        using glm::smoothstep;
+        using std::max;
+        using std::min;
+        constexpr F32 receiver = 0.5f;
+        constexpr F32 nearGap = 0.005f;
+        constexpr F32 wideGap = 0.2f;
+        constexpr F32 pixelWidth = 0.02f;
+        const auto searchGap = [receiver](const F32 gap, const F32 wide)
+        {
+            return LOCAL_SHADOW_TRACE_GAP(gap, wide, receiver, LOCAL_SHADOW_CONTACT_WEIGHT(gap, receiver));
+        };
+
+        // A 1 m source radius, a receiver 5 m from the light and a 10 m far plane.
+        CHECK(LOCAL_SHADOW_SCALE(nearGap, receiver, 1.f, 10.f) < pixelWidth);
+        CHECK(LOCAL_SHADOW_SCALE(searchGap(nearGap, wideGap), receiver, 1.f, 10.f) > pixelWidth);
+        CHECK(searchGap(nearGap, nearGap) == Catch::Approx(nearGap));
+        CHECK(searchGap(wideGap, 0.4f) == Catch::Approx(wideGap));
+        CHECK(searchGap(nearGap, 0.8f) <= receiver);
+
+        // Only a nearby intersection may darken the lit half of a penumbra.
+        using std::clamp;
+        CHECK(LOCAL_SHADOW_CONTACT_SUPPORT(0.7f, nearGap, receiver) > 0.f);
+        CHECK(LOCAL_SHADOW_CONTACT_SUPPORT(0.7f, wideGap, receiver) == 0.f);
+        CHECK(LOCAL_SHADOW_CONTACT_SUPPORT(1.f, nearGap, receiver) == 0.f);
+        CHECK(LOCAL_SHADOW_CONTACT_SUPPORT(0.f, wideGap, receiver) == 1.f);
+    }
+
+    TEST_CASE("A slanted contact plane stays fixed as the projected ray crosses a depth texel boundary", "[lighting][shadows][local]")
+    {
+        using glm::fract;
+        // In a camera with a two-pixel focal length, the texels half a pixel
+        // either side of the optical axis see the plane X + depth = 4 here.
+        constexpr F32 leftDepth = 16.f / 3.f;
+        constexpr F32 rightDepth = 16.f / 5.f;
+        for (const F32 pixel : { 99.51f, 99.999f, 100.f, 100.001f, 100.49f })
+        {
+            CAPTURE(pixel);
+            const F32 depth = pixel < 100.f ? leftDepth : rightDepth;
+            const F32 rayX = (pixel - 100.f) * depth / 2.f;
+            const F32 sampleX = rayX - LOCAL_SHADOW_TEXEL_OFFSET(pixel, depth, 2.f);
+            CHECK(sampleX + depth == Catch::Approx(4.f).margin(1e-5f));
+        }
+    }
+
+    TEST_CASE("Local shadow samples stay continuous across pixel scales and cell edges", "[lighting][shadows][local]")
+    {
+        using std::abs;
+        using std::log2;
+        using std::max;
+        using glm::fract;
+        using glm::mix;
+        using glm::smoothstep;
+        const auto noise = [](const F32 position, const F32 pixelWidth)
+        {
+            using std::exp2;
+            using std::floor;
+            const F32 octave = LOCAL_SHADOW_OCTAVE(pixelWidth * pixelWidth);
+            const F32 wave = LOCAL_SHADOW_ANCHOR(position, octave);
+            return LOCAL_SHADOW_NOISE(wave, octave);
+        };
+
+        for (const F32 position : { -3.137f, 0.183f, 12.34f })
+        {
+            CHECK(std::isfinite(noise(position, 0.f)));
+            for (const F32 width : { 0.03125f, 0.25f, 1.f, 2.f })
+            {
+                const F32 left = noise(position, width * 0.9999f);
+                const F32 right = noise(position, width * 1.0001f);
+                CHECK(left == Catch::Approx(right).margin(1e-5f));
+                CHECK(left == Catch::Approx(noise(2.f * position, 2.f * width * 0.9999f)).margin(1e-5f));
+            }
+        }
+        for (const F32 edge : { -2.f, 0.f, 0.5f, 3.f })
+        {
+            CHECK(LOCAL_SHADOW_WAVE(edge - 1e-4f) == Catch::Approx(LOCAL_SHADOW_WAVE(edge + 1e-4f)).margin(1e-5f));
+        }
+    }
+
+    TEST_CASE("Local penumbrae follow radial blocker distance and stay finite near the source", "[lighting][shadows][local]")
+    {
+        using std::max;
+        using std::min;
+        constexpr F32 floorVariance = LOCAL_SHADOW_MIN_VARIANCE(0.5f, 1e-7f);
+        CHECK(LOCAL_SHADOW_GAP(0.5f, floorVariance, 0.5f, floorVariance) == 0.f);
+        CHECK(LOCAL_SHADOW_GAP(0.6f, floorVariance, 0.5f, floorVariance) == 0.f);
+        CHECK(LOCAL_SHADOW_GAP(0.4998f, floorVariance, 0.5f, floorVariance) == 0.f);
+        CHECK(LOCAL_SHADOW_GAP(0.49f, 0.09f, 0.5f, floorVariance) <= 0.02f);
+        // A 25 cm radius source and blocker at 2 m cast a 25 cm half-shadow at 4 m.
+        CHECK(LOCAL_SHADOW_SCALE(0.2f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(0.25f));
+        CHECK(LOCAL_SHADOW_SCALE(0.1f, 0.2f, 0.25f, 20.f) == Catch::Approx(1.f));
+        // A 5 cm source, blocker at 20 cm and receiver at 4 m need a search
+        // reaching the full 95 cm penumbra on the lit side.
+        const F32 wideScale = LOCAL_SHADOW_SCALE(0.38f, 0.4f, 0.05f, 10.f);
+        CHECK(wideScale * 0.05f == Catch::Approx(0.95f));
+        CHECK(LOCAL_SHADOW_SEARCH(0.4f, 0.05f, 10.f) >= wideScale);
+        CHECK(LOCAL_SHADOW_SCALE(0.f, 0.4f, 0.25f, 10.f) == 0.f);
+        CHECK(LOCAL_SHADOW_SCALE(0.4f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(1.f));
     }
 
     TEST_CASE("Caster depths bound visibility only behind a nearer surface", "[lighting][shadows][csm]")
@@ -716,18 +940,104 @@ namespace Divide
         // or a still camera would see the blend at its feet.
         const F32 cameraEdge = WorldAORecenterDistance(0u) / WorldAOLevelExtent(0u);
         CHECK(weight(cameraEdge) == 1.f);
+
+        // Outside the coarsest window, finer levels must contribute zero even when their own window covers the point.
+        const auto finerWeight = [](const F32 edge, const F32 coarseCoverage)
+        {
+            using std::clamp;
+            return WORLD_AO_FINER_WEIGHT(edge, coarseCoverage);
+        };
+        CHECK(finerWeight(0.f, 1.f) == 1.f);
+        CHECK(finerWeight(1.f - WORLD_AO_LEVEL_FADE * 0.5f, 1.f) == Catch::Approx(0.5f));
+        CHECK(finerWeight(0.f, 0.f) == 0.f);
+        CHECK(finerWeight(cameraEdge, 0.f) == 0.f);
     }
 
-    TEST_CASE("Half-float shadow maps keep their variance floor when the scene lowers it", "[lighting][shadows]")
+    TEST_CASE("World AO invalidates cleared levels when switching scenes and returning", "[lighting][shadows][worldAO]")
     {
-        const auto floor = [](const F32 sceneMinVariance)
+        struct LevelStub
         {
-            using std::max;
-            return SHADOW_MIN_VARIANCE_HALF_FLOAT(sceneMinVariance);
+            WorldAOCacheState _cache{};
+            bool _pendingCasters = false;
         };
-        CHECK(floor(1e-7f) == SHADOW_HALF_FLOAT_MIN_VARIANCE);
-        CHECK(floor(SHADOW_HALF_FLOAT_MIN_VARIANCE) == SHADOW_HALF_FLOAT_MIN_VARIANCE);
-        CHECK(floor(1e-3f) == 1e-3f);
+
+        std::array<LevelStub, Config::Lighting::WORLD_AO_LEVEL_COUNT> levels{};
+        WorldAOLevelData levelData{};
+        U8 lastRendered = Config::Lighting::WORLD_AO_LEVEL_COUNT - 2u;
+
+        const auto render = [&](const WorldAOCacheKey& key)
+        {
+            const U8 level = WorldAOPrepareRefresh(levels, levelData, key, lastRendered);
+            if (level < Config::Lighting::WORLD_AO_LEVEL_COUNT)
+            {
+                levels[level]._cache._key = key;
+                levels[level]._cache._key._center = WorldAOSnapCenter(key._center, level);
+                levels[level]._cache._valid = true;
+                levelData._details[level].x = WorldAOTexelSize(level);
+                lastRendered = level;
+            }
+            return level;
+        };
+
+        const WorldAOCacheKey sceneA{ ._sceneGUID = 1, ._revision = 1u, ._center = { 0.f, 0.f }, ._height = { 0.f, 10.f }, ._renderMask = 1u };
+        const WorldAOCacheKey sceneB{ ._sceneGUID = 2, ._revision = 1u, ._center = { 0.f, 0.f }, ._height = { 0.f, 10.f }, ._renderMask = 1u };
+
+        // Render both levels for scene A.
+        CHECK(render(sceneA) == 1u);
+        CHECK(render(sceneA) == 0u);
+        CHECK(render(sceneA) == Config::Lighting::WORLD_AO_LEVEL_COUNT);
+        CHECK(levelData._details[0].x > 0.f);
+        CHECK(levelData._details[1].x > 0.f);
+
+        // One frame in scene B clears both levels, renders only the coarse level, and invalidates the fine level's cache.
+        CHECK(render(sceneB) == 1u);
+        CHECK(levelData._details[0].x == 0.f);
+        CHECK_FALSE(levels[0]._cache._valid);
+
+        // Returning to scene A with the same key must still refresh the cleared fine level.
+        CHECK(render(sceneA) == 0u);
+        CHECK(levelData._details[0].x > 0.f);
+        CHECK(render(sceneA) == 1u);
+        CHECK(levelData._details[1].x > 0.f);
+    }
+
+    TEST_CASE("Half-float radial moments distinguish a thin contact from the receiver itself", "[lighting][shadows][local]")
+    {
+        using std::max;
+        using std::min;
+        constexpr F32 scale = LOCAL_SHADOW_MOMENT_SCALE(1.f);
+        for (const F32 depth : { 0.263f, 0.31f, 0.401f, 0.51f, 0.651f, 0.875f })
+        {
+            CAPTURE(depth);
+            const float2 moments = Util::UNPACK_HALF2x16(Util::PACK_HALF2x16(depth, depth * depth));
+            const F32 floorVariance = LOCAL_SHADOW_MIN_VARIANCE(depth, 1e-7f);
+            const F32 variance = LOCAL_SHADOW_VARIANCE(moments.x, moments.y, scale, floorVariance);
+            CHECK(LOCAL_SHADOW_DELTA(moments.x, depth, LOCAL_SHADOW_DEPTH_STEP) == 0.f);
+            CHECK(LOCAL_SHADOW_GAP(moments.x, variance, depth, floorVariance) == 0.f);
+
+            // A blocker 4 cm ahead of a receiver with a 10 m far plane must be
+            // below the 20% light-bleed threshold even after rounding both moments.
+            const F32 receiver = depth + 0.004f;
+            const F32 delta = LOCAL_SHADOW_DELTA(moments.x, receiver, LOCAL_SHADOW_DEPTH_STEP);
+            const F32 contactFloor = LOCAL_SHADOW_MIN_VARIANCE(receiver, 1e-7f);
+            const F32 contactVariance = LOCAL_SHADOW_VARIANCE(moments.x, moments.y, scale, contactFloor);
+            CHECK(contactVariance / (contactVariance + delta * delta) < 0.2f);
+            CHECK(LOCAL_SHADOW_GAP(moments.x, contactVariance, receiver, contactFloor) > 0.f);
+        }
+
+        // A filtered edge covering equal parts of two distinct surfaces must retain its spread.
+        constexpr F32 floorVariance = LOCAL_SHADOW_MIN_VARIANCE(0.75f, 1e-7f);
+        constexpr F32 second = (0.25f * 0.25f + 0.75f * 0.75f) * 0.5f;
+        CHECK(LOCAL_SHADOW_VARIANCE(0.5f, second, scale, floorVariance) == Catch::Approx(0.0625f).epsilon(0.01f));
+        CHECK(LOCAL_SHADOW_MIN_VARIANCE(0.75f, 1e-3f) == 1e-3f);
+        CHECK(LOCAL_SHADOW_MIN_VARIANCE(0.f, 0.f) > 0.f);
+
+        // A blurred spot can contain genuine variance within the rounding envelope.
+        constexpr F32 filteredFloor = LOCAL_SHADOW_GRAZING_VARIANCE(1e-7f);
+        constexpr F32 mixed = (0.5f * 0.5f + 0.53f * 0.53f) * 0.5f;
+        CHECK(LOCAL_SHADOW_VARIANCE(0.515f, mixed, LOCAL_SHADOW_MOMENT_SCALE(0.f), filteredFloor) == Catch::Approx(0.000225f).margin(1e-7f));
+        CHECK(LOCAL_SHADOW_GRAZING_VARIANCE(1e-3f) == 1e-3f);
+        CHECK(filteredFloor > floorVariance);
     }
 
     TEST_CASE("Spot shadow projection rejects fragments outside the biased clip volume", "[lighting][shadows]")

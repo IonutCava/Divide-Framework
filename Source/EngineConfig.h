@@ -83,6 +83,11 @@ namespace Assert {
     constexpr bool CONTINUE_ON_ASSERT = Build::IS_DEBUG_BUILD;
 } // namespace Assert
 
+namespace Depth
+{
+    constexpr bool REVERSE_Z = false;
+} // namespace Depth
+
 namespace Profile
 {
     /// How many profiling timers are we allowed to use in our applications. We allocate them upfront, so a max limit is needed
@@ -119,10 +124,19 @@ namespace Vulkan
     constexpr U64 PIPELINE_CACHE_SAVE_QUIET_US = 2'000'000u;
     /// ...or, while pipelines keep arriving, once the oldest unsaved one has waited this long
     constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
+    /// Copy the initial contents of new textures and buffers on a separate transfer queue when the device has one.
+    /// Off keeps every upload on the graphics queue, as on devices without one (decision 0035).
+    constexpr bool TRANSFER_QUEUE_UPLOADS = true;
 
     /// vkEnumeratePhysicalDevices returns VK_INCOMPLETE when an adapter appears between its count and data queries.
     /// Device creation fails after this many incomplete attempts in a row.
     inline constexpr unsigned char PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS = 4u;
+
+    /// A device-local, host-visible heap smaller than this fraction of the largest device-local heap is a BAR window
+    /// (no resizable BAR), so large buffers skip it and use device-local memory filled through staging instead
+    constexpr size_t SMALL_BAR_HEAP_DIVISOR = 2u;
+    /// With a small BAR window, buffers larger than the window divided by this go straight to device-local memory
+    constexpr size_t SMALL_BAR_MAX_ALLOCATION_DIVISOR = 8u;
 } // namespace Vulkan
 
 namespace Shaders
@@ -131,6 +145,9 @@ namespace Shaders
     constexpr size_t MAX_CACHE_VARIANTS = 4u;
     /// A folder used more recently than this is never pruned, so another running instance keeps the folder it is using
     constexpr U64 CACHE_VARIANT_GRACE_HOURS = 24u;
+    /// Largest uniform buffer offset alignment any supported device may report: Vulkan caps minUniformBufferOffsetAlignment
+    /// at 256 bytes, and OpenGL drivers report up to 256 (NVIDIA does). Pad single-element constant buffers to a multiple of it.
+    constexpr size_t MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT = 256u;
 } // namespace Shaders
 
 namespace Physics
@@ -225,6 +242,18 @@ namespace Physics
     constexpr F32 PLAY_TOOL_EXPLOSION_MAX_SPEED_CHANGE = 40.f;
 } // namespace Physics
 
+namespace Selection
+{
+    /// Rays cast per rectangle-pick candidate: the centre of its projected bounds plus four inset corners
+    constexpr U8 RECT_SAMPLES_PER_CANDIDATE = 5u;
+    /// Candidates a rectangle pick tests before it stops looking for more
+    constexpr U32 MAX_RECT_CANDIDATES = 1024u;
+    /// Fraction of the sampled screen box the corner samples move toward its centre, so they land on the object
+    constexpr F32 RECT_SAMPLE_CORNER_INSET = 0.15f;
+    /// Presents between two selection [PerfMetrics] lines
+    constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 64u;
+} // namespace Selection
+
 namespace Particles
 {
     constexpr U32 MAX_AUTHORED_CAPACITY = 32768u;
@@ -253,8 +282,15 @@ namespace Decals
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
     /// Decal layers a definition projects onto and a material accepts unless set otherwise. There are 8 layers.
     constexpr U8 DEFAULT_LAYER_MASK = 1u;
-    /// Width and height of the built-in placeholder layers in the decal texture arrays
-    constexpr U16 PLACEHOLDER_LAYER_SIZE = 128u;
+    /// Layer width and height of the colour, normal and surface arrays. Every source image is resized to its array's size.
+    constexpr U16 COLOUR_ARRAY_SIZE = 1024u;
+    constexpr U16 NORMAL_ARRAY_SIZE = 1024u;
+    constexpr U16 SURFACE_ARRAY_SIZE = 512u;
+    /// Layers per texture array. Layer 255 is reserved for "no layer".
+    constexpr U16 MAX_ARRAY_LAYERS = 255u;
+    /// Bounds of each axis of an authored decal's size in metres, before the node's scale
+    constexpr F32 MIN_AUTHORED_SIZE = 0.001f;
+    constexpr F32 MAX_AUTHORED_SIZE = 1000.f;
 
     static_assert(MAX_TRANSIENT_DECALS < MAX_ACTIVE_DECALS);
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
@@ -331,10 +367,18 @@ namespace Water
 {
     /// Upper bound of the editor slider for the exponent of the water's sun highlight
     constexpr F32 MAX_SUN_HIGHLIGHT_EXPONENT = 255.f;
+    /// Metres of scene the refraction pass keeps beyond the surface, so geometry at the waterline is never clipped
+    constexpr F32 REFRACTION_CLIP_MARGIN = 0.5f;
+    /// Upper bound of the editor slider for the foam band, in metres of water below the surface
+    constexpr F32 MAX_FOAM_WIDTH = 5.f;
+    /// Workgroup width and height of waterFoamEdge.glsl
+    constexpr U32 FOAM_EDGE_GROUP_SIZE = 8u;
 } // namespace Water
 
 namespace Window
 {
+    /// Width, in window coordinates, of the resize grips along the edges of a borderless resizable window
+    constexpr I32 CUSTOM_CHROME_RESIZE_BORDER = 6;
     /// Longest wait, in milliseconds, for a window event between two main loop iterations while the main window is minimised
     constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
 } // namespace Window
