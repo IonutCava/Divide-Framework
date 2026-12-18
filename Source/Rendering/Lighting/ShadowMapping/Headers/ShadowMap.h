@@ -204,7 +204,8 @@ NOINITVTABLE_CLASS(ShadowMap)
     static bool markShadowMapsUsed(Light& light);
     static bool generateShadowMaps(const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan);
     static void finishShadowMaps();
-    static void writeDirectionalShadows(const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut) noexcept;
+    /// Returns the number of slots that contribute volumetric scattering.
+    [[nodiscard]] static U32 writeDirectionalShadows(const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut) noexcept;
 
     static ShadowType getShadowTypeForLightType(LightType type) noexcept;
     static LightType getLightTypeForShadowType(ShadowType type) noexcept;
@@ -222,6 +223,13 @@ NOINITVTABLE_CLASS(ShadowMap)
     static void setMSAASampleCount(ShadowType type, U8 sampleCount);
 
     static vector<Camera*>& shadowCameras(const ShadowType type) noexcept { return s_shadowCameras[to_base(type)]; }
+
+    // Query variant-wide exclusions before the prepass knows which lights affect a pixel.
+    [[nodiscard]] static constexpr RenderStagePass LocalCasterPass(const ShadowType type) noexcept
+    {
+        return {RenderStage::SHADOW, RenderPassType::MAIN_PASS, g_AllIndicesID,
+                static_cast<RenderStagePass::VariantType>(type), RenderStagePass::PassIndex::COUNT};
+    }
 
     [[nodiscard]] static constexpr RenderStagePass WorldAOStagePass() noexcept
     {

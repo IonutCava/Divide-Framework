@@ -122,17 +122,19 @@ namespace Divide {
 
             ImGui::Text(Util::StringFormat("{} [{}]", getIconForNode(sgn), sgn->name()).c_str());
             ImGui::Separator();
-            if (isSubMesh) {
+            // Scene loading finds a generated node under the parent that generated it (SceneGraphNode::findGeneratedChild)
+            const bool isGenerated = sgn->generated();
+            if (isSubMesh || isGenerated) {
                 ImGui::BeginDisabled();
             }
             if (ImGui::Selectable(ICON_FK_USERS" Change Parent")) {
                 _childNode = sgn;
                 _reparentSelectRequested = true;
             }
-            if (isSubMesh) {
+            if (isSubMesh || isGenerated) {
                 ImGui::EndDisabled();
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Can't re-parent sub-meshes!");
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                    ImGui::SetTooltip(isSubMesh ? "Can't re-parent sub-meshes!" : "Can't re-parent nodes that a model generates!");
                 }
             }
             if (ImGui::Selectable(ICON_FK_CHILD"  Add Child")) {
@@ -165,16 +167,16 @@ namespace Divide {
             }
             ImGui::NewLine();
             ImGui::Separator();
-            if (isRoot) {
+            if (isRoot || isGenerated) {
                 ImGui::BeginDisabled();
             }
             if (ImGui::Selectable(ICON_FK_TRASH"  Remove")) {
                 _nodeToRemove = sgn->getGUID();
             }
-            if (isRoot) {
+            if (isRoot || isGenerated) {
                 ImGui::EndDisabled();
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Can't remove the root node!");
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                    ImGui::SetTooltip(isRoot ? "Can't remove the root node!" : "Can't remove nodes that a model generates!");
                 }
             }
             ImGui::EndPopup();

@@ -412,7 +412,7 @@ namespace
         if (ImGui::CollapsingHeader("Volumetric Scattering"))
         {
             checkBox(FilterType::FILTER_VOLUMETRIC_SCATTERING);
-            ImGui::TextDisabled("Per light: Directional Light > Volumetric Scattering");
+            ImGui::TextDisabled("Directional Light or Spot Light > Volumetric Scattering");
 
             auto& params = context().config().rendering.postFX.volumetricScattering;
 
