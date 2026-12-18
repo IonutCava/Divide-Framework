@@ -93,10 +93,13 @@ namespace
                 return VK_FALSE;
             }
 
-            const bool deferQueueDeviceLoss = RenderSmokeTest::IsQueueSubmitDeviceLossResult( VKDevice::SmokeQueueSubmitActive(),
-                                                                                             messageID,
-                                                                                             message );
-            std::FILE* output = RenderSmokeTest::BeginFailure( deferQueueDeviceLoss ? "device_lost" : "validation" );
+            const bool deferDeviceLoss = RenderSmokeTest::IsQueueSubmitDeviceLossResult( VKDevice::SmokeQueueSubmitActive(),
+                                                                                         messageID,
+                                                                                         message ) ||
+                                         RenderSmokeTest::IsTimelineDeviceLossResult( VKDevice::SmokeTimelineOpActive(),
+                                                                                      messageID,
+                                                                                      message );
+            std::FILE* output = RenderSmokeTest::BeginFailure( deferDeviceLoss ? "device_lost" : "validation" );
             std::fprintf( output, "severity=%s\ntype=%u\nthread=%zu\nmessage_id=%s\n",
                           error ? "error" : "warning",
                           to_U32( messageType ),
@@ -124,7 +127,7 @@ namespace
                 }
             }
             std::fprintf( output, "message:\n%s\n", message );
-            if ( deferQueueDeviceLoss )
+            if ( deferDeviceLoss )
             {
                 if ( std::ferror( output ) != 0 || std::fflush( output ) != 0 )
                 {
@@ -659,17 +662,23 @@ namespace Divide
 
     VKImmediateCmdContext::VKImmediateCmdContext( const Configuration& config, VKDevice& context, const QueueType type )
         : _context( context )
-        , _config(config)
-        , _type(type)
-        , _queueIndex(context.getQueue(type)._index)
+        , _config( config )
+        , _queueIndex( context.getQueue( type )._index )
+        , _type( type )
+        , _joinsFrameChain( context.getQueue( type )._queue == context.getQueue( QueueType::GRAPHICS )._queue )
     {
-        const VkFenceCreateInfo fenceCreateInfo = vk::fenceCreateInfo();
-        for (U8 i = 0u; i < BUFFER_COUNT; ++i )
-        {
-            vkCreateFence( _context.getVKDevice(), &fenceCreateInfo, nullptr, &_bufferFences[i]);
-        }
+        constexpr const char* TimelineName[] = { "Immediate timeline [ Graphics ]", "Immediate timeline [ Compute ]", "Immediate timeline [ Transfer ]" };
 
-        _commandPool = _context.createCommandPool( _context.getQueue( type )._index, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT );
+        VkSemaphoreTypeCreateInfo timelineInfo{};
+        timelineInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+        timelineInfo.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+        timelineInfo.initialValue = 0u;
+        VkSemaphoreCreateInfo semaphoreInfo = vk::semaphoreCreateInfo();
+        semaphoreInfo.pNext = &timelineInfo;
+        VK_CHECK( vkCreateSemaphore( _context.getVKDevice(), &semaphoreInfo, nullptr, &_timeline ) );
+        Debug::SetObjectName( _context.getVKDevice(), (uint64_t)_timeline, VK_OBJECT_TYPE_SEMAPHORE, TimelineName[to_base( type )] );
+
+        _commandPool = _context.createCommandPool( _queueIndex, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT );
 
         const VkCommandBufferAllocateInfo cmdBufAllocateInfo = vk::commandBufferAllocateInfo( _commandPool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, BUFFER_COUNT );
 
@@ -679,167 +688,222 @@ namespace Divide
     VKImmediateCmdContext::~VKImmediateCmdContext()
     {
         vkDestroyCommandPool( _context.getVKDevice(), _commandPool, nullptr );
-        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
-        {
-            vkDestroyFence( _context.getVKDevice(), _bufferFences[i], nullptr);
-            _bufferFences[i] = VK_NULL_HANDLE;
-        }
+        vkDestroySemaphore( _context.getVKDevice(), _timeline, nullptr );
+        _timeline = VK_NULL_HANDLE;
     }
 
-    void VKImmediateCmdContext::flushCommandBuffer(FlushCallback&& function, const char* scopeName, const bool waitForFinish )
+    U64 VKImmediateCmdContext::flushCommandBuffer( FlushCallback&& function, const char* scopeName, const std::span<const VKQueueWait> waits )
     {
         LockGuard<Mutex> w_lock( _submitLock );
 
         auto& submitStatus = VK_API::GetStateTracker()._immediateSubmitStatus;
         if ( submitStatus.failed() )
         {
-            return;
+            return 0u;
         }
 
-        const VkCommandBufferBeginInfo cmdBeginInfo = vk::commandBufferBeginInfo( VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT );
-
-        VkFence fence = _bufferFences[_bufferIndex];
-
-        if ( _wrapCounter > 0u )
+        // The slot's previous submission must complete before its command buffer is recorded again
+        const VkResult waitResult = waitForSerial( _bufferSerials[_bufferIndex] );
+        if ( !submitStatus.record( waitResult ) )
         {
-            vkWaitForFences( _context.getVKDevice(), 1, &fence, true, 9999999999 );
-            vkResetFences( _context.getVKDevice(), 1, &fence );
+            Console::errorfn( "vkWaitSemaphores failed [queue={}, serial={}]: {} ({})",
+                              to_base( _type ),
+                              _bufferSerials[_bufferIndex],
+                              VKErrorString( waitResult ).c_str(),
+                              static_cast<int>( waitResult ) );
+            if ( RenderSmokeTest::Enabled() )
+            {
+                RenderSmokeTest::Fail( "timeline_wait", VKErrorString( waitResult ).c_str(), RenderSmokeTest::VALIDATION_FAILURE_EXIT );
+            }
+            return 0u;
         }
-        _unobservedFenceMask &= to_U8( ~(1u << _bufferIndex) & 0xFFu );
 
         const U64 serial = _submitSerial.load( std::memory_order_relaxed ) + 1u;
         _bufferSerials[_bufferIndex] = serial;
         _submitSerial.store( serial, std::memory_order_release );
 
         VkCommandBuffer cmd = _commandBuffers[_bufferIndex];
+        const VkCommandBufferBeginInfo cmdBeginInfo = vk::commandBufferBeginInfo( VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT );
         VK_CHECK( vkBeginCommandBuffer( cmd, &cmdBeginInfo ) );
-        PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmd );
 
-        VK_API::PushDebugMessage( _config, cmd, scopeName );
-
-        function( cmd, _type, _queueIndex );
-
-        VK_API::PopDebugMessage( _config, cmd ) ;
+        VK_API::PushDebugMessage( _config, cmd, scopeName, U32_MAX, _joinsFrameChain );
+        if ( _joinsFrameChain )
+        {
+            // The GPU profiler only knows the graphics queue
+            PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmd );
+            function( cmd, _type, _queueIndex );
+        }
+        else
+        {
+            function( cmd, _type, _queueIndex );
+        }
+        VK_API::PopDebugMessage( _config, cmd, _joinsFrameChain );
         VK_CHECK( vkEndCommandBuffer( cmd ) );
 
-        VkSubmitInfo submitInfo = vk::submitInfo();
-        submitInfo.commandBufferCount = 1;
-        submitInfo.pCommandBuffers = &cmd;
+        thread_local VKSubmitSempahore::Container chainWaits;
+        thread_local fixed_vector<VkSemaphoreSubmitInfo, VKSubmitSempahore::CAPACITY + MAX_QUEUE_WAITS, true> waitInfos;
+        chainWaits.reset_lose_memory();
+        waitInfos.reset_lose_memory();
 
-        thread_local VKSubmitSempahore::Container waitSems;
-        thread_local fixed_vector<VkPipelineStageFlags, 8, true > waitStages;
-
+        if ( _joinsFrameChain )
         {
-            LockGuard<Mutex> submitLock(VK_API::s_submitSemaphores._lock);
+            LockGuard<Mutex> submitLock( VK_API::s_submitSemaphores._lock );
             // Transfer the pending waits to this submission.
-            waitSems = VK_API::s_submitSemaphores._pendingSubmitSemaphores;
+            chainWaits = VK_API::s_submitSemaphores._pendingSubmitSemaphores;
             VK_API::s_submitSemaphores._pendingSubmitSemaphores.reset_lose_memory();
         }
 
-        for (VkSemaphore semaphore : waitSems)
+        for ( VkSemaphore semaphore : chainWaits )
         {
-            VK_API::RegisterCustomAPIDelete([semaphore](VkDevice device)
+            waitInfos.push_back( VkSemaphoreSubmitInfo
             {
-                vkDestroySemaphore(device, semaphore, nullptr);
-            }, true);
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                .semaphore = semaphore,
+                .value = 0u,
+                .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+            } );
+            VK_API::RegisterCustomAPIDelete( [semaphore]( VkDevice device )
+            {
+                vkDestroySemaphore( device, semaphore, nullptr );
+            }, true );
         }
 
-        VkSemaphoreCreateInfo semCreate = vk::semaphoreCreateInfo();
-        VkSemaphore submitSemaphore = VK_NULL_HANDLE;
-        VK_CHECK(vkCreateSemaphore(_context.getVKDevice(), &semCreate, nullptr, &submitSemaphore));
-
-        if ( !waitSems.empty() )
+        const VKStateTracker& stateTracker = VK_API::GetStateTracker();
+        for ( const VKQueueWait& wait : waits )
         {
-            waitStages.resize(waitSems.size(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+            if ( wait._serial == 0u || wait._queue >= QueueType::COUNT )
+            {
+                continue;
+            }
 
-            submitInfo.waitSemaphoreCount = to_U32(waitSems.size());
-            submitInfo.pWaitSemaphores = waitSems.data();
-            submitInfo.pWaitDstStageMask = waitStages.data();
+            waitInfos.push_back( VkSemaphoreSubmitInfo
+            {
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                .semaphore = stateTracker.IMCmdContext( wait._queue )->timeline(),
+                .value = wait._serial,
+                .stageMask = wait._stages
+            } );
         }
 
-        // Signal our transient semaphore when done so the frame submit can wait on it.
-        submitInfo.signalSemaphoreCount = 1;
-        submitInfo.pSignalSemaphores = &submitSemaphore;
+        std::array<VkSemaphoreSubmitInfo, 2> signalInfos{};
+        U32 signalCount = 0u;
+        signalInfos[signalCount++] = VkSemaphoreSubmitInfo
+        {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = _timeline,
+            .value = serial,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+        };
 
-        const VkResult submitResult = _context.submitToQueue( _type, submitInfo, fence );
+        VkSemaphore chainSemaphore = VK_NULL_HANDLE;
+        if ( _joinsFrameChain )
+        {
+            // Signal a transient semaphore when done so the frame submit can wait on it.
+            const VkSemaphoreCreateInfo semCreate = vk::semaphoreCreateInfo();
+            VK_CHECK( vkCreateSemaphore( _context.getVKDevice(), &semCreate, nullptr, &chainSemaphore ) );
+            signalInfos[signalCount++] = VkSemaphoreSubmitInfo
+            {
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                .semaphore = chainSemaphore,
+                .value = 0u,
+                .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+            };
+        }
+
+        const VkCommandBufferSubmitInfo commandBufferInfo
+        {
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+            .commandBuffer = cmd
+        };
+
+        VkSubmitInfo2 submitInfo{};
+        submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+        submitInfo.waitSemaphoreInfoCount = to_U32( waitInfos.size() );
+        submitInfo.pWaitSemaphoreInfos = waitInfos.empty() ? nullptr : waitInfos.data();
+        submitInfo.commandBufferInfoCount = 1u;
+        submitInfo.pCommandBufferInfos = &commandBufferInfo;
+        submitInfo.signalSemaphoreInfoCount = signalCount;
+        submitInfo.pSignalSemaphoreInfos = signalInfos.data();
+
+        const VkResult submitResult = _context.submitToQueue( _type, submitInfo, VK_NULL_HANDLE );
         if ( !submitStatus.record( submitResult ) )
         {
-            VK_API::RegisterCustomAPIDelete( [submitSemaphore]( VkDevice device )
+            // Nothing will signal this serial; later flushes are refused, so retirement treats it as complete
+            _abandonedSerial.store( serial, std::memory_order_release );
+            _bufferSerials[_bufferIndex] = 0u;
+            if ( chainSemaphore != VK_NULL_HANDLE )
             {
-                vkDestroySemaphore( device, submitSemaphore, nullptr );
-            }, true );
+                VK_API::RegisterCustomAPIDelete( [chainSemaphore]( VkDevice device )
+                {
+                    vkDestroySemaphore( device, chainSemaphore, nullptr );
+                }, true );
+            }
             if ( RenderSmokeTest::Enabled() )
             {
                 RenderSmokeTest::Fail( "queue_submit", VKErrorString( submitResult ).c_str(), RenderSmokeTest::VALIDATION_FAILURE_EXIT );
             }
-            return;
+            return 0u;
         }
 
-        VK_API::PushPendingSubmitSemaphore(submitSemaphore);
-
-        if ( !waitForFinish )
+        if ( chainSemaphore != VK_NULL_HANDLE )
         {
-            _unobservedFenceMask |= to_U8( 1u << _bufferIndex );
+            VK_API::PushPendingSubmitSemaphore( chainSemaphore );
         }
 
         _bufferIndex = (_bufferIndex + 1u) % BUFFER_COUNT;
-
-        if ( _bufferIndex == 0u )
-        {
-            ++_wrapCounter;
-        }
-
-        if ( waitForFinish )
-        {
-            vkWaitForFences(_context.getVKDevice(), 1, &fence, true, UINT64_MAX);
-            vkResetFences(_context.getVKDevice(), 1, &fence);
-        }
-
-        // Back-to-back uploads can hold _submitLock at every frame end, so the frame path's try_lock would keep
-        // missing; refresh here while the lock is already held.
-        refreshCompletedSerialLocked();
+        return serial;
     }
 
-    U64 VKImmediateCmdContext::CompletedSerial( const U64 submitSerial, const std::array<U64, BUFFER_COUNT>& bufferSerials, const U8 pendingMask ) noexcept
+    U64 VKImmediateCmdContext::CompletedSerial( const U64 counterValue, const U64 abandonedSerial ) noexcept
     {
-        U64 completed = submitSerial;
-        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
-        {
-            if ( (pendingMask & to_U8( 1u << i )) != 0u )
-            {
-                completed = std::min( completed, bufferSerials[i] - 1u );
-            }
-        }
-        return completed;
+        return abandonedSerial != 0u && counterValue + 1u >= abandonedSerial ? std::max( counterValue, abandonedSerial ) : counterValue;
     }
 
-    U64 VKImmediateCmdContext::refreshCompletedSerialLocked()
+    U64 VKImmediateCmdContext::pollCompletedSerial() const
     {
-        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
+        U64 counterValue = 0u;
+        VkResult result = VK_SUCCESS;
         {
-            const U8 bit = to_U8( 1u << i );
-            if ( (_unobservedFenceMask & bit) != 0u && vkGetFenceStatus( _context.getVKDevice(), _bufferFences[i] ) == VK_SUCCESS )
-            {
-                _unobservedFenceMask &= to_U8( ~to_U32( bit ) & 0xFFu );
-            }
+            const VKDevice::ScopedSmokeTimelineOp smokeOp;
+            result = vkGetSemaphoreCounterValue( _context.getVKDevice(), _timeline, &counterValue );
+        }
+        _context.finishSmokeDeviceLossCheck( "vkGetSemaphoreCounterValue", result );
+        if ( result != VK_SUCCESS )
+        {
+            // Deferred deletions wait on pending serials until shutdown when the counter cannot be queried
+            return 0u;
         }
 
-        const U64 completed = CompletedSerial( _submitSerial.load( std::memory_order_relaxed ), _bufferSerials, _unobservedFenceMask );
-        _completedSerial.store( completed, std::memory_order_release );
-        return completed;
+        return CompletedSerial( counterValue, _abandonedSerial.load( std::memory_order_acquire ) );
     }
 
-    U64 VKImmediateCmdContext::pollCompletedSerial()
+    VkResult VKImmediateCmdContext::waitForSerial( U64 serial ) const
     {
-        // flushCommandBuffer holds _submitLock across fence waits, so the frame path never blocks on it. A stale
-        // answer is always lower than the true one and only delays deleting transient resources.
-        UniqueLock<Mutex> w_lock( _submitLock, std::try_to_lock );
-        if ( !w_lock.owns_lock() )
+        const U64 abandonedSerial = _abandonedSerial.load( std::memory_order_acquire );
+        if ( abandonedSerial != 0u )
         {
-            return _completedSerial.load( std::memory_order_acquire );
+            serial = std::min( serial, abandonedSerial - 1u );
         }
 
-        return refreshCompletedSerialLocked();
+        if ( serial == 0u || pollCompletedSerial() >= serial )
+        {
+            return VK_SUCCESS;
+        }
+
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        VkSemaphoreWaitInfo waitInfo{};
+        waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+        waitInfo.semaphoreCount = 1u;
+        waitInfo.pSemaphores = &_timeline;
+        waitInfo.pValues = &serial;
+        VkResult result = VK_SUCCESS;
+        {
+            const VKDevice::ScopedSmokeTimelineOp smokeOp;
+            result = vkWaitSemaphores( _context.getVKDevice(), &waitInfo, U64_MAX );
+        }
+        _context.finishSmokeDeviceLossCheck( "vkWaitSemaphores", result );
+        return result;
     }
 
     VKRenderingSignature VKRenderingSignature::From( const VkPipelineRenderingCreateInfo& info, const U8 sampleCount ) noexcept
@@ -4630,31 +4694,48 @@ namespace Divide
         GFXDevice::AddDebugMessage(message, id);
     }
 
-    void VK_API::PushDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const char* message, const U32 id )
+    void VK_API::PushDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const char* message, const U32 id, const bool gpuProfile )
     {
         if ( s_hasDebugMarkerSupport && config.debug.renderer.enableRenderAPIDebugGrouping  )
         {
-            PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
+            const auto beginLabel = [cmdBuffer, message]()
+            {
+                constexpr F32 color[4] = { 0.5f, 0.5f, 0.5f, 1.f };
 
-            constexpr F32 color[4] = { 0.5f, 0.5f, 0.5f, 1.f };
+                VkDebugUtilsLabelEXT labelInfo{};
+                labelInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
+                labelInfo.pLabelName = message;
+                memcpy( labelInfo.color, &color[0], sizeof( F32 ) * 4 );
+                Debug::vkCmdBeginDebugUtilsLabelEXT( cmdBuffer, &labelInfo );
+            };
 
-            VkDebugUtilsLabelEXT labelInfo{};
-            labelInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
-            labelInfo.pLabelName = message;
-            memcpy( labelInfo.color, &color[0], sizeof( F32 ) * 4 );
-            Debug::vkCmdBeginDebugUtilsLabelEXT( cmdBuffer, &labelInfo );
+            if ( gpuProfile )
+            {
+                PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
+                beginLabel();
+            }
+            else
+            {
+                beginLabel();
+            }
         }
 
         GFXDevice::PushDebugMessage(message, id);
     }
 
-    void VK_API::PopDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer )
+    void VK_API::PopDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const bool gpuProfile )
     {
         if ( s_hasDebugMarkerSupport && config.debug.renderer.enableRenderAPIDebugGrouping )
         {
-            PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
-
-            Debug::vkCmdEndDebugUtilsLabelEXT( cmdBuffer );
+            if ( gpuProfile )
+            {
+                PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
+                Debug::vkCmdEndDebugUtilsLabelEXT( cmdBuffer );
+            }
+            else
+            {
+                Debug::vkCmdEndDebugUtilsLabelEXT( cmdBuffer );
+            }
         }
 
         GFXDevice::PopDebugMessage();
