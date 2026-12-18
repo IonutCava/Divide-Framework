@@ -88,6 +88,29 @@ namespace Divide
         }
     }
 
+    void Light::RegisterVolumetricFields( EditorComponent& comp, bool& enabled, F32& intensity )
+    {
+        EditorComponentField volumetricField = {};
+        volumetricField._name = "Volumetric Scattering";
+        volumetricField._tooltip = "Shadowed light shafts. Requires 'Is Shadow Caster' and the Volumetric Scattering PostFX filter.";
+        volumetricField._data = &enabled;
+        volumetricField._type = EditorComponentFieldType::PUSH_TYPE;
+        volumetricField._readOnly = false;
+        volumetricField._basicType = PushConstantType::BOOL;
+
+        comp.registerField(MOV(volumetricField));
+
+        EditorComponentField volumetricIntensityField = {};
+        volumetricIntensityField._name = "Volumetric Intensity";
+        volumetricIntensityField._data = &intensity;
+        volumetricIntensityField._range = { 0.f, 10.f };
+        volumetricIntensityField._type = EditorComponentFieldType::PUSH_TYPE;
+        volumetricIntensityField._readOnly = false;
+        volumetricIntensityField._basicType = PushConstantType::FLOAT;
+
+        comp.registerField(MOV(volumetricIntensityField));
+    }
+
     void Light::registerFields( EditorComponent& comp )
     {
         EditorComponentField rangeField = {};
