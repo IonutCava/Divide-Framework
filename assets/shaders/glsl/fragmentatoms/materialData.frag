@@ -19,6 +19,7 @@ struct PBRMaterial
     vec4  _specular;
     vec3  _diffuseColour;
     vec3 _F0;
+    float _F90;
     vec3  _emissive;
     float _occlusion;
     float _metallic;
@@ -39,7 +40,7 @@ struct PBRMaterial
 #endif //!NO_FOG
 #else//!MAIN_DISPLAY_PASS
 #if !defined(PRE_PASS)
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, SCENE_NORMALS) uniform sampler2D texSceneNormals;
 #endif //PRE_PASS
 #endif //!MAIN_DISPLAY_PASS
 
@@ -72,16 +73,30 @@ vec3 slotUV(in vec3 uv, in uint slot) {
 #define SLOT_UV(UV, SLOT) (UV)
 #endif //USE_SECOND_UV || USE_TEXTURE_TRANSFORM
 
-#if defined(USE_SPECULAR_AA)
+#if defined(USE_TRANSMISSION)
+// KHR_materials_transmission factor. Its section follows the header, the transforms, and any dielectric specular entry (MaterialExtensions::BuildBlock).
+// Until the block is built the material points at the empty header at offset 0, whose feature bits are clear
+float getTransmission(in NodeMaterialData matData) {
+    const uint blockOffset = dvd_ExtensionOffset(matData);
+    const uvec2 header = floatBitsToUint(dvd_MaterialExtensions[blockOffset].xy);
+    if ((header.x & MATERIAL_EXTENSION_TRANSMISSION) == 0u) {
+        return 0.f;
+    }
+    uint offset = blockOffset + 1u + 2u * uint(bitCount(header.y));
+    if ((header.x & MATERIAL_EXTENSION_DIELECTRIC_SPECULAR) != 0u) {
+        offset += 1u;
+    }
+    return dvd_MaterialExtensions[offset].x;
+}
+#endif //USE_TRANSMISSION
 #include "pbrTerms.cmn"
-#endif //USE_SPECULAR_AA
 
 #if defined(COMPUTE_TBN)
 #include "bumpMapping.frag"
 #endif //COMPUTE_TBN
 
 #if !defined(NO_SSAO)
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 4) uniform sampler2D texSSAO;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, SSAO_SAMPLE) uniform sampler2D texSSAO;
 #endif //NO_SSAO
 
 #if !defined(PRE_PASS)
@@ -255,15 +270,35 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     material._metallic = Saturate(DecalApply1(decalMetalness, 0.f));
     const vec3 specularF0 = material._specular.rgb;
     material._F0 = mix(specularF0, albedoIn, material._metallic);
+    material._F90 = 1.f;
     material._diffuseColour = mix(albedoIn * (1.f - max(specularF0.r, max(specularF0.g, specularF0.b))), vec3(0.f), material._metallic);
 #else //SHADING_MODE_PBR_SG
     material._metallic = Saturate(DecalApply1(decalMetalness, OMR.g));
 
+#if defined(USE_DIELECTRIC_SPECULAR)
+    // The section follows the header and the transforms (MaterialExtensions::BuildBlock). Until the block is built the
+    // material points at the empty header at offset 0, whose feature bits are clear
+    const uint blockOffset = dvd_ExtensionOffset(matData);
+    const uvec2 header = floatBitsToUint(dvd_MaterialExtensions[blockOffset].xy);
+    float dielectricSpecularFactor = 1.f;
+    vec3 dielectricSpecular = vec3(0.04f);
+    if ((header.x & MATERIAL_EXTENSION_DIELECTRIC_SPECULAR) != 0u) {
+        const vec4 specularSection = dvd_MaterialExtensions[blockOffset + 1u + 2u * uint(bitCount(header.y))];
+        dielectricSpecularFactor = specularSection.w;
+        // The colour may exceed 1 and the IOR is unbounded, so only their product is clamped
+        dielectricSpecular = min(specularSection.xyz, vec3(1.f)) * dielectricSpecularFactor;
+    }
+#else //USE_DIELECTRIC_SPECULAR
+    const float dielectricSpecularFactor = 1.f;
     const vec3 dielectricSpecular = vec3(0.04f);
+#endif //USE_DIELECTRIC_SPECULAR
     const vec3 black = vec3(0.f);
 
-    material._diffuseColour = mix(albedoIn * (vec3(1.f) - dielectricSpecular), black, material._metallic);
+    // glTF weighs a dielectric's diffuse by the strongest channel of its specular reflectance
+    const float dielectricSpecularMax = max(dielectricSpecular.r, max(dielectricSpecular.g, dielectricSpecular.b));
+    material._diffuseColour = mix(albedoIn * (1.f - dielectricSpecularMax), black, material._metallic);
     material._F0 = mix(dielectricSpecular, albedoIn, material._metallic);
+    material._F90 = mix(dielectricSpecularFactor, 1.f, material._metallic);
 #endif //SHADING_MODE_PBR_SG
 
     return material;
@@ -330,7 +365,10 @@ float getMaterialAlpha(in NodeMaterialData data, in vec3 uv)
 
 float getAlpha(in NodeMaterialData data, in vec3 uv)
 {
-#if defined(USE_VERTEX_COLOUR)
+#if defined(OPAQUE_ALPHA)
+    // Transparency is off and only transmission blends the material: base, texture and vertex alpha stay ignored
+    return 1.f;
+#elif defined(USE_VERTEX_COLOUR)
     return getMaterialAlpha(data, uv) * VAR._vertexColour.a;
 #else //USE_VERTEX_COLOUR
     return getMaterialAlpha(data, uv);
