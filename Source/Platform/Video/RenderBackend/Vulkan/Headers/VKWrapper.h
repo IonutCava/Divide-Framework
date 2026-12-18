@@ -131,8 +131,8 @@ private:
     void destroyPipeline( CompiledPipeline& pipeline, bool defer );
     /// True when draws into the active target may be skipped while the reveal gate holds (decision 0036)
     [[nodiscard]] bool canDeferPipelineBuild() const;
-    /// Takes over a pipeline a worker thread has finished building
-    void adoptPipelineBuild( CompiledPipeline& pipeline, const PendingPipelineBuild& build );
+    /// Takes over a pipeline a worker thread has finished building. Returns false if the build failed.
+    [[nodiscard]] bool adoptPipelineBuild( CompiledPipeline& pipeline, const PendingPipelineBuild& build );
     /// Blocks until every worker build has finished and takes each result over
     void finishPendingPipelineBuilds();
     /// Once a frame: takes over finished worker builds, and waits for the rest once the reveal gate no longer holds
@@ -234,7 +234,7 @@ private:
     static Mutex s_reloadedShadersLock;
     static vector<I64> s_reloadedShaders;
     static Mutex s_retiredShaderModulesLock;
-    static fixed_vector<VkShaderModule, 256u, true> s_retiredShaderModules;
+    static fixed_vector<VkShaderModule, Config::Vulkan::MAX_RETIRED_SHADER_MODULES, true> s_retiredShaderModules;
     static std::atomic_bool s_hasRetiredShaderModules;
 
 public:

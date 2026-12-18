@@ -510,7 +510,7 @@ namespace Divide
     Mutex VK_API::s_reloadedShadersLock;
     vector<I64> VK_API::s_reloadedShaders;
     Mutex VK_API::s_retiredShaderModulesLock;
-    fixed_vector<VkShaderModule, 256u, true> VK_API::s_retiredShaderModules;
+    fixed_vector<VkShaderModule, Config::Vulkan::MAX_RETIRED_SHADER_MODULES, true> VK_API::s_retiredShaderModules;
     std::atomic_bool VK_API::s_hasRetiredShaderModules{ false };
     SharedMutex VK_API::s_samplerMapLock;
     VK_API::SamplerObjectMap VK_API::s_samplerMap{};
@@ -3564,17 +3564,29 @@ namespace Divide
         return _context.renderTargetPool().getRenderTarget( target )->allowsSkippedDraws();
     }
 
-    void VK_API::adoptPipelineBuild( CompiledPipeline& pipeline, const PendingPipelineBuild& build )
+    bool VK_API::adoptPipelineBuild( CompiledPipeline& pipeline, const PendingPipelineBuild& build )
     {
-        pipeline._vkPipeline = build._pipeline;
         notePipelineCacheMisses( build._builder._pipelineCacheMisses );
-        if ( pipeline._vkPipeline != VK_NULL_HANDLE )
-        {
-            Debug::SetObjectName( _device->getVKDevice(), (uint64_t)pipeline._vkPipeline, VK_OBJECT_TYPE_PIPELINE, build._programName.c_str() );
-        }
         pipeline._pendingBuildSlot = CompiledPipeline::INVALID_PENDING_BUILD_SLOT;
-        pipeline._isValid = true;
         Warmup::GetRevealGate().buildFinished();
+
+        if ( build._pipeline == VK_NULL_HANDLE )
+        {
+            if ( pipeline._vkPipelineLayout != VK_NULL_HANDLE )
+            {
+                vkDestroyPipelineLayout( _device->getVKDevice(), pipeline._vkPipelineLayout, nullptr );
+                pipeline._vkPipelineLayout = VK_NULL_HANDLE;
+            }
+            pipeline._program = nullptr;
+            pipeline._programGUID = I64_LOWEST;
+            pipeline._isValid = false;
+            return false;
+        }
+
+        pipeline._vkPipeline = build._pipeline;
+        Debug::SetObjectName( _device->getVKDevice(), (uint64_t)pipeline._vkPipeline, VK_OBJECT_TYPE_PIPELINE, build._programName.c_str() );
+        pipeline._isValid = true;
+        return true;
     }
 
     void VK_API::discardAbandonedPipelineBuilds( const bool wait )
@@ -3631,7 +3643,7 @@ namespace Divide
             PendingPipelineBuild& build = _pendingBuildPool->_slots[slotIdx];
             if ( !build._workerActive.load( std::memory_order_acquire ) )
             {
-                adoptPipelineBuild( _compiledPipelines[build._key], build );
+                DIVIDE_UNUSED( adoptPipelineBuild( _compiledPipelines[build._key], build ) );
                 _pendingBuildPool->_activeSlots[i] = _pendingBuildPool->_activeSlots.back();
                 _pendingBuildPool->_activeSlots.pop_back();
                 _pendingBuildPool->releaseSlot( slotIdx );
@@ -3655,7 +3667,7 @@ namespace Divide
         {
             PendingPipelineBuild& build = _pendingBuildPool->_slots[slotIdx];
             WaitForPendingBuild( build );
-            adoptPipelineBuild( _compiledPipelines[build._key], build );
+            DIVIDE_UNUSED( adoptPipelineBuild( _compiledPipelines[build._key], build ) );
             _pendingBuildPool->releaseSlot( slotIdx );
         }
         _pendingBuildPool->_activeSlots.clear();
@@ -3715,12 +3727,16 @@ namespace Divide
             }
             else
             {
-                adoptPipelineBuild( compiledPipeline, build );
+                const bool adopted = adoptPipelineBuild( compiledPipeline, build );
                 const auto activeIt = eastl::find( _pendingBuildPool->_activeSlots.begin(), _pendingBuildPool->_activeSlots.end(), slotIdx );
                 DIVIDE_GPU_ASSERT( activeIt != _pendingBuildPool->_activeSlots.end() );
                 *activeIt = _pendingBuildPool->_activeSlots.back();
                 _pendingBuildPool->_activeSlots.pop_back();
                 _pendingBuildPool->releaseSlot( slotIdx );
+                if ( !adopted )
+                {
+                    return ShaderResult::Failed;
+                }
             }
         }
 
@@ -3845,6 +3861,15 @@ namespace Divide
             compiledPipeline._vkPipeline = pipelineBuilder.build_pipeline( _device->getVKDevice(), _pipelineCache, isGraphicsPipeline );
 
             notePipelineCacheMisses( pipelineBuilder._pipelineCacheMisses );
+            if ( compiledPipeline._vkPipeline == VK_NULL_HANDLE )
+            {
+                vkDestroyPipelineLayout( _device->getVKDevice(), compiledPipeline._vkPipelineLayout, nullptr );
+                compiledPipeline._vkPipelineLayout = VK_NULL_HANDLE;
+                compiledPipeline._program = nullptr;
+                compiledPipeline._programGUID = I64_LOWEST;
+                compiledPipeline._isValid = false;
+                return ShaderResult::Failed;
+            }
 
             Debug::SetObjectName( _device->getVKDevice(), (uint64_t)compiledPipeline._vkPipeline, VK_OBJECT_TYPE_PIPELINE, program->resourceName().c_str() );
 

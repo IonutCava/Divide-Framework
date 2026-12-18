@@ -127,6 +127,8 @@ namespace Vulkan
     /// Pre-allocated pool capacity for graphics pipelines built off the render thread behind the splash.
     /// Extra concurrent builds fall back to building synchronously on the render thread.
     constexpr U16 MAX_PENDING_PIPELINE_BUILDS = 512u;
+    /// Inline capacity for shader modules retired while worker pipeline builds are in flight.
+    constexpr size_t MAX_RETIRED_SHADER_MODULES = 256u;
 } // namespace Vulkan
 
 namespace Shaders
