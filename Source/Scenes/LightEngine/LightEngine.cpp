@@ -264,10 +264,25 @@ void LightEngine::runBindingCheckStep()
 
     if (_bindingCheck._stage == BindingCheckStage::CHECK_LIVE_NODES)
     {
-        if (!script.call(script.findFunction("checkLiveNodes")))
+        const SceneGraphNode* area = _sceneGraph->findNode(Str<128>("AreaEmitter"));
+        PointLightComponent* point = area != nullptr ? area->get<PointLightComponent>() : nullptr;
+        if (point == nullptr || !point->rectangle().active())
+        {
+            failBindingCheck("AreaEmitter has no active rectangle");
+        }
+
+        const F32 radiance = point->rectangle()._radiance;
+        const F32 intensity = point->intensity();
+        constexpr F32 checkRadiance = 12.5f;
+        if (!script.call(script.findFunction("checkLiveNodes"), radiance, checkRadiance))
         {
             failBindingCheck("checkLiveNodes raised an error");
         }
+        if (point->rectangle()._radiance != checkRadiance || point->intensity() != intensity)
+        {
+            failBindingCheck("setRectangleRadiance must change the emitter radiance alone");
+        }
+        point->rectangle()._radiance = radiance;
 
         const SceneGraphNode* node = _sceneGraph->findNodeByGUID(_bindingCheck._destroyedNodeGUID);
         const RenderingComponent* rendering = node != nullptr ? node->get<RenderingComponent>() : nullptr;
