@@ -89,7 +89,7 @@ namespace Divide {
         TransformData _transform;
         TransformData _prevTransform;
         float4        _boundingSphere;
-        float4        _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, unused, unused
+        float4        _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, casts local shadows, unused
     };
 
     struct NodeMaterialData

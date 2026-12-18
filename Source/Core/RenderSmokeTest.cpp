@@ -81,6 +81,7 @@ namespace Divide::RenderSmokeTest
             Progress _progress{ 300u };
             MidFrameAllocReducer _midFrameAllocReducer{};
             FirstFailureLatch _failureLatch{};
+            FirstFailureLatch _materialViewFailure{};
             std::mutex _eventMutex{};
             std::FILE* _events{ nullptr };
             // Camera script and frame capture state is written on the main thread and read by Complete() after the loop
@@ -839,6 +840,7 @@ namespace Divide::RenderSmokeTest
         _presentCount.store( 0u );
         _sceneReady.store( false );
         _sceneFrame.store( false );
+        _viewPending.store( false );
         _captureStarted.store( false );
         _captureComplete.store( false );
         _windowCaptureComplete.store( false );
@@ -853,6 +855,12 @@ namespace Divide::RenderSmokeTest
     void Progress::beginFrame() noexcept
     {
         _sceneFrame.store( false, std::memory_order_release );
+        _viewPending.store( false, std::memory_order_release );
+    }
+
+    void Progress::markViewPending() noexcept
+    {
+        _viewPending.store( true, std::memory_order_release );
     }
 
     void Progress::markSceneFrame() noexcept
@@ -883,6 +891,7 @@ namespace Divide::RenderSmokeTest
     {
         if ( _failed.load( std::memory_order_acquire ) ||
              !_sceneReady.load( std::memory_order_acquire ) ||
+             _viewPending.load( std::memory_order_acquire ) ||
              presentCount() < _targetPresents )
         {
             return false;
@@ -1758,6 +1767,24 @@ namespace Divide::RenderSmokeTest
         if ( Enabled() )
         {
             State()._progress.markSceneFrame();
+        }
+    }
+
+    void MarkMaterialViewPending() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._progress.markViewPending();
+        }
+    }
+
+    void FailMaterialView() noexcept
+    {
+        Runtime& state = State();
+        if ( Enabled() && state._materialViewFailure.tryClaim() )
+        {
+            state._progress.fail();
+            Emit( "MATERIAL_VIEW_FAILED" );
         }
     }
 

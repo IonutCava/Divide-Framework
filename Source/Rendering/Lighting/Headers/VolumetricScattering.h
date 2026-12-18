@@ -76,14 +76,14 @@ namespace Divide::VolumetricScattering
     struct Counters
     {
         std::atomic<U64> marchedFrames{ 0u };
-        /// Frames the operator ran but had nothing to march (no CSM shadows or no scattering light)
+        /// Frames the operator ran but had nothing to march (no shadows or no scattering light)
         std::atomic<U64> skippedFrames{ 0u };
         /// Temporal history discarded: first frame, resize, player switch, missed frames or settings change
         std::atomic<U64> historyResets{ 0u };
         std::atomic<U32> marchWidth{ 0u };
         std::atomic<U32> marchHeight{ 0u };
-        /// Contributors in the latest CSM upload, even with PostFX disabled.
-        /// Parallel PostFX recording may see the previous count, so it only gates work.
+        /// Directional and spot contributors in the latest shadow upload, even with PostFX disabled.
+        /// PostFX records before that upload, so it gates on LightPool::HasVolumetricScatterCandidate instead.
         std::atomic<U32> lightCount{ 0u };
     };
 

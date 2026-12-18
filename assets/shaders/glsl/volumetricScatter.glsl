@@ -1,6 +1,6 @@
 -- Fragment.March
 
-// Shadowed single scattering from directional lights: march the view ray through the cascaded shadow maps.
+// Shadowed single scattering from directional lights and spotlights.
 // Output: rgb = in-scattered radiance, a = view distance of the depth sample used (for reprojection and upsampling).
 
 #include "utility.frag"
@@ -10,7 +10,7 @@
 #define MAX_STORED_RADIANCE 65000.f
 #include "shadowMapping.frag"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 
 uniform mat4 invProjectionMatrix;
 uniform mat4 invViewMatrix;
@@ -43,6 +43,47 @@ float MediumDensity(in vec3 positionW)
     return mediumParams.x;
 }
 
+#if !defined(DISABLE_SHADOW_MAPPING_SPOT)
+#include "spotAttenuation.cmn"
+
+vec3 SpotInScatter(in int index, in vec3 positionW, in vec3 rayDirW)
+{
+    const vec4 lightPosition = dvd_SpotShadowTransforms[index].dvd_shadowLightPosition;
+    const vec3 delta = positionW - lightPosition.xyz;
+    const float distanceSq = dot(delta, delta);
+    const vec3 cone = dvd_SpotShadowTransforms[index].dvd_shadowLightCone.xyz;
+    if (distanceSq <= 1e-10f || distanceSq > Squared(cone.z))
+    {
+        return vec3(0.f);
+    }
+
+    const vec3 direction = delta * inversesqrt(distanceSq);
+    const vec4 lightDirection = dvd_SpotShadowTransforms[index].dvd_shadowLightDirection;
+    const float theta = dot(direction, lightDirection.xyz);
+    const float att = SpotAttenuation(theta, lightDirection.w, cone.x, cone.y, cone.z, distanceSq);
+    if (att <= 0.f)
+    {
+        return vec3(0.f);
+    }
+
+    // Very wide cones can extend beyond the shadow camera. Only scatter inside its coverage.
+    const vec4 sc = dvd_SpotShadowTransforms[index].dvd_shadowLightVP * vec4(positionW, 1.f);
+    if (!SPOT_SHADOW_INSIDE_FRUSTUM(sc.x, sc.y, sc.z, sc.w))
+    {
+        return vec3(0.f);
+    }
+    // Spot moments store radial distance. A volume sample has no receiver plane or surface derivatives.
+    const vec4 details = dvd_SpotShadowTransforms[index].dvd_shadowLightDetails;
+    const vec2 moments = textureLod(singleDepthMaps, vec3(sc.xy / sc.w, details.y), 0.f).rg;
+    const float bias = clamp(details.z, 0.f, 0.01f);
+    const float depth = sqrt(distanceSq) / lightPosition.w - bias;
+    const float shadow = chebyshevUpperBound(moments, depth, LOCAL_SHADOW_GRAZING_VARIANCE(dvd_MinVariance));
+    const float visibility = Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(shadow, details.w));
+    const float phase = PhaseHenyeyGreenstein(dot(rayDirW, -direction), mediumParams.y);
+    return dvd_SpotShadowTransforms[index].dvd_shadowLightScattering.rgb * (att * phase * visibility);
+}
+#endif
+
 void main()
 {
     const ivec2 depthSize = textureSize(texDepth, 0);
@@ -69,14 +110,30 @@ void main()
         }
     }
 
-    if (!anyLight)
+    const float marchLength = min(sceneDistance, mediumParams.z);
+    uint spotMask = 0u;
+#if !defined(DISABLE_SHADOW_MAPPING_SPOT)
+    // Reject rays missing a spot's bounding sphere before entering the sample loop.
+    for (uint activeSpots = dvd_ScatteringSpotMask; activeSpots != 0u; activeSpots &= activeSpots - 1u)
+    {
+        const int light = findLSB(activeSpots);
+        const vec3 center = dvd_SpotShadowTransforms[light].dvd_shadowLightPosition.xyz +
+                            dvd_SpotShadowTransforms[light].dvd_shadowLightDirection.xyz * dvd_SpotShadowTransforms[light].dvd_shadowLightCone.w;
+        const vec3 offset = center - cameraW;
+        const vec3 closest = offset - rayDirW * clamp(dot(offset, rayDirW), 0.f, marchLength);
+        if (dot(closest, closest) <= dvd_SpotShadowTransforms[light].dvd_shadowLightScattering.w)
+        {
+            spotMask |= 1u << light;
+        }
+    }
+#endif
+    if (!anyLight && spotMask == 0u)
     {
         _scatterOut = vec4(0.f, 0.f, 0.f, storedDistance);
         return;
     }
 
     const int sampleCount = int(marchParams.x);
-    const float marchLength = min(sceneDistance, mediumParams.z);
     const float invSampleCount = 1.f / float(sampleCount);
     const float jitter = InterleavedGradientNoise(gl_FragCoord.xy + marchParams.y * vec2(5.588238f));
 
@@ -102,6 +159,13 @@ void main()
             }
         }
 
+#if !defined(DISABLE_SHADOW_MAPPING_SPOT)
+        for (uint remaining = spotMask; remaining != 0u; remaining &= remaining - 1u)
+        {
+            lit += SpotInScatter(findLSB(remaining), positionW, rayDirW);
+        }
+#endif
+
         // Energy-conserving step integral (scattering == extinction): S * (1 - exp(-sigma * dx)) / sigma * sigma.
         inScatter += transmittance * lit * (1.f - stepTransmittance);
         transmittance *= stepTransmittance;
@@ -117,8 +181,8 @@ void main()
 // Largest view distance (alpha) and in-scatter radiance (RGB) stored in the half-float scatter targets (half max is 65504).
 #define MAX_STORED_DISTANCE 65000.f
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texCurrent;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texHistory;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texCurrent;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texHistory;
 
 uniform mat4 invProjectionMatrix;
 uniform mat4 invViewMatrix;
@@ -188,9 +252,9 @@ void main()
 #include "sceneData.cmn"
 #define HALF_FLOAT_MAX 65504.f
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texScatter;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texScatter;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texDepth;
 
 uniform mat4 invProjectionMatrix;
 
