@@ -741,7 +741,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         }
     }
 
-    if ( fixedCaptureStep ) [[unlikely]]
+    if ( fixedCaptureStep && !_timingData.freezeGameTime() ) [[unlikely]]
     {
         // Exposure and fades normally follow app time.
         const U64 stepUS = RenderSmokeTest::CapturePostFXStepUS( evt._time._game._currentTimeUS );
