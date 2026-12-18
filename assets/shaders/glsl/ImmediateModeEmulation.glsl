@@ -34,7 +34,7 @@ void main(){
 layout(location = TARGET_ALBEDO) out vec4 _colourOut;
 #endif //WORLD_PASS
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDiffuse0;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDiffuse0;
 
 uniform mat4 dvd_WorldMatrix;
 uniform uint useTexture;
@@ -81,7 +81,7 @@ void main() {
 
 #include "utility.frag"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDiffuse0;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDiffuse0;
 
 layout(location = ATTRIB_FREE_START + 0) in  vec4 _colour;
 
@@ -117,7 +117,7 @@ void main(void)
 
 layout(location = ATTRIB_FREE_START + 0) in vec4 _colour;
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDiffuse0;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDiffuse0;
 
 layout(location = 0) out vec4 _colourOut;
 

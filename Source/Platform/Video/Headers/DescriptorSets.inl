@@ -203,18 +203,33 @@ namespace Divide
 
     void Set( DescriptorSetBindingData& dataInOut, const Handle<Texture> defaultTextureView, const SamplerDescriptor sampler ) noexcept;
 
-    inline DescriptorSetBinding& AddBinding( DescriptorSet& setInOut, const U8 slot, const U16 stageVisibilityMask )
+    namespace Detail
     {
-        return setInOut._bindings[setInOut._bindingCount++] = DescriptorSetBinding
+        // Untyped slot index: callers go through the typed AddBinding overloads.
+        inline DescriptorSetBinding& AddBindingAtSlot( DescriptorSet& setInOut, const U8 slot, const U16 stageVisibilityMask )
         {
-            ._shaderStageVisibility = stageVisibilityMask,
-            ._slot = slot
-        };
+            return setInOut._bindings[setInOut._bindingCount++] = DescriptorSetBinding
+            {
+                ._shaderStageVisibility = stageVisibilityMask,
+                ._slot = slot
+            };
+        }
+    } //namespace Detail
+
+    inline PerDrawSlot ToPerDrawSlot( const U8 slot ) noexcept
+    {
+        DIVIDE_ASSERT( slot < to_base( PerDrawSlot::COUNT ), "ToPerDrawSlot: slot index out of range!" );
+        return static_cast<PerDrawSlot>(slot);
     }
 
-    inline  DescriptorSetBinding& AddBinding( DescriptorSet& setInOut, const U8 slot, const ShaderStageVisibility stageVisibility )
+    inline DescriptorSetBinding& AddBinding( DescriptorSet& setInOut, const PerDrawSlot slot, const U16 stageVisibilityMask )
     {
-        return AddBinding( setInOut, slot, to_U16( stageVisibility ) );
+        return Detail::AddBindingAtSlot( setInOut, to_base( slot ), stageVisibilityMask );
+    }
+
+    inline DescriptorSetBinding& AddBinding( DescriptorSet& setInOut, const PerDrawSlot slot, const ShaderStageVisibility stageVisibility )
+    {
+        return Detail::AddBindingAtSlot( setInOut, to_base( slot ), to_U16( stageVisibility ) );
     }
 } //namespace Divide
 
