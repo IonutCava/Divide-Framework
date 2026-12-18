@@ -157,6 +157,61 @@ namespace Divide
         CHECK( waveOffset.y == Catch::Approx( -0.04f ) );
     }
 
+    TEST_CASE( "Water foam is solid at a contact and gone once the water is foam-width deep", "[water][render_smoke]" )
+    {
+        constexpr F32 foamWidth = 0.5f;
+        CHECK( WATER_FOAM_EDGE( 0.f, foamWidth ) == 1.f );
+        // Geometry the refraction keeps just above the surface is still a contact
+        CHECK( WATER_FOAM_EDGE( -0.2f, foamWidth ) == 1.f );
+        CHECK( WATER_FOAM_EDGE( foamWidth, foamWidth ) == 0.f );
+        CHECK( WATER_FOAM_EDGE( 10.f, foamWidth ) == 0.f );
+        CHECK( WATER_FOAM_EDGE( 0.f, 0.f ) == 0.f );
+
+        F32 previous = 1.f;
+        for ( I32 i = 1; i <= 10; ++i )
+        {
+            const F32 edge = WATER_FOAM_EDGE( foamWidth * to_F32( i ) / 10.f, foamWidth );
+            CHECK( edge <= previous );
+            previous = edge;
+        }
+
+        // A contact stays covered wherever the breakup noise is not at its lowest
+        CHECK( WATER_FOAM( 1.f, WATER_FOAM_FEATHER, 0.7f ) == Catch::Approx( 0.7f ) );
+        CHECK( WATER_FOAM( 1.f, 1.f, 0.7f ) == Catch::Approx( 0.7f ) );
+        CHECK( WATER_FOAM( 0.f, 1.f, 1.f ) == 0.f );
+        CHECK( WATER_FOAM( 1.f, 1.f, 0.f ) == 0.f );
+        // Further out only the noise peaks keep foam
+        CHECK( WATER_FOAM( 0.3f, 0.2f, 1.f ) == 0.f );
+        CHECK( WATER_FOAM( 0.3f, 1.f, 1.f ) == Catch::Approx( 0.3f ) );
+    }
+
+    TEST_CASE( "Water refraction keeps the scene at the waterline on both sides of the surface", "[water][render_smoke]" )
+    {
+        const float3 surface{ 4.f, 10.f, -3.f };
+        const quatf level{};
+        const F32 margin = Config::Water::REFRACTION_CLIP_MARGIN;
+        const auto atHeight = [&surface]( const F32 y ) noexcept
+        {
+            return float3{ surface.x, y, surface.z };
+        };
+
+        // Clip distances: points with a negative signed distance are clipped
+        const Plane<F32> fromAbove = WaterPlane::RefractionClipPlane( surface, level, false, 0.f );
+        CHECK( fromAbove.signedDistanceToPoint( atHeight( surface.y - 2.f ) ) > 0.f );
+        CHECK( fromAbove.signedDistanceToPoint( atHeight( surface.y + margin * 0.9f ) ) > 0.f );
+        CHECK( fromAbove.signedDistanceToPoint( atHeight( surface.y + margin * 1.1f ) ) < 0.f );
+
+        const Plane<F32> fromBelow = WaterPlane::RefractionClipPlane( surface, level, true, 0.f );
+        CHECK( fromBelow.signedDistanceToPoint( atHeight( surface.y + 2.f ) ) > 0.f );
+        CHECK( fromBelow.signedDistanceToPoint( atHeight( surface.y - margin * 0.9f ) ) > 0.f );
+        CHECK( fromBelow.signedDistanceToPoint( atHeight( surface.y - margin * 1.1f ) ) < 0.f );
+
+        // The editor offset widens the kept side
+        const Plane<F32> widened = WaterPlane::RefractionClipPlane( surface, level, false, 3.f );
+        CHECK( widened.signedDistanceToPoint( atHeight( surface.y + margin + 2.9f ) ) > 0.f );
+        CHECK( widened.signedDistanceToPoint( atHeight( surface.y + margin + 3.1f ) ) < 0.f );
+    }
+
     TEST_CASE( "Water settings load from XML before graph insertion", "[water][scene_loading][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
@@ -213,6 +268,28 @@ namespace Divide
         XML::Document saved;
         water.saveToXML( saved.root() );
         CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Shoreline__width" ) == Catch::Approx( 1.5f ) );
+    }
+
+    TEST_CASE( "Water foam settings serialize", "[water][scene_loading][render_smoke]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Application app;
+        PlatformContext context{ app };
+        ResourceDescriptor<WaterPlane> descriptor{ "water_foam_test" };
+        WaterPlane water{ descriptor };
+        Attorney::WaterPlaneTestAccess::PostLoad( water, context );
+
+        XML::Document input;
+        UnitTests::PutXML( input.root(), "WATER.Foam__width", 1.25f );
+        UnitTests::PutXML( input.root(), "WATER.Foam__intensity", 0.f );
+        water.loadFromXML( input.root() );
+        CHECK( water.foamWidth() == Catch::Approx( 1.25f ) );
+        CHECK( water.foamIntensity() == 0.f );
+
+        XML::Document saved;
+        water.saveToXML( saved.root() );
+        CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Foam__width" ) == Catch::Approx( 1.25f ) );
+        CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Foam__intensity" ) == 0.f );
     }
 
     TEST_CASE( "Water fog distances remain ordered after loading and editing", "[water][scene_loading][render_smoke]" )
