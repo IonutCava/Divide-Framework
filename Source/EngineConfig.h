@@ -282,8 +282,15 @@ namespace Decals
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
     /// Decal layers a definition projects onto and a material accepts unless set otherwise. There are 8 layers.
     constexpr U8 DEFAULT_LAYER_MASK = 1u;
-    /// Width and height of the built-in placeholder layers in the decal texture arrays
-    constexpr U16 PLACEHOLDER_LAYER_SIZE = 128u;
+    /// Layer width and height of the colour, normal and surface arrays. Every source image is resized to its array's size.
+    constexpr U16 COLOUR_ARRAY_SIZE = 1024u;
+    constexpr U16 NORMAL_ARRAY_SIZE = 1024u;
+    constexpr U16 SURFACE_ARRAY_SIZE = 512u;
+    /// Layers per texture array. Layer 255 is reserved for "no layer".
+    constexpr U16 MAX_ARRAY_LAYERS = 255u;
+    /// Bounds of each axis of an authored decal's size in metres, before the node's scale
+    constexpr F32 MIN_AUTHORED_SIZE = 0.001f;
+    constexpr F32 MAX_AUTHORED_SIZE = 1000.f;
 
     static_assert(MAX_TRANSIENT_DECALS < MAX_ACTIVE_DECALS);
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");

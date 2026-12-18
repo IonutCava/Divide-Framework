@@ -26,6 +26,9 @@
 #include "Rendering/Lighting/Headers/LightingFrame.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
+#include "ECS/Systems/Headers/DecalSystem.h"
+
+#include <ECS/SystemManager.h>
 
 #include "Utility/Headers/XMLParser.h"
 
@@ -1626,6 +1629,14 @@ namespace Divide
 
         _sceneGraph->postLoad();
 
+        // Every node has loaded, so the components name every definition the scene starts with
+        if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
+        {
+            vector<Str<64>> definitionNames;
+            decals->collectDefinitionNames( definitionNames );
+            _decalPool->loadDefinitions( definitionNames );
+        }
+
         return _context.pfx().initPhysicsScene( *this );
     }
 
@@ -2114,6 +2125,11 @@ namespace Divide
         _sceneGraph->tickPhysics( deltaTimeUS );
         _sceneGraph->sceneUpdate( deltaTimeUS, *_state );
         flushDirtySceneData();
+        // After the step's transforms and their events, so decals follow their nodes within the same step
+        if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
+        {
+            decals->syncToPool( *_decalPool );
+        }
 
         _sceneGraph->updateStaticGeometryBounds();
         _aiManager->update( deltaTimeUS );

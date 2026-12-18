@@ -3,11 +3,33 @@
 
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Decals/Headers/DecalStore.h"
-#include "Rendering/Decals/Headers/DecalPlaceholders.h"
+#include "Rendering/Decals/Headers/DecalDefinitionAsset.h"
+#include "Core/Headers/Application.h"
+#include "Core/Headers/PlatformContext.h"
+#include "ECS/Components/Headers/DecalComponent.h"
+#include "ECS/Components/Headers/EditorComponent.h"
+#include "ECS/Systems/Headers/DecalSystem.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
 #include "Utility/Headers/XMLNode.h"
+
+namespace Divide::Attorney
+{
+    class EditorComponentTestAccess
+    {
+    public:
+        static void Save(const EditorComponent& component, const XML::Node& tree)
+        {
+            component.saveToXML(tree);
+        }
+
+        static void Load(EditorComponent& component, const XML::Node& tree)
+        {
+            component.loadFromXML(tree);
+        }
+    };
+}
 
 namespace DecalTests
 {
@@ -651,42 +673,348 @@ TEST_CASE( "Decal channel and blend enums match the shader defines", "[decals][s
     CHECK( ShaderDefineValue( loop, "DECAL_NO_LAYER" ) == NO_LAYER );
 }
 
-TEST_CASE( "Decal placeholder layers are deterministic, visible and well formed", "[decals]" )
+TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][serialization]" )
 {
-    constexpr U16 size = 32u;
-    constexpr size_t bytes = to_size( size ) * size * 4u;
+    DefinitionAsset saved{};
+    saved._name = "not-written";
+    saved._textures = { Str<64>{ "colour.png" }, Str<64>{ "normal.png" }, Str<64>{ "surface.png" } };
+    saved._sheetColumns = 4u;
+    saved._sheetRows = 2u;
+    Definition& definition = saved._definition;
+    // Binary fractions, so the text round trip is exact
+    definition._strengths = { 0.75f, 0.5f, 0.25f, 0.125f, 1.f, 0.0625f };
+    definition._blendModes = { BlendMode::MULTIPLY, BlendMode::ALPHA, BlendMode::ADD, BlendMode::MULTIPLY, BlendMode::ADD, BlendMode::ALPHA };
+    definition._angleFadeStart = 45.f;
+    definition._angleFadeEnd = 75.f;
+    definition._fadeStartDistance = 10.f;
+    definition._fadeEndDistance = 30.f;
+    definition._parallaxScale = 0.0625f;
+    definition._parallaxDistance = 20.f;
+    definition._parallaxMinSteps = 4u;
+    definition._parallaxMaxSteps = 16u;
+    definition._sortPriority = 7u;
+    definition._projectsOntoMask = 0x5u;
 
-    for ( U8 i = 0u; i < to_base( PlaceholderLayer::COUNT ); ++i )
+    XML::Document tree;
+    const XML::Node root = tree.root().appendChild( "decal" );
+    SaveDefinitionXML( saved, root );
+    CHECK( root.child( "version" ).tryValue<U32>() == DEFINITION_XML_VERSION );
+
+    DefinitionAsset loaded{};
+    string errors;
+    CHECK( LoadDefinitionXML( root, loaded, &errors ) );
+    CHECK( errors.empty() );
+    // The name is the descriptor's file name, not part of its contents
+    CHECK( loaded._name.empty() );
+    for ( U8 i = 0u; i < to_base( TextureArray::COUNT ); ++i )
     {
-        const PlaceholderLayer layer = static_cast<PlaceholderLayer>( i );
-        INFO( "placeholder layer " << Decals::Names::placeholderLayer[i] );
+        INFO( "texture " << Decals::Names::textureArray[i] );
+        CHECK( std::string_view{ loaded._textures[i] } == std::string_view{ saved._textures[i] } );
+    }
+    CHECK( loaded._sheetColumns == 4u );
+    CHECK( loaded._sheetRows == 2u );
 
-        std::vector<U8> colour( bytes ), normal( bytes ), surface( bytes );
-        REQUIRE( GeneratePlaceholderLayer( layer, size, { colour, normal, surface } ) );
+    const Definition& read = loaded._definition;
+    CHECK( read._strengths == definition._strengths );
+    CHECK( read._blendModes == definition._blendModes );
+    CHECK( read._angleFadeStart.value == 45.f );
+    CHECK( read._angleFadeEnd.value == 75.f );
+    CHECK( read._fadeStartDistance == 10.f );
+    CHECK( read._fadeEndDistance == 30.f );
+    CHECK( read._parallaxScale == 0.0625f );
+    CHECK( read._parallaxDistance == 20.f );
+    CHECK( read._parallaxMinSteps == 4u );
+    CHECK( read._parallaxMaxSteps == 16u );
+    CHECK( read._sortPriority == 7u );
+    CHECK( read._projectsOntoMask == 0x5u );
+    // A parallax scale turns on the height march
+    CHECK( ( read._flags & DefinitionFlags::HAS_HEIGHT ) != 0u );
 
-        std::vector<U8> colourAgain( bytes ), normalAgain( bytes ), surfaceAgain( bytes );
-        REQUIRE( GeneratePlaceholderLayer( layer, size, { colourAgain, normalAgain, surfaceAgain } ) );
-        CHECK( colour == colourAgain );
-        CHECK( normal == normalAgain );
-        CHECK( surface == surfaceAgain );
+    // Layers are assigned by the pool, never read from a descriptor
+    CHECK( read._colourLayer == NO_LAYER );
+    CHECK( read._normalLayer == NO_LAYER );
+    CHECK( read._surfaceLayer == NO_LAYER );
 
-        size_t opaqueTexels = 0u;
-        bool normalsFacingOut = true;
-        for ( size_t texel = 0u; texel < bytes; texel += 4u )
-        {
-            opaqueTexels += colour[texel + 3u] > 128u ? 1u : 0u;
-            const F32 x = normal[texel + 0u] / 127.5f - 1.f;
-            const F32 y = normal[texel + 1u] / 127.5f - 1.f;
-            normalsFacingOut = normalsFacingOut && x * x + y * y < 1.01f;
-        }
-        CHECK( opaqueTexels > 0u );
-        CHECK( normalsFacingOut );
+    // An empty descriptor is valid and keeps every default
+    XML::Document emptyTree;
+    DefinitionAsset fromEmpty{};
+    CHECK( LoadDefinitionXML( emptyTree.root().appendChild( "decal" ), fromEmpty ) );
+    const DefinitionAsset defaults{};
+    CHECK( fromEmpty._sheetColumns == defaults._sheetColumns );
+    CHECK( fromEmpty._definition._strengths == defaults._definition._strengths );
+    CHECK( fromEmpty._definition._angleFadeEnd.value == defaults._definition._angleFadeEnd.value );
+    CHECK( ( fromEmpty._definition._flags & DefinitionFlags::HAS_HEIGHT ) == 0u );
+}
+
+TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports them", "[decals][serialization]" )
+{
+    XML::Document tree;
+    const XML::Node root = tree.root().appendChild( "decal" );
+    root.ensureChild( "version" ).setValue( DEFINITION_XML_VERSION + 1u );
+    const XML::Node sheet = root.ensureChild( "sheet" );
+    sheet.setAttribute( "columns", 0u );
+    sheet.setAttribute( "rows", 2u );
+    const XML::Node channels = root.ensureChild( "channels" );
+    channels.ensureChild( "albedo" ).setAttribute( "strength", 1.5f );
+    channels.ensureChild( "normal" ).setAttribute( "blend", std::string_view{ "MULTIPLY" } );
+    channels.ensureChild( "roughness" ).setAttribute( "blend", std::string_view{ "SCREEN" } );
+    channels.ensureChild( "metalness" ).setAttribute( "strength", std::string_view{ "shiny" } );
+    const XML::Node angleFade = root.ensureChild( "angleFade" );
+    angleFade.setAttribute( "start", 80.f );
+    angleFade.setAttribute( "end", 60.f );
+    const XML::Node distanceFade = root.ensureChild( "distanceFade" );
+    distanceFade.setAttribute( "start", 10.f );
+    distanceFade.setAttribute( "end", 5.f );
+    const XML::Node parallax = root.ensureChild( "parallax" );
+    parallax.setAttribute( "scale", 0.25f );
+    parallax.setAttribute( "minSteps", 0u );
+    root.ensureChild( "sortPriority" ).setValue( 300u );
+    root.ensureChild( "projectsOnto" ).setValue( 256u );
+
+    DefinitionAsset loaded{};
+    string errors;
+    CHECK_FALSE( LoadDefinitionXML( root, loaded, &errors ) );
+    for ( const char* element : { "version", "sheet", "albedo", "normal", "roughness", "metalness", "angleFade", "distanceFade", "parallax", "sortPriority", "projectsOnto" } )
+    {
+        INFO( "error for <" << element << "> in: " << errors );
+        CHECK( errors.find( element ) != string::npos );
     }
 
-    std::vector<U8> small( 16u );
-    CHECK_FALSE( GeneratePlaceholderLayer( PlaceholderLayer::SPLAT, size, { small, small, small } ) );
-    std::vector<U8> enough( bytes );
-    CHECK_FALSE( GeneratePlaceholderLayer( PlaceholderLayer::COUNT, size, { enough, enough, enough } ) );
+    const DefinitionAsset defaults{};
+    CHECK( loaded._sheetColumns == defaults._sheetColumns );
+    CHECK( loaded._sheetRows == defaults._sheetRows );
+    CHECK( loaded._definition._strengths == defaults._definition._strengths );
+    CHECK( loaded._definition._blendModes == defaults._definition._blendModes );
+    CHECK( loaded._definition._angleFadeStart.value == defaults._definition._angleFadeStart.value );
+    CHECK( loaded._definition._angleFadeEnd.value == defaults._definition._angleFadeEnd.value );
+    CHECK( loaded._definition._fadeStartDistance == defaults._definition._fadeStartDistance );
+    CHECK( loaded._definition._fadeEndDistance == defaults._definition._fadeEndDistance );
+    // An invalid parallax group keeps its whole default, so the scale does not turn on the height march
+    CHECK( loaded._definition._parallaxScale == defaults._definition._parallaxScale );
+    CHECK( loaded._definition._parallaxMinSteps == defaults._definition._parallaxMinSteps );
+    CHECK( ( loaded._definition._flags & DefinitionFlags::HAS_HEIGHT ) == 0u );
+    CHECK( loaded._definition._sortPriority == defaults._definition._sortPriority );
+    CHECK( loaded._definition._projectsOntoMask == defaults._definition._projectsOntoMask );
+
+    // The result does not depend on whether the caller collects the errors
+    DefinitionAsset unreported{};
+    CHECK_FALSE( LoadDefinitionXML( root, unreported ) );
+}
+
+TEST_CASE( "Decal sheet variants number cells left to right from the top row", "[decals]" )
+{
+    const auto check = []( const float4& actual, const float4& expected )
+    {
+        CHECK( actual.x == expected.x );
+        CHECK( actual.y == expected.y );
+        CHECK( actual.z == expected.z );
+        CHECK( actual.w == expected.w );
+    };
+
+    check( SheetCellUVScaleOffset( 1u, 1u, 0u ), { 1.f, 1.f, 0.f, 0.f } );
+    // V grows upwards, so the top row of a 4 x 2 sheet starts at v = 0.5
+    check( SheetCellUVScaleOffset( 4u, 2u, 0u ), { 0.25f, 0.5f, 0.f, 0.5f } );
+    check( SheetCellUVScaleOffset( 4u, 2u, 3u ), { 0.25f, 0.5f, 0.75f, 0.5f } );
+    check( SheetCellUVScaleOffset( 4u, 2u, 5u ), { 0.25f, 0.5f, 0.25f, 0.f } );
+    // Variants past the last cell wrap around
+    check( SheetCellUVScaleOffset( 4u, 2u, 13u ), SheetCellUVScaleOffset( 4u, 2u, 5u ) );
+    // A sheet without cells is one cell
+    check( SheetCellUVScaleOffset( 0u, 0u, 3u ), { 1.f, 1.f, 0.f, 0.f } );
+}
+
+TEST_CASE( "Decal textures share layers by file and stop at the array layer cap", "[decals]" )
+{
+    constexpr U8 colour = to_base( TextureArray::COLOUR );
+    constexpr U8 normal = to_base( TextureArray::NORMAL );
+    constexpr U8 surface = to_base( TextureArray::SURFACE );
+
+    std::array<DefinitionAsset, 3> assets{};
+    assets[0]._textures = { Str<64>{ "blood.png" }, Str<64>{ "blood_n.png" }, Str<64>{} };
+    assets[1]._textures = { Str<64>{ "holes.png" }, Str<64>{ "holes_n.png" }, Str<64>{ "holes_s.png" } };
+    assets[2]._textures = { Str<64>{ "blood.png" }, Str<64>{}, Str<64>{ "holes_s.png" } };
+    assets[2]._definition._normalLayer = 9u;
+
+    LayerFiles files{};
+    files[colour].push_back( Str<64>{ "stale.png" } );
+    CHECK( AssignTextureLayers( assets, files ) == 0u );
+
+    REQUIRE( files[colour].size() == 2u );
+    CHECK( std::string_view{ files[colour][0] } == "blood.png" );
+    CHECK( std::string_view{ files[colour][1] } == "holes.png" );
+    CHECK( files[normal].size() == 2u );
+    CHECK( files[surface].size() == 1u );
+
+    CHECK( assets[0]._definition._colourLayer == 0u );
+    CHECK( assets[1]._definition._colourLayer == 1u );
+    CHECK( assets[2]._definition._colourLayer == 0u );
+    CHECK( assets[0]._definition._normalLayer == 0u );
+    CHECK( assets[1]._definition._normalLayer == 1u );
+    CHECK( assets[2]._definition._normalLayer == NO_LAYER );
+    CHECK( assets[0]._definition._surfaceLayer == NO_LAYER );
+    CHECK( assets[1]._definition._surfaceLayer == 0u );
+    CHECK( assets[2]._definition._surfaceLayer == 0u );
+
+    vector<DefinitionAsset> many( Config::Decals::MAX_ARRAY_LAYERS + 2u );
+    for ( size_t i = 0u; i < many.size(); ++i )
+    {
+        many[i]._textures[colour] = Str<64>{ Util::StringFormat( "colour_{}.png", i ) };
+    }
+    CHECK( AssignTextureLayers( many, files ) == 2u );
+    CHECK( files[colour].size() == Config::Decals::MAX_ARRAY_LAYERS );
+    CHECK( many[Config::Decals::MAX_ARRAY_LAYERS - 1u]._definition._colourLayer == Config::Decals::MAX_ARRAY_LAYERS - 1u );
+    CHECK( many[Config::Decals::MAX_ARRAY_LAYERS]._definition._colourLayer == NO_LAYER );
+    CHECK( many.back()._definition._colourLayer == NO_LAYER );
+}
+
+TEST_CASE( "Decal component fields round-trip through scene XML", "[decals][serialization]" )
+{
+    platformInitRunListener::PlatformInit();
+    Application app;
+    PlatformContext context{ app };
+    EditorComponent component{ context, ComponentType::DECAL, "DECAL" };
+
+    DecalSettings settings{};
+    U32 changes = 0u;
+    U32 definitionChanges = 0u;
+    DecalComponent::RegisterFields( component, settings, [&]( const bool definitionChanged )
+    {
+        ++changes;
+        definitionChanges += definitionChanged ? 1u : 0u;
+    } );
+
+    REQUIRE( settings.definitionName( "greybox_bullet_holes" ) );
+    REQUIRE( settings.size( { 1.5f, 0.75f, 0.25f } ) );
+    REQUIRE( settings.tint( { 0.5f, 0.25f, 1.f } ) );
+    REQUIRE( settings.opacity( 0.75f ) );
+    REQUIRE( settings.variant( 13u ) );
+
+    XML::Document tree;
+    Attorney::EditorComponentTestAccess::Save( component, tree.root() );
+    const XML::Node saved = tree.root().child( "DECAL" );
+    REQUIRE( saved );
+    CHECK( saved.child( "Definition" ).text() == "greybox_bullet_holes" );
+    for ( const char* field : { "Size", "Tint", "Opacity", "Variant" } )
+    {
+        INFO( "field " << field );
+        CHECK( saved.child( field ) );
+    }
+
+    settings = DecalSettings{};
+    Attorney::EditorComponentTestAccess::Load( component, tree.root() );
+    CHECK( std::string_view{ settings.definitionName() } == "greybox_bullet_holes" );
+    CHECK( settings.size() == float3( 1.5f, 0.75f, 0.25f ) );
+    CHECK( settings.tint() == FColour3( 0.5f, 0.25f, 1.f ) );
+    CHECK( settings.opacity() == 0.75f );
+    CHECK( settings.variant() == 13u );
+    CHECK( changes == 5u );
+    CHECK( definitionChanges == 1u );
+
+    // Loading the same values again changes nothing, so the component does not re-register
+    Attorney::EditorComponentTestAccess::Load( component, tree.root() );
+    CHECK( changes == 5u );
+}
+
+TEST_CASE( "Decal component settings reject sizes and colours a box cannot use", "[decals]" )
+{
+    DecalSettings settings{};
+    const float3 size = settings.size();
+    CHECK_FALSE( settings.size( { 0.f, 1.f, 1.f } ) );
+    CHECK_FALSE( settings.size( { 1.f, -1.f, 1.f } ) );
+    CHECK_FALSE( settings.size( { 1.f, 1.f, std::numeric_limits<F32>::infinity() } ) );
+    CHECK( settings.size() == size );
+
+    // Finite sizes outside the authored range clamp to it
+    CHECK( settings.size( { 1e30f, 0.0001f, 2.f } ) );
+    CHECK( settings.size() == float3( Config::Decals::MAX_AUTHORED_SIZE, Config::Decals::MIN_AUTHORED_SIZE, 2.f ) );
+
+    CHECK_FALSE( settings.tint( { std::numeric_limits<F32>::quiet_NaN(), 1.f, 1.f } ) );
+    CHECK( settings.tint() == FColour3( 1.f ) );
+    // Tint multiplies albedo, so channels clamp to [0, 1]
+    CHECK( settings.tint( { -1.f, 0.5f, 7.f } ) );
+    CHECK( settings.tint() == FColour3( 0.f, 0.5f, 1.f ) );
+
+    // Out-of-range opacities clamp, so one that clamps to the current value changes nothing
+    CHECK_FALSE( settings.opacity( 2.f ) );
+    CHECK( settings.opacity( -1.f ) );
+    CHECK( settings.opacity() == 0.f );
+    CHECK( settings.opacity( 2.f ) );
+    CHECK( settings.opacity() == 1.f );
+    CHECK_FALSE( settings.opacity( std::numeric_limits<F32>::quiet_NaN() ) );
+    CHECK( settings.opacity() == 1.f );
+}
+
+TEST_CASE( "Decal definition XML rejects texture paths and non-finite numbers", "[decals][serialization]" )
+{
+    CHECK( IsDecalAssetName( "greybox_blood" ) );
+    CHECK( IsDecalAssetName( "holes.v2.png" ) );
+    for ( const std::string_view name : { std::string_view{}, std::string_view{ "." }, std::string_view{ ".." }, std::string_view{ "../outside.png" }, std::string_view{ "sub/file.png" }, std::string_view{ "sub\\file.png" }, std::string_view{ "C:file.png" }, PLACEHOLDER_TEXTURE_MARKER } )
+    {
+        INFO( "name: " << name );
+        CHECK_FALSE( IsDecalAssetName( name ) );
+    }
+
+    XML::Document tree;
+    const XML::Node root = tree.root().appendChild( "decal" );
+    root.ensureChild( "textures" ).setAttribute( "colour", std::string_view{ "../escape.png" } );
+    const XML::Node parallax = root.ensureChild( "parallax" );
+    parallax.setAttribute( "scale", std::string_view{ "inf" } );
+    const XML::Node distanceFade = root.ensureChild( "distanceFade" );
+    distanceFade.setAttribute( "end", std::string_view{ "inf" } );
+
+    DefinitionAsset loaded{};
+    string errors;
+    CHECK_FALSE( LoadDefinitionXML( root, loaded, &errors ) );
+    for ( const char* element : { "textures", "parallax", "distanceFade" } )
+    {
+        INFO( "error for <" << element << "> in: " << errors );
+        CHECK( errors.find( element ) != string::npos );
+    }
+
+    const DefinitionAsset defaults{};
+    CHECK( loaded._definition._parallaxScale == defaults._definition._parallaxScale );
+    CHECK( loaded._definition._fadeEndDistance == defaults._definition._fadeEndDistance );
+}
+
+namespace
+{
+    struct PathNode
+    {
+        std::string_view _name;
+        const PathNode* _parent{ nullptr };
+
+        [[nodiscard]] const PathNode* parent() const noexcept { return _parent; }
+        [[nodiscard]] std::string_view name() const noexcept { return _name; }
+    };
+}
+
+TEST_CASE( "Authored decals register in name-path order with parents first", "[decals][ecs]" )
+{
+    const PathNode root{ "ROOT", nullptr };
+    const PathNode a{ "A", &root };
+    const PathNode b{ "B", &root };
+    const PathNode aZ{ "Z", &a };
+    const PathNode aZQ{ "Q", &aZ };
+    const PathNode bA{ "A", &b };
+    const PathNode duplicate1{ "D", &root };
+    const PathNode duplicate2{ "D", &root };
+
+    const auto less = []( const PathNode* lhs, const PathNode* rhs ) { return RegistrationOrderLess( lhs, rhs ); };
+
+    CHECK( less( &a, &b ) );
+    CHECK( less( &root, &a ) );
+    CHECK( less( &a, &aZ ) );
+    // The first differing path element decides, not depth or the leaf name
+    CHECK( less( &aZQ, &b ) );
+    CHECK( less( &aZ, &bA ) );
+    CHECK_FALSE( less( &bA, &aZ ) );
+    // Different nodes with equal paths compare equal
+    CHECK_FALSE( less( &duplicate1, &duplicate2 ) );
+    CHECK_FALSE( less( &duplicate2, &duplicate1 ) );
+    CHECK_FALSE( less( &a, &a ) );
+
+    std::vector<const PathNode*> nodes{ &bA, &aZQ, &b, &root, &aZ, &a };
+    std::sort( nodes.begin(), nodes.end(), less );
+    CHECK( nodes == std::vector<const PathNode*>{ &root, &a, &aZ, &aZQ, &b, &bA } );
 }
 
 TEST_CASE( "Material decal masks default per skinning mode until set explicitly", "[decals]" )
