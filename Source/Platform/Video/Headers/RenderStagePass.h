@@ -49,6 +49,7 @@ namespace Divide
             VARIANT_0 = 0u,
             VARIANT_1,
             VARIANT_2,
+            VARIANT_3,
             COUNT
         };
 

@@ -19,6 +19,10 @@ bool RenderingComponent::drawState(const RenderStagePass stagePass, const bool d
     {
         return false;
     }
+    if (ShadowMap::IsWorldAOPass(stagePass) && !DrawsInWorldAO(_nodeType))
+    {
+        return false;
+    }
     const SceneNodeRenderState& source = _parentSGN->getNode().renderState();
     return _drawStateOverrides.drawState(stagePass, defaultState, &source);
 }
@@ -84,8 +88,7 @@ bool RenderingComponent::worldAOContributor() const
     {
         return false;
     }
-    bool defaultState = (IsPrimitive(type) || type == SceneNodeType::TYPE_SUBMESH ||
-                         type == SceneNodeType::TYPE_TERRAIN || type == SceneNodeType::TYPE_VEGETATION) &&
+    bool defaultState = DrawsInWorldAO(type) &&
                         !_parentSGN->hasFlag(SceneGraphNode::Flags::IS_CONTAINER) &&
                         !RenderPassCuller::CullGeometryCategory(ShadowMap::WorldAOCullFlags(),
                             type == SceneNodeType::TYPE_VEGETATION || _parentSGN->hasFlag(SceneGraphNode::Flags::VEGETATION_TREE),

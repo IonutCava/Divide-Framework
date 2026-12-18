@@ -933,15 +933,20 @@ namespace Divide
                       Config::Lighting::MAX_SHADOW_CASTING_POINT_LIGHTS * sizeof(Point) +
                       Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS * sizeof(Spot) +
                       Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * sizeof(CSM) );
-        STATIC_CHECK( offsetof(Shadow, _worldAOVPMatrix) == offsetof(Shadow, _cameraViewDepthRow) + sizeof(float4) );
-        STATIC_CHECK( offsetof(Shadow, _scatteringSpotMask) == offsetof(Shadow, _worldAOVPMatrix) + sizeof(mat4<F32>) );
+        // Mirrors the end of dvd_ShadowBlock in shadowUtils.frag: one matrix per world AO level, then one vec4 per level, then spotlight scattering mask + padding.
+        STATIC_CHECK( offsetof(Shadow, _worldAO) == offsetof(Shadow, _cameraViewDepthRow) + sizeof(float4) );
+        STATIC_CHECK( offsetof(WorldAOLevelData, _viewProjection) == 0u );
+        STATIC_CHECK( offsetof(WorldAOLevelData, _details) == Config::Lighting::WORLD_AO_LEVEL_COUNT * sizeof(mat4<F32>) );
+        STATIC_CHECK( sizeof(WorldAOLevelData) == Config::Lighting::WORLD_AO_LEVEL_COUNT * (sizeof(mat4<F32>) + sizeof(float4)) );
+        STATIC_CHECK( offsetof(Shadow, _scatteringSpotMask) == offsetof(Shadow, _worldAO) + sizeof(WorldAOLevelData) );
         STATIC_CHECK( sizeof(Shadow) == offsetof(Shadow, _scatteringSpotMask) + sizeof(uint4) );
 
         alignas(float4) PrefixedGPURecords<Shadow> shadows{};
         for ( auto& shadow : shadows._records )
         {
             CHECK( IsSimdAligned( &shadow._cameraViewDepthRow ) );
-            CHECK( IsSimdAligned( &shadow._worldAOVPMatrix ) );
+            CHECK( IsSimdAligned( &shadow._worldAO._viewProjection ) );
+            CHECK( IsSimdAligned( &shadow._worldAO._details ) );
             for ( auto& point : shadow._pointLights )
             {
                 CHECK( IsSimdAligned( &point._details ) );
@@ -1052,6 +1057,43 @@ namespace Divide
         CHECK( VolumetricScattering::ScatterResolution( { 1921u, 1081u }, 4u ) == vec2<U16>( 481u, 271u ) );
         CHECK( VolumetricScattering::ScatterResolution( { 1u, 1u }, 4u ) == vec2<U16>( 1u, 1u ) );
         CHECK( VolumetricScattering::ScatterResolution( { 640u, 480u }, 1u ) == vec2<U16>( 640u, 480u ) );
+    }
+
+    TEST_CASE( "Drawn LoD level follows the levels a mesh has", "[renderer][lod]" )
+    {
+        using LoDOffsets = std::array<std::pair<size_t, size_t>, RenderingComponent::MAX_LOD_LEVEL>;
+
+        const LoDOffsets fourLevels{ { { 0u, 300u }, { 300u, 150u }, { 450u, 60u }, { 510u, 30u } } };
+        CHECK( RenderingComponent::DrawnLoDLevel( fourLevels, 0u ) == 0u );
+        CHECK( RenderingComponent::DrawnLoDLevel( fourLevels, 2u ) == 2u );
+        CHECK( RenderingComponent::DrawnLoDLevel( fourLevels, 3u ) == 3u );
+        CHECK( RenderingComponent::DrawnLoDLevel( fourLevels, RenderingComponent::MAX_LOD_LEVEL ) == 3u );
+
+        // Object3D repeats a mesh's last partition for the levels it does not have.
+        const LoDOffsets twoLevels{ { { 0u, 300u }, { 300u, 150u }, { 300u, 150u }, { 300u, 150u } } };
+        CHECK( RenderingComponent::DrawnLoDLevel( twoLevels, 1u ) == 1u );
+        CHECK( RenderingComponent::DrawnLoDLevel( twoLevels, 3u ) == 1u );
+
+        // Without LoD partitions every level draws the node's own command.
+        CHECK( RenderingComponent::DrawnLoDLevel( LoDOffsets{}, 2u ) == 0u );
+        CHECK( RenderingComponent::DrawnLoDLevel( {}, 2u ) == 0u );
+    }
+
+    TEST_CASE( "LoD counter groups are found by name and capped", "[renderer][lod]" )
+    {
+        const U8 group = RenderingComponent::RegisterLoDCounterGroup( "unit-test-lod-group" );
+        REQUIRE( group < RenderingComponent::MAX_LOD_COUNTER_GROUPS );
+        CHECK( RenderingComponent::RegisterLoDCounterGroup( "unit-test-lod-group" ) == group );
+        CHECK( RenderingComponent::LoDCounterGroupName( group ) == "unit-test-lod-group" );
+        CHECK( RenderingComponent::LoDCounterGroupName( RenderingComponent::NO_LOD_COUNTER_GROUP ).empty() );
+
+        for ( U8 i = 0u; i < RenderingComponent::MAX_LOD_COUNTER_GROUPS; ++i )
+        {
+            const U8 filler = RenderingComponent::RegisterLoDCounterGroup( Util::StringFormat( "unit-test-lod-fill-{}", i ) );
+            DIVIDE_UNUSED( filler );
+        }
+        CHECK( RenderingComponent::LoDCounterGroupCount() == RenderingComponent::MAX_LOD_COUNTER_GROUPS );
+        CHECK( RenderingComponent::RegisterLoDCounterGroup( "unit-test-lod-overflow" ) == RenderingComponent::NO_LOD_COUNTER_GROUP );
     }
 
     TEST_CASE( "Draw command record sizes match their expected layout", "[renderer][gpu_data]" )
