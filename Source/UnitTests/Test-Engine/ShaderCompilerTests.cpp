@@ -1399,9 +1399,11 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         {
             const char* _name;
             U8 _perDrawImageCount;
+            bool _disableSpots = false;
         };
         constexpr std::array variants{
             Variant{ "volumetricScatter.Fragment.March", 1u },
+            Variant{ "volumetricScatter.Fragment.March", 1u, true },
             Variant{ "volumetricScatter.Fragment.Temporal", 2u },
             Variant{ "volumetricScatter.Fragment.Composite", 3u }
         };
@@ -1433,7 +1435,17 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 data._shaderName = data._sourceName;
                 eastl::vector_set<U64> atoms{};
                 diagnostics.clear();
-                const ModuleDefines defines{ { "DISABLE_SHADOW_MAPPING_SPOT" }, { "DISABLE_SHADOW_MAPPING_POINT" } };
+                CAPTURE( variant._disableSpots );
+                ModuleDefines defines{};
+                const bool march = data._sourceName == "volumetricScatter.Fragment.March";
+                if ( march )
+                {
+                    defines.emplace_back( "DISABLE_SHADOW_MAPPING_POINT" );
+                    if ( variant._disableSpots )
+                    {
+                        defines.emplace_back( "DISABLE_SHADOW_MAPPING_SPOT" );
+                    }
+                }
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 INFO( diagnostics.c_str() );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
@@ -1454,6 +1466,38 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                         return image._bindingSet == to_base( DescriptorSetUsage::PER_DRAW );
                     } );
                     CHECK( perDrawImages == variant._perDrawImageCount );
+                    const auto hasShadowMap = [&]( const PerFrameSlot slot )
+                    {
+                        return std::ranges::any_of( reflection._images, [slot]( const Reflection::ImageEntry& image )
+                        {
+                            return image._bindingSet == to_base( DescriptorSetUsage::PER_FRAME ) && image._bindingSlot == to_base( slot );
+                        } );
+                    };
+                    CHECK( hasShadowMap( PerFrameSlot::SHADOW_SINGLE ) == (march && !variant._disableSpots) );
+                    CHECK( hasShadowMap( PerFrameSlot::SHADOW_LAYERED ) == march );
+                    CHECK_FALSE( hasShadowMap( PerFrameSlot::SHADOW_CUBE ) );
+                    if ( march )
+                    {
+                        const auto shadow = std::ranges::find_if( reflection._buffers, []( const Reflection::BufferEntry& buffer )
+                        {
+                            return buffer._bindingSet == to_base( DescriptorSetUsage::PER_FRAME ) && buffer._bindingSlot == to_base( PerFrameSlot::LIGHT_SHADOW );
+                        } );
+                        REQUIRE( shadow != reflection._buffers.end() );
+                        const auto& fields = shadow->_members;
+                        REQUIRE( fields.size() == 6u );
+                        const auto& spots = fields[1];
+                        REQUIRE( spots._name == "dvd_SpotShadowTransforms" );
+                        REQUIRE( spots._members.size() == 6u );
+                        CHECK( spots._members[3]._name == "dvd_shadowLightScattering" );
+                        CHECK( spots._members[3]._offset == 6u * sizeof(float4) );
+                        CHECK( spots._members[4]._name == "dvd_shadowLightDirection" );
+                        CHECK( spots._members[4]._offset == 7u * sizeof(float4) );
+                        CHECK( spots._members[5]._name == "dvd_shadowLightCone" );
+                        CHECK( spots._members[5]._offset == 8u * sizeof(float4) );
+                        CHECK( fields[2]._offset - spots._offset == Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS * 9u * sizeof(float4) );
+                        CHECK( fields.back()._name == "dvd_ScatteringSpotMask" );
+                        CHECK( fields.back()._offset == fields[4]._offset + sizeof(mat4<F32>) );
+                    }
                 }
             }
         }

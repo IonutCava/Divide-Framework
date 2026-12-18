@@ -782,7 +782,7 @@ namespace Divide
         return false;
     }
 
-    void ShadowMap::writeDirectionalShadows( const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut ) noexcept
+    U32 ShadowMap::writeDirectionalShadows( const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut ) noexcept
     {
         const auto& settings = config.rendering.shadowMapping.csm;
         U32 contributors = 0u;
@@ -816,7 +816,7 @@ namespace Divide
             std::copy_n( properties._lightPosition.begin(), target._position.size(), target._position.begin() );
             std::copy_n( properties._lightVP.begin(), target._vpMatrix.size(), target._vpMatrix.begin() );
         }
-        VolumetricScattering::GetCounters().lightCount.store( contributors, std::memory_order_relaxed );
+        return contributors;
     }
 
     void ShadowMap::finishShadowMaps()
