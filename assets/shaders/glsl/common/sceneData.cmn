@@ -15,7 +15,7 @@ struct FogDetails
     vec4 _colourSunScatter;
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, 8, std140) uniform dvd_SceneData {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneData {
     // x,y,z - direction, w - altitude
     vec4 dvd_sunDirection;
     // w - azimuth

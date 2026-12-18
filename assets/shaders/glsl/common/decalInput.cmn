@@ -32,7 +32,7 @@ struct DecalDefinition
     uint _layers;
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT( PER_FRAME, 10, std430 ) ACCESS_R buffer dvd_DecalBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT( PER_FRAME, DECAL_RECORDS, std430 ) ACCESS_R buffer dvd_DecalBlock
 {
     DecalRecord dvd_Decals[MAX_ACTIVE_DECALS];
     DecalDefinition dvd_DecalDefinitions[MAX_DECAL_DEFINITIONS];

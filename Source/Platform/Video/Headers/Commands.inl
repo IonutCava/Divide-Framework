@@ -162,6 +162,17 @@ DEFINE_COMMAND_BEGIN(BindShaderResourcesCommand, CommandType::BIND_SHADER_RESOUR
     DescriptorSetUsage _usage{ DescriptorSetUsage::COUNT };
 DEFINE_COMMAND_END(BindShaderResourcesCommand);
 
+// The slot's type picks the command's descriptor set, so a command can't mix slots from different sets.
+template<DescriptorSlot Slot>
+[[nodiscard]] DescriptorSetBinding& AddBinding( BindShaderResourcesCommand& cmdInOut, const Slot slot, const ShaderStageVisibility stageVisibility )
+{
+    constexpr DescriptorSetUsage usage = UsageOf( Slot{} );
+    DIVIDE_ASSERT( cmdInOut._usage == DescriptorSetUsage::COUNT || cmdInOut._usage == usage,
+                   "AddBinding: all bindings of a BindShaderResourcesCommand must use the same descriptor set!" );
+    cmdInOut._usage = usage;
+    return Divide::Detail::AddBindingAtSlot( cmdInOut._set, to_base( slot ), to_U16( stageVisibility ) );
+}
+
 [[nodiscard]] inline DescriptorSet EffectiveBindings( const BindShaderResourcesCommand& cmd )
 {
     return ComposeResourceBindings( cmd._resources, cmd._set );

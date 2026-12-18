@@ -27,4 +27,14 @@
 #define WATER_FOG_LIGHT(SUN_HEIGHT) (WATER_NIGHT_FLOOR + (1.f - WATER_NIGHT_FLOOR) * WATER_SMOOTHSTEP(0.f, 0.15f, SUN_HEIGHT))
 #define WATER_HIGHLIGHT_WEIGHT(SUN_HEIGHT, COSINE, DAY, NIGHT) ((COSINE) > 0.f ? (DAY) * WATER_SATURATE((SUN_HEIGHT) / 0.15f) : (NIGHT) * WATER_SATURATE(-(SUN_HEIGHT) / 0.15f))
 
+// Foam where the water meets a surface. The refraction pass stores the edge in its alpha channel: 1 where the refracted
+// scene touches (or rises above) the water surface, falling to 0 where the water under the surface is FOAM_WIDTH deep.
+#define WATER_FOAM_EDGE(DEPTH_BELOW, FOAM_WIDTH) ((FOAM_WIDTH) > 0.f ? 1.f - WATER_SMOOTHSTEP(0.f, (FOAM_WIDTH), (DEPTH_BELOW)) : 0.f)
+// Breakup noise in [0, 1] has to beat the remaining depth, so the band stays solid at the contact and frays further out.
+#define WATER_FOAM_FEATHER 0.2f
+#define WATER_FOAM(EDGE, NOISE, INTENSITY) \
+    ((INTENSITY) * (EDGE) * WATER_SMOOTHSTEP(1.f - (EDGE) - WATER_FOAM_FEATHER, 1.f - (EDGE) + WATER_FOAM_FEATHER, (NOISE)))
+// Diffuse albedo of the foam, which the water shader lights like any other surface
+#define WATER_FOAM_ALBEDO 0.8f
+
 #endif //_WATER_COMPOSITE_CMN_

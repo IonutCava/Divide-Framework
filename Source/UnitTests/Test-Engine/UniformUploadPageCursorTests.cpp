@@ -77,30 +77,33 @@ namespace Divide
         DescriptorSet set{};
         U8 hint = U8_MAX;
         using Access = Attorney::UniformBlockUploaderTestAccess;
-        CHECK( Access::FindBinding( set, 12u, hint ) == nullptr );
+        constexpr U8 imageSlot = to_base( PerDrawSlot::IMAGE_0 );
+        constexpr U8 storageSlot = to_base( PerDrawSlot::SSBO_0 );
+        CHECK( Access::FindBinding( set, imageSlot, hint ) == nullptr );
         CHECK( hint == U8_MAX );
         set._bindingCount = 3u;
-        set._bindings[0]._slot = 2u;
-        set._bindings[1]._slot = 12u;
-        set._bindings[2]._slot = 13u;
-        CHECK( Access::FindBinding( set, 12u, hint ) == &set._bindings[1] );
+        set._bindings[0]._slot = to_base( PerDrawSlot::TEX_2 );
+        set._bindings[1]._slot = imageSlot;
+        set._bindings[2]._slot = storageSlot;
+        CHECK( Access::FindBinding( set, imageSlot, hint ) == &set._bindings[1] );
         CHECK( hint == 1u );
-        CHECK( Access::FindBinding( set, 12u, hint ) == &set._bindings[1] );
+        CHECK( Access::FindBinding( set, imageSlot, hint ) == &set._bindings[1] );
         eastl::swap( set._bindings[0], set._bindings[1] );
-        CHECK( Access::FindBinding( set, 12u, hint ) == &set._bindings[0] );
+        CHECK( Access::FindBinding( set, imageSlot, hint ) == &set._bindings[0] );
         CHECK( hint == 0u );
-        CHECK( Access::FindBinding( set, 13u, hint ) == &set._bindings[2] );
+        CHECK( Access::FindBinding( set, storageSlot, hint ) == &set._bindings[2] );
         CHECK( hint == 2u );
         set = {};
-        CHECK( Access::FindBinding( set, 12u, hint ) == nullptr );
+        CHECK( Access::FindBinding( set, imageSlot, hint ) == nullptr );
         CHECK( hint == U8_MAX );
         set._bindingCount = MAX_BINDINGS_PER_DESCRIPTOR_SET;
         for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
         {
             set._bindings[slot]._slot = slot;
         }
-        CHECK( Access::FindBinding( set, 15u, hint ) == &set._bindings[15] );
-        CHECK( hint == 15u );
+        constexpr U8 lastSlot = MAX_BINDINGS_PER_DESCRIPTOR_SET - 1u;
+        CHECK( Access::FindBinding( set, lastSlot, hint ) == &set._bindings[lastSlot] );
+        CHECK( hint == lastSlot );
     }
 
     namespace

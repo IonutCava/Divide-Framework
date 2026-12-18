@@ -691,13 +691,32 @@ namespace Divide
     {
         using RenderSmokeTest::IsQueueSubmitDeviceLossResult;
         constexpr std::string_view id = "BestPractices-Error-Result";
-        constexpr std::string_view message = "vkQueueSubmit(): Returned error VK_ERROR_DEVICE_LOST. Details";
-        CHECK( IsQueueSubmitDeviceLossResult( true, id, message ) );
-        CHECK_FALSE( IsQueueSubmitDeviceLossResult( false, id, message ) );
-        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, "different-id", message ) );
+        constexpr std::string_view submitMessage = "vkQueueSubmit(): Returned error VK_ERROR_DEVICE_LOST. Details";
+        constexpr std::string_view submit2Message = "vkQueueSubmit2(): Returned error VK_ERROR_DEVICE_LOST. Details";
+        CHECK( IsQueueSubmitDeviceLossResult( true, id, submitMessage ) );
+        CHECK( IsQueueSubmitDeviceLossResult( true, id, submit2Message ) );
+        CHECK_FALSE( IsQueueSubmitDeviceLossResult( false, id, submitMessage ) );
+        CHECK_FALSE( IsQueueSubmitDeviceLossResult( false, id, submit2Message ) );
+        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, "different-id", submit2Message ) );
         CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, id, "vkQueuePresentKHR(): Returned error VK_ERROR_DEVICE_LOST." ) );
-        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, id, "vkQueueSubmit(): Returned error VK_ERROR_OUT_OF_HOST_MEMORY." ) );
-        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, id, "Earlier warning: vkQueueSubmit(): Returned error VK_ERROR_DEVICE_LOST." ) );
+        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, id, "vkQueueSubmit2(): Returned error VK_ERROR_OUT_OF_HOST_MEMORY." ) );
+        CHECK_FALSE( IsQueueSubmitDeviceLossResult( true, id, "Earlier warning: vkQueueSubmit2(): Returned error VK_ERROR_DEVICE_LOST." ) );
+    }
+
+    TEST_CASE( "Only a timeline device-loss result defers validation termination", "[render_smoke][device_fault]" )
+    {
+        using RenderSmokeTest::IsTimelineDeviceLossResult;
+        constexpr std::string_view id = "BestPractices-Error-Result";
+        constexpr std::string_view counterMessage = "vkGetSemaphoreCounterValue(): Returned error VK_ERROR_DEVICE_LOST. Details";
+        constexpr std::string_view waitMessage = "vkWaitSemaphores(): Returned error VK_ERROR_DEVICE_LOST. Details";
+        CHECK( IsTimelineDeviceLossResult( true, id, counterMessage ) );
+        CHECK( IsTimelineDeviceLossResult( true, id, waitMessage ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( false, id, counterMessage ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( false, id, waitMessage ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( true, "different-id", waitMessage ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( true, id, "vkQueueSubmit2(): Returned error VK_ERROR_DEVICE_LOST." ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( true, id, "vkWaitSemaphores(): Returned error VK_ERROR_OUT_OF_HOST_MEMORY." ) );
+        CHECK_FALSE( IsTimelineDeviceLossResult( true, id, "Earlier warning: vkGetSemaphoreCounterValue(): Returned error VK_ERROR_DEVICE_LOST." ) );
     }
 
     TEST_CASE( "Vulkan smoke completion requires scene presents and a completed capture", "[render_smoke][progress]" )

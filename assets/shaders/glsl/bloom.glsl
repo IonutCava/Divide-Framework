@@ -1,7 +1,7 @@
 -- Fragment.BloomApply
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texBloom;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texBloom;
 
 layout(location = 0) out vec4 _colourOut;
 
@@ -15,8 +15,8 @@ void main() {
 
 layout(location = 0) out vec4 _bloomOut;
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texAvgLuminance;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texAvgLuminance;
 
 void main() {
     const float luminanceBias = 0.8f;
@@ -47,7 +47,7 @@ void main() {
 // Remember to add bilinear minification filter for this texture!
 // Remember to use a floating-point texture format (for HDR)!
 // Remember to use edge clamping for this texture!
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D srcTexture;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D srcTexture;
 
 layout(location = 0) out vec3 _downsample;
 
@@ -165,7 +165,7 @@ void main()
 // Remember to add bilinear minification filter for this texture!
 // Remember to use a floating-point texture format (for HDR)!
 // Remember to use edge clamping for this texture!
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D srcTexture;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D srcTexture;
 
 layout(location = 0) out vec3 _upsample;
 

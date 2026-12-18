@@ -304,8 +304,7 @@ void SingleShadowMapGenerator::blurTarget( const U16 layerOffset, GFX::CommandBu
     GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _blurPipeline;
     {
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, shadowAtt->texture(), shadowAtt->_descriptor._sampler );
     }
 
@@ -329,8 +328,7 @@ void SingleShadowMapGenerator::blurTarget( const U16 layerOffset, GFX::CommandBu
     const auto& blurAtt = _blurBuffer._rt->getAttachment(RTAttachmentType::COLOUR);
     {
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, blurAtt->texture(), blurAtt->_descriptor._sampler );
     }
 

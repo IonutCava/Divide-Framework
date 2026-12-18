@@ -12,6 +12,8 @@ local pitch = findNode("BindingCheck_Pitch")
 local roll = findNode("BindingCheck_Roll")
 local destroyed = findNode("BindingCheck_Destroyed")
 local light = findNode("Light_point_0_0")
+local area = findNode("AreaEmitter")
+local spot = findNode("SpotEmitter")
 
 local TARGET = vector.create(1.5, 2.5, -3.5)
 local BASE_EMISSION = vector.create(0.25, 0.5, 2)
@@ -23,8 +25,34 @@ local function expectPosition(handle: number, expected: vector, what: string)
     end
 end
 
-function checkLiveNodes()
-    if yaw < 0 or pitch < 0 or roll < 0 or destroyed < 0 or light < 0 then
+local function expectNoRectangle(handle: number)
+    setRectangleRadiance(handle, 7)
+    setRectangleRadiance(handle, -1)
+    if getRectangleRadiance(handle) ~= 0 then
+        checkFailed("A node without an active rectangle returned radiance")
+    end
+end
+
+-- LightEngine checks the final value against the component and restores the original.
+local function checkRectangle(original: number, target: number)
+    if getRectangleRadiance(area) ~= original then
+        checkFailed("getRectangleRadiance did not read the authored radiance")
+    end
+    for _, value in { 0, target } do
+        setRectangleRadiance(area, value)
+        if getRectangleRadiance(area) ~= value then
+            checkFailed(`Rectangle radiance did not round trip: {value}`)
+        end
+    end
+    for _, value in { -1, -1e-60, 0/0, math.huge, -math.huge, 1e40 } do
+        if pcall(setRectangleRadiance, area, value) or getRectangleRadiance(area) ~= target then
+            checkFailed(`Invalid rectangle radiance was accepted or changed the light: {value}`)
+        end
+    end
+end
+
+function checkLiveNodes(originalRadiance: number, targetRadiance: number)
+    if yaw < 0 or pitch < 0 or roll < 0 or destroyed < 0 or light < 0 or area < 0 or spot < 0 then
         checkFailed("findNode did not resolve every check node")
         return
     end
@@ -37,6 +65,11 @@ function checkLiveNodes()
     setLightIntensity(yaw, 5)
     setLightRange(yaw, 5)
     expectPosition(yaw, TARGET, "getPosition after light calls on a node without a light")
+
+    expectNoRectangle(yaw)
+    expectNoRectangle(light)
+    expectNoRectangle(spot)
+    checkRectangle(originalRadiance, targetRadiance)
 
     -- An out-of-range colour is ignored without a light and rejected with one
     setLightColour(yaw, vector.create(2, 0, 0))
@@ -90,6 +123,7 @@ function checkDestroyedNode()
     setRotation(destroyed, 1, 2, 3)
     setScale(destroyed, vector.one)
     setLightColour(destroyed, vector.one)
+    expectNoRectangle(destroyed)
     setEmissive(destroyed, vector.one)
     if getEmissive(destroyed) ~= vector.zero or getLightIntensity(destroyed) ~= 0 or getEmissive(roll) ~= BASE_EMISSION then
         checkFailed("emission or intensity handles did not survive node removal correctly")

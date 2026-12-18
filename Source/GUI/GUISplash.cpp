@@ -157,9 +157,8 @@ void GUISplash::render( GFXDevice& context,
         }
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( buffer );
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, _splashImage, splashSampler );
 
         GFX::EnqueueCommand<GFX::DrawCommand>( buffer )->_drawCommands.emplace_back();

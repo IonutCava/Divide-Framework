@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>NeonAlley/utility_box_02/utility_box_02_1k.gltf</model>
+<MESH/>
+<TRANSFORM><Transform><position x="2.51" y="0.81" z="-3.57"/><orientation x="0" y="-90" z="0"/><scale x="0.62" y="0.62" z="0.62"/></Transform></TRANSFORM>
+<BOUNDS/>
