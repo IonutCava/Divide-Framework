@@ -988,7 +988,8 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_SHADOW_CASTING_DIR_LIGHTS " + Util::to_string( Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_SHADOW_CASTING_POINT_LIGHTS " + Util::to_string( Config::Lighting::MAX_SHADOW_CASTING_POINT_LIGHTS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_SHADOW_CASTING_SPOT_LIGHTS " + Util::to_string( Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS ) );
-        AppendToShaderHeader( ShaderType::COUNT, "#define WORLD_AO_LAYER_INDEX " + Util::to_string( ShadowMap::WORLD_AO_LAYER_INDEX ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define WORLD_AO_LEVEL_COUNT " + Util::to_string( Config::Lighting::WORLD_AO_LEVEL_COUNT ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define WORLD_AO_RESOLUTION " + Util::to_string( Config::Lighting::WORLD_AO_RESOLUTION ) );
         if ( !config.rendering.shadowMapping.enabled )
         {
             AppendToShaderHeader( ShaderType::FRAGMENT, "#define DISABLE_WORLD_AO" );

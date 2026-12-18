@@ -22,7 +22,8 @@
 #define TREE_WIND_ALONG(GUST_PHASE, FLUTTER_PHASE) (TREE_WIND_LEAN + TREE_WIND_GUST * sin(GUST_PHASE) + TREE_WIND_FLUTTER * sin(FLUTTER_PHASE))
 #define TREE_WIND_ACROSS(GUST_PHASE) (TREE_WIND_CROSS * sin(1.7f * (GUST_PHASE)))
 #define TREE_WIND_PADDING(RADIUS, WIND_LENGTH) ((RADIUS) * 0.125f * (WIND_LENGTH))
-#define TREE_WIND_ANIMATED(LOD, HEIGHT) ((LOD) < 2u && (HEIGHT) > 0.f)
+// SWAY_BAND is the cull shader's draw data z: 1 within a third of the tree visibility distance, 2 beyond it.
+#define TREE_WIND_ANIMATED(SWAY_BAND, HEIGHT) ((SWAY_BAND) < 2u && (HEIGHT) > 0.f)
 // The vegetation cull stores the per-pass wind flag in the draw data's x component.
 #define TREE_WIND_ENABLED(DRAW_FLAG) ((DRAW_FLAG) > 0.5f)
 

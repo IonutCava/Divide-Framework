@@ -75,13 +75,13 @@ namespace Divide
 
                 switch ( to_base( renderStagePass._variant ) )
                 {
+                    case to_base( ShadowMap::WORLD_AO_VARIANT ):
+                    {
+                        DIVIDE_ASSERT( renderStagePass._index == ShadowMap::WORLD_AO_PASS_INDEX );
+                        return ShadowMap::WORLD_AO_PASS_INDEX;
+                    }
                     case to_base( ShadowType::CSM ):
                     {
-                        if ( renderStagePass._index == ShadowMap::WORLD_AO_LAYER_INDEX )
-                        {
-                            return ShadowMap::WORLD_AO_LAYER_INDEX;
-                        }
-
                         return Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT * lightIndex + offsetDir + lightPass;
                     }
                     case to_base( ShadowType::CUBEMAP ):
