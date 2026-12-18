@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
-        <halfExtent x="0.5" y="0.5" z="0.5"/>
+        <halfExtent x="5" y="3" z="0.3"/>
 <model>BOX_3D</model>
 <BOX_3D/>
 <TRANSFORM>
     <Transform>
         <position x="30" y="3" z="47"/>
         <orientation x="0" y="40" z="0"/>
-        <scale x="10" y="10" z="10"/>
+        <scale x="1" y="1" z="1"/>
     </Transform>
 </TRANSFORM>
 <BOUNDS/>

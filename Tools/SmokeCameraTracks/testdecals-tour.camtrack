@@ -1,0 +1,25 @@
+# Copyright (c) 2026 DIVIDE-Studio
+# Tour of the TestDecals checks in world coordinates. View n holds still from 2n - 0.75 s to 2n + 0.75 s, so with
+# -CameraStepUS 16667 -CaptureEvery 120 the capture at present 120n lands in the middle of view n's hold:
+#   1 overview, 2 wall grid, 3 wall edge seen side-on, 4 overlap stack, 5 floor grid and priority squares,
+#   6 curved and masked receivers, 7 second wall, 8 moving box.
+camtrack 1
+frame world
+path LINEAR
+
+key 0 eye 38 9 14 look 38 1.5 36
+key 2.75 eye 38 9 14 look 38 1.5 36
+key 3.25 eye 38 3.5 25 look 38 3 34
+key 4.75 eye 38 3.5 25 look 38 3 34
+key 5.25 eye 26.3 3 32.7 look 31.2 3 35.5
+key 6.75 eye 26.3 3 32.7 look 31.2 3 35.5
+key 7.25 eye 31 5 19 look 31 0 24
+key 8.75 eye 31 5 19 look 31 0 24
+key 9.25 eye 42 6 19 look 42 0 25.5
+key 10.75 eye 42 6 19 look 42 0 25.5
+key 11.25 eye 38 3.5 24 look 38 1 30.5
+key 12.75 eye 38 3.5 24 look 38 1 30.5
+key 13.25 eye 24.2 3.5 40.1 look 29.8 3 46.8
+key 14.75 eye 24.2 3.5 40.1 look 29.8 3 46.8
+key 15.25 eye 46 5 36 look 46 1 43
+key 16.75 eye 46 5 36 look 46 1 43
