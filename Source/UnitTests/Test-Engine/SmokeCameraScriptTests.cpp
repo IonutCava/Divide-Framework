@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Headers/SmokeCameraScript.h"
 #include "Rendering/Camera/Headers/CameraTrack.h"
@@ -44,6 +45,7 @@ namespace Divide
         CHECK( options._cameraScript.empty() );
         CHECK( options._cameraStepUS == Config::SmokeCapture::DEFAULT_CAMERA_STEP_US );
         CHECK_FALSE( options._freezeSimulation );
+        CHECK_FALSE( options._fixedCaptureStep );
         CHECK( options._frameCapture._every == 0u );
 
         REQUIRE( ParseWith( { "--smokeCameraScript=orbit", "--smokeCameraStepUS=33333", "--smokeFreezeSimulation" }, options, error ) == ParseResult::ENABLED );
@@ -104,6 +106,65 @@ namespace Divide
                                  std::string_view{ "--smokeExpectedGPU=00000000030000000000000000000000" },
                                  std::string_view{ "--smokeCaptureEvery=10" } };
         CHECK( ParseOptions( openGL, options, error ) == ParseResult::ERROR );
+    }
+
+    TEST_CASE( "Fixed capture owns the camera step and requires an unpaused frame capture", "[render_smoke][camera_script]" )
+    {
+        Options options{};
+        std::string error;
+        constexpr std::string_view fixed = "--smokeFixedCaptureStep";
+        constexpr std::string_view capture = "--smokeCaptureRange=2-5";
+        constexpr std::string_view camera = "--smokeCameraScript=orbit";
+        REQUIRE( ParseWith( { capture, camera }, options, error ) == ParseResult::ENABLED );
+        CHECK_FALSE( options._fixedCaptureStep );
+        CHECK( options._cameraStepUS == Config::SmokeCapture::DEFAULT_CAMERA_STEP_US );
+        REQUIRE( ParseWith( { fixed, capture, camera }, options, error ) == ParseResult::ENABLED );
+        CHECK( options._fixedCaptureStep );
+        CHECK( options._cameraStepUS == FIXED_UPDATE_RATE_US );
+        REQUIRE( ParseWith( { "--smokeCaptureEvery=3", fixed }, options, error ) == ParseResult::ENABLED );
+        CHECK( options._fixedCaptureStep );
+        CHECK( ParseWith( { fixed }, options, error ) == ParseResult::ERROR );
+        CHECK( ParseWith( { fixed, capture, fixed }, options, error ) == ParseResult::ERROR );
+        CHECK( ParseWith( { "--smokeFixedCaptureStep=16667", capture }, options, error ) == ParseResult::ERROR );
+        CHECK( ParseWith( { fixed, camera, "--smokeCameraStepUS=16667", capture }, options, error ) == ParseResult::ERROR );
+        CHECK( ParseWith( { fixed, capture, "--smokeFreezeSimulation" }, options, error ) == ParseResult::ERROR );
+        CHECK( ParseWith( { "--smokeEditorPaused", capture, fixed }, options, error ) == ParseResult::ERROR );
+        CHECK( ParseWith( { fixed, capture, "--smokePerfMode" }, options, error ) == ParseResult::ERROR );
+        CHECK( ParseWith( { fixed, capture, "--smokeMidFrameAllocs=report" }, options, error ) == ParseResult::ERROR );
+        const std::array withoutMode{ fixed };
+        CHECK( ParseOptions( withoutMode, options, error ) == ParseResult::ERROR );
+    }
+
+    TEST_CASE( "Fixed capture advances once per counted present despite hitches and retries", "[render_smoke][camera_script]" )
+    {
+        LoopTimingData timing{};
+        timing.update( MAX_FRAME_TIME_US, FIXED_UPDATE_RATE_US );
+        timing.freezeGameTime( false );
+        UpdateCaptureTiming( timing, MAX_FRAME_TIME_US + 1u, 0u );
+        CHECK( timing.gameCurrentTimeUS() == 0u );
+        CHECK( timing.accumulator() == 0u );
+
+        UpdateCaptureTiming( timing, 4u * MAX_FRAME_TIME_US, 1u );
+        CHECK( timing.appTimeDeltaUS() == MAX_FRAME_TIME_US );
+        CHECK( timing.appCurrentTimeUS() == 4u * MAX_FRAME_TIME_US );
+        CHECK( timing.gameTimeDeltaUS() == FIXED_UPDATE_RATE_US );
+        CHECK( timing.accumulator() == FIXED_UPDATE_RATE_US );
+        CHECK( timing.gameCurrentTimeUS() == CameraScriptTimeUS( 1u, FIXED_UPDATE_RATE_US ) );
+
+        UpdateCaptureTiming( timing, 6u * MAX_FRAME_TIME_US, 1u );
+        CHECK( timing.gameTimeDeltaUS() == 0u );
+        CHECK( timing.accumulator() == 0u );
+        CHECK( timing.gameCurrentTimeUS() == FIXED_UPDATE_RATE_US );
+
+        timing.freezeGameTime( true );
+        UpdateCaptureTiming( timing, 7u * MAX_FRAME_TIME_US, 2u );
+        CHECK( timing.accumulator() == 0u );
+        CHECK( timing.gameCurrentTimeUS() == FIXED_UPDATE_RATE_US );
+        timing.freezeGameTime( false );
+        UpdateCaptureTiming( timing, 7u * MAX_FRAME_TIME_US + 1u, 2u );
+        CHECK( timing.appTimeDeltaUS() == 1u );
+        CHECK( timing.accumulator() == FIXED_UPDATE_RATE_US );
+        CHECK( timing.gameCurrentTimeUS() == CameraScriptTimeUS( 2u, FIXED_UPDATE_RATE_US ) );
     }
 
     TEST_CASE( "Smoke frame capture and camera timing are fixed per present", "[render_smoke][camera_script]" )

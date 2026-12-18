@@ -37,13 +37,13 @@ namespace Divide
         {
             vector<SGNRayResult> results
             {
-                { 2, 4.f, false, "mesh" },
-                { 3, 3.f, false, "transform" },
-                { 4, 2.f, false, "water" },
-                { 5, -1.f, false, "behind" },
-                { 99, 1.f, false, "stale" },
-                { -1, 1.f, false, "invalid" },
-                { 1, std::numeric_limits<F32>::quiet_NaN(), false, "nan" }
+                { 2, 4.f, false, false, "mesh" },
+                { 3, 3.f, false, false, "transform" },
+                { 4, 2.f, false, false, "water" },
+                { 5, -1.f, false, false, "behind" },
+                { 99, 1.f, false, false, "stale" },
+                { -1, 1.f, false, false, "invalid" },
+                { 1, std::numeric_limits<F32>::quiet_NaN(), false, false, "nan" }
             };
             FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 2u);
@@ -55,11 +55,11 @@ namespace Divide
         {
             vector<SGNRayResult> results
             {
-                { 1, 5.f, false, "sphere" },
-                { 1, 2.f, false, "sphere" },
-                { 99, 0.5f, false, "stale" },
-                { 2, 4.f, false, "mesh" },
-                { 3, 3.f, false, "transform" }
+                { 1, 5.f, false, false, "sphere" },
+                { 1, 2.f, false, false, "sphere" },
+                { 99, 0.5f, false, false, "stale" },
+                { 2, 4.f, false, false, "mesh" },
+                { 3, 3.f, false, false, "transform" }
             };
             FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 3u);
@@ -69,14 +69,27 @@ namespace Divide
             CHECK(results[2].sgnGUID == 2);
         }
 
+        SECTION( "A node keeps its collision-shape hit over a nearer bounds hit" )
+        {
+            vector<SGNRayResult> results
+            {
+                { 1, 4.f, false, false, "sphere bounds" },
+                { 1, 4.2f, false, true, "sphere body" }
+            };
+            FinalizeSceneRayHits(params, results, resolveNode);
+            REQUIRE(results.size() == 1u);
+            CHECK(results[0].collider);
+            CHECK(results[0].dist == 4.2f);
+        }
+
         SECTION( "LOS excludes transforms" )
         {
             params._includeTransformNodes = false;
             vector<SGNRayResult> results
             {
-                { 1, 1.f, false, "sphere" },
-                { 2, 4.f, false, "mesh" },
-                { 3, 3.f, false, "transform" }
+                { 1, 1.f, false, false, "sphere" },
+                { 2, 4.f, false, false, "mesh" },
+                { 3, 3.f, false, false, "transform" }
             };
             FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 2u);
@@ -88,8 +101,8 @@ namespace Divide
         {
             vector<SGNRayResult> results
             {
-                { 2, 2.f, false, "mesh" },
-                { 1, 2.f, false, "sphere" }
+                { 2, 2.f, false, false, "mesh" },
+                { 1, 2.f, false, false, "sphere" }
             };
             FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 2u);
