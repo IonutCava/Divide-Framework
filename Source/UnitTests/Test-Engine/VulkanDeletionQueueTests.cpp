@@ -152,6 +152,81 @@ namespace Divide
         CHECK_FALSE( IsSeparateQueueFamily( INVALID_VK_QUEUE_INDEX, 1u ) );
     }
 
+    TEST_CASE( "Vulkan uploads use the transfer queue only when it is a separate family and allowed", "[vulkan][queue]" )
+    {
+        CHECK( SelectUploadQueue( true, 0u, 1u ) == QueueType::TRANSFER );
+        CHECK( SelectUploadQueue( false, 0u, 1u ) == QueueType::GRAPHICS );
+        // Integrated GPUs with one family alias the transfer queue to graphics
+        CHECK( SelectUploadQueue( true, 0u, 0u ) == QueueType::GRAPHICS );
+        CHECK( SelectUploadQueue( true, 0u, INVALID_VK_QUEUE_INDEX ) == QueueType::GRAPHICS );
+
+        CHECK( VKUploadFamilies{ ._copy = 1u, ._graphics = 0u }.transfersOwnership() );
+        CHECK_FALSE( VKUploadFamilies{ ._copy = 0u, ._graphics = 0u }.transfersOwnership() );
+        // maintenance9 drops buffer ownership transfers, while images depend on usage and destination queue family support
+        constexpr VKUploadFamilies implicitBuffers{ ._copy = 1u, ._graphics = 0u, ._maintenance9 = true };
+        CHECK( implicitBuffers.transfersOwnership() );
+        CHECK_FALSE( implicitBuffers.transfersBufferOwnership() );
+        CHECK( VKUploadFamilies{ ._copy = 1u, ._graphics = 0u }.transfersBufferOwnership() );
+
+        // Depth and stencil copies need a graphics-capable queue
+        CHECK( CopyQueueSupportsAspects( VK_IMAGE_ASPECT_COLOR_BIT ) );
+        CHECK_FALSE( CopyQueueSupportsAspects( VK_IMAGE_ASPECT_DEPTH_BIT ) );
+        CHECK_FALSE( CopyQueueSupportsAspects( VK_IMAGE_ASPECT_STENCIL_BIT ) );
+        CHECK_FALSE( CopyQueueSupportsAspects( VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT ) );
+    }
+
+    TEST_CASE( "Vulkan optimal image uploads skip ownership transfers only when maintenance9 covers the destination family and usage", "[vulkan][queue]" )
+    {
+        constexpr VkImageUsageFlags sampledUsage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        constexpr U32 graphicsBit = 1u << 0u;
+
+        CHECK_FALSE( SupportsImplicitOptimalImageOwnership( false, graphicsBit, 0u, sampledUsage ) );
+        CHECK_FALSE( SupportsImplicitOptimalImageOwnership( true, 0u, 0u, sampledUsage ) );
+        CHECK_FALSE( SupportsImplicitOptimalImageOwnership( true, 1u << 2u, 0u, sampledUsage ) );
+        CHECK( SupportsImplicitOptimalImageOwnership( true, graphicsBit, 0u, sampledUsage ) );
+
+        constexpr std::array<VkImageUsageFlags, 6> excludedUsages = {
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+            VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+            VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT,
+            VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT,
+            VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR
+        };
+        for ( const VkImageUsageFlags excluded : excludedUsages )
+        {
+            CHECK_FALSE( SupportsImplicitOptimalImageOwnership( true, graphicsBit, 0u, sampledUsage | excluded ) );
+        }
+
+        CHECK_FALSE( SupportsImplicitOptimalImageOwnership( true, 0xFFFFFFFFu, 32u, sampledUsage ) );
+        CHECK_FALSE( SupportsImplicitOptimalImageOwnership( true, 0xFFFFFFFFu, INVALID_VK_QUEUE_INDEX, sampledUsage ) );
+
+        constexpr VKUploadFamilies implicitOptimal{
+            ._copy = 1u,
+            ._graphics = 0u,
+            ._maintenance9 = true,
+            ._optimalImageTransferToQueueFamilies = graphicsBit
+        };
+        CHECK_FALSE( implicitOptimal.transfersOptimalImageOwnership( sampledUsage ) );
+        CHECK( implicitOptimal.transfersOptimalImageOwnership( sampledUsage | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT ) );
+
+        constexpr VKUploadFamilies noMaintenance9{
+            ._copy = 1u,
+            ._graphics = 0u,
+            ._maintenance9 = false,
+            ._optimalImageTransferToQueueFamilies = graphicsBit
+        };
+        CHECK( noMaintenance9.transfersOptimalImageOwnership( sampledUsage ) );
+
+        constexpr VKUploadFamilies sameFamily{
+            ._copy = 0u,
+            ._graphics = 0u,
+            ._maintenance9 = false,
+            ._optimalImageTransferToQueueFamilies = 0u
+        };
+        CHECK_FALSE( sameFamily.transfersOptimalImageOwnership( sampledUsage | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT ) );
+    }
+
     TEST_CASE( "Vulkan queue ownership barriers split one transition into a release and an acquire", "[vulkan][queue]" )
     {
         constexpr U32 transferFamily = 2u;

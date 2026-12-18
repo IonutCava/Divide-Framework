@@ -891,7 +891,7 @@ namespace Divide
         return abandonedSerial != 0u && counterValue + 1u >= abandonedSerial ? std::max( counterValue, abandonedSerial ) : counterValue;
     }
 
-    U64 VKImmediateCmdContext::pollCompletedSerial() const
+    VkResult VKImmediateCmdContext::queryCompletedSerial( U64& serialOut ) const
     {
         U64 counterValue = 0u;
         VkResult result = VK_SUCCESS;
@@ -902,11 +902,19 @@ namespace Divide
         _context.finishSmokeDeviceLossCheck( "vkGetSemaphoreCounterValue", result );
         if ( result != VK_SUCCESS )
         {
-            // Deferred deletions wait on pending serials until shutdown when the counter cannot be queried
-            return 0u;
+            serialOut = 0u;
+            return result;
         }
 
-        return CompletedSerial( counterValue, _abandonedSerial.load( std::memory_order_acquire ) );
+        serialOut = CompletedSerial( counterValue, _abandonedSerial.load( std::memory_order_acquire ) );
+        return VK_SUCCESS;
+    }
+
+    U64 VKImmediateCmdContext::pollCompletedSerial() const
+    {
+        U64 completedSerial = 0u;
+        // Deferred deletions wait on pending serials until shutdown when the counter cannot be queried
+        return queryCompletedSerial( completedSerial ) == VK_SUCCESS ? completedSerial : 0u;
     }
 
     VkResult VKImmediateCmdContext::waitForSerial( U64 serial ) const
@@ -991,6 +999,15 @@ namespace Divide
             _cmdContexts[t] = std::make_unique<VKImmediateCmdContext>( config, *device, static_cast<QueueType>(t) );
         }
 
+        _maintenance9 = device->supportsMaintenance9();
+        _uploadQueue = SelectUploadQueue( Config::Vulkan::TRANSFER_QUEUE_UPLOADS,
+                                          device->getQueue( QueueType::GRAPHICS )._index,
+                                          device->getQueue( QueueType::TRANSFER )._index );
+        _uploadOptimalImageTransferToQueueFamilies = device->getQueue( _uploadQueue )._optimalImageTransferToQueueFamilies;
+        Console::printfn( LOCALE_STR( "VK_UPLOAD_QUEUE" ),
+                          _uploadQueue == QueueType::TRANSFER ? "transfer" : "graphics",
+                          device->getQueue( QueueType::GRAPHICS )._index,
+                          device->getQueue( QueueType::TRANSFER )._index );
     }
 
     void VKStateTracker::reset()
@@ -3654,6 +3671,78 @@ namespace Divide
         bindDynamicState( pipeline.descriptor()._stateBlock, pipeline.descriptor()._blendStates, cmdBuffer );
 
         return compiledPipeline._program->validatePreBind(_context.context().config(), false);
+    }
+
+    void VK_API::SubmitUpload( UploadCallback&& copy, UploadCallback&& finish, const char* scopeName, const bool copyNeedsGraphics )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        const QueueType uploadQueue = copyNeedsGraphics ? QueueType::GRAPHICS : s_stateTracker.uploadQueue();
+        VKImmediateCmdContext* graphicsContext = s_stateTracker.IMCmdContext( QueueType::GRAPHICS );
+        VKImmediateCmdContext* copyContext = s_stateTracker.IMCmdContext( uploadQueue );
+        const VKUploadFamilies families
+        {
+            ._copy = copyContext->queueFamily(),
+            ._graphics = graphicsContext->queueFamily(),
+            ._maintenance9 = s_stateTracker.supportsMaintenance9(),
+            ._optimalImageTransferToQueueFamilies = s_stateTracker.uploadOptimalImageTransferToQueueFamilies()
+        };
+
+        if ( !families.transfersOwnership() )
+        {
+            graphicsContext->flushCommandBuffer( [&]( VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const U32 queueIndex )
+            {
+                copy( cmd, families );
+                finish( cmd, families );
+            }, scopeName );
+            return;
+        }
+
+        if ( s_stateTracker._immediateSubmitStatus.failed() )
+        {
+            return;
+        }
+
+        // New resources may reuse memory that graphics released once the host saw its serial complete. Waiting on that
+        // already-signalled serial costs nothing and orders those graphics accesses before the copy on the device too.
+        // If querying the graphics timeline fails, abort instead of treating the error as a valid serial 0 wait.
+        U64 graphicsSerial = 0u;
+        const VkResult queryResult = graphicsContext->queryCompletedSerial( graphicsSerial );
+        if ( !s_stateTracker._immediateSubmitStatus.record( queryResult ) )
+        {
+            Console::errorfn( "vkGetSemaphoreCounterValue failed [queue={}]: {} ({})",
+                              to_base( QueueType::GRAPHICS ),
+                              VKErrorString( queryResult ).c_str(),
+                              static_cast<int>( queryResult ) );
+            if ( RenderSmokeTest::Enabled() )
+            {
+                RenderSmokeTest::Fail( "timeline_query", VKErrorString( queryResult ).c_str(), RenderSmokeTest::VALIDATION_FAILURE_EXIT );
+            }
+            return;
+        }
+
+        const VKQueueWait graphicsDone
+        {
+            ._serial = graphicsSerial,
+            ._stages = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            ._queue = QueueType::GRAPHICS
+        };
+        const U64 copySerial = copyContext->flushCommandBuffer( [&]( VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const U32 queueIndex )
+        {
+            copy( cmd, families );
+        }, scopeName, { &graphicsDone, 1u } );
+
+        if ( copySerial == 0u )
+        {
+            return;
+        }
+
+        // Submitted right away, so any later graphics use of the resource follows its acquire in queue order
+        const VKQueueWait copyDone = VKQueueWait::ForOwnershipAcquire( uploadQueue, copySerial );
+        graphicsContext->flushCommandBuffer( [&]( VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const U32 queueIndex )
+        {
+            finish( cmd, families );
+        }, scopeName, { &copyDone, 1u } );
     }
 
     void VK_API::SubmitTransferRequest( const VKTransferQueue::TransferRequest& request, VkCommandBuffer cmd )
