@@ -231,6 +231,7 @@ namespace Divide
             }
             DestroyResource( _materialInstance );
             _materialInstance = newInstance;
+            _emissiveOverride.reset();
             _materialCoverageRevision = U64_MAX;
             ResourcePtr<Material> mat = Get(_materialInstance);
 
@@ -402,6 +403,20 @@ namespace Divide
         return !_drawCommands._data.empty();
     }
 
+    float3 RenderingComponent::getEmissive() const
+    {
+        if ( _emissiveOverride )
+        {
+            return *_emissiveOverride;
+        }
+        return _materialInstance != INVALID_HANDLE<Material> ? Get( _materialInstance )->properties().emissive() : VECTOR3_ZERO;
+    }
+
+    void RenderingComponent::setEmissiveOverride( const float3& colour ) noexcept
+    {
+        _emissiveOverride = colour;
+    }
+
     void RenderingComponent::getMaterialData( NodeMaterialData& dataOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -409,6 +424,10 @@ namespace Divide
         if ( _materialInstance != INVALID_HANDLE<Material> )
         {
             Get(_materialInstance)->getData( _reflectionProbeIndex, dataOut );
+            if ( _emissiveOverride )
+            {
+                dataOut._emissiveAndParallax.set( *_emissiveOverride, dataOut._emissiveAndParallax.w );
+            }
         }
     }
 

@@ -66,8 +66,11 @@ class SceneShaderData
         float4 _appData = {0.f, 0.f, to_F32(MaterialDebugFlag::COUNT), 0.f};
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
-        float4 _padding[6];
+        // Must match dvd_SceneData in sceneData.cmn
+        float4 _padding[16];
     };
+    static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
+                  "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
 
   public:
     explicit SceneShaderData(GFXDevice& context);

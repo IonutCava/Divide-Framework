@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<version>1</version>
+<entities>
+    <node name="ROOT" type="TRANSFORM">
+        <node name="DefaultSky" type="SKY" />
+        <node name="Architecture" type="MESH">
+            <node name="Architecture_0" type="SUBMESH" />
+            <node name="Architecture_2" type="SUBMESH" />
+            <node name="Architecture_4" type="SUBMESH" />
+            <node name="Architecture_5" type="SUBMESH" />
+            <node name="Architecture_7" type="SUBMESH" />
+            <node name="Architecture_9" type="SUBMESH" />
+            <node name="Architecture_10" type="SUBMESH" />
+        </node>
+        <node name="Noodle" type="MESH" />
+        <node name="Blade" type="MESH" />
+        <node name="Arrows" type="MESH" />
+        <node name="Shutter" type="MESH">
+            <node name="Shutter_1" type="SUBMESH" />
+            <node name="Shutter_2" type="SUBMESH" />
+            <node name="Shutter_3" type="SUBMESH" />
+            <node name="Shutter_4" type="SUBMESH" />
+            <node name="Shutter_5" type="SUBMESH" />
+        </node>
+        <node name="Awning" type="MESH" />
+        <node name="Bridge" type="MESH">
+            <node name="Bridge_0" type="SUBMESH" />
+            <node name="Bridge_1" type="SUBMESH" />
+            <node name="Bridge_2" type="SUBMESH" />
+            <node name="Bridge_4" type="SUBMESH" />
+            <node name="Bridge_5" type="SUBMESH" />
+        </node>
+        <node name="Grate" type="MESH">
+            <node name="Grate_0" type="SUBMESH" />
+            <node name="Grate_1" type="SUBMESH" />
+        </node>
+        <node name="FireDrum" type="MESH">
+            <node name="FireDrum_0" type="SUBMESH" />
+        </node>
+        <node name="OilDrum" type="MESH">
+            <node name="OilDrum_0" type="SUBMESH" />
+        </node>
+        <node name="Refuse0" type="MESH">
+            <node name="Refuse0_0" type="SUBMESH" />
+        </node>
+        <node name="Refuse1" type="MESH">
+            <node name="Refuse1_0" type="SUBMESH" />
+        </node>
+        <node name="Refuse2" type="MESH">
+            <node name="Refuse2_0" type="SUBMESH" />
+        </node>
+        <node name="Refuse3" type="MESH">
+            <node name="Refuse3_0" type="SUBMESH" />
+        </node>
+        <node name="HandCart" type="MESH">
+            <node name="HandCart_0" type="SUBMESH" />
+        </node>
+        <node name="Crate0" type="MESH">
+            <node name="Crate0_0" type="SUBMESH" />
+        </node>
+        <node name="Crate1" type="MESH">
+            <node name="Crate1_0" type="SUBMESH" />
+        </node>
+        <node name="Crate2" type="MESH">
+            <node name="Crate2_0" type="SUBMESH" />
+        </node>
+        <node name="VentCrate" type="MESH" />
+        <node name="Bottles" type="MESH" />
+        <node name="Bike" type="MESH" />
+        <node name="Cooler" type="MESH" />
+        <node name="Meter" type="MESH" />
+        <node name="MeterTwo" type="MESH" />
+        <node name="Ice0" type="TRANSFORM" />
+        <node name="Ice1" type="TRANSFORM" />
+        <node name="Warm2" type="TRANSFORM" />
+        <node name="Warm3" type="TRANSFORM" />
+        <node name="Noodles" type="TRANSFORM" />
+        <node name="Rose" type="TRANSFORM" />
+        <node name="Purple" type="TRANSFORM" />
+        <node name="FlameLight" type="TRANSFORM" />
+        <node name="Steps" type="TRANSFORM" />
+        <node name="Exit" type="TRANSFORM" />
+        <node name="Door0L" type="TRANSFORM" />
+        <node name="Door0R" type="TRANSFORM" />
+        <node name="Door1L" type="TRANSFORM" />
+        <node name="Door1R" type="TRANSFORM" />
+        <node name="Door2L" type="TRANSFORM" />
+        <node name="Door2R" type="TRANSFORM" />
+        <node name="Night0" type="TRANSFORM" />
+        <node name="Night1" type="TRANSFORM" />
+        <node name="Night2" type="TRANSFORM" />
+        <node name="Fire" type="PARTICLE_EMITTER" />
+        <node name="Smoke" type="PARTICLE_EMITTER" />
+        <node name="Sparks" type="PARTICLE_EMITTER" />
+        <node name="Mist" type="PARTICLE_EMITTER" />
+    </node>
+</entities>

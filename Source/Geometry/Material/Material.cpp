@@ -412,6 +412,7 @@ namespace Divide
         cloneMat->_baseMaterial = src;
 
         cloneMat->_properties = srcMat->_properties;
+        cloneMat->_extensionsDirty.store( true, std::memory_order_release );
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
         cloneMat->_computeShaderCBK = srcMat->_computeShaderCBK;
@@ -421,6 +422,8 @@ namespace Divide
         cloneMat->_topology = srcMat->_topology;
         cloneMat->_shaderAttributes = srcMat->_shaderAttributes;
         cloneMat->_shaderAttributesHash = srcMat->_shaderAttributesHash;
+        // Each material holds its own reference into the extension pool, so the clone acquires one even without textures
+        cloneMat->_extensionsDirty.store( true, std::memory_order_release );
 
         cloneMat->ignoreXMLData( !allowXMLOverrides && srcMat->ignoreXMLData() );
         cloneMat->updatePriorirty(srcMat->updatePriorirty() );
@@ -480,6 +483,8 @@ namespace Divide
         if ( properties()._transparencyUpdated )
         {
             ret |= to_base( MaterialUpdateResult::NEW_TRANSPARENCY );
+            // Cleared first: a content alpha-test change made by updateTransparency asks for another pass next update
+            properties()._transparencyUpdated = false;
             {
                 LockGuard<SharedMutex> w_lock( _textureLock );
                 const TranslucencySource previousSource = properties().translucencySource();
@@ -489,12 +494,16 @@ namespace Divide
                     invalidateDescriptorSets();
                 }
             }
-            properties()._transparencyUpdated = false;
         }
         if ( properties()._cullUpdated )
         {
             ret |= to_base( MaterialUpdateResult::NEW_CULL );
             properties()._cullUpdated = false;
+        }
+        if ( properties()._extensionsUpdated )
+        {
+            properties()._extensionsUpdated = false;
+            _extensionsDirty.store( true, std::memory_order_release );
         }
         if ( _extensionsDirty.exchange( false, std::memory_order_acq_rel ) )
         {
@@ -757,7 +766,7 @@ namespace Divide
         }
 
         vector<float4> block;
-        MaterialExtensions::BuildBlock( transforms, hasTexture, block );
+        MaterialExtensions::BuildBlock( transforms, hasTexture, properties().dielectricSpecular(), properties().transmission(), block );
 
         const U32 newOffset = block.empty() ? 0u : s_extensionPool.acquire( block );
         s_extensionPool.release( _extensionOffset.exchange( newOffset, std::memory_order_acq_rel ) );
@@ -1231,6 +1240,12 @@ namespace Divide
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "TRANSPARENCY_PASS", true );
         }
+        // Only the blended colour passes see the background a transmissive material lets through
+        if ( properties().transmission() > 0.f &&
+             (renderStagePass._passType == RenderPassType::OIT_PASS || renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS) )
+        {
+            moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_TRANSMISSION", true );
+        }
         switch ( properties().shadingMode() )
         {
             case ShadingMode::FLAT:        shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_FLAT", true );        break;
@@ -1304,6 +1319,10 @@ namespace Divide
             {
                 shaderDescriptor._globalDefines.emplace_back( "USE_TEXTURE_TRANSFORM", true );
             }
+            if ( !properties().dielectricSpecular().isDefault() )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "USE_DIELECTRIC_SPECULAR", true );
+            }
             // A set the mesh lacks is sampled from the first one: the define stays off and the shader ignores the set mask
             if ( usesSecondUVSet() &&
                  _shaderAttributes._attributes[to_base( AttribLocation::TEXCOORD1 )]._dataType != GFXDataFormat::COUNT )
@@ -1315,6 +1334,10 @@ namespace Divide
         if ( hasTransparency() )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "HAS_TRANSPARENCY", true );
+            if ( !properties().overrides().transparencyEnabled() )
+            {
+                moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "OPAQUE_ALPHA", true );
+            }
 
             if ( isAlphaTested() && !isDepthPass && renderStagePass._passType == RenderPassType::MAIN_PASS )
             {
@@ -1347,6 +1370,10 @@ namespace Divide
             if ( !config.rendering.shadowMapping.spot.enabled )
             {
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "DISABLE_SHADOW_MAPPING_SPOT", true );
+            }
+            else if ( config.rendering.shadowMapping.spot.enableBlurring )
+            {
+                moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "PREFILTERED_SPOT_SHADOWS", true );
             }
             if ( !config.rendering.shadowMapping.point.enabled )
             {
@@ -1657,6 +1684,12 @@ namespace Divide
                 source = inputs._opacityUsesAlpha ? TranslucencySource::OPACITY_MAP_A : TranslucencySource::OPACITY_MAP_R;
             }
         }
+        // Transmission blends even with transparency off: the shader lowers coverage by the transmission, and an opaque
+        // material keeps ignoring its own alpha (OPAQUE_ALPHA)
+        if ( source == TranslucencySource::COUNT && inputs._hasTransmission )
+        {
+            source = TranslucencySource::ALBEDO_COLOUR;
+        }
         return source;
     }
 
@@ -1699,6 +1732,8 @@ namespace Divide
                               !properties().overrides().alphaModeFromContent() &&
                               _shaderAttributes._attributes[to_base( AttribLocation::COLOR )]._dataType != GFXDataFormat::COUNT;
         inputs._explicitCutout = properties().overrides().alphaTested() && !properties().overrides().alphaModeFromContent();
+        // A cutout cannot show what is behind it, so transmission alone does not make it transparent
+        inputs._hasTransmission = properties().transmission() > 0.f && !properties().overrides().alphaTested();
 
         properties()._translucencySource = SelectTranslucencySource( inputs );
         properties()._needsNewShader |= oldSource != properties().translucencySource();

@@ -1,5 +1,16 @@
 --- a/stb_image_resize2.h
 +++ b/stb_image_resize2.h
+@@ -6671,9 +6671,9 @@
+ }
+ 
+ static void stbir__free_internal_mem( stbir__info *info )
+ {
+-  #define STBIR__FREE_AND_CLEAR( ptr ) { if ( ptr ) { void * p = (ptr); (ptr) = 0; STBIR_FREE( p, info->user_data); } }
++  #define STBIR__FREE_AND_CLEAR( ptr ) { if ( ptr ) { void * p = (ptr); void * user_data = info->user_data; (ptr) = 0; STBIR_FREE( p, user_data); } }
+ 
+   if ( info )
+   {
+   #ifndef STBIR__SEPARATE_ALLOCATIONS
 @@ -6997,3 +6997,3 @@
  #else
 -    #define STBIR__NEXT_PTR( ptr, size, ntype ) advance_mem = (void*) ( ( ((size_t)advance_mem) + 15 ) & ~15 ); if ( alloced ) ptr = (ntype*)advance_mem; advance_mem = ((char*)advance_mem) + (size);
