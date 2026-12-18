@@ -50,6 +50,7 @@ namespace Divide
 
 class Pipeline;
 struct PendingPipelineBuild;
+struct PendingPipelineBuildPool;
 namespace Attorney
 {
     class VKAPITestAccess;
@@ -78,6 +79,7 @@ public:
 public:
  
     VK_API(GFXDevice& context) noexcept;
+    ~VK_API() override;
 
     [[nodiscard]] VKDevice* getDevice() { return _device.get(); }
 
@@ -201,10 +203,8 @@ private:
 
     hashMap<I64, VKPerWindowState> _perWindowState;
     hashMap<VKPipelineCacheKey, CompiledPipeline, VKPipelineCacheKeyHash> _compiledPipelines;
-    /// Graphics pipelines being built on worker threads. Their entry in `_compiledPipelines` owns a layout but is not valid yet.
-    hashMap<VKPipelineCacheKey, std::shared_ptr<PendingPipelineBuild>, VKPipelineCacheKeyHash> _pendingPipelineBuilds;
-    /// Worker builds the render thread built again itself. Each owns its layout and its result is destroyed when it arrives.
-    vector<std::shared_ptr<PendingPipelineBuild>> _abandonedPipelineBuilds;
+    /// Fixed-capacity pool of graphics pipeline builds running on worker threads behind the splash
+    std::unique_ptr<PendingPipelineBuildPool> _pendingBuildPool;
     vector<I64> _shaderReloadsToProcess;
 
     std::array<DynamicBindings, to_base( DescriptorSetUsage::COUNT )> _descriptorDynamicBindings;
@@ -234,7 +234,7 @@ private:
     static Mutex s_reloadedShadersLock;
     static vector<I64> s_reloadedShaders;
     static Mutex s_retiredShaderModulesLock;
-    static vector<VkShaderModule> s_retiredShaderModules;
+    static fixed_vector<VkShaderModule, 256u, true> s_retiredShaderModules;
     static std::atomic_bool s_hasRetiredShaderModules;
 
 public:

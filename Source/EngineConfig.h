@@ -123,6 +123,10 @@ namespace Vulkan
     /// vkEnumeratePhysicalDevices returns VK_INCOMPLETE when an adapter appears between its count and data queries.
     /// Device creation fails after this many incomplete attempts in a row.
     inline constexpr unsigned char PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS = 4u;
+
+    /// Pre-allocated pool capacity for graphics pipelines built off the render thread behind the splash.
+    /// Extra concurrent builds fall back to building synchronously on the render thread.
+    constexpr U16 MAX_PENDING_PIPELINE_BUILDS = 512u;
 } // namespace Vulkan
 
 namespace Shaders

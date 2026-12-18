@@ -106,6 +106,8 @@ struct VKQueue {
 
 struct CompiledPipeline
 {
+    static constexpr U16 INVALID_PENDING_BUILD_SLOT = U16_MAX;
+
     VkPipelineBindPoint _bindPoint{ VK_PIPELINE_BIND_POINT_MAX_ENUM };
     vkShaderProgram* _program{ nullptr };
     I64 _programGUID{ I64_LOWEST };
@@ -115,6 +117,7 @@ struct CompiledPipeline
     PrimitiveTopology _topology{ PrimitiveTopology::COUNT };
     VkShaderStageFlags _stageFlags{ VK_FLAGS_NONE };
     VkDescriptorSetLayout* _descriptorSetlayout{ nullptr };
+    U16 _pendingBuildSlot{ INVALID_PENDING_BUILD_SLOT };
     bool _multiDrawCompatible{ false };
     bool _isValid{false};
     /// A failed wireframe build is not retried by every wireframe draw
