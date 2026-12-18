@@ -166,6 +166,11 @@ namespace Divide
             material.appendTextureShaderDefines( descriptor, prePass, shadowPass );
         }
 
+        static void ComputeShaderDefines( const Material& material, ShaderProgramDescriptor& descriptor, const RenderStagePass pass )
+        {
+            material.computeAndAppendShaderDefines( descriptor, pass );
+        }
+
         [[nodiscard]] static bool HasCommonInputs( const ShaderProgramDescriptor& descriptor )
         {
             return Material::HasCommonMaterialInputs( descriptor );
@@ -392,6 +397,70 @@ namespace Divide
                 CHECK( GetHash( present ) == GetHash( missing ) );
             }
         }
+
+        // A fragment module carrying NEED_TEXTURE_DATA_ALL_STAGES (e.g. from _extraShaderDefines) must not share the slot
+        MaterialTestAccess::SetTexturePresence( material, TextureSlot::NORMALMAP, false );
+        ShaderProgramDescriptor extraDefineProgram = MaterialProgram( "tree.glsl", "material.glsl" );
+        extraDefineProgram._modules.back()._defines.emplace_back( "NEED_TEXTURE_DATA_ALL_STAGES", true );
+        MaterialTestAccess::AppendTextureDefines( material, extraDefineProgram, false, false );
+        CHECK_FALSE( declaresNormalMap( extraDefineProgram ) );
+        CHECK( MaterialTestAccess::FallbackSlots( extraDefineProgram ) == 0u );
+    }
+
+    TEST_CASE( "Tree COMPUTE_TBN follows extra shader defines merged into the program", "[materials][shader]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        Handle<Material> handle = CreateResource( ResourceDescriptor<Material>{ "tree-compute-tbn-extra-define-test" } );
+        SCOPE_EXIT { DestroyResource( handle ); };
+        REQUIRE( handle != INVALID_HANDLE<Material> );
+        Material* material = Get( handle );
+        REQUIRE( material != nullptr );
+        material->ignoreXMLData( true );
+        material->properties().shadingMode( ShadingMode::PBR_MR );
+        material->setPipelineLayout( PrimitiveTopology::TRIANGLES, AttributeMap{} );
+
+        const auto hasGlobalDefine = []( const ShaderProgramDescriptor& descriptor, const char* name )
+        {
+            return std::ranges::any_of( descriptor._globalDefines, [name]( const ModuleDefine& define )
+            {
+                return define._define == name;
+            } );
+        };
+        const auto declaresNormalMap = [&hasGlobalDefine]( const ShaderProgramDescriptor& descriptor )
+        {
+            return hasGlobalDefine( descriptor, "USE_NORMALMAP_TEXTURE" );
+        };
+        const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+
+        ShaderProgramDescriptor sharedProgram = MaterialProgram( "tree.glsl", "material.glsl" );
+        MaterialTestAccess::ComputeShaderDefines( *material, sharedProgram, colourPass );
+        CHECK( hasGlobalDefine( sharedProgram, "COMPUTE_TBN" ) );
+        CHECK( declaresNormalMap( sharedProgram ) );
+
+        // Extra defines are merged before SharesNormalMapSlot, so COMPUTE_TBN and the slot stay in lockstep
+        material->addShaderDefine( ShaderType::FRAGMENT, "NEED_TEXTURE_DATA_ALL_STAGES", false );
+        ShaderProgramDescriptor extraColourProgram = MaterialProgram( "tree.glsl", "material.glsl" );
+        MaterialTestAccess::ComputeShaderDefines( *material, extraColourProgram, colourPass );
+        CHECK_FALSE( hasGlobalDefine( extraColourProgram, "COMPUTE_TBN" ) );
+        CHECK_FALSE( declaresNormalMap( extraColourProgram ) );
+        CHECK( MaterialTestAccess::FallbackSlots( extraColourProgram ) == 0u );
     }
 
     TEST_CASE( "A material without a normal map packs no bump method", "[materials][shader]" )

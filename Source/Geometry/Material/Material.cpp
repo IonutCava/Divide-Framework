@@ -1254,15 +1254,6 @@ namespace Divide
             case ShadingMode::PBR_SG:      shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_PBR_SG", true );      break;
             default:                       DIVIDE_UNEXPECTED_CALL();
         }
-        // Display pre-pass caches normal maps in a GBuffer, so it's the only exception.
-        // Without a normal map, a program that shares the slot reads no bump method and keeps the geometric normal.
-        if ( (!isDepthPass || renderStagePass._stage == RenderStage::DISPLAY) &&
-             ( ( properties().texturesInFragmentStageOnly() && SharesNormalMapSlot( shaderDescriptor ) ) ||
-               ( _textures[to_base( TextureSlot::NORMALMAP )]._ptr != INVALID_HANDLE<Texture> &&
-                 properties().bumpMethod() != BumpMethod::NONE ) ) )
-        {
-            shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
-        }
 
         if ( properties().specularAntiAliasing() && ComputesRoughness( renderStagePass, isAlphaTested() ) )
         {
@@ -1413,6 +1404,17 @@ namespace Divide
             module._defines.insert( eastl::end( module._defines ), eastl::begin( moduleDefines[to_base( module._moduleType )] ), eastl::end( moduleDefines[to_base( module._moduleType )] ) );
             module._defines.insert( eastl::end( module._defines ), eastl::begin( _extraShaderDefines[to_base( module._moduleType )] ), eastl::end( _extraShaderDefines[to_base( module._moduleType )] ) );
             module._defines.emplace_back( "DEFINE_PLACEHOLDER", false );
+        }
+
+        // SharesNormalMapSlot must see caller-added module defines, which are merged above.
+        // Display pre-pass caches normal maps in a GBuffer, so it's the only exception.
+        // Without a normal map, a program that shares the slot reads no bump method and keeps the geometric normal.
+        if ( (!isDepthPass || renderStagePass._stage == RenderStage::DISPLAY) &&
+             ( ( properties().texturesInFragmentStageOnly() && SharesNormalMapSlot( shaderDescriptor ) ) ||
+               ( _textures[to_base( TextureSlot::NORMALMAP )]._ptr != INVALID_HANDLE<Texture> &&
+                 properties().bumpMethod() != BumpMethod::NONE ) ) )
+        {
+            shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
         }
 
         appendTextureShaderDefines( shaderDescriptor, isPrePass, isShadowPass );
