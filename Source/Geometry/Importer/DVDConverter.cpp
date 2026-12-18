@@ -1879,6 +1879,12 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                 material.alphaCutoff(cutoff);
             }
         }
+
+        F32 transmission = 0.f;
+        if (AI_SUCCESS == aiGetMaterialFloat(mat, AI_MATKEY_TRANSMISSION_FACTOR, &transmission))
+        {
+            material.transmission(CLAMPED_01(transmission));
+        }
     }
 
     { // Load specular colour: the F0 of specular-glossiness materials
