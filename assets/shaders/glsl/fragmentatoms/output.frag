@@ -55,7 +55,7 @@ layout(location = TARGET_ACCUMULATION) out vec4  _accum;
 layout(location = TARGET_NORMALS) out vec4 _normalsOut;
 layout(location = TARGET_MODULATE) out vec4  _modulate;
 
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 1) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, DEPTH) uniform sampler2D texDepth;
 
 // Shameless copy-paste from http://casual-effects.blogspot.co.uk/2015/03/colored-blended-order-independent.html
 float writePixel(in vec4 colourIn, in vec3 transmissionCoefficient)

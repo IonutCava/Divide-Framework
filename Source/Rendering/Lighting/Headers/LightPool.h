@@ -195,10 +195,6 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     void debugLight(Light* light);
     [[nodiscard]] Light* debugLight() const noexcept;
 
-    [[nodiscard]] static U8 GetShadowBindSlotOffset(const ShadowType type) noexcept {
-        return s_shadowLocation[to_U32(type)];
-    }
-
     PROPERTY_RW(bool, lightImpostorsEnabled, false);
 
   protected:
@@ -295,7 +291,6 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     U32                 _totalLightCount = 0u;
     bool                _shadowBufferDirty = false;
 
-    static std::array<U8, to_base(ShadowType::COUNT)> s_shadowLocation;
     static Handle<Texture>       s_lightIconsTexture;
     static Handle<ShaderProgram> s_lightImpostorShader;
     static ShaderBuffer_uptr s_shadowBuffer;
