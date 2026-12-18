@@ -60,6 +60,8 @@
 		<windowResizable>true</windowResizable>
 		<!-- start maximized or use the provided window dimensions? -->
 		<maximizeOnStart>true</maximizeOnStart>
+		<!-- show the operating system title bar on the main window? Without it the window is borderless and the editor draws its own controls -->
+		<windowTitleBar>false</windowTitleBar>
 		<!-- cap framerate. Set to 0 or less to disable -->
 		<frameRateLimit>0</frameRateLimit>
 		<!-- toggle Vsync on or off. This can be overridden by the display driver! -->
@@ -274,7 +276,10 @@
 				<splitCount>4</splitCount>
 				<treeShadowDistance>140</treeShadowDistance>
 				<treeShadowMaxCascade>2</treeShadowMaxCascade>
+				<treeWindMaxCascade>1</treeWindMaxCascade>
 			</csm>
+			<localSoftShadows>true</localSoftShadows>
+			<lowQualityLocalShadows>false</lowQualityLocalShadows>
 			<spot>
 				<enabled>true</enabled>
 				<staticCaching>true</staticCaching>

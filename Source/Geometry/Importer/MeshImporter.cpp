@@ -537,9 +537,16 @@ namespace Import
         dataOut << ambient();
         dataOut << specular();
         dataOut << specGloss();
+        dataOut << dielectricSpecularColour();
+        dataOut << dielectricSpecularFactor();
+        dataOut << ior();
         dataOut << CLAMPED_01(metallic());
         dataOut << CLAMPED_01(roughness());
         dataOut << CLAMPED_01(parallaxFactor());
+        dataOut << normalScale();
+        dataOut << occlusionStrength();
+        dataOut << alphaCutoff();
+        dataOut << transmission();
         for (const TextureEntry& texture : _textures)
         {
             if (!texture.serialize(dataOut))
@@ -571,9 +578,16 @@ namespace Import
         dataIn >> tempColourRGB;  ambient(tempColourRGB);
         dataIn >> tempColourRGB;  specular(tempColourRGB);
         dataIn >> tempSG; specGloss(tempSG);
+        dataIn >> tempColourRGB;  dielectricSpecularColour(tempColourRGB);
+        dataIn >> temp2; dielectricSpecularFactor(temp2);
+        dataIn >> temp2; ior(temp2);
         dataIn >> temp2; metallic(temp2);
         dataIn >> temp2; roughness(temp2);
         dataIn >> temp2; parallaxFactor(temp2);
+        dataIn >> temp2; normalScale(temp2);
+        dataIn >> temp2; occlusionStrength(temp2);
+        dataIn >> temp2; alphaCutoff(temp2);
+        dataIn >> temp2; transmission(temp2);
         for (TextureEntry& texture : _textures)
         {
             if (!texture.deserialize(dataIn))
@@ -598,7 +612,9 @@ namespace Import
                albedo.texturePath() == opacity.texturePath() &&
                albedo.wrapU() == opacity.wrapU() &&
                albedo.wrapV() == opacity.wrapV() &&
-               albedo.wrapW() == opacity.wrapW();
+               albedo.wrapW() == opacity.wrapW() &&
+               albedo.uvSet() == opacity.uvSet() &&
+               albedo.uvTransform() == opacity.uvTransform();
     }
 
     bool AlbedoAlphaCanReplaceOpacity(const GFXImageFormat albedoBaseFormat, const bool albedoHasTransparency) noexcept
@@ -616,13 +632,22 @@ namespace Import
         dataOut << to_U32(_wrapU);
         dataOut << to_U32(_wrapV);
         dataOut << to_U32(_wrapW);
+        dataOut << to_U32(_minFilter);
+        dataOut << to_U32(_magFilter);
+        dataOut << to_U32(_mipSampling);
         dataOut << to_U32(_operation);
+        dataOut << _uvTransform._offset;
+        dataOut << _uvTransform._scale;
+        dataOut << _uvTransform._rotation;
+        dataOut << to_U8( _uvTransform._space );
+        dataOut << _uvSet;
         return true;
     }
 
     bool TextureEntry::deserialize(ByteBuffer& dataIn)
     {
         U32 data = 0u;
+        U8 space = 0u;
         dataIn >> _textureName;
         dataIn >> _texturePath;
         dataIn >> _srgb;
@@ -631,7 +656,15 @@ namespace Import
         dataIn >> data; _wrapU = static_cast<TextureWrap>(data);
         dataIn >> data; _wrapV = static_cast<TextureWrap>(data);
         dataIn >> data; _wrapW = static_cast<TextureWrap>(data);
+        dataIn >> data; _minFilter = static_cast<TextureFilter>(data);
+        dataIn >> data; _magFilter = static_cast<TextureFilter>(data);
+        dataIn >> data; _mipSampling = static_cast<TextureMipSampling>(data);
         dataIn >> data; _operation = static_cast<TextureOperation>(data);
+        dataIn >> _uvTransform._offset;
+        dataIn >> _uvTransform._scale;
+        dataIn >> _uvTransform._rotation;
+        dataIn >> space; _uvTransform._space = static_cast<UVTransformSpace>(space);
+        dataIn >> _uvSet;
         return true;
     }
 };
@@ -995,10 +1028,23 @@ namespace Import
     {
         // Material names repeat between models ("Material", "Default") and inside one model: the model file and the
         // material's index make the resource unique, while submeshes that use the same material still share it.
+        // Resolved UV sets participate too: a shared Assimp material can fall back per primitive when only some meshes
+        // carry the sampled set, and those resolved mappings must not share one runtime material.
+        size_t materialIdentity = importData.index();
+        for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
+        {
+            const Import::TextureEntry& tex = importData._textures[i];
+            if ( !tex.textureName().empty() )
+            {
+                Util::Hash_combine( materialIdentity, i, tex.uvSet() );
+            }
+        }
+
         ResourceDescriptor<Material> materialDescriptor( importData.name().c_str() );
         materialDescriptor.assetLocation( mesh.assetLocation() );
         materialDescriptor.assetName( mesh.assetName() );
-        materialDescriptor.ID( importData.index() );
+        const U64 wideIdentity = materialIdentity;
+        materialDescriptor.ID( to_U32( (wideIdentity ^ (wideIdentity >> 32u)) & U32_MAX ) );
 
         bool wasInCache = false;
         Handle<Material> tempMaterialHandle = CreateResource( materialDescriptor, wasInCache );
@@ -1022,12 +1068,26 @@ namespace Import
         tempMaterial->properties().metallic(importData.metallic());
         tempMaterial->properties().roughness(importData.roughness());
         tempMaterial->properties().parallaxFactor(importData.parallaxFactor());
+        tempMaterial->properties().normalScale(importData.normalScale());
+        tempMaterial->properties().occlusionStrength(importData.occlusionStrength());
+        tempMaterial->properties().alphaCutoff(importData.alphaCutoff());
+        tempMaterial->properties().transmission(importData.transmission());
+        if ( importData.transmission() > 0.f )
+        {
+            Console::warnfn( LOCALE_STR( "MATERIAL_TRANSMISSION_BLEND_FALLBACK" ), importData.name().c_str(), importData.transmission() );
+        }
+        tempMaterial->properties().dielectricSpecular(MaterialExtensions::DielectricSpecular{
+            ._colour = importData.dielectricSpecularColour(),
+            ._factor = importData.dielectricSpecularFactor(),
+            ._ior = importData.ior()
+        });
 
         tempMaterial->properties().baseColour(importData.baseColour());
         tempMaterial->properties().ignoreTexDiffuseAlpha(importData.ignoreTexDiffuseAlpha());
         tempMaterial->properties().shadingMode(importData.shadingMode());
         tempMaterial->properties().bumpMethod(importData.bumpMethod());
         tempMaterial->properties().doubleSided(importData.doubleSided());
+        tempMaterial->properties().multipliesByVertexColour(true);
 
         const Import::AlphaMode alphaMode = importData.alphaMode();
         if ( alphaMode == Import::AlphaMode::SOLID )
@@ -1043,6 +1103,10 @@ namespace Import
         {
             tempMaterial->properties().toggleTransparency( true );
             tempMaterial->properties().alphaTested( false );
+        }
+        else if ( alphaMode == Import::AlphaMode::FROM_CONTENT )
+        {
+            tempMaterial->properties().alphaModeFromContent( true );
         }
 
         SamplerDescriptor textureSampler = {};
@@ -1073,12 +1137,17 @@ namespace Import
                 textureSampler._wrapU = tex.wrapU();
                 textureSampler._wrapV = tex.wrapV();
                 textureSampler._wrapW = tex.wrapW();
+                textureSampler._minFilter = tex.minFilter();
+                textureSampler._magFilter = tex.magFilter();
+                textureSampler._mipSampling = tex.mipSampling();
+                textureSampler._anisotropyLevel = Import::UsesAnisotropy( tex.minFilter(), tex.magFilter() ) ? SamplerDescriptor{}._anisotropyLevel : 0u;
 
                 textureDescriptor._packing = tex.srgb() ? GFXImagePacking::NORMALIZED_SRGB
                                                       : GFXImagePacking::NORMALIZED;
 
                 textureDescriptor._textureOptions._isNormalMap = tex.isNormalMap();
                 textureDescriptor._textureOptions._alphaChannelTransparency = tex.alphaForTransparency();
+                textureDescriptor._textureOptions._alphaCutoff = tex.alphaForTransparency() ? importData.alphaCutoff() : Config::ALPHA_DISCARD_THRESHOLD;
 
                 ResourceDescriptor<Texture> texture(tex.textureName(), textureDescriptor );
                 texture.assetName(tex.textureName());
@@ -1096,9 +1165,11 @@ namespace Import
                                          textureHandle,
                                          textureSampler,
                                          tex.operation());
+                tempMaterial->setTextureUVMapping(static_cast<TextureSlot>(i), tex.uvSet(), tex.uvTransform());
             }
         }
 
+        tempMaterial->captureImportedUVMappings();
         return tempMaterialHandle;
     }
 } //namespace Divide

@@ -161,8 +161,10 @@ private:
     /// Names the running load adds, so a repeated request is not queued twice
     vector<Str<64>> _loadingDefinitions;
     vector<Str<64>> _definitionCatalogue;
-    /// Shared with the running load's task, which keeps it alive until it finishes
-    std::shared_ptr<DefinitionLoad> _definitionLoad;
+    /// Reused by rescanCatalogue() so folder listing never allocates on the main thread
+    vector<ResourcePath> _catalogueFiles;
+    /// Reused by the editor's on-demand load; ~DecalPool waits on the task before destroying it
+    DefinitionLoad _definitionLoad{};
     Task* _definitionLoadTask{ nullptr };
     SamplerDescriptor _textureSampler{};
     std::array<StageViews, to_base( RenderStage::COUNT )> _stageViews{};

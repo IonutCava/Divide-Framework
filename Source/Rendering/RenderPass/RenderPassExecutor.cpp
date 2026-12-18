@@ -27,6 +27,7 @@
 
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
+#include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Camera/Headers/Camera.h"
 
@@ -214,6 +215,7 @@ namespace Divide
     ExecutorBuffer<RenderPassExecutor::BufferMaterialData>    RenderPassExecutor::s_materialBuffer;
     ExecutorBuffer<RenderPassExecutor::BufferTransformData>   RenderPassExecutor::s_transformBuffer;
     ExecutorBuffer<RenderPassExecutor::BufferIndirectionData> RenderPassExecutor::s_indirectionBuffer;
+    ExecutorBuffer<RenderPassExecutor::BufferMaterialExtensionData> RenderPassExecutor::s_materialExtensionBuffer;
     std::atomic<size_t>                                       RenderPassExecutor::s_materialUsedSlotBound{ 0u };
     
     std::array<Pipeline*, to_base( RenderPassExecutor::OITCompositionVariant::COUNT )> RenderPassExecutor::s_OITCompositionPipelines{};
@@ -382,6 +384,10 @@ namespace Divide
         Reset(s_transformBuffer);
         Reset(s_indirectionBuffer);
         s_indirectionBuffer._data._pendingTransformLinks.clear();
+        s_materialExtensionBuffer._gpuBuffer.reset();
+        s_materialExtensionBuffer._data._gpuData.clear();
+        s_materialExtensionBuffer._pendingUpdateRange.store( EMPTY_PACKED_UPDATE_RANGE, std::memory_order_release );
+        std::ranges::fill( s_materialExtensionBuffer._slotUpdateRanges, BufferUpdateRange{} );
 
         Material::OnShutdown();
     }
@@ -422,10 +428,44 @@ namespace Divide
             }
             ResizeGPUBuffers(context, indirectionCount, transformCount, materialCount, ringLength);
         }
+        SyncMaterialExtensionBuffer( context, ringLength );
 
         s_materialBuffer._gpuBuffer->incQueue();
+        s_materialExtensionBuffer._gpuBuffer->incQueue();
         s_transformBuffer._gpuBuffer->incQueue();
         s_indirectionBuffer._gpuBuffer->incQueue();
+    }
+
+    void RenderPassExecutor::SyncMaterialExtensionBuffer( GFXDevice& context, const U16 ringLength )
+    {
+        // Small enough to cost nothing when no material has an extension block; grows by powers of two
+        constexpr size_t MIN_CAPACITY = 64u;
+
+        auto& mirror = s_materialExtensionBuffer._data._gpuData;
+        U32 firstChanged = 0u, lastChanged = 0u;
+        const bool changed = Material::ExtensionPool().sync( mirror, firstChanged, lastChanged );
+
+        ShaderBuffer* gpuBuffer = s_materialExtensionBuffer._gpuBuffer.get();
+        if ( gpuBuffer == nullptr || gpuBuffer->getPrimitiveCount() < mirror.size() || gpuBuffer->queueLength() != ringLength )
+        {
+            mirror.resize( std::max( { MIN_CAPACITY, to_size( nextPOW2( to_U32( mirror.size() ) ) ), to_size( gpuBuffer != nullptr ? gpuBuffer->getPrimitiveCount() : 0u ) } ) );
+
+            ShaderBufferDescriptor bufferDescriptor = {};
+            bufferDescriptor._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
+            bufferDescriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
+            bufferDescriptor._ringBufferLength = ringLength;
+            bufferDescriptor._elementCount = to_U32( mirror.size() );
+            bufferDescriptor._elementSize = sizeof( float4 );
+            bufferDescriptor._name = "NODE_MATERIAL_EXTENSIONS";
+            bufferDescriptor._initialData = { mirror.data(), mirror.size() * sizeof( float4 ) };
+
+            s_materialExtensionBuffer._gpuBuffer = context.newShaderBuffer( bufferDescriptor );
+            MarkFullBufferUpload( s_materialExtensionBuffer );
+        }
+        else if ( changed )
+        {
+            UpdateBufferRange( s_materialExtensionBuffer._pendingUpdateRange, firstChanged, lastChanged );
+        }
     }
 
     void RenderPassExecutor::FlushBuffersToGPU(GFX::MemoryBarrierCommand& memCmdInOut)
@@ -435,6 +475,10 @@ namespace Divide
         {
             PROFILE_SCOPE("buildDrawCommands - update material buffer", Profiler::Category::Graphics);
             WriteToGPUBuffer(s_materialBuffer, memCmdInOut);
+        }
+        {
+            PROFILE_SCOPE("buildDrawCommands - update material extension buffer", Profiler::Category::Graphics);
+            WriteToGPUBuffer(s_materialExtensionBuffer, memCmdInOut);
         }
         {
             PROFILE_SCOPE("buildDrawCommands - update transform buffer", Profiler::Category::Graphics);
@@ -449,6 +493,7 @@ namespace Divide
             // Evict expired material slots here (single-threaded after all workers join) so
             // populated slots stay immutable during parallel parseMaterialRange lookups.
             size_t highestUsedSlot = 0u;
+            size_t activeSlotCount = 0u;
             auto& freeList = s_materialBuffer._data._freeList;
             const size_t bound = s_materialUsedSlotBound.load( std::memory_order_relaxed );
             for ( size_t idx = 0u; idx < bound; ++idx )
@@ -463,8 +508,31 @@ namespace Divide
                     else
                     {
                         highestUsedSlot = idx + 1u;
+                        ++activeSlotCount;
                     }
                 }
+            }
+            if ( activeSlotCount > Config::MAX_CONCURRENT_MATERIALS / 2u )
+            {
+                // Under high material churn (e.g. per-frame scripted emissive overrides), drop entries
+                // not used this frame so stale animated variants do not exhaust MAX_CONCURRENT_MATERIALS.
+                size_t trimmedHighestSlot = 0u;
+                for ( size_t idx = 0u; idx < highestUsedSlot; ++idx )
+                {
+                    auto& it = freeList[idx];
+                    if ( it._hash != INVALID_MAT_HASH )
+                    {
+                        if ( it._framesSinceLastUsed > 1u )
+                        {
+                            it._hash = INVALID_MAT_HASH;
+                        }
+                        else
+                        {
+                            trimmedHighestSlot = idx + 1u;
+                        }
+                    }
+                }
+                highestUsedSlot = trimmedHighestSlot;
             }
             s_materialUsedSlotBound.store( highestUsedSlot, std::memory_order_release );
         }
@@ -673,13 +741,16 @@ namespace Divide
             }
         }
 
+        // One prepass channel is shared by all local lights. Respect variant and per-light/face exclusions.
+        const bool castsLocalShadows = rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
+                                       rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::SINGLE ) );
         transformOut._data.w = to_F32
         (
             Util::PACK_UNORM4x8
             (
                 rComp->occlusionCull() ? 1u : 0u,
                 selectionFlag,
-                0u,
+                castsLocalShadows ? 1u : 0u,
                 0u
             )
         );
@@ -1070,28 +1141,31 @@ namespace Divide
         }
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-        cmd->_usage = DescriptorSetUsage::PER_BATCH;
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::NONE ); //Indirect draw arguments only
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::CMD_BUFFER, ShaderStageVisibility::NONE ); //Indirect draw arguments only
             SetIndirectBuffer( binding._data, cmdBuffer, { startOffset, bindingCount } );
             binding._data._buffer._queueReadIndex = allocation._queueIndex;
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 2u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::GPU_COMMANDS, ShaderStageVisibility::COMPUTE );
             Set( binding._data, cmdBuffer, { startOffset, bindingCount } );
             binding._data._buffer._queueReadIndex = allocation._queueIndex;
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 3u, ShaderStageVisibility::ALL );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::NODE_TRANSFORM_DATA, ShaderStageVisibility::ALL );
             Set(binding._data, s_transformBuffer._gpuBuffer.get(), { 0u, s_transformBuffer._data._gpuData.size() });
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 4u, ShaderStageVisibility::ALL );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::NODE_INDIRECTION_DATA, ShaderStageVisibility::ALL );
             Set( binding._data, s_indirectionBuffer._gpuBuffer.get(), { 0u, s_indirectionBuffer._data._gpuData.size() });
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 5u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::NODE_MATERIAL_DATA, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, s_materialBuffer._gpuBuffer.get(), { 0u, s_materialBuffer._data._gpuData.size() });
+        }
+        {
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::NODE_MATERIAL_EXTENSIONS, ShaderStageVisibility::FRAGMENT );
+            Set( binding._data, s_materialExtensionBuffer._gpuBuffer.get(), { 0u, s_materialExtensionBuffer._data._gpuData.size() });
         }
 
         return { queueTotalSize, cmdBuffer };
@@ -1490,8 +1564,7 @@ namespace Divide
         const auto [hizTexture, hizSampler] = _context.constructHIZ( sourceDepthBuffer, targetHiZBuffer, bufferInOut );
         {
             auto bindHiZ = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            bindHiZ->_usage = DescriptorSetUsage::PER_DRAW;
-            Set( AddBinding( bindHiZ->_set, 0u, ShaderStageVisibility::COMPUTE )._data, hizTexture, hizSampler );
+            Set( AddBinding( *bindHiZ, PerDrawSlot::TEX_0, ShaderStageVisibility::COMPUTE )._data, hizTexture, hizSampler );
             AppendOcclusionCommands( { _preparedPackages.data(), _preparedPackages.size() }, bufferInOut, _computeBatchRanges );
         }
         // Run occlusion culling CS
@@ -1560,10 +1633,9 @@ namespace Divide
     void RenderPassExecutor::bindColourPassResources( const RenderPassParams& params, RenderTarget& target, const bool prePassExecuted, const bool hasHiZ, GFX::CommandBuffer& bufferInOut ) const
     {
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-        cmd->_usage = DescriptorSetUsage::PER_PASS;
         PostFX& postFX = _context.getRenderer().postFX();
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 3u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::SSR_SAMPLE, ShaderStageVisibility::FRAGMENT );
             const bool useSSR = UsesScreenSpaceReflections(
                 params._stagePass._stage, postFX.getFilterState( FilterType::FILTER_SS_REFLECTIONS ) );
             const RTAttachment* ssrDataAtt = _context.renderTargetPool().getRenderTarget( RenderTargetNames::SSR_RESULT )->getAttachment( RTAttachmentType::COLOUR );
@@ -1576,19 +1648,19 @@ namespace Divide
                 ? _context.displayNormalsAttachment()
                 : target.getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::NORMALS );
 
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::SCENE_NORMALS, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
         }
         if ( hasHiZ )
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::DEPTH, ShaderStageVisibility::FRAGMENT );
             const RenderTarget* hizTarget = _context.renderTargetPool().getRenderTarget( params._targetHIZ );
             RTAttachment* hizAtt = hizTarget->getAttachment( RTAttachmentType::COLOUR );
             Set( binding._data, hizAtt->texture(), hizAtt->_descriptor._sampler );
         }
         else if ( prePassExecuted )
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::DEPTH, ShaderStageVisibility::FRAGMENT );
             RTAttachment* depthAtt = target.getAttachment( RTAttachmentType::DEPTH );
             Set( binding._data, depthAtt->texture(), depthAtt->_descriptor._sampler );
         }
@@ -1692,13 +1764,12 @@ namespace Divide
         GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = s_OITCompositionPipelines[to_base( variant )];
         {
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, accumAtt->texture(), accumAtt->_descriptor._sampler );
             }
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
             }
         }
@@ -1746,8 +1817,7 @@ namespace Divide
             RTAttachment* normalsAtt = MSSource->getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::NORMALS );
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
 
             GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();

@@ -11,7 +11,7 @@
 uniform uint dvd_numEntities;
 uniform uint dvd_countCulledItems;
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 7, std430) coherent ACCESS_W buffer culledCountBuffer
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, ATOMIC_COUNTER, std430) coherent ACCESS_W buffer culledCountBuffer
 {
     uint culledCount[];
 };
@@ -27,17 +27,17 @@ struct IndirectIndexedDrawCommand
     uint baseInstance;
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, 4, std430) coherent COMP_ONLY_R buffer dvd_IndirectionBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_INDIRECTION_DATA, std430) coherent COMP_ONLY_R buffer dvd_IndirectionBlock
 {
     NodeIndirectionData dvd_IndirectionData[];
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, 3, std430) coherent COMP_ONLY_R buffer dvd_TransformBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_TRANSFORM_DATA, std430) coherent COMP_ONLY_R buffer dvd_TransformBlock
 {
     NodeTransformData dvd_Transforms[];
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, 2, std430) coherent COMP_ONLY_RW buffer dvd_GPUCmds
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, GPU_COMMANDS, std430) coherent COMP_ONLY_RW buffer dvd_GPUCmds
 {
     IndirectIndexedDrawCommand dvd_drawCommands[];
 };

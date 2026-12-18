@@ -83,6 +83,11 @@ namespace Assert {
     constexpr bool CONTINUE_ON_ASSERT = Build::IS_DEBUG_BUILD;
 } // namespace Assert
 
+namespace Depth
+{
+    constexpr bool REVERSE_Z = false;
+} // namespace Depth
+
 namespace Profile
 {
     /// How many profiling timers are we allowed to use in our applications. We allocate them upfront, so a max limit is needed
@@ -123,6 +128,12 @@ namespace Vulkan
     /// vkEnumeratePhysicalDevices returns VK_INCOMPLETE when an adapter appears between its count and data queries.
     /// Device creation fails after this many incomplete attempts in a row.
     inline constexpr unsigned char PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS = 4u;
+
+    /// A device-local, host-visible heap smaller than this fraction of the largest device-local heap is a BAR window
+    /// (no resizable BAR), so large buffers skip it and use device-local memory filled through staging instead
+    constexpr size_t SMALL_BAR_HEAP_DIVISOR = 2u;
+    /// With a small BAR window, buffers larger than the window divided by this go straight to device-local memory
+    constexpr size_t SMALL_BAR_MAX_ALLOCATION_DIVISOR = 8u;
 } // namespace Vulkan
 
 namespace Shaders
@@ -131,6 +142,9 @@ namespace Shaders
     constexpr size_t MAX_CACHE_VARIANTS = 4u;
     /// A folder used more recently than this is never pruned, so another running instance keeps the folder it is using
     constexpr U64 CACHE_VARIANT_GRACE_HOURS = 24u;
+    /// Largest uniform buffer offset alignment any supported device may report: Vulkan caps minUniformBufferOffsetAlignment
+    /// at 256 bytes, and OpenGL drivers report up to 256 (NVIDIA does). Pad single-element constant buffers to a multiple of it.
+    constexpr size_t MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT = 256u;
 } // namespace Shaders
 
 namespace Physics
@@ -277,8 +291,8 @@ namespace Navigation
 
 namespace TextureCache
 {
-    /// Bump when cached texture data changes encoding or must be regenerated; it names the cache folder
-    constexpr U32 VERSION = 4u;
+    /// Bump when cached texture data changes encoding or must be regenerated
+    constexpr U32 VERSION = 5u;
     /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
     constexpr U32 PROFILE_VERSION = 2u;
     /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
@@ -342,9 +356,12 @@ namespace Water
 
 namespace Window
 {
+    /// Width, in window coordinates, of the resize grips along the edges of a borderless resizable window
+    constexpr I32 CUSTOM_CHROME_RESIZE_BORDER = 6;
     /// Longest wait, in milliseconds, for a window event between two main loop iterations while the main window is minimised
     constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
 } // namespace Window
+
 
 namespace Camera
 {

@@ -15,7 +15,7 @@ struct FogDetails
     vec4 _colourSunScatter;
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, 8, std140) uniform dvd_SceneData {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneData {
     // x,y,z - direction, w - altitude
     vec4 dvd_sunDirection;
     // w - azimuth
@@ -26,7 +26,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, 8, std140) uniform dvd_SceneData {
     vec4 dvd_appData;
     FogDetails dvd_fogDetails;
     WaterBodyData dvd_waterEntities[GLOBAL_WATER_BODIES_COUNT];
-    vec4 _padding[6];
+    vec4 _padding[16];
 };
 
 #define GetSunFWDDirection() normalize(dvd_sunDirection.xyz)

@@ -35,6 +35,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "Core/Headers/ByteBuffer.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Material/Headers/UVTransform.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
@@ -67,8 +68,61 @@ namespace Divide {
     class VertexBuffer;
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
-        /// Bump when the geometry cache layout changes, or when an edited mesh asset must replace caches built from the old file
-        constexpr U16 GEOMETRY_CACHE_VERSION = 15u;
+        struct GeometryCacheVersionBump
+        {
+            U16 _version;
+            const char* _change;
+        };
+
+        /// Every geometry cache version ever merged, oldest first. To bump the version, append one line with the next
+        /// number. Two branches that bump in parallel append at the same place, so git reports a conflict and the later
+        /// branch renumbers instead of reusing a version with a different layout.
+        constexpr GeometryCacheVersionBump GEOMETRY_CACHE_VERSION_HISTORY[] =
+        {
+            {  1u, "Initial geometry cache" },
+            {  4u, "#49: GLSL rendering and cross-backend integration" },
+            {  5u, "Cache write fixes" },
+            {  6u, "#166: source content hashes in the cache identity (#176 and #178 also used 6)" },
+            {  7u, "#166: review fixes" },
+            {  8u, "#180: merge of #166 and #178" },
+            {  9u, "#180 and #183: per-axis texture wrap modes, merge of #176" },
+            { 10u, "#183: glTF sampler filters, material factors, alpha cutoff and vertex colours" },
+            { 11u, "#183: merge of #180" },
+            { 12u, "#183: per-axis glTF texture wrap modes" },
+            { 13u, "glTF second UV set and per-texture transforms" },
+            { 14u, "#184: merge of #183" },
+            { 15u, "#184: CodeRabbit fixes for UV sets, transforms, and cache markers" },
+            { 16u, "#184: merge of #183 with #185's legacy material conversion" },
+            { 18u, "glTF KHR_materials_specular and KHR_materials_ior factors (17 is #191's transmission)" },
+            { 19u, "#183: skin imported vertices before generating tangents (20 is a local integration build, 21 is #191)" },
+            { 22u, "#187: merge of #183's skinning fix" },
+            { 23u, "#183: CodeRabbit fixes for glTF alpha, tangents and UV transforms (24 is #191)" },
+            { 25u, "#187: merge of #183's CodeRabbit fixes" },
+            { 26u, "#183: merge of master's #166 cooked assets and #229 tree materials" },
+            { 28u, "#187: merge of #183's cache version 26 (27 is #191)" },
+            { 29u, "#328: give tangent-less submeshes the default tangent (master)" },
+            { 30u, "#187: merge of master's #328 (default tangent)" },
+            { 31u, "#191: glTF KHR_materials_transmission factor and blend fallback" },
+        };
+
+        /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
+        constexpr U16 GEOMETRY_CACHE_VERSION = std::rbegin( GEOMETRY_CACHE_VERSION_HISTORY )->_version;
+
+        [[nodiscard]] constexpr bool IsStrictlyIncreasing( const std::span<const GeometryCacheVersionBump> history ) noexcept
+        {
+            for ( size_t i = 1u; i < history.size(); ++i )
+            {
+                if ( history[i]._version <= history[i - 1u]._version )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        static_assert( IsStrictlyIncreasing( GEOMETRY_CACHE_VERSION_HISTORY ), "Geometry cache versions must strictly increase: renumber the entry a merge brought in" );
+        /// UV sets a texture can sample: glTF TEXCOORD_0 and TEXCOORD_1
+        constexpr U8 MAX_UV_SETS = Material::MAX_UV_SETS;
 
         namespace detail
         {
@@ -103,8 +157,47 @@ namespace Divide {
             PROPERTY_RW(TextureWrap, wrapU, TextureWrap::REPEAT);
             PROPERTY_RW(TextureWrap, wrapV, TextureWrap::REPEAT);
             PROPERTY_RW(TextureWrap, wrapW, TextureWrap::REPEAT);
+            PROPERTY_RW(TextureFilter, minFilter, TextureFilter::LINEAR);
+            PROPERTY_RW(TextureFilter, magFilter, TextureFilter::LINEAR);
+            PROPERTY_RW(TextureMipSampling, mipSampling, TextureMipSampling::LINEAR);
             PROPERTY_RW(TextureOperation, operation, TextureOperation::NONE);
+            PROPERTY_RW(UVTransform, uvTransform);
+            /// The UV set the texture samples (glTF texCoord)
+            PROPERTY_RW(U8, uvSet, 0u);
         };
+
+        /// glTF sampler filters are OpenGL enum values. An unknown value returns false and leaves the outputs unchanged.
+        [[nodiscard]] constexpr bool GLTFMinFilter( const I32 glFilter, TextureFilter& filterOut, TextureMipSampling& mipOut ) noexcept
+        {
+            switch ( glFilter )
+            {
+                case 9728: filterOut = TextureFilter::NEAREST; mipOut = TextureMipSampling::NONE;    return true; // NEAREST
+                case 9729: filterOut = TextureFilter::LINEAR;  mipOut = TextureMipSampling::NONE;    return true; // LINEAR
+                case 9984: filterOut = TextureFilter::NEAREST; mipOut = TextureMipSampling::NEAREST; return true; // NEAREST_MIPMAP_NEAREST
+                case 9985: filterOut = TextureFilter::LINEAR;  mipOut = TextureMipSampling::NEAREST; return true; // LINEAR_MIPMAP_NEAREST
+                case 9986: filterOut = TextureFilter::NEAREST; mipOut = TextureMipSampling::LINEAR;  return true; // NEAREST_MIPMAP_LINEAR
+                case 9987: filterOut = TextureFilter::LINEAR;  mipOut = TextureMipSampling::LINEAR;  return true; // LINEAR_MIPMAP_LINEAR
+                default: break;
+            }
+            return false;
+        }
+
+        [[nodiscard]] constexpr bool GLTFMagFilter( const I32 glFilter, TextureFilter& filterOut ) noexcept
+        {
+            switch ( glFilter )
+            {
+                case 9728: filterOut = TextureFilter::NEAREST; return true;
+                case 9729: filterOut = TextureFilter::LINEAR;  return true;
+                default: break;
+            }
+            return false;
+        }
+
+        /// Anisotropic filtering blends texels, so a sampler that asks for nearest filtering in either direction does not use it.
+        [[nodiscard]] constexpr bool UsesAnisotropy( const TextureFilter minFilter, const TextureFilter magFilter ) noexcept
+        {
+            return minFilter == TextureFilter::LINEAR && magFilter == TextureFilter::LINEAR;
+        }
 
         struct MaterialData {
             bool serialize(ByteBuffer& dataOut) const;
@@ -126,14 +219,25 @@ namespace Divide {
             PROPERTY_RW(FColour3, ambient, DefaultColours::BLACK);
             /// Specular-glossiness F0. Unused by the other shading modes.
             PROPERTY_RW(FColour3, specular, DefaultColours::BLACK);
+            /// glTF KHR_materials_specular colour factor. It may exceed 1: the F0 formula clamps the product, not the colour
+            PROPERTY_RW(FColour3, dielectricSpecularColour, FColour3(1.f, 1.f, 1.f));
+            /// glTF KHR_materials_specular strength factor: scales the dielectric F0 and F90
+            PROPERTY_RW(F32, dielectricSpecularFactor, 1.0f);
+            /// glTF KHR_materials_ior. 1.5 gives the dielectric F0 of 0.04 every other material uses
+            PROPERTY_RW(F32, ior, 1.5f);
             PROPERTY_RW(SpecularGlossiness, specGloss);
             PROPERTY_RW(F32, metallic, 0.0f);
             PROPERTY_RW(F32, roughness, 1.0f);
             PROPERTY_RW(F32, parallaxFactor, 1.0f);
+            PROPERTY_RW(F32, normalScale, 1.0f);
+            PROPERTY_RW(F32, occlusionStrength, 1.0f);
+            PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
+            /// KHR_materials_transmission factor, as authored
+            PROPERTY_RW(F32, transmission, 0.f);
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
 
-        /// True when the opacity map is the albedo image under the same wrap modes, so the albedo's alpha channel can replace it.
+        /// True when the opacity map is the albedo image under the same wrap modes, UV set and UV transform, so the albedo's alpha channel can replace it.
         /// The caller must still confirm the loaded albedo texture has an alpha channel with transparency (AlbedoAlphaCanReplaceOpacity).
         [[nodiscard]] bool OpacityRepeatsAlbedo(const MaterialData& material) noexcept;
         /// True when a loaded albedo of this base format, block-compressed included, carries alpha the material reads as opacity.
@@ -149,12 +253,25 @@ namespace Divide {
             return ( textureAlone ? FColour3{ 1.f } : colour ) * strength;
         }
 
+        /// True when a texture of the material samples the given UV set
+        [[nodiscard]] inline bool SamplesUVSet( const MaterialData& material, const U8 uvSet ) noexcept
+        {
+            return std::ranges::any_of( material._textures, [uvSet]( const TextureEntry& texture )
+            {
+                return !texture.textureName().empty() && texture.uvSet() == uvSet;
+            } );
+        }
+
         struct SubMeshVertex
         {
             float3 position = {0.f, 0.f, 0.f };
             float3 normal = {0.f, 0.f, 0.f };
             float4 tangent = { 0.f, 0.f, 0.f, 0.f };
+            /// Multiplies the base colour (glTF COLOR_0). White when the mesh has no colours
+            float4 colour = { 1.f, 1.f, 1.f, 1.f };
             float3 texcoord = { 0.f, 0.f, 0.f };
+            /// glTF TEXCOORD_1. Imported only when a texture of the submesh samples it
+            float2 texcoord1 = { 0.f, 0.f };
             float4 weights = {0.f, 0.f, 0.f, 0.f};
             vec4<U8> indices = {0u, 0u, 0u, 0u};
             U8 weightCount = 0u;

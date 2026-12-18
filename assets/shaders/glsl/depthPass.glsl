@@ -11,7 +11,7 @@ void main() {
     const float normalDerivativesSq = vertexNormalDerivativesSq();
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
 #if defined(USE_ALPHA_DISCARD)
-    if (getAlpha(data, vec3(VAR._texCoord, 0)) < ALPHA_DISCARD_THRESHOLD) {
+    if (getAlpha(data, vec3(VAR._texCoord, 0)) < dvd_AlphaCutoff(data)) {
         discard;
     }
 #endif //USE_ALPHA_DISCARD
@@ -33,7 +33,7 @@ layout(location = 0) out vec4 _coverageOut;
 void main() {
 #if defined(USE_ALPHA_DISCARD)
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
-    const float coverage = alphaTestCoverage(getAlpha(data, vec3(VAR._texCoord, 0)));
+    const float coverage = alphaTestCoverage(getAlpha(data, vec3(VAR._texCoord, 0)), dvd_AlphaCutoff(data));
     if (coverage <= 0.f) {
         discard;
     }
@@ -65,7 +65,7 @@ void main() {
     const vec2 moments = computeMoments();
 #if defined(USE_ALPHA_DISCARD)
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
-    const float coverage = alphaTestCoverage(getAlpha(data, vec3(VAR._texCoord, 0)));
+    const float coverage = alphaTestCoverage(getAlpha(data, vec3(VAR._texCoord, 0)), dvd_AlphaCutoff(data));
     if (coverage <= 0.f) {
         discard;
     }
@@ -84,7 +84,7 @@ void main() {
 
 #include "utility.frag"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 
 //linear depth
 layout(location = 0) out float _output;

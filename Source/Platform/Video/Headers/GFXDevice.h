@@ -157,7 +157,7 @@ struct DebugView final : GUIDWrapper
     SamplerDescriptor _sampler{};
     I16 _groupID = -1;
     I16 _sortIndex = -1;
-    U8 _textureBindSlot = 0u;
+    PerDrawSlot _textureBindSlot = PerDrawSlot::TEX_0;
     std::atomic_bool _enabled{ false };
     bool _cycleMips = false;
 };
@@ -480,6 +480,8 @@ public:  // Accessors and Mutators
 
     static const DeviceInformation& GetDeviceInformation() noexcept;
     static void OverrideDeviceInformation(const DeviceInformation& info) noexcept;
+    /// Registers every descriptor slot of every set, in the order that assigns the OpenGL binding points.
+    static void RegisterDescriptorSetLayouts();
 
     /// Every GPU the backend can see and the one in use. Empty for backends that cannot enumerate GPUs.
     [[nodiscard]] static const GPUSelectionState& GetGPUSelection() noexcept;
@@ -492,6 +494,7 @@ public:  // Accessors and Mutators
     static void AddDebugMessage(const char* message, U32 id = U32_MAX);
     static void PushDebugMessage(const char* message, U32 id = U32_MAX);
     static void PopDebugMessage();
+    /// Clears the calling thread's debug scopes only.
     static void ClearDebugMessages();
 
 public:
@@ -552,9 +555,10 @@ public:
    [[nodiscard]] bool frameStarted( const FrameEvent& evt ) override;
    [[nodiscard]] bool frameEnded( const FrameEvent& evt ) noexcept override;
 
-   static DebugScope s_debugScope[Config::MAX_DEBUG_SCOPE_DEPTH];
-   static DebugScope s_lastInsertedDebugMessage;
-   static U8         s_debugScopeDepth;
+   /// Per thread: asset-loader workers record immediate command buffers while the main thread flushes frames.
+   static thread_local DebugScope s_debugScope[Config::MAX_DEBUG_SCOPE_DEPTH];
+   static thread_local DebugScope s_lastInsertedDebugMessage;
+   static thread_local U8         s_debugScopeDepth;
 
 protected:
 
@@ -566,7 +570,7 @@ protected:
     void setShadowMSAASampleCountInternal(ShadowType type, U8 sampleCount);
 
     // returns true if the window and the viewport have different aspect ratios
-    [[nodiscard]] bool fitViewportInWindow(U16 w, U16 h);
+    void fitViewportInWindow();
 
     void drawToWindow( DisplayWindow& window );
     [[nodiscard]] bool flushWindow( DisplayWindow& window );

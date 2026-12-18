@@ -1185,25 +1185,24 @@ namespace Divide
         const auto bindVegetationData = [&]( GFX::CommandBuffer& buffer )
         {
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( buffer );
-            cmd->_usage = DescriptorSetUsage::PER_PASS;
             if ( _treeData )
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 5u, ShaderStageVisibility::ALL );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::TREE_DATA, ShaderStageVisibility::ALL );
                 Set( binding._data, _treeData.get(), { 0u, _treeData->getPrimitiveCount() } );
             }
             if ( _grassData )
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 6u, ShaderStageVisibility::ALL );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::GRASS_DATA, ShaderStageVisibility::ALL );
                 Set( binding._data, _grassData.get(), { 0u, _grassData->getPrimitiveCount() } );
             }
             if ( _treeDrawData )
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 14u, ShaderStageVisibility::COMPUTE );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::COMPACTED_INSTANCE_DATA, ShaderStageVisibility::COMPUTE );
                 Set( binding._data, _treeDrawData.get(), { 0u, _treeDrawData->getPrimitiveCount() } );
             }
             if ( _treeVisibleCounts )
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 15u, ShaderStageVisibility::COMPUTE );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::VISIBLE_INSTANCE_COUNTS, ShaderStageVisibility::COMPUTE );
                 Set( binding._data, _treeVisibleCounts.get(), { 0u, _treeVisibleCounts->getPrimitiveCount() } );
             }
         };
@@ -1244,7 +1243,8 @@ namespace Divide
                 uniforms->set( _ID( "dvd_grassInstanceCount" ), PushConstantType::UINT, instance->_drawState._grassInstanceCount );
                 uniforms->set( _ID( "dvd_treeInstanceCount" ), PushConstantType::UINT, instance->_drawState._treeInstanceCount );
                 uniforms->set( _ID( "dvd_treeWindAnimated" ), PushConstantType::UINT,
-                               (_appliedWindAnimation.load( std::memory_order_relaxed ) && TreeWindAnimatedInPass( renderStagePass )) ? 1u : 0u );
+                               (_appliedWindAnimation.load( std::memory_order_relaxed ) &&
+                                TreeWindAnimatedInPass( renderStagePass, renderingConfig.shadowMapping.csm.treeWindMaxCascade )) ? 1u : 0u );
                 {
                     static_assert(MAX_VEGETATION_TREE_MESHES == 4u, "Tree range uniforms are packed in a uvec4");
                     const auto& ranges = instance->_treeRanges;
@@ -1317,10 +1317,9 @@ namespace Divide
                     if ( cullGrass )
                     {
                         auto resources = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( commands );
-                        resources->_usage = DescriptorSetUsage::PER_PASS;
-                        Set( AddBinding( resources->_set, 14u, ShaderStageVisibility::COMPUTE )._data,
+                        Set( AddBinding( *resources, PerPassSlot::COMPACTED_INSTANCE_DATA, ShaderStageVisibility::COMPUTE )._data,
                              _grassDrawData.get(), { 0u, _grassDrawData->getPrimitiveCount() } );
-                        Set( AddBinding( resources->_set, 15u, ShaderStageVisibility::COMPUTE )._data,
+                        Set( AddBinding( *resources, PerPassSlot::VISIBLE_INSTANCE_COUNTS, ShaderStageVisibility::COMPUTE )._data,
                              _grassVisibleCounts.get(), { 0u, _grassVisibleCounts->getPrimitiveCount() } );
                         computeCmd._workGroupSize.set( 1, 1, 1 );
                         GFX::EnqueueCommand<GFX::BindPipelineCommand>( commands )->_pipeline = occlusion ? _occlusionPipelineGrass : _cullPipelineGrass;
@@ -1385,14 +1384,16 @@ namespace Divide
                 setBounds(BoundingBox{terrainBounds._min - padding, terrainBounds._max + padding});
                 sgn->sceneGraph()->invalidateStaticGeometryBounds(*sgn);
             }
+            // Runs while wind animation is off too, so switching it off redraws the swaying cascades in the rest pose.
             if (instance->_drawState._treeInstanceCount > 0u &&
-                _appliedWindAnimation.load(std::memory_order_relaxed) &&
-                _windShadowState.update(GFXDevice::FrameCount(), deltaTimeUS, float3{windX, windZ, sceneState.windSpeed()}))
+                _windShadowState.update(GFXDevice::FrameCount(), deltaTimeUS, float3{windX, windZ, sceneState.windSpeed()},
+                                        _appliedWindAnimation.load(std::memory_order_relaxed)))
             {
                 BoundingSphere bounds;
                 bounds.fromBoundingBox(getBounds());
                 LightPool& lights = *sceneState.parentScene().lightPool();
-                lights.invalidateShadowLayers(bounds, 1u, LightType::DIRECTIONAL);
+                const auto& csm = instance->context().config().rendering.shadowMapping.csm;
+                lights.invalidateShadowLayers(bounds, TreeWindCascadeMask(csm.treeWindMaxCascade, csm.treeShadowMaxCascade), LightType::DIRECTIONAL);
                 const F32 nearTreeRange = 0.33f *
                     std::min(sceneState.renderState().treeVisibility(), sceneState.renderState().generalVisibility());
                 if (nearTreeRange > 0.f)
