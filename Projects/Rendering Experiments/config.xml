@@ -2,4 +2,7 @@
 <config>
     <logo>logo.png</logo>
     <startupScene>Default</startupScene>
+    <sceneScripts>
+        <scene>NeonAlley</scene>
+    </sceneScripts>
 </config>

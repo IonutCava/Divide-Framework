@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>NeonAlley/plastic_crate_02/plastic_crate_02_1k.gltf</model>
+<MESH/>
+<TRANSFORM><Transform><position x="-2.16" y="0.12" z="-1.48"/><orientation x="0" y="89" z="0"/><scale x="1" y="1" z="1"/></Transform></TRANSFORM>
+<BOUNDS/>
