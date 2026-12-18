@@ -320,27 +320,39 @@ def write_generated_node(path, text):
 
 def extract_decal_group_children(body):
     """Top-level Decals children as (name, original entry text), including nested XML."""
+    tag_re = re.compile(r'<node\b([^>]*)>|</node\s*>')
+    name_re = re.compile(r'\bname\s*=\s*(?:"([^"]+)"|\'([^\']+)\')')
     entries = []
-    pos = 0
-    while True:
-        match = re.search(r'\n            <node name="([^"]+)"', body[pos:])
-        if not match:
-            break
-        start = pos + match.start()
-        name = match.group(1)
-        tag_end = body.find(">", start)
-        if tag_end < 0:
-            break
-        if body[tag_end - 1] == "/":
-            end = tag_end + 1
-        else:
-            close = "\n            </node>"
-            close_at = body.find(close, tag_end)
-            if close_at < 0:
-                break
-            end = close_at + len(close)
-        entries.append((name, body[start:end]))
-        pos = end
+    depth = 0
+    entry_start = 0
+    entry_name = None
+
+    for match in tag_re.finditer(body):
+        token = match.group(0)
+        if token.startswith("</"):
+            if depth > 0:
+                depth -= 1
+                if depth == 0 and entry_name is not None:
+                    entries.append((entry_name, body[entry_start:match.end()]))
+                    entry_name = None
+            continue
+
+        attrs = match.group(1)
+        self_closing = attrs.rstrip().endswith("/")
+        if depth == 0:
+            line_start = body.rfind("\n", 0, match.start())
+            entry_start = line_start if line_start >= 0 else match.start()
+            name_match = name_re.search(attrs)
+            entry_name = (name_match.group(1) or name_match.group(2)) if name_match else None
+            if self_closing:
+                if entry_name is not None:
+                    entries.append((entry_name, body[entry_start:match.end()]))
+                    entry_name = None
+            else:
+                depth = 1
+        elif not self_closing:
+            depth += 1
+
     return entries
 
 
