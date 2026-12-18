@@ -101,6 +101,7 @@ struct VKQueue {
     VkQueue _queue{};
     VkCommandPool _pool{ VK_NULL_HANDLE };
     U32 _index{ INVALID_VK_QUEUE_INDEX };
+    U32 _optimalImageTransferToQueueFamilies{ 0u };
     QueueType _type{QueueType::COUNT};
 };
 
@@ -109,6 +110,68 @@ struct VKQueue {
 {
     return family != INVALID_VK_QUEUE_INDEX && graphicsFamily != INVALID_VK_QUEUE_INDEX && family != graphicsFamily;
 }
+
+/// Initial uploads copy on the transfer queue only when it is a separate family and the engine allows it (decision 0035)
+[[nodiscard]] constexpr QueueType SelectUploadQueue( const bool transferUploadsEnabled, const U32 graphicsFamily, const U32 transferFamily ) noexcept
+{
+    return transferUploadsEnabled && IsSeparateQueueFamily( graphicsFamily, transferFamily ) ? QueueType::TRANSFER : QueueType::GRAPHICS;
+}
+
+/// Queues without graphics support may not copy depth or stencil aspects to images unless maintenance10 is enabled
+[[nodiscard]] constexpr bool CopyQueueSupportsAspects( const VkImageAspectFlags aspects ) noexcept
+{
+    return (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) == 0u;
+}
+
+/// True when maintenance9 allows an optimal-tiled exclusive image with `imageUsage` to move from a queue family
+/// reporting `optimalImageTransferToQueueFamilies` to `dstFamily` without a queue family ownership transfer (decision 0035).
+[[nodiscard]] constexpr bool SupportsImplicitOptimalImageOwnership( const bool maintenance9,
+                                                                    const U32 optimalImageTransferToQueueFamilies,
+                                                                    const U32 dstFamily,
+                                                                    const VkImageUsageFlags imageUsage ) noexcept
+{
+    if ( !maintenance9 || dstFamily >= 32u )
+    {
+        return false;
+    }
+
+    if ( (optimalImageTransferToQueueFamilies & (1u << dstFamily)) == 0u )
+    {
+        return false;
+    }
+
+    constexpr VkImageUsageFlags EXCLUDED_USAGE =
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT |
+        VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
+
+    return (imageUsage & EXCLUDED_USAGE) == 0u;
+}
+
+/// Queue families an upload runs on. The copy releases the resource to graphics only when they differ.
+struct VKUploadFamilies
+{
+    /// The graphics follow-up waits on the copy at these stages, and its acquire barrier starts from them
+    static constexpr VkPipelineStageFlags2 ACQUIRE_WAIT_STAGES = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+    U32 _copy{ INVALID_VK_QUEUE_INDEX };
+    U32 _graphics{ INVALID_VK_QUEUE_INDEX };
+    /// maintenance9 lets exclusive buffers and qualifying optimal images change queue family without ownership transfers
+    bool _maintenance9{ false };
+    /// Copy family's VkQueueFamilyOwnershipTransferPropertiesKHR::optimalImageTransferToQueueFamilies
+    U32 _optimalImageTransferToQueueFamilies{ 0u };
+
+    [[nodiscard]] bool transfersOwnership() const noexcept { return _copy != _graphics; }
+    [[nodiscard]] bool transfersBufferOwnership() const noexcept { return transfersOwnership() && !_maintenance9; }
+    [[nodiscard]] bool transfersOptimalImageOwnership( const VkImageUsageFlags imageUsage ) const noexcept
+    {
+        return transfersOwnership() &&
+               !SupportsImplicitOptimalImageOwnership( _maintenance9, _optimalImageTransferToQueueFamilies, _graphics, imageUsage );
+    }
+};
 
 /// A submission waits until the immediate context of _queue has completed _serial before running _stages
 struct VKQueueWait
@@ -367,6 +430,10 @@ struct VKImmediateCmdContext
     /// retired from inside the callback are covered by the submission that uses them.
     [[nodiscard]] U64 submitSerial() const noexcept { return _submitSerial.load( std::memory_order_acquire ); }
 
+    /// Queries the timeline semaphore without blocking. Writes the completed serial on VK_SUCCESS and 0 otherwise,
+    /// allowing callers that require a valid cross-queue dependency to distinguish a failed query from serial 0.
+    [[nodiscard]] VkResult queryCompletedSerial( U64& serialOut ) const;
+
     /// Newest serial at or below which every submission is complete, read from the timeline semaphore. Never blocks.
     [[nodiscard]] U64 pollCompletedSerial() const;
 
@@ -512,6 +579,11 @@ struct VKStateTracker
     VKImmediateCmdContext* IMCmdContext( QueueType type ) const;
     [[nodiscard]] VKImmediateSerials immediateSubmitSerials() const noexcept;
     [[nodiscard]] VKImmediateSerials pollImmediateCompletedSerials() const;
+    /// Queue that copies the initial contents of new textures and buffers
+    [[nodiscard]] QueueType uploadQueue() const noexcept { return _uploadQueue; }
+    [[nodiscard]] bool supportsMaintenance9() const noexcept { return _maintenance9; }
+    [[nodiscard]] U32 uploadOptimalImageTransferToQueueFamilies() const noexcept { return _uploadOptimalImageTransferToQueueFamilies; }
+
     VKDevice* _device{ nullptr };
     VKImmediateSubmitStatus _immediateSubmitStatus{};
     VKPerWindowState* _activeWindow{ nullptr };
@@ -551,6 +623,9 @@ struct VKStateTracker
 
    private:
     std::array<VKImmediateCmdContext_uptr, to_base( QueueType::COUNT )> _cmdContexts;
+    QueueType _uploadQueue{ QueueType::GRAPHICS };
+    bool _maintenance9{ false };
+    U32 _uploadOptimalImageTransferToQueueFamilies{ 0u };
 };
 
 FWD_DECLARE_MANAGED_STRUCT( VKStateTracker );

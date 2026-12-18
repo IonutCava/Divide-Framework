@@ -425,6 +425,7 @@ namespace Divide
         for ( const char* extension : {
             VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME,
             VK_KHR_MAINTENANCE_7_EXTENSION_NAME,
+            VK_KHR_MAINTENANCE_9_EXTENSION_NAME,
             VK_EXT_MESH_SHADER_EXTENSION_NAME,
             VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
         } )
@@ -443,6 +444,9 @@ namespace Divide
 
         VkPhysicalDeviceMaintenance7FeaturesKHR maintenance7Features{};
         maintenance7Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_7_FEATURES_KHR;
+
+        VkPhysicalDeviceMaintenance9FeaturesKHR maintenance9Features{};
+        maintenance9Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_9_FEATURES_KHR;
 
         VkPhysicalDeviceFaultFeaturesEXT faultFeatures{};
         faultFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
@@ -502,6 +506,19 @@ namespace Divide
                     deviceBuilder.add_pNext(&maintenance7Features);
                 }
             }
+            else if ( extension == VK_KHR_MAINTENANCE_9_EXTENSION_NAME )
+            {
+                VkPhysicalDeviceFeatures2 features{};
+                features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+                features.pNext = &maintenance9Features;
+                vkGetPhysicalDeviceFeatures2( _physicalDevice.physical_device, &features );
+                if ( maintenance9Features.maintenance9 )
+                {
+                    // Lets exclusive buffers and qualifying optimal images change queue family without ownership transfers (decision 0035)
+                    supportsMaintenance9(true);
+                    deviceBuilder.add_pNext(&maintenance9Features);
+                }
+            }
             else if ( extension == VK_EXT_MESH_SHADER_EXTENSION_NAME )
             {
             }
@@ -542,6 +559,33 @@ namespace Divide
             for ( U8 t = 0u; t < to_base( QueueType::COUNT ); ++t )
             {
                 _queues[t] = getQueueInternal( static_cast<QueueType>(t), true);
+            }
+
+            if ( supportsMaintenance9() )
+            {
+                U32 familyCount = 0u;
+                vkGetPhysicalDeviceQueueFamilyProperties2( _physicalDevice.physical_device, &familyCount, nullptr );
+                if ( familyCount > 0u )
+                {
+                    vector<VkQueueFamilyProperties2> familyProps( familyCount );
+                    vector<VkQueueFamilyOwnershipTransferPropertiesKHR> transferProps( familyCount );
+                    for ( U32 i = 0u; i < familyCount; ++i )
+                    {
+                        transferProps[i] = {};
+                        transferProps[i].sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_OWNERSHIP_TRANSFER_PROPERTIES_KHR;
+                        familyProps[i] = {};
+                        familyProps[i].sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2;
+                        familyProps[i].pNext = &transferProps[i];
+                    }
+                    vkGetPhysicalDeviceQueueFamilyProperties2( _physicalDevice.physical_device, &familyCount, familyProps.data() );
+                    for ( VKQueue& queue : _queues )
+                    {
+                        if ( queue._index < familyCount )
+                        {
+                            queue._optimalImageTransferToQueueFamilies = transferProps[queue._index].optimalImageTransferToQueueFamilies;
+                        }
+                    }
+                }
             }
         }
         else
