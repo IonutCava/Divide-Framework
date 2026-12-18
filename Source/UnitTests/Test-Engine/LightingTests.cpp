@@ -1490,6 +1490,43 @@ namespace Divide
         CHECK_FALSE(TryReuseShadowLayers(layers, 20, 4u, 4u, 3u));
     }
 
+    TEST_CASE("Every directional light fits the CSM layers sized for the configured split count", "[lighting][shadows][csm]")
+    {
+        constexpr U8 maxCascades = Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
+        constexpr U8 lightCount = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS;
+        STATIC_CHECK(CSMCascadeCount(0u, maxCascades) == 1u);
+        STATIC_CHECK(CSMCascadeCount(maxCascades, maxCascades) == maxCascades);
+
+        struct Layer
+        {
+            std::int64_t _lightGUID = -1;
+            unsigned _lifetime = 32u;
+            unsigned _contentLayers = 0u;
+        };
+        for (U8 splitCount = 0u; splitCount <= maxCascades + 2u; ++splitCount)
+        {
+            CAPTURE(splitCount);
+            const U8 cascades = CSMCascadeCount(splitCount, maxCascades);
+            CHECK(cascades >= 1u);
+            CHECK(cascades <= maxCascades);
+            CHECK(cascades == std::clamp<U8>(splitCount, 1u, maxCascades));
+
+            std::vector<Layer> layers(size_t{ lightCount } * cascades);
+            for (U8 light = 0u; light < lightCount; ++light)
+            {
+                const size_t count = ShadowReservationCount(cascades, cascades, true);
+                REQUIRE(count == cascades);
+                const size_t offset = FindAvailableShadowLayers(layers, count, 32u);
+                REQUIRE(offset != layers.size());
+                for (size_t i = offset; i < offset + count; ++i)
+                {
+                    layers[i] = { light, 0u, cascades };
+                }
+            }
+            CHECK(FindAvailableShadowLayers(layers, 1u, 32u) == layers.size());
+        }
+    }
+
     TEST_CASE("Shadow slots cover the budget and repack cached lights safely", "[lighting][shadows]")
     {
         ShadowPassSlots<3> full(12u);

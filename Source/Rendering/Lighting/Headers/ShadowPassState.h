@@ -321,6 +321,13 @@ namespace Divide
         return directional ? maxCascades : contentCount;
     }
 
+    // Cascades each directional light uses for a configured split count. The shadow maps reserve exactly this many layers
+    // per light at start-up, and lights take the same count when they are created, which can happen first.
+    [[nodiscard]] constexpr U8 CSMCascadeCount(const U8 splitCount, const U8 maxCascades) noexcept
+    {
+        return std::clamp(splitCount, U8{ 1u }, maxCascades);
+    }
+
     template<typename Bounds>
     [[nodiscard]] bool ShadowVolumeAffectsLight(const bool directional, const Bounds& volume,
                                                  const Bounds& lightBounds) noexcept
