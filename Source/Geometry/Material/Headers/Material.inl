@@ -74,7 +74,7 @@ inline Handle<Texture> Material::getTexture(const TextureSlot textureUsage) cons
 inline bool Material::hasTransparency() const noexcept
 {
     return properties().translucencySource() != TranslucencySource::COUNT &&
-           properties().overrides().transparencyEnabled();
+           (properties().overrides().transparencyEnabled() || properties().transmission() > 0.f);
 }
 
 inline bool Material::isAlphaTested() const noexcept
@@ -103,6 +103,16 @@ inline ShaderProgramInfo& Material::shaderInfo(const RenderStagePass renderStage
 inline const ShaderProgramInfo& Material::shaderInfo(const RenderStagePass renderStagePass) const
 {
     return _shaderInfo[to_base(renderStagePass._stage)][to_base(renderStagePass._passType)][to_base(renderStagePass._variant)];
+}
+
+inline ShaderProgramInfo& Material::debugShaderInfo(const RenderStagePass renderStagePass)
+{
+    return _debugShaderInfo[to_base(renderStagePass._passType)][to_base(renderStagePass._variant)];
+}
+
+inline const ShaderProgramInfo& Material::debugShaderInfo(const RenderStagePass renderStagePass) const
+{
+    return _debugShaderInfo[to_base(renderStagePass._passType)][to_base(renderStagePass._variant)];
 }
 
 inline const Material::TextureInfo& Material::getTextureInfo(const TextureSlot usage) const

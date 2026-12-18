@@ -180,6 +180,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                          void setLoDIndexOffset(U8 lodIndex, size_t indexOffset, size_t indexCount) noexcept;
 
     void getMaterialData(NodeMaterialData& dataOut) const;
+    [[nodiscard]] float3 getEmissive() const;
+    void setEmissiveOverride(const float3& colour) noexcept;
     void rebuildMaterial();
 
                          void             instantiateMaterial(Handle<Material> material);
@@ -199,6 +201,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     [[nodiscard]] bool canDraw(const RenderStagePass& renderStagePass);
     [[nodiscard]] bool shaderPending(const RenderStagePass& renderStagePass) const;
     [[nodiscard]] bool drawState(RenderStagePass stagePass, bool defaultState = true) const;
+    [[nodiscard]] bool drawStateForAllSubPasses(RenderStagePass stagePass, bool defaultState = true) const;
     [[nodiscard]] std::optional<bool> drawStateOverride(RenderStagePass stagePass) const;
     void setDrawStateOverride(RenderStagePass stagePass, bool state);
     void clearDrawStateOverride(RenderStagePass stagePass);
@@ -275,6 +278,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     vector<EnvironmentProbeComponent*> _envProbes{};
 
     Handle<Material> _materialInstance{ INVALID_HANDLE<Material> };
+    // Material clones are cached by name and can be shared by several nodes.
+    std::optional<float3> _emissiveOverride;
     ShaderBuffer* _instanceShaderBuffer{ nullptr };
     RenderingComponent* _preparationOwner{ nullptr };
     ShaderBuffer* _instanceCountSource{ nullptr };

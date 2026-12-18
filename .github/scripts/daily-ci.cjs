@@ -1,8 +1,15 @@
 // Copyright (c) 2026 DIVIDE-Studio
-const workflows = [
-    { file: 'Linux.yml', platform: 'linux' },
-    { file: 'Windows.yml', platform: 'windows' },
-    { file: 'MacOS.yml', platform: 'macos' }
+const masterWorkflows = [
+    { file: 'Master-Linux.yml', platform: 'linux', masterOnly: true },
+    { file: 'Master-Windows.yml', platform: 'windows', masterOnly: true },
+    { file: 'Master-MacOS-arm64.yml', platform: 'macos-arm64', masterOnly: true },
+    { file: 'Master-MacOS-x86_64.yml', platform: 'macos-x86_64', masterOnly: true }
+];
+
+const prWorkflows = [
+    { file: 'Linux.yml', platform: 'linux', masterOnly: false },
+    { file: 'Windows.yml', platform: 'windows', masterOnly: false },
+    { file: 'MacOS.yml', platform: 'macos', masterOnly: false }
 ];
 
 module.exports = async function schedule({ github, context, core }) {
@@ -42,7 +49,8 @@ module.exports = async function schedule({ github, context, core }) {
         const statuses = await github.paginate(github.rest.repos.listCommitStatusesForRef, {
             ...repo, ref: target.sha, per_page: 100
         });
-        for (const workflow of workflows) {
+        const targetWorkflows = target.name === 'master' ? masterWorkflows : prWorkflows;
+        for (const workflow of targetWorkflows) {
             const statusContext = `daily-ci/${workflow.platform}/${target.name}`;
             if (target.name !== 'master' && !target.trusted) {
                 const description = 'Fork builds require PR-isolated validation';
@@ -71,9 +79,12 @@ module.exports = async function schedule({ github, context, core }) {
             });
             try {
                 // Run trusted workflow definitions, but build the selected target SHA.
+                const inputs = workflow.masterOnly
+                    ? { ci_sha: target.sha }
+                    : { ci_sha: target.sha, ci_target: target.name };
                 await github.rest.actions.createWorkflowDispatch({
                     ...repo, workflow_id: workflow.file, ref: repository.default_branch,
-                    inputs: { ci_sha: target.sha, ci_target: target.name }
+                    inputs
                 });
                 core.info(`Queued ${statusContext}: ${target.sha}`);
             } catch (error) {

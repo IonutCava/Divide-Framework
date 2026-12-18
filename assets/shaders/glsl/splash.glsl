@@ -10,7 +10,7 @@ uniform uint skipLinearisation;
 // Part of the image that never changes (the title): centre in xy, half size in zw. Image UVs, +v is up.
 uniform vec4 stillRect;
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDiffuse0;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDiffuse0;
 
 // Largest up or down sway of a wing tip, in image heights
 #define TIP_SWAY 0.0168f

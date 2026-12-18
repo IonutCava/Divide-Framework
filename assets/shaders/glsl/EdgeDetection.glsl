@@ -36,7 +36,7 @@ layout(location = ATTRIB_FREE_START) in vec4 vOffset[3];
 
 layout(location = 0) out vec2 _colourOut;
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 
 /**
  * Gathers current pixel, and the top-left neighbors.
@@ -72,7 +72,7 @@ layout(location = ATTRIB_FREE_START) in vec4 vOffset[3];
 
 layout(location = 0) out vec2 _colourOut;
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
 
 void main() {
     vec2 vTexCoord0 = VAR._texCoord;
@@ -128,7 +128,7 @@ layout(location = ATTRIB_FREE_START) in vec4 vOffset[3];
 
 layout(location = 0) out vec2 _colourOut;
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
 
 void main() {
     // Calculate the threshold:

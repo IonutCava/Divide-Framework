@@ -4,7 +4,7 @@
 #include "utility.frag"
 #endif
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D tex;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D tex;
 #if defined(DEPTH_ONLY)
 #else //DEPTH_ONLY
 layout(location = 0) out vec4 _colourOut;
@@ -24,9 +24,9 @@ void main(void){
 
 #include "utility.frag"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2DMS normalsDataTex;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2DMS normalsDataTex;
 
-layout(location = 0) out vec3 _normalDataOut;
+layout(location = 0) out vec4 _normalDataOut;
 
 //ToDo: Move this to a compute shader! -Ionut
 void main() {
@@ -36,11 +36,15 @@ void main() {
     vec3 avgNormalData = vec3(0.f);
     vec3 fallbackNormal = vec3(0.f, 0.f, 1.f);
     float avgRoughness = 0.f;
+    float nearestCaster = 65504.f;
+    float farthestCaster = 0.f;
     float coveredSamples = 0.f;
     for (int s = 0; s < sampleCount; ++s)
     {
-        const vec3 normalsIn = texelFetch(normalsDataTex, C, s).rgb;
-        if (dot(normalsIn, normalsIn) > 0.f)
+        const vec4 normalsIn = texelFetch(normalsDataTex, C, s);
+        nearestCaster = min(nearestCaster, normalsIn.a);
+        farthestCaster = max(farthestCaster, normalsIn.a);
+        if (dot(normalsIn.rgb, normalsIn.rgb) > 0.f)
         {
             const vec3 unpackedNormal = unpackNormal(normalsIn.rg);
             if (coveredSamples == 0.f)
@@ -58,9 +62,14 @@ void main() {
         const vec3 resolvedNormal = normalLenSq > 1e-8f ? (avgNormalData * inversesqrt(normalLenSq)) : fallbackNormal;
         _normalDataOut.rg = packNormal(resolvedNormal);
         _normalDataOut.b = Saturate(avgRoughness / coveredSamples);
+        // Reject depth discontinuities and mixed normals where two surfaces meet at the same depth.
+        // Averaging disagreeing unit normals shortens the result.
+        const bool sameDepth = farthestCaster - nearestCaster <= nearestCaster * (2.f / 1024.f);
+        const bool sameNormal = normalLenSq >= 0.9999f * coveredSamples * coveredSamples;
+        _normalDataOut.a = sameDepth && sameNormal ? nearestCaster : 0.f;
     }
     else
     {
-        _normalDataOut = vec3(0.f);
+        _normalDataOut = vec4(0.f);
     }
 }

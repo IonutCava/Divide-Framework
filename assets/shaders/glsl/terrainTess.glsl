@@ -342,7 +342,9 @@ void main()
                             gl_in[3].gl_Position.xyz,
                             gl_TessCoord.xy);
     _out._texCoord = WorldXZtoHeightUV(pos.xz);
-    _out._vertexW = Transform(dvd_terrainWorld * vec4(pos.x, GetHeight(_out._texCoord), pos.z, 1.0f), dvd_Transforms[TRANSFORM_IDX]._transform);
+    // Copy out of the coherent buffer first: NVIDIA's GLSL compiler rejects passing its members to unqualified parameters (C1317)
+    TransformData nodeTransform = dvd_Transforms[TRANSFORM_IDX]._transform;
+    _out._vertexW = Transform(dvd_terrainWorld * vec4(pos.x, GetHeight(_out._texCoord), pos.z, 1.0f), nodeTransform);
     _out._vertexWV = dvd_ViewMatrix * _out._vertexW;
 #if !defined(NO_CLIP_CULL_OUT)
     setClipPlanes(); //Only need world vertex position for clipping

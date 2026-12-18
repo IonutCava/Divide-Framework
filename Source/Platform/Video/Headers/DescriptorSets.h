@@ -219,8 +219,12 @@ namespace Divide
     void Set( DescriptorSetBindingData& dataInOut, const ImageView& view, ImageUsage usage) noexcept;
     void Set( DescriptorSetBindingData& dataInOut, const ImageView& view, SamplerDescriptor sampler ) noexcept;
 
-    [[nodiscard]] DescriptorSetBinding& AddBinding(DescriptorSet& setInOut, U8 slot, U16 stageVisibilityMask); 
-    [[nodiscard]] DescriptorSetBinding& AddBinding(DescriptorSet& setInOut, U8 slot, ShaderStageVisibility stageVisibility);
+    // Standalone sets are PER_DRAW sets (material textures, bone and instance buffers, shader uniforms).
+    // Bind commands use the AddBinding overload in Commands.inl, which takes a slot from any set.
+    [[nodiscard]] DescriptorSetBinding& AddBinding( DescriptorSet& setInOut, PerDrawSlot slot, U16 stageVisibilityMask );
+    [[nodiscard]] DescriptorSetBinding& AddBinding( DescriptorSet& setInOut, PerDrawSlot slot, ShaderStageVisibility stageVisibility );
+    /// For slot indices that come from shader reflection or runtime data. Asserts the index is a valid PER_DRAW slot.
+    [[nodiscard]] PerDrawSlot ToPerDrawSlot( U8 slot ) noexcept;
 
     bool operator==( const ShaderBufferEntry& lhs, const ShaderBufferEntry& rhs ) noexcept;
     bool operator!=( const ShaderBufferEntry& lhs, const ShaderBufferEntry& rhs ) noexcept;
