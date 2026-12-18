@@ -51,7 +51,8 @@ private:
 
 /// An authored decal placement. The box is the node's world transform: it projects along the node's local -Z, and its size
 /// in metres is the component size times the node's world scale. Author the orientation on the node with yaw, pitch and roll.
-/// DecalSystem writes changes into the scene's DecalPool; the component itself never touches the pool.
+/// DecalSystem writes changes into the scene's DecalPool; the component itself never touches the pool. A component without a
+/// definition name draws nothing. In editor builds a name the scene did not load is loaded after the frame that names it.
 BEGIN_COMPONENT(Decal, ComponentType::DECAL)
     public:
         /// Called after every accepted field edit; definitionChanged is true when the definition name changed
@@ -86,6 +87,14 @@ BEGIN_COMPONENT(Decal, ComponentType::DECAL)
             [[nodiscard]] static U32& slot(DecalComponent& comp) noexcept { return comp._slot; }
             [[nodiscard]] static U16& definition(DecalComponent& comp) noexcept { return comp._definition; }
             [[nodiscard]] static bool& reportedMissingDefinition(DecalComponent& comp) noexcept { return comp._reportedMissingDefinition; }
+            static void markDirty(DecalComponent& comp) noexcept { comp.markDirty(); }
+            /// The editor's definition picker lists catalogue, which must outlive the component or be replaced first
+            static void definitionCatalogue(DecalComponent& comp, const vector<Str<64>>& catalogue) { comp.definitionCatalogue(catalogue); }
+            /// True once after the editor's rescan button was pressed
+            [[nodiscard]] static bool takeRescanRequest(DecalComponent& comp) noexcept
+            {
+                return std::exchange(comp._rescanRequested, false);
+            }
 
             friend class Divide::DecalSystem;
         };
@@ -93,9 +102,15 @@ BEGIN_COMPONENT(Decal, ComponentType::DECAL)
     private:
         void onSettingsChanged(bool definitionChanged) noexcept;
         void markDirty() noexcept { _dirty.store(true, std::memory_order_release); }
+        void registerPickerFields();
+        void definitionCatalogue(const vector<Str<64>>& catalogue);
+        /// The picker entry of the current definition name, or the entry count when the catalogue does not list it
+        [[nodiscard]] U32 catalogueIndex() const noexcept;
 
     private:
         DecalSettings _settings{};
+        /// The scene's definition files, for the editor's picker. Set by DecalSystem; null until then.
+        const vector<Str<64>>* _definitionCatalogue{ nullptr };
         /// Store slot while registered, Decals::INVALID_SLOT otherwise. Owned by DecalSystem.
         U32 _slot{ Decals::INVALID_SLOT };
         /// Pool definition index resolved from the name. Owned by DecalSystem; a definition name change resets it.
@@ -103,6 +118,8 @@ BEGIN_COMPONENT(Decal, ComponentType::DECAL)
         /// Set by field edits, transform updates and activation changes, which can arrive on worker threads
         std::atomic_bool _dirty{ true };
         bool _reportedMissingDefinition{ false };
+        /// Set by the editor's rescan button on the main thread, taken by DecalSystem on the main thread
+        bool _rescanRequested{ false };
 END_COMPONENT(Decal)
 
 } // namespace Divide

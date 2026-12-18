@@ -10,6 +10,8 @@
 
 #include "DecalTypes.h"
 
+#include "Platform/File/Headers/ResourcePath.h"
+
 namespace Divide
 {
 namespace XML
@@ -62,6 +64,10 @@ namespace Decals
     /// True when name is a file name directly inside its folder: not empty, not "." or "..", and without path separators
     /// or a drive colon. Definition and texture names must pass, so content never reads outside the decal folders.
     [[nodiscard]] bool IsDecalAssetName( std::string_view name ) noexcept;
+
+    /// The definition names among files: the stem of each ".xml" file whose stem passes IsDecalAssetName, sorted and
+    /// without duplicates. The editor's definition picker lists these for the files in Paths::g_decalsLocation.
+    void DefinitionNamesFromFiles( std::span<const ResourcePath> files, vector<Str<64>>& namesOut );
 
     [[nodiscard]] constexpr U16 TextureArraySize( const TextureArray array ) noexcept
     {
