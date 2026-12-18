@@ -17,6 +17,7 @@
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
@@ -1373,6 +1374,19 @@ namespace Divide
         secondOwned = false;
         ResourceCache::OnFrameStart();
         CHECK( Get( original ) == nullptr );
+    }
+
+    TEST_CASE( "Submesh resources stay with the owning geometry buffer", "[mesh_import][editor]" )
+    {
+        Import::SubMeshData data{};
+        data.name( "shared-name" );
+        data._index = 7u;
+        const auto original = Import::SubMeshDescriptor( data, 1u, 3u );
+        CHECK( original.data().x == 3u );
+        CHECK( original.data().y == 7u );
+        CHECK( original.getHash() == Import::SubMeshDescriptor( data, 1u, 3u ).getHash() );
+        CHECK( original.getHash() != Import::SubMeshDescriptor( data, 2u, 3u ).getHash() );
+        CHECK( original.getHash() != Import::SubMeshDescriptor( data, 0x100000001ull, 3u ).getHash() );
     }
 
     TEST_CASE( "Mesh roots leave geometry draws to their submeshes", "[mesh_import][render_smoke]" )

@@ -174,6 +174,163 @@ namespace Divide
         std::array<bool, 256> _forwarded{};
     };
 
+    class PreviewMouseRouting
+    {
+    public:
+        [[nodiscard]] bool route( const Input::MouseButton button, const bool pressed, const bool overPreview, const bool locked = false, const U32 deviceIndex = 0u ) noexcept
+        {
+            const U8 bit = Bit( button );
+            if ( bit == 0u )
+            {
+                return false;
+            }
+
+            if ( pressed )
+            {
+                DeviceState* entry = findDevice( deviceIndex );
+                if ( entry != nullptr )
+                {
+                    entry->_cancelled &= ~bit;
+                }
+                const bool deviceOwnsAny = entry != nullptr && entry->_owned != 0u;
+                if ( overPreview || deviceOwnsAny )
+                {
+                    if ( entry == nullptr )
+                    {
+                        entry = findOrAllocateDevice( deviceIndex );
+                    }
+                    if ( entry == nullptr )
+                    {
+                        return false;
+                    }
+                    if ( locked || !overPreview )
+                    {
+                        entry->_cancelled |= bit;
+                    }
+                    else
+                    {
+                        entry->_owned |= bit;
+                    }
+                }
+                return entry != nullptr && ((entry->_owned | entry->_cancelled) & bit) != 0u;
+            }
+
+            DeviceState* entry = findDevice( deviceIndex );
+            if ( entry == nullptr )
+            {
+                return false;
+            }
+            const bool isolated = ((entry->_owned | entry->_cancelled) & bit) != 0u;
+            entry->_owned &= ~bit;
+            entry->_cancelled &= ~bit;
+            if ( entry->_owned == 0u && entry->_cancelled == 0u )
+            {
+                entry->_active = false;
+            }
+            return isolated;
+        }
+
+        [[nodiscard]] bool owns( const Input::MouseButton button, const U32 deviceIndex = 0u ) const noexcept
+        {
+            const DeviceState* entry = findDevice( deviceIndex );
+            return entry != nullptr && (entry->_owned & Bit( button )) != 0u;
+        }
+
+        [[nodiscard]] bool ownsAnyDevice( const Input::MouseButton button ) const noexcept
+        {
+            const U8 bit = Bit( button );
+            for ( const DeviceState& entry : _devices )
+            {
+                if ( entry._active && (entry._owned & bit) != 0u )
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        [[nodiscard]] bool anyOwned() const noexcept
+        {
+            for ( const DeviceState& entry : _devices )
+            {
+                if ( entry._active && entry._owned != 0u )
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void cancel() noexcept
+        {
+            // A late release after focus loss must not become an unmatched scene pick.
+            for ( DeviceState& entry : _devices )
+            {
+                if ( entry._active )
+                {
+                    entry._cancelled |= std::exchange( entry._owned, U8{ 0u } );
+                }
+            }
+        }
+
+    private:
+        struct DeviceState
+        {
+            U32 _deviceIndex{ 0u };
+            U8 _owned{ 0u };
+            U8 _cancelled{ 0u };
+            bool _active{ false };
+        };
+
+        [[nodiscard]] DeviceState* findDevice( const U32 deviceIndex ) noexcept
+        {
+            for ( DeviceState& entry : _devices )
+            {
+                if ( entry._active && entry._deviceIndex == deviceIndex )
+                {
+                    return &entry;
+                }
+            }
+            return nullptr;
+        }
+
+        [[nodiscard]] const DeviceState* findDevice( const U32 deviceIndex ) const noexcept
+        {
+            for ( const DeviceState& entry : _devices )
+            {
+                if ( entry._active && entry._deviceIndex == deviceIndex )
+                {
+                    return &entry;
+                }
+            }
+            return nullptr;
+        }
+
+        [[nodiscard]] DeviceState* findOrAllocateDevice( const U32 deviceIndex ) noexcept
+        {
+            for ( DeviceState& entry : _devices )
+            {
+                if ( !entry._active )
+                {
+                    entry._deviceIndex = deviceIndex;
+                    entry._owned = 0u;
+                    entry._cancelled = 0u;
+                    entry._active = true;
+                    return &entry;
+                }
+            }
+            return nullptr;
+        }
+
+        [[nodiscard]] static constexpr U8 Bit( const Input::MouseButton button ) noexcept
+        {
+            static_assert( to_base( Input::MouseButton::COUNT ) <= 8u, "One bit per mouse button in a U8" );
+            return to_base( button ) < to_base( Input::MouseButton::COUNT ) ? to_U8( 1u << to_base( button ) ) : U8{ 0u };
+        }
+
+        std::array<DeviceState, 8> _devices{};
+    };
+
     namespace Attorney
     {
         class EditorGizmo;
@@ -306,9 +463,7 @@ namespace Divide
         struct FocusedWindowState
         {
             bool _focusedScenePreview{ false };
-            bool _focusedNodePreview{ false };
             bool _hoveredScenePreview{ false };
-            bool _hoveredNodePreview{ false };
             ImVec2 _globalMousePos{ 0.f, 0.f };
             ImVec2 _scaledMousePos{ 0.f, 0.f };
         };
@@ -329,8 +484,9 @@ namespace Divide
         void toggle( bool state );
         void onWindowSizeChange( const SizeChangeParams& params );
         void onResolutionChange( const SizeChangeParams& params );
-        void selectionChangeCallback( PlayerIndex idx, const vector<SceneGraphNode*>& nodes ) const;
+        void selectionChangeCallback( PlayerIndex idx, const vector<SceneGraphNode*>& nodes );
         void onChangeScene( Scene* newScene );
+        void clearNodePreview();
         void onNodeSpatialChange( const SceneGraphNode& node);
 
         [[nodiscard]] bool Undo() const;
@@ -370,6 +526,8 @@ namespace Divide
         [[nodiscard]] bool onMouseMovedInternal(Input::MouseMoveEvent& argInOut) override;
         [[nodiscard]] bool onMouseButton(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
+        [[nodiscard]] bool routeIsolatedMouseButton( const Input::MouseButtonEvent& event, bool locked );
+        void releasePreviewButtons();
         void onLockedOutMouseMoved(Input::MouseMoveEvent& argInOut) override;
         void onLockedOutMouseButton(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool onJoystickButtonInternal(Input::JoystickEvent& argInOut) override;
@@ -405,6 +563,7 @@ namespace Divide
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
         void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
+        [[nodiscard]] bool isOverNodePreview( ImVec2 globalMousePos, const DisplayWindow* source ) const;
         /// Configures the font atlas for the current DPI scale
         void createFontTexture( ImGuiIO& io );
         void updateFontTextures( ImDrawData* drawData );
@@ -420,6 +579,7 @@ namespace Divide
         void renderModelSpawnModal();
 
         PROPERTY_R_IW( I64, previewNodeGUID, -1 );
+        [[nodiscard]] SceneGraphNode* previewMeshNode() const noexcept;
         PROPERTY_R_IW( bool, running, false );
         PROPERTY_R_IW( bool, unsavedSceneChanges, false );
         PROPERTY_R_IW( FocusedWindowState, windowFocusState );
@@ -428,12 +588,9 @@ namespace Divide
         POINTER_R_IW( Camera, nodePreviewCamera, nullptr );
         PROPERTY_R_IW( bool, nodePreviewWindowVisible, false);
         PROPERTY_RW( bool, infiniteGridEnabledScene, true );
-        PROPERTY_RW( bool, infiniteGridEnabledNode, true );
         PROPERTY_R( F32, infiniteGridAxisWidth, 2.f );
         PROPERTY_R( F32, infiniteGridScale, 1.f );
         PROPERTY_R_IW( FColour3, nodePreviewBGColour );
-        /// Draw the scene's sky behind the previewed node. When off, nodePreviewBGColour fills the background instead.
-        PROPERTY_R_IW( bool, nodePreviewRenderSky, true );
         /// True while the preview window has a supported node to draw this frame.
         PROPERTY_R_IW( bool, nodePreviewHasNode, false );
         PROPERTY_INTERNAL( bool, lockSolutionExplorer, false );
@@ -478,7 +635,8 @@ namespace Divide
         void initBasicImGUIState(ImGuiIO& io, ImGuiPlatformIO& platform_io, bool enableViewportSupport, string& clipboardStringBuffer) noexcept;
 
     protected:
-        SceneGraphNode* _previewNode{ nullptr };
+        I64 _framedPreviewGUID{ -1 };
+        bool _previewLayoutInitialized{ false };
 
     private:
         Time::ProfileTimer& _editorUpdateTimer;
@@ -523,6 +681,7 @@ namespace Divide
         F32            _appliedEffectiveScale = -1.f;
         I32            _uiScalePercent = EditorUIScale::DEFAULT_PERCENT;
         EditorKeyRouting _keyRouting{};
+        PreviewMouseRouting _previewMouse{};
         bool           _simulationPaused = true;
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
@@ -599,19 +758,9 @@ namespace Divide
                 editor.setSimulationPaused( state );
             }
 
-            static FColour3& nodePreviewBGColour( Editor& editor ) noexcept
-            {
-                return editor._nodePreviewBGColour;
-            }
-
             [[nodiscard]] static const Camera* effectiveSceneViewCamera( const Editor& editor ) noexcept
             {
                 return editor.effectiveSceneViewCamera();
-            }
-
-            static bool& nodePreviewRenderSky( Editor& editor ) noexcept
-            {
-                return editor._nodePreviewRenderSky;
             }
 
             friend class Divide::SceneViewWindow;

@@ -234,7 +234,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
         [[nodiscard]] bool physicsToolsCanSpawn() const;
         /// Returns true if the gesture left the player with a selection it made or confirmed.
-        bool endDragSelection(PlayerIndex idx, bool clearSelection);
+        bool endDragSelection(PlayerIndex idx, bool applySelection);
         /// Called only when a drag-select input gesture ends with a selection it made.
         virtual void onSelectionGestureComplete(PlayerIndex idx, bool simulationPaused);
 #pragma endregion
@@ -397,7 +397,6 @@ class Scene : public Resource, public PlatformContextComponent {
 
     private:
         void processInternalTimers( U64 appDeltaUS, U64 gameDeltaUS, vector<TimerStruct>& timers );
-        [[nodiscard]] Camera* cameraForInput(PlayerIndex idx) const;
         /// Returns true if the camera was moved/rotated/etc
         bool updateCameraControls(PlayerIndex idx) const;
         void updateSelectionData(PlayerIndex idx, DragSelectData& data);

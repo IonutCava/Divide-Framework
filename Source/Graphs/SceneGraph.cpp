@@ -296,6 +296,10 @@ namespace Divide
 
     void SceneGraph::onNodeUpdated( const SceneGraphNode& node )
     {
+        if ( node.previewOnly() ) [[unlikely]]
+        {
+            return;
+        }
         invalidateWorldAO(node);
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
@@ -313,6 +317,10 @@ namespace Divide
 
     void SceneGraph::onNodeShaderReady( const SceneGraphNode& node )
     {
+        if ( node.previewOnly() ) [[unlikely]]
+        {
+            return;
+        }
         onNodeUpdated( node );
 
         // A caster whose shadow shader just became ready starts drawing into shadow maps that were built without it
@@ -326,6 +334,10 @@ namespace Divide
 
     void SceneGraph::onNodeSpatialChange( const SceneGraphNode& node, const bool poseInterpolates )
     {
+        if ( node.previewOnly() ) [[unlikely]]
+        {
+            return;
+        }
         if ( _measureUpdateStats ) [[unlikely]]
         {
             _updateStats._spatialProcessed.fetch_add( 1u, std::memory_order_relaxed );
@@ -479,6 +491,10 @@ namespace Divide
 
     void SceneGraph::onNodeMoved( const SceneGraphNode& node )
     {
+        if ( node.previewOnly() ) [[unlikely]]
+        {
+            return;
+        }
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
         invalidateStaticGeometryBounds( node );
         onNodeUpdated( node );
@@ -487,6 +503,13 @@ namespace Divide
 
     void SceneGraph::onNodeDestroy( SceneGraphNode* oldNode )
     {
+        if ( oldNode->previewOnly() )
+        {
+            LockGuard<RecursiveMutex> lifetimeLock( _nodeEventLifetimeLock );
+            LockGuard<Mutex> eventLock( _nodeEventLock );
+            erase_if( _nodeEventQueue, [oldNode]( const SceneGraphNode* node ) noexcept { return node == oldNode; } );
+            return;
+        }
         invalidateWorldAO(*oldNode);
         invalidateStructure();
         const I64 guid = oldNode->getGUID();
@@ -546,6 +569,10 @@ namespace Divide
 
     void SceneGraph::onNodeAdd( SceneGraphNode* newNode, const bool reparented )
     {
+        if ( newNode->previewOnly() ) [[unlikely]]
+        {
+            return;
+        }
         invalidateWorldAO(*newNode);
         updateCollisionRegistration( *newNode );
         if ( reparented )

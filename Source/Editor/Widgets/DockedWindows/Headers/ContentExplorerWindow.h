@@ -39,6 +39,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
     class Mesh;
     class Texture;
+    class SceneGraph;
+    class SceneGraphNode;
 
     struct File
     {
@@ -91,13 +93,16 @@ namespace Divide {
         void drawInternal() override;
         void init();
         void update(U64 deltaTimeUS);
+        void frameEnded();
+        [[nodiscard]] SceneGraphNode* previewMeshNode() const noexcept { return _clearPreviewQueued ? nullptr : _previewMeshNode; }
+        void clearMeshPreview() noexcept;
 
     private:
         void getDirectoryStructureForPath(const ResourcePath& directoryPath, Directory& directoryOut) const;
         void printDirectoryStructure(const Directory& dir, bool open) const;
 
         Handle<Texture> getTextureForPath(const ResourcePath& texturePath, std::string_view textureName) const;
-        Handle<Mesh> getModelForPath(const ResourcePath& modelPath, std::string_view modelName) const;
+        Handle<Mesh> getModelForPath(const ResourcePath& modelPath, std::string_view modelName, bool waitForReady = true, std::atomic_uint* taskCounter = nullptr) const;
         
     private:
         Handle<Texture> _fileIcon = INVALID_HANDLE<Texture>;
@@ -111,6 +116,14 @@ namespace Divide {
         hashMap<size_t, Handle<Texture>> _loadedTextures;
 
         Handle<Texture> _previewTexture = INVALID_HANDLE<Texture>;
+        Handle<Mesh> _pendingPreviewMesh = INVALID_HANDLE<Mesh>;
+        std::atomic_uint _pendingPreviewLoadTasks{ 0u };
+        SceneGraph* _previewSceneGraph = nullptr;
+        SceneGraphNode* _previewMeshNode = nullptr;
+        bool _clearPreviewQueued = false;
+        bool _discardPendingMesh = false;
+        std::optional<EditorFileEntry> _requestedPreview;
+        const File* _selectedMesh = nullptr;
 
         bool _textureLoadQueueLocked = false;
         eastl::stack<EditorFileEntry> _textureLoadQueue;

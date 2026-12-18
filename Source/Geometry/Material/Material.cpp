@@ -1085,6 +1085,16 @@ namespace Divide
                 shaderDescriptor._globalDefines.emplace_back( "HAS_VELOCITY", true );
             }
         }
+        else if ( renderStagePass._stage == RenderStage::NODE_PREVIEW )
+        {
+            shaderDescriptor._globalDefines.emplace_back( "NODE_PREVIEW_STUDIO", true );
+            shaderDescriptor._globalDefines.emplace_back( "NO_FOG", true );
+            shaderDescriptor._globalDefines.emplace_back( "NO_DECALS", true );
+            shaderDescriptor._globalDefines.emplace_back( "NO_SSAO", true );
+            shaderDescriptor._globalDefines.emplace_back( "NO_SSR", true );
+            shaderDescriptor._globalDefines.emplace_back( "DISABLE_WORLD_AO", true );
+            shaderDescriptor._globalDefines.emplace_back( "DISABLE_SHADOW_MAPPING", true );
+        }
         if ( renderStagePass._passType == RenderPassType::OIT_PASS )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "OIT_PASS", true );

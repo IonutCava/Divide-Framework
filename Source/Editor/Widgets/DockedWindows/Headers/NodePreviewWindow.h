@@ -37,6 +37,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide
 {
+    class Camera;
     class Texture;
     class NodePreviewWindow : public DockedWindow
     {
@@ -44,8 +45,12 @@ namespace Divide
         NodePreviewWindow( Editor& parent, const Descriptor& descriptor );
 
         void drawInternal() override;
+        static void UpdateCamera( Camera& camera, const float3& centre, F32 radius, bool frameSubject );
+        static void OrbitCamera( Camera& camera, F32 xRel, F32 yRel ) noexcept;
+        static void ZoomCamera( Camera& camera, I32 ticks ) noexcept;
 
         [[nodiscard]] const Rect<I32>& sceneRect( bool globalCoords ) const noexcept;
+        [[nodiscard]] vec2<U16> previewSize() const noexcept { return _previewSize; }
 
         protected:
         void drawInternal( Handle<Texture> tex, F32 bottomReserve = 30.f );
@@ -57,6 +62,7 @@ namespace Divide
         Rect<I32> _sceneRect[2];
         ImVec2 _imageMin{};
         ImVec2 _imageMax{};
+        vec2<U16> _previewSize{};
         string    _originalName;
     };
 } //namespace Divide

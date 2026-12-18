@@ -418,6 +418,13 @@ namespace Divide
         DIVIDE_ASSERT( scene != nullptr );
         Attorney::ProjectManagerProject::waitForSaveTask( parent() );
 
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            if ( scene == getActiveScene() )
+            {
+                parent().platformContext().editor().clearNodePreview();
+            }
+        }
         parent().platformContext().gui().onUnloadScene( scene );
         Attorney::SceneProjectManager::onRemoveActive( scene );
         return Attorney::SceneProjectManager::unload( scene );
@@ -440,7 +447,10 @@ namespace Divide
         }
 
         parent().platformContext().gui().onChangeScene( scene );
-        parent().platformContext().editor().onChangeScene( scene );
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            parent().platformContext().editor().onChangeScene( scene );
+        }
     }
 
     bool ProjectManager::OnStartup( PlatformContext& context )
@@ -1322,7 +1332,15 @@ namespace Divide
         if ( nodeGUID != -1 )
         {
             SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
-            SceneGraphNode* sgn = sceneGraph->findNode( nodeGUID );
+            SceneGraphNode* sgn = nullptr;
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                sgn = platformContext().editor().previewMeshNode();
+            }
+            if ( sgn == nullptr || sgn->getGUID() != nodeGUID )
+            {
+                sgn = sceneGraph->findNodeByGUID( nodeGUID );
+            }
             if ( sgn != nullptr )
             {
                 // A preview adds a subtree and optionally the sky, all of them scene graph nodes

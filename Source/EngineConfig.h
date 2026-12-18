@@ -355,6 +355,12 @@ namespace Camera
     constexpr F32 TRAIL_TELEPORT_MIN_DISTANCE = 2.f;
 } // namespace Camera
 
+namespace EditorPreview
+{
+    constexpr F32 ORBIT_DEGREES_PER_PIXEL = 0.25f;
+    constexpr F32 ZOOM_STEP_PER_TICK = 0.9f;
+} // namespace EditorPreview
+
 namespace AllocationTracking
 {
     constexpr U32 SMOKE_WARMUP_PRESENTS = 60u;
