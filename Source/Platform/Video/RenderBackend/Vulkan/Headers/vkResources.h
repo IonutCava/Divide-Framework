@@ -299,6 +299,54 @@ private:
     std::atomic_bool _failed{ false };
 };
 
+/// Command buffer slots of an immediate context. A submitter claims a slot under the context's lock, waits for the
+/// slot's previous submission without the lock, then records into the slot and releases it with its new serial.
+template<size_t N>
+struct VKImmediateSlots
+{
+    static constexpr size_t INVALID_SLOT = N;
+
+    /// Claims the free slot whose last submission is oldest, so its wait is the most likely to be over already.
+    /// Returns INVALID_SLOT if every slot is claimed.
+    [[nodiscard]] size_t claim() noexcept
+    {
+        size_t slot = INVALID_SLOT;
+        for ( size_t i = 0u; i < N; ++i )
+        {
+            if ( !_claimed[i] && ( slot == INVALID_SLOT || _serials[i] < _serials[slot] ) )
+            {
+                slot = i;
+            }
+        }
+        if ( slot != INVALID_SLOT )
+        {
+            _claimed[slot] = true;
+        }
+        return slot;
+    }
+
+    [[nodiscard]] bool hasFree() const noexcept
+    {
+        return std::ranges::find( _claimed, false ) != std::ranges::end( _claimed );
+    }
+
+    /// Serial of the slot's last submission, or 0 if it has none that can still be pending.
+    [[nodiscard]] U64 serial( const size_t slot ) const noexcept { return _serials[slot]; }
+
+    /// Frees a claimed slot. serial is the slot's newest submission: the new one, or the previous one if nothing was submitted.
+    void release( const size_t slot, const U64 serial ) noexcept
+    {
+        DIVIDE_ASSERT( slot < N && _claimed[slot] );
+        _claimed[slot] = false;
+        _serials[slot] = serial;
+    }
+
+  private:
+    std::array<U64, N> _serials{};
+    std::array<bool, N> _claimed{};
+};
+
+
 /// Records and submits short command buffers outside the frame on one queue. Each submission signals its serial on
 /// the context's timeline semaphore, which other queues wait on and deferred deletion polls (decision 0034).
 struct VKImmediateCmdContext
@@ -310,7 +358,8 @@ struct VKImmediateCmdContext
     explicit VKImmediateCmdContext( const Configuration& config, VKDevice& context, QueueType type );
     ~VKImmediateCmdContext();
 
-    /// Records and submits one command buffer after the listed serials of other contexts complete.
+    /// Records and submits one command buffer after the listed serials of other contexts complete. If the claimed
+    /// slot's previous submission is still running, waits for it without holding the submit lock.
     /// Returns the submission's serial, or 0 if nothing was submitted.
     U64 flushCommandBuffer( FlushCallback&& function, const char* scopeName, std::span<const VKQueueWait> waits = {} );
 
@@ -333,9 +382,13 @@ struct VKImmediateCmdContext
     [[nodiscard]] static U64 CompletedSerial( U64 counterValue, U64 abandonedSerial ) noexcept;
 
   private:
+    void releaseSlot( size_t slot, U64 serial, bool wakeAll );
+
     Mutex _submitLock;
+    /// Signalled when a slot is released, for submitters that found every slot claimed
+    std::condition_variable _slotReleased;
     std::array<VkCommandBuffer, BUFFER_COUNT> _commandBuffers{};
-    std::array<U64, BUFFER_COUNT> _bufferSerials{};
+    VKImmediateSlots<BUFFER_COUNT> _slots;
     VKDevice& _context;
     const Configuration& _config;
     VkCommandPool _commandPool{ VK_NULL_HANDLE };
@@ -346,7 +399,6 @@ struct VKImmediateCmdContext
     const QueueType _type;
     /// Only contexts on the graphics queue hand a binary semaphore to the next frame; other queues are waited on by serial
     const bool _joinsFrameChain;
-    U8 _bufferIndex{ 0u };
 };
 
 FWD_DECLARE_MANAGED_STRUCT( VKImmediateCmdContext );
@@ -638,6 +690,14 @@ private:
 using TransferQueueRequestsContainer = std::array<VKTransferQueue::TransferRequest, VkBufferTransferProcessor::MAX_BUFFER_COPIES_PER_FLUSH>;
 
 void PrepareTransferRequest(const VKTransferQueue::TransferRequest& request, bool toWrite, VkBufferMemoryBarrier2& memBarrierOut);
+
+/// Buffer barriers SubmitTransferRequest records. A request without a source buffer copies nothing and gets only the post-write barrier.
+struct TransferRequestBarriers
+{
+    std::array<VkBufferMemoryBarrier2, 2> _barriers{};
+    U32 _count{ 0u };
+};
+[[nodiscard]] TransferRequestBarriers PrepareTransferRequestBarriers( const VKTransferQueue::TransferRequest& request );
 
 //ref:  SaschaWillems / Vulkan / VulkanTools
 inline std::string VKErrorString(VkResult errorCode)
