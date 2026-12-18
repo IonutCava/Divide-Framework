@@ -89,7 +89,15 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     EditorComponentField timeOffsetField = {};
     timeOffsetField._name = "Time Offset";
     timeOffsetField._tooltip = "Seconds added to the clip time of the whole character";
-    timeOffsetField._data = &_timeOffset;
+    timeOffsetField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data) noexcept
+    {
+        *static_cast<F32*>(dataOut) = _timeOffset;
+    };
+    timeOffsetField._dataSetter = [this](const void* dataIn, [[maybe_unused]] void* user_data) noexcept
+    {
+        const F32 seconds = *static_cast<const F32*>(dataIn);
+        timeOffset(std::isfinite(seconds) && seconds >= 0.f ? seconds : 0.f);
+    };
     timeOffsetField._type = EditorComponentFieldType::PUSH_TYPE;
     timeOffsetField._basicType = PushConstantType::FLOAT;
     timeOffsetField._range = { 0.0f, 600.0f };
