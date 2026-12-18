@@ -231,7 +231,18 @@ namespace Divide::RenderSmokeTest
     {
         return submitActive &&
                messageID == "BestPractices-Error-Result" &&
-               message.starts_with( "vkQueueSubmit(): Returned error VK_ERROR_DEVICE_LOST." );
+               ( message.starts_with( "vkQueueSubmit(): Returned error VK_ERROR_DEVICE_LOST." ) ||
+                 message.starts_with( "vkQueueSubmit2(): Returned error VK_ERROR_DEVICE_LOST." ) );
+    }
+
+    [[nodiscard]] constexpr bool IsTimelineDeviceLossResult( const bool timelineOpActive,
+                                                             const std::string_view messageID,
+                                                             const std::string_view message ) noexcept
+    {
+        return timelineOpActive &&
+               messageID == "BestPractices-Error-Result" &&
+               ( message.starts_with( "vkGetSemaphoreCounterValue(): Returned error VK_ERROR_DEVICE_LOST." ) ||
+                 message.starts_with( "vkWaitSemaphores(): Returned error VK_ERROR_DEVICE_LOST." ) );
     }
 
     [[nodiscard]] constexpr bool IsEligiblePresent( const bool sceneReady,

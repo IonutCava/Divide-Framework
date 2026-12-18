@@ -19,7 +19,7 @@ namespace Divide {
 class ShaderProgram;
 struct DebugView;
 
-/// Shadowed in-scattering from directional lights. Marches the view ray through the cascaded shadow maps at reduced
+/// Shadowed in-scattering from directional lights and spotlights. Marches the view ray at reduced
 /// resolution, optionally accumulates the result over time, then adds it to the HDR target with a depth-aware upsample.
 class VolumetricScatterPreRenderOperator final : public PreRenderOperator {
    public:

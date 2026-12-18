@@ -810,7 +810,7 @@ namespace Divide
                 return true;
             }
 
-            DescriptorSetBinding& binding = AddBinding( set, targetBlock, _shaderStageVisibilityMask );
+            DescriptorSetBinding& binding = AddBinding( set, ToPerDrawSlot( targetBlock ), _shaderStageVisibilityMask );
             _bindingIndexHint = set._bindingCount - 1u;
             Set( binding._data, _allocation._buffer );
             binding._data._buffer._range = { 0u, _localDataCopy.size() };

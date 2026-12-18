@@ -290,7 +290,7 @@ namespace Divide
         NO_DESTROY hashMap<U64 /*file name hash*/, U64 /*content hash*/> s_sourceHashes;
         NO_DESTROY ShaderCache::Stats s_cacheStats;
 
-        constexpr U8 s_uniformsStartOffset = 14u;
+        constexpr std::array s_uniformSlots{ PerDrawSlot::UBO_0, PerDrawSlot::UBO_1 };
         /// Bump when preprocessing or compilation changes meaning, so every run after the change starts a new cache folder
         constexpr U32 s_shaderCacheVersion = 2u;
     }
@@ -783,42 +783,39 @@ namespace Divide
             glswAddDirectiveToken( stageName, entry.c_str() );
         };
 
+        // Shaders name slots as DESCRIPTOR_SET_RESOURCE(PER_FRAME, SHADOW_SINGLE). Every slot gets a SET_NAME define holding
+        // its binding: the OpenGL binding point (unique per resource type across all sets) or the index inside the set (Vulkan).
+        // The resource macros paste SET and BINDING directly, so neither argument is macro-expanded first.
         const auto AppendResourceBindingSlots = [&AppendToShaderHeader]( const bool targetOpenGL )
         {
+            const auto AppendSlotDefines = [&]( const DescriptorSetUsage setUsage, const std::span<const char* const> slotNames )
+            {
+                const char* setName = TypeUtil::DescriptorSetUsageToString( setUsage );
+                for ( U8 i = 0u; i < slotNames.size(); ++i )
+                {
+                    const U8 binding = targetOpenGL ? ShaderProgram::GetGLBindingForDescriptorSlot( setUsage, i ) : i;
+                    AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define {}_{} {}", setName, slotNames[i], binding ).c_str() );
+                }
+                AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define {}_SET {}", setName, to_base( setUsage ) ).c_str() );
+            };
+            AppendSlotDefines( DescriptorSetUsage::PER_DRAW,  Names::perDrawSlot );
+            AppendSlotDefines( DescriptorSetUsage::PER_BATCH, Names::perBatchSlot );
+            AppendSlotDefines( DescriptorSetUsage::PER_PASS,  Names::perPassSlot );
+            AppendSlotDefines( DescriptorSetUsage::PER_FRAME, Names::perFrameSlot );
 
             if ( targetOpenGL )
             {
-                const auto ApplyDescriptorSetDefines = [&AppendToShaderHeader]( const DescriptorSetUsage setUsage )
-                {
-                    for ( U8 i = 0u; i < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++i )
-                    {
-                        const U8 glSlot = ShaderProgram::GetGLBindingForDescriptorSlot( setUsage, i );
-                        AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define {}_{} {}",
-                                                                                     TypeUtil::DescriptorSetUsageToString( setUsage ),
-                                                                                     i,
-                                                                                     glSlot ).c_str() );
-                    }
-                };
-                ApplyDescriptorSetDefines( DescriptorSetUsage::PER_DRAW );
-                ApplyDescriptorSetDefines( DescriptorSetUsage::PER_BATCH );
-                ApplyDescriptorSetDefines( DescriptorSetUsage::PER_PASS );
-                ApplyDescriptorSetDefines( DescriptorSetUsage::PER_FRAME );
-
-                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE(SET, BINDING) layout(binding = CONCATENATE(SET, BINDING))" );
-                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_OFFSET(SET, BINDING, OFFSET) layout(binding = CONCATENATE(SET, BINDING), offset = OFFSET)" );
-                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_LAYOUT(SET, BINDING, LAYOUT) layout(binding = CONCATENATE(SET, BINDING), LAYOUT)" );
-                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_OFFSET_LAYOUT(SET, BINDING, OFFSET, LAYOUT) layout(binding = CONCATENATE(SET, BINDING), offset = OFFSET, LAYOUT)" );
+                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE(SET, BINDING) layout(binding = SET ## _ ## BINDING)" );
+                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_OFFSET(SET, BINDING, OFFSET) layout(binding = SET ## _ ## BINDING, offset = OFFSET)" );
+                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_LAYOUT(SET, BINDING, LAYOUT) layout(binding = SET ## _ ## BINDING, LAYOUT)" );
+                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_OFFSET_LAYOUT(SET, BINDING, OFFSET, LAYOUT) layout(binding = SET ## _ ## BINDING, offset = OFFSET, LAYOUT)" );
             }
             else
             {
-                for ( U8 i = 0u; i < to_base( DescriptorSetUsage::COUNT ); ++i )
-                {
-                    AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define {} {}", TypeUtil::DescriptorSetUsageToString( static_cast<DescriptorSetUsage>(i) ), i ).c_str() );
-                }
-                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE(SET, BINDING) layout(set = SET, binding = BINDING)" );
-                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_OFFSET(SET, BINDING, OFFSET) layout(set = SET, binding = BINDING, offset = OFFSET)" );
-                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_LAYOUT(SET, BINDING, LAYOUT) layout(set = SET, binding = BINDING, LAYOUT)" );
-                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_OFFSET_LAYOUT(SET, BINDING, OFFSET, LAYOUT) layout(set = SET, binding = BINDING, offset = OFFSET, LAYOUT)" );
+                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE(SET, BINDING) layout(set = SET ## _SET, binding = SET ## _ ## BINDING)" );
+                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_OFFSET(SET, BINDING, OFFSET) layout(set = SET ## _SET, binding = SET ## _ ## BINDING, offset = OFFSET)" );
+                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_LAYOUT(SET, BINDING, LAYOUT) layout(set = SET ## _SET, binding = SET ## _ ## BINDING, LAYOUT)" );
+                AppendToShaderHeader( ShaderType::COUNT, "#define DESCRIPTOR_SET_RESOURCE_OFFSET_LAYOUT(SET, BINDING, OFFSET, LAYOUT) layout(set = SET ## _SET, binding = SET ## _ ## BINDING, offset = OFFSET, LAYOUT)" );
             }
         };
 
@@ -1094,6 +1091,7 @@ namespace Divide
             AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define TEXTURE_SLOT_{} {}u", Names::textureSlot[slot], slot ) );
         }
         AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define MATERIAL_EXTENSION_DIELECTRIC_SPECULAR {}u", to_base( MaterialExtensions::Feature::DIELECTRIC_SPECULAR ) ) );
+        AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define MATERIAL_EXTENSION_TRANSMISSION {}u", to_base( MaterialExtensions::Feature::TRANSMISSION ) ) );
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_PIXEL_VARIANCE " + Util::to_string( Config::SPECULAR_AA_PIXEL_VARIANCE ) );
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_MAX_KERNEL " + Util::to_string( Config::SPECULAR_AA_MAX_KERNEL ) );
 
@@ -1734,6 +1732,7 @@ namespace Divide
         DIVIDE_GPU_ASSERT( slot < MAX_BINDINGS_PER_DESCRIPTOR_SET );
 
         BindingsPerSet& bindingData = s_bindingsPerSet[to_base( usage )][slot];
+        DIVIDE_GPU_ASSERT( bindingData._type == DescriptorSetBindingType::COUNT, "RegisterSetLayoutBinding: descriptor slot registered twice!" );
         bindingData._type = type;
         bindingData._visibility = to_base(visibility);
 
@@ -2415,7 +2414,8 @@ namespace Divide
             else
             {
                 DIVIDE_GPU_ASSERT( scratch._bindingCount < MAX_BINDINGS_PER_DESCRIPTOR_SET );
-                binding = &AddBinding( scratch, image._bindingSlot, image._stageVisibility );
+                // Reflection gives the slot of any set (entry._usage), so it is added untyped.
+                binding = &Detail::AddBindingAtSlot( scratch, image._bindingSlot, image._stageVisibility );
             }
             applyFallback( binding->_data, image );
         }
@@ -2636,6 +2636,7 @@ namespace Divide
     U8 ShaderProgram::FindUniformBlockIndex( const UniformBlockLayouts& uniformBlocks,
                                             const Reflection::UniformsSet& uniforms ) noexcept
     {
+        static_assert( std::tuple_size_v<UniformBlockLayouts> == s_uniformSlots.size() );
         if ( uniforms.empty() )
         {
             return Reflection::INVALID_BINDING_INDEX;
@@ -2666,7 +2667,7 @@ namespace Divide
         return data._uniforms.empty()
             ? cachedBinding == Reflection::INVALID_BINDING_INDEX
             : blockIndexOut != Reflection::INVALID_BINDING_INDEX &&
-              cachedBinding == blockIndexOut + s_uniformsStartOffset;
+              cachedBinding == to_base( s_uniformSlots[blockIndexOut] );
     }
 
     bool ShaderProgram::loadSourceCode( const ModuleDefines& defines, const bool reloadExisting,
@@ -2837,7 +2838,7 @@ namespace Divide
             }
 
             loadDataInOut._reflectionData._uniformBlockBindingSet = to_base( DescriptorSetUsage::PER_DRAW );
-            loadDataInOut._reflectionData._uniformBlockBindingIndex = blockIndex + s_uniformsStartOffset;
+            loadDataInOut._reflectionData._uniformBlockBindingIndex = to_base( s_uniformSlots[blockIndex] );
 
             string& uniformBlock = loadDataInOut._uniformBlock;
             uniformBlock = "layout( ";

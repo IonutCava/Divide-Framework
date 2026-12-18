@@ -2042,6 +2042,19 @@ namespace Divide
         CHECK( loaded.name() == saved.name() );
     }
 
+    TEST_CASE( "A transmissive material keeps its factor through the geometry cache", "[mesh_import][materials][transmission]" )
+    {
+        Import::MaterialData saved;
+        saved.transmission( 0.3f );
+
+        ByteBuffer buffer;
+        REQUIRE( saved.serialize( buffer ) );
+
+        Import::MaterialData loaded;
+        REQUIRE( loaded.deserialize( buffer ) );
+        CHECK( loaded.transmission() == 0.3f );
+    }
+
     namespace
     {
         // A point through the material-space affine
@@ -2400,7 +2413,7 @@ namespace Divide
         SECTION( "Identity transforms and missing textures need no block" )
         {
             transforms[3]._offset = { 0.5f, 0.f }; // no texture in slot 3
-            BuildBlock( transforms, hasTexture, DielectricSpecular{}, block );
+            BuildBlock( transforms, hasTexture, DielectricSpecular{}, 0.f, block );
             CHECK( block.empty() );
         }
 
@@ -2408,7 +2421,7 @@ namespace Divide
         {
             transforms[1] = UVTransform{ ._offset = { 0.5f, 0.f }, ._scale = { 2.f, 1.f }, ._rotation = 0.25f };
             transforms[4] = UVTransform{ ._scale = { 30.f, -30.f } };
-            BuildBlock( transforms, hasTexture, DielectricSpecular{}, block );
+            BuildBlock( transforms, hasTexture, DielectricSpecular{}, 0.f, block );
 
             REQUIRE( block.size() == HEADER_SIZE + 2u * TRANSFORM_STRIDE );
             CHECK( std::bit_cast<U32>( block[0].x ) == to_base( Feature::TEXTURE_TRANSFORMS ) );
@@ -2430,7 +2443,7 @@ namespace Divide
 
         SECTION( "Dielectric specular terms alone make a block with an empty transform mask" )
         {
-            BuildBlock( transforms, hasTexture, specular, block );
+            BuildBlock( transforms, hasTexture, specular, 0.f, block );
 
             REQUIRE( block.size() == HEADER_SIZE + DIELECTRIC_SPECULAR_STRIDE );
             CHECK( std::bit_cast<U32>( block[0].x ) == to_base( Feature::DIELECTRIC_SPECULAR ) );
@@ -2442,7 +2455,7 @@ namespace Divide
         {
             transforms[2] = UVTransform{ ._offset = { 0.f, 0.5f } };
             transforms[5] = UVTransform{ ._rotation = 1.f };
-            BuildBlock( transforms, hasTexture, specular, block );
+            BuildBlock( transforms, hasTexture, specular, 0.f, block );
 
             const U32 transformMask = (1u << 2u) | (1u << 5u);
             REQUIRE( block.size() == HEADER_SIZE + 2u * TRANSFORM_STRIDE + DIELECTRIC_SPECULAR_STRIDE );
@@ -2457,12 +2470,34 @@ namespace Divide
         SECTION( "Authored values are stored without clamping" )
         {
             const DielectricSpecular unclamped{ ._colour = { 40.f, 0.f, 3.f }, ._factor = 0.f, ._ior = 0.f };
-            BuildBlock( transforms, hasTexture, unclamped, block );
+            BuildBlock( transforms, hasTexture, unclamped, 0.f, block );
 
             REQUIRE( block.size() == HEADER_SIZE + DIELECTRIC_SPECULAR_STRIDE );
             // An IOR of 0 reflects everything (KHR_materials_ior keeps it for backward compatibility)
             CHECK( IORReflectance( 0.f ) == 1.f );
             CHECK( block[1] == float4{ 40.f, 0.f, 3.f, 0.f } );
+        }
+
+        SECTION( "Transmission alone needs a block with only its section" )
+        {
+            BuildBlock( transforms, hasTexture, DielectricSpecular{}, 0.75f, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + TRANSMISSION_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == to_base( Feature::TRANSMISSION ) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == 0u );
+            CHECK( block[1] == float4{ 0.75f, 0.f, 0.f, 0.f } );
+        }
+
+        SECTION( "Transmission follows transforms and dielectric specular" )
+        {
+            transforms[2] = UVTransform{ ._offset = { 0.f, 0.25f } };
+            BuildBlock( transforms, hasTexture, specular, 1.f, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + TRANSFORM_STRIDE + DIELECTRIC_SPECULAR_STRIDE + TRANSMISSION_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == (to_base( Feature::TEXTURE_TRANSFORMS ) | to_base( Feature::DIELECTRIC_SPECULAR ) | to_base( Feature::TRANSMISSION )) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == 1u << 2u );
+            CHECK( block[3] == expectedSpecular );
+            CHECK( block[4] == float4{ 1.f, 0.f, 0.f, 0.f } );
         }
     }
 

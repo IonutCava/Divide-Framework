@@ -33,33 +33,10 @@ namespace
     static_assert(GROUP_X_THREADS * GROUP_Y_THREADS == HISTOGRAM_BIN_COUNT);
 };
 
-namespace TypeUtil
-{
-    const char* ToneMapFunctionsToString(const ToneMapParams::MapFunctions stop) noexcept
-    {
-        return Names::toneMapFunctions[to_base(stop)];
-    }
-
-    ToneMapParams::MapFunctions StringToToneMapFunctions(const string& name)
-    {
-        for (U8 i = 0; i < to_U8(ToneMapParams::MapFunctions::COUNT); ++i)
-        {
-            if (strcmp(name.c_str(), Names::toneMapFunctions[i]) == 0)
-            {
-                return static_cast<ToneMapParams::MapFunctions>(i);
-            }
-        }
-
-        return ToneMapParams::MapFunctions::COUNT;
-    }
-}
-
 PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
     : _context(context)
     , _parent(parent)
 {
-    const auto& configParams = _context.context().config().rendering.postFX.toneMap;
-
     _lumaSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
     _lumaSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
     _lumaSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
@@ -69,14 +46,6 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
     _lumaSampler._anisotropyLevel = 0u;
 
     std::atomic_uint loadTasks = 0;
-    _toneMapParams._function = TypeUtil::StringToToneMapFunctions(configParams.mappingFunction);
-    _toneMapParams._manualExposureFactor = configParams.manualExposureFactor;
-    _toneMapParams._maxLogLuminance = configParams.maxLogLuminance;
-    _toneMapParams._minLogLuminance = configParams.minLogLuminance;
-    _toneMapParams._tau = configParams.tau;
-
-    _adaptiveExposureControl = configParams.adaptive && _toneMapParams._function != ToneMapParams::MapFunctions::COUNT;
-
     // We only work with the resolved screen target
     _screenRTs._hdr._screenRef._targetID = RenderTargetNames::SCREEN;
     _screenRTs._hdr._screenRef._rt = context.renderTargetPool().getRenderTarget(_screenRTs._hdr._screenRef._targetID);
@@ -268,11 +237,11 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
 
         ShaderModuleDescriptor fragModule = {};
         fragModule._moduleType = ShaderType::FRAGMENT;
-        for (U8 i = 0; i < to_base(ToneMapParams::MapFunctions::COUNT) + 1; ++i)
+        for (U8 i = 0; i < to_base(ToneMapFunction::COUNT); ++i)
         {
             fragModule._defines.emplace_back(
                 Util::StringFormat("{} {}",
-                                   TypeUtil::ToneMapFunctionsToString(static_cast<ToneMapParams::MapFunctions>(i)),
+                                   Names::toneMapFunctions[i],
                                    i));
         }
         fragModule._sourceFile = "toneMap.glsl";
@@ -493,30 +462,10 @@ PreRenderOperator* PreRenderBatch::getOperator(const FilterType type) const
 }
 
 
-void PreRenderBatch::adaptiveExposureControl(const bool state) noexcept
-{
-    _adaptiveExposureControl = state;
-    _context.context().config().rendering.postFX.toneMap.adaptive = state;
-    _context.context().config().changed(true);
-}
-
 F32 PreRenderBatch::adaptiveExposureValue() const noexcept
 {
-    _adaptiveExposureValueNeedsUpdate = adaptiveExposureControl();
+    _adaptiveExposureValueNeedsUpdate = true;
     return _adaptiveExposureValue;
-}
-
-void PreRenderBatch::toneMapParams(const ToneMapParams params) noexcept
-{
-    _toneMapParams = params;
-
-    auto& configParams = _context.context().config().rendering.postFX.toneMap;
-    configParams.manualExposureFactor = _toneMapParams._manualExposureFactor;
-    configParams.maxLogLuminance = _toneMapParams._maxLogLuminance;
-    configParams.minLogLuminance = _toneMapParams._minLogLuminance;
-    configParams.tau = _toneMapParams._tau;
-    configParams.mappingFunction = TypeUtil::ToneMapFunctionsToString(_toneMapParams._function);
-    _context.context().config().changed(true);
 }
 
 void PreRenderBatch::update(const U64 deltaTimeUS) noexcept
@@ -570,8 +519,7 @@ void PreRenderBatch::prePass(const PlayerIndex idx, const CameraSnapshot& camera
         RTAttachment* depthAtt = screenRT()._rt->getAttachment(RTAttachmentType::DEPTH);
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, depthAtt->texture(), depthAtt->_descriptor._sampler );
 
         PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
@@ -611,26 +559,26 @@ void PreRenderBatch::prePass(const PlayerIndex idx, const CameraSnapshot& camera
     RTAttachment* ssaoDataAtt = _context.renderTargetPool().getRenderTarget(RenderTargetNames::SSAO_RESULT)->getAttachment(RTAttachmentType::COLOUR);
 
     auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-    cmd->_usage = DescriptorSetUsage::PER_PASS;
     {
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 3u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::SSR_SAMPLE, ShaderStageVisibility::FRAGMENT );
         const bool ssrEnabled = (filterStack & (1u << to_U32( FilterType::FILTER_SS_REFLECTIONS ))) != 0u;
         Set( binding._data, ssrTexture( ssrEnabled ), ssrDataAtt->_descriptor._sampler );
     }
     {
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 4u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::SSAO_SAMPLE, ShaderStageVisibility::FRAGMENT );
         const bool ssaoEnabled = (filterStack & (1u << to_U32( FilterType::FILTER_SS_AMBIENT_OCCLUSION ))) != 0u;
         Set( binding._data, ssaoTexture( ssaoEnabled ), ssaoDataAtt->_descriptor._sampler );
     } 
 }
 
-void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut)
+void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, U32 filterStack, GFX::CommandBuffer& bufferInOut)
 {
     _screenRTs._swappedHDR = _screenRTs._swappedLDR = false;
     const bool showWorldAO = _context.materialDebugFlag() == MaterialDebugFlag::WORLD_AO;
-    _toneMapParams._width = screenRT()._rt->getWidth();
-    _toneMapParams._height = screenRT()._rt->getHeight();
-    const F32 logLumRange = _toneMapParams._maxLogLuminance - _toneMapParams._minLogLuminance;
+    const U16 width = screenRT()._rt->getWidth();
+    const U16 height = screenRT()._rt->getHeight();
+    const auto& global = _context.context().config().rendering.postFX.toneMap;
+    const F32 logLumRange = global.maxLogLuminance - global.minLogLuminance;
     RTAttachment* screenAtt = screenRT()._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
 
     GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "Compute Adaptive Exposure";
@@ -642,24 +590,23 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _pipelineLumCalcHistogram;
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::COMPUTE );
             Set(binding._data, screenImage, screenAtt->_descriptor._sampler);
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 13u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::SSBO_0, ShaderStageVisibility::COMPUTE );
             Set(binding._data, _histogramBuffer.get());
         }
 
         PushConstantsStruct& params = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
-        params.data[0]._vec[0].set( _toneMapParams._minLogLuminance,
+        params.data[0]._vec[0].set( global.minLogLuminance,
                                     1.f / logLumRange,
-                                    to_F32( _toneMapParams._width ),
-                                    to_F32( _toneMapParams._height ) );
+                                    to_F32( width ),
+                                    to_F32( height ) );
 
-        const U32 groupsX = to_U32(std::ceil(_toneMapParams._width / to_F32(GROUP_X_THREADS)));
-        const U32 groupsY = to_U32(std::ceil(_toneMapParams._height / to_F32(GROUP_Y_THREADS)));
+        const U32 groupsX = to_U32(std::ceil(width / to_F32(GROUP_X_THREADS)));
+        const U32 groupsY = to_U32(std::ceil(height / to_F32(GROUP_Y_THREADS)));
         GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = {groupsX, groupsY, 1};
 
         auto memCmd = GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut );
@@ -689,22 +636,21 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _pipelineLumCalcAverage;
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 13u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::SSBO_0, ShaderStageVisibility::COMPUTE );
             Set(binding._data, _histogramBuffer.get());
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 12u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::IMAGE_0, ShaderStageVisibility::COMPUTE );
             Set(binding._data, luminanceView, ImageUsage::SHADER_READ_WRITE );
         }
 
 
         PushConstantsStruct& params = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
-        params.data[0]._vec[0].set(_toneMapParams._minLogLuminance,
+        params.data[0]._vec[0].set(global.minLogLuminance,
                                     logLumRange,
-                                    CLAMPED_01( 1.0f - std::exp( -Time::MicrosecondsToSeconds<F32>( _lastDeltaTimeUS ) * _toneMapParams._tau ) ),
-                                    to_F32( _toneMapParams._width ) * _toneMapParams._height );
+                                    CLAMPED_01( 1.0f - std::exp( -Time::MicrosecondsToSeconds<F32>( _lastDeltaTimeUS ) * global.tau ) ),
+                                    to_F32( width ) * height );
 
 
         GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = { 1, 1, 1, };
@@ -808,17 +754,16 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _pipelineToneMap;
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, screenAtt->texture(), screenAtt->_descriptor._sampler );
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, luminanceView, lumaSampler() );
         }
         {
-            DescriptorSetBinding& binding = AddBinding(cmd->_set, 2u, ShaderStageVisibility::FRAGMENT);
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_2, ShaderStageVisibility::FRAGMENT);
             if (bloomEnabled)
             {
                 Set(binding._data, bloomDataAtt->texture(), bloomDataAtt->_descriptor._sampler);
@@ -829,7 +774,7 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
             }
         }
         {
-            DescriptorSetBinding& binding = AddBinding(cmd->_set, 3u, ShaderStageVisibility::FRAGMENT);
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_3, ShaderStageVisibility::FRAGMENT);
             if (godRaysEnabled)
             {
                 Set(binding._data, godRaysDataAtt->texture(), godRaysDataAtt->_descriptor._sampler);
@@ -840,12 +785,13 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
             }
         }
 
-        const auto mappingFunction = to_base(_context.materialDebugFlag() == MaterialDebugFlag::COUNT ? _toneMapParams._function : ToneMapParams::MapFunctions::COUNT);
+        const ToneMapParams toneMap = ResolveToneMap( _context.context().config(), sceneSettings );
+        const auto mappingFunction = to_base( _context.materialDebugFlag() == MaterialDebugFlag::COUNT ? toneMap._function : ToneMapFunction::NONE );
 
         PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
-        pushData.data[0]._vec[0].set( _toneMapParams._manualExposureFactor,
+        pushData.data[0]._vec[0].set( toneMap._manualExposureFactor,
                                      to_F32( mappingFunction ),
-                                     adaptiveExposureControl() ? 1.f : 0.f,
+                                     toneMap._adaptive ? 1.f : 0.f,
                                      _context.materialDebugFlag() != MaterialDebugFlag::COUNT ? 1.f : 0.f);
 
         pushData.data[0]._vec[1].x = bloomEnabled ? _context.context().config().rendering.postFX.bloom.strength : 0.f;
@@ -863,13 +809,12 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "PostFX: edge detection";
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
         if (edgeDetectionMethod() != EdgeDetectionMethod::Depth)
         {
             const auto& screenAtt = getInput(false)._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
 
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, screenAtt->texture(), screenAtt->_descriptor._sampler );
 
         }
@@ -877,7 +822,7 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         {
             const auto& depthAtt = getInput(false)._rt->getAttachment(RTAttachmentType::DEPTH);
 
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, depthAtt->texture(), depthAtt->_descriptor._sampler );
         }
 

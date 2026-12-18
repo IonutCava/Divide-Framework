@@ -57,6 +57,7 @@ SpotLightComponent::SpotLightComponent(SceneGraphNode* sgn, PlatformContext& con
 
     editorComponent().registerField(MOV(showConeField));
 
+    RegisterVolumetricFields(editorComponent(), _volumetricScattering, _volumetricIntensity);
     registerFields(editorComponent());
 
     editorComponent().onChangedCbk([this](const std::string_view field) noexcept

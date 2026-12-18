@@ -43,6 +43,7 @@
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Headers/AttributeDescriptor.h"
+#include "Platform/Video/Headers/DescriptorSetsFwd.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgramFwd.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
@@ -90,6 +91,9 @@ enum class TextureSlot : U8 {
     UNIT1,
     COUNT
 };
+// Material textures bind to the PER_DRAW slot with the same index.
+static_assert( to_base( TextureSlot::UNIT0 ) == to_base( PerDrawSlot::TEX_0 ) &&
+               to_base( TextureSlot::UNIT1 ) == to_base( PerDrawSlot::TEX_9 ) );
 namespace Names {
     static constexpr const char* textureSlot[] = {
         "UNIT0",
@@ -190,6 +194,9 @@ class Material final : public CachedResource {
         PROPERTY_RW(F32, occlusionStrength, 1.0f);
         /// Alpha below this is cut away by an alpha-tested material (glTF alphaCutoff)
         PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
+        /// glTF KHR_materials_transmission factor. Above 0 the material blends: the background shows through, tinted by
+        /// the base colour, and the diffuse term fades. There is no refraction (docs/decisions/0011-gltf-asset-conventions.md)
+        PROPERTY_R(F32, transmission, 0.f);
 
         PROPERTY_R(BumpMethod, bumpMethod, BumpMethod::NONE);
 
@@ -270,6 +277,7 @@ class Material final : public CachedResource {
         void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
         void albedoAlphaIsOpacity(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
+        void transmission(F32 factor) noexcept;
 
     protected:
         void saveToXML( const XML::Node& node ) const;
@@ -440,6 +448,7 @@ class Material final : public CachedResource {
         bool _hasOpacity{ false };
         bool _opacityUsesAlpha{ false };
         bool _opacityHasTranslucency{ false };
+        bool _hasTransmission{ false };
         /// An explicit cutout or blend mode fed vertex colours: vertex alpha alone can cut or blend the surface
         bool _vertexAlpha{ false };
         /// An explicit cutout mode: any base alpha below one reaches the alpha test and its cutoff

@@ -3,7 +3,7 @@
 #include "utility.frag"
 #include "godRays.cmn"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 
 layout(location = 0) out vec3 _colourOut;
 
@@ -19,7 +19,7 @@ void main()
 
 #include "utility.frag"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texOcclusion;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texOcclusion;
 
 layout(location = 0) out vec3 _colourOut;
 

@@ -20,6 +20,8 @@
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/Lighting/Headers/LightUploadState.h"
+#include "Rendering/Lighting/Headers/SpotLightGeometry.h"
+#include "Rendering/Lighting/Headers/VolumetricScattering.h"
 
 #include "ECS/Components/Headers/PointLightComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
@@ -37,15 +39,26 @@ namespace Divide
     Handle<Texture>       LightPool::s_lightIconsTexture = INVALID_HANDLE<Texture>;
     Handle<ShaderProgram> LightPool::s_lightImpostorShader = INVALID_HANDLE<ShaderProgram>;
     ShaderBuffer_uptr LightPool::s_shadowBuffer = nullptr;
-    std::array<U8, to_base( ShadowType::COUNT )> LightPool::s_shadowLocation =
-    {{
-        4,  //SINGLE
-        5,  //LAYERED
-        6   //CUBE
-    } };
+    bool LightPool::s_hasVolumetricScatterCandidate = false;
 
     namespace
     {
+        /// intensity: the light's contribution after scene modulation (LightPool::contribution).
+        [[nodiscard]] float4 ScatteringForLight( const Light& light, const F32 intensity ) noexcept
+        {
+            const auto scattering = [intensity]( const auto& source )
+            {
+                return VolumetricScattering::LightScattering( source.volumetricScattering(), source.getDiffuseColour(),
+                                                             intensity, source.volumetricIntensity() );
+            };
+            switch ( light.getLightType() )
+            {
+                case LightType::DIRECTIONAL: return scattering( static_cast<const DirectionalLightComponent&>( light ) );
+                case LightType::SPOT: return scattering( static_cast<const SpotLightComponent&>( light ) );
+                default: return VECTOR4_ZERO;
+            }
+        }
+
         FORCE_INLINE I32 GetMaxLights( const LightType type ) noexcept
         {
             switch ( type )
@@ -327,6 +340,9 @@ namespace Divide
             movementSnapshot = _shadowMovementBatch.begin( _movedSceneVolumes.size() );
         }
 
+        // Spot slots left unused this frame keep stale matrices, so the volumetric march must see them as non-scattering.
+        _shadowBufferData.resetSpotScattering();
+        U32 spotScatterLightCount = 0u;
         DirectionalShadowSources directionalShadows{};
 
         for ( Light* light : sortedLights )
@@ -426,6 +442,20 @@ namespace Divide
                     propsTarget._vpMatrix = propsSource._lightVP[0];
                     propsTarget._details.x = shadowSettings.localSoftShadows ? std::max(0.f, light->shadowSourceRadius()) : 0.f;
                     propsTarget._position = propsSource._lightPosition[0];
+                    const auto& spot = static_cast<const SpotLightComponent&>(*light);
+                    propsTarget._scattering = ScatteringForLight( spot, output._intensity );
+                    if ( propsTarget._scattering.w > 0.f )
+                    {
+                        const F32 cosOuter = std::cos( Angle::to_RADIANS( spot.outerConeCutoffAngle() ) );
+                        const F32 slantHeight = spot.coneSlantHeight();
+                        const SpotBoundingSphere bounds = SpotConeBoundingSphere( slantHeight, cosOuter );
+                        propsTarget._scattering.w = SQUARED( bounds._radius );
+                        propsTarget._direction = { spot.directionCache(), std::cos( Angle::to_RADIANS( spot.coneCutoffAngle() ) ) };
+                        propsTarget._cone = { cosOuter, spot.range(), slantHeight, bounds._offset };
+                        static_assert( Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS <= 32u );
+                        _shadowBufferData._scatteringSpotMask |= 1u << shadowIndex;
+                        ++spotScatterLightCount;
+                    }
                 } break;
                 case LightType::DIRECTIONAL:
                 {
@@ -474,7 +504,8 @@ namespace Divide
             }
         }
 
-        ShadowMap::writeDirectionalShadows( _context.config(), directionalShadows, _shadowBufferData._dirLights );
+        const U32 directionalScatterLightCount = ShadowMap::writeDirectionalShadows( _context.config(), directionalShadows, _shadowBufferData._dirLights );
+        VolumetricScattering::GetCounters().lightCount.store( directionalScatterLightCount + spotScatterLightCount, std::memory_order_relaxed );
         _shadowBufferData._cameraViewDepthRow = camera._viewMatrix.getCol( 2 );
         memCmdInOut._bufferLocks.push_back( s_shadowBuffer->writeData( _shadowBufferData.data() ) );
 
@@ -820,11 +851,14 @@ namespace Divide
 
         // Gather under the lock and release it before Parallel_For waits on its helpers.
         _boundsUpdateLights.resize( 0 );
+        std::array<size_t, to_base( LightType::COUNT ) + 1u> offsets{};
         {
             SharedLock<SharedMutex> r_lock( _lightLock );
-            for ( const LightList& list : _lights )
+            for ( size_t i = 0u; i < _lights.size(); ++i )
             {
+                const LightList& list = _lights[i];
                 _boundsUpdateLights.insert( cend( _boundsUpdateLights ), cbegin( list ), cend( list ) );
+                offsets[i + 1u] = _boundsUpdateLights.size();
             }
         }
 
@@ -850,6 +884,27 @@ namespace Divide
             };
             Parallel_For( _context.taskPool( TaskPoolType::RENDERER ), descriptor, updateBounds );
         }
+
+        // PostFX records before the shadow pass. Check current candidates without waiting for slot selection.
+        const auto& shadows = _context.config().rendering.shadowMapping;
+        const auto contributes = [&]( const LightType type )
+        {
+            const size_t index = to_base( type );
+            for ( size_t i = offsets[index]; i < offsets[index + 1u]; ++i )
+            {
+                const Light* light = _boundsUpdateLights[i];
+                const LightContribution output = contribution( *light );
+                if ( output._visible && light->enabled() && light->castsShadows() && light->range() > 0.f &&
+                     ScatteringForLight( *light, output._intensity ).w > 0.f && IsLightInViewFrustum( playerCamera->getFrustum(), light ) )
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        s_hasVolumetricScatterCandidate = shadows.enabled &&
+            ((shadows.csm.enabled && lightTypeEnabled( LightType::DIRECTIONAL ) && contributes( LightType::DIRECTIONAL )) ||
+             (shadows.spot.enabled && lightTypeEnabled( LightType::SPOT ) && contributes( LightType::SPOT )));
 
         if ( _shadowBufferDirty )
         {
@@ -901,9 +956,8 @@ namespace Divide
             GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _context.gfx().newPipeline( pipelineDescriptor );
             {
                 auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-                cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, s_lightIconsTexture, iconSampler );
             }
 

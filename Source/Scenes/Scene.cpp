@@ -587,6 +587,7 @@ namespace Divide
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
 
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
+            SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
             for ( U8 i = 0u; i < playerCount(); ++i )
             {
                 const Camera* camera = playerCamera( i, true );
@@ -695,6 +696,7 @@ namespace Divide
         if ( !fileExists( sceneDataFile ) )
         {
             state()->physicsSettings( PhysicsSceneSettings{} );
+            state()->renderState().toneMapSettings( SceneToneMapSettings{} );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -714,6 +716,7 @@ namespace Divide
         state()->windSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) );
 
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
+        state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 
