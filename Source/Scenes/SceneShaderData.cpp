@@ -47,14 +47,12 @@ namespace Divide
         }
 
         auto bindCmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-        bindCmd->_usage = DescriptorSetUsage::PER_FRAME;
-        DescriptorSet& set = bindCmd->_set;
         {
-            DescriptorSetBinding& binding = AddBinding( set, 7u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *bindCmd, PerFrameSlot::PROBE_DATA, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, _probeShaderData.get(), {0u, GLOBAL_PROBE_COUNT});
         }
         {
-            DescriptorSetBinding& binding = AddBinding( set, 8u, ShaderStageVisibility::ALL_DRAW );
+            DescriptorSetBinding& binding = AddBinding( *bindCmd, PerFrameSlot::SCENE_DATA, ShaderStageVisibility::ALL_DRAW );
             Set( binding._data, _sceneShaderData.get(), {0u, 1u});
         }
     }

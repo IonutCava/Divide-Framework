@@ -4,10 +4,10 @@
 
 //ref: https://github.com/BruOp/bae
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texExposure;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler2D texBloom;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 3) uniform sampler2D texGodRays;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texExposure;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texBloom;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_3) uniform sampler2D texGodRays;
 
 layout(location = 0) out vec4 _colourOut;
 

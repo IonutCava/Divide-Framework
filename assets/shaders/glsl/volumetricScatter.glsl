@@ -10,7 +10,7 @@
 #define MAX_STORED_RADIANCE 65000.f
 #include "shadowMapping.frag"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 
 uniform mat4 invProjectionMatrix;
 uniform mat4 invViewMatrix;
@@ -77,7 +77,7 @@ vec3 SpotInScatter(in int index, in vec3 positionW, in vec3 rayDirW)
     const vec2 moments = textureLod(singleDepthMaps, vec3(sc.xy / sc.w, details.y), 0.f).rg;
     const float bias = clamp(details.z, 0.f, 0.01f);
     const float depth = sqrt(distanceSq) / lightPosition.w - bias;
-    const float shadow = chebyshevUpperBound(moments, depth, SHADOW_MIN_VARIANCE_HALF_FLOAT(dvd_MinVariance));
+    const float shadow = chebyshevUpperBound(moments, depth, LOCAL_SHADOW_GRAZING_VARIANCE(dvd_MinVariance));
     const float visibility = Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(shadow, details.w));
     const float phase = PhaseHenyeyGreenstein(dot(rayDirW, -direction), mediumParams.y);
     return dvd_SpotShadowTransforms[index].dvd_shadowLightScattering.rgb * (att * phase * visibility);
@@ -181,8 +181,8 @@ void main()
 // Largest view distance (alpha) and in-scatter radiance (RGB) stored in the half-float scatter targets (half max is 65504).
 #define MAX_STORED_DISTANCE 65000.f
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texCurrent;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texHistory;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texCurrent;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texHistory;
 
 uniform mat4 invProjectionMatrix;
 uniform mat4 invViewMatrix;
@@ -252,9 +252,9 @@ void main()
 #include "sceneData.cmn"
 #define HALF_FLOAT_MAX 65504.f
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texScatter;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texScatter;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texDepth;
 
 uniform mat4 invProjectionMatrix;
 
