@@ -72,9 +72,20 @@ class VKDevice final : NonCopyable, NonMovable
         [[nodiscard]] VkResult        waitIdle() const;
         void writeDeviceFaultInfo( std::FILE* output ) const noexcept;
 
+        struct ScopedSmokeTimelineOp final : NonCopyable, NonMovable
+        {
+            ScopedSmokeTimelineOp() noexcept;
+            ~ScopedSmokeTimelineOp();
+
+        private:
+            bool _previous{ false };
+        };
+
         [[nodiscard]] static bool SmokeQueueSubmitActive() noexcept;
+        [[nodiscard]] static bool SmokeTimelineOpActive() noexcept;
         [[nodiscard]] static std::FILE* PendingSmokeDeviceLossFailure() noexcept;
         static void SetPendingSmokeDeviceLossFailure( std::FILE* output ) noexcept;
+        void finishSmokeDeviceLossCheck( const char* operation, VkResult result ) const noexcept;
 
         [[nodiscard]] U32     getPresentQueueIndex() const noexcept;
         [[nodiscard]] VKQueue getQueue( QueueType type ) const noexcept;
@@ -92,12 +103,13 @@ class VKDevice final : NonCopyable, NonMovable
     private:
         [[nodiscard]] VKQueue getQueueInternal( QueueType type, bool dedicated) const noexcept;
         [[nodiscard]] Mutex& queueLock( QueueType type ) const noexcept;
-        [[nodiscard]] VkResult reportSubmitResult( QueueType queue, VkResult submitResult, const void* fence, U32 waitCount, U32 commandBufferCount, U32 signalCount ) const;
+        [[nodiscard]] VkResult reportSubmitResult( const char* operation, QueueType queue, VkResult submitResult, const void* fence, U32 waitCount, U32 commandBufferCount, U32 signalCount ) const;
 
     private:
         struct SmokeFailureState
         {
             bool _queueSubmitActive{ false };
+            bool _timelineOpActive{ false };
             std::FILE* _deviceLossFailure{ nullptr };
         };
 

@@ -79,6 +79,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/PlatformContextComponent.h
                          Core/Headers/PoolHandle.h
                          Core/Headers/Profiler.h
+                         Core/Headers/RenderResolution.h
                          Core/Headers/RenderSmokeTest.h
                          Core/Headers/RingBuffer.h
                          Core/Headers/SmokeCameraScript.h
@@ -993,6 +994,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
                         UnitTests/Test-Engine/DecalMathTests.cpp
                         UnitTests/Test-Engine/DecalTests.cpp
+                        UnitTests/Test-Engine/DepthConventionTests.cpp
                         UnitTests/Test-Engine/DDSConversionSchedulingTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
