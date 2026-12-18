@@ -87,10 +87,15 @@ namespace Divide {
     ContentExplorerWindow::~ContentExplorerWindow()
     {
         clearMeshPreview();
+        // Wait for any in-flight preview loader task and its completion callback (including failure paths) before destroying the handle.
+        while ( _pendingPreviewLoadTasks.load( std::memory_order_acquire ) != 0u )
+        {
+            PlatformContextIdleCall();
+            std::this_thread::yield();
+        }
         frameEnded();
         if ( _pendingPreviewMesh != INVALID_HANDLE<Mesh> )
         {
-            // Wait for any in-flight ASSET_LOADER task before destroying the handle.
             [[maybe_unused]] const bool ready = WaitForReady( Get( _pendingPreviewMesh ) );
             DestroyResource( _pendingPreviewMesh );
         }
@@ -181,6 +186,10 @@ namespace Divide {
 
         if ( _pendingPreviewMesh != INVALID_HANDLE<Mesh> )
         {
+            if ( _pendingPreviewLoadTasks.load( std::memory_order_acquire ) != 0u )
+            {
+                return;
+            }
             const ResourceState state = ResourceCache::Inspect( _pendingPreviewMesh )._state;
             if ( state == ResourceState::RES_CREATED || state == ResourceState::RES_LOADING || state == ResourceState::RES_THREAD_LOADED )
             {
@@ -200,7 +209,7 @@ namespace Divide {
         if ( _requestedPreview )
         {
             const EditorFileEntry& entry = *_requestedPreview;
-            _pendingPreviewMesh = getModelForPath( entry._path, entry._file._path.string(), false );
+            _pendingPreviewMesh = getModelForPath( entry._path, entry._file._path.string(), false, &_pendingPreviewLoadTasks );
             _requestedPreview.reset();
             if ( _pendingPreviewMesh == INVALID_HANDLE<Mesh> )
             {
@@ -543,7 +552,7 @@ namespace Divide {
         return CreateResource(textureResource);
     }
 
-    Handle<Mesh> ContentExplorerWindow::getModelForPath( const ResourcePath& modelPath, const std::string_view modelName, const bool waitForReady ) const
+    Handle<Mesh> ContentExplorerWindow::getModelForPath( const ResourcePath& modelPath, const std::string_view modelName, const bool waitForReady, std::atomic_uint* const taskCounter ) const
     {
         string relativeName = (modelPath / modelName).getRelative( Paths::g_modelsLocation ).string();
         std::replace( relativeName.begin(), relativeName.end(), '\\', '/' );
@@ -553,6 +562,6 @@ namespace Divide {
         model.flag( true );
         model.waitForReady( waitForReady );
 
-        return CreateResource(model);
+        return taskCounter != nullptr ? CreateResource( model, *taskCounter ) : CreateResource( model );
     }
 } //namespace Divide
