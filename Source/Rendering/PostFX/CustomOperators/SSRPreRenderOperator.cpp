@@ -115,21 +115,20 @@ bool SSRPreRenderOperator::execute( const PlayerIndex idx, const CameraSnapshot&
     const GFXShaderData::PrevFrameData& prevFrameData = _context.previousFrameData( idx );
 
     auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-    cmd->_usage = DescriptorSetUsage::PER_DRAW;
     {
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, screenTex, screenAtt->_descriptor._sampler );
     }
     {
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, depthTex, depthAtt->_descriptor._sampler );
     }
     {
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 2u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_2, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, normalsTex, normalsAtt->_descriptor._sampler );
     }
     {
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 3u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_3, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, previousDepthAtt->texture(), previousDepthAtt->_descriptor._sampler );
     }
 

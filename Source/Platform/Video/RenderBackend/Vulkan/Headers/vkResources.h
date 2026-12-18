@@ -101,8 +101,133 @@ struct VKQueue {
     VkQueue _queue{};
     VkCommandPool _pool{ VK_NULL_HANDLE };
     U32 _index{ INVALID_VK_QUEUE_INDEX };
+    U32 _optimalImageTransferToQueueFamilies{ 0u };
     QueueType _type{QueueType::COUNT};
 };
+
+/// A queue type the device has no separate family for runs on the graphics queue, so its resources never change owner.
+[[nodiscard]] constexpr bool IsSeparateQueueFamily( const U32 graphicsFamily, const U32 family ) noexcept
+{
+    return family != INVALID_VK_QUEUE_INDEX && graphicsFamily != INVALID_VK_QUEUE_INDEX && family != graphicsFamily;
+}
+
+/// Initial uploads copy on the transfer queue only when it is a separate family and the engine allows it (decision 0035)
+[[nodiscard]] constexpr QueueType SelectUploadQueue( const bool transferUploadsEnabled, const U32 graphicsFamily, const U32 transferFamily ) noexcept
+{
+    return transferUploadsEnabled && IsSeparateQueueFamily( graphicsFamily, transferFamily ) ? QueueType::TRANSFER : QueueType::GRAPHICS;
+}
+
+/// Queues without graphics support may not copy depth or stencil aspects to images unless maintenance10 is enabled
+[[nodiscard]] constexpr bool CopyQueueSupportsAspects( const VkImageAspectFlags aspects ) noexcept
+{
+    return (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) == 0u;
+}
+
+/// True when maintenance9 allows an optimal-tiled exclusive image with `imageUsage` to move from a queue family
+/// reporting `optimalImageTransferToQueueFamilies` to `dstFamily` without a queue family ownership transfer (decision 0035).
+[[nodiscard]] constexpr bool SupportsImplicitOptimalImageOwnership( const bool maintenance9,
+                                                                    const U32 optimalImageTransferToQueueFamilies,
+                                                                    const U32 dstFamily,
+                                                                    const VkImageUsageFlags imageUsage ) noexcept
+{
+    if ( !maintenance9 || dstFamily >= 32u )
+    {
+        return false;
+    }
+
+    if ( (optimalImageTransferToQueueFamilies & (1u << dstFamily)) == 0u )
+    {
+        return false;
+    }
+
+    constexpr VkImageUsageFlags EXCLUDED_USAGE =
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT |
+        VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
+
+    return (imageUsage & EXCLUDED_USAGE) == 0u;
+}
+
+/// Queue families an upload runs on. The copy releases the resource to graphics only when they differ.
+struct VKUploadFamilies
+{
+    /// The graphics follow-up waits on the copy at these stages, and its acquire barrier starts from them
+    static constexpr VkPipelineStageFlags2 ACQUIRE_WAIT_STAGES = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+    U32 _copy{ INVALID_VK_QUEUE_INDEX };
+    U32 _graphics{ INVALID_VK_QUEUE_INDEX };
+    /// maintenance9 lets exclusive buffers and qualifying optimal images change queue family without ownership transfers
+    bool _maintenance9{ false };
+    /// Copy family's VkQueueFamilyOwnershipTransferPropertiesKHR::optimalImageTransferToQueueFamilies
+    U32 _optimalImageTransferToQueueFamilies{ 0u };
+
+    [[nodiscard]] bool transfersOwnership() const noexcept { return _copy != _graphics; }
+    [[nodiscard]] bool transfersBufferOwnership() const noexcept { return transfersOwnership() && !_maintenance9; }
+    [[nodiscard]] bool transfersOptimalImageOwnership( const VkImageUsageFlags imageUsage ) const noexcept
+    {
+        return transfersOwnership() &&
+               !SupportsImplicitOptimalImageOwnership( _maintenance9, _optimalImageTransferToQueueFamilies, _graphics, imageUsage );
+    }
+};
+
+/// A submission waits until the immediate context of _queue has completed _serial before running _stages
+struct VKQueueWait
+{
+    /// Queue family ownership transfer waits must cover ALL_COMMANDS so the acquire barrier on the receiving queue
+    /// chains after the semaphore wait even without VK_KHR_maintenance8.
+    static constexpr VkPipelineStageFlags2 OWNERSHIP_ACQUIRE_STAGES = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+    [[nodiscard]] static constexpr VKQueueWait ForOwnershipAcquire( const QueueType queue, const U64 serial ) noexcept
+    {
+        return
+        {
+            ._serial = serial,
+            ._stages = OWNERSHIP_ACQUIRE_STAGES,
+            ._queue = queue
+        };
+    }
+
+    U64 _serial{ 0u };
+    VkPipelineStageFlags2 _stages{ VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
+    QueueType _queue{ QueueType::COUNT };
+};
+
+/// Turns a barrier into the release half of a queue family ownership transfer. The producing queue keeps the source
+/// scope and any layout change; the destination scope belongs to the acquire.
+template<typename Barrier>
+constexpr void MakeQueueRelease( Barrier& barrier, const U32 srcFamily, const U32 dstFamily ) noexcept
+{
+    barrier.srcQueueFamilyIndex = srcFamily;
+    barrier.dstQueueFamilyIndex = dstFamily;
+    barrier.dstStageMask = VK_PIPELINE_STAGE_2_NONE;
+    barrier.dstAccessMask = VK_ACCESS_2_NONE;
+}
+
+/// Turns a barrier into the acquire half of a queue family ownership transfer and widens the paired timeline wait to
+/// ALL_COMMANDS so the acquire always orders after the release without relying on VK_KHR_maintenance8.
+template<typename Barrier>
+constexpr void MakeQueueAcquire( Barrier& barrier, const U32 srcFamily, const U32 dstFamily, VKQueueWait& wait ) noexcept
+{
+    wait._stages = VKQueueWait::OWNERSHIP_ACQUIRE_STAGES;
+    barrier.srcQueueFamilyIndex = srcFamily;
+    barrier.dstQueueFamilyIndex = dstFamily;
+    barrier.srcStageMask = VKQueueWait::OWNERSHIP_ACQUIRE_STAGES;
+    barrier.srcAccessMask = VK_ACCESS_2_NONE;
+}
+
+/// Turns a barrier into the acquire half of a queue family ownership transfer whose submission wait was built with
+/// VKQueueWait::ForOwnershipAcquire.
+template<typename Barrier>
+constexpr void MakeQueueAcquire( Barrier& barrier, const U32 srcFamily, const U32 dstFamily ) noexcept
+{
+    barrier.srcQueueFamilyIndex = srcFamily;
+    barrier.dstQueueFamilyIndex = dstFamily;
+    barrier.srcStageMask = VKQueueWait::OWNERSHIP_ACQUIRE_STAGES;
+    barrier.srcAccessMask = VK_ACCESS_2_NONE;
+}
 
 struct CompiledPipeline
 {
@@ -242,48 +367,110 @@ private:
     std::atomic_bool _failed{ false };
 };
 
+/// Command buffer slots of an immediate context. A submitter claims a slot under the context's lock, waits for the
+/// slot's previous submission without the lock, then records into the slot and releases it with its new serial.
+template<size_t N>
+struct VKImmediateSlots
+{
+    static constexpr size_t INVALID_SLOT = N;
+
+    /// Claims the free slot whose last submission is oldest, so its wait is the most likely to be over already.
+    /// Returns INVALID_SLOT if every slot is claimed.
+    [[nodiscard]] size_t claim() noexcept
+    {
+        size_t slot = INVALID_SLOT;
+        for ( size_t i = 0u; i < N; ++i )
+        {
+            if ( !_claimed[i] && ( slot == INVALID_SLOT || _serials[i] < _serials[slot] ) )
+            {
+                slot = i;
+            }
+        }
+        if ( slot != INVALID_SLOT )
+        {
+            _claimed[slot] = true;
+        }
+        return slot;
+    }
+
+    [[nodiscard]] bool hasFree() const noexcept
+    {
+        return std::ranges::find( _claimed, false ) != std::ranges::end( _claimed );
+    }
+
+    /// Serial of the slot's last submission, or 0 if it has none that can still be pending.
+    [[nodiscard]] U64 serial( const size_t slot ) const noexcept { return _serials[slot]; }
+
+    /// Frees a claimed slot. serial is the slot's newest submission: the new one, or the previous one if nothing was submitted.
+    void release( const size_t slot, const U64 serial ) noexcept
+    {
+        DIVIDE_ASSERT( slot < N && _claimed[slot] );
+        _claimed[slot] = false;
+        _serials[slot] = serial;
+    }
+
+  private:
+    std::array<U64, N> _serials{};
+    std::array<bool, N> _claimed{};
+};
+
+
+/// Records and submits short command buffers outside the frame on one queue. Each submission signals its serial on
+/// the context's timeline semaphore, which other queues wait on and deferred deletion polls (decision 0034).
 struct VKImmediateCmdContext
 {
     static constexpr U8 BUFFER_COUNT = 4u;
+    static constexpr size_t MAX_QUEUE_WAITS = to_base( QueueType::COUNT );
 
     using FlushCallback = std::function<void( VkCommandBuffer cmd, QueueType queue, U32 queueIndex )>;
     explicit VKImmediateCmdContext( const Configuration& config, VKDevice& context, QueueType type );
     ~VKImmediateCmdContext();
 
-    void flushCommandBuffer( FlushCallback&& function, const char* scopeName, bool waitForFinish = false );
+    /// Records and submits one command buffer after the listed serials of other contexts complete. If the claimed
+    /// slot's previous submission is still running, waits for it without holding the submit lock.
+    /// Returns the submission's serial, or 0 if nothing was submitted.
+    U64 flushCommandBuffer( FlushCallback&& function, const char* scopeName, std::span<const VKQueueWait> waits = {} );
 
     /// Serial of the newest flushCommandBuffer call. It advances before the callback records, so resources
     /// retired from inside the callback are covered by the submission that uses them.
     [[nodiscard]] U64 submitSerial() const noexcept { return _submitSerial.load( std::memory_order_acquire ); }
 
-    /// Polls the fences of submissions made without waiting (vkGetFenceStatus) and returns the newest serial
-    /// at or below which every submission is complete. Never blocks: while another thread is inside
-    /// flushCommandBuffer (possibly waiting on a fence) it returns the last value it computed.
-    [[nodiscard]] U64 pollCompletedSerial();
+    /// Queries the timeline semaphore without blocking. Writes the completed serial on VK_SUCCESS and 0 otherwise,
+    /// allowing callers that require a valid cross-queue dependency to distinguish a failed query from serial 0.
+    [[nodiscard]] VkResult queryCompletedSerial( U64& serialOut ) const;
 
-    /// Newest serial at or below which every submission is complete, given the slots whose fences are still pending.
-    [[nodiscard]] static U64 CompletedSerial( U64 submitSerial, const std::array<U64, BUFFER_COUNT>& bufferSerials, U8 pendingMask ) noexcept;
+    /// Newest serial at or below which every submission is complete, read from the timeline semaphore. Never blocks.
+    [[nodiscard]] U64 pollCompletedSerial() const;
+
+    /// Blocks until the given serial completes. The caller must not hold a lock the frame path needs.
+    [[nodiscard]] VkResult waitForSerial( U64 serial ) const;
+
+    [[nodiscard]] VkSemaphore timeline() const noexcept { return _timeline; }
+    [[nodiscard]] U32 queueFamily() const noexcept { return _queueIndex; }
+
+    /// Completed serial given the timeline's counter and the serial of a submission that failed and will never
+    /// signal. Every later flush is refused after a failure, so the failed serial counts as complete once the
+    /// submissions before it are.
+    [[nodiscard]] static U64 CompletedSerial( U64 counterValue, U64 abandonedSerial ) noexcept;
 
   private:
-    U64 refreshCompletedSerialLocked();
+    void releaseSlot( size_t slot, U64 serial, bool wakeAll );
 
+    Mutex _submitLock;
+    /// Signalled when a slot is released, for submitters that found every slot claimed
+    std::condition_variable _slotReleased;
+    std::array<VkCommandBuffer, BUFFER_COUNT> _commandBuffers{};
+    VKImmediateSlots<BUFFER_COUNT> _slots;
     VKDevice& _context;
     const Configuration& _config;
-    const QueueType _type;
-    const U32 _queueIndex;
-
-    VkCommandPool _commandPool;
-    Mutex _submitLock;
-
-
-    std::array<VkFence, BUFFER_COUNT> _bufferFences;
-    std::array<VkCommandBuffer, BUFFER_COUNT> _commandBuffers;
-    std::array<U64, BUFFER_COUNT> _bufferSerials{};
+    VkCommandPool _commandPool{ VK_NULL_HANDLE };
+    VkSemaphore _timeline{ VK_NULL_HANDLE };
     std::atomic<U64> _submitSerial{ 0u };
-    std::atomic<U64> _completedSerial{ 0u };
-    U64 _wrapCounter{ 0u };
-    U8 _bufferIndex{ 0u };
-    U8 _unobservedFenceMask{ 0u };
+    std::atomic<U64> _abandonedSerial{ 0u };
+    const U32 _queueIndex;
+    const QueueType _type;
+    /// Only contexts on the graphics queue hand a binary semaphore to the next frame; other queues are waited on by serial
+    const bool _joinsFrameChain;
 };
 
 FWD_DECLARE_MANAGED_STRUCT( VKImmediateCmdContext );
@@ -292,6 +479,10 @@ struct VMAAllocatorInstance
 {
     VmaAllocator* _allocator{ nullptr };
     Mutex _allocatorLock;
+    /// Largest buffer placed in device-local, host-visible memory. Limited only when that heap is a small BAR window.
+    size_t _maxMappableDeviceLocalBytes{ std::numeric_limits<size_t>::max() };
+    /// Memory types that are device-local but not host-visible (0 on devices where every device-local type is mappable)
+    U32 _unmappableDeviceLocalTypeBits{ 0u };
 };
 
 struct DescriptorAllocator
@@ -393,6 +584,10 @@ struct VKStateTracker
     VKImmediateCmdContext* IMCmdContext( QueueType type ) const;
     [[nodiscard]] VKImmediateSerials immediateSubmitSerials() const noexcept;
     [[nodiscard]] VKImmediateSerials pollImmediateCompletedSerials() const;
+    /// Queue that copies the initial contents of new textures and buffers
+    [[nodiscard]] QueueType uploadQueue() const noexcept { return _uploadQueue; }
+    [[nodiscard]] bool supportsMaintenance9() const noexcept { return _maintenance9; }
+    [[nodiscard]] U32 uploadOptimalImageTransferToQueueFamilies() const noexcept { return _uploadOptimalImageTransferToQueueFamilies; }
 
     VKDevice* _device{ nullptr };
     VKImmediateSubmitStatus _immediateSubmitStatus{};
@@ -436,6 +631,9 @@ struct VKStateTracker
 
    private:
     std::array<VKImmediateCmdContext_uptr, to_base( QueueType::COUNT )> _cmdContexts;
+    QueueType _uploadQueue{ QueueType::GRAPHICS };
+    bool _maintenance9{ false };
+    U32 _uploadOptimalImageTransferToQueueFamilies{ 0u };
 };
 
 FWD_DECLARE_MANAGED_STRUCT( VKStateTracker );
@@ -507,11 +705,32 @@ struct VKImageBarrierQueue
 
 struct VKSubmitSempahore
 {
-    using Container = fixed_vector<VkSemaphore, 16, true>;
+    static constexpr size_t CAPACITY = 16u;
+    using Container = fixed_vector<VkSemaphore, CAPACITY, true>;
 
     Mutex _lock;
     Container _pendingSubmitSemaphores;
 };
+
+/// True when two byte ranges [offsetA, offsetA + sizeA) and [offsetB, offsetB + sizeB) overlap (overflow-safe).
+[[nodiscard]] constexpr bool BufferRangesOverlap( const VkDeviceSize offsetA, const VkDeviceSize sizeA,
+                                                  const VkDeviceSize offsetB, const VkDeviceSize sizeB ) noexcept
+{
+    if ( sizeA == 0u || sizeB == 0u )
+    {
+        return false;
+    }
+    return offsetA <= offsetB ? (offsetB - offsetA) < sizeA : (offsetA - offsetB) < sizeB;
+}
+
+/// True when two buffer transfer requests write to overlapping byte ranges of the same destination buffer.
+[[nodiscard]] constexpr bool TransferRequestDestinationsOverlap( const VKTransferQueue::TransferRequest& a,
+                                                                 const VKTransferQueue::TransferRequest& b ) noexcept
+{
+    return a.dstBuffer != VK_NULL_HANDLE &&
+           a.dstBuffer == b.dstBuffer &&
+           BufferRangesOverlap( a.dstOffset, a.size, b.dstOffset, b.size );
+}
 
 struct VkBufferTransferProcessor
 {
@@ -521,7 +740,10 @@ struct VkBufferTransferProcessor
     using BatchedTransferQueue = std::array<VKTransferQueue::TransferRequest, MAX_BUFFER_COPIES_PER_FLUSH>;
 
     void flushBarriers(VkCommandBuffer cmdBuffer) noexcept;
-    void processCurrentBatch(VkCommandBuffer cmdBuffer) noexcept;
+    void processCurrentBatch(VkCommandBuffer cmdBuffer, bool moreTransfersFollow = false) noexcept;
+    void enqueueTransfer(const VKTransferQueue::TransferRequest& request, VkCommandBuffer cmdBuffer) noexcept;
+    [[nodiscard]] bool hasOverlappingDestination(const VKTransferQueue::TransferRequest& request) const noexcept;
+    [[nodiscard]] std::span<const VkBufferMemoryBarrier2> pendingBarriers() const noexcept { return { _barriers.data(), _barrierCount }; }
     void addBarrier(const VkBufferMemoryBarrier2& barrier, VkCommandBuffer cmdBuffer) noexcept;
     void reset() noexcept;
 
@@ -551,6 +773,14 @@ private:
 using TransferQueueRequestsContainer = std::array<VKTransferQueue::TransferRequest, VkBufferTransferProcessor::MAX_BUFFER_COPIES_PER_FLUSH>;
 
 void PrepareTransferRequest(const VKTransferQueue::TransferRequest& request, bool toWrite, VkBufferMemoryBarrier2& memBarrierOut);
+
+/// Buffer barriers SubmitTransferRequest records. A request without a source buffer copies nothing and gets only the post-write barrier.
+struct TransferRequestBarriers
+{
+    std::array<VkBufferMemoryBarrier2, 2> _barriers{};
+    U32 _count{ 0u };
+};
+[[nodiscard]] TransferRequestBarriers PrepareTransferRequestBarriers( const VKTransferQueue::TransferRequest& request );
 
 //ref:  SaschaWillems / Vulkan / VulkanTools
 inline std::string VKErrorString(VkResult errorCode)

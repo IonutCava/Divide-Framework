@@ -25,7 +25,8 @@ void writeGBuffer(in vec3 normalWV, in float roughness) {
     _velocityOut = velocityCalc();
     _normalsOut.rg = packNormal(normalWV);
     _normalsOut.b = roughness;
-    _normalsOut.a = 1.f;
+    // Perspective clip W is the view distance. Keep it paired with the undilated normal.
+    _normalsOut.a = dvd_CastsLocalShadows(dvd_Transforms[TRANSFORM_IDX]) ? min(1.f / gl_FragCoord.w, 65504.f) : 0.f;
 #endif //MAIN_DISPLAY_PASS
 }
 

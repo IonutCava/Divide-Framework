@@ -79,6 +79,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/PlatformContextComponent.h
                          Core/Headers/PoolHandle.h
                          Core/Headers/Profiler.h
+                         Core/Headers/RenderResolution.h
                          Core/Headers/RenderSmokeTest.h
                          Core/Headers/RingBuffer.h
                          Core/Headers/SmokeCameraScript.h
@@ -850,6 +851,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/PreRenderBatch.h
                               Rendering/PostFX/Headers/PreRenderBatch.inl
                               Rendering/PostFX/Headers/PreRenderOperator.h
+                              Rendering/PostFX/Headers/ToneMapSettings.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
                               Rendering/RenderPass/Headers/RenderBin.h
                               Rendering/RenderPass/Headers/RenderPass.h
@@ -875,6 +877,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/PostFX.cpp
                       Rendering/PostFX/PreRenderBatch.cpp
                       Rendering/PostFX/PreRenderOperator.cpp
+                      Rendering/PostFX/ToneMapSettings.cpp
                       Rendering/PostFX/CustomOperators/BloomPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/DoFPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/GodRaysPreRenderOperator.cpp
@@ -994,6 +997,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
                         UnitTests/Test-Engine/DecalMathTests.cpp
                         UnitTests/Test-Engine/DecalTests.cpp
+                        UnitTests/Test-Engine/DepthConventionTests.cpp
                         UnitTests/Test-Engine/DDSConversionSchedulingTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
@@ -1041,6 +1045,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
+                        UnitTests/Test-Engine/VulkanImmediateSubmitTests.cpp
                         UnitTests/Test-Engine/VulkanTextureStagingTests.cpp
                         UnitTests/Test-Engine/WarmupCountersTests.cpp
                         UnitTests/Test-Engine/WarmupRevealGateTests.cpp

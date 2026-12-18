@@ -8,6 +8,7 @@
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/Application.h"
@@ -476,6 +477,7 @@ namespace Divide
         }
 
         DeviceInformation deviceInformation{};
+        deviceInformation._deviceName = gpuRendererStr;
         deviceInformation._vendor = vendor;
         deviceInformation._renderer = renderer;
 
@@ -995,6 +997,13 @@ namespace Divide
             return false;
         }
 
+        // A failed frame can skip the main-window flush. Reuse its write slot without publishing it.
+        if ( _performanceQueriesActive ) [[unlikely]]
+        {
+            endPerformanceQueries();
+            _performanceQueriesEnded = false;
+        }
+
         auto& contextFences = _uniformContextFences[GFXDevice::FrameCount() % Config::MAX_FRAMES_IN_FLIGHT];
         for ( gl46core::GLsync& fence : contextFences )
         {
@@ -1085,7 +1094,11 @@ namespace Divide
             thread_local std::array<I64, to_base( GlobalQueryTypes::COUNT )> results{};
             for ( U8 i = _firstActivePerformanceQuery; i < to_base( GlobalQueryTypes::COUNT ); ++i )
             {
-                results[i] = _performanceQueries[i]->getResultNoWait();
+                const I64 result = _performanceQueries[i]->getResultNoWait();
+                if ( i != to_base( GlobalQueryTypes::GPU_TIME ) || result > 0 )
+                {
+                    results[i] = result;
+                }
                 _performanceQueries[i]->incQueue();
             }
 
@@ -1520,7 +1533,7 @@ namespace Divide
                         const bool previousDepthWrite = s_stateTracker.getActiveState()._depthWriteEnabled;
                         if ( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._enabled )
                         {
-                            s_stateTracker.setClearDepth( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._colour.r );
+                            s_stateTracker.setClearDepth( ToDeviceDepth( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._colour.r ) );
                             s_stateTracker.setDepthWrite( true );
                             mask |= gl46core::ClearBufferMask::GL_DEPTH_BUFFER_BIT;
                         }

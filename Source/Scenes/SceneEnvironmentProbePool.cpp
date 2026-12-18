@@ -336,7 +336,6 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
 
         Handle<Texture> brdfLutTexture = SceneEnvironmentProbePool::BRDFLUTTarget()._rt->getAttachment(RTAttachmentType::COLOUR)->texture();
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
         const ImageView targetView = Get(brdfLutTexture)->getView( TextureType::TEXTURE_2D, { 0u, 1u }, { 0u, 1u });
         
@@ -347,7 +346,7 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
             ._targetLayout = ImageUsage::SHADER_WRITE
         });
 
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 12u, ShaderStageVisibility::COMPUTE );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::IMAGE_0, ShaderStageVisibility::COMPUTE );
         Set(binding._data, targetView, ImageUsage::SHADER_WRITE);
 
         // Must match THREADS in irradianceCalc.glsl --Compute.LUT.
@@ -439,17 +438,16 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         RTAttachment* brdfLut = SceneEnvironmentProbePool::BRDFLUTTarget()._rt->getAttachment(RTAttachmentType::COLOUR);
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_FRAME;
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerFrameSlot::ENV_PREFILTERED, ShaderStageVisibility::COMPUTE );
             Set( binding._data, prefiltered->texture(), prefiltered->_descriptor._sampler );
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerFrameSlot::ENV_IRRADIANCE, ShaderStageVisibility::COMPUTE );
             Set( binding._data, irradiance->texture(), irradiance->_descriptor._sampler );
         }
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 2u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerFrameSlot::BRDF_LUT, ShaderStageVisibility::COMPUTE );
             Set( binding._data, brdfLut->texture(), brdfLut->_descriptor._sampler );
         }
     }
@@ -524,8 +522,7 @@ void SceneEnvironmentProbePool::PrefilterEnvMap(const U16 layerID, GFX::CommandB
     const U16 width = sourceTex->width();
     {
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::COMPUTE );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::COMPUTE );
         Set( binding._data, sourceTex->getView(), sourceAtt->_descriptor._sampler );
     }
 
@@ -546,7 +543,6 @@ void SceneEnvironmentProbePool::PrefilterEnvMap(const U16 layerID, GFX::CommandB
         fastData.data[0]._vec[1].xy.set(mipLevel, roughness);
         GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut)->_fastData = fastData;
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
         GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_textureLayoutChanges.emplace_back(TextureLayoutChange
         {
@@ -555,7 +551,7 @@ void SceneEnvironmentProbePool::PrefilterEnvMap(const U16 layerID, GFX::CommandB
             ._targetLayout = ImageUsage::SHADER_WRITE
         });
 
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 12u, ShaderStageVisibility::COMPUTE );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::IMAGE_0, ShaderStageVisibility::COMPUTE );
         Set(binding._data, destinationImage, ImageUsage::SHADER_WRITE);
 
         // Dispatch enough groups to cover the entire _mipped_ face
@@ -596,13 +592,12 @@ void SceneEnvironmentProbePool::ComputeIrradianceMap( const U16 layerID, GFX::Co
     });
 
     auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-    cmd->_usage = DescriptorSetUsage::PER_DRAW;
     {
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::COMPUTE );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::COMPUTE );
         Set( binding._data, sourceAtt->texture(), sourceAtt->_descriptor._sampler );
     }
     {
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 12u, ShaderStageVisibility::COMPUTE );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::IMAGE_0, ShaderStageVisibility::COMPUTE );
         Set(binding._data, destinationView, ImageUsage::SHADER_WRITE );
     }
 

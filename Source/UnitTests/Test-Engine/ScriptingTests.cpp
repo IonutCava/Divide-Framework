@@ -702,22 +702,32 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setPosition(handle, position + vector.create(1, 2, 3))
             setRotation(handle, 90, 45, 10)
             setScale(handle, vector.create(2, 2, 2))
+            setEmissive(handle, vector.create(-1, 2, 3))
             setLightColour(handle, vector.create(1, 0, 0))
             setLightIntensity(handle, 3)
             setLightRange(handle, 25)
-            report(position)
+            report(position, getEmissive(handle), getLightIntensity(handle))
         end
     )" );
 
     vec3<F32> reported{ -1.f };
+    vec3<F32> emission{ -1.f };
+    F32 intensity = -1.f;
     CHECK_TRUE( bindings.registerWith( input ) );
-    CHECK_TRUE( input.registerFunction( "report", [&reported]( const vec3<F32> value ) { reported = value; } ) );
+    CHECK_TRUE( input.registerFunction( "report", [&]( const vec3<F32> position, const vec3<F32> colour, const F32 lightIntensity )
+    {
+        reported = position;
+        emission = colour;
+        intensity = lightIntensity;
+    } ) );
     CHECK_TRUE( input.eval() );
 
     const Script::FunctionHandle touch = input.findFunction( "touch" );
     REQUIRE( touch.valid() );
     CHECK_TRUE( input.call( touch, -1 ) );
     CHECK_EQUAL( reported, VECTOR3_ZERO );
+    CHECK_EQUAL( emission, VECTOR3_ZERO );
+    CHECK_EQUAL( intensity, 0.f );
 
     const U64 allocationsBefore = input.allocationCount();
     for ( I32 handle = -1; handle < 100; ++handle )
@@ -726,6 +736,52 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
     }
     CHECK_EQUAL( input.allocationCount(), allocationsBefore );
     CHECK_EQUAL( input.errorCount(), 0u );
+}
+
+TEST_CASE( "Scene fades reject invalid seconds and report an unavailable scene", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+    SceneScriptBindings bindings( nullptr );
+    Script input( R"(
+        local function checkFade(fade)
+            for _, seconds in {0, -1, 0/0, math.huge, -math.huge, 1e308, "1"} do
+                assert(not pcall(fade, seconds))
+            end
+            assert(fade(0.25) == false)
+        end
+        checkFade(fadeToBlack)
+        checkFade(fadeFromBlack)
+    )" );
+    REQUIRE( bindings.registerWith( input ) );
+    CHECK_TRUE( input.eval() );
+}
+
+// Scene fades refuse calls made while the body runs, so a rejected hot reload cannot leave one behind
+TEST_CASE( "Script reports whether its body is running", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+    Script input( "observe() function tick() observe() end" );
+    Script broken( "observe() error('broken body')" );
+    U32 observations = 0u;
+    bool duringBody = false;
+    bool duringCall = true;
+    bool duringBrokenBody = false;
+    CHECK_TRUE( input.registerFunction( "observe", [&input, &observations, &duringBody, &duringCall]()
+    {
+        (observations++ == 0u ? duringBody : duringCall) = input.runningBody();
+    }) );
+    CHECK_TRUE( broken.registerFunction( "observe", [&broken, &duringBrokenBody]() { duringBrokenBody = broken.runningBody(); } ) );
+
+    CHECK_TRUE( input.eval() );
+    CHECK_TRUE( input.call( input.findFunction( "tick" ) ) );
+    CHECK_EQUAL( observations, 2u );
+    CHECK_TRUE( duringBody );
+    CHECK_FALSE( duringCall );
+    CHECK_FALSE( input.runningBody() );
+
+    CHECK_FALSE( broken.eval() );
+    CHECK_TRUE( duringBrokenBody );
+    CHECK_FALSE( broken.runningBody() );
 }
 
 TEST_CASE( "Scene script light colours are not checked without a live light", "[scripting]" )

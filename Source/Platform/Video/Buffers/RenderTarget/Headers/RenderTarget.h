@@ -95,6 +95,9 @@ NOINITVTABLE_CLASS(RenderTarget) : public GUIDWrapper, public GraphicsResource
     void allowSkippedDraws( const bool state ) noexcept { _allowsSkippedDraws = state; }
     [[nodiscard]] bool allowsSkippedDraws() const noexcept { return _allowsSkippedDraws; }
 
+    [[nodiscard]] static TextureDescriptor BuildRenderTextureDescriptor( const InternalRTAttachmentDescriptor& attDesc, U8 msaaSamples ) noexcept;
+    [[nodiscard]] static TextureDescriptor BuildResolveTextureDescriptor( const InternalRTAttachmentDescriptor& attDesc ) noexcept;
+
    protected:
     [[nodiscard]] virtual bool initAttachment(RTAttachment* att, RTAttachmentType type, RTColourAttachmentSlot slot);
     

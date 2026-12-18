@@ -52,6 +52,10 @@ BEGIN_COMPONENT_EXT1(SpotLight, ComponentType::SPOT_LIGHT, Light)
     /// If this is true, we render a cone narrow cone to approximate the light's direction
     PROPERTY_RW(bool, showDirectionCone, false);
 
+    /// Only shadow-casting spots can scatter. Existing scenes opt in per light.
+    PROPERTY_RW(bool, volumetricScattering, false);
+    PROPERTY_RW(F32, volumetricIntensity, 1.f);
+
     [[nodiscard]] F32 outerConeRadius() const noexcept;
     [[nodiscard]] F32 innerConeRadius() const noexcept;
     [[nodiscard]] F32 coneSlantHeight() const noexcept;

@@ -23,6 +23,7 @@
 
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
@@ -59,7 +60,8 @@ namespace Divide
         return right * snap( Dot( center, right ) ) + up * snap( Dot( center, up ) ) + forward * snap( Dot( center, forward ) );
     }
 
-    float4 ShadowMap::CascadeSliceSphere( const CameraSnapshot& camera, const F32 nearFraction, const F32 farFraction ) noexcept
+    float4 ShadowMap::CascadeSliceSphere( const CameraSnapshot& camera, const F32 nearFraction, const F32 farFraction,
+                                          const bool reverseDepth ) noexcept
     {
         static constexpr F32 ndcCorners[4][2]{ { -1.f, 1.f }, { 1.f, 1.f }, { 1.f, -1.f }, { -1.f, -1.f } };
 
@@ -73,7 +75,8 @@ namespace Divide
         float3 center = VECTOR3_ZERO;
         for ( U8 i = 0u; i < 4u; ++i )
         {
-            const float4 nearPoint = camera._invProjectionMatrix * float4( ndcCorners[i][0], ndcCorners[i][1], 0.f, 1.f );
+            const F32 deviceNearDepth = reverseDepth ? 1.f : 0.f;
+            const float4 nearPoint = camera._invProjectionMatrix * float4( ndcCorners[i][0], ndcCorners[i][1], deviceNearDepth, 1.f );
             const float3 nearCorner = nearPoint.xyz / nearPoint.w;
             for ( U8 j = 0u; j < 2u; ++j )
             {
@@ -620,8 +623,14 @@ namespace Divide
 
     void ShadowMap::bindShadowMaps( GFX::CommandBuffer& bufferInOut )
     {
+        constexpr std::array<PerFrameSlot, to_base( ShadowType::COUNT )> shadowBindSlots
+        {
+            PerFrameSlot::SHADOW_SINGLE,  // SINGLE
+            PerFrameSlot::SHADOW_LAYERED, // CSM
+            PerFrameSlot::SHADOW_CUBE     // CUBEMAP
+        };
+
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-        cmd->_usage = DescriptorSetUsage::PER_FRAME;
 
         for ( U8 i = 0u; i < to_base( ShadowType::COUNT ); ++i )
         {
@@ -632,20 +641,19 @@ namespace Divide
             }
 
             const ShadowType shadowType = static_cast<ShadowType>(i);
-            const U8 bindSlot = LightPool::GetShadowBindSlotOffset( shadowType );
             RTAttachment* shadowTexture = sm._rt->getAttachment( RTAttachmentType::COLOUR );
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, bindSlot, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, shadowBindSlots[i], ShaderStageVisibility::FRAGMENT );
             Set( binding._data, shadowTexture->texture(), shadowTexture->_descriptor._sampler );
 
             if ( shadowType == ShadowType::CSM )
             {
                 RTAttachment* casterDepth = sm._rt->getAttachment( RTAttachmentType::COLOUR, CSM_CASTER_DEPTH_SLOT );
-                DescriptorSetBinding& depthBinding = AddBinding( cmd->_set, CSM_CASTER_DEPTH_BIND_SLOT, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& depthBinding = AddBinding( *cmd, PerFrameSlot::CSM_CASTER_DEPTH, ShaderStageVisibility::FRAGMENT );
                 Set( depthBinding._data, casterDepth->texture(), casterDepth->_descriptor._sampler );
             }
         }
 
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 9u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerFrameSlot::LIGHT_SHADOW, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, LightPool::ShadowBuffer(), { 0u, 1u } );
     }
 
@@ -778,7 +786,7 @@ namespace Divide
         return false;
     }
 
-    void ShadowMap::writeDirectionalShadows( const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut ) noexcept
+    U32 ShadowMap::writeDirectionalShadows( const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut ) noexcept
     {
         const auto& settings = config.rendering.shadowMapping.csm;
         U32 contributors = 0u;
@@ -812,7 +820,7 @@ namespace Divide
             std::copy_n( properties._lightPosition.begin(), target._position.size(), target._position.begin() );
             std::copy_n( properties._lightVP.begin(), target._vpMatrix.size(), target._vpMatrix.begin() );
         }
-        VolumetricScattering::GetCounters().lightCount.store( contributors, std::memory_order_relaxed );
+        return contributors;
     }
 
     void ShadowMap::finishShadowMaps()
