@@ -194,6 +194,15 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
             }
             debugColour = turboColormap(penumbraFraction);
         } break;
+        case DEBUG_LOD_LEVELS:
+        {
+            // LoD 0 green, 1 yellow, 2 orange, 3 red, shaded by albedo luminance so shapes stay readable.
+            // Diffuse plus F0 approximates the albedo, including metals, whose diffuse colour is black.
+            const vec3 lodColours[4] = vec3[](vec3(0.1f, 0.85f, 0.1f), vec3(0.95f, 0.9f, 0.1f), vec3(1.f, 0.5f, 0.f), vec3(0.95f, 0.1f, 0.1f));
+            const vec3 albedoApprox = min(material._diffuseColour + material._F0, vec3(1.f));
+            const float shade = 0.35f + 0.65f * dot(albedoApprox, vec3(0.2126f, 0.7152f, 0.0722f));
+            debugColour = lodColours[min(VAR._LoDLevel, 3u)] * shade;
+        } break;
     }
 
     return returnFlag;
