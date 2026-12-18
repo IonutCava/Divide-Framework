@@ -35,13 +35,13 @@
 
 #include "CameraLookLock.h"
 #include "SceneState.h"
+#include "SelectionPickingCore.h"
 
 #include "Core/Resources/Headers/Resource.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Core/TemplateLibraries/Headers/SharedPtrFactory.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
-#include "Physics/Headers/PhysicsRayQueryScratch.h"
 #include "Utility/Headers/XMLParser.h"
 
 #include <ctime>
@@ -90,6 +90,8 @@ FWD_DECLARE_MANAGED_CLASS(SceneGraph);
 FWD_DECLARE_MANAGED_CLASS(SceneInput);
 FWD_DECLARE_MANAGED_CLASS(SceneGUIElements);
 FWD_DECLARE_MANAGED_CLASS(PhysicsPlayTools);
+FWD_DECLARE_MANAGED_CLASS(SelectionPicker);
+struct PickQuery;
 FWD_DECLARE_MANAGED_CLASS(SceneEnvironmentProbePool);
 
 namespace AI {
@@ -230,14 +232,15 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] bool              findSelection(PlayerIndex idx, bool clearOld, bool recursive);
 
         [[nodiscard]] bool resetSelection(PlayerIndex idx, const bool resetIfLocked);
-        void setSelected(PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive);
+        bool setSelected(PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive, vector<SceneGraphNode*>* committedOut = nullptr);
 
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
         /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
         [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
         [[nodiscard]] bool physicsToolsCanSpawn() const;
         /// Returns true if the gesture left the player with a selection it made or confirmed.
-        bool endDragSelection(PlayerIndex idx, bool clearSelection);
+        bool endDragSelection(PlayerIndex idx, bool applySelection);
+        void pickDragRectangle(PlayerIndex idx, DragSelectData& data);
         /// Called only when a drag-select input gesture ends with a selection it made.
         virtual void onSelectionGestureComplete(PlayerIndex idx, bool simulationPaused);
 #pragma endregion
@@ -314,6 +317,8 @@ class Scene : public Resource, public PlatformContextComponent {
         PROPERTY_R(SceneEnvironmentProbePool_uptr, envProbePool);
         /// Play-mode grab, drag, poke and spawn tool (editor builds)
         PROPERTY_R(PhysicsPlayTools_uptr, physicsPlayTools);
+        /// Point and rectangle selection queries with physics occlusion, shared by the editor and gameplay
+        PROPERTY_R(SelectionPicker_uptr, selectionPicker);
         PROPERTY_R_IW(bool, loadComplete, false);
         PROPERTY_R_IW(U64, sceneRuntimeUS, 0ULL);
         PROPERTY_R(SceneEntry, entry);
@@ -373,6 +378,8 @@ class Scene : public Resource, public PlatformContextComponent {
 
 #pragma region Player Management
         void findHoverTarget(PlayerIndex idx, int2 aimPos, bool recursive);
+        /// Editor rules in the editor's edit mode, gameplay rules otherwise
+        [[nodiscard]] PickQuery selectionQuery() const;
         void clearHoverTarget(PlayerIndex idx);
         void toggleFlashlight(PlayerIndex idx);
 
@@ -436,8 +443,8 @@ class Scene : public Resource, public PlatformContextComponent {
     private:
         SharedMutex          _tasksMutex;
         vector<Task*>        _tasks;
-        vector<SGNRayResult> _sceneSelectionCandidates;
-        PhysicsRayQueryScratch _sceneRayScratch;
+        vector<PickHit> _rectPickHits;
+        vector<SceneGraphNode*> _rectPickNodes;
 
         vector<TimerStruct> _taskTimers;
         vector<TimerStruct> _guiTimers;
@@ -543,8 +550,8 @@ class SceneProjectManager
         return scene->resetSelection(idx, resetIfLocked);
     }
 
-    static void setSelected(Scene* scene, const PlayerIndex idx, const vector<SceneGraphNode*>& sgns, const bool recursive) {
-        scene->setSelected(idx, sgns, recursive);
+    static bool setSelected(Scene* scene, const PlayerIndex idx, const vector<SceneGraphNode*>& sgns, const bool recursive, vector<SceneGraphNode*>* committedOut = nullptr) {
+        return scene->setSelected(idx, sgns, recursive, committedOut);
     }
 
     static void clearHoverTarget(Scene* scene, const Input::MouseMoveEvent& arg);
