@@ -694,35 +694,52 @@ namespace Divide
 
     U64 VKImmediateCmdContext::flushCommandBuffer( FlushCallback&& function, const char* scopeName, const std::span<const VKQueueWait> waits )
     {
-        LockGuard<Mutex> w_lock( _submitLock );
-
         auto& submitStatus = VK_API::GetStateTracker()._immediateSubmitStatus;
-        if ( submitStatus.failed() )
+
+        size_t slot = 0u;
+        U64 previousSerial = 0u;
         {
-            return 0u;
+            UniqueLock<Mutex> w_lock( _submitLock );
+            _slotReleased.wait( w_lock, [&]() { return submitStatus.failed() || _slots.hasFree(); } );
+            if ( submitStatus.failed() )
+            {
+                // The failure may come from another context and wake nobody here, so pass it on to the other waiters
+                _slotReleased.notify_all();
+                return 0u;
+            }
+            slot = _slots.claim();
+            previousSerial = _slots.serial( slot );
         }
 
-        // The slot's previous submission must complete before its command buffer is recorded again
-        const VkResult waitResult = waitForSerial( _bufferSerials[_bufferIndex] );
+        // The slot's previous submission must complete before its command buffer is recorded again. Wait without the
+        // lock so other submitters on this context keep going.
+        const VkResult waitResult = waitForSerial( previousSerial );
+
+        // Serials are taken and submitted under one lock so the timeline is signalled in increasing order
+        LockGuard<Mutex> w_lock( _submitLock );
         if ( !submitStatus.record( waitResult ) )
         {
             Console::errorfn( "vkWaitSemaphores failed [queue={}, serial={}]: {} ({})",
                               to_base( _type ),
-                              _bufferSerials[_bufferIndex],
+                              previousSerial,
                               VKErrorString( waitResult ).c_str(),
                               static_cast<int>( waitResult ) );
+            releaseSlot( slot, previousSerial, true );
             if ( RenderSmokeTest::Enabled() )
             {
                 RenderSmokeTest::Fail( "timeline_wait", VKErrorString( waitResult ).c_str(), RenderSmokeTest::VALIDATION_FAILURE_EXIT );
             }
             return 0u;
         }
-
+        if ( submitStatus.failed() )
+        {
+            releaseSlot( slot, previousSerial, true );
+            return 0u;
+        }
         const U64 serial = _submitSerial.load( std::memory_order_relaxed ) + 1u;
-        _bufferSerials[_bufferIndex] = serial;
         _submitSerial.store( serial, std::memory_order_release );
 
-        VkCommandBuffer cmd = _commandBuffers[_bufferIndex];
+        VkCommandBuffer cmd = _commandBuffers[slot];
         const VkCommandBufferBeginInfo cmdBeginInfo = vk::commandBufferBeginInfo( VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT );
         VK_CHECK( vkBeginCommandBuffer( cmd, &cmdBeginInfo ) );
 
@@ -830,7 +847,7 @@ namespace Divide
         {
             // Nothing will signal this serial; later flushes are refused, so retirement treats it as complete
             _abandonedSerial.store( serial, std::memory_order_release );
-            _bufferSerials[_bufferIndex] = 0u;
+            releaseSlot( slot, 0u, true );
             if ( chainSemaphore != VK_NULL_HANDLE )
             {
                 VK_API::RegisterCustomAPIDelete( [chainSemaphore]( VkDevice device )
@@ -850,8 +867,23 @@ namespace Divide
             VK_API::PushPendingSubmitSemaphore( chainSemaphore );
         }
 
-        _bufferIndex = (_bufferIndex + 1u) % BUFFER_COUNT;
+        releaseSlot( slot, serial, false );
         return serial;
+    }
+
+    void VKImmediateCmdContext::releaseSlot( const size_t slot, const U64 serial, const bool wakeAll )
+    {
+        // Called with _submitLock held
+        _slots.release( slot, serial );
+        if ( wakeAll )
+        {
+            // After a failure every waiter must see it and return
+            _slotReleased.notify_all();
+        }
+        else
+        {
+            _slotReleased.notify_one();
+        }
     }
 
     U64 VKImmediateCmdContext::CompletedSerial( const U64 counterValue, const U64 abandonedSerial ) noexcept
@@ -3717,13 +3749,8 @@ namespace Divide
     {
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmd );
 
-        VkBufferMemoryBarrier2 barriers[2] = {};
-        VkDependencyInfo dependencyInfo = vk::dependencyInfo();
-        dependencyInfo.bufferMemoryBarrierCount = 1u;
         if ( request.srcBuffer != VK_NULL_HANDLE )
         {
-            PrepareTransferRequest( request, true, barriers[0] );
-
             VkBufferCopy2 copy{ .sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2 };
             copy.dstOffset = request.dstOffset;
             copy.srcOffset = request.srcOffset;
@@ -3736,11 +3763,12 @@ namespace Divide
             copyInfo.pRegions = &copy;
 
             vkCmdCopyBuffer2( cmd, &copyInfo );
-            dependencyInfo.bufferMemoryBarrierCount = 2u;
         }
 
-        PrepareTransferRequest( request, false, barriers[1] );
-        dependencyInfo.pBufferMemoryBarriers = barriers;
+        const TransferRequestBarriers barriers = PrepareTransferRequestBarriers( request );
+        VkDependencyInfo dependencyInfo = vk::dependencyInfo();
+        dependencyInfo.bufferMemoryBarrierCount = barriers._count;
+        dependencyInfo.pBufferMemoryBarriers = barriers._barriers.data();
         VK_PROFILE( vkCmdPipelineBarrier2, cmd, &dependencyInfo );
     }
 
