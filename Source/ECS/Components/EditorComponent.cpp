@@ -333,7 +333,7 @@ namespace Divide {
         T GetClamped(const EditorComponentField& field, const XML::Node& entry)
         {
             T val = entry.value(field.get<T>());
-            if (field._range.max - field._range.min > 1.f)
+            if (field._clampOnLoad && field._range.max - field._range.min > 1.f)
             {
                 CLAMP(val, static_cast<T>(field._range.min), static_cast<T>(field._range.max));
             }
