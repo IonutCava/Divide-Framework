@@ -356,6 +356,54 @@ def extract_decal_group_children(body):
     return entries
 
 
+def find_decal_group(assets):
+    """Locate the top-level Decals group under ROOT with balanced <node> nesting."""
+    tag_re = re.compile(r'<node\b([^>]*)>|</node\s*>')
+    name_re = re.compile(r'\bname\s*=\s*(?:"([^"]+)"|\'([^\']+)\')')
+    depth = 0
+    group_start = None
+    open_tag = None
+    body_start = None
+
+    for match in tag_re.finditer(assets):
+        token = match.group(0)
+        if token.startswith("</"):
+            if depth > 0:
+                depth -= 1
+                if group_start is not None and depth == 1:
+                    close_start = assets.rfind("\n", body_start, match.start())
+                    if close_start < body_start:
+                        close_start = match.start()
+                    return (
+                        group_start,
+                        match.end(),
+                        open_tag,
+                        assets[body_start:close_start],
+                        assets[close_start:match.end()],
+                    )
+            continue
+
+        attrs = match.group(1)
+        self_closing = attrs.rstrip().endswith("/")
+        if group_start is None and depth == 1:
+            name_match = name_re.search(attrs)
+            name = (name_match.group(1) or name_match.group(2)) if name_match else None
+            if name == DECAL_GROUP:
+                if self_closing:
+                    open_no_slash = f"<node{attrs.rstrip()[:-1].rstrip()}>"
+                    return match.start(), match.end(), open_no_slash, "", "\n        </node>"
+                group_start = match.start()
+                open_tag = token
+                body_start = match.end()
+                depth += 1
+                continue
+
+        if not self_closing:
+            depth += 1
+
+    return None
+
+
 def rewrite_decal_group(assets, preserved_names, generated_names):
     """Rewrite only the Decals group. Keep author-owned child XML verbatim; refresh generated leaves."""
     preserved = set(preserved_names)
@@ -376,20 +424,11 @@ def rewrite_decal_group(assets, preserved_names, generated_names):
             kept.append(f'\n            <node name="{name}" type="TRANSFORM"/>')
         return "".join(kept)
 
-    empty = f'<node name="{DECAL_GROUP}" type="TRANSFORM"/>'
-    if empty in assets:
-        body = build_body("")
-        filled = f'<node name="{DECAL_GROUP}" type="TRANSFORM">' + body + "\n        </node>"
-        return assets.replace(empty, filled, 1)
-
-    pattern = re.compile(
-        rf'(<node name="{re.escape(DECAL_GROUP)}" type="TRANSFORM">)(.*?)(\n        </node>)',
-        re.DOTALL,
-    )
-    match = pattern.search(assets)
-    if match:
-        filled = match.group(1) + build_body(match.group(2)) + match.group(3)
-        return assets[: match.start()] + filled + assets[match.end() :]
+    found = find_decal_group(assets)
+    if found is not None:
+        start, end, open_tag, old_body, close_tag = found
+        filled = open_tag + build_body(old_body) + close_tag
+        return assets[:start] + filled + assets[end:]
 
     body = build_body("")
     filled = f'<node name="{DECAL_GROUP}" type="TRANSFORM">' + body + "\n        </node>"
