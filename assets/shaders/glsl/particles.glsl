@@ -31,7 +31,7 @@ layout(location = ATTRIB_FREE_START) in vec4 particleColour;
 
 #if defined(MAIN_DISPLAY_PASS)
 #if !defined(OIT_PASS)
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 1) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, DEPTH) uniform sampler2D texDepth;
 #endif //!OIT_PASS
 #define dvd_SoftDistance PushData0[0].x
 #endif //MAIN_DISPLAY_PASS

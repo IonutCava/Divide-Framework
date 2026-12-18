@@ -1192,25 +1192,24 @@ namespace Divide
         const auto bindVegetationData = [&]( GFX::CommandBuffer& buffer )
         {
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( buffer );
-            cmd->_usage = DescriptorSetUsage::PER_PASS;
             if ( _treeData )
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 5u, ShaderStageVisibility::ALL );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::TREE_DATA, ShaderStageVisibility::ALL );
                 Set( binding._data, _treeData.get(), { 0u, _treeData->getPrimitiveCount() } );
             }
             if ( _grassData )
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 6u, ShaderStageVisibility::ALL );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::GRASS_DATA, ShaderStageVisibility::ALL );
                 Set( binding._data, _grassData.get(), { 0u, _grassData->getPrimitiveCount() } );
             }
             if ( _treeDrawData )
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 14u, ShaderStageVisibility::COMPUTE );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::COMPACTED_INSTANCE_DATA, ShaderStageVisibility::COMPUTE );
                 Set( binding._data, _treeDrawData.get(), { 0u, _treeDrawData->getPrimitiveCount() } );
             }
             if ( _treeVisibleCounts )
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 15u, ShaderStageVisibility::COMPUTE );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::VISIBLE_INSTANCE_COUNTS, ShaderStageVisibility::COMPUTE );
                 Set( binding._data, _treeVisibleCounts.get(), { 0u, _treeVisibleCounts->getPrimitiveCount() } );
             }
         };
@@ -1325,10 +1324,9 @@ namespace Divide
                     if ( cullGrass )
                     {
                         auto resources = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( commands );
-                        resources->_usage = DescriptorSetUsage::PER_PASS;
-                        Set( AddBinding( resources->_set, 14u, ShaderStageVisibility::COMPUTE )._data,
+                        Set( AddBinding( *resources, PerPassSlot::COMPACTED_INSTANCE_DATA, ShaderStageVisibility::COMPUTE )._data,
                              _grassDrawData.get(), { 0u, _grassDrawData->getPrimitiveCount() } );
-                        Set( AddBinding( resources->_set, 15u, ShaderStageVisibility::COMPUTE )._data,
+                        Set( AddBinding( *resources, PerPassSlot::VISIBLE_INSTANCE_COUNTS, ShaderStageVisibility::COMPUTE )._data,
                              _grassVisibleCounts.get(), { 0u, _grassVisibleCounts->getPrimitiveCount() } );
                         computeCmd._workGroupSize.set( 1, 1, 1 );
                         GFX::EnqueueCommand<GFX::BindPipelineCommand>( commands )->_pipeline = occlusion ? _occlusionPipelineGrass : _cullPipelineGrass;

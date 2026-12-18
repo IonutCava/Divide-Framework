@@ -307,7 +307,8 @@ void RenderPassManager::render(const RenderParams& params)
 
             PROFILE_SCOPE("PostFX: CommandBuffer build", Profiler::Category::Scene);
             Time::ScopedTimer time(*_postFxRenderTimer);
-            _context.getRenderer().postFX().apply(params._playerPass, cam->snapshot(), *postFXCmdBuffer);
+            const auto& renderState = Attorney::ProjectManagerRenderPass::renderState( projectManager );
+            _context.getRenderer().postFX().apply( params._playerPass, cam->snapshot(), renderState.toneMapSettings(), *postFXCmdBuffer );
         }
         {
             PROFILE_SCOPE("In-game GUI overlays", Profiler::Category::Scene);
