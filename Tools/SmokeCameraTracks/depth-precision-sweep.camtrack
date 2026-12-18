@@ -1,0 +1,14 @@
+# Copyright (c) 2026 DIVIDE-Studio
+# TestDepthPrecision sweep. See .github/skills/divide-visual-debug/SKILL.md.
+# A slow sideways sway and push while looking straight ahead at the quad pairs. The camera moves a few metres at
+# most, so every pair stays on screen, and the small depth changes make pairs that depth cannot separate shimmer.
+# Positions are (right, up, forward) metres from the start eye because of "frame start".
+camtrack 1
+frame start
+path CATMULL_ROM
+
+key 0 start
+key 4 eye 1 0 1 look 0 0 1000 ease IN_OUT_SINE
+key 8 eye -1 0.25 2 look 0 0 1000
+key 12 eye 1 0 3 look 0 0 1000
+key 16 eye 0 0 4 look 0 0 1000

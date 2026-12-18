@@ -535,12 +535,11 @@ namespace Divide
         GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = layerCount == 1u ? _blurPipelineAO : _blurPipelineCSM;
         {
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, shadowAtt->texture(), shadowAtt->_descriptor._sampler );
             // The horizontal pass never reads binding 1, but the shared layout needs it filled.
             const auto& shadowDepthAtt = rtHandle._rt->getAttachment( RTAttachmentType::COLOUR, ShadowMap::CSM_CASTER_DEPTH_SLOT );
-            DescriptorSetBinding& depthBinding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& depthBinding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
             Set( depthBinding._data, shadowDepthAtt->texture(), shadowDepthAtt->_descriptor._sampler );
         }
 
@@ -566,10 +565,9 @@ namespace Divide
         const auto& blurDepthAtt = _blurBuffer._rt->getAttachment( RTAttachmentType::COLOUR, ShadowMap::CSM_CASTER_DEPTH_SLOT );
         {
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, blurAtt->texture(), blurAtt->_descriptor._sampler );
-            DescriptorSetBinding& depthBinding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& depthBinding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
             Set( depthBinding._data, blurDepthAtt->texture(), blurDepthAtt->_descriptor._sampler );
         }
 

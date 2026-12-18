@@ -8,7 +8,7 @@
     <Transform>
         <position x="0" y="3.2" z="0" />
         <orientation x="0" y="0" z="0" />
-        <scale x="1.15" y="0.85" z="1.15" />
+        <scale x="1.15" y="1.15" z="1.15" />
     </Transform>
 </TRANSFORM>
 <NAVIGATION />

@@ -56,9 +56,11 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
 
     using Handles = std::array<GPUBuffer::Handle, 2>;
 
+    /// 16-bit unorm RGBA. Stored apart from Vertex so a buffer without colours does not pay for them
+    using Colour = vec4<U16>;
+
     struct Vertex
     {
-        UColour4 _colour{0u, 0u, 0u, 1u};
         float3   _position{};
         float2   _texcoord{};
         vec4<U8> _weights{0u};
@@ -126,9 +128,15 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
 
     void modifyPositionValue(const U32 index, const F32 x, const F32 y, const F32 z);
 
-    void modifyColourValue(const U32 index, const UColour4& newValue);
+    /// Rounds each channel, clamped to [0, 1], to the nearest 16-bit unorm value
+    [[nodiscard]] static Colour PackColour(const float4& colour) noexcept;
+    /// The first colour gives every vertex a colour; the others start white
+    void modifyColourValue(const U32 index, const Colour newValue);
+    [[nodiscard]] const vector<Colour>& getColours() const noexcept;
 
-    void modifyColourValue(const U32 index, const U8 r, const U8 g, const U8 b, const U8 a);
+    /// The second UV set (glTF TEXCOORD_1). The first value gives every vertex one; the others start at zero
+    void modifyTexCoord1Value(const U32 index, const float2 newValue);
+    [[nodiscard]] const vector<float2>& getTexCoords1() const noexcept;
 
     void modifyNormalValue(const U32 index, const float3& newValue);
 
@@ -168,7 +176,13 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
 
     [[nodiscard]] size_t lastPartitionOffset() const;
 
-    [[nodiscard]] AttributeMap generateAttributeMap();
+    [[nodiscard]] AttributeMap generateAttributeMap() const;
+    /// The interleaved layout of the given attributes, in a single vertex binding
+    [[nodiscard]] static AttributeMap GenerateAttributeMap(const AttributeFlags& usedAttributes);
+    /// Interleaves the given attributes of every vertex into dataOut. When colours or the second UV set are used, coloursIn
+    /// and texCoords1In hold one value per vertex
+    [[nodiscard]] static bool PackVertices(const vector<Vertex>& dataIn, const vector<Colour>& coloursIn, const vector<float2>& texCoords1In,
+                                           const AttributeFlags& usedAttributes, Byte* dataOut, size_t dataOutBufferLength);
 
     void reset();
 
@@ -188,8 +202,6 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     bool commitData(GFX::MemoryBarrierCommand& memCmdInOut);
    protected:
 
-    bool getMinimalData(const vector<Vertex>& dataIn, Byte* dataOut, size_t dataOutBufferLength);
-
     [[nodiscard]] static size_t GetTotalDataSize(const AttributeFlags& usedAttributes);
     [[nodiscard]] static AttributeOffsets GetAttributeOffsets(const AttributeFlags& usedAttributes, size_t& totalDataSizeOut);
 
@@ -198,6 +210,10 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     // first: offset, second: count
     vector<std::pair<size_t, size_t>> _partitions;
     vector<Vertex> _data;
+    /// Empty, or one entry per vertex in _data
+    vector<Colour> _colours;
+    /// Empty, or one entry per vertex in _data
+    vector<float2> _texCoords1;
     /// Used for creating an "IB". If it's empty, then an outside source should provide the indices
     vector<U32> _indices;
     vector<U16> _smallIndicesBuffer;

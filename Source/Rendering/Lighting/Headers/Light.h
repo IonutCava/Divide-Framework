@@ -116,6 +116,7 @@ public:
     [[nodiscard]] F32 range() const noexcept { return _range; }
     /// Light intensity in "lumens" (not really). Just a colour multiplier for now. ToDo: fix that -Ionut
     PROPERTY_RW(F32, intensity, 1.f);
+    PROPERTY_RW(F32, shadowSourceRadius, 0.f);
     /// Index used to look up shadow properties in shaders
     PROPERTY_R_IW(I32, shadowPropertyIndex, -1);
     PROPERTY_RW(U32, tag, 0u);
@@ -132,6 +133,7 @@ public:
      friend class LightPool;
      void updateCache(const ECS::CustomEvent& event);
      void registerFields(EditorComponent& comp);
+     static void RegisterVolumetricFields(EditorComponent& comp, bool& enabled, F32& intensity);
      virtual void updateBoundingVolume(const Camera* playerCamera);
 
    protected:

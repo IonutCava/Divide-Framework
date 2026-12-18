@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<version>1</version>
+<entities>
+    <node name="ROOT" type="TRANSFORM">
+        <node name="DefaultSky" type="SKY"/>
+        <node name="DefaultLight" type="TRANSFORM"/>
+        <node name="Pair10mBack" type="BOX_3D"/>
+        <node name="Pair10mFront" type="BOX_3D"/>
+        <node name="Pair100mBack" type="BOX_3D"/>
+        <node name="Pair100mFront" type="BOX_3D"/>
+        <node name="Pair300mBack" type="BOX_3D"/>
+        <node name="Pair300mFront" type="BOX_3D"/>
+        <node name="Pair600mBack" type="BOX_3D"/>
+        <node name="Pair600mFront" type="BOX_3D"/>
+        <node name="Pair900mBack" type="BOX_3D"/>
+        <node name="Pair900mFront" type="BOX_3D"/>
+    </node>
+</entities>

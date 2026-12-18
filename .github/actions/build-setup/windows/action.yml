@@ -11,6 +11,10 @@ inputs:
     description: 'Type of runner (GitHub or self-hosted)'
     required: false
     default: 'GitHub'
+  ci_sha:
+    description: 'Commit SHA to check out into ci-source'
+    required: false
+    default: ''
 
 runs:
   using: "composite"
@@ -20,7 +24,7 @@ runs:
       
     - uses: actions/checkout@v5
       with:
-        ref: ${{ github.event.inputs.ci_sha || github.sha }}
+        ref: ${{ inputs.ci_sha || github.event.inputs.ci_sha || github.sha }}
         path: ci-source
         persist-credentials: false
         submodules: true

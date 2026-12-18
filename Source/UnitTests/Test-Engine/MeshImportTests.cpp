@@ -23,6 +23,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
+#include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
 #include <assimp/material.h>
 #include <assimp/postprocess.h>
@@ -170,6 +171,18 @@ namespace Divide
             opacity.wrapV( TextureWrap::CLAMP_TO_EDGE );
             CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
         }
+        SECTION( "a different UV set keeps the opacity map" )
+        {
+            opacity.uvSet( 1u );
+            CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
+        }
+        SECTION( "a different UV transform keeps the opacity map" )
+        {
+            UVTransform scaled{};
+            scaled._scale = { 2.f, 2.f };
+            opacity.uvTransform( scaled );
+            CHECK_FALSE( Import::OpacityRepeatsAlbedo( material ) );
+        }
         SECTION( "an ignored albedo alpha keeps the opacity map" )
         {
             material.ignoreTexDiffuseAlpha( true );
@@ -312,6 +325,52 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "glTF sampler filters map to engine filters and mip sampling", "[mesh_import][materials]" )
+    {
+        struct MinCase
+        {
+            I32 _gl;
+            TextureFilter _filter;
+            TextureMipSampling _mips;
+        };
+        constexpr std::array<MinCase, 6> minCases
+        {
+            MinCase{ 9728, TextureFilter::NEAREST, TextureMipSampling::NONE },
+            MinCase{ 9729, TextureFilter::LINEAR,  TextureMipSampling::NONE },
+            MinCase{ 9984, TextureFilter::NEAREST, TextureMipSampling::NEAREST },
+            MinCase{ 9985, TextureFilter::LINEAR,  TextureMipSampling::NEAREST },
+            MinCase{ 9986, TextureFilter::NEAREST, TextureMipSampling::LINEAR },
+            MinCase{ 9987, TextureFilter::LINEAR,  TextureMipSampling::LINEAR },
+        };
+        for ( const MinCase& entry : minCases )
+        {
+            CAPTURE( entry._gl );
+            TextureFilter filter = TextureFilter::COUNT;
+            TextureMipSampling mips = TextureMipSampling::COUNT;
+            REQUIRE( Import::GLTFMinFilter( entry._gl, filter, mips ) );
+            CHECK( filter == entry._filter );
+            CHECK( mips == entry._mips );
+        }
+
+        TextureFilter filter = TextureFilter::LINEAR;
+        TextureMipSampling mips = TextureMipSampling::LINEAR;
+        CHECK_FALSE( Import::GLTFMinFilter( 0, filter, mips ) );
+        CHECK_FALSE( Import::GLTFMinFilter( 9730, filter, mips ) );
+        CHECK( filter == TextureFilter::LINEAR );
+        CHECK( mips == TextureMipSampling::LINEAR );
+
+        REQUIRE( Import::GLTFMagFilter( 9728, filter ) );
+        CHECK( filter == TextureFilter::NEAREST );
+        REQUIRE( Import::GLTFMagFilter( 9729, filter ) );
+        CHECK( filter == TextureFilter::LINEAR );
+        CHECK_FALSE( Import::GLTFMagFilter( 9984, filter ) );
+        CHECK( filter == TextureFilter::LINEAR );
+
+        CHECK( Import::UsesAnisotropy( TextureFilter::LINEAR, TextureFilter::LINEAR ) );
+        CHECK_FALSE( Import::UsesAnisotropy( TextureFilter::NEAREST, TextureFilter::LINEAR ) );
+        CHECK_FALSE( Import::UsesAnisotropy( TextureFilter::LINEAR, TextureFilter::NEAREST ) );
+    }
+
     TEST_CASE( "Texture wrap modes map per axis and leave an unset axis alone", "[mesh_import][materials]" )
     {
         TextureWrap wrap = TextureWrap::COUNT;
@@ -328,6 +387,117 @@ namespace Divide
         CHECK_FALSE( DVDConverter::detail::WrapModeFromAssimp( _aiTextureMapMode_Force32Bit, wrap ) );
         CHECK_FALSE( DVDConverter::detail::WrapModeFromAssimp( -1, wrap ) );
         CHECK( wrap == TextureWrap::CLAMP_TO_EDGE );
+    }
+
+    TEST_CASE( "Imported material factors and texture filters survive the geometry cache unchanged", "[mesh_import][materials][cooked_assets]" )
+    {
+        Import::MaterialData source{};
+        source.normalScale( -3.5f );
+        source.occlusionStrength( 1.25f );
+        source.alphaCutoff( 0.f );
+        source.dielectricSpecularColour( { 25.f, 13.276f, 0.f } );
+        source.dielectricSpecularFactor( 0.f );
+        source.ior( 2.42f );
+        Import::TextureEntry& albedo = source._textures[to_base( TextureSlot::UNIT0 )];
+        albedo.minFilter( TextureFilter::NEAREST );
+        albedo.magFilter( TextureFilter::NEAREST );
+        albedo.mipSampling( TextureMipSampling::NONE );
+
+        ByteBuffer buffer;
+        REQUIRE( source.serialize( buffer ) );
+        Import::MaterialData loaded{};
+        REQUIRE( loaded.deserialize( buffer ) );
+
+        CHECK( loaded.normalScale() == -3.5f );
+        CHECK( loaded.occlusionStrength() == 1.25f );
+        CHECK( loaded.alphaCutoff() == 0.f );
+        CHECK( loaded.dielectricSpecularColour() == FColour3{ 25.f, 13.276f, 0.f } );
+        CHECK( loaded.dielectricSpecularFactor() == 0.f );
+        CHECK( loaded.ior() == 2.42f );
+        const Import::TextureEntry& loadedAlbedo = loaded._textures[to_base( TextureSlot::UNIT0 )];
+        CHECK( loadedAlbedo.minFilter() == TextureFilter::NEAREST );
+        CHECK( loadedAlbedo.magFilter() == TextureFilter::NEAREST );
+        CHECK( loadedAlbedo.mipSampling() == TextureMipSampling::NONE );
+        const Import::TextureEntry& loadedNormal = loaded._textures[to_base( TextureSlot::NORMALMAP )];
+        CHECK( loadedNormal.minFilter() == TextureFilter::LINEAR );
+        CHECK( loadedNormal.mipSampling() == TextureMipSampling::LINEAR );
+    }
+
+    TEST_CASE( "Vertex colours round to the nearest 16-bit value and clamp to the unit range", "[mesh_import]" )
+    {
+        using Colour = VertexBuffer::Colour;
+        CHECK( VertexBuffer::PackColour( float4( 1.f, 1.f, 1.f, 1.f ) ) == Colour( U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( float4( 0.f, 0.5f, 0.25f, 0.75f ) ) == Colour( 0u, 32768u, 16384u, 49151u ) );
+        CHECK( VertexBuffer::PackColour( float4( -1.f, 2.f, 1.f / 65535.f, 0.499f / 65535.f ) ) == Colour( 0u, U16_MAX, 1u, 0u ) );
+        // 8-bit sources expand exactly
+        CHECK( VertexBuffer::PackColour( float4( 128.f / 255.f, 1.f / 255.f, 0.f, 1.f ) ) == Colour( 128u * 257u, 257u, 0u, U16_MAX ) );
+    }
+
+    TEST_CASE( "Vertex colours land at their attribute offset without overwriting neighbouring attributes", "[mesh_import]" )
+    {
+        using Colour = VertexBuffer::Colour;
+        using Vertex = VertexBuffer::Vertex;
+
+        AttributeFlags used{};
+        for ( const AttribLocation location : { AttribLocation::POSITION, AttribLocation::TEXCOORD, AttribLocation::NORMAL, AttribLocation::TANGENT,
+                                                AttribLocation::COLOR, AttribLocation::BONE_WEIGHT, AttribLocation::BONE_INDICE } )
+        {
+            used[to_base( location )] = true;
+        }
+
+        Vertex vertex{};
+        vertex._texcoord = { 0.25f, 0.75f };
+        vertex._normal = 0.5f;
+        vertex._tangent = -0.25f;
+        vertex._weights = { 255u, 0u, 0u, 0u };
+        vertex._indices = { 3u, 5u, 7u, 9u };
+        const vector<Vertex> vertices( 2u, vertex );
+        const vector<Colour> colours{ Colour{ 1u, 0x1234u, 0xABCDu, U16_MAX - 1u }, Colour{ U16_MAX } };
+
+        const AttributeMap map = VertexBuffer::GenerateAttributeMap( used );
+        const size_t stride = map._vertexBindings[0]._strideInBytes;
+        const AttributeDescriptor& colourDesc = map._attributes[to_base( AttribLocation::COLOR )];
+        CHECK( colourDesc._dataType == GFXDataFormat::UNSIGNED_SHORT );
+        CHECK( colourDesc._normalized );
+        CHECK( colourDesc._componentsPerElement == 4u );
+
+        vector<Byte> bytes( stride * vertices.size() );
+        REQUIRE( VertexBuffer::PackVertices( vertices, colours, {}, used, bytes.data(), bytes.size() ) );
+
+        const auto readAt = [&bytes]<typename T>( const size_t offset, T& out )
+        {
+            REQUIRE( offset + sizeof( T ) <= bytes.size() );
+            std::memcpy( &out, bytes.data() + offset, sizeof( T ) );
+        };
+        const auto offsetOf = [&map]( const AttribLocation location )
+        {
+            return map._attributes[to_base( location )]._strideInBytes;
+        };
+
+        for ( size_t i = 0u; i < vertices.size(); ++i )
+        {
+            CAPTURE( i );
+            const size_t base = stride * i;
+            Colour colourOut{};
+            readAt( base + offsetOf( AttribLocation::COLOR ), colourOut );
+            CHECK( colourOut == colours[i] );
+
+            F32 tangentOut = 0.f;
+            readAt( base + offsetOf( AttribLocation::TANGENT ), tangentOut );
+            CHECK( tangentOut == vertex._tangent );
+
+            vec4<U8> weightsOut{};
+            readAt( base + offsetOf( AttribLocation::BONE_WEIGHT ), weightsOut );
+            CHECK( weightsOut == vertex._weights );
+
+            vec4<U8> indicesOut{};
+            readAt( base + offsetOf( AttribLocation::BONE_INDICE ), indicesOut );
+            CHECK( indicesOut == vertex._indices );
+        }
+
+        used[to_base( AttribLocation::COLOR )] = false;
+        const AttributeMap withoutColour = VertexBuffer::GenerateAttributeMap( used );
+        CHECK( withoutColour._vertexBindings[0]._strideInBytes + sizeof( Colour ) == stride );
     }
 
     TEST_CASE( "Every Assimp shading model has a shading mode, and only legacy models convert", "[mesh_import][materials]" )
@@ -1212,6 +1382,24 @@ namespace Divide
         CHECK( Get( original ) == nullptr );
     }
 
+    TEST_CASE( "Model transform nodes carry their own names", "[mesh_import]" )
+    {
+        MeshNodeData root{};
+        root._name = "RootNode";
+        root._children.resize( 2u );
+        root._children[1]._name = "Hand";
+
+        MeshNodeData& hips = root._children[0];
+        hips._name = "Hips";
+        hips._children.resize( 2u );
+        hips._children[0]._name = "Spine";
+
+        CHECK( TransformNodeName( root, 0u ) == "Hips" );
+        CHECK( TransformNodeName( root, 1u ) == "Hand" );
+        CHECK( TransformNodeName( hips, 0u ) == "Spine" );
+        CHECK( TransformNodeName( hips, 1u ) == "Hips_1" );
+    }
+
     TEST_CASE( "Mesh roots leave geometry draws to their submeshes", "[mesh_import][render_smoke]" )
     {
         Mesh mesh{ ResourceDescriptor<Mesh>{ "mesh-root-test" } };
@@ -1555,7 +1743,9 @@ namespace Divide
 
         CHECK( first != second );
         CHECK( first == EmbeddedImageDirectory( "set/A/glTF-Binary/Model.glb", "Model.glb" ) );
-        CHECK( splitPathToNameAndLocation( first )._fileName.length() == std::string_view{ "Model.glb-" }.size() + 16u );
+        const auto firstFile = splitPathToNameAndLocation( first );
+        CHECK( firstFile._fileName.length() == std::string_view{ "model.glb-" }.size() + 16u );
+        CHECK( std::string_view{ firstFile._fileName.c_str(), 10u } == "model.glb-" );
     }
 
     TEST_CASE( "An image stored inside a model file is written once to the embedded folder", "[mesh_import][materials]" )
@@ -1654,6 +1844,100 @@ namespace Divide
         CHECK( unpacked.x < -0.98f );
     }
 
+    TEST_CASE( "A tangent-less submesh stores a tangent that stays off its normal after packing", "[mesh_import]" )
+    {
+        using DVDConverter::detail::DefaultTangentFor;
+
+        // +X and -X normals: a fixed +X filler packs to the same bytes as the +X normal and collapses the shader's tangent frame
+        for ( const float3& normal : { WORLD_X_AXIS, float3{ -1.f, 0.f, 0.f }, WORLD_Y_AXIS, WORLD_Z_AXIS, float3{ 0.6f, 0.f, 0.8f } } )
+        {
+            float3 decodedNormal = Util::UNPACK_VEC3( Util::PACK_VEC3( normal ) );
+            decodedNormal.normalize();
+
+            float3 decodedTangent;
+            CHECK( VertexBuffer::UnpackTangent( VertexBuffer::PackTangent( DefaultTangentFor( normal ), 1.f ), decodedTangent ) == 1.f );
+            decodedTangent.normalize();
+            CHECK( std::abs( Dot( decodedTangent, decodedNormal ) ) < 0.05f );
+        }
+
+        // Away from +X the stored tangent is the shader's default +X tangent projected off the normal
+        const float3 tangent = DefaultTangentFor( WORLD_Z_AXIS );
+        CHECK( tangent.x > 0.99f );
+    }
+
+    TEST_CASE( "Faces that need the opposite handedness on a corner share one split vertex", "[mesh_import]" )
+    {
+        // A fan around corner 0: the first face keeps the UV orientation, the next two mirror it
+        vector<Import::SubMeshVertex> vertices( 5u );
+        const float2 positions[5]{ { 0.f, 0.f }, { 1.f, 0.f }, { 0.f, 1.f }, { -1.f, 0.f }, { 0.f, -1.f } };
+        const float2 uvs[5]{ { 0.f, 0.f }, { 1.f, 0.f }, { 0.f, 1.f }, { 1.f, 0.f }, { 0.f, -1.f } };
+        for ( size_t v = 0u; v < vertices.size(); ++v )
+        {
+            vertices[v].position.set( positions[v].x, positions[v].y, 0.f );
+            vertices[v].normal.set( 0.f, 0.f, 1.f );
+            vertices[v].texcoord.set( uvs[v].x, uvs[v].y, 0.f );
+        }
+        vector<U32> indices{ 0u, 1u, 2u, 0u, 2u, 3u, 0u, 3u, 4u };
+
+        DVDConverter::detail::GenerateTangents( vertices, indices, 0u, UVTransform{} );
+
+        CHECK( indices[3] == indices[6] );
+        CHECK( indices[0] != indices[3] );
+        CHECK( vertices[indices[3]].tangent.w == vertices[indices[6]].tangent.w );
+        CHECK( vertices[indices[0]].tangent.w != vertices[indices[3]].tangent.w );
+    }
+
+    TEST_CASE( "A vertex split for opposite tangent handedness keeps its bone indices and weights", "[mesh_import]" )
+    {
+        Import::ImportData importData( ResourcePath{}, "" );
+        importData._skeleton = std::make_unique<Bone>( "lower", nullptr );
+        importData._skeleton->_boneID = 0u;
+        Bone* upperBone = new Bone( "upper", importData._skeleton.get() );
+        upperBone->_boneID = 1u;
+
+        // Two triangles share the edge (1,0)-(0,1); the second mirrors U, so both shared corners need a split.
+        aiMesh mesh;
+        mesh.mNumVertices = 4u;
+        mesh.mVertices = new aiVector3D[4u]{ { 0.f, 0.f, 0.f }, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 1.f, 1.f, 0.f } };
+        mesh.mNormals = new aiVector3D[4u]{ { 0.f, 0.f, 1.f }, { 0.f, 0.f, 1.f }, { 0.f, 0.f, 1.f }, { 0.f, 0.f, 1.f } };
+        mesh.mTextureCoords[0] = new aiVector3D[4u]{ { 0.f, 0.f, 0.f }, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.f, 0.f, 0.f } };
+        mesh.mNumUVComponents[0] = 2u;
+        mesh.mNumFaces = 2u;
+        mesh.mFaces = new aiFace[2u];
+        constexpr U32 faceIndices[2][3]{ { 0u, 1u, 2u }, { 1u, 3u, 2u } };
+        for ( U32 f = 0u; f < 2u; ++f )
+        {
+            mesh.mFaces[f].mNumIndices = 3u;
+            mesh.mFaces[f].mIndices = new unsigned int[3u]{ faceIndices[f][0], faceIndices[f][1], faceIndices[f][2] };
+        }
+
+        // The lower vertices (y = 0) follow "lower", the upper ones "upper"
+        mesh.mNumBones = 2u;
+        mesh.mBones = new aiBone*[2u];
+        constexpr const char* boneNames[2]{ "lower", "upper" };
+        constexpr U32 boneVertices[2][2]{ { 0u, 1u }, { 2u, 3u } };
+        for ( U32 b = 0u; b < 2u; ++b )
+        {
+            mesh.mBones[b] = new aiBone();
+            mesh.mBones[b]->mName = aiString( boneNames[b] );
+            mesh.mBones[b]->mNumWeights = 2u;
+            mesh.mBones[b]->mWeights = new aiVertexWeight[2u]{ { boneVertices[b][0], 1.f }, { boneVertices[b][1], 1.f } };
+        }
+
+        Import::SubMeshData subMesh{};
+        DVDConverter::detail::LoadSubMeshGeometry( &mesh, subMesh, importData );
+
+        // Both shared corners were split, and the copies survive the weld because their tangents differ
+        REQUIRE( subMesh._vertices.size() == 6u );
+        for ( const Import::SubMeshVertex& vertex : subMesh._vertices )
+        {
+            CAPTURE( vertex.position.x, vertex.position.y );
+            CHECK( vertex.weightCount == 1u );
+            CHECK( vertex.weights.x == 1.f );
+            CHECK( vertex.indices.x == (vertex.position.y > 0.5f ? 1u : 0u) );
+        }
+    }
+
     TEST_CASE( "Only glTF primitives without bones get flat normals", "[mesh_import]" )
     {
         using DVDConverter::detail::UseFlatNormals;
@@ -1679,6 +1963,63 @@ namespace Divide
         CHECK( UseFlatNormals( scene, true ) );
     }
 
+    TEST_CASE( "glTF specular and IOR factors import as authored and the specular-strength texture is not a Phong map", "[mesh_import][materials]" )
+    {
+        using namespace DVDConverter::detail;
+
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedImportDirectory directory;
+        WriteTestFile( directory._path, "strength.png", g_pngBytes );
+
+        aiScene scene{};
+        scene.mNumMaterials = 1u;
+        scene.mMaterials = new aiMaterial*[1u]{ new aiMaterial{} };
+        aiMaterial& source = *scene.mMaterials[0];
+
+        const aiString alphaMode{ "OPAQUE" };
+        source.AddProperty( &alphaMode, AI_MATKEY_GLTF_ALPHAMODE );
+        const I32 shadingModel = aiShadingMode_PBR_BRDF;
+        source.AddProperty( &shadingModel, 1, AI_MATKEY_SHADING_MODEL );
+        const F32 metallic = 0.f;
+        source.AddProperty( &metallic, 1, AI_MATKEY_METALLIC_FACTOR );
+
+        TextureSearch search
+        {
+            ._modelDirectory = directory._path,
+            ._textureFolderName = ResourcePath{ "glTF" },
+            ._embeddedDirectory = directory._path / "embedded"
+        };
+
+        SECTION( "A material without the extensions keeps the defaults that give an F0 of 0.04" )
+        {
+            Import::MaterialData material{};
+            LoadSubMeshMaterial( material, &scene, search, 0u, "plain", GeometryFormat::GLTF, false );
+            CHECK( material.dielectricSpecularColour() == FColour3{ 1.f, 1.f, 1.f } );
+            CHECK( material.dielectricSpecularFactor() == 1.f );
+            CHECK( material.ior() == 1.5f );
+        }
+        SECTION( "Colours above 1, a factor of 0 and a high IOR are kept unclamped" )
+        {
+            const aiColor4D specularColour{ 25.f, 5.441f, 0.f, 1.f };
+            source.AddProperty( &specularColour, 1, AI_MATKEY_COLOR_SPECULAR );
+            const F32 specularFactor = 0.f;
+            source.AddProperty( &specularFactor, 1, AI_MATKEY_SPECULAR_FACTOR );
+            const F32 ior = 2.42f;
+            source.AddProperty( &ior, 1, AI_MATKEY_REFRACTI );
+            const aiString strengthTexture{ "strength.png" };
+            source.AddProperty( &strengthTexture, AI_MATKEY_TEXTURE( aiTextureType_SPECULAR, 0 ) );
+
+            Import::MaterialData material{};
+            LoadSubMeshMaterial( material, &scene, search, 0u, "specular", GeometryFormat::GLTF, false );
+            CHECK( material.shadingMode() == ShadingMode::PBR_MR );
+            CHECK( material.dielectricSpecularColour() == FColour3{ 25.f, 5.441f, 0.f } );
+            CHECK( material.dielectricSpecularFactor() == 0.f );
+            CHECK( material.ior() == 2.42f );
+            CHECK( material._textures[to_base( TextureSlot::SPECULAR )].textureName().empty() );
+        }
+    }
+
     TEST_CASE( "An imported material keeps its alpha mode and its index through the geometry cache", "[mesh_import][materials]" )
     {
         CHECK( Import::AlphaModeFromGLTF( "OPAQUE" ) == Import::AlphaMode::SOLID );
@@ -1699,6 +2040,518 @@ namespace Divide
         CHECK( loaded.alphaMode() == Import::AlphaMode::CUTOUT );
         CHECK( loaded.index() == 2u );
         CHECK( loaded.name() == saved.name() );
+    }
+
+    TEST_CASE( "A transmissive material keeps its factor through the geometry cache", "[mesh_import][materials][transmission]" )
+    {
+        Import::MaterialData saved;
+        saved.transmission( 0.3f );
+
+        ByteBuffer buffer;
+        REQUIRE( saved.serialize( buffer ) );
+
+        Import::MaterialData loaded;
+        REQUIRE( loaded.deserialize( buffer ) );
+        CHECK( loaded.transmission() == 0.3f );
+    }
+
+    namespace
+    {
+        // A point through the material-space affine
+        float2 ApplyAffine( const UVAffine& affine, const float2& uv )
+        {
+            return float2{ affine._row0.x * uv.x + affine._row0.y * uv.y + affine._row0.z,
+                           affine._row1.x * uv.x + affine._row1.y * uv.y + affine._row1.z };
+        }
+
+        // glTF 2.0 KHR_texture_transform: translation * rotation * scale, in glTF UV space (V down), with the rotation
+        // matrix [cos sin; -sin cos] (row-major) that the TextureTransformTest sample's markers confirm
+        float2 ApplyGLTFTransform( const UVTransform& transform, const float2& gltfUV )
+        {
+            const D64 c = std::cos( to_D64( transform._rotation ) );
+            const D64 s = std::sin( to_D64( transform._rotation ) );
+            const D64 u = to_D64( transform._scale.x ) * gltfUV.x;
+            const D64 v = to_D64( transform._scale.y ) * gltfUV.y;
+            return float2{ to_F32( c * u + s * v + transform._offset.x ), to_F32( -s * u + c * v + transform._offset.y ) };
+        }
+
+        // What Assimp 6.0.5's glTF2Importer stores for a KHR_texture_transform (glTF2Importer.cpp, SetMaterialTextureProperty)
+        void EncodeAsAssimpGLTF( const UVTransform& authored, float2& translationOut, float2& scalingOut, F32& rotationOut )
+        {
+            scalingOut = authored._scale;
+            rotationOut = -authored._rotation;
+            const F32 rcos = std::cos( -rotationOut );
+            const F32 rsin = std::sin( -rotationOut );
+            translationOut.x = (0.5f * scalingOut.x) * (-rcos + rsin + 1.f) + authored._offset.x;
+            translationOut.y = ((0.5f * scalingOut.y) * (rsin + rcos - 1.f)) + 1.f - scalingOut.y - authored._offset.y;
+        }
+
+        void CheckSameTransform( const UVTransform& lhs, const UVTransform& rhs )
+        {
+            CHECK( lhs._offset.x == Catch::Approx( rhs._offset.x ).margin( 1e-6 ) );
+            CHECK( lhs._offset.y == Catch::Approx( rhs._offset.y ).margin( 1e-6 ) );
+            CHECK( lhs._scale.x == rhs._scale.x );
+            CHECK( lhs._scale.y == rhs._scale.y );
+            CHECK( lhs._rotation == Catch::Approx( rhs._rotation ).margin( 1e-7 ) );
+            CHECK( lhs._space == rhs._space );
+        }
+    }
+
+    TEST_CASE( "A UV transform maps material UVs the way KHR_texture_transform maps glTF UVs", "[mesh_import][materials][uv_transform]" )
+    {
+        SECTION( "A hand-computed case: offset (0.5, 0), a quarter turn, scale (2, 1)" )
+        {
+            const UVTransform transform{ ._offset = { 0.5f, 0.f }, ._scale = { 2.f, 1.f }, ._rotation = to_F32( M_PI_DIV_2 ) };
+            // glTF UV (0.25, 0.25) scales to (0.5, 0.25), turns to (0.25, -0.5) and moves to (0.75, -0.5).
+            // Material UVs flip V, so (0.25, 0.75) must land on (0.75, 1.5).
+            const float2 result = ApplyAffine( ToAffine( transform ), float2{ 0.25f, 0.75f } );
+            CHECK( result.x == Catch::Approx( 0.75f ).margin( 1e-6 ) );
+            CHECK( result.y == Catch::Approx( 1.5f ).margin( 1e-6 ) );
+        }
+
+        SECTION( "TextureTransformTest's arrows point at its green markers" )
+        {
+            // The sample's quads span glTF UV (0, 0) to (1, 1) over local XY (-0.5, 0.5) to (0.5, -0.5), so a marker at local
+            // (x, y) shows glTF UV (x + 0.5, 0.5 - y). Untransformed, the arrow tip sits under the yellow marker, at local
+            // (0.28, -0.28). The transform must bring the tip under the green marker of the Rotation and All quads.
+            const auto materialUV = []( const F32 x, const F32 y )
+            {
+                return float2{ x + 0.5f, 1.f - (0.5f - y) };
+            };
+            const float2 tip = materialUV( 0.28f, -0.28f );
+            const std::tuple<UVTransform, float2> quads[]
+            {
+                { UVTransform{ ._rotation = 0.39269908169872414f }, materialUV( -0.08f, -0.52f ) },
+                { UVTransform{ ._offset = { -0.2f, -0.1f }, ._scale = { 1.5f, 1.5f }, ._rotation = 0.3f }, materialUV( -0.07f, -0.25f ) },
+                { UVTransform{ ._scale = { 1.5f, 1.5f } }, materialUV( 0.02f, -0.02f ) }
+            };
+            for ( const auto& [transform, green] : quads )
+            {
+                const float2 shown = ApplyAffine( ToAffine( transform ), green );
+                CHECK( shown.x == Catch::Approx( tip.x ).margin( 0.05 ) );
+                CHECK( shown.y == Catch::Approx( tip.y ).margin( 0.05 ) );
+            }
+        }
+
+        SECTION( "The identity transform is the identity affine, exactly" )
+        {
+            const UVTransform identity{};
+            CHECK( identity.isIdentity() );
+            const UVAffine affine = ToAffine( identity );
+            CHECK( affine._row0 == float3{ 1.f, 0.f, 0.f } );
+            CHECK( affine._row1 == float3{ 0.f, 1.f, 0.f } );
+        }
+
+        SECTION( "Arbitrary transforms match the glTF formula with V flipped on both sides" )
+        {
+            const UVTransform transforms[]
+            {
+                { ._offset = { -0.2f, -0.1f }, ._scale = { 1.5f, 1.5f }, ._rotation = 0.3f },
+                { ._offset = { -0.8635584f, 1.12502563f }, ._scale = { 3.f, 3.f }, ._rotation = 0.08726647f },
+                { ._offset = { 0.f, 0.f }, ._scale = { 30.f, -30.f }, ._rotation = 0.f },
+                { ._offset = { 0.25f, -2.f }, ._scale = { 0.5f, 4.f }, ._rotation = -2.5f }
+            };
+            const float2 uvs[] { { 0.f, 0.f }, { 1.f, 0.f }, { 0.3f, 0.9f }, { -1.25f, 2.5f } };
+
+            for ( const UVTransform& transform : transforms )
+            {
+                CHECK_FALSE( transform.isIdentity() );
+                for ( const float2& uv : uvs )
+                {
+                    const float2 expectedGLTF = ApplyGLTFTransform( transform, float2{ uv.x, 1.f - uv.y } );
+                    const float2 result = ApplyAffine( ToAffine( transform ), uv );
+                    CHECK( result.x == Catch::Approx( expectedGLTF.x ).margin( 1e-5 ) );
+                    CHECK( result.y == Catch::Approx( 1.f - expectedGLTF.y ).margin( 1e-5 ) );
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Assimp's glTF UV transform converts back to the authored values", "[mesh_import][materials][uv_transform]" )
+    {
+        const UVTransform authored[]
+        {
+            { ._offset = { 0.5f, 0.f } },
+            { ._offset = { 0.5f, 0.5f } },
+            { ._rotation = 0.39269908169872414f },
+            { ._scale = { 1.5f, 1.5f } },
+            { ._offset = { -0.2f, -0.1f }, ._scale = { 1.5f, 1.5f }, ._rotation = 0.3f },
+            { ._offset = { -3.f, 3.f }, ._scale = { 7.f, 7.f } },
+            { ._scale = { 30.f, -30.f } }
+        };
+
+        for ( const UVTransform& transform : authored )
+        {
+            float2 translation{}, scaling{};
+            F32 rotation = 0.f;
+            EncodeAsAssimpGLTF( transform, translation, scaling, rotation );
+            CheckSameTransform( UVTransformFromAssimpGLTF( translation, scaling, rotation ), transform );
+        }
+    }
+
+    TEST_CASE( "Assimp's UV transform for other formats keeps the meaning its bake step gave it", "[mesh_import][materials][uv_transform]" )
+    {
+        // TextureTransformStep: uv' = 0.5 + S * R(rotation) * (uv + translation - 0.5), after PreProcessUVTransform took whole
+        // multiples of pi off angles past a full turn and added 4 pi to negative ones; it rotates only past half a degree
+        const auto bake = []( const float2& translation, const float2& scaling, const F32 rotation, const float2& uv )
+        {
+            F32 normalised = rotation;
+            if ( rotation != 0.f )
+            {
+                normalised -= to_F32( to_I32( rotation / to_F32( M_PI * 2.0 ) ) ) * to_F32( M_PI );
+                if ( normalised < 0.f )
+                {
+                    normalised += to_F32( M_PI * 4.0 );
+                }
+            }
+            const D64 angle = normalised > to_F32( 0.5 * M_PI / 180.0 ) ? to_D64( normalised ) : 0.0;
+            const D64 x = uv.x + translation.x - 0.5;
+            const D64 y = uv.y + translation.y - 0.5;
+            return float2{ to_F32( 0.5 + scaling.x * (std::cos( angle ) * x - std::sin( angle ) * y) ),
+                           to_F32( 0.5 + scaling.y * (std::sin( angle ) * x + std::cos( angle ) * y) ) };
+        };
+
+        const std::tuple<float2, float2, F32, bool> cases[]
+        {
+            { float2{ 0.25f, -0.5f }, float2{ 4.f, 2.f }, 0.f, true },
+            { float2{ 0.1f, 0.2f }, float2{ 3.f, 3.f }, 0.7f, true },
+            { float2{ 0.1f, 0.2f }, float2{ 3.f, 3.f }, -0.7f, true },   // negative rotations move up by 4 pi
+            { float2{ 0.1f, 0.2f }, float2{ 2.f, 2.f }, 7.f, true },     // past a full turn, the step took off pi, not 2 pi
+            { float2{ 0.f, 0.f }, float2{ 1.f, 1.f }, 0.005f, true },    // rotations under half a degree are ignored
+            { float2{ 0.f, 0.f }, float2{ 1.f, 1.f }, -0.005f, true },   // but small negative ones are not
+            { float2{ 0.1f, 0.2f }, float2{ 3.f, 1.f }, 0.7f, false }    // a shear glTF cannot express
+        };
+        const float2 uvs[] { { 0.f, 0.f }, { 1.f, 0.f }, { 0.3f, 0.9f }, { -1.25f, 2.5f } };
+
+        for ( const auto& [translation, scaling, rotation, exact] : cases )
+        {
+            CAPTURE( translation.x, translation.y, scaling.x, scaling.y, rotation );
+            UVTransform transform{};
+            CHECK( UVTransformFromAssimp( translation, scaling, rotation, TextureWrap::REPEAT, TextureWrap::REPEAT, transform ) == exact );
+            CHECK( transform._space == UVTransformSpace::AssimpBake );
+            for ( const float2& uv : uvs )
+            {
+                // Cases without whole-unit wrap folding keep the raw translation
+                const float2 expected = bake( translation, scaling, rotation, uv );
+                const float2 result = ApplyAffine( ToAffine( transform ), uv );
+                CHECK( result.x == Catch::Approx( expected.x ).margin( 1e-5 ) );
+                CHECK( result.y == Catch::Approx( expected.y ).margin( 1e-5 ) );
+            }
+        }
+
+        SECTION( "Non-uniform scale with rotation matches Assimp's S*R bake, not glTF R*S" )
+        {
+            UVTransform transform{};
+            REQUIRE_FALSE( UVTransformFromAssimp( float2{ 0.f, 0.f }, float2{ 2.f, 1.f }, to_F32( M_PI_DIV_2 ), TextureWrap::REPEAT, TextureWrap::REPEAT, transform ) );
+            const float2 result = ApplyAffine( ToAffine( transform ), float2{ 0.25f, 0.75f } );
+            CHECK( result.x == Catch::Approx( 0.f ).margin( 1e-5 ) );
+            CHECK( result.y == Catch::Approx( 0.25f ).margin( 1e-5 ) );
+        }
+
+        SECTION( "A rotation below Assimp's threshold is dropped but still keeps the translation unfolded" )
+        {
+            UVTransform transform{};
+            const F32 quarterDegree = to_F32( 0.25 * M_PI / 180.0 );
+            REQUIRE( UVTransformFromAssimp( float2{ -1.f, 0.f }, float2{ 1.f, 1.f }, quarterDegree, TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE, transform ) );
+            CHECK( transform._rotation == 0.f );
+            CHECK( transform._offset.x == -1.f );
+        }
+
+        SECTION( "Repeat-wrapped whole-unit translations fold when rotation is zero" )
+        {
+            UVTransform transform{};
+            REQUIRE( UVTransformFromAssimp( float2{ 1.f, 0.f }, float2{ 0.5f, 1.f }, 0.f, TextureWrap::REPEAT, TextureWrap::REPEAT, transform ) );
+            CHECK( transform._offset.x == Catch::Approx( 0.f ).margin( 1e-6 ) );
+            const float2 result = ApplyAffine( ToAffine( transform ), float2{ 0.25f, 0.f } );
+            CHECK( result.x == Catch::Approx( 0.375f ).margin( 1e-5 ) );
+        }
+
+        SECTION( "Mirror-wrapped whole-unit translations fold like Assimp when rotation is zero" )
+        {
+            const std::pair<F32, F32> offsets[]
+            {
+                { 1.f, 1.f },     // Assimp leaves +1 alone
+                { -1.f, 1.f },    // but folds -1 to +1
+                { 3.f, 1.f },
+                { -2.f, 0.f }
+            };
+            for ( const auto& [offset, folded] : offsets )
+            {
+                CAPTURE( offset );
+                UVTransform transform{};
+                REQUIRE( UVTransformFromAssimp( float2{ offset, 0.f }, float2{ 0.25f, 1.f }, 0.f, TextureWrap::MIRROR_REPEAT, TextureWrap::MIRROR_REPEAT, transform ) );
+                CHECK( transform._offset.x == Catch::Approx( folded ).margin( 1e-6 ) );
+            }
+
+            UVTransform transform{};
+            REQUIRE( UVTransformFromAssimp( float2{ -1.f, 0.f }, float2{ 0.25f, 1.f }, 0.f, TextureWrap::MIRROR_REPEAT, TextureWrap::MIRROR_REPEAT, transform ) );
+            const float2 result = ApplyAffine( ToAffine( transform ), float2{ 0.5f, 0.f } );
+            CHECK( result.x == Catch::Approx( 0.75f ).margin( 1e-5 ) );
+        }
+    }
+
+    TEST_CASE( "A texture's UV set and transform survive the geometry cache unchanged", "[mesh_import][materials][uv_transform][cooked_assets]" )
+    {
+        Import::MaterialData saved;
+        Import::TextureEntry& emissive = saved._textures[to_base( TextureSlot::EMISSIVE )];
+        emissive.textureName( "emissive.png" );
+        emissive.uvSet( 1u );
+        emissive.uvTransform( UVTransform{ ._offset = { -0.8635584f, 1.12502563f }, ._scale = { 30.f, -30.f }, ._rotation = 0.08726647f, ._space = UVTransformSpace::AssimpBake } );
+
+        ByteBuffer buffer;
+        REQUIRE( saved.serialize( buffer ) );
+
+        Import::MaterialData loaded;
+        REQUIRE( loaded.deserialize( buffer ) );
+        const Import::TextureEntry& loadedEmissive = loaded._textures[to_base( TextureSlot::EMISSIVE )];
+        CHECK( loadedEmissive.uvSet() == 1u );
+        CHECK( loadedEmissive.uvTransform() == emissive.uvTransform() );
+        CHECK( loadedEmissive.uvTransform()._space == UVTransformSpace::AssimpBake );
+        CHECK( Import::SamplesUVSet( loaded, 1u ) );
+        CHECK( Import::SamplesUVSet( loaded, 0u ) == false );
+        CHECK( loaded._textures[to_base( TextureSlot::UNIT0 )].uvTransform().isIdentity() );
+    }
+
+    TEST_CASE( "The second UV set packs after the colours and leaves neighbouring attributes intact", "[mesh_import][uv_transform]" )
+    {
+        using Colour = VertexBuffer::Colour;
+        using Vertex = VertexBuffer::Vertex;
+
+        AttributeFlags used{};
+        for ( const AttribLocation location : { AttribLocation::POSITION, AttribLocation::TEXCOORD, AttribLocation::NORMAL, AttribLocation::TANGENT,
+                                                AttribLocation::COLOR, AttribLocation::TEXCOORD1, AttribLocation::BONE_WEIGHT, AttribLocation::BONE_INDICE } )
+        {
+            used[to_base( location )] = true;
+        }
+
+        Vertex vertex{};
+        vertex._position = { 1.f, 2.f, 3.f };
+        vertex._texcoord = { 0.25f, 0.75f };
+        vertex._normal = 0.5f;
+        vertex._tangent = -0.25f;
+        vertex._weights = { 255u, 0u, 0u, 0u };
+        vertex._indices = { 3u, 5u, 7u, 9u };
+        const vector<Vertex> vertices( 2u, vertex );
+        const vector<Colour> colours{ Colour{ 1u, 2u, 3u, 4u }, Colour{ U16_MAX } };
+        const vector<float2> texCoords1{ float2{ -3.5f, 12.125f }, float2{ 0.5f, 1e-7f } };
+
+        const AttributeMap map = VertexBuffer::GenerateAttributeMap( used );
+        const size_t stride = map._vertexBindings[0]._strideInBytes;
+        const AttributeDescriptor& uv1Desc = map._attributes[to_base( AttribLocation::TEXCOORD1 )];
+        CHECK( uv1Desc._dataType == GFXDataFormat::FLOAT_32 );
+        CHECK_FALSE( uv1Desc._normalized );
+        CHECK( uv1Desc._componentsPerElement == 2u );
+
+        vector<Byte> bytes( stride * vertices.size() );
+        REQUIRE( VertexBuffer::PackVertices( vertices, colours, texCoords1, used, bytes.data(), bytes.size() ) );
+
+        const auto readAt = [&bytes]<typename T>( const size_t offset, T& out )
+        {
+            REQUIRE( offset + sizeof( T ) <= bytes.size() );
+            std::memcpy( &out, bytes.data() + offset, sizeof( T ) );
+        };
+        const auto offsetOf = [&map]( const AttribLocation location )
+        {
+            return map._attributes[to_base( location )]._strideInBytes;
+        };
+
+        for ( size_t i = 0u; i < vertices.size(); ++i )
+        {
+            CAPTURE( i );
+            const size_t base = stride * i;
+
+            float3 positionOut{};
+            readAt( base + offsetOf( AttribLocation::POSITION ), positionOut );
+            CHECK( positionOut == vertex._position );
+
+            float2 uv0Out{};
+            readAt( base + offsetOf( AttribLocation::TEXCOORD ), uv0Out );
+            CHECK( uv0Out == vertex._texcoord );
+
+            Colour colourOut{};
+            readAt( base + offsetOf( AttribLocation::COLOR ), colourOut );
+            CHECK( colourOut == colours[i] );
+
+            float2 uv1Out{};
+            readAt( base + offsetOf( AttribLocation::TEXCOORD1 ), uv1Out );
+            CHECK( std::memcmp( &uv1Out, &texCoords1[i], sizeof( float2 ) ) == 0 );
+
+            vec4<U8> weightsOut{};
+            readAt( base + offsetOf( AttribLocation::BONE_WEIGHT ), weightsOut );
+            CHECK( weightsOut == vertex._weights );
+
+            vec4<U8> indicesOut{};
+            readAt( base + offsetOf( AttribLocation::BONE_INDICE ), indicesOut );
+            CHECK( indicesOut == vertex._indices );
+        }
+
+        SECTION( "A buffer without the second UV set pays nothing for it" )
+        {
+            used[to_base( AttribLocation::TEXCOORD1 )] = false;
+            const AttributeMap without = VertexBuffer::GenerateAttributeMap( used );
+            CHECK( without._vertexBindings[0]._strideInBytes + sizeof( float2 ) == stride );
+            CHECK( without._attributes[to_base( AttribLocation::TEXCOORD1 )]._dataType == GFXDataFormat::COUNT );
+        }
+
+        SECTION( "A restored UV1 stream packs after it was emptied" )
+        {
+            // resizeVertexCount grows from the TEXCOORD1 attribute flag, so a stream cleared by setVertexCount(0)
+            // is sized again on the next growth and PackVertices keeps its size assertion
+            vector<float2> restored( vertices.size(), float2{ 0.f, 0.f } );
+            REQUIRE( VertexBuffer::PackVertices( vertices, colours, restored, used, bytes.data(), bytes.size() ) );
+        }
+    }
+
+    TEST_CASE( "A material extension block lists only the transformed slots after its header", "[materials][uv_transform]" )
+    {
+        using namespace MaterialExtensions;
+
+        std::array<UVTransform, 6> transforms{};
+        std::array<bool, 6> hasTexture{ true, true, true, false, true, true };
+        vector<float4> block;
+
+        SECTION( "Identity transforms and missing textures need no block" )
+        {
+            transforms[3]._offset = { 0.5f, 0.f }; // no texture in slot 3
+            BuildBlock( transforms, hasTexture, DielectricSpecular{}, 0.f, block );
+            CHECK( block.empty() );
+        }
+
+        SECTION( "Transformed slots follow the header in slot order" )
+        {
+            transforms[1] = UVTransform{ ._offset = { 0.5f, 0.f }, ._scale = { 2.f, 1.f }, ._rotation = 0.25f };
+            transforms[4] = UVTransform{ ._scale = { 30.f, -30.f } };
+            BuildBlock( transforms, hasTexture, DielectricSpecular{}, 0.f, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + 2u * TRANSFORM_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == to_base( Feature::TEXTURE_TRANSFORMS ) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == ((1u << 1u) | (1u << 4u)) );
+            CHECK( block[0].z == 0.f );
+            CHECK( block[0].w == 0.f );
+
+            const UVAffine first = ToAffine( transforms[1] );
+            CHECK( block[1] == float4{ first._row0, 0.f } );
+            CHECK( block[2] == float4{ first._row1, 0.f } );
+            const UVAffine second = ToAffine( transforms[4] );
+            CHECK( block[3] == float4{ second._row0, 0.f } );
+            CHECK( block[4] == float4{ second._row1, 0.f } );
+        }
+
+        const DielectricSpecular specular{ ._colour = { 0.5f, 2.f, 1.f }, ._factor = 0.25f, ._ior = 1.5f };
+        const F32 reflectance = IORReflectance( specular._ior );
+        const float4 expectedSpecular{ reflectance * 0.5f, reflectance * 2.f, reflectance, 0.25f };
+
+        SECTION( "Dielectric specular terms alone make a block with an empty transform mask" )
+        {
+            BuildBlock( transforms, hasTexture, specular, 0.f, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + DIELECTRIC_SPECULAR_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == to_base( Feature::DIELECTRIC_SPECULAR ) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == 0u );
+            CHECK( block[1] == expectedSpecular );
+        }
+
+        SECTION( "Dielectric specular terms follow the transforms" )
+        {
+            transforms[2] = UVTransform{ ._offset = { 0.f, 0.5f } };
+            transforms[5] = UVTransform{ ._rotation = 1.f };
+            BuildBlock( transforms, hasTexture, specular, 0.f, block );
+
+            const U32 transformMask = (1u << 2u) | (1u << 5u);
+            REQUIRE( block.size() == HEADER_SIZE + 2u * TRANSFORM_STRIDE + DIELECTRIC_SPECULAR_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == (to_base( Feature::TEXTURE_TRANSFORMS ) | to_base( Feature::DIELECTRIC_SPECULAR )) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == transformMask );
+            // Where the shader looks for the section
+            const size_t specularIndex = 1u + 2u * to_size( std::popcount( transformMask ) );
+            CHECK( specularIndex == block.size() - 1u );
+            CHECK( block[specularIndex] == expectedSpecular );
+        }
+
+        SECTION( "Authored values are stored without clamping" )
+        {
+            const DielectricSpecular unclamped{ ._colour = { 40.f, 0.f, 3.f }, ._factor = 0.f, ._ior = 0.f };
+            BuildBlock( transforms, hasTexture, unclamped, 0.f, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + DIELECTRIC_SPECULAR_STRIDE );
+            // An IOR of 0 reflects everything (KHR_materials_ior keeps it for backward compatibility)
+            CHECK( IORReflectance( 0.f ) == 1.f );
+            CHECK( block[1] == float4{ 40.f, 0.f, 3.f, 0.f } );
+        }
+
+        SECTION( "Transmission alone needs a block with only its section" )
+        {
+            BuildBlock( transforms, hasTexture, DielectricSpecular{}, 0.75f, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + TRANSMISSION_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == to_base( Feature::TRANSMISSION ) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == 0u );
+            CHECK( block[1] == float4{ 0.75f, 0.f, 0.f, 0.f } );
+        }
+
+        SECTION( "Transmission follows transforms and dielectric specular" )
+        {
+            transforms[2] = UVTransform{ ._offset = { 0.f, 0.25f } };
+            BuildBlock( transforms, hasTexture, specular, 1.f, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + TRANSFORM_STRIDE + DIELECTRIC_SPECULAR_STRIDE + TRANSMISSION_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == (to_base( Feature::TEXTURE_TRANSFORMS ) | to_base( Feature::DIELECTRIC_SPECULAR ) | to_base( Feature::TRANSMISSION )) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == 1u << 2u );
+            CHECK( block[3] == expectedSpecular );
+            CHECK( block[4] == float4{ 1.f, 0.f, 0.f, 0.f } );
+        }
+    }
+
+    TEST_CASE( "The material extension pool shares identical blocks and reuses released space", "[materials][uv_transform]" )
+    {
+        MaterialExtensionPool pool;
+        vector<float4> mirror;
+        U32 first = 0u, last = 0u;
+
+        // Offset 0 is the reserved empty block
+        REQUIRE( pool.sync( mirror, first, last ) );
+        CHECK( pool.size() == 1u );
+        CHECK( mirror.size() == 1u );
+        CHECK( mirror[0] == float4{ 0.f, 0.f, 0.f, 0.f } );
+        CHECK_FALSE( pool.sync( mirror, first, last ) );
+
+        const vector<float4> blockA{ float4{ 1.f, 2.f, 3.f, 4.f }, float4{ 5.f, 6.f, 7.f, 8.f } };
+        const vector<float4> blockB{ float4{ 9.f, 9.f, 9.f, 9.f }, float4{ 1.f, 1.f, 1.f, 1.f }, float4{ 2.f, 2.f, 2.f, 2.f } };
+        const vector<float4> blockC{ float4{ -1.f, -2.f, -3.f, -4.f } };
+
+        const U32 a = pool.acquire( blockA );
+        const U32 b = pool.acquire( blockB );
+        CHECK( a == 1u );
+        CHECK( b == 3u );
+        CHECK( pool.acquire( blockA ) == a );
+        CHECK( pool.blockCount() == 2u );
+
+        REQUIRE( pool.sync( mirror, first, last ) );
+        CHECK( first == 1u );
+        CHECK( last == 5u );
+        REQUIRE( mirror.size() == 6u );
+        CHECK( mirror[1] == blockA[0] );
+        CHECK( mirror[5] == blockB[2] );
+
+        // Still referenced once: the block stays
+        pool.release( a );
+        CHECK( pool.blockCount() == 2u );
+        pool.release( a );
+        CHECK( pool.blockCount() == 1u );
+
+        // A smaller block fits the released space
+        const U32 c = pool.acquire( blockC );
+        CHECK( c == a );
+        REQUIRE( pool.sync( mirror, first, last ) );
+        CHECK( first == c );
+        CHECK( last == c );
+        CHECK( mirror[c] == blockC[0] );
+
+        // Releasing the tail shrinks the pool
+        pool.release( b );
+        CHECK( pool.size() == 2u );
+        pool.release( c );
+        CHECK( pool.size() == 1u );
+        CHECK( pool.blockCount() == 0u );
     }
 
     TEST_CASE( "Flat geometry cache names keep nested paths and underscores distinct", "[mesh_import]" )

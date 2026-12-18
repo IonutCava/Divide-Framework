@@ -54,7 +54,7 @@ struct GFXShaderData
           //xy - depth range, zw - light cluster size X / Y
           float4    dvd_renderTargetInfo{0.f, 1.f, 1.f, 1.f};
           float4    dvd_clipPlanes[Config::MAX_CLIP_DISTANCES];
-          float4    _padding_;
+          int4      dvd_shadowSettings{}; // x = local filter sample count
           mat4<F32> _paddingMatrix = MAT4_IDENTITY;
       } _camData;
 

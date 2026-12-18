@@ -89,7 +89,7 @@ namespace Divide {
         TransformData _transform;
         TransformData _prevTransform;
         float4        _boundingSphere;
-        float4        _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, unused, unused
+        float4        _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, casts local shadows, unused
     };
 
     struct NodeMaterialData
@@ -112,6 +112,8 @@ namespace Divide {
         //z = 4x8U: use albedo texture alpha channel, use opacity map alpha channel, specular Factor, gloss Factor
         //w = 4x8u: receives shadows, reserved, reserved, reserved
         uint4 _textureOperations;
+        //x = normal scale, y = occlusion strength, z = alpha cutoff, w = reserved. Authored values, never clamped
+        float4 _factors;
     };
 
     struct NodeIndirectionData

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>NeonAlley/city_bicycle/bicycle-original.glb</model>
+<MESH/>
+<TRANSFORM><Transform><position x="-2.03" y="0.12" z="-3.55"/><orientation x="0" y="-6" z="0"/><scale x="1" y="1" z="1"/></Transform></TRANSFORM>
+<BOUNDS/>

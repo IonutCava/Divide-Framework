@@ -134,6 +134,18 @@ namespace DVDConverter {
         [[nodiscard]] BoneBindingStatus RegisterBoneBinding( Bone& bone, const mat4<F32>& offset,
                                                              U16& nextBoneIndex ) noexcept;
 
+        /// Points a texture at the first UV set when the mesh lacks the set it samples or the engine does not support it
+        void ResolveUVSets(const aiMesh* source, Import::MaterialData& material);
+
+        /// Fills missing tangents from the given UV set after applying the normal texture's UV transform.
+        /// Authored tangents are left untouched by the caller. May append split vertices and rewrite indices when
+        /// adjacent faces need opposite handedness on a shared corner. A split vertex copies the corner, skin weights
+        /// included, so the caller must skin the vertices first.
+        void GenerateTangents( vector<Import::SubMeshVertex>& vertices,
+                               vector<U32>& indices,
+                               U8 uvSet,
+                               const UVTransform& normalTransform );
+
         void LoadSubMeshGeometry(const aiMesh* source, 
                                  Import::SubMeshData& subMeshData,
                                  Import::ImportData& target);
@@ -156,6 +168,11 @@ namespace DVDConverter {
         /// The unit vector along source, or the fallback when source has no usable length. Normals and tangents are stored
         /// signed-normalised, so every component has to stay in [-1, 1].
         [[nodiscard]] float3 UnitOrFallback( const float3& source, const float3& fallback ) noexcept;
+
+        /// Tangent stored for a tangent-less submesh in a mesh that has tangents: the axis the vertex shader derives from its
+        /// default +X tangent for this normal as it decodes. No packed value decodes exactly along +X, so a fixed filler would
+        /// collapse onto the normal and hit the shader's fallback axis where the default does not.
+        [[nodiscard]] float3 DefaultTangentFor( const float3& normal ) noexcept;
 
         /// -1 when the bitangent is the mirror of normal x tangent (the w of a glTF tangent), 1 otherwise
         [[nodiscard]] F32 TangentHandedness( const float3& normal, const float3& tangent, const float3& bitangent ) noexcept;

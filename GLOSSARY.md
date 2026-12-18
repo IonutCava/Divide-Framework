@@ -16,6 +16,7 @@ For source locations, use the [component map](docs/architecture/index.md).
 | `ScenePool` | A project's collection of scene instances and their lifetime management. |
 | `SceneNode` | A reusable scene resource, such as a mesh. |
 | `SceneGraphNode` (SGN) | One placement of a scene resource in a hierarchy, with its own identity and components. |
+| Generated node | A scene graph node that a model creates for its own hierarchy on load. Saves mark it `generated="true"`, and loading applies the saved state to the model's node instead of creating another. |
 | `SGNComponent` | An ECS component attached to a scene graph node. |
 | Scene View | The editor viewport for the active scene. |
 | Solution Explorer | The editor's tree of scene objects. |

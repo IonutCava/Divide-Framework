@@ -176,6 +176,21 @@ namespace Divide
     DecalComponent::DecalComponent(SceneGraphNode* parentSGN, PlatformContext& context)
         : Parent(parentSGN, context)
     {
+        EditorComponentField enabledField = {};
+        enabledField._name = "Enabled";
+        enabledField._tooltip = "Controls whether this decal is active and rendered";
+        enabledField._type = EditorComponentFieldType::SWITCH_TYPE;
+        enabledField._basicType = PushConstantType::BOOL;
+        enabledField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data)
+        {
+            *static_cast<bool*>(dataOut) = enabled();
+        };
+        enabledField._dataSetter = [this](const void* data, [[maybe_unused]] void* user_data)
+        {
+            enabled(*static_cast<const bool*>(data));
+        };
+        editorComponent().registerField(MOV(enabledField));
+
         if constexpr (Config::Build::ENABLE_EDITOR)
         {
             registerPickerFields();

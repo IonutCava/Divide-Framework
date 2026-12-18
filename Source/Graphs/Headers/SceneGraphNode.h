@@ -95,7 +95,26 @@ namespace Divide
         U32                _dataFlag = U32_MAX;
         NodeUsageContext   _usageContext = NodeUsageContext::NODE_STATIC;
         bool               _serialize = true;
+        /// Created by its parent's scene node (a model's transform hierarchy) rather than by the scene file
+        bool               _generated = false;
 
+    };
+
+    /// Where a node's state file lives in the scene's nodes folder. Saving and scene loading both derive it from here.
+    /// A node a model generates, and any node added under one, also carries a hash of its full path in the file name:
+    /// model hierarchies repeat names across instances and models, so parent and node names alone would share a file
+    struct NodeSaveLocation
+    {
+        std::string_view _name;
+        std::string_view _parentName;
+        size_t _pathHash = 0u;
+        bool _generatedPath = false;
+
+        [[nodiscard]] static NodeSaveLocation Root( std::string_view name ) noexcept;
+        /// sameNameIndex counts only earlier generated siblings with the same name, and only generated nodes use it
+        [[nodiscard]] NodeSaveLocation child( std::string_view name, bool generated, U32 sameNameIndex ) const noexcept;
+        /// The node file name without extension
+        [[nodiscard]] string fileName() const;
     };
 
     namespace Attorney
@@ -166,6 +185,15 @@ namespace Divide
 
         /// Find a child using the given SGN or SceneNode GUID
         SceneGraphNode* findChild( I64 GUID, bool sceneNodeGuid = false, bool recursive = false ) const;
+
+        /// Find the occurrence-th direct child that its parent's scene node generated with the given name (0 is the first)
+        [[nodiscard]] SceneGraphNode* findGeneratedChild( U64 nameHash, U32 occurrence ) const;
+        /// The inverse of findGeneratedChild: how many earlier generated siblings share this generated node's name
+        [[nodiscard]] U32 generatedOccurrence() const;
+
+        [[nodiscard]] NodeSaveLocation saveLocation() const;
+        /// The node file name without extension (see NodeSaveLocation)
+        [[nodiscard]] string saveFileName() const;
 
         /// If this function returns true, at least one node of the specified type was removed.
         bool removeNodesByType( SceneNodeType nodeType );
@@ -238,6 +266,7 @@ namespace Divide
         }
 
         FORCE_INLINE U32 dataFlag() const noexcept { return _descriptor._dataFlag; }
+        FORCE_INLINE bool generated() const noexcept { return _descriptor._generated; }
 
         void SendEvent( ECS::CustomEvent&& event );
 
@@ -269,6 +298,9 @@ namespace Divide
         void loadFromXML( const XML::Node& pt );
 
       private:
+        void saveToXML( const ResourcePath& sceneLocation, const NodeSaveLocation& location, XML::SaveSnapshot& snapshotOut ) const;
+        void saveChildSnapshots( const ResourcePath& sceneLocation, const NodeSaveLocation& location, XML::SaveSnapshot& snapshotOut ) const;
+
         /// Process any events that might of queued up during the ECS Update stages
         void processEvents();
         SceneGraphNode* addChildNode( SceneGraphNode* sgn );
@@ -398,6 +430,12 @@ namespace Divide
             {
                 return node->loadCache( inputBuffer );
             }
+
+            static void saveChildSnapshots( const SceneGraphNode* node, const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut )
+            {
+                node->saveChildSnapshots( sceneLocation, node->saveLocation(), snapshotOut );
+            }
+
             friend class Divide::SceneGraph;
         };
 
