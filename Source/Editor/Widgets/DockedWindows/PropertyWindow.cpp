@@ -988,7 +988,7 @@ namespace Divide
             {
                 const Str<256> previous = field.get<Str<256>>();
                 std::array<char, 256> value{};
-                eastl::copy(previous.begin(), previous.end(), value.begin());
+                eastl::copy_n(previous.begin(), eastl::min(previous.size(), value.size() - 1u), value.begin());
                 ImGui::BeginDisabled(field._readOnly);
                 if (ImGui::InputText(field._name.c_str(), value.data(), 256, ImGuiInputTextFlags_EnterReturnsTrue))
                 {

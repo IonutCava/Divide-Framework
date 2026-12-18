@@ -9,7 +9,9 @@
         <node name="Boxes" type="TRANSFORM">
             <node name="Box_1" type="BOX_3D"/>
             <node name="Box_2" type="BOX_3D"/>
-            <node name="Box_3" type="BOX_3D"/>
+            <node name="Box_3" type="BOX_3D">
+                <node name="TopDecal" type="TRANSFORM"/>
+            </node>
             <node name="OmniShadowLight_1" type="TRANSFORM"/>
             <node name="OmniShadowLight_2" type="TRANSFORM"/>
             <node name="SpotLight_1" type="TRANSFORM"/>
@@ -21,8 +23,104 @@
             <node name="Sphere_1" type="SPHERE_3D"/>
             <node name="Sphere_2" type="SPHERE_3D"/>
             <node name="Sphere_3" type="SPHERE_3D"/>
+            <node name="Receiver_Curved" type="SPHERE_3D"/>
+            <node name="Receiver_Masked" type="SPHERE_3D"/>
             <node name="SpotShadowLight_1" type="TRANSFORM"/>
             <node name="SpotShadowLight_2" type="TRANSFORM"/>
+        </node>
+        <node name="Decals" type="TRANSFORM">
+            <node name="Wall1_00" type="TRANSFORM"/>
+            <node name="Wall1_01" type="TRANSFORM"/>
+            <node name="Wall1_02" type="TRANSFORM"/>
+            <node name="Wall1_03" type="TRANSFORM"/>
+            <node name="Wall1_04" type="TRANSFORM"/>
+            <node name="Wall1_05" type="TRANSFORM"/>
+            <node name="Wall1_06" type="TRANSFORM"/>
+            <node name="Wall1_07" type="TRANSFORM"/>
+            <node name="Wall1_08" type="TRANSFORM"/>
+            <node name="Wall1_09" type="TRANSFORM"/>
+            <node name="Wall1_Edge" type="TRANSFORM"/>
+            <node name="Wall2_00" type="TRANSFORM"/>
+            <node name="Wall2_01" type="TRANSFORM"/>
+            <node name="Wall2_02" type="TRANSFORM"/>
+            <node name="Wall2_03" type="TRANSFORM"/>
+            <node name="Wall2_04" type="TRANSFORM"/>
+            <node name="Wall2_05" type="TRANSFORM"/>
+            <node name="Wall2_06" type="TRANSFORM"/>
+            <node name="Wall2_07" type="TRANSFORM"/>
+            <node name="Wall2_08" type="TRANSFORM"/>
+            <node name="Wall2_09" type="TRANSFORM"/>
+            <node name="Wall2_Edge" type="TRANSFORM"/>
+            <node name="Floor_00" type="TRANSFORM"/>
+            <node name="Floor_01" type="TRANSFORM"/>
+            <node name="Floor_02" type="TRANSFORM"/>
+            <node name="Floor_03" type="TRANSFORM"/>
+            <node name="Floor_04" type="TRANSFORM"/>
+            <node name="Floor_05" type="TRANSFORM"/>
+            <node name="Floor_06" type="TRANSFORM"/>
+            <node name="Floor_07" type="TRANSFORM"/>
+            <node name="Floor_08" type="TRANSFORM"/>
+            <node name="Floor_09" type="TRANSFORM"/>
+            <node name="Floor_10" type="TRANSFORM"/>
+            <node name="Floor_11" type="TRANSFORM"/>
+            <node name="Floor_12" type="TRANSFORM"/>
+            <node name="Floor_13" type="TRANSFORM"/>
+            <node name="Floor_14" type="TRANSFORM"/>
+            <node name="Floor_15" type="TRANSFORM"/>
+            <node name="Floor_16" type="TRANSFORM"/>
+            <node name="Floor_17" type="TRANSFORM"/>
+            <node name="Floor_18" type="TRANSFORM"/>
+            <node name="Floor_19" type="TRANSFORM"/>
+            <node name="Floor_20" type="TRANSFORM"/>
+            <node name="Floor_21" type="TRANSFORM"/>
+            <node name="Floor_22" type="TRANSFORM"/>
+            <node name="Floor_23" type="TRANSFORM"/>
+            <node name="Stack_00" type="TRANSFORM"/>
+            <node name="Stack_01" type="TRANSFORM"/>
+            <node name="Stack_02" type="TRANSFORM"/>
+            <node name="Stack_03" type="TRANSFORM"/>
+            <node name="Stack_04" type="TRANSFORM"/>
+            <node name="Stack_05" type="TRANSFORM"/>
+            <node name="Stack_06" type="TRANSFORM"/>
+            <node name="Stack_07" type="TRANSFORM"/>
+            <node name="Stack_08" type="TRANSFORM"/>
+            <node name="Stack_09" type="TRANSFORM"/>
+            <node name="Stack_10" type="TRANSFORM"/>
+            <node name="Stack_11" type="TRANSFORM"/>
+            <node name="Stack_12" type="TRANSFORM"/>
+            <node name="Stack_13" type="TRANSFORM"/>
+            <node name="Stack_14" type="TRANSFORM"/>
+            <node name="Stack_15" type="TRANSFORM"/>
+            <node name="Stack_16" type="TRANSFORM"/>
+            <node name="Stack_17" type="TRANSFORM"/>
+            <node name="Stack_18" type="TRANSFORM"/>
+            <node name="Stack_19" type="TRANSFORM"/>
+            <node name="Stack_20" type="TRANSFORM"/>
+            <node name="Stack_21" type="TRANSFORM"/>
+            <node name="Stack_22" type="TRANSFORM"/>
+            <node name="Stack_23" type="TRANSFORM"/>
+            <node name="Stack_24" type="TRANSFORM"/>
+            <node name="Stack_25" type="TRANSFORM"/>
+            <node name="Stack_26" type="TRANSFORM"/>
+            <node name="Stack_27" type="TRANSFORM"/>
+            <node name="Stack_28" type="TRANSFORM"/>
+            <node name="Stack_29" type="TRANSFORM"/>
+            <node name="Stack_30" type="TRANSFORM"/>
+            <node name="Stack_31" type="TRANSFORM"/>
+            <node name="Stack_32" type="TRANSFORM"/>
+            <node name="Stack_33" type="TRANSFORM"/>
+            <node name="Stack_34" type="TRANSFORM"/>
+            <node name="Stack_35" type="TRANSFORM"/>
+            <node name="Stack_36" type="TRANSFORM"/>
+            <node name="Stack_37" type="TRANSFORM"/>
+            <node name="Stack_38" type="TRANSFORM"/>
+            <node name="Stack_39" type="TRANSFORM"/>
+            <node name="Priority_A_High" type="TRANSFORM"/>
+            <node name="Priority_B_Mid" type="TRANSFORM"/>
+            <node name="Priority_C_Low" type="TRANSFORM"/>
+            <node name="Receiver_Curved_Checker" type="TRANSFORM"/>
+            <node name="Receiver_Masked_Checker" type="TRANSFORM"/>
+            <node name="Offscreen_Sphere" type="TRANSFORM"/>
         </node>
     </node>
 </entities>

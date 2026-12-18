@@ -11,8 +11,9 @@ namespace Divide
 
 class SceneGraphNode;
 
-/// Greybox validation scene for clustered decals: wall and floor grids, an overlap stack past the per-cluster cap,
-/// a decal outside the default view and one that follows a moving box.
+/// Greybox validation scene for clustered decals. The decals are DecalComponent nodes in the scene data: wall and floor
+/// grids, overlapping priorities, an overlap stack past the per-cluster cap, a masked receiver, a decal outside the
+/// default view and one that follows a moving box. The code only moves the box.
 BEGIN_SCENE(TestDecals)
     explicit TestDecals(PlatformContext& context, Project& parent, const SceneEntry& entry);
     ~TestDecals() override;
@@ -25,18 +26,10 @@ BEGIN_SCENE(TestDecals)
     void updateSceneStateInternal(U64 deltaTimeUS) override;
 
    private:
-    void placeDecals();
-
-   private:
     SceneGraphNode* _movingBox{ nullptr };
     float3 _movingBoxHome{};
     D64 _movingBoxTimeS{ 0.0 };
-    F32 _movingBoxOffset{ 0.0f };
-    U32 _movingBoxDecal{ U32_MAX };
-    U16 _splatDefinition{ U16_MAX };
-    U16 _bulletHoleDefinition{ U16_MAX };
-    U16 _checkerDefinition{ U16_MAX };
-    U8 _fixedStepsBeforePlacement{ 2u };
+    U8 _fixedStepsBeforeHome{ 2u };
 END_SCENE(TestDecals)
 
 }  // namespace Divide
