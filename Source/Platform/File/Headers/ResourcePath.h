@@ -109,7 +109,6 @@ bool operator!=(const FileNameAndPath& lhs, const FileNameAndPath& rhs);
 
 }; //namespace Divide
 
-/// @cond
 template<>
 struct fmt::formatter<Divide::ResourcePath> : fmt::formatter<string_view>
 {
@@ -118,7 +117,6 @@ struct fmt::formatter<Divide::ResourcePath> : fmt::formatter<string_view>
         return fmt::format_to( ctx.out(), "{}", path.string() );
     }
 };
-/// @endcond
 
 
 namespace std

@@ -1205,7 +1205,12 @@ INPUT_FILTER           =
 # need to set EXTENSION_MAPPING for the extension otherwise the files are not
 # properly processed by Doxygen.
 
-FILTER_PATTERNS        =
+FILTER_PATTERNS        = "*/Source/Core/Math/Headers/MathVectors.inl=cmake -P ToolConfig/DoxygenFilter.cmake" \
+                         "*/Source/Platform/File/Headers/FileManagement.h=cmake -P ToolConfig/DoxygenFilter.cmake" \
+                         "*/Source/Platform/Video/Headers/RenderAPIWrapper.h=cmake -P ToolConfig/DoxygenFilter.cmake" \
+                         "*/Source/Scripting/Headers/Script.inl=cmake -P ToolConfig/DoxygenFilter.cmake" \
+                         "*/Source/Core/TemplateLibraries/Headers/String.h=cmake -P ToolConfig/DoxygenFilter.cmake" \
+                         "*/Source/Platform/File/Headers/ResourcePath.h=cmake -P ToolConfig/DoxygenFilter.cmake"
 
 # If the FILTER_SOURCE_FILES tag is set to YES, the input filter (if set using
 # INPUT_FILTER) will also be used to filter the input files that are used for
@@ -2569,8 +2574,7 @@ INCLUDE_FILE_PATTERNS  =
 PREDEFINED             = "NOINITVTABLE_CLASS(X):=class X" \
                          "NOINITVTABLE_STRUCT(X):=struct X" \
                          "FORCE_INLINE:=inline" \
-                         "REGISTER_SCENE(X):=" \
-                         DOXYGEN
+                         "REGISTER_SCENE(X):="
 @DIVIDE_DOXYGEN_MACROS@
 
 # If the MACRO_EXPANSION and EXPAND_ONLY_PREDEF tags are set to YES then this

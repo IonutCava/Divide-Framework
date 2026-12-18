@@ -207,7 +207,7 @@ struct DeviceInformation
             U32  _maxCombinedUniformComponents = U32_MAX;
         };
 
-        struct MeshParams : public CommonParams
+        struct : public CommonParams
         {
             U32  _maxOutputMemorySizeBytes = 32768u;
             U32  _maxPayloadAndOutputMemorySizeBytes = 48128u;
@@ -226,7 +226,7 @@ struct DeviceInformation
             bool _prefersCompactPrimitiveOutput = false;
         } _mesh;
 
-        struct TaskParams : public CommonParams
+        struct : public CommonParams
         {
            U32 _maxPayloadSizeBytes = 16384u;
            U32 _maxSharedMemorySizeBytes = 32768u;
