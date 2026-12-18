@@ -124,7 +124,9 @@ namespace Divide {
             ImGui::Separator();
             // Reset restores local transforms, not parents, so a reparent made while playing could not be undone by Stop
             const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
-            const bool reparentBlocked = isSubMesh || simulationPlaying;
+            // Scene loading finds a generated node under the parent that generated it (SceneGraphNode::findGeneratedChild)
+            const bool isGenerated = sgn->generated();
+            const bool reparentBlocked = isSubMesh || isGenerated || simulationPlaying;
             if (reparentBlocked) {
                 ImGui::BeginDisabled();
             }
@@ -135,7 +137,7 @@ namespace Divide {
             if (reparentBlocked) {
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::SetTooltip(isSubMesh ? "Can't re-parent sub-meshes!" : "Pause or stop the simulation to re-parent nodes");
+                    ImGui::SetTooltip(isSubMesh ? "Can't re-parent sub-meshes!" : isGenerated ? "Can't re-parent nodes that a model generates!" : "Pause or stop the simulation to re-parent nodes");
                 }
             }
             // Reset cannot remove or recreate nodes, so the editor changes no structure while the simulation plays
@@ -174,16 +176,16 @@ namespace Divide {
             }
             ImGui::NewLine();
             ImGui::Separator();
-            if (isRoot || simulationPlaying) {
+            if (isRoot || isGenerated || simulationPlaying) {
                 ImGui::BeginDisabled();
             }
             if (ImGui::Selectable(ICON_FK_TRASH"  Remove")) {
                 _nodeToRemove = sgn->getGUID();
             }
-            if (isRoot || simulationPlaying) {
+            if (isRoot || isGenerated || simulationPlaying) {
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::SetTooltip(isRoot ? "Can't remove the root node!" : "Pause or stop the simulation to remove nodes");
+                    ImGui::SetTooltip(isRoot ? "Can't remove the root node!" : isGenerated ? "Can't remove nodes that a model generates!" : "Pause or stop the simulation to remove nodes");
                 }
             }
             ImGui::EndPopup();

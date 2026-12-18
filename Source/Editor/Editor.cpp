@@ -2109,14 +2109,13 @@ namespace Divide
                         const Handle<Texture> tex = from_TexID( imguiTexID );
 
                         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-                        cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
                         {
-                            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+                            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
                             Set(binding._data, (tex == INVALID_HANDLE<Texture> ? Texture::DefaultTexture2D() : tex), _editorSampler );
                         }
                         {
-                            DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+                            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
                             Set(binding._data, Texture::DefaultTexture2DArray(), Texture::DefaultSampler());
                         }
                         crtImguiTexID = imguiTexID;
@@ -2898,16 +2897,15 @@ namespace Divide
                     isArrayTexture = true;
 
                     auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( buffer );
-                    cmd->_usage = DescriptorSetUsage::PER_DRAW;
                     {
-                        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+                        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
                         const ImageView texView = Get(Texture::DefaultTexture2D())->getView(TextureType::TEXTURE_2D,
                                                                                             { 0u, 1u },
                                                                                             { 0u, 1u });
                         Set( binding._data, texView, Texture::DefaultSampler() );
                     }
                     {
-                        DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+                        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
 
                         if ( isTextureCube )
                         {
@@ -3358,8 +3356,10 @@ namespace Divide
         }
 
         Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-        activeScene->sceneGraph()->removeNode( nodeGUID );
-        unsavedSceneChanges( true );
+        if ( activeScene->sceneGraph()->removeNode( nodeGUID ) )
+        {
+            unsavedSceneChanges( true );
+        }
     }
 
     bool Editor::addComponent( SceneGraphNode* selection,

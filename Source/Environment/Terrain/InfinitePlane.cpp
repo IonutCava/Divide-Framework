@@ -73,6 +73,8 @@ namespace Divide
 
         planeMaterialPtr->setTexture( TextureSlot::UNIT0, textureWaterCaustics, albedoSampler, TextureOperation::REPLACE );
 
+        // Its shaders handle or ignore the material debug views themselves
+        planeMaterialPtr->debugViewPrograms( false );
         planeMaterialPtr->computeShaderCBK( []( [[maybe_unused]] Material* material, const RenderStagePass stagePass )
         {
             ShaderModuleDescriptor vertModule = {};

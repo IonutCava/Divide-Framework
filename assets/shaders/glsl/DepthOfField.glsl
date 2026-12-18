@@ -17,8 +17,8 @@ Martins
 
 -- Fragment
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texLinearDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texLinearDepth;
 
 layout(location = 0) out vec4 _colourOut;
 

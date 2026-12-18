@@ -6,6 +6,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glResources.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/GLWrapper.h"
 #include "Platform/Video/RenderBackend/OpenGL/Textures/Headers/glTexture.h"
@@ -670,12 +671,13 @@ namespace Divide
             {
                 const U32 previousStencilWriteMask = stateTracker.getActiveState()._stencilWriteMask;
                 stateTracker.setStencilWriteMask( 0xFFFFFFFFu );
-                gl46core::glClearNamedFramebufferfi( _framebufferHandle, gl46core::GL_DEPTH_STENCIL, 0, clearColour.r, to_I32( clearColour.g) );
+                gl46core::glClearNamedFramebufferfi( _framebufferHandle, gl46core::GL_DEPTH_STENCIL, 0, ToDeviceDepth( clearColour.r ), to_I32( clearColour.g) );
                 stateTracker.setStencilWriteMask( previousStencilWriteMask );
             }
             else
             {
-                gl46core::glClearNamedFramebufferfv( _framebufferHandle, gl46core::GL_DEPTH, 0, &clearColour.r );
+                const F32 deviceDepth = ToDeviceDepth( clearColour.r );
+                gl46core::glClearNamedFramebufferfv( _framebufferHandle, gl46core::GL_DEPTH, 0, &deviceDepth );
             }
             stateTracker.setDepthWrite( previousDepthWrite );
             _context.registerDrawCall();

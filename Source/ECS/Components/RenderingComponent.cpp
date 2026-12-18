@@ -231,6 +231,7 @@ namespace Divide
             }
             DestroyResource( _materialInstance );
             _materialInstance = newInstance;
+            _emissiveOverride.reset();
             _materialCoverageRevision = U64_MAX;
             ResourcePtr<Material> mat = Get(_materialInstance);
 
@@ -402,6 +403,20 @@ namespace Divide
         return !_drawCommands._data.empty();
     }
 
+    float3 RenderingComponent::getEmissive() const
+    {
+        if ( _emissiveOverride )
+        {
+            return *_emissiveOverride;
+        }
+        return _materialInstance != INVALID_HANDLE<Material> ? Get( _materialInstance )->properties().emissive() : VECTOR3_ZERO;
+    }
+
+    void RenderingComponent::setEmissiveOverride( const float3& colour ) noexcept
+    {
+        _emissiveOverride = colour;
+    }
+
     void RenderingComponent::getMaterialData( NodeMaterialData& dataOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -409,6 +424,10 @@ namespace Divide
         if ( _materialInstance != INVALID_HANDLE<Material> )
         {
             Get(_materialInstance)->getData( _reflectionProbeIndex, dataOut );
+            if ( _emissiveOverride )
+            {
+                dataOut._emissiveAndParallax.set( *_emissiveOverride, dataOut._emissiveAndParallax.w );
+            }
         }
     }
 
@@ -636,6 +655,25 @@ namespace Divide
                 }
             }
 
+            if ( pkg.pipelineCmd()._pipeline != nullptr &&
+                 renderStagePass._stage == RenderStage::DISPLAY &&
+                 _materialInstance != INVALID_HANDLE<Material> )
+            {
+                if ( material == nullptr )
+                {
+                    material = Get( _materialInstance );
+                }
+                // Selecting or clearing a material debug view switches display colour passes between the main and debug programs
+                if ( material != nullptr )
+                {
+                    const Handle<ShaderProgram> drawProgram = material->drawProgramHandle( renderStagePass );
+                    if ( drawProgram != INVALID_HANDLE<ShaderProgram> && drawProgram != pkg.pipelineCmd()._pipeline->descriptor()._shaderProgramHandle )
+                    {
+                        pkg.pipelineCmd()._pipeline = nullptr;
+                    }
+                }
+            }
+
             if ( pkg.pipelineCmd()._pipeline == nullptr )
             {
                 // New packages will not have any reflect/refract data
@@ -726,13 +764,13 @@ namespace Divide
             if ( !IsDepthPass( renderStagePass ) )
             {
                 SharedLock<SharedMutex> r_lock( _renderPackagesLock );
-                const auto updateBinding = [](DescriptorSet& targetSet, const U8 slot, DescriptorSetBindingData& data )
+                const auto updateBinding = [](DescriptorSet& targetSet, const PerDrawSlot slot, DescriptorSetBindingData& data )
                 {
                     for ( U8 i = 0u; i < targetSet._bindingCount; ++i )
                     {
                         DescriptorSetBinding& bindingEntry = targetSet._bindings[i];
 
-                        if ( bindingEntry._slot == slot )
+                        if ( bindingEntry._slot == to_base( slot ) )
                         {
                             bindingEntry._data = data;
                             return;
@@ -757,7 +795,7 @@ namespace Divide
                     {
                         Set(data, Texture::DefaultTexture2D(), Texture::DefaultSampler());
                     }
-                    updateBinding( pkg.descriptorSetCmd()._set, 10, data);
+                    updateBinding( pkg.descriptorSetCmd()._set, PerDrawSlot::TEX_10, data );
                 }
                 if ( _updateRefraction )
                 {
@@ -775,7 +813,7 @@ namespace Divide
                     {
                         Set( data, Texture::DefaultTexture2D(), Texture::DefaultSampler() );
                     }
-                    updateBinding( pkg.descriptorSetCmd()._set, 11, data );
+                    updateBinding( pkg.descriptorSetCmd()._set, PerDrawSlot::TEX_11, data );
                 }
 
             }
@@ -784,7 +822,7 @@ namespace Divide
             if ( _instanceShaderBuffer != nullptr )
             {
                 if ( !DIVIDE_ASSERT( !_parentSGN->HasComponents( ComponentType::ANIMATION ),
-                                     "Instance and animation buffers cannot share PER_DRAW slot 13" ) )
+                                     "Instance and animation buffers cannot share the PER_DRAW SSBO_0 slot" ) )
                 {
                     return false;
                 }
@@ -793,7 +831,7 @@ namespace Divide
                 DescriptorSetBinding* instanceBinding = nullptr;
                 for ( U8 i = 0u; i < set._bindingCount; ++i )
                 {
-                    if ( set._bindings[i]._slot == 13u )
+                    if ( set._bindings[i]._slot == to_base( PerDrawSlot::SSBO_0 ) )
                     {
                         instanceBinding = &set._bindings[i];
                         break;
@@ -801,7 +839,7 @@ namespace Divide
                 }
                 if ( instanceBinding == nullptr )
                 {
-                    instanceBinding = &AddBinding( set, 13u, ShaderStageVisibility::VERTEX );
+                    instanceBinding = &AddBinding( set, PerDrawSlot::SSBO_0, ShaderStageVisibility::VERTEX );
                 }
                 Set( instanceBinding->_data, _instanceShaderBuffer );
             }
