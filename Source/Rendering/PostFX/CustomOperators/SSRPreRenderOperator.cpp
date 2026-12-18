@@ -99,6 +99,19 @@ bool SSRPreRenderOperator::execute( const PlayerIndex idx, const CameraSnapshot&
 {
     DIVIDE_ASSERT(_enabled);
 
+    GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
+    renderPassCmd->_target = RenderTargetNames::SSR_RESULT;
+    renderPassCmd->_descriptor = _screenOnlyDraw;
+    renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
+    renderPassCmd->_name = "DO_SSR_PASS";
+
+    // A reflection needs a previous depth sample. Keep the cleared result until history is valid.
+    if ( !_context.previousDepthHistoryValid( idx ) )
+    {
+        GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
+        return false;
+    }
+
     RTAttachment* screenAtt = input._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
     RTAttachment* depthAtt = _parent.screenRT()._rt->getAttachment(RTAttachmentType::DEPTH);
     const RTAttachment* normalsAtt = _context.displayNormalsAttachment();
@@ -132,19 +145,12 @@ bool SSRPreRenderOperator::execute( const PlayerIndex idx, const CameraSnapshot&
         Set( binding._data, previousDepthAtt->texture(), previousDepthAtt->_descriptor._sampler );
     }
 
-    GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
-    renderPassCmd->_target = RenderTargetNames::SSR_RESULT;
-    renderPassCmd->_descriptor = _screenOnlyDraw;
-    renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
-    renderPassCmd->_name = "DO_SSR_PASS";
-
     GFX::EnqueueCommand(bufferInOut, _pipelineCmd);
 
     _uniforms.set( _ID( "invProjectionMatrix" ), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix );
     _uniforms.set( _ID( "invViewMatrix" ), PushConstantType::MAT4, cameraSnapshot._invViewMatrix );
     _uniforms.set( _ID( "previousProjectionMatrix" ), PushConstantType::MAT4, prevFrameData._previousProjectionMatrix );
     _uniforms.set( _ID( "previousViewProjectionMatrix" ), PushConstantType::MAT4, prevFrameData._previousViewProjectionMatrix );
-    _uniforms.set( _ID( "previousDepthValid" ), PushConstantType::UINT, _context.previousDepthHistoryValid( idx ) ? 1u : 0u );
     _uniforms.set( _ID( "screenDimensions" ), PushConstantType::VEC2, float2( Get( screenTex )->width(), Get( screenTex )->height() ) );
     _uniforms.set( _ID( "maxScreenMips" ), PushConstantType::UINT, screenMipCount );
     _uniforms.set( _ID( "_zPlanes" ), PushConstantType::VEC2, cameraSnapshot._zPlanes );

@@ -105,7 +105,7 @@ class glShader final : public ShaderModule
 
    private:
     friend class glShaderProgram;
-    [[nodiscard]] ShaderResult uploadToGPU(const Configuration& config);
+    [[nodiscard]] ShaderResult uploadToGPU(const Configuration& config, bool parallel = false);
 
     void onParentValidation();
 
@@ -125,6 +125,9 @@ class glShader final : public ShaderModule
     /// ShaderProgram::DriverInputKey of the linked stages. Zero: the program is not cacheable.
     U64 _binaryKey{ 0u };
     bool _linked = false;
+    bool _linkPending = false;
+    D64 _linkStartUS = 0.0;
+    U64 _prelinkWorkUS = 0u;
     Reflection::PushConstantsState _pushConstantsState{ Reflection::PushConstantsState::NOT_CHECKED };
 };
 
