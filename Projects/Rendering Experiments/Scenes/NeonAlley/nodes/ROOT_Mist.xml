@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<TRANSFORM><Transform><position x="-1.67" y="0.012" z="-3.15"/><orientation x="0" y="0" z="0"/><scale x="1" y="1" z="1"/></Transform></TRANSFORM>
+<particles version="1">
+    <capacity>2048</capacity>
+    <enabled>true</enabled>
+    <seed>165</seed>
+    <rate>15</rate>
+    <burstCount>0</burstCount>
+    <burstPeriodUS>0</burstPeriodUS>
+    <burstDelayUS>0</burstDelayUS>
+    <shape>0</shape>
+    <halfExtent x="0.105" y="0.006" z="0.325"/>
+    <radius x="0.3" y="0.3" />
+    <velocityMode>0</velocityMode>
+    <velocityMin x="-0.032" y="0.36" z="-0.1"/>
+    <velocityMax x="0.14" y="0.6" z="0.1"/>
+    <speed x="1.8" y="3.8" />
+    <lifetime x="1.36" y="2.28"/>
+    <size x="0.29" y="0.63"/>
+    <colourStart r="0.15" g="0.26" b="0.35" a="0.125"/>
+    <colourEnd r="0.19" g="0.32" b="0.4" a="0"/>
+    <gravityScale>0</gravityScale>
+    <collision>0</collision>
+    <floorHeight>0</floorHeight>
+    <restitution>0.6</restitution>
+    <texture>NeonSteam.png</texture>
+</particles>
