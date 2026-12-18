@@ -19,6 +19,9 @@ struct SpotShadowProperties
     vec4  dvd_shadowLightDetails;
     vec4  dvd_shadowLightPosition;
     mat4  dvd_shadowLightVP;
+    vec4  dvd_shadowLightScattering; // radiance, squared bounding sphere radius
+    vec4  dvd_shadowLightDirection; // world direction, inner cosine
+    vec4  dvd_shadowLightCone; // outer cosine, range, slant height, bounding sphere offset along direction
 };
 
 struct CSMShadowProperties
@@ -43,6 +46,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, 9, std430) coherent ACCESS_R buffer dv
     mat4 dvd_WorldAOVPMatrix[WORLD_AO_LEVEL_COUNT];
     // x = texel size in metres (zero until the level has rendered), y = depth range per metre of height
     vec4 dvd_WorldAOLevelDetails[WORLD_AO_LEVEL_COUNT];
+    uint dvd_ScatteringSpotMask;
 };
 
 #endif //!DISABLE_SHADOW_MAPPING || !DISABLE_WORLD_AO

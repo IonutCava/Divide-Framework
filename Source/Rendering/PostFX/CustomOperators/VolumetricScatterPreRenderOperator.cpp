@@ -10,6 +10,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/PostFX/Headers/PreRenderBatch.h"
 #include "Scenes/Headers/Scene.h"
@@ -84,7 +85,13 @@ VolumetricScatterPreRenderOperator::VolumetricScatterPreRenderOperator(GFXDevice
         _history[1] = _context.renderTargetPool().allocateRT(desc);
     }
 
-    _marchShader = CreateVariant("VolumetricScatterMarch", "March", { ModuleDefine{ "DISABLE_SHADOW_MAPPING_SPOT" }, ModuleDefine{ "DISABLE_SHADOW_MAPPING_POINT" } }, taskCounter);
+    ModuleDefines marchDefines{ { "DISABLE_SHADOW_MAPPING_POINT" } };
+    if (!context.context().config().rendering.shadowMapping.spot.enabled)
+    {
+        // No spot texture is allocated or bound in this configuration.
+        marchDefines.emplace_back("DISABLE_SHADOW_MAPPING_SPOT");
+    }
+    _marchShader = CreateVariant("VolumetricScatterMarch", "March", marchDefines, taskCounter);
     _temporalShader = CreateVariant("VolumetricScatterTemporal", "Temporal", {}, taskCounter);
     _compositeShader = CreateVariant("VolumetricScatterComposite", "Composite", {}, taskCounter);
 
@@ -220,8 +227,7 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     const auto& shadowConfig = _context.context().config().rendering.shadowMapping;
     // Without a shadow pass this frame the shadow block is stale, and there is nothing to march through.
     VolumetricScattering::Counters& counters = VolumetricScattering::GetCounters();
-    const U32 lightCount = counters.lightCount.load(std::memory_order_relaxed);
-    if (!shadowConfig.enabled || !shadowConfig.csm.enabled || lightCount == 0u)
+    if (!shadowConfig.enabled || !LightPool::HasVolumetricScatterCandidate())
     {
         _historyValid = false;
         counters.skippedFrames.fetch_add(1u, std::memory_order_relaxed);
