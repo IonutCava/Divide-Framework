@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<version>1</version>
+<entities>
+    <node name="ROOT" type="TRANSFORM">
+        <node name="DefaultSky" type="SKY" />
+        <node name="Floor" type="BOX_3D" />
+        <node name="Backdrop" type="BOX_3D" />
+        <node name="ThinWall" type="BOX_3D" />
+        <node name="CornerWall" type="BOX_3D" />
+        <node name="ReturnWall" type="BOX_3D" />
+        <node name="FrontWall" type="BOX_3D" />
+        <node name="RearBlocker" type="BOX_3D" />
+        <node name="Panel" type="BOX_3D" />
+        <node name="Emitter" type="TRANSFORM" />
+    </node>
+</entities>

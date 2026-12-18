@@ -99,6 +99,7 @@ class VKDevice final : NonCopyable, NonMovable
         PROPERTY_R_IW(bool, supportsCustomBorderColours, false);
         PROPERTY_R_IW(bool, supportsDescriptorBuffers, false);
         PROPERTY_R_IW(bool, supportsMeshShaders, false);
+        PROPERTY_R_IW(bool, supportsMemoryBudget, false);
 
     private:
         [[nodiscard]] VKQueue getQueueInternal( QueueType type, bool dedicated) const noexcept;

@@ -342,7 +342,11 @@ namespace Divide
 
         [[nodiscard]] static BindingSetData& GetBindingSetData() noexcept;
 
-        static void RegisterSetLayoutBinding( DescriptorSetUsage usage, U8 slot, DescriptorSetBindingType type, ShaderStageVisibility visibility );
+        template<DescriptorSlot Slot>
+        static void RegisterSetLayoutBinding( const Slot slot, const DescriptorSetBindingType type, const ShaderStageVisibility visibility )
+        {
+            RegisterSetLayoutBinding( UsageOf( slot ), to_base( slot ), type, visibility );
+        }
         static ErrorCode SubmitSetLayouts(GFXDevice& gfx);
         static U32  GetBindingCount( DescriptorSetUsage usage, DescriptorSetBindingType type);
 
@@ -438,6 +442,7 @@ namespace Divide
             return api != RenderAPI::OpenGL || binding < limit;
         }
 
+        static void RegisterSetLayoutBinding( DescriptorSetUsage usage, U8 slot, DescriptorSetBindingType type, ShaderStageVisibility visibility );
         static bool InitGLSW( RenderAPI renderingAPI, const Configuration& config );
         static bool InitShaderThread( RenderAPI renderingAPI, const Configuration& config );
         static void InitAtomLocations();

@@ -19,6 +19,9 @@ struct SpotShadowProperties
     vec4  dvd_shadowLightDetails;
     vec4  dvd_shadowLightPosition;
     mat4  dvd_shadowLightVP;
+    vec4  dvd_shadowLightScattering; // radiance, squared bounding sphere radius
+    vec4  dvd_shadowLightDirection; // world direction, inner cosine
+    vec4  dvd_shadowLightCone; // outer cosine, range, slant height, bounding sphere offset along direction
 };
 
 struct CSMShadowProperties
@@ -34,13 +37,14 @@ struct CSMShadowProperties
     mat4  dvd_shadowLightVP[MAX_CSM_SPLITS_PER_LIGHT];
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, 9, std430) coherent ACCESS_R buffer dvd_ShadowBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, LIGHT_SHADOW, std430) coherent ACCESS_R buffer dvd_ShadowBlock
 {
     PointShadowProperties dvd_PointShadowTransforms[MAX_SHADOW_CASTING_POINT_LIGHTS];
     SpotShadowProperties dvd_SpotShadowTransforms[MAX_SHADOW_CASTING_SPOT_LIGHTS];
     CSMShadowProperties dvd_CSMShadowTransforms[MAX_SHADOW_CASTING_DIR_LIGHTS];
     vec4 dvd_CSMCameraViewDepthRow;
     mat4 dvd_WorldAOVPMatrix;
+    uint dvd_ScatteringSpotMask;
 };
 
 #endif //!DISABLE_SHADOW_MAPPING || !DISABLE_WORLD_AO

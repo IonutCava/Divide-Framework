@@ -346,6 +346,7 @@ struct VKImmediateSlots
     std::array<bool, N> _claimed{};
 };
 
+
 /// Records and submits short command buffers outside the frame on one queue. Each submission signals its serial on
 /// the context's timeline semaphore, which other queues wait on and deferred deletion polls (decision 0034).
 struct VKImmediateCmdContext
@@ -406,6 +407,10 @@ struct VMAAllocatorInstance
 {
     VmaAllocator* _allocator{ nullptr };
     Mutex _allocatorLock;
+    /// Largest buffer placed in device-local, host-visible memory. Limited only when that heap is a small BAR window.
+    size_t _maxMappableDeviceLocalBytes{ std::numeric_limits<size_t>::max() };
+    /// Memory types that are device-local but not host-visible (0 on devices where every device-local type is mappable)
+    U32 _unmappableDeviceLocalTypeBits{ 0u };
 };
 
 struct DescriptorAllocator
@@ -624,6 +629,26 @@ struct VKSubmitSempahore
     Container _pendingSubmitSemaphores;
 };
 
+/// True when two byte ranges [offsetA, offsetA + sizeA) and [offsetB, offsetB + sizeB) overlap (overflow-safe).
+[[nodiscard]] constexpr bool BufferRangesOverlap( const VkDeviceSize offsetA, const VkDeviceSize sizeA,
+                                                  const VkDeviceSize offsetB, const VkDeviceSize sizeB ) noexcept
+{
+    if ( sizeA == 0u || sizeB == 0u )
+    {
+        return false;
+    }
+    return offsetA <= offsetB ? (offsetB - offsetA) < sizeA : (offsetA - offsetB) < sizeB;
+}
+
+/// True when two buffer transfer requests write to overlapping byte ranges of the same destination buffer.
+[[nodiscard]] constexpr bool TransferRequestDestinationsOverlap( const VKTransferQueue::TransferRequest& a,
+                                                                 const VKTransferQueue::TransferRequest& b ) noexcept
+{
+    return a.dstBuffer != VK_NULL_HANDLE &&
+           a.dstBuffer == b.dstBuffer &&
+           BufferRangesOverlap( a.dstOffset, a.size, b.dstOffset, b.size );
+}
+
 struct VkBufferTransferProcessor
 {
     /// Arbitrarily selected "good enough" flush point
@@ -632,7 +657,10 @@ struct VkBufferTransferProcessor
     using BatchedTransferQueue = std::array<VKTransferQueue::TransferRequest, MAX_BUFFER_COPIES_PER_FLUSH>;
 
     void flushBarriers(VkCommandBuffer cmdBuffer) noexcept;
-    void processCurrentBatch(VkCommandBuffer cmdBuffer) noexcept;
+    void processCurrentBatch(VkCommandBuffer cmdBuffer, bool moreTransfersFollow = false) noexcept;
+    void enqueueTransfer(const VKTransferQueue::TransferRequest& request, VkCommandBuffer cmdBuffer) noexcept;
+    [[nodiscard]] bool hasOverlappingDestination(const VKTransferQueue::TransferRequest& request) const noexcept;
+    [[nodiscard]] std::span<const VkBufferMemoryBarrier2> pendingBarriers() const noexcept { return { _barriers.data(), _barrierCount }; }
     void addBarrier(const VkBufferMemoryBarrier2& barrier, VkCommandBuffer cmdBuffer) noexcept;
     void reset() noexcept;
 
