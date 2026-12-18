@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Adopted for [storage, culling and surface shading](../architecture/index.md#rendering). Editor authoring and runtime spawning remain design intent.
+Adopted for [storage, culling, surface shading and authored decals](../architecture/index.md#rendering). Editor authoring tools and runtime spawning remain design intent.
 
 ## Context
 
@@ -13,6 +13,8 @@ A deferred decal buffer would add screen-sized targets per view, complicate MSAA
 Let each scene own its decals. Keep placement rules and projection maths independent of the GPU for headless [placement](../../Source/UnitTests/Test-Engine/DecalTests.cpp) and [projection](../../Source/UnitTests/Test-Engine/DecalMathTests.cpp) tests. Reuse lighting clusters with separate, bounded decal lists so overflow cannot displace lights. Include the display and planar reflections and refractions. Exclude shadows, cube views and previews.
 
 At both view and cluster limits, keep higher priorities first and favour newer decals on ties. Skip decals on failed uploads to avoid stale projections.
+
+Describe each definition in its own descriptor under `assets/decals/`, shared by every project, and load the descriptors a scene names once at scene load. Cook their textures like other textures, without normal-map processing, into one fixed-size array per layer kind. Show broken or missing content as a placeholder and keep loading. Author placements as components on scene nodes, so scene data saves and loads them and the node transform is the box. Write component changes into the store from one thread after each fixed step's transforms. Register new placements in scene-graph path order, because parallel loading can change creation order.
 
 Project boxes along [local −Z](0001-world-conventions.md) in forward colour passes. Blend lower priorities first, oldest first within a priority. Use texture arrays for portability across both backends. Set receiver masks per material and require skinned surfaces to opt in. Keep trees, grass, water, particles and sky out of decal shading.
 

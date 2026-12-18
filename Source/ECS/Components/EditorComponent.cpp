@@ -179,6 +179,11 @@ namespace Divide {
                 {
                     field.getPtr<Material>()->saveToXML(EnsureFieldNode(component, field._name));
                 }break;
+                case EditorComponentFieldType::TEXT_TYPE:
+                {
+                    const Str<256> text = field.get<Str<256>>();
+                    EnsureFieldNode(component, field._name).setText(std::string_view{ text.c_str(), text.size() });
+                }break;
                 default:
                 case EditorComponentFieldType::BUTTON:
                 {
@@ -281,6 +286,13 @@ namespace Divide {
                     {
                         Material* mat = field.getPtr<Material>();
                         mat->restoreFromXML(entry);
+                    } break;
+                    case EditorComponentFieldType::TEXT_TYPE:
+                    {
+                        if (entry.valid())
+                        {
+                            field.set<Str<256>>(Str<256>{ entry.text() });
+                        }
                     } break;
                     default:
                     case EditorComponentFieldType::BUTTON:

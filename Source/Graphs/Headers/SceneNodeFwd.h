@@ -74,6 +74,8 @@ namespace Divide {
         I64 sgnGUID = -1;
         F32 dist = F32_MAX;
         bool inside = false;
+        /// The hit came from a collision shape rather than a bounds fallback; only collision shapes occlude picks
+        bool collider = false;
         const char* name = nullptr;
     };
 
