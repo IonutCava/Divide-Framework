@@ -114,7 +114,7 @@ namespace Divide
             {
                 // A visible stand-in: the missing-texture image at full opacity
                 Console::errorfn( "DecalPool: decal definition [ {} ] is missing, unreadable or outside the decal folder; it shows a placeholder", file );
-                asset._textures[to_base( Decals::TextureArray::COLOUR )] = Texture::MissingTextureFileName();
+                asset._textures[to_base( Decals::TextureArray::COLOUR )] = Decals::PLACEHOLDER_TEXTURE_MARKER;
                 continue;
             }
 
@@ -177,12 +177,18 @@ namespace Divide
             options._alphaChannelTransparency = array == Decals::TextureArray::COLOUR;
             options._outputFormat = ImageTools::ImageOutputFormat::BC7;
 
+            std::bitset<Config::Decals::MAX_ARRAY_LAYERS> usePlaceholder{};
             std::optional<ImageTools::ImageData> storage;
             const auto loadLayers = [&]( const bool decodedOnly ) -> bool
             {
                 // Drop earlier layers before decoding again, so a retry never holds both copies
                 storage.reset();
                 ImageTools::ImageData& image = storage.emplace();
+                if ( decodedOnly )
+                {
+                    // Normalize mixed source bit depths (e.g. RGBA16 + RGBA8) to 8-bit
+                    image.requestedFormat( GFXDataFormat::UNSIGNED_BYTE );
+                }
                 const auto loadLayer = [&]( const ResourcePath& path, const std::string_view name )
                 {
                     const U16 layersBefore = image.layerCount();
@@ -194,14 +200,17 @@ namespace Divide
 
                 GFXImageFormat layerFormat = GFXImageFormat::COUNT;
                 GFXDataFormat layerDataType = GFXDataFormat::COUNT;
-                for ( const Str<64>& file : arrayFiles )
+                for ( size_t layerIdx = 0u; layerIdx < arrayFiles.size(); ++layerIdx )
                 {
-                    const bool isPlaceholder = file == Texture::MissingTextureFileName();
+                    const Str<64>& file = arrayFiles[layerIdx];
+                    const bool isPlaceholder = ( layerIdx < Config::Decals::MAX_ARRAY_LAYERS && usePlaceholder.test( layerIdx ) ) ||
+                                               file == Decals::PLACEHOLDER_TEXTURE_MARKER;
                     const ResourcePath folder = isPlaceholder ? Paths::g_texturesLocation : Paths::g_decalTexturesLocation;
+                    const std::string_view fileName = isPlaceholder ? std::string_view{ Texture::MissingTextureFileName() } : std::string_view{ file.c_str(), file.size() };
                     const U16 layersBefore = image.layerCount();
                     // The descriptor loader already reported a name that is not a plain file name
-                    const bool readable = isPlaceholder || Decals::IsDecalAssetName( std::string_view{ file.c_str(), file.size() } );
-                    if ( !readable || !fileExists( folder / file ) || !loadLayer( folder, file ) )
+                    const bool readable = isPlaceholder || Decals::IsDecalAssetName( fileName );
+                    if ( !readable || !fileExists( folder / fileName ) || !loadLayer( folder, fileName ) )
                     {
                         if ( image.layerCount() != layersBefore )
                         {
@@ -209,7 +218,7 @@ namespace Divide
                         }
                         if ( !decodedOnly )
                         {
-                            Console::errorfn( "DecalPool: decal texture [ {} ] is missing or unreadable; its layer shows the missing-texture image", folder / file );
+                            Console::errorfn( "DecalPool: decal texture [ {} ] is missing or unreadable; its layer shows the missing-texture image", folder / fileName );
                         }
                         if ( isPlaceholder || !loadLayer( Paths::g_texturesLocation, Texture::MissingTextureFileName() ) )
                         {
@@ -217,19 +226,38 @@ namespace Divide
                         }
                     }
 
-                    // A failed cook leaves its layer decoded next to compressed ones; the caller then decodes every layer
-                    if ( layerFormat != GFXImageFormat::COUNT && ( image.format() != layerFormat || image.dataType() != layerDataType ) )
+                    // A failed cook or incompatible authored DDS leaves its layer with a different format or mip chain than earlier layers
+                    const bool formatMismatch = layerFormat != GFXImageFormat::COUNT && ( image.format() != layerFormat || image.dataType() != layerDataType );
+                    if ( formatMismatch || !ImageTools::HaveCompatibleMipChains( image.imageLayers() ) )
                     {
+                        if ( !isPlaceholder && layerIdx < Config::Decals::MAX_ARRAY_LAYERS )
+                        {
+                            if ( decodedOnly )
+                            {
+                                Console::errorfn( "DecalPool: decal texture [ {} ] has an incompatible format or mip chain; its layer shows the missing-texture image", folder / fileName );
+                            }
+                            usePlaceholder.set( layerIdx );
+                        }
                         return false;
                     }
                     layerFormat = image.format();
                     layerDataType = image.dataType();
                 }
 
-                return ImageTools::HaveCompatibleMipChains( image.imageLayers() );
+                return true;
             };
 
-            if ( !loadLayers( false ) && !loadLayers( true ) )
+            bool loaded = false;
+            for ( ;; )
+            {
+                const size_t previousPlaceholders = usePlaceholder.count();
+                loaded = loadLayers( false ) || loadLayers( true );
+                if ( loaded || usePlaceholder.count() == previousPlaceholders )
+                {
+                    break;
+                }
+            }
+            if ( !loaded )
             {
                 built = false;
                 continue;

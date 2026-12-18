@@ -19,6 +19,7 @@ namespace Divide
     DecalSystem::DecalSystem( ECS::ECSEngine& parentEngine )
         : ECSSystem( parentEngine )
     {
+        _pendingRegistrations.reserve( Decals::DecalStore::AUTHORED_SLOT_COUNT );
     }
 
     DecalSystem::~DecalSystem() = default;
@@ -193,10 +194,7 @@ namespace Divide
         namesOut.reserve( _componentCache.size() );
         for ( const DecalComponent* comp : _componentCache )
         {
-            if ( !comp->settings().definitionName().empty() )
-            {
-                namesOut.push_back( comp->settings().definitionName() );
-            }
+            namesOut.push_back( comp->settings().definitionName() );
         }
 
         const auto nameLess = []( const Str<64>& lhs, const Str<64>& rhs ) noexcept

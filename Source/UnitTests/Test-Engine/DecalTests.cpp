@@ -947,7 +947,7 @@ TEST_CASE( "Decal definition XML rejects texture paths and non-finite numbers", 
 {
     CHECK( IsDecalAssetName( "greybox_blood" ) );
     CHECK( IsDecalAssetName( "holes.v2.png" ) );
-    for ( const std::string_view name : { "", ".", "..", "../outside.png", "sub/file.png", "sub\\file.png", "C:file.png" } )
+    for ( const std::string_view name : { std::string_view{}, std::string_view{ "." }, std::string_view{ ".." }, std::string_view{ "../outside.png" }, std::string_view{ "sub/file.png" }, std::string_view{ "sub\\file.png" }, std::string_view{ "C:file.png" }, PLACEHOLDER_TEXTURE_MARKER } )
     {
         INFO( "name: " << name );
         CHECK_FALSE( IsDecalAssetName( name ) );

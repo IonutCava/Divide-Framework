@@ -31,6 +31,9 @@ namespace Decals
         COUNT
     };
 
+    /// Internal marker for placeholder layers; contains ':' so IsDecalAssetName rejects it and it never collides with an authored filename
+    inline constexpr std::string_view PLACEHOLDER_TEXTURE_MARKER = ":decal_placeholder";
+
     namespace Names
     {
         static const char* channel[] =
