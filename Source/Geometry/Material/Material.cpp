@@ -355,7 +355,8 @@ namespace Divide
             if ( isShadowPass )
             {
                 vertVariant += "Shadow";
-                fragVariant += "Shadow.VSM";
+                // World AO is a depth-only target. Every other shadow map stores moments.
+                fragVariant += ShadowMap::IsWorldAOPass( renderStagePass ) ? "Shadow" : "Shadow.VSM";
             }
             else if ( isDepthPass )
             {
@@ -1196,7 +1197,7 @@ namespace Divide
         const bool isDepthPass = IsDepthPass( renderStagePass );
         const bool isPrePass = renderStagePass._passType == RenderPassType::PRE_PASS;
         const bool isShadowPass = renderStagePass._stage == RenderStage::SHADOW;
-        const bool isWorldAOPass = isShadowPass && renderStagePass._index == ShadowMap::WORLD_AO_LAYER_INDEX;
+        const bool isWorldAOPass = ShadowMap::IsWorldAOPass( renderStagePass );
 
         DIVIDE_ASSERT( properties().shadingMode() != ShadingMode::COUNT, "Material computeShader error: Invalid shading mode specified!" );
         std::array<ModuleDefines, to_base( ShaderType::COUNT )> moduleDefines = {};
@@ -1875,6 +1876,11 @@ namespace Divide
     {
         if ( IsShadowPass( renderStagePass ) )
         {
+            // The world AO depth maps are single-sampled, whatever the cascades use.
+            if ( ShadowMap::IsWorldAOPass( renderStagePass ) )
+            {
+                return false;
+            }
             if ( to_base( renderStagePass._variant ) == to_base( ShadowType::CSM ) )
             {
                 return config.rendering.shadowMapping.csm.MSAASamples > 0u;
