@@ -5,6 +5,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/PostFX/Headers/ToneMapSettings.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Utility/Headers/XMLParser.h"
 
@@ -53,6 +54,8 @@ namespace Divide
             { "Terrain::saveToXML", "Saved terrain node vegetation settings survive until the vegetation exists" },
             { "TerrainDescriptor::LoadFromXML", "Terrain descriptors round-trip underwater blend tuning" },
             { "TerrainDescriptor::SaveToXML", "Terrain descriptors round-trip underwater blend tuning" },
+            { "ToneMapSettings::LoadSceneToneMapSettings", "Scene tone mapping saves only explicit overrides" },
+            { "ToneMapSettings::SaveSceneToneMapSettings", "Scene tone mapping saves only explicit overrides" },
             { "Vegetation::loadSettingsFromXML", "Grass camera push settings round-trip and reject invalid values" },
             { "Vegetation::saveSettingsToXML", "Grass camera push settings round-trip and reject invalid values" },
             { "WaterPlane::loadFromXML", "Water settings load from XML before graph insertion" },
@@ -200,6 +203,91 @@ namespace Divide
                 }
             }
             return result;
+        }
+    }
+
+    TEST_CASE( "Scene tone mapping saves only explicit overrides", "[xml][postfx]" )
+    {
+        XML::Document saved;
+        const XML::Node root = saved.root();
+        SaveSceneToneMapSettings( root, {} );
+        CHECK_FALSE( root.child( "postFX" ).valid() );
+
+        const SceneToneMapSettings cases[] = {
+            { ToneMapFunction::GT, 1.85f, true },
+            { ToneMapFunction::NONE, std::nullopt, false },
+            { std::nullopt, 2.f, std::nullopt }
+        };
+        for ( const SceneToneMapSettings& settings : cases )
+        {
+            XML::Document snapshot;
+            SaveSceneToneMapSettings( snapshot.root(), settings );
+            const XML::Node toneMap = snapshot.root().child( "postFX" ).child( "toneMap" );
+            REQUIRE( toneMap.valid() );
+            CHECK( toneMap.child( "mappingFunction" ).valid() == settings._function.has_value() );
+            CHECK( toneMap.child( "manualExposureFactor" ).valid() == settings._manualExposureFactor.has_value() );
+            CHECK( toneMap.child( "adaptive" ).valid() == settings._adaptive.has_value() );
+
+            XML::Document reloaded;
+            REQUIRE( reloaded.parse( snapshot.toString( XML::Indent::TAB ), XML::Whitespace::KEEP, "scene tone mapping" ) );
+            CHECK( LoadSceneToneMapSettings( reloaded.root() ) == settings );
+            const SceneToneMapSettings replacement{ std::nullopt, std::nullopt, true };
+            SaveSceneToneMapSettings( reloaded.root(), replacement );
+            CHECK( LoadSceneToneMapSettings( reloaded.root() ) == replacement );
+            SaveSceneToneMapSettings( reloaded.root(), {} );
+            CHECK_FALSE( reloaded.root().child( "postFX" ).valid() );
+        }
+    }
+
+    TEST_CASE( "Scene tone mapping follows the active scene and live global settings", "[xml][postfx]" )
+    {
+        Configuration config{};
+        auto& global = config.rendering.postFX.toneMap;
+        global.mappingFunction = "ACES";
+        global.manualExposureFactor = 3.f;
+        global.adaptive = false;
+        XML::Document scene;
+        REQUIRE( scene.parse( "<postFX><toneMap><mappingFunction>\n  GT  \n</mappingFunction>"
+                              "<manualExposureFactor>1.85</manualExposureFactor><adaptive>true</adaptive>"
+                              "</toneMap></postFX>", XML::Whitespace::KEEP, "authored scene" ) );
+        SceneToneMapSettings authored = LoadSceneToneMapSettings( scene.root() );
+        const ToneMapParams expected{ ToneMapFunction::GT, 1.85f, true };
+        CHECK( ResolveToneMap( config, authored ) == expected );
+
+        XML::Document legacy;
+        REQUIRE( legacy.parse( "<assets>assets.xml</assets>", XML::Whitespace::KEEP, "legacy scene" ) );
+        const SceneToneMapSettings inherited = LoadSceneToneMapSettings( legacy.root() );
+        CHECK( ResolveToneMap( config, inherited ) == ToneMapParams{ ToneMapFunction::ACES, 3.f, false } );
+        CHECK( ResolveToneMap( config, authored ) == expected );
+        CHECK_FALSE( config.changed() );
+
+        REQUIRE( scene.parse( "<postFX><toneMap><adaptive>false</adaptive></toneMap></postFX>",
+                              XML::Whitespace::KEEP, "partial reload" ) );
+        authored = LoadSceneToneMapSettings( scene.root() );
+        global.mappingFunction = "REINHARD";
+        global.manualExposureFactor = 2.f;
+        global.adaptive = true;
+        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ ToneMapFunction::REINHARD, 2.f, false } );
+        authored._adaptive.reset();
+        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ ToneMapFunction::REINHARD, 2.f, true } );
+        CHECK( ResolveToneMap( config, { ToneMapFunction::NONE, 1.f, true } ) == ToneMapParams{ ToneMapFunction::NONE, 1.f, false } );
+    }
+
+    TEST_CASE( "Malformed tone mapping fields inherit without dropping valid siblings", "[xml][postfx]" )
+    {
+        platformInitRunListener::PlatformInit();
+        XML::Document scene;
+        const XML::Node toneMap = scene.root().ensureChild( "postFX" ).ensureChild( "toneMap" );
+        toneMap.ensureChild( "mappingFunction" ).setText( "\xC3\x84" "CES" );
+        toneMap.ensureChild( "adaptive" ).setText( "maybe" );
+        const XML::Node manual = toneMap.ensureChild( "manualExposureFactor" );
+        manual.setValue( 1.5f );
+        CHECK( LoadSceneToneMapSettings( scene.root() ) == SceneToneMapSettings{ std::nullopt, 1.5f, std::nullopt } );
+        for ( const char* value : { "nan", "inf", "-1", "0", "1.5oops" } )
+        {
+            CAPTURE( value );
+            manual.setText( value );
+            CHECK( LoadSceneToneMapSettings( scene.root() ) == SceneToneMapSettings{} );
         }
     }
 

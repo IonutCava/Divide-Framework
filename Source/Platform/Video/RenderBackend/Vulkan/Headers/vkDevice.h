@@ -67,20 +67,35 @@ class VKDevice final : NonCopyable, NonMovable
 
         [[nodiscard]] VkCommandPool   createCommandPool(uint32_t queueFamilyIndex, VkCommandPoolCreateFlags createFlags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT) const;
         [[nodiscard]] VkResult        submitToQueue(QueueType queue, const VkSubmitInfo& submitInfo, VkFence& fence) const;
+        [[nodiscard]] VkResult        submitToQueue(QueueType queue, const VkSubmitInfo2& submitInfo, VkFence fence) const;
         [[nodiscard]] VkResult        queuePresent(QueueType queue, const VkPresentInfoKHR& presentInfo) const;
         [[nodiscard]] VkResult        waitIdle() const;
         void writeDeviceFaultInfo( std::FILE* output ) const noexcept;
 
+        struct ScopedSmokeTimelineOp final : NonCopyable, NonMovable
+        {
+            ScopedSmokeTimelineOp() noexcept;
+            ~ScopedSmokeTimelineOp();
+
+        private:
+            bool _previous{ false };
+        };
+
         [[nodiscard]] static bool SmokeQueueSubmitActive() noexcept;
+        [[nodiscard]] static bool SmokeTimelineOpActive() noexcept;
         [[nodiscard]] static std::FILE* PendingSmokeDeviceLossFailure() noexcept;
         static void SetPendingSmokeDeviceLossFailure( std::FILE* output ) noexcept;
+        void finishSmokeDeviceLossCheck( const char* operation, VkResult result ) const noexcept;
 
         [[nodiscard]] U32     getPresentQueueIndex() const noexcept;
         [[nodiscard]] VKQueue getQueue( QueueType type ) const noexcept;
+        /// False when the device has no separate family for this queue type and it runs on the graphics queue
+        [[nodiscard]] bool    hasSeparateQueue( QueueType type ) const noexcept;
 
         PROPERTY_R_IW(size_t, vulkanMinorVersion, 0u);
         PROPERTY_R_IW(U32, maxCustomBorderColourSamplers, 0u);
         PROPERTY_R_IW(bool, supportsMaintenance7, false);
+        PROPERTY_R_IW(bool, supportsMaintenance9, false);
         PROPERTY_R_IW(bool, supportsDynamicExtension3, false);
         PROPERTY_R_IW(bool, supportsCustomBorderColours, false);
         PROPERTY_R_IW(bool, supportsDescriptorBuffers, false);
@@ -90,11 +105,13 @@ class VKDevice final : NonCopyable, NonMovable
     private:
         [[nodiscard]] VKQueue getQueueInternal( QueueType type, bool dedicated) const noexcept;
         [[nodiscard]] Mutex& queueLock( QueueType type ) const noexcept;
+        [[nodiscard]] VkResult reportSubmitResult( const char* operation, QueueType queue, VkResult submitResult, const void* fence, U32 waitCount, U32 commandBufferCount, U32 signalCount ) const;
 
     private:
         struct SmokeFailureState
         {
             bool _queueSubmitActive{ false };
+            bool _timelineOpActive{ false };
             std::FILE* _deviceLossFailure{ nullptr };
         };
 

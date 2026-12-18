@@ -34,6 +34,7 @@
 #define DVD_PRE_RENDER_BATCH_H_
 
 #include "PreRenderOperator.h"
+#include "ToneMapSettings.h"
 #include "Platform/Video/Headers/Commands.h"
 
 namespace Divide {
@@ -42,43 +43,6 @@ FWD_DECLARE_MANAGED_CLASS(ShaderBuffer);
 
 class PostFX;
 class ShaderProgram;
-
-struct ToneMapParams
-{
-    enum class MapFunctions : U8
-    {
-        REINHARD,
-        REINHARD_MODIFIED,
-        GT,
-        ACES,
-        UNREAL_ACES,
-        AMD_ACES,
-        GT_DIFF_PARAMETERS,
-        UNCHARTED_2,
-        COUNT
-    };
-
-    U16 _width{ 1u };
-    U16 _height{ 1u };
-    F32 _minLogLuminance{ -4.f };
-    F32 _maxLogLuminance{ 3.f };
-    F32 _tau{ 1.1f };
-
-    F32 _manualExposureFactor{ 1.f };
-
-    MapFunctions _function{ MapFunctions::UNCHARTED_2 };
-};
-
-namespace Names {
-    static const char* toneMapFunctions[] = {
-        "REINHARD", "REINHARD_MODIFIED", "GT", "ACES", "UNREAL_ACES", "AMD_ACES", "GT_DIFF_PARAMETERS", "UNCHARTED_2", "NONE"
-    };
-}
-
-namespace TypeUtil {
-    [[nodiscard]] const char* ToneMapFunctionsToString(ToneMapParams::MapFunctions stop) noexcept;
-    [[nodiscard]] ToneMapParams::MapFunctions StringToToneMapFunctions(const string& name);
-};
 
 class PreRenderBatch {
    private:
@@ -118,7 +82,7 @@ class PreRenderBatch {
     void update(U64 deltaTimeUS) noexcept;
 
     void prePass(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut);
-    void execute(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut);
+    void execute(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, U32 filterStack, GFX::CommandBuffer& bufferInOut);
     void reshape(U16 width, U16 height);
 
     void onFilterToggle(FilterType filter, bool state);
@@ -135,15 +99,9 @@ class PreRenderBatch {
 
     [[nodiscard]] PreRenderOperator* getOperator(FilterType type) const;
 
-    void toneMapParams(ToneMapParams params) noexcept;
-
-    void adaptiveExposureControl(bool state) noexcept;
-
     [[nodiscard]] F32 adaptiveExposureValue() const noexcept;
     [[nodiscard]] RenderTargetHandle getLinearDepthRT() const noexcept;
 
-    PROPERTY_R(bool, adaptiveExposureControl, true);
-    PROPERTY_R(ToneMapParams, toneMapParams);
     PROPERTY_RW(F32, edgeDetectionThreshold, 0.1f);
     PROPERTY_RW(EdgeDetectionMethod, edgeDetectionMethod, EdgeDetectionMethod::Luma);
     PROPERTY_R(SamplerDescriptor, lumaSampler);

@@ -127,8 +127,6 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     /// Unfiltered caster depth beside the CSM moments (decision 0032).
     static constexpr RTColourAttachmentSlot CSM_CASTER_DEPTH_SLOT = RTColourAttachmentSlot::SLOT_1;
-    /// PER_FRAME binding of the caster depths, read by shadowMapping.frag.
-    static constexpr U8 CSM_CASTER_DEPTH_BIND_SLOT = 11u;
 
     [[nodiscard]] static TextureDescriptor CasterDepthDescriptor( U16 layerCount ) noexcept;
     [[nodiscard]] static SamplerDescriptor CasterDepthSampler() noexcept;
@@ -204,7 +202,8 @@ NOINITVTABLE_CLASS(ShadowMap)
     static bool markShadowMapsUsed(Light& light);
     static bool generateShadowMaps(const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan);
     static void finishShadowMaps();
-    static void writeDirectionalShadows(const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut) noexcept;
+    /// Returns the number of slots that contribute volumetric scattering.
+    [[nodiscard]] static U32 writeDirectionalShadows(const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut) noexcept;
 
     static ShadowType getShadowTypeForLightType(LightType type) noexcept;
     static LightType getLightTypeForShadowType(ShadowType type) noexcept;

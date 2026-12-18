@@ -40,7 +40,7 @@ struct PBRMaterial
 #endif //!NO_FOG
 #else//!MAIN_DISPLAY_PASS
 #if !defined(PRE_PASS)
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, SCENE_NORMALS) uniform sampler2D texSceneNormals;
 #endif //PRE_PASS
 #endif //!MAIN_DISPLAY_PASS
 
@@ -73,6 +73,22 @@ vec3 slotUV(in vec3 uv, in uint slot) {
 #define SLOT_UV(UV, SLOT) (UV)
 #endif //USE_SECOND_UV || USE_TEXTURE_TRANSFORM
 
+#if defined(USE_TRANSMISSION)
+// KHR_materials_transmission factor. Its section follows the header, the transforms, and any dielectric specular entry (MaterialExtensions::BuildBlock).
+// Until the block is built the material points at the empty header at offset 0, whose feature bits are clear
+float getTransmission(in NodeMaterialData matData) {
+    const uint blockOffset = dvd_ExtensionOffset(matData);
+    const uvec2 header = floatBitsToUint(dvd_MaterialExtensions[blockOffset].xy);
+    if ((header.x & MATERIAL_EXTENSION_TRANSMISSION) == 0u) {
+        return 0.f;
+    }
+    uint offset = blockOffset + 1u + 2u * uint(bitCount(header.y));
+    if ((header.x & MATERIAL_EXTENSION_DIELECTRIC_SPECULAR) != 0u) {
+        offset += 1u;
+    }
+    return dvd_MaterialExtensions[offset].x;
+}
+#endif //USE_TRANSMISSION
 #include "pbrTerms.cmn"
 
 #if defined(COMPUTE_TBN)
@@ -80,7 +96,7 @@ vec3 slotUV(in vec3 uv, in uint slot) {
 #endif //COMPUTE_TBN
 
 #if !defined(NO_SSAO)
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 4) uniform sampler2D texSSAO;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, SSAO_SAMPLE) uniform sampler2D texSSAO;
 #endif //NO_SSAO
 
 #if !defined(PRE_PASS)
@@ -349,7 +365,10 @@ float getMaterialAlpha(in NodeMaterialData data, in vec3 uv)
 
 float getAlpha(in NodeMaterialData data, in vec3 uv)
 {
-#if defined(USE_VERTEX_COLOUR)
+#if defined(OPAQUE_ALPHA)
+    // Transparency is off and only transmission blends the material: base, texture and vertex alpha stay ignored
+    return 1.f;
+#elif defined(USE_VERTEX_COLOUR)
     return getMaterialAlpha(data, uv) * VAR._vertexColour.a;
 #else //USE_VERTEX_COLOUR
     return getMaterialAlpha(data, uv);

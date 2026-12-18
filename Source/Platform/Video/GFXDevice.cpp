@@ -117,7 +117,7 @@ namespace Divide
         };
 
         /// Every fixed compute workgroup shape the engine dispatches. Literal shapes mirror the layout declared in the named shader/source.
-        constexpr std::array<RequiredComputeWorkgroup, 10> REQUIRED_COMPUTE_WORKGROUPS
+        constexpr std::array<RequiredComputeWorkgroup, 11> REQUIRED_COMPUTE_WORKGROUPS
         { {
             { "lightCull.glsl", Config::Lighting::ClusteredForward::CLUSTERS_X_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Y_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Z_THREADS },
             { "HiZConstruct.glsl", DEPTH_REDUCE_LOCAL_SIZE, DEPTH_REDUCE_LOCAL_SIZE, 1u },
@@ -129,6 +129,7 @@ namespace Divide
             { "irradianceCalc.glsl (irradiance)", 8u, 8u, 1u },
             { "irradianceCalc.glsl (BRDF LUT)", 16u, 16u, 1u },
             { "irradianceCalc.glsl (prefilter)", 8u, 8u, 1u },
+            { "waterFoamEdge.glsl", Config::Water::FOAM_EDGE_GROUP_SIZE, Config::Water::FOAM_EDGE_GROUP_SIZE, 1u },
         } };
 
         FORCE_INLINE U32 getGroupCount( const U32 threadCount, U32 const localSize )
@@ -250,65 +251,72 @@ namespace Divide
 
 #pragma region Construction, destruction, initialization
 
+    void GFXDevice::RegisterDescriptorSetLayouts()
+    {
+        // Registration order sets the OpenGL binding points: keep it stable. Material textures use TEX_0 to TEX_9
+        // (see TextureSlot); SSBO_0 holds bone or histogram buffers; UBO_0 and UBO_1 hold per-program uniforms.
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_0,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_1,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_2,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_3,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_4,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_5,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_6,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_7,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_8,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_9,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_10,                   DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_11,                   DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::IMAGE_0,                  DescriptorSetBindingType::IMAGE,                         ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::SSBO_0,                   DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::UBO_0,                    DescriptorSetBindingType::UNIFORM_BUFFER_STATIC,         ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::UBO_1,                    DescriptorSetBindingType::UNIFORM_BUFFER_STATIC,         ShaderStageVisibility::ALL );
+
+        ShaderProgram::RegisterSetLayoutBinding( PerBatchSlot::CMD_BUFFER,              DescriptorSetBindingType::INDIRECT_BUFFER,               ShaderStageVisibility::NONE );
+        ShaderProgram::RegisterSetLayoutBinding( PerBatchSlot::CAM_BLOCK,               DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerBatchSlot::GPU_COMMANDS,            DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::COMPUTE );
+        ShaderProgram::RegisterSetLayoutBinding( PerBatchSlot::NODE_TRANSFORM_DATA,     DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerBatchSlot::NODE_INDIRECTION_DATA,   DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
+        ShaderProgram::RegisterSetLayoutBinding( PerBatchSlot::NODE_MATERIAL_DATA,      DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerBatchSlot::NODE_MATERIAL_EXTENSIONS, DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );
+
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SCENE_NORMALS,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::DEPTH,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::TRANSMITTANCE,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SSR_SAMPLE,               DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SSAO_SAMPLE,              DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::TREE_DATA,                DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::GRASS_DATA,               DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::ATOMIC_COUNTER,           DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::LIGHT_SCENE,              DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::LIGHT_NORMAL,             DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::VERTEX_FRAGMENT_COMPUTE );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::LIGHT_INDICES,            DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::LIGHT_GRID,               DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::LIGHT_CLUSTER_AABB,       DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::LIGHT_GLOBAL_INDEX_COUNT, DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::COMPACTED_INSTANCE_DATA,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::VISIBLE_INSTANCE_COUNTS,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE );
+
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::ENV_PREFILTERED,         DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::ENV_IRRADIANCE,          DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::BRDF_LUT,                DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::WORLD_AO,                DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::SHADOW_SINGLE,           DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::SHADOW_LAYERED,          DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::SHADOW_CUBE,             DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::PROBE_DATA,              DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::SCENE_DATA,              DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::ALL );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::LIGHT_SHADOW,            DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_RECORDS,           DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::CSM_CASTER_DEPTH,        DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_COLOUR_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_NORMAL_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_SURFACE_ARRAY,    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+    }
+
     ErrorCode GFXDevice::initDescriptorSets()
     {
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW,  0,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: diffuse0
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW,  1,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: opacity
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW,  2,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: normalMap
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW,  3,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: height
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW,  4,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: specular
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW,  5,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: metalness
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW,  6,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: roughness
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW,  7,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: occlusion
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW,  8,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: emissive
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW,  9,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: diffuse1
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW, 10,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: reflect
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW, 11,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,       ShaderStageVisibility::ALL );                  // Textures: refract
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW, 12,  DescriptorSetBindingType::IMAGE,                        ShaderStageVisibility::ALL );                  // Image
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW, 13,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC, ShaderStageVisibility::COMPUTE_AND_GEOMETRY);  // SSBO (e.g. bone buffer or histogram buffer)
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW, 14,  DescriptorSetBindingType::UNIFORM_BUFFER_STATIC,        ShaderStageVisibility::ALL );                  // Generic UBO (for uniforms)
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_DRAW, 15,  DescriptorSetBindingType::UNIFORM_BUFFER_STATIC,        ShaderStageVisibility::ALL );                  // Generic UBO (for uniforms)
-
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 0,  DescriptorSetBindingType::INDIRECT_BUFFER,               ShaderStageVisibility::NONE );                  // CMD_BUFFER (indirect draw arguments)
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 1,  DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::ALL );                   // CAM_BLOCK;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 2,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::COMPUTE );               // GPU_COMMANDS;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 3,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::ALL );                   // NODE_TRANSFORM_DATA;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 4,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::COMPUTE_AND_GEOMETRY );  // NODE_INDIRECTION_DATA;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 5,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );              // NODE_MATERIAL_DATA;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_BATCH, 6,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );              // NODE_MATERIAL_EXTENSIONS;
-
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 0,   DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // SCENE_NORMALS;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 1,   DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DEPTH;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 2,   DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // TRANSMITTANCE;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 3,   DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // SSR_SAMPLE;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 4,   DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // SSAO_SAMPLE;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 5,   DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_GEOMETRY ); // TREE_DATA;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 6,   DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_GEOMETRY ); // GRASS_DATA;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 7,   DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE );              // ATOMIC_COUNTER;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 8,   DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::COMPUTE_AND_FRAGMENT ); // LIGHT_SCENE;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 9,   DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::VERTEX_FRAGMENT_COMPUTE ); // LIGHT_NORMAL;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 10,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_FRAGMENT ); // LIGHT_INDICES;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 11,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_FRAGMENT ); // LIGHT_GRID;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 12,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE );              // LIGHT_CLUSTER_AABB;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 13,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE );              // LIGHT_GLOBAL_INDEX_COUNT;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 14,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE );              // COMPACTED_INSTANCE_DATA;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_PASS, 15,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE );              // VISIBLE_INSTANCE_COUNTS;
-        
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 0,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // ENV Prefiltered
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 1,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // ENV Irradiance
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 2,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // BRDF Lut
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 3,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // UNUSED;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 4,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // Shadow Array
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 5,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // Shadow Cube
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 6,  DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // Shadow Single
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 7,  DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::FRAGMENT );             // PROBE_DATA;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 8,  DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::ALL );                  // SCENE_DATA;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 9,  DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::FRAGMENT );             // LIGHT_SHADOW;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 10, DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::COMPUTE_AND_FRAGMENT ); // DECAL_RECORDS;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 11, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // CSM caster depths
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 12, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DECAL_COLOUR_ARRAY;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 13, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DECAL_NORMAL_ARRAY;
-        ShaderProgram::RegisterSetLayoutBinding( DescriptorSetUsage::PER_FRAME, 14, DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );             // DECAL_SURFACE_ARRAY;
+        RegisterDescriptorSetLayouts();
 
         _api->initDescriptorSets();
 
@@ -1049,6 +1057,15 @@ namespace Divide
                     Util::StringFormatTo( refDesc._name, "Reflection_Planar_{}", i );
                     RenderTargetNames::REFLECT::PLANAR[i] = _rtPool->allocateRT( refDesc )._targetID;
                 }
+
+                // Water writes its foam edge into the refraction colour's alpha channel from a compute pass
+                TextureDescriptor refractionDescriptorPlanar = environmentDescriptorPlanar;
+                AddImageUsageFlag( refractionDescriptorPlanar, ImageUsage::SHADER_WRITE );
+                refDesc._attachments =
+                {
+                    InternalRTAttachmentDescriptor{ refractionDescriptorPlanar, reflectionSampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 },
+                    InternalRTAttachmentDescriptor{ depthDescriptorPlanar,      reflectionSampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 },
+                };
 
                 refDesc._resolution = vec2<U16>(refractRes);
                 for ( U32 i = 0; i < Config::MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW; ++i )
@@ -2102,7 +2119,6 @@ namespace Divide
             GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
             renderPassCmd->_target = blurBuffer._targetID;
             renderPassCmd->_name = "BLUR_RENDER_TARGET_HORIZONTAL";
-            renderPassCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
             renderPassCmd->_clearDescriptor[to_base(RTColourAttachmentSlot::SLOT_0)] = DEFAULT_CLEAR_ENTRY;
             renderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
@@ -2110,8 +2126,7 @@ namespace Divide
                                  : (layerCount > 1 ? _blurBoxPipelineLayeredCmd : _blurBoxPipelineSingleCmd) );
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, inputAttachment->texture(), inputAttachment->_descriptor._sampler );
 
             GFX::RecordBlurDrawCommands( bufferInOut, pushData, gaussian, layerCount );
@@ -2127,13 +2142,12 @@ namespace Divide
             GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
             renderPassCmd->_target = blurTarget._targetID;
             renderPassCmd->_name = "BLUR_RENDER_TARGET_VERTICAL";
-            renderPassCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
+            // The blur never tests depth: keep the target's depth (water foam reads the refraction depth after the blur)
             renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
             renderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, bufferAttachment->texture(), bufferAttachment->_descriptor._sampler );
 
             GFX::RecordBlurDrawCommands( bufferInOut, pushData, gaussian, layerCount );
@@ -2367,7 +2381,7 @@ namespace Divide
 
             DescriptorSetBinding binding{};
             binding._shaderStageVisibility = to_base( ShaderStageVisibility::ALL );
-            binding._slot = 1;
+            binding._slot = to_base( PerBatchSlot::CAM_BLOCK );
             Set( binding._data, _gfxBuffers.crtBuffers()._camDataBuffer.get(), { 0, 1 } );
 
             _descriptorSets[to_base( DescriptorSetUsage::PER_BATCH )].update( DescriptorSetUsage::PER_BATCH, binding );
@@ -2973,13 +2987,12 @@ namespace Divide
             });
             
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( cmdBufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 12u, ShaderStageVisibility::COMPUTE );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::IMAGE_0, ShaderStageVisibility::COMPUTE );
                 Set(binding._data, outImage, ImageUsage::SHADER_WRITE);
             }
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::COMPUTE );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::COMPUTE );
                 Set( binding._data, inImage, HiZAtt->_descriptor._sampler );
             }
 
@@ -3075,14 +3088,12 @@ namespace Divide
         GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _hIZCullPipeline;
         {
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::COMPUTE );
             Set( binding._data, hizTex->getView(), sampler );
         }
         {
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_PASS;
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 7u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::ATOMIC_COUNTER, ShaderStageVisibility::COMPUTE );
             Set( binding._data, cullBuffer, { 0u, 1u });
         }
 
@@ -3141,8 +3152,7 @@ namespace Divide
         GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _instanceCountPatchPipeline;
         {
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 13u, ShaderStageVisibility::COMPUTE );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::SSBO_0, ShaderStageVisibility::COMPUTE );
             Set( binding._data, countBuffer, { 0u, countBuffer->getPrimitiveCount() } );
         }
 
@@ -3168,8 +3178,7 @@ namespace Divide
         GFX::EnqueueCommand( bufferInOut, drawToDepthOnly ? _drawFSDepthPipelineCmd : drawBlend ? _drawFSTexturePipelineBlendCmd : _drawFSTexturePipelineCmd );
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
-        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, texture, sampler );
 
         GFX::EnqueueCommand<GFX::PushViewportCommand>( bufferInOut )->_viewport = viewport;
@@ -3447,8 +3456,7 @@ namespace Divide
             GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport.set( viewport );
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, view->_textureBindSlot, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, view->_textureBindSlot, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, view->_texture, view->_sampler );
 
             GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();

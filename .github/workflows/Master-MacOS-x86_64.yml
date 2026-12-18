@@ -1,5 +1,5 @@
 # Copyright (c) 2026 DIVIDE-Studio
-name: macOS x86_64 (master)
+name: macOS x64
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ on:
         required: false
         type: string
 
-run-name: macOS x86_64 (master) - ${{ inputs.ci_sha || github.sha }}
+run-name: macOS x64 - ${{ inputs.ci_sha || github.sha }}
 
 permissions:
   contents: read

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<TRANSFORM><Transform><position x="0.32" y="4.96" z="-16"/><orientation x="-90" y="0" z="0"/><scale x="1" y="1" z="1"/></Transform></TRANSFORM>
+<POINT_LIGHT>
+<Intensity>0.145</Intensity><Shadow__Source__Radius>0.18</Shadow__Source__Radius>
+<Range>7</Range><Colour r="0.18" g="0.42" b="1"/>
+<Is__Shadow__Caster>false</Is__Shadow__Caster><Shadow__Bias>0.0005</Shadow__Bias><Shadow__Strength>1</Shadow__Strength>
+</POINT_LIGHT>

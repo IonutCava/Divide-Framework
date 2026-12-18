@@ -48,8 +48,17 @@ void main (void) {
     const vec3 normalWV = decals._normalWV;
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
-    const PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq,
-                                                        decals._roughness, decals._metalness, decals._occlusion, decals._emissive);
+    PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq,
+                                                  decals._roughness, decals._metalness, decals._occlusion, decals._emissive);
+#if defined(USE_TRANSMISSION)
+    // KHR_materials_transmission: the transmitted share of a dielectric does not scatter diffusely, and the background
+    // shows through it tinted by the base colour. Specular reflection is unchanged
+    const float transmission = getTransmission(data);
+    material._diffuseColour *= 1.f - transmission;
+    const vec3 transmissionCoefficient = transmission * (1.f - material._metallic) * albedo.rgb;
+#else //USE_TRANSMISSION
+    const vec3 transmissionCoefficient = vec3(0.f);
+#endif //USE_TRANSMISSION
     const vec3 iblNormalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
     const vec2 iblBRDFCoords = vec2(NdotV, material._roughness);
     const IBLGradients gradients = IBL_GRADIENTS(iblNormalW, iblBRDFCoords);
@@ -60,5 +69,12 @@ void main (void) {
         discard;
     }
 #endif
-    writeScreenColour( getPixelColour( albedo, data, normalWV, material, viewVec, gradients, positionDx, positionDy ), vec3( 0.f ), normalWV );
+#if defined(USE_TRANSMISSION)
+    vec4 litColour = getPixelColour( albedo, data, normalWV, material, viewVec, gradients, positionDx, positionDy );
+    // Both blend paths divide the lit colour by the coverage left after transmission, so cap it below MAX_LIT_RADIANCE after that division
+    litColour.rgb = min(litColour.rgb, vec3(MAX_LIT_RADIANCE * transmissionCoverage(transmissionCoefficient)));
+    writeScreenColour( litColour, transmissionCoefficient, normalWV );
+#else //USE_TRANSMISSION
+    writeScreenColour( getPixelColour( albedo, data, normalWV, material, viewVec, gradients, positionDx, positionDy ), transmissionCoefficient, normalWV );
+#endif //USE_TRANSMISSION
 }
