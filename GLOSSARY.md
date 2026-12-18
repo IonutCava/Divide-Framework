@@ -68,8 +68,9 @@ For source locations, use the [component map](docs/architecture/index.md).
 | `RenderPackage` | The draw or compute work and associated state prepared for submission. |
 | `GFXRTPool` | The graphics device's render target pool. |
 | `DecalPool` | A scene's collection of projected decals and their shared definitions. |
-| Decal definition | The appearance and priority shared by a set of decals. |
+| Decal definition | The appearance and priority shared by a set of decals, described in one descriptor file. |
 | Decal placement | One oriented projection box that references a decal definition. |
+| `DecalComponent` | A scene node component that places one authored decal at the node's transform. |
 | Reveal | The transition from the startup splash to the scene. |
 | Diagnostic run | A targeted smoke run for investigation or a quick PR check. |
 | Acceptance run | A full smoke run for merge validation under normal rendering conditions. |
