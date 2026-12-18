@@ -117,7 +117,7 @@ namespace Divide
         };
 
         /// Every fixed compute workgroup shape the engine dispatches. Literal shapes mirror the layout declared in the named shader/source.
-        constexpr std::array<RequiredComputeWorkgroup, 10> REQUIRED_COMPUTE_WORKGROUPS
+        constexpr std::array<RequiredComputeWorkgroup, 11> REQUIRED_COMPUTE_WORKGROUPS
         { {
             { "lightCull.glsl", Config::Lighting::ClusteredForward::CLUSTERS_X_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Y_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Z_THREADS },
             { "HiZConstruct.glsl", DEPTH_REDUCE_LOCAL_SIZE, DEPTH_REDUCE_LOCAL_SIZE, 1u },
@@ -129,6 +129,7 @@ namespace Divide
             { "irradianceCalc.glsl (irradiance)", 8u, 8u, 1u },
             { "irradianceCalc.glsl (BRDF LUT)", 16u, 16u, 1u },
             { "irradianceCalc.glsl (prefilter)", 8u, 8u, 1u },
+            { "waterFoamEdge.glsl", Config::Water::FOAM_EDGE_GROUP_SIZE, Config::Water::FOAM_EDGE_GROUP_SIZE, 1u },
         } };
 
         FORCE_INLINE U32 getGroupCount( const U32 threadCount, U32 const localSize )
@@ -1057,6 +1058,15 @@ namespace Divide
                     RenderTargetNames::REFLECT::PLANAR[i] = _rtPool->allocateRT( refDesc )._targetID;
                 }
 
+                // Water writes its foam edge into the refraction colour's alpha channel from a compute pass
+                TextureDescriptor refractionDescriptorPlanar = environmentDescriptorPlanar;
+                AddImageUsageFlag( refractionDescriptorPlanar, ImageUsage::SHADER_WRITE );
+                refDesc._attachments =
+                {
+                    InternalRTAttachmentDescriptor{ refractionDescriptorPlanar, reflectionSampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 },
+                    InternalRTAttachmentDescriptor{ depthDescriptorPlanar,      reflectionSampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 },
+                };
+
                 refDesc._resolution = vec2<U16>(refractRes);
                 for ( U32 i = 0; i < Config::MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW; ++i )
                 {
@@ -1626,9 +1636,9 @@ namespace Divide
     void GFXDevice::drawToWindow( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Graphics);
-        if ( !_api->drawToWindow( window ) )
+        if ( !_api->drawToWindow( window ) && RenderSmokeTest::FixedCaptureStepRequested() && window.getGUID() == context().mainWindow().getGUID() )
         {
-            NOP();
+            RenderSmokeTest::SkipCaptureFrame();
         }
     }
 
@@ -1782,6 +1792,11 @@ namespace Divide
         if ( _queuedMaterialDebugFlag.has_value() )
         {
             materialDebugFlag( *_queuedMaterialDebugFlag );
+            if ( RenderSmokeTest::FixedCaptureStepRequested() )
+            {
+                // The first captured pose has no simulation tick to publish the queued view.
+                _sceneData->setMaterialDebugFlag( *_queuedMaterialDebugFlag );
+            }
             Material::SelectDebugView( *_queuedMaterialDebugFlag );
             _queuedMaterialDebugFlag.reset();
         }
@@ -2109,7 +2124,6 @@ namespace Divide
             GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
             renderPassCmd->_target = blurBuffer._targetID;
             renderPassCmd->_name = "BLUR_RENDER_TARGET_HORIZONTAL";
-            renderPassCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
             renderPassCmd->_clearDescriptor[to_base(RTColourAttachmentSlot::SLOT_0)] = DEFAULT_CLEAR_ENTRY;
             renderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
@@ -2133,7 +2147,7 @@ namespace Divide
             GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
             renderPassCmd->_target = blurTarget._targetID;
             renderPassCmd->_name = "BLUR_RENDER_TARGET_VERTICAL";
-            renderPassCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
+            // The blur never tests depth: keep the target's depth (water foam reads the refraction depth after the blur)
             renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
             renderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 

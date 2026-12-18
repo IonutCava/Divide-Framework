@@ -22,6 +22,7 @@ For source locations, use the [component map](docs/architecture/index.md).
 | Solution Explorer | The editor's tree of scene objects. |
 | `PXDevice` | The engine's physics service. |
 | Physics play tools | The editor build's tool for dragging, poking and spawning physics bodies in a running scene (`PhysicsPlayTools`). |
+| Selection pick | A point or rectangle query that finds the nodes a player or the editor can select, with collision shapes hiding what is behind them (`SelectionPicker`). |
 | `SFXDevice` | The engine's sound and music service. |
 | `Script` | An isolated Luau environment for a script and its engine bindings. |
 

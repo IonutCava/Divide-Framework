@@ -320,28 +320,88 @@ def write_generated_node(path, text):
 
 def extract_decal_group_children(body):
     """Top-level Decals children as (name, original entry text), including nested XML."""
+    tag_re = re.compile(r'<node\b([^>]*)>|</node\s*>')
+    name_re = re.compile(r'\bname\s*=\s*(?:"([^"]+)"|\'([^\']+)\')')
     entries = []
-    pos = 0
-    while True:
-        match = re.search(r'\n            <node name="([^"]+)"', body[pos:])
-        if not match:
-            break
-        start = pos + match.start()
-        name = match.group(1)
-        tag_end = body.find(">", start)
-        if tag_end < 0:
-            break
-        if body[tag_end - 1] == "/":
-            end = tag_end + 1
-        else:
-            close = "\n            </node>"
-            close_at = body.find(close, tag_end)
-            if close_at < 0:
-                break
-            end = close_at + len(close)
-        entries.append((name, body[start:end]))
-        pos = end
+    depth = 0
+    entry_start = 0
+    entry_name = None
+
+    for match in tag_re.finditer(body):
+        token = match.group(0)
+        if token.startswith("</"):
+            if depth > 0:
+                depth -= 1
+                if depth == 0 and entry_name is not None:
+                    entries.append((entry_name, body[entry_start:match.end()]))
+                    entry_name = None
+            continue
+
+        attrs = match.group(1)
+        self_closing = attrs.rstrip().endswith("/")
+        if depth == 0:
+            line_start = body.rfind("\n", 0, match.start())
+            entry_start = line_start if line_start >= 0 else match.start()
+            name_match = name_re.search(attrs)
+            entry_name = (name_match.group(1) or name_match.group(2)) if name_match else None
+            if self_closing:
+                if entry_name is not None:
+                    entries.append((entry_name, body[entry_start:match.end()]))
+                    entry_name = None
+            else:
+                depth = 1
+        elif not self_closing:
+            depth += 1
+
     return entries
+
+
+def find_decal_group(assets):
+    """Locate the top-level Decals group under ROOT with balanced <node> nesting."""
+    tag_re = re.compile(r'<node\b([^>]*)>|</node\s*>')
+    name_re = re.compile(r'\bname\s*=\s*(?:"([^"]+)"|\'([^\']+)\')')
+    depth = 0
+    group_start = None
+    open_tag = None
+    body_start = None
+
+    for match in tag_re.finditer(assets):
+        token = match.group(0)
+        if token.startswith("</"):
+            if depth > 0:
+                depth -= 1
+                if group_start is not None and depth == 1:
+                    close_start = assets.rfind("\n", body_start, match.start())
+                    if close_start < body_start:
+                        close_start = match.start()
+                    return (
+                        group_start,
+                        match.end(),
+                        open_tag,
+                        assets[body_start:close_start],
+                        assets[close_start:match.end()],
+                    )
+            continue
+
+        attrs = match.group(1)
+        self_closing = attrs.rstrip().endswith("/")
+        if group_start is None and depth == 1:
+            name_match = name_re.search(attrs)
+            name = (name_match.group(1) or name_match.group(2)) if name_match else None
+            if name == DECAL_GROUP:
+                if self_closing:
+                    open_no_slash = f"<node{attrs.rstrip()[:-1].rstrip()}>"
+                    return match.start(), match.end(), open_no_slash, "", "\n        </node>"
+                group_start = match.start()
+                open_tag = token
+                body_start = match.end()
+                depth += 1
+                continue
+
+        if not self_closing:
+            depth += 1
+
+    return None
 
 
 def rewrite_decal_group(assets, preserved_names, generated_names):
@@ -364,20 +424,11 @@ def rewrite_decal_group(assets, preserved_names, generated_names):
             kept.append(f'\n            <node name="{name}" type="TRANSFORM"/>')
         return "".join(kept)
 
-    empty = f'<node name="{DECAL_GROUP}" type="TRANSFORM"/>'
-    if empty in assets:
-        body = build_body("")
-        filled = f'<node name="{DECAL_GROUP}" type="TRANSFORM">' + body + "\n        </node>"
-        return assets.replace(empty, filled, 1)
-
-    pattern = re.compile(
-        rf'(<node name="{re.escape(DECAL_GROUP)}" type="TRANSFORM">)(.*?)(\n        </node>)',
-        re.DOTALL,
-    )
-    match = pattern.search(assets)
-    if match:
-        filled = match.group(1) + build_body(match.group(2)) + match.group(3)
-        return assets[: match.start()] + filled + assets[match.end() :]
+    found = find_decal_group(assets)
+    if found is not None:
+        start, end, open_tag, old_body, close_tag = found
+        filled = open_tag + build_body(old_body) + close_tag
+        return assets[:start] + filled + assets[end:]
 
     body = build_body("")
     filled = f'<node name="{DECAL_GROUP}" type="TRANSFORM">' + body + "\n        </node>"
