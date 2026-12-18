@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<SUBMESH />
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <specularAntiAliasing>true</specularAntiAliasing>
+    </Material>
+</RENDERING>

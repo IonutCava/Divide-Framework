@@ -34,6 +34,17 @@ below.
 | `sse2neon` | https://github.com/DLTcollab/sse2neon | `92f6de174717aef09033ad21568d5bb9e5470404` (`v1.9.1`) | MIT (`LICENSE`) | `sse2neon.h` |
 | `imgui-node-editor` | https://github.com/thedmd/imgui-node-editor | `c24a8a80484568ce85bd92cfcb5c24646b951ac4` (`v0.9.3`) | MIT (`LICENSE`) | Four implementation files and their headers |
 
+## Patched vcpkg ports
+
+Overlay ports in `Source/CMakeHelpers/OverlayPorts/` replace the upstream vcpkg
+ports. Reapply their patches when updating the pinned version.
+
+Assimp 6.0.5 carries two glTF fixes for `KHR_materials_specular`.
+`validate-sparse-texture-slots.patch` lets Debug validation accept the empty
+specular texture slot 0 that glTF import leaves when only the colour texture is
+set. `gltf-specular-keep-zero-factor.patch` keeps the extension when its
+`specularFactor` is 0 and its colour is white.
+
 The imgui-node-editor sources retain the `fix-vec2-math-operators`,
 `remove-getkeyindex`, and `fix-imgui-v1.92.5` patches from the pinned vcpkg port.
 They also include `<exception>` for `std::terminate` and adapt draw calls to

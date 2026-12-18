@@ -14,6 +14,8 @@ struct RenderStagePass;
 struct SceneNodeRenderState {
 
     [[nodiscard]] bool drawState(RenderStagePass stagePass, bool defaultState = true, const SceneNodeRenderState* source = nullptr) const;
+    /// Returns true only if drawState holds for stagePass and no indexed or sub-pass exclusion rejects any matching concrete pass.
+    [[nodiscard]] bool drawStateForAllSubPasses(RenderStagePass stagePass, bool defaultState = true, const SceneNodeRenderState* source = nullptr) const;
     [[nodiscard]] std::optional<bool> drawStateOverride(RenderStagePass stagePass) const;
     void setDrawStateOverride(RenderStagePass stagePass, bool state);
     void clearDrawStateOverride(RenderStagePass stagePass);

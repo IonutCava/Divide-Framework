@@ -42,7 +42,7 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
         case DEBUG_KS:
         {
             const vec3 H = normalize(normalWV + viewVec);
-            const vec3 kS = computeFresnelSchlickRoughness(H, viewVec, material._F0, material._roughness);
+            const vec3 kS = computeFresnelSchlickRoughness(H, viewVec, material._F0, material._F90, material._roughness);
             debugColour = kS;
         } break;
         case DEBUG_IBL:

@@ -457,14 +457,14 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
 
     SECTION( "A white metal in a white furnace reflects everything at any roughness" )
     {
-        checkColour( combineIBL( black, white, white, smoothBRDF, white, white, 1.f ), white );
-        checkColour( combineIBL( black, white, white, roughBRDF, white, white, 1.f ), white );
+        checkColour( combineIBL( black, white, 1.f, white, smoothBRDF, white, white, 1.f ), white );
+        checkColour( combineIBL( black, white, 1.f, white, roughBRDF, white, white, 1.f ), white );
     }
     SECTION( "A white dielectric never reflects more than it receives, and a rough one gets its lost specular back" )
     {
         const float3 diffuse{ 0.96f };
         const float3 F0{ 0.04f };
-        const float3 result = combineIBL( diffuse, F0, F0, roughBRDF, white, white, 1.f );
+        const float3 result = combineIBL( diffuse, F0, 1.f, F0, roughBRDF, white, white, 1.f );
         const F32 singleScatterOnly = 0.04f * roughBRDF.x + roughBRDF.y;
         CHECK( result.r <= 1.f );
         CHECK( result.r > singleScatterOnly + 0.96f * ( 1.f - singleScatterOnly ) );
@@ -474,7 +474,22 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
         const float3 reflected{ 10.f, 6.f, 2.f };
         const float3 F0{ 0.5f };
         const float3 singleScatter = F0 * roughBRDF.x + float3{ roughBRDF.y };
-        checkColour( combineIBL( float3{ 0.3f }, F0, F0, roughBRDF, white, reflected, 0.f ), singleScatter * reflected );
+        checkColour( combineIBL( float3{ 0.3f }, F0, 1.f, F0, roughBRDF, white, reflected, 0.f ), singleScatter * reflected );
+    }
+    SECTION( "A glTF dielectric with no specular sends everything it receives to its diffuse lobe" )
+    {
+        const float3 diffuse{ 0.5f };
+        checkColour( combineIBL( diffuse, black, 0.f, black, roughBRDF, white, white, 1.f ), diffuse );
+        checkColour( combineIBL( diffuse, black, 0.f, black, smoothBRDF, white, float3{ 8.f }, 1.f ), diffuse );
+    }
+    SECTION( "A lower grazing reflectance removes reflected light and never adds any" )
+    {
+        const float3 diffuse{ 0.96f };
+        const float3 F0{ 0.01f };
+        const float3 full = combineIBL( diffuse, F0, 1.f, F0, roughBRDF, black, white, 1.f );
+        const float3 quarter = combineIBL( diffuse, F0, 0.25f, F0, roughBRDF, black, white, 1.f );
+        CHECK( quarter.r < full.r );
+        CHECK( quarter.r == Catch::Approx( 0.01f * roughBRDF.x + 0.25f * roughBRDF.y ) );
     }
     SECTION( "Specular occlusion stays between none and all" )
     {
@@ -1348,9 +1363,11 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         {
             const char* _name;
             U8 _perDrawImageCount;
+            bool _disableSpots = false;
         };
         constexpr std::array variants{
             Variant{ "volumetricScatter.Fragment.March", 1u },
+            Variant{ "volumetricScatter.Fragment.March", 1u, true },
             Variant{ "volumetricScatter.Fragment.Temporal", 2u },
             Variant{ "volumetricScatter.Fragment.Composite", 3u }
         };
@@ -1382,7 +1399,17 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 data._shaderName = data._sourceName;
                 eastl::vector_set<U64> atoms{};
                 diagnostics.clear();
-                const ModuleDefines defines{ { "DISABLE_SHADOW_MAPPING_SPOT" }, { "DISABLE_SHADOW_MAPPING_POINT" } };
+                CAPTURE( variant._disableSpots );
+                ModuleDefines defines{};
+                const bool march = data._sourceName == "volumetricScatter.Fragment.March";
+                if ( march )
+                {
+                    defines.emplace_back( "DISABLE_SHADOW_MAPPING_POINT" );
+                    if ( variant._disableSpots )
+                    {
+                        defines.emplace_back( "DISABLE_SHADOW_MAPPING_SPOT" );
+                    }
+                }
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 INFO( diagnostics.c_str() );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
@@ -1403,6 +1430,38 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                         return image._bindingSet == to_base( DescriptorSetUsage::PER_DRAW );
                     } );
                     CHECK( perDrawImages == variant._perDrawImageCount );
+                    const auto hasShadowMap = [&]( const U8 slot )
+                    {
+                        return std::ranges::any_of( reflection._images, [slot]( const Reflection::ImageEntry& image )
+                        {
+                            return image._bindingSet == to_base( DescriptorSetUsage::PER_FRAME ) && image._bindingSlot == slot;
+                        } );
+                    };
+                    CHECK( hasShadowMap( 4u ) == (march && !variant._disableSpots) );
+                    CHECK( hasShadowMap( 5u ) == march );
+                    CHECK_FALSE( hasShadowMap( 6u ) );
+                    if ( march )
+                    {
+                        const auto shadow = std::ranges::find_if( reflection._buffers, []( const Reflection::BufferEntry& buffer )
+                        {
+                            return buffer._bindingSet == to_base( DescriptorSetUsage::PER_FRAME ) && buffer._bindingSlot == 9u;
+                        } );
+                        REQUIRE( shadow != reflection._buffers.end() );
+                        const auto& fields = shadow->_members;
+                        REQUIRE( fields.size() == 6u );
+                        const auto& spots = fields[1];
+                        REQUIRE( spots._name == "dvd_SpotShadowTransforms" );
+                        REQUIRE( spots._members.size() == 6u );
+                        CHECK( spots._members[3]._name == "dvd_shadowLightScattering" );
+                        CHECK( spots._members[3]._offset == 6u * sizeof(float4) );
+                        CHECK( spots._members[4]._name == "dvd_shadowLightDirection" );
+                        CHECK( spots._members[4]._offset == 7u * sizeof(float4) );
+                        CHECK( spots._members[5]._name == "dvd_shadowLightCone" );
+                        CHECK( spots._members[5]._offset == 8u * sizeof(float4) );
+                        CHECK( fields[2]._offset - spots._offset == Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS * 9u * sizeof(float4) );
+                        CHECK( fields.back()._name == "dvd_ScatteringSpotMask" );
+                        CHECK( fields.back()._offset == fields[4]._offset + sizeof(mat4<F32>) );
+                    }
                 }
             }
         }
@@ -1636,6 +1695,11 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             #define dvd_MinVariance 1e-7f
             #define dvd_LightBleedBias 0.2f
             #define dvd_shadowSettings ivec4(32, 0, 0, 0)
+            #define dvd_ViewProjectionMatrix mat4(1.f)
+            #define dvd_InverseViewMatrix mat4(1.f)
+            #define dvd_ProjectionMatrix mat4(1.f)
+            #define unpackNormal(N) vec3(N, 1.f)
+            DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
             #define dvd_CameraPosition vec3(0.f, 2.f, 6.f)
             layout(location = 0) in Vertex { vec4 _vertexW; } VAR;
             layout(location = 0) out vec2 visibility;
@@ -1654,7 +1718,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         REQUIRE( atoms.contains( _ID( "shadowMapping.frag" ) ) );
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
-            for ( const char* defines : { "", "#define DISABLE_SHADOW_MAPPING_SPOT\n", "#define DISABLE_SHADOW_MAPPING_POINT\n",
+            for ( const char* defines : { "", "#define MAIN_DISPLAY_PASS\n", "#define MAIN_DISPLAY_PASS\n#define PREFILTERED_SPOT_SHADOWS\n",
+                                          "#define DISABLE_SHADOW_MAPPING_SPOT\n", "#define DISABLE_SHADOW_MAPPING_POINT\n",
                                           "#define DISABLE_SHADOW_MAPPING\n" } )
             {
                 CAPTURE( api, defines );

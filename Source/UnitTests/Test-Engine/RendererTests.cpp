@@ -916,8 +916,11 @@ namespace Divide
         STATIC_CHECK( alignof(Shadow) >= alignof(mat4<F32>) );
         STATIC_CHECK( sizeof(Point) == 2u * sizeof(float4) );
         STATIC_CHECK( offsetof(Point, _position) == sizeof(float4) );
-        STATIC_CHECK( sizeof(Spot) == 2u * sizeof(float4) + sizeof(mat4<F32>) );
+        STATIC_CHECK( sizeof(Spot) == 5u * sizeof(float4) + sizeof(mat4<F32>) );
         STATIC_CHECK( offsetof(Spot, _vpMatrix) == 2u * sizeof(float4) );
+        STATIC_CHECK( offsetof(Spot, _scattering) == 6u * sizeof(float4) );
+        STATIC_CHECK( offsetof(Spot, _direction) == 7u * sizeof(float4) );
+        STATIC_CHECK( offsetof(Spot, _cone) == 8u * sizeof(float4) );
         // Mirrors CSMShadowProperties in shadowUtils.frag: details, softness, scattering, direction, positions, matrices.
         STATIC_CHECK( sizeof(CSM) == (4u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) +
                                      Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT * sizeof(mat4<F32>) );
@@ -931,7 +934,8 @@ namespace Divide
                       Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS * sizeof(Spot) +
                       Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * sizeof(CSM) );
         STATIC_CHECK( offsetof(Shadow, _worldAOVPMatrix) == offsetof(Shadow, _cameraViewDepthRow) + sizeof(float4) );
-        STATIC_CHECK( sizeof(Shadow) == offsetof(Shadow, _worldAOVPMatrix) + sizeof(mat4<F32>) );
+        STATIC_CHECK( offsetof(Shadow, _scatteringSpotMask) == offsetof(Shadow, _worldAOVPMatrix) + sizeof(mat4<F32>) );
+        STATIC_CHECK( sizeof(Shadow) == offsetof(Shadow, _scatteringSpotMask) + sizeof(uint4) );
 
         alignas(float4) PrefixedGPURecords<Shadow> shadows{};
         for ( auto& shadow : shadows._records )
@@ -950,6 +954,9 @@ namespace Divide
                 CHECK( IsSimdAligned( &spot._details ) );
                 CHECK( IsSimdAligned( &spot._position ) );
                 CHECK( IsSimdAligned( &spot._vpMatrix ) );
+                CHECK( IsSimdAligned( &spot._scattering ) );
+                CHECK( IsSimdAligned( &spot._direction ) );
+                CHECK( IsSimdAligned( &spot._cone ) );
             }
             for ( const auto& csm : shadow._dirLights )
             {
@@ -968,6 +975,17 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Vacated spot shadow slots stop contributing to scattering", "[renderer][lighting][volumetric]" )
+    {
+        LightPoolTestAccess::ShadowProperties shadow{};
+        shadow._spotLights.back()._scattering = float4{ 1.f };
+        shadow._scatteringSpotMask = 1u << (shadow._spotLights.size() - 1u);
+
+        shadow.resetSpotScattering();
+        CHECK( shadow._scatteringSpotMask == 0u );
+        CHECK( shadow._spotLights.back()._scattering == VECTOR4_ZERO );
+    }
+
     TEST_CASE( "Vacated directional shadow slots stop contributing to scattering", "[renderer][shadow][volumetric_scattering][render_smoke]" )
     {
         DirectionalShadowData data{};
@@ -975,12 +993,11 @@ namespace Divide
         {
             slot._scattering = { 2.f, 1.f, 0.5f, 1.f };
         }
-        ShadowMap::writeDirectionalShadows( Configuration{}, {}, data );
+        CHECK( ShadowMap::writeDirectionalShadows( Configuration{}, {}, data ) == 0u );
         for ( const CSMShadowProperties& slot : data )
         {
             CHECK( slot._scattering == VECTOR4_ZERO );
         }
-        CHECK( VolumetricScattering::GetCounters().lightCount.load( std::memory_order_relaxed ) == 0u );
     }
 
     TEST_CASE( "Volumetric scattering only lights shadow slots that opt in", "[renderer][lighting][volumetric]" )
@@ -5182,6 +5199,39 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Vulkan transitions name only read accesses on a READ_ONLY_OPTIMAL side", "[render_smoke][image_barrier]" )
+    {
+        // Accesses the validation layers expect for VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL (BestPractices-ImageBarrierAccessLayout)
+        constexpr VkAccessFlags2 readOnlyAccess = VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_SHADER_READ_BIT
+                                                | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT
+                                                | VK_ACCESS_2_COLOR_ATTACHMENT_READ_NONCOHERENT_BIT_EXT
+                                                | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+                                                | VK_ACCESS_2_SHADER_STORAGE_READ_BIT
+                                                | VK_ACCESS_2_SHADER_BINDING_TABLE_READ_BIT_KHR;
+        constexpr VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
+        for ( U8 i = 0u; i < to_base( vkTexture::TransitionType::COUNT ); ++i )
+        {
+            const vkTexture::TransitionType type = static_cast<vkTexture::TransitionType>( i );
+            INFO( vkTexture::Names::transitionType[i] );
+            for ( const bool isResolve : { false, true } )
+            {
+                INFO( isResolve );
+                VkImageMemoryBarrier2 barrier{};
+                vkTexture::TransitionTexture( type, range, { ._name = "image", ._isResolveImage = isResolve }, barrier );
+                if ( barrier.oldLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
+                {
+                    CHECK( ( barrier.srcAccessMask & ~readOnlyAccess ) == 0u );
+                }
+                if ( barrier.newLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
+                {
+                    CHECK( ( barrier.dstAccessMask & ~readOnlyAccess ) == 0u );
+                }
+            }
+        }
+    }
+
     TEST_CASE( "Vulkan initializes sampleable attachments in shader-read layout", "[render_smoke][image_barrier]" )
     {
         TextureDescriptor descriptor{};
@@ -6721,6 +6771,124 @@ void main() {
 
             REQUIRE(!Attorney::VKAPITestAccess::queue()._dirty.load(std::memory_order_acquire));
             REQUIRE(!Attorney::VKAPITestAccess::queue()._requests.try_dequeue(tmp));
+        }
+    }
+
+    TEST_CASE( "VkBufferTransferProcessor flushes before batching overlapping destination regions", "[vk_transfer_queue][vulkan]" )
+    {
+        const VkBuffer srcA = std::bit_cast<VkBuffer>( static_cast<U64>( 0x100u ) );
+        const VkBuffer srcB = std::bit_cast<VkBuffer>( static_cast<U64>( 0x200u ) );
+        const VkBuffer dstA = std::bit_cast<VkBuffer>( static_cast<U64>( 0x300u ) );
+        const VkBuffer dstB = std::bit_cast<VkBuffer>( static_cast<U64>( 0x400u ) );
+
+        SECTION( "overlap detection handles adjacent, zero-sized, null, and near-limit ranges" )
+        {
+            CHECK( BufferRangesOverlap( 0u, 64u, 0u, 64u ) );
+            CHECK( BufferRangesOverlap( 0u, 64u, 32u, 64u ) );
+            CHECK( BufferRangesOverlap( 32u, 64u, 0u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 0u, 64u, 64u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 64u, 64u, 0u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 0u, 0u, 0u, 64u ) );
+            CHECK_FALSE( BufferRangesOverlap( 0u, 64u, 0u, 0u ) );
+            CHECK( BufferRangesOverlap( std::numeric_limits<VkDeviceSize>::max() - 16u, 16u,
+                                        std::numeric_limits<VkDeviceSize>::max() - 8u, 8u ) );
+            CHECK_FALSE( BufferRangesOverlap( std::numeric_limits<VkDeviceSize>::max() - 16u, 8u,
+                                              std::numeric_limits<VkDeviceSize>::max() - 8u, 8u ) );
+
+            VKTransferQueue::TransferRequest a{ .dstOffset = 16u, .size = 64u, .srcBuffer = srcA, .dstBuffer = dstA };
+            VKTransferQueue::TransferRequest b{ .dstOffset = 48u, .size = 64u, .srcBuffer = srcB, .dstBuffer = dstA };
+            CHECK( TransferRequestDestinationsOverlap( a, b ) );
+
+            b.dstBuffer = dstB;
+            CHECK_FALSE( TransferRequestDestinationsOverlap( a, b ) );
+
+            b.dstBuffer = VK_NULL_HANDLE;
+            a.dstBuffer = VK_NULL_HANDLE;
+            CHECK_FALSE( TransferRequestDestinationsOverlap( a, b ) );
+        }
+
+        SECTION( "disjoint copies share one batch while duplicate or overlapping writes split batches in FIFO order" )
+        {
+            VkBufferTransferProcessor processor;
+            processor.reset();
+
+            const VKTransferQueue::TransferRequest first{
+                .srcOffset = 0u,
+                .dstOffset = 0u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+            };
+            const VKTransferQueue::TransferRequest disjoint{
+                .srcOffset = 64u,
+                .dstOffset = 64u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+            };
+            processor.enqueueTransfer( first, VK_NULL_HANDLE );
+            processor.enqueueTransfer( disjoint, VK_NULL_HANDLE );
+            CHECK( processor._transferBatchedCount == 2u );
+
+            const VKTransferQueue::TransferRequest duplicate{
+                .srcOffset = 128u,
+                .dstOffset = 0u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+            };
+            processor.enqueueTransfer( duplicate, VK_NULL_HANDLE );
+            REQUIRE( processor._transferBatchedCount == 1u );
+            CHECK( processor._transferQueueBatched[0].srcOffset == 128u );
+            CHECK( processor._transferQueueBatched[0].dstOffset == 0u );
+
+            const VKTransferQueue::TransferRequest partialFromDifferentSource{
+                .srcOffset = 0u,
+                .dstOffset = 32u,
+                .size = 64u,
+                .srcBuffer = srcB,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+            };
+            processor.enqueueTransfer( partialFromDifferentSource, VK_NULL_HANDLE );
+            REQUIRE( processor._transferBatchedCount == 1u );
+            CHECK( processor._transferQueueBatched[0].srcBuffer == srcB );
+            CHECK( processor._transferQueueBatched[0].dstOffset == 32u );
+        }
+
+        SECTION( "intermediate batch flushes include transfer write visibility for following batches" )
+        {
+            VkBufferTransferProcessor processor;
+            processor.reset();
+
+            const VKTransferQueue::TransferRequest req{
+                .dstOffset = 0u,
+                .size = 64u,
+                .srcBuffer = srcA,
+                .dstBuffer = dstA,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT,
+                .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+            };
+
+            processor.enqueueTransfer( req, VK_NULL_HANDLE );
+            processor.processCurrentBatch( VK_NULL_HANDLE, true );
+            REQUIRE( processor.pendingBarriers().size() == 1u );
+            CHECK( ( processor.pendingBarriers()[0].dstStageMask & VK_PIPELINE_STAGE_2_TRANSFER_BIT ) != 0u );
+            CHECK( ( processor.pendingBarriers()[0].dstAccessMask & VK_ACCESS_2_TRANSFER_WRITE_BIT ) != 0u );
+            processor.flushBarriers( VK_NULL_HANDLE );
+
+            processor.enqueueTransfer( req, VK_NULL_HANDLE );
+            processor.processCurrentBatch( VK_NULL_HANDLE, false );
+            REQUIRE( processor.pendingBarriers().size() == 1u );
+            CHECK( processor.pendingBarriers()[0].dstStageMask == VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT );
+            CHECK( processor.pendingBarriers()[0].dstAccessMask == VK_ACCESS_2_UNIFORM_READ_BIT );
         }
     }
 } //namespace Divide

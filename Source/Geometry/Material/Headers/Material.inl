@@ -74,7 +74,7 @@ inline Handle<Texture> Material::getTexture(const TextureSlot textureUsage) cons
 inline bool Material::hasTransparency() const noexcept
 {
     return properties().translucencySource() != TranslucencySource::COUNT &&
-           properties().overrides().transparencyEnabled();
+           (properties().overrides().transparencyEnabled() || properties().transmission() > 0.f);
 }
 
 inline bool Material::isAlphaTested() const noexcept
