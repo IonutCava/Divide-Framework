@@ -6,6 +6,10 @@ inputs:
   architecture:
     description: 'Target architecture (x86_64 or arm64)'
     required: true
+  ci_sha:
+    description: 'Commit SHA to check out into ci-source'
+    required: false
+    default: ''
 
 runs:
   using: "composite"
@@ -15,7 +19,7 @@ runs:
       
     - uses: actions/checkout@v5
       with:
-        ref: ${{ github.event.inputs.ci_sha || github.sha }}
+        ref: ${{ inputs.ci_sha || github.event.inputs.ci_sha || github.sha }}
         path: ci-source
         persist-credentials: false
         submodules: true

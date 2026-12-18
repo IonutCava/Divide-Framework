@@ -422,13 +422,15 @@ namespace Divide
             }
             Console::printfn( LOCALE_STR( "VK_DESCRIPTOR_HEAP_INFO" ), descriptorHeapSupported ? "YES" : "NO" );
         }
-        _physicalDevice.enable_extensions_if_present(
-            {
-                VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME,
-                VK_KHR_MAINTENANCE_7_EXTENSION_NAME,
-                VK_EXT_MESH_SHADER_EXTENSION_NAME,
-            }
-        );
+        for ( const char* extension : {
+            VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME,
+            VK_KHR_MAINTENANCE_7_EXTENSION_NAME,
+            VK_EXT_MESH_SHADER_EXTENSION_NAME,
+            VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
+        } )
+        {
+            _physicalDevice.enable_extension_if_present( extension );
+        }
         if ( RenderSmokeTest::Enabled() )
         {
             _physicalDevice.enable_extensions_if_present( { VK_EXT_DEVICE_FAULT_EXTENSION_NAME } );
@@ -502,6 +504,10 @@ namespace Divide
             }
             else if ( extension == VK_EXT_MESH_SHADER_EXTENSION_NAME )
             {
+            }
+            else if ( extension == VK_EXT_MEMORY_BUDGET_EXTENSION_NAME )
+            {
+                supportsMemoryBudget(true);
             }
             else if ( extension == VK_EXT_DEVICE_FAULT_EXTENSION_NAME && RenderSmokeTest::Enabled() )
             {

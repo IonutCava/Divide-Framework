@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/SpecularTest/glTF-Binary/SpecularTest.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="10.133431" y="0.4643" z="5.487035" />
+        <orientation x="180" y="-58.196506" z="180" />
+        <scale x="1.327106" y="1.327106" z="1.327106" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

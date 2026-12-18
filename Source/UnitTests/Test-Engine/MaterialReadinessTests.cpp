@@ -181,6 +181,11 @@ namespace Divide
             return Material::SelectTranslucencySource( inputs );
         }
 
+        [[nodiscard]] static U32 ExtensionOffset( const Material& material )
+        {
+            return material._extensionOffset.load( std::memory_order_acquire );
+        }
+
         [[nodiscard]] static bool AlphaTestedFromContent( const TranslucencySource source, const TransparencyInputs& inputs )
         {
             return Material::AlphaTestedFromContent( source, inputs );
@@ -394,13 +399,13 @@ namespace Divide
         const SamplerDescriptor sampler{};
 
         DescriptorSet prior{};
-        Set( AddBinding( prior, 0u, ShaderStageVisibility::FRAGMENT )._data, previous, sampler );
-        Set( AddBinding( prior, 1u, ShaderStageVisibility::FRAGMENT )._data, previous, sampler );
+        Set( AddBinding( prior, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, previous, sampler );
+        Set( AddBinding( prior, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT )._data, previous, sampler );
         GFXDevice::GFXDescriptorSet merged{};
         merged.update( DescriptorSetUsage::PER_DRAW, prior );
 
         DescriptorSet next{};
-        Set( AddBinding( next, 0u, ShaderStageVisibility::FRAGMENT )._data, current, sampler );
+        Set( AddBinding( next, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, current, sampler );
         MaterialTestAccess::AddCommonBindings( next, fallback, sampler );
         MaterialTestAccess::AddCommonBindings( next, fallback, sampler );
         REQUIRE( next._bindingCount == 2u );
@@ -435,12 +440,12 @@ namespace Divide
         ImageView placeholder{};
         placeholder._targetType = TextureType::TEXTURE_2D_ARRAY;
         const SamplerDescriptor sampler{};
-        Set( AddBinding( result, 0u, ShaderStageVisibility::FRAGMENT )._data, placeholder, sampler );
+        Set( AddBinding( result, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, placeholder, sampler );
         REQUIRE( material.getDescriptorSet( pass, custom, result ) );
         CHECK( result._bindingCount == 0u );
 
         DescriptorSet& cached = MaterialTestAccess::CachedMainDescriptor( material );
-        Set( AddBinding( cached, 4u, ShaderStageVisibility::FRAGMENT )._data, placeholder, sampler );
+        Set( AddBinding( cached, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, placeholder, sampler );
         REQUIRE( material.getDescriptorSet( pass, custom, result ) );
         REQUIRE( result._bindingCount == 1u );
         CHECK( result._bindings[0]._shaderStageVisibility == to_base( ShaderStageVisibility::FRAGMENT ) );
@@ -500,7 +505,7 @@ namespace Divide
         DescriptorSet& cachedDescriptor = MaterialTestAccess::CachedMainDescriptor( material );
         ImageView placeholder{};
         placeholder._targetType = TextureType::TEXTURE_2D_ARRAY;
-        Set( AddBinding( cachedDescriptor, 4u, ShaderStageVisibility::FRAGMENT )._data, placeholder, SamplerDescriptor{} );
+        Set( AddBinding( cachedDescriptor, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, placeholder, SamplerDescriptor{} );
 
         ResourceBindingHandle initialBindings;
         REQUIRE( material.refreshResourceBindings( pass, custom, initialBindings ) );
@@ -689,7 +694,7 @@ namespace Divide
         const Handle<Texture> original = texture;
         REQUIRE( ResourceCache::Inspect( original )._state == ResourceState::RES_LOADED );
         DescriptorSet bindings{};
-        Set( AddBinding( bindings, 0u, ShaderStageVisibility::FRAGMENT )._data, texture, SamplerDescriptor{} );
+        Set( AddBinding( bindings, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, texture, SamplerDescriptor{} );
         const std::array retained{ texture };
         ResourceBindingHandle record = CreateResourceBindings( bindings, retained );
         REQUIRE( record != nullptr );
@@ -884,6 +889,59 @@ namespace Divide
         CHECK_FALSE( sourceMaterial->properties().doubleSided() );
     }
 
+    TEST_CASE( "A cloned material without textures builds its own extension block", "[materials][transmission]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto directory = getTemporaryDirectory().fileSystemPath() / ("divide-material-fixture-" + std::to_string( suffix ));
+        const auto editorDirectory = directory / "Editor";
+        REQUIRE( createDirectory( ResourcePath{ editorDirectory } ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = ResourcePath{ directory.string() };
+        SCOPE_EXIT
+        {
+            Paths::g_xmlDataLocation = previousXML;
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
+        };
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        Handle<Material> source = CreateResource( ResourceDescriptor<Material>{ "clone-extension-template-test" } );
+        Handle<Material> instance = INVALID_HANDLE<Material>;
+        SCOPE_EXIT
+        {
+            DestroyResource( instance );
+            DestroyResource( source );
+        };
+        REQUIRE( source != INVALID_HANDLE<Material> );
+        Material* sourceMaterial = Get( source );
+        sourceMaterial->properties().transmission( 0.5f );
+        auto ret = sourceMaterial->update( 0u );
+        DIVIDE_UNUSED( ret );
+        REQUIRE( MaterialTestAccess::ExtensionOffset( *sourceMaterial ) != 0u );
+
+        REQUIRE( Material::Clone( source, instance, "_transmissive-instance", false ) );
+        Material* instanceMaterial = Get( instance );
+        ret = instanceMaterial->update( 0u );
+        // The pool shares identical blocks, so the clone holds its own reference to the source's block
+        CHECK( MaterialTestAccess::ExtensionOffset( *instanceMaterial ) == MaterialTestAccess::ExtensionOffset( *sourceMaterial ) );
+    }
+
     TEST_CASE( "Material alpha selection honours active texture operations", "[materials][transparency][render_smoke]" )
     {
         MaterialTestAccess::TransparencyInputs inputs{};
@@ -912,6 +970,28 @@ namespace Divide
         inputs._albedoOperation = TextureOperation::NONE;
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
         inputs._enabled = false;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
+    }
+
+    TEST_CASE( "Transmission blends through the colour path unless a texture supplies alpha", "[materials][transparency][transmission]" )
+    {
+        MaterialTestAccess::TransparencyInputs inputs{};
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
+
+        inputs._hasTransmission = true;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
+
+        // A texture that holds alpha stays the source
+        inputs._hasAlbedo = true;
+        inputs._albedoOperation = TextureOperation::MULTIPLY;
+        inputs._albedoHasTransparency = true;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_TEX );
+
+        // With transparency off the texture alpha is ignored, but transmission still blends
+        inputs._enabled = false;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
+
+        inputs._hasTransmission = false;
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
     }
 
@@ -1171,6 +1251,57 @@ namespace Divide
 
         material.properties().specularAntiAliasing( false );
         CHECK( needsNewShader() );
+    }
+
+    TEST_CASE( "Dielectric specular terms build an extension block, rebuild the shader only when they leave the defaults and survive XML round trips", "[materials][shader]" )
+    {
+        using MaterialExtensions::DielectricSpecular;
+
+        const size_t blocksBefore = Material::ExtensionPool().blockCount();
+        {
+            Material material{ ResourceDescriptor<Material>{ "dielectric-specular-test" } };
+            auto ret = material.update( 0u );
+            DIVIDE_UNUSED( ret );
+            const auto needsNewShader = [&material]()
+            {
+                return ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u;
+            };
+
+            CHECK( material.properties().dielectricSpecular().isDefault() );
+            CHECK( Material::ExtensionPool().blockCount() == blocksBefore );
+
+            const DielectricSpecular authored{ ._colour = { 2.f, 1.f, 0.5f }, ._factor = 0.f, ._ior = 1.33f };
+            material.properties().dielectricSpecular( authored );
+            CHECK( needsNewShader() );
+            CHECK( Material::ExtensionPool().blockCount() == blocksBefore + 1u );
+
+            // Another non-default value changes the block, not the shader
+            material.properties().dielectricSpecular( DielectricSpecular{ ._factor = 0.5f } );
+            CHECK_FALSE( needsNewShader() );
+            CHECK( Material::ExtensionPool().blockCount() == blocksBefore + 1u );
+            material.properties().dielectricSpecular( authored );
+            CHECK_FALSE( needsNewShader() );
+
+            XML::Document tree;
+            const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+            material.saveToXML( savedMaterial );
+
+            Material loaded{ ResourceDescriptor<Material>{ "dielectric-specular-load-test" } };
+            loaded.loadFromXML( savedMaterial );
+            CHECK( loaded.properties().dielectricSpecular() == authored );
+
+            // A file saved before the values existed keeps what the material already had
+            XML::Document legacy;
+            const XML::Node legacyMaterial = legacy.root().appendChild( "Material" );
+            legacyMaterial.appendChild( "version" ).setValue( savedMaterial.child( "version" ).value<size_t>( 0u ) );
+            loaded.loadFromXML( legacyMaterial );
+            CHECK( loaded.properties().dielectricSpecular() == authored );
+
+            material.properties().dielectricSpecular( DielectricSpecular{} );
+            CHECK( needsNewShader() );
+            CHECK( Material::ExtensionPool().blockCount() == blocksBefore );
+        }
+        CHECK( Material::ExtensionPool().blockCount() == blocksBefore );
     }
 
     TEST_CASE( "Blinn-Phong exponents convert to the GGX roughness of the same lobe width", "[materials][pbr]" )
@@ -1507,6 +1638,54 @@ namespace Divide
         CHECK( usesCoverage( shadowPass( ShadowType::SINGLE ) ) );
     }
 
+    TEST_CASE( "Transmission makes a material translucent unless it is alpha tested", "[materials][transparency][transmission]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "transmission-transparency-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK( material.properties().translucencySource() == TranslucencySource::COUNT );
+
+        material.properties().transmission( 0.5f );
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::ALBEDO_COLOUR );
+        CHECK( material.hasTransparency() );
+
+        material.properties().alphaTested( true );
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::COUNT );
+
+        // An opaque material (transparency off) still blends through transmission alone
+        material.properties().alphaTested( false );
+        material.properties().toggleTransparency( false );
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::ALBEDO_COLOUR );
+        CHECK( material.hasTransparency() );
+        CHECK_FALSE( material.isAlphaTested() );
+
+        material.properties().transmission( 0.f );
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::COUNT );
+        CHECK_FALSE( material.hasTransparency() );
+    }
+
+    TEST_CASE( "A content-driven cutout that turns out not to be one picks up its transmission on the next update", "[materials][transparency][transmission]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "transmission-content-alpha-test" } };
+        material.properties().transmission( 0.5f );
+        material.properties().alphaTested( true );
+        material.properties().alphaModeFromContent( true );
+
+        // Nothing in the content cuts, so this update clears the alpha test. Transmission was skipped while it was set
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK_FALSE( material.properties().overrides().alphaTested() );
+        CHECK( material.properties().transparencyUpdated() );
+
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::ALBEDO_COLOUR );
+        CHECK( material.hasTransparency() );
+    }
+
     TEST_CASE( "Material runtime alpha updates preserve pending shader changes", "[materials][transparency][render_smoke]" )
     {
         Material material{ ResourceDescriptor<Material>{ "transparency-dirty-test" } };
@@ -1637,6 +1816,26 @@ namespace Divide
         }
 
         CHECK( HashMaterialData( base ) == baseHash );
+    }
+
+    TEST_CASE( "Materials that differ only in HDR emissive channels get distinct hashes", "[materials][render_smoke]" )
+    {
+        NodeMaterialData base{};
+        base._emissiveAndParallax = { 1.f, 0.f, 0.f, 0.f };
+        const size_t baseHash = HashMaterialData( base );
+
+        for ( U8 component = 0u; component < 3u; ++component )
+        {
+            NodeMaterialData smallDelta = base;
+            smallDelta._emissiveAndParallax[component] += 0.001f;
+            CHECK( HashMaterialData( smallDelta ) != baseHash );
+        }
+
+        NodeMaterialData largeA{};
+        largeA._emissiveAndParallax = { 2e36f, 0.f, 0.f, 0.f };
+        NodeMaterialData largeB{};
+        largeB._emissiveAndParallax = { 3e36f, 0.f, 0.f, 0.f };
+        CHECK( HashMaterialData( largeA ) != HashMaterialData( largeB ) );
     }
 
     TEST_CASE( "Material shader readiness distinguishes pending, ready and failed states", "[materials][resources][startup]" )

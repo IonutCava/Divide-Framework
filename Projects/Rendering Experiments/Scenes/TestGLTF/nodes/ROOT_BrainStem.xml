@@ -6,7 +6,7 @@
 <TRANSFORM>
     <Transform>
         <position x="1.830501" y="-0.039374" z="7.689899" />
-        <orientation x="90" y="-66.977876" z="180" />
+        <orientation x="0" y="-66.977876" z="0" />
         <scale x="0.602911" y="0.602911" z="0.602911" />
     </Transform>
 </TRANSFORM>
