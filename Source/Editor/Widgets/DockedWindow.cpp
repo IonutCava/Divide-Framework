@@ -76,11 +76,17 @@ namespace Divide {
             {
                 const ImGuiWindowSettings* content = ImGui::FindWindowSettingsByID(ImHashStr(windows._content));
                 const ImGuiWindowSettings* output = ImGui::FindWindowSettingsByID(ImHashStr(windows._output));
-                const ImGuiWindowSettings* bottomWindow = content != nullptr ? content : output;
-                ImGuiDockNode* bottomDock = bottomWindow != nullptr ? ImGui::DockBuilderGetNode(bottomWindow->DockId) : nullptr;
-                if (bottomDock != nullptr && !bottomDock->IsSplitNode() && ImGui::DockNodeGetRootNode(bottomDock)->ID == dockspace)
+                const auto usableDock = [&](const ImGuiWindowSettings* settings) noexcept -> ImGuiDockNode*
                 {
-                    const bool sharedBottom = content != nullptr && output != nullptr && content->DockId == output->DockId;
+                    ImGuiDockNode* node = settings != nullptr && settings->DockId != 0u ? ImGui::DockBuilderGetNode(settings->DockId) : nullptr;
+                    return node != nullptr && !node->IsSplitNode() && ImGui::DockNodeGetRootNode(node)->ID == dockspace ? node : nullptr;
+                };
+                ImGuiDockNode* contentDockNode = usableDock(content);
+                ImGuiDockNode* outputDockNode = usableDock(output);
+                ImGuiDockNode* bottomDock = contentDockNode != nullptr ? contentDockNode : outputDockNode;
+                if (bottomDock != nullptr)
+                {
+                    const bool sharedBottom = contentDockNode != nullptr && contentDockNode == outputDockNode;
                     ImGuiID preview = 0u;
                     ImGuiID remaining = 0u;
                     ImGui::DockBuilderSplitNode(bottomDock->ID, ImGuiDir_Right, sharedBottom ? 0.2f : 0.33f, &preview, &remaining);

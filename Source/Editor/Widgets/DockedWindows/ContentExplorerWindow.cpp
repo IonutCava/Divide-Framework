@@ -88,7 +88,12 @@ namespace Divide {
     {
         clearMeshPreview();
         frameEnded();
-        DestroyResource( _pendingPreviewMesh );
+        if ( _pendingPreviewMesh != INVALID_HANDLE<Mesh> )
+        {
+            // Wait for any in-flight ASSET_LOADER task before destroying the handle.
+            [[maybe_unused]] const bool ready = WaitForReady( Get( _pendingPreviewMesh ) );
+            DestroyResource( _pendingPreviewMesh );
+        }
         _discardPendingMesh = false;
         DestroyResource( _fileIcon );
         DestroyResource( _soundIcon );
@@ -430,10 +435,22 @@ namespace Divide {
                                                        imguiContext.IO.MouseClickedLastCount[ImGuiMouseButton_Left] == 2u;
                             if ( modifierPressed || doubleClicked )
                             {
-                                const Handle<Mesh> mesh = getModelForPath( _selectedDir->_path, file._path.string() );
-                                if ( mesh == INVALID_HANDLE<Mesh> ||
-                                     !Attorney::EditorGeneralWidget::modalModelSpawn( _parent, mesh, !imguiContext.IO.KeyShift, VECTOR3_UNIT, VECTOR3_ZERO ) )
+                                Handle<Mesh> mesh = getModelForPath( _selectedDir->_path, file._path.string() );
+                                const ResourceState state = mesh != INVALID_HANDLE<Mesh> ? ResourceCache::Inspect( mesh )._state : ResourceState::RES_UNKNOWN;
+                                if ( state != ResourceState::RES_LOADED )
                                 {
+                                    const bool loading = state == ResourceState::RES_CREATED ||
+                                                         state == ResourceState::RES_LOADING ||
+                                                         state == ResourceState::RES_THREAD_LOADED;
+                                    DestroyResource( mesh );
+                                    Attorney::EditorGeneralWidget::showStatusMessage( _parent,
+                                                                                      loading ? "Mesh is still loading; try again once loaded" : "Could not spawn mesh",
+                                                                                      Time::SecondsToMilliseconds<F32>( 3 ),
+                                                                                      true );
+                                }
+                                else if ( !Attorney::EditorGeneralWidget::modalModelSpawn( _parent, mesh, !imguiContext.IO.KeyShift, VECTOR3_UNIT, VECTOR3_ZERO ) )
+                                {
+                                    DestroyResource( mesh );
                                     Attorney::EditorGeneralWidget::showStatusMessage( _parent, "Could not spawn mesh", Time::SecondsToMilliseconds<F32>( 3 ), true );
                                 }
                             }

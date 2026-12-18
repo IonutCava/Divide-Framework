@@ -556,4 +556,32 @@ namespace Divide
         CHECK_FALSE( routing.route(key, false, false) );
         CHECK_FALSE( routing.forwardedPress(key) );
     }
+
+    TEST_CASE( "Node Preview mouse routing keys ownership by input device", "[editor][input][selection]" )
+    {
+        using enum Input::MouseButton;
+        PreviewMouseRouting routing;
+        constexpr U32 deviceA = 0u;
+        constexpr U32 deviceB = 1u;
+
+        REQUIRE( routing.route( MB_Left, true, true, false, deviceA ) );
+        CHECK( routing.owns( MB_Left, deviceA ) );
+        CHECK_FALSE( routing.owns( MB_Left, deviceB ) );
+        CHECK( routing.ownsAnyDevice( MB_Left ) );
+
+        // A second device outside the preview is not cancelled or hijacked by deviceA's ownership.
+        CHECK_FALSE( routing.route( MB_Left, true, false, false, deviceB ) );
+        CHECK_FALSE( routing.route( MB_Left, false, false, false, deviceB ) );
+        CHECK( routing.owns( MB_Left, deviceA ) );
+
+        // Both devices can independently own buttons, and cancel() clears all devices.
+        REQUIRE( routing.route( MB_Right, true, true, false, deviceB ) );
+        CHECK( routing.owns( MB_Right, deviceB ) );
+        CHECK( routing.ownsAnyDevice( MB_Right ) );
+
+        routing.cancel();
+        CHECK_FALSE( routing.anyOwned() );
+        CHECK( routing.route( MB_Left, false, false, false, deviceA ) );
+        CHECK( routing.route( MB_Right, false, false, false, deviceB ) );
+    }
 }

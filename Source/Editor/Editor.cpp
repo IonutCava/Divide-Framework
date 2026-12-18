@@ -2243,16 +2243,21 @@ namespace Divide
         const bool pressed = event.pressedState() == Input::InputState::PRESSED;
         const ImVec2 position = pressed && processInput() ? MouseEventPosition( event ) : ImVec2{};
         const bool overPreview = pressed && processInput() && isOverNodePreview( position, event._sourceWindow );
-        const bool owned = _previewMouse.owns( event.button() );
-        if ( !_previewMouse.route( event.button(), pressed, overPreview, locked ) )
+        const bool owned = _previewMouse.owns( event.button(), event._deviceIndex );
+        if ( !_previewMouse.route( event.button(), pressed, overPreview, locked, event._deviceIndex ) )
         {
             return false;
         }
-        if ( pressed ? _previewMouse.owns( event.button() ) : owned )
+        if ( pressed ? _previewMouse.owns( event.button(), event._deviceIndex ) : owned )
         {
             ImGuiContext& ctx = *_imguiContexts[to_base( ImGuiContextType::Editor )];
             if ( pressed )
             {
+                _windowFocusState._hoveredScenePreview = false;
+                if ( SetFocus( _windowFocusState ) )
+                {
+                    updateEditorFocus();
+                }
                 // Keep the ImGui click on the same panel even if the cursor has since moved.
                 ctx.IO.AddMousePosEvent( position.x, position.y );
             }
@@ -2282,7 +2287,7 @@ namespace Divide
 
         for ( size_t i = 0; i < g_editorButtons.size(); ++i )
         {
-            if ( _previewMouse.owns( g_editorButtons[i] ) )
+            if ( _previewMouse.ownsAnyDevice( g_editorButtons[i] ) )
             {
                 _imguiContexts[to_base( ImGuiContextType::Editor )]->IO.AddMouseButtonEvent( to_I32( i ), false );
             }

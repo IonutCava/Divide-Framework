@@ -177,57 +177,158 @@ namespace Divide
     class PreviewMouseRouting
     {
     public:
-        [[nodiscard]] bool route( const Input::MouseButton button, const bool pressed, const bool overPreview, const bool locked = false ) noexcept
+        [[nodiscard]] bool route( const Input::MouseButton button, const bool pressed, const bool overPreview, const bool locked = false, const U32 deviceIndex = 0u ) noexcept
         {
             const U8 bit = Bit( button );
+            if ( bit == 0u )
+            {
+                return false;
+            }
+
             if ( pressed )
             {
-                _cancelled &= ~bit;
-                if ( overPreview || anyOwned() )
+                DeviceState* entry = findDevice( deviceIndex );
+                if ( entry != nullptr )
                 {
+                    entry->_cancelled &= ~bit;
+                }
+                const bool deviceOwnsAny = entry != nullptr && entry->_owned != 0u;
+                if ( overPreview || deviceOwnsAny )
+                {
+                    if ( entry == nullptr )
+                    {
+                        entry = findOrAllocateDevice( deviceIndex );
+                    }
+                    if ( entry == nullptr )
+                    {
+                        return false;
+                    }
                     if ( locked || !overPreview )
                     {
-                        _cancelled |= bit;
+                        entry->_cancelled |= bit;
                     }
                     else
                     {
-                        _owned |= bit;
+                        entry->_owned |= bit;
                     }
                 }
-                return ((_owned | _cancelled) & bit) != 0u;
+                return entry != nullptr && ((entry->_owned | entry->_cancelled) & bit) != 0u;
             }
 
-            const bool isolated = ((_owned | _cancelled) & bit) != 0u;
-            _owned &= ~bit;
-            _cancelled &= ~bit;
+            DeviceState* entry = findDevice( deviceIndex );
+            if ( entry == nullptr )
+            {
+                return false;
+            }
+            const bool isolated = ((entry->_owned | entry->_cancelled) & bit) != 0u;
+            entry->_owned &= ~bit;
+            entry->_cancelled &= ~bit;
+            if ( entry->_owned == 0u && entry->_cancelled == 0u )
+            {
+                entry->_active = false;
+            }
             return isolated;
         }
 
-        [[nodiscard]] bool owns( const Input::MouseButton button ) const noexcept
+        [[nodiscard]] bool owns( const Input::MouseButton button, const U32 deviceIndex = 0u ) const noexcept
         {
-            return (_owned & Bit( button )) != 0u;
+            const DeviceState* entry = findDevice( deviceIndex );
+            return entry != nullptr && (entry->_owned & Bit( button )) != 0u;
+        }
+
+        [[nodiscard]] bool ownsAnyDevice( const Input::MouseButton button ) const noexcept
+        {
+            const U8 bit = Bit( button );
+            for ( const DeviceState& entry : _devices )
+            {
+                if ( entry._active && (entry._owned & bit) != 0u )
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         [[nodiscard]] bool anyOwned() const noexcept
         {
-            return _owned != 0u;
+            for ( const DeviceState& entry : _devices )
+            {
+                if ( entry._active && entry._owned != 0u )
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         void cancel() noexcept
         {
             // A late release after focus loss must not become an unmatched scene pick.
-            _cancelled |= std::exchange( _owned, U8{ 0u } );
+            for ( DeviceState& entry : _devices )
+            {
+                if ( entry._active )
+                {
+                    entry._cancelled |= std::exchange( entry._owned, U8{ 0u } );
+                }
+            }
         }
 
     private:
+        struct DeviceState
+        {
+            U32 _deviceIndex{ 0u };
+            U8 _owned{ 0u };
+            U8 _cancelled{ 0u };
+            bool _active{ false };
+        };
+
+        [[nodiscard]] DeviceState* findDevice( const U32 deviceIndex ) noexcept
+        {
+            for ( DeviceState& entry : _devices )
+            {
+                if ( entry._active && entry._deviceIndex == deviceIndex )
+                {
+                    return &entry;
+                }
+            }
+            return nullptr;
+        }
+
+        [[nodiscard]] const DeviceState* findDevice( const U32 deviceIndex ) const noexcept
+        {
+            for ( const DeviceState& entry : _devices )
+            {
+                if ( entry._active && entry._deviceIndex == deviceIndex )
+                {
+                    return &entry;
+                }
+            }
+            return nullptr;
+        }
+
+        [[nodiscard]] DeviceState* findOrAllocateDevice( const U32 deviceIndex ) noexcept
+        {
+            for ( DeviceState& entry : _devices )
+            {
+                if ( !entry._active )
+                {
+                    entry._deviceIndex = deviceIndex;
+                    entry._owned = 0u;
+                    entry._cancelled = 0u;
+                    entry._active = true;
+                    return &entry;
+                }
+            }
+            return nullptr;
+        }
+
         [[nodiscard]] static constexpr U8 Bit( const Input::MouseButton button ) noexcept
         {
             static_assert( to_base( Input::MouseButton::COUNT ) <= 8u, "One bit per mouse button in a U8" );
             return to_base( button ) < to_base( Input::MouseButton::COUNT ) ? to_U8( 1u << to_base( button ) ) : U8{ 0u };
         }
 
-        U8 _owned{ 0u };
-        U8 _cancelled{ 0u };
+        std::array<DeviceState, 8> _devices{};
     };
 
     namespace Attorney
