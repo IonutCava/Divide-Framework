@@ -124,6 +124,9 @@ namespace Vulkan
     constexpr U64 PIPELINE_CACHE_SAVE_QUIET_US = 2'000'000u;
     /// ...or, while pipelines keep arriving, once the oldest unsaved one has waited this long
     constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
+    /// Copy the initial contents of new textures and buffers on a separate transfer queue when the device has one.
+    /// Off keeps every upload on the graphics queue, as on devices without one (decision 0035).
+    constexpr bool TRANSFER_QUEUE_UPLOADS = true;
 
     /// vkEnumeratePhysicalDevices returns VK_INCOMPLETE when an adapter appears between its count and data queries.
     /// Device creation fails after this many incomplete attempts in a row.
