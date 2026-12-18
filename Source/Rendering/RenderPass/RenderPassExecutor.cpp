@@ -716,7 +716,7 @@ namespace Divide
             transformOut._data.y = to_F32(animComp->boneCount());
         }
 
-        transformOut._data.z = rComp->getLoDLevel(RenderStage::DISPLAY);
+        transformOut._data.z = rComp->displayLoDLevel();
 
         U8 selectionFlag = 0u;
         if ( node->HasComponents( ComponentType::SELECTION ) )
@@ -1415,6 +1415,7 @@ namespace Divide
             _partitionBufferLocks[p].clear();
         }
 
+        const bool countDisplayLoDs = _stage == RenderStage::DISPLAY && RenderingComponent::CountingDisplayLoDs();
         const auto cbk = [&]( const U32 start, const U32 end )
         {
             GFX::MemoryBarrierCommand postDrawMemCmd{};
@@ -1437,6 +1438,10 @@ namespace Divide
                 {
                     if ( Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp, cameraSnapshot, sceneRenderState, stagePass, postDrawMemCmd, false ) )
                     {
+                        if ( countDisplayLoDs ) [[unlikely]]
+                        {
+                            Attorney::RenderingCompRenderPass::countDisplayLoD( *rComp, _displayLoDView );
+                        }
                         _renderQueue->addNodeToQueue( sgn, stagePass, node._distanceToCameraSq, targetBin, binType );
                     }
                 }
@@ -2030,6 +2035,10 @@ namespace Divide
 
         // We prepare all nodes for the MAIN_PASS rendering. PRE_PASS and OIT_PASS are support passes only. Their order and sorting are less important.
         params._stagePass._passType = RenderPassType::MAIN_PASS;
+        if ( _stage == RenderStage::DISPLAY )
+        {
+            _displayLoDView = RenderingComponent::NextDisplayLoDView();
+        }
         const PreparedNodeData prepared = prepareNodeData( playerIdx, params, camSnapshot, hasInvalidNodes, doPrePass, doOITPass, bufferInOut, memCmdInOut );
 
         // The bins now hold every prepared node, so empty bins mean their passes would draw nothing.

@@ -58,8 +58,11 @@ namespace Divide
         RenderPackageTable table;
 
         const RenderStagePass base{ ._stage = RenderStage::SHADOW, ._passType = RenderPassType::MAIN_PASS, ._index = 2u, ._variant = RenderStagePass::VariantType::VARIANT_1, ._pass = RenderStagePass::PassIndex::PASS_3 };
-        RenderPackage& basePackage = table.getOrCreate( base );
-        CHECK( &table.getOrCreate( base ) == &basePackage );
+        bool created = false;
+        RenderPackage& basePackage = table.getOrCreate( base, &created );
+        CHECK( created );
+        CHECK( &table.getOrCreate( base, &created ) == &basePackage );
+        CHECK_FALSE( created );
         CHECK( table.find( base ) == &basePackage );
 
         RenderStagePass otherStage = base;
@@ -122,6 +125,7 @@ namespace Divide
         constexpr size_t THREAD_COUNT = 4u;
 
         std::array<vector<RenderPackage*>, THREAD_COUNT> results;
+        std::atomic_size_t createdCount{ 0u };
         std::atomic_bool start{ false };
         std::array<std::thread, THREAD_COUNT> workers;
         for ( size_t t = 0u; t < THREAD_COUNT; ++t )
@@ -139,7 +143,12 @@ namespace Divide
                 for ( size_t i = 0u; i < stagePasses.size(); ++i )
                 {
                     const size_t k = t % 2u == 0u ? i : stagePasses.size() - 1u - i;
-                    out[k] = &table.getOrCreate( stagePasses[k] );
+                    bool created = false;
+                    out[k] = &table.getOrCreate( stagePasses[k], &created );
+                    if ( created )
+                    {
+                        createdCount.fetch_add( 1u, std::memory_order_relaxed );
+                    }
                 }
             });
         }
@@ -170,6 +179,7 @@ namespace Divide
 
         CHECK_FALSE( visitMismatch.load() );
         CHECK( table.size() == stagePasses.size() );
+        CHECK( createdCount.load() == stagePasses.size() );
 
         bool mismatch = false;
         for ( size_t i = 0u; i < stagePasses.size(); ++i )
