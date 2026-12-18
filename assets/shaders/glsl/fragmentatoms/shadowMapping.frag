@@ -61,6 +61,7 @@ float getWorldAO(in vec4 positionDx, in vec4 positionDy)
     // tree pass a branch per level cost several times what the fetch it skipped did.
     // Past the last level nothing is known, which counts as open sky.
     float visibility = 1.f;
+    float coarseCoverage = 1.f;
     for (int level = WORLD_AO_LEVEL_COUNT - 1; level >= 0; --level)
     {
         const vec2 details = dvd_WorldAOLevelDetails[level].xy;
@@ -68,8 +69,12 @@ float getWorldAO(in vec4 positionDx, in vec4 positionDy)
         const vec2 fromCentre = abs(coords.xy - 0.5f) * 2.f;
         const float edge = max(fromCentre.x, fromCentre.y);
         // The coarsest level ends at its border, the others hand over before theirs. An unrendered level takes no part.
-        const float inside = level + 1 < WORLD_AO_LEVEL_COUNT ? WORLD_AO_LEVEL_WEIGHT(edge) : float(edge < 1.f);
+        const float inside = level + 1 < WORLD_AO_LEVEL_COUNT ? WORLD_AO_FINER_WEIGHT(edge, coarseCoverage) : float(edge < 1.f);
         const float weight = details.x > 0.f ? inside : 0.f;
+        if (level + 1 == WORLD_AO_LEVEL_COUNT)
+        {
+            coarseCoverage = weight;
+        }
         // An empty texel holds the far plane. Clamp so a fragment below the mapped height range still sees past it.
         const float depth = min(coords.z - depthBias * details.y, 1.f);
         visibility += (sampleWorldAOLevel(level, coords.xy, depth) - visibility) * weight;

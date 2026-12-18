@@ -940,6 +940,65 @@ namespace Divide
         // or a still camera would see the blend at its feet.
         const F32 cameraEdge = WorldAORecenterDistance(0u) / WorldAOLevelExtent(0u);
         CHECK(weight(cameraEdge) == 1.f);
+
+        // Outside the coarsest window, finer levels must contribute zero even when their own window covers the point.
+        const auto finerWeight = [](const F32 edge, const F32 coarseCoverage)
+        {
+            using std::clamp;
+            return WORLD_AO_FINER_WEIGHT(edge, coarseCoverage);
+        };
+        CHECK(finerWeight(0.f, 1.f) == 1.f);
+        CHECK(finerWeight(1.f - WORLD_AO_LEVEL_FADE * 0.5f, 1.f) == Catch::Approx(0.5f));
+        CHECK(finerWeight(0.f, 0.f) == 0.f);
+        CHECK(finerWeight(cameraEdge, 0.f) == 0.f);
+    }
+
+    TEST_CASE("World AO invalidates cleared levels when switching scenes and returning", "[lighting][shadows][worldAO]")
+    {
+        struct LevelStub
+        {
+            WorldAOCacheState _cache{};
+            bool _pendingCasters = false;
+        };
+
+        std::array<LevelStub, Config::Lighting::WORLD_AO_LEVEL_COUNT> levels{};
+        WorldAOLevelData levelData{};
+        U8 lastRendered = Config::Lighting::WORLD_AO_LEVEL_COUNT - 2u;
+
+        const auto render = [&](const WorldAOCacheKey& key)
+        {
+            const U8 level = WorldAOPrepareRefresh(levels, levelData, key, lastRendered);
+            if (level < Config::Lighting::WORLD_AO_LEVEL_COUNT)
+            {
+                levels[level]._cache._key = key;
+                levels[level]._cache._key._center = WorldAOSnapCenter(key._center, level);
+                levels[level]._cache._valid = true;
+                levelData._details[level].x = WorldAOTexelSize(level);
+                lastRendered = level;
+            }
+            return level;
+        };
+
+        const WorldAOCacheKey sceneA{ ._sceneGUID = 1, ._revision = 1u, ._center = { 0.f, 0.f }, ._height = { 0.f, 10.f }, ._renderMask = 1u };
+        const WorldAOCacheKey sceneB{ ._sceneGUID = 2, ._revision = 1u, ._center = { 0.f, 0.f }, ._height = { 0.f, 10.f }, ._renderMask = 1u };
+
+        // Render both levels for scene A.
+        CHECK(render(sceneA) == 1u);
+        CHECK(render(sceneA) == 0u);
+        CHECK(render(sceneA) == Config::Lighting::WORLD_AO_LEVEL_COUNT);
+        CHECK(levelData._details[0].x > 0.f);
+        CHECK(levelData._details[1].x > 0.f);
+
+        // One frame in scene B clears both levels, renders only the coarse level, and invalidates the fine level's cache.
+        CHECK(render(sceneB) == 1u);
+        CHECK(levelData._details[0].x == 0.f);
+        CHECK_FALSE(levels[0]._cache._valid);
+
+        // Returning to scene A with the same key must still refresh the cleared fine level.
+        CHECK(render(sceneA) == 0u);
+        CHECK(levelData._details[0].x > 0.f);
+        CHECK(render(sceneA) == 1u);
+        CHECK(levelData._details[1].x > 0.f);
     }
 
     TEST_CASE("Half-float radial moments distinguish a thin contact from the receiver itself", "[lighting][shadows][local]")

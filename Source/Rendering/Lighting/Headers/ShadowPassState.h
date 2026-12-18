@@ -129,6 +129,11 @@ namespace Divide
                    std::abs(key._center[1] - _key._center[1]) >= recenterDistance;
         }
 
+        void invalidate() noexcept
+        {
+            _valid = false;
+        }
+
         WorldAOCacheKey _key{};
         bool _valid = false;
     };
@@ -158,6 +163,26 @@ namespace Divide
         // x = texel size in metres, y = depth range per metre of height, zw unused
         std::array<float4, Config::Lighting::WORLD_AO_LEVEL_COUNT> _details{};
     };
+
+    template<typename LevelArray>
+    [[nodiscard]] inline U8 WorldAOPrepareRefresh(LevelArray& levels, WorldAOLevelData& levelData,
+                                                  const WorldAOCacheKey& key, const U8 lastRendered) noexcept
+    {
+        WorldAOStaleLevels stale{};
+        for (U8 level = 0u; level < Config::Lighting::WORLD_AO_LEVEL_COUNT; ++level)
+        {
+            WorldAOCacheState& cache = levels[level]._cache;
+            stale[level] = cache.needsRefresh(key, levels[level]._pendingCasters, WorldAORecenterDistance(level));
+            if (cache._valid && cache._key._sceneGUID != key._sceneGUID)
+            {
+                // A level that still holds another scene stays unused until its turn to render, and its cache is invalidated
+                // so returning to the previous scene does not treat the cleared level as up-to-date.
+                levelData._details[level].x = 0.f;
+                cache.invalidate();
+            }
+        }
+        return WorldAONextLevel(stale, lastRendered);
+    }
 
     [[nodiscard]] constexpr F32 CSMOverlapNearFraction(const F32 cameraNear, const F32 clipRange,
                                                         const F32 previousStart, const F32 previousEnd) noexcept

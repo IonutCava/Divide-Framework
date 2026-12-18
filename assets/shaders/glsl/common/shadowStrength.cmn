@@ -41,5 +41,7 @@
 // over to the next, coarser one across the outer WORLD_AO_LEVEL_FADE of its window, so the change of texel size is gradual.
 #define WORLD_AO_LEVEL_FADE 0.1f
 #define WORLD_AO_LEVEL_WEIGHT(EDGE) clamp((1.f - (EDGE)) / WORLD_AO_LEVEL_FADE, 0.f, 1.f)
+// Finer levels only apply inside the coarsest level's coverage so a stale fine map outside a refreshed coarse window stays open sky.
+#define WORLD_AO_FINER_WEIGHT(EDGE, COARSE_COVERAGE) (WORLD_AO_LEVEL_WEIGHT(EDGE) * (COARSE_COVERAGE))
 
 #endif //_SHADOW_STRENGTH_CMN_
