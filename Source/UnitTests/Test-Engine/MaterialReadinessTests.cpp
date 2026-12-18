@@ -399,13 +399,13 @@ namespace Divide
         const SamplerDescriptor sampler{};
 
         DescriptorSet prior{};
-        Set( AddBinding( prior, 0u, ShaderStageVisibility::FRAGMENT )._data, previous, sampler );
-        Set( AddBinding( prior, 1u, ShaderStageVisibility::FRAGMENT )._data, previous, sampler );
+        Set( AddBinding( prior, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, previous, sampler );
+        Set( AddBinding( prior, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT )._data, previous, sampler );
         GFXDevice::GFXDescriptorSet merged{};
         merged.update( DescriptorSetUsage::PER_DRAW, prior );
 
         DescriptorSet next{};
-        Set( AddBinding( next, 0u, ShaderStageVisibility::FRAGMENT )._data, current, sampler );
+        Set( AddBinding( next, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, current, sampler );
         MaterialTestAccess::AddCommonBindings( next, fallback, sampler );
         MaterialTestAccess::AddCommonBindings( next, fallback, sampler );
         REQUIRE( next._bindingCount == 2u );
@@ -440,12 +440,12 @@ namespace Divide
         ImageView placeholder{};
         placeholder._targetType = TextureType::TEXTURE_2D_ARRAY;
         const SamplerDescriptor sampler{};
-        Set( AddBinding( result, 0u, ShaderStageVisibility::FRAGMENT )._data, placeholder, sampler );
+        Set( AddBinding( result, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, placeholder, sampler );
         REQUIRE( material.getDescriptorSet( pass, custom, result ) );
         CHECK( result._bindingCount == 0u );
 
         DescriptorSet& cached = MaterialTestAccess::CachedMainDescriptor( material );
-        Set( AddBinding( cached, 4u, ShaderStageVisibility::FRAGMENT )._data, placeholder, sampler );
+        Set( AddBinding( cached, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, placeholder, sampler );
         REQUIRE( material.getDescriptorSet( pass, custom, result ) );
         REQUIRE( result._bindingCount == 1u );
         CHECK( result._bindings[0]._shaderStageVisibility == to_base( ShaderStageVisibility::FRAGMENT ) );
@@ -505,7 +505,7 @@ namespace Divide
         DescriptorSet& cachedDescriptor = MaterialTestAccess::CachedMainDescriptor( material );
         ImageView placeholder{};
         placeholder._targetType = TextureType::TEXTURE_2D_ARRAY;
-        Set( AddBinding( cachedDescriptor, 4u, ShaderStageVisibility::FRAGMENT )._data, placeholder, SamplerDescriptor{} );
+        Set( AddBinding( cachedDescriptor, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT )._data, placeholder, SamplerDescriptor{} );
 
         ResourceBindingHandle initialBindings;
         REQUIRE( material.refreshResourceBindings( pass, custom, initialBindings ) );
@@ -694,7 +694,7 @@ namespace Divide
         const Handle<Texture> original = texture;
         REQUIRE( ResourceCache::Inspect( original )._state == ResourceState::RES_LOADED );
         DescriptorSet bindings{};
-        Set( AddBinding( bindings, 0u, ShaderStageVisibility::FRAGMENT )._data, texture, SamplerDescriptor{} );
+        Set( AddBinding( bindings, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT )._data, texture, SamplerDescriptor{} );
         const std::array retained{ texture };
         ResourceBindingHandle record = CreateResourceBindings( bindings, retained );
         REQUIRE( record != nullptr );

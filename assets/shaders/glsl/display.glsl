@@ -4,7 +4,7 @@
 #include "utility.frag"
 #endif
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D tex;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D tex;
 #if defined(DEPTH_ONLY)
 #else //DEPTH_ONLY
 layout(location = 0) out vec4 _colourOut;
@@ -24,7 +24,7 @@ void main(void){
 
 #include "utility.frag"
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2DMS normalsDataTex;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2DMS normalsDataTex;
 
 layout(location = 0) out vec4 _normalDataOut;
 

@@ -31,11 +31,11 @@
 
 //Global sky light layer index: SKY_LIGHT_LAYER_IDX
 // eg: vec4 skyIrradiance = texture(texEnvIrradiance, vec4(coords, SKY_LIGHT_LAYER_IDX));
-DESCRIPTOR_SET_RESOURCE(PER_FRAME, 0) uniform samplerCubeArray texEnvPrefiltered;
-DESCRIPTOR_SET_RESOURCE(PER_FRAME, 1) uniform samplerCubeArray texEnvIrradiance;
-DESCRIPTOR_SET_RESOURCE(PER_FRAME, 2) uniform sampler2D texBRDFLut;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, ENV_PREFILTERED) uniform samplerCubeArray texEnvPrefiltered;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, ENV_IRRADIANCE) uniform samplerCubeArray texEnvIrradiance;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, BRDF_LUT) uniform sampler2D texBRDFLut;
 
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 3) uniform sampler2D texSSR;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, SSR_SAMPLE) uniform sampler2D texSSR;
 
 struct ProbeData
 {
@@ -43,7 +43,7 @@ struct ProbeData
     vec4 _halfExtents;
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, 7, std140) uniform dvd_ProbeBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, PROBE_DATA, std140) uniform dvd_ProbeBlock
 {
     ProbeData dvd_Probes[GLOBAL_PROBE_COUNT];
 };
