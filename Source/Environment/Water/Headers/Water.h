@@ -41,6 +41,7 @@
 namespace Divide {
 
 class Texture;
+class Pipeline;
 class StaticCamera;
 class ShaderProgram;
 
@@ -56,6 +57,10 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     ~WaterPlane() override;
 
     static bool PointUnderwater(const SceneGraphNode* sgn, const float3& point) noexcept;
+    /// The water surface as a clip plane: facing up keeps the scene above the surface, facing down keeps the scene below it. A positive offset keeps more.
+    [[nodiscard]] static Plane<F32> SurfacePlane(const float3& surfacePositionW, const quatf& orientationW, bool facingUp, F32 offset) noexcept;
+    /// Keeps the side of the surface away from the camera, plus Config::Water::REFRACTION_CLIP_MARGIN across the waterline
+    [[nodiscard]] static Plane<F32> RefractionClipPlane(const float3& surfacePositionW, const quatf& orientationW, bool cameraUnderwater, F32 offset) noexcept;
 
     Handle<Quad3D> getQuad() const noexcept { return _plane; }
 
@@ -80,6 +85,10 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     PROPERTY_R(F32, refrPlaneOffset, 0.0f);
     PROPERTY_RW(F32, specularShininess, 200.f);
     PROPERTY_RW(F32, shorelineWidth, 0.75f);
+    /// Depth of water, in metres, at which the foam around anything touching the surface fades out
+    PROPERTY_RW(F32, foamWidth, 0.5f);
+    /// 0 disables the foam
+    PROPERTY_RW(F32, foamIntensity, 0.5f);
     PROPERTY_RW(float2, noiseTile);
     PROPERTY_RW(float2, noiseFactor);
     PROPERTY_RW(float2, fogStartEnd);
@@ -124,11 +133,14 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     void updateGeometry();
     bool updateReflection(RenderCbkParams& renderParams, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) const;
     bool updateRefraction(RenderCbkParams& renderParams, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) const;
+    void writeFoamEdge(const RenderCbkParams& renderParams, bool cameraUnderwater, GFX::CommandBuffer& bufferInOut) const;
 
    private:
     PhysicsFluidSettings _fluidSettings;
     vec3<U32> _dimensions{1u};
     Handle<Quad3D> _plane{ INVALID_HANDLE<Quad3D> };
+    Handle<ShaderProgram> _foamEdgeProgram{ INVALID_HANDLE<ShaderProgram> };
+    Pipeline* _foamEdgePipeline{ nullptr };
     Camera* _reflectionCam{ nullptr };
 };
 
