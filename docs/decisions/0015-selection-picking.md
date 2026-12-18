@@ -2,7 +2,9 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Planned.
+Partly implemented. [SelectionPicker](../../Source/Scenes/Headers/SelectionPicking.h) serves point picks and rectangle picks on release, using existing colliders for occlusion. The query-only selection layer, the editor viewport filter and the gameplay filter and priority fields are planned.
+
+The editor excludes transform, terrain, water, sky, particle emitter, infinite plane and vegetation nodes by default. Water, sky, particle emitters and vegetation never occlude. Smoke perf runs print a `[PerfMetrics] selection` line with pick counts, rays, candidates and time.
 
 ## Context
 
