@@ -25,6 +25,6 @@ The editor had two simulation states, Play and Pause, and Pause doubled as the e
 ## Consequences
 
 - A system that changes scene state during the simulation needs a reset policy and, where it holds state, a reset hook.
-- Defaults exist only while the simulation runs, so a Stopped scene, and a game that never asks for a reset, pays no memory for them.
+- Defaults are stored in flat contiguous buffers that editor builds pre-reserve at scene load and reuse across Play/Stop transitions (released on scene unload), so Play/Stop avoids per-frame heap traffic while non-editor games that never ask for a reset pay no memory for them.
 - Editor code that changes a node must report the edit; simulation code must not.
 - Mid-simulation saves and the save cache behave differently for editor users than for games.

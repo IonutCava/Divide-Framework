@@ -413,9 +413,12 @@ namespace Divide
         SimulationBaseline::Stats& stats = _simulationBaseline.stats();
         stats._restoredTransforms = restored;
         stats._resetMS = to_F32( Time::App::ElapsedMilliseconds() - startMS );
-        Console::printfn( "[SimulationReset] captured={} rebased={} restored={} memoryBytes={} captureMs={} resetMs={}",
-                          stats._capturedTransforms, stats._rebasedTransforms, stats._restoredTransforms,
-                          stats._memoryBytes, stats._captureMS, stats._resetMS );
+        if ( RenderSmokeTest::Enabled() )
+        {
+            Console::printfn( "[SimulationReset] captured={} rebased={} restored={} memoryBytes={} captureMs={} resetMs={}",
+                              stats._capturedTransforms, stats._rebasedTransforms, stats._restoredTransforms,
+                              stats._memoryBytes, stats._captureMS, stats._resetMS );
+        }
 
         _simulationBaseline.end();
     }
@@ -1877,7 +1880,7 @@ namespace Divide
 
     bool Scene::unload()
     {
-        _simulationBaseline.end();
+        _simulationBaseline.releaseMemory();
         _simulationResetPending = false;
         _simulationBeginPending = false;
 
@@ -1958,6 +1961,12 @@ namespace Divide
     void Scene::postLoadMainThread()
     {
         DIVIDE_ASSERT( Runtime::isMainThread() );
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            // Pre-reserve baseline buffers at load time (with headroom for editor-spawned nodes) so Play/Stop
+            // transitions avoid runtime heap allocations while non-editor games that never reset pay zero bytes
+            _simulationBaseline.reserve( _sceneGraph->getTotalNodeCount() + 64u );
+        }
         setState( ResourceState::RES_LOADED );
     }
 

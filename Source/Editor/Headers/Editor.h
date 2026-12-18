@@ -354,7 +354,7 @@ namespace Divide
         void toggle( bool state );
         void onWindowSizeChange( const SizeChangeParams& params );
         void onResolutionChange( const SizeChangeParams& params );
-        void selectionChangeCallback( PlayerIndex idx, const vector<SceneGraphNode*>& nodes ) const;
+        void selectionChangeCallback( PlayerIndex idx, std::span<SceneGraphNode* const> nodes ) const;
         void onChangeScene( Scene* newScene );
         void onNodeSpatialChange( const SceneGraphNode& node);
 
@@ -381,7 +381,7 @@ namespace Divide
         void infiniteGridAxisWidth( const F32 value ) noexcept;
         void infiniteGridScale( const F32 value ) noexcept;
 
-        void showStatusMessage( const string& message, F32 durationMS, bool error ) const;
+        void showStatusMessage( std::string_view message, F32 durationMS, bool error ) const noexcept;
 
         [[nodiscard]] inline const RenderTargetHandle& getNodePreviewTarget() const noexcept;
 
@@ -993,7 +993,7 @@ namespace Divide
                 return editor.removeComponent( selections, newComponentType );
             }
 
-            static void showStatusMessage( const Editor& editor, const string& message, const F32 durationMS, const bool error )
+            static void showStatusMessage( const Editor& editor, const std::string_view message, const F32 durationMS, const bool error ) noexcept
             {
                 editor.showStatusMessage( message, durationMS, error );
             }

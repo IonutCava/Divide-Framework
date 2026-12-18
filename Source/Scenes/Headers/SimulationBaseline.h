@@ -35,8 +35,8 @@
 
 #include "Core/Math/Headers/MathVectors.h"
 #include "Core/Math/Headers/TransformInterface.h"
-#include "Core/TemplateLibraries/Headers/HashMap.h"
 #include "Core/TemplateLibraries/Headers/Vector.h"
+#include "EngineConfig.h"
 
 namespace Divide
 {
@@ -102,8 +102,13 @@ class SimulationBaseline
     };
 
     [[nodiscard]] bool active() const noexcept;
+    /// Pre-allocates backing storage for at least expectedNodeCount transforms without activating the baseline
+    void reserve( size_t expectedNodeCount );
     void begin( size_t expectedNodeCount );
+    /// Empties the active baseline while retaining its backing capacity for reuse across Play/Stop transitions
     void end() noexcept;
+    /// Releases all backing storage; call on scene unload
+    void releaseMemory() noexcept;
 
     void captureTransform( I64 nodeGUID, const TransformValues& authored );
     void rebaseTransform( I64 nodeGUID, U32 transformPartsMask, const TransformValues& live );
@@ -115,8 +120,9 @@ class SimulationBaseline
     [[nodiscard]] const SceneDefaults& sceneDefaults() const noexcept;
     /// Copies only the named field from live. Other fields keep their captured defaults, so a simulated value is never captured by accident.
     void rebaseSceneDefault( SceneDefaultsField field, const SceneDefaults& live ) noexcept;
-    [[nodiscard]] vector<PlayerCameraDefault>& playerCameras() noexcept;
-    [[nodiscard]] const vector<PlayerCameraDefault>& playerCameras() const noexcept;
+    using PlayerCameraList = fixed_vector<PlayerCameraDefault, Config::MAX_LOCAL_PLAYER_COUNT, false>;
+    [[nodiscard]] PlayerCameraList& playerCameras() noexcept;
+    [[nodiscard]] const PlayerCameraList& playerCameras() const noexcept;
 
     [[nodiscard]] Stats& stats() noexcept;
     [[nodiscard]] const Stats& stats() const noexcept;
@@ -125,10 +131,25 @@ class SimulationBaseline
     void refreshMemoryStat() noexcept;
 
   private:
-    hashMap<I64, size_t> _lookup;
+    static constexpr size_t EMPTY_SLOT = SIZE_MAX;
+
+    struct LookupSlot
+    {
+        I64 _guid = -1;
+        size_t _index = EMPTY_SLOT;
+    };
+
+    [[nodiscard]] static size_t HashGUID( I64 guid ) noexcept;
+    [[nodiscard]] static size_t LookupTableSizeFor( size_t expectedCount ) noexcept;
+    void rehashLookup( size_t slotCount );
+    void insertLookupUnchecked( I64 guid, size_t index ) noexcept;
+    void insertLookup( I64 guid, size_t index );
+    [[nodiscard]] size_t findLookupSlot( I64 guid ) const noexcept;
+
+    vector<LookupSlot> _lookup;
     vector<TransformValues> _transforms;
     vector<I64> _guids;
-    vector<PlayerCameraDefault> _playerCameras;
+    PlayerCameraList _playerCameras;
     SceneDefaults _sceneDefaults;
     Stats _stats;
     bool _active = false;

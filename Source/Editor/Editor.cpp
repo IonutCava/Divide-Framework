@@ -1386,8 +1386,10 @@ namespace Divide
             {
                 _simulationStopStatusPending = false;
                 _gizmoSelectionRefresh.request();
-                showStatusMessage( Util::StringFormat( "Simulation stopped: {} nodes restored",
-                                                       activeScene->simulationBaseline().stats()._restoredTransforms ),
+                char msgBuffer[96];
+                const auto msgResult = std::format_to_n( msgBuffer, sizeof( msgBuffer ), "Simulation stopped: {} nodes restored",
+                                                         activeScene->simulationBaseline().stats()._restoredTransforms );
+                showStatusMessage( std::string_view( msgBuffer, msgResult.out ),
                                    Time::SecondsToMilliseconds<F32>( 3.0f ),
                                    false );
             }
@@ -1402,16 +1404,16 @@ namespace Divide
                     // Stop keeps the current selection and hands it back to the gizmo. Nodes the reset removes
                     // clear it again when they are destroyed
                     const Selections& selection = activeScene->getCurrentSelection( 0 );
-                    vector<SceneGraphNode*> keptNodes;
-                    keptNodes.reserve( selection._selectionCount );
+                    std::array<SceneGraphNode*, Selections::MAX_SELECTIONS> keptNodes{};
+                    size_t keptCount = 0u;
                     for ( U8 i = 0u; i < selection._selectionCount; ++i )
                     {
                         if ( SceneGraphNode* node = activeScene->sceneGraph()->findNode( selection._selections[i] ) )
                         {
-                            keptNodes.push_back( node );
+                            keptNodes[keptCount++] = node;
                         }
                     }
-                    selectionChangeCallback( 0, keptNodes );
+                    selectionChangeCallback( 0, std::span<SceneGraphNode* const>{ keptNodes.data(), keptCount } );
                 }
                 // ToDo: Find a way to keep current selection between running and editing
                 // states. Maybe have 2 different selections flags?(i.e. in-editor and
@@ -2077,7 +2079,7 @@ namespace Divide
         }
     }
 
-    void Editor::selectionChangeCallback( const PlayerIndex idx, const vector<SceneGraphNode*>& nodes ) const
+    void Editor::selectionChangeCallback( const PlayerIndex idx, const std::span<SceneGraphNode* const> nodes ) const
     {
         if ( idx != 0 )
         {
@@ -3155,9 +3157,9 @@ namespace Divide
         }
     }
 
-    void Editor::showStatusMessage( const string& message,
+    void Editor::showStatusMessage( const std::string_view message,
                                     const F32 durationMS,
-                                    bool error ) const
+                                    const bool error ) const noexcept
     {
         _statusBar->showMessage( message, durationMS, error );
     }

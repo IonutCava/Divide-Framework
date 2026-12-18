@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Scenes/Headers/SimulationBaseline.h"
@@ -197,6 +198,64 @@ namespace Divide
         CHECK( baseline.stats()._capturedTransforms == 0u );
         CHECK( baseline.stats()._restoredTransforms == 0u );
         CHECK( baseline.transformCount() == 0u );
+    }
+
+    TEST_CASE( "Pre-reserved simulation baseline reuses flat buffers with zero tracked heap allocations across Play/Stop", "[simulation_reset][mid_frame_alloc]" )
+    {
+        constexpr size_t nodeCount = 64u;
+        SimulationBaseline baseline;
+        baseline.reserve( nodeCount );
+
+        Attorney::AllocationTrackerTest::ResetSession();
+        const U32 epoch = Attorney::AllocationTrackerTest::BeginMidFrameTracking();
+
+        for ( U32 cycle = 0u; cycle < 3u; ++cycle )
+        {
+            baseline.begin( nodeCount );
+            for ( size_t i = 0u; i < nodeCount; ++i )
+            {
+                baseline.captureTransform( static_cast<I64>( i + 1u ), MakeValues( static_cast<F32>( i + cycle ), (i & 1u) != 0u ) );
+            }
+            baseline.playerCameras().emplace_back( SimulationBaseline::PlayerCameraDefault{ ._playerIndex = 0u } );
+
+            // Rebase and forget half the entries to exercise backward-shift deletion on probe chains
+            for ( size_t i = 0u; i < nodeCount; i += 2u )
+            {
+                baseline.rebaseTransform( static_cast<I64>( i + 1u ), to_U32( TransformType::TRANSLATION ), MakeValues( 500.f + static_cast<F32>( i ), true ) );
+                baseline.forgetTransform( static_cast<I64>( i + 1u ) );
+            }
+
+            CHECK( baseline.transformCount() == nodeCount / 2u );
+            for ( size_t i = 0u; i < nodeCount; ++i )
+            {
+                const TransformValues* found = baseline.findTransform( static_cast<I64>( i + 1u ) );
+                if ( (i & 1u) == 0u )
+                {
+                    CHECK( found == nullptr );
+                }
+                else
+                {
+                    REQUIRE( found != nullptr );
+                    CHECK( *found == MakeValues( static_cast<F32>( i + cycle ), true ) );
+                }
+            }
+
+            baseline.end();
+        }
+
+        const Memory::FrameAllocationSnapshot snapshot = Attorney::AllocationTrackerTest::EndMidFrameTracking();
+        Attorney::AllocationTrackerTest::ResetSession();
+
+        if ( epoch != 0u )
+        {
+            CHECK( snapshot._disallowed._count == 0u );
+            CHECK( snapshot._disallowed._bytes == 0u );
+            CHECK( snapshot.totalAllowed()._count == 0u );
+        }
+
+        baseline.releaseMemory();
+        baseline.refreshMemoryStat();
+        CHECK( baseline.stats()._memoryBytes == 0u );
     }
 
     TEST_CASE( "Every component type has a simulation reset policy", "[simulation_reset]" )

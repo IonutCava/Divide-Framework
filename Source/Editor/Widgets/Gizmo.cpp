@@ -343,7 +343,7 @@ namespace Divide
         updateSelectionsInternal();
     }
 
-    void Gizmo::updateSelections( const vector<SceneGraphNode*>& nodes )
+    void Gizmo::updateSelections( const std::span<SceneGraphNode* const> nodes )
     {
         _selectedNodes.resize( 0 );
 
