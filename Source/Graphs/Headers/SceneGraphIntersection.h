@@ -42,7 +42,12 @@ namespace Divide
 
         std::sort(results.begin(), results.end(), [](const SGNRayResult& a, const SGNRayResult& b)
         {
-            return a.sgnGUID != b.sgnGUID ? a.sgnGUID < b.sgnGUID : a.dist < b.dist;
+            // Per node, keep a collision-shape hit over a bounds hit so the node still occludes
+            if (a.sgnGUID != b.sgnGUID)
+            {
+                return a.sgnGUID < b.sgnGUID;
+            }
+            return a.collider != b.collider ? a.collider : a.dist < b.dist;
         });
         results.erase(std::unique(results.begin(), results.end(), [](const SGNRayResult& a, const SGNRayResult& b)
         {

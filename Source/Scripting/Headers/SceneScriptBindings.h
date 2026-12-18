@@ -7,6 +7,7 @@
 namespace Divide {
 
 class Light;
+struct RectangleEmitter;
 class Script;
 class SceneGraph;
 class SceneGraphNode;
@@ -27,8 +28,11 @@ class TransformComponent;
 ///   setLightColour(handle, colour)          vector (r, g, b), each channel in [0, 1];
 ///                                              point, spot or directional light
 ///   getLightIntensity(handle)               -> current light intensity
-///   setLightIntensity(handle, value)
+///   setLightIntensity(handle, value)        independent of rectangle radiance
 ///   setLightRange(handle, metres)
+///   getRectangleRadiance(handle)            -> colour multiplier for an active
+///                                              rectangular emitter, otherwise zero
+///   setRectangleRadiance(handle, value)     finite, non-negative, in float range
 ///   fadeToBlack(seconds)                  -> true if started, holds black until reversed
 ///   fadeFromBlack(seconds)                -> true if reversing this scene's fade
 ///
@@ -63,6 +67,9 @@ public:
     [[nodiscard]] F32 getLightIntensity( I32 handle );
     void setLightIntensity( I32 handle, F32 intensity );
     void setLightRange( I32 handle, F32 range );
+    [[nodiscard]] F32 getRectangleRadiance( I32 handle );
+    /// Invalid radiance raises a Luau error only for an active rectangle.
+    void setRectangleRadiance( I32 handle, D64 radiance );
 
     /// Names of every call registerWith exposes to scripts
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;
@@ -83,6 +90,7 @@ private:
     /// Re-resolves the handle's cached node and component pointers if a node was destroyed or
     /// gained or lost a component since they were resolved
     [[nodiscard]] const NodeEntry* entry( I32 handle );
+    [[nodiscard]] RectangleEmitter* activeRectangle( I32 handle );
 
 private:
     vector<NodeEntry> _nodes;
