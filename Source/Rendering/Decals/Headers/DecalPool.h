@@ -166,6 +166,8 @@ private:
     /// Reused by the editor's on-demand load; ~DecalPool waits on the task before destroying it
     DefinitionLoad _definitionLoad{};
     Task* _definitionLoadTask{ nullptr };
+    /// Set by the worker when this load finishes; survives TaskPool slot reuse of *_definitionLoadTask
+    std::atomic_bool _definitionLoadFinished{ false };
     SamplerDescriptor _textureSampler{};
     std::array<StageViews, to_base( RenderStage::COUNT )> _stageViews{};
     std::array<Decals::UploadRange, Decals::DecalStore::MAX_UPLOAD_RANGES> _uploadRanges{};

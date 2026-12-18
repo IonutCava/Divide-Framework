@@ -183,7 +183,8 @@ namespace Divide
             {
                 DestroyResource( texture );
             }
-            for ( size_t i = load._firstNew; i < load._assets.size(); ++i )
+            // Every definition can be rewritten by AssignTextureLayers; clamp all of them to the retained arrays
+            for ( size_t i = 0u; i < load._assets.size(); ++i )
             {
                 for ( U8 a = 0u; a < to_base( Decals::TextureArray::COUNT ); ++a )
                 {
@@ -279,11 +280,13 @@ namespace Divide
 
         if ( _definitionLoadTask != nullptr )
         {
-            if ( !Finished( *_definitionLoadTask ) )
+            // Own the completion bit: TaskPool may recycle the slot before frameEnded adopts the result
+            if ( !_definitionLoadFinished.load( std::memory_order_acquire ) )
             {
                 return;
             }
             _definitionLoadTask = nullptr;
+            _definitionLoadFinished.store( false, std::memory_order_relaxed );
             _loadingDefinitions.clear();
             adoptDefinitionLoad( _definitionLoad );
             _definitionLoad._assets.clear();
@@ -315,9 +318,11 @@ namespace Divide
         _requestedDefinitions.clear();
 
         // Cold texture cooks wait inside the load, so it runs on an asset loader thread rather than this one
+        _definitionLoadFinished.store( false, std::memory_order_relaxed );
         _definitionLoadTask = CreateTask( [this, generation = _definitionGeneration + 1u]( const Task& )
         {
             runDefinitionLoad( _definitionLoad, generation );
+            _definitionLoadFinished.store( true, std::memory_order_release );
         } );
         _context.taskPool( TaskPoolType::ASSET_LOADER ).enqueue( *_definitionLoadTask );
     }
