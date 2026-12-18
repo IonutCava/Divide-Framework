@@ -95,6 +95,7 @@ struct Configuration final : XML::IXMLSerializable {
         U8   windowedMode = 0;
         bool windowResizable = false;
         bool maximizeOnStart = true;
+        bool windowTitleBar = false;
         bool enableVSync = true;
         bool adaptiveSync = false;
         bool usePipelineCache = true;
@@ -292,6 +293,8 @@ struct Configuration final : XML::IXMLSerializable {
         struct ShadowMapping
         {
             bool enabled = true;
+            bool localSoftShadows = true;
+            bool lowQualityLocalShadows = false;
             struct CSMSettings : public ShadowSettings
             {
                 F32 splitLambda = 0.97f;
@@ -300,6 +303,9 @@ struct Configuration final : XML::IXMLSerializable {
                 U8  splitCount = 4u;
                 // 0-based highest CSM cascade index that renders vegetation trees (e.g. 1 = cascades 0 and 1; skips far cascades).
                 U8  treeShadowMaxCascade = 2u;
+                // 0-based highest CSM cascade index where tree shadows sway in the wind. Those cascades re-render every frame
+                // while the wind blows; farther ones keep the rest pose and stay cached.
+                U8  treeWindMaxCascade = 1u;
                 bool staticCaching = true;
                 /// Variance soft shadows: penumbrae widen with distance from the caster. Off uses one hard filtered sample.
                 bool softShadows = true;

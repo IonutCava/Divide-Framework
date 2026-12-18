@@ -43,11 +43,13 @@
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Headers/AttributeDescriptor.h"
+#include "Platform/Video/Headers/DescriptorSetsFwd.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgramFwd.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
 #include "Geometry/Material/Headers/ShaderProgramInfo.h"
+#include "Geometry/Material/Headers/MaterialExtensions.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
 
 namespace Divide {
@@ -89,6 +91,9 @@ enum class TextureSlot : U8 {
     UNIT1,
     COUNT
 };
+// Material textures bind to the PER_DRAW slot with the same index.
+static_assert( to_base( TextureSlot::UNIT0 ) == to_base( PerDrawSlot::TEX_0 ) &&
+               to_base( TextureSlot::UNIT1 ) == to_base( PerDrawSlot::TEX_9 ) );
 namespace Names {
     static constexpr const char* textureSlot[] = {
         "UNIT0",
@@ -183,6 +188,15 @@ class Material final : public CachedResource {
         PROPERTY_RW(F32, roughness, 0.5f);
         PROPERTY_RW(F32, occlusion, 1.0f);
         PROPERTY_RW(F32, parallaxFactor, 1.0f);
+        /// glTF normalTexture.scale: multiplies the X and Y of the sampled tangent-space normal
+        PROPERTY_RW(F32, normalScale, 1.0f);
+        /// glTF occlusionTexture.strength: occlusion = 1 + strength * (texture - 1)
+        PROPERTY_RW(F32, occlusionStrength, 1.0f);
+        /// Alpha below this is cut away by an alpha-tested material (glTF alphaCutoff)
+        PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
+        /// glTF KHR_materials_transmission factor. Above 0 the material blends: the background shows through, tinted by
+        /// the base colour, and the diffuse term fades. There is no refraction (docs/decisions/0011-gltf-asset-conventions.md)
+        PROPERTY_R(F32, transmission, 0.f);
 
         PROPERTY_R(BumpMethod, bumpMethod, BumpMethod::NONE);
 
@@ -204,6 +218,10 @@ class Material final : public CachedResource {
         /// Widens roughness where the vertex normal turns quickly across a pixel, so small or distant highlights do not flicker.
         /// Opt-in: it also softens a surface that is meant to be a mirror.
         PROPERTY_R(bool, specularAntiAliasing, false);
+        /// The vertex colour attribute multiplies the base colour (glTF COLOR_0). Off for geometry whose colour attribute holds other data
+        PROPERTY_R(bool, multipliesByVertexColour, false);
+        /// glTF KHR_materials_specular and KHR_materials_ior factors, as authored. Stored in the material's extension block
+        PROPERTY_R(MaterialExtensions::DielectricSpecular, dielectricSpecular);
         /// The asset names the albedo image as its opacity map too, so the importer reads opacity from the albedo alpha
         /// instead of loading the image twice. Ignoring the diffuse alpha must then keep that opacity.
         PROPERTY_R(bool, albedoAlphaIsOpacity, false);
@@ -223,6 +241,8 @@ class Material final : public CachedResource {
             PROPERTY_R_IW(bool, useAlphaDiscard, true);
             /// Render transparency as a depth-writing cutout instead of blending it (e.g. foliage)
             PROPERTY_R_IW(bool, alphaTested, false);
+            /// The model did not state an alpha mode: alphaTested follows the alpha the textures hold
+            PROPERTY_R_IW(bool, alphaModeFromContent, false);
         };
 
         PROPERTY_RW(Overrides, overrides);
@@ -230,6 +250,7 @@ class Material final : public CachedResource {
         PROPERTY_R_IW(bool, cullUpdated, false);
         PROPERTY_R_IW(bool, transparencyUpdated, false);
         PROPERTY_R_IW(bool, needsNewShader, true);
+        PROPERTY_R_IW(bool, extensionsUpdated, false);
 
     public:
         void texturesInFragmentStageOnly(bool state) noexcept;
@@ -250,15 +271,22 @@ class Material final : public CachedResource {
         void toggleTransparency(bool state) noexcept;
         void useAlphaDiscard(bool state) noexcept;
         void alphaTested(bool state) noexcept;
+        void alphaModeFromContent(bool state) noexcept;
         void specularAntiAliasing(bool state) noexcept;
+        void multipliesByVertexColour(bool state) noexcept;
+        void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
         void albedoAlphaIsOpacity(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
+        void transmission(F32 factor) noexcept;
 
     protected:
         void saveToXML( const XML::Node& node ) const;
         void loadFromXML( const XML::Node& node );
 
     private:
+        /// The alpha mode derived from texture content; unlike alphaTested() it keeps alphaModeFromContent on
+        void contentAlphaTested(bool state) noexcept;
+
         /// Once set explicitly, the decal mask no longer follows the skinning mode
         bool _decalLayerMaskSet{ false };
     };
@@ -267,10 +295,18 @@ class Material final : public CachedResource {
     {
         Handle<Texture> _ptr{ INVALID_HANDLE<Texture> };
         SamplerDescriptor _sampler{};
+        UVTransform _uvTransform{};
+        /// Mapping the material held after import; scene XML writes defaults only when they override this
+        UVTransform _importedUvTransform{};
         TextureOperation _operation{ TextureOperation::NONE };
+        U8 _uvSet{0u}; ///< The UV set the texture samples: 0 or 1
+        U8 _importedUvSet{0u};
         bool _srgb{false};
         bool _useInGeometryPasses{false}; ///< Setting this to false will fallback to auto-usage selection (e.g. opacity tex will be used for alpha testing in shadow passes)
     };
+
+    /// UV sets a texture can sample (TEXCOORD and TEXCOORD1)
+    static constexpr U8 MAX_UV_SETS = 2u;
 
    public:
     explicit Material( const ResourceDescriptor<Material>& descriptor );
@@ -278,6 +314,10 @@ class Material final : public CachedResource {
     static void OnStartup();
     static void OnShutdown();
     static void RecomputeShaders();
+    /// Display colour passes draw with the dedicated debug programs while a view that the material shaders draw is selected
+    static void SelectDebugView(MaterialDebugFlag flag) noexcept;
+    /// True for the views that the material shaders draw. The others are drawn by post-processing.
+    [[nodiscard]] static bool DrawnByMaterialShaders(MaterialDebugFlag flag) noexcept;
     static void Update(U64 deltaTimeUS);
     [[nodiscard]] U64 coverageRevision() const noexcept { return _coverageRevision.load(std::memory_order_relaxed); }
     static bool Clone(Handle<Material> src, Handle<Material>& dst, std::string_view nameSuffix, bool allowXMLOverrides = false);
@@ -309,6 +349,13 @@ class Material final : public CachedResource {
                      TextureOperation op,
                      bool useInGeometryPasses = false );
     void setTextureOperation(TextureSlot textureUsageSlot, TextureOperation op);
+    /// The UV set a texture samples and its UV transform. A set the mesh lacks falls back to the first one in the shader.
+    void setTextureUVMapping(TextureSlot textureUsageSlot, U8 uvSet, const UVTransform& transform);
+    /// Records the current UV mappings as the import baseline used when deciding which defaults to write to XML
+    void captureImportedUVMappings();
+
+    /// Shared by every material: the renderer uploads it once per frame (RenderPassExecutor)
+    [[nodiscard]] static MaterialExtensionPool& ExtensionPool() noexcept;
 
     void lockInstancesForRead() const noexcept;
     void unlockInstancesForRead() const noexcept;
@@ -344,6 +391,8 @@ class Material final : public CachedResource {
                                                 const ShaderProgramDescriptor& shaderDescriptor,
                                                 ResourceBindingHandle& bindingsInOut );
     [[nodiscard]] Handle<ShaderProgram> getProgramHandle(RenderStagePass renderStagePass) const;
+    /// The program a draw in this pass should bind, or an invalid handle while none is ready. Never logs.
+    [[nodiscard]] Handle<ShaderProgram> drawProgramHandle(RenderStagePass renderStagePass) const noexcept;
     [[nodiscard]] Handle<ShaderProgram> computeAndGetProgramHandle(RenderStagePass renderStagePass);
     [[nodiscard]] bool hasTransparency() const noexcept;
     /// Transparent and flagged as alpha tested: drawn as a depth-writing cutout after the opaque main pass
@@ -372,6 +421,8 @@ class Material final : public CachedResource {
     PROPERTY_RW(ComputeShaderCBK, computeShaderCBK);
     PROPERTY_RW(ComputeRenderStateCBK, computeRenderStateCBK);
     PROPERTY_RW(RecomputeShadersCBK, recomputeShadersCBK);
+    /// False for materials whose shaders do not include the material debug views, so no debug programs are built for them
+    PROPERTY_RW(bool, debugViewPrograms, true);
     PROPERTY_R_IW(Handle<Material>, baseMaterial, INVALID_HANDLE<Material>);
     PROPERTY_RW(UpdatePriority, updatePriorirty, UpdatePriority::Default);
     PROPERTY_R_IW(DescriptorSet, descriptorSetSecondaryPass);
@@ -393,27 +444,48 @@ class Material final : public CachedResource {
         bool _albedoAlphaIsOpacity{ false };
         bool _hasAlbedo{ false };
         bool _albedoHasTransparency{ false };
+        bool _albedoHasTranslucency{ false };
         bool _hasOpacity{ false };
         bool _opacityUsesAlpha{ false };
+        bool _opacityHasTranslucency{ false };
+        bool _hasTransmission{ false };
+        /// An explicit cutout or blend mode fed vertex colours: vertex alpha alone can cut or blend the surface
+        bool _vertexAlpha{ false };
+        /// An explicit cutout mode: any base alpha below one reaches the alpha test and its cutoff
+        bool _explicitCutout{ false };
     };
 
     void getSortKeys(RenderStagePass renderStagePass, I64& shaderKey, I64& textureKey, bool& transparencyFlag) const;
     void addShaderDefineInternal(ShaderType type, const string& define, bool addPrefix);
 
     [[nodiscard]] static TranslucencySource SelectTranslucencySource(const TransparencyInputs& inputs) noexcept;
+    /// For a material whose model states no alpha mode: a texture alpha that is only opaque, cut away or an antialiased
+    /// edge between the two is a cutout. A uniform colour alpha, a partly transparent texture or an opacity map read from
+    /// its red channel (which the alpha scan does not see) blends.
+    [[nodiscard]] static bool AlphaTestedFromContent(TranslucencySource source, const TransparencyInputs& inputs) noexcept;
     void updateTransparency();
     void invalidateDescriptorSets() noexcept;
     void setTextureOperationLocked( TextureSlot slot, TextureOperation operation );
+    void setTextureUVMappingLocked( TextureSlot slot, U8 uvSet, const UVTransform& transform );
+    /// Rebuilds the material's extension block after a texture, UV set or transform changed
+    void updateExtensionBlock();
+    [[nodiscard]] bool usesTextureTransforms() const noexcept;
+    [[nodiscard]] bool usesSecondUVSet() const noexcept;
     [[nodiscard]] bool getDescriptorSetLocked( const RenderStagePass& renderStagePass,
                                                bool commonInputs,
                                                DescriptorSet& descriptorOut );
 
     void recomputeShaders();
 
-    void setShaderProgramInternal(RenderStagePass stagePass);
+    void setShaderProgramInternal(RenderStagePass stagePass, bool debugProgram);
     void reportShaderFailure(ShaderProgramInfo& info, RenderStagePass stagePass, ResourceState state);
     [[nodiscard]] bool prepareShader(RenderStagePass stagePass, bool& shaderJustFinishedLoading, bool consumeNotification);
-    [[nodiscard]] bool advanceShaderBuildLocked(ShaderProgramInfo& info, RenderStagePass stagePass);
+    [[nodiscard]] bool prepareDebugShader(RenderStagePass stagePass, bool& shaderJustFinishedLoading);
+    [[nodiscard]] bool advanceShaderBuildLocked(ShaderProgramInfo& info, RenderStagePass stagePass, bool debugProgram);
+    /// True when the pass draws with the debug program while a material debug view is selected
+    [[nodiscard]] bool usesDebugProgram(RenderStagePass stagePass) const noexcept;
+    /// True while a smoke run that requires a view must not capture: the pass will draw with a debug program that is not built yet
+    [[nodiscard]] bool requiredViewPending(RenderStagePass stagePass) const;
 
     void computeAndAppendShaderDefines( ShaderProgramDescriptor& shaderDescriptor, RenderStagePass renderStagePass) const;
     void appendTextureShaderDefines(ShaderProgramDescriptor& shaderDescriptor, bool isPrePass, bool isShadowPass) const;
@@ -429,6 +501,10 @@ class Material final : public CachedResource {
     [[nodiscard]] ShaderProgramInfo& shaderInfo(RenderStagePass renderStagePass);
 
     [[nodiscard]] const ShaderProgramInfo& shaderInfo(RenderStagePass renderStagePass) const;
+
+    [[nodiscard]] ShaderProgramInfo& debugShaderInfo(RenderStagePass renderStagePass);
+
+    [[nodiscard]] const ShaderProgramInfo& debugShaderInfo(RenderStagePass renderStagePass) const;
 
     [[nodiscard]] bool acceptsXML( const XML::Node& node ) const;
     void loadXMLData( const XML::Node& node );
@@ -462,6 +538,8 @@ class Material final : public CachedResource {
     };
 
     StatePassesPerStage<ShaderProgramInfo> _shaderInfo{};
+    /// Display colour programs with the material debug views compiled in, built the first time a view needs them
+    StateVariantsPerPass<ShaderProgramInfo> _debugShaderInfo{};
     /// Serialises cold shader-build transitions only; READY/FAILED are read lock-free via ShaderProgramInfo::_shaderCompStage
     Mutex _shaderBuildLock;
     StatePassesPerStage<RenderStateBlockEntry> _defaultRenderStates{};
@@ -476,9 +554,16 @@ class Material final : public CachedResource {
     std::array<std::array<std::array<ResourceBindingHandle, 2u>, 2u>, 4u> _resourceBindings{};
 
     size_t _shaderAttributesHash{ 0u };
+    std::atomic<U64> _coverageRevision{1u};
+    /// Offset of the material's block in ExtensionPool(), 0 when it has none
+    std::atomic<U32> _extensionOffset{ 0u };
+    std::atomic_bool _extensionsDirty{ false };
 
     static bool s_shadersDirty;
-    std::atomic<U64> _coverageRevision{1u};
+    static std::atomic_bool s_debugViewActive;
+    /// A smoke run that starts in a view waits for the debug programs instead of drawing with the main ones
+    static bool s_debugViewRequired;
+    static MaterialExtensionPool s_extensionPool;
 };
 
 TYPEDEF_SMART_POINTERS_FOR_TYPE(Material);

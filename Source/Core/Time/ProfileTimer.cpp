@@ -36,7 +36,8 @@ void ProfileTimer::start() noexcept
 
 void ProfileTimer::stop() noexcept 
 {
-    _timerAverage += ProfileElapsedMicroseconds() - _timer;
+    _lastInterval = ProfileElapsedMicroseconds() - _timer;
+    _timerAverage += _lastInterval;
     _timerCounter++;
 }
 

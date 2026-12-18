@@ -196,21 +196,20 @@ bool PostAAPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, [[
             SamplerDescriptor samplerDescriptor = {};
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, att->texture(), att->_descriptor._sampler );
             }
             samplerDescriptor._mipSampling = TextureMipSampling::NONE;
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, _areaTexture, samplerDescriptor );
             }
             samplerDescriptor._minFilter = TextureFilter::NEAREST;
             samplerDescriptor._magFilter = TextureFilter::NEAREST;
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 2u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_2, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, _searchTexture, samplerDescriptor );
             }
             
@@ -233,14 +232,13 @@ bool PostAAPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, [[
             const auto& weightAtt = _smaaWeights._rt->getAttachment(RTAttachmentType::COLOUR);
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-            cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, screenAtt->texture(), screenAtt->_descriptor._sampler );
             }
             {
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 1u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, weightAtt->texture(), screenAtt->_descriptor._sampler );
             }
 
@@ -263,10 +261,9 @@ bool PostAAPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, [[
         pushData.data[0]._vec[0].x = to_F32( std::max(postAAQualityLevel(), U8{1}) - 1u );
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
         {
-            DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, screenAtt->texture(), screenAtt->_descriptor._sampler );
         }
 

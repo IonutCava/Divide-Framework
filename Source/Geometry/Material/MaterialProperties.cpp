@@ -164,10 +164,32 @@ void Material::Properties::useAlphaDiscard(const bool state) noexcept
 
 void Material::Properties::alphaTested(const bool state) noexcept
 {
+    alphaModeFromContent(false);
+    // An explicit cutout changes the base-alpha threshold of the translucency source
+    if (overrides()._alphaTested != state)
+    {
+        _transparencyUpdated = true;
+    }
+    contentAlphaTested(state);
+}
+
+void Material::Properties::contentAlphaTested(const bool state) noexcept
+{
     if (overrides()._alphaTested != state)
     {
         overrides()._alphaTested = state;
         _needsNewShader = true;
+        // Transmission makes a material transparent only when it is not alpha tested
+        _transparencyUpdated = true;
+    }
+}
+
+void Material::Properties::alphaModeFromContent(const bool state) noexcept
+{
+    if (overrides()._alphaModeFromContent != state)
+    {
+        overrides()._alphaModeFromContent = state;
+        _transparencyUpdated = true;
     }
 }
 
@@ -180,10 +202,47 @@ void Material::Properties::specularAntiAliasing(const bool state) noexcept
     }
 }
 
+void Material::Properties::multipliesByVertexColour(const bool state) noexcept
+{
+    if (_multipliesByVertexColour != state)
+    {
+        _multipliesByVertexColour = state;
+        _needsNewShader = true;
+        _transparencyUpdated = true;
+    }
+}
+
+void Material::Properties::dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept
+{
+    if (_dielectricSpecular == value)
+    {
+        return;
+    }
+
+    if (_dielectricSpecular.isDefault() != value.isDefault())
+    {
+        _needsNewShader = true;
+    }
+    _dielectricSpecular = value;
+    _extensionsUpdated = true;
+}
+
 void Material::Properties::baseColour(const FColour4& colour) noexcept
 {
     _baseColour = colour;
     _transparencyUpdated = true;
+}
+
+void Material::Properties::transmission(const F32 factor) noexcept
+{
+    const F32 clamped = CLAMPED_01(factor);
+    if (_transmission != clamped)
+    {
+        _needsNewShader |= (_transmission > 0.f) != (clamped > 0.f);
+        _transmission = clamped;
+        _transparencyUpdated = true;
+        _extensionsUpdated = true;
+    }
 }
 
 void Material::Properties::bumpMethod(const BumpMethod newBumpMethod) noexcept
@@ -268,15 +327,32 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("parallaxFactor").setValue(parallaxFactor());
 
+    node.ensureChild("normalScale").setValue(normalScale());
+
+    node.ensureChild("occlusionStrength").setValue(occlusionStrength());
+
+    node.ensureChild("alphaCutoff").setValue(alphaCutoff());
+
+    node.ensureChild("transmission").setValue(transmission());
+
     node.ensureChild("transparencyEnabled").setValue(overrides().transparencyEnabled());
 
     node.ensureChild("useAlphaDiscard").setValue(overrides().useAlphaDiscard());
 
     node.ensureChild("alphaTested").setValue(overrides().alphaTested());
 
+    node.ensureChild("alphaModeFromContent").setValue(overrides().alphaModeFromContent());
+
     node.ensureChild("specularAntiAliasing").setValue(specularAntiAliasing());
 
     node.ensureChild("reflectiveType").setText(TypeUtil::ReflectorTypeToString(reflectorType()));
+
+    XML::Node dielectricSpecularNode = node.ensureChild("dielectricSpecular");
+    dielectricSpecularNode.setAttribute("r", dielectricSpecular()._colour.r);
+    dielectricSpecularNode.setAttribute("g", dielectricSpecular()._colour.g);
+    dielectricSpecularNode.setAttribute("b", dielectricSpecular()._colour.b);
+    dielectricSpecularNode.setAttribute("factor", dielectricSpecular()._factor);
+    dielectricSpecularNode.setAttribute("ior", dielectricSpecular()._ior);
 
     node.ensureChild("refractiveType").setText(TypeUtil::RefractorTypeToString(refractorType()));
 }
@@ -357,13 +433,34 @@ void Material::Properties::loadFromXML(const XML::Node& node)
 
     parallaxFactor(node.child("parallaxFactor").value<F32>(parallaxFactor()));
 
+    normalScale(node.child("normalScale").value<F32>(normalScale()));
+
+    occlusionStrength(node.child("occlusionStrength").value<F32>(occlusionStrength()));
+
+    alphaCutoff(node.child("alphaCutoff").value<F32>(alphaCutoff()));
+
+    transmission(node.child("transmission").value<F32>(transmission()));
+
     toggleTransparency(node.child("transparencyEnabled").value<bool>(overrides().transparencyEnabled()));
     
     useAlphaDiscard(node.child("useAlphaDiscard").value<bool>(overrides().useAlphaDiscard()));
 
+    // Read first: restoring alphaTested ends the content-driven mode, and a file saved before the key existed keeps the importer's choice
+    const bool savedAlphaModeFromContent = node.child("alphaModeFromContent").value<bool>(overrides().alphaModeFromContent());
     alphaTested(node.child("alphaTested").value<bool>(overrides().alphaTested()));
+    alphaModeFromContent(savedAlphaModeFromContent);
 
     specularAntiAliasing(node.child("specularAntiAliasing").value(specularAntiAliasing()));
+
+    const XML::Node dielectricSpecularNode = node.child("dielectricSpecular");
+    dielectricSpecular(MaterialExtensions::DielectricSpecular
+    {
+        ._colour = FColour3(dielectricSpecularNode.attribute<F32>("r", dielectricSpecular()._colour.r),
+                            dielectricSpecularNode.attribute<F32>("g", dielectricSpecular()._colour.g),
+                            dielectricSpecularNode.attribute<F32>("b", dielectricSpecular()._colour.b)),
+        ._factor = dielectricSpecularNode.attribute<F32>("factor", dielectricSpecular()._factor),
+        ._ior = dielectricSpecularNode.attribute<F32>("ior", dielectricSpecular()._ior)
+    });
 
     reflectorType(TypeUtil::StringToReflectorType(node.child("reflectiveType").textOr(TypeUtil::ReflectorTypeToString(reflectorType()))));
 

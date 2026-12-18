@@ -66,6 +66,12 @@ namespace Divide
             }
         }
 
+        struct ScaleUndoState
+        {
+            float3 _scale;
+            TransformComponent::ScalingMode _mode{ TransformComponent::ScalingMode::UNIFORM };
+        };
+
         bool IsRequiredComponentType( SceneGraphNode* selection, const ComponentType componentType )
         {
             if ( selection != nullptr )
@@ -551,8 +557,19 @@ namespace Divide
                 }
                 ImGui::Separator();
                 vector<EditorComponentField>& fields = Attorney::EditorComponentEditor::fields( *comp );
+                PointLightComponent* point = comp->componentType() == ComponentType::POINT_LIGHT ? sgnNode->get<PointLightComponent>() : nullptr;
                 for ( EditorComponentField& field : fields )
                 {
+                    if ( point != nullptr )
+                    {
+                        const RectangleEmitter& panel = point->rectangle();
+                        const bool punctualField = field._data == &point->intensity() || field._data == &point->shadowSourceRadius();
+                        const bool panelField = field._data == &panel._size || field._data == &panel._radiance;
+                        if ( panel._enabled ? punctualField : panelField )
+                        {
+                            continue;
+                        }
+                    }
                     if ( processField( field ) && !field._readOnly )
                     {
                         Attorney::EditorComponentEditor::onChanged( *comp, field );
@@ -971,7 +988,7 @@ namespace Divide
             {
                 const Str<256> previous = field.get<Str<256>>();
                 std::array<char, 256> value{};
-                eastl::copy(previous.begin(), previous.end(), value.begin());
+                eastl::copy_n(previous.begin(), eastl::min(previous.size(), value.size() - 1u), value.begin());
                 ImGui::BeginDisabled(field._readOnly);
                 if (ImGui::InputText(field._name.c_str(), value.data(), 256, ImGuiInputTextFlags_EnterReturnsTrue))
                 {
@@ -1325,30 +1342,38 @@ namespace Divide
             {
                 scale[i] = std::max( EPSILON_F32, scale[i] );
             }
-            RegisterUndo<float3, false>( _parent,
-                                            PushConstantType::VEC3,
-                                            transformValues._scale,
-                                            scale,
-                                            "Transform scale",
-                                            [transform]( const float3& val )
-                                            {
-                                                transform->setScale( val );
-                                            } );
             transform->setScale( scale );
+            // A uniform node can still hold unequal axes after "Non-uniform scaling" is unticked, and setScale would
+            // pick the mode from those axes on replay, so undo and redo restore the captured mode with the vector.
+            RegisterUndo<ScaleUndoState, false>( _parent,
+                                                 PushConstantType::COUNT,
+                                                 ScaleUndoState{ transformValues._scale, scalingMode },
+                                                 ScaleUndoState{ scale, transform->scalingMode() },
+                                                 "Transform scale",
+                                                 [transform]( const ScaleUndoState& val )
+                                                 {
+                                                     // Non-uniform mode stores every axis as captured
+                                                     transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
+                                                     transform->setScale( val._scale );
+                                                     transform->scalingMode( val._mode );
+                                                 } );
         }
 
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
         {
             const TransformComponent::ScalingMode newMode = nonUniformScalingEnabled ? TransformComponent::ScalingMode::NON_UNIFORM : TransformComponent::ScalingMode::UNIFORM;
-            RegisterUndo<bool, false>( _parent,
-                                       PushConstantType::UINT,
-                                       to_U32( scalingMode ),
-                                       to_U32( newMode ),
-                                       "Non-uniform scaling",
-                                       [transform]( const bool& oldVal ) noexcept
-                                       {
-                                           transform->scalingMode( static_cast<TransformComponent::ScalingMode>(oldVal) );
-                                       } );
+            // Keyboard activation reports a checkbox toggle on key-down while the item stays active, so RegisterUndo's
+            // IsItemDeactivatedAfterEdit path would drop it; both mode checkboxes record their change directly.
+            UndoEntry<U32> undo = {};
+            undo._type = PushConstantType::UINT;
+            undo._name = "Non-uniform scaling";
+            undo._oldVal = to_U32( scalingMode );
+            undo._newVal = to_U32( newMode );
+            undo._dataSetter = [transform]( const U32& mode )
+            {
+                transform->scalingMode( static_cast<TransformComponent::ScalingMode>(mode) );
+            };
+            _parent.registerUndoEntry( undo );
 
             transform->scalingMode( newMode );
             ret = true;
@@ -1359,19 +1384,21 @@ namespace Divide
             skipAutoTooltip( true );
         }
 
-        bool parentRelativeRotations = transform->rotationMode() == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
+        const TransformComponent::RotationMode rotationMode = transform->rotationMode();
+        bool parentRelativeRotations = rotationMode == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
         if (ImGui::Checkbox("Parent-relative rotations", &parentRelativeRotations))
         {
             const TransformComponent::RotationMode newMode = parentRelativeRotations ? TransformComponent::RotationMode::RELATIVE_TO_PARENT : TransformComponent::RotationMode::LOCAL;
-            RegisterUndo<bool, false>( _parent,
-                                       PushConstantType::UINT,
-                                       to_U32( scalingMode ),
-                                       to_U32( newMode ),
-                                       "Parent-relative rotations",
-                                       [transform]( const bool& oldVal ) noexcept
-                                       {
-                                           transform->rotationMode( static_cast<TransformComponent::RotationMode>(oldVal) );
-                                       } );
+            UndoEntry<U32> undo = {};
+            undo._type = PushConstantType::UINT;
+            undo._name = "Parent-relative rotations";
+            undo._oldVal = to_U32( rotationMode );
+            undo._newVal = to_U32( newMode );
+            undo._dataSetter = [transform]( const U32& mode )
+            {
+                transform->rotationMode( static_cast<TransformComponent::RotationMode>(mode) );
+            };
+            _parent.registerUndoEntry( undo );
 
             transform->rotationMode( newMode );
             ret = true;
@@ -2512,6 +2539,99 @@ namespace Divide
                                 } );
                 ImGui::Separator();
             }
+            { // Imported factors: glTF normal scale, occlusion strength, alpha cutoff, transmission, specular and IOR
+                using Getter = F32 ( * )( const Material& );
+                using Setter = void ( * )( Material&, F32 );
+                const auto factorField = [&]( const char* name, const char* tooltip, const EditorComponentFieldType type, const float2 range, const Getter get, const Setter set )
+                {
+                    F32 value = get( *material );
+                    EditorComponentField tempField = {};
+                    tempField._name = name;
+                    tempField._tooltip = tooltip;
+                    tempField._basicType = PushConstantType::FLOAT;
+                    tempField._type = type;
+                    tempField._readOnly = readOnly;
+                    tempField._data = &value;
+                    tempField._range = range;
+                    tempField._undoOwnerGUID = undoOwnerGUID;
+                    tempField._dataGetter = [material, get]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<F32*>( dataOut ) = get( *material );
+                    };
+                    tempField._dataSetter = [material, set]( const void* p, [[maybe_unused]] void* user_data )
+                    {
+                        set( *material, *static_cast<const F32*>( p ) );
+                    };
+                    ImGui::PushItemWidth( 175 );
+                    ret = processBasicField( tempField ) || ret;
+                    ImGui::PopItemWidth();
+                    ImGui::SameLine();
+                    ret = ApplyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
+                                          {
+                                              set( *matInstance, get( baseMaterial ) );
+                                          } ) || ret;
+                };
+
+                factorField( "Normal Scale", "Scales the X and Y of the sampled normal map (glTF normalTexture.scale). Negative values flip the bumps.",
+                             EditorComponentFieldType::PUSH_TYPE, { 0.f, 0.f },
+                             []( const Material& mat ) { return mat.properties().normalScale(); },
+                             []( Material& mat, const F32 value ) { mat.properties().normalScale( value ); } );
+                factorField( "Occlusion Strength", "How much of the occlusion map is applied (glTF occlusionTexture.strength).",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().occlusionStrength(); },
+                             []( Material& mat, const F32 value ) { mat.properties().occlusionStrength( value ); } );
+                factorField( "Alpha Cutoff", "Alpha-tested texels below this alpha are cut away (glTF alphaCutoff).",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().alphaCutoff(); },
+                             []( Material& mat, const F32 value ) { mat.properties().alphaCutoff( value ); } );
+                factorField( "Transmission", "Share of light that passes through the surface (glTF KHR_materials_transmission). Above 0 the material blends, tinted by its base colour, without refraction. With transparency off, the surface's own alpha stays ignored.",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().transmission(); },
+                             []( Material& mat, const F32 value ) { mat.properties().transmission( value ); } );
+                factorField( "Specular Factor", "Strength of a dielectric's specular reflection, and its F90 (glTF KHR_materials_specular specularFactor).",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().dielectricSpecular()._factor; },
+                             []( Material& mat, const F32 value )
+                             {
+                                 MaterialExtensions::DielectricSpecular specular = mat.properties().dielectricSpecular();
+                                 specular._factor = value;
+                                 mat.properties().dielectricSpecular( specular );
+                             } );
+                factorField( "IOR", "Index of refraction: sets a dielectric's reflectance at normal incidence, 0.04 at 1.5 (glTF KHR_materials_ior).",
+                             EditorComponentFieldType::PUSH_TYPE, { 0.f, 0.f },
+                             []( const Material& mat ) { return mat.properties().dielectricSpecular()._ior; },
+                             []( Material& mat, const F32 value )
+                             {
+                                 MaterialExtensions::DielectricSpecular specular = mat.properties().dielectricSpecular();
+                                 specular._ior = value;
+                                 mat.properties().dielectricSpecular( specular );
+                             } );
+                {
+                    ImGui::PushItemWidth( 250 );
+                    // The glTF specular colour may exceed one; the F0 it tints is clamped to one in the shader
+                    FColour3 specularColour = material->properties().dielectricSpecular()._colour;
+                    constexpr ImGuiColorEditFlags specularColourFlags = ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoOptions;
+                    if ( Util::colourInput3( _parent, "[Specular Colour]", specularColour, readOnly, specularColourFlags, [material]( const FColour3& col )
+                                             {
+                                                 MaterialExtensions::DielectricSpecular specular = material->properties().dielectricSpecular();
+                                                 specular._colour = col;
+                                                 material->properties().dielectricSpecular( specular );
+                                                 return true;
+                                             }, undoOwnerGUID ) )
+                    {
+                        ret = true;
+                    }
+                    ImGui::PopItemWidth();
+                    ImGui::SameLine();
+                    ret = ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                          {
+                                              MaterialExtensions::DielectricSpecular specular = matInstance->properties().dielectricSpecular();
+                                              specular._colour = baseMaterial.properties().dielectricSpecular()._colour;
+                                              matInstance->properties().dielectricSpecular( specular );
+                                          } ) || ret;
+                }
+                ImGui::Separator();
+            }
             { // Texture operations
                 constexpr const char* const names[] = {
                     "Tex operation [Albedo - Tex0]",
@@ -2580,6 +2700,39 @@ namespace Divide
                     ImGui::PopID();
                 }
 
+                ImGui::Separator();
+            }
+            if ( ImGui::CollapsingHeader( "Texture UV mapping", ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth ) )
+            {
+                bool anyTexture = false;
+                for ( U8 slot = 0u; slot < to_U8( TextureSlot::COUNT ); ++slot )
+                {
+                    const TextureSlot textureSlot = static_cast<TextureSlot>(slot);
+                    if ( material->getTexture( textureSlot ) == INVALID_HANDLE<Texture> )
+                    {
+                        continue;
+                    }
+                    anyTexture = true;
+                    const Material::TextureInfo& info = material->getTextureInfo( textureSlot );
+                    const UVTransform& transform = info._uvTransform;
+                    if ( transform.isIdentity() )
+                    {
+                        ImGui::Text( "%s: UV set %d", Names::textureSlot[slot], to_I32( info._uvSet ) );
+                    }
+                    else
+                    {
+                        ImGui::Text( "%s: UV set %d, offset (%.4f, %.4f), scale (%.4f, %.4f), rotation %.3f deg",
+                                     Names::textureSlot[slot],
+                                     to_I32( info._uvSet ),
+                                     transform._offset.x, transform._offset.y,
+                                     transform._scale.x, transform._scale.y,
+                                     to_D64( RotationDegrees( transform ) ) );
+                    }
+                }
+                if ( !anyTexture )
+                {
+                    ImGui::Text( "No textures" );
+                }
                 ImGui::Separator();
             }
             bool ignoreTexAlpha = material->properties().overrides().ignoreTexDiffuseAlpha();
@@ -2687,10 +2840,23 @@ namespace Divide
             ImGui::Text( "[Alpha Tested]" ); ImGui::SameLine();
             if ( ImGui::ToggleButton( "[Alpha Tested]", &alphaTested ) && !readOnly )
             {
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !alphaTested, alphaTested, "AlphaTested", [material]( const bool& oldVal )
-                                           {
-                                               material->properties().alphaTested( oldVal );
-                                           }, undoOwnerGUID );
+                // ToggleButton never marks the item edited, so the entry is registered directly.
+                // Undoing back to the previous value also restores the content-driven mode the toggle ended.
+                UndoEntry<bool> undo = {};
+                undo._type = PushConstantType::BOOL;
+                undo._name = "AlphaTested";
+                undo._oldVal = !alphaTested;
+                undo._newVal = alphaTested;
+                undo._ownerGUID = undoOwnerGUID;
+                undo._dataSetter = [material, previous = !alphaTested, wasFromContent = material->properties().overrides().alphaModeFromContent()]( const bool& value )
+                {
+                    material->properties().alphaTested( value );
+                    if ( wasFromContent && value == previous )
+                    {
+                        material->properties().alphaModeFromContent( true );
+                    }
+                };
+                _parent.registerUndoEntry( undo );
                 material->properties().alphaTested( alphaTested );
                 ret = true;
             }
@@ -2698,9 +2864,18 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Draw transparent texels as a depth-writing cutout instead of blending them.\nUse it for foliage and other binary alpha masks." );
             }
-            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            ApplyAllButton( id, readOnly, *material, [alphaTestedValue = material->properties().overrides().alphaTested(),
+                                                      fromContent = material->properties().overrides().alphaModeFromContent()]( const Material&, Material* matInstance )
                             {
-                                matInstance->properties().alphaTested( baseMaterial.properties().overrides().alphaTested() );
+                                // Read before writing: the selected material is one of the instances and alphaTested() ends content mode
+                                if ( fromContent )
+                                {
+                                    matInstance->properties().alphaModeFromContent( true );
+                                }
+                                else
+                                {
+                                    matInstance->properties().alphaTested( alphaTestedValue );
+                                }
                             } );
             bool specularAntiAliasing = material->properties().specularAntiAliasing();
             ImGui::Text( "[Specular Anti-Aliasing]" ); ImGui::SameLine();

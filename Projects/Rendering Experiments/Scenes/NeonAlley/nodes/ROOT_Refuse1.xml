@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>NeonAlley/trashbag/trashbag_2k.gltf</model>
+<MESH/>
+<TRANSFORM><Transform><position x="1.39" y="0.002" z="-1.655"/><orientation x="0" y="57" z="0"/><scale x="1.16" y="1.16" z="1.16"/></Transform></TRANSFORM>
+<BOUNDS/>

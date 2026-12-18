@@ -55,6 +55,18 @@ class DockedWindow : NonCopyable, NonMovable {
             bool focusOnFirstDraw = false;
         };
 
+        struct DefaultLayoutWindows
+        {
+            const char* _content;
+            const char* _output;
+            const char* _solution;
+            const char* _postFX;
+            const char* _properties;
+            const char* _preview;
+            const char* _scene;
+            const char* _diagnostics;
+        };
+
     public:
         explicit DockedWindow(Editor& parent, Descriptor descriptor) noexcept;
         virtual ~DockedWindow() = default;
@@ -65,6 +77,7 @@ class DockedWindow : NonCopyable, NonMovable {
         void backgroundUpdate();
 
         static void FocusOnFirstDraw(bool& pending) noexcept;
+        static void BuildDefaultLayoutIfNeeded(ImGuiID dockspace, ImVec2 size, const DefaultLayoutWindows& windows);
 
         [[nodiscard]] virtual string name() const { return _descriptor.name; }
 

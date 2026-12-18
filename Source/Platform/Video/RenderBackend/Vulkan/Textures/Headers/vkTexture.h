@@ -66,6 +66,14 @@ namespace Divide
     class vkTexture final : public Texture
     {
     public:
+        /// The only accesses an image barrier may name on the side whose layout is VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL
+        static constexpr VkAccessFlags2 READ_ONLY_LAYOUT_ACCESS_MASK = VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT
+                                                                     | VK_ACCESS_2_SHADER_READ_BIT
+                                                                     | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT
+                                                                     | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT
+                                                                     | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+                                                                     | VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+
         enum class TransitionType : U8
         {
             UNDEFINED_TO_COLOUR_ATTACHMENT = 0,
@@ -226,7 +234,7 @@ namespace Divide
         [[nodiscard]] static VkImageSubresourceRange GetViewSubresourceRange( TextureType targetType, const ImageSubRange& range,
                                                                              VkImageAspectFlags aspect ) noexcept;
         [[nodiscard]] static ImageUsage InitialUsage( const TextureDescriptor& descriptor ) noexcept;
-        [[nodiscard]] static InitialClearPlan MakeInitialClearPlan( const TextureDescriptor& descriptor ) noexcept;
+        [[nodiscard]] static InitialClearPlan MakeInitialClearPlan( const TextureDescriptor& descriptor, bool reverseDepth = Config::Depth::REVERSE_Z ) noexcept;
 
         static void Copy( VkCommandBuffer cmdBuffer, const vkTexture* source, const U8 sourceSamples, const vkTexture* destination, const U8 destinationSamples, CopyTexParams params );
 

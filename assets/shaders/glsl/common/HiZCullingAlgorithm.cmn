@@ -3,7 +3,7 @@
 #ifndef _HIZ_CULL_CMN_
 #define _HIZ_CULL_CMN_
 
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D HiZBuffer;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D HiZBuffer;
 #ifndef viewProjectionMatrix
 #define viewProjectionMatrix PushData0
 #endif
@@ -99,8 +99,9 @@ bool HiZCull(const in vec3 position, const in float bSphereRadius) {
     const float b = texelFetch(HiZBuffer, ivec2(last.x, first.y), mip).r;
     const float c = texelFetch(HiZBuffer, last, mip).r;
     const float d = texelFetch(HiZBuffer, ivec2(first.x, last.y), mip).r;
-    const float depth = max(max(a, b), max(c, d));
-    return HIZ_OCCLUDED(clip_min.z, depth);
+    const float depth = DEPTH_FARTHEST(DEPTH_FARTHEST(a, b), DEPTH_FARTHEST(c, d));
+    const float nearestDepth = DEPTH_NEAREST(clip_min.z, clip_max.z);
+    return HIZ_OCCLUDED(nearestDepth, depth);
 }
 
 #endif //_HIZ_CULL_CMN_

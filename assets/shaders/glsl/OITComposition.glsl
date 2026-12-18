@@ -13,9 +13,9 @@
 #endif //USE_MSAA_TARGET
 
 /* sum(rgb * a, a) */
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform SamplerType accumTexture;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform SamplerType accumTexture;
 /* sum(normal * a), prod(1 - a) */
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform SamplerType normalsRevealageTexture;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform SamplerType normalsRevealageTexture;
 
 layout(location = TARGET_ALBEDO)   out vec4 _colourOut;
 

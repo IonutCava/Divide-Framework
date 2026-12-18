@@ -2,8 +2,10 @@
 #include "Platform/File/Headers/FileManagement.h"
 
 #include "Scripting/Headers/Script.h"
+#include "Scripting/Headers/SceneScript.h"
 #include "Scripting/Headers/SceneScriptBindings.h"
 #include "Platform/File/Headers/FileUpdateMonitor.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide
 {
@@ -67,6 +69,78 @@ namespace
         Script::onScriptModify( file.parent_path().string(), file.filename().string(), FileUpdateEvent::MODIFIED );
         Script::idle();
     }
+}
+
+TEST_CASE( "Scene scripts require an exact project opt-in", "[scripting][scene-script]" )
+{
+    const ScriptTestScope scope{};
+    XML::Document project{ XML::KeyCase::INSENSITIVE };
+    REQUIRE( project.parse( R"(
+        <config>
+            <startupScene>Plain</startupScene>
+            <sceneScripts>
+                <scene>First</scene>
+                <scene>Second Scene</scene>
+                <asset>Plain</asset>
+                <scene>../Imported</scene>
+            </sceneScripts>
+        </config>
+    )", XML::Whitespace::TRIM, "config.xml" ) );
+
+    const XML::Node config = project.root().child( "config" );
+    CHECK( SceneScript::EnabledFor( config, "First" ) );
+    CHECK( SceneScript::EnabledFor( config, "Second Scene" ) );
+    CHECK_FALSE( SceneScript::EnabledFor( config, "first" ) );
+    CHECK_FALSE( SceneScript::EnabledFor( config, "Plain" ) );
+    CHECK_FALSE( SceneScript::EnabledFor( config, "Imported" ) );
+    CHECK_FALSE( SceneScript::EnabledFor( {}, "First" ) );
+}
+
+TEST_CASE( "Scene script uses fixed seconds and refreshes its callback on reload", "[scripting][scene-script]" )
+{
+    const ScriptTestScope scope{};
+    const ResourcePath scene{ MakeFixtureDirectory( "scene" ) };
+    SCOPE_EXIT
+    {
+        DIVIDE_UNUSED( removeDirectory( scene ) );
+    };
+    const ResourcePath scripts = scene / "scripts";
+    REQUIRE( createDirectory( scripts ) == FileError::NONE );
+    const auto writeScript = [&scripts]( const std::string_view source )
+    {
+        REQUIRE( writeFile( scripts, "scene.luau", source.data(), source.size(), FileType::TEXT ) == FileError::NONE );
+    };
+    const auto reload = [&]()
+    {
+        NotifyModified( scripts.fileSystemPath() / "scene.luau" );
+    };
+
+    writeScript( R"(
+        assert(type(findNode) == "function" and type(setPosition) == "function")
+        assert(io == nil and loadfile == nil)
+        local calls = 0
+        function updateScene(dt)
+            calls += 1
+            assert(dt == calls * 0.125)
+        end
+    )" );
+    SceneScript script( scene, nullptr );
+    REQUIRE( script.update( 125000u ) );
+    CHECK( script.update( 0u ) );
+    CHECK( script.update( 250000u ) );
+
+    writeScript( "error('bad edit')" );
+    reload();
+    CHECK( script.update( 375000u ) );
+
+    writeScript( "function unrelated() end" );
+    reload();
+    CHECK_FALSE( script.update( 500000u ) );
+
+    writeScript( "function updateScene(dt) assert(dt == 0.25) end" );
+    reload();
+    CHECK_FALSE( script.update( 125000u ) );
+    CHECK( script.update( 250000u ) );
 }
 
 TEST_CASE( "Script evaluates an inline expression", "[scripting]" )
@@ -628,22 +702,32 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setPosition(handle, position + vector.create(1, 2, 3))
             setRotation(handle, 90, 45, 10)
             setScale(handle, vector.create(2, 2, 2))
+            setEmissive(handle, vector.create(-1, 2, 3))
             setLightColour(handle, vector.create(1, 0, 0))
             setLightIntensity(handle, 3)
             setLightRange(handle, 25)
-            report(position)
+            report(position, getEmissive(handle), getLightIntensity(handle))
         end
     )" );
 
     vec3<F32> reported{ -1.f };
+    vec3<F32> emission{ -1.f };
+    F32 intensity = -1.f;
     CHECK_TRUE( bindings.registerWith( input ) );
-    CHECK_TRUE( input.registerFunction( "report", [&reported]( const vec3<F32> value ) { reported = value; } ) );
+    CHECK_TRUE( input.registerFunction( "report", [&]( const vec3<F32> position, const vec3<F32> colour, const F32 lightIntensity )
+    {
+        reported = position;
+        emission = colour;
+        intensity = lightIntensity;
+    } ) );
     CHECK_TRUE( input.eval() );
 
     const Script::FunctionHandle touch = input.findFunction( "touch" );
     REQUIRE( touch.valid() );
     CHECK_TRUE( input.call( touch, -1 ) );
     CHECK_EQUAL( reported, VECTOR3_ZERO );
+    CHECK_EQUAL( emission, VECTOR3_ZERO );
+    CHECK_EQUAL( intensity, 0.f );
 
     const U64 allocationsBefore = input.allocationCount();
     for ( I32 handle = -1; handle < 100; ++handle )
@@ -652,6 +736,52 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
     }
     CHECK_EQUAL( input.allocationCount(), allocationsBefore );
     CHECK_EQUAL( input.errorCount(), 0u );
+}
+
+TEST_CASE( "Scene fades reject invalid seconds and report an unavailable scene", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+    SceneScriptBindings bindings( nullptr );
+    Script input( R"(
+        local function checkFade(fade)
+            for _, seconds in {0, -1, 0/0, math.huge, -math.huge, 1e308, "1"} do
+                assert(not pcall(fade, seconds))
+            end
+            assert(fade(0.25) == false)
+        end
+        checkFade(fadeToBlack)
+        checkFade(fadeFromBlack)
+    )" );
+    REQUIRE( bindings.registerWith( input ) );
+    CHECK_TRUE( input.eval() );
+}
+
+// Scene fades refuse calls made while the body runs, so a rejected hot reload cannot leave one behind
+TEST_CASE( "Script reports whether its body is running", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+    Script input( "observe() function tick() observe() end" );
+    Script broken( "observe() error('broken body')" );
+    U32 observations = 0u;
+    bool duringBody = false;
+    bool duringCall = true;
+    bool duringBrokenBody = false;
+    CHECK_TRUE( input.registerFunction( "observe", [&input, &observations, &duringBody, &duringCall]()
+    {
+        (observations++ == 0u ? duringBody : duringCall) = input.runningBody();
+    }) );
+    CHECK_TRUE( broken.registerFunction( "observe", [&broken, &duringBrokenBody]() { duringBrokenBody = broken.runningBody(); } ) );
+
+    CHECK_TRUE( input.eval() );
+    CHECK_TRUE( input.call( input.findFunction( "tick" ) ) );
+    CHECK_EQUAL( observations, 2u );
+    CHECK_TRUE( duringBody );
+    CHECK_FALSE( duringCall );
+    CHECK_FALSE( input.runningBody() );
+
+    CHECK_FALSE( broken.eval() );
+    CHECK_TRUE( duringBrokenBody );
+    CHECK_FALSE( broken.runningBody() );
 }
 
 TEST_CASE( "Scene script light colours are not checked without a live light", "[scripting]" )

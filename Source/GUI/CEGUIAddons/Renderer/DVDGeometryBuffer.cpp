@@ -115,9 +115,8 @@ void DVDGeometryBuffer::draw() const
             if (currentBatch.texture != Divide::INVALID_HANDLE<Divide::Texture> )
             {
                 auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( *cmdBuffer );
-                cmd->_usage = DescriptorSetUsage::PER_DRAW;
 
-                DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, currentBatch.texture, _sampler );
             }
 

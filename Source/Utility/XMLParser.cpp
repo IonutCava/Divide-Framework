@@ -281,4 +281,32 @@ bool readXML(const ResourcePath& path, Document& documentOut)
 {
     return documentOut.load(path, Whitespace::KEEP);
 }
+
+void ReadSceneNode( const Node& node, SceneNode& nodeOut )
+{
+    if ( const std::optional<std::string_view> name = node.attribute( "name" ) )
+    {
+        nodeOut.name = *name;
+    }
+    if ( const std::optional<std::string_view> type = node.attribute( "type" ) )
+    {
+        nodeOut.typeHash = _ID( *type );
+    }
+    nodeOut.generated = node.attribute<bool>( "generated", false );
+
+    for ( const Node childNode : node.children( "node" ) )
+    {
+        SceneNode& child = nodeOut.children.emplace_back();
+        ReadSceneNode( childNode, child );
+
+        for ( size_t i = 0u; i + 1u < nodeOut.children.size(); ++i )
+        {
+            // Generated entries index only the parent's generated children (SceneGraphNode::findGeneratedChild)
+            if ( nodeOut.children[i].generated == child.generated && nodeOut.children[i].name == child.name )
+            {
+                ++child.sameNameIndex;
+            }
+        }
+    }
+}
 }  // namespace Divide::XML

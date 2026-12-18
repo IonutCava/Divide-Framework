@@ -19,6 +19,7 @@ struct PBRMaterial
     vec4  _specular;
     vec3  _diffuseColour;
     vec3 _F0;
+    float _F90;
     vec3  _emissive;
     float _occlusion;
     float _metallic;
@@ -39,23 +40,63 @@ struct PBRMaterial
 #endif //!NO_FOG
 #else//!MAIN_DISPLAY_PASS
 #if !defined(PRE_PASS)
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, SCENE_NORMALS) uniform sampler2D texSceneNormals;
 #endif //PRE_PASS
 #endif //!MAIN_DISPLAY_PASS
 
 #include "utility.frag"
 #include "texturing.frag"
 
-#if defined(USE_SPECULAR_AA)
+#if defined(USE_SECOND_UV) || defined(USE_TEXTURE_TRANSFORM)
+// The UV a texture slot samples: the material's UV set for the slot, then its transform (MaterialExtensions.h)
+vec3 slotUV(in vec3 uv, in uint slot) {
+    vec3 ret = uv;
+#if defined(USE_SECOND_UV)
+    if (((dvd_UVSetMask(dvd_Materials[MATERIAL_IDX]) >> slot) & 1u) != 0u) {
+        ret.xy = VAR._texCoord1;
+    }
+#endif //USE_SECOND_UV
+#if defined(USE_TEXTURE_TRANSFORM)
+    const uint blockOffset = dvd_ExtensionOffset(dvd_Materials[MATERIAL_IDX]);
+    const uint transformMask = floatBitsToUint(dvd_MaterialExtensions[blockOffset].y);
+    if (((transformMask >> slot) & 1u) != 0u) {
+        const uint idx = blockOffset + 1u + 2u * uint(bitCount(transformMask & ((1u << slot) - 1u)));
+        const vec3 row0 = dvd_MaterialExtensions[idx].xyz;
+        const vec3 row1 = dvd_MaterialExtensions[idx + 1u].xyz;
+        ret.xy = vec2(dot(row0.xy, ret.xy) + row0.z, dot(row1.xy, ret.xy) + row1.z);
+    }
+#endif //USE_TEXTURE_TRANSFORM
+    return ret;
+}
+#define SLOT_UV(UV, SLOT) slotUV(UV, SLOT)
+#else //USE_SECOND_UV || USE_TEXTURE_TRANSFORM
+#define SLOT_UV(UV, SLOT) (UV)
+#endif //USE_SECOND_UV || USE_TEXTURE_TRANSFORM
+
+#if defined(USE_TRANSMISSION)
+// KHR_materials_transmission factor. Its section follows the header, the transforms, and any dielectric specular entry (MaterialExtensions::BuildBlock).
+// Until the block is built the material points at the empty header at offset 0, whose feature bits are clear
+float getTransmission(in NodeMaterialData matData) {
+    const uint blockOffset = dvd_ExtensionOffset(matData);
+    const uvec2 header = floatBitsToUint(dvd_MaterialExtensions[blockOffset].xy);
+    if ((header.x & MATERIAL_EXTENSION_TRANSMISSION) == 0u) {
+        return 0.f;
+    }
+    uint offset = blockOffset + 1u + 2u * uint(bitCount(header.y));
+    if ((header.x & MATERIAL_EXTENSION_DIELECTRIC_SPECULAR) != 0u) {
+        offset += 1u;
+    }
+    return dvd_MaterialExtensions[offset].x;
+}
+#endif //USE_TRANSMISSION
 #include "pbrTerms.cmn"
-#endif //USE_SPECULAR_AA
 
 #if defined(COMPUTE_TBN)
 #include "bumpMapping.frag"
 #endif //COMPUTE_TBN
 
 #if !defined(NO_SSAO)
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 4) uniform sampler2D texSSAO;
+DESCRIPTOR_SET_RESOURCE(PER_PASS, SSAO_SAMPLE) uniform sampler2D texSSAO;
 #endif //NO_SSAO
 
 #if !defined(PRE_PASS)
@@ -73,24 +114,24 @@ void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OM
 void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OMR) {
 #if !defined(NO_OCCLUSION_TEX) && defined(USE_OCCLUSION_TEXTURE)
     if (texOps.x != TEX_NONE) {
-        OMR.r = texture(texOcclusion, uv).r;
+        OMR.r = texture(texOcclusion, SLOT_UV(uv, TEXTURE_SLOT_OCCLUSION)).r;
     }
 #endif //!NO_OCCLUSION_TEX && USE_OCCLUSION_TEXTURE
 #if defined(USE_METALNESS_TEXTURE)
     if (usePacked) {
-        OMR.gb *= texture(texMetalness, uv).bg;
+        OMR.gb *= texture(texMetalness, SLOT_UV(uv, TEXTURE_SLOT_METALNESS)).bg;
     }
     else 
 #endif //USE_METALNESS_TEXTURE
     {
 #if !defined(NO_METALNESS_TEX) && defined(USE_METALNESS_TEXTURE)
         if (texOps.y != TEX_NONE) {
-            OMR.g = texture(texMetalness, uv).r;
+            OMR.g = texture(texMetalness, SLOT_UV(uv, TEXTURE_SLOT_METALNESS)).r;
         }
 #endif //NO_METALNESS_TEX && USE_METALNESS_TEXTURE
 #if !defined(NO_ROUGHNESS_TEX) && defined(USE_ROUGHNESS_TEXTURE)
         if (texOps.z != TEX_NONE) {
-            OMR.b = texture(texRoughness, uv).r;
+            OMR.b = texture(texRoughness, SLOT_UV(uv, TEXTURE_SLOT_ROUGHNESS)).r;
         }
 #endif //!NO_ROUGHNESS_TEX && USE_ROUGHNESS_TEXTURE
     }
@@ -130,7 +171,7 @@ vec4 getSpecular(in NodeMaterialData matData, in vec3 uv) {
 #if defined(USE_SPECULAR_TEXTURE)
     const uint texOp = dvd_TexOpSpecular(matData);
     if (texOp != TEX_NONE) {
-        specData = ApplyTexOperation(specData, texture(texSpecular, uv), texOp);
+        specData = ApplyTexOperation(specData, texture(texSpecular, SLOT_UV(uv, TEXTURE_SLOT_SPECULAR)), texOp);
     }
 #endif //USE_SPECULAR_TEXTURE
 
@@ -147,7 +188,7 @@ vec3 getEmissiveColour(in NodeMaterialData matData, in vec3 uv) {
     if (texOp != TEX_NONE)
     {
         // The emissive colour is the factor of the texture, as in glTF. It may exceed one to make the texture bloom.
-        return texture(texEmissive, uv).rgb * dvd_EmissiveColour(matData);
+        return texture(texEmissive, SLOT_UV(uv, TEXTURE_SLOT_EMISSIVE)).rgb * dvd_EmissiveColour(matData);
     }
 #endif //USE_EMISSIVE_TEXTURE
 
@@ -207,7 +248,8 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     vec3 OMR = dvd_OMR(matData);
 
     getTextureOMR(dvd_UsePackedOMR(matData), vec3(uv, 0), dvd_TexOperationsB(matData).xyz, OMR.rgb);
-    material._occlusion = OMR.r;
+    // glTF occlusionTexture.strength: 1 + strength * (occlusion - 1)
+    material._occlusion = mix(1.f, OMR.r, dvd_OcclusionStrength(matData));
 
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
     material._roughness = sampleTexSceneNormals().b;
@@ -228,15 +270,35 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     material._metallic = Saturate(DecalApply1(decalMetalness, 0.f));
     const vec3 specularF0 = material._specular.rgb;
     material._F0 = mix(specularF0, albedoIn, material._metallic);
+    material._F90 = 1.f;
     material._diffuseColour = mix(albedoIn * (1.f - max(specularF0.r, max(specularF0.g, specularF0.b))), vec3(0.f), material._metallic);
 #else //SHADING_MODE_PBR_SG
     material._metallic = Saturate(DecalApply1(decalMetalness, OMR.g));
 
+#if defined(USE_DIELECTRIC_SPECULAR)
+    // The section follows the header and the transforms (MaterialExtensions::BuildBlock). Until the block is built the
+    // material points at the empty header at offset 0, whose feature bits are clear
+    const uint blockOffset = dvd_ExtensionOffset(matData);
+    const uvec2 header = floatBitsToUint(dvd_MaterialExtensions[blockOffset].xy);
+    float dielectricSpecularFactor = 1.f;
+    vec3 dielectricSpecular = vec3(0.04f);
+    if ((header.x & MATERIAL_EXTENSION_DIELECTRIC_SPECULAR) != 0u) {
+        const vec4 specularSection = dvd_MaterialExtensions[blockOffset + 1u + 2u * uint(bitCount(header.y))];
+        dielectricSpecularFactor = specularSection.w;
+        // The colour may exceed 1 and the IOR is unbounded, so only their product is clamped
+        dielectricSpecular = min(specularSection.xyz, vec3(1.f)) * dielectricSpecularFactor;
+    }
+#else //USE_DIELECTRIC_SPECULAR
+    const float dielectricSpecularFactor = 1.f;
     const vec3 dielectricSpecular = vec3(0.04f);
+#endif //USE_DIELECTRIC_SPECULAR
     const vec3 black = vec3(0.f);
 
-    material._diffuseColour = mix(albedoIn * (vec3(1.f) - dielectricSpecular), black, material._metallic);
+    // glTF weighs a dielectric's diffuse by the strongest channel of its specular reflectance
+    const float dielectricSpecularMax = max(dielectricSpecular.r, max(dielectricSpecular.g, dielectricSpecular.b));
+    material._diffuseColour = mix(albedoIn * (1.f - dielectricSpecularMax), black, material._metallic);
     material._F0 = mix(dielectricSpecular, albedoIn, material._metallic);
+    material._F90 = mix(dielectricSpecularFactor, 1.f, material._metallic);
 #endif //SHADING_MODE_PBR_SG
 
     return material;
@@ -262,35 +324,55 @@ vec4 getTextureColour(in NodeMaterialData data, in vec3 uv) {
 
 #if defined(USE_UNIT0_TEXTURE)
     if (texOps.x != TEX_NONE) {
-        colour = ApplyTexOperation(colour, texture(texDiffuse0, uv), texOps.x);
+        colour = ApplyTexOperation(colour, texture(texDiffuse0, SLOT_UV(uv, TEXTURE_SLOT_UNIT0)), texOps.x);
     }
 #endif //USE_UNIT0_TEXTURE
 #if defined(USE_UNIT1_TEXTURE)
     if (texOps.y != TEX_NONE) {
-        colour = ApplyTexOperation(colour, texture(texDiffuse1, uv), texOps.y);
+        colour = ApplyTexOperation(colour, texture(texDiffuse1, SLOT_UV(uv, TEXTURE_SLOT_UNIT1)), texOps.y);
     }
 #endif //USE_UNIT1_TEXTURE
+#if defined(USE_VERTEX_COLOUR)
+    colour *= VAR._vertexColour;
+#endif //USE_VERTEX_COLOUR
 
     return colour;
 }
 
 #if defined(HAS_TRANSPARENCY)
 
-float getAlpha(in NodeMaterialData data, in vec3 uv) 
+float getMaterialAlpha(in NodeMaterialData data, in vec3 uv)
 {
 #if defined(USE_OPACITY_TEXTURE)
     if (dvd_TexOpOpacity(data) != TEX_NONE)
     {
-        return dvd_UseOpacityAlphaChannel(data) ? texture(texOpacityMap, uv).a : texture(texOpacityMap, uv).r;
+        return dvd_UseOpacityAlphaChannel(data) ? texture(texOpacityMap, SLOT_UV(uv, TEXTURE_SLOT_OPACITY)).a : texture(texOpacityMap, SLOT_UV(uv, TEXTURE_SLOT_OPACITY)).r;
     }
 #endif //USE_OPACITY_TEXTURE
 #if defined(USE_UNIT0_TEXTURE)
     if (dvd_UseAlbedoTextureAlphaChannel(data) && dvd_TexOpUnit0(data) != TEX_NONE)
     {
-        return texture(texDiffuse0, uv).a;
+        return texture(texDiffuse0, SLOT_UV(uv, TEXTURE_SLOT_UNIT0)).a;
+    }
+    // A replacing texture discards the base colour, alpha included
+    if (dvd_TexOpUnit0(data) == TEX_REPLACE)
+    {
+        return 1.f;
     }
 #endif //USE_UNIT0_TEXTURE
     return dvd_BaseColour(data).a;
+}
+
+float getAlpha(in NodeMaterialData data, in vec3 uv)
+{
+#if defined(OPAQUE_ALPHA)
+    // Transparency is off and only transmission blends the material: base, texture and vertex alpha stay ignored
+    return 1.f;
+#elif defined(USE_VERTEX_COLOUR)
+    return getMaterialAlpha(data, uv) * VAR._vertexColour.a;
+#else //USE_VERTEX_COLOUR
+    return getMaterialAlpha(data, uv);
+#endif //USE_VERTEX_COLOUR
 }
 
 vec4 getAlbedo(in NodeMaterialData data, in vec3 uv)
@@ -339,7 +421,9 @@ vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation
     vec3 normalWV = VAR._normalWV;
 #if defined(COMPUTE_TBN)
     if (dvd_BumpMethod(MATERIAL_IDX) != BUMP_NONE) {
-        const vec3 normalData = getNormalMap(texNormalMap, uv, normalVariation);
+        // glTF normalTexture.scale multiplies the tangent-space X and Y
+        const float normalScale = dvd_NormalScale(data);
+        const vec3 normalData = normalize(getNormalMap(texNormalMap, SLOT_UV(uv, TEXTURE_SLOT_NORMALMAP), normalVariation) * vec3(normalScale, normalScale, 1.f));
         normalWV = getTBNWV() * normalData;
     }
 #endif //COMPUTE_TBN
