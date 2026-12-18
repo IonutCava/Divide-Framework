@@ -157,8 +157,9 @@ public:
     static void PushPendingSubmitSemaphore(VkSemaphore semaphore);
 
     static void AddDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const char* message, U32 id = U32_MAX);
-    static void PushDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const char* message, U32 id = U32_MAX);
-    static void PopDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer);
+    /// gpuProfile adds a GPU profiler zone, which only command buffers for the graphics queue may record
+    static void PushDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, const char* message, U32 id = U32_MAX, bool gpuProfile = true);
+    static void PopDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, bool gpuProfile = true);
 
     static void OnShaderReloaded( I64 programGUID );
 private:
