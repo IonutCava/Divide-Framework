@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Core/Headers/Application.h"
@@ -22,6 +23,26 @@
 
 namespace Divide
 {
+    TEST_CASE( "Node Preview excludes scene lighting inputs without changing other stages",
+               "[editor][render]" )
+    {
+        const PassFeatures preview = FeaturesForStage( RenderStage::NODE_PREVIEW );
+        CHECK_FALSE( preview._sceneLighting );
+        for ( const std::string_view define : { "NODE_PREVIEW_STUDIO", "NO_FOG", "NO_DECALS", "NO_SSAO",
+                                               "NO_SSR", "DISABLE_WORLD_AO", "DISABLE_SHADOW_MAPPING" } )
+        {
+            CAPTURE( define );
+            CHECK( std::ranges::find( preview._materialDefines,
+                                      define ) != preview._materialDefines.end() );
+        }
+        for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::SHADOW } )
+        {
+            CAPTURE( stage );
+            CHECK( FeaturesForStage( stage )._sceneLighting );
+            CHECK( FeaturesForStage( stage )._materialDefines.empty() );
+        }
+    }
+
     TEST_CASE( "Editor frame timings respect the FPS cap and pacing tolerance", "[editor][timing][render_smoke]" )
     {
         ImGuiContext* previousGui = ImGui::GetCurrentContext();

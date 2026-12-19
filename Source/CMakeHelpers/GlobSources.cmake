@@ -238,6 +238,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Components/Headers/BoundsComponent.h
                         ECS/Components/Headers/CharacterControllerComponent.h
                         ECS/Components/Headers/BoundsUpdateState.h
+                        ECS/Components/Headers/DecalComponent.h
                         ECS/Components/Headers/DirectionalLightComponent.h
                         ECS/Components/Headers/EditorComponent.h
                         ECS/Components/Headers/EditorComponent.inl
@@ -259,6 +260,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Systems/Headers/AnimationSystem.h
                         ECS/Systems/Headers/BoundsSystem.h
                         ECS/Systems/Headers/CharacterControllerSystem.h
+                        ECS/Systems/Headers/DecalSystem.h
                         ECS/Systems/Headers/DirectionalLightSystem.h
                         ECS/Systems/Headers/ECSManager.h
                         ECS/Systems/Headers/ECSSystem.h
@@ -277,6 +279,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
 set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Components/BoundsComponent.cpp
                 ECS/Components/CharacterControllerComponent.cpp
+                ECS/Components/DecalComponent.cpp
                 ECS/Components/DirectionalLightComponent.cpp
                 ECS/Components/EditorComponent.cpp
                 ECS/Components/EnvironmentProbeComponent.cpp
@@ -297,6 +300,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Systems/AnimationSystem.cpp
                 ECS/Systems/BoundsSystem.cpp
                 ECS/Systems/CharacterControllerSystem.cpp
+                ECS/Systems/DecalSystem.cpp
                 ECS/Systems/DirectionalLightSystem.cpp
                 ECS/Systems/ECSManager.cpp
                 ECS/Systems/EnvironmentProbeSystem.cpp
@@ -821,7 +825,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Headers/ClipRegion.h
                               Rendering/Headers/Renderer.h
                               Rendering/Lighting/Headers/ClusteredLighting.h
-                              Rendering/Decals/Headers/DecalPlaceholders.h
+                              Rendering/Decals/Headers/DecalDefinitionAsset.h
                               Rendering/Decals/Headers/DecalPool.h
                               Rendering/Decals/Headers/DecalStore.h
                               Rendering/Decals/Headers/DecalTypes.h
@@ -838,6 +842,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Lighting/ShadowMapping/Headers/CubeShadowMapGenerator.h
                               Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h
                               Rendering/Lighting/ShadowMapping/Headers/SingleShadowMapGenerator.h
+                              Rendering/Lighting/ShadowMapping/Headers/WorldAOGenerator.h
                               Rendering/PostFX/CustomOperators/Headers/BloomPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/DoFPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/GodRaysPreRenderOperator.h
@@ -853,6 +858,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/ToneMapSettings.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
                               Rendering/RenderPass/Headers/RenderBin.h
+                              Rendering/RenderPass/Headers/PassFeatures.h
                               Rendering/RenderPass/Headers/RenderPass.h
                               Rendering/RenderPass/Headers/RenderPassCuller.h
                               Rendering/RenderPass/Headers/RenderPassExecutor.h
@@ -864,7 +870,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Camera/CameraAnimator.cpp
                       Rendering/Camera/CameraTrack.cpp
                       Rendering/Camera/Frustum.cpp
-                      Rendering/Decals/DecalPlaceholders.cpp
+                      Rendering/Decals/DecalDefinitionAsset.cpp
                       Rendering/Decals/DecalPool.cpp
                       Rendering/Decals/DecalStore.cpp
                       Rendering/Lighting/Light.cpp
@@ -873,6 +879,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Lighting/ShadowMapping/CubeShadowMapGenerator.cpp
                       Rendering/Lighting/ShadowMapping/ShadowMap.cpp
                       Rendering/Lighting/ShadowMapping/SingleShadowMapGenerator.cpp
+                      Rendering/Lighting/ShadowMapping/WorldAOGenerator.cpp
                       Rendering/PostFX/PostFX.cpp
                       Rendering/PostFX/PreRenderBatch.cpp
                       Rendering/PostFX/PreRenderOperator.cpp
@@ -908,6 +915,8 @@ Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/ScenePool.h
                            Scenes/Headers/SceneShaderData.h
                            Scenes/Headers/SceneState.h
+                           Scenes/Headers/SelectionPicking.h
+                           Scenes/Headers/SelectionPickingCore.h
                            Scenes/WarScene/AESOPActions/Headers/WarSceneActions.h
                            Scenes/WarScene/Headers/WarScene.h
                            Scenes/WarScene/Headers/WarSceneAIProcessor.h
@@ -921,6 +930,7 @@ set( SCENES_SOURCE Scenes/Scene.cpp
                    Scenes/ScenePool.cpp
                    Scenes/SceneShaderData.cpp
                    Scenes/SceneState.cpp
+                   Scenes/SelectionPicking.cpp
                    Scenes/DefaultScene/DefaultScene.cpp
                    Scenes/LightEngine/LightEngine.cpp
                    Scenes/TestDecals/TestDecals.cpp
@@ -1025,6 +1035,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
+                        UnitTests/Test-Engine/SelectionPickingTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
                         UnitTests/Test-Engine/GPUSelectionTests.cpp
                         UnitTests/Test-Engine/RendererTests.cpp

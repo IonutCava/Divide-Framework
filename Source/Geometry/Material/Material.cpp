@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/Material.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "Headers/LegacyMaterialConversion.h"
 #include "Headers/ShaderComputeQueue.h"
 
@@ -355,7 +356,8 @@ namespace Divide
             if ( isShadowPass )
             {
                 vertVariant += "Shadow";
-                fragVariant += "Shadow.VSM";
+                // World AO is a depth-only target. Every other shadow map stores moments.
+                fragVariant += ShadowMap::IsWorldAOPass( renderStagePass ) ? "Shadow" : "Shadow.VSM";
             }
             else if ( isDepthPass )
             {
@@ -1196,7 +1198,7 @@ namespace Divide
         const bool isDepthPass = IsDepthPass( renderStagePass );
         const bool isPrePass = renderStagePass._passType == RenderPassType::PRE_PASS;
         const bool isShadowPass = renderStagePass._stage == RenderStage::SHADOW;
-        const bool isWorldAOPass = isShadowPass && renderStagePass._index == ShadowMap::WORLD_AO_LAYER_INDEX;
+        const bool isWorldAOPass = ShadowMap::IsWorldAOPass( renderStagePass );
 
         DIVIDE_ASSERT( properties().shadingMode() != ShadingMode::COUNT, "Material computeShader error: Invalid shading mode specified!" );
         std::array<ModuleDefines, to_base( ShaderType::COUNT )> moduleDefines = {};
@@ -1232,15 +1234,10 @@ namespace Divide
                 shaderDescriptor._globalDefines.emplace_back( "HAS_VELOCITY", true );
             }
         }
-        else if ( renderStagePass._stage == RenderStage::NODE_PREVIEW )
+        for ( const char* define : FeaturesForStage( renderStagePass._stage )._materialDefines )
         {
-            shaderDescriptor._globalDefines.emplace_back( "NODE_PREVIEW_STUDIO", true );
-            shaderDescriptor._globalDefines.emplace_back( "NO_FOG", true );
-            shaderDescriptor._globalDefines.emplace_back( "NO_DECALS", true );
-            shaderDescriptor._globalDefines.emplace_back( "NO_SSAO", true );
-            shaderDescriptor._globalDefines.emplace_back( "NO_SSR", true );
-            shaderDescriptor._globalDefines.emplace_back( "DISABLE_WORLD_AO", true );
-            shaderDescriptor._globalDefines.emplace_back( "DISABLE_SHADOW_MAPPING", true );
+            shaderDescriptor._globalDefines.emplace_back( define,
+                                                          true );
         }
         if ( renderStagePass._passType == RenderPassType::OIT_PASS )
         {
@@ -1850,6 +1847,11 @@ namespace Divide
     {
         if ( IsShadowPass( renderStagePass ) )
         {
+            // The world AO depth maps are single-sampled, whatever the cascades use.
+            if ( ShadowMap::IsWorldAOPass( renderStagePass ) )
+            {
+                return false;
+            }
             if ( to_base( renderStagePass._variant ) == to_base( ShadowType::CSM ) )
             {
                 return config.rendering.shadowMapping.csm.MSAASamples > 0u;

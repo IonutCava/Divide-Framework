@@ -267,7 +267,11 @@ namespace Divide
         void onNodeDestroy( Scene* parentScene, SceneGraphNode* node );
         void cullSceneGraph( const NodeCullParams& cullParams, const U16 cullFlags, VisibleNodeList<>& nodesOut );
         /// Searches the scenegraph for the specified nodeGUID and, if found, adds it (and its children) to nodesOut, followed by the sky if requested
-        void findNode( const float3& cameraEye, const I64 nodeGUID, bool includeSky, VisibleNodeList<>& nodesOut );
+        void findNode( const float3& cameraEye,
+                       const I64 nodeGUID,
+                       SceneGraphNode* detachedRoot,
+                       bool includeSky,
+                       VisibleNodeList<>& nodesOut );
         /// init default culling values like max cull distance and other scene related states
         void initDefaultCullValues( RenderStage stage, NodeCullParams& cullParamsInOut ) noexcept;
         void getSortedReflectiveNodes( const Camera* camera, bool inView, VisibleNodeList<>& nodesOut ) const;
@@ -339,7 +343,6 @@ namespace Divide
 
         void addPlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
         void removePlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
-        void getNodesInScreenRect( const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut, vector<SGNRayResult>& rayHitsOut, PhysicsRayQueryScratch& rayScratch ) const;
 
         void waitForSaveTask();
 
@@ -391,6 +394,7 @@ namespace Divide
         SwitchProjectTarget _projectSwitchTarget{};
 
         vector<std::pair<size_t, DELEGATE<void, U8 /*player index*/, const vector<SceneGraphNode*>& /*nodes*/>> > _selectionChangeCallbacks;
+        vector<SceneGraphNode*> _committedSelection;
         VisibleNodeList<> _recentlyRenderedNodes;
 
     };
@@ -443,11 +447,6 @@ namespace Divide
             static void removePlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
             {
                 manager.removePlayer( parentScene, playerNode, queue );
-            }
-
-            static void getNodesInScreenRect( const Divide::ProjectManager& manager, const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut, vector<SGNRayResult>& rayHitsOut, PhysicsRayQueryScratch& rayScratch )
-            {
-                manager.getNodesInScreenRect( screenRect, camera, nodesOut, rayHitsOut, rayScratch );
             }
 
             friend class Divide::Scene;
@@ -582,9 +581,18 @@ namespace Divide
                 mgr->cullSceneGraph( cullParams, cullFlags, nodesOut );
             }
 
-            static void findNode( Divide::ProjectManager* mgr, const float3& cameraEye, const I64 nodeGUID, const bool includeSky, VisibleNodeList<>& nodesOut )
+            static void findNode( Divide::ProjectManager* mgr,
+                                  const float3& cameraEye,
+                                  const I64 nodeGUID,
+                                  SceneGraphNode* detachedRoot,
+                                  const bool includeSky,
+                                  VisibleNodeList<>& nodesOut )
             {
-                mgr->findNode( cameraEye, nodeGUID, includeSky, nodesOut );
+                mgr->findNode( cameraEye,
+                               nodeGUID,
+                               detachedRoot,
+                               includeSky,
+                               nodesOut );
             }
 
             static void initDefaultCullValues( Divide::ProjectManager* mgr, const RenderStage stage, NodeCullParams& cullParamsInOut ) noexcept

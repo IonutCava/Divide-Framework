@@ -273,7 +273,7 @@ namespace Divide
             REQUIRE(warmed._rayHitCount == 8u);
 
             ray._origin = float4{ -3.f, 5.f, 0.f, 1.f };
-            hits.push_back({ 42, 1.f, false, "stale" });
+            hits.push_back({ 42, 1.f, false, false, "stale" });
             CHECK(jolt.intersect(ray, float2{ 0.f, 100.f }, hits, scratch) == PhysicsQueryStatus::EXECUTED);
             CHECK(hits.empty());
             auto stats = PhysicsJoltRayTestAccess::scratchStats(jolt, scratch);
@@ -291,7 +291,7 @@ namespace Divide
 
             REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(8u), 1.f, Ray{ float4{ -3.f, 0.f, 0.f, 1.f }, float4{ 1.f, 0.f, 0.f, 0.f } }, float2{ 0.f, 100.f }, scratch, hits));
             REQUIRE(jolt.closePhysicsAPI());
-            hits.push_back({ 42, 1.f, false, "stale" });
+            hits.push_back({ 42, 1.f, false, false, "stale" });
             CHECK(jolt.intersect(ray, float2{ 0.f, 100.f }, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
             CHECK(hits.empty());
             stats = PhysicsJoltRayTestAccess::scratchStats(jolt, scratch);
@@ -378,20 +378,20 @@ namespace Divide
         PhysicsRayQueryScratch scratch;
         const Ray ray{};
         PhysicsNone none{ context };
-        hits.push_back({ 42, 1.f, false, "stale" });
+        hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(none.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
         CHECK(hits.empty());
 
         PhysicsJolt jolt{ context };
-        hits.push_back({ 42, 1.f, false, "stale" });
+        hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(jolt.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
         CHECK(hits.empty());
         REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
         SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
-        hits.push_back({ 42, 1.f, false, "stale" });
+        hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(jolt.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::EXECUTED);
         CHECK(hits.empty());
-        hits.push_back({ 42, 1.f, false, "stale" });
+        hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(jolt.intersect(ray, float2{10.f, 0.f}, hits, scratch) == PhysicsQueryStatus::EXECUTED);
         CHECK(hits.empty());
     }

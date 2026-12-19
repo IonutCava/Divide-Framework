@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/RenderPass.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "Headers/NodeBufferedData.h"
 
 #include "Core/Headers/Kernel.h"
@@ -152,8 +153,9 @@ namespace Divide
                         SetDefaultDrawDescriptor(params);
 
                         params._singleNodeRenderGUID = renderState.singleNodeRenderGUID();
+                        params._singleNodeRoot       = editor.previewMeshNode();
                         params._singleNodeIncludeSky = false;
-                        params._refreshLightData = false;
+                        params._refreshLightData     = FeaturesForStage( _stageFlag )._sceneLighting;
                         params._minExtents.set( 1.0f );
                         params._stagePass = { _stageFlag, RenderPassType::COUNT };
                         params._target = editor.getNodePreviewTarget()._targetID;

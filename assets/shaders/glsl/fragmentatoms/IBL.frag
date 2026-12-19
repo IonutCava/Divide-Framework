@@ -200,6 +200,14 @@ vec3 studioEnvironment(in vec3 direction, in float roughness)
 }
 #endif
 
+#if !defined(NODE_PREVIEW_STUDIO)
+// Only the sky light is hidden by overhead geometry. Local probes capture their own surroundings.
+float getSkyVisibility(in uint probeID, in vec4 positionDx, in vec4 positionDy)
+{
+    return probeID == SKY_LIGHT_LAYER_IDX ? getWorldAO(positionDx, positionDy) : 1.f;
+}
+#endif
+
 #if defined(SHADING_MODE_PBR)
 
 #if defined(NODE_PREVIEW_STUDIO)
@@ -211,7 +219,7 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     const vec3 reflectionDirection = normalize(mat3(dvd_InverseViewMatrix) * GetSpecularDominantDir(normalWV, reflect(-viewDirectionWV, normalWV), material._roughness));
     const vec3 irradiance = mix(vec3(0.12f, 0.13f, 0.15f), vec3(0.42f, 0.46f, 0.52f), Saturate(normalW.y * 0.5f + 0.5f));
     const vec3 reflectedRadiance = studioEnvironment(reflectionDirection, material._roughness);
-    const vec3 fresnel = computeFresnelSchlickRoughness(NdotV, material._F0, material._roughness);
+    const vec3 fresnel = computeFresnelSchlickRoughness(NdotV, material._F0, material._F90, material._roughness);
     const vec3 diffuse = material._diffuseColour * irradiance;
     const vec3 specular = reflectedRadiance * fresnel;
     return (diffuse + specular) * occlusion;
@@ -221,15 +229,19 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
               in uint probeID, in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients)
 {
     // Overhead geometry hides the sky. Until local probes or GI cover those places, the flat ambient term stands in.
+    // The two blend by how much sky is visible: a hard switch turns faint partial cover into bands.
+    const float skyVisibility = getSkyVisibility(probeID, positionDx, positionDy);
     vec3 irradiance = dvd_AmbientColour.rgb;
     vec3 reflectedRadiance = dvd_AmbientColour.rgb;
-    if (probeID != SKY_LIGHT_LAYER_IDX || getWorldAO(positionDx, positionDy) >= 1.f)
+    if (skyVisibility > 0.f)
     {
         const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
         const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, normalWV, positionW, probeID);
 
-        irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
-        reflectedRadiance = textureLod(texEnvPrefiltered, reflectionLookup, material._roughness * REFLECTION_PROBE_MIP_COUNT).rgb;
+        const vec3 probeIrradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
+        const vec3 probeRadiance = textureLod(texEnvPrefiltered, reflectionLookup, material._roughness * REFLECTION_PROBE_MIP_COUNT).rgb;
+        irradiance = mix(irradiance, probeIrradiance, skyVisibility);
+        reflectedRadiance = mix(reflectedRadiance, probeRadiance, skyVisibility);
     }
 
     const float occlusion = getIndirectOcclusion(material);
@@ -255,13 +267,15 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     const vec3 specular = studioEnvironment(reflectionDirection, material._roughness) * material._F0;
     return (material._diffuseColour * irradiance + specular) * getIndirectOcclusion(material);
 #else
-    if (probeID == SKY_LIGHT_LAYER_IDX && getWorldAO(positionDx, positionDy) < 1.f)
+    const float skyVisibility = getSkyVisibility(probeID, positionDx, positionDy);
+    vec3 irradiance = dvd_AmbientColour.rgb;
+    if (skyVisibility > 0.f)
     {
-        return getIBLAmbient(material);
+        const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
+        const vec3 probeIrradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
+        irradiance = mix(irradiance, probeIrradiance, skyVisibility);
     }
 
-    const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
-    const vec3 irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
     return irradiance * material._diffuseColour * getIndirectOcclusion(material);
 #endif //NODE_PREVIEW_STUDIO
 }

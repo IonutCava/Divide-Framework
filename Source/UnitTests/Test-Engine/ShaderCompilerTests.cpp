@@ -1484,7 +1484,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                         } );
                         REQUIRE( shadow != reflection._buffers.end() );
                         const auto& fields = shadow->_members;
-                        REQUIRE( fields.size() == 6u );
+                        REQUIRE( fields.size() == 7u );
                         const auto& spots = fields[1];
                         REQUIRE( spots._name == "dvd_SpotShadowTransforms" );
                         REQUIRE( spots._members.size() == 6u );
@@ -1496,7 +1496,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                         CHECK( spots._members[5]._offset == 8u * sizeof(float4) );
                         CHECK( fields[2]._offset - spots._offset == Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS * 9u * sizeof(float4) );
                         CHECK( fields.back()._name == "dvd_ScatteringSpotMask" );
-                        CHECK( fields.back()._offset == fields[4]._offset + sizeof(mat4<F32>) );
+                        CHECK( fields.back()._offset == fields[4]._offset + Config::Lighting::WORLD_AO_LEVEL_COUNT * (sizeof(mat4<F32>) + sizeof(float4)) );
                     }
                 }
             }
@@ -1712,6 +1712,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
         constexpr char host[] = R"(
             #define DISABLE_WORLD_AO
+            #define WORLD_AO_LEVEL_COUNT 2
             #define DISABLE_SHADOW_MAPPING_CSM
             #define MAX_CSM_SPLITS_PER_LIGHT 4
             #define MAX_SHADOW_CASTING_DIR_LIGHTS 1

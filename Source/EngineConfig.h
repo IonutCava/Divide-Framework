@@ -33,6 +33,7 @@
 #ifndef DVD_CONFIG_H_
 #define DVD_CONFIG_H_
 
+#include "EngineMetadata.h"
 #include "Platform/Headers/PlatformDataTypes.h"
 
 namespace Divide {
@@ -161,7 +162,7 @@ namespace Physics
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
 
-    /// Per-scene simulation settings (scene XML <physics>); the Kernel fixed tick is not affected
+    /// Per-scene simulation settings (scene XML `<physics>`); the Kernel fixed tick is not affected
     constexpr U32 DEFAULT_COLLISION_STEPS_PER_SECOND = 60u;
     constexpr U32 MIN_COLLISION_STEPS_PER_SECOND = 1u;
     constexpr U32 MAX_COLLISION_STEPS_PER_SECOND = 480u;
@@ -242,6 +243,18 @@ namespace Physics
     constexpr F32 PLAY_TOOL_EXPLOSION_MAX_SPEED_CHANGE = 40.f;
 } // namespace Physics
 
+namespace Selection
+{
+    /// Rays cast per rectangle-pick candidate: the centre of its projected bounds plus four inset corners
+    constexpr U8 RECT_SAMPLES_PER_CANDIDATE = 5u;
+    /// Candidates a rectangle pick tests before it stops looking for more
+    constexpr U32 MAX_RECT_CANDIDATES = 1024u;
+    /// Fraction of the sampled screen box the corner samples move toward its centre, so they land on the object
+    constexpr F32 RECT_SAMPLE_CORNER_INSET = 0.15f;
+    /// Presents between two selection [PerfMetrics] lines
+    constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 64u;
+} // namespace Selection
+
 namespace Particles
 {
     constexpr U32 MAX_AUTHORED_CAPACITY = 32768u;
@@ -270,8 +283,15 @@ namespace Decals
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
     /// Decal layers a definition projects onto and a material accepts unless set otherwise. There are 8 layers.
     constexpr U8 DEFAULT_LAYER_MASK = 1u;
-    /// Width and height of the built-in placeholder layers in the decal texture arrays
-    constexpr U16 PLACEHOLDER_LAYER_SIZE = 128u;
+    /// Layer width and height of the colour, normal and surface arrays. Every source image is resized to its array's size.
+    constexpr U16 COLOUR_ARRAY_SIZE = 1024u;
+    constexpr U16 NORMAL_ARRAY_SIZE = 1024u;
+    constexpr U16 SURFACE_ARRAY_SIZE = 512u;
+    /// Layers per texture array. Layer 255 is reserved for "no layer".
+    constexpr U16 MAX_ARRAY_LAYERS = 255u;
+    /// Bounds of each axis of an authored decal's size in metres, before the node's scale
+    constexpr F32 MIN_AUTHORED_SIZE = 0.001f;
+    constexpr F32 MAX_AUTHORED_SIZE = 1000.f;
 
     static_assert(MAX_TRANSIENT_DECALS < MAX_ACTIVE_DECALS);
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
@@ -644,6 +664,16 @@ namespace Lighting {
     /// Largest directional light source angle, in degrees, that the editor accepts
     constexpr F32 MAX_SHADOW_SOURCE_ANGLE_DEGREES = 10.f;
 
+    /// World AO keeps one top-down depth map per level, each centred on the camera. Finer levels come first
+    constexpr U8 WORLD_AO_LEVEL_COUNT = 2u;
+    /// Distance, in whole metres, from the centre of each world AO level to its edges
+    constexpr U16 WORLD_AO_LEVEL_EXTENTS[WORLD_AO_LEVEL_COUNT] = { 75u, 500u };
+    /// Texels along each side of every world AO level
+    constexpr U16 WORLD_AO_RESOLUTION = 2048u;
+    /// Bits per world AO depth texel: 16 (unsigned normalised) or 32 (float). 16 bits resolve about 1/65535 of the scene's
+    /// static height range plus margins, so a world several kilometres tall needs 32
+    constexpr U8 WORLD_AO_DEPTH_BITS = 16u;
+
     /// Maximum number of lights we process per frame. We need this upper bound for pre-allocating arrays and setting up shaders. Increasing it shouldn't hurt performance in a linear fashion
     constexpr U16 MAX_ACTIVE_LIGHTS_PER_FRAME = 1 << 12;
 
@@ -703,7 +733,7 @@ namespace DayNight {
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
 
-    /// Sun calendar date used when a scene's <dayNight><timeOfDay> omits day or month: 21 June, the northern summer solstice
+    /// Sun calendar date used when a scene's `<dayNight><timeOfDay>` omits day or month: 21 June, the northern summer solstice
     constexpr U8 DEFAULT_SUN_DAY = 21u;
     constexpr U8 DEFAULT_SUN_MONTH = 6u;
     /// Year for every scene sun date. It is not authored; a non-leap year keeps 29 February out of scene data
@@ -720,10 +750,6 @@ constexpr char DEFAULT_PROJECT_NAME[] = "Default";
 constexpr char DEFAULT_SCENE_NAME[] = "Default";
 constexpr char DELETED_FOLDER_NAME[] = "Deleted";
 constexpr char PROJECT_CONFIG_FILE_NAME[] = "config.xml";
-constexpr char ENGINE_NAME[] = "Divide Framework";
-constexpr auto ENGINE_VERSION_MAJOR = 0u;
-constexpr auto ENGINE_VERSION_MINOR = 1u;
-constexpr auto ENGINE_VERSION_PATCH = 0u;
 
 }  // namespace Config
 }  // namespace Divide

@@ -74,6 +74,7 @@ namespace Divide
         bool* _pendingShaderOut{ nullptr };
         const SceneGraphNode* _sourceNode{ nullptr }; // Node that triggered the pass (a light for shadows, a reflector for reflection or refraction); may be null
         Str<64> _passName{};
+        SceneGraphNode* _singleNodeRoot{ nullptr }; // Optional detached root borrowed for this pass.
         I64 _singleNodeRenderGUID{ -1 };  //-1 = none;
         /// Single node passes only: also draw the scene's sky behind the node
         bool _singleNodeIncludeSky{ false };
