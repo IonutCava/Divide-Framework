@@ -518,7 +518,7 @@ void glShader::reportCompileFailure( const gl46core::GLuint shader, const Shader
 bool glShader::submitCompile(const Configuration& config)
 {
     // A cached binary restores faster than a compile, and needs no help
-    if (_valid || _linked || _compileSubmitted || !_programBinary.empty() || _stageMask == gl46core::UseProgramStageMask::GL_NONE_BIT)
+    if (_valid || _linked || _compileSubmitted || _uploadFailed || !_programBinary.empty() || _stageMask == gl46core::UseProgramStageMask::GL_NONE_BIT)
     {
         return false;
     }

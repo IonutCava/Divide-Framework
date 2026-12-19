@@ -4470,7 +4470,7 @@ namespace Divide
                     stateTracker._pipeline = {};
                     stateTracker._logicalPipeline = nullptr;
                     stateTracker._deferredProgram = nullptr;
-                    _context.noteBindFailed();
+                    _context.noteBindFailed( cmd->As<GFX::BindPipelineCommand>()->_bindFailure );
                     if ( Warmup::GetRevealGate().armed() )
                     {
                         Warmup::GetRevealGate().noteUnsettled();

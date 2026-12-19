@@ -39,7 +39,6 @@
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
-#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
@@ -1651,6 +1650,19 @@ namespace Divide
         }
     }
 
+    void GFXDevice::noteBindFailed( std::atomic_bool* const failure ) noexcept
+    {
+        _bindFailedThisFrame = true;
+        if ( _passBindFailure != nullptr )
+        {
+            _passBindFailure->store( true, std::memory_order_relaxed );
+        }
+        if ( failure != nullptr )
+        {
+            failure->store( true, std::memory_order_relaxed );
+        }
+    }
+
     bool GFXDevice::executeQueuedCommandBuffers( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -1671,7 +1683,8 @@ namespace Divide
                 const bool isMainWindow = window.getGUID() == context().mainWindow().getGUID();
                 const bool timePasses = isMainWindow && queryPerformanceStats();
                 GPUPassNameFrame& passNames = _gpuPassNames[FrameCount() % GPU_PASS_NAME_HISTORY];
-                if ( timePasses )
+                // A second batch before presentation appends to the same timestamp sequence.
+                if ( timePasses && passNames._frameNumber != FrameCount() )
                 {
                     U64 resolvedFrame = U64_MAX;
                     const U32 timestampCount = _api->readPassTimestamps( _gpuPassTimestampScratch, resolvedFrame );
@@ -1682,9 +1695,6 @@ namespace Divide
                                                   { resolvedNames._names.data(), resolvedNames._count },
                                                   _gpuPassTimings );
                     }
-                }
-                if ( isMainWindow )
-                {
                     passNames._frameNumber = FrameCount();
                     passNames._count = 0u;
                 }
@@ -1721,10 +1731,6 @@ namespace Divide
                     flushCommandBufferInternal( entry._buffer );
                 }
 
-                if ( timePasses && passNames._count > 0u )
-                {
-                    _api->writePassTimestamp( passNames._count );
-                }
                 _gpuScopeNames = nullptr;
                 _gpuScopeTimingActive = false;
             }
@@ -1736,7 +1742,16 @@ namespace Divide
     bool GFXDevice::flushWindow( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
-        return executeQueuedCommandBuffers( window ) && _api->flushWindow( window );
+        const bool executed = executeQueuedCommandBuffers( window );
+        if ( executed && window.getGUID() == context().mainWindow().getGUID() && queryPerformanceStats() )
+        {
+            GPUPassNameFrame& passNames = _gpuPassNames[FrameCount() % GPU_PASS_NAME_HISTORY];
+            if ( passNames._count > 0u )
+            {
+                _api->writePassTimestamp( passNames._count );
+            }
+        }
+        return executed && _api->flushWindow( window );
     }
 
     void GFXDevice::queueMaterialDebugFlag( const MaterialDebugFlag flag ) noexcept
@@ -1854,10 +1869,9 @@ namespace Divide
             if ( splashScenePresented )
             {
                 const bool executed = executeQueuedCommandBuffers( context().mainWindow() );
-                if ( executed && _bindFailedThisFrame && !Warmup::GetRevealGate().waived() )
+                if ( executed && _bindFailedThisFrame )
                 {
-                    splashScenePresented = false;
-                    Attorney::KernelGFXDevice::rejectScenePresentation( context().kernel() );
+                    splashScenePresented = Attorney::KernelGFXDevice::acceptIncompleteFrame( context().kernel() );
                 }
             }
             // Present the scene only for the selected handoff frame; otherwise keep the splash.
@@ -1889,7 +1903,6 @@ namespace Divide
             presentSucceeded = context().app().windowManager().flushWindow();
             lastFramePresented( presentSucceeded );
         }
-        bindFailedLastExecutedFrame( _bindFailedThisFrame );
         _debugViews.releaseRetired();
 
         {
@@ -2771,6 +2784,12 @@ namespace Divide
 
             switch ( cmd->type() )
             {
+                case GFX::CommandType::BEGIN_RENDER_PASS:
+                    _passBindFailure = cmd->As<GFX::BeginRenderPassCommand>()->_descriptor._bindFailure;
+                    break;
+                case GFX::CommandType::END_RENDER_PASS:
+                    _passBindFailure = nullptr;
+                    break;
                 case GFX::CommandType::READ_BUFFER_DATA:
                 {
                     PROFILE_SCOPE( "READ_BUFFER_DATA", Profiler::Category::Graphics );

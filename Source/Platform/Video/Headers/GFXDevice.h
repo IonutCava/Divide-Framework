@@ -543,10 +543,7 @@ public:
     PROPERTY_RW(bool, enableOcclusionCulling, true);
     /// Whether the last frameEnded() presented to the window. frameEnded()'s result reports frame success, not presentation.
     PROPERTY_R_IW(bool, lastFramePresented, false);
-    /// A pipeline bind failed while the last executed frame's commands ran, so that frame skipped a draw.
-    PROPERTY_R_IW(bool, bindFailedLastExecutedFrame, false);
-    void noteBindFailed() noexcept { _bindFailedThisFrame = true; }
-    [[nodiscard]] bool bindFailedThisFrame() const noexcept { return _bindFailedThisFrame; }
+    void noteBindFailed(std::atomic_bool* failure = nullptr) noexcept;
     PROPERTY_R_IW(U32, frameDrawCalls, 0u);
     PROPERTY_R_IW(U32, frameDrawCallsPrev, 0u);
     PROPERTY_R_IW(uint4, lastCullCount, VECTOR4_ZERO);     ///< X = culled items HiZ, Y = culled items overflow, Z = baseInstance == 0 count, W = skipped cull count
@@ -640,6 +637,7 @@ private:
     UniformUploadFailurePolicy _uniformUploadFailurePolicy{};
     bool _displayStageDrawSubmittedThisFrame = false;
     bool _bindFailedThisFrame = false;
+    std::atomic_bool* _passBindFailure{ nullptr };
 
     std::unique_ptr<ShaderComputeQueue> _shaderComputeQueue;
 

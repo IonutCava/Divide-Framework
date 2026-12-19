@@ -208,11 +208,9 @@ namespace Divide
                 GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Reflection Pass";
                 {
                     PROFILE_SCOPE( "RenderPass - Probes", Profiler::Category::Scene );
-                    SceneEnvironmentProbePool::Prepare( bufferInOut );
-
                     SceneEnvironmentProbePool* envProbPool = Attorney::SceneRenderPass::getEnvProbes( mgr->activeProject()->getActiveScene() );
                     SceneEnvironmentProbePool::RedrawIfContentRevised( *envProbPool );
-                    SceneEnvironmentProbePool::RedrawIfBindRecovered( *envProbPool );
+                    SceneEnvironmentProbePool::Prepare( bufferInOut );
                     envProbPool->lockProbeList();
                     const EnvironmentProbeList& probes = envProbPool->sortAndGetLocked( camera->snapshot()._eye );
                     U32 probeIdx = 0u;

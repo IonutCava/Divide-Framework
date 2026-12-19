@@ -55,6 +55,8 @@ namespace GFX {
 
 DEFINE_COMMAND_BEGIN(BindPipelineCommand, CommandType::BIND_PIPELINE);
     const Pipeline* _pipeline = nullptr;
+    /// Optional failure flag for a standalone bind. Must outlive command execution.
+    std::atomic_bool* _bindFailure{ nullptr };
 DEFINE_COMMAND_END(BindPipelineCommand);
 
 DEFINE_COMMAND_BEGIN(SendPushConstantsCommand, CommandType::SEND_PUSH_CONSTANTS);

@@ -1169,16 +1169,18 @@ bool Kernel::presentLoadingFrame()
     return presented;
 }
 
-void Attorney::KernelGFXDevice::rejectScenePresentation(Kernel& kernel)
+bool Attorney::KernelGFXDevice::acceptIncompleteFrame(Kernel& kernel)
 {
+    Warmup::RevealGate& revealGate = Warmup::GetRevealGate();
+    if ( revealGate.waived() )
+    {
+        return true;
+    }
+
+    revealGate.reopen();
     kernel._splashScenePresentationPending = false;
     kernel.renderSplash( kernel._platformContext.mainWindow().getDrawableSize() );
-    Warmup::RevealGate& revealGate = Warmup::GetRevealGate();
-    if ( !revealGate.armed() )
-    {
-        revealGate.arm( to_U64( Time::App::ElapsedMicroseconds() ) );
-        revealGate.noteUnsettled();
-    }
+    return false;
 }
 
 void Kernel::onSplashScenePresented() noexcept

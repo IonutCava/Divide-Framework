@@ -118,6 +118,7 @@ protected:
 
     void updateProbeData() const noexcept;
 protected:
+    U64 _retryFrame{ 0u };
     BoundingBox _aabb{ float3(-1), float3(1) };
     BoundingBox _refaabb{ float3(-1), float3(1) };
 

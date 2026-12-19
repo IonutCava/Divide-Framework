@@ -197,4 +197,23 @@ namespace Divide
         CHECK( gate.endFrame( true, false, 2u * CAP_US, SETTLE_FRAMES, CAP_US ) );
         CHECK( gate.contentRevision() == 1u );
     }
+
+    TEST_CASE( "Reopening a settled reveal gate keeps the original cap", "[warmup][reveal]" )
+    {
+        Warmup::RevealGate gate;
+        constexpr U64 startUS = 5u;
+        gate.arm( startUS );
+        CHECK_FALSE( QuietFrame( gate ) );
+        CHECK_FALSE( QuietFrame( gate ) );
+        CHECK( QuietFrame( gate ) );
+        CHECK_FALSE( gate.armed() );
+
+        gate.reopen();
+        CHECK( gate.armed() );
+        CHECK_FALSE( gate.waived() );
+        CHECK_FALSE( gate.endFrame( true, false, startUS + CAP_US - 1u, SETTLE_FRAMES, CAP_US ) );
+        CHECK( gate.endFrame( true, false, startUS + CAP_US, SETTLE_FRAMES, CAP_US ) );
+        CHECK( gate.waived() );
+        CHECK_FALSE( gate.armed() );
+    }
 } // namespace Divide
