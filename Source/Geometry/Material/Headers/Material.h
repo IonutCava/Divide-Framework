@@ -491,7 +491,7 @@ class Material final : public CachedResource {
     void appendTextureShaderDefines(ShaderProgramDescriptor& shaderDescriptor, bool isPrePass, bool isShadowPass) const;
     [[nodiscard]] static bool UsesStandardMaterialStages(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
     [[nodiscard]] static bool HasCommonMaterialInputs(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
-    /// Tree programs declare the normal map slot whether or not the material has one, so trees do not split by it
+    /// A vertex stage can opt into standard material inputs with a shared normal map slot.
     [[nodiscard]] static bool SharesNormalMapSlot(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
     /// Mask of the texture slots, by TextureSlot bit, that the program declares and the material may leave empty
     [[nodiscard]] static U16 FallbackTextureSlots(const ShaderProgramDescriptor& shaderDescriptor) noexcept;

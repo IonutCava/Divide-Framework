@@ -1447,9 +1447,10 @@ namespace Divide
         }
 
         const bool standardVertex = vertex->_sourceFile == "baseVertexShaders.glsl" ||
-                                    vertex->_sourceFile == "tree.glsl";
+                                    HasDefine( vertex->_defines,
+                                               "SHARE_NORMAL_MAP_SLOT" );
         const bool standardColour = fragment->_sourceFile == "material.glsl" && fragment->_variant.empty();
-        const bool standardDepth = fragment->_sourceFile == "depthPass.glsl" &&
+        const bool standardDepth  = fragment->_sourceFile == "depthPass.glsl" &&
                                    ( fragment->_variant == "PrePass" ||
                                      fragment->_variant == "Shadow" ||
                                      fragment->_variant == "Shadow.VSM" );
@@ -1467,12 +1468,16 @@ namespace Divide
 
     bool Material::SharesNormalMapSlot( const ShaderProgramDescriptor& shaderDescriptor ) noexcept
     {
-        const bool treeVertex = std::ranges::any_of( shaderDescriptor._modules, []( const ShaderModuleDescriptor& module )
-        {
-            return module._moduleType == ShaderType::VERTEX && module._sourceFile == "tree.glsl";
-        } );
+        const bool sharedVertex = std::ranges::any_of(
+            shaderDescriptor._modules,
+            []( const ShaderModuleDescriptor& module )
+            {
+                return module._moduleType == ShaderType::VERTEX &&
+                       HasDefine( module._defines,
+                                  "SHARE_NORMAL_MAP_SLOT" );
+            } );
         // Only where a fallback can be bound: a depth-only program declares no textures at all
-        return treeVertex &&
+        return sharedVertex &&
                ( shaderDescriptor._modules.size() == 1u || UsesStandardMaterialStages( shaderDescriptor ) ) &&
                !HasShaderDefine( shaderDescriptor, "NEED_TEXTURE_DATA_ALL_STAGES" ) &&
                !HasRawShaderText( shaderDescriptor );
@@ -1499,7 +1504,6 @@ namespace Divide
                                    UsesStandardMaterialStages( shaderDescriptor ) &&
                                    !HasShaderDefine( shaderDescriptor, "NEED_TEXTURE_DATA_ALL_STAGES" ) &&
                                    !HasRawShaderText( shaderDescriptor );
-        // Declared in every pass where a tree with a normal map reads it
         const bool sharedNormalMap = !isShadowPass && properties().texturesInFragmentStageOnly() && SharesNormalMapSlot( shaderDescriptor );
         for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
         {

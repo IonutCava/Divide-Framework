@@ -939,6 +939,8 @@ namespace Divide
         shaderData._colourShaderVertSource = "tree";
         shaderData._colourShaderVertVariant = "";
         material->baseShaderData( shaderData );
+        material->addShaderDefine( ShaderType::VERTEX,
+                                   "SHARE_NORMAL_MAP_SLOT" );
         material->addShaderDefine( Util::StringFormat( "MAX_TREE_INSTANCES {}", _maxTreeInstances ) );
         // Wind-animated leaf cards would swim through world-space decal boxes
         material->addShaderDefine( "NO_DECALS" );
