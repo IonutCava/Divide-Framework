@@ -69,7 +69,7 @@ public:
     void scale(const float3& centerPoint, const float3& scaleFactor);
     void transform(const mat3<F32>& transform);
     void transform(const mat4<F32>& transform);
-    void transform(const quat<F32>& rotation);
+    void transform(const quatf& rotation);
 
     [[nodiscard]] BoundingBox toBoundingBox() const noexcept;
 
