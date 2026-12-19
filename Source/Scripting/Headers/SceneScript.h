@@ -17,7 +17,7 @@ namespace XML
 class SceneScript final
 {
 public:
-    /// Project config.xml opts in by exact folder name with <sceneScripts><scene>Name</scene></sceneScripts>.
+    /// Project config.xml opts in by exact folder name with `<sceneScripts><scene>Name</scene></sceneScripts>`.
     [[nodiscard]] static bool EnabledFor( const XML::Node& projectConfig, std::string_view sceneName ) noexcept;
 
     SceneScript( const ResourcePath& sceneDirectory, SceneGraph* graph );
