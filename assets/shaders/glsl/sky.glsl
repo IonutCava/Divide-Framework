@@ -595,6 +595,18 @@ void main()
 
 -- Fragment.PrePass
 
+// Sky supplies its normal and roughness directly and has no material texture bindings.
+#undef USE_UNIT0_TEXTURE
+#undef USE_OPACITY_TEXTURE
+#undef USE_NORMALMAP_TEXTURE
+#undef USE_HEIGHTMAP_TEXTURE
+#undef USE_SPECULAR_TEXTURE
+#undef USE_METALNESS_TEXTURE
+#undef USE_ROUGHNESS_TEXTURE
+#undef USE_OCCLUSION_TEXTURE
+#undef USE_EMISSIVE_TEXTURE
+#undef USE_UNIT1_TEXTURE
+#define NO_SSAO
 #include "prePass.frag"
 
 void main() {
