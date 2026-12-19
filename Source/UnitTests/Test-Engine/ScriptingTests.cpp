@@ -715,6 +715,10 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setAnimationTimeOffset(handle, 1.5)
             setAnimationSpeed(handle, -1)
             setAnimationTimeOffset(handle, 0/0)
+            setAnimationSpeed(handle, -1e300)
+            setAnimationTimeOffset(handle, -1e300)
+            setAnimationSpeed(handle, -1e-100)
+            setAnimationTimeOffset(handle, 1e300)
             report(position, getEmissive(handle), getLightIntensity(handle))
         end
     )" );
