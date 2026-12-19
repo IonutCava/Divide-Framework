@@ -9,7 +9,7 @@ Divide is a 3D-first C++23 game engine and editor. Keep engine systems genre-agn
 - Give each term one short definition and each subsystem one route to its source. Link to definitions and tests. Leave algorithms, call sequences, defaults, API inventories and implementation status to the code.
 - Record durable architectural choices and trade-offs before implementing them. Mark future intent explicitly. Keep the decision and the change it governs together. Put feature plans, measurements and handoffs in the task or issue.
 - Update docs only when terminology, locations, decisions, rules or reusable procedures change. Keep the [README](README.md) for people building and running Divide. Preserve licences and [dependency provenance](docs/dependencies.md).
-- Keep shared rules here and repeatable tasks in `.github/skills/`. Keep the [agent](.agents/skills/divide-framework/SKILL.md) and [Claude](.claude/skills/divide-framework/SKILL.md) skill entry points limited to routing. Keep tool-specific instructions limited to their own scope.
+- Keep shared engineering policies here, code conventions in the coding standards and repeatable tasks in `.github/skills/`. Keep the [agent](.agents/skills/divide-framework/SKILL.md) and [Claude](.claude/skills/divide-framework/SKILL.md) skill entry points limited to routing. Keep tool-specific instructions limited to their own scope.
 
 ## Task guides
 
@@ -25,6 +25,7 @@ Read the matching guide before starting a task below, even if your agent's skill
 
 ## Engineering rules
 
+- **Before writing, modifying or reviewing code**, read the [coding standards](docs/coding-standards.md). Authors and independent reviewers must apply the [review checks](docs/coding-standards.md#review-checks), including subsystem separation.
 - Prioritise frame time. Target 16.66 ms or less. Stay interactive on slow CPUs and Vulkan 1.4 hardware, scale work to faster devices and conserve RAM and VRAM at every tier.
 - Prefer contiguous data, batching and parallel work where they help. Avoid per-frame allocations. Justify allocation exemptions with an owner and a reason. Never retain frame scratch in persistent state. See [arena lifetime](docs/decisions/0003-frame-arena-lifetime.md).
 - Prefer engine pools and per-worker output, atomics or concurrent queues. Keep locks brief and off frame paths. Never hold one across a task wait. Keep task inputs alive until completion. Avoid `std::execution` on frame paths because it can allocate.
@@ -32,9 +33,8 @@ Read the matching guide before starting a task below, even if your agent's skill
 - Use [FileManagement](Source/Platform/File/Headers/FileManagement.h) for **all** file system access, including tools and tests. Outside `Source/Platform/File/` restrict `std::filesystem` to path values and manipulation. Add missing wrappers there with error returns and [tests](Source/UnitTests/Test-Platform/FileManagement.cpp).
 - Prefer standard types and engine aliases. Choose EASTL for a [specific benefit](docs/decisions/0005-eastl-versus-std.md). Preserve ordering, lifetime and thread safety. Use engine numeric aliases, `size_t` for sizes and indices, and [checked conversion helpers](Source/Platform/Headers/PlatformDataTypes.h).
 - Group constants in [EngineConfig.h](Source/EngineConfig.h) under the subsystem's `Config` namespace. Keep runtime configuration data-only. Use narrowly scoped `class` helpers in `Attorney` for privileged access.
-- Put standard headers in [the PCH](Source/EngineIncludes_pch.h). Include project and third-party headers where used. Avoid heavy dependencies in shared headers.
 - Support Windows, Linux and macOS on x64 and arm64. Guard platform APIs and provide portable alternatives. Preserve OpenGL and Vulkan parity. Reuse `APP_LIB_DIVIDE`, `APP_EXE_DIVIDE`, `APP_EXE_PROJECT_MANAGER` and the shared compiler flag lists.
-- Put opening braces on their own lines, copyright before include guards (`#pragma once` may come first), and a newline at EOF. Use LF line endings in every text file except `.bat` and `.cmd`; [.gitattributes](.gitattributes) enforces this. Use descriptive names. Comment only non-obvious work.
+- Use LF line endings in every text file except `.bat` and `.cmd`; [.gitattributes](.gitattributes) enforces this. End files with a newline.
 - Reserve `DIVIDE_ASSERT` for programming errors. Use fatal unexpected-call macros only for unrecoverable paths. For broken content, log once, show an obvious placeholder and keep running. Remove temporary validation.
 - Require compatible licensing and attribution for external code and assets.
 
