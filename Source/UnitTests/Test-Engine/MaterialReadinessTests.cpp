@@ -145,11 +145,6 @@ namespace Divide
             return material.debugShaderInfo( pass );
         }
 
-        static void RequireDebugView( const bool required ) noexcept
-        {
-            Material::s_debugViewRequired = required;
-        }
-
         [[nodiscard]] static bool RequiredViewPending( const Material& material, const RenderStagePass pass )
         {
             return material.requiredViewPending( pass );
@@ -1996,8 +1991,8 @@ namespace Divide
         DIVIDE_UNUSED( ret );
         SCOPE_EXIT
         {
-            MaterialTestAccess::RequireDebugView( false );
-            Material::SelectDebugView( MaterialDebugFlag::COUNT );
+            Material::OnStartup( MaterialDebugFlag::COUNT,
+                                 nullptr );
         };
 
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
@@ -2009,8 +2004,10 @@ namespace Divide
         REQUIRE( debugInfo._shaderCompStage.load() == ShaderBuildStage::COUNT );
         CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
 
-        MaterialTestAccess::RequireDebugView( true );
-        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        Material::OnStartup( MaterialDebugFlag::ALBEDO,
+                             []( Material::DebugViewStatus ) noexcept
+                             {
+                             } );
         CHECK( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
         CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, prePass ) );
 
