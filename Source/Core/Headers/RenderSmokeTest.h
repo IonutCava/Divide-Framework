@@ -10,6 +10,7 @@
 
 namespace Divide
 {
+    class Scene;
     struct LoopTimingData;
     enum class MaterialDebugFlag : U8;
 }
@@ -283,6 +284,7 @@ namespace Divide::RenderSmokeTest
         explicit Progress( U32 targetPresents, bool requireWindowCapture = false ) noexcept;
 
         void reset( U32 targetPresents, bool requireWindowCapture = false ) noexcept;
+        [[nodiscard]] bool consumeSimulationReset( U32 atPresent ) noexcept;
         void markSceneReady() noexcept;
         void beginFrame() noexcept;
         void markSceneFrame() noexcept;
@@ -310,6 +312,7 @@ namespace Divide::RenderSmokeTest
         std::atomic_bool _windowCaptureComplete{ false };
         std::atomic_bool _failed{ false };
         bool _requireWindowCapture;
+        bool _simulationResetConsumed{ false };
     };
 
     namespace RuntimeOptions
@@ -534,7 +537,7 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] bool SceneReady() noexcept;
     [[nodiscard]] const std::string& CameraScriptSource() noexcept;
     [[nodiscard]] U64 CameraStepUS() noexcept;
-    [[nodiscard]] U32 ResetSimulationAtPresent() noexcept;
+    void OnSceneFrameStart( Divide::Scene& scene );
     void ReportCameraScriptStart( size_t keyCount, U64 durationUS ) noexcept;
     void ReportCameraScriptEnd( U32 present ) noexcept;
     /// True if the counted present should be saved to frames/ and the byte limit has not been reached

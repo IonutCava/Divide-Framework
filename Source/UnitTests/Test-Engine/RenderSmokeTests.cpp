@@ -795,6 +795,40 @@ namespace Divide
         CHECK_FALSE( IsTimelineDeviceLossResult( true, id, "Earlier warning: vkGetSemaphoreCounterValue(): Returned error VK_ERROR_DEVICE_LOST." ) );
     }
 
+    TEST_CASE( "Smoke reset fires once after the first counted present of each run",
+               "[render_smoke][simulation_reset]" )
+    {
+        RenderSmokeTest::Progress progress{ 3u };
+        for ( U32 run = 0u; run < 2u; ++run )
+        {
+            progress.markSceneReady();
+            progress.beginFrame();
+            CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
+            progress.markSceneFrame();
+            CHECK_FALSE( progress.recordPresent( true,
+                                                 false,
+                                                 false ) );
+            CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
+
+            progress.markSceneFrame();
+            REQUIRE( progress.recordPresent( true,
+                                             true,
+                                             false ) );
+            progress.beginFrame();
+            CHECK_FALSE( progress.consumeSimulationReset( 0u ) );
+            CHECK( progress.consumeSimulationReset( 1u ) );
+            CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
+
+            progress.markSceneFrame();
+            REQUIRE( progress.recordPresent( true,
+                                             true,
+                                             false ) );
+            progress.beginFrame();
+            CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
+            progress.reset( 3u );
+        }
+    }
+
     TEST_CASE( "Vulkan smoke completion requires scene presents and a completed capture", "[render_smoke][progress]" )
     {
         RenderSmokeTest::Progress progress{ 2u };

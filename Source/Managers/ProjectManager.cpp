@@ -809,14 +809,7 @@ namespace Divide
             Scene* activeScene = activeProject()->getActiveScene();
             if ( RenderSmokeTest::Enabled() ) [[unlikely]]
             {
-                const U32 resetAtPresent = RenderSmokeTest::ResetSimulationAtPresent();
-                if ( resetAtPresent != 0u && !_smokeSimulationResetRequested && RenderSmokeTest::PresentCount() >= resetAtPresent )
-                {
-                    _smokeSimulationResetRequested = true;
-                    activeScene->requestSimulationReset();
-                    // Captures the defaults again once the reset has been applied, so the run carries on as a fresh simulation
-                    activeScene->beginSimulation();
-                }
+                RenderSmokeTest::OnSceneFrameStart( *activeScene );
             }
 
             return Attorney::SceneProjectManager::frameStarted( activeScene );

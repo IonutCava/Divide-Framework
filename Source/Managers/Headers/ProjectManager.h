@@ -387,7 +387,6 @@ namespace Divide
         bool _playerQueueDirty = false;
         bool _autoSaveQueued = false;
         bool _openEditorAtStartup = false;
-        bool _smokeSimulationResetRequested = false;
         eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerAddQueue;
         eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerRemoveQueue;
         AI::Navigation::DivideRecast_uptr _recast;

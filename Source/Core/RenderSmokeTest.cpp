@@ -11,6 +11,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
+#include "Scenes/Headers/Scene.h"
 
 #include <cstdarg>
 #include <cinttypes>
@@ -914,8 +915,9 @@ namespace Divide::RenderSmokeTest
 
     void Progress::reset( const U32 targetPresents, const bool requireWindowCapture ) noexcept
     {
-        _targetPresents = targetPresents;
-        _requireWindowCapture = requireWindowCapture;
+        _targetPresents          = targetPresents;
+        _requireWindowCapture    = requireWindowCapture;
+        _simulationResetConsumed = false;
         _presentCount.store( 0u );
         _sceneReady.store( false );
         _sceneFrame.store( false );
@@ -924,6 +926,17 @@ namespace Divide::RenderSmokeTest
         _captureComplete.store( false );
         _windowCaptureComplete.store( false );
         _failed.store( false );
+    }
+
+    bool Progress::consumeSimulationReset( const U32 atPresent ) noexcept
+    {
+        if ( atPresent == 0u || _simulationResetConsumed || presentCount() < atPresent )
+        {
+            return false;
+        }
+
+        _simulationResetConsumed = true;
+        return true;
     }
 
     void Progress::markSceneReady() noexcept
@@ -1032,7 +1045,7 @@ namespace Divide::RenderSmokeTest
     {
         _mode = mode;
         _warmupPresents = warmupPresents;
-        _targetPresents = targetPresents;
+        _targetPresents          = targetPresents;
         _expectedNextPresent = warmupPresents;
         _windowEntered = false;
         _warmupCaptureGen = 0u;
@@ -2028,9 +2041,15 @@ namespace Divide::RenderSmokeTest
         return State()._options._cameraStepUS;
     }
 
-    U32 ResetSimulationAtPresent() noexcept
+    void OnSceneFrameStart( Divide::Scene& scene )
     {
-        return State()._options._resetSimulationAtPresent;
+        Runtime& state = State();
+        if ( state._progress.consumeSimulationReset( state._options._resetSimulationAtPresent ) )
+        {
+            scene.requestSimulationReset();
+            // Play after Stop queues a fresh baseline once the scene has restored its defaults.
+            scene.beginSimulation();
+        }
     }
 
     void ReportCameraScriptStart( const size_t keyCount, const U64 durationUS ) noexcept
