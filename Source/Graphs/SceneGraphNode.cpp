@@ -295,7 +295,7 @@ void SceneGraphNode::changeUsageContext(const NodeUsageContext& newContext)
     }
 }
 
-void SceneGraphNode::setParent(SceneGraphNode* parent, const bool defer)
+void SceneGraphNode::setParent(SceneGraphNode* parent, const bool defer, const bool rebaseSimulationDefault)
 {
     if (parent == nullptr)
     {
@@ -303,6 +303,7 @@ void SceneGraphNode::setParent(SceneGraphNode* parent, const bool defer)
         return;
     }
     _queuedNewParent = parent->getGUID();
+    _rebaseSimulationDefaultOnParentChange = rebaseSimulationDefault;
     if (!defer)
     {
         setParentInternal();
@@ -319,6 +320,9 @@ void SceneGraphNode::setParentInternal()
     {
         return;
     }
+
+    const bool rebaseSimulationDefault = _rebaseSimulationDefaultOnParentChange;
+    _rebaseSimulationDefaultOnParentChange = false;
 
     SceneGraphNode* newParent = sceneGraph()->findNode(_queuedNewParent);
     _queuedNewParent = -1;
@@ -400,6 +404,10 @@ void SceneGraphNode::setParentInternal()
     if (preserveTransform)
     {
         transform->setTransform(localTransform);
+    }
+    if (rebaseSimulationDefault)
+    {
+        sceneGraph()->parentScene().rebaseReparentedSimulationDefault(*this, oldParent);
     }
 }
 
@@ -1467,16 +1475,25 @@ void SceneGraphNode::saveChildSnapshots(const ResourcePath& sceneLocation, const
     }
 }
 
-void SceneGraphNode::loadFromXML(const ResourcePath& sceneLocation)
+bool SceneGraphNode::loadFromXML(const ResourcePath& sceneLocation, bool& transformLoadedOut)
 {
+    transformLoadedOut = false;
+
     const ResourcePath targetFile{ saveFileName() + ".xml" };
     const ResourcePath savePath = sceneLocation / Paths::g_nodesSaveLocation / targetFile;
 
     XML::Document document;
-    if (XML::readXML(savePath, document))
+    if (!XML::readXML(savePath, document))
     {
-        loadFromXML(document.root());
+        return false;
     }
+
+    loadFromXML(document.root());
+    // Same guard as EditorComponent::loadFromXML: an empty component element loads nothing
+    transformLoadedOut = serialize() &&
+                         get<TransformComponent>() != nullptr &&
+                         document.root().child(TypeUtil::ComponentTypeToString(ComponentType::TRANSFORM)).firstChild().valid();
+    return true;
 }
 
 void SceneGraphNode::loadFromXML(const XML::Node& pt)

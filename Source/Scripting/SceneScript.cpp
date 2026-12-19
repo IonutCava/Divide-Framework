@@ -32,6 +32,7 @@ SceneScript::SceneScript( const ResourcePath& sceneDirectory, SceneGraph* graph 
         if ( _script.eval() )
         {
             resolveUpdate( _script );
+            _evaluated = true;
         }
     }
 }

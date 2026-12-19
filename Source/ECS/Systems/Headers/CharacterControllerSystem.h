@@ -26,6 +26,9 @@ namespace Divide
         /// An inactive (retained) scene destroys its characters; they are created again once it is active
         void sceneActive(bool state);
 
+        /// Puts every character on its node's pending pose with zero velocity and cleared ground state
+        void onSimulationReset();
+
     private:
         bool _sceneActive = true;
     };

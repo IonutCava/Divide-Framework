@@ -41,7 +41,11 @@ namespace Divide
             _renderBS   = renderState.isEnabledOption(SceneRenderState::RenderOptions::RENDER_BSPHERES);
         }
 
+        flagChangedBounds();
+    }
 
+    void BoundsSystem::flagChangedBounds()
+    {
         for (BoundsComponent* bComp : _componentCache)
         {
             if (bComp->_boundsChanges.changed(Attorney::SceneNodeBoundsSystem::boundsChangeRevision(bComp->parentSGN()->getNode())))
@@ -64,6 +68,12 @@ namespace Divide
         {
             _beforeBoundsUpdate(_beforeBoundsContext);
         }
+
+        refreshReferenceBounds();
+    }
+
+    void BoundsSystem::refreshReferenceBounds()
+    {
         // This is fast and does not need to run in parallel
         for (BoundsComponent* bComp : _componentCache)
         {
@@ -120,17 +130,65 @@ namespace Divide
 
         Parent::PostUpdate(dt);
 
+        updateDirtyBounds(true);
+
+        for (BoundsComponent* bComp : _debugDrawComponents)
+        {
+            if (_renderAABB || bComp->showAABB())
+            {
+                const BoundingBox& bb = bComp->getBoundingBox();
+                IM::BoxDescriptor descriptor;
+                descriptor.min = bb._min;
+                descriptor.max = bb._max;
+                descriptor.colour = DefaultColours::WHITE_U8;
+                context().gfx().debugDrawBox(bComp->getGUID() + 0, descriptor);
+            }
+
+            if (_renderOBB || bComp->showOBB())
+            {
+                const auto& obb = bComp->getOBB();
+                IM::OBBDescriptor descriptor;
+                descriptor.box = obb;
+                descriptor.colour = UColour4(255, 0, 128, 255);
+
+                context().gfx().debugDrawOBB(bComp->getGUID() + 123, descriptor);
+            }
+
+            if (_renderBS || bComp->showBS())
+            {
+                const BoundingSphere& bs = bComp->getBoundingSphere();
+                IM::SphereDescriptor descriptor;
+                descriptor.center = bs._sphere.center;
+                descriptor.radius = bs._sphere.radius;
+                descriptor.colour = UColour4(255, 255, 0, 255);
+                descriptor.slices = 16u;
+                descriptor.stacks = 16u;
+                context().gfx().debugDrawSphere(bComp->getGUID() + 321, descriptor);
+            }
+        }
+    }
+
+    void BoundsSystem::resolveDirtyBounds()
+    {
+        refreshComponentCache();
+        flagChangedBounds();
+        refreshReferenceBounds();
+        updateDirtyBounds(false);
+    }
+
+    void BoundsSystem::updateDirtyBounds(const bool collectDebugDraw)
+    {
         // Anything that is neither dirty nor pending a change has nothing to update, rebuild or complete.
         _dirtyComponents.clear();
         _debugDrawComponents.clear();
-        const bool drawAllBounds = _renderAABB || _renderOBB || _renderBS;
+        const bool drawAllBounds = collectDebugDraw && (_renderAABB || _renderOBB || _renderBS);
         for (BoundsComponent* bComp : _componentCache)
         {
             if (bComp->_boundsUpdate.dirty() || bComp->_rebuildChildBounds || bComp->_boundsChanges.capturedChanged())
             {
                 _dirtyComponents.push_back(bComp);
             }
-            if (drawAllBounds || bComp->showAABB() || bComp->showOBB() || bComp->showBS())
+            if (collectDebugDraw && (drawAllBounds || bComp->showAABB() || bComp->showOBB() || bComp->showBS()))
             {
                 _debugDrawComponents.push_back(bComp);
             }
@@ -185,41 +243,6 @@ namespace Divide
                     ._type = ECS::CustomEvent::Type::BoundsUpdated,
                     ._sourceCmp = bComp,
                 });
-            }
-        }
-
-        for (BoundsComponent* bComp : _debugDrawComponents)
-        {
-            if (_renderAABB || bComp->showAABB())
-            {
-                const BoundingBox& bb = bComp->getBoundingBox();
-                IM::BoxDescriptor descriptor;
-                descriptor.min = bb._min;
-                descriptor.max = bb._max;
-                descriptor.colour = DefaultColours::WHITE_U8;
-                context().gfx().debugDrawBox(bComp->getGUID() + 0, descriptor);
-            }
-
-            if (_renderOBB || bComp->showOBB())
-            {
-                const auto& obb = bComp->getOBB();
-                IM::OBBDescriptor descriptor;
-                descriptor.box = obb;
-                descriptor.colour = UColour4(255, 0, 128, 255);
-
-                context().gfx().debugDrawOBB(bComp->getGUID() + 123, descriptor);
-            }
-
-            if (_renderBS || bComp->showBS())
-            {
-                const BoundingSphere& bs = bComp->getBoundingSphere();
-                IM::SphereDescriptor descriptor;
-                descriptor.center = bs._sphere.center;
-                descriptor.radius = bs._sphere.radius;
-                descriptor.colour = UColour4(255, 255, 0, 255);
-                descriptor.slices = 16u;
-                descriptor.stacks = 16u;
-                context().gfx().debugDrawSphere(bComp->getGUID() + 321, descriptor);
             }
         }
     }

@@ -10,11 +10,13 @@
 
 #include "Graphs/Headers/SceneGraph.h"
 #include "ECS/Systems/Headers/ECSManager.h"
+#include "ECS/Systems/Headers/TransformHierarchy.h"
 #include "Core/Debugging/Headers/DebugInterface.h"
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Editor/Headers/Editor.h"
 
@@ -80,6 +82,19 @@ namespace Divide
     {
         constexpr U16 BYTE_BUFFER_VERSION = 1u;
         constexpr const char* const g_defaultPlayerName = "Player_{}";
+
+        template<typename Func>
+        void ForEachSimulationNode( SceneGraphNode& node, const Func& func )
+        {
+            func( node );
+
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex> r_lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                ForEachSimulationNode( *children._data[i], func );
+            }
+        }
     }
 
     I64 Scene::DEFAULT_SCENE_GUID = 0;
@@ -152,8 +167,292 @@ namespace Divide
         return Paths::g_projectsLocation / project.id()._name / Paths::g_scenesLocation;
     }
 
+    void Scene::beginSimulation()
+    {
+        if ( _simulationBaseline.active() )
+        {
+            // The defaults must come from the reset scene, so the capture waits for the queued reset
+            _simulationBeginPending = _simulationResetPending;
+            return;
+        }
+
+        _simulationBeginPending = false;
+
+        const D64 startMS = Time::App::ElapsedMilliseconds();
+
+        _simulationBaseline.begin( _sceneGraph->getTotalNodeCount() );
+        ++_simulationRun;
+
+        if ( SceneGraphNode* root = _sceneGraph->getRoot() )
+        {
+            ForEachSimulationNode( *root, [this]( SceneGraphNode& node )
+            {
+                if ( const TransformComponent* transform = node.get<TransformComponent>() )
+                {
+                    _simulationBaseline.captureTransform( node.getGUID(), Attorney::TransformComponentScene::pendingLocalValues( *transform ) );
+                }
+            } );
+        }
+
+        SimulationBaseline::SceneDefaults& defaults = _simulationBaseline.sceneDefaults();
+        defaults._timeOfDay = _dayNightData._time;
+        defaults._sunDate = _dayNightData._date;
+        defaults._dayNightSpeedFactor = _dayNightData._speedFactor;
+
+        for ( const Player_ptr& player : _scenePlayers )
+        {
+            if ( player != nullptr )
+            {
+                // A playing track has already moved the camera, so capture the pose it started from
+                CameraPose pose = CaptureCameraPose( *player->camera() );
+                CameraPose prePlaybackPose{};
+                if ( CameraAnimator::GetPrePlaybackPose( *player->camera(), prePlaybackPose ) )
+                {
+                    pose = prePlaybackPose;
+                }
+                _simulationBaseline.playerCameras().emplace_back( SimulationBaseline::PlayerCameraDefault
+                {
+                    ._orientation = pose._orientation,
+                    ._eye = pose._eye,
+                    ._zPlanes = pose._zPlanes,
+                    ._fov = pose._fov,
+                    ._playerIndex = player->index()
+                } );
+            }
+        }
+
+        _sceneGraph->GetECSManager().onSimulationBegin();
+        onSimulationBegin();
+
+        SimulationBaseline::Stats& stats = _simulationBaseline.stats();
+        stats._capturedTransforms = _simulationBaseline.transformCount();
+        stats._captureMS = to_F32( Time::App::ElapsedMilliseconds() - startMS );
+        _simulationBaseline.refreshMemoryStat();
+    }
+
+    void Scene::requestSimulationReset() noexcept
+    {
+        if ( _simulationBaseline.active() )
+        {
+            _simulationResetPending = true;
+            // A Play queued since the last reset is cancelled; a Play after this Stop queues it again
+            _simulationBeginPending = false;
+        }
+    }
+
+    bool Scene::simulationResetPending() const noexcept
+    {
+        return _simulationResetPending;
+    }
+
+    SimulationBaseline& Scene::simulationBaseline() noexcept
+    {
+        return _simulationBaseline;
+    }
+
+    const SimulationBaseline& Scene::simulationBaseline() const noexcept
+    {
+        return _simulationBaseline;
+    }
+
+    void Scene::rebaseSimulationDefault( const SceneGraphNode& node, const U32 transformPartsMask )
+    {
+        if ( const TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            rebaseSimulationDefault( node, transformPartsMask, Attorney::TransformComponentScene::pendingLocalValues( *transform ) );
+        }
+    }
+
+    void Scene::rebaseSimulationDefault( const SceneGraphNode& node, const U32 transformPartsMask, const TransformValues& values )
+    {
+        if ( !_simulationBaseline.active() || !node.HasComponents( ComponentType::TRANSFORM ) )
+        {
+            return;
+        }
+
+        _simulationBaseline.rebaseTransform( node.getGUID(), transformPartsMask, values );
+        ++_simulationBaseline.stats()._rebasedTransforms;
+        _simulationBaseline.refreshMemoryStat();
+    }
+
+    TransformValues Scene::simulationDefaultTransform( const SceneGraphNode& node ) const
+    {
+        const TransformValues* defaultValues = _simulationBaseline.active() ? _simulationBaseline.findTransform( node.getGUID() ) : nullptr;
+        if ( defaultValues != nullptr )
+        {
+            return *defaultValues;
+        }
+
+        const TransformComponent* transform = node.get<TransformComponent>();
+        return transform != nullptr ? Attorney::TransformComponentScene::pendingLocalValues( *transform ) : TransformValues{};
+    }
+
+    bool Scene::authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const
+    {
+        if ( node == nullptr )
+        {
+            return false;
+        }
+
+        TransformValues parentWorld{};
+        const bool hasParent = authoredWorldTransform( node->parent(), parentWorld );
+        const TransformComponent* transform = node->get<TransformComponent>();
+        if ( transform == nullptr )
+        {
+            worldOut = parentWorld;
+            return hasParent;
+        }
+
+        const TransformValues local = simulationDefaultTransform( *node );
+        worldOut = hasParent ? ComposeWorldTransform( local, &parentWorld, transform->rotationMode() == TransformComponent::RotationMode::LOCAL ) : local;
+        return true;
+    }
+
+    void Scene::rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent )
+    {
+        const TransformComponent* transform = node.get<TransformComponent>();
+        if ( !_simulationBaseline.active() || transform == nullptr )
+        {
+            return;
+        }
+
+        TransformValues oldParentWorld{};
+        TransformValues newParentWorld{};
+        const bool hasOldParent = authoredWorldTransform( oldParent, oldParentWorld );
+        const bool hasNewParent = authoredWorldTransform( node.parent(), newParentWorld );
+
+        TransformValues local{};
+        if ( TryReparentTransform( simulationDefaultTransform( node ),
+                                   hasOldParent ? &oldParentWorld : nullptr,
+                                   hasNewParent ? &newParentWorld : nullptr,
+                                   transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
+                                   local ) )
+        {
+            rebaseSimulationDefault( node, to_base( TransformType::ALL ), local );
+        }
+        else
+        {
+            rebaseSimulationDefault( node, to_base( TransformType::ALL ) );
+        }
+    }
+
+    void Scene::rebaseSimulationSceneDefault( const SceneDefaultsField field )
+    {
+        const SimulationBaseline::SceneDefaults live
+        {
+            ._timeOfDay = _dayNightData._time,
+            ._sunDate = _dayNightData._date,
+            ._dayNightSpeedFactor = _dayNightData._speedFactor
+        };
+        _simulationBaseline.rebaseSceneDefault( field, live );
+    }
+
+    void Scene::onSimulationBegin()
+    {
+    }
+
+    bool Scene::onSimulationReset()
+    {
+        return true;
+    }
+
+    void Scene::applySimulationReset()
+    {
+        _simulationResetPending = false;
+        if ( !_simulationBaseline.active() )
+        {
+            return;
+        }
+
+        const D64 startMS = Time::App::ElapsedMilliseconds();
+
+        // A fade a script started while playing would otherwise leave the restored scene black or half faded. Cleared
+        // before the hook, so a fade the hook itself starts survives the reset
+        _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+
+        // Runs first so scene state the hook writes, such as a re-run script body, is overwritten by the restored defaults
+        if ( !onSimulationReset() )
+        {
+            Console::errorfn( "Scene reset hook failed; the scene continues without that hook's runtime state" );
+        }
+
+        size_t restored = 0u;
+        if ( SceneGraphNode* root = _sceneGraph->getRoot() )
+        {
+            ForEachSimulationNode( *root, [this, &restored]( SceneGraphNode& node )
+            {
+                TransformComponent* transform = node.get<TransformComponent>();
+                const TransformValues* defaultValues = transform != nullptr ? _simulationBaseline.findTransform( node.getGUID() ) : nullptr;
+                if ( defaultValues != nullptr && Attorney::TransformComponentScene::pendingLocalValues( *transform ) != *defaultValues )
+                {
+                    transform->setTransform( *defaultValues );
+                    ++restored;
+                }
+            } );
+        }
+
+        _physicsPlayTools->onSimulationReset();
+        _sceneGraph->GetECSManager().onSimulationReset();
+        _context.pfx().resetSimulationState();
+        _sceneGraph->GetECSManager().resolveTransformsNow();
+        _sceneGraph->invalidateStaticGeometryBounds();
+        _sceneGraph->updateStaticGeometryBounds();
+        // Water slots otherwise follow node notifications in the next scene update, after the underwater checks below
+        for ( const SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_WATER ) )
+        {
+            if ( node != nullptr )
+            {
+                upsertWaterBodySlot( *node );
+            }
+        }
+
+        const SimulationBaseline::SceneDefaults& defaults = _simulationBaseline.sceneDefaults();
+        setTimeOfDay( defaults._timeOfDay );
+        setSunDate( defaults._sunDate );
+        setDayNightCycleTimeFactor( defaults._dayNightSpeedFactor );
+
+        for ( const SimulationBaseline::PlayerCameraDefault& cameraDefault : _simulationBaseline.playerCameras() )
+        {
+            // Removing a player leaves its slot empty, so the player count is not an index bound
+            if ( cameraDefault._playerIndex < _scenePlayers.size() && _scenePlayers[cameraDefault._playerIndex] != nullptr )
+            {
+                Camera* cam = _scenePlayers[cameraDefault._playerIndex]->camera();
+                // Synchronous and camera-scoped: no RESTORE end action may overwrite the pose set below
+                CameraAnimator::ResetCamera( *cam );
+                cam->setEye( cameraDefault._eye );
+                cam->setRotation( cameraDefault._orientation );
+                cam->setVerticalFoV( cameraDefault._fov );
+                cam->setZPlanes( cameraDefault._zPlanes );
+                state()->playerState( cameraDefault._playerIndex ).cameraUnderwater( checkCameraUnderwater( *cam ) );
+            }
+        }
+
+        sceneRuntimeUS( 0ULL );
+
+        SimulationBaseline::Stats& stats = _simulationBaseline.stats();
+        stats._restoredTransforms = restored;
+        stats._resetMS = to_F32( Time::App::ElapsedMilliseconds() - startMS );
+        if ( RenderSmokeTest::Enabled() )
+        {
+            Console::printfn( "[SimulationReset] captured={} rebased={} restored={} memoryBytes={} captureMs={} resetMs={}",
+                              stats._capturedTransforms, stats._rebasedTransforms, stats._restoredTransforms,
+                              stats._memoryBytes, stats._captureMS, stats._resetMS );
+        }
+
+        _simulationBaseline.end();
+    }
+
     bool Scene::frameStarted()
     {
+        if ( _simulationResetPending )
+        {
+            applySimulationReset();
+            if ( _simulationBeginPending )
+            {
+                beginSimulation();
+            }
+        }
+
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
             _physicsPlayTools->frameStarted();
@@ -262,9 +561,19 @@ namespace Divide
         return sceneGraph()->saveNodeToXML( node );
     }
 
-    bool Scene::loadNodeFromXML( SceneGraphNode* node ) const
+    bool Scene::loadNodeFromXML( SceneGraphNode* node, const bool rebaseDefault )
     {
-        return sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node );
+        bool transformLoaded = false;
+        if ( !sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node, transformLoaded ) )
+        {
+            return false;
+        }
+
+        if ( rebaseDefault && transformLoaded )
+        {
+            rebaseSimulationDefault( *node, to_U32( TransformType::ALL ) );
+        }
+        return true;
     }
 
     bool Scene::saveXML( XML::SaveSnapshot& snapshotOut ) const
@@ -310,13 +619,36 @@ namespace Divide
             {
                 const Camera* camera = playerCamera( i, true );
 
-                // A camera track may be mid-flight; save the pose it had before the playback started
-                CameraPose prePlaybackPose{};
-                if ( CameraAnimator::GetPrePlaybackPose( *camera, prePlaybackPose ) )
+                // While a baseline is active, save the pose Stop restores
+                CameraPose savedPose{};
+                bool poseReplaced = false;
+                if ( _simulationBaseline.active() )
+                {
+                    for ( const SimulationBaseline::PlayerCameraDefault& cameraDefault : _simulationBaseline.playerCameras() )
+                    {
+                        if ( cameraDefault._playerIndex == i )
+                        {
+                            savedPose = CaptureCameraPose( *camera );
+                            savedPose._orientation = cameraDefault._orientation;
+                            savedPose._eye = cameraDefault._eye;
+                            savedPose._zPlanes = cameraDefault._zPlanes;
+                            savedPose._fov = cameraDefault._fov;
+                            poseReplaced = true;
+                            break;
+                        }
+                    }
+                }
+                // Otherwise a camera track may be mid-flight; save the pose it had before the playback started
+                if ( !poseReplaced )
+                {
+                    poseReplaced = CameraAnimator::GetPrePlaybackPose( *camera, savedPose );
+                }
+
+                if ( poseReplaced )
                 {
                     Camera savedCamera{ camera->resourceName().c_str(), camera->mode() };
                     savedCamera.fromCamera( *camera );
-                    ApplyCameraPose( savedCamera, prePlaybackPose, CameraTrackChannel::ALL );
+                    ApplyCameraPose( savedCamera, savedPose, CameraTrackChannel::ALL );
                     // Avoid double-reflecting the restored eye: clear for updateLookAt, then restore the plane flag
                     const bool reflecting = savedCamera.reflectionActive();
                     savedCamera.clearReflection();
@@ -347,14 +679,18 @@ namespace Divide
             pt.ensureChild("shadowing").setAttribute("lightBleedBias", state()->lightBleedBias());
             pt.ensureChild("shadowing").setAttribute("minShadowVariance", state()->minShadowVariance());
 
+            const bool savingDefaults = _simulationBaseline.active();
+            const SimpleTime& savedTime = savingDefaults ? _simulationBaseline.sceneDefaults()._timeOfDay : _dayNightData._time;
+            const SimpleDate& savedDate = savingDefaults ? _simulationBaseline.sceneDefaults()._sunDate : _dayNightData._date;
+
             pt.ensureChild("dayNight").setAttribute("enabled", dayNightCycleEnabled());
-            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("hour", _dayNightData._time._hour);
-            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("minute", _dayNightData._time._minutes);
-            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("day", _dayNightData._date._day);
-            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("month", _dayNightData._date._month);
+            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("hour", savedTime._hour);
+            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("minute", savedTime._minutes);
+            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("day", savedDate._day);
+            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("month", savedDate._month);
             pt.ensureChild("dayNight").ensureChild("location").setAttribute("latitude", _dayNightData._location._latitude);
             pt.ensureChild("dayNight").ensureChild("location").setAttribute("longitude", _dayNightData._location._longitude);
-            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("timeFactor", _dayNightData._speedFactor);
+            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("timeFactor", savingDefaults ? _simulationBaseline.sceneDefaults()._dayNightSpeedFactor : _dayNightData._speedFactor);
         }
 
         sceneGraph()->saveToXML( assetsFile, snapshotOut );
@@ -1573,6 +1909,10 @@ namespace Divide
 
     bool Scene::unload()
     {
+        _simulationBaseline.releaseMemory();
+        _simulationResetPending = false;
+        _simulationBeginPending = false;
+
         _aiManager->stop();
         WAIT_FOR_CONDITION( !_aiManager->running() );
         _aiManager->destroy();
@@ -1658,6 +1998,12 @@ namespace Divide
     void Scene::postLoadMainThread()
     {
         DIVIDE_ASSERT( Runtime::isMainThread() );
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            // Pre-reserve baseline buffers at load time (with headroom for editor-spawned nodes) so Play/Stop
+            // transitions avoid runtime heap allocations while non-editor games that never reset pay zero bytes
+            _simulationBaseline.reserve( _sceneGraph->getTotalNodeCount() + 64u );
+        }
         setState( ResourceState::RES_LOADED );
     }
 
@@ -1744,6 +2090,13 @@ namespace Divide
     void Scene::onRemoveActive()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
+
+        // A scene that is left returns to its defaults; its simulation does not carry over a switch
+        _simulationBeginPending = false;
+        if ( _simulationBaseline.active() )
+        {
+            applySimulationReset();
+        }
 
         _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
         _aiManager->pauseUpdate( true );
@@ -2532,6 +2885,8 @@ namespace Divide
         queueDirtyNodeEvent( *node, to_base( SceneNode::DirtyEventType::NODE_DESTROYED ), true );
 
         const I64 guid = node->getGUID();
+        _simulationBaseline.forgetTransform( guid );
+
         for ( I64& target : _currentHoverTarget )
         {
             if ( target == guid )

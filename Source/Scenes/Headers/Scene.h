@@ -36,6 +36,7 @@
 #include "CameraLookLock.h"
 #include "SceneState.h"
 #include "SelectionPickingCore.h"
+#include "SimulationBaseline.h"
 
 #include "Core/Resources/Headers/Resource.h"
 #include "Core/Headers/PlatformContextComponent.h"
@@ -303,6 +304,28 @@ class Scene : public Resource, public PlatformContextComponent {
 
         void markWaterBodiesDirty() noexcept { _waterBodiesDirty = true; }
 
+#pragma region Simulation Reset
+        /// Captures the defaults the simulation resets to. Does nothing when a baseline is already active
+        void beginSimulation();
+        /// Applies the reset at the next frame start. Does nothing when no baseline is active
+        void requestSimulationReset() noexcept;
+        [[nodiscard]] bool simulationResetPending() const noexcept;
+        [[nodiscard]] SimulationBaseline& simulationBaseline() noexcept;
+        [[nodiscard]] const SimulationBaseline& simulationBaseline() const noexcept;
+        [[nodiscard]] U32 simulationRun() const noexcept { return _simulationRun; }
+        /// Makes the node's pending local values for the TransformType bits in the mask its new default
+        void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask );
+        /// Makes the given local values, for the TransformType bits in the mask, the node's default
+        void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask, const TransformValues& values );
+        /// Rebases a node just moved under a new parent. Its default keeps the authored world pose under the authored
+        /// pose of the new parent, so simulated motion of either parent does not leak into it
+        void rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent );
+        /// The node's default local values, or its pending local values when no baseline holds them
+        [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        /// Makes the scene's current value of one day/night field its new default. Other fields keep their defaults
+        void rebaseSimulationSceneDefault( SceneDefaultsField field );
+#pragma endregion
+
         /// Contains all game related info for the scene (wind speed, visibility ranges, etc)
         PROPERTY_R(SceneState_uptr, state);
         PROPERTY_RW(bool, dayNightCycleEnabled, true);
@@ -337,6 +360,12 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool frameStarted();
         [[nodiscard]] virtual bool frameEnded();
 
+        /// Hook for scene-specific state at the start of a run. A scripted scene uses it to retry a script that failed to restart
+        virtual void onSimulationBegin();
+        /// Hook for scene-specific state (scores, AI teams, scripts). Runs before the engine's reset steps, which win over any transform or scene default it writes.
+        /// Returns false when the hook could not restore its own state, such as a scene script that failed to restart
+        [[nodiscard]] virtual bool onSimulationReset();
+
         /// Returns the first available action ID
         [[nodiscard]] virtual U16 registerInputActions();
 
@@ -364,7 +393,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool saveXML(XML::SaveSnapshot& snapshotOut) const;
 
         [[nodiscard]]         bool saveNodeToXML(const SceneGraphNode* node) const;
-        [[nodiscard]]         bool loadNodeFromXML(SceneGraphNode* node) const;
+        /// rebaseDefault: editor reloads outside Play make a loaded transform the node's simulation default
+        [[nodiscard]]         bool loadNodeFromXML(SceneGraphNode* node, bool rebaseDefault);
         [[nodiscard]] virtual bool loadXML();
 
         [[nodiscard]] virtual bool load();
@@ -420,6 +450,9 @@ class Scene : public Resource, public PlatformContextComponent {
         void upsertWaterBodySlot(const SceneGraphNode& node);
         [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
+        void applySimulationReset();
+        /// Composes the default local values from the root down; false when no node on the chain has a transform
+        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const;
 
     protected:
         Project&         _parent;
@@ -445,6 +478,7 @@ class Scene : public Resource, public PlatformContextComponent {
         vector<Task*>        _tasks;
         vector<PickHit> _rectPickHits;
         vector<SceneGraphNode*> _rectPickNodes;
+        SimulationBaseline _simulationBaseline;
 
         vector<TimerStruct> _taskTimers;
         vector<TimerStruct> _guiTimers;
@@ -470,6 +504,9 @@ class Scene : public Resource, public PlatformContextComponent {
         CameraLookLock _cameraLookLock;
         bool _waterBodiesDirty = true;
         bool _vegetationFinalizeDirty = true;
+        bool _simulationResetPending = false;
+        bool _simulationBeginPending = false;
+        U32 _simulationRun = 0u;
 };
 
 namespace Attorney {
@@ -600,8 +637,8 @@ class SceneLoadSave {
         return scene->saveNodeToXML(node);
     }
 
-    static bool loadNodeFromXML(Scene* scene, SceneGraphNode* node) {
-        return scene->loadNodeFromXML(node);
+    static bool loadNodeFromXML(Scene* scene, SceneGraphNode* node, const bool rebaseDefault) {
+        return scene->loadNodeFromXML(node, rebaseDefault);
     }  
     
     static bool saveXML(const Scene* scene, XML::SaveSnapshot& snapshotOut) {
