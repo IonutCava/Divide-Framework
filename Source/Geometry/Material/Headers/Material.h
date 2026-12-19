@@ -472,7 +472,7 @@ class Material final : public CachedResource {
     [[nodiscard]] bool usesTextureTransforms() const noexcept;
     [[nodiscard]] bool usesSecondUVSet() const noexcept;
     [[nodiscard]] bool getDescriptorSetLocked( const RenderStagePass& renderStagePass,
-                                               bool commonInputs,
+                                               U16 fallbackSlots,
                                                DescriptorSet& descriptorOut );
 
     void recomputeShaders();
@@ -491,12 +491,16 @@ class Material final : public CachedResource {
     void appendTextureShaderDefines(ShaderProgramDescriptor& shaderDescriptor, bool isPrePass, bool isShadowPass) const;
     [[nodiscard]] static bool UsesStandardMaterialStages(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
     [[nodiscard]] static bool HasCommonMaterialInputs(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
+    /// Tree programs declare the normal map slot whether or not the material has one, so trees do not split by it
+    [[nodiscard]] static bool SharesNormalMapSlot(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
+    /// Mask of the texture slots, by TextureSlot bit, that the program declares and the material may leave empty
+    [[nodiscard]] static U16 FallbackTextureSlots(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
     /// True when the stage pass draws alpha-tested geometry into a multisampled target
     [[nodiscard]] static bool AlphaToCoverageTarget(RenderStagePass renderStagePass, const Configuration& config) noexcept;
     /// True when the stage pass computes roughness from the material: the display pre-pass fills the G-buffer with it,
     /// and every colour pass shades from it except the opaque display pass, which reads the G-buffer back
     [[nodiscard]] static bool ComputesRoughness(RenderStagePass renderStagePass, bool alphaTested) noexcept;
-    static void AddMissingCommonMaterialBindings(DescriptorSet& descriptor, const ImageView& fallback, SamplerDescriptor sampler);
+    static void AddMissingCommonMaterialBindings(DescriptorSet& descriptor, U16 fallbackSlots, const ImageView& fallback, SamplerDescriptor sampler);
 
     [[nodiscard]] ShaderProgramInfo& shaderInfo(RenderStagePass renderStagePass);
 
@@ -551,7 +555,8 @@ class Material final : public CachedResource {
     vector<Handle<Material>> _instances{};
 
     std::array<TextureInfo, to_base(TextureSlot::COUNT)> _textures;
-    std::array<std::array<std::array<ResourceBindingHandle, 2u>, 2u>, 4u> _resourceBindings{};
+    /// [pass][fallback slots: none, albedo and opacity, plus normal map][texture visibility]
+    std::array<std::array<std::array<ResourceBindingHandle, 2u>, 3u>, 4u> _resourceBindings{};
 
     size_t _shaderAttributesHash{ 0u };
     std::atomic<U64> _coverageRevision{1u};
