@@ -27,7 +27,6 @@ namespace GFX
 }
 
 struct CameraSnapshot;
-struct Task;
 class Texture;
 
 FWD_DECLARE_MANAGED_CLASS( ShaderBuffer );
@@ -85,8 +84,6 @@ public:
     /// in. Loaded definitions keep their indices and stay loaded until the scene reloads. True when the definition is
     /// loaded or on its way; false when the definition table is full.
     [[nodiscard]] bool requestDefinition( std::string_view name );
-    /// Changes whenever definitions are added
-    [[nodiscard]] U32 definitionGeneration() const noexcept { return _definitionGeneration; }
     /// Adopts a finished definition load and starts the next one. Call once per frame, at frame end, on the main thread.
     void frameEnded();
 
@@ -130,18 +127,20 @@ private:
         Decals::LayerFiles _files{};
         /// Every definition the arrays will hold: the loaded ones, then the new ones from _firstNew on
         vector<Decals::DefinitionAsset> _assets;
-        TextureArrays _textureArrays{};
-        size_t _firstNew{ 0u };
-        U32 _droppedLayers{ 0u };
-        bool _arraysBuilt{ false };
+        TextureArrays                  _textureArrays{};
+        size_t                         _firstNew{ 0u };
+        U32                            _droppedLayers{ 0u };
+        bool                           _arraysBuilt{ false };
     };
 
     /// Reads the new descriptors, assigns layers to every texture and builds the arrays, named for generation
-    void runDefinitionLoad( DefinitionLoad& load, U32 generation ) const;
+    void runDefinitionLoad( DefinitionLoad& loadInOut, U32 generation ) const;
     /// Replaces the arrays and adds the new definitions to the store. Main thread, or the loading thread before the scene runs.
-    void adoptDefinitionLoad( DefinitionLoad& load );
+    void adoptDefinitionLoad( DefinitionLoad& loadInOut );
     /// False when an array with layers could not be built. An array without layers stays invalid and binds the default array.
-    [[nodiscard]] bool buildTextureArrays( const Decals::LayerFiles& files, U32 generation, TextureArrays& arraysOut ) const;
+    [[nodiscard]] bool buildTextureArrays( const Decals::LayerFiles& files,
+                                           U32 generation,
+                                           TextureArrays& arraysOut ) const;
 
     std::unique_ptr<Decals::DecalStore> _store;
     ShaderBuffer_uptr _recordBuffer;
@@ -156,8 +155,7 @@ private:
     vector<Str<64>> _loadingDefinitions;
     /// Reused by the editor's on-demand load; ~DecalPool waits on the task before destroying it
     DefinitionLoad _definitionLoad{};
-    Task* _definitionLoadTask{ nullptr };
-    /// Set by the worker when this load finishes; survives TaskPool slot reuse of *_definitionLoadTask
+    /// The task slot can be recycled before the main thread consumes the result.
     std::atomic_bool _definitionLoadFinished{ false };
     SamplerDescriptor _textureSampler{};
     std::array<StageViews, to_base( RenderStage::COUNT )> _stageViews{};
@@ -166,11 +164,12 @@ private:
     U64 _lastUploadFrame{ U64_MAX };
     U64 _lastPerfLogPresent{ 0u };
     U32 _visibleCap{ Config::Decals::MAX_VISIBLE_DECALS_PER_VIEW };
-    U32 _definitionGeneration{ 0u };
     /// False when a record write for this frame's ring copy failed; views then bind no decals rather than index stale records
     bool _recordsReady{ true };
     /// False when a texture array failed to build; views then bind no decals rather than sample an undefined image
     bool _textureArraysReady{ true };
+
+    PROPERTY_R( U32, definitionGeneration, 0u );
 };
 
 FWD_DECLARE_MANAGED_CLASS( DecalPool );

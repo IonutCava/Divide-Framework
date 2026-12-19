@@ -10,8 +10,6 @@
 
 #include "DecalTypes.h"
 
-#include "Platform/File/Headers/ResourcePath.h"
-
 namespace Divide
 {
 namespace XML

@@ -10,8 +10,8 @@ namespace Divide
 {
     namespace
     {
-        constexpr const char* g_pickerFieldName = "Pick definition";
-        constexpr const char* g_rescanFieldName = "Rescan definitions";
+        constexpr const char* PICKER_FIELD_NAME = "Pick definition";
+        constexpr const char* RESCAN_FIELD_NAME = "Rescan definitions";
     }
 
     void DecalDefinitionPicker::setFiles( const std::span<const ResourcePath> files )
@@ -58,7 +58,7 @@ namespace Divide
         if ( generation != _componentsGeneration )
         {
             _componentsGeneration = generation;
-            for ( DecalComponent* component : components )
+            for ( DecalComponent* const component : components )
             {
                 bind( *component );
             }
@@ -77,12 +77,12 @@ namespace Divide
         return to_U32( _names.size() );
     }
 
-    void DecalDefinitionPicker::bind( DecalComponent& component )
+    void DecalDefinitionPicker::bind( DecalComponent& componentInOut )
     {
-        EditorComponent& editor = component.editorComponent();
+        EditorComponent& editor = componentInOut.editorComponent();
         for ( EditorComponentField& field : editor.fields() )
         {
-            if ( field._name == g_pickerFieldName )
+            if ( field._name == PICKER_FIELD_NAME )
             {
                 field._range = { 0.f, to_F32( _names.size() ) };
                 return;
@@ -90,48 +90,46 @@ namespace Divide
         }
 
         EditorComponentField picker = {};
-        picker._name                = g_pickerFieldName;
+        picker._name                = PICKER_FIELD_NAME;
         picker._tooltip             = "Choose a definition from assets/decals. New definitions load at frame end.";
         picker._type                = EditorComponentFieldType::DROPDOWN_TYPE;
         picker._basicType           = PushConstantType::UINT;
         picker._range               = { 0.f, to_F32( _names.size() ) };
         picker._serialise           = false;
-        picker._dataGetter          = [this, &component]( void* dataOut,
-                                                         void* ) noexcept
+        picker._dataGetter          = [this, &componentInOut]( void* const dataOut, void* ) noexcept
         {
-            *static_cast<U32*>( dataOut ) = indexOf( component.settings().definitionName() );
+            *static_cast<U32*>( dataOut ) = indexOf( componentInOut.settings().definitionName() );
         };
-        picker._dataSetter = [this, &component]( const void* data,
-                                                 void* )
+        picker._dataSetter = [this, &componentInOut]( const void* const data, void* )
         {
             const U32 index = *static_cast<const U32*>( data );
             if ( index < _names.size() )
             {
-                component.definitionName( _names[index] );
+                componentInOut.definitionName( _names[index] );
             }
         };
         // A rescan can reorder entries, and a typed name may have no entry.
-        picker._undoDataSetterFactory = [this, &component]( const void* oldData,
-                                                            const void* newData ) -> EditorComponentField::UndoSetter
+        picker._undoDataSetterFactory = [this, &componentInOut]( const void* const oldData,
+                                                                 const void* const newData ) -> EditorComponentField::UndoSetter
         {
-            const U32 oldIndex    = *static_cast<const U32*>( oldData );
-            const U32 newIndex    = *static_cast<const U32*>( newData );
-            const Str<64> oldName = component.settings().definitionName();
-            const Str<64> newName = newIndex < _names.size() ? _names[newIndex] : oldName;
-            return [&component, oldIndex, oldName, newName]( const void* data )
+            const U32     oldIndex = *static_cast<const U32*>( oldData );
+            const U32     newIndex = *static_cast<const U32*>( newData );
+            const Str<64> oldName  = componentInOut.settings().definitionName();
+            const Str<64> newName  = newIndex < _names.size() ? _names[newIndex] : oldName;
+            return [&componentInOut, oldIndex, oldName, newName]( const void* const data )
             {
-                component.definitionName( *static_cast<const U32*>( data ) == oldIndex ? oldName : newName );
+                const Str<64>& name = *static_cast<const U32*>( data ) == oldIndex ? oldName : newName;
+                componentInOut.definitionName( name );
             };
         };
-        picker._displayNameGetter = [this]( const U32 index,
-                                            void* ) noexcept
+        picker._displayNameGetter = [this]( const U32 index, void* ) noexcept
         {
             return index < _names.size() ? _names[index].c_str() : "(not in assets/decals)";
         };
         editor.registerField( MOV( picker ) );
 
         EditorComponentField button = {};
-        button._name                = g_rescanFieldName;
+        button._name                = RESCAN_FIELD_NAME;
         button._tooltip             = "List the definition files in assets/decals again";
         button._type                = EditorComponentFieldType::BUTTON;
         button._serialise           = false;
@@ -139,7 +137,7 @@ namespace Divide
 
         editor.onChangedCbk( [this]( const std::string_view field ) noexcept
         {
-            if ( field == g_rescanFieldName )
+            if ( field == RESCAN_FIELD_NAME )
             {
                 _rescanRequested = true;
             }

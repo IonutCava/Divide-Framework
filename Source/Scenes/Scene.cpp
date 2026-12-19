@@ -168,8 +168,10 @@ namespace Divide
 
     bool Scene::frameEnded()
     {
-        // Adopts definitions the editor asked for once their load finishes, between frames
-        _decalPool->frameEnded();
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            _decalPool->frameEnded();
+        }
 
         if (RenderSmokeTest::PerfModeRequested()) [[unlikely]]
         {
