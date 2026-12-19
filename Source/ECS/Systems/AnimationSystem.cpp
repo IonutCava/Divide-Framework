@@ -86,22 +86,9 @@ namespace Divide {
                 );
             }
 
-            if ( comp->_animationStateChanged )
+            if (auto change = comp->takeAnimationChange())
             {
-                comp->parentSGN()->SendEvent(
-                    ECS::CustomEvent
-                    {
-                        ._type = ECS::CustomEvent::Type::AnimationChanged,
-                        ._sourceCmp = comp,
-                        ._flag = comp->_animationIndex,
-                        ._dataPair = 
-                        {
-                            ._first  = to_U16(comp->_applyAnimationChangeToAllMeshes ? 1u : 0u),
-                            ._second = to_U16(comp->_playInReverse ? 1u : 0u)
-                        }
-                    }
-                );
-                comp->_animationStateChanged = false;
+                comp->parentSGN()->SendEvent(MOV(*change));
             }
             else if ( comp->_resyncAllSiblings )
             {

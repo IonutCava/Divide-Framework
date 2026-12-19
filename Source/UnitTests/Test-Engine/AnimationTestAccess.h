@@ -25,6 +25,17 @@ namespace Divide::Attorney
     class AnimationSystemTestAccess
     {
     public:
+        static void SetDirection(AnimationComponent& component,
+                                 const bool reverse)
+        {
+            component.setPlaybackDirection(reverse);
+        }
+
+        static auto TakeChange(AnimationComponent& component)
+        {
+            return component.takeAnimationChange();
+        }
+
         static void SetComponents( AnimationSystem& system, const vector<AnimationComponent*>& components )
         {
             system._componentCache = components;

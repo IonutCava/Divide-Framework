@@ -140,10 +140,13 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
                 _parentSGN->get<RenderingComponent>()->toggleRenderOption(RenderingComponent::RenderOptions::RENDER_SKELETON, showSkeleton());
             }
         }
-        else if (field == "Apply animation to entire mesh" ||
-                 field == "Play Animations In Reverse" )
+        else if (field == "Apply animation to entire mesh")
         {
-            _animationStateChanged = true;
+            _clipChanged = true;
+        }
+        else if (field == "Play Animations In Reverse")
+        {
+            _directionChanged = true;
         }
         else if (field == "Resync All Siblings" )
         {
@@ -298,11 +301,40 @@ void AnimationComponent::applyCharacterRootSettings()
     timeOffset(rootComp->_timeOffset);
     _animationSpeed = rootComp->_animationSpeed;
     _playAnimations = rootComp->_playAnimations;
-    if (_playInReverse != rootComp->_playInReverse)
+    setPlaybackDirection(rootComp->_playInReverse);
+}
+
+void AnimationComponent::setPlaybackDirection(const bool reverse) noexcept
+{
+    if (_playInReverse != reverse)
     {
-        _playInReverse = rootComp->_playInReverse;
-        _animationStateChanged = true;
+        _playInReverse    = reverse;
+        _directionChanged = true;
     }
+}
+
+std::optional<ECS::CustomEvent> AnimationComponent::takeAnimationChange() noexcept
+{
+    if (!_clipChanged && !_directionChanged)
+    {
+        return std::nullopt;
+    }
+
+    // Direction changes refresh local bounds without replaying this clip on siblings.
+    const bool propagate = _clipChanged && _applyAnimationChangeToAllMeshes;
+    _clipChanged      = false;
+    _directionChanged = false;
+    return ECS::CustomEvent
+    {
+        ._type      = ECS::CustomEvent::Type::AnimationChanged,
+        ._sourceCmp = this,
+        ._flag      = _animationIndex,
+        ._dataPair  =
+        {
+            ._first  = to_U16(propagate ? 1u : 0u),
+            ._second = to_U16(_playInReverse ? 1u : 0u)
+        }
+    };
 }
 
 SceneGraphNode* AnimationComponent::CharacterRoot(SceneGraphNode* node) noexcept
@@ -337,11 +369,7 @@ void AnimationComponent::SetCharacterReverse(SceneGraphNode* node, const bool st
 {
     ForEachCharacterComponent(node, [state](AnimationComponent& comp)
     {
-        if (comp._playInReverse != state)
-        {
-            comp._playInReverse = state;
-            comp._animationStateChanged = true;
-        }
+        comp.setPlaybackDirection(state);
     });
 }
 
@@ -397,7 +425,7 @@ bool AnimationComponent::playAnimation(U32 pAnimIndex)
 
     _animationIndex = pAnimIndex;  // only set this after the checks for good data and the object was actually inserted
     resetTimers(0.0);
-    _animationStateChanged = true;
+    _clipChanged = true;
     return true;
 }
 
