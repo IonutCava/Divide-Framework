@@ -54,8 +54,9 @@ class TransformComponent;
 /// std::invalid_argument. Invalid handles do nothing, including for out-of-range numbers.
 ///
 /// Resolve handles once (for example when the script body runs) and reuse them
-/// every tick: findNode searches the scene graph, the other calls do not and
-/// allocate nothing. Destroyed nodes invalidate their handles. For invalid
+/// every tick. findNode searches the scene graph. Animation controls walk the
+/// owning character without allocating and stop at nested meshes.
+/// Destroyed nodes invalidate their handles. For invalid
 /// handles or missing components or materials, getters return zero and setters
 /// do nothing. Retain the initial values before animating them.
 class SceneScriptBindings

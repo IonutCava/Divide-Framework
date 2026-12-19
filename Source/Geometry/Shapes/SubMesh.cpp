@@ -46,93 +46,68 @@ bool SubMesh::hasGeometryBuffer() const noexcept
     return _parentMesh != nullptr && _parentMesh->hasGeometryBuffer();
 }
 
-void ChangeAnimationForAllChildren(SceneGraphNode* parentNode, const U32 animationIndex, const bool playInReverse)
+namespace
 {
-    if (parentNode != nullptr)
+    template<typename Callback>
+    void ForEachAnimatedChild( SceneGraphNode& parent, const Callback& visit )
     {
-        const SceneGraphNode::ChildContainer& children = parentNode->getChildren();
-        // Exclusive: sibling AnimationChanged handlers run in Parallel_For and would otherwise
-        // overlap writes to the same part, including the user's apply-to-all flag.
-        LockGuard<SharedMutex> w_lock(children._lock);
-        const U32 childCount = children._count;
-        for (U32 i = 0u; i < childCount; ++i)
+        // Sibling events can run in parallel. Hold the mesh lock through the entire walk,
+        // including reads of the source part's timestamp.
+        const SceneGraphNode::ChildContainer& children = parent.getChildren();
+        LockGuard<SharedMutex> childLock( children._lock );
+        for ( U32 i = 0u; i < children._count; ++i )
         {
-            SceneGraphNode* child = children._data[i];
-            // A nested mesh is its own character; keep clip and reverse changes inside this mesh
-            if (child->getNode().type() == SceneNodeType::TYPE_MESH)
+            SceneGraphNode& child = *children._data[i];
+            if ( child.getNode().type() == SceneNodeType::TYPE_MESH )
             {
                 continue;
             }
 
-            if (child->HasComponents(ComponentType::ANIMATION))
+            if ( AnimationComponent* const animation = child.get<AnimationComponent>() )
             {
-                auto* aComp = child->get<AnimationComponent>();
-                aComp->playInReverse(playInReverse);
-                aComp->playAnimation(animationIndex);
+                visit( *animation );
             }
-
-            ChangeAnimationForAllChildren(child, animationIndex, playInReverse);
+            ForEachAnimatedChild( child, visit );
         }
     }
 }
 
-void SyncAnimationForAllChildren(SceneGraphNode* parentNode, const D64 parentTimeStamp, const bool playInReverse)
+void SubMesh::onAnimationChange( SceneGraphNode* const sgn,
+                                 const U32 newIndex,
+                                 const bool applyToAllSiblings,
+                                 const bool playInReverse )
 {
-    if (parentNode != nullptr)
+    computeBBForAnimation( sgn, newIndex );
+    if ( !applyToAllSiblings )
     {
-        const SceneGraphNode::ChildContainer& children = parentNode->getChildren();
-        LockGuard<SharedMutex> w_lock(children._lock);
-        const U32 childCount = children._count;
-        for (U32 i = 0u; i < childCount; ++i)
+        return;
+    }
+
+    SceneGraphNode* const root = AnimationComponent::CharacterRoot( sgn );
+    if ( root != sgn )
+    {
+        ForEachAnimatedChild( *root, [newIndex, playInReverse]( AnimationComponent& partInOut )
         {
-            SceneGraphNode* child = children._data[i];
-            if (child->getNode().type() == SceneNodeType::TYPE_MESH)
-            {
-                continue;
-            }
-
-            if (child->HasComponents(ComponentType::ANIMATION))
-            {
-                auto* aComp = child->get<AnimationComponent>();
-                aComp->resetTimers(parentTimeStamp);
-            }
-
-            SyncAnimationForAllChildren(child, parentTimeStamp, playInReverse);
-        }
+            partInOut.playInReverse( playInReverse );
+            partInOut.playAnimation( newIndex );
+        } );
     }
 }
 
-void SubMesh::onAnimationChange(SceneGraphNode* sgn, const U32 newIndex, const bool applyToAllSiblings, const bool playInReverse)
+void SubMesh::onAnimationSync( SceneGraphNode* const sgn, const U32, const bool )
 {
-    computeBBForAnimation(sgn, newIndex);
-
-    if ( applyToAllSiblings )
+    AnimationComponent&   source = *sgn->get<AnimationComponent>();
+    SceneGraphNode* const root   = AnimationComponent::CharacterRoot( sgn );
+    if ( root == sgn )
     {
-        SceneGraphNode* parentSGN = sgn->parent();
-        while (parentSGN && parentSGN->node()->type() != SceneNodeType::TYPE_MESH)
-        {
-            parentSGN = parentSGN->parent();
-        }
-
-        ChangeAnimationForAllChildren(parentSGN, newIndex, playInReverse);
-    }
-}
-
-void SubMesh::onAnimationSync(SceneGraphNode* sgn, [[maybe_unused]] const U32 animIndex, const bool playInReverse)
-{
-    auto aComp = sgn->get<AnimationComponent>();
-
-    const D64 currentTimeStamp = aComp->parentTimeStamp();
-
-    SceneGraphNode* parentSGN = sgn->parent();
-    while (parentSGN && parentSGN->node()->type() != SceneNodeType::TYPE_MESH)
-    {
-        parentSGN = parentSGN->parent();
+        source.resetTimers( source.parentTimeStamp() );
+        return;
     }
 
-    SyncAnimationForAllChildren(parentSGN, currentTimeStamp, playInReverse);
-
-    aComp->resetTimers(currentTimeStamp);
+    ForEachAnimatedChild( *root, [&source]( AnimationComponent& partInOut )
+    {
+        partInOut.resetTimers( source.parentTimeStamp() );
+    } );
 }
 
 void SubMesh::buildBoundingBoxesForAnim([[maybe_unused]] const Task& parentTask, const U32 animationIndex, const AnimationComponent* const animComp)

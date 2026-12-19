@@ -12,33 +12,29 @@ namespace Divide::Attorney
     class SceneAnimatorTestAccess
     {
     public:
-        static void RegisterAnimations( SceneAnimator& animator, vector<std::unique_ptr<AnimEvaluator>>&& animations )
+        static void RegisterAnimations( SceneAnimator& animatorInOut,
+                                        vector<std::unique_ptr<AnimEvaluator>>&& animations )
         {
-            for ( std::unique_ptr<AnimEvaluator>& animation : animations )
-            {
-                insert( animator._animationNameToID, _ID( animation->name().c_str() ), to_U32( animator._animations.size() ) );
-                animator._animations.emplace_back( MOV( animation ) );
-            }
+            SceneAnimatorMeshImporter::registerAnimations( animatorInOut, animations );
         }
     };
 
     class AnimationSystemTestAccess
     {
     public:
-        static void SetDirection(AnimationComponent& component,
-                                 const bool reverse)
+        static void SetDirection( AnimationComponent& componentInOut, const bool reverse )
         {
-            component.setPlaybackDirection(reverse);
+            componentInOut.setPlaybackDirection( reverse );
         }
 
-        static auto TakeChange(AnimationComponent& component)
+        [[nodiscard]] static std::optional<ECS::CustomEvent> TakeChange( AnimationComponent& componentInOut )
         {
-            return component.takeAnimationChange();
+            return componentInOut.takeAnimationChange();
         }
 
-        static void SetComponents( AnimationSystem& system, const vector<AnimationComponent*>& components )
+        static void SetComponents( AnimationSystem& systemInOut, const vector<AnimationComponent*>& components )
         {
-            system._componentCache = components;
+            systemInOut._componentCache = components;
         }
 
         [[nodiscard]] static D64 CurrentTimeStamp( const AnimationComponent& component ) noexcept
@@ -46,14 +42,14 @@ namespace Divide::Attorney
             return component._currentTimeStamp;
         }
 
-        static void SetCurrentTimeStamp( AnimationComponent& component, const D64 value ) noexcept
+        static void SetCurrentTimeStamp( AnimationComponent& componentInOut, const D64 value ) noexcept
         {
-            component._currentTimeStamp = value;
+            componentInOut._currentTimeStamp = value;
         }
 
-        static void SetFrame( AnimationComponent& component, const AnimEvaluator::FrameIndex frame ) noexcept
+        static void SetFrame( AnimationComponent& componentInOut, const AnimEvaluator::FrameIndex frame ) noexcept
         {
-            component._frameIndex = frame;
+            componentInOut._frameIndex = frame;
         }
     };
 } // namespace Divide::Attorney
