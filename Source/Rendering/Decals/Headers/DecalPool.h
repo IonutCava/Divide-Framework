@@ -90,12 +90,6 @@ public:
     /// Adopts a finished definition load and starts the next one. Call once per frame, at frame end, on the main thread.
     void frameEnded();
 
-    /// The definition names in Paths::g_decalsLocation, sorted, for the editor's picker. Empty until rescanCatalogue().
-    [[nodiscard]] const vector<Str<64>>& definitionCatalogue() const noexcept { return _definitionCatalogue; }
-    /// Changes whenever rescanCatalogue() runs
-    [[nodiscard]] U32 catalogueGeneration() const noexcept { return _catalogueGeneration; }
-    /// Lists the definition files again. It reads the folder, so call it on load or on request, never per frame.
-    void rescanCatalogue();
     /// index must come from findDefinition
     [[nodiscard]] const Decals::DefinitionAsset& definitionAsset( const U16 index ) const noexcept { return _definitionAssets[index]; }
 
@@ -160,9 +154,6 @@ private:
     vector<Str<64>> _requestedDefinitions;
     /// Names the running load adds, so a repeated request is not queued twice
     vector<Str<64>> _loadingDefinitions;
-    vector<Str<64>> _definitionCatalogue;
-    /// Reused by rescanCatalogue() so folder listing never allocates on the main thread
-    vector<ResourcePath> _catalogueFiles;
     /// Reused by the editor's on-demand load; ~DecalPool waits on the task before destroying it
     DefinitionLoad _definitionLoad{};
     Task* _definitionLoadTask{ nullptr };
@@ -176,7 +167,6 @@ private:
     U64 _lastPerfLogPresent{ 0u };
     U32 _visibleCap{ Config::Decals::MAX_VISIBLE_DECALS_PER_VIEW };
     U32 _definitionGeneration{ 0u };
-    U32 _catalogueGeneration{ 0u };
     /// False when a record write for this frame's ring copy failed; views then bind no decals rather than index stale records
     bool _recordsReady{ true };
     /// False when a texture array failed to build; views then bind no decals rather than sample an undefined image

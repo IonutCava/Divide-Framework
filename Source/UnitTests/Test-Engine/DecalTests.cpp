@@ -9,6 +9,7 @@
 #include "ECS/Components/Headers/DecalComponent.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "ECS/Systems/Headers/DecalSystem.h"
+#include "Editor/Headers/DecalDefinitionPicker.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
@@ -1005,12 +1006,48 @@ TEST_CASE( "Decal definition catalogue lists descriptor names sorted and once", 
         ResourcePath{ "a.xml" }
     };
 
-    vector<Str<64>> names{ Str<64>{ "stale" } };
-    DefinitionNamesFromFiles( files, names );
-    REQUIRE( names.size() == 3u );
-    CHECK( names[0] == "a" );
-    CHECK( names[1] == "blood" );
-    CHECK( names[2] == "bullet_holes" );
+    platformInitRunListener::PlatformInit();
+    Application app;
+    PlatformContext context{ app };
+    DecalDefinitionPicker picker;
+    DecalComponent component{ nullptr, context };
+    std::array components{ &component };
+    component.definitionName( "typed" );
+    picker.setFiles( files );
+    picker.sync( components,
+                 1u );
+
+    auto& fields = component.editorComponent().fields();
+    const auto entry = eastl::find_if( fields.begin(), fields.end(), []( const EditorComponentField& field )
+    {
+        return field._type == EditorComponentFieldType::DROPDOWN_TYPE;
+    } );
+    REQUIRE( entry != fields.end() );
+    REQUIRE( entry->_range.y == 3.f );
+    CHECK( std::string_view{ entry->getDisplayName( 0u ) } == "a" );
+    CHECK( std::string_view{ entry->getDisplayName( 1u ) } == "blood" );
+    CHECK( std::string_view{ entry->getDisplayName( 2u ) } == "bullet_holes" );
+
+    SECTION( "Undo and redo use names after a rescan moves the selected entry" )
+    {
+        const U32 previous = entry->get<U32>();
+        const U32 selected = 1u;
+        REQUIRE( previous == 3u );
+        const auto undo = entry->_undoDataSetterFactory( &previous, &selected );
+        entry->set( selected );
+        CHECK( component.settings().definitionName() == "blood" );
+
+        const std::array rescanned{ ResourcePath{ "blood.xml" }, ResourcePath{ "other.xml" } };
+        picker.setFiles( rescanned );
+        picker.sync( components,
+                     1u );
+        REQUIRE( entry->_range.y == 2.f );
+        CHECK( entry->get<U32>() == 0u );
+        undo( &previous );
+        CHECK( component.settings().definitionName() == "typed" );
+        undo( &selected );
+        CHECK( component.settings().definitionName() == "blood" );
+    }
 }
 
 TEST_CASE( "Decal definition XML rejects texture paths and non-finite numbers", "[decals][serialization]" )

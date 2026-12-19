@@ -1638,11 +1638,10 @@ namespace Divide
             vector<Str<64>> definitionNames;
             decals->collectDefinitionNames( definitionNames );
             _decalPool->loadDefinitions( definitionNames );
-        }
-        if constexpr ( Config::Build::ENABLE_EDITOR )
-        {
-            // The editor's definition picker lists the descriptor files
-            _decalPool->rescanCatalogue();
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                decals->prepareDefinitionPicker();
+            }
         }
 
         return _context.pfx().initPhysicsScene( *this );
