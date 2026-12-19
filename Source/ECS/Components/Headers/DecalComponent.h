@@ -87,7 +87,10 @@ BEGIN_COMPONENT(Decal, ComponentType::DECAL)
             [[nodiscard]] static U32& slot(DecalComponent& comp) noexcept { return comp._slot; }
             [[nodiscard]] static U16& definition(DecalComponent& comp) noexcept { return comp._definition; }
             [[nodiscard]] static bool& reportedMissingDefinition(DecalComponent& comp) noexcept { return comp._reportedMissingDefinition; }
-            static void markDirty(DecalComponent& comp) noexcept { comp.markDirty(); }
+            static void MarkDirty( DecalComponent& componentInOut ) noexcept
+            {
+                componentInOut.markDirty();
+            }
 
             friend class Divide::DecalSystem;
         };
