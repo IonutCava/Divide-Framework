@@ -2,6 +2,8 @@
 // Copyright (c) 2009-2026 Ionut Cava
 
 #include "Headers/DirectionalLightComponent.h"
+
+#include "Rendering/Lighting/Headers/ShadowPassState.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Core/Headers/Configuration.h"
@@ -25,7 +27,8 @@ DirectionalLightComponent::DirectionalLightComponent(SceneGraphNode* sgn, Platfo
 {
     _shadowProperties._lightDetails.z = 0.00001f;
     // Must match the layers the shadow maps reserve per light, and split data lives in fixed per-light arrays.
-    csmSplitCount(CSMCascadeCount(context.config().rendering.shadowMapping.csm.splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT));
+    const U8 splitCount = context.config().rendering.shadowMapping.csm.splitCount;
+    csmSplitCount( CSMCascadeCount( splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT ) );
 
     EditorComponentField directionField = {};
     directionField._name = "Direction";

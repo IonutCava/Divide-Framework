@@ -1490,40 +1490,38 @@ namespace Divide
         CHECK_FALSE(TryReuseShadowLayers(layers, 20, 4u, 4u, 3u));
     }
 
-    TEST_CASE("Every directional light fits the CSM layers sized for the configured split count", "[lighting][shadows][csm]")
+    TEST_CASE( "Every directional light fits the configured CSM layers", "[lighting][shadows][csm]" )
     {
-        constexpr U8 maxCascades = Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
-        constexpr U8 lightCount = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS;
-        STATIC_CHECK(CSMCascadeCount(0u, maxCascades) == 1u);
-        STATIC_CHECK(CSMCascadeCount(maxCascades, maxCascades) == maxCascades);
+        constexpr U8 MAX_CASCADES = Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
+        constexpr U8 LIGHT_COUNT  = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS;
+        STATIC_CHECK( CSMCascadeCount( 0u, MAX_CASCADES ) == 1u );
+        STATIC_CHECK( CSMCascadeCount( U8_MAX, MAX_CASCADES ) == MAX_CASCADES );
 
         struct Layer
         {
-            std::int64_t _lightGUID = -1;
-            unsigned _lifetime = 32u;
-            unsigned _contentLayers = 0u;
+            U8 _lifetime = ShadowMap::MAX_SHADOW_FRAME_LIFETIME;
         };
-        for (U8 splitCount = 0u; splitCount <= maxCascades + 2u; ++splitCount)
-        {
-            CAPTURE(splitCount);
-            const U8 cascades = CSMCascadeCount(splitCount, maxCascades);
-            CHECK(cascades >= 1u);
-            CHECK(cascades <= maxCascades);
-            CHECK(cascades == std::clamp<U8>(splitCount, 1u, maxCascades));
 
-            std::vector<Layer> layers(size_t{ lightCount } * cascades);
-            for (U8 light = 0u; light < lightCount; ++light)
+        for ( U8 splitCount = 1u; splitCount <= MAX_CASCADES; ++splitCount )
+        {
+            CAPTURE( splitCount );
+            const U8 cascades = CSMCascadeCount( splitCount, MAX_CASCADES );
+            REQUIRE( cascades == splitCount );
+
+            std::array<Layer, ShadowMap::CSM_LAYER_COUNT> storage{};
+            const std::span<Layer> layers{ storage.data(), size_t{ LIGHT_COUNT } * splitCount };
+            const size_t count = ShadowReservationCount( cascades, cascades, true );
+            REQUIRE( count == cascades );
+            for ( U8 light = 0u; light < LIGHT_COUNT; ++light )
             {
-                const size_t count = ShadowReservationCount(cascades, cascades, true);
-                REQUIRE(count == cascades);
-                const size_t offset = FindAvailableShadowLayers(layers, count, 32u);
-                REQUIRE(offset != layers.size());
-                for (size_t i = offset; i < offset + count; ++i)
+                const size_t offset = FindAvailableShadowLayers( layers, count, ShadowMap::MAX_SHADOW_FRAME_LIFETIME );
+                REQUIRE( offset != layers.size() );
+                for ( Layer& layer : layers.subspan( offset, count ) )
                 {
-                    layers[i] = { light, 0u, cascades };
+                    layer._lifetime = 0u;
                 }
             }
-            CHECK(FindAvailableShadowLayers(layers, 1u, 32u) == layers.size());
+            CHECK( FindAvailableShadowLayers( layers, 1u, ShadowMap::MAX_SHADOW_FRAME_LIFETIME ) == layers.size() );
         }
     }
 

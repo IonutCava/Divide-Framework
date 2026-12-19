@@ -143,7 +143,10 @@ NOINITVTABLE_CLASS(ShadowMap)
     [[nodiscard]] static SamplerDescriptor CasterDepthSampler() noexcept;
 
     /// Shadow map layers reserved per directional light: the configured cascade count, fixed at start-up.
-    [[nodiscard]] static U8 CSMCascadesPerLight() noexcept { return s_csmCascadesPerLight; }
+    [[nodiscard]] static U8 CSMCascadesPerLight() noexcept
+    {
+        return s_csmCascadesPerLight;
+    }
 
     [[nodiscard]] static constexpr RTBlitEntry ScratchBlit( const U16 destinationLayer ) noexcept
     {

@@ -159,11 +159,11 @@ namespace Divide
         //Blur FBO
         {
             TextureDescriptor blurMapDescriptor{};
-            blurMapDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-            blurMapDescriptor._dataType = texDescriptor._dataType;
-            blurMapDescriptor._baseFormat = texDescriptor._baseFormat;
-            blurMapDescriptor._packing = texDescriptor._packing;
-            blurMapDescriptor._layerCount = ShadowMap::CSMCascadesPerLight();
+            blurMapDescriptor._texType         = TextureType::TEXTURE_2D_ARRAY;
+            blurMapDescriptor._dataType        = texDescriptor._dataType;
+            blurMapDescriptor._baseFormat      = texDescriptor._baseFormat;
+            blurMapDescriptor._packing         = texDescriptor._packing;
+            blurMapDescriptor._layerCount      = ShadowMap::CSMCascadesPerLight();
             blurMapDescriptor._mipMappingState = MipMappingState::OFF;
 
             // Carries each texel's unfiltered depth from the horizontal pass to the vertical one.
