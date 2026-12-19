@@ -69,7 +69,7 @@ enum class TransformType : U8 {
 DIVIDE_ENUM_FLAGS(TransformType);
 
 /// Copies the parts named by transformTypeMask (TransformType bits) from source to target, leaving the other parts as they are
-void CopyTransformParts(TransformValues& target, const TransformValues& source, U32 transformTypeMask) noexcept;
+void CopyTransformParts( TransformValues& target, const TransformValues& source, U32 transformTypeMask ) noexcept;
 
 BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     friend class Attorney::TransformComponentSGN;
@@ -287,7 +287,7 @@ namespace Attorney
     class TransformComponentScene
     {
         /// The simulation baseline captures and restores values that TransformSystem has not resolved yet
-        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
         {
             return comp.pendingLocalValues();
         }
@@ -297,7 +297,7 @@ namespace Attorney
     class TransformComponentGizmo
     {
         /// Undo merges into the values setTransform() wrote last, which TransformSystem may not have resolved yet
-        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
         {
             return comp.pendingLocalValues();
         }
@@ -307,7 +307,7 @@ namespace Attorney
     class TransformComponentPropertyWindow
     {
         /// Undo and redo record the values a field edit just wrote, which TransformSystem may not have resolved yet
-        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
         {
             return comp.pendingLocalValues();
         }

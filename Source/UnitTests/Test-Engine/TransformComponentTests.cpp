@@ -102,6 +102,36 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Stop restores removed siblings in order and preserves additions", "[simulation_reset][scene_graph]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application                                      app;
+        PlatformContext                                  context{ app };
+        const TransformOnlyNode                          first{ context };
+        const TransformOnlyNode                          second{ context };
+        const TransformOnlyNode                          added{ context };
+        SceneGraphNode::ChildContainer                   children{};
+        children.append( &first.node() );
+        children.append( &second.node() );
+        children.suspend( &second.node() );
+        children.suspend( &first.node() );
+        REQUIRE( children._count == 0u );
+        children.append( &added.node() );
+        REQUIRE( children.getChild( 0u ) == &added.node() );
+        children.restore();
+        REQUIRE( children._count == 3u );
+        CHECK( children.getChild( 0u ) == &first.node() );
+        CHECK( children.getChild( 1u ) == &second.node() );
+        CHECK( children.getChild( 2u ) == &added.node() );
+
+        children.suspend( &first.node() );
+        REQUIRE( children.getChild( 0u ) == &second.node() );
+        children.restore();
+        REQUIRE( children._count == 3u );
+        CHECK( children.getChild( 0u ) == &first.node() );
+    }
+
     TEST_CASE( "Saved node XML loads back its non-uniform and mirrored scales", "[transform][serialization]" )
     {
         platformInitRunListener::PlatformInit();
@@ -168,15 +198,16 @@ namespace Divide
         CHECK( transform.scalingMode() == ScalingMode::NON_UNIFORM );
     }
 
-    TEST_CASE( "A scale written this frame reads back as pending while the local values still hold the resolved scale", "[transform][editor]" )
+    TEST_CASE( "A scale written this frame reads back as pending while the local values still hold the resolved scale",
+               "[transform][editor]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        Application app;
-        PlatformContext context{ app };
-        const TransformOnlyNode node{ context };
-        TransformComponent& transform = node.transform();
-        const float3 resolvedScale = transform.getLocalValues()._scale;
+        Application                                      app;
+        PlatformContext                                  context{ app };
+        const TransformOnlyNode                          node{ context };
+        TransformComponent&                              transform     = node.transform();
+        const float3                                     resolvedScale = transform.getLocalValues()._scale;
 
         // The property window's reset records its redo state in the frame it writes the scale
         transform.setScale( float3{ 4.f, 1.f, 0.5f } );

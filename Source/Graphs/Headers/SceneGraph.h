@@ -134,7 +134,8 @@ class SceneGraph final : NonCopyable,
     void addToDeleteQueue(I64 guid);
 
     // If this function returns true, the node was successfully removed (or queued for removal)
-    bool removeNode(I64 guid);
+    bool removeNode( I64 guid, bool permanent = false );
+    void restoreSimulationNodes();
     bool removeNode(SceneGraphNode* node);
     // If this function returns true, nodes of the specified type were successfully removed (or queued for removal)
     bool removeNodesByType(SceneNodeType nodeType);
@@ -159,7 +160,9 @@ class SceneGraph final : NonCopyable,
 
     bool saveNodeToXML(const SceneGraphNode* node) const;
     /// True when the node's XML file was read; transformLoadedOut tells whether the node took a transform from it
-    [[nodiscard]] bool loadNodeFromXML( const ResourcePath& assetsFile, SceneGraphNode* node, bool& transformLoadedOut ) const;
+    [[nodiscard]] bool loadNodeFromXML( const ResourcePath& assetsFile,
+                                        SceneGraphNode*     node,
+                                        bool&               transformLoadedOut ) const;
 
     // Adds the hierarchy file and every node's file to snapshotOut.
     void saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut ) const;
@@ -192,6 +195,9 @@ class SceneGraph final : NonCopyable,
 
    protected:
     void onNodeMoved(const SceneGraphNode& node);
+    void processRemovals();
+    void restoreChildren( SceneGraphNode& parent );
+    void setSubtreeRemoved( SceneGraphNode& node, bool removed );
     void onNodeDestroy(SceneGraphNode* oldNode);
     void onNodeAdd(SceneGraphNode* newNode, bool reparented = false);
     void onNodeUpdated(const SceneGraphNode& node);

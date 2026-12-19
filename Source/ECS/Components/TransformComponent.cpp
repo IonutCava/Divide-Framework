@@ -8,17 +8,19 @@
 
 namespace Divide
 {
-    void CopyTransformParts( TransformValues& target, const TransformValues& source, const U32 transformTypeMask ) noexcept
+    void CopyTransformParts( TransformValues&       target,
+                             const TransformValues& source,
+                             const U32              transformTypeMask ) noexcept
     {
-        if ( (transformTypeMask & to_U32( TransformType::TRANSLATION )) != 0u )
+        if ( ( transformTypeMask & to_U32( TransformType::TRANSLATION ) ) != 0u )
         {
             target._translation = source._translation;
         }
-        if ( (transformTypeMask & to_U32( TransformType::ROTATION )) != 0u )
+        if ( ( transformTypeMask & to_U32( TransformType::ROTATION ) ) != 0u )
         {
             target._orientation = source._orientation;
         }
-        if ( (transformTypeMask & to_U32( TransformType::SCALE )) != 0u )
+        if ( ( transformTypeMask & to_U32( TransformType::SCALE ) ) != 0u )
         {
             target._scale = source._scale;
         }

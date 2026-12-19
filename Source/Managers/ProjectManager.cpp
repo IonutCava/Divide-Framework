@@ -651,7 +651,7 @@ namespace Divide
 
     bool ProjectManager::sceneSaveCacheEnabled() const
     {
-        if constexpr( Config::Build::ENABLE_EDITOR )
+        if constexpr ( Config::Build::ENABLE_EDITOR )
         {
             const PlatformContext& context = platformContext();
             return !_openEditorAtStartup && !( context.hasEditor() && context.editor().running() );
@@ -905,7 +905,8 @@ namespace Divide
         }
         _saveTimer += deltaGameTimeUS;
 
-        if ( !RenderSmokeTest::Enabled() && sceneSaveCacheEnabled() && _saveTimer >= Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 ) )
+        if ( !RenderSmokeTest::Enabled() && sceneSaveCacheEnabled() &&
+             _saveTimer >= Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 ) )
         {
             // Serialized at frame end: the scene must not be read while the update loop is still changing it.
             _autoSaveQueued = true;
@@ -1280,15 +1281,25 @@ namespace Divide
         }
     }
 
-    void ProjectManager::onNodeDestroy( Scene* parentScene, [[maybe_unused]] SceneGraphNode* node )
+    void ProjectManager::onSelectionPruned( Scene& scene, const PlayerIndex idx )
     {
-        auto& players = Attorney::SceneProjectManager::getPlayers( parentScene );
-        for ( U32 i = 0; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+        if ( &scene != activeSceneOrNull() )
         {
-            if ( players[i] != nullptr && !resetSelection( players[i]->index(), true ) )
+            return;
+        }
+
+        const Selections& selection = scene.getCurrentSelection( idx );
+        _committedSelection.clear();
+        for ( U8 i = 0u; i < selection._selectionCount; ++i )
+        {
+            if ( SceneGraphNode* node = scene.sceneGraph()->findNode( selection._selections[i] ) )
             {
-                DIVIDE_UNEXPECTED_CALL();
+                _committedSelection.push_back( node );
             }
+        }
+        for ( auto& callback : _selectionChangeCallbacks )
+        {
+            callback.second( idx, _committedSelection );
         }
     }
 

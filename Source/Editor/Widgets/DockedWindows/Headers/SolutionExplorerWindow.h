@@ -143,8 +143,8 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       /// Used when changing parents
       bool _reparentSelectRequested = false;
       bool _reparentConfirmRequested = false;
-      I64 _childNodeGUID = -1;
-      I64 _tempParentGUID = -1;
+      I64                           _childNodeGUID            = -1;
+      I64                           _tempParentGUID           = -1;
       [[nodiscard]] SceneGraphNode* resolveNode( I64 guid ) const;
 };
 } //namespace Divide

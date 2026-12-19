@@ -117,9 +117,9 @@ namespace Divide {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
 
         refreshComponentCache();
-        for (RigidBodyComponent* comp : _componentCache)
+        for ( RigidBodyComponent* comp : _componentCache )
         {
-            if (comp->_rigidBody != nullptr)
+            if ( comp->_rigidBody != nullptr )
             {
                 comp->_rigidBody->resetSimulationState();
             }

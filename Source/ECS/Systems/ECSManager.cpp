@@ -88,6 +88,16 @@ ECSManager::ECSManager(PlatformContext& context, ECS::ECSEngine& engine)
     _ecsEngine.GetSystemManager()->UpdateSystemWorkOrder();
 }
 
+void ECSManager::invalidateComponentCaches()
+{
+    _ecsEngine.GetSystemManager()->ForEachSystem(
+        []( ECS::ISystem* system )
+        {
+            static_cast<ECSSerializerProxy&>( system->GetSerializer() ).invalidateComponentCache();
+            return true;
+        } );
+}
+
 bool ECSManager::saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) const
 {
     outputBuffer << BYTE_BUFFER_VERSION;
@@ -147,7 +157,7 @@ void ECSManager::sceneActive(const bool state)
 
 void ECSManager::onSimulationBegin()
 {
-    if (AnimationSystem* animation = _ecsEngine.GetSystemManager()->GetSystem<AnimationSystem>())
+    if ( AnimationSystem* animation = _ecsEngine.GetSystemManager()->GetSystem<AnimationSystem>() )
     {
         animation->onSimulationBegin();
     }
@@ -155,15 +165,15 @@ void ECSManager::onSimulationBegin()
 
 void ECSManager::onSimulationReset()
 {
-    if (RigidBodySystem* rigidBodies = _ecsEngine.GetSystemManager()->GetSystem<RigidBodySystem>())
+    if ( RigidBodySystem* rigidBodies = _ecsEngine.GetSystemManager()->GetSystem<RigidBodySystem>() )
     {
         rigidBodies->onSimulationReset();
     }
-    if (CharacterControllerSystem* characters = _ecsEngine.GetSystemManager()->GetSystem<CharacterControllerSystem>())
+    if ( CharacterControllerSystem* characters = _ecsEngine.GetSystemManager()->GetSystem<CharacterControllerSystem>() )
     {
         characters->onSimulationReset();
     }
-    if (AnimationSystem* animation = _ecsEngine.GetSystemManager()->GetSystem<AnimationSystem>())
+    if ( AnimationSystem* animation = _ecsEngine.GetSystemManager()->GetSystem<AnimationSystem>() )
     {
         animation->onSimulationReset();
     }
@@ -171,11 +181,11 @@ void ECSManager::onSimulationReset()
 
 void ECSManager::resolveTransformsNow()
 {
-    if (TransformSystem* transforms = _ecsEngine.GetSystemManager()->GetSystem<TransformSystem>())
+    if ( TransformSystem* transforms = _ecsEngine.GetSystemManager()->GetSystem<TransformSystem>() )
     {
         transforms->resolveAndSnapAll();
     }
-    if (BoundsSystem* bounds = _ecsEngine.GetSystemManager()->GetSystem<BoundsSystem>())
+    if ( BoundsSystem* bounds = _ecsEngine.GetSystemManager()->GetSystem<BoundsSystem>() )
     {
         bounds->resolveDirtyBounds();
     }

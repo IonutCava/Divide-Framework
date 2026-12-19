@@ -97,6 +97,7 @@ namespace Divide
         bool               _serialize = true;
         /// Created by its parent's scene node (a model's transform hierarchy) rather than by the scene file
         bool               _generated = false;
+        bool               _persistOnReset = false;
 
     };
 
@@ -158,7 +159,12 @@ namespace Divide
         {
             mutable SharedMutex _lock;
             fixed_vector<SceneGraphNode*, 32, true> _data;
+            // Live children occupy the prefix. Removed authored children stay in the suffix until Stop.
             U32 _count{ 0u };
+
+            void append( SceneGraphNode* child );
+            void suspend( SceneGraphNode* child );
+            void restore();
 
             /// Return a specific child by index. Does not recurse.
             SceneGraphNode* getChild( const U32 idx );
@@ -362,6 +368,12 @@ namespace Divide
         } Hacks;
 
         SceneNodeEventQueue _events;
+        U32                 _removedIndex = 0u;
+        PROPERTY_R( bool, simulationSpawned, false );
+        PROPERTY_R( bool, simulationRemoved, false );
+
+    private:
+        bool _permanentRemoval = false;
         bool _rebaseSimulationDefaultOnParentChange = false;
 
         POINTER_R( SceneGraph, sceneGraph, nullptr );
@@ -401,6 +413,27 @@ namespace Divide
 
         class SceneGraphNodeSceneGraph
         {
+            static void MarkPermanentRemoval( SceneGraphNode& node )
+            {
+                node._permanentRemoval = true;
+            }
+
+            static bool RetainOnRemoval( const SceneGraphNode& node )
+            {
+                return !node._permanentRemoval && !node.simulationSpawned();
+            }
+
+            static void SetRemoved( SceneGraphNode& node, const bool removed )
+            {
+                node._simulationRemoved = removed;
+            }
+
+            static void ChildrenChanged( SceneGraphNode& node )
+            {
+                node.invalidateAggregateBounds();
+                node.invalidateRelationshipCache();
+            }
+
             static void processEvents( SceneGraphNode* node )
             {
                 node->processEvents();

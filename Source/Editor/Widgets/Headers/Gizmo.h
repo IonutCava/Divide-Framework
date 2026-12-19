@@ -119,7 +119,7 @@ namespace Divide {
         void renderSingleSelection();
         void renderMultipleSelections();
         void updateSelections();
-        void updateSelections(std::span<SceneGraphNode* const> nodes);
+        void                                   updateSelections( std::span<SceneGraphNode* const> nodes );
         void setTransformSettings(const TransformSettings& settings) noexcept;
         [[nodiscard]] const TransformSettings& getTransformSettings() const noexcept;
         void onSceneFocus(bool state) noexcept;
@@ -137,7 +137,7 @@ namespace Divide {
             TransformValues _initialValues;
         };
         void applyTransforms(const SelectedNode& node, const float3& position, const vec3<Angle::DEGREES_F>& euler, const float3& scale);
-        void applyUndoState(const GizmoUndoState& data, U32 changedParts) const;
+        void applyUndoState( const GizmoUndoState& data, U32 changedParts ) const;
 
     private:
         static constexpr U8 MAX_SELECTED_NODES = 12u;
@@ -167,7 +167,7 @@ namespace Divide {
                 gizmo->render(camera, targetViewport, bufferInOut, memCmdInOut);
             }
 
-            static void updateSelections(Gizmo* gizmo, const std::span<SceneGraphNode* const> nodes)
+            static void updateSelections( Gizmo* gizmo, const std::span<SceneGraphNode* const> nodes )
             {
                 gizmo->updateSelections(nodes);
             }

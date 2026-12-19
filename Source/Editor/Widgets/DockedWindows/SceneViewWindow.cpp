@@ -305,9 +305,12 @@ namespace Divide
         {
             switch ( state )
             {
-                case SimulationState::PLAYING: return "Playing";
-                case SimulationState::PAUSED:  return "Paused";
-                default: break;
+                case SimulationState::PLAYING:
+                    return "Playing";
+                case SimulationState::PAUSED:
+                    return "Paused";
+                default:
+                    break;
             }
             return "Stopped";
         }
@@ -316,9 +319,12 @@ namespace Divide
         {
             switch ( state )
             {
-                case SimulationState::PLAYING: return Util::ThemeColours::Current()._playing;
-                case SimulationState::PAUSED:  return Util::ThemeColours::Current()._paused;
-                default: break;
+                case SimulationState::PLAYING:
+                    return Util::ThemeColours::Current()._playing;
+                case SimulationState::PAUSED:
+                    return Util::ThemeColours::Current()._paused;
+                default:
+                    break;
             }
             return Util::ThemeColours::Current()._danger;
         }
@@ -336,17 +342,26 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
         const SimulationState simulationState = _parent.simulationState();
-        const char* stateIcon = ICON_FK_STOP_CIRCLE;
+        const char*           stateIcon       = ICON_FK_STOP_CIRCLE;
         switch ( simulationState )
         {
-            case SimulationState::PLAYING: stateIcon = ICON_FK_PLAY_CIRCLE;  break;
-            case SimulationState::PAUSED:  stateIcon = ICON_FK_PAUSE_CIRCLE; break;
-            default: break;
+            case SimulationState::PLAYING:
+                stateIcon = ICON_FK_PLAY_CIRCLE;
+                break;
+            case SimulationState::PAUSED:
+                stateIcon = ICON_FK_PAUSE_CIRCLE;
+                break;
+            default:
+                break;
         }
         // Write the icon into the existing window name. operator+ builds a temporary string every frame.
-        Util::StringFormatTo(_descriptor.name, "{}{}", stateIcon, _originalName.c_str());
+        Util::StringFormatTo( _descriptor.name, "{}{}", stateIcon, _originalName.c_str() );
 
-        ToolbarRow([&] { drawSimulationToolbar( simulationState ); });
+        ToolbarRow(
+            [this, simulationState]
+            {
+                drawSimulationToolbar( simulationState );
+            } );
         drawResetDialog();
 
         const RenderTarget* rt = _parent.context().gfx().renderTargetPool().getRenderTarget(GameViewRenderTarget());
@@ -359,7 +374,11 @@ namespace Divide
         drawViewportStateBorder( simulationState );
 
         const F32 toolbarStart = ImGui::GetCursorPosY();
-        ToolbarRow([&] { drawTransformToolbar( simulationState == SimulationState::PLAYING ); });
+        ToolbarRow(
+            [this, simulationState]
+            {
+                drawTransformToolbar( simulationState == SimulationState::PLAYING );
+            } );
         _transformToolbarHeight = ImGui::GetCursorPosY() - toolbarStart;
     }
 
@@ -372,14 +391,18 @@ namespace Divide
 
         const F32 thickness = std::max( 2.f, ImGui::GetFontSize() * 0.15f );
         const ImVec2 inset( thickness * 0.5f, thickness * 0.5f );
-        ImGui::GetWindowDrawList()->AddRect( _imageMin + inset, _imageMax - inset, ImGui::GetColorU32( StateColour( simulationState ) ), 0.f, thickness );
+        ImGui::GetWindowDrawList()->AddRect( _imageMin + inset,
+                                             _imageMax - inset,
+                                             ImGui::GetColorU32( StateColour( simulationState ) ),
+                                             0.f,
+                                             thickness );
     }
 
     void SceneViewWindow::drawSimulationToolbar( const SimulationState simulationState )
     {
-        const bool play = simulationState == SimulationState::PLAYING;
-        const bool paused = simulationState == SimulationState::PAUSED;
-        const bool stopped = simulationState == SimulationState::STOPPED;
+        const bool         play      = simulationState == SimulationState::PLAYING;
+        const bool         paused    = simulationState == SimulationState::PAUSED;
+        const bool         stopped   = simulationState == SimulationState::STOPPED;
         const ImGuiStyle& style = ImGui::GetStyle();
         const F32 fontSize = ImGui::GetFontSize();
         const F32 rowTop = ImGui::GetCursorPosY();
@@ -445,12 +468,15 @@ namespace Divide
             bool pressed = false;
             if ( i == 2u )
             {
-                pressed = OutlineButton( buttonLabels[i], Util::ThemeColours::Current()._danger, !stopped, ImVec2( width, rowHeight ) );
+                pressed = OutlineButton( buttonLabels[i],
+                                         Util::ThemeColours::Current()._danger,
+                                         !stopped,
+                                         ImVec2( width, rowHeight ) );
             }
             else
             {
                 PushSelectedStyle( i == 0u ? play : i == 1u && paused );
-                ImGui::BeginDisabled( (i == 1u && stopped) || (i >= 3u && play) );
+                ImGui::BeginDisabled( ( i == 1u && stopped ) || ( i >= 3u && play ) );
                 pressed = ImGui::Button( buttonLabels[i], ImVec2( width, rowHeight ) );
                 ImGui::EndDisabled();
                 PopSelectedStyle();
@@ -459,15 +485,24 @@ namespace Divide
             {
                 switch ( i )
                 {
-                    case 0u: _parent.setSimulationState( SimulationState::PLAYING ); break;
-                    case 1u: _parent.setSimulationState( SimulationState::PAUSED ); break;
+                    case 0u:
+                        _parent.setSimulationState( SimulationState::PLAYING );
+                        break;
+                    case 1u:
+                        _parent.setSimulationState( SimulationState::PAUSED );
+                        break;
                     case 2u:
                         _resetConfirmRequested = true;
-                        _resetSceneGUID = Attorney::EditorSceneViewWindow::activeSceneGUID( _parent );
+                        _resetSceneGUID        = Attorney::EditorSceneViewWindow::ActiveSceneGUID( _parent );
                         break;
-                    case 3u: Attorney::EditorSceneViewWindow::editorStepQueue( _parent, 1u ); break;
-                    case 4u: Attorney::EditorSceneViewWindow::editorStepQueue( _parent, TICKS_PER_SECOND ); break;
-                    default: break;
+                    case 3u:
+                        Attorney::EditorSceneViewWindow::editorStepQueue( _parent, 1u );
+                        break;
+                    case 4u:
+                        Attorney::EditorSceneViewWindow::editorStepQueue( _parent, TICKS_PER_SECOND );
+                        break;
+                    default:
+                        break;
                 }
             }
             if ( i == 4u && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
@@ -697,38 +732,38 @@ namespace Divide
 
     void SceneViewWindow::drawResetDialog()
     {
-        if (!_resetConfirmRequested)
+        if ( !_resetConfirmRequested )
         {
             return;
         }
 
-        Util::OpenCenteredPopup(g_resetPopupName);
+        Util::OpenCenteredPopup( g_resetPopupName );
 
-        if (ImGui::BeginPopupModal(g_resetPopupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        if ( ImGui::BeginPopupModal( g_resetPopupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
         {
-            ImGui::TextUnformatted("Restores the supported scene state in place.");
-            ImGui::TextDisabled("Deleted nodes are not recreated. Editor changes are kept.");
+            ImGui::TextUnformatted( "Restores the supported scene state in place." );
+            ImGui::TextDisabled( "Deleted nodes are not recreated. Editor changes are kept." );
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
             const F32 buttonWidth = ImGui::GetFontSize() * 8.f;
             // A scene switch while the dialog is open cancels it, so Confirm can only reset the scene it was opened for
-            bool close = ImGui::IsKeyPressed(ImGuiKey_Escape) ||
-                         _resetSceneGUID != Attorney::EditorSceneViewWindow::activeSceneGUID(_parent);
-            if (Util::CancelButton("Cancel", ImVec2(buttonWidth, 0)))
+            bool close = ImGui::IsKeyPressed( ImGuiKey_Escape ) ||
+                         _resetSceneGUID != Attorney::EditorSceneViewWindow::ActiveSceneGUID( _parent );
+            if ( Util::CancelButton( "Cancel", ImVec2( buttonWidth, 0 ) ) )
             {
                 close = true;
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if (!close && Util::ConfirmButton(ICON_FK_UNDO " Reset", ImVec2(buttonWidth, 0)))
+            if ( !close && Util::ConfirmButton( ICON_FK_UNDO " Reset", ImVec2( buttonWidth, 0 ) ) )
             {
-                _parent.setSimulationState(SimulationState::STOPPED);
+                _parent.setSimulationState( SimulationState::STOPPED );
                 close = true;
             }
 
-            if (close)
+            if ( close )
             {
                 ImGui::CloseCurrentPopup();
                 _resetConfirmRequested = false;

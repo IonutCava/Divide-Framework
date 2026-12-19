@@ -286,7 +286,7 @@ namespace Divide::RenderSmokeTest
         bool hasMidFrameAllocs = false;
         bool hasCameraScript = false;
         bool hasCameraStep = false;
-        bool hasResetSimulation = false;
+        bool    hasResetSimulation = false;
         bool hasCaptureEvery = false;
         bool hasCaptureRange = false;
         bool hasBestPractices = false;
@@ -609,7 +609,7 @@ namespace Divide::RenderSmokeTest
             }
             else if ( argument.starts_with( "--smokeResetSimulationAt=" ) )
             {
-                sawOption = true;
+                sawOption   = true;
                 U32 present = 0u;
                 if ( hasResetSimulation ||
                      !ParseCount( argument.substr( std::string_view{ "--smokeResetSimulationAt=" }.size() ), present ) )
@@ -618,7 +618,7 @@ namespace Divide::RenderSmokeTest
                     return ParseResult::ERROR;
                 }
                 options._resetSimulationAtPresent = present;
-                hasResetSimulation = true;
+                hasResetSimulation                = true;
             }
             else if ( argument.starts_with( "--smokeFixedCaptureStep" ) )
             {
@@ -815,7 +815,8 @@ namespace Divide::RenderSmokeTest
         if ( hasResetSimulation )
         {
             // The run must reach the reset and present at least one frame after it
-            if ( options._resetSimulationAtPresent == 0u || options._resetSimulationAtPresent >= options._targetPresents )
+            if ( options._resetSimulationAtPresent == 0u ||
+                 options._resetSimulationAtPresent >= options._targetPresents )
             {
                 errorOut = "--smokeResetSimulationAt must be greater than 0 and less than --smokeFrames";
                 return ParseResult::ERROR;
@@ -1045,7 +1046,7 @@ namespace Divide::RenderSmokeTest
     {
         _mode = mode;
         _warmupPresents = warmupPresents;
-        _targetPresents          = targetPresents;
+        _targetPresents = targetPresents;
         _expectedNextPresent = warmupPresents;
         _windowEntered = false;
         _warmupCaptureGen = 0u;
@@ -2039,6 +2040,23 @@ namespace Divide::RenderSmokeTest
     U64 CameraStepUS() noexcept
     {
         return State()._options._cameraStepUS;
+    }
+
+    void ReportSimulationReset( const Divide::Scene& scene )
+    {
+        if ( Enabled() )
+        {
+            constexpr std::string_view FORMAT =
+                "[SimulationReset] captured={} rebased={} restored={} memoryBytes={} captureMs={} resetMs={}";
+            const auto& stats = scene.simulationBaseline().stats();
+            Console::printfn( FORMAT,                    //format
+                              stats._capturedTransforms, //args
+                              stats._rebasedTransforms,  //args
+                              stats._restoredTransforms, //args
+                              stats._memoryBytes,        //args
+                              stats._captureMS,          //args
+                              stats._resetMS );          //args
+        }
     }
 
     void OnSceneFrameStart( Divide::Scene& scene )

@@ -127,21 +127,24 @@ namespace Divide {
             // Scene loading finds a generated node under the parent that generated it (SceneGraphNode::findGeneratedChild)
             const bool isGenerated = sgn->generated();
             const bool reparentBlocked = isSubMesh || isGenerated || simulationPlaying;
-            if (reparentBlocked) {
+            if ( reparentBlocked )
+            {
                 ImGui::BeginDisabled();
             }
             if (ImGui::Selectable(ICON_FK_USERS" Change Parent")) {
-                _childNodeGUID = sgn->getGUID();
+                _childNodeGUID           = sgn->getGUID();
                 _reparentSelectRequested = true;
             }
-            if (reparentBlocked) {
+            if ( reparentBlocked )
+            {
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::SetTooltip(isSubMesh ? "Can't re-parent sub-meshes!" : isGenerated ? "Can't re-parent nodes that a model generates!" : "Pause or stop the simulation to re-parent nodes");
+                    ImGui::SetTooltip( isSubMesh     ? "Can't re-parent sub-meshes!"
+                                       : isGenerated ? "Can't re-parent nodes that a model generates!"
+                                                     : "Pause or stop the simulation to re-parent nodes" );
                 }
             }
-            // Reset cannot remove or recreate nodes, so the editor changes no structure while the simulation plays
-            ImGui::BeginDisabled(simulationPlaying);
+            ImGui::BeginDisabled( simulationPlaying );
             if (ImGui::Selectable(ICON_FK_CHILD"  Add Child")) {
                 g_particleSettings = {};
 
@@ -149,11 +152,12 @@ namespace Divide {
                 Util::StringFormatTo( g_nodeDescriptor._name, "New_Child_Node_{}", sgn->getGUID());
                 g_nodeDescriptor._componentMask = to_U32(ComponentType::TRANSFORM);
                 g_currentNodeType = SceneNodeType::TYPE_TRANSFORM;
-                _parentNodeGUID = sgn->getGUID();
+                _parentNodeGUID                 = sgn->getGUID();
             }
             ImGui::EndDisabled();
-            if (simulationPlaying && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                ImGui::SetTooltip("Pause or stop the simulation to add nodes");
+            if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            {
+                ImGui::SetTooltip( "Pause or stop the simulation to add nodes" );
             }
             ImGui::Separator();
 
@@ -177,16 +181,20 @@ namespace Divide {
             ImGui::NewLine();
             ImGui::Separator();
             const bool removeBlocked = isRoot || isGenerated || simulationPlaying;
-            if (removeBlocked) {
+            if ( removeBlocked )
+            {
                 ImGui::BeginDisabled();
             }
             if (ImGui::Selectable(ICON_FK_TRASH"  Remove")) {
                 _nodeToRemove = sgn->getGUID();
             }
-            if (removeBlocked) {
+            if ( removeBlocked )
+            {
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::SetTooltip(isRoot ? "Can't remove the root node!" : isGenerated ? "Can't remove nodes that a model generates!" : "Pause or stop the simulation to remove nodes");
+                    ImGui::SetTooltip( isRoot        ? "Can't remove the root node!"
+                                       : isGenerated ? "Can't remove nodes that a model generates!"
+                                                     : "Pause or stop the simulation to remove nodes" );
                 }
             }
             ImGui::EndPopup();
@@ -740,7 +748,9 @@ namespace Divide {
             if (hourChanged || minutesChanged)
             {
                 activeScene->setTimeOfDay(time);
-                Attorney::EditorGeneralWidget::onSceneDefaultEdited(_context.editor(), hourChanged ? SceneDefaultsField::TIME_HOUR : SceneDefaultsField::TIME_MINUTE);
+                Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
+                                                                     hourChanged ? SceneDefaultsField::TIME_HOUR
+                                                                                 : SceneDefaultsField::TIME_MINUTE );
             }
 
             SimpleDate date = activeScene->getSunDate();
@@ -752,13 +762,16 @@ namespace Divide {
             if (dayChanged || monthChanged)
             {
                 activeScene->setSunDate(date);
-                Attorney::EditorGeneralWidget::onSceneDefaultEdited(_context.editor(), dayChanged ? SceneDefaultsField::SUN_DAY : SceneDefaultsField::SUN_MONTH);
+                Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
+                                                                     dayChanged ? SceneDefaultsField::SUN_DAY
+                                                                                : SceneDefaultsField::SUN_MONTH );
             }
             F32 timeFactor = activeScene->getDayNightCycleTimeFactor();
             if (ImGui::InputFloat("Time factor", &timeFactor))
             {
                 activeScene->setDayNightCycleTimeFactor(CLAMPED(timeFactor, -500.f, 500.f));
-                Attorney::EditorGeneralWidget::onSceneDefaultEdited(_context.editor(), SceneDefaultsField::DAY_NIGHT_SPEED_FACTOR);
+                Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
+                                                                     SceneDefaultsField::DAY_NIGHT_SPEED_FACTOR );
             }
 
             ImGui::Text(ICON_FK_GLOBE_W" Global positioning:");
@@ -887,14 +900,14 @@ namespace Divide {
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
             const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
-            ImGui::BeginDisabled(simulationPlaying);
-            const bool confirmed = Util::ConfirmButton("Yes", ImVec2(120, 0));
+            ImGui::BeginDisabled( simulationPlaying );
+            const bool confirmed = Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) );
             ImGui::EndDisabled();
-            if (simulationPlaying && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                ImGui::SetTooltip("Pause or stop the simulation to remove nodes");
+                ImGui::SetTooltip( "Pause or stop the simulation to remove nodes" );
             }
-            if (confirmed)
+            if ( confirmed )
             {
                 ImGui::CloseCurrentPopup();
                 Attorney::EditorSolutionExplorerWindow::queueRemoveNode(_parent, _nodeToRemove);
@@ -911,7 +924,9 @@ namespace Divide {
             return nullptr;
         }
         ProjectManager* projectManager = context().kernel().projectManager().get();
-        Scene* scene = projectManager != nullptr && projectManager->activeProject() != nullptr ? projectManager->activeProject()->getActiveScene() : nullptr;
+        Scene*          scene          = projectManager != nullptr && projectManager->activeProject() != nullptr
+                                             ? projectManager->activeProject()->getActiveScene()
+                                             : nullptr;
         return scene != nullptr ? scene->sceneGraph()->findNodeByGUID( guid ) : nullptr;
     }
 
@@ -922,18 +937,19 @@ namespace Divide {
             return;
         }
 
-        SceneGraphNode* childNode = resolveNode( _childNodeGUID );
+        SceneGraphNode* childNode  = resolveNode( _childNodeGUID );
         SceneGraphNode* tempParent = resolveNode( _tempParentGUID );
-        if ( childNode == nullptr || tempParent == nullptr || childNode->parent() == nullptr )
+        if ( childNode == nullptr || tempParent == nullptr || tempParent->simulationSpawned() ||
+             childNode->parent() == nullptr )
         {
-            Util::OpenCenteredPopup("Confirm Re-parent");
-            if (ImGui::BeginPopupModal("Confirm Re-parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            Util::OpenCenteredPopup( "Confirm Re-parent" );
+            if ( ImGui::BeginPopupModal( "Confirm Re-parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
             {
                 ImGui::CloseCurrentPopup();
                 ImGui::EndPopup();
             }
-            _childNodeGUID = -1;
-            _tempParentGUID = -1;
+            _childNodeGUID            = -1;
+            _tempParentGUID           = -1;
             _reparentConfirmRequested = false;
             return;
         }
@@ -942,8 +958,10 @@ namespace Divide {
 
         if (ImGui::BeginPopupModal("Confirm Re-parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
-            ImGui::Text("Are you sure you want change the selected node's [ %s ] parent?", childNode->name().c_str());
-            ImGui::Text("Old Parent [ %s ] | New Parent [ %s ]", childNode->parent()->name().c_str(), tempParent->name().c_str());
+            ImGui::Text( "Are you sure you want change the selected node's [ %s ] parent?", childNode->name().c_str() );
+            ImGui::Text( "Old Parent [ %s ] | New Parent [ %s ]",
+                         childNode->parent()->name().c_str(),
+                         tempParent->name().c_str() );
             ImGui::Separator();
 
             if (Util::CancelButton("Cancel", ImVec2(120, 0)))
@@ -955,27 +973,28 @@ namespace Divide {
             ImGui::SameLine();
             // Play may have started after the request was made
             const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
-            ImGui::BeginDisabled(simulationPlaying);
-            const bool confirmed = Util::ConfirmButton("Yes", ImVec2(120, 0));
+            ImGui::BeginDisabled( simulationPlaying );
+            const bool confirmed = Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) );
             ImGui::EndDisabled();
-            if (simulationPlaying && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                ImGui::SetTooltip("Pause or stop the simulation to re-parent nodes");
+                ImGui::SetTooltip( "Pause or stop the simulation to re-parent nodes" );
             }
-            if (confirmed)
+            if ( confirmed )
             {
                 bool canReparent = childNode != tempParent && childNode->parent() != tempParent;
-                for ( const SceneGraphNode* ancestor = tempParent; canReparent && ancestor != nullptr; ancestor = ancestor->parent() )
+                for ( const SceneGraphNode* ancestor = tempParent; canReparent && ancestor != nullptr;
+                      ancestor                       = ancestor->parent() )
                 {
                     canReparent = ancestor != childNode;
                 }
                 if ( canReparent )
                 {
-                    childNode->setParent(tempParent, true, true);
-                    Attorney::EditorSolutionExplorerWindow::clearUndoForNode( _parent, *childNode );
-                    Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+                    childNode->setParent( tempParent, true, true );
+                    Attorney::EditorSolutionExplorerWindow::ClearUndoForNode( _parent, *childNode );
+                    Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
                 }
-                _childNodeGUID = -1;
+                _childNodeGUID  = -1;
                 _tempParentGUID = -1;
                 ImGui::CloseCurrentPopup();
                 _reparentConfirmRequested = false;
@@ -986,16 +1005,16 @@ namespace Divide {
 
     void SolutionExplorerWindow::drawAddNodeDialog()
     {
-        if (_parentNodeGUID == -1)
+        if ( _parentNodeGUID == -1 )
         {
             return;
         }
 
         SceneGraphNode* parentNode = resolveNode( _parentNodeGUID );
-        if (parentNode == nullptr)
+        if ( parentNode == nullptr || parentNode->simulationSpawned() )
         {
-            Util::OpenCenteredPopup("Create New Node");
-            if (ImGui::BeginPopupModal("Create New Node", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            Util::OpenCenteredPopup( "Create New Node" );
+            if ( ImGui::BeginPopupModal( "Create New Node", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
             {
                 ImGui::CloseCurrentPopup();
                 ImGui::EndPopup();
@@ -1007,7 +1026,9 @@ namespace Divide {
         Util::OpenCenteredPopup("Create New Node");
 
         if (ImGui::BeginPopupModal("Create New Node", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::Text("Creating a child node for SGN [ %d ][ %s ]?", parentNode->getGUID(), parentNode->name().c_str());
+            ImGui::Text( "Creating a child node for SGN [ %d ][ %s ]?",
+                         parentNode->getGUID(),
+                         parentNode->name().c_str() );
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
             ImGui::BeginChild("Node Properties", ImVec2(0, 400), true, 0);
 
@@ -1142,16 +1163,16 @@ namespace Divide {
             const bool particleSettingsValid = g_currentNodeType != SceneNodeType::TYPE_PARTICLE_EMITTER ||
                                                ValidateParticleEmitterSettings(g_particleSettings);
             const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
-            ImGui::BeginDisabled(!particleSettingsValid || simulationPlaying);
-            const bool confirmed = Util::ConfirmButton("Yes", ImVec2(120, 0));
+            ImGui::BeginDisabled( !particleSettingsValid || simulationPlaying );
+            const bool confirmed = Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) );
             ImGui::EndDisabled();
-            if (simulationPlaying && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                ImGui::SetTooltip("Pause or stop the simulation to add nodes");
+                ImGui::SetTooltip( "Pause or stop the simulation to add nodes" );
             }
-            if (confirmed && resolveNode( _parentNodeGUID ) != nullptr && createNode())
+            if ( confirmed && resolveNode( _parentNodeGUID ) != nullptr && createNode() )
             {
-                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
                 ImGui::CloseCurrentPopup();
                 _parentNodeGUID = -1;
             }
@@ -1213,16 +1234,22 @@ namespace Divide {
                 ProjectManager* manager = context().kernel().projectManager().get();
                 Scene* scene = manager->activeProject()->getActiveScene();
                 SceneGraphNode* parentNode = resolveNode( _parentNodeGUID );
-                if ( parentNode == nullptr )
+                if ( parentNode == nullptr || parentNode->simulationSpawned() )
                 {
                     return false;
                 }
-                const SceneGraphNode* emitterNode = scene->addParticleEmitter(g_nodeDescriptor._name.c_str(), g_particleSettings, parentNode, &g_nodeDescriptor);
-                if (emitterNode == nullptr)
+                g_nodeDescriptor._persistOnReset  = true;
+                const SceneGraphNode* emitterNode = scene->addParticleEmitter( g_nodeDescriptor._name.c_str(),
+                                                                               g_particleSettings,
+                                                                               parentNode,
+                                                                               &g_nodeDescriptor );
+                if ( emitterNode == nullptr )
                 {
                     return false;
                 }
-                Attorney::EditorGeneralWidget::onNodeTransformEdited(_context.editor(), *emitterNode, to_base(TransformType::ALL));
+                Attorney::EditorGeneralWidget::OnNodeTransformEdited( _context.editor(),
+                                                                      *emitterNode,
+                                                                      to_base( TransformType::ALL ) );
                 g_particleSettings = {};
                 return true;
             }
@@ -1251,19 +1278,21 @@ namespace Divide {
             if (ImGui::BeginPopupModal("Select New Parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
             {
                 ProjectManager* projectManager = context().kernel().projectManager().get();
-                SceneGraphNode* childNode = resolveNode( _childNodeGUID );
+                SceneGraphNode* childNode      = resolveNode( _childNodeGUID );
                 if ( childNode == nullptr )
                 {
                     ImGui::CloseCurrentPopup();
                     ImGui::EndPopup();
-                    _childNodeGUID = -1;
-                    _tempParentGUID = -1;
+                    _childNodeGUID           = -1;
+                    _tempParentGUID          = -1;
                     _reparentSelectRequested = false;
                     return;
                 }
                 SceneGraphNode* root = projectManager->activeProject()->getActiveScene()->sceneGraph()->getRoot();
 
-                ImGui::Text("Selecting a new parent for SGN [ %d ][ %s ]?", childNode->getGUID(), childNode->name().c_str());
+                ImGui::Text( "Selecting a new parent for SGN [ %d ][ %s ]?",
+                             childNode->getGUID(),
+                             childNode->name().c_str() );
 
                 if (ImGui::BeginChild("SceneGraph", ImVec2(0, 400), true, 0))
                 {
@@ -1276,7 +1305,7 @@ namespace Divide {
 
                 if (Util::CancelButton("Cancel", ImVec2(120, 0)))
                 {
-                    _childNodeGUID = -1;
+                    _childNodeGUID  = -1;
                     _tempParentGUID = -1;
 
                     ImGui::CloseCurrentPopup();

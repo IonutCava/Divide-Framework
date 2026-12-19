@@ -519,10 +519,14 @@ namespace Divide
                 mat->properties().metallic( 0.5f );
                 g_nodeDescriptor._nodeHandle = handle;
 
-                const SceneGraphNode* primitiveNode = activeScene->sceneGraph()->getRoot()->addChildNode( g_nodeDescriptor );
+                g_nodeDescriptor._persistOnReset = true;
+                const SceneGraphNode* primitiveNode =
+                    activeScene->sceneGraph()->getRoot()->addChildNode( g_nodeDescriptor );
                 if ( primitiveNode != nullptr )
                 {
-                    Attorney::EditorGeneralWidget::onNodeTransformEdited( _context.editor(), *primitiveNode, to_base( TransformType::ALL ) );
+                    Attorney::EditorGeneralWidget::OnNodeTransformEdited( _context.editor(),
+                                                                          *primitiveNode,
+                                                                          to_base( TransformType::ALL ) );
                 }
                 Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
 
@@ -1585,7 +1589,6 @@ namespace Divide
     {
         if ( ImGui::BeginMenu( "Object" ) )
         {
-            // Reset cannot remove created nodes, so the editor changes no structure while the simulation plays
             const bool canCreate = _context.editor().simulationState() != SimulationState::PLAYING;
             if ( ImGui::BeginMenu( "New Primitive", canCreate ) )
             {

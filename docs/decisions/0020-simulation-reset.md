@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Adopted. Item 11 is planned.
+Adopted. Item 12 is planned.
 
 ## Context
 
@@ -20,7 +20,8 @@ The editor had two simulation states, Play and Pause, and Pause doubled as the e
 8. **The save cache is a game-mode feature.** With the editor running, or opening at startup, `current_save.sav` is neither applied nor written. Scene activation captures the defaults before it applies the cache, so Reset returns to the authored scene, not to the checkpoint.
 9. **Reset is an engine feature.** It lives in `Scene`, works without the editor, and games can use it for "restart level". The smoke runner can request a reset.
 10. **Never reset:** the editor camera, selection, undo history and render or debug toggles.
-11. **Planned:** reset every authored editor field, scene state, script state beyond the scene script, particles, audio, weather and random seeds, and simulation-spawned or removed nodes, so every Play from Stopped runs the same way.
+11. **Gameplay changes to scene membership last for one run.** At frame end, removing an authored node detaches its subtree from simulation and lookup while retaining its resources and identity. Stop restores those subtrees and destroys gameplay spawns before the next baseline capture. Editor creations and deletions in edit states persist. Generated model children follow their owner. Authored nodes cannot move under temporary parents. Saves include retained authored nodes and omit gameplay spawns. Retention trades memory until Stop for preserving unsaved edits and component identity.
+12. **Planned:** reset every authored editor field, scene state, script state beyond the scene script, particles, audio, weather and random seeds, so every Play from Stopped runs the same way.
 
 ## Consequences
 

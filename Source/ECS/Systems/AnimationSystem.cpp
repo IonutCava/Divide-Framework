@@ -148,7 +148,7 @@ namespace Divide {
     void AnimationSystem::onSimulationBegin() noexcept
     {
         refreshComponentCache();
-        for (AnimationComponent* comp : _componentCache)
+        for ( AnimationComponent* comp : _componentCache )
         {
             comp->_simulationStartAnimationIndex = comp->animationIndex();
         }
@@ -159,19 +159,20 @@ namespace Divide {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         refreshComponentCache();
-        for (AnimationComponent* comp : _componentCache)
+        for ( AnimationComponent* comp : _componentCache )
         {
             // A component that had not started playing starts with the first animation, as PreUpdate does
-            const U32 startIndex = comp->_simulationStartAnimationIndex == U32_MAX ? 0u : comp->_simulationStartAnimationIndex;
-            if (comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex)
+            const U32 startIndex =
+                comp->_simulationStartAnimationIndex == U32_MAX ? 0u : comp->_simulationStartAnimationIndex;
+            if ( comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex )
             {
-                comp->playAnimation(startIndex);
+                comp->playAnimation( startIndex );
             }
 
             // Every sibling is switched back by this loop, so a pending change must not fan out again
             comp->_animationChangeIsLocal = true;
-            comp->_resyncAllSiblings = false;
-            comp->resetTimers(0.0);
+            comp->_resyncAllSiblings      = false;
+            comp->resetTimers( 0.0 );
 
             // Bounds follow the restored clip now; the queued AnimationChanged would otherwise wait for a later tick
             if ( comp->_animationStateChanged )
@@ -179,9 +180,13 @@ namespace Divide {
                 SceneGraphNode* node = comp->parentSGN();
                 if ( node != nullptr && node->getNode().type() == SceneNodeType::TYPE_SUBMESH )
                 {
-                    Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node->getNode<SubMesh>(), node, comp->_animationIndex, false, comp->_playInReverse );
+                    Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node->getNode<SubMesh>(),
+                                                                            node,
+                                                                            comp->_animationIndex,
+                                                                            false,
+                                                                            comp->_playInReverse );
                 }
-                comp->_animationStateChanged = false;
+                comp->_animationStateChanged  = false;
                 comp->_animationChangeIsLocal = false;
             }
         }

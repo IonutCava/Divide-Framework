@@ -372,8 +372,8 @@ namespace Divide
 
         [[nodiscard]] inline bool inEditMode() const noexcept;
         [[nodiscard]] inline bool simulationPaused() const noexcept;
-        [[nodiscard]] inline SimulationState simulationState() const noexcept;
-        void setSimulationState( SimulationState state );
+        [[nodiscard]] inline SimulationState          simulationState() const noexcept;
+        void                                          setSimulationState( SimulationState state );
         [[nodiscard]] inline U32  stepQueue() const noexcept;
         [[nodiscard]] inline const TransformSettings& getTransformSettings() const noexcept;
         inline void setTransformSettings( const TransformSettings& settings ) const noexcept;
@@ -426,13 +426,15 @@ namespace Divide
         void onSimulationStepTicked() noexcept;
         void onNodeTransformEdited( const SceneGraphNode& node, U32 partsMask ) const;
         /// Undo and redo put back the default an edit replaced, not the live value it started from
-        void onNodeTransformRestored( const SceneGraphNode& node, U32 partsMask, const TransformValues& defaultValues ) const;
+        void                          onNodeTransformRestored( const SceneGraphNode&  node,
+                                                               U32                    partsMask,
+                                                               const TransformValues& defaultValues ) const;
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
-        [[nodiscard]] U32 simulationRun() const noexcept;
-        [[nodiscard]] bool simulationBaselineActive() const noexcept;
+        [[nodiscard]] U32             simulationRun() const noexcept;
+        [[nodiscard]] bool            simulationBaselineActive() const noexcept;
         [[nodiscard]] SceneGraphNode* findSceneNode( I64 guid ) const;
-        void onSceneDefaultEdited( SceneDefaultsField field );
-        [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
+        void                          onSceneDefaultEdited( SceneDefaultsField field );
+        [[nodiscard]] Scene*          activeSceneOrNull() const noexcept;
 
         BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
         void saveNode( const SceneGraphNode* sgn ) const;
@@ -565,8 +567,8 @@ namespace Divide
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
         std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };
-        SimulationState _simulationState = SimulationState::STOPPED;
-        bool           _simulationStopStatusPending = false;
+        SimulationState                _simulationState             = SimulationState::STOPPED;
+        bool                           _simulationStopStatusPending = false;
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;
@@ -599,32 +601,36 @@ namespace Divide
                 editor.renderDrawList( pDrawData, windowGUID, targetViewport, false, bufferInOut, memCmdInOut );
             }
 
-            static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            static void OnNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
             {
                 editor.onNodeTransformEdited( node, partsMask );
             }
 
-            static void onNodeTransformRestored( const Editor& editor, const SceneGraphNode& node, const U32 partsMask, const TransformValues& defaultValues )
+            static void OnNodeTransformRestored( const Editor&          editor,
+                                                 const SceneGraphNode&  node,
+                                                 const U32              partsMask,
+                                                 const TransformValues& defaultValues )
             {
                 editor.onNodeTransformRestored( node, partsMask, defaultValues );
             }
 
-            [[nodiscard]] static TransformValues simulationDefaultTransform( const Editor& editor, const SceneGraphNode& node )
+            [[nodiscard]] static TransformValues SimulationDefaultTransform( const Editor&         editor,
+                                                                             const SceneGraphNode& node )
             {
                 return editor.simulationDefaultTransform( node );
             }
 
-            [[nodiscard]] static U32 simulationRun( const Editor& editor ) noexcept
+            [[nodiscard]] static U32 SimulationRun( const Editor& editor ) noexcept
             {
                 return editor.simulationRun();
             }
 
-            [[nodiscard]] static bool simulationBaselineActive( const Editor& editor ) noexcept
+            [[nodiscard]] static bool SimulationBaselineActive( const Editor& editor ) noexcept
             {
                 return editor.simulationBaselineActive();
             }
 
-            [[nodiscard]] static SceneGraphNode* findSceneNode( const Editor& editor, const I64 guid )
+            [[nodiscard]] static SceneGraphNode* FindSceneNode( const Editor& editor, const I64 guid )
             {
                 return editor.findSceneNode( guid );
             }
@@ -665,7 +671,7 @@ namespace Divide
             }
 
             /// GUID of the scene the editor last switched to, or -1
-            [[nodiscard]] static I64 activeSceneGUID( const Editor& editor ) noexcept
+            [[nodiscard]] static I64 ActiveSceneGUID( const Editor& editor ) noexcept
             {
                 return editor._activeSceneUndoGUID;
             }
@@ -726,7 +732,7 @@ namespace Divide
                 editor.queueRemoveNode( nodeGUID );
             }
 
-            static void clearUndoForNode( const Editor& editor, const SceneGraphNode& node )
+            static void ClearUndoForNode( const Editor& editor, const SceneGraphNode& node )
             {
                 editor.clearUndoForNode( node );
             }
@@ -765,27 +771,31 @@ namespace Divide
                 editor.saveNode( targetNode );
             }
 
-            static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            static void OnNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
             {
                 editor.onNodeTransformEdited( node, partsMask );
             }
 
-            static void onNodeTransformRestored( const Editor& editor, const SceneGraphNode& node, const U32 partsMask, const TransformValues& defaultValues )
+            static void OnNodeTransformRestored( const Editor&          editor,
+                                                 const SceneGraphNode&  node,
+                                                 const U32              partsMask,
+                                                 const TransformValues& defaultValues )
             {
                 editor.onNodeTransformRestored( node, partsMask, defaultValues );
             }
 
-            [[nodiscard]] static TransformValues simulationDefaultTransform( const Editor& editor, const SceneGraphNode& node )
+            [[nodiscard]] static TransformValues SimulationDefaultTransform( const Editor&         editor,
+                                                                             const SceneGraphNode& node )
             {
                 return editor.simulationDefaultTransform( node );
             }
 
-            [[nodiscard]] static U32 simulationRun( const Editor& editor ) noexcept
+            [[nodiscard]] static U32 SimulationRun( const Editor& editor ) noexcept
             {
                 return editor.simulationRun();
             }
 
-            [[nodiscard]] static bool simulationBaselineActive( const Editor& editor ) noexcept
+            [[nodiscard]] static bool SimulationBaselineActive( const Editor& editor ) noexcept
             {
                 return editor.simulationBaselineActive();
             }
@@ -961,12 +971,12 @@ namespace Divide
                 editor.unsavedSceneChanges( true );
             }
 
-            static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            static void OnNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
             {
                 editor.onNodeTransformEdited( node, partsMask );
             }
 
-            static void onSceneDefaultEdited( Editor& editor, const SceneDefaultsField field )
+            static void OnSceneDefaultEdited( Editor& editor, const SceneDefaultsField field )
             {
                 editor.onSceneDefaultEdited( field );
             }
@@ -1021,7 +1031,10 @@ namespace Divide
                 return editor.removeComponent( selections, newComponentType );
             }
 
-            static void showStatusMessage( const Editor& editor, const std::string_view message, const F32 durationMS, const bool error ) noexcept
+            static void showStatusMessage( const Editor&          editor,
+                                           const std::string_view message,
+                                           const F32              durationMS,
+                                           const bool             error ) noexcept
             {
                 editor.showStatusMessage( message, durationMS, error );
             }
@@ -1079,7 +1092,7 @@ namespace Divide
                 editor.clearUndoForOwner( ownerGUID );
             }
 
-            static void clearUndoForNode( const Editor& editor, const SceneGraphNode& node )
+            static void ClearUndoForNode( const Editor& editor, const SceneGraphNode& node )
             {
                 editor.clearUndoForNode( node );
             }
@@ -1091,7 +1104,7 @@ namespace Divide
         class EditorKernel
         {
             /// A queued editor step is used up only when a fixed tick actually runs for it
-            static void onSimulationStepTicked( Editor& editor ) noexcept
+            static void OnSimulationStepTicked( Editor& editor ) noexcept
             {
                 editor.onSimulationStepTicked();
             }

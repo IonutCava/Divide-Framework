@@ -264,7 +264,7 @@ namespace Divide
 
         [[nodiscard]] bool resetSelection( PlayerIndex idx, const bool resetIfLocked );
         void setSelected( PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive );
-        void onNodeDestroy( Scene* parentScene, SceneGraphNode* node );
+        void               onSelectionPruned( Scene& scene, PlayerIndex idx );
         void cullSceneGraph( const NodeCullParams& cullParams, const U16 cullFlags, VisibleNodeList<>& nodesOut );
         /// Searches the scenegraph for the specified nodeGUID and, if found, adds it (and its children) to nodesOut, followed by the sky if requested
         void findNode( const float3& cameraEye, const I64 nodeGUID, bool includeSky, VisibleNodeList<>& nodesOut );
@@ -359,7 +359,7 @@ namespace Divide
         void currentPlayerPass( PlayerIndex idx );
         BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
         bool saveNode( const SceneGraphNode* targetNode ) const;
-        bool loadNode( SceneGraphNode* targetNode, bool rebaseDefault ) const;
+        bool                  loadNode( SceneGraphNode* targetNode, bool rebaseDefault ) const;
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
         /// With asyncSceneLoad the startup scene loads on a loader thread: the caller keeps the main thread
         /// presenting and applies the result with pollSceneLoad(). Otherwise the load finishes before this returns.
@@ -386,7 +386,7 @@ namespace Divide
 
         bool _playerQueueDirty = false;
         bool _autoSaveQueued = false;
-        bool _openEditorAtStartup = false;
+        bool                                              _openEditorAtStartup = false;
         eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerAddQueue;
         eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerRemoveQueue;
         AI::Navigation::DivideRecast_uptr _recast;
@@ -465,7 +465,7 @@ namespace Divide
             }
 
             /// Call before the startup scene loads so its save cache follows the same rule as the rest of the session
-            static void setOpenEditorAtStartup( Divide::ProjectManager* manager, const bool openEditor ) noexcept
+            static void SetOpenEditorAtStartup( Divide::ProjectManager* manager, const bool openEditor ) noexcept
             {
                 manager->_openEditorAtStartup = openEditor;
             }
@@ -510,7 +510,9 @@ namespace Divide
                 return mgr->saveNode( targetNode );
             }
 
-            static bool loadNode( const Divide::ProjectManager* mgr, SceneGraphNode* targetNode, const bool rebaseDefault )
+            static bool loadNode( const Divide::ProjectManager* mgr,
+                                  SceneGraphNode*               targetNode,
+                                  const bool                    rebaseDefault )
             {
                 return mgr->loadNode( targetNode, rebaseDefault );
             }

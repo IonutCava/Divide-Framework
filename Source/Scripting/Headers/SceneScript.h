@@ -22,14 +22,17 @@ public:
 
     SceneScript( const ResourcePath& sceneDirectory, SceneGraph* graph );
     bool update( U64 deltaTimeUS );
-    [[nodiscard]] bool evaluated() const noexcept { return _evaluated; }
+    [[nodiscard]] bool evaluated() const noexcept
+    {
+        return _evaluated;
+    }
 
 private:
     // The VM holds callbacks into the bindings until it is destroyed.
     SceneScriptBindings _bindings;
     Script _script;
     Script::FunctionHandle _update{};
-    bool _evaluated{ false };
+    bool                   _evaluated{ false };
 };
 }
 

@@ -42,28 +42,10 @@ namespace Divide {
         PushConstantType _type = PushConstantType::COUNT;
         string _name = "";
         I64 _ownerGUID = -1;
-        I64 _nodeGUID = -1;
-        std::array<I64, 13> _nodeGUIDs{};
-        U8 _nodeGUIDCount{ 0u };
         DELEGATE<void, std::string_view> _onChangedCbk;
 
         virtual void swapValues() = 0;
         virtual void apply() = 0;
-        [[nodiscard]] virtual bool referencesNode( I64 nodeGUID ) const noexcept
-        {
-            if ( _nodeGUID == nodeGUID )
-            {
-                return true;
-            }
-            for ( U8 i = 0u; i < _nodeGUIDCount; ++i )
-            {
-                if ( _nodeGUIDs[i] == nodeGUID )
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
     };
 
     template<typename T>
@@ -96,7 +78,6 @@ namespace Divide {
         [[nodiscard]] bool Undo();
         [[nodiscard]] bool Redo();
         void removeEntriesForOwner(I64 ownerGUID);
-        void removeEntriesForNode(I64 nodeGUID);
 
         [[nodiscard]] size_t UndoStackSize() const noexcept { return _undoStack.size(); }
         [[nodiscard]] size_t RedoStackSize() const noexcept { return _redoStack.size(); }

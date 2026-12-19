@@ -2056,11 +2056,11 @@ namespace Divide
 
     namespace
     {
-        void CheckNear(const float3& actual, const float3& expected, const F32 margin)
+        void CheckNear( const float3& actual, const float3& expected, const F32 margin )
         {
-            CHECK(actual.x == Catch::Approx(expected.x).margin(margin));
-            CHECK(actual.y == Catch::Approx(expected.y).margin(margin));
-            CHECK(actual.z == Catch::Approx(expected.z).margin(margin));
+            CHECK( actual.x == Catch::Approx( expected.x ).margin( margin ) );
+            CHECK( actual.y == Catch::Approx( expected.y ).margin( margin ) );
+            CHECK( actual.z == Catch::Approx( expected.z ).margin( margin ) );
         }
     }
 
@@ -2069,11 +2069,11 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         const ScopedCacheDirectory directory;
-        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
         {
             PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
             setup._angularVelocity = float3{ 0.f, 2.f, 1.f };
-            const auto result = PhysicsJoltRayTestAccess::probeSimulationReset(jolt, setup);
+            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset(jolt, setup);
             REQUIRE(result._valid);
             REQUIRE(result._bodyCount == 1u);
             const auto& body = result._bodies[0];
@@ -2107,11 +2107,11 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         const ScopedCacheDirectory directory;
-        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
         {
             PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
             setup._withChild = true;
-            const auto result = PhysicsJoltRayTestAccess::probeSimulationReset(jolt, setup);
+            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset(jolt, setup);
             REQUIRE(result._valid);
             REQUIRE(result._bodyCount == 2u);
             const auto& parent = result._bodies[0];
@@ -2143,7 +2143,7 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         const ScopedCacheDirectory directory;
-        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
         {
             CharacterSetup setup{};
             setup._boxes = { CharacterGround() };

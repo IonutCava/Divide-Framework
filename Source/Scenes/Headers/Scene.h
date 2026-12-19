@@ -308,15 +308,20 @@ class Scene : public Resource, public PlatformContextComponent {
         /// Captures the defaults the simulation resets to. Does nothing when a baseline is already active
         void beginSimulation();
         /// Applies the reset at the next frame start. Does nothing when no baseline is active
-        void requestSimulationReset() noexcept;
-        [[nodiscard]] bool simulationResetPending() const noexcept;
-        [[nodiscard]] SimulationBaseline& simulationBaseline() noexcept;
+        void                                    requestSimulationReset() noexcept;
+        [[nodiscard]] bool                      simulationResetPending() const noexcept;
+        [[nodiscard]] SimulationBaseline&       simulationBaseline() noexcept;
         [[nodiscard]] const SimulationBaseline& simulationBaseline() const noexcept;
-        [[nodiscard]] U32 simulationRun() const noexcept { return _simulationRun; }
+        [[nodiscard]] U32                       simulationRun() const noexcept
+        {
+            return _simulationRun;
+        }
         /// Makes the node's pending local values for the TransformType bits in the mask its new default
         void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask );
         /// Makes the given local values, for the TransformType bits in the mask, the node's default
-        void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask, const TransformValues& values );
+        void rebaseSimulationDefault( const SceneGraphNode&  node,
+                                      U32                    transformPartsMask,
+                                      const TransformValues& values );
         /// Rebases a node just moved under a new parent. Its default keeps the authored world pose under the authored
         /// pose of the new parent, so simulated motion of either parent does not leak into it
         void rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent );
@@ -372,6 +377,8 @@ class Scene : public Resource, public PlatformContextComponent {
         void       onNodeAdd(SceneGraphNode* node, bool reparented);
         void       onNodeMoved(const SceneGraphNode& node);
         void       onNodeSpatialChange(const SceneGraphNode& node);
+        void       onNodeRemoved( SceneGraphNode* node );
+        void       clearFlashlight( PlayerIndex idx );
         void       onNodeDestroy(SceneGraphNode* node);
         /// Runs on the thread destroying the node, before its components and children are destroyed
         virtual void onNodeDestroyInternal(SceneGraphNode& node);
@@ -394,7 +401,7 @@ class Scene : public Resource, public PlatformContextComponent {
 
         [[nodiscard]]         bool saveNodeToXML(const SceneGraphNode* node) const;
         /// rebaseDefault: editor reloads outside Play make a loaded transform the node's simulation default
-        [[nodiscard]]         bool loadNodeFromXML(SceneGraphNode* node, bool rebaseDefault);
+        [[nodiscard]] bool         loadNodeFromXML( SceneGraphNode* node, bool rebaseDefault );
         [[nodiscard]] virtual bool loadXML();
 
         [[nodiscard]] virtual bool load();
@@ -450,7 +457,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void upsertWaterBodySlot(const SceneGraphNode& node);
         [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
-        void applySimulationReset();
+        void               applySimulationReset();
         /// Composes the default local values from the root down; false when no node on the chain has a transform
         [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const;
 
@@ -478,7 +485,7 @@ class Scene : public Resource, public PlatformContextComponent {
         vector<Task*>        _tasks;
         vector<PickHit> _rectPickHits;
         vector<SceneGraphNode*> _rectPickNodes;
-        SimulationBaseline _simulationBaseline;
+        SimulationBaseline      _simulationBaseline;
 
         vector<TimerStruct> _taskTimers;
         vector<TimerStruct> _guiTimers;
@@ -504,9 +511,9 @@ class Scene : public Resource, public PlatformContextComponent {
         CameraLookLock _cameraLookLock;
         bool _waterBodiesDirty = true;
         bool _vegetationFinalizeDirty = true;
-        bool _simulationResetPending = false;
-        bool _simulationBeginPending = false;
-        U32 _simulationRun = 0u;
+        bool                                                              _simulationResetPending  = false;
+        bool                                                              _simulationBeginPending  = false;
+        U32                                                               _simulationRun           = 0u;
 };
 
 namespace Attorney {
@@ -653,6 +660,11 @@ class SceneGraph
     static void onNodeAdd(Scene* scene, SceneGraphNode* node, const bool reparented)
     {
         scene->onNodeAdd(node, reparented);
+    }
+
+    static void OnNodeRemoved( Scene* scene, SceneGraphNode* node )
+    {
+        scene->onNodeRemoved( node );
     }
 
     static void onNodeDestroy(Scene* scene, SceneGraphNode* node)

@@ -53,20 +53,6 @@ void UndoManager::removeEntriesForOwner(const I64 ownerGUID)
     std::erase_if(_redoStack, belongsToOwner);
 }
 
-void UndoManager::removeEntriesForNode(const I64 nodeGUID)
-{
-    if (nodeGUID == -1)
-    {
-        return;
-    }
-    const auto belongsToNode = [nodeGUID](const std::shared_ptr<IUndoEntry>& entry)
-    {
-        return entry != nullptr && entry->referencesNode( nodeGUID );
-    };
-    std::erase_if(_undoStack, belongsToNode);
-    std::erase_if(_redoStack, belongsToNode);
-}
-
 bool UndoManager::apply(const std::shared_ptr<IUndoEntry>& entry) {
     if (entry != nullptr) {
         entry->apply();

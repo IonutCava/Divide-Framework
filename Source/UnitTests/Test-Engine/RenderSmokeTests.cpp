@@ -188,8 +188,8 @@ namespace Divide
     {
         using namespace RenderSmokeTest;
 
-        Options options;
-        std::string error;
+        Options          options;
+        std::string      error;
         const std::array valid{ std::string_view{ "--vulkanSmokeTest" },
                                 std::string_view{ "--smokeOutput=C:\\smoke" },
                                 std::string_view{ "--smokeRun=attempt" },
@@ -805,24 +805,18 @@ namespace Divide
             progress.beginFrame();
             CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
             progress.markSceneFrame();
-            CHECK_FALSE( progress.recordPresent( true,
-                                                 false,
-                                                 false ) );
+            CHECK_FALSE( progress.recordPresent( true, false, false ) );
             CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
 
             progress.markSceneFrame();
-            REQUIRE( progress.recordPresent( true,
-                                             true,
-                                             false ) );
+            REQUIRE( progress.recordPresent( true, true, false ) );
             progress.beginFrame();
             CHECK_FALSE( progress.consumeSimulationReset( 0u ) );
             CHECK( progress.consumeSimulationReset( 1u ) );
             CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
 
             progress.markSceneFrame();
-            REQUIRE( progress.recordPresent( true,
-                                             true,
-                                             false ) );
+            REQUIRE( progress.recordPresent( true, true, false ) );
             progress.beginFrame();
             CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
             progress.reset( 3u );

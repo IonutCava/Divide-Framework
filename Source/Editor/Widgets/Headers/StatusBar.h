@@ -39,13 +39,13 @@ namespace Divide
 {
     class StatusBar final : public PlatformContextComponent
     {
-        static constexpr size_t MAX_MESSAGE_LENGTH = 255u;
+        static constexpr size_t MAX_MESSAGE_LENGTH  = 255u;
         static constexpr size_t MAX_QUEUED_MESSAGES = 16u;
 
         struct Message
         {
             std::array<char, MAX_MESSAGE_LENGTH + 1u> _text{};
-            U16 _length = 0u;
+            U16                                       _length     = 0u;
             F32 _durationMS = 0.f;
             bool _error = false;
         };
@@ -56,12 +56,12 @@ namespace Divide
             void draw(bool readOnly) const;
             void update(U64 deltaTimeUS) noexcept;
 
-            void showMessage(std::string_view message, F32 durationMS, bool error) noexcept;
+            void showMessage( std::string_view message, F32 durationMS, bool error ) noexcept;
 
         private:
             std::array<Message, MAX_QUEUED_MESSAGES> _messages{};
-            U8 _head = 0u;
-            U8 _count = 0u;
+            U8                                       _head  = 0u;
+            U8                                       _count = 0u;
     };
 
     FWD_DECLARE_MANAGED_CLASS(StatusBar);

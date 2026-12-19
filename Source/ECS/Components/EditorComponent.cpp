@@ -159,17 +159,17 @@ namespace Divide {
                 {
                     const TransformComponent* transform = field.getPtr<TransformComponent>();
 
-                    float3 scale = transform->getLocalScale();
-                    float3 position = transform->getLocalPosition();
-                    quatf orientation = transform->getLocalOrientation();
+                    float3 scale       = transform->getLocalScale();
+                    float3 position    = transform->getLocalPosition();
+                    quatf  orientation = transform->getLocalOrientation();
 
-                    if (const SceneGraphNode* owner = transform->parentSGN(); owner != nullptr)
+                    if ( const SceneGraphNode* owner = transform->parentSGN(); owner != nullptr )
                     {
                         const SimulationBaseline& baseline = owner->sceneGraph()->parentScene().simulationBaseline();
-                        if (const TransformValues* defaults = baseline.findTransform(owner->getGUID()))
+                        if ( const TransformValues* defaults = baseline.findTransform( owner->getGUID() ) )
                         {
-                            scale = defaults->_scale;
-                            position = defaults->_translation;
+                            scale       = defaults->_scale;
+                            position    = defaults->_translation;
                             orientation = defaults->_orientation;
                         }
                     }
