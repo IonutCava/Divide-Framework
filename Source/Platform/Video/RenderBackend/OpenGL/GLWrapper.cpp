@@ -246,7 +246,7 @@ namespace Divide
             CheckSmokeGLError( "before scene readback" );
             gl46core::GLint previousPackBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
-            GLStateTracker& stateTracker = GL_API::GetStateTracker();
+            GLStateTracker&      stateTracker          = GL_API::GetStateTracker();
             const PixelAlignment previousPackAlignment = stateTracker._packAlignment;
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
             const ImageReadbackData data = texture->readData( 0u, {} );
@@ -280,14 +280,14 @@ namespace Divide
                                           gl46core::GL_RGBA8,
                                           to_I32( dimensions.width ),
                                           to_I32( dimensions.height ) );
-            gl46core::glCopyTextureSubImage2D( copy,
-                                               0,
-                                               0,
-                                               0,
-                                               0,
-                                               0,
-                                               to_I32( dimensions.width ),
-                                               to_I32( dimensions.height ) );
+            gl46core::glCopyTextureSubImage2D( copy,                          //texture
+                                               0,                             //level
+                                               0,                             //xoffset
+                                               0,                             //yoffset
+                                               0,                             //x
+                                               0,                             //y
+                                               to_I32( dimensions.width ),    //width
+                                               to_I32( dimensions.height ) ); //height
             gl46core::glReadBuffer( static_cast<gl46core::GLenum>( previousReadBuffer ) );
             gl46core::glBindFramebuffer( gl46core::GL_READ_FRAMEBUFFER, to_U32( previousFramebuffer ) );
             CheckSmokeGLError( "editor copy" );
@@ -296,15 +296,10 @@ namespace Divide
 
         [[nodiscard]] ImageReadbackData CaptureSmokeEditor( const gl46core::GLuint copy )
         {
-            gl46core::GLint width = 0, height = 0;
-            gl46core::glGetTextureLevelParameteriv( copy,
-                                                    0,
-                                                    gl46core::GL_TEXTURE_WIDTH,
-                                                    &width );
-            gl46core::glGetTextureLevelParameteriv( copy,
-                                                    0,
-                                                    gl46core::GL_TEXTURE_HEIGHT,
-                                                    &height );
+            gl46core::GLint width  = 0;
+            gl46core::GLint height = 0;
+            gl46core::glGetTextureLevelParameteriv( copy, 0, gl46core::GL_TEXTURE_WIDTH, &width );
+            gl46core::glGetTextureLevelParameteriv( copy, 0, gl46core::GL_TEXTURE_HEIGHT, &height );
             size_t byteCount = 0u;
             if ( !RenderSmokeTest::RGBA8ReadbackSize( to_U32( width ), to_U32( height ), byteCount ) || byteCount > to_size( I32_MAX ) )
             {
@@ -319,15 +314,15 @@ namespace Divide
             gl46core::GLint previousPackBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
-            GLStateTracker& stateTracker = GL_API::GetStateTracker();
+            GLStateTracker&      stateTracker          = GL_API::GetStateTracker();
             const PixelAlignment previousPackAlignment = stateTracker._packAlignment;
             stateTracker.setPixelPackAlignment( {} );
-            gl46core::glGetTextureImage( copy,
-                                         0,
-                                         gl46core::GL_RGBA,
-                                         gl46core::GL_UNSIGNED_BYTE,
-                                         to_I32( byteCount ),
-                                         image._data.data() );
+            gl46core::glGetTextureImage( copy,                       //texture
+                                         0,                          //level
+                                         gl46core::GL_RGBA,          //format
+                                         gl46core::GL_UNSIGNED_BYTE, //type
+                                         to_I32( byteCount ),        //bufSize
+                                         image._data.data() );       //pixels
             stateTracker.setPixelPackAlignment( previousPackAlignment );
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, to_U32( previousPackBuffer ) );
             gl46core::glDeleteTextures( 1, &copy );
@@ -915,9 +910,9 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        const bool mainWindow = window.getGUID() == _context.context().mainWindow().getGUID();
+        const bool mainWindow   = window.getGUID() == _context.context().mainWindow().getGUID();
         const bool smokeEnabled = RenderSmokeTest::Enabled();
-        const bool capture = smokeEnabled && mainWindow && _screenPassRecorded && RenderSmokeTest::TryBeginCapture();
+        const bool capture      = smokeEnabled && mainWindow && _screenPassRecorded && RenderSmokeTest::TryBeginCapture();
         // Preserve the back buffer on the GPU so CPU pixel transfers do not serialize presentation.
         const gl46core::GLuint editorCopy = capture && RenderSmokeTest::WindowCaptureRequested() ? CopySmokeEditor( window ) : 0u;
         if ( mainWindow )
@@ -954,8 +949,7 @@ namespace Divide
         {
             const ImageReadbackData scene  = CaptureSmokeScene( _context );
             const ImageReadbackData editor = editorCopy != 0u ? CaptureSmokeEditor( editorCopy ) : ImageReadbackData{};
-            RenderSmokeTest::SavePresentedCapture( scene,
-                                                   editor );
+            RenderSmokeTest::SavePresentedCapture( scene, editor );
         }
 
         if ( !mainWindow && window.userData()._glContext != _context.context().mainWindow().userData()._glContext )

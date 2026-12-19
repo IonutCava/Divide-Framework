@@ -260,8 +260,7 @@ namespace Divide
     Material::DebugViewObserver Material::s_debugViewObserver = nullptr;
     MaterialExtensionPool Material::s_extensionPool;
 
-    void Material::OnStartup( const MaterialDebugFlag flag,
-                              const DebugViewObserver observer ) noexcept
+    void Material::OnStartup( const MaterialDebugFlag flag, const DebugViewObserver observer ) noexcept
     {
         s_debugViewObserver = DrawnByMaterialShaders( flag ) ? observer : nullptr;
         SelectDebugView( flag );
@@ -1011,10 +1010,16 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        ShaderProgramInfo& info = debugShaderInfo( renderStagePass );
-        auto& selected = _debugViews[to_base( renderStagePass._passType )][to_base( renderStagePass._variant )];
-        const MaterialDebugFlag view = s_debugView.load();
-        if ( info._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::READY || selected.load() != view )
+        ShaderProgramInfo&      info      = debugShaderInfo( renderStagePass );
+        auto&                   selected  = _debugViews[to_base( renderStagePass._passType )][to_base( renderStagePass._variant )];
+        const MaterialDebugFlag view      = s_debugView.load();
+        const ShaderBuildStage  stage     = info._shaderCompStage.load( std::memory_order_acquire );
+        const bool              isCurrent = selected.load() == view;
+        if ( isCurrent && stage == ShaderBuildStage::FAILED )
+        {
+            return false;
+        }
+        if ( !isCurrent || stage != ShaderBuildStage::READY )
         {
             LockGuard<Mutex> lock( _shaderBuildLock );
             if ( selected.load() != view )
@@ -1042,11 +1047,13 @@ namespace Divide
                 }
                 info = {};
                 selected.store( view );
-                const auto cached = eastl::find_if( _inactiveDebugViews.begin(), _inactiveDebugViews.end(),
-                    [&info, view]( const CachedDebugView& entry )
-                    {
-                        return entry._slot == &info && entry._view == view;
-                    } );
+                const auto matchesView = [&info, view]( const CachedDebugView& entry )
+                {
+                    return entry._slot == &info && entry._view == view;
+                };
+                const auto cached = eastl::find_if( _inactiveDebugViews.begin(),
+                                                    _inactiveDebugViews.end(),
+                                                    matchesView );
                 if ( cached != _inactiveDebugViews.end() )
                 {
                     // Recheck the backend before publishing a view that may have been hot-reloaded.
@@ -1132,9 +1139,10 @@ namespace Divide
             const ResourceSnapshot snapshot = ResourceCache::Inspect( info._shaderRef );
             if ( debugProgram && snapshot._state == ResourceState::RES_LOADED )
             {
-                ShaderProgram* program = Get( info._shaderRef );
-                const ShaderResult result = program ? program->requestPrelink( info._shaderRef ) : ShaderResult::Failed;
-                if ( result == ShaderResult::Pending )
+                ShaderProgram* const program = Get( info._shaderRef );
+                const ShaderResult   result  = program != nullptr ? program->requestPrelink( info._shaderRef )
+                                                                  : ShaderResult::Failed;
+                if ( result == ShaderResult::PENDING )
                 {
                     return false;
                 }
@@ -1171,7 +1179,8 @@ namespace Divide
         };
         return properties().needsNewShader() ||
                pending( shaderInfo( renderStagePass ) ) ||
-               (s_debugViewObserver != nullptr && usesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
+               ( s_debugViewObserver != nullptr && usesDebugProgram( renderStagePass ) &&
+                 pending( debugShaderInfo( renderStagePass ) ) );
     }
 
     void Material::addShaderDefineInternal(const ShaderType type, const string& define, const bool addPrefix)

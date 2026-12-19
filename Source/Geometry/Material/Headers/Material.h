@@ -316,10 +316,9 @@ class Material final : public CachedResource {
         PENDING,
         FAILED
     };
-    using DebugViewObserver = void (*)(DebugViewStatus) noexcept;
+    using DebugViewObserver = void (*)( DebugViewStatus ) noexcept;
     /// Configure before rendering starts. An observer requires the selected view to be ready before drawing.
-    static void OnStartup(MaterialDebugFlag flag,
-                          DebugViewObserver observer) noexcept;
+    static void OnStartup( MaterialDebugFlag flag, DebugViewObserver observer ) noexcept;
     static void OnShutdown();
     static void RecomputeShaders();
     /// Display colour passes draw with the dedicated debug programs while a view that the material shaders draw is selected
@@ -551,9 +550,9 @@ class Material final : public CachedResource {
     StateVariantsPerPass<std::atomic<MaterialDebugFlag>> _debugViews{};
     struct CachedDebugView
     {
-        const ShaderProgramInfo* _slot;
-        MaterialDebugFlag _view;
-        ShaderProgramInfo _program;
+        const ShaderProgramInfo* _slot    = nullptr;
+        MaterialDebugFlag        _view    = MaterialDebugFlag::COUNT;
+        ShaderProgramInfo        _program{};
     };
     vector<CachedDebugView> _inactiveDebugViews;
     /// Serialises cold shader-build transitions only; READY/FAILED are read lock-free via ShaderProgramInfo::_shaderCompStage

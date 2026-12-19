@@ -29,10 +29,14 @@ namespace
 ShaderResult glShaderProgram::requestPrelink( const Handle<ShaderProgram> handle )
 {
     ShaderResult expected = ShaderResult::COUNT;
-    if ( _prelink.compare_exchange_strong( expected, ShaderResult::Pending ) )
+    if ( _prelink.compare_exchange_strong( expected, ShaderResult::PENDING ) )
     {
-        g_prelinks.enqueue( handle );
-        return ShaderResult::Pending;
+        if ( !g_prelinks.enqueue( handle ) )
+        {
+            _prelink.store( ShaderResult::Failed );
+            return ShaderResult::Failed;
+        }
+        return ShaderResult::PENDING;
     }
     return expected;
 }
@@ -54,21 +58,21 @@ void glShaderProgram::AdvancePrelinks( const Configuration& config, const bool p
     {
         g_activePrelinks.push_back( next );
     }
-    const auto end = eastl::remove_if( g_activePrelinks.begin(), g_activePrelinks.end(), [&config, parallel]( const Handle<ShaderProgram> handle )
+    const auto isFinished = [&config, parallel]( const Handle<ShaderProgram> handle )
     {
         if ( ResourceCache::Inspect( handle )._state != ResourceState::RES_LOADED )
         {
             return true;
         }
-        auto* program = static_cast<glShaderProgram*>( Get( handle ) );
-        if ( program == nullptr || program->_prelink.load() != ShaderResult::Pending )
+        auto* const program = static_cast<glShaderProgram*>( Get( handle ) );
+        if ( program == nullptr || program->_prelink.load() != ShaderResult::PENDING )
         {
             return true;
         }
-        for ( glShaderEntry& stage : program->_shaderStage )
+        for ( const glShaderEntry& stage : program->_shaderStage )
         {
             const ShaderResult result = stage._shader->uploadToGPU( config, parallel );
-            if ( result == ShaderResult::Pending )
+            if ( result == ShaderResult::PENDING )
             {
                 return false;
             }
@@ -80,7 +84,8 @@ void glShaderProgram::AdvancePrelinks( const Configuration& config, const bool p
         }
         program->_prelink.store( ShaderResult::OK );
         return true;
-    } );
+    };
+    const auto end = eastl::remove_if( g_activePrelinks.begin(), g_activePrelinks.end(), isFinished );
     g_activePrelinks.erase( end, g_activePrelinks.end() );
 }
 

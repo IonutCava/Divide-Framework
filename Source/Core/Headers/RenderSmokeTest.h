@@ -521,11 +521,8 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] U64 CapturePostFXStepUS( U64 gameTimeUS ) noexcept;
     void MarkSceneFrame( U64 sceneRuntimeUS ) noexcept;
     void ConfigureMaterialView() noexcept;
-    void SavePresentedCapture( const ImageReadbackData& scene,
-                               const ImageReadbackData& editor );
-    bool RecordPresent( bool mainWindow,
-                        bool successful,
-                        bool recreating ) noexcept;
+    void SavePresentedCapture( const ImageReadbackData& scene, const ImageReadbackData& editor );
+    bool RecordPresent( bool mainWindow, bool successful, bool recreating ) noexcept;
     [[nodiscard]] bool TryBeginCapture() noexcept;
     void FinishCapture( bool successful ) noexcept;
     void FinishWindowCapture( bool successful ) noexcept;
