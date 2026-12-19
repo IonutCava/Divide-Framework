@@ -314,6 +314,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
 
 set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/Editor.inl
+                           Editor/Headers/DecalDefinitionPicker.h
                            Editor/Headers/GizmoSelectionRefresh.h
                            Editor/Headers/OutputLogQueue.h
                            Editor/Headers/PropertyEditState.h
@@ -337,6 +338,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
 )
 
 set( EDITOR_SOURCE Editor/Editor.cpp
+                   Editor/DecalDefinitionPicker.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
                    Editor/Widgets/DockedWindow.cpp

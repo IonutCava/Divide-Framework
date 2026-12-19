@@ -167,12 +167,6 @@ namespace Divide
         editorComponent.registerField(MOV(variantField));
     }
 
-    namespace
-    {
-        constexpr const char* g_pickerFieldName = "Pick definition";
-        constexpr const char* g_rescanFieldName = "Rescan definitions";
-    }
-
     DecalComponent::DecalComponent(SceneGraphNode* parentSGN, PlatformContext& context)
         : Parent(parentSGN, context)
     {
@@ -191,104 +185,10 @@ namespace Divide
         };
         editorComponent().registerField(MOV(enabledField));
 
-        if constexpr (Config::Build::ENABLE_EDITOR)
-        {
-            registerPickerFields();
-        }
         RegisterFields(editorComponent(), _settings, [this](const bool definitionChanged) noexcept
         {
             onSettingsChanged(definitionChanged);
         });
-    }
-
-    void DecalComponent::registerPickerFields()
-    {
-        EditorComponentField pickerField = {};
-        pickerField._name = g_pickerFieldName;
-        pickerField._tooltip = "Definitions in assets/decals. One the scene has not loaded loads at the end of the frame";
-        pickerField._type = EditorComponentFieldType::DROPDOWN_TYPE;
-        pickerField._basicType = PushConstantType::UINT;
-        // The Definition field below holds the name; the picker only edits it
-        pickerField._serialise = false;
-        pickerField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data) noexcept
-        {
-            *static_cast<U32*>(dataOut) = catalogueIndex();
-        };
-        pickerField._dataSetter = [this](const void* data, [[maybe_unused]] void* user_data)
-        {
-            const U32 index = *static_cast<const U32*>(data);
-            if (_definitionCatalogue != nullptr && index < _definitionCatalogue->size())
-            {
-                const Str<64>& name = (*_definitionCatalogue)[index];
-                definitionName(std::string_view{ name.c_str(), name.size() });
-            }
-        };
-        // Undo restores names: the entry indices move when a rescan finds new files, and a typed name has no entry
-        pickerField._undoDataSetterFactory = [this](const void* oldData, const void* newData) -> EditorComponentField::UndoSetter
-        {
-            const U32 oldIndex = *static_cast<const U32*>(oldData);
-            const U32 newIndex = *static_cast<const U32*>(newData);
-            const Str<64> oldName = _settings.definitionName();
-            const Str<64> newName = _definitionCatalogue != nullptr && newIndex < _definitionCatalogue->size() ? (*_definitionCatalogue)[newIndex] : oldName;
-            return [this, oldIndex, oldName, newName](const void* data)
-            {
-                const Str<64>& name = *static_cast<const U32*>(data) == oldIndex ? oldName : newName;
-                definitionName(std::string_view{ name.c_str(), name.size() });
-            };
-        };
-        pickerField._displayNameGetter = [this](const U32 index, [[maybe_unused]] void* user_data) noexcept
-        {
-            return _definitionCatalogue != nullptr && index < _definitionCatalogue->size() ? (*_definitionCatalogue)[index].c_str()
-                                                                                          : "(not in assets/decals)";
-        };
-        editorComponent().registerField(MOV(pickerField));
-
-        EditorComponentField rescanField = {};
-        rescanField._name = g_rescanFieldName;
-        rescanField._tooltip = "Lists the definition files in assets/decals again";
-        rescanField._type = EditorComponentFieldType::BUTTON;
-        rescanField._serialise = false;
-        editorComponent().registerField(MOV(rescanField));
-
-        editorComponent().onChangedCbk([this](const std::string_view field) noexcept
-        {
-            if (field == g_rescanFieldName)
-            {
-                _rescanRequested = true;
-            }
-        });
-    }
-
-    void DecalComponent::definitionCatalogue(const vector<Str<64>>& catalogue)
-    {
-        _definitionCatalogue = &catalogue;
-        for (EditorComponentField& field : editorComponent().fields())
-        {
-            if (field._name == g_pickerFieldName)
-            {
-                field._range = { 0.f, to_F32(catalogue.size()) };
-                break;
-            }
-        }
-    }
-
-    U32 DecalComponent::catalogueIndex() const noexcept
-    {
-        if (_definitionCatalogue == nullptr)
-        {
-            return 0u;
-        }
-
-        const std::string_view current{ _settings.definitionName().c_str(), _settings.definitionName().size() };
-        for (size_t i = 0u; i < _definitionCatalogue->size(); ++i)
-        {
-            const Str<64>& name = (*_definitionCatalogue)[i];
-            if (std::string_view{ name.c_str(), name.size() } == current)
-            {
-                return to_U32(i);
-            }
-        }
-        return to_U32(_definitionCatalogue->size());
     }
 
     DecalComponent::~DecalComponent() = default;

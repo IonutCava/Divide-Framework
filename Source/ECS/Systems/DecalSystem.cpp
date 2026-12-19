@@ -3,6 +3,7 @@
 #include "Headers/DecalSystem.h"
 
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Editor/Headers/DecalDefinitionPicker.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
@@ -23,6 +24,18 @@ namespace Divide
         _pendingRegistrations.reserve( Decals::DecalStore::AUTHORED_SLOT_COUNT );
     }
 
+    void DecalSystem::prepareDefinitionPicker()
+    {
+        if ( !_picker )
+        {
+            _picker = std::make_unique<DecalDefinitionPicker>();
+        }
+        _picker->rescan();
+        refreshComponentCache();
+        _picker->sync( _componentCache,
+                       _componentsGeneration );
+    }
+
     DecalSystem::~DecalSystem() = default;
 
     void DecalSystem::syncToPool( DecalPool& pool )
@@ -33,7 +46,11 @@ namespace Divide
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            syncDefinitionCatalogue( pool );
+            if ( _picker )
+            {
+                _picker->sync( _componentCache,
+                               _componentsGeneration );
+            }
         }
 
         if ( !pool.enabled() )
@@ -225,31 +242,6 @@ namespace Divide
             _ownedSlots.set( slot );
         }
         _pendingRegistrations.clear();
-    }
-
-    void DecalSystem::syncDefinitionCatalogue( DecalPool& pool )
-    {
-        bool rescan = false;
-        for ( DecalComponent* comp : _componentCache )
-        {
-            rescan = DecalComponent::Attorney::takeRescanRequest( *comp ) || rescan;
-        }
-        if ( rescan )
-        {
-            pool.rescanCatalogue();
-        }
-
-        if ( pool.catalogueGeneration() == _catalogueGeneration && _componentsGeneration == _catalogueComponentsGeneration )
-        {
-            return;
-        }
-        _catalogueGeneration = pool.catalogueGeneration();
-        _catalogueComponentsGeneration = _componentsGeneration;
-
-        for ( DecalComponent* comp : _componentCache )
-        {
-            DecalComponent::Attorney::definitionCatalogue( *comp, pool.definitionCatalogue() );
-        }
     }
 
     void DecalSystem::drawSelectedBoxes( GFXDevice& gfx, const bool editMode )
