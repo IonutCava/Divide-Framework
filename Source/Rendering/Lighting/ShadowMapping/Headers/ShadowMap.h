@@ -60,6 +60,8 @@ struct CameraSnapshot;
 class ShadowMapInfo;
 class SceneRenderState;
 struct WorldAOCacheKey;
+struct WorldAOLevelData;
+class WorldAOGenerator;
 struct ShadowRefreshPlan;
 struct ShadowStaticCacheKey;
 
@@ -123,7 +125,15 @@ NOINITVTABLE_CLASS(ShadowMap)
 {
   public:
     static constexpr U8 MAX_SHADOW_FRAME_LIFETIME = 32u;
-    static constexpr U8 WORLD_AO_LAYER_INDEX = (Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) ;
+    static constexpr U8 CSM_LAYER_COUNT = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
+    /// Stage pass index of the world AO pass. It follows the cascade passes; its depth maps live in their own target.
+    static constexpr U8 WORLD_AO_PASS_INDEX = CSM_LAYER_COUNT;
+    /// World AO draws depth only, so it takes the variant after the light types: materials keep one shader
+    /// and one render state per variant, and every light type writes moments.
+    static constexpr RenderStagePass::VariantType WORLD_AO_VARIANT = static_cast<RenderStagePass::VariantType>( ShadowType::COUNT );
+    static_assert( to_base( ShadowType::COUNT ) < to_base( RenderStagePass::VariantType::COUNT ), "World AO needs a stage pass variant of its own" );
+    /// Per-frame descriptor set slot of the world AO depth maps.
+    static constexpr U8 WORLD_AO_BIND_SLOT = 3u;
 
     /// Unfiltered caster depth beside the CSM moments (decision 0032).
     static constexpr RTColourAttachmentSlot CSM_CASTER_DEPTH_SLOT = RTColourAttachmentSlot::SLOT_1;
@@ -231,8 +241,7 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     [[nodiscard]] static constexpr RenderStagePass WorldAOStagePass() noexcept
     {
-        return {RenderStage::SHADOW, RenderPassType::COUNT, WORLD_AO_LAYER_INDEX,
-                static_cast<RenderStagePass::VariantType>(ShadowType::CSM)};
+        return {RenderStage::SHADOW, RenderPassType::COUNT, WORLD_AO_PASS_INDEX, WORLD_AO_VARIANT};
     }
 
     /// Directional cascade (not World AO) whose index is at most maxCascade.
@@ -240,13 +249,19 @@ NOINITVTABLE_CLASS(ShadowMap)
     {
         return stagePass._stage == RenderStage::SHADOW &&
                stagePass._variant == static_cast<RenderStagePass::VariantType>( ShadowType::CSM ) &&
-               to_base( stagePass._pass ) <= maxCascade &&
-               stagePass._index != WORLD_AO_LAYER_INDEX;
+               to_base( stagePass._pass ) <= maxCascade;
+    }
+
+    [[nodiscard]] static constexpr bool IsWorldAOPass( const RenderStagePass& stagePass ) noexcept
+    {
+        return stagePass._stage == RenderStage::SHADOW &&
+               stagePass._variant == WORLD_AO_VARIANT;
     }
 
     [[nodiscard]] static U16 WorldAOCullFlags() noexcept;
 
-    [[nodiscard]] static mat4<F32> generateWorldAO(const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
+    /// Renders at most one stale world AO level and returns what shaders need to read all of them.
+    [[nodiscard]] static const WorldAOLevelData& generateWorldAO(const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
   protected:
       static bool commitLayerRange(Light& light);
@@ -264,6 +279,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     static Mutex s_shadowMapUsageLock;
     static std::array<LayerLifetimeMask, to_base(ShadowType::COUNT)> s_shadowMapLifetime;
     static std::array<std::unique_ptr<ShadowMapGenerator>, to_base(ShadowType::COUNT)> s_shadowMapGenerators;
+    static std::unique_ptr<WorldAOGenerator> s_worldAOGenerator;
 
     static std::array<RenderTargetHandle, to_base(ShadowType::COUNT)> s_shadowMaps;
     static std::array<RenderTargetHandle, to_base(ShadowType::COUNT)> s_shadowMapCaches;

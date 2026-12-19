@@ -90,7 +90,7 @@ namespace Divide
         return RenderTarget::initAttachment(att, type, slot);
     }
 
-    VkImageSubresourceRange vkRenderTarget::vkRenderTarget::computeAttachmentSubresourceRange(const U8 slotIndex, const bool resolve) const noexcept
+    VkImageSubresourceRange vkRenderTarget::computeAttachmentSubresourceRange(const U8 slotIndex, const bool resolve) const noexcept
     {
         DIVIDE_ASSERT(slotIndex < to_base(RTColourAttachmentSlot::COUNT) + 1u);
 

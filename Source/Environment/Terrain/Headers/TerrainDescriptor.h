@@ -79,7 +79,7 @@ inline size_t GetHash( const TerrainDescriptor& descriptor ) noexcept;
 void Init( TerrainDescriptor& descriptor, std::string_view name );
 
 [[nodiscard]] bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, std::string_view name );
-/// Reads every <grassMap channelMask="..">file</grassMap> child of the <vegetation> node, in order. Needs 1 to MAX_GRASS_MAP_LAYERS entries.
+/// Reads every `<grassMap channelMask="..">file</grassMap>` child of the `<vegetation>` node, in order. Needs 1 to MAX_GRASS_MAP_LAYERS entries.
 [[nodiscard]] bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, std::string_view terrainDescriptorName );
               void SaveToXML( const TerrainDescriptor& descriptor, const XML::Node& pt);
 
