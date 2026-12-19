@@ -100,7 +100,7 @@ public:
     static void TrackCapture(RenderPassParams& params,
                              I64 owner) noexcept;
     /// Recapture provisional content and retry interrupted probe work (decision 0036).
-    static void RedrawIfContentRevised(const SceneEnvironmentProbePool& probePool) noexcept;
+    static void RedrawIfContentRevised( const SceneEnvironmentProbePool& probePool ) noexcept;
 
     [[nodiscard]] static bool DebuggingSkyLight() noexcept;
                   static void DebuggingSkyLight(bool state) noexcept;

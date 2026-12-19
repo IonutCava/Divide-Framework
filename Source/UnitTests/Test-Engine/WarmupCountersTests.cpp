@@ -220,7 +220,7 @@ namespace Divide
         const Warmup::Report report = counters.report();
         CHECK( report._postRevealMaxFrameGapUS == 250'000u );
 
-        std::array<char, 768> buffer{};
+        std::array<char, 768>  buffer{};
         const std::string_view line = Warmup::FormatReport( report, buffer );
         CHECK( line.ends_with( " postRevealMaxFrameGapMS=250.0" ) );
 

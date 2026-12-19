@@ -157,7 +157,7 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
         desc._name = "ReflectionEnvMap";
         desc._resolution.set(reflectRes, reflectRes);
         s_reflection = context.renderTargetPool().allocateRT(desc);
-        s_reflection._rt->allowSkippedDraws(true);
+        s_reflection._rt->allowSkippedDraws( true );
 
         AddImageUsageFlag( environmentDescriptor, ImageUsage::SHADER_WRITE );
         desc._attachments = 
@@ -837,7 +837,7 @@ void SceneEnvironmentProbePool::TrackCapture(RenderPassParams& params,
     params._targetDescriptorMainPass._bindFailure = &result._failed;
 }
 
-void SceneEnvironmentProbePool::RedrawIfContentRevised(const SceneEnvironmentProbePool& probePool) noexcept
+void SceneEnvironmentProbePool::RedrawIfContentRevised( const SceneEnvironmentProbePool& probePool ) noexcept
 {
     const U64 frame = GFXDevice::FrameCount();
     if (s_captureFrame == frame)
@@ -876,7 +876,7 @@ void SceneEnvironmentProbePool::RedrawIfContentRevised(const SceneEnvironmentPro
         return;
     }
     probePool.lockProbeList();
-    for (const auto& probe : probePool.getLocked())
+    for ( const auto& probe : probePool.getLocked() )
     {
         if (redrawAll)
         {

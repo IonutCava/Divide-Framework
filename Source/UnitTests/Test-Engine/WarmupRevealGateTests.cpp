@@ -9,12 +9,12 @@ namespace Divide
     namespace
     {
         constexpr U32 SETTLE_FRAMES = 3u;
-        constexpr U64 CAP_US = 1'000'000u;
+        constexpr U64 CAP_US        = 1'000'000u;
 
         /// A frame that drew the scene, some time before the cap
-        [[nodiscard]] bool QuietFrame( Warmup::RevealGate& gate, const bool workPending = false )
+        [[nodiscard]] bool QuietFrame( Warmup::RevealGate& gateInOut, const bool workPending = false )
         {
-            return gate.endFrame( true, workPending, 10u, SETTLE_FRAMES, CAP_US );
+            return gateInOut.endFrame( true, workPending, 10u, SETTLE_FRAMES, CAP_US );
         }
     }
 

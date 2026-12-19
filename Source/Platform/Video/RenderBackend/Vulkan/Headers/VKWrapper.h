@@ -132,7 +132,7 @@ private:
     /// True when draws into the active target may be skipped while the reveal gate holds (decision 0036)
     [[nodiscard]] bool canDeferPipelineBuild() const;
     /// Takes over a pipeline a worker thread has finished building. Returns false if the build failed.
-    [[nodiscard]] bool adoptPipelineBuild( CompiledPipeline& pipeline, const PendingPipelineBuild& build );
+    [[nodiscard]] bool adoptPipelineBuild( CompiledPipeline& pipelineInOut, const PendingPipelineBuild& build );
     /// Blocks until every worker build has finished and takes each result over
     void finishPendingPipelineBuilds();
     /// Once a frame: takes over finished worker builds, and waits for the rest once the reveal gate no longer holds

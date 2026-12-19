@@ -994,7 +994,7 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         // The gate judges the frames executed so far; this frame's commands run later, in GFXDevice::frameEnded.
         // Once it settles nothing is skipped any more. frameEnded still executes this frame before presenting it,
         // and keeps the splash if a bind fails, unless the wait was waived.
-        const bool sceneDrawn = splashRevealReady();
+        const bool sceneDrawn  = splashRevealReady();
         const bool workSettled = Warmup::GetRevealGate().endFrame( sceneDrawn,
                                                                    _platformContext.gfx().shaderComputeQueue().hasPendingWork(),
                                                                    to_U64( Time::App::ElapsedMicroseconds() ),
