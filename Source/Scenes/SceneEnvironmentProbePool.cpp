@@ -138,7 +138,7 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
         desc._name = "ReflectionEnvMap";
         desc._resolution.set(reflectRes, reflectRes);
         s_reflection = context.renderTargetPool().allocateRT(desc);
-        s_reflection._rt->allowSkippedDraws(true);
+        s_reflection._rt->allowSkippedDraws( true );
 
         AddImageUsageFlag( environmentDescriptor, ImageUsage::SHADER_WRITE );
         desc._attachments = 
@@ -793,22 +793,22 @@ void SceneEnvironmentProbePool::OnTimeOfDayChange(const SceneEnvironmentProbePoo
     SkyLightNeedsRefresh(true);
 }
 
-void SceneEnvironmentProbePool::RedrawIfContentRevised(const SceneEnvironmentProbePool& probePool) noexcept
+void SceneEnvironmentProbePool::RedrawIfContentRevised( const SceneEnvironmentProbePool& probePool ) noexcept
 {
     const U32 revision = Warmup::GetRevealGate().contentRevision();
-    if (s_contentRevision == revision)
+    if ( s_contentRevision == revision )
     {
         return;
     }
     s_contentRevision = revision;
 
     probePool.lockProbeList();
-    for (const auto& probe : probePool.getLocked())
+    for ( const auto& probe : probePool.getLocked() )
     {
-        probe->dirty(true);
+        probe->dirty( true );
     }
     probePool.unlockProbeList();
-    SkyLightNeedsRefresh(true);
+    SkyLightNeedsRefresh( true );
 }
 
 bool SceneEnvironmentProbePool::DebuggingSkyLight() noexcept

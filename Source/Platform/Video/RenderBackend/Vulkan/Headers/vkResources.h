@@ -621,11 +621,11 @@ struct VKStateTracker
     bool* _enabledAPIDebugging;
     bool* _assertOnAPIError;
 
-    [[nodiscard]] bool needsGraphicsPipelineRebind() const noexcept
+    [[nodiscard]] bool needsGraphicsPipelineRebind( const bool requiresImmediateBind = false ) const noexcept
     {
         return _logicalPipeline != nullptr &&
                _pipeline._bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS &&
-               _boundRenderingSignature != _renderingSignature;
+               ( requiresImmediateBind || _boundRenderingSignature != _renderingSignature );
     }
 
 

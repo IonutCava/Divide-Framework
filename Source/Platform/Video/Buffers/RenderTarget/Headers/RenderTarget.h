@@ -92,8 +92,7 @@ NOINITVTABLE_CLASS(RenderTarget) : public GUIDWrapper, public GraphicsResource
 
     /// Draws into this target may be skipped while their pipeline is still being built behind the splash (decision 0036).
     /// Allow it only when the target is drawn again every frame, or when its owner follows Warmup::RevealGate.
-    void allowSkippedDraws( const bool state ) noexcept { _allowsSkippedDraws = state; }
-    [[nodiscard]] bool allowsSkippedDraws() const noexcept { return _allowsSkippedDraws; }
+    PROPERTY_RW( bool, allowSkippedDraws, false );
 
     [[nodiscard]] static TextureDescriptor BuildRenderTextureDescriptor( const InternalRTAttachmentDescriptor& attDesc, U8 msaaSamples ) noexcept;
     [[nodiscard]] static TextureDescriptor BuildResolveTextureDescriptor( const InternalRTAttachmentDescriptor& attDesc ) noexcept;
@@ -109,7 +108,6 @@ NOINITVTABLE_CLASS(RenderTarget) : public GUIDWrapper, public GraphicsResource
     RTAttachment_uptr _attachments[RT_MAX_ATTACHMENT_COUNT]{};
     bool _attachmentsUsed[RT_MAX_ATTACHMENT_COUNT] = {};
     bool _attachmentsAutoResolve[RT_MAX_ATTACHMENT_COUNT] = {};
-    bool _allowsSkippedDraws = false;
 };
 
 FWD_DECLARE_MANAGED_CLASS(RenderTarget);

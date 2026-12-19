@@ -1,6 +1,8 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #pragma once
+#ifndef DVD_WARMUP_REVEAL_GATE_H_
+#define DVD_WARMUP_REVEAL_GATE_H_
 
 namespace Divide::Warmup
 {
@@ -22,15 +24,7 @@ namespace Divide::Warmup
         };
 
         /// The splash appeared. Restarts the wait; the content revision keeps counting.
-        void arm( const U64 nowUS ) noexcept
-        {
-            _armedUS = nowUS;
-            _quietFrames = 0u;
-            _staleContent = false;
-            _waived = false;
-            _unsettled.store( false, std::memory_order_relaxed );
-            _state.store( State::ARMED, std::memory_order_release );
-        }
+        void arm( U64 nowUS ) noexcept;
 
         /// True while draws may be skipped and cached content must be treated as incomplete
         [[nodiscard]] bool armed() const noexcept
@@ -59,51 +53,13 @@ namespace Divide::Warmup
             return _pendingBuilds.load( std::memory_order_relaxed );
         }
 
-        /// Call once per frame after its commands were submitted. Returns true once the scene may be revealed.
+        /// Evaluate the last executed frame before selecting the next frame for presentation.
         /// `sceneDrawn`: the frame drew the scene. `workPending`: shader work the frame's events do not cover is queued.
         /// After `capUS` since arm() the gate settles whatever is pending.
-        bool endFrame( const bool sceneDrawn, const bool workPending, const U64 nowUS, const U32 settleFrames, const U64 capUS ) noexcept
-        {
-            if ( !armed() )
-            {
-                return true;
-            }
-
-            const bool unsettled = _unsettled.exchange( false, std::memory_order_relaxed ) || workPending || pendingBuilds() > 0u;
-            _staleContent = _staleContent || unsettled;
-
-            if ( nowUS >= _armedUS && nowUS - _armedUS >= capUS )
-            {
-                _waived = true;
-                settle();
-                return true;
-            }
-
-            if ( unsettled || !sceneDrawn )
-            {
-                _quietFrames = 0u;
-                return false;
-            }
-
-            // The first quiet frame tells cached content to draw again; the frames after it give that content time to do so
-            reviseStaleContent();
-            if ( ++_quietFrames < settleFrames )
-            {
-                return false;
-            }
-
-            settle();
-            return true;
-        }
+        [[nodiscard]] bool endFrame( bool sceneDrawn, bool workPending, U64 nowUS, U32 settleFrames, U64 capUS ) noexcept;
 
         /// The splash is gone, whatever the gate decided: nothing may be skipped any more
-        void release() noexcept
-        {
-            if ( armed() )
-            {
-                settle();
-            }
-        }
+        void release() noexcept;
 
         [[nodiscard]] bool settled() const noexcept
         {
@@ -123,40 +79,19 @@ namespace Divide::Warmup
         }
 
         /// Start-up and tests only
-        void reset() noexcept
-        {
-            _state.store( State::IDLE, std::memory_order_release );
-            _contentRevision.store( 0u, std::memory_order_release );
-            _pendingBuilds.store( 0u, std::memory_order_relaxed );
-            _unsettled.store( false, std::memory_order_relaxed );
-            _armedUS = 0u;
-            _quietFrames = 0u;
-            _staleContent = false;
-            _waived = false;
-        }
+        void reset() noexcept;
 
     private:
-        void settle() noexcept
-        {
-            reviseStaleContent();
-            _state.store( State::SETTLED, std::memory_order_release );
-        }
+        void settle() noexcept;
 
-        void reviseStaleContent() noexcept
-        {
-            if ( _staleContent )
-            {
-                _staleContent = false;
-                _contentRevision.fetch_add( 1u, std::memory_order_release );
-            }
-        }
+        void reviseStaleContent() noexcept;
 
-        U64 _armedUS{ 0u };
-        std::atomic<U32> _contentRevision{ 0u };
-        std::atomic<U32> _pendingBuilds{ 0u };
-        U32 _quietFrames{ 0u };
+        U64                _armedUS{ 0u };
+        std::atomic<U32>   _contentRevision{ 0u };
+        std::atomic<U32>   _pendingBuilds{ 0u };
+        U32                _quietFrames{ 0u };
         std::atomic<State> _state{ State::IDLE };
-        std::atomic<bool> _unsettled{ false };
+        std::atomic<bool>  _unsettled{ false };
         /// A frame was incomplete since the content revision last advanced
         bool _staleContent{ false };
         bool _waived{ false };
@@ -164,3 +99,5 @@ namespace Divide::Warmup
 
     [[nodiscard]] RevealGate& GetRevealGate() noexcept;
 } // namespace Divide::Warmup
+
+#endif // DVD_WARMUP_REVEAL_GATE_H_

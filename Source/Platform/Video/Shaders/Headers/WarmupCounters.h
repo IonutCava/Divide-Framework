@@ -231,17 +231,37 @@ namespace Divide::Warmup
         const PipelineTotals& postWireframe = report._postReveal.pipelines( PipelineKind::WIREFRAME );
         const PipelineTotals& preWireframe = report._preReveal.pipelines( PipelineKind::WIREFRAME );
 
-        const int written = std::snprintf( buffer.data(), buffer.size(),
-                                           "WARMUP postRevealPrograms=%u postRevealPsoHit=%u postRevealPsoMiss=%u postRevealPsoMissMS=%.1f revealWaitMS=%.1f"
-                                           " revealed=%u postRevealPsoHitMS=%.1f postRevealComputePsoHit=%u postRevealComputePsoMiss=%u"
-                                           " postRevealWireframePsoHit=%u postRevealWireframePsoMiss=%u postRevealWireframePsoMissMS=%.1f"
-                                           " preRevealPrograms=%u preRevealPsoHit=%u preRevealPsoMiss=%u preRevealPsoMissMS=%.1f"
-                                           " preRevealWireframePsoHit=%u preRevealWireframePsoMiss=%u postRevealMaxFrameGapMS=%.1f",
-                                           report._postReveal._programs, post._hits, post._misses, toMS( post._missUS ), toMS( report._revealWaitUS ),
-                                           report._revealed ? 1u : 0u, toMS( post._hitUS ), postCompute._hits, postCompute._misses,
-                                           postWireframe._hits, postWireframe._misses, toMS( postWireframe._missUS ),
-                                           report._preReveal._programs, pre._hits, pre._misses, toMS( pre._missUS ),
-                                           preWireframe._hits, preWireframe._misses, toMS( report._postRevealMaxFrameGapUS ) );
+        constexpr char FORMAT[] =
+            "WARMUP postRevealPrograms=%u postRevealPsoHit=%u postRevealPsoMiss=%u"
+            " postRevealPsoMissMS=%.1f revealWaitMS=%.1f revealed=%u"
+            " postRevealPsoHitMS=%.1f postRevealComputePsoHit=%u"
+            " postRevealComputePsoMiss=%u postRevealWireframePsoHit=%u"
+            " postRevealWireframePsoMiss=%u postRevealWireframePsoMissMS=%.1f"
+            " preRevealPrograms=%u preRevealPsoHit=%u preRevealPsoMiss=%u"
+            " preRevealPsoMissMS=%.1f preRevealWireframePsoHit=%u"
+            " preRevealWireframePsoMiss=%u postRevealMaxFrameGapMS=%.1f";
+        const int written = std::snprintf( buffer.data(),                               //buffer
+                                           buffer.size(),                               //size
+                                           FORMAT,                                      //format
+                                           report._postReveal._programs,                //postRevealPrograms
+                                           post._hits,                                  //postRevealPsoHit
+                                           post._misses,                                //postRevealPsoMiss
+                                           toMS( post._missUS ),                        //postRevealPsoMissMS
+                                           toMS( report._revealWaitUS ),                //revealWaitMS
+                                           report._revealed ? 1u : 0u,                  //revealed
+                                           toMS( post._hitUS ),                         //postRevealPsoHitMS
+                                           postCompute._hits,                           //postRevealComputePsoHit
+                                           postCompute._misses,                         //postRevealComputePsoMiss
+                                           postWireframe._hits,                         //postRevealWireframePsoHit
+                                           postWireframe._misses,                       //postRevealWireframePsoMiss
+                                           toMS( postWireframe._missUS ),               //postRevealWireframePsoMissMS
+                                           report._preReveal._programs,                 //preRevealPrograms
+                                           pre._hits,                                   //preRevealPsoHit
+                                           pre._misses,                                 //preRevealPsoMiss
+                                           toMS( pre._missUS ),                         //preRevealPsoMissMS
+                                           preWireframe._hits,                          //preRevealWireframePsoHit
+                                           preWireframe._misses,                        //preRevealWireframePsoMiss
+                                           toMS( report._postRevealMaxFrameGapUS ) );   //postRevealMaxFrameGapMS
         if ( written < 0 )
         {
             buffer[0] = '\0';

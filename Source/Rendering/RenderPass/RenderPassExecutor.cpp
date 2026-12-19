@@ -1987,10 +1987,10 @@ namespace Divide
 
         // While the reveal gate holds, the backend may skip draws whose pipeline is still being built, so a caller that
         // caches this pass must treat it as incomplete. The gate also needs to hear about nodes that wait for a shader.
-        Warmup::RevealGate& revealGate = Warmup::GetRevealGate();
-        const bool revealGateArmed = revealGate.armed();
-        bool* const callerPendingShaderOut = params._pendingShaderOut;
-        bool pendingShaderForGate = false;
+        Warmup::RevealGate& revealGate             = Warmup::GetRevealGate();
+        const bool          revealGateArmed        = revealGate.armed();
+        bool* const         callerPendingShaderOut = params._pendingShaderOut;
+        bool                pendingShaderForGate   = false;
         if ( revealGateArmed )
         {
             params._pendingShaderOut = &pendingShaderForGate;

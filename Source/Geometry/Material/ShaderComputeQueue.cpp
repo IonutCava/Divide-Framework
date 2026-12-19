@@ -116,13 +116,8 @@ namespace Divide
 
     bool ShaderComputeQueue::hasPendingWork() const
     {
-        if ( _maxShaderLoadsInFlight.load( std::memory_order_acquire ) > 0u )
-        {
-            return true;
-        }
-
-        SharedLock<SharedMutex> r_lock( _queueLock );
-        return !_shaderComputeQueue.empty();
+        SharedLock<SharedMutex> queueLock( _queueLock );
+        return !_shaderComputeQueue.empty() || _maxShaderLoadsInFlight.load( std::memory_order_acquire ) > 0u;
     }
 
     void ShaderComputeQueue::waitForPendingLoads() const
