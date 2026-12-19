@@ -920,7 +920,7 @@ bool glShader::load(const ShaderProgram::ShaderLoadData& data, const U64 binaryK
 
     _loadData = data;
 
-    _valid = false; _linked = false; _compileSubmitted = false; _uploadFailed = false; 
+    _valid = false; _linked = false; _compileSubmitted = false; _uploadFailed = false;
 
     if (_handle != GL_NULL_HANDLE)
     {
