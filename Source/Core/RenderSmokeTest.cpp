@@ -1935,6 +1935,7 @@ namespace Divide::RenderSmokeTest
         Runtime& state = State();
         if ( Enabled() && state._progress.tryBeginCapture( state._options._fixedCaptureStep ) )
         {
+            Warmup::GetCounters().closeFrameGapWindow();
             Emit( "CAPTURE_START" );
             return true;
         }

@@ -167,13 +167,13 @@ namespace Divide
 
     TEST_CASE( "Warm-up report lists every documented field in order", "[warmup][counters]" )
     {
-        constexpr std::array<std::string_view, 18> DOCUMENTED_FIELDS
+        constexpr std::array<std::string_view, 19> DOCUMENTED_FIELDS
         {
             "postRevealPrograms", "postRevealPsoHit", "postRevealPsoMiss", "postRevealPsoMissMS", "revealWaitMS",
             "revealed", "postRevealPsoHitMS", "postRevealComputePsoHit", "postRevealComputePsoMiss",
             "postRevealWireframePsoHit", "postRevealWireframePsoMiss", "postRevealWireframePsoMissMS",
             "preRevealPrograms", "preRevealPsoHit", "preRevealPsoMiss", "preRevealPsoMissMS",
-            "preRevealWireframePsoHit", "preRevealWireframePsoMiss"
+            "preRevealWireframePsoHit", "preRevealWireframePsoMiss", "postRevealMaxFrameGapMS"
         };
 
         Warmup::Counters counters;
@@ -197,6 +197,45 @@ namespace Divide
 
         CHECK( expectedPosition >= line.size() );
         CHECK( std::count( line.begin(), line.end(), '=' ) == to_I64( DOCUMENTED_FIELDS.size() ) );
+    }
+
+    TEST_CASE( "Warm-up counters keep the longest frame gap after the reveal", "[warmup][counters]" )
+    {
+        Warmup::Counters counters;
+        counters.splashShown( 0u );
+
+        // Splash frames are not counted, however long
+        counters.frameStarted( 1'000u );
+        counters.frameStarted( 900'000u );
+        counters.splashRevealed( 1'000'000u );
+
+        // The first frame after the reveal only starts the clock
+        counters.frameStarted( 1'000'000u );
+        counters.frameStarted( 1'016'000u );
+        counters.frameStarted( 1'266'000u );
+        counters.frameStarted( 1'282'000u );
+        // A clock that does not advance is ignored
+        counters.frameStarted( 1'282'000u );
+
+        const Warmup::Report report = counters.report();
+        CHECK( report._postRevealMaxFrameGapUS == 250'000u );
+
+        std::array<char, 768> buffer{};
+        const std::string_view line = Warmup::FormatReport( report, buffer );
+        CHECK( line.ends_with( " postRevealMaxFrameGapMS=250.0" ) );
+
+        // Frames after the window closes are not counted, however long
+        counters.closeFrameGapWindow();
+        counters.frameStarted( 5'000'000u );
+        CHECK( counters.report()._postRevealMaxFrameGapUS == 250'000u );
+
+        // A reset reopens the window for the next run
+        counters.reset();
+        CHECK( counters.report()._postRevealMaxFrameGapUS == 0u );
+        counters.splashRevealed( 0u );
+        counters.frameStarted( 10'000u );
+        counters.frameStarted( 30'000u );
+        CHECK( counters.report()._postRevealMaxFrameGapUS == 20'000u );
     }
 
     TEST_CASE( "Warm-up report formatting truncates to the buffer", "[warmup][counters]" )

@@ -16,6 +16,7 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/PushConstants.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
 #include "Core/Resources/Headers/ResourceCache.h"
@@ -55,6 +56,7 @@ Pipeline* SceneEnvironmentProbePool::s_pipelineCalcPrefiltered = nullptr;
 Pipeline* SceneEnvironmentProbePool::s_pipelineCalcIrradiance = nullptr;
 bool SceneEnvironmentProbePool::s_debuggingSkyLight = false;
 bool SceneEnvironmentProbePool::s_skyLightNeedsRefresh = true;
+U32 SceneEnvironmentProbePool::s_contentRevision = 0u;
 bool SceneEnvironmentProbePool::s_lutTextureDirty = true;
 
 SceneEnvironmentProbePool::SceneEnvironmentProbePool(Scene& parentScene) noexcept
@@ -136,6 +138,7 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
         desc._name = "ReflectionEnvMap";
         desc._resolution.set(reflectRes, reflectRes);
         s_reflection = context.renderTargetPool().allocateRT(desc);
+        s_reflection._rt->allowSkippedDraws(true);
 
         AddImageUsageFlag( environmentDescriptor, ImageUsage::SHADER_WRITE );
         desc._attachments = 
@@ -785,6 +788,24 @@ void SceneEnvironmentProbePool::OnTimeOfDayChange(const SceneEnvironmentProbePoo
         {
             probe->dirty(true);
         }
+    }
+    probePool.unlockProbeList();
+    SkyLightNeedsRefresh(true);
+}
+
+void SceneEnvironmentProbePool::RedrawIfContentRevised(const SceneEnvironmentProbePool& probePool) noexcept
+{
+    const U32 revision = Warmup::GetRevealGate().contentRevision();
+    if (s_contentRevision == revision)
+    {
+        return;
+    }
+    s_contentRevision = revision;
+
+    probePool.lockProbeList();
+    for (const auto& probe : probePool.getLocked())
+    {
+        probe->dirty(true);
     }
     probePool.unlockProbeList();
     SkyLightNeedsRefresh(true);
