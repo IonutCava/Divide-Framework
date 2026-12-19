@@ -23,7 +23,7 @@ void main(void)
     VAR._texCoord = uv * 2;
     vPixCoord = VAR._texCoord * RT_METRICS.zw;
 
-    // We will use these offsets for the searches later on (see @PSEUDO_GATHER4):
+    // We will use these offsets for the searches later on (see PSEUDO_GATHER4):
     vOffset[0] = Mad(RT_METRICS.xyxy, vec4(-0.25, -0.125, 1.25, -0.125), VAR._texCoord.xyxy);
     vOffset[1] = Mad(RT_METRICS.xyxy, vec4(-0.125, -0.25, -0.125, 1.25), VAR._texCoord.xyxy);
 
@@ -277,7 +277,7 @@ vec2 SMAACalculateDiagWeights(sampler2D edgesTex, sampler2D areaTex, vec2 texcoo
 /**
  * This allows to determine how much length should we add in the last step
  * of the searches. It takes the bilinearly interpolated edge (see
- * @PSEUDO_GATHER4), and adds 0, 1 or 2, depending on which edges and
+ * PSEUDO_GATHER4), and adds 0, 1 or 2, depending on which edges and
  * crossing edges are active.
  */
 float SMAASearchLength(sampler2D searchTex, vec2 e, float offset) {
@@ -304,7 +304,7 @@ float SMAASearchLength(sampler2D searchTex, vec2 e, float offset) {
  */
 float SMAASearchXLeft(sampler2D edgesTex, sampler2D searchTex, vec2 texcoord, float end) {
     /**
-      * @PSEUDO_GATHER4
+      * PSEUDO_GATHER4
       * This texcoord has been offset by (-0.25, -0.125) in the vertex shader to
       * sample between edge, thus fetching four edges in a row.
       * Sampling with different offsets in each direction allows to disambiguate
