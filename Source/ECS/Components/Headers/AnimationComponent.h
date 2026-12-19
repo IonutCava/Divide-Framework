@@ -104,7 +104,9 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     static void PlayCharacterPreviousAnimation(SceneGraphNode* node);
 
     PROPERTY_R(bool, showSkeleton, false);
-    PROPERTY_RW(F32, animationSpeed, 1.f);
+    /// Must be finite and non-negative. Zero holds the clip; XML keeps values outside the editor slider.
+    PROPERTY_R(F32, animationSpeed, 1.f);
+    void animationSpeed(F32 speed) noexcept;
     PROPERTY_RW(bool, playInReverse, false);
 
     /// Pointer to the mesh's animator. Owned by the mesh!
