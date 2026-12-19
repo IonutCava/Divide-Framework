@@ -3,7 +3,10 @@
 #include "Headers/AnimationSystem.h"
 
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Graphs/Headers/SceneNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
+#include "Platform/Threading/Headers/SharedMutex.h"
 
 namespace Divide {
     AnimationSystem::AnimationSystem(ECS::ECSEngine& parentEngine, PlatformContext& context)
@@ -153,6 +156,24 @@ namespace Divide {
         }
     }
 
+    void AnimationSystem::installAnimationBounds( SceneGraphNode& node, const U32 animationIndex, const bool playInReverse )
+    {
+        if ( node.getNode().type() == SceneNodeType::TYPE_SUBMESH )
+        {
+            Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node.getNode<SubMesh>(), &node, animationIndex, false, playInReverse );
+        }
+
+        const SceneGraphNode::ChildContainer& children = node.getChildren();
+        SharedLock<SharedMutex> lock( children._lock );
+        for ( U32 i = 0u; i < children._count; ++i )
+        {
+            if ( children._data[i] != nullptr )
+            {
+                installAnimationBounds( *children._data[i], animationIndex, playInReverse );
+            }
+        }
+    }
+
     void AnimationSystem::onSimulationReset()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -165,6 +186,8 @@ namespace Divide {
             if (comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex)
             {
                 comp->playAnimation(startIndex);
+                // The AnimationChanged event is drained later, so install a computed restored box now
+                installAnimationBounds( *comp->parentSGN(), startIndex, comp->playInReverse() );
             }
 
             // Every sibling is switched back by this loop, so a pending change must not fan out again

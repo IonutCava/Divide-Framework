@@ -831,6 +831,12 @@ namespace Divide::RenderSmokeTest
                 errorOut = "--smokeResetSimulationAt cannot be combined with --smokeCameraScript";
                 return ParseResult::ERROR;
             }
+            // Reset returns scene time to zero, which cannot stay on the present-based fixed capture clock
+            if ( options._fixedCaptureStep )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeFixedCaptureStep";
+                return ParseResult::ERROR;
+            }
         }
 
         if ( hasCaptureEvery || hasCaptureRange )

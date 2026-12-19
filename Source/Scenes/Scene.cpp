@@ -349,6 +349,10 @@ namespace Divide
     {
     }
 
+    void Scene::onSimulationResetFinished()
+    {
+    }
+
     void Scene::applySimulationReset()
     {
         _simulationResetPending = false;
@@ -406,6 +410,39 @@ namespace Divide
             {
                 Camera* cam = _scenePlayers[cameraDefault._playerIndex]->camera();
                 // Synchronous and camera-scoped: no RESTORE end action may overwrite the pose set below
+                CameraAnimator::ResetCamera( *cam );
+                cam->setEye( cameraDefault._eye );
+                cam->setOrientation( cameraDefault._orientation );
+                cam->setVerticalFoV( cameraDefault._fov );
+                cam->setZPlanes( cameraDefault._zPlanes );
+                cam->updateLookAt();
+                state()->playerState( cameraDefault._playerIndex ).cameraUnderwater( checkCameraUnderwater( *cam ) );
+            }
+        }
+
+        // Restart scripts only after the restored pose is in place, then let the defaults win over any load-time writes
+        onSimulationResetFinished();
+        if ( SceneGraphNode* root = _sceneGraph->getRoot() )
+        {
+            ForEachSimulationNode( *root, [this]( SceneGraphNode& node )
+            {
+                TransformComponent* transform = node.get<TransformComponent>();
+                const TransformValues* defaultValues = transform != nullptr ? _simulationBaseline.findTransform( node.getGUID() ) : nullptr;
+                if ( defaultValues != nullptr && Attorney::TransformComponentScene::pendingLocalValues( *transform ) != *defaultValues )
+                {
+                    transform->setTransform( *defaultValues );
+                }
+            } );
+        }
+        _sceneGraph->GetECSManager().resolveTransformsNow();
+        setTimeOfDay( defaults._timeOfDay );
+        setSunDate( defaults._sunDate );
+        setDayNightCycleTimeFactor( defaults._dayNightSpeedFactor );
+        for ( const SimulationBaseline::PlayerCameraDefault& cameraDefault : _simulationBaseline.playerCameras() )
+        {
+            if ( cameraDefault._playerIndex < _scenePlayers.size() && _scenePlayers[cameraDefault._playerIndex] != nullptr )
+            {
+                Camera* cam = _scenePlayers[cameraDefault._playerIndex]->camera();
                 CameraAnimator::ResetCamera( *cam );
                 cam->setEye( cameraDefault._eye );
                 cam->setOrientation( cameraDefault._orientation );

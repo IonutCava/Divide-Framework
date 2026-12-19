@@ -363,6 +363,8 @@ class Scene : public Resource, public PlatformContextComponent {
 
         /// Hook for scene-specific state (scores, AI teams, scripts). Runs before the engine's reset steps, which win over any transform or scene default it writes
         virtual void onSimulationReset();
+        /// Runs after transforms, scene defaults and player cameras are restored, so a restarted script reads the restored pose
+        virtual void onSimulationResetFinished();
 
         /// Returns the first available action ID
         [[nodiscard]] virtual U16 registerInputActions();

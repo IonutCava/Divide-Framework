@@ -15,6 +15,7 @@
 #include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "ECS/Components/Headers/EditorComponent.h"
+#include "Rendering/Camera/Headers/Camera.h"
 
 #include <charconv>
 #include <imgui_internal.h>
@@ -661,6 +662,32 @@ namespace Divide
         CHECK( SceneViewCamera::ResolvePlayer( 2u, 1u ) == 1 );
         CHECK( SceneViewCamera::ResolvePlayer( 1u, 1u ) == SceneViewCamera::NO_PLAYER );
         CHECK( SceneViewCamera::ResolvePlayer( 1u, 200u ) == SceneViewCamera::NO_PLAYER );
+    }
+
+    TEST_CASE( "A perspective camera copy reports unchanged when pose and lens already match", "[editor][camera]" )
+    {
+        Camera* editorCamera = Camera::CreateCamera( "editor-copy-unchanged-editor", Camera::Mode::FREE_FLY );
+        Camera* playerCamera = Camera::CreateCamera( "editor-copy-unchanged-player", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT
+        {
+            Camera::DestroyCamera( editorCamera );
+            Camera::DestroyCamera( playerCamera );
+        };
+
+        editorCamera->setEye( { 1.f, 2.f, 3.f } );
+        playerCamera->setEye( { 1.f, 2.f, 3.f } );
+        editorCamera->setOrientation( playerCamera->snapshot()._orientation );
+        editorCamera->setVerticalFoV( playerCamera->snapshot()._fov );
+        editorCamera->setZPlanes( playerCamera->snapshot()._zPlanes );
+        editorCamera->updateLookAt();
+        playerCamera->updateLookAt();
+
+        SceneViewCamera::CameraPair cameras{ editorCamera, playerCamera, false };
+        CHECK( cameras.copy( false, true ) == SceneViewCamera::CopyResult::UNCHANGED );
+
+        playerCamera->setVerticalFoV( playerCamera->snapshot()._fov + 5.f );
+        CHECK( cameras.copy( false, true ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( playerCamera->snapshot()._fov == Catch::Approx( editorCamera->snapshot()._fov ) );
     }
 
     TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )

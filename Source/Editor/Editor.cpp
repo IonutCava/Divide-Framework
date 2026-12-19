@@ -1032,7 +1032,9 @@ namespace Divide
         const CameraSnapshot& from = source.snapshot();
         const CameraSnapshot& to = destination.snapshot();
         const bool copyLens = includeLens && !from._isOrthoCamera && !to._isOrthoCamera;
-        if ( !copyLens && from._eye == to._eye && from._orientation._elements == to._orientation._elements )
+        const bool samePose = from._eye == to._eye && from._orientation._elements == to._orientation._elements;
+        const bool sameLens = from._fov == to._fov && from._zPlanes == to._zPlanes;
+        if ( samePose && ( !copyLens || sameLens ) )
         {
             return CopyResult::UNCHANGED;
         }

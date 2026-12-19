@@ -35,6 +35,12 @@ namespace
         void onSimulationReset() override
         {
             Scene::onSimulationReset();
+            _script.reset();
+        }
+
+        void onSimulationResetFinished() override
+        {
+            Scene::onSimulationResetFinished();
             _script.emplace( GetSceneFullPath( *this ), _sceneGraph.get() );
         }
 

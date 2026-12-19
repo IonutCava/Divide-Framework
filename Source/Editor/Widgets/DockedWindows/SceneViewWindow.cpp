@@ -544,7 +544,7 @@ namespace Divide
         ItemTooltip(fullName);
         ImGui::SameLine();
         CentreOnRow(rowTop, rowHeight, frameHeight);
-        if (OutlineButton(ICON_FK_UNDO " Reset", Util::ThemeColours::Current()._danger, simulationState != SimulationState::STOPPED, "Stop the simulation and restore the supported scene state in place. Deleted nodes are not recreated. Editor changes are kept."))
+        if (OutlineButton(ICON_FK_UNDO " Reset", Util::ThemeColours::Current()._danger, simulationState != SimulationState::STOPPED, "Stop the simulation and restore the supported scene state in place. Deleted nodes are not recreated. Editor changes are kept. The player camera returns to the pose captured at Play."))
         {
             _resetConfirmRequested = true;
             _resetSceneGUID = Attorney::EditorSceneViewWindow::activeSceneGUID(_parent);
@@ -754,7 +754,7 @@ namespace Divide
         if (ImGui::BeginPopupModal(g_resetPopupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
             ImGui::TextUnformatted("Restores the supported scene state in place.");
-            ImGui::TextDisabled("Deleted nodes are not recreated. Editor changes are kept.");
+            ImGui::TextDisabled("Deleted nodes are not recreated. Editor changes are kept. The player camera returns to the pose captured at Play.");
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();

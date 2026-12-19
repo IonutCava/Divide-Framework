@@ -38,6 +38,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "ECS/Components/Headers/AnimationComponent.h"
 
 namespace Divide {
+    class SceneGraphNode;
+
     class AnimationSystem final : public PlatformContextComponent,
                                   public ECSSystem<AnimationSystem, AnimationComponent> {
         using Parent = ECSSystem<AnimationSystem, AnimationComponent>;
@@ -59,6 +61,9 @@ namespace Divide {
 
         void toggleAnimationState(bool state) noexcept;
         [[nodiscard]] bool getAnimationState() const noexcept;
+
+      private:
+        static void installAnimationBounds( SceneGraphNode& node, U32 animationIndex, bool playInReverse );
     };
 }
 
