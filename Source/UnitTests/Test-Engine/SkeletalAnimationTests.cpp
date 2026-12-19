@@ -1051,6 +1051,64 @@ namespace Divide
         CHECK_FALSE( withoutAnimator.playPreviousAnimation() );
     }
 
+    TEST_CASE("Reversing mixed clips notifies each part without replaying siblings", "[animation]")
+    {
+        using Access = Attorney::AnimationSystemTestAccess;
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        GreyboxCharacter character = BuildGreyboxCharacter({});
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations(animator,
+                                                             MOV(character._clips));
+        REQUIRE(animator.init(context,
+                              MOV(character._root)));
+
+        AnimationComponent first{ nullptr, context };
+        AnimationComponent second{ nullptr, context };
+        first.setAnimator(&animator);
+        second.setAnimator(&animator);
+        second.applyAnimationChangeToAllMeshes(false);
+        REQUIRE(second.playAnimation(1u));
+        const auto firstClip  = Access::TakeChange(first);
+        const auto secondClip = Access::TakeChange(second);
+        REQUIRE(firstClip.has_value());
+        REQUIRE(secondClip.has_value());
+        CHECK(firstClip->_dataPair._first == 1u);
+        CHECK(secondClip->_dataPair._first == 0u);
+
+        first.resetTimers(125.0);
+        second.resetTimers(375.0);
+        for (AnimationComponent* part : { &first, &second })
+        {
+            Access::SetDirection(*part,
+                                 true);
+            const auto event = Access::TakeChange(*part);
+            REQUIRE(event.has_value());
+            CHECK(event->_type == ECS::CustomEvent::Type::AnimationChanged);
+            CHECK(event->_flag == part->animationIndex());
+            CHECK(event->_dataPair._first == 0u);
+            CHECK(event->_dataPair._second == 1u);
+            Access::SetDirection(*part,
+                                 true);
+            CHECK_FALSE(Access::TakeChange(*part).has_value());
+        }
+        CHECK(first.animationIndex() == 0u);
+        CHECK(second.animationIndex() == 1u);
+        CHECK(first.parentTimeStamp() == 125.0);
+        CHECK(second.parentTimeStamp() == 375.0);
+        CHECK(first.applyAnimationChangeToAllMeshes());
+        CHECK_FALSE(second.applyAnimationChangeToAllMeshes());
+
+        REQUIRE(first.playAnimation(1u));
+        Access::SetDirection(first,
+                             false);
+        const auto change = Access::TakeChange(first);
+        REQUIRE(change.has_value());
+        CHECK(change->_dataPair._first == 1u);
+        CHECK(change->_dataPair._second == 0u);
+    }
+
     TEST_CASE( "Animation speeds of zero survive XML round trips", "[animation]" )
     {
         platformInitRunListener::PlatformInit();

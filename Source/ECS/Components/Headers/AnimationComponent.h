@@ -139,7 +139,11 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     bool _playAnimations = true;
     bool _frameTicked = false;
 
-    bool _animationStateChanged = false;
+    void setPlaybackDirection(bool reverse) noexcept;
+    [[nodiscard]] std::optional<ECS::CustomEvent> takeAnimationChange() noexcept;
+
+    bool _clipChanged      = false;
+    bool _directionChanged = false;
     bool _resyncAllSiblings = false;
     /// Set once this component has taken its character root's settings
     bool _characterSettingsApplied = false;

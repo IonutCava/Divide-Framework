@@ -413,20 +413,11 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
                                                          static_cast<ComponentType>(stepIn),
                                                          cStep,
                                                          GetFormat(data_type, format, field._hexadecimal));
-    if ((ret.wasDeactivated || ret.wasReset) && max > min)
-    {
-        if constexpr(num_comp > 1)
-        {
-            for (I32 i = 0; i < to_I32(num_comp); ++i)
-            {
-                val[i] = CLAMPED(val[i], min, max);
-            }
-        }
-        else
-        {
-            val = CLAMPED(val, min, max);
-        }
-    }
+    ClampPropertyEdit<num_comp>(val,
+                                min,
+                                max,
+                                ret.wasDeactivatedAfterEdit,
+                                ret.wasReset);
 
     if (field._readOnly)
     {
@@ -435,7 +426,7 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
 
     // DrawVec ends with Dummy/EndPropertyTable, so ImGui::IsItem* after it miss the scalar.
     // Use the activation/deactivation IDs DrawVec captured (including activate with no value change).
-    if ((ret.wasChanged || ret.wasDeactivated || ret.wasReset) && !FieldValueUnchanged(val, previous))
+    if ((ret.wasChanged || ret.wasDeactivatedAfterEdit || ret.wasReset) && !FieldValueUnchanged(val, previous))
     {
         field.set(val);
     }
