@@ -51,16 +51,18 @@ namespace Divide {
                 continue;
             }
 
-            if (!COMPARE(comp->_parentTimeStamp, comp->_currentTimeStamp))
+            if ( comp->_sampledReverse != comp->playInReverse() ||
+                 !COMPARE( comp->_parentTimeStamp, comp->_currentTimeStamp ) )
             {
                 comp->_currentTimeStamp = comp->_parentTimeStamp;
                 const D64 timeStampSec = Time::MillisecondsToSeconds<D64>( comp->_currentTimeStamp ) + comp->timeOffset();
 
-                // Pausing stops the time stamp, so this only runs while paused if the clip, the
-                // time offset or the timers changed, and the frame then follows them
                 if ( comp->animationIndex() != U32_MAX )
                 {
-                    comp->_frameIndex = animator->frameIndexForTimeStamp(comp->animationIndex(), timeStampSec, !comp->playInReverse());
+                    comp->_sampledReverse = comp->playInReverse();
+                    comp->_frameIndex     = animator->frameIndexForTimeStamp( comp->animationIndex(),
+                                                                              timeStampSec,
+                                                                              !comp->_sampledReverse );
                 }
             }
 
@@ -86,23 +88,10 @@ namespace Divide {
                 );
             }
 
-            if ( std::optional<ECS::CustomEvent> change = comp->takeAnimationChange() )
+            comp->emitAnimationEvents( [comp]( ECS::CustomEvent&& event )
             {
-                comp->parentSGN()->SendEvent( MOV( *change ) );
-            }
-            else if ( comp->_resyncAllSiblings )
-            {
-                comp->parentSGN()->SendEvent(
-                    ECS::CustomEvent
-                    {
-                        ._type = ECS::CustomEvent::Type::AnimationReSync,
-                        ._sourceCmp = comp,
-                        ._flag = comp->_animationIndex,
-                        ._data = comp->_playInReverse ? 1u : 0u
-                    }
-                );
-                comp->_resyncAllSiblings = false;
-            }
+                comp->parentSGN()->SendEvent( MOV( event ) );
+            } );
         }
     }
 
