@@ -158,9 +158,11 @@ namespace XML
         // _basicTypeSize of 3 is currently NOT supported
         PushConstantSize _basicTypeSize = PushConstantSize::DWORD;
 
-        bool _readOnly = false;
-        bool _serialise = true;
-        bool _hexadecimal = false;
+        bool _readOnly         = false;
+        bool _serialise        = true;
+        bool _hexadecimal      = false;
+        /// Action buttons can notify the component without changing authored scene data.
+        bool _buttonEditsScene = true;
 
         template<typename T>
         T* getPtr() const;
@@ -210,7 +212,8 @@ namespace XML
         PROPERTY_R( ComponentType, componentType, ComponentType::COUNT );
 
       protected:
-        void onChanged(const EditorComponentField& field) const;
+        /// Dispatch the callback and report whether the scene needs saving.
+        [[nodiscard]] bool onChanged( const EditorComponentField& field ) const;
         void saveToXML(const XML::Node& pt) const;
         void loadFromXML(const XML::Node& pt);
 
@@ -235,8 +238,9 @@ namespace XML
                 return comp._fields;
             }
 
-            static void onChanged(const EditorComponent& comp, const EditorComponentField& field) {
-                comp.onChanged(field);
+            [[nodiscard]] static bool OnChanged( const EditorComponent& component, const EditorComponentField& field )
+            {
+                return component.onChanged( field );
             }
 
             friend class Divide::PropertyWindow;

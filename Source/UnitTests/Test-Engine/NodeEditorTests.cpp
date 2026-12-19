@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "EditorComponentTestAccess.h"
 
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
@@ -10,23 +11,6 @@
 
 namespace Divide
 {
-    namespace Attorney
-    {
-        class EditorComponentTestAccess
-        {
-        public:
-            static void Save(const EditorComponent& component, const XML::Node& tree)
-            {
-                component.saveToXML(tree);
-            }
-
-            static void Load(EditorComponent& component, const XML::Node& tree)
-            {
-                component.loadFromXML(tree);
-            }
-        };
-    }
-
     TEST_CASE("Rectangle fields round trip alongside legacy point light intensity", "[lighting][editor][serialization]")
     {
         platformInitRunListener::PlatformInit();
