@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "EditorComponentTestAccess.h"
 
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Decals/Headers/DecalStore.h"
@@ -10,27 +11,11 @@
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "ECS/Systems/Headers/DecalSystem.h"
 #include "Editor/Headers/DecalDefinitionPicker.h"
+#include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
 #include "Utility/Headers/XMLNode.h"
-
-namespace Divide::Attorney
-{
-    class EditorComponentTestAccess
-    {
-    public:
-        static void Save(const EditorComponent& component, const XML::Node& tree)
-        {
-            component.saveToXML(tree);
-        }
-
-        static void Load(EditorComponent& component, const XML::Node& tree)
-        {
-            component.loadFromXML(tree);
-        }
-    };
-}
 
 namespace DecalTests
 {
@@ -1028,13 +1013,65 @@ TEST_CASE( "Decal definition catalogue lists descriptor names sorted and once", 
     CHECK( std::string_view{ entry->getDisplayName( 1u ) } == "blood" );
     CHECK( std::string_view{ entry->getDisplayName( 2u ) } == "bullet_holes" );
 
+    EditorComponentField::UndoSetter undo{};
+    const auto registerUndo = [&entry, &undo]( const U32 previous, const U32 selected )
+    {
+        undo = entry->_undoDataSetterFactory( &previous, &selected );
+    };
+
+    SECTION( "Browsing and reselecting a definition leave the scene and undo history clean" )
+    {
+        component.definitionName( "blood" );
+        const U32 current = entry->get<U32>();
+        CHECK_FALSE( ApplyDropdownSelection( *entry, current, std::nullopt, registerUndo ) );
+        CHECK_FALSE( ApplyDropdownSelection( *entry, current, current, registerUndo ) );
+        CHECK_FALSE( undo );
+        CHECK( component.settings().definitionName() == "blood" );
+    }
+
+    SECTION( "Rescan notifies the component without reporting a scene edit" )
+    {
+        const auto button = eastl::find_if( fields.begin(), fields.end(), []( const EditorComponentField& field )
+        {
+            return field._type == EditorComponentFieldType::BUTTON;
+        } );
+        REQUIRE( button != fields.end() );
+
+        EditorComponent& editor = component.editorComponent();
+        const std::array synthetic{ ResourcePath{ "test_picker_rescan_only.xml" } };
+        picker.setFiles( synthetic );
+        picker.sync( components, 1u );
+        component.definitionName( "test_picker_rescan_only" );
+        REQUIRE( entry->get<U32>() == 0u );
+        CHECK_FALSE( Attorney::EditorComponentTestAccess::Notify( editor, *button ) );
+        picker.sync( components, 1u );
+        CHECK( entry->get<U32>() == to_U32( entry->_range.count ) );
+        CHECK( component.settings().definitionName() == "test_picker_rescan_only" );
+    }
+
+    SECTION( "Ordinary action buttons still notify and report scene edits" )
+    {
+        U32             notifications = 0u;
+        EditorComponent editor{ context, ComponentType::DECAL, "Action" };
+        editor.onChangedCbk( [&notifications]( const std::string_view )
+        {
+            ++notifications;
+        } );
+        EditorComponentField ordinaryButton{};
+        ordinaryButton._type      = EditorComponentFieldType::BUTTON;
+        ordinaryButton._serialise = false;
+        CHECK( Attorney::EditorComponentTestAccess::Notify( editor, ordinaryButton ) );
+        CHECK( notifications == 1u );
+    }
+
     SECTION( "Undo and redo use names after a rescan moves the selected entry" )
     {
         const U32 previous = entry->get<U32>();
         const U32 selected = 1u;
         REQUIRE( previous == 3u );
-        const auto undo = entry->_undoDataSetterFactory( &previous, &selected );
-        entry->set( selected );
+        REQUIRE( ApplyDropdownSelection( *entry, previous, selected, registerUndo ) );
+        REQUIRE( undo );
+        CHECK( Attorney::EditorComponentTestAccess::Notify( component.editorComponent(), *entry ) );
         CHECK( component.settings().definitionName() == "blood" );
 
         const std::array rescanned{ ResourcePath{ "blood.xml" }, ResourcePath{ "other.xml" } };

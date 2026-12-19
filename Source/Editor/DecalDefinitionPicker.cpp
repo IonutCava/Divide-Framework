@@ -133,6 +133,7 @@ namespace Divide
         button._tooltip             = "List the definition files in assets/decals again";
         button._type                = EditorComponentFieldType::BUTTON;
         button._serialise           = false;
+        button._buttonEditsScene    = false;
         editor.registerField( MOV( button ) );
 
         editor.onChangedCbk( [this]( const std::string_view field ) noexcept

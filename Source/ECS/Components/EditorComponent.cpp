@@ -97,12 +97,14 @@ namespace Divide {
         _fields.push_back(field);
     }
 
-    void EditorComponent::onChanged(const EditorComponentField& field) const
+    bool EditorComponent::onChanged( const EditorComponentField& field ) const
     {
-        if (_onChangedCbk)
+        const bool editsScene = field._type != EditorComponentFieldType::BUTTON || field._buttonEditsScene;
+        if ( _onChangedCbk )
         {
-            _onChangedCbk(field._name.c_str());
+            _onChangedCbk( field._name.c_str() );
         }
+        return editsScene;
     }
 
     // May be wrong endpoint
