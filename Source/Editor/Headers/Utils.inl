@@ -96,7 +96,14 @@ inline void RegisterFieldUndo(Editor& editor, const EditorComponentField& field,
     undo._newVal = newValue;
     undo._onChangedCbk = field._onUndoRedo;
     undo._ownerGUID = field._undoOwnerGUID;
-    if (field._undoDataSetterFactory != nullptr)
+    if ( field._activeNumericEdit )
+    {
+        undo._dataSetter = [setter = field._activeNumericEdit]( const T& value )
+        {
+            ( *setter )( &value );
+        };
+    }
+    else if ( field._undoDataSetterFactory != nullptr )
     {
         const EditorComponentField::UndoSetter undoSetter = field._undoDataSetterFactory(&oldValue, &newValue);
         undo._dataSetter = [undoSetter](const T& value)
@@ -423,15 +430,42 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
         return false;
     }
 
-    if ( ( ret.wasChanged || ret.wasDeactivatedAfterEdit || ret.wasReset ) && !FieldValueUnchanged( val, previous ) )
+    const bool writeValue = ( ret.wasChanged || ret.wasDeactivatedAfterEdit || ret.wasReset ) &&
+                            !FieldValueUnchanged( val, previous );
+    // A reset can finish a drag and start a second undo entry in the same frame.
+    const bool splitReset = ret.wasReset && ret.wasDeactivatedAfterEdit && ret.deactivatedItem != 0u;
+    auto priorEdit = splitReset ? MOV( field._activeNumericEdit ) : nullptr;
+    if ( field._captureBeforeEdit &&
+         ( ret.activatedItem != 0u || ret.wasReset || ( writeValue && !field._activeNumericEdit ) ) )
     {
-        field.set( val );
+        field._activeNumericEdit = std::make_shared<EditorComponentField::UndoSetter>(
+            field._undoDataSetterFactory( &previous, &val ) );
+    }
+    if ( writeValue )
+    {
+        if ( field._activeNumericEdit )
+        {
+            ( *field._activeNumericEdit )( &val );
+        }
+        else
+        {
+            field.set( val );
+        }
     }
 
     const FieldDataType current = field.get<FieldDataType>();
 
-    const auto record = [&parent, &field, label]( const FieldDataType& oldValue, const FieldDataType& newValue )
+    const auto record = [&parent, &field, &priorEdit, label]( const FieldDataType& oldValue,
+                                                              const FieldDataType& newValue )
     {
+        if ( priorEdit )
+        {
+            field._activeNumericEdit.swap( priorEdit );
+            RegisterFieldUndo( parent, field, label, oldValue, newValue );
+            field._activeNumericEdit.swap( priorEdit );
+            priorEdit.reset();
+            return;
+        }
         RegisterFieldUndo( parent, field, label, oldValue, newValue );
     };
 
@@ -445,6 +479,11 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
                          previous,                     //previous
                          current,                      //current
                          record );                     //record
+
+    if ( ret.wasReset || ret.deactivatedItem != 0u )
+    {
+        field._activeNumericEdit.reset();
+    }
 
     return ret.wasChanged || !FieldValueUnchanged( current, previous );
 }

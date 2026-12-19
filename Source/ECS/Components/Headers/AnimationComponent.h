@@ -33,6 +33,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_ANIMATION_COMPONENT_H_
 #define DVD_ANIMATION_COMPONENT_H_
 
+#include "EditorComponent.h"
 #include "SGNComponent.h"
 #include "Core/Math/Headers/Line.h"
 #include "Geometry/Animations/Headers/AnimationEvaluator.h"
@@ -129,8 +130,38 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     template<typename SelectClip>
     static bool ChangeCharacterClips( SceneGraphNode* node, const SelectClip& selectClip );
 
+    struct SpeedEdit
+    {
+        void capture( const AnimationComponent& part );
+        void apply( AnimationComponent& partInOut, F32 speed ) const;
+
+        F32 _originalSpeed = 1.f;
+        vector<std::pair<I64, F32>> _parts;
+    };
+
+    [[nodiscard]] EditorComponentField::UndoSetter beginSpeedEdit();
+
     void setPlaybackDirection( bool reverse ) noexcept;
     [[nodiscard]] std::optional<ECS::CustomEvent> takeAnimationChange() noexcept;
+
+    template<typename Emit>
+    void emitAnimationEvents( const Emit& emit )
+    {
+        if ( std::optional<ECS::CustomEvent> change = takeAnimationChange() )
+        {
+            emit( MOV( *change ) );
+        }
+        if ( std::exchange( _resyncAllSiblings, false ) )
+        {
+            emit( ECS::CustomEvent
+            {
+                ._type      = ECS::CustomEvent::Type::AnimationReSync,
+                ._sourceCmp = this,
+                ._flag      = _animationIndex,
+                ._data      = _playInReverse ? 1u : 0u
+            } );
+        }
+    }
 
     AnimEvaluator::FrameIndex _frameIndex = {};
     U32 _lastObservedFrameIndex = 0u;
@@ -140,6 +171,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     /// Should be identical for all nodes of the same level with the same parent
     PROPERTY_R(D64, parentTimeStamp, 0.);
 
+    bool _sampledReverse    = false;
     bool _playAnimations    = true;
     bool _frameTicked       = false;
     bool _clipChanged       = false;

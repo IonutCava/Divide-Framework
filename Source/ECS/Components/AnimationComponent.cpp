@@ -16,6 +16,12 @@ DVD_INSTANTIATE_SGN_COMPONENT_NODE_OPS(AnimationComponent);
 
 namespace
 {
+    F32 ReadSpeed( const void* const value ) noexcept
+    {
+        const F32 speed = *static_cast<const F32*>( value );
+        return std::isfinite( speed ) && speed >= 0.f ? speed : 1.f;
+    }
+
     template<typename Func>
     void ForEachAnimationComponent( SceneGraphNode* const node, Func&& func )
     {
@@ -77,21 +83,25 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     _editorComponent.registerField(MOV(playAnimationsReverseField));
 
     EditorComponentField animationSpeedField = {};
-    animationSpeedField._name        = "Animation Speed";
-    animationSpeedField._dataGetter  = [this]( void* const dataOut, void* ) noexcept
+    animationSpeedField._name                  = "Animation Speed";
+    animationSpeedField._dataGetter            = [this]( void* const dataOut, void* ) noexcept
     {
         *static_cast<F32*>( dataOut ) = _animationSpeed;
     };
-    animationSpeedField._dataSetter  = [this]( const void* const dataIn, void* ) noexcept
+    animationSpeedField._dataSetter            = [this]( const void* const dataIn, void* ) noexcept
     {
-        const F32 speed = *static_cast<const F32*>( dataIn );
-        animationSpeed( std::isfinite( speed ) && speed >= 0.f ? speed : 1.f );
+        animationSpeed( ReadSpeed( dataIn ) );
     };
-    animationSpeedField._type        = EditorComponentFieldType::PUSH_TYPE;
-    animationSpeedField._basicType   = PushConstantType::FLOAT;
-    animationSpeedField._range       = { 0.01f, 100.0f };
-    animationSpeedField._readOnly    = false;
-    animationSpeedField._clampOnLoad = false;
+    animationSpeedField._captureBeforeEdit     = true;
+    animationSpeedField._undoDataSetterFactory = [this]( const void*, const void* )
+    {
+        return beginSpeedEdit();
+    };
+    animationSpeedField._type                  = EditorComponentFieldType::PUSH_TYPE;
+    animationSpeedField._basicType             = PushConstantType::FLOAT;
+    animationSpeedField._range                 = { 0.01f, 100.0f };
+    animationSpeedField._readOnly              = false;
+    animationSpeedField._clampOnLoad           = false;
     _editorComponent.registerField( MOV( animationSpeedField ) );
 
     EditorComponentField timeOffsetField = {};
@@ -165,11 +175,7 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
         else if ( _animator == nullptr && CharacterRoot( _parentSGN ) == _parentSGN )
         {
             // Settings on a character's root node apply to the whole character
-            if ( field == "Animation Speed" )
-            {
-                SetCharacterSpeed( _parentSGN, _animationSpeed );
-            }
-            else if ( field == "Play Animations" )
+            if ( field == "Play Animations" )
             {
                 SetCharacterPlaying( _parentSGN, _playAnimations );
             }
@@ -303,6 +309,51 @@ void AnimationComponent::applyCharacterRootSettings()
     _animationSpeed = rootComp->_animationSpeed;
     _playAnimations = rootComp->_playAnimations;
     setPlaybackDirection( rootComp->_playInReverse );
+}
+
+void AnimationComponent::SpeedEdit::capture( const AnimationComponent& part )
+{
+    _parts.emplace_back( part.editorComponent().getGUID(), part.animationSpeed() );
+}
+
+void AnimationComponent::SpeedEdit::apply( AnimationComponent& partInOut, const F32 speed ) const
+{
+    const I64 id = partInOut.editorComponent().getGUID();
+    for ( const auto& [partID, original] : _parts )
+    {
+        if ( partID == id )
+        {
+            partInOut.animationSpeed( speed == _originalSpeed ? original : speed );
+            return;
+        }
+    }
+}
+
+EditorComponentField::UndoSetter AnimationComponent::beginSpeedEdit()
+{
+    if ( _animator != nullptr || _parentSGN == nullptr || CharacterRoot( _parentSGN ) != _parentSGN )
+    {
+        return [this]( const void* const value )
+        {
+            animationSpeed( ReadSpeed( value ) );
+        };
+    }
+
+    // The editor removes history with the owner. Parts can disappear independently,
+    // so keep only their identities and resolve them again on preview, undo and redo.
+    SpeedEdit edit{ animationSpeed(), {} };
+    ForEachAnimationComponent( _parentSGN, [&edit]( const AnimationComponent& part )
+    {
+        edit.capture( part );
+    } );
+    return [this, edit = MOV( edit )]( const void* const value )
+    {
+        const F32 speed = ReadSpeed( value );
+        ForEachAnimationComponent( _parentSGN, [&edit, speed]( AnimationComponent& partInOut )
+        {
+            edit.apply( partInOut, speed );
+        } );
+    };
 }
 
 void AnimationComponent::setPlaybackDirection( const bool reverse ) noexcept
