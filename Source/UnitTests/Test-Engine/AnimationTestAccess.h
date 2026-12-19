@@ -22,6 +22,14 @@ namespace Divide::Attorney
     class AnimationSystemTestAccess
     {
     public:
+        using SpeedEdit = AnimationComponent::SpeedEdit;
+
+        template<typename Emit>
+        static void EmitEvents( AnimationComponent& componentInOut, const Emit& emit )
+        {
+            componentInOut.emitAnimationEvents( emit );
+        }
+
         static void SetDirection( AnimationComponent& componentInOut, const bool reverse )
         {
             componentInOut.setPlaybackDirection( reverse );

@@ -137,6 +137,9 @@ namespace XML
         DELEGATE_STD<void, void*, void*> _dataGetter = {};
         DELEGATE_STD<void, const void*, void*> _dataSetter = {};
         UndoSetterFactory _undoDataSetterFactory = {};
+        /// Optional numeric edit session. Capture dependent values before previewing the first write.
+        bool _captureBeforeEdit = false;
+        std::shared_ptr<UndoSetter> _activeNumericEdit{};
         DELEGATE_STD<const char*, U32, void*> _displayNameGetter = {};
         DELEGATE<void, std::string_view> _onUndoRedo = {};
         I64 _undoOwnerGUID = -1;

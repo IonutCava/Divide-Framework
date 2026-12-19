@@ -4,6 +4,7 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/AnimationComponent.h"
+#include "Editor/Headers/UndoManager.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/JointBounds.h"
@@ -1012,6 +1013,70 @@ namespace Divide
         CHECK( halfway.renderedFrameIndex() <= clip.frameCount() / 2u + 1u );
         CHECK( wholeClip.renderedFrameIndex() == unshifted.renderedFrameIndex() );
 
+        SECTION( "Paused and zero-speed parts resample both directions at the same playback time" )
+        {
+            using Access = Attorney::AnimationSystemTestAccess;
+            unshifted.playAnimations( false );
+            halfway.animationSpeed( 0.f );
+            halfway.timeOffset( 0.f );
+            const D64 positionMS = 250.0 * clipSeconds;
+            for ( AnimationComponent* const part : { &unshifted, &halfway } )
+            {
+                part->resetTimers( positionMS );
+                REQUIRE( Access::TakeChange( *part ).has_value() );
+            }
+            system.Update( 0.f );
+            const U32 forward = unshifted.renderedFrameIndex();
+            REQUIRE( halfway.renderedFrameIndex() == forward );
+
+            const auto edit = [&halfway]( const std::string_view name, const bool value )
+            {
+                for ( EditorComponentField& field : halfway.editorComponent().fields() )
+                {
+                    if ( field._name == name )
+                    {
+                        if ( field._type == EditorComponentFieldType::SWITCH_TYPE )
+                        {
+                            field.set( value );
+                        }
+                        field._onUndoRedo( name );
+                        return;
+                    }
+                }
+                FAIL( "Missing animation field" );
+            };
+
+            edit( "Resync All Siblings", true );
+            for ( const bool reverse : { true, false } )
+            {
+                Access::SetDirection( unshifted, reverse );
+                edit( "Play Animations In Reverse", reverse );
+                system.PreUpdate( 16.f );
+                system.Update( 16.f );
+                CHECK( halfway.renderedFrameIndex() == unshifted.renderedFrameIndex() );
+                CHECK( ( halfway.renderedFrameIndex() != forward ) == reverse );
+                CHECK( halfway.parentTimeStamp() == positionMS );
+                CHECK( unshifted.parentTimeStamp() == positionMS );
+                CHECK( halfway.frameTicked() );
+
+                U32 count = 0u;
+                Access::EmitEvents( halfway, [&count]( const ECS::CustomEvent& event )
+                {
+                    if ( count == 0u )
+                    {
+                        CHECK( event._type == ECS::CustomEvent::Type::AnimationChanged );
+                        CHECK( event._dataPair._first == 0u );
+                    }
+                    else
+                    {
+                        CHECK( event._type == ECS::CustomEvent::Type::AnimationReSync );
+                    }
+                    ++count;
+                } );
+                CHECK( count == ( reverse ? 2u : 1u ) );
+            }
+        }
+
         SECTION( "Changing the offset while paused moves the rendered frame" )
         {
             unshifted.playAnimations( false );
@@ -1105,6 +1170,64 @@ namespace Divide
         REQUIRE( change.has_value() );
         CHECK( change->_dataPair._first == 1u );
         CHECK( change->_dataPair._second == 0u );
+    }
+
+    TEST_CASE( "Speed undo restores part overrides and ignores replacement components", "[animation][editor][undo]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application        app{};
+        PlatformContext    context{ app };
+        AnimationComponent root{ nullptr, context };
+        AnimationComponent part{ nullptr, context };
+        auto& fields = root.editorComponent().fields();
+        const auto field = std::ranges::find_if( fields, []( const EditorComponentField& candidate )
+        {
+            return candidate._name == "Animation Speed";
+        } );
+        REQUIRE( field != fields.end() );
+        REQUIRE( field->_captureBeforeEdit );
+        const F32 invalid = -1.f;
+        const F32 initial = root.animationSpeed();
+        const auto preview = field->_undoDataSetterFactory( &initial, &invalid );
+        preview( &invalid );
+        CHECK( root.animationSpeed() == 1.f );
+        part.animationSpeed( 0.f );
+
+        Attorney::AnimationSystemTestAccess::SpeedEdit edit{ root.animationSpeed(), {} };
+        edit.capture( root );
+        edit.capture( part );
+        {
+            AnimationComponent removed{ nullptr, context };
+            edit.capture( removed );
+        }
+        AnimationComponent replacement{ nullptr, context };
+        replacement.animationSpeed( 7.f );
+
+        UndoManager history{ 3u };
+        UndoEntry<F32> entry{};
+        entry._ownerGUID  = root.editorComponent().getGUID();
+        entry._oldVal     = root.animationSpeed();
+        entry._newVal     = 3.f;
+        entry._dataSetter = [&root, &part, &replacement, edit]( const F32 speed )
+        {
+            edit.apply( root, speed );
+            edit.apply( part, speed );
+            edit.apply( replacement, speed );
+        };
+        entry._dataSetter( 2.f );
+        entry._dataSetter( entry._newVal );
+        history.registerUndoEntry( entry );
+        REQUIRE( history.Undo() );
+        CHECK( root.animationSpeed() == 1.f );
+        CHECK( part.animationSpeed() == 0.f );
+        CHECK( replacement.animationSpeed() == 7.f );
+        REQUIRE( history.Redo() );
+        CHECK( root.animationSpeed() == 3.f );
+        CHECK( part.animationSpeed() == 3.f );
+        CHECK( replacement.animationSpeed() == 7.f );
+        history.removeEntriesForOwner( entry._ownerGUID );
+        CHECK_FALSE( history.Undo() );
     }
 
     TEST_CASE( "Animation speeds of zero survive XML round trips", "[animation]" )
