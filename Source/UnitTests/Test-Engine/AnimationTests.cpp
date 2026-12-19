@@ -3,38 +3,10 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
-#include "ECS/Systems/Headers/AnimationSystem.h"
-#include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "UnitTests/Test-Engine/AnimationTestAccess.h"
 
 namespace Divide
 {
-    namespace Attorney
-    {
-        class AnimationSystemTestAccess
-        {
-        public:
-            static void SetComponents(AnimationSystem& system, const vector<AnimationComponent*>& components)
-            {
-                system._componentCache = components;
-            }
-
-            [[nodiscard]] static D64 CurrentTimeStamp(const AnimationComponent& component) noexcept
-            {
-                return component._currentTimeStamp;
-            }
-
-            static void SetCurrentTimeStamp(AnimationComponent& component, const D64 value) noexcept
-            {
-                component._currentTimeStamp = value;
-            }
-
-            static void SetFrame(AnimationComponent& component, const AnimEvaluator::FrameIndex frame) noexcept
-            {
-                component._frameIndex = frame;
-            }
-        };
-    }
-
     TEST_CASE("An inactive animation does not prevent later components from updating", "[animation][render_smoke]")
     {
         platformInitRunListener::PlatformInit();

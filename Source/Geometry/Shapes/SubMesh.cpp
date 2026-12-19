@@ -51,20 +51,24 @@ void ChangeAnimationForAllChildren(SceneGraphNode* parentNode, const U32 animati
     if (parentNode != nullptr)
     {
         const SceneGraphNode::ChildContainer& children = parentNode->getChildren();
-        SharedLock<SharedMutex> r_lock(children._lock);
+        // Exclusive: sibling AnimationChanged handlers run in Parallel_For and would otherwise
+        // overlap writes to the same part, including the user's apply-to-all flag.
+        LockGuard<SharedMutex> w_lock(children._lock);
         const U32 childCount = children._count;
         for (U32 i = 0u; i < childCount; ++i)
         {
             SceneGraphNode* child = children._data[i];
+            // A nested mesh is its own character; keep clip and reverse changes inside this mesh
+            if (child->getNode().type() == SceneNodeType::TYPE_MESH)
+            {
+                continue;
+            }
+
             if (child->HasComponents(ComponentType::ANIMATION))
             {
                 auto* aComp = child->get<AnimationComponent>();
-
-                const bool applyToChildren = aComp->applyAnimationChangeToAllMeshes();
-                aComp->applyAnimationChangeToAllMeshes(false);
                 aComp->playInReverse(playInReverse);
                 aComp->playAnimation(animationIndex);
-                aComp->applyAnimationChangeToAllMeshes(applyToChildren);
             }
 
             ChangeAnimationForAllChildren(child, animationIndex, playInReverse);
@@ -77,11 +81,16 @@ void SyncAnimationForAllChildren(SceneGraphNode* parentNode, const D64 parentTim
     if (parentNode != nullptr)
     {
         const SceneGraphNode::ChildContainer& children = parentNode->getChildren();
-        SharedLock<SharedMutex> r_lock(children._lock);
+        LockGuard<SharedMutex> w_lock(children._lock);
         const U32 childCount = children._count;
         for (U32 i = 0u; i < childCount; ++i)
         {
             SceneGraphNode* child = children._data[i];
+            if (child->getNode().type() == SceneNodeType::TYPE_MESH)
+            {
+                continue;
+            }
+
             if (child->HasComponents(ComponentType::ANIMATION))
             {
                 auto* aComp = child->get<AnimationComponent>();
