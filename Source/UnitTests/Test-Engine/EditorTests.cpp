@@ -664,6 +664,43 @@ namespace Divide
         CHECK( SceneViewCamera::ResolvePlayer( 1u, 200u ) == SceneViewCamera::NO_PLAYER );
     }
 
+    TEST_CASE( "Scene View links poses without taking control of gameplay cameras", "[editor][camera]" )
+    {
+        Camera editor{ "link-editor", Camera::Mode::FREE_FLY };
+        Camera player{ "link-player", Camera::Mode::FREE_FLY };
+        Camera scripted{ "link-scripted", Camera::Mode::SCRIPTED };
+
+        CHECK( SceneViewCamera::ViewCount( 2u, &editor ) == 1u );
+        CHECK( SceneViewCamera::ViewCount( 2u, nullptr ) == 2u );
+        CHECK( SceneViewCamera::ViewCount( 0u, &editor ) == 0u );
+
+        const SceneViewCamera::CameraPair cameras{ &editor, &player };
+        const SceneViewCamera::CameraPair overridden{ &editor, &player, true };
+        const SceneViewCamera::CameraPair driven{ &editor, &scripted };
+
+        editor.setEye( { 1.f, 2.f, 3.f } );
+        editor.setVerticalFoV( 75.f );
+        player.setVerticalFoV( 55.f );
+        editor.updateLookAt();
+        player.updateLookAt();
+
+        const float3 originalEye = player.snapshot()._eye;
+        CHECK( overridden.syncFrom( editor ) == SceneViewCamera::CopyResult::REFUSED );
+        CHECK( player.snapshot()._eye == originalEye );
+        CHECK( driven.copy( false, true ) == SceneViewCamera::CopyResult::REFUSED );
+        CHECK( cameras.syncFrom( scripted ) == SceneViewCamera::CopyResult::REFUSED );
+
+        REQUIRE( cameras.syncFrom( editor ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( player.snapshot()._eye == editor.snapshot()._eye );
+        CHECK( player.snapshot()._fov == Catch::Approx( 55.f ) );
+
+        player.setEye( { 4.f, 5.f, 6.f } );
+        player.updateLookAt();
+        REQUIRE( overridden.syncFrom( player ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( editor.snapshot()._eye == player.snapshot()._eye );
+        CHECK( editor.snapshot()._fov == Catch::Approx( 75.f ) );
+    }
+
     TEST_CASE( "A perspective camera copy reports unchanged when pose and lens already match", "[editor][camera]" )
     {
         Camera* editorCamera = Camera::CreateCamera( "editor-copy-unchanged-editor", Camera::Mode::FREE_FLY );
@@ -682,7 +719,7 @@ namespace Divide
         editorCamera->updateLookAt();
         playerCamera->updateLookAt();
 
-        SceneViewCamera::CameraPair cameras{ editorCamera, playerCamera, false };
+        const SceneViewCamera::CameraPair cameras{ editorCamera, playerCamera, false };
         CHECK( cameras.copy( false, true ) == SceneViewCamera::CopyResult::UNCHANGED );
 
         playerCamera->setVerticalFoV( playerCamera->snapshot()._fov + 5.f );

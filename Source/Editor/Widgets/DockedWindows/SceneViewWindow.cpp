@@ -172,7 +172,9 @@ namespace Divide
             }
         }
 
-        [[nodiscard]] const char* CopyTooltip( const bool play, const SceneViewCamera::PoseAccess access, const bool toEditor ) noexcept
+        [[nodiscard]] const char* CopyTooltip( const bool play,
+                                               const SceneViewCamera::PoseAccess access,
+                                               const bool toEditor ) noexcept
         {
             if ( play )
             {
@@ -445,7 +447,10 @@ namespace Divide
         // Write the icon into the existing window name. operator+ builds a temporary string every frame.
         Util::StringFormatTo(_descriptor.name, "{}{}", stateIcon, _originalName.c_str());
 
-        ToolbarRow([&] { drawSimulationToolbar( simulationState ); });
+        ToolbarRow( [this, simulationState]()
+        {
+            drawSimulationToolbar( simulationState );
+        } );
         drawResetDialog();
 
         const RenderTarget* rt = _parent.context().gfx().renderTargetPool().getRenderTarget(GameViewRenderTarget());
@@ -458,7 +463,10 @@ namespace Divide
         drawViewportStateBorder( simulationState );
 
         const F32 toolbarStart = ImGui::GetCursorPosY();
-        ToolbarRow([&] { drawTransformToolbar( simulationState == SimulationState::PLAYING ); });
+        ToolbarRow( [this, simulationState]()
+        {
+            drawTransformToolbar( simulationState == SimulationState::PLAYING );
+        } );
         _transformToolbarHeight = ImGui::GetCursorPosY() - toolbarStart;
     }
 
@@ -476,6 +484,8 @@ namespace Divide
 
     void SceneViewWindow::drawSimulationToolbar( const SimulationState simulationState )
     {
+        const Camera* effectiveCamera = Attorney::EditorSceneViewWindow::effectiveSceneViewCamera( _parent );
+
         const bool play = simulationState == SimulationState::PLAYING;
         const ImGuiStyle& style = ImGui::GetStyle();
         const F32 fontSize = ImGui::GetFontSize();
@@ -520,30 +530,31 @@ namespace Divide
         ImGui::EndGroup();
         _sectionWidths[to_base(Section::SIMULATION_CENTRE)] = ImGui::GetItemRectSize().x;
 
-        // The camera the scene view is rendering through right now: the editor camera while editing, the player's camera in Play
-        const Camera* effectiveCamera = Attorney::EditorSceneViewWindow::effectiveSceneViewCamera(_parent);
-        const bool hasCamera = effectiveCamera != nullptr && effectiveCamera->resourceName().length() > 0u;
-        const char* fullName = hasCamera ? effectiveCamera->resourceName().c_str() : "No camera";
-        constexpr size_t maxShownCharacters = 28u;
-        std::array<char, maxShownCharacters + 4u> shownName{};
-        if (std::strlen(fullName) > maxShownCharacters)
+        constexpr size_t MAX_SHOWN_CHARACTERS = 28u;
+        std::array<char, MAX_SHOWN_CHARACTERS + 4u> shownName{};
+        const bool  hasCamera = effectiveCamera != nullptr && !effectiveCamera->resourceName().empty();
+        const char* fullName  = hasCamera ? effectiveCamera->resourceName().c_str() : "No camera";
+        const size_t length   = std::strlen( fullName );
+        if ( length > MAX_SHOWN_CHARACTERS )
         {
-            std::memcpy(shownName.data(), fullName, maxShownCharacters - 3u);
-            std::memcpy(shownName.data() + maxShownCharacters - 3u, "...", 4u);
+            std::memcpy( shownName.data(), fullName, MAX_SHOWN_CHARACTERS - 3u );
+            std::memcpy( shownName.data() + MAX_SHOWN_CHARACTERS - 3u, "...", 4u );
         }
         else
         {
-            std::memcpy(shownName.data(), fullName, std::strlen(fullName) + 1u);
+            std::memcpy( shownName.data(), fullName, length + 1u );
         }
 
-        rowTop = AlignSection(_sectionWidths[to_base(Section::SIMULATION_RIGHT)], 1.f);
+        rowTop = AlignSection( _sectionWidths[to_base( Section::SIMULATION_RIGHT )], 1.f );
         ImGui::BeginGroup();
-        GroupLabel("CAMERA", rowHeight);
-        CentreOnRow(rowTop, rowHeight, chipHeight);
-        StateChip(shownName.data(), hasCamera ? Util::ThemeColours::Current()._accent : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), chipHeight);
-        ItemTooltip(fullName);
+        GroupLabel( "CAMERA", rowHeight );
+        CentreOnRow( rowTop, rowHeight, chipHeight );
+        const ImVec4& colour = hasCamera ? Util::ThemeColours::Current()._accent
+                                         : ImGui::GetStyleColorVec4( ImGuiCol_TextDisabled );
+        StateChip( shownName.data(), colour, chipHeight );
+        ItemTooltip( fullName );
         ImGui::SameLine();
-        CentreOnRow(rowTop, rowHeight, frameHeight);
+        CentreOnRow( rowTop, rowHeight, frameHeight );
         if (OutlineButton(ICON_FK_UNDO " Reset", Util::ThemeColours::Current()._danger, simulationState != SimulationState::STOPPED, "Stop the simulation and restore the supported scene state in place. Deleted nodes are not recreated. Editor changes are kept. The player camera returns to the pose captured at Play."))
         {
             _resetConfirmRequested = true;
@@ -699,35 +710,45 @@ namespace Divide
 
         const F32 viewRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_RIGHT)], 1.f);
         ImGui::BeginGroup();
-        GroupLabel("VIEW", rowHeight);
-        const bool linked = Attorney::EditorSceneViewWindow::cameraLinkEnabled(_parent);
-        const auto cameras = Attorney::EditorSceneViewWindow::sceneViewCameras(_parent);
-        const auto playerToEditor = cameras.access(true);
-        const auto editorToPlayer = cameras.access(false);
-        if (button(!play && playerToEditor == SceneViewCamera::PoseAccess::WRITABLE, ICON_FK_GAMEPAD " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_CAMERA_RETRO, CopyTooltip(play, playerToEditor, true)))
+        GroupLabel( "VIEW", rowHeight );
+        const SceneViewCamera::CameraPair cameras        = Attorney::EditorSceneViewWindow::SceneViewCameras( _parent );
+        const SceneViewCamera::PoseAccess playerToEditor = cameras.access( true );
+        const SceneViewCamera::PoseAccess editorToPlayer = cameras.access( false );
+        if ( button( !play && playerToEditor == SceneViewCamera::PoseAccess::WRITABLE,
+                     ICON_FK_GAMEPAD " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_CAMERA_RETRO,
+                     CopyTooltip( play, playerToEditor, true ) ) )
         {
-            Attorney::EditorSceneViewWindow::copySceneViewCamera(_parent, true);
+            Attorney::EditorSceneViewWindow::CopySceneViewCamera( _parent, true );
         }
         ImGui::SameLine();
-        if (button(!play && editorToPlayer == SceneViewCamera::PoseAccess::WRITABLE, ICON_FK_CAMERA_RETRO " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_GAMEPAD, CopyTooltip(play, editorToPlayer, false)))
+        if ( button( !play && editorToPlayer == SceneViewCamera::PoseAccess::WRITABLE,
+                     ICON_FK_CAMERA_RETRO " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_GAMEPAD,
+                     CopyTooltip( play, editorToPlayer, false ) ) )
         {
-            Attorney::EditorSceneViewWindow::copySceneViewCamera(_parent, false);
+            Attorney::EditorSceneViewWindow::CopySceneViewCamera( _parent, false );
         }
         ImGui::SameLine();
-        const auto linkAccess = play ? playerToEditor : editorToPlayer;
-        const bool canLink = linkAccess == SceneViewCamera::PoseAccess::WRITABLE;
-        const char* linkTooltip = canLink ? "Link position and orientation. The first player follows the editor while editing.\nDuring Play the editor follows gameplay. Reset turns Link off."
-                                          : CopyTooltip(false, linkAccess, play);
-        PushSelectedStyle(linked);
-        if (button(linked || canLink, linked ? ICON_FK_LINK " Link###CameraLink" : ICON_FK_CHAIN_BROKEN " Link###CameraLink", linkTooltip))
+
+        const SceneViewCamera::PoseAccess linkAccess = play ? playerToEditor : editorToPlayer;
+        const bool                        canLink    = linkAccess == SceneViewCamera::PoseAccess::WRITABLE;
+        const bool                        isLinked   = Attorney::EditorSceneViewWindow::IsCameraLinkEnabled( _parent );
+
+        const char* linkTooltip = canLink
+            ? "Link position and orientation. The first player follows the editor while editing.\n"
+              "During Play the editor follows gameplay. Reset turns Link off."
+            : CopyTooltip( false, linkAccess, play );
+        PushSelectedStyle( isLinked );
+        if ( button( isLinked || canLink,
+                     isLinked ? ICON_FK_LINK " Link###CameraLink" : ICON_FK_CHAIN_BROKEN " Link###CameraLink",
+                     linkTooltip ) )
         {
-            Attorney::EditorSceneViewWindow::cameraLinkEnabled(_parent, !linked);
+            Attorney::EditorSceneViewWindow::SetCameraLinkEnabled( _parent, !isLinked );
         }
         PopSelectedStyle();
         ImGui::SameLine();
-        if (button(!play, ICON_FK_HOME, "Return the editor camera to the origin facing -Z"))
+        if ( button( !play, ICON_FK_HOME, "Return the editor camera to the origin facing -Z" ) )
         {
-            Attorney::EditorSceneViewWindow::setEditorCamLookAt(_parent, VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS);
+            Attorney::EditorSceneViewWindow::setEditorCamLookAt( _parent, VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS );
         }
 
         SectionDivider(viewRowTop, rowHeight);

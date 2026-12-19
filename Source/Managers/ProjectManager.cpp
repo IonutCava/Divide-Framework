@@ -993,7 +993,7 @@ namespace Divide
         Scene* activeScene = activeProject()->getActiveScene();
 
         Attorney::SceneProjectManager::debugDraw( activeScene, bufferInOut, memCmdInOut );
-        platformContext().pfx().debugDraw(displayCamera( _currentPlayerPass )->snapshot()._eye, bufferInOut, memCmdInOut);
+        platformContext().pfx().debugDraw( displayCamera( _currentPlayerPass )->snapshot()._eye, bufferInOut, memCmdInOut );
         // Draw bounding boxes, skeletons, axis gizmo, etc.
         platformContext().gfx().debugDraw( activeScene->state()->renderState(), bufferInOut, memCmdInOut );
     }

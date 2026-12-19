@@ -904,7 +904,8 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
     }
 
-    U8 viewCount = _projectManager->activePlayerCount();
+    const U8 playerCount = _projectManager->activePlayerCount();
+    U8       viewCount   = playerCount;
     if constexpr ( Config::Build::ENABLE_EDITOR )
     {
         viewCount = SceneViewCamera::ViewCount( viewCount, _platformContext.editor().editingCamera() );
@@ -913,13 +914,14 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     const auto& backBufferRT = _platformContext.gfx().renderTargetPool().getRenderTarget( RenderTargetNames::BACK_BUFFER );
     const Rect<I32> mainViewport{0, 0, to_I32(backBufferRT->getWidth()), to_I32(backBufferRT->getHeight())};
     
-    if (_prevViewport != mainViewport || _prevPlayerCount != viewCount) {
-        for (U8 i = _prevPlayerCount; i < viewCount; ++i)
+    if ( _prevViewport != mainViewport || _prevPlayerCount != viewCount )
+    {
+        for ( U8 i = _prevPlayerCount; i < viewCount; ++i )
         {
-            _platformContext.gfx().invalidatePreviousDepthHistory(i);
+            _platformContext.gfx().invalidatePreviousDepthHistory( i );
         }
-        ComputeViewports(mainViewport, _targetViewports, viewCount);
-        _prevViewport.set(mainViewport);
+        ComputeViewports( mainViewport, _targetViewports, viewCount );
+        _prevViewport.set( mainViewport );
         _prevPlayerCount = viewCount;
     }
 
@@ -927,7 +929,7 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     RenderPassManager::RenderParams renderParams{};
     renderParams._sceneRenderState = &_projectManager->activeProject()->getActiveScene()->state()->renderState();
 
-    for (U8 i = 0u; i < viewCount; ++i)
+    for ( U8 i = 0u; i < viewCount; ++i )
     {
         Attorney::ProjectManagerKernel::currentPlayerPass(_projectManager.get(), i);
         renderParams._playerPass = i;
@@ -960,7 +962,8 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
     }
 
-    while ( _renderTimer.size() > viewCount )
+    // Editing temporarily collapses split screen. Keep each player's timer until that player leaves.
+    while ( _renderTimer.size() > playerCount )
     {
         Time::ProfileTimer::removeTimer( *_renderTimer.back() );
         _renderTimer.pop_back();

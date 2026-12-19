@@ -2038,8 +2038,8 @@ namespace Divide
         state()->renderState().renderPass( idx );
         state()->playerPass( idx );
 
-        Camera* gameplay = playerCamera( idx );
-        Camera* view = displayCamera( idx );
+        const Camera* gameplay = playerCamera( idx );
+        Camera*       view     = displayCamera( idx );
         view->updateLookAt();
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
@@ -3193,7 +3193,11 @@ namespace Divide
 
         const vec2<U16> resolution = _context.gfx().renderingResolution();
         const Rect<I32> viewport{ 0, 0, resolution.width, resolution.height };
-        _selectionPicker->pickRect( *displayCamera( idx ), viewport, DragSelectionRect( data, resolution ), selectionQuery(), _rectPickHits );
+        _selectionPicker->pickRect( *displayCamera( idx ),
+                                    viewport,
+                                    DragSelectionRect( data, resolution ),
+                                    selectionQuery(),
+                                    _rectPickHits );
 
         _rectPickNodes.resize( 0 );
         for ( const PickHit& hit : _rectPickHits )
@@ -3410,7 +3414,7 @@ namespace Divide
 
     Camera* Scene::displayCamera( const PlayerIndex index ) const noexcept
     {
-        return Attorney::ProjectManagerCameraAccessor::displayCamera( _parent.parent(), index );
+        return Attorney::ProjectManagerCameraAccessor::DisplayCamera( _parent.parent(), index );
     }
 
     Camera* Scene::playerCamera( const bool skipOverride ) const

@@ -172,7 +172,7 @@ namespace Divide
 
     bool PhysicsPlayTools::cursorRay(const PlayerIndex idx, const int2 cursor, float3& originOut, float3& directionOut) const
     {
-        const Camera* camera = _parentScene.displayCamera(idx);
+        const Camera* camera = _parentScene.displayCamera( idx );
         if (camera == nullptr)
         {
             return false;
@@ -194,7 +194,7 @@ namespace Divide
             return nullptr;
         }
 
-        const Camera* camera = _parentScene.displayCamera(idx);
+        const Camera* camera = _parentScene.displayCamera( idx );
         if (_parentScene.context().pfx().intersect(Ray{ origin, rayDirectionOut }, camera->snapshot()._zPlanes, _hits, _rayScratch) != PhysicsQueryStatus::EXECUTED)
         {
             return nullptr;

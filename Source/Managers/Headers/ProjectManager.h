@@ -547,12 +547,12 @@ namespace Divide
 
         class ProjectManagerCameraAccessor
         {
-            static Camera* displayCamera( const Divide::ProjectManager* mgr ) noexcept
+            [[nodiscard]] static Camera* DisplayCamera( const Divide::ProjectManager* mgr ) noexcept
             {
                 return mgr->displayCamera( mgr->playerPass() );
             }
 
-            static Camera* displayCamera( const Divide::ProjectManager& mgr, const PlayerIndex idx ) noexcept
+            [[nodiscard]] static Camera* DisplayCamera( const Divide::ProjectManager& mgr, const PlayerIndex idx ) noexcept
             {
                 return mgr.displayCamera( idx );
             }
@@ -629,7 +629,7 @@ namespace Divide
                 mgr->postRender(bufferInOut, memCmdInOut);
             }
 
-            static const Camera* displayCamera( const Divide::ProjectManager* mgr ) noexcept
+            [[nodiscard]] static const Camera* DisplayCamera( const Divide::ProjectManager* mgr ) noexcept
             {
                 return mgr->displayCamera( mgr->playerPass() );
             }

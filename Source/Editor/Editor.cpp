@@ -1002,7 +1002,7 @@ namespace Divide
             return PoseAccess::NO_CAMERA;
         }
 
-        if ( !toEditor && _overridden )
+        if ( !toEditor && _isOverridden )
         {
             return PoseAccess::OVERRIDDEN;
         }
@@ -1027,10 +1027,11 @@ namespace Divide
             return CopyResult::REFUSED;
         }
 
-        const Camera& source = toEditor ? *_gameplay : *_editor;
-        Camera& destination = toEditor ? *_editor : *_gameplay;
-        const CameraSnapshot& from = source.snapshot();
-        const CameraSnapshot& to = destination.snapshot();
+        const Camera&         source      = toEditor ? *_gameplay : *_editor;
+        Camera&               destination = toEditor ? *_editor : *_gameplay;
+        const CameraSnapshot& from        = source.snapshot();
+        const CameraSnapshot& to          = destination.snapshot();
+
         const bool copyLens = includeLens && !from._isOrthoCamera && !to._isOrthoCamera;
         const bool samePose = from._eye == to._eye && from._orientation._elements == to._orientation._elements;
         const bool sameLens = from._fov == to._fov && from._zPlanes == to._zPlanes;
@@ -1039,7 +1040,8 @@ namespace Divide
             return CopyResult::UNCHANGED;
         }
 
-        const auto channels = copyLens ? CameraTrackChannel::ALL : CameraTrackChannel::EYE | CameraTrackChannel::ROTATION;
+        const CameraTrackChannel channels = copyLens ? CameraTrackChannel::ALL
+                                                     : CameraTrackChannel::EYE | CameraTrackChannel::ROTATION;
         ApplyCameraPose( destination, CaptureCameraPose( source ), channels );
         destination.updateLookAt();
         return CopyResult::CHANGED;
@@ -1057,30 +1059,45 @@ namespace Divide
     SceneViewCamera::CameraPair Editor::sceneViewCameras() const noexcept
     {
         const ProjectManager* projectManager = _context.kernel().projectManager().get();
-        if ( projectManager == nullptr || projectManager->activeProject() == nullptr || projectManager->activeProject()->getActiveScene() == nullptr || projectManager->activePlayerCount() == 0u )
+        if ( projectManager == nullptr || projectManager->activeProject() == nullptr ||
+             activeSceneOrNull() == nullptr || projectManager->activePlayerCount() == 0u )
         {
             return {};
         }
 
-        return { _editorCamera, Attorney::ProjectManagerEditor::playerCamera( projectManager, 0u, false ),
-                 activeSceneOrNull()->state()->playerState( 0u ).overrideCamera() != nullptr };
+        return
+        {
+            _editorCamera,
+            Attorney::ProjectManagerEditor::playerCamera( projectManager, 0u, false ),
+            activeSceneOrNull()->state()->playerState( 0u ).overrideCamera() != nullptr
+        };
     }
 
     void Editor::syncLinkedCameras( const Camera& view )
     {
-        if ( _cameraLinkEnabled && running() && !activeSceneOrNull()->simulationResetPending() )
+        if ( !_cameraLinkEnabled || !running() )
         {
-            const SceneViewCamera::CameraPair cameras = sceneViewCameras();
-            if ( cameras.syncFrom( view ) == SceneViewCamera::CopyResult::CHANGED && &view != cameras._gameplay && _simulationState == SimulationState::STOPPED )
-            {
-                unsavedSceneChanges( true );
-            }
+            return;
+        }
+
+        const SceneViewCamera::CameraPair cameras = sceneViewCameras();
+        if ( cameras._gameplay == nullptr || activeSceneOrNull()->simulationResetPending() )
+        {
+            return;
+        }
+
+        const SceneViewCamera::CopyResult result = cameras.syncFrom( view );
+        if ( result == SceneViewCamera::CopyResult::CHANGED &&
+             &view == cameras._editor && _simulationState == SimulationState::STOPPED )
+        {
+            unsavedSceneChanges( true );
         }
     }
 
     void Editor::copySceneViewCamera( const bool toEditor )
     {
-        if ( sceneViewCameras().copy( toEditor, true ) == SceneViewCamera::CopyResult::CHANGED && !toEditor && _simulationState == SimulationState::STOPPED )
+        const SceneViewCamera::CopyResult result = sceneViewCameras().copy( toEditor, true );
+        if ( result == SceneViewCamera::CopyResult::CHANGED && !toEditor && _simulationState == SimulationState::STOPPED )
         {
             unsavedSceneChanges( true );
         }
@@ -1095,7 +1112,7 @@ namespace Divide
         }
 
         const I32 player = SceneViewCamera::ResolvePlayer( projectManager->activePlayerCount(), projectManager->playerPass() );
-        return player == SceneViewCamera::NO_PLAYER ? nullptr : projectManager->activeProject()->getActiveScene()->displayCamera( to_U8( player ) );
+        return player == SceneViewCamera::NO_PLAYER ? nullptr : activeSceneOrNull()->displayCamera( to_U8( player ) );
     }
 
     void Editor::updateEditorFocus()
@@ -1402,7 +1419,8 @@ namespace Divide
 
         if ( _syncEditorCamToPlayerCam )
         {
-            Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
+            const auto& manager = _context.kernel().projectManager();
+            Camera* playerCam   = Attorney::ProjectManagerEditor::playerCamera( manager.get(), 0u, true );
             const SceneViewCamera::CameraPair cameras{ _editorCamera, playerCam };
             _syncEditorCamToPlayerCam = cameras.copy( true, true ) == SceneViewCamera::CopyResult::REFUSED;
         }
@@ -3140,8 +3158,10 @@ namespace Divide
 
         if (!showSpawnModalFirst)
         {
-            const Camera* view = Attorney::ProjectManagerCameraAccessor::displayCamera( _context.kernel().projectManager().get() );
-            _queuedModelSpawns.back().transform._orientation = view->snapshot()._orientation;
+            if ( const Camera* view = effectiveSceneViewCamera() )
+            {
+                _queuedModelSpawns.back().transform._orientation = view->snapshot()._orientation;
+            }
         }
 
         return true;

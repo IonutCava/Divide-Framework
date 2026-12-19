@@ -292,7 +292,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] Camera* playerCamera(const bool skipOverride = false) const;
         [[nodiscard]] Camera* playerCamera(U8 index, const bool skipOverride = false) const;
         [[nodiscard]] Camera* displayCamera() const noexcept;
-        [[nodiscard]] Camera* displayCamera(PlayerIndex index) const noexcept;
+        [[nodiscard]] Camera* displayCamera( PlayerIndex index ) const noexcept;
         enum class CameraUnlockCursor : U8
         {
             RESTORE_LOOK_START,

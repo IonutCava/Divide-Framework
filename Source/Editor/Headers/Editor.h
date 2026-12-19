@@ -133,7 +133,7 @@ namespace Divide
 
         enum class PoseAccess : U8
         {
-            WRITABLE = 0,
+            WRITABLE = 0u,
             NO_CAMERA,
             OVERRIDDEN,
             DRIVEN
@@ -141,21 +141,21 @@ namespace Divide
 
         enum class CopyResult : U8
         {
-            REFUSED = 0,
+            REFUSED = 0u,
             UNCHANGED,
             CHANGED
         };
 
         struct CameraPair
         {
-            Camera* _editor = nullptr;
-            Camera* _gameplay = nullptr;
-            bool _overridden = false;
+            Camera* _editor       = nullptr;
+            Camera* _gameplay     = nullptr;
+            bool    _isOverridden = false;
 
             [[nodiscard]] PoseAccess access( bool toEditor ) const noexcept;
-            CopyResult copy( bool toEditor, bool includeLens ) const;
+            [[nodiscard]] CopyResult copy( bool toEditor, bool includeLens ) const;
             /// Copies from the given camera onto the other one of the pair, returning REFUSED if the view belongs to neither
-            CopyResult syncFrom( const Camera& view ) const;
+            [[nodiscard]] CopyResult syncFrom( const Camera& view ) const;
         };
         /// The player whose camera the scene view shows is the one the last render pass used,
         /// or none if that player no longer exists.
@@ -607,7 +607,7 @@ namespace Divide
         bool           _gridSettingsDirty = true;
         bool           _mouseCaptured = false;
         bool           _syncEditorCamToPlayerCam = false;
-        bool           _cameraLinkEnabled = false;
+        bool           _cameraLinkEnabled        = false;
         std::optional<bool> _queueToggle;
         CircularBuffer<SceneEntry, 10> _recentSceneList;
         CameraSnapshot _render2DSnapshot;
@@ -670,22 +670,22 @@ namespace Divide
                 editor._gizmo->enable( state );
             }
 
-            [[nodiscard]] static SceneViewCamera::CameraPair sceneViewCameras( const Editor& editor ) noexcept
+            [[nodiscard]] static SceneViewCamera::CameraPair SceneViewCameras( const Editor& editor ) noexcept
             {
                 return editor.sceneViewCameras();
             }
 
-            [[nodiscard]] static bool cameraLinkEnabled( const Editor& editor ) noexcept
+            [[nodiscard]] static bool IsCameraLinkEnabled( const Editor& editor ) noexcept
             {
                 return editor._cameraLinkEnabled;
             }
 
-            static void cameraLinkEnabled( Editor& editor, const bool state ) noexcept
+            static void SetCameraLinkEnabled( Editor& editor, const bool state ) noexcept
             {
                 editor._cameraLinkEnabled = state;
             }
 
-            static void copySceneViewCamera( Editor& editor, const bool toEditor )
+            static void CopySceneViewCamera( Editor& editor, const bool toEditor )
             {
                 editor.copySceneViewCamera( toEditor );
             }
