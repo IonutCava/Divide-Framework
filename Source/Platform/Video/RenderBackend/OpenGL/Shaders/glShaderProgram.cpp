@@ -174,24 +174,19 @@ ShaderResult glShaderProgram::validatePreBind(const Configuration& config, const
             {
                 DIVIDE_ASSERT(_glHandle != GL_NULL_HANDLE);
 
-                for ( glShaderEntry& shader : _shaderStage)
+                for ( const glShaderEntry& shader : _shaderStage )
                 {
-                    ret = shader._shader->uploadToGPU(config);
-                    if (ret != ShaderResult::OK) {
-                        // Leave _stagesBound false so the next bind retries. Marking the
-                        // program attached here would skip upload and return OK with
-                        // missing stages.
-                        break;
+                    ret = shader._shader->uploadToGPU( config );
+                    if ( ret != ShaderResult::OK )
+                    {
+                        // A transient failure must retry attachment on the next bind.
+                        return ret;
                     }
-
-                    gl46core::glUseProgramStages(_glHandle, shader._shader->stageMask(), shader._shader->handle());
+                    gl46core::glUseProgramStages( _glHandle, shader._shader->stageMask(), shader._shader->handle() );
                 }
 
-                if (ret == ShaderResult::OK)
-                {
-                    _validationQueued = true;
-                    _stagesBound = true;
-                }
+                _validationQueued = true;
+                _stagesBound      = true;
             }
         }
     }

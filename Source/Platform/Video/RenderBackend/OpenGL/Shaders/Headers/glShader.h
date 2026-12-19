@@ -113,8 +113,8 @@ class glShader final : public ShaderModule
     [[nodiscard]] ShaderResult uploadToGPU(const Configuration& config);
     /// Compiles, attaches and links every stage without asking for a status, so the driver works on them while the render
     /// thread continues. uploadToGPU collects the result. False if there is nothing to submit.
-    bool submitCompile(const Configuration& config);
-    void reportCompileFailure(gl46core::GLuint shader, ShaderType type) const;
+    bool submitCompile( const Configuration& config );
+    void reportCompileFailure( gl46core::GLuint shader, ShaderType type ) const;
 
     void onParentValidation();
 

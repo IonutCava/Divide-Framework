@@ -446,7 +446,8 @@ namespace
 
                     const auto* bind         = cmd->As<BindPipelineCommand>();
                     const Pipeline* pipeline = bind->_pipeline;
-                    if ( bind->_bindFailure != nullptr || prevPipeline == nullptr || prevPipeline->stateHash() != pipeline->stateHash() )
+                    if ( bind->_bindFailure != nullptr || prevPipeline == nullptr ||
+                         prevPipeline->stateHash() != pipeline->stateHash() )
                     {
                         prevPipeline = pipeline;
                     }

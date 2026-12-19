@@ -221,8 +221,7 @@ bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::Me
     params._drawMask &= ~(1u << to_base( RenderPassParams::Flags::DRAW_TRANSLUCENT_NODES ));
 
     _retryFrame = 0u;
-    SceneEnvironmentProbePool::TrackCapture(params,
-                                             getGUID());
+    SceneEnvironmentProbePool::TrackCapture( params, getGUID() );
     _context.gfx().generateCubeMap(params,
                                    rtLayerIndex(),
                                    _aabb.getCenter(),

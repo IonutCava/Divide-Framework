@@ -544,7 +544,7 @@ public:
     PROPERTY_RW(bool, enableOcclusionCulling, true);
     /// Whether the last frameEnded() presented to the window. frameEnded()'s result reports frame success, not presentation.
     PROPERTY_R_IW(bool, lastFramePresented, false);
-    void noteBindFailed(std::atomic_bool* failure = nullptr) noexcept;
+    void noteBindFailed( std::atomic_bool* failure = nullptr ) noexcept;
     PROPERTY_R_IW(U32, frameDrawCalls, 0u);
     PROPERTY_R_IW(U32, frameDrawCallsPrev, 0u);
     PROPERTY_R_IW(uint4, lastCullCount, VECTOR4_ZERO);     ///< X = culled items HiZ, Y = culled items overflow, Z = baseInstance == 0 count, W = skipped cull count
@@ -618,8 +618,8 @@ protected:
     [[nodiscard]] const RenderAPIWrapper& getAPIImpl() const { return *_api; }
 
 private:
-    /// Upload draw related data to the GPU (view & projection matrices, viewport settings, etc)
     [[nodiscard]] bool executeQueuedCommandBuffers( DisplayWindow& window );
+    /// Upload draw related data to the GPU (view & projection matrices, viewport settings, etc)
     [[nodiscard]] bool uploadGPUBlock();
     void resizeGPUBlocks(size_t targetSizeCam, size_t targetSizeCullCounter);
     void setClipPlanes(const FrustumClipPlanes& clipPlanes);

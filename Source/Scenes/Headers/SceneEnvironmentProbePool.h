@@ -97,8 +97,7 @@ public:
     static void ProbesDirty(const bool state) noexcept { s_probesDirty = state; }
 
     static void OnTimeOfDayChange(const SceneEnvironmentProbePool& probePool) noexcept;
-    static void TrackCapture(RenderPassParams& params,
-                             I64 owner) noexcept;
+    static void TrackCapture( RenderPassParams& paramsInOut, I64 owner ) noexcept;
     /// Recapture provisional content and retry interrupted probe work (decision 0036).
     static void RedrawIfContentRevised( const SceneEnvironmentProbePool& probePool ) noexcept;
 

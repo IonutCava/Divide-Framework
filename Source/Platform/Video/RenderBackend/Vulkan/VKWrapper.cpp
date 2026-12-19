@@ -2758,10 +2758,6 @@ namespace Divide
                 stateTracker._logicalPipeline = nullptr;
                 stateTracker._deferredProgram = nullptr;
                 _context.noteBindFailed();
-                if ( Warmup::GetRevealGate().armed() )
-                {
-                    Warmup::GetRevealGate().noteUnsettled();
-                }
                 return false;
             }
         }
@@ -4501,10 +4497,6 @@ namespace Divide
                     stateTracker._logicalPipeline = nullptr;
                     stateTracker._deferredProgram = nullptr;
                     _context.noteBindFailed( cmd->As<GFX::BindPipelineCommand>()->_bindFailure );
-                    if ( Warmup::GetRevealGate().armed() )
-                    {
-                        Warmup::GetRevealGate().noteUnsettled();
-                    }
                 }
             } break;
             case GFX::CommandType::SEND_PUSH_CONSTANTS:

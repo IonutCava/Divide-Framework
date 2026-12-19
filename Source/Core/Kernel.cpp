@@ -1169,7 +1169,7 @@ bool Kernel::presentLoadingFrame()
     return presented;
 }
 
-bool Attorney::KernelGFXDevice::acceptIncompleteFrame(Kernel& kernel)
+bool Attorney::KernelGFXDevice::AcceptIncompleteFrame( Kernel& kernel )
 {
     Warmup::RevealGate& revealGate = Warmup::GetRevealGate();
     if ( revealGate.waived() )

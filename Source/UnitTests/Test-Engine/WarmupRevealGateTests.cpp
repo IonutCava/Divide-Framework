@@ -201,8 +201,8 @@ namespace Divide
     TEST_CASE( "Reopening a settled reveal gate keeps the original cap", "[warmup][reveal]" )
     {
         Warmup::RevealGate gate;
-        constexpr U64 startUS = 5u;
-        gate.arm( startUS );
+        constexpr U64      START_US = 5u;
+        gate.arm( START_US );
         CHECK_FALSE( QuietFrame( gate ) );
         CHECK_FALSE( QuietFrame( gate ) );
         CHECK( QuietFrame( gate ) );
@@ -211,8 +211,8 @@ namespace Divide
         gate.reopen();
         CHECK( gate.armed() );
         CHECK_FALSE( gate.waived() );
-        CHECK_FALSE( gate.endFrame( true, false, startUS + CAP_US - 1u, SETTLE_FRAMES, CAP_US ) );
-        CHECK( gate.endFrame( true, false, startUS + CAP_US, SETTLE_FRAMES, CAP_US ) );
+        CHECK_FALSE( gate.endFrame( true, false, START_US + CAP_US - 1u, SETTLE_FRAMES, CAP_US ) );
+        CHECK( gate.endFrame( true, false, START_US + CAP_US, SETTLE_FRAMES, CAP_US ) );
         CHECK( gate.waived() );
         CHECK_FALSE( gate.armed() );
     }

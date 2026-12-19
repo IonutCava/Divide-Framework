@@ -33,21 +33,22 @@ namespace {
     constexpr U16 s_IrradianceTextureSize = 32u;
     constexpr U16 s_LUTTextureSize = 128u;
 
-    NO_DESTROY eastl::queue<U16> s_computationQueue;
-    NO_DESTROY eastl::set<U16> s_computationSet;
+    // Each layer, including the sky, can have at most one queued refresh.
+    fixed_vector<U16, Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u, false> g_computationQueue;
     U16 s_queuedLayer = 0u;
 
     // Players may reuse a layer before the earlier player's commands execute.
     struct CaptureResult
     {
-        I64 _owner{ -1 };
+        I64              _owner{ -1 };
         std::atomic_bool _failed{ false };
     };
-    std::array<CaptureResult, Config::MAX_REFLECTIVE_PROBES_PER_PASS * Config::MAX_LOCAL_PLAYER_COUNT> s_captures{};
-    size_t s_captureCount = 0u;
-    U64 s_captureFrame   = U64_MAX;
-    std::atomic_bool s_skyFailed{ false };
-    std::array<std::atomic_bool, Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u> s_filterFailed{};
+    std::array<CaptureResult, Config::MAX_REFLECTIVE_PROBES_PER_PASS * Config::MAX_LOCAL_PLAYER_COUNT> g_captures{};
+    size_t g_captureCount = 0u;
+    U64    g_captureFrame = U64_MAX;
+    std::atomic_bool g_skyFailed{ false };
+    std::atomic_bool g_lutFailed{ false };
+    std::array<std::atomic_bool, Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u> g_filterFailed{};
 
     static SceneEnvironmentProbePool::ComputationStages s_queuedStage = SceneEnvironmentProbePool::ComputationStages::COUNT;
 }
@@ -113,10 +114,12 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
     SkyLightNeedsRefresh(true);
 
     s_availableSlices.fill({});
-    s_captureCount = 0u;
-    s_captureFrame = U64_MAX;
-    s_skyFailed    = false;
-    for (auto& failed : s_filterFailed)
+    g_captureCount    = 0u;
+    g_captureFrame    = U64_MAX;
+    g_skyFailed       = false;
+    g_lutFailed       = false;
+    s_lutTextureDirty = true;
+    for ( auto& failed : g_filterFailed )
     {
         failed = false;
     }
@@ -278,8 +281,7 @@ void SceneEnvironmentProbePool::OnShutdown(GFXDevice& context) {
     s_pipelineCalcPrefiltered = nullptr;
     s_pipelineCalcIrradiance = nullptr;
 
-    s_computationQueue = {};
-    s_computationSet.clear();
+    g_computationQueue.clear();
     s_queuedLayer = 0u;
     s_queuedStage = SceneEnvironmentProbePool::ComputationStages::COUNT;
 }
@@ -311,7 +313,7 @@ const EnvironmentProbeList& SceneEnvironmentProbePool::sortAndGetLocked(const fl
                 end(_envProbes),
                 [&position](const auto& a, const auto& b) noexcept -> bool {
                     // Give fresh work and older retries a turn before repeating a failed capture.
-                    if (a->_retryFrame != b->_retryFrame)
+                    if ( a->_retryFrame != b->_retryFrame )
                     {
                         return a->_retryFrame < b->_retryFrame;
                     }
@@ -345,7 +347,7 @@ void SceneEnvironmentProbePool::Prepare(GFX::CommandBuffer& bufferInOut) {
 void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) {
     PROFILE_SCOPE_AUTO(Profiler::Category::Graphics);
 
-    if (s_lutTextureDirty)
+    if ( s_lutTextureDirty || g_lutFailed.exchange( false ) )
     {
         PROFILE_SCOPE("Upadate LUT", Profiler::Category::Graphics);
 
@@ -356,7 +358,9 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
 
         const Pipeline* pipelineCalcLut = context.newPipeline(pipelineDescriptor);
 
-        GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = pipelineCalcLut;
+        auto* const bind   = GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut );
+        bind->_pipeline    = pipelineCalcLut;
+        bind->_bindFailure = &g_lutFailed;
 
         Handle<Texture> brdfLutTexture = SceneEnvironmentProbePool::BRDFLUTTarget()._rt->getAttachment(RTAttachmentType::COLOUR)->texture();
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
@@ -421,8 +425,8 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
         params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLUE, true };
 
-        params._targetDescriptorPrePass._bindFailure  = &s_skyFailed;
-        params._targetDescriptorMainPass._bindFailure = &s_skyFailed;
+        params._targetDescriptorPrePass._bindFailure  = &g_skyFailed;
+        params._targetDescriptorMainPass._bindFailure = &g_skyFailed;
         context.generateCubeMap(params,
                                 SkyProbeLayerIndex(),
                                 VECTOR3_ZERO,
@@ -439,12 +443,11 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
     }
     {
         LockGuard<Mutex> w_lock(s_queueLock);
-        if (s_queuedStage == ComputationStages::COUNT && !s_computationQueue.empty())
+        if ( s_queuedStage == ComputationStages::COUNT && !g_computationQueue.empty() )
         {
-            s_queuedLayer = s_computationQueue.front();
+            s_queuedLayer = g_computationQueue.front();
             s_queuedStage = ComputationStages::MIP_MAP_SOURCE;
-            s_computationQueue.pop();
-            s_computationSet.erase(s_queuedLayer);
+            g_computationQueue.erase( g_computationQueue.begin() );
         }
 
         while (s_queuedStage != ComputationStages::COUNT)
@@ -482,9 +485,9 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
 void SceneEnvironmentProbePool::ProcessEnvironmentMap(const U16 layerID, [[maybe_unused]] const bool highPriority)
 {
     LockGuard<Mutex> w_lock(s_queueLock);
-    if (s_computationSet.insert(layerID).second)
+    if ( eastl::find( g_computationQueue.begin(), g_computationQueue.end(), layerID ) == g_computationQueue.end() )
     {
-        s_computationQueue.push(layerID);
+        g_computationQueue.push_back( layerID );
     }
 }
 
@@ -542,9 +545,9 @@ void SceneEnvironmentProbePool::PrefilterEnvMap(const U16 layerID, GFX::CommandB
     auto scopeCmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut);
     Util::StringFormatTo( scopeCmd->_scopeName, "PreFilter environment map #{}", layerID);
 
-    auto* bind = GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut);
+    auto* const bind   = GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut );
     bind->_pipeline    = s_pipelineCalcPrefiltered;
-    bind->_bindFailure = &s_filterFailed[layerID];
+    bind->_bindFailure = &g_filterFailed[layerID];
 
     // width is the width/length of a single face of our cube map
     const U16 width = sourceTex->width();
@@ -608,9 +611,9 @@ void SceneEnvironmentProbePool::ComputeIrradianceMap( const U16 layerID, GFX::Co
     auto scopeCmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut);
     Util::StringFormatTo( scopeCmd->_scopeName, "Compute Irradiance #{}", layerID);
 
-    auto* bind = GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut);
+    auto* const bind   = GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut );
     bind->_pipeline    = s_pipelineCalcIrradiance;
-    bind->_bindFailure = &s_filterFailed[layerID];
+    bind->_bindFailure = &g_filterFailed[layerID];
 
     ImageView destinationView = Get(destinationAtt->texture())->getView( TextureType::TEXTURE_CUBE_ARRAY, { 0u, 1u }, { 0u , ALL_LAYERS });
 
@@ -823,71 +826,68 @@ void SceneEnvironmentProbePool::OnTimeOfDayChange(const SceneEnvironmentProbePoo
     SkyLightNeedsRefresh(true);
 }
 
-void SceneEnvironmentProbePool::TrackCapture(RenderPassParams& params,
-                                             const I64 owner) noexcept
+void SceneEnvironmentProbePool::TrackCapture( RenderPassParams& paramsInOut, const I64 owner ) noexcept
 {
-    if (!DIVIDE_ASSERT(s_captureCount < s_captures.size()))
+    if ( !DIVIDE_ASSERT( g_captureCount < g_captures.size() ) )
     {
         return;
     }
-    CaptureResult& result                         = s_captures[s_captureCount++];
-    result._owner                                 = owner;
-    result._failed                                = false;
-    params._targetDescriptorPrePass._bindFailure  = &result._failed;
-    params._targetDescriptorMainPass._bindFailure = &result._failed;
+    CaptureResult& result                              = g_captures[g_captureCount++];
+    result._owner                                      = owner;
+    result._failed                                     = false;
+    paramsInOut._targetDescriptorPrePass._bindFailure  = &result._failed;
+    paramsInOut._targetDescriptorMainPass._bindFailure = &result._failed;
 }
 
 void SceneEnvironmentProbePool::RedrawIfContentRevised( const SceneEnvironmentProbePool& probePool ) noexcept
 {
     const U64 frame = GFXDevice::FrameCount();
-    if (s_captureFrame == frame)
+    if ( g_captureFrame == frame )
     {
         return;
     }
-    s_captureFrame = frame;
+    g_captureFrame = frame;
 
     const U32 revision   = Warmup::GetRevealGate().contentRevision();
     const bool redrawAll = s_contentRevision != revision;
     s_contentRevision    = revision;
-    if (s_skyFailed || redrawAll)
+    if ( g_skyFailed || redrawAll )
     {
-        s_skyFailed = false;
-        SkyLightNeedsRefresh(true);
+        g_skyFailed = false;
+        SkyLightNeedsRefresh( true );
     }
-    for (U16 layer = 0u; layer < s_filterFailed.size(); ++layer)
+    for ( U16 layer = 0u; layer < g_filterFailed.size(); ++layer )
     {
-        if (s_filterFailed[layer])
+        if ( g_filterFailed[layer] )
         {
-            s_filterFailed[layer] = false;
-            ProcessEnvironmentMap(layer,
-                                  false);
+            g_filterFailed[layer] = false;
+            ProcessEnvironmentMap( layer, false );
         }
     }
 
-    const size_t count = std::exchange(s_captureCount,
-                                       0u);
+    const size_t count = std::exchange( g_captureCount, 0u );
     bool retry = false;
-    for (size_t i = 0u; i < count && !retry; ++i)
+    for ( size_t i = 0u; i < count && !retry; ++i )
     {
-        retry = s_captures[i]._failed;
+        retry = g_captures[i]._failed;
     }
-    if (!retry && !redrawAll)
+    if ( !retry && !redrawAll )
     {
         return;
     }
     probePool.lockProbeList();
     for ( const auto& probe : probePool.getLocked() )
     {
-        if (redrawAll)
+        if ( redrawAll )
         {
-            probe->dirty(true);
+            probe->dirty( true );
         }
-        for (size_t i = 0u; i < count; ++i)
+        for ( size_t i = 0u; i < count; ++i )
         {
-            if (s_captures[i]._owner == probe->getGUID() && s_captures[i]._failed)
+            if ( g_captures[i]._owner == probe->getGUID() && g_captures[i]._failed )
             {
                 probe->_retryFrame = frame;
-                probe->dirty(true);
+                probe->dirty( true );
                 break;
             }
         }

@@ -29,7 +29,6 @@
 
 #include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShader.h"
 #include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShaderProgram.h"
-#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 
 #include "Platform/Video/RenderBackend/OpenGL/Textures/Headers/glTexture.h"
 #include "Platform/Video/RenderBackend/OpenGL/Textures/Headers/glSamplerObject.h"
@@ -526,7 +525,8 @@ namespace Divide
             _setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
         }
         // Compiling ahead of the first bind only pays when the driver compiles on its own threads
-        glShader::EnableEarlyCompiles( _setShaderCompilerThreads != nullptr && deviceInformation._shaderCompilerThreads > 1u );
+        glShader::EnableEarlyCompiles( _setShaderCompilerThreads != nullptr &&
+                                       deviceInformation._shaderCompilerThreads > 1u );
         Console::printfn( LOCALE_STR( "GL_SHADER_THREADS" ), deviceInformation._shaderCompilerThreads );
 
         gl46core::glEnable( gl46core::GL_MULTISAMPLE );
@@ -879,7 +879,6 @@ namespace Divide
 
     bool GL_API::prepareFlushWindow( DisplayWindow& window )
     {
-        _screenPassRecorded = false;
         GLUtil::ValidateSDL( SDL_GL_MakeCurrent( window.getRawWindow(), window.userData()._glContext ));
         return true;
     }
@@ -891,7 +890,9 @@ namespace Divide
         const bool mainWindow = window.getGUID() == _context.context().mainWindow().getGUID();
         const bool smokeEnabled = RenderSmokeTest::Enabled();
         const U32 presentsBeforeCapture = smokeEnabled ? RenderSmokeTest::PresentCount() : 0u;
-        const bool capture = smokeEnabled && mainWindow && _screenPassRecorded && RenderSmokeTest::TryBeginCapture();
+        // A handoff can prepare multiple command batches for a single swap.
+        const bool recordedScreen = std::exchange( _screenPassRecorded, false );
+        const bool capture        = smokeEnabled && mainWindow && recordedScreen && RenderSmokeTest::TryBeginCapture();
         ImageReadbackData sceneData{};
         vector<Byte> editorPixels{};
         if ( capture )
@@ -915,7 +916,7 @@ namespace Divide
 
         if ( smokeEnabled ) [[unlikely]]
         {
-            RenderSmokeTest::RecordPresent( mainWindow && _screenPassRecorded, swapSucceeded, false );
+            RenderSmokeTest::RecordPresent( mainWindow && recordedScreen, swapSucceeded, false );
             if ( !swapSucceeded )
             {
                 RenderSmokeTest::Fail( "present", SDL_GetError(), RenderSmokeTest::CAPTURE_FAILURE_EXIT );
@@ -1685,14 +1686,9 @@ namespace Divide
                 DIVIDE_ASSERT( pipeline != nullptr );
                 if ( BindPipeline(_context, *pipeline ) == ShaderResult::Failed )
                 {
-                    const auto handle = pipeline->descriptor()._shaderProgramHandle;
-                    Console::errorfn( LOCALE_STR( "ERROR_GLSL_INVALID_BIND" ), handle._index, handle._generation );
+                    // Shader upload reports the failure once for this generation.
                     // A failed bind clears the active pipeline, so the following draws are skipped.
                     _context.noteBindFailed( cmd->As<GFX::BindPipelineCommand>()->_bindFailure );
-                    if ( Warmup::GetRevealGate().armed() )
-                    {
-                        Warmup::GetRevealGate().noteUnsettled();
-                    }
                 }
                 else if ( _lastPushConstants.dataFlags() != PushConstantsStruct::DataFlags::NONE )
                 {

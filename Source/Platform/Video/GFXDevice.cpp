@@ -39,6 +39,7 @@
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
@@ -1653,6 +1654,10 @@ namespace Divide
     void GFXDevice::noteBindFailed( std::atomic_bool* const failure ) noexcept
     {
         _bindFailedThisFrame = true;
+        if ( Warmup::GetRevealGate().armed() )
+        {
+            Warmup::GetRevealGate().noteUnsettled();
+        }
         if ( _passBindFailure != nullptr )
         {
             _passBindFailure->store( true, std::memory_order_relaxed );
@@ -1864,16 +1869,6 @@ namespace Divide
             const bool splashPresenting = Attorney::KernelGFXDevice::splashPresenting( context().kernel() );
             splashScenePresented = splashPresenting &&
                                    Attorney::KernelGFXDevice::scenePresentationPending( context().kernel() );
-            // Execute the selected handoff frame before presenting it. A bind that fails there keeps the splash,
-            // unless the reveal wait was waived.
-            if ( splashScenePresented )
-            {
-                const bool executed = executeQueuedCommandBuffers( context().mainWindow() );
-                if ( executed && _bindFailedThisFrame )
-                {
-                    splashScenePresented = Attorney::KernelGFXDevice::acceptIncompleteFrame( context().kernel() );
-                }
-            }
             // Present the scene only for the selected handoff frame; otherwise keep the splash.
             if ( splashScenePresented || (!editorRunning && !splashPresenting) )
             {
@@ -1897,6 +1892,17 @@ namespace Divide
 
                 GFX::EnqueueCommand<GFX::EndRenderPassCommand>( *buffer );
                 flushCommandBuffer( MOV(bufferHandle) );
+            }
+
+            // Include the final blit in the selected frame. A failed bind queues the splash over it,
+            // unless the reveal wait was waived.
+            if ( splashScenePresented )
+            {
+                const bool executed = executeQueuedCommandBuffers( context().mainWindow() );
+                if ( executed && _bindFailedThisFrame )
+                {
+                    splashScenePresented = Attorney::KernelGFXDevice::AcceptIncompleteFrame( context().kernel() );
+                }
             }
 
             Memory::EndFrameRingSlot( to_U8( FrameCount() % Config::MAX_FRAMES_IN_FLIGHT ) );

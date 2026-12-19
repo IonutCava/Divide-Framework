@@ -3603,9 +3603,9 @@ namespace Divide
     {
         PipelineDescriptor descriptor{};
         descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
-        const Pipeline pipeline{ descriptor };
+        const Pipeline                  pipeline{ descriptor };
         std::array<std::atomic_bool, 2> failures{};
-        GFX::CommandBuffer commands;
+        GFX::CommandBuffer              commands;
         for ( auto& failure : failures )
         {
             commands.add<GFX::BeginRenderPassCommand>()->_descriptor._bindFailure          = &failure;
@@ -3624,12 +3624,12 @@ namespace Divide
     {
         PipelineDescriptor descriptor{};
         descriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
-        const Pipeline pipeline{ descriptor };
+        const Pipeline                  pipeline{ descriptor };
         std::array<std::atomic_bool, 2> failures{};
-        GFX::CommandBuffer commands;
+        GFX::CommandBuffer              commands;
         for ( auto& failure : failures )
         {
-            auto* bind         = commands.add<GFX::BindPipelineCommand>();
+            auto* const bind   = commands.add<GFX::BindPipelineCommand>();
             bind->_pipeline    = &pipeline;
             bind->_bindFailure = &failure;
             commands.add<GFX::DispatchShaderTaskCommand>()->_workGroupSize.set( 1u,
