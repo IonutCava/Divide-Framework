@@ -131,7 +131,7 @@ namespace Divide {
                 ImGui::BeginDisabled();
             }
             if (ImGui::Selectable(ICON_FK_USERS" Change Parent")) {
-                _childNode = sgn;
+                _childNodeGUID = sgn->getGUID();
                 _reparentSelectRequested = true;
             }
             if (reparentBlocked) {
@@ -149,7 +149,7 @@ namespace Divide {
                 Util::StringFormatTo( g_nodeDescriptor._name, "New_Child_Node_{}", sgn->getGUID());
                 g_nodeDescriptor._componentMask = to_U32(ComponentType::TRANSFORM);
                 g_currentNodeType = SceneNodeType::TYPE_TRANSFORM;
-                _parentNode = sgn;
+                _parentNodeGUID = sgn->getGUID();
             }
             ImGui::EndDisabled();
             if (simulationPlaying && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
@@ -220,7 +220,7 @@ namespace Divide {
         ImGuiTreeNodeFlags node_flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
                                         //Conflicts with "Teleport to node on double click"
                                         // | ImGuiTreeNodeFlags_OpenOnDoubleClick;
-        const bool wasSelected = secondaryView ? _tempParent != nullptr && _tempParent->getGUID() == sgn->getGUID() : sgn->hasFlag(SceneGraphNode::Flags::SELECTED);
+            const bool wasSelected = secondaryView ? _tempParentGUID == sgn->getGUID() : sgn->hasFlag(SceneGraphNode::Flags::SELECTED);
 
         if (sgn->hasFlag(SceneGraphNode::Flags::SELECTED))
         {
@@ -273,7 +273,7 @@ namespace Divide {
             {
                 if (secondaryView)
                 {
-                    _tempParent = sgn;
+                    _tempParentGUID = sgn->getGUID();
                 }
                 else
                 {
@@ -904,6 +904,17 @@ namespace Divide {
         }
     }
 
+    SceneGraphNode* SolutionExplorerWindow::resolveNode( const I64 guid ) const
+    {
+        if ( guid == -1 )
+        {
+            return nullptr;
+        }
+        ProjectManager* projectManager = context().kernel().projectManager().get();
+        Scene* scene = projectManager != nullptr && projectManager->activeProject() != nullptr ? projectManager->activeProject()->getActiveScene() : nullptr;
+        return scene != nullptr ? scene->sceneGraph()->findNodeByGUID( guid ) : nullptr;
+    }
+
     void SolutionExplorerWindow::drawReparentNodeDialog()
     {
         if (!_reparentConfirmRequested)
@@ -911,12 +922,28 @@ namespace Divide {
             return;
         }
 
+        SceneGraphNode* childNode = resolveNode( _childNodeGUID );
+        SceneGraphNode* tempParent = resolveNode( _tempParentGUID );
+        if ( childNode == nullptr || tempParent == nullptr || childNode->parent() == nullptr )
+        {
+            Util::OpenCenteredPopup("Confirm Re-parent");
+            if (ImGui::BeginPopupModal("Confirm Re-parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            {
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+            _childNodeGUID = -1;
+            _tempParentGUID = -1;
+            _reparentConfirmRequested = false;
+            return;
+        }
+
         Util::OpenCenteredPopup("Confirm Re-parent");
 
         if (ImGui::BeginPopupModal("Confirm Re-parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
-            ImGui::Text("Are you sure you want change the selected node's [ %s ] parent?", _childNode->name().c_str());
-            ImGui::Text("Old Parent [ %s ] | New Parent [ %s ]", _childNode->parent()->name().c_str(), _tempParent->name().c_str());
+            ImGui::Text("Are you sure you want change the selected node's [ %s ] parent?", childNode->name().c_str());
+            ImGui::Text("Old Parent [ %s ] | New Parent [ %s ]", childNode->parent()->name().c_str(), tempParent->name().c_str());
             ImGui::Separator();
 
             if (Util::CancelButton("Cancel", ImVec2(120, 0)))
@@ -937,10 +964,19 @@ namespace Divide {
             }
             if (confirmed)
             {
-                _childNode->setParent(_tempParent, true, true);
-                _childNode = nullptr;
-                _tempParent = nullptr;
-                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+                bool canReparent = childNode != tempParent && childNode->parent() != tempParent;
+                for ( const SceneGraphNode* ancestor = tempParent; canReparent && ancestor != nullptr; ancestor = ancestor->parent() )
+                {
+                    canReparent = ancestor != childNode;
+                }
+                if ( canReparent )
+                {
+                    childNode->setParent(tempParent, true, true);
+                    Attorney::EditorSolutionExplorerWindow::clearUndoForNode( _parent, *childNode );
+                    Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+                }
+                _childNodeGUID = -1;
+                _tempParentGUID = -1;
                 ImGui::CloseCurrentPopup();
                 _reparentConfirmRequested = false;
             }
@@ -950,15 +986,28 @@ namespace Divide {
 
     void SolutionExplorerWindow::drawAddNodeDialog()
     {
-        if (_parentNode == nullptr)
+        if (_parentNodeGUID == -1)
         {
+            return;
+        }
+
+        SceneGraphNode* parentNode = resolveNode( _parentNodeGUID );
+        if (parentNode == nullptr)
+        {
+            Util::OpenCenteredPopup("Create New Node");
+            if (ImGui::BeginPopupModal("Create New Node", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            {
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+            _parentNodeGUID = -1;
             return;
         }
 
         Util::OpenCenteredPopup("Create New Node");
 
         if (ImGui::BeginPopupModal("Create New Node", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::Text("Creating a child node for SGN [ %d ][ %s ]?", _parentNode->getGUID(), _parentNode->name().c_str());
+            ImGui::Text("Creating a child node for SGN [ %d ][ %s ]?", parentNode->getGUID(), parentNode->name().c_str());
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
             ImGui::BeginChild("Node Properties", ImVec2(0, 400), true, 0);
 
@@ -1085,7 +1134,7 @@ namespace Divide {
             if (Util::CancelButton("Cancel", ImVec2(120, 0)))
             {
                 ImGui::CloseCurrentPopup();
-                _parentNode = nullptr;
+                _parentNodeGUID = -1;
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
@@ -1100,11 +1149,11 @@ namespace Divide {
             {
                 ImGui::SetTooltip("Pause or stop the simulation to add nodes");
             }
-            if (confirmed && createNode())
+            if (confirmed && resolveNode( _parentNodeGUID ) != nullptr && createNode())
             {
                 Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
                 ImGui::CloseCurrentPopup();
-                _parentNode = nullptr;
+                _parentNodeGUID = -1;
             }
             ImGui::EndPopup();
         }
@@ -1163,7 +1212,12 @@ namespace Divide {
                 }
                 ProjectManager* manager = context().kernel().projectManager().get();
                 Scene* scene = manager->activeProject()->getActiveScene();
-                const SceneGraphNode* emitterNode = scene->addParticleEmitter(g_nodeDescriptor._name.c_str(), g_particleSettings, _parentNode, &g_nodeDescriptor);
+                SceneGraphNode* parentNode = resolveNode( _parentNodeGUID );
+                if ( parentNode == nullptr )
+                {
+                    return false;
+                }
+                const SceneGraphNode* emitterNode = scene->addParticleEmitter(g_nodeDescriptor._name.c_str(), g_particleSettings, parentNode, &g_nodeDescriptor);
                 if (emitterNode == nullptr)
                 {
                     return false;
@@ -1197,9 +1251,19 @@ namespace Divide {
             if (ImGui::BeginPopupModal("Select New Parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
             {
                 ProjectManager* projectManager = context().kernel().projectManager().get();
+                SceneGraphNode* childNode = resolveNode( _childNodeGUID );
+                if ( childNode == nullptr )
+                {
+                    ImGui::CloseCurrentPopup();
+                    ImGui::EndPopup();
+                    _childNodeGUID = -1;
+                    _tempParentGUID = -1;
+                    _reparentSelectRequested = false;
+                    return;
+                }
                 SceneGraphNode* root = projectManager->activeProject()->getActiveScene()->sceneGraph()->getRoot();
 
-                ImGui::Text("Selecting a new parent for SGN [ %d ][ %s ]?", _childNode->getGUID(), _childNode->name().c_str());
+                ImGui::Text("Selecting a new parent for SGN [ %d ][ %s ]?", childNode->getGUID(), childNode->name().c_str());
 
                 if (ImGui::BeginChild("SceneGraph", ImVec2(0, 400), true, 0))
                 {
@@ -1212,8 +1276,8 @@ namespace Divide {
 
                 if (Util::CancelButton("Cancel", ImVec2(120, 0)))
                 {
-                    _childNode = nullptr;
-                    _tempParent = nullptr;
+                    _childNodeGUID = -1;
+                    _tempParentGUID = -1;
 
                     ImGui::CloseCurrentPopup();
                     _reparentSelectRequested = false;

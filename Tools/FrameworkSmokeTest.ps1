@@ -152,6 +152,10 @@ if ($ResetSimulationAt -gt 0 -and $CameraScript)
 {
     throw '-ResetSimulationAt cannot be combined with -CameraScript: the reset restores the player camera the script drives.'
 }
+if ($ResetSimulationAt -gt 0 -and $FixedCaptureStep)
+{
+    throw '-ResetSimulationAt cannot be combined with -FixedCaptureStep: the reset zeroes scene time while the fixed capture clock follows the present count.'
+}
 if ($CameraStepUS -gt 0 -and -not $CameraScript)
 {
     throw '-CameraStepUS requires -CameraScript.'

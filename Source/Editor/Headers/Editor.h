@@ -428,6 +428,8 @@ namespace Divide
         /// Undo and redo put back the default an edit replaced, not the live value it started from
         void onNodeTransformRestored( const SceneGraphNode& node, U32 partsMask, const TransformValues& defaultValues ) const;
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] U32 simulationRun() const noexcept;
+        [[nodiscard]] bool simulationBaselineActive() const noexcept;
         [[nodiscard]] SceneGraphNode* findSceneNode( I64 guid ) const;
         void onSceneDefaultEdited( SceneDefaultsField field );
         [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
@@ -493,6 +495,7 @@ namespace Divide
 
         void onRemoveComponent( const EditorComponent& comp ) const;
         void clearUndoForOwner( I64 ownerGUID ) const;
+        void clearUndoForNode( const SceneGraphNode& node ) const;
 
         [[nodiscard]] const ProjectIDs& getProjectList() const noexcept;
         [[nodiscard]] const SceneEntries& getSceneList() const noexcept;
@@ -611,6 +614,16 @@ namespace Divide
                 return editor.simulationDefaultTransform( node );
             }
 
+            [[nodiscard]] static U32 simulationRun( const Editor& editor ) noexcept
+            {
+                return editor.simulationRun();
+            }
+
+            [[nodiscard]] static bool simulationBaselineActive( const Editor& editor ) noexcept
+            {
+                return editor.simulationBaselineActive();
+            }
+
             [[nodiscard]] static SceneGraphNode* findSceneNode( const Editor& editor, const I64 guid )
             {
                 return editor.findSceneNode( guid );
@@ -713,6 +726,11 @@ namespace Divide
                 editor.queueRemoveNode( nodeGUID );
             }
 
+            static void clearUndoForNode( const Editor& editor, const SceneGraphNode& node )
+            {
+                editor.clearUndoForNode( node );
+            }
+
             [[nodiscard]] static bool lockSolutionExplorer( const Editor& editor )
             {
                 return editor.lockSolutionExplorer();
@@ -760,6 +778,16 @@ namespace Divide
             [[nodiscard]] static TransformValues simulationDefaultTransform( const Editor& editor, const SceneGraphNode& node )
             {
                 return editor.simulationDefaultTransform( node );
+            }
+
+            [[nodiscard]] static U32 simulationRun( const Editor& editor ) noexcept
+            {
+                return editor.simulationRun();
+            }
+
+            [[nodiscard]] static bool simulationBaselineActive( const Editor& editor ) noexcept
+            {
+                return editor.simulationBaselineActive();
             }
 
             friend class Divide::PropertyWindow;
@@ -1049,6 +1077,11 @@ namespace Divide
             static void clearUndoForOwner( const Editor& editor, const I64 ownerGUID )
             {
                 editor.clearUndoForOwner( ownerGUID );
+            }
+
+            static void clearUndoForNode( const Editor& editor, const SceneGraphNode& node )
+            {
+                editor.clearUndoForNode( node );
             }
 
             friend class Divide::EditorComponent;

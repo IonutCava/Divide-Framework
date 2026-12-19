@@ -181,6 +181,7 @@ namespace Divide
         const D64 startMS = Time::App::ElapsedMilliseconds();
 
         _simulationBaseline.begin( _sceneGraph->getTotalNodeCount() );
+        ++_simulationRun;
 
         if ( SceneGraphNode* root = _sceneGraph->getRoot() )
         {
@@ -221,6 +222,7 @@ namespace Divide
         }
 
         _sceneGraph->GetECSManager().onSimulationBegin();
+        onSimulationBegin();
 
         SimulationBaseline::Stats& stats = _simulationBaseline.stats();
         stats._capturedTransforms = _simulationBaseline.transformCount();
@@ -345,8 +347,13 @@ namespace Divide
         _simulationBaseline.rebaseSceneDefault( field, live );
     }
 
-    void Scene::onSimulationReset()
+    void Scene::onSimulationBegin()
     {
+    }
+
+    bool Scene::onSimulationReset()
+    {
+        return true;
     }
 
     void Scene::applySimulationReset()
@@ -364,7 +371,10 @@ namespace Divide
         _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
 
         // Runs first so scene state the hook writes, such as a re-run script body, is overwritten by the restored defaults
-        onSimulationReset();
+        if ( !onSimulationReset() )
+        {
+            Console::errorfn( "Scene reset hook failed; the scene continues without that hook's runtime state" );
+        }
 
         size_t restored = 0u;
         if ( SceneGraphNode* root = _sceneGraph->getRoot() )
@@ -385,6 +395,8 @@ namespace Divide
         _sceneGraph->GetECSManager().onSimulationReset();
         _context.pfx().resetSimulationState();
         _sceneGraph->GetECSManager().resolveTransformsNow();
+        _sceneGraph->invalidateStaticGeometryBounds();
+        _sceneGraph->updateStaticGeometryBounds();
         // Water slots otherwise follow node notifications in the next scene update, after the underwater checks below
         for ( const SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_WATER ) )
         {

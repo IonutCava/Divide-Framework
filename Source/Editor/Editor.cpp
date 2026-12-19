@@ -1148,6 +1148,18 @@ namespace Divide
         return scene != nullptr ? scene->simulationDefaultTransform( node ) : TransformValues{};
     }
 
+    U32 Editor::simulationRun() const noexcept
+    {
+        const Scene* scene = activeSceneOrNull();
+        return scene != nullptr ? scene->simulationRun() : 0u;
+    }
+
+    bool Editor::simulationBaselineActive() const noexcept
+    {
+        const Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->simulationBaseline().active();
+    }
+
     SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
     {
         const Scene* scene = activeSceneOrNull();
@@ -3229,6 +3241,14 @@ namespace Divide
     void Editor::clearUndoForOwner( const I64 ownerGUID ) const
     {
         _undoManager->removeEntriesForOwner( ownerGUID );
+    }
+
+    void Editor::clearUndoForNode( const SceneGraphNode& node ) const
+    {
+        if ( const TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            _undoManager->removeEntriesForOwner( transform->editorComponent().getGUID() );
+        }
     }
 
     void Editor::saveNode( const SceneGraphNode* sgn ) const

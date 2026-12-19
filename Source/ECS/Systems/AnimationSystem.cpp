@@ -4,6 +4,7 @@
 
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 
 namespace Divide {
     AnimationSystem::AnimationSystem(ECS::ECSEngine& parentEngine, PlatformContext& context)
@@ -168,9 +169,21 @@ namespace Divide {
             }
 
             // Every sibling is switched back by this loop, so a pending change must not fan out again
-            comp->_animationChangeIsLocal = comp->_animationStateChanged;
+            comp->_animationChangeIsLocal = true;
             comp->_resyncAllSiblings = false;
             comp->resetTimers(0.0);
+
+            // Bounds follow the restored clip now; the queued AnimationChanged would otherwise wait for a later tick
+            if ( comp->_animationStateChanged )
+            {
+                SceneGraphNode* node = comp->parentSGN();
+                if ( node != nullptr && node->getNode().type() == SceneNodeType::TYPE_SUBMESH )
+                {
+                    Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node->getNode<SubMesh>(), node, comp->_animationIndex, false, comp->_playInReverse );
+                }
+                comp->_animationStateChanged = false;
+                comp->_animationChangeIsLocal = false;
+            }
         }
     }
 

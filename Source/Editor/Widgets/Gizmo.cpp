@@ -29,6 +29,20 @@ namespace Divide
         TransformCache _values;
         TransformCache _defaults;
         NodeCache _nodes;
+        NodeCache _parents;
+        U32 _simulationRun{ 0u };
+
+        [[nodiscard]] bool referencesNode( const I64 nodeGUID ) const noexcept
+        {
+            for ( const I64 guid : _nodes )
+            {
+                if ( guid == nodeGUID )
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
     };
 
     namespace
@@ -103,6 +117,15 @@ namespace Divide
     {
         if ( _shouldRegisterUndo )
         {
+            g_undoEntry._nodeGUIDCount = 0u;
+            g_undoEntry._nodeGUIDs.fill( -1 );
+            for ( const I64 guid : g_undoEntry._newVal._nodes )
+            {
+                if ( guid != -1 && g_undoEntry._nodeGUIDCount < g_undoEntry._nodeGUIDs.size() )
+                {
+                    g_undoEntry._nodeGUIDs[g_undoEntry._nodeGUIDCount++] = guid;
+                }
+            }
             _parent.registerUndoEntry( g_undoEntry );
             _shouldRegisterUndo = false;
         }
@@ -236,9 +259,12 @@ namespace Divide
         if ( !_wasUsed )
         {
             g_undoState._nodes.fill( -1 );
+            g_undoState._parents.fill( -1 );
             g_undoState._values.back() = node._initialValues;
             g_undoState._defaults.back() = Attorney::EditorGizmo::simulationDefaultTransform( _parent, sgn );
             g_undoState._nodes.back() = sgn.getGUID();
+            g_undoState._parents.back() = sgn.parent() != nullptr ? sgn.parent()->getGUID() : -1;
+            g_undoState._simulationRun = Attorney::EditorGizmo::simulationRun( _parent );
             g_undoEntry._oldVal = g_undoState;
         }
 
@@ -254,6 +280,7 @@ namespace Divide
         g_undoState._defaults.back() = Attorney::EditorGizmo::simulationDefaultTransform( _parent, sgn );
         _wasUsed = true;
 
+        g_undoState._simulationRun = Attorney::EditorGizmo::simulationRun( _parent );
         g_undoEntry._newVal = g_undoState;
         g_undoEntry._dataSetter = [this, changedParts = TransformPartsFor( _transformSettings.currentGizmoOperation )]( const GizmoUndoState& data )
         {
@@ -263,6 +290,8 @@ namespace Divide
 
     void Gizmo::applyUndoState( const GizmoUndoState& data, const U32 changedParts ) const
     {
+        const bool fromDefaults = !Attorney::EditorGizmo::simulationBaselineActive( _parent ) ||
+                                  Attorney::EditorGizmo::simulationRun( _parent ) != data._simulationRun;
         for ( size_t i = 0u; i < data._nodes.size(); ++i )
         {
             const SceneGraphNode* node = Attorney::EditorGizmo::findSceneNode( _parent, data._nodes[i] );
@@ -271,10 +300,15 @@ namespace Divide
             {
                 continue;
             }
+            const I64 parentGUID = node->parent() != nullptr ? node->parent()->getGUID() : -1;
+            if ( parentGUID != data._parents[i] )
+            {
+                continue;
+            }
 
             // Only the operation's parts: the others may have changed since (a Stop restores them, for example)
             TransformValues values = Attorney::TransformComponentGizmo::pendingLocalValues( *tComp );
-            CopyTransformParts( values, data._values[i], changedParts );
+            CopyTransformParts( values, fromDefaults ? data._defaults[i] : data._values[i], changedParts );
             tComp->setTransform( values );
             Attorney::EditorGizmo::onNodeTransformRestored( _parent, *node, changedParts, data._defaults[i] );
         }
@@ -288,6 +322,7 @@ namespace Divide
         if ( !_wasUsed )
         {
             g_undoState._nodes.fill( -1 );
+            g_undoState._parents.fill( -1 );
             U32 selectionCounter = 0u;
             for ( const SelectedNode& node : _selectedNodes )
             {
@@ -295,12 +330,14 @@ namespace Divide
                 g_undoState._values[selectionCounter] = node._initialValues;
                 g_undoState._defaults[selectionCounter] = Attorney::EditorGizmo::simulationDefaultTransform( _parent, sgn );
                 g_undoState._nodes[selectionCounter] = sgn.getGUID();
+                g_undoState._parents[selectionCounter] = sgn.parent() != nullptr ? sgn.parent()->getGUID() : -1;
                 if ( ++selectionCounter == g_maxSelectedNodes )
                 {
                     break;
                 }
             }
 
+            g_undoState._simulationRun = Attorney::EditorGizmo::simulationRun( _parent );
             g_undoEntry._oldVal = g_undoState;
         }
 
@@ -322,7 +359,7 @@ namespace Divide
         }
         _wasUsed = true;
 
-
+        g_undoState._simulationRun = Attorney::EditorGizmo::simulationRun( _parent );
         g_undoEntry._newVal = g_undoState;
         g_undoEntry._dataSetter = [this, changedParts = TransformPartsFor( _transformSettings.currentGizmoOperation )]( const GizmoUndoState& data )
         {

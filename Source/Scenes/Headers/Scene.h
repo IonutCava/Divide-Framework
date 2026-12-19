@@ -312,6 +312,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] bool simulationResetPending() const noexcept;
         [[nodiscard]] SimulationBaseline& simulationBaseline() noexcept;
         [[nodiscard]] const SimulationBaseline& simulationBaseline() const noexcept;
+        [[nodiscard]] U32 simulationRun() const noexcept { return _simulationRun; }
         /// Makes the node's pending local values for the TransformType bits in the mask its new default
         void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask );
         /// Makes the given local values, for the TransformType bits in the mask, the node's default
@@ -359,8 +360,11 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool frameStarted();
         [[nodiscard]] virtual bool frameEnded();
 
-        /// Hook for scene-specific state (scores, AI teams, scripts). Runs before the engine's reset steps, which win over any transform or scene default it writes
-        virtual void onSimulationReset();
+        /// Hook for scene-specific state at the start of a run. A scripted scene uses it to retry a script that failed to restart
+        virtual void onSimulationBegin();
+        /// Hook for scene-specific state (scores, AI teams, scripts). Runs before the engine's reset steps, which win over any transform or scene default it writes.
+        /// Returns false when the hook could not restore its own state, such as a scene script that failed to restart
+        [[nodiscard]] virtual bool onSimulationReset();
 
         /// Returns the first available action ID
         [[nodiscard]] virtual U16 registerInputActions();
@@ -502,6 +506,7 @@ class Scene : public Resource, public PlatformContextComponent {
         bool _vegetationFinalizeDirty = true;
         bool _simulationResetPending = false;
         bool _simulationBeginPending = false;
+        U32 _simulationRun = 0u;
 };
 
 namespace Attorney {
