@@ -1688,7 +1688,7 @@ namespace Divide
                     const auto handle = pipeline->descriptor()._shaderProgramHandle;
                     Console::errorfn( LOCALE_STR( "ERROR_GLSL_INVALID_BIND" ), handle._index, handle._generation );
                     // A failed bind clears the active pipeline, so the following draws are skipped.
-                    // While the splash is up, that frame is incomplete for the reveal gate.
+                    _context.noteBindFailed();
                     if ( Warmup::GetRevealGate().armed() )
                     {
                         Warmup::GetRevealGate().noteUnsettled();

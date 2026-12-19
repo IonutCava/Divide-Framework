@@ -39,6 +39,7 @@
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
@@ -1650,7 +1651,7 @@ namespace Divide
         }
     }
 
-    bool GFXDevice::flushWindow( DisplayWindow& window )
+    bool GFXDevice::executeQueuedCommandBuffers( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -1729,7 +1730,13 @@ namespace Divide
             }
             ResetCommandBufferQueue(queue);
         }
-        return canFlush && _api->flushWindow( window );
+        return canFlush;
+    }
+
+    bool GFXDevice::flushWindow( DisplayWindow& window )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+        return executeQueuedCommandBuffers( window ) && _api->flushWindow( window );
     }
 
     void GFXDevice::queueMaterialDebugFlag( const MaterialDebugFlag flag ) noexcept
@@ -1828,6 +1835,7 @@ namespace Divide
         bool splashScenePresented = false;
         bool presentSucceeded = false;
         lastFramePresented( false );
+        _bindFailedThisFrame = false;
         {
             Attorney::AllocationTrackerGFX::ScopedPresentationResume allocPresentResume{};
             const Memory::ScopedAllocationTag presentTag{ Memory::AllocationPhase::PRESENTATION };
@@ -1836,6 +1844,17 @@ namespace Divide
             const bool splashPresenting = Attorney::KernelGFXDevice::splashPresenting( context().kernel() );
             splashScenePresented = splashPresenting &&
                                    Attorney::KernelGFXDevice::scenePresentationPending( context().kernel() );
+            // Execute the selected handoff frame before presenting it. A bind that fails there keeps the splash,
+            // unless the reveal wait was waived.
+            if ( splashScenePresented )
+            {
+                const bool executed = executeQueuedCommandBuffers( context().mainWindow() );
+                if ( executed && _bindFailedThisFrame && !Warmup::GetRevealGate().waived() )
+                {
+                    splashScenePresented = false;
+                    Attorney::KernelGFXDevice::rejectScenePresentation( context().kernel() );
+                }
+            }
             // Present the scene only for the selected handoff frame; otherwise keep the splash.
             if ( splashScenePresented || (!editorRunning && !splashPresenting) )
             {
@@ -1865,6 +1884,7 @@ namespace Divide
             presentSucceeded = context().app().windowManager().flushWindow();
             lastFramePresented( presentSucceeded );
         }
+        bindFailedLastExecutedFrame( _bindFailedThisFrame );
         _debugViews.releaseRetired();
 
         {

@@ -956,7 +956,8 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         _splashLastDrawableSize = drawableSize;
 
         // The gate judges the frames executed so far; this frame's commands run later, in GFXDevice::frameEnded.
-        // Once it settles nothing is skipped any more, so the frame it lets through draws completely.
+        // Once it settles nothing is skipped any more. frameEnded still executes this frame before presenting it,
+        // and keeps the splash if a bind fails, unless the wait was waived.
         const bool sceneDrawn = splashRevealReady();
         const bool workSettled = Warmup::GetRevealGate().endFrame( sceneDrawn,
                                                                    _platformContext.gfx().shaderComputeQueue().hasPendingWork(),
@@ -1130,6 +1131,18 @@ bool Kernel::presentLoadingFrame()
     }
 
     return presented;
+}
+
+void Attorney::KernelGFXDevice::rejectScenePresentation(Kernel& kernel)
+{
+    kernel._splashScenePresentationPending = false;
+    kernel.renderSplash( kernel._platformContext.mainWindow().getDrawableSize() );
+    Warmup::RevealGate& revealGate = Warmup::GetRevealGate();
+    if ( !revealGate.armed() )
+    {
+        revealGate.arm( to_U64( Time::App::ElapsedMicroseconds() ) );
+        revealGate.noteUnsettled();
+    }
 }
 
 void Kernel::onSplashScenePresented() noexcept

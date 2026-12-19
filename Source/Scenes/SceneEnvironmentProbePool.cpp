@@ -811,6 +811,29 @@ void SceneEnvironmentProbePool::RedrawIfContentRevised(const SceneEnvironmentPro
     SkyLightNeedsRefresh(true);
 }
 
+void SceneEnvironmentProbePool::RedrawIfBindRecovered(const SceneEnvironmentProbePool& probePool) noexcept
+{
+    static bool s_bindFailedSeen = false;
+    if (probePool.parentScene().context().gfx().bindFailedLastExecutedFrame())
+    {
+        s_bindFailedSeen = true;
+        return;
+    }
+    if (!s_bindFailedSeen)
+    {
+        return;
+    }
+    s_bindFailedSeen = false;
+
+    probePool.lockProbeList();
+    for (const auto& probe : probePool.getLocked())
+    {
+        probe->dirty(true);
+    }
+    probePool.unlockProbeList();
+    SkyLightNeedsRefresh(true);
+}
+
 bool SceneEnvironmentProbePool::DebuggingSkyLight() noexcept
 {
     return s_debuggingSkyLight;

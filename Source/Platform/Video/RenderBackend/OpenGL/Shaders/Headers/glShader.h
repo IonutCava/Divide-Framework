@@ -139,6 +139,8 @@ class glShader final : public ShaderModule
     bool _linked = false;
     /// submitCompile ran: uploadToGPU only collects the result
     bool _compileSubmitted = false;
+    /// Compile or link failed for this generation. Later binds return Failed without compiling again.
+    bool _uploadFailed = false;
     Reflection::PushConstantsState _pushConstantsState{ Reflection::PushConstantsState::NOT_CHECKED };
 };
 

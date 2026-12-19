@@ -56,6 +56,7 @@ namespace
     {
         U64 _fileHash{ 0u };
         U32 _generation{ 0u };
+        I64 _moduleGUID{ 0 };
     };
 
     /// Fixed-capacity ring so queueing loaded programs never heap-allocates; overflow entries compile lazily on first bind
@@ -437,7 +438,10 @@ void glShader::SubmitEarlyCompiles( const Configuration& config, const U64 budge
         // The shared lock keeps a reload from replacing the module while it is submitted
         SharedLock<SharedMutex> r_lock( ShaderModule::s_shaderNameLock );
         const auto it = s_shaderNameMap.find( entry._fileHash );
-        if ( it == s_shaderNameMap.cend() || it->second == nullptr || it->second->generation() != entry._generation )
+        if ( it == s_shaderNameMap.cend() ||
+             it->second == nullptr ||
+             it->second->generation() != entry._generation ||
+             it->second->getGUID() != entry._moduleGUID )
         {
             continue;
         }
@@ -578,6 +582,11 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
 {
     if (!_valid)
     {
+        if (_uploadFailed)
+        {
+            return ShaderResult::Failed;
+        }
+
         PROFILE_SCOPE( "OpenGL shader upload", Profiler::Category::Graphics );
 
         const auto getTimerAndReset = [](Time::ProfileTimer& timer)
@@ -797,6 +806,13 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
                 data._compiled = false;
             }
             glShaderProgram::Idle(_context.context());
+            // Early submission links every stage. Retry the lazy path on this bind so a stage
+            // that failed to compile can still leave the remaining stages linked, as before.
+            if (submitted)
+            {
+                return uploadToGPU(config);
+            }
+            _uploadFailed = true;
         }
         else
         {
@@ -807,6 +823,7 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
                                         std::string_view{ _name.c_str(), _name.size() } );
             }
             _valid = true;
+            _uploadFailed = false;
             _loadData = {};
 
             if (useProgramBinary)
@@ -903,7 +920,7 @@ bool glShader::load(const ShaderProgram::ShaderLoadData& data, const U64 binaryK
 
     _loadData = data;
 
-    _valid = false; _linked = false; 
+    _valid = false; _linked = false; _compileSubmitted = false; _uploadFailed = false; 
 
     if (_handle != GL_NULL_HANDLE)
     {
@@ -982,7 +999,7 @@ glShaderEntry glShader::LoadShader(GFXDevice& context,
             DIVIDE_EXPECTED_CALL( shader->load(data, binaryKey, MOV(programBinary)) );
             if (shader->_programBinary.empty() && g_earlyCompilesEnabled.load(std::memory_order_acquire))
             {
-                g_earlyCompiles.enqueue(EarlyCompile{ ._fileHash = ret._fileHash, ._generation = ret._generation });
+                g_earlyCompiles.enqueue(EarlyCompile{ ._fileHash = ret._fileHash, ._generation = ret._generation, ._moduleGUID = shader->getGUID() });
             }
         } 
         else 
