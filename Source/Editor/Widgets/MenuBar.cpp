@@ -519,7 +519,11 @@ namespace Divide
                 mat->properties().metallic( 0.5f );
                 g_nodeDescriptor._nodeHandle = handle;
 
-                activeScene->sceneGraph()->getRoot()->addChildNode( g_nodeDescriptor );
+                const SceneGraphNode* primitiveNode = activeScene->sceneGraph()->getRoot()->addChildNode( g_nodeDescriptor );
+                if ( primitiveNode != nullptr )
+                {
+                    Attorney::EditorGeneralWidget::onNodeTransformEdited( _context.editor(), *primitiveNode, to_base( TransformType::ALL ) );
+                }
                 Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
 
                 _newPrimitiveType = SceneNodeType::COUNT;
@@ -568,19 +572,19 @@ namespace Divide
                         }
                         ImGui::SetItemDefaultFocus();
                         ImGui::SameLine();
-                        if ( g_nodeDescriptor._name.empty() )
+                        const bool simulationPlaying = _context.editor().simulationState() == SimulationState::PLAYING;
+                        ImGui::BeginDisabled( g_nodeDescriptor._name.empty() || simulationPlaying );
+                        const bool confirmed = Util::ConfirmButton( "Create", ImVec2( 120, 0 ) );
+                        ImGui::EndDisabled();
+                        if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
                         {
-                            ImGui::BeginDisabled();
+                            ImGui::SetTooltip( "Pause or stop the simulation to add nodes" );
                         }
-                        if ( Util::ConfirmButton( "Create", ImVec2( 120, 0 ) ) )
+                        if ( confirmed )
                         {
                             createPrimitive();
                             ImGui::CloseCurrentPopup();
                             _newPrimitiveType = SceneNodeType::COUNT;
-                        }
-                        if ( g_nodeDescriptor._name.empty() )
-                        {
-                            ImGui::EndDisabled();
                         }
 
                         std::memset( buf, 0, 64 * sizeof( char ) );
@@ -867,7 +871,7 @@ namespace Divide
         const F32 diagnosticsReserve = _isMainMenu ? ImGui::CalcTextSize( ICON_FK_INFO_CIRCLE ).x +
                                                      ImGui::GetStyle().FramePadding.x * 2.f + fontSize : 0.f;
         ImGui::BeginDisabled( optionsOpen );
-        controlsStart = drawThemeSelector( controlsLimit + diagnosticsReserve, controlsStart, customChrome );
+        controlsStart = drawThemeSelector( controlsLimit + diagnosticsReserve, controlsStart );
         controlsStart = drawUIScaleControl( controlsLimit + diagnosticsReserve, controlsStart );
         ImGui::EndDisabled();
         controlsStart = drawDiagnosticsControl( controlsLimit, controlsStart );
@@ -1059,7 +1063,6 @@ namespace Divide
         }
         return std::min( left, rightLimit );
     }
-
     void MenuBar::updateTitleDragArea() const
     {
         DisplayWindow& mainWindow = _context.mainWindow();
@@ -1140,12 +1143,12 @@ namespace Divide
     }
 
     // Draws the Light/Dark/System buttons before rightLimit. Returns their left edge, or rightLimit if they don't fit.
-    F32 MenuBar::drawThemeSelector( const F32 leftLimit, const F32 rightLimit, const bool hasWindowControls ) const
+    F32 MenuBar::drawThemeSelector( const F32 leftLimit, const F32 rightLimit ) const
     {
         const F32 fontSize = ImGui::GetFontSize();
         const ImVec2 size( fontSize * 1.95f, ImGui::GetFrameHeight() );
         const F32 buttonSpacing = fontSize * 0.55f;
-        const F32 controlsSpacing = fontSize * (hasWindowControls ? 2.4f : 0.8f);
+        const F32 controlsSpacing = fontSize * 0.8f;
         const F32 left = rightLimit - controlsSpacing - size.x * 3.f - buttonSpacing * 2.f;
         if ( !_isMainMenu || left < leftLimit )
         {
@@ -1214,14 +1217,6 @@ namespace Divide
             }
             ImGui::SetItemTooltip( "%s", theme._tooltip );
             buttonX += size.x + buttonSpacing;
-        }
-        if ( hasWindowControls )
-        {
-            const F32 dividerX = rightLimit - controlsSpacing * 0.5f;
-            const F32 dividerPad = size.y * 0.15f;
-            drawList->AddLine( ImVec2( dividerX, top + dividerPad ),
-                               ImVec2( dividerX, top + size.y - dividerPad ),
-                               ImGui::GetColorU32( ImGuiCol_Separator ) );
         }
         return left;
     }
@@ -1529,7 +1524,9 @@ namespace Divide
     {
         if ( ImGui::BeginMenu( "Edit" ) )
         {
-            if ( ImGui::MenuItem( "Undo", "CTRL+Z", false, _context.editor().UndoStackSize() > 0 ) )
+            // Undo and redo edit the scene, so like their shortcuts they work only in the edit states
+            const bool editing = _context.editor().simulationPaused();
+            if ( ImGui::MenuItem( "Undo", "CTRL+Z", false, editing && _context.editor().UndoStackSize() > 0 ) )
             {
                 if ( !_context.editor().Undo() )
                 {
@@ -1537,7 +1534,7 @@ namespace Divide
                 }
             }
 
-            if ( ImGui::MenuItem( "Redo", "CTRL+Y", false, _context.editor().RedoStackSize() > 0 ) )
+            if ( ImGui::MenuItem( "Redo", "CTRL+Y", false, editing && _context.editor().RedoStackSize() > 0 ) )
             {
                 if ( !_context.editor().Redo() )
                 {
@@ -1579,7 +1576,9 @@ namespace Divide
     {
         if ( ImGui::BeginMenu( "Object" ) )
         {
-            if ( ImGui::BeginMenu( "New Primitive" ) )
+            // Reset cannot remove created nodes, so the editor changes no structure while the simulation plays
+            const bool canCreate = _context.editor().simulationState() != SimulationState::PLAYING;
+            if ( ImGui::BeginMenu( "New Primitive", canCreate ) )
             {
                 if ( ImGui::MenuItem( "Sphere" ) )
                 {
@@ -1610,7 +1609,7 @@ namespace Divide
                 }
                 ImGui::EndMenu();
             }
-            if ( ImGui::BeginMenu( "Debug Objects" ) )
+            if ( ImGui::BeginMenu( "Debug Objects", canCreate ) )
             {
                 if ( ImGui::MenuItem( "Sponza" ) )
                 {

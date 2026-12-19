@@ -2053,4 +2053,121 @@ namespace Divide
             CHECK(result._cappedSpeed == Catch::Approx(1.f).margin(0.01f));
         });
     }
+
+    namespace
+    {
+        void CheckNear(const float3& actual, const float3& expected, const F32 margin)
+        {
+            CHECK(actual.x == Catch::Approx(expected.x).margin(margin));
+            CHECK(actual.y == Catch::Approx(expected.y).margin(margin));
+            CHECK(actual.z == Catch::Approx(expected.z).margin(margin));
+        }
+    }
+
+    TEST_CASE( "A simulation reset puts a fallen dynamic body back on its node", "[physics][jolt][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
+            setup._angularVelocity = float3{ 0.f, 2.f, 1.f };
+            const auto result = PhysicsJoltRayTestAccess::probeSimulationReset(jolt, setup);
+            REQUIRE(result._valid);
+            REQUIRE(result._bodyCount == 1u);
+            const auto& body = result._bodies[0];
+
+            REQUIRE(body._positionAfterFall.y < setup._start.y - 0.5f);
+            CHECK(body._linearVelocityAfterFall.y < -1.f);
+            REQUIRE(body._angularVelocityAfterFall.y > 1.f);
+
+            CheckNear(body._nodeWorld, setup._start, 1e-5f);
+            CheckNear(body._positionAfterReset, body._nodeWorld, 1e-4f);
+            CHECK(body._linearVelocityAfterReset == float3{});
+            CHECK(body._angularVelocityAfterReset == float3{});
+            CHECK(body._activeAfterReset);
+
+            // One more sync without a step leaves both the body and the node where the reset put them
+            CheckNear(body._positionAfterSync, body._nodeWorld, 1e-4f);
+            CHECK(body._nodeLocalAfterSync == setup._start);
+            CHECK(result._writeBackDuringSync == 0u);
+            CHECK(result._syncRebased == 0u);
+            CHECK(result._syncTeleported == 0u);
+
+            // It falls again from the start pose, as it did the first time
+            CHECK(body._positionAfterRun.y < setup._start.y);
+            CHECK(body._positionAfterRun.y == Catch::Approx(body._referenceAfterRun.y).margin(1e-3f));
+            CHECK(body._positionAfterRun.x == Catch::Approx(setup._start.x).margin(1e-4f));
+        });
+    }
+
+    TEST_CASE( "A simulation reset does not re-base a dynamic child onto its body", "[physics][jolt][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
+            setup._withChild = true;
+            const auto result = PhysicsJoltRayTestAccess::probeSimulationReset(jolt, setup);
+            REQUIRE(result._valid);
+            REQUIRE(result._bodyCount == 2u);
+            const auto& parent = result._bodies[0];
+            const auto& child = result._bodies[1];
+
+            CheckNear(child._nodeWorld, setup._start + setup._childOffset, 1e-5f);
+            for (const auto& body : result._bodies)
+            {
+                REQUIRE(body._positionAfterFall.y < body._nodeWorld.y - 0.5f);
+                CheckNear(body._positionAfterReset, body._nodeWorld, 1e-4f);
+                CHECK(body._linearVelocityAfterReset == float3{});
+                CHECK(body._angularVelocityAfterReset == float3{});
+                CHECK(body._activeAfterReset);
+                CheckNear(body._positionAfterSync, body._nodeWorld, 1e-4f);
+                CHECK(body._positionAfterRun.y == Catch::Approx(body._referenceAfterRun.y).margin(1e-3f));
+            }
+
+            CHECK(parent._nodeLocalAfterSync == setup._start);
+            CHECK(child._nodeLocalAfterSync == setup._childOffset);
+            CHECK(result._writeBackDuringSync == 0u);
+            CHECK(result._syncRebased == 0u);
+            CHECK(result._syncTeleported == 0u);
+            CHECK(child._positionAfterRun.y - parent._positionAfterRun.y == Catch::Approx(setup._childOffset.y).margin(1e-3f));
+        });
+    }
+
+    TEST_CASE( "A simulation reset puts a character back on its node with no velocity or ground state", "[physics][jolt][character][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            CharacterSetup setup{};
+            setup._boxes = { CharacterGround() };
+            setup._sceneNode = true;
+            setup._resetToStart = true;
+            setup._walkVelocity = { 2.f, 0.f, 0.f };
+            setup._ticks = 30u;
+            const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+            REQUIRE(result._valid);
+
+            REQUIRE(result._positionBeforeReset.x > 1.f);
+            CHECK(result._velocityBeforeReset.x == Catch::Approx(2.f).margin(0.05f));
+            CHECK(result._groundStateBeforeReset == CharacterGroundState::ON_GROUND);
+
+            CheckNear(result._positionAfterReset, setup._start, 1e-4f);
+            CHECK(result._velocityAfterReset == float3{});
+            CHECK(result._groundStateAfterReset == CharacterGroundState::IN_AIR);
+            CHECK(result._groundNormalAfterReset == float3{});
+            CHECK(result._groundVelocityAfterReset == float3{});
+            CHECK(result._submergedFractionAfterReset == 0.f);
+
+            CHECK(result._teleportsAfterReset == 0u);
+            CHECK_FALSE(result._writeBackMovedNodeAfterReset);
+            CheckNear(result._nodeAfterReset, setup._start, 1e-4f);
+        });
+    }
 } //namespace Divide

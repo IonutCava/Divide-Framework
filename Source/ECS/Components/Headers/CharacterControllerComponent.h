@@ -50,6 +50,10 @@ BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
                 comp._submergedFraction = submergedFraction;
                 comp._groundState = groundState;
             }
+            static void resetPublishedState(CharacterControllerComponent& comp) noexcept
+            {
+                publishState(comp, VECTOR3_ZERO, CharacterGroundState::IN_AIR, VECTOR3_ZERO, VECTOR3_ZERO, 0.f);
+            }
             static void publishShapeChangeRejected(CharacterControllerComponent& comp, const bool rejected) noexcept
             {
                 comp._shapeChangeRejected = rejected;

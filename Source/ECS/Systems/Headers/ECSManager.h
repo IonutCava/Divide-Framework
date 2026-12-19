@@ -48,6 +48,14 @@ namespace Divide {
             /// Called when the owning scene becomes active or is switched away from while being retained
             void sceneActive(bool state);
 
+            /// The scene's simulation starts: systems record the runtime state a reset returns to (the animation selection)
+            void onSimulationBegin();
+            /// Restores the animation selection recorded at onSimulationBegin(), moves rigid bodies and character controllers
+            /// to their nodes' restored transforms and clears their motion state (velocities, ground state)
+            void onSimulationReset();
+            /// Resolves pending transforms and bounds immediately and snaps interpolation history. Main thread, outside the scene update.
+            void resolveTransformsNow();
+
             REFERENCE_R(ECS::ECSEngine, ecsEngine);
     };
 

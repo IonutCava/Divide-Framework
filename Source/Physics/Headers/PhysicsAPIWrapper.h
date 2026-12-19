@@ -239,7 +239,9 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     virtual bool destroyPhysicsScene(const Scene& scene) = 0;
     /// Applies the active scene's settings to the shared world. Backends sanitize before use.
     virtual void applySceneSettings(const PhysicsSceneSettings& settings) = 0;
-   
+    /// After the per-body resets of a simulation reset: drops world-level bookkeeping that carries simulated state
+    virtual void resetSimulationState() {}
+
     virtual void frameStartedInternal( const U64 deltaTimeGameUS ) = 0;
     virtual void frameEndedInternal( const U64 deltaTimeGameUS ) = 0;
 

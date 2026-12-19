@@ -61,6 +61,7 @@ namespace Divide
         vector<Playback> g_playbacks;
         /// Reused across Update drains so request batching keeps its high-water capacity
         vector<Request> g_requestBatch;
+        vector<Request> g_retainedRequests;
         /// Guards pending play/stop IDs: Play may note from any thread while Update drains on the main thread
         Mutex g_pendingLock;
         /// Play IDs enqueued but not yet applied (or cancelled). Pending stops are limited to these.
@@ -633,8 +634,10 @@ namespace Divide
         const D64 updateStartUS = Time::App::ElapsedMicroseconds();
         CameraAnimatorStats stats{};
 
-        // Drain into retained storage so a matching Stop(id) cancels Play without per-frame heap traffic
+        // Drain into retained storage so a matching Stop(id) cancels Play without per-frame heap traffic.
+        // ResetCamera may already have kept unrelated requests; apply those first, then newer drains.
         g_requestBatch.clear();
+        g_requestBatch.swap( g_retainedRequests );
         {
             Request request{};
             while ( g_requests.try_dequeue( request ) )
@@ -757,6 +760,49 @@ namespace Divide
         return id;
     }
 
+    void CameraAnimator::ResetCamera( Camera& camera )
+    {
+        const I64 cameraGUID = camera.getGUID();
+
+        // Queued work for this camera is cancelled, so a Play requested before the reset cannot start after it and a
+        // queued Stop cannot run a RESTORE end action. Other cameras' requests stay retained so Update still sees a
+        // replacement and its Stop together.
+        {
+            Request request{};
+            while ( g_requests.try_dequeue( request ) )
+            {
+                g_retainedRequests.emplace_back( MOV( request ) );
+                request = {};
+            }
+        }
+        erase_if( g_retainedRequests, [cameraGUID]( const Request& request )
+        {
+            if ( request._type == RequestType::PLAY && request._cameraGUID == cameraGUID )
+            {
+                ClearPendingPlay( request._id );
+                const bool ret = ConsumePendingStop( request._id );
+                DIVIDE_UNUSED( ret );
+                return true;
+            }
+            return request._type == RequestType::STOP_CAMERA && request._cameraGUID == cameraGUID;
+        } );
+
+        erase_if( g_playbacks, [&camera, cameraGUID]( const Playback& playback )
+        {
+            if ( playback._cameraGUID != cameraGUID )
+            {
+                return false;
+            }
+
+            // The caller owns the pose, so the end action is skipped; only the camera mode is handed back
+            if ( playback._started && camera.mode() == Camera::Mode::SCRIPTED )
+            {
+                camera.mode( playback._previousMode );
+            }
+            return true;
+        } );
+    }
+
     void CameraAnimator::Reset()
     {
         Request request{};
@@ -766,6 +812,7 @@ namespace Divide
         }
         g_playbacks.clear();
         g_requestBatch.clear();
+        g_retainedRequests.clear();
         {
             LockGuard<Mutex> lock( g_pendingLock );
             g_pendingPlays.clear();

@@ -25,6 +25,7 @@
 #include "Editor/Widgets/Headers/StatusBar.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
@@ -50,6 +51,11 @@ namespace Divide
         const string g_editorSaveFileBak{ "Editor.xml.bak" };
 
         WindowManager* g_windowManager = nullptr;
+
+        [[nodiscard]] bool HasArea( const Rect<I32>& rect ) noexcept
+        {
+            return rect.z > 0 && rect.w > 0;
+        }
 
         struct ImGuiViewportData
         {
@@ -211,6 +217,9 @@ namespace Divide
         _memoryEditorData = std::make_pair( nullptr, 0 );
         _nodePreviewBGColour = { 0.35f, 0.32f, 0.45f };
 
+        _keptSelectionNodes.reserve( 254u );
+        _simulationStopStatusMessage.reserve( 64u );
+
         processInput(false);
     }
 
@@ -336,9 +345,11 @@ namespace Divide
 
     void Editor::prepareSimulation( const bool openEditor )
     {
-        _simulationPaused = RenderSmokeTest::InitialSimulationPaused( RenderSmokeTest::Enabled(), _simulationPaused,
+        const bool paused = RenderSmokeTest::InitialSimulationPaused( RenderSmokeTest::Enabled(), simulationPaused(),
                                                                       RenderSmokeTest::PausedEditorRequested() );
-        _context.sfx().setSimulationPaused( openEditor && _simulationPaused );
+        // With the editor closed the scene runs as a game. Paused, not Stopped, so its defaults are captured when it becomes active
+        _simulationState = !paused ? SimulationState::PLAYING : (openEditor ? SimulationState::STOPPED : SimulationState::PAUSED);
+        _context.sfx().setSimulationPaused( openEditor && paused );
     }
 
     bool Editor::init( const vec2<U16> renderResolution )
@@ -915,6 +926,10 @@ namespace Divide
 
     void Editor::close()
     {
+        _cameraLinkEnabled = false;
+        _keptSelectionNodes.reserve( 254u );
+        _simulationStopStatusMessage.reserve( 64u );
+
         processInput(false);
 
         if ( !RenderSmokeTest::Enabled() && saveToXML() )
@@ -980,6 +995,97 @@ namespace Divide
         _appliedEffectiveScale = scale;
     }
 
+    SceneViewCamera::PoseAccess SceneViewCamera::CameraPair::access( const bool toEditor ) const noexcept
+    {
+        if ( _gameplay == nullptr || _editor == nullptr )
+        {
+            return PoseAccess::NO_CAMERA;
+        }
+
+        if ( !toEditor && _overridden )
+        {
+            return PoseAccess::OVERRIDDEN;
+        }
+
+        const Camera* destination = toEditor ? _editor : _gameplay;
+        switch ( destination->mode() )
+        {
+            case Camera::Mode::SCRIPTED:
+            case Camera::Mode::ORBIT:
+            case Camera::Mode::THIRD_PERSON:
+                return PoseAccess::DRIVEN;
+            default: break;
+        }
+
+        return CameraAnimator::IsDriving( *destination ) ? PoseAccess::DRIVEN : PoseAccess::WRITABLE;
+    }
+
+    SceneViewCamera::CopyResult SceneViewCamera::CameraPair::copy( const bool toEditor, const bool includeLens ) const
+    {
+        if ( access( toEditor ) != PoseAccess::WRITABLE )
+        {
+            return CopyResult::REFUSED;
+        }
+
+        const Camera& source = toEditor ? *_gameplay : *_editor;
+        Camera& destination = toEditor ? *_editor : *_gameplay;
+        const CameraSnapshot& from = source.snapshot();
+        const CameraSnapshot& to = destination.snapshot();
+        const bool copyLens = includeLens && !from._isOrthoCamera && !to._isOrthoCamera;
+        const bool samePose = from._eye == to._eye && from._orientation._elements == to._orientation._elements;
+        const bool sameLens = from._fov == to._fov && from._zPlanes == to._zPlanes;
+        if ( samePose && ( !copyLens || sameLens ) )
+        {
+            return CopyResult::UNCHANGED;
+        }
+
+        const auto channels = copyLens ? CameraTrackChannel::ALL : CameraTrackChannel::EYE | CameraTrackChannel::ROTATION;
+        ApplyCameraPose( destination, CaptureCameraPose( source ), channels );
+        destination.updateLookAt();
+        return CopyResult::CHANGED;
+    }
+
+    SceneViewCamera::CopyResult SceneViewCamera::CameraPair::syncFrom( const Camera& view ) const
+    {
+        if ( &view == _editor || &view == _gameplay )
+        {
+            return copy( &view == _gameplay, false );
+        }
+        return CopyResult::REFUSED;
+    }
+
+    SceneViewCamera::CameraPair Editor::sceneViewCameras() const noexcept
+    {
+        const ProjectManager* projectManager = _context.kernel().projectManager().get();
+        if ( projectManager == nullptr || projectManager->activeProject() == nullptr || projectManager->activeProject()->getActiveScene() == nullptr || projectManager->activePlayerCount() == 0u )
+        {
+            return {};
+        }
+
+        return { _editorCamera, Attorney::ProjectManagerEditor::playerCamera( projectManager, 0u, false ),
+                 activeSceneOrNull()->state()->playerState( 0u ).overrideCamera() != nullptr };
+    }
+
+    void Editor::syncLinkedCameras( const Camera& view )
+    {
+        if ( _cameraLinkEnabled && running() && !activeSceneOrNull()->simulationResetPending() )
+        {
+            const SceneViewCamera::CameraPair cameras = sceneViewCameras();
+            if ( cameras.syncFrom( view ) == SceneViewCamera::CopyResult::CHANGED && &view != cameras._gameplay && _simulationState == SimulationState::STOPPED )
+            {
+                unsavedSceneChanges( true );
+            }
+        }
+    }
+
+    void Editor::copySceneViewCamera( const bool toEditor )
+    {
+        if ( sceneViewCameras().copy( toEditor, true ) == SceneViewCamera::CopyResult::CHANGED && !toEditor && _simulationState == SimulationState::STOPPED )
+        {
+            unsavedSceneChanges( true );
+        }
+    }
+
     const Camera* Editor::effectiveSceneViewCamera() const noexcept
     {
         const auto& projectManager = _context.kernel().projectManager();
@@ -989,7 +1095,7 @@ namespace Divide
         }
 
         const I32 player = SceneViewCamera::ResolvePlayer( projectManager->activePlayerCount(), projectManager->playerPass() );
-        return player == SceneViewCamera::NO_PLAYER ? nullptr : Attorney::ProjectManagerEditor::playerCamera( projectManager.get(), to_U8( player ), false );
+        return player == SceneViewCamera::NO_PLAYER ? nullptr : projectManager->activeProject()->getActiveScene()->displayCamera( to_U8( player ) );
     }
 
     void Editor::updateEditorFocus()
@@ -1017,10 +1123,151 @@ namespace Divide
         }
     }
 
+    Scene* Editor::activeSceneOrNull() const noexcept
+    {
+        return _context.kernel().projectManager()->activeProject()->getActiveScene();
+    }
+
     void Editor::setSimulationPaused( const bool paused )
     {
-        _simulationPaused = paused;
+        if ( !paused )
+        {
+            setSimulationState( SimulationState::PLAYING );
+        }
+        else if ( _simulationState == SimulationState::PLAYING )
+        {
+            setSimulationState( SimulationState::PAUSED );
+        }
+    }
+
+    void Editor::setSimulationState( const SimulationState state )
+    {
+        Scene* scene = activeSceneOrNull();
+
+        switch ( state )
+        {
+            case SimulationState::PLAYING:
+            {
+                if ( _simulationState == SimulationState::STOPPED && scene != nullptr )
+                {
+                    scene->beginSimulation();
+                }
+                // Steps only count in the edit states, so leftover ones would otherwise run after the next Pause
+                _stepQueue = 0u;
+                _simulationState = SimulationState::PLAYING;
+            } break;
+            case SimulationState::PAUSED:
+            {
+                if ( _simulationState == SimulationState::PLAYING )
+                {
+                    _simulationState = SimulationState::PAUSED;
+                }
+            } break;
+            case SimulationState::STOPPED:
+            {
+                if ( _simulationState != SimulationState::STOPPED )
+                {
+                    if ( scene != nullptr )
+                    {
+                        scene->requestSimulationReset();
+                    }
+                    _stepQueue = 0u;
+                    _cameraLinkEnabled = false;
+                    _simulationStopStatusPending = scene != nullptr && scene->simulationBaseline().active();
+                    _simulationState = SimulationState::STOPPED;
+                }
+            } break;
+            default: DIVIDE_UNEXPECTED_CALL();
+        }
+
         _context.sfx().setSimulationPaused( inEditMode() );
+    }
+
+    void Editor::queueSimulationSteps( const U32 steps )
+    {
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
+        if ( _simulationState == SimulationState::STOPPED )
+        {
+            Scene* scene = activeSceneOrNull();
+            if ( scene != nullptr )
+            {
+                scene->beginSimulation();
+            }
+            _simulationState = SimulationState::PAUSED;
+            _context.sfx().setSimulationPaused( inEditMode() );
+        }
+
+        _stepQueue = steps;
+    }
+
+    void Editor::onSimulationStepTicked() noexcept
+    {
+        if ( _stepQueue > 0u )
+        {
+            --_stepQueue;
+        }
+    }
+
+    void Editor::onNodeTransformEdited( const SceneGraphNode& node, const U32 partsMask ) const
+    {
+        // Every editor transform write (fields, gizmo, their undo and redo) ends here. While playing, values are
+        // simulated and revert on Stop, so nothing may become a default
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
+        Scene* scene = activeSceneOrNull();
+        if ( scene != nullptr )
+        {
+            scene->rebaseSimulationDefault( node, partsMask );
+        }
+    }
+
+    void Editor::onNodeTransformRestored( const SceneGraphNode& node, const U32 partsMask, const TransformValues& defaultValues ) const
+    {
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
+        Scene* scene = activeSceneOrNull();
+        if ( scene != nullptr )
+        {
+            scene->rebaseSimulationDefault( node, partsMask, defaultValues );
+        }
+    }
+
+    TransformValues Editor::simulationDefaultTransform( const SceneGraphNode& node ) const
+    {
+        const Scene* scene = activeSceneOrNull();
+        return scene != nullptr ? scene->simulationDefaultTransform( node ) : TransformValues{};
+    }
+
+    SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
+    {
+        const Scene* scene = activeSceneOrNull();
+        return scene != nullptr && guid != -1 ? scene->sceneGraph()->findNode( guid ) : nullptr;
+    }
+
+    void Editor::onSceneDefaultEdited( const SceneDefaultsField field )
+    {
+        // Edits made while the simulation plays are simulated values and revert on Stop
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
+        Scene* scene = activeSceneOrNull();
+        if ( scene != nullptr )
+        {
+            scene->rebaseSimulationSceneDefault( field );
+        }
+        unsavedSceneChanges( true );
     }
 
     void Editor::toggleInternal( const bool state )
@@ -1033,7 +1280,6 @@ namespace Divide
         Reset( _windowFocusState );
         updateEditorFocus();
 
-        SceneStatePerPlayer& playerState = activeScene->state()->playerState( sMgr->playerPass() );
         if ( !state )
         {
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
@@ -1049,8 +1295,15 @@ namespace Divide
                 }
             }
 
+            // The scene runs as a game while the editor is closed, so its defaults are captured before it does
+            if ( _simulationState == SimulationState::STOPPED )
+            {
+                activeScene->beginSimulation();
+                _simulationState = SimulationState::PAUSED;
+            }
+
             _context.config().save();
-            playerState.overrideCamera( nullptr );
+            _cameraLinkEnabled = false;
             sceneGizmoEnabled( false );
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
@@ -1063,7 +1316,6 @@ namespace Divide
         {
             _context.kernel().applyMainWindowChrome( true );
             _stepQueue = 0;
-            playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );
             activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
             static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->init();
@@ -1150,12 +1402,9 @@ namespace Divide
 
         if ( _syncEditorCamToPlayerCam )
         {
-            const Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
-            if ( playerCam != nullptr )
-            {
-                _editorCamera->fromCamera( *playerCam );
-                _syncEditorCamToPlayerCam = false;
-            }
+            Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
+            const SceneViewCamera::CameraPair cameras{ _editorCamera, playerCam };
+            _syncEditorCamToPlayerCam = cameras.copy( true, true ) == SceneViewCamera::CopyResult::REFUSED;
         }
 
         for ( ImGuiContext* context : _imguiContexts )
@@ -1225,18 +1474,43 @@ namespace Divide
             const bool scenePaused = (simulationPaused() && _stepQueue == 0);
 
             Scene* activeScene = sMgr->activeProject()->getActiveScene();
-            const PlayerIndex idx = sMgr->playerPass();
-            SceneStatePerPlayer& playerState = activeScene->state()->playerState( idx );
+
+            if ( _simulationStopStatusPending && !activeScene->simulationResetPending() )
+            {
+                _simulationStopStatusPending = false;
+                _gizmoSelectionRefresh.request();
+                Util::StringFormatTo( _simulationStopStatusMessage,
+                                      "Simulation stopped: {} nodes restored",
+                                      activeScene->simulationBaseline().stats()._restoredTransforms );
+                showStatusMessage( _simulationStopStatusMessage,
+                                   Time::SecondsToMilliseconds<F32>( 3.0f ),
+                                   false );
+            }
 
             if ( _isScenePaused != scenePaused )
             {
                 _isScenePaused = scenePaused;
 
                 _gizmo->enable( _isScenePaused );
+                if ( _simulationState == SimulationState::STOPPED )
+                {
+                    // Stop keeps the current selection and hands it back to the gizmo. Nodes the reset removes
+                    // clear it again when they are destroyed
+                    const Selections& selection = activeScene->getCurrentSelection( 0 );
+                    _keptSelectionNodes.clear();
+                    for ( U8 i = 0u; i < selection._selectionCount; ++i )
+                    {
+                        if ( SceneGraphNode* node = activeScene->sceneGraph()->findNode( selection._selections[i] ) )
+                        {
+                            _keptSelectionNodes.push_back( node );
+                        }
+                    }
+                    selectionChangeCallback( 0, _keptSelectionNodes );
+                }
                 // ToDo: Find a way to keep current selection between running and editing
                 // states. Maybe have 2 different selections flags?(i.e. in-editor and
                 // in-game) - Ionut
-                if ( !sMgr->resetSelection( 0, true ) )
+                else if ( !sMgr->resetSelection( 0, true ) )
                 {
                     NOP();
                 }
@@ -1264,13 +1538,11 @@ namespace Divide
                 // The preview only shows a node while the simulation is paused; otherwise it shows its empty state
                 _nodePreviewHasNode = false;
                 Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), 0 );
-                playerState.overrideCamera( nullptr );
                 nodePreviewCamera()->setTarget( nullptr );
                 movedToNode = false;
             }
             else
             {
-                playerState.overrideCamera( editorCamera() );
                 if ( nodePreviewWindowVisible() )
                 {
                     _nodePreviewHasNode = _previewNode != nullptr;
@@ -1589,7 +1861,8 @@ namespace Divide
 
     bool Editor::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept
     {
-        if (!_queuedModelSpawns.empty())
+        // Spawns confirmed before Play started wait for the next edit state
+        if (!_queuedModelSpawns.empty() && _simulationState != SimulationState::PLAYING)
         {
             bool spawn = false;
             Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
@@ -1606,11 +1879,6 @@ namespace Divide
 
 
             } while(spawn && !_queuedModelSpawns.empty());
-        }
-
-        if ( running() && _stepQueue > 0 )
-        {
-            --_stepQueue;
         }
 
         return true;
@@ -1910,11 +2178,6 @@ namespace Divide
         Attorney::GizmoEditor::updateSelections( _gizmo.get(), nodes );
     }
 
-    void Editor::copyPlayerCamToEditorCam() noexcept
-    {
-        _editorCamera->fromCamera( *Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true ) );
-    }
-
     void Editor::setEditorCamLookAt( const float3& eye,
                                      const float3& fwd,
                                      const float3& up )
@@ -2114,17 +2377,21 @@ namespace Divide
         }
 
         const SceneViewWindow* sceneView = static_cast<SceneViewWindow*>(_dockedWindows[to_base( WindowType::SceneView )].get());
-        _windowFocusState._hoveredScenePreview = sceneView->hovered() && sceneView->sceneRect( true ).contains( mousePos.x, mousePos.y );
+        _windowFocusState._hoveredScenePreview = sceneView->hovered() && HasArea( sceneView->sceneRect( true ) ) && sceneView->sceneRect( true ).contains( mousePos.x, mousePos.y );
 
         const NodePreviewWindow* nodeView = static_cast<NodePreviewWindow*>(_dockedWindows[to_base( WindowType::NodePreview )].get());
-        _windowFocusState._hoveredNodePreview = nodeView->hovered() && nodeView->sceneRect( true ).contains( mousePos.x, mousePos.y );
+        _windowFocusState._hoveredNodePreview = nodeView->hovered() && HasArea( nodeView->sceneRect( true ) ) && nodeView->sceneRect( true ).contains( mousePos.x, mousePos.y );
 
         _windowFocusState._globalMousePos = mousePos;
 
-        const float2 tempMousePos = COORD_REMAP( int2( mousePos.x, mousePos.y ),
-                                                    scenePreviewRect( true ),
-                                                    Rect<I32>( 0, 0, viewportSize.z, viewportSize.w ) );
-        _windowFocusState._scaledMousePos = ImVec2( tempMousePos.x, tempMousePos.y );
+        const Rect<I32> previewRect = scenePreviewRect( true );
+        if ( HasArea( previewRect ) )
+        {
+            const float2 tempMousePos = COORD_REMAP( int2( mousePos.x, mousePos.y ),
+                                                     previewRect,
+                                                     Rect<I32>( 0, 0, viewportSize.z, viewportSize.w ) );
+            _windowFocusState._scaledMousePos = ImVec2( tempMousePos.x, tempMousePos.y );
+        }
     }
 
     void Editor::remapAbsolutePosition(Input::MouseEvent& eventInOut) const noexcept
@@ -2566,8 +2833,23 @@ namespace Divide
         }
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
+        _cameraLinkEnabled = false;
         // Players can be queued and added after the switch, so the copy waits for one in update()
         _syncEditorCamToPlayerCam = newScene != nullptr;
+
+        _simulationStopStatusPending = false;
+        if ( _simulationState == SimulationState::PAUSED && running() )
+        {
+            _simulationState = SimulationState::STOPPED;
+            _stepQueue = 0u;
+            _context.sfx().setSimulationPaused( inEditMode() );
+        }
+
+        // Captured here, before the new scene's first tick, so its defaults hold no simulated values
+        if ( newScene != nullptr && _simulationState != SimulationState::STOPPED )
+        {
+            newScene->beginSimulation();
+        }
     }
 
     U32 Editor::saveItemCount() const noexcept
@@ -2837,7 +3119,8 @@ namespace Divide
                                   const float3& scale,
                                   const float3& position )
     {
-        if ( mesh == INVALID_HANDLE<Mesh> )
+        // Reset cannot remove spawned nodes, so the editor changes no structure while the simulation plays
+        if ( mesh == INVALID_HANDLE<Mesh> || _simulationState == SimulationState::PLAYING )
         {
             return false;
         }
@@ -2857,8 +3140,8 @@ namespace Divide
 
         if (!showSpawnModalFirst)
         {
-            const Camera * playerCam = Attorney::ProjectManagerCameraAccessor::playerCamera(_context.kernel().projectManager().get());
-            _queuedModelSpawns.back().transform._orientation = playerCam->snapshot()._orientation;
+            const Camera* view = Attorney::ProjectManagerCameraAccessor::displayCamera( _context.kernel().projectManager().get() );
+            _queuedModelSpawns.back().transform._orientation = view->snapshot()._orientation;
         }
 
         return true;
@@ -2986,6 +3269,7 @@ namespace Divide
             if ( node != nullptr )
             {
                 node->get<TransformComponent>()->setTransform(model.transform);
+                onNodeTransformEdited( *node, to_base( TransformType::ALL ) );
                 return true;
             }
         }
@@ -3062,7 +3346,8 @@ namespace Divide
 
     void Editor::loadNode( SceneGraphNode* sgn ) const
     {
-        if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(), sgn ) )
+        // Outside Play the reload is an editor edit, so a loaded transform becomes the node's simulation default
+        if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(), sgn, _simulationState != SimulationState::PLAYING ) )
         {
             showStatusMessage( Util::StringFormat( "Reloaded node [ {} ] from file!",
                                                    sgn->name().c_str() ),
@@ -3073,6 +3358,12 @@ namespace Divide
 
     void Editor::queueRemoveNode( const I64 nodeGUID )
     {
+        // Reset cannot recreate removed nodes, so the editor changes no structure while the simulation plays
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
         Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
         if ( activeScene->sceneGraph()->removeNode( nodeGUID ) )
         {

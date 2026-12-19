@@ -199,7 +199,8 @@ namespace Divide
         bool removeNodesByType( SceneNodeType nodeType );
 
         /// Changing a node's parent means removing this node from the current parent's child list and appending it to the new parent's list (queued on the scene graph when defer is true)
-        void setParent( SceneGraphNode* parent, bool defer = false );
+        /// rebaseSimulationDefault is editor intent: once the change succeeds, the node's simulation default keeps its authored world pose under the new parent
+        void setParent( SceneGraphNode* parent, bool defer = false, bool rebaseSimulationDefault = false );
 
         /// Returns true if the current node is related somehow to the specified target node (see RelationshipType enum for more details)
         bool isRelated( const SceneGraphNode* target ) const;
@@ -293,7 +294,8 @@ namespace Divide
         [[nodiscard]] bool HasComponents( U32 componentMask ) const;
         /// Serialization: adds this node's XML file and those of its children to snapshotOut
         void saveToXML( const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut ) const;
-        void loadFromXML( const ResourcePath& sceneLocation );
+        /// True when the node's XML file was read; transformLoadedOut tells whether the node took a transform from it
+        [[nodiscard]] bool loadFromXML( const ResourcePath& sceneLocation, bool& transformLoadedOut );
         /// Serialization: load from the root of the node's XML file
         void loadFromXML( const XML::Node& pt );
 
@@ -360,6 +362,7 @@ namespace Divide
         } Hacks;
 
         SceneNodeEventQueue _events;
+        bool _rebaseSimulationDefaultOnParentChange = false;
 
         POINTER_R( SceneGraph, sceneGraph, nullptr );
         POINTER_R( SceneNode, node, nullptr );

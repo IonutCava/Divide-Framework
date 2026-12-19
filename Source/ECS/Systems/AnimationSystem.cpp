@@ -3,7 +3,10 @@
 #include "Headers/AnimationSystem.h"
 
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Graphs/Headers/SceneNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
+#include "Platform/Threading/Headers/SharedMutex.h"
 
 namespace Divide {
     AnimationSystem::AnimationSystem(ECS::ECSEngine& parentEngine, PlatformContext& context)
@@ -89,12 +92,13 @@ namespace Divide {
                         ._flag = comp->_animationIndex,
                         ._dataPair = 
                         {
-                            ._first  = to_U16(comp->_applyAnimationChangeToAllMeshes ? 1u : 0u),
+                            ._first  = to_U16(comp->_applyAnimationChangeToAllMeshes && !comp->_animationChangeIsLocal ? 1u : 0u),
                             ._second = to_U16(comp->_playInReverse ? 1u : 0u)
                         }
                     }
                 );
                 comp->_animationStateChanged = false;
+                comp->_animationChangeIsLocal = false;
             }
             else if ( comp->_resyncAllSiblings )
             {
@@ -141,6 +145,56 @@ namespace Divide {
         }
 
         return false;
+    }
+
+    void AnimationSystem::onSimulationBegin() noexcept
+    {
+        refreshComponentCache();
+        for (AnimationComponent* comp : _componentCache)
+        {
+            comp->_simulationStartAnimationIndex = comp->animationIndex();
+        }
+    }
+
+    void AnimationSystem::installAnimationBounds( SceneGraphNode& node, const U32 animationIndex, const bool playInReverse )
+    {
+        if ( node.getNode().type() == SceneNodeType::TYPE_SUBMESH )
+        {
+            Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node.getNode<SubMesh>(), &node, animationIndex, false, playInReverse );
+        }
+
+        const SceneGraphNode::ChildContainer& children = node.getChildren();
+        SharedLock<SharedMutex> lock( children._lock );
+        for ( U32 i = 0u; i < children._count; ++i )
+        {
+            if ( children._data[i] != nullptr )
+            {
+                installAnimationBounds( *children._data[i], animationIndex, playInReverse );
+            }
+        }
+    }
+
+    void AnimationSystem::onSimulationReset()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        refreshComponentCache();
+        for (AnimationComponent* comp : _componentCache)
+        {
+            // A component that had not started playing starts with the first animation, as PreUpdate does
+            const U32 startIndex = comp->_simulationStartAnimationIndex == U32_MAX ? 0u : comp->_simulationStartAnimationIndex;
+            if (comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex)
+            {
+                comp->playAnimation(startIndex);
+                // The AnimationChanged event is drained later, so install a computed restored box now
+                installAnimationBounds( *comp->parentSGN(), startIndex, comp->playInReverse() );
+            }
+
+            // Every sibling is switched back by this loop, so a pending change must not fan out again
+            comp->_animationChangeIsLocal = comp->_animationStateChanged;
+            comp->_resyncAllSiblings = false;
+            comp->resetTimers(0.0);
+        }
     }
 
     void AnimationSystem::toggleAnimationState(const bool state) noexcept

@@ -172,7 +172,7 @@ namespace Divide
 
     bool PhysicsPlayTools::cursorRay(const PlayerIndex idx, const int2 cursor, float3& originOut, float3& directionOut) const
     {
-        const Camera* camera = _parentScene.playerCamera(idx);
+        const Camera* camera = _parentScene.displayCamera(idx);
         if (camera == nullptr)
         {
             return false;
@@ -194,7 +194,7 @@ namespace Divide
             return nullptr;
         }
 
-        const Camera* camera = _parentScene.playerCamera(idx);
+        const Camera* camera = _parentScene.displayCamera(idx);
         if (_parentScene.context().pfx().intersect(Ray{ origin, rayDirectionOut }, camera->snapshot()._zPlanes, _hits, _rayScratch) != PhysicsQueryStatus::EXECUTED)
         {
             return nullptr;
@@ -709,6 +709,30 @@ namespace Divide
         {
             _players[i].enable(false);
             endPlayer(i);
+        }
+    }
+
+    void PhysicsPlayTools::onSimulationReset()
+    {
+        for (U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
+        {
+            PlayerState& state = _players[i];
+            state._grabRequested = false;
+            state._pokeRequested = false;
+            state._pendingWheel = 0;
+            state._pendingSpawn = SpawnShape::COUNT;
+            state._spawnAwaitingReplacement = false;
+            endPlayer(i);
+        }
+
+        for (SpawnedNode& slot : _spawned)
+        {
+            // The node is deleted at frame end, after this frame's fixed ticks, so its collider goes now
+            if (SceneGraphNode* node = slot._guid != -1 ? _parentScene.sceneGraph()->findNodeByGUID(slot._guid) : nullptr)
+            {
+                node->RemoveComponents(to_U32(ComponentType::RIGID_BODY));
+            }
+            releaseSpawnSlot(slot);
         }
     }
 

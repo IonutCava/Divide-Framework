@@ -46,6 +46,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Editor/Widgets/Headers/DockedWindow.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Scenes/Headers/SimulationBaseline.h"
 
 #include "Platform/Video/Headers/Pipeline.h"
 #include "Platform/Headers/DisplayWindow.h"
@@ -120,10 +121,42 @@ namespace Divide
         }
     }
 
+    class Camera;
     namespace SceneViewCamera
     {
         constexpr I32 NO_PLAYER = -1;
 
+        [[nodiscard]] constexpr U8 ViewCount( const U8 players, const Camera* editingCamera ) noexcept
+        {
+            return editingCamera != nullptr && players > 0u ? 1u : players;
+        }
+
+        enum class PoseAccess : U8
+        {
+            WRITABLE = 0,
+            NO_CAMERA,
+            OVERRIDDEN,
+            DRIVEN
+        };
+
+        enum class CopyResult : U8
+        {
+            REFUSED = 0,
+            UNCHANGED,
+            CHANGED
+        };
+
+        struct CameraPair
+        {
+            Camera* _editor = nullptr;
+            Camera* _gameplay = nullptr;
+            bool _overridden = false;
+
+            [[nodiscard]] PoseAccess access( bool toEditor ) const noexcept;
+            CopyResult copy( bool toEditor, bool includeLens ) const;
+            /// Copies from the given camera onto the other one of the pair, returning REFUSED if the view belongs to neither
+            CopyResult syncFrom( const Camera& view ) const;
+        };
         /// The player whose camera the scene view shows is the one the last render pass used,
         /// or none if that player no longer exists.
         [[nodiscard]] constexpr I32 ResolvePlayer( const U8 activePlayerCount, const U8 playerPass ) noexcept
@@ -186,7 +219,6 @@ namespace Divide
             }
             return owned;
         }
-
     private:
         std::array<bool, 256> _down{};
         std::array<bool, 256> _consumed{};
@@ -207,6 +239,7 @@ namespace Divide
         class EditorSolutionExplorerWindow;
         class EditorRenderPassExecutor;
         class EditorEditorComponent;
+        class EditorKernel;
     }
 
     namespace GFX
@@ -215,7 +248,7 @@ namespace Divide
     }
     class Application;
     class Scene;
-    class Camera;
+    class Kernel;
     class Texture;
     class LightPool;
     class RenderPass;
@@ -296,6 +329,7 @@ namespace Divide
         friend class Attorney::EditorSolutionExplorerWindow;
         friend class Attorney::EditorRenderPassExecutor;
         friend class Attorney::EditorEditorComponent;
+        friend class Attorney::EditorKernel;
 
         struct QueueModelSpawn;
 
@@ -367,7 +401,15 @@ namespace Divide
         void registerUndoEntry( const UndoEntry<T>& entry );
 
         [[nodiscard]] inline bool inEditMode() const noexcept;
+        [[nodiscard]] Camera* editingCamera() const noexcept
+        {
+            return inEditMode() ? _editorCamera : nullptr;
+        }
+        void syncLinkedCameras( const Camera& view );
+        void copySceneViewCamera( bool toEditor );
         [[nodiscard]] inline bool simulationPaused() const noexcept;
+        [[nodiscard]] inline SimulationState simulationState() const noexcept;
+        void setSimulationState( SimulationState state );
         [[nodiscard]] inline U32  stepQueue() const noexcept;
         [[nodiscard]] inline const TransformSettings& getTransformSettings() const noexcept;
         inline void setTransformSettings( const TransformSettings& settings ) const noexcept;
@@ -416,6 +458,15 @@ namespace Divide
 
         void toggleInternal(bool state);
         void setSimulationPaused( bool paused );
+        void queueSimulationSteps( U32 steps );
+        void onSimulationStepTicked() noexcept;
+        void onNodeTransformEdited( const SceneGraphNode& node, U32 partsMask ) const;
+        /// Undo and redo put back the default an edit replaced, not the live value it started from
+        void onNodeTransformRestored( const SceneGraphNode& node, U32 partsMask, const TransformValues& defaultValues ) const;
+        [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] SceneGraphNode* findSceneNode( I64 guid ) const;
+        void onSceneDefaultEdited( SceneDefaultsField field );
+        [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
 
         BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
         void saveNode( const SceneGraphNode* sgn ) const;
@@ -424,6 +475,7 @@ namespace Divide
         void updateEditorFocus();
         /// The camera the scene view renders through, or nullptr if there is no such player or camera
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
+        [[nodiscard]] SceneViewCamera::CameraPair sceneViewCameras() const noexcept;
         void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
         /// Configures the font atlas for the current DPI scale
@@ -486,7 +538,6 @@ namespace Divide
 
         inline void toggleMemoryEditor( bool state ) noexcept;
 
-        void copyPlayerCamToEditorCam() noexcept;
         void setEditorCamLookAt( const float3& eye, const float3& fwd, const float3& up );
         void setEditorCameraSpeed( const float3& speed ) noexcept;
 
@@ -544,10 +595,11 @@ namespace Divide
         F32            _appliedEffectiveScale = -1.f;
         I32            _uiScalePercent = EditorUIScale::DEFAULT_PERCENT;
         EditorKeyRouting _keyRouting{};
-        bool           _simulationPaused = true;
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
         std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };
+        SimulationState _simulationState = SimulationState::STOPPED;
+        bool           _simulationStopStatusPending = false;
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;
@@ -555,6 +607,7 @@ namespace Divide
         bool           _gridSettingsDirty = true;
         bool           _mouseCaptured = false;
         bool           _syncEditorCamToPlayerCam = false;
+        bool           _cameraLinkEnabled = false;
         std::optional<bool> _queueToggle;
         CircularBuffer<SceneEntry, 10> _recentSceneList;
         CameraSnapshot _render2DSnapshot;
@@ -568,6 +621,8 @@ namespace Divide
         };
 
         eastl::queue<QueueModelSpawn> _queuedModelSpawns;
+        vector<SceneGraphNode*> _keptSelectionNodes;
+        string _simulationStopStatusMessage;
 
     }; //Editor
 
@@ -578,6 +633,26 @@ namespace Divide
             static void renderDrawList( Editor& editor, ImDrawData* pDrawData, const I64 windowGUID, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
             {
                 editor.renderDrawList( pDrawData, windowGUID, targetViewport, false, bufferInOut, memCmdInOut );
+            }
+
+            static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            {
+                editor.onNodeTransformEdited( node, partsMask );
+            }
+
+            static void onNodeTransformRestored( const Editor& editor, const SceneGraphNode& node, const U32 partsMask, const TransformValues& defaultValues )
+            {
+                editor.onNodeTransformRestored( node, partsMask, defaultValues );
+            }
+
+            [[nodiscard]] static TransformValues simulationDefaultTransform( const Editor& editor, const SceneGraphNode& node )
+            {
+                return editor.simulationDefaultTransform( node );
+            }
+
+            [[nodiscard]] static SceneGraphNode* findSceneNode( const Editor& editor, const I64 guid )
+            {
+                return editor.findSceneNode( guid );
             }
 
             friend class Divide::Gizmo;
@@ -595,9 +670,24 @@ namespace Divide
                 editor._gizmo->enable( state );
             }
 
-            static void copyPlayerCamToEditorCam( Editor& editor ) noexcept
+            [[nodiscard]] static SceneViewCamera::CameraPair sceneViewCameras( const Editor& editor ) noexcept
             {
-                editor.copyPlayerCamToEditorCam();
+                return editor.sceneViewCameras();
+            }
+
+            [[nodiscard]] static bool cameraLinkEnabled( const Editor& editor ) noexcept
+            {
+                return editor._cameraLinkEnabled;
+            }
+
+            static void cameraLinkEnabled( Editor& editor, const bool state ) noexcept
+            {
+                editor._cameraLinkEnabled = state;
+            }
+
+            static void copySceneViewCamera( Editor& editor, const bool toEditor )
+            {
+                editor.copySceneViewCamera( toEditor );
             }
 
             static void setEditorCamLookAt( Editor& editor, const float3& eye, const float3& fwd, const float3& up ) noexcept
@@ -610,14 +700,15 @@ namespace Divide
                 editor.setEditorCameraSpeed( speed );
             }
 
-            static void editorStepQueue( Editor& editor, const U32 steps ) noexcept
+            static void editorStepQueue( Editor& editor, const U32 steps )
             {
-                editor._stepQueue = steps;
+                editor.queueSimulationSteps( steps );
             }
 
-            static void simulationPaused( Editor& editor, const bool state ) noexcept
+            /// GUID of the scene the editor last switched to, or -1
+            [[nodiscard]] static I64 activeSceneGUID( const Editor& editor ) noexcept
             {
-                editor.setSimulationPaused( state );
+                return editor._activeSceneUndoGUID;
             }
 
             static FColour3& nodePreviewBGColour( Editor& editor ) noexcept
@@ -708,6 +799,21 @@ namespace Divide
             static void saveNode( const Editor& editor, const SceneGraphNode* targetNode )
             {
                 editor.saveNode( targetNode );
+            }
+
+            static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            {
+                editor.onNodeTransformEdited( node, partsMask );
+            }
+
+            static void onNodeTransformRestored( const Editor& editor, const SceneGraphNode& node, const U32 partsMask, const TransformValues& defaultValues )
+            {
+                editor.onNodeTransformRestored( node, partsMask, defaultValues );
+            }
+
+            [[nodiscard]] static TransformValues simulationDefaultTransform( const Editor& editor, const SceneGraphNode& node )
+            {
+                return editor.simulationDefaultTransform( node );
             }
 
             friend class Divide::PropertyWindow;
@@ -881,6 +987,16 @@ namespace Divide
                 editor.unsavedSceneChanges( true );
             }
 
+            static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            {
+                editor.onNodeTransformEdited( node, partsMask );
+            }
+
+            static void onSceneDefaultEdited( Editor& editor, const SceneDefaultsField field )
+            {
+                editor.onSceneDefaultEdited( field );
+            }
+
             [[nodiscard]] static bool saveSceneChanges( const Editor& editor, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
             {
                 return editor.saveSceneChanges( msgCallback, finishCallback );
@@ -991,6 +1107,17 @@ namespace Divide
 
             friend class Divide::EditorComponent;
             friend class Divide::RenderingComponent;
+        };
+
+        class EditorKernel
+        {
+            /// A queued editor step is used up only when a fixed tick actually runs for it
+            static void onSimulationStepTicked( Editor& editor ) noexcept
+            {
+                editor.onSimulationStepTicked();
+            }
+
+            friend class Divide::Kernel;
         };
     } //namespace Attorney
 

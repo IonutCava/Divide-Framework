@@ -285,6 +285,7 @@ namespace Divide::RenderSmokeTest
         bool hasMidFrameAllocs = false;
         bool hasCameraScript = false;
         bool hasCameraStep = false;
+        bool hasResetSimulation = false;
         bool hasCaptureEvery = false;
         bool hasCaptureRange = false;
         bool hasBestPractices = false;
@@ -605,6 +606,19 @@ namespace Divide::RenderSmokeTest
                 options._cameraStepUS = stepUS;
                 hasCameraStep = true;
             }
+            else if ( argument.starts_with( "--smokeResetSimulationAt=" ) )
+            {
+                sawOption = true;
+                U32 present = 0u;
+                if ( hasResetSimulation ||
+                     !ParseCount( argument.substr( std::string_view{ "--smokeResetSimulationAt=" }.size() ), present ) )
+                {
+                    errorOut = "Invalid or duplicate --smokeResetSimulationAt option";
+                    return ParseResult::ERROR;
+                }
+                options._resetSimulationAtPresent = present;
+                hasResetSimulation = true;
+            }
             else if ( argument.starts_with( "--smokeFixedCaptureStep" ) )
             {
                 sawOption = true;
@@ -795,6 +809,34 @@ namespace Divide::RenderSmokeTest
         {
             errorOut = "--smokeCameraScript cannot be combined with --smokeMidFrameAllocs=gate";
             return ParseResult::ERROR;
+        }
+
+        if ( hasResetSimulation )
+        {
+            // The run must reach the reset and present at least one frame after it
+            if ( options._resetSimulationAtPresent == 0u || options._resetSimulationAtPresent >= options._targetPresents )
+            {
+                errorOut = "--smokeResetSimulationAt must be greater than 0 and less than --smokeFrames";
+                return ParseResult::ERROR;
+            }
+            // A Stopped editor has no simulation baseline, so there would be nothing to reset
+            if ( options._pausedEditor )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeEditorPaused";
+                return ParseResult::ERROR;
+            }
+            // The reset restores the player camera, so the script's timeline and the capture metadata would stop matching the image
+            if ( hasCameraScript )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeCameraScript";
+                return ParseResult::ERROR;
+            }
+            // Reset returns scene time to zero, which cannot stay on the present-based fixed capture clock
+            if ( options._fixedCaptureStep )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeFixedCaptureStep";
+                return ParseResult::ERROR;
+            }
         }
 
         if ( hasCaptureEvery || hasCaptureRange )
@@ -1984,6 +2026,11 @@ namespace Divide::RenderSmokeTest
     U64 CameraStepUS() noexcept
     {
         return State()._options._cameraStepUS;
+    }
+
+    U32 ResetSimulationAtPresent() noexcept
+    {
+        return State()._options._resetSimulationAtPresent;
     }
 
     void ReportCameraScriptStart( const size_t keyCount, const U64 durationUS ) noexcept

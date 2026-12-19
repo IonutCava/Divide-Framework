@@ -6,6 +6,7 @@
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
 #include "Editor/Headers/UndoManager.h"
+#include "Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide
@@ -110,6 +111,69 @@ namespace Divide
         CHECK(history.Redo());
         CHECK(value == 2u);
         CHECK(notifications == 2u);
+    }
+
+    TEST_CASE("Solution Explorer FPS cap remembers session values and observes external configuration", "[editor][fps_limit]")
+    {
+        SolutionExplorerWindow::FrameRateLimitState state;
+        I16 configuredLimit = GENERATE(I16{-1}, I16{0});
+        state.observe(configuredLimit);
+        CHECK(state.lastPositiveLimit() == 120);
+        CHECK_FALSE(state.setEnabled(false, configuredLimit));
+        CHECK_FALSE(state.setValue(144, configuredLimit));
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == 120);
+        CHECK_FALSE(state.setEnabled(true, configuredLimit));
+        CHECK_FALSE(state.setValue(120, configuredLimit));
+
+        REQUIRE(state.setValue(144, configuredLimit));
+        for (U8 i = 0u; i < 3u; ++i)
+        {
+            REQUIRE(state.setEnabled(false, configuredLimit));
+            CHECK(configuredLimit == 0);
+            CHECK(state.lastPositiveLimit() == 144);
+            REQUIRE(state.setEnabled(true, configuredLimit));
+            CHECK(configuredLimit == 144);
+        }
+
+        configuredLimit = 240;
+        state.observe(configuredLimit);
+        CHECK(configuredLimit == 240);
+        CHECK(state.lastPositiveLimit() == 240);
+        configuredLimit = -1;
+        state.observe(configuredLimit);
+        CHECK(configuredLimit == -1);
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == 240);
+
+        // Observing external caps must not rewrite them to the UI's editable range.
+        configuredLimit = 480;
+        state.observe(configuredLimit);
+        CHECK(configuredLimit == 480);
+        REQUIRE(state.setEnabled(false, configuredLimit));
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == 480);
+
+        SolutionExplorerWindow::FrameRateLimitState newSession;
+        CHECK(newSession.lastPositiveLimit() == 120);
+    }
+
+    TEST_CASE("Solution Explorer FPS edits clamp and only report actual config changes", "[editor][fps_limit]")
+    {
+        SolutionExplorerWindow::FrameRateLimitState state;
+        I16 configuredLimit = 120;
+        const I32 editedLimit = GENERATE(-50, 0, 9, 10, 120, 320, 321, 9999);
+        const I32 expectedLimit = std::clamp(editedLimit,
+                                            SolutionExplorerWindow::FrameRateLimitState::MIN_FPS,
+                                            SolutionExplorerWindow::FrameRateLimitState::MAX_FPS);
+        CHECK(state.setValue(editedLimit, configuredLimit) == (expectedLimit != 120));
+        CHECK(configuredLimit == expectedLimit);
+        CHECK(state.lastPositiveLimit() == expectedLimit);
+        CHECK_FALSE(state.setValue(editedLimit, configuredLimit));
+        REQUIRE(state.setEnabled(false, configuredLimit));
+        CHECK_FALSE(state.setValue(200, configuredLimit));
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == expectedLimit);
     }
 
     TEST_CASE("EditorComponentField set keeps backing store in sync when a setter is present", "[editor][fields]")

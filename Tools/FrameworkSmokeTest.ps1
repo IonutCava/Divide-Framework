@@ -57,6 +57,8 @@ param(
     [switch] $FixedCaptureStep,
     [switch] $FreezeSimulation,
     [ValidateRange(0, 1000000)]
+    [int] $ResetSimulationAt = 0,
+    [ValidateRange(0, 1000000)]
     [int] $CaptureEvery = 0,
     [ValidatePattern('^$|^[1-9][0-9]{0,6}-[1-9][0-9]{0,6}$')]
     [string] $CaptureRange = '',
@@ -133,6 +135,26 @@ if ($DiagnosticPresents -gt 0 -and $PSBoundParameters.ContainsKey('MinimumPresen
 if (($CameraScript -or $FreezeSimulation -or $captureFrames) -and $DiagnosticPresents -eq 0)
 {
     throw '-CameraScript, -FreezeSimulation, -CaptureEvery and -CaptureRange are restricted to diagnostic runs; full acceptance uses the scene camera.'
+}
+if ($ResetSimulationAt -gt 0 -and $DiagnosticPresents -eq 0)
+{
+    throw '-ResetSimulationAt is restricted to diagnostic runs; full acceptance runs the simulation uninterrupted.'
+}
+if ($ResetSimulationAt -gt 0 -and $ResetSimulationAt -ge $DiagnosticPresents)
+{
+    throw '-ResetSimulationAt must be less than -DiagnosticPresents so at least one frame follows the reset.'
+}
+if ($ResetSimulationAt -gt 0 -and $EditorPaused)
+{
+    throw '-ResetSimulationAt cannot be combined with -EditorPaused: a Stopped editor has no simulation to reset.'
+}
+if ($ResetSimulationAt -gt 0 -and $CameraScript)
+{
+    throw '-ResetSimulationAt cannot be combined with -CameraScript: the reset restores the player camera the script drives.'
+}
+if ($ResetSimulationAt -gt 0 -and $FixedCaptureStep)
+{
+    throw '-ResetSimulationAt cannot be combined with -FixedCaptureStep: the reset returns scene time to zero, which cannot stay on the present-based capture clock.'
 }
 if ($CameraStepUS -gt 0 -and -not $CameraScript)
 {
@@ -2821,6 +2843,7 @@ int main(int argc, char** argv)
         cameraScript = if ($CameraScript) { $CameraScript } else { $null }
         cameraStepUS = if ($CameraStepUS -gt 0) { $CameraStepUS } else { $null }
         freezeSimulation = [bool]$FreezeSimulation
+        resetSimulationAt = if ($ResetSimulationAt -gt 0) { $ResetSimulationAt } else { $null }
         fixedCaptureStep = [bool]$FixedCaptureStep
         captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
@@ -2888,6 +2911,7 @@ int main(int argc, char** argv)
     if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }
     if ($CameraStepUS -gt 0) { $arguments += "--smokeCameraStepUS=$CameraStepUS" }
     if ($FreezeSimulation) { $arguments += '--smokeFreezeSimulation' }
+    if ($ResetSimulationAt -gt 0) { $arguments += "--smokeResetSimulationAt=$ResetSimulationAt" }
     if ($FixedCaptureStep) { $arguments += '--smokeFixedCaptureStep' }
     if ($CaptureEvery -gt 0) { $arguments += "--smokeCaptureEvery=$CaptureEvery" }
     if ($CaptureRange) { $arguments += "--smokeCaptureRange=$CaptureRange" }

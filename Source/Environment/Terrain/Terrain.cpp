@@ -1409,8 +1409,8 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
     const F32 triangleWidth = to_F32( tessParams().tessellatedTriangleWidth() );
 
     const float2 SNAP_GRID_SIZE = tessParams().SnapGridSize();
-    const CameraSnapshot& playerSnapshot = sgn->sceneGraph()->parentScene().playerCamera()->snapshot();
-    float3 cullingEye = playerSnapshot._eye;
+    const CameraSnapshot& displaySnapshot = sgn->sceneGraph()->parentScene().displayCamera()->snapshot();
+    float3 cullingEye = displaySnapshot._eye;
     const float2 eyeXZ = cullingEye.xz();
 
     float2 snappedXZ = eyeXZ;
@@ -1440,11 +1440,11 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
     uniforms->set(_ID("dvd_terrainWorld"), PushConstantType::MAT4, terrainWorldMat);
     uniforms->set(_ID("dvd_uvEyeOffset"), PushConstantType::VEC2, uvEye);
     uniforms->set(_ID("dvd_tessTriangleWidth"),  PushConstantType::FLOAT, triangleWidth);
-    // Shadow passes measure tessellation against the player's view, as the display pass does.
+    // Shadow passes measure tessellation against the displayed camera's view, as the display pass does.
     float4 tessEye( cameraSnapshot._eye, 0.f );
     if ( TerrainTessFromPlayerEye( renderStagePass._stage ) )
     {
-        tessEye = float4( playerSnapshot._eye, playerSnapshot._projectionMatrix.m[0][0] * to_F32( sgn->context().gfx().renderingResolution().width ) );
+        tessEye = float4( displaySnapshot._eye, displaySnapshot._projectionMatrix.m[0][0] * to_F32( sgn->context().gfx().renderingResolution().width ) );
     }
     uniforms->set(_ID("dvd_tessEye"), PushConstantType::VEC4, tessEye);
     uniforms->set(_ID("dvd_frustumPlanes"), PushConstantType::VEC4, cameraSnapshot._frustumPlanes );

@@ -19,6 +19,8 @@ For source locations, use the [component map](docs/architecture/index.md).
 | Generated node | A scene graph node that a model creates for its own hierarchy on load. Saves mark it `generated="true"`, and loading applies the saved state to the model's node instead of creating another. |
 | `SGNComponent` | An ECS component attached to a scene graph node. |
 | Scene View | The editor viewport for the active scene. |
+| Gameplay camera | A player's camera, or the scene's override for it. Only gameplay writes it. |
+| Display camera | The camera a view renders and picks through: the editor camera while editing, otherwise the gameplay camera. |
 | Solution Explorer | The editor's tree of scene objects. |
 | `PXDevice` | The engine's physics service. |
 | Physics play tools | The editor build's tool for dragging, poking and spawning physics bodies in a running scene (`PhysicsPlayTools`). |
@@ -32,6 +34,10 @@ For source locations, use the [component map](docs/architecture/index.md).
 |---|---|
 | Fixed tick | One simulation interval, independent of the number of images displayed. |
 | Game time | The simulation clock, which can pause while application time advances. |
+| Simulation state | Stopped, Playing or Paused. Stopped and Paused are editor edit states; Stopped shows the scene defaults. |
+| Scene defaults | The authored scene: its XML plus every editor edit, never simulated values. |
+| Simulation baseline | A scene's stored defaults while its simulation runs. |
+| Simulation reset | Restoring a scene to its defaults in place, at the next frame start. |
 | Present | One displayed frame counted by the smoke runner. |
 | Frame arena | Temporary storage whose lifetime ends at its owner's next arena reset. |
 | Frame in flight | A submitted frame whose GPU work may still use its resources. |

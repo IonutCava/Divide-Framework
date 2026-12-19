@@ -1042,4 +1042,59 @@ namespace Divide
         CHECK( camera->snapshot()._fov == Catch::Approx( 60.f ) );
     }
 
+    TEST_CASE( "Camera animator reset drops one camera's playback without restoring over the reset pose", "[camera][render_smoke]" )
+    {
+        const AnimatorScope scope{};
+        Camera* playerCamera = Camera::CreateCamera( "camera-animator-reset-player", Camera::Mode::FREE_FLY );
+        Camera* editorCamera = Camera::CreateCamera( "camera-animator-reset-editor", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( playerCamera ); Camera::DestroyCamera( editorCamera ); };
+        playerCamera->setEye( { 3.f, 4.f, 5.f } );
+
+        const CameraPlayOptions restore{ ._endAction = CameraEndAction::RESTORE };
+        const CameraPlaybackID playerID = CameraAnimator::Play( *playerCamera, EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f ), restore );
+        const CameraPlaybackID editorID = CameraAnimator::Play( *editorCamera, EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f ), restore );
+        AdvanceAnimator( 0u );
+        AdvanceAnimator( g_secondUS );
+        REQUIRE( playerCamera->mode() == Camera::Mode::SCRIPTED );
+
+        // Queued but not yet applied: must not start after the reset
+        const CameraPlaybackID queuedID = CameraAnimator::Play( *playerCamera, EyeTrack( { 0.f, 0.f, 0.f }, { 1.f, 0.f, 0.f }, 1.f ), restore );
+        CameraAnimator::ResetCamera( *playerCamera );
+        playerCamera->setEye( { 1.f, 2.f, 3.f } );
+
+        CHECK( playerCamera->mode() == Camera::Mode::FREE_FLY );
+        CHECK_FALSE( CameraAnimator::IsPlaying( playerID ) );
+        CHECK_FALSE( CameraAnimator::IsDriving( *playerCamera ) );
+        CHECK( CameraAnimator::IsPlaying( editorID ) );
+        CHECK( editorCamera->mode() == Camera::Mode::SCRIPTED );
+        CHECK_FALSE( CameraAnimator::IsPlaying( queuedID ) );
+
+        AdvanceAnimator( g_halfSecondUS );
+        CHECK( playerCamera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        CHECK( editorCamera->snapshot()._eye.x > 0.f );
+    }
+
+    TEST_CASE( "Resetting one camera leaves another camera's queued replacement and stop for Update", "[camera][render_smoke]" )
+    {
+        const AnimatorScope scope{};
+        Camera* playerCamera = Camera::CreateCamera( "camera-animator-reset-retain-player", Camera::Mode::FREE_FLY );
+        Camera* otherCamera = Camera::CreateCamera( "camera-animator-reset-retain-other", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( playerCamera ); Camera::DestroyCamera( otherCamera ); };
+
+        const CameraPlayOptions loop{ ._mode = CameraPlayMode::LOOP, ._endAction = CameraEndAction::HOLD };
+        const CameraPlaybackID originalID = CameraAnimator::Play( *otherCamera, EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f ), loop );
+        AdvanceAnimator( 0u );
+        AdvanceAnimator( g_halfSecondUS );
+        REQUIRE( CameraAnimator::IsPlaying( originalID ) );
+
+        const CameraPlaybackID replacementID = CameraAnimator::Play( *otherCamera, EyeTrack( { 0.f, 0.f, 0.f }, { 1.f, 0.f, 0.f }, 1.f ), loop );
+        CameraAnimator::ResetCamera( *playerCamera );
+        CameraAnimator::Stop( replacementID );
+
+        CHECK( CameraAnimator::IsPlaying( originalID ) );
+        AdvanceAnimator( 0u );
+        CHECK( CameraAnimator::IsPlaying( originalID ) );
+        CHECK_FALSE( CameraAnimator::IsPlaying( replacementID ) );
+    }
+
 } //namespace Divide
