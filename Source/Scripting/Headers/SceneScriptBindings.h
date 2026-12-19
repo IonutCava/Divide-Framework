@@ -50,7 +50,8 @@ class TransformComponent;
 ///
 /// Animation calls act on the whole character that owns the node: its mesh root and every
 /// submesh under it, so parts such as a held prop stay in step. Speed and time offset must be
-/// finite and non-negative; for a live node anything else throws std::invalid_argument.
+/// finite, non-negative and in float range; for a live node anything else throws
+/// std::invalid_argument. Invalid handles do nothing, including for out-of-range numbers.
 ///
 /// Resolve handles once (for example when the script body runs) and reuse them
 /// every tick: findNode searches the scene graph, the other calls do not and
@@ -84,9 +85,9 @@ public:
     void setRectangleRadiance( I32 handle, D64 radiance );
     [[nodiscard]] bool playAnimation( I32 handle, std::string_view name );
     void setAnimationPlaying( I32 handle, bool playing );
-    void setAnimationSpeed( I32 handle, F32 speed );
+    void setAnimationSpeed( I32 handle, D64 speed );
     void setAnimationReverse( I32 handle, bool reverse );
-    void setAnimationTimeOffset( I32 handle, F32 seconds );
+    void setAnimationTimeOffset( I32 handle, D64 seconds );
 
     /// Names of every call registerWith exposes to scripts
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;
