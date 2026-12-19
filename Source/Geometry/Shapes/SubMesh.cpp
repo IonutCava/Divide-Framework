@@ -56,6 +56,12 @@ void ChangeAnimationForAllChildren(SceneGraphNode* parentNode, const U32 animati
         for (U32 i = 0u; i < childCount; ++i)
         {
             SceneGraphNode* child = children._data[i];
+            // A nested mesh is its own character; keep clip and reverse changes inside this mesh
+            if (child->getNode().type() == SceneNodeType::TYPE_MESH)
+            {
+                continue;
+            }
+
             if (child->HasComponents(ComponentType::ANIMATION))
             {
                 auto* aComp = child->get<AnimationComponent>();
@@ -82,6 +88,11 @@ void SyncAnimationForAllChildren(SceneGraphNode* parentNode, const D64 parentTim
         for (U32 i = 0u; i < childCount; ++i)
         {
             SceneGraphNode* child = children._data[i];
+            if (child->getNode().type() == SceneNodeType::TYPE_MESH)
+            {
+                continue;
+            }
+
             if (child->HasComponents(ComponentType::ANIMATION))
             {
                 auto* aComp = child->get<AnimationComponent>();

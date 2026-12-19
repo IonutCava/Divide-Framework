@@ -45,10 +45,10 @@ namespace
         return true;
     }
 
-    void CheckNonNegative( const F32 value, const char* error )
+    void CheckNonNegativeF32( const D64 value, const char* error )
     {
-        // Written so NaN and infinity fail the check
-        if ( !(value >= 0.f && value <= std::numeric_limits<F32>::max()) )
+        // Check the Luau number before narrowing so tiny negative values cannot round to zero
+        if ( !(value >= 0.0 && value <= static_cast<D64>( F32_MAX )) )
         {
             throw std::invalid_argument( error );
         }
@@ -109,9 +109,9 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
     ret = script.registerFunction( "playAnimation", [this]( const I32 handle, const std::string_view name ) { return playAnimation( handle, name ); } ) && ret;
     ret = script.registerFunction( "setAnimationPlaying", [this]( const I32 handle, const bool playing ) { setAnimationPlaying( handle, playing ); } ) && ret;
-    ret = script.registerFunction( "setAnimationSpeed", [this]( const I32 handle, const F32 speed ) { setAnimationSpeed( handle, speed ); } ) && ret;
+    ret = script.registerFunction( "setAnimationSpeed", [this]( const I32 handle, const D64 speed ) { setAnimationSpeed( handle, speed ); } ) && ret;
     ret = script.registerFunction( "setAnimationReverse", [this]( const I32 handle, const bool reverse ) { setAnimationReverse( handle, reverse ); } ) && ret;
-    ret = script.registerFunction( "setAnimationTimeOffset", [this]( const I32 handle, const F32 seconds ) { setAnimationTimeOffset( handle, seconds ); } ) && ret;
+    ret = script.registerFunction( "setAnimationTimeOffset", [this]( const I32 handle, const D64 seconds ) { setAnimationTimeOffset( handle, seconds ); } ) && ret;
     return ret;
 }
 
@@ -289,12 +289,12 @@ void SceneScriptBindings::setAnimationPlaying( const I32 handle, const bool play
     }
 }
 
-void SceneScriptBindings::setAnimationSpeed( const I32 handle, const F32 speed )
+void SceneScriptBindings::setAnimationSpeed( const I32 handle, const D64 speed )
 {
     if ( const NodeEntry* node = entry( handle ) )
     {
-        CheckNonNegative( speed, "setAnimationSpeed: the speed must be finite and non-negative" );
-        AnimationComponent::SetCharacterSpeed( node->_node, speed );
+        CheckNonNegativeF32( speed, "setAnimationSpeed: the speed must be finite, non-negative and in float range" );
+        AnimationComponent::SetCharacterSpeed( node->_node, to_F32( speed ) );
     }
 }
 
@@ -306,12 +306,12 @@ void SceneScriptBindings::setAnimationReverse( const I32 handle, const bool reve
     }
 }
 
-void SceneScriptBindings::setAnimationTimeOffset( const I32 handle, const F32 seconds )
+void SceneScriptBindings::setAnimationTimeOffset( const I32 handle, const D64 seconds )
 {
     if ( const NodeEntry* node = entry( handle ) )
     {
-        CheckNonNegative( seconds, "setAnimationTimeOffset: the offset must be finite and non-negative" );
-        AnimationComponent::SetCharacterTimeOffset( node->_node, seconds );
+        CheckNonNegativeF32( seconds, "setAnimationTimeOffset: the offset must be finite, non-negative and in float range" );
+        AnimationComponent::SetCharacterTimeOffset( node->_node, to_F32( seconds ) );
     }
 }
 
