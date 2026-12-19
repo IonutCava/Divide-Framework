@@ -94,25 +94,25 @@ void Character::lookAt(const float3& targetPos) {
     _velocityDirty = true;
 }
 
-void Character::playAnimation(const U32 index) const
+void Character::playAnimation( const U32 index ) const
 {
-    auto ret = AnimationComponent::PlayCharacterAnimation(getBoundNode(), index);
-    DIVIDE_UNUSED(ret);
+    const bool ret = AnimationComponent::PlayCharacterAnimation( getBoundNode(), index );
+    DIVIDE_UNUSED( ret );
 }
 
 void Character::playNextAnimation() const
 {
-    AnimationComponent::PlayCharacterNextAnimation(getBoundNode());
+    AnimationComponent::PlayCharacterNextAnimation( getBoundNode() );
 }
 
 void Character::playPreviousAnimation() const
 {
-    AnimationComponent::PlayCharacterPreviousAnimation(getBoundNode());
+    AnimationComponent::PlayCharacterPreviousAnimation( getBoundNode() );
 }
 
-void Character::pauseAnimation(const bool state) const
+void Character::pauseAnimation( const bool state ) const
 {
-    AnimationComponent::SetCharacterPlaying(getBoundNode(), state);
+    AnimationComponent::SetCharacterPlaying( getBoundNode(), state );
 }
 
 } //namespace Divide

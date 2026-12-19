@@ -158,8 +158,8 @@ namespace XML
         // _basicTypeSize of 3 is currently NOT supported
         PushConstantSize _basicTypeSize = PushConstantSize::DWORD;
 
-        bool _readOnly = false;
-        bool _serialise = true;
+        bool _readOnly    = false;
+        bool _serialise   = true;
         bool _clampOnLoad = true;
         bool _hexadecimal = false;
 

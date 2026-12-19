@@ -107,9 +107,9 @@ inline const string& SceneAnimator::animationName(const U32 animationIndex) cons
     return _animations[animationIndex]->name();
 }
 
-inline U32 SceneAnimator::animationID(const std::string_view animationName) const
+inline U32 SceneAnimator::animationID( const std::string_view animationName ) const
 {
-    const auto itr = _animationNameToID.find(_ID(animationName));
+    const auto itr = _animationNameToID.find( _ID( animationName ) );
     if (itr != std::end(_animationNameToID))
     {
         return itr->second;

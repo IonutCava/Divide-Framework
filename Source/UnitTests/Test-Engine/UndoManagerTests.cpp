@@ -16,63 +16,47 @@
 
 namespace Divide
 {
-    TEST_CASE("Numeric property ranges apply only to committed edits and resets", "[editor][undo]")
+    TEST_CASE( "Numeric property ranges apply only to committed edits and resets", "[editor][undo]" )
     {
         PropertyEditState<F32> edits;
-        const auto record = [](F32, F32)
+        const auto record = []( F32, F32 )
         {
-            FAIL("Focus alone must not register undo");
+            FAIL( "Focus alone must not register undo" );
         };
-        for (const F32 original : { 0.f, 150.f, 601.f })
+        for ( const F32 original : { 0.f, 150.f, 601.f } )
         {
-            F32 value         = original;
+            F32       value   = original;
             const F32 minimum = original > 600.f ? 0.f : 0.01f;
             const F32 maximum = original > 600.f ? 600.f : 100.f;
-            RecordPropertyEdits(edits,
-                                1u,
-                                0u,
-                                false,
-                                false,
-                                original,
-                                value,
-                                record);
-            ClampPropertyEdit<1>(value,
-                                 minimum,
-                                 maximum,
-                                 false,
-                                 false);
-            CHECK(value == original);
-            RecordPropertyEdits(edits,
-                                0u,
-                                1u,
-                                false,
-                                false,
-                                original,
-                                value,
-                                record);
-            ClampPropertyEdit<1>(value,
-                                 minimum,
-                                 maximum,
-                                 true,
-                                 false);
-            CHECK(value == (original == 0.f ? minimum : maximum));
+            RecordPropertyEdits( edits,        //state
+                                 1u,           //activatedItem
+                                 0u,           //deactivatedItem
+                                 false,        //deactivatedAfterEdit
+                                 false,        //reset
+                                 original,     //previous
+                                 value,        //current
+                                 record );     //record
+            ClampPropertyEdit<1>( value, minimum, maximum, false, false );
+            CHECK( value == original );
+            RecordPropertyEdits( edits,        //state
+                                 0u,           //activatedItem
+                                 1u,           //deactivatedItem
+                                 false,        //deactivatedAfterEdit
+                                 false,        //reset
+                                 original,     //previous
+                                 value,        //current
+                                 record );     //record
+            ClampPropertyEdit<1>( value, minimum, maximum, true, false );
+            CHECK( value == ( original == 0.f ? minimum : maximum ) );
         }
 
         float2 values{ -1.f, 2.f };
-        ClampPropertyEdit<2>(values,
-                             0.f,
-                             1.f,
-                             false,
-                             false);
-        CHECK(values.x == -1.f);
-        CHECK(values.y == 2.f);
-        ClampPropertyEdit<2>(values,
-                             0.f,
-                             1.f,
-                             false,
-                             true);
-        CHECK(values.x == 0.f);
-        CHECK(values.y == 1.f);
+        ClampPropertyEdit<2>( values, 0.f, 1.f, false, false );
+        CHECK( values.x == -1.f );
+        CHECK( values.y == 2.f );
+        ClampPropertyEdit<2>( values, 0.f, 1.f, false, true );
+        CHECK( values.x == 0.f );
+        CHECK( values.y == 1.f );
     }
 
     TEST_CASE("Property edits retain each widget's original value", "[editor][undo]")
