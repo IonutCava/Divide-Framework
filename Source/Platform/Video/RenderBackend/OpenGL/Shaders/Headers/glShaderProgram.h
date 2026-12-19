@@ -66,9 +66,9 @@ class glShaderProgram final : public ShaderProgram {
     ~glShaderProgram() override;
 
     static void Idle(PlatformContext& platformContext);
-    static void AdvancePrelinks(const Configuration& config, bool parallel);
+    static void AdvancePrelinks( const Configuration& config, bool parallel );
     static void ClearPrelinks();
-    [[nodiscard]] ShaderResult requestPrelink(Handle<ShaderProgram> handle) override;
+    [[nodiscard]] ShaderResult requestPrelink( Handle<ShaderProgram> handle ) override;
 
     /// Make sure this program is ready for deletion
     bool unload() override;

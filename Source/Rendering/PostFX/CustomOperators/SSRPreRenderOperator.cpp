@@ -99,16 +99,16 @@ bool SSRPreRenderOperator::execute( const PlayerIndex idx, const CameraSnapshot&
 {
     DIVIDE_ASSERT(_enabled);
 
-    GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
-    renderPassCmd->_target = RenderTargetNames::SSR_RESULT;
-    renderPassCmd->_descriptor = _screenOnlyDraw;
+    GFX::BeginRenderPassCommand* const renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
+    renderPassCmd->_target                                                     = RenderTargetNames::SSR_RESULT;
+    renderPassCmd->_descriptor                                                 = _screenOnlyDraw;
     renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
-    renderPassCmd->_name = "DO_SSR_PASS";
+    renderPassCmd->_name                                                       = "DO_SSR_PASS";
 
     // A reflection needs a previous depth sample. Keep the cleared result until history is valid.
     if ( !_context.previousDepthHistoryValid( idx ) )
     {
-        GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
+        GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
         return false;
     }
 

@@ -1991,8 +1991,7 @@ namespace Divide
         DIVIDE_UNUSED( ret );
         SCOPE_EXIT
         {
-            Material::OnStartup( MaterialDebugFlag::COUNT,
-                                 nullptr );
+            Material::OnStartup( MaterialDebugFlag::COUNT, nullptr );
         };
 
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };

@@ -2752,8 +2752,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         REQUIRE( nonInteractive._ready );
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
+        const ShaderCompilerLifetime                    compilerLifetime{};
+        const ConsoleScope                              console{};
         REQUIRE( glswGetCurrentContext() == nullptr );
         SCOPE_EXIT
         {
@@ -2766,11 +2766,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
         Attorney::ShaderProgramTestAccess::InitAtomLocations();
         Configuration config{};
-        REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( RenderAPI::OpenGL,
-                                                                config ) );
+        REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( RenderAPI::OpenGL, config ) );
         const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
-        REQUIRE( glswSetPath( shaderPath.c_str(),
-                              ".glsl" ) == 1 );
+        REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
 
         ShaderProgram::LoadData data{};
         data._type       = ShaderType::FRAGMENT;
@@ -2778,7 +2776,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         data._sourceName = "sky.Fragment.PrePass";
         data._shaderName = data._sourceName;
         eastl::vector_set<U64> atoms{};
-        ModuleDefines defines
+        const ModuleDefines defines
         {
             { "NO_ATMOSPHERE" },
             { "PRE_PASS" },

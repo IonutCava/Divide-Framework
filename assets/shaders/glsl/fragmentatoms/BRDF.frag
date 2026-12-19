@@ -51,10 +51,17 @@ vec4 getPixelColour(in vec4 albedo, in NodeMaterialData materialData, in vec3 no
     vec3 radianceOut = vec3(0.f);
 #if defined(MATERIAL_DEBUG_VIEWS)
     // Material::DrawnByMaterialShaders routes normal and post-process views to the main program.
-    getDebugColour(material, materialData, VAR._texCoord, normalWV, positionDx, positionDy, gradients, radianceOut);
-    return vec4(radianceOut, albedo.a);
+    getDebugColour( material,      //material
+                    materialData,  //materialData
+                    VAR._texCoord, //uv
+                    normalWV,      //normalWV
+                    positionDx,    //positionDx
+                    positionDy,    //positionDy
+                    gradients,     //gradients
+                    radianceOut ); //debugColour
+    return vec4( radianceOut, albedo.a );
 #else
-    const float NdotV = max(dot(normalWV, viewVec), 0.f);
+    const float NdotV = max( dot( normalWV, viewVec ), 0.f );
 #if defined(MAIN_DISPLAY_PASS)
 #if !defined(PRE_PASS)
     if (VAR._SelectionFlag != SELECTION_FLAG_NONE)
