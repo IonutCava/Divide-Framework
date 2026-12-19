@@ -19,7 +19,6 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Utility/Headers/Localization.h"
-#include "Utility/Headers/ImageToolsFwd.h"
 
 #include "GUI/Headers/GUI.h"
 
@@ -276,37 +275,64 @@ namespace Divide
 
             gl46core::GLuint copy = 0u;
             gl46core::glCreateTextures( gl46core::GL_TEXTURE_2D, 1, &copy );
-            gl46core::glTextureStorage2D( copy, 1, gl46core::GL_RGBA8, to_I32( dimensions.width ), to_I32( dimensions.height ) );
-            gl46core::glCopyTextureSubImage2D( copy, 0, 0, 0, 0, 0, to_I32( dimensions.width ), to_I32( dimensions.height ) );
+            gl46core::glTextureStorage2D( copy,
+                                          1,
+                                          gl46core::GL_RGBA8,
+                                          to_I32( dimensions.width ),
+                                          to_I32( dimensions.height ) );
+            gl46core::glCopyTextureSubImage2D( copy,
+                                               0,
+                                               0,
+                                               0,
+                                               0,
+                                               0,
+                                               to_I32( dimensions.width ),
+                                               to_I32( dimensions.height ) );
             gl46core::glReadBuffer( static_cast<gl46core::GLenum>( previousReadBuffer ) );
             gl46core::glBindFramebuffer( gl46core::GL_READ_FRAMEBUFFER, to_U32( previousFramebuffer ) );
             CheckSmokeGLError( "editor copy" );
             return copy;
         }
 
-        [[nodiscard]] vector<Byte> CaptureSmokeEditor( const gl46core::GLuint copy )
+        [[nodiscard]] ImageReadbackData CaptureSmokeEditor( const gl46core::GLuint copy )
         {
             gl46core::GLint width = 0, height = 0;
-            gl46core::glGetTextureLevelParameteriv( copy, 0, gl46core::GL_TEXTURE_WIDTH, &width );
-            gl46core::glGetTextureLevelParameteriv( copy, 0, gl46core::GL_TEXTURE_HEIGHT, &height );
+            gl46core::glGetTextureLevelParameteriv( copy,
+                                                    0,
+                                                    gl46core::GL_TEXTURE_WIDTH,
+                                                    &width );
+            gl46core::glGetTextureLevelParameteriv( copy,
+                                                    0,
+                                                    gl46core::GL_TEXTURE_HEIGHT,
+                                                    &height );
             size_t byteCount = 0u;
             if ( !RenderSmokeTest::RGBA8ReadbackSize( to_U32( width ), to_U32( height ), byteCount ) || byteCount > to_size( I32_MAX ) )
             {
                 RenderSmokeTest::Fail( "window_capture", "Unsupported editor readback size", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
-            vector<Byte> pixels( byteCount );
+            ImageReadbackData image{};
+            image._width         = to_U16( width );
+            image._height        = to_U16( height );
+            image._numComponents = 4u;
+            image._bpp           = 4u;
+            image._data.resize( byteCount );
             gl46core::GLint previousPackBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
             GLStateTracker& stateTracker = GL_API::GetStateTracker();
             const PixelAlignment previousPackAlignment = stateTracker._packAlignment;
             stateTracker.setPixelPackAlignment( {} );
-            gl46core::glGetTextureImage( copy, 0, gl46core::GL_RGBA, gl46core::GL_UNSIGNED_BYTE, to_I32( byteCount ), pixels.data() );
+            gl46core::glGetTextureImage( copy,
+                                         0,
+                                         gl46core::GL_RGBA,
+                                         gl46core::GL_UNSIGNED_BYTE,
+                                         to_I32( byteCount ),
+                                         image._data.data() );
             stateTracker.setPixelPackAlignment( previousPackAlignment );
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, to_U32( previousPackBuffer ) );
             gl46core::glDeleteTextures( 1, &copy );
             CheckSmokeGLError( "editor readback" );
-            return pixels;
+            return image;
         }
     }
 
@@ -891,7 +917,6 @@ namespace Divide
 
         const bool mainWindow = window.getGUID() == _context.context().mainWindow().getGUID();
         const bool smokeEnabled = RenderSmokeTest::Enabled();
-        const U32 presentsBeforeCapture = smokeEnabled ? RenderSmokeTest::PresentCount() : 0u;
         const bool capture = smokeEnabled && mainWindow && _screenPassRecorded && RenderSmokeTest::TryBeginCapture();
         // Preserve the back buffer on the GPU so CPU pixel transfers do not serialize presentation.
         const gl46core::GLuint editorCopy = capture && RenderSmokeTest::WindowCaptureRequested() ? CopySmokeEditor( window ) : 0u;
@@ -912,45 +937,25 @@ namespace Divide
 
         if ( smokeEnabled ) [[unlikely]]
         {
-            RenderSmokeTest::RecordPresent( mainWindow && _screenPassRecorded, swapSucceeded, false );
+            const bool presented = RenderSmokeTest::RecordPresent( mainWindow && _screenPassRecorded,
+                                                                   swapSucceeded,
+                                                                   false );
             if ( !swapSucceeded )
             {
                 RenderSmokeTest::Fail( "present", SDL_GetError(), RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
-        }
-        if ( capture )
-        {
-            if ( RenderSmokeTest::PresentCount() <= presentsBeforeCapture )
+            if ( capture && !presented )
             {
                 RenderSmokeTest::Fail( "capture", "The captured scene frame was not presented successfully",
                                        RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
-            const ImageReadbackData sceneData = CaptureSmokeScene( _context );
-            const vector<Byte> editorPixels = editorCopy != 0u ? CaptureSmokeEditor( editorCopy ) : vector<Byte>{};
-            const ResourcePath directory{ RenderSmokeTest::OutputDirectory() };
-            if ( sceneData._data.empty() ||
-                 !ImageTools::SaveImage( directory / "scene.png", sceneData._width, sceneData._height,
-                                         sceneData._numComponents, sceneData._bpp, sceneData._sourceIsBGR,
-                                         sceneData._data.data(), ImageTools::SaveImageFormat::PNG ) )
-            {
-                RenderSmokeTest::FinishCapture( false );
-                RenderSmokeTest::Fail( "capture", "Unable to save scene image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
-            }
-            if ( RenderSmokeTest::WindowCaptureRequested() )
-            {
-                const auto dimensions = window.getDrawableSize();
-                if ( editorPixels.empty() ||
-                     !ImageTools::SaveImage( directory / "editor.pending.png", to_U16( dimensions.width ), to_U16( dimensions.height ),
-                                             4u, 4u, false, editorPixels.data(), ImageTools::SaveImageFormat::PNG ) )
-                {
-                    RenderSmokeTest::Fail( "window_capture", "Unable to save editor image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
-                }
-            }
-            RenderSmokeTest::FinishCapture( true );
-            if ( RenderSmokeTest::WindowCaptureRequested() )
-            {
-                RenderSmokeTest::FinishWindowCapture( true );
-            }
+        }
+        if ( capture )
+        {
+            const ImageReadbackData scene  = CaptureSmokeScene( _context );
+            const ImageReadbackData editor = editorCopy != 0u ? CaptureSmokeEditor( editorCopy ) : ImageReadbackData{};
+            RenderSmokeTest::SavePresentedCapture( scene,
+                                                   editor );
         }
 
         if ( !mainWindow && window.userData()._glContext != _context.context().mainWindow().userData()._glContext )

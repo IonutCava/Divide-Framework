@@ -11,7 +11,6 @@
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
-#include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
@@ -258,20 +257,20 @@ namespace Divide
 
     bool Material::s_shadersDirty = false;
     std::atomic<MaterialDebugFlag> Material::s_debugView{ MaterialDebugFlag::COUNT };
-    bool Material::s_debugViewRequired = false;
+    Material::DebugViewObserver Material::s_debugViewObserver = nullptr;
     MaterialExtensionPool Material::s_extensionPool;
 
-    void Material::OnStartup()
+    void Material::OnStartup( const MaterialDebugFlag flag,
+                              const DebugViewObserver observer ) noexcept
     {
-        // A smoke run that starts in a view captures from its first frame, so its display draws wait for the debug programs
-        s_debugViewRequired = DrawnByMaterialShaders( RenderSmokeTest::MaterialView() );
-        SelectDebugView( RenderSmokeTest::MaterialView() );
+        s_debugViewObserver = DrawnByMaterialShaders( flag ) ? observer : nullptr;
+        SelectDebugView( flag );
     }
 
     void Material::OnShutdown()
     {
         s_shadersDirty = false;
-        s_debugViewRequired = false;
+        s_debugViewObserver = nullptr;
         SelectDebugView( MaterialDebugFlag::COUNT );
         s_extensionPool.clear();
     }
@@ -973,7 +972,7 @@ namespace Divide
             // The debug program is requested only after the main one is ready, so a required view waits on both
             if ( requiredViewPending( renderStagePass ) )
             {
-                RenderSmokeTest::MarkMaterialViewPending();
+                s_debugViewObserver( DebugViewStatus::PENDING );
             }
             return false;
         }
@@ -983,17 +982,16 @@ namespace Divide
             bool debugJustFinishedLoading = false;
             const bool debugReady = prepareDebugShader( renderStagePass, debugJustFinishedLoading );
             shaderJustFinishedLoading = shaderJustFinishedLoading || debugJustFinishedLoading;
-            if ( debugReady || !s_debugViewRequired )
+            if ( debugReady || s_debugViewObserver == nullptr )
             {
                 return true;
             }
-            // A smoke run in a view captures no frame that draws it with the main program; a failed debug program has logged its error
             if ( debugShaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::FAILED )
             {
-                RenderSmokeTest::FailMaterialView();
+                s_debugViewObserver( DebugViewStatus::FAILED );
                 return true;
             }
-            RenderSmokeTest::MarkMaterialViewPending();
+            s_debugViewObserver( DebugViewStatus::PENDING );
             return false;
         }
 
@@ -1002,8 +1000,8 @@ namespace Divide
 
     bool Material::requiredViewPending( const RenderStagePass renderStagePass ) const
     {
-        // A failed main program never draws, so it cannot hold the capture back
-        return s_debugViewRequired &&
+        // A failed main program never draws, so its debug program is no longer pending
+        return s_debugViewObserver != nullptr &&
                usesDebugProgram( renderStagePass ) &&
                shaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::FAILED &&
                shaderPending( renderStagePass );
@@ -1173,7 +1171,7 @@ namespace Divide
         };
         return properties().needsNewShader() ||
                pending( shaderInfo( renderStagePass ) ) ||
-               (s_debugViewRequired && usesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
+               (s_debugViewObserver != nullptr && usesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
     }
 
     void Material::addShaderDefineInternal(const ShaderType type, const string& define, const bool addPrefix)
