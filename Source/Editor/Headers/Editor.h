@@ -196,101 +196,21 @@ namespace Divide
     class PreviewMouseRouting
     {
     public:
-        [[nodiscard]] bool route( const Input::MouseButton button, const bool pressed, const bool overPreview, const bool locked = false, const U32 deviceIndex = 0u ) noexcept
-        {
-            const U8 bit = Bit( button );
-            if ( bit == 0u )
-            {
-                return false;
-            }
+        [[nodiscard]] bool route( Input::MouseButton button,
+                                  bool pressed,
+                                  bool overPreview,
+                                  bool locked      = false,
+                                  U32  deviceIndex = 0u ) noexcept;
 
-            if ( pressed )
-            {
-                DeviceState* entry = findDevice( deviceIndex );
-                if ( entry != nullptr )
-                {
-                    entry->_cancelled &= ~bit;
-                }
-                const bool deviceOwnsAny = entry != nullptr && entry->_owned != 0u;
-                if ( overPreview || deviceOwnsAny )
-                {
-                    if ( entry == nullptr )
-                    {
-                        entry = findOrAllocateDevice( deviceIndex );
-                    }
-                    if ( entry == nullptr )
-                    {
-                        return false;
-                    }
-                    if ( locked || !overPreview )
-                    {
-                        entry->_cancelled |= bit;
-                    }
-                    else
-                    {
-                        entry->_owned |= bit;
-                    }
-                }
-                return entry != nullptr && ((entry->_owned | entry->_cancelled) & bit) != 0u;
-            }
+        [[nodiscard]] bool owns( Input::MouseButton button, U32 deviceIndex = 0u ) const noexcept;
 
-            DeviceState* entry = findDevice( deviceIndex );
-            if ( entry == nullptr )
-            {
-                return false;
-            }
-            const bool isolated = ((entry->_owned | entry->_cancelled) & bit) != 0u;
-            entry->_owned &= ~bit;
-            entry->_cancelled &= ~bit;
-            if ( entry->_owned == 0u && entry->_cancelled == 0u )
-            {
-                entry->_active = false;
-            }
-            return isolated;
-        }
+        [[nodiscard]] bool ownsAnyDevice( Input::MouseButton button ) const noexcept;
 
-        [[nodiscard]] bool owns( const Input::MouseButton button, const U32 deviceIndex = 0u ) const noexcept
-        {
-            const DeviceState* entry = findDevice( deviceIndex );
-            return entry != nullptr && (entry->_owned & Bit( button )) != 0u;
-        }
+        [[nodiscard]] bool ownsMotion( U32 deviceIndex ) const noexcept;
 
-        [[nodiscard]] bool ownsAnyDevice( const Input::MouseButton button ) const noexcept
-        {
-            const U8 bit = Bit( button );
-            for ( const DeviceState& entry : _devices )
-            {
-                if ( entry._active && (entry._owned & bit) != 0u )
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
+        [[nodiscard]] bool anyOwned() const noexcept;
 
-        [[nodiscard]] bool anyOwned() const noexcept
-        {
-            for ( const DeviceState& entry : _devices )
-            {
-                if ( entry._active && entry._owned != 0u )
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        void cancel() noexcept
-        {
-            // A late release after focus loss must not become an unmatched scene pick.
-            for ( DeviceState& entry : _devices )
-            {
-                if ( entry._active )
-                {
-                    entry._cancelled |= std::exchange( entry._owned, U8{ 0u } );
-                }
-            }
-        }
+        void cancel() noexcept;
 
     private:
         struct DeviceState
@@ -301,45 +221,11 @@ namespace Divide
             bool _active{ false };
         };
 
-        [[nodiscard]] DeviceState* findDevice( const U32 deviceIndex ) noexcept
-        {
-            for ( DeviceState& entry : _devices )
-            {
-                if ( entry._active && entry._deviceIndex == deviceIndex )
-                {
-                    return &entry;
-                }
-            }
-            return nullptr;
-        }
+        [[nodiscard]] DeviceState* findDevice( U32 deviceIndex ) noexcept;
 
-        [[nodiscard]] const DeviceState* findDevice( const U32 deviceIndex ) const noexcept
-        {
-            for ( const DeviceState& entry : _devices )
-            {
-                if ( entry._active && entry._deviceIndex == deviceIndex )
-                {
-                    return &entry;
-                }
-            }
-            return nullptr;
-        }
+        [[nodiscard]] const DeviceState* findDevice( U32 deviceIndex ) const noexcept;
 
-        [[nodiscard]] DeviceState* findOrAllocateDevice( const U32 deviceIndex ) noexcept
-        {
-            for ( DeviceState& entry : _devices )
-            {
-                if ( !entry._active )
-                {
-                    entry._deviceIndex = deviceIndex;
-                    entry._owned = 0u;
-                    entry._cancelled = 0u;
-                    entry._active = true;
-                    return &entry;
-                }
-            }
-            return nullptr;
-        }
+        [[nodiscard]] DeviceState* allocateDevice( U32 deviceIndex ) noexcept;
 
         [[nodiscard]] static constexpr U8 Bit( const Input::MouseButton button ) noexcept
         {
@@ -507,7 +393,7 @@ namespace Divide
         void onResolutionChange( const SizeChangeParams& params );
         void selectionChangeCallback( PlayerIndex idx, const vector<SceneGraphNode*>& nodes );
         void onChangeScene( Scene* newScene );
-        void clearNodePreview();
+        void onUnloadActiveScene();
         void onNodeSpatialChange( const SceneGraphNode& node);
 
         [[nodiscard]] bool Undo() const;
@@ -548,7 +434,7 @@ namespace Divide
         [[nodiscard]] bool onMouseButton(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool routeIsolatedMouseButton( const Input::MouseButtonEvent& event, bool locked );
-        void releasePreviewButtons();
+        void releaseIsolatedMouseButtons();
         void onLockedOutMouseMoved(Input::MouseMoveEvent& argInOut) override;
         void onLockedOutMouseButton(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool onJoystickButtonInternal(Input::JoystickEvent& argInOut) override;

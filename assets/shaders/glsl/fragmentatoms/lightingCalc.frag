@@ -131,19 +131,40 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
     radianceIn += material._emissive;
 
 #if defined(NODE_PREVIEW_STUDIO)
-    const float ndv = max(abs(dot(N, V)), M_EPSILON);
-    const mat3 worldToView = mat3(dvd_ViewMatrix);
-    const vec3 keyDirection = normalize(worldToView * vec3(-0.45f, 0.72f, 0.52f));
-    const vec3 fillDirection = normalize(worldToView * vec3(0.62f, 0.35f, 0.70f));
-    const vec3 rimDirection = normalize(worldToView * vec3(0.12f, 0.82f, -0.56f));
+    const float ndv           = max( abs( dot( N, V ) ), M_EPSILON );
+    const mat3  worldToView   = mat3( dvd_ViewMatrix );
+    const vec3  keyDirection  = normalize( worldToView * vec3( -0.45f, 0.72f, 0.52f ) );
+    const vec3  fillDirection = normalize( worldToView * vec3( 0.62f, 0.35f, 0.70f ) );
+    const vec3  rimDirection  = normalize( worldToView * vec3( 0.12f, 0.82f, -0.56f ) );
 #if defined(SHADING_MODE_FLAT)
-    radianceIn += material._diffuseColour * (vec3(1.0f, 0.91f, 0.78f) * max(dot(N, keyDirection), 0.f) * 0.76f);
-    radianceIn += material._diffuseColour * (vec3(0.62f, 0.76f, 1.0f) * max(dot(N, fillDirection), 0.f) * 0.37f);
-    radianceIn += material._diffuseColour * (vec3(1.0f) * max(dot(N, rimDirection), 0.f) * 0.54f);
+    radianceIn += material._diffuseColour * ( vec3( 1.0f, 0.91f, 0.78f ) * max( dot( N, keyDirection ), 0.f ) * 0.76f );
+    radianceIn += material._diffuseColour * ( vec3( 0.62f, 0.76f, 1.0f ) * max( dot( N, fillDirection ), 0.f ) * 0.37f );
+    radianceIn += material._diffuseColour * ( vec3( 1.0f ) * max( dot( N, rimDirection ), 0.f ) * 0.54f );
 #else
-    radianceIn += GetBRDF(keyDirection, V, N, vec3(1.0f, 0.91f, 0.78f), 2.4f, GetNdotL(N, keyDirection), ndv, material);
-    radianceIn += GetBRDF(fillDirection, V, N, vec3(0.62f, 0.76f, 1.0f), 1.15f, GetNdotL(N, fillDirection), ndv, material);
-    radianceIn += GetBRDF(rimDirection, V, N, vec3(1.0f, 1.0f, 1.0f), 1.7f, GetNdotL(N, rimDirection), ndv, material);
+    radianceIn += GetBRDF( keyDirection,                //L
+                           V,                           //V
+                           N,                           //N
+                           vec3( 1.0f, 0.91f, 0.78f ),  //lightColour
+                           2.4f,                        //lightAttenuation
+                           GetNdotL( N, keyDirection ), //NdotL
+                           ndv,                         //NdotV
+                           material );                  //material
+    radianceIn += GetBRDF( fillDirection,                //L
+                           V,                            //V
+                           N,                            //N
+                           vec3( 0.62f, 0.76f, 1.0f ),   //lightColour
+                           1.15f,                        //lightAttenuation
+                           GetNdotL( N, fillDirection ), //NdotL
+                           ndv,                          //NdotV
+                           material );                   //material
+    radianceIn += GetBRDF( rimDirection,                //L
+                           V,                           //V
+                           N,                           //N
+                           vec3( 1.0f, 1.0f, 1.0f ),    //lightColour
+                           1.7f,                        //lightAttenuation
+                           GetNdotL( N, rimDirection ), //NdotL
+                           ndv,                         //NdotV
+                           material );                  //material
 #endif
 #elif defined(SHADING_MODE_FLAT)
     radianceIn += material._diffuseColour * material._occlusion * (receivesShadows ? getShadowMultiplier(N, positionDx, positionDy) : 1.f);

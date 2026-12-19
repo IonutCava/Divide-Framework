@@ -1402,13 +1402,13 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     WindowManager& winManager = _platformContext.app().windowManager();
     winManager.mainWindow()->addEventListener(WindowEvent::LOST_FOCUS,
     {
-        ._cbk = [this](const DisplayWindow::WindowEventArgs& )
+        ._cbk = [this]( const DisplayWindow::WindowEventArgs& )
         {
             if constexpr ( Config::Build::ENABLE_EDITOR )
             {
-                _platformContext.editor().releasePreviewButtons();
+                _platformContext.editor().releaseIsolatedMouseButtons();
             }
-            _projectManager->onChangeFocus(false);
+            _projectManager->onChangeFocus( false );
             return true;
         },
         ._name = "Kernel::LOST_FOCUS"

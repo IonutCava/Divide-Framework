@@ -802,7 +802,9 @@ namespace Import
         return success;
     }
 
-    ResourceDescriptor<SubMesh> Import::SubMeshDescriptor( const SubMeshData& data, const U64 ownerHash, const U8 boneCount )
+    ResourceDescriptor<SubMesh> Import::SubMeshDescriptor( const SubMeshData& data,
+                                                           const U64 ownerHash,
+                                                           const U8 boneCount )
     {
         ResourceDescriptor<SubMesh> descriptor( data.name().c_str() );
         // Submeshes hold a pointer to their owner's geometry. Keep the entire owner hash in the cache key.
@@ -965,7 +967,9 @@ namespace Import
                                                                             ? SkinningMode::DUAL_QUAT
                                                                             : SkinningMode::MATRIX;
             
-            const auto descriptor = Import::SubMeshDescriptor( subMeshData, mesh->descriptorHash(), to_U8( boneCount ) );
+            const auto descriptor = Import::SubMeshDescriptor( subMeshData,
+                                                               mesh->descriptorHash(),
+                                                               to_U8( boneCount ) );
             Handle<SubMesh> tempSubMeshHandle = CreateResource( descriptor );
 
             SubMesh* tempSubMesh = Get(tempSubMeshHandle);

@@ -94,7 +94,10 @@ namespace Divide {
         void init();
         void update(U64 deltaTimeUS);
         void frameEnded();
-        [[nodiscard]] SceneGraphNode* previewMeshNode() const noexcept { return _clearPreviewQueued ? nullptr : _previewMeshNode; }
+        [[nodiscard]] SceneGraphNode* previewMeshNode() const noexcept
+        {
+            return _clearPreviewQueued ? nullptr : _previewMeshNode;
+        }
         void clearMeshPreview() noexcept;
 
     private:
@@ -102,7 +105,10 @@ namespace Divide {
         void printDirectoryStructure(const Directory& dir, bool open) const;
 
         Handle<Texture> getTextureForPath(const ResourcePath& texturePath, std::string_view textureName) const;
-        Handle<Mesh> getModelForPath(const ResourcePath& modelPath, std::string_view modelName, bool waitForReady = true, std::atomic_uint* taskCounter = nullptr) const;
+        Handle<Mesh> getModelForPath( const ResourcePath& modelPath,
+                                      std::string_view modelName,
+                                      bool waitForReady = true,
+                                      std::atomic_uint* taskCounter = nullptr ) const;
         
     private:
         Handle<Texture> _fileIcon = INVALID_HANDLE<Texture>;
@@ -115,15 +121,16 @@ namespace Divide {
 
         hashMap<size_t, Handle<Texture>> _loadedTextures;
 
-        Handle<Texture> _previewTexture = INVALID_HANDLE<Texture>;
-        Handle<Mesh> _pendingPreviewMesh = INVALID_HANDLE<Mesh>;
+        Handle<Texture> _previewTexture     = INVALID_HANDLE<Texture>;
+        Handle<Mesh>    _pendingPreviewMesh = INVALID_HANDLE<Mesh>;
         std::atomic_uint _pendingPreviewLoadTasks{ 0u };
-        SceneGraph* _previewSceneGraph = nullptr;
-        SceneGraphNode* _previewMeshNode = nullptr;
-        bool _clearPreviewQueued = false;
-        bool _discardPendingMesh = false;
-        std::optional<EditorFileEntry> _requestedPreview;
-        const File* _selectedMesh = nullptr;
+        SceneGraph*     _previewSceneGraph  = nullptr;
+        SceneGraphNode* _previewMeshNode    = nullptr;
+        bool            _clearPreviewQueued = false;
+        bool            _discardPendingMesh = false;
+        // The directory tree is built once at init and outlives pending requests.
+        const Directory* _requestedPreviewDir = nullptr;
+        const File*      _selectedMesh        = nullptr;
 
         bool _textureLoadQueueLocked = false;
         eastl::stack<EditorFileEntry> _textureLoadQueue;

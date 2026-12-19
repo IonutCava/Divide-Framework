@@ -69,37 +69,43 @@ namespace Divide {
     {
         if (ImGui::DockBuilderGetNode(dockspace) != nullptr || !ImGui::GetCurrentContext()->SettingsWindows.empty())
         {
-            const ImGuiWindowSettings* previewSettings = ImGui::FindWindowSettingsByID(ImHashStr(windows._nodePreview));
-            const ImGuiWindowSettings* sceneSettings = ImGui::FindWindowSettingsByID(ImHashStr(windows._scene));
-            const bool previewSharesScene = previewSettings != nullptr && sceneSettings != nullptr && previewSettings->DockId != 0u && previewSettings->DockId == sceneSettings->DockId;
-            if (windows._migratePreview && (previewSettings == nullptr || previewSharesScene))
+            const ImGuiWindowSettings* previewSettings    = ImGui::FindWindowSettingsByID( ImHashStr( windows._nodePreview ) );
+            const ImGuiWindowSettings* sceneSettings      = ImGui::FindWindowSettingsByID( ImHashStr( windows._scene ) );
+            const bool                 previewSharesScene = previewSettings != nullptr && sceneSettings != nullptr &&
+                                                          previewSettings->DockId != 0u &&
+                                                          previewSettings->DockId == sceneSettings->DockId;
+            if ( windows._migratePreview && ( previewSettings == nullptr || previewSharesScene ) )
             {
-                const ImGuiWindowSettings* content = ImGui::FindWindowSettingsByID(ImHashStr(windows._content));
-                const ImGuiWindowSettings* output = ImGui::FindWindowSettingsByID(ImHashStr(windows._output));
-                const auto usableDock = [&](const ImGuiWindowSettings* settings) noexcept -> ImGuiDockNode*
+                const ImGuiWindowSettings* content    = ImGui::FindWindowSettingsByID( ImHashStr( windows._content ) );
+                const ImGuiWindowSettings* output     = ImGui::FindWindowSettingsByID( ImHashStr( windows._output ) );
+                const auto                 usableDock = [dockspace]( const ImGuiWindowSettings* settings ) noexcept -> ImGuiDockNode*
                 {
-                    ImGuiDockNode* node = settings != nullptr && settings->DockId != 0u ? ImGui::DockBuilderGetNode(settings->DockId) : nullptr;
-                    return node != nullptr && !node->IsSplitNode() && ImGui::DockNodeGetRootNode(node)->ID == dockspace ? node : nullptr;
+                    ImGuiDockNode* node = settings != nullptr && settings->DockId != 0u ? ImGui::DockBuilderGetNode( settings->DockId ) : nullptr;
+                    return node != nullptr && !node->IsSplitNode() && ImGui::DockNodeGetRootNode( node )->ID == dockspace ? node : nullptr;
                 };
-                ImGuiDockNode* contentDockNode = usableDock(content);
-                ImGuiDockNode* outputDockNode = usableDock(output);
-                ImGuiDockNode* bottomDock = contentDockNode != nullptr ? contentDockNode : outputDockNode;
-                if (bottomDock != nullptr)
+                ImGuiDockNode* contentDockNode = usableDock( content );
+                ImGuiDockNode* outputDockNode  = usableDock( output );
+                ImGuiDockNode* bottomDock      = contentDockNode != nullptr ? contentDockNode : outputDockNode;
+                if ( bottomDock != nullptr )
                 {
                     const bool sharedBottom = contentDockNode != nullptr && contentDockNode == outputDockNode;
-                    ImGuiID preview = 0u;
-                    ImGuiID remaining = 0u;
-                    ImGui::DockBuilderSplitNode(bottomDock->ID, ImGuiDir_Right, sharedBottom ? 0.2f : 0.33f, &preview, &remaining);
-                    ImGui::DockBuilderDockWindow(windows._nodePreview, preview);
-                    if (sharedBottom)
+                    ImGuiID    preview      = 0u;
+                    ImGuiID    remaining    = 0u;
+                    ImGui::DockBuilderSplitNode( bottomDock->ID,
+                                                 ImGuiDir_Right,
+                                                 sharedBottom ? 0.2f : 0.33f,
+                                                 &preview,
+                                                 &remaining );
+                    ImGui::DockBuilderDockWindow( windows._nodePreview, preview );
+                    if ( sharedBottom )
                     {
                         ImGuiID contentDock = 0u;
-                        ImGuiID outputDock = 0u;
-                        ImGui::DockBuilderSplitNode(remaining, ImGuiDir_Right, 0.5625f, &contentDock, &outputDock);
-                        ImGui::DockBuilderDockWindow(windows._output, outputDock);
-                        ImGui::DockBuilderDockWindow(windows._content, contentDock);
+                        ImGuiID outputDock  = 0u;
+                        ImGui::DockBuilderSplitNode( remaining, ImGuiDir_Right, 0.5625f, &contentDock, &outputDock );
+                        ImGui::DockBuilderDockWindow( windows._output, outputDock );
+                        ImGui::DockBuilderDockWindow( windows._content, contentDock );
                     }
-                    ImGui::DockBuilderFinish(dockspace);
+                    ImGui::DockBuilderFinish( dockspace );
                 }
             }
 
@@ -126,23 +132,23 @@ namespace Divide {
 
         ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
         ImGui::DockBuilderSetNodeSize(dockspace, size);
-        ImGuiID centre = dockspace;
-        ImGuiID bottom = 0u;
+        ImGuiID centre        = dockspace;
+        ImGuiID bottom        = 0u;
         ImGuiID bottomPreview = 0u;
         ImGuiID bottomContent = 0u;
-        ImGuiID bottomOutput = 0u;
-        ImGuiID left = 0u;
-        ImGuiID right = 0u;
+        ImGuiID bottomOutput  = 0u;
+        ImGuiID left          = 0u;
+        ImGuiID right         = 0u;
         ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.135f, &bottom, &centre);
-        ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, 0.2f, &bottomPreview, &bottomContent);
-        ImGui::DockBuilderSplitNode(bottomContent, ImGuiDir_Right, 0.5625f, &bottomContent, &bottomOutput);
+        ImGui::DockBuilderSplitNode( bottom, ImGuiDir_Right, 0.2f, &bottomPreview, &bottomContent );
+        ImGui::DockBuilderSplitNode( bottomContent, ImGuiDir_Right, 0.5625f, &bottomContent, &bottomOutput );
         ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, 0.17f, &left, &centre);
         ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, 0.2f, &right, &centre);
         ImGuiID diagnostics = 0u;
         ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.45f, &diagnostics, &left);
-        ImGui::DockBuilderDockWindow(windows._output, bottomOutput);
-        ImGui::DockBuilderDockWindow(windows._content, bottomContent);
-        ImGui::DockBuilderDockWindow(windows._nodePreview, bottomPreview);
+        ImGui::DockBuilderDockWindow( windows._output, bottomOutput );
+        ImGui::DockBuilderDockWindow( windows._content, bottomContent );
+        ImGui::DockBuilderDockWindow( windows._nodePreview, bottomPreview );
         ImGui::DockBuilderDockWindow(windows._solution, left);
         ImGui::DockBuilderDockWindow(windows._postFX, left);
         ImGui::DockBuilderDockWindow(windows._diagnostics, diagnostics);
@@ -151,47 +157,47 @@ namespace Divide {
         ImGui::DockBuilderFinish(dockspace);
     }
 
-    bool DockedWindow::HitTest(const char* name, const ImVec2 position, const DisplayWindow* source)
+    bool DockedWindow::HitTest( const char* name, const ImVec2 position, const DisplayWindow* source )
     {
-        const ImGuiWindow* window = ImGui::FindWindowByName(name);
-        if (window == nullptr || !window->Active)
+        const ImGuiWindow* window = ImGui::FindWindowByName( name );
+        if ( window == nullptr || !window->Active )
         {
             return false;
         }
 
         const ImGuiDockNode* node = window->DockNode;
-        const ImGuiWindow* host = node != nullptr && node->HostWindow != nullptr ? node->HostWindow : window;
-        if (source != nullptr && host->Viewport->PlatformHandle != source)
+        const ImGuiWindow*   host = node != nullptr && node->HostWindow != nullptr ? node->HostWindow : window;
+        if ( source != nullptr && host->Viewport->PlatformHandle != source )
         {
             return false;
         }
 
         ImRect bounds = window->Rect();
-        if (node != nullptr)
+        if ( node != nullptr )
         {
             bounds = node->Rect();
-            if (!window->DockTabIsVisible)
+            if ( !window->DockTabIsVisible )
             {
                 // When another tab is selected, only the preview's own tab is interactive.
-                ImGuiTabBar* bar = node->TabBar;
-                const ImGuiTabItem* tab = bar != nullptr ? ImGui::TabBarFindTabByID(bar, window->TabId) : nullptr;
-                if (tab == nullptr)
+                ImGuiTabBar*        bar = node->TabBar;
+                const ImGuiTabItem* tab = bar != nullptr ? ImGui::TabBarFindTabByID( bar, window->TabId ) : nullptr;
+                if ( tab == nullptr )
                 {
                     return false;
                 }
-                bounds = bar->BarRect;
+                bounds        = bar->BarRect;
                 bounds.Min.x += tab->Offset - bar->ScrollingAnim;
-                bounds.Max.x = bounds.Min.x + tab->Width;
-                bounds.ClipWith(bar->BarRect);
+                bounds.Max.x  = bounds.Min.x + tab->Width;
+                bounds.ClipWith( bar->BarRect );
             }
         }
-        if (!bounds.Contains(position))
+        if ( !bounds.Contains( position ) )
         {
             return false;
         }
 
         ImGuiWindow* hovered = nullptr;
-        ImGui::FindHoveredWindowEx(position, true, &hovered, nullptr);
+        ImGui::FindHoveredWindowEx( position, true, &hovered, nullptr );
         return hovered == nullptr || hovered->Viewport != host->Viewport || hovered->RootWindowDockTree == host->RootWindowDockTree;
     }
 

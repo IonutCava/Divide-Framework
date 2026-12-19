@@ -628,7 +628,7 @@ namespace Divide
         const bool locked = GENERATE( false, true );
         for ( U8 i = 0u; i < to_base( Input::MouseButton::COUNT ); ++i )
         {
-            const Input::MouseButton button = static_cast<Input::MouseButton>(i);
+            const Input::MouseButton button = static_cast<Input::MouseButton>( i );
             CAPTURE( i, locked );
             PreviewMouseRouting routing;
 
@@ -668,10 +668,10 @@ namespace Divide
         camera.lookAt( float3{ 2.f, 3.f, 8.f }, VECTOR3_ZERO, WORLD_Y_AXIS );
         const float3 centre{ -7.f, 4.f, 2.f };
         NodePreviewWindow::UpdateCamera( camera, centre, 2.f, true );
-        const F32 radius = camera.curRadius();
+        const F32    radius  = camera.curRadius();
         const float3 forward = camera.viewMatrix().getForwardDirection();
 
-        const auto checkOrbit = [&]( const F32 xRel, const F32 yRel )
+        const auto checkOrbit = [&camera, &centre, radius]( const F32 xRel, const F32 yRel )
         {
             CAPTURE( xRel, yRel );
             NodePreviewWindow::OrbitCamera( camera, xRel, yRel );
@@ -727,28 +727,34 @@ namespace Divide
     {
         using enum Input::MouseButton;
         PreviewMouseRouting routing;
-        constexpr U32 deviceA = 0u;
-        constexpr U32 deviceB = 1u;
+        constexpr U32 DEVICE_A = 0u;
+        constexpr U32 DEVICE_B = 1u;
 
-        REQUIRE( routing.route( MB_Left, true, true, false, deviceA ) );
-        CHECK( routing.owns( MB_Left, deviceA ) );
-        CHECK_FALSE( routing.owns( MB_Left, deviceB ) );
+        REQUIRE( routing.route( MB_Left, true, true, false, DEVICE_A ) );
+        CHECK( routing.owns( MB_Left, DEVICE_A ) );
+        CHECK_FALSE( routing.owns( MB_Left, DEVICE_B ) );
         CHECK( routing.ownsAnyDevice( MB_Left ) );
 
-        // A second device outside the preview is not cancelled or hijacked by deviceA's ownership.
-        CHECK_FALSE( routing.route( MB_Left, true, false, false, deviceB ) );
-        CHECK_FALSE( routing.route( MB_Left, false, false, false, deviceB ) );
-        CHECK( routing.owns( MB_Left, deviceA ) );
+        // A second device outside the preview is not cancelled or hijacked by DEVICE_A's ownership.
+        CHECK_FALSE( routing.route( MB_Left, true, false, false, DEVICE_B ) );
+        CHECK_FALSE( routing.route( MB_Left, false, false, false, DEVICE_B ) );
+        CHECK( routing.owns( MB_Left, DEVICE_A ) );
 
         // Both devices can independently own buttons, and cancel() clears all devices.
-        REQUIRE( routing.route( MB_Right, true, true, false, deviceB ) );
-        CHECK( routing.owns( MB_Right, deviceB ) );
+        REQUIRE( routing.route( MB_Right, true, true, false, DEVICE_B ) );
+        CHECK( routing.owns( MB_Right, DEVICE_B ) );
+        CHECK( routing.ownsMotion( DEVICE_B ) );
+        CHECK_FALSE( routing.ownsMotion( 42u ) );
+        REQUIRE( routing.route( MB_Right, true, true, false, DEVICE_A ) );
+        REQUIRE( routing.route( MB_Right, false, false, false, DEVICE_A ) );
+        CHECK( routing.ownsAnyDevice( MB_Right ) );
+        CHECK_FALSE( routing.owns( MB_Right, DEVICE_A ) );
         CHECK( routing.ownsAnyDevice( MB_Right ) );
 
         routing.cancel();
         CHECK_FALSE( routing.anyOwned() );
-        CHECK( routing.route( MB_Left, false, false, false, deviceA ) );
-        CHECK( routing.route( MB_Right, false, false, false, deviceB ) );
+        CHECK( routing.route( MB_Left, false, false, false, DEVICE_A ) );
+        CHECK( routing.route( MB_Right, false, false, false, DEVICE_B ) );
     }
 
     TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )

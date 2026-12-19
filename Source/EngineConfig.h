@@ -401,7 +401,7 @@ namespace Camera
 namespace EditorPreview
 {
     constexpr F32 ORBIT_DEGREES_PER_PIXEL = 0.25f;
-    constexpr F32 ZOOM_STEP_PER_TICK = 0.9f;
+    constexpr F32 ZOOM_STEP_PER_TICK      = 0.9f;
 } // namespace EditorPreview
 
 namespace AllocationTracking

@@ -373,7 +373,7 @@ namespace Divide
             CHECK(COMPARE(localFogColour, previous));
         }
 
-        // Without a getter, get() reads the stale frame-local after set() — why getters are required.
+        // Without a getter, get() reads the stale frame-local after set() â€” why getters are required.
         {
             F32 store = 0.25f;
             F32 local = store;
@@ -451,35 +451,35 @@ namespace Divide
         CHECK(vector == expectedVector);
     }
 
-    TEST_CASE("Floating Scene View takes precedence over the preview underneath it", "[editor][input][docking]")
+    TEST_CASE( "Floating Scene View takes precedence over the preview underneath it", "[editor][input][docking]" )
     {
         ImGuiContext* previous = ImGui::GetCurrentContext();
-        ImGuiContext* gui = ImGui::CreateContext();
+        ImGuiContext* gui      = ImGui::CreateContext();
         SCOPE_EXIT
         {
-            ImGui::DestroyContext(gui);
-            ImGui::SetCurrentContext(previous);
+            ImGui::DestroyContext( gui );
+            ImGui::SetCurrentContext( previous );
         };
-        ImGui::SetCurrentContext(gui);
+        ImGui::SetCurrentContext( gui );
         ImGuiIO& io = ImGui::GetIO();
-        io.IniFilename = nullptr;
+        io.IniFilename   = nullptr;
         io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-        io.DisplaySize = ImVec2(1024.f, 768.f);
-        for (U8 frame = 0u; frame < 2u; ++frame)
+        io.DisplaySize   = ImVec2( 1024.f, 768.f );
+        for ( U8 frame = 0u; frame < 2u; ++frame )
         {
             ImGui::NewFrame();
-            ImGui::SetNextWindowPos(ImVec2(40.f, 40.f));
-            ImGui::SetNextWindowSize(ImVec2(400.f, 300.f));
-            ImGui::Begin("Preview");
+            ImGui::SetNextWindowPos( ImVec2( 40.f, 40.f ) );
+            ImGui::SetNextWindowSize( ImVec2( 400.f, 300.f ) );
+            ImGui::Begin( "Preview" );
             ImGui::End();
-            ImGui::SetNextWindowPos(ImVec2(240.f, 40.f));
-            ImGui::SetNextWindowSize(ImVec2(400.f, 300.f));
-            ImGui::Begin("Scene");
+            ImGui::SetNextWindowPos( ImVec2( 240.f, 40.f ) );
+            ImGui::SetNextWindowSize( ImVec2( 400.f, 300.f ) );
+            ImGui::Begin( "Scene" );
             ImGui::End();
             ImGui::Render();
         }
-        CHECK(DockedWindow::HitTest("Preview", ImVec2(120.f, 150.f), nullptr));
-        CHECK_FALSE(DockedWindow::HitTest("Preview", ImVec2(300.f, 150.f), nullptr));
-        CHECK(DockedWindow::HitTest("Scene", ImVec2(300.f, 150.f), nullptr));
+        CHECK( DockedWindow::HitTest( "Preview", ImVec2( 120.f, 150.f ), nullptr ) );
+        CHECK_FALSE( DockedWindow::HitTest( "Preview", ImVec2( 300.f, 150.f ), nullptr ) );
+        CHECK( DockedWindow::HitTest( "Scene", ImVec2( 300.f, 150.f ), nullptr ) );
     }
 }

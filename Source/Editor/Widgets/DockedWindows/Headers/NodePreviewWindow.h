@@ -50,7 +50,7 @@ namespace Divide
         static void ZoomCamera( Camera& camera, I32 ticks ) noexcept;
 
         [[nodiscard]] const Rect<I32>& sceneRect( bool globalCoords ) const noexcept;
-        [[nodiscard]] vec2<U16> previewSize() const noexcept { return _previewSize; }
+        PROPERTY_R( vec2<U16>, previewSize, {} );
 
         protected:
         void drawInternal( Handle<Texture> tex, F32 bottomReserve = 30.f );
@@ -62,7 +62,6 @@ namespace Divide
         Rect<I32> _sceneRect[2];
         ImVec2 _imageMin{};
         ImVec2 _imageMax{};
-        vec2<U16> _previewSize{};
         string    _originalName;
     };
 } //namespace Divide

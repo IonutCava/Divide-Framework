@@ -147,7 +147,7 @@ namespace Divide
                 {
                     PROFILE_SCOPE( "RenderPass - Node Preview", Profiler::Category::Scene );
                     const Editor& editor = _context.context().editor();
-                    if (editor.running() && editor.nodePreviewWindowVisible() && editor.nodePreviewHasNode())
+                    if ( editor.running() && editor.nodePreviewWindowVisible() && editor.nodePreviewHasNode() )
                     {
                         RenderPassParams params = {};
                         SetDefaultDrawDescriptor(params);

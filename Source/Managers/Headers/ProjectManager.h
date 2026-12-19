@@ -268,7 +268,7 @@ namespace Divide
         void cullSceneGraph( const NodeCullParams& cullParams, const U16 cullFlags, VisibleNodeList<>& nodesOut );
         /// Searches the scenegraph for the specified nodeGUID and, if found, adds it (and its children) to nodesOut, followed by the sky if requested
         void findNode( const float3& cameraEye,
-                       const I64 nodeGUID,
+                       I64 nodeGUID,
                        SceneGraphNode* detachedRoot,
                        bool includeSky,
                        VisibleNodeList<>& nodesOut );
@@ -581,10 +581,10 @@ namespace Divide
                 mgr->cullSceneGraph( cullParams, cullFlags, nodesOut );
             }
 
-            static void findNode( Divide::ProjectManager* mgr,
+            static void FindNode( Divide::ProjectManager* const mgr,
                                   const float3& cameraEye,
                                   const I64 nodeGUID,
-                                  SceneGraphNode* detachedRoot,
+                                  SceneGraphNode* const detachedRoot,
                                   const bool includeSky,
                                   VisibleNodeList<>& nodesOut )
             {

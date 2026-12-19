@@ -130,6 +130,9 @@ class SceneGraph final : NonCopyable,
 
     SceneGraphNode* createSceneGraphNode(PlatformContext& context, SceneGraph* sceneGraph, const SceneGraphNodeDescriptor& descriptor);
 
+    /// Creates an unregistered subtree for an already loaded resource. Release it with destroySceneGraphNode.
+    [[nodiscard]] SceneGraphNode* createDetachedNode( SceneGraphNodeDescriptor& descriptorInOut );
+
     void destroySceneGraphNode(SceneGraphNode*& node, bool inPlace = true);
     void addToDeleteQueue(I64 guid);
 

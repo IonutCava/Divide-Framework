@@ -58,7 +58,6 @@ namespace Divide
     class SceneGraph;
     class SceneState;
     class PropertyWindow;
-    class ContentExplorerWindow;
     class BoundsComponent;
     class TransformSystem;
     class RenderPassManager;
@@ -89,16 +88,16 @@ namespace Divide
 
     struct SceneGraphNodeDescriptor
     {
-        Str<64>            _name = "";
+        Str<64>            _name          = "";
         size_t             _instanceCount = 1u;
         SceneNodeHandle    _nodeHandle{};
         U32                _componentMask = 0u;
-        U32                _dataFlag = U32_MAX;
-        NodeUsageContext   _usageContext = NodeUsageContext::NODE_STATIC;
-        bool               _serialize = true;
-        bool               _previewOnly = false;
+        U32                _dataFlag      = U32_MAX;
+        NodeUsageContext   _usageContext  = NodeUsageContext::NODE_STATIC;
+        bool               _serialize     = true;
+        bool               _isDetached    = false;
         /// Created by its parent's scene node (a model's transform hierarchy) rather than by the scene file
-        bool               _generated = false;
+        bool               _generated     = false;
 
     };
 
@@ -267,7 +266,10 @@ namespace Divide
             return GetComponent<T>();
         }
 
-        [[nodiscard]] bool previewOnly() const noexcept { return _descriptor._previewOnly; }
+        [[nodiscard]] bool isDetached() const noexcept
+        {
+            return _descriptor._isDetached;
+        }
         FORCE_INLINE U32 dataFlag() const noexcept { return _descriptor._dataFlag; }
         FORCE_INLINE bool generated() const noexcept { return _descriptor._generated; }
 
@@ -396,17 +398,16 @@ namespace Divide
                 return node->Hacks._editorComponents;
             }
 
-            static void postLoadPreview( SceneGraphNode* node )
-            {
-                SceneGraphNode::PostLoad( node->_node, node );
-            }
-
-            friend class Divide::ContentExplorerWindow;
             friend class Divide::PropertyWindow;
         };
 
         class SceneGraphNodeSceneGraph
         {
+            static void PostLoadDetached( SceneGraphNode* const node )
+            {
+                SceneGraphNode::PostLoad( node->_node, node );
+            }
+
             static void processEvents( SceneGraphNode* node )
             {
                 node->processEvents();

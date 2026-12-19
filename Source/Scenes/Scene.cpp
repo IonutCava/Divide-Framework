@@ -1049,7 +1049,7 @@ namespace Divide
 
         const auto decreaseCameraSpeed = [this]( const InputParams params )
         {
-            Camera* cam = playerCamera( getPlayerIndexForDevice(params._deviceType, params._deviceIndex ) );
+            Camera* cam = playerCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
             if ( cam->mode() != Camera::Mode::STATIC &&
                  cam->mode() != Camera::Mode::SCRIPTED )
             {
@@ -1908,8 +1908,8 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         SceneStatePerPlayer& playerState = state()->playerState( idx );
-        Camera* camera = playerCamera( idx );
-        const bool canMove = camera->mode() != Camera::Mode::STATIC &&
+        Camera*              camera      = playerCamera( idx );
+        const bool           canMove     = camera->mode() != Camera::Mode::STATIC &&
                              camera->mode() != Camera::Mode::SCRIPTED;
         const bool updated = canMove && camera->moveFromPlayerState( playerState );
         playerState.cameraUpdated( updated );

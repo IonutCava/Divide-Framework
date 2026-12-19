@@ -299,7 +299,9 @@ namespace Divide {
             U8 _boneCount{0u};
         };
 
-        [[nodiscard]] ResourceDescriptor<SubMesh> SubMeshDescriptor( const SubMeshData& data, U64 ownerHash, U8 boneCount );
+        [[nodiscard]] ResourceDescriptor<SubMesh> SubMeshDescriptor( const SubMeshData& data,
+                                                                     U64 ownerHash,
+                                                                     U8 boneCount );
 
         struct ImportData
         {

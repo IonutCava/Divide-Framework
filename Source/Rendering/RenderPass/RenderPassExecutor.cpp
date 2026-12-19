@@ -1976,12 +1976,12 @@ namespace Divide
         else
         {
             const Memory::ScopedAllocationTag visibilityTag{ Memory::AllocationPhase::VISIBILITY };
-            Attorney::ProjectManagerRenderPass::findNode( _parent.parent().projectManager().get(),
-                                                          camSnapshot._eye,
-                                                          params._singleNodeRenderGUID,
-                                                          params._singleNodeRoot,
-                                                          params._singleNodeIncludeSky,
-                                                          _visibleNodesCache );
+            Attorney::ProjectManagerRenderPass::FindNode( _parent.parent().projectManager().get(), //mgr
+                                                          camSnapshot._eye,                        //cameraEye
+                                                          params._singleNodeRenderGUID,            //nodeGUID
+                                                          params._singleNodeRoot,                  //detachedRoot
+                                                          params._singleNodeIncludeSky,            //includeSky
+                                                          _visibleNodesCache );                    //nodesOut
         }
 
         const bool drawTranslucents = (params._drawMask & to_U8( 1 << to_base( RenderPassParams::Flags::DRAW_TRANSLUCENT_NODES))) && _stage != RenderStage::SHADOW;
@@ -2082,7 +2082,12 @@ namespace Divide
 #   pragma region LIGHT_PASS
         if ( FeaturesForStage( _stage )._sceneLighting )
         {
-            _context.getRenderer().prepareLighting( _stage, { 0, 0, target->getWidth(), target->getHeight() }, camSnapshot, _lightDataBinding, bufferInOut, independentView );
+            _context.getRenderer().prepareLighting( _stage,                                            //stage
+                                                    { 0, 0, target->getWidth(), target->getHeight() }, //viewport
+                                                    camSnapshot,                                       //cameraSnapshot
+                                                    _lightDataBinding,                                 //lightData
+                                                    bufferInOut,                                       //bufferInOut
+                                                    independentView );                                 //independentView
         }
 #   pragma endregion
 

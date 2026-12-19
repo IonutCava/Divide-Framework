@@ -52,12 +52,15 @@ namespace Divide
         _originalName = descriptor.name;
     }
 
-    void NodePreviewWindow::UpdateCamera( Camera& camera, const float3& centre, const F32 radius, const bool frameSubject )
+    void NodePreviewWindow::UpdateCamera( Camera& camera,
+                                          const float3& centre,
+                                          const F32 radius,
+                                          const bool frameSubject )
     {
         if ( frameSubject && radius > EPSILON_F32 )
         {
             const auto halfAngle = Angle::to_RADIANS( std::min( camera.snapshot()._fov, camera.getHorizontalFoV() ) ) * 0.5f;
-            const F32 distance = radius * 1.1f / std::sin( halfAngle );
+            const F32  distance  = radius * 1.1f / std::sin( halfAngle );
             camera.minRadius( radius * 0.1f );
             camera.maxRadius( distance * 10.f );
             camera.curRadius( distance );
@@ -91,20 +94,20 @@ namespace Divide
 
     void NodePreviewWindow::drawInternal()
     {
-        const ImVec2 cursor = ImGui::GetCursorPos();
+        const ImVec2 cursor     = ImGui::GetCursorPos();
         const ImVec2 windowSize = ImGui::GetWindowSize();
         _previewSize = vec2<U16>( to_U16( std::max( 1.f, windowSize.x - cursor.x ) ),
                                   to_U16( std::max( 1.f, windowSize.y - cursor.y ) ) );
 
         if ( _parent.nodePreviewHasNode() )
         {
-            const RenderTarget* rt = _parent.getNodePreviewTarget()._rt;
+            const RenderTarget*   rt       = _parent.getNodePreviewTarget()._rt;
             const Handle<Texture> gameView = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
             drawInternal( gameView, 0.f );
         }
         else
         {
-            _imageMin = _imageMax = ImVec2( 0.f, 0.f );
+            _imageMin     = _imageMax = ImVec2( 0.f, 0.f );
             _sceneRect[0] = _sceneRect[1] = {};
             const ImRect& contentRect = ImGui::GetCurrentWindow()->ContentRegionRect;
             DrawEmptyPreviewMessage( { to_I32( contentRect.Min.x ), to_I32( contentRect.Min.y ),
@@ -154,7 +157,7 @@ namespace Divide
 
 
         const ImVec2 curPos = ImGui::GetCursorPos();
-        const ImVec2 wndSz( ImGui::GetWindowSize().x - curPos.x - (bottomReserve > 0.f ? 30.f : 0.f), ImGui::GetWindowSize().y - curPos.y - bottomReserve );
+        const ImVec2 wndSz( ImGui::GetWindowSize().x - curPos.x - ( bottomReserve > 0.f ? 30.f : 0.f ), ImGui::GetWindowSize().y - curPos.y - bottomReserve );
         _previewSize = vec2<U16>( to_U16( std::max( 1.f, wndSz.x ) ), to_U16( std::max( 1.f, wndSz.y ) ) );
 
         ImGuiWindow* window = ImGui::GetCurrentWindow();

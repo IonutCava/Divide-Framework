@@ -94,7 +94,7 @@ class DockedWindow : NonCopyable, NonMovable {
         PROPERTY_R_IW(bool, hovered, false);
         PROPERTY_R_IW(bool, visible, false);
 
-        [[nodiscard]] static bool HitTest(const char* name, ImVec2 position, const DisplayWindow* source);
+        [[nodiscard]] static bool HitTest( const char* name, ImVec2 position, const DisplayWindow* source );
 
     protected:
         virtual void drawInternal() = 0;

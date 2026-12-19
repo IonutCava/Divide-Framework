@@ -123,6 +123,19 @@ namespace Divide
         return static_cast<SceneGraphNode*>(GetEntityManager()->GetEntity( nodeID ));
     }
 
+    SceneGraphNode* SceneGraph::createDetachedNode( SceneGraphNodeDescriptor& descriptorInOut )
+    {
+        descriptorInOut._isDetached   = true;
+        descriptorInOut._serialize    = false;
+        descriptorInOut._usageContext = NodeUsageContext::NODE_DYNAMIC;
+        SceneGraphNode* const node = createSceneGraphNode( parentScene().context(), this, descriptorInOut );
+        if ( node != nullptr )
+        {
+            Attorney::SceneGraphNodeSceneGraph::PostLoadDetached( node );
+        }
+        return node;
+    }
+
     void SceneGraph::load()
     {
         DIVIDE_ASSERT( _root == nullptr );
@@ -296,7 +309,7 @@ namespace Divide
 
     void SceneGraph::onNodeUpdated( const SceneGraphNode& node )
     {
-        if ( node.previewOnly() ) [[unlikely]]
+        if ( node.isDetached() ) [[unlikely]]
         {
             return;
         }
@@ -317,7 +330,7 @@ namespace Divide
 
     void SceneGraph::onNodeShaderReady( const SceneGraphNode& node )
     {
-        if ( node.previewOnly() ) [[unlikely]]
+        if ( node.isDetached() ) [[unlikely]]
         {
             return;
         }
@@ -334,7 +347,7 @@ namespace Divide
 
     void SceneGraph::onNodeSpatialChange( const SceneGraphNode& node, const bool poseInterpolates )
     {
-        if ( node.previewOnly() ) [[unlikely]]
+        if ( node.isDetached() ) [[unlikely]]
         {
             return;
         }
@@ -491,7 +504,7 @@ namespace Divide
 
     void SceneGraph::onNodeMoved( const SceneGraphNode& node )
     {
-        if ( node.previewOnly() ) [[unlikely]]
+        if ( node.isDetached() ) [[unlikely]]
         {
             return;
         }
@@ -503,11 +516,14 @@ namespace Divide
 
     void SceneGraph::onNodeDestroy( SceneGraphNode* oldNode )
     {
-        if ( oldNode->previewOnly() )
+        if ( oldNode->isDetached() )
         {
             LockGuard<RecursiveMutex> lifetimeLock( _nodeEventLifetimeLock );
             LockGuard<Mutex> eventLock( _nodeEventLock );
-            erase_if( _nodeEventQueue, [oldNode]( const SceneGraphNode* node ) noexcept { return node == oldNode; } );
+            erase_if( _nodeEventQueue, [oldNode]( const SceneGraphNode* node ) noexcept
+            {
+                return node == oldNode;
+            } );
             return;
         }
         invalidateWorldAO(*oldNode);
@@ -569,7 +585,7 @@ namespace Divide
 
     void SceneGraph::onNodeAdd( SceneGraphNode* newNode, const bool reparented )
     {
-        if ( newNode->previewOnly() ) [[unlikely]]
+        if ( newNode->isDetached() ) [[unlikely]]
         {
             return;
         }

@@ -302,10 +302,15 @@ void SceneGraphNode::setParent(SceneGraphNode* parent, const bool defer)
         Console::errorfn("Cannot reparent scene node {} to a null parent", name().c_str());
         return;
     }
+    // Detached roots have no GUID registration for deferred parent lookup.
+    if ( isDetached() != parent->isDetached() || ( isDetached() && defer ) )
+    {
+        return;
+    }
     _queuedNewParent = parent->getGUID();
     if (!defer)
     {
-        setParentInternal( previewOnly() ? parent : nullptr );
+        setParentInternal( isDetached() ? parent : nullptr );
     }
     else
     {
@@ -320,7 +325,7 @@ void SceneGraphNode::setParentInternal( SceneGraphNode* immediateParent )
         return;
     }
 
-    SceneGraphNode* newParent = immediateParent != nullptr ? immediateParent : sceneGraph()->findNode(_queuedNewParent);
+    SceneGraphNode* newParent = immediateParent != nullptr ? immediateParent : sceneGraph()->findNode( _queuedNewParent );
     _queuedNewParent = -1;
 
     if (newParent == nullptr)
@@ -1155,14 +1160,14 @@ SceneGraphNode* SceneGraphNode::addChildNode( const SceneGraphNodeDescriptor& de
 {
     // If we did not supply a custom name use the SceneNode's name
 
-    if ( previewOnly() ) [[unlikely]]
+    if ( isDetached() ) [[unlikely]]
     {
         SceneGraphNodeDescriptor child = descriptor;
-        child._previewOnly = true;
+        child._isDetached     = true;
         child._componentMask &= to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) |
                                 to_base( ComponentType::RENDERING ) | to_base( ComponentType::ANIMATION );
-        child._serialize = false;
-        child._usageContext = NodeUsageContext::NODE_DYNAMIC;
+        child._serialize      = false;
+        child._usageContext   = NodeUsageContext::NODE_DYNAMIC;
         return addChildNode( _sceneGraph->createSceneGraphNode( _context, _sceneGraph, child ) );
     }
     SceneGraphNode* sceneGraphNode = _sceneGraph->createSceneGraphNode( _context, _sceneGraph, descriptor );

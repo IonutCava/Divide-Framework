@@ -70,6 +70,8 @@ namespace Divide
             temp._distanceToCameraSq = bComp == nullptr
                                            ? 0.f
                                            : bComp->getBoundingBox().nearestPoint( cameraEye ).distanceSquared( cameraEye );
+            // This traversal is serial. Detached subtrees are absent from the active scene count.
+            nodesOut.reserveForAppend( 1u );
             nodesOut.append( temp );
         }
 
@@ -422,7 +424,7 @@ namespace Divide
         {
             if ( scene == getActiveScene() )
             {
-                parent().platformContext().editor().clearNodePreview();
+                parent().platformContext().editor().onUnloadActiveScene();
             }
         }
         parent().platformContext().gui().onUnloadScene( scene );
@@ -1160,7 +1162,7 @@ namespace Divide
 
     void ProjectManager::findNode( const float3& cameraEye,
                                    const I64 nodeGUID,
-                                   SceneGraphNode* detachedRoot,
+                                   SceneGraphNode* const detachedRoot,
                                    const bool includeSky,
                                    VisibleNodeList<>& nodesOut )
     {
@@ -1168,16 +1170,14 @@ namespace Divide
 
         if ( nodeGUID != -1 )
         {
-            SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
-            SceneGraphNode* sgn    = detachedRoot;
+            SceneGraph*     sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
+            SceneGraphNode* sgn        = detachedRoot;
             if ( sgn == nullptr || sgn->getGUID() != nodeGUID )
             {
                 sgn = sceneGraph->findNodeByGUID( nodeGUID );
             }
             if ( sgn != nullptr )
             {
-                // A preview adds a subtree and optionally the sky, all of them scene graph nodes
-                nodesOut.reserveForAppend( sceneGraph->getTotalNodeCount() );
                 AppendPreviewSubtree( sgn, cameraEye, nodesOut );
 
                 if ( includeSky )
