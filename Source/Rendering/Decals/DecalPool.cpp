@@ -62,15 +62,16 @@ namespace Divide
         _textureSampler._anisotropyLevel = 8u;
 
         _definitionAssets.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
-        _requestedDefinitions.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
-        _loadingDefinitions.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
-        _definitionCatalogue.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
-        _catalogueFiles.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
-        _definitionLoad._assets.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
-        _definitionLoad._textureArrays.fill( INVALID_HANDLE<Texture> );
-        for ( vector<Str<64>>& files : _definitionLoad._files )
+        if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            files.reserve( Config::Decals::MAX_ARRAY_LAYERS );
+            _requestedDefinitions.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
+            _loadingDefinitions.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
+            _definitionLoad._assets.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
+            _definitionLoad._textureArrays.fill( INVALID_HANDLE<Texture> );
+            for ( vector<Str<64>>& files : _definitionLoad._files )
+            {
+                files.reserve( Config::Decals::MAX_ARRAY_LAYERS );
+            }
         }
 
         for ( U8 i = 0u; i < to_base( RenderStage::COUNT ); ++i )
@@ -325,19 +326,6 @@ namespace Divide
             _definitionLoadFinished.store( true, std::memory_order_release );
         } );
         _context.taskPool( TaskPoolType::ASSET_LOADER ).enqueue( *_definitionLoadTask );
-    }
-
-    void DecalPool::rescanCatalogue()
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
-
-        _catalogueFiles.clear();
-        if ( !getFilesInDirectory( Paths::g_decalsLocation, _catalogueFiles ) )
-        {
-            _catalogueFiles.clear();
-        }
-        Decals::DefinitionNamesFromFiles( _catalogueFiles, _definitionCatalogue );
-        ++_catalogueGeneration;
     }
 
     bool DecalPool::buildTextureArrays( const Decals::LayerFiles& files, const U32 generation, TextureArrays& arraysOut ) const
