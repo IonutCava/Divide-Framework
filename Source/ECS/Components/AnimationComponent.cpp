@@ -79,11 +79,20 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
 
     EditorComponentField animationSpeedField = {};
     animationSpeedField._name = "Animation Speed";
-    animationSpeedField._data = &_animationSpeed;
+    animationSpeedField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data) noexcept
+    {
+        *static_cast<F32*>(dataOut) = _animationSpeed;
+    };
+    animationSpeedField._dataSetter = [this](const void* dataIn, [[maybe_unused]] void* user_data) noexcept
+    {
+        const F32 speed = *static_cast<const F32*>(dataIn);
+        animationSpeed(std::isfinite(speed) && speed >= 0.f ? speed : 1.f);
+    };
     animationSpeedField._type = EditorComponentFieldType::PUSH_TYPE;
     animationSpeedField._basicType = PushConstantType::FLOAT;
     animationSpeedField._range = { 0.01f, 100.0f };
     animationSpeedField._readOnly = false;
+    animationSpeedField._clampOnLoad = false;
     _editorComponent.registerField(MOV(animationSpeedField));
 
     EditorComponentField timeOffsetField = {};
@@ -260,6 +269,13 @@ void AnimationComponent::timeOffset(const F32 seconds) noexcept
     _timeOffset = seconds;
     // Re-evaluate the frame on the next update, even if the parent time stamp has not moved
     _currentTimeStamp = -1.0;
+}
+
+void AnimationComponent::animationSpeed(const F32 speed) noexcept
+{
+    DIVIDE_ASSERT(std::isfinite(speed) && speed >= 0.f, "Animation speeds must be finite and non-negative");
+
+    _animationSpeed = speed;
 }
 
 void AnimationComponent::applyCharacterRootSettings()

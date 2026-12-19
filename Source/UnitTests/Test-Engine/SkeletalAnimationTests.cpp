@@ -1051,6 +1051,59 @@ namespace Divide
         CHECK_FALSE( withoutAnimator.playPreviousAnimation() );
     }
 
+    TEST_CASE( "Animation speeds of zero survive XML round trips", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        AnimationComponent saved{ nullptr, context };
+        saved.animationSpeed( 0.f );
+
+        XML::Document doc{};
+        const XML::Node node = doc.root().appendChild( "ANIMATION" );
+        saved.saveToXML( node );
+
+        AnimationComponent loaded{ nullptr, context };
+        loaded.animationSpeed( 2.f );
+        loaded.loadFromXML( node );
+        CHECK( loaded.animationSpeed() == 0.f );
+
+        SECTION( "Speeds above the editor range survive XML round trips" )
+        {
+            saved.animationSpeed( 150.f );
+            XML::Document wideDoc{};
+            const XML::Node wideNode = wideDoc.root().appendChild( "ANIMATION" );
+            saved.saveToXML( wideNode );
+
+            AnimationComponent wideLoaded{ nullptr, context };
+            wideLoaded.loadFromXML( wideNode );
+            CHECK( wideLoaded.animationSpeed() == 150.f );
+        }
+
+        SECTION( "Negative and non-finite XML speeds fall back to one" )
+        {
+            const XML::Node speedNode = node.firstChild().child( "Animation__Speed" );
+            REQUIRE( speedNode.valid() );
+
+            speedNode.setValue( -5.f );
+            AnimationComponent negativeLoaded{ nullptr, context };
+            negativeLoaded.animationSpeed( 2.f );
+            negativeLoaded.loadFromXML( node );
+            CHECK( negativeLoaded.animationSpeed() == 1.f );
+
+            for ( const F32 nonFiniteValue : { std::numeric_limits<F32>::quiet_NaN(), std::numeric_limits<F32>::infinity() } )
+            {
+                speedNode.setValue( nonFiniteValue );
+                AnimationComponent nonFiniteLoaded{ nullptr, context };
+                nonFiniteLoaded.loadFromXML( node );
+                CHECK( nonFiniteLoaded.animationSpeed() == 1.f );
+            }
+        }
+    }
+
     TEST_CASE( "Time offsets above the editor range survive XML round trips", "[animation]" )
     {
         platformInitRunListener::PlatformInit();
