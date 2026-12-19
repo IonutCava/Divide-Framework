@@ -2758,6 +2758,11 @@ namespace Divide
                 stateTracker._pipeline = {};
                 stateTracker._logicalPipeline = nullptr;
                 stateTracker._deferredProgram = nullptr;
+                _context.noteBindFailed();
+                if ( Warmup::GetRevealGate().armed() )
+                {
+                    Warmup::GetRevealGate().noteUnsettled();
+                }
                 return false;
             }
         }
@@ -4465,6 +4470,11 @@ namespace Divide
                     stateTracker._pipeline = {};
                     stateTracker._logicalPipeline = nullptr;
                     stateTracker._deferredProgram = nullptr;
+                    _context.noteBindFailed();
+                    if ( Warmup::GetRevealGate().armed() )
+                    {
+                        Warmup::GetRevealGate().noteUnsettled();
+                    }
                 }
             } break;
             case GFX::CommandType::SEND_PUSH_CONSTANTS:

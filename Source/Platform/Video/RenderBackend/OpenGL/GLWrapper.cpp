@@ -29,6 +29,7 @@
 
 #include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShader.h"
 #include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 
 #include "Platform/Video/RenderBackend/OpenGL/Textures/Headers/glTexture.h"
 #include "Platform/Video/RenderBackend/OpenGL/Textures/Headers/glSamplerObject.h"
@@ -524,6 +525,8 @@ namespace Divide
         {
             _setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
         }
+        // Compiling ahead of the first bind only pays when the driver compiles on its own threads
+        glShader::EnableEarlyCompiles( _setShaderCompilerThreads != nullptr && deviceInformation._shaderCompilerThreads > 1u );
         Console::printfn( LOCALE_STR( "GL_SHADER_THREADS" ), deviceInformation._shaderCompilerThreads );
 
         gl46core::glEnable( gl46core::GL_MULTISAMPLE );
@@ -796,6 +799,7 @@ namespace Divide
     void GL_API::closeRenderingAPI()
     {
         discardBufferReadbacks();
+        glShader::EnableEarlyCompiles( false );
         glShaderProgram::DestroyStaticData();
         _stableSampledBindingCache.Clear();
         glLockManager::Clear();
@@ -1055,6 +1059,8 @@ namespace Divide
         }
 
         LockManager::CleanExpiredSyncObjects( RenderAPI::OpenGL, s_stateTracker._lastSyncedFrameNumber.load( std::memory_order_relaxed ) );
+
+        glShader::SubmitEarlyCompiles( _context.context().config(), Config::OpenGL::EARLY_COMPILE_BUDGET_US );
 
         return true;
     }
@@ -1681,6 +1687,12 @@ namespace Divide
                 {
                     const auto handle = pipeline->descriptor()._shaderProgramHandle;
                     Console::errorfn( LOCALE_STR( "ERROR_GLSL_INVALID_BIND" ), handle._index, handle._generation );
+                    // A failed bind clears the active pipeline, so the following draws are skipped.
+                    _context.noteBindFailed();
+                    if ( Warmup::GetRevealGate().armed() )
+                    {
+                        Warmup::GetRevealGate().noteUnsettled();
+                    }
                 }
                 else if ( _lastPushConstants.dataFlags() != PushConstantsStruct::DataFlags::NONE )
                 {

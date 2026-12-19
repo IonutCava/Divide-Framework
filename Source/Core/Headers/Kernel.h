@@ -304,6 +304,8 @@ namespace Attorney
             kernel.onSplashScenePresented();
         }
 
+        static void rejectScenePresentation(Kernel& kernel);
+
         friend class Divide::GFXDevice;
         friend class Divide::RenderPassManager;
     };

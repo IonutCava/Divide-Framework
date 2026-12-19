@@ -144,6 +144,14 @@ namespace Vulkan
     constexpr size_t SMALL_BAR_MAX_ALLOCATION_DIVISOR = 8u;
 } // namespace Vulkan
 
+namespace OpenGL
+{
+    /// Render thread time per frame spent handing loaded programs to the driver's parallel compiler threads
+    constexpr U64 EARLY_COMPILE_BUDGET_US = 2'000u;
+    /// Fixed queue capacity for loaded programs waiting for early shader submission
+    constexpr size_t EARLY_COMPILE_QUEUE_CAPACITY = 2048u;
+} // namespace OpenGL
+
 namespace Shaders
 {
     /// Shader cache variant folders kept per build type and backend: the one in use plus the most recently used others

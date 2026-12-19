@@ -543,6 +543,10 @@ public:
     PROPERTY_RW(bool, enableOcclusionCulling, true);
     /// Whether the last frameEnded() presented to the window. frameEnded()'s result reports frame success, not presentation.
     PROPERTY_R_IW(bool, lastFramePresented, false);
+    /// A pipeline bind failed while the last executed frame's commands ran, so that frame skipped a draw.
+    PROPERTY_R_IW(bool, bindFailedLastExecutedFrame, false);
+    void noteBindFailed() noexcept { _bindFailedThisFrame = true; }
+    [[nodiscard]] bool bindFailedThisFrame() const noexcept { return _bindFailedThisFrame; }
     PROPERTY_R_IW(U32, frameDrawCalls, 0u);
     PROPERTY_R_IW(U32, frameDrawCallsPrev, 0u);
     PROPERTY_R_IW(uint4, lastCullCount, VECTOR4_ZERO);     ///< X = culled items HiZ, Y = culled items overflow, Z = baseInstance == 0 count, W = skipped cull count
@@ -617,6 +621,7 @@ protected:
 
 private:
     /// Upload draw related data to the GPU (view & projection matrices, viewport settings, etc)
+    [[nodiscard]] bool executeQueuedCommandBuffers( DisplayWindow& window );
     [[nodiscard]] bool uploadGPUBlock();
     void resizeGPUBlocks(size_t targetSizeCam, size_t targetSizeCullCounter);
     void setClipPlanes(const FrustumClipPlanes& clipPlanes);
@@ -634,6 +639,7 @@ private:
     std::unique_ptr<UniformUploadArena> _uniformUploadArena;
     UniformUploadFailurePolicy _uniformUploadFailurePolicy{};
     bool _displayStageDrawSubmittedThisFrame = false;
+    bool _bindFailedThisFrame = false;
 
     std::unique_ptr<ShaderComputeQueue> _shaderComputeQueue;
 

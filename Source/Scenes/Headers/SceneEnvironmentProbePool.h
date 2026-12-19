@@ -98,6 +98,8 @@ public:
     static void OnTimeOfDayChange(const SceneEnvironmentProbePool& probePool) noexcept;
     /// Probes and the sky light captured while the reveal gate let draws be skipped are captured again (decision 0036)
     static void RedrawIfContentRevised(const SceneEnvironmentProbePool& probePool) noexcept;
+    /// A later successful bind after a skipped draw must recapture ONCE probes that kept the incomplete result.
+    static void RedrawIfBindRecovered(const SceneEnvironmentProbePool& probePool) noexcept;
 
     [[nodiscard]] static bool DebuggingSkyLight() noexcept;
                   static void DebuggingSkyLight(bool state) noexcept;
