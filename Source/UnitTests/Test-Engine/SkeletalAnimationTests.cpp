@@ -4,12 +4,12 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/AnimationComponent.h"
-#include "UnitTests/Test-Engine/AnimationTestAccess.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/JointBounds.h"
 #include "Geometry/Animations/Headers/PoseEvaluation.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
+#include "UnitTests/Test-Engine/AnimationTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include <assimp/anim.h>
@@ -974,13 +974,13 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        Application app;
+        Application     app{};
         PlatformContext context{ app };
-        ECS::ECSEngine engine;
+        ECS::ECSEngine  engine{};
         AnimationSystem system{ engine, context };
 
         GreyboxCharacter character = BuildGreyboxCharacter( GreyboxCharacterDescriptor{} );
-        SceneAnimator animator{ false };
+        SceneAnimator    animator{ false };
         Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
         REQUIRE( animator.init( context, MOV( character._root ) ) );
 
@@ -1026,13 +1026,14 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        Application app;
+        Application     app{};
         PlatformContext context{ app };
 
         GreyboxCharacterDescriptor descriptor{};
         descriptor._partialClips = true;
+
         GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
-        SceneAnimator animator{ false };
+        SceneAnimator    animator{ false };
         Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
         REQUIRE( animator.init( context, MOV( character._root ) ) );
         REQUIRE( animator.animations().size() == 2u );
@@ -1051,62 +1052,59 @@ namespace Divide
         CHECK_FALSE( withoutAnimator.playPreviousAnimation() );
     }
 
-    TEST_CASE("Reversing mixed clips notifies each part without replaying siblings", "[animation]")
+    TEST_CASE( "Reversing mixed clips notifies each part without replaying siblings", "[animation]" )
     {
         using Access = Attorney::AnimationSystemTestAccess;
+        platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        Application app;
+        Application     app{};
         PlatformContext context{ app };
-        GreyboxCharacter character = BuildGreyboxCharacter({});
-        SceneAnimator animator{ false };
-        Attorney::SceneAnimatorTestAccess::RegisterAnimations(animator,
-                                                             MOV(character._clips));
-        REQUIRE(animator.init(context,
-                              MOV(character._root)));
+
+        GreyboxCharacter character = BuildGreyboxCharacter( {} );
+        SceneAnimator    animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
 
         AnimationComponent first{ nullptr, context };
         AnimationComponent second{ nullptr, context };
-        first.setAnimator(&animator);
-        second.setAnimator(&animator);
-        second.applyAnimationChangeToAllMeshes(false);
-        REQUIRE(second.playAnimation(1u));
-        const auto firstClip  = Access::TakeChange(first);
-        const auto secondClip = Access::TakeChange(second);
-        REQUIRE(firstClip.has_value());
-        REQUIRE(secondClip.has_value());
-        CHECK(firstClip->_dataPair._first == 1u);
-        CHECK(secondClip->_dataPair._first == 0u);
+        first.setAnimator( &animator );
+        second.setAnimator( &animator );
+        second.applyAnimationChangeToAllMeshes( false );
+        REQUIRE( second.playAnimation( 1u ) );
+        const std::optional<ECS::CustomEvent> firstClip  = Access::TakeChange( first );
+        const std::optional<ECS::CustomEvent> secondClip = Access::TakeChange( second );
+        REQUIRE( firstClip.has_value() );
+        REQUIRE( secondClip.has_value() );
+        CHECK( firstClip->_dataPair._first == 1u );
+        CHECK( secondClip->_dataPair._first == 0u );
 
-        first.resetTimers(125.0);
-        second.resetTimers(375.0);
-        for (AnimationComponent* part : { &first, &second })
+        first.resetTimers( 125.0 );
+        second.resetTimers( 375.0 );
+        for ( AnimationComponent* part : { &first, &second } )
         {
-            Access::SetDirection(*part,
-                                 true);
-            const auto event = Access::TakeChange(*part);
-            REQUIRE(event.has_value());
-            CHECK(event->_type == ECS::CustomEvent::Type::AnimationChanged);
-            CHECK(event->_flag == part->animationIndex());
-            CHECK(event->_dataPair._first == 0u);
-            CHECK(event->_dataPair._second == 1u);
-            Access::SetDirection(*part,
-                                 true);
-            CHECK_FALSE(Access::TakeChange(*part).has_value());
+            Access::SetDirection( *part, true );
+            const std::optional<ECS::CustomEvent> event = Access::TakeChange( *part );
+            REQUIRE( event.has_value() );
+            CHECK( event->_type == ECS::CustomEvent::Type::AnimationChanged );
+            CHECK( event->_flag == part->animationIndex() );
+            CHECK( event->_dataPair._first == 0u );
+            CHECK( event->_dataPair._second == 1u );
+            Access::SetDirection( *part, true );
+            CHECK_FALSE( Access::TakeChange( *part ).has_value() );
         }
-        CHECK(first.animationIndex() == 0u);
-        CHECK(second.animationIndex() == 1u);
-        CHECK(first.parentTimeStamp() == 125.0);
-        CHECK(second.parentTimeStamp() == 375.0);
-        CHECK(first.applyAnimationChangeToAllMeshes());
-        CHECK_FALSE(second.applyAnimationChangeToAllMeshes());
+        CHECK( first.animationIndex() == 0u );
+        CHECK( second.animationIndex() == 1u );
+        CHECK( first.parentTimeStamp() == 125.0 );
+        CHECK( second.parentTimeStamp() == 375.0 );
+        CHECK( first.applyAnimationChangeToAllMeshes() );
+        CHECK_FALSE( second.applyAnimationChangeToAllMeshes() );
 
-        REQUIRE(first.playAnimation(1u));
-        Access::SetDirection(first,
-                             false);
-        const auto change = Access::TakeChange(first);
-        REQUIRE(change.has_value());
-        CHECK(change->_dataPair._first == 1u);
-        CHECK(change->_dataPair._second == 0u);
+        REQUIRE( first.playAnimation( 1u ) );
+        Access::SetDirection( first, false );
+        const std::optional<ECS::CustomEvent> change = Access::TakeChange( first );
+        REQUIRE( change.has_value() );
+        CHECK( change->_dataPair._first == 1u );
+        CHECK( change->_dataPair._second == 0u );
     }
 
     TEST_CASE( "Animation speeds of zero survive XML round trips", "[animation]" )
@@ -1114,7 +1112,7 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        Application app;
+        Application     app{};
         PlatformContext context{ app };
 
         AnimationComponent saved{ nullptr, context };
@@ -1167,7 +1165,7 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        Application app;
+        Application     app{};
         PlatformContext context{ app };
 
         AnimationComponent saved{ nullptr, context };
@@ -1207,13 +1205,13 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        Application app;
+        Application     app{};
         PlatformContext context{ app };
-        ECS::ECSEngine engine;
+        ECS::ECSEngine  engine{};
         AnimationSystem system{ engine, context };
 
         GreyboxCharacter character = BuildGreyboxCharacter( GreyboxCharacterDescriptor{} );
-        SceneAnimator animator{ false };
+        SceneAnimator    animator{ false };
         Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
         REQUIRE( animator.init( context, MOV( character._root ) ) );
 

@@ -45,16 +45,16 @@ namespace
         return true;
     }
 
-    void CheckNonNegativeF32( const D64 value, const char* error )
+    void CheckNonNegativeF32( const D64 value, const char* const error )
     {
         // Check the Luau number before narrowing so tiny negative values cannot round to zero
-        if ( !(value >= 0.0 && value <= static_cast<D64>( F32_MAX )) )
+        if ( !std::isfinite( value ) || value < 0.0 || value > static_cast<D64>( F32_MAX ) )
         {
             throw std::invalid_argument( error );
         }
     }
 
-    constexpr const char* g_callNames[] =
+    constexpr const char* CALL_NAMES[] =
     {
         "findNode",
         "getPosition",
@@ -86,7 +86,7 @@ SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph )
 
 std::span<const char* const> SceneScriptBindings::CallNames() noexcept
 {
-    return g_callNames;
+    return CALL_NAMES;
 }
 
 bool SceneScriptBindings::registerWith( Script& script )
@@ -107,11 +107,26 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setRectangleRadiance", [this]( const I32 handle, const D64 radiance ) { setRectangleRadiance( handle, radiance ); } ) && ret;
     ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
     ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
-    ret = script.registerFunction( "playAnimation", [this]( const I32 handle, const std::string_view name ) { return playAnimation( handle, name ); } ) && ret;
-    ret = script.registerFunction( "setAnimationPlaying", [this]( const I32 handle, const bool playing ) { setAnimationPlaying( handle, playing ); } ) && ret;
-    ret = script.registerFunction( "setAnimationSpeed", [this]( const I32 handle, const D64 speed ) { setAnimationSpeed( handle, speed ); } ) && ret;
-    ret = script.registerFunction( "setAnimationReverse", [this]( const I32 handle, const bool reverse ) { setAnimationReverse( handle, reverse ); } ) && ret;
-    ret = script.registerFunction( "setAnimationTimeOffset", [this]( const I32 handle, const D64 seconds ) { setAnimationTimeOffset( handle, seconds ); } ) && ret;
+    ret = script.registerFunction( "playAnimation", [this]( const I32 handle, const std::string_view name )
+    {
+        return playAnimation( handle, name );
+    } ) && ret;
+    ret = script.registerFunction( "setAnimationPlaying", [this]( const I32 handle, const bool playing )
+    {
+        setAnimationPlaying( handle, playing );
+    } ) && ret;
+    ret = script.registerFunction( "setAnimationSpeed", [this]( const I32 handle, const D64 speed )
+    {
+        setAnimationSpeed( handle, speed );
+    } ) && ret;
+    ret = script.registerFunction( "setAnimationReverse", [this]( const I32 handle, const bool reverse )
+    {
+        setAnimationReverse( handle, reverse );
+    } ) && ret;
+    ret = script.registerFunction( "setAnimationTimeOffset", [this]( const I32 handle, const D64 seconds )
+    {
+        setAnimationTimeOffset( handle, seconds );
+    } ) && ret;
     return ret;
 }
 
@@ -277,13 +292,13 @@ void SceneScriptBindings::setLightRange( const I32 handle, const F32 range )
 
 bool SceneScriptBindings::playAnimation( const I32 handle, const std::string_view name )
 {
-    const NodeEntry* node = entry( handle );
+    const NodeEntry* const node = entry( handle );
     return node != nullptr && AnimationComponent::PlayCharacterAnimation( node->_node, name );
 }
 
 void SceneScriptBindings::setAnimationPlaying( const I32 handle, const bool playing )
 {
-    if ( const NodeEntry* node = entry( handle ) )
+    if ( const NodeEntry* const node = entry( handle ) )
     {
         AnimationComponent::SetCharacterPlaying( node->_node, playing );
     }
@@ -291,7 +306,7 @@ void SceneScriptBindings::setAnimationPlaying( const I32 handle, const bool play
 
 void SceneScriptBindings::setAnimationSpeed( const I32 handle, const D64 speed )
 {
-    if ( const NodeEntry* node = entry( handle ) )
+    if ( const NodeEntry* const node = entry( handle ) )
     {
         CheckNonNegativeF32( speed, "setAnimationSpeed: the speed must be finite, non-negative and in float range" );
         AnimationComponent::SetCharacterSpeed( node->_node, to_F32( speed ) );
@@ -300,7 +315,7 @@ void SceneScriptBindings::setAnimationSpeed( const I32 handle, const D64 speed )
 
 void SceneScriptBindings::setAnimationReverse( const I32 handle, const bool reverse )
 {
-    if ( const NodeEntry* node = entry( handle ) )
+    if ( const NodeEntry* const node = entry( handle ) )
     {
         AnimationComponent::SetCharacterReverse( node->_node, reverse );
     }
@@ -308,9 +323,10 @@ void SceneScriptBindings::setAnimationReverse( const I32 handle, const bool reve
 
 void SceneScriptBindings::setAnimationTimeOffset( const I32 handle, const D64 seconds )
 {
-    if ( const NodeEntry* node = entry( handle ) )
+    if ( const NodeEntry* const node = entry( handle ) )
     {
-        CheckNonNegativeF32( seconds, "setAnimationTimeOffset: the offset must be finite, non-negative and in float range" );
+        CheckNonNegativeF32( seconds,
+                             "setAnimationTimeOffset: the offset must be finite, non-negative and in float range" );
         AnimationComponent::SetCharacterTimeOffset( node->_node, to_F32( seconds ) );
     }
 }
@@ -341,11 +357,8 @@ void SceneScriptBindings::setRectangleRadiance( const I32 handle, const D64 radi
         return;
     }
 
-    // Check the Luau number before narrowing so tiny negative values cannot round to zero.
-    if ( !(radiance >= 0.0 && radiance <= F32_MAX) )
-    {
-        throw std::invalid_argument( "setRectangleRadiance: radiance must be finite, non-negative and in float range" );
-    }
+    CheckNonNegativeF32( radiance,
+                         "setRectangleRadiance: radiance must be finite, non-negative and in float range" );
     rectangle->_radiance = to_F32( radiance );
 }
 
