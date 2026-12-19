@@ -45,7 +45,8 @@ ShaderProgramInfo& ShaderProgramInfo::operator=( ShaderProgramInfo&& other ) noe
         _shaderKeyCache = other._shaderKeyCache;
         _shaderRef = other._shaderRef;
         _readyNotificationPending.store( other._readyNotificationPending.load( std::memory_order_relaxed ), std::memory_order_relaxed );
-        _fallbackTextureSlots.store( other._fallbackTextureSlots.load( std::memory_order_relaxed ), std::memory_order_relaxed );
+        _fallbackTextureSlots.store( other._fallbackTextureSlots.load( std::memory_order_relaxed ),
+                                     std::memory_order_relaxed );
         _shaderCompStage.store( other._shaderCompStage.load( std::memory_order_acquire ), std::memory_order_release );
         other._shaderKeyCache = I64_LOWEST;
         other._shaderRef = INVALID_HANDLE<ShaderProgram>;
@@ -85,7 +86,8 @@ ShaderProgramInfo ShaderProgramInfo::clone() const
     {
         ret._shaderRef = GetResourceRef( _shaderRef );
     }
-    ret._fallbackTextureSlots.store( _fallbackTextureSlots.load( std::memory_order_relaxed ), std::memory_order_relaxed );
+    ret._fallbackTextureSlots.store( _fallbackTextureSlots.load( std::memory_order_relaxed ),
+                                     std::memory_order_relaxed );
     ret._readyNotificationPending.store( true, std::memory_order_relaxed );
     ret._shaderCompStage.store( ShaderBuildStage::READY, std::memory_order_release );
 

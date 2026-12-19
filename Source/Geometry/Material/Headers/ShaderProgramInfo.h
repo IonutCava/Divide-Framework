@@ -72,11 +72,11 @@ struct ShaderProgramInfo
 
     I64 _shaderKeyCache = I64_LOWEST;
 
-    Handle<ShaderProgram> _shaderRef = INVALID_HANDLE<ShaderProgram>;
+    Handle<ShaderProgram>         _shaderRef = INVALID_HANDLE<ShaderProgram>;
     std::atomic<ShaderBuildStage> _shaderCompStage{ ShaderBuildStage::COUNT };
-    std::atomic_bool _shaderQueued{ false };
-    std::atomic_bool _readyNotificationPending{ false };
-    std::atomic<U16> _fallbackTextureSlots{ 0u };
+    std::atomic_bool              _shaderQueued{ false };
+    std::atomic_bool              _readyNotificationPending{ false };
+    std::atomic<U16>              _fallbackTextureSlots{ 0u };
 };
 
 }; //namespace Divide

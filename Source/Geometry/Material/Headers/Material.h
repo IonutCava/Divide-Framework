@@ -492,15 +492,18 @@ class Material final : public CachedResource {
     [[nodiscard]] static bool UsesStandardMaterialStages(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
     [[nodiscard]] static bool HasCommonMaterialInputs(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
     /// A vertex stage can opt into standard material inputs with a shared normal map slot.
-    [[nodiscard]] static bool SharesNormalMapSlot(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
+    [[nodiscard]] static bool SharesNormalMapSlot( const ShaderProgramDescriptor& shaderDescriptor ) noexcept;
     /// Mask of the texture slots, by TextureSlot bit, that the program declares and the material may leave empty
-    [[nodiscard]] static U16 FallbackTextureSlots(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
+    [[nodiscard]] static U16 FallbackTextureSlots( const ShaderProgramDescriptor& shaderDescriptor ) noexcept;
     /// True when the stage pass draws alpha-tested geometry into a multisampled target
     [[nodiscard]] static bool AlphaToCoverageTarget(RenderStagePass renderStagePass, const Configuration& config) noexcept;
     /// True when the stage pass computes roughness from the material: the display pre-pass fills the G-buffer with it,
     /// and every colour pass shades from it except the opaque display pass, which reads the G-buffer back
     [[nodiscard]] static bool ComputesRoughness(RenderStagePass renderStagePass, bool alphaTested) noexcept;
-    static void AddMissingCommonMaterialBindings(DescriptorSet& descriptor, U16 fallbackSlots, const ImageView& fallback, SamplerDescriptor sampler);
+    static void AddMissingCommonMaterialBindings( DescriptorSet& descriptorInOut,
+                                                  U16 fallbackSlots,
+                                                  const ImageView& fallback,
+                                                  SamplerDescriptor sampler );
 
     [[nodiscard]] ShaderProgramInfo& shaderInfo(RenderStagePass renderStagePass);
 

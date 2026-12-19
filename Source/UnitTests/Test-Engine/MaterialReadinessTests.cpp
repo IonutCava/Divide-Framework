@@ -162,14 +162,19 @@ namespace Divide
             texture._useInGeometryPasses = useInGeometryPasses;
         }
 
-        static void AppendTextureDefines( const Material& material, ShaderProgramDescriptor& descriptor, const bool prePass, const bool shadowPass )
+        static void AppendTextureDefines( const Material& material,
+                                          ShaderProgramDescriptor& descriptorInOut,
+                                          const bool prePass,
+                                          const bool shadowPass )
         {
-            material.appendTextureShaderDefines( descriptor, prePass, shadowPass );
+            material.appendTextureShaderDefines( descriptorInOut, prePass, shadowPass );
         }
 
-        static void ComputeShaderDefines( const Material& material, ShaderProgramDescriptor& descriptor, const RenderStagePass pass )
+        static void ComputeShaderDefines( const Material& material,
+                                          ShaderProgramDescriptor& descriptorInOut,
+                                          const RenderStagePass pass )
         {
-            material.computeAndAppendShaderDefines( descriptor, pass );
+            material.computeAndAppendShaderDefines( descriptorInOut, pass );
         }
 
         [[nodiscard]] static bool HasCommonInputs( const ShaderProgramDescriptor& descriptor )
@@ -182,14 +187,21 @@ namespace Divide
             return Material::FallbackTextureSlots( descriptor );
         }
 
-        static void AddCommonBindings( DescriptorSet& descriptor, const ImageView& fallback, const SamplerDescriptor sampler )
+        static void AddCommonBindings( DescriptorSet& descriptorInOut,
+                                       const ImageView& fallback,
+                                       const SamplerDescriptor sampler )
         {
-            AddFallbackBindings( descriptor, to_U16( (1u << to_base( TextureSlot::UNIT0 )) | (1u << to_base( TextureSlot::OPACITY )) ), fallback, sampler );
+            constexpr U16 SLOTS = to_U16( ( 1u << to_base( TextureSlot::UNIT0 ) ) |
+                                          ( 1u << to_base( TextureSlot::OPACITY ) ) );
+            AddFallbackBindings( descriptorInOut, SLOTS, fallback, sampler );
         }
 
-        static void AddFallbackBindings( DescriptorSet& descriptor, const U16 slots, const ImageView& fallback, const SamplerDescriptor sampler )
+        static void AddFallbackBindings( DescriptorSet& descriptorInOut,
+                                         const U16 slots,
+                                         const ImageView& fallback,
+                                         const SamplerDescriptor sampler )
         {
-            Material::AddMissingCommonMaterialBindings( descriptor, slots, fallback, sampler );
+            Material::AddMissingCommonMaterialBindings( descriptorInOut, slots, fallback, sampler );
         }
 
         [[nodiscard]] static TranslucencySource SelectTransparency( const TransparencyInputs& inputs )
@@ -259,13 +271,12 @@ namespace Divide
                                                             const char* fragment,
                                                             const char* variant = "" )
         {
-            ShaderProgramDescriptor descriptor = MaterialProgram( shareNormalMap ? "customVertex.glsl" : "baseVertexShaders.glsl",
-                                                                  fragment,
-                                                                  variant );
+            const char* const vertex = shareNormalMap ? "customVertex.glsl" : "baseVertexShaders.glsl";
+
+            ShaderProgramDescriptor descriptor = MaterialProgram( vertex, fragment, variant );
             if ( shareNormalMap )
             {
-                descriptor._modules.front()._defines.emplace_back( "SHARE_NORMAL_MAP_SLOT",
-                                                                   true );
+                descriptor._modules.front()._defines.emplace_back( "SHARE_NORMAL_MAP_SLOT", true );
             }
             return descriptor;
         }
@@ -311,13 +322,14 @@ namespace Divide
 
         struct ProgramCase
         {
-            bool _shareNormalMap;
+            bool        _shareNormalMap;
             const char* _fragment;
             const char* _variant;
-            bool _prePass;
-            bool _shadowPass;
+            bool        _prePass;
+            bool        _shadowPass;
         };
-        constexpr std::array cases{
+        constexpr std::array CASES
+        {
             ProgramCase{ false, "material.glsl", "", false, false },
             ProgramCase{ false, "depthPass.glsl", "PrePass", true, false },
             ProgramCase{ false, "depthPass.glsl", "Shadow.VSM", false, true },
@@ -326,7 +338,7 @@ namespace Divide
             ProgramCase{ true, "depthPass.glsl", "Shadow.VSM", false, true },
             ProgramCase{ true, "depthPass.glsl", "Shadow", false, true }
         };
-        for ( const ProgramCase& test : cases )
+        for ( const ProgramCase& test : CASES )
         {
             CAPTURE( test._shareNormalMap, test._fragment, test._variant );
             size_t expectedHash = 0u;
@@ -336,9 +348,7 @@ namespace Divide
                 {
                     MaterialTestAccess::SetTexturePresence( material, TextureSlot::UNIT0, albedo );
                     MaterialTestAccess::SetTexturePresence( material, TextureSlot::OPACITY, opacity );
-                    ShaderProgramDescriptor descriptor = InputProgram( test._shareNormalMap,
-                                                                       test._fragment,
-                                                                       test._variant );
+                    ShaderProgramDescriptor descriptor = InputProgram( test._shareNormalMap, test._fragment, test._variant );
                     MaterialTestAccess::AppendTextureDefines( material, descriptor, test._prePass, test._shadowPass );
                     CHECK( MaterialTestAccess::HasCommonInputs( descriptor ) );
                     if ( !albedo && !opacity )
@@ -372,15 +382,16 @@ namespace Divide
 
         struct ProgramCase
         {
-            bool _shareNormalMap;
+            bool        _shareNormalMap;
             const char* _fragment;
             const char* _variant;
-            bool _prePass;
-            bool _shadowPass;
-            bool _vertexOnly;
-            bool _declaresNormalMap;
+            bool        _prePass;
+            bool        _shadowPass;
+            bool        _vertexOnly;
+            bool        _declaresNormalMap;
         };
-        constexpr std::array cases{
+        constexpr std::array CASES
+        {
             ProgramCase{ true, "material.glsl", "", false, false, false, true },
             ProgramCase{ true, "depthPass.glsl", "PrePass", true, false, false, true },
             ProgramCase{ true, "depthPass.glsl", "PrePass", true, false, true, true },
@@ -389,14 +400,12 @@ namespace Divide
             // A custom fragment variant gets no fallback, so it must not declare a slot the material leaves empty
             ProgramCase{ true, "material.glsl", "Custom", false, false, false, false }
         };
-        for ( const ProgramCase& test : cases )
+        for ( const ProgramCase& test : CASES )
         {
             CAPTURE( test._shareNormalMap, test._fragment, test._variant, test._vertexOnly );
-            const auto program = [&]
+            const auto program = [&test, &material]
             {
-                ShaderProgramDescriptor descriptor = InputProgram( test._shareNormalMap,
-                                                                   test._fragment,
-                                                                   test._variant );
+                ShaderProgramDescriptor descriptor = InputProgram( test._shareNormalMap, test._fragment, test._variant );
                 if ( test._vertexOnly )
                 {
                     descriptor._modules.pop_back();
@@ -409,7 +418,8 @@ namespace Divide
             const ShaderProgramDescriptor missing = program();
             CHECK( declaresNormalMap( missing ) == test._declaresNormalMap );
             // The material leaves the slot empty, so the program must receive a fallback for it
-            CHECK( ( ( MaterialTestAccess::FallbackSlots( missing ) & (1u << to_base( TextureSlot::NORMALMAP )) ) != 0u ) ==
+            const U16 slots = MaterialTestAccess::FallbackSlots( missing );
+            CHECK( ( ( slots & ( 1u << to_base( TextureSlot::NORMALMAP ) ) ) != 0u ) ==
                    ( test._declaresNormalMap && !test._vertexOnly ) );
 
             MaterialTestAccess::SetTexturePresence( material, TextureSlot::NORMALMAP, true );
@@ -421,29 +431,18 @@ namespace Divide
         }
 
         MaterialTestAccess::SetTexturePresence( material, TextureSlot::NORMALMAP, false );
-        ShaderProgramDescriptor unmarked = MaterialProgram( "tree.glsl",
-                                                            "material.glsl" );
-        MaterialTestAccess::AppendTextureDefines( material,
-                                                  unmarked,
-                                                  false,
-                                                  false );
+        ShaderProgramDescriptor unmarked = MaterialProgram( "tree.glsl", "material.glsl" );
+        MaterialTestAccess::AppendTextureDefines( material, unmarked, false, false );
         CHECK_FALSE( declaresNormalMap( unmarked ) );
         CHECK_FALSE( MaterialTestAccess::HasCommonInputs( unmarked ) );
 
-        ShaderProgramDescriptor fragmentOnly = MaterialProgram( "customVertex.glsl",
-                                                                "material.glsl" );
-        fragmentOnly._modules.back()._defines.emplace_back( "SHARE_NORMAL_MAP_SLOT",
-                                                            true );
-        MaterialTestAccess::AppendTextureDefines( material,
-                                                  fragmentOnly,
-                                                  false,
-                                                  false );
+        ShaderProgramDescriptor fragmentOnly = MaterialProgram( "customVertex.glsl", "material.glsl" );
+        fragmentOnly._modules.back()._defines.emplace_back( "SHARE_NORMAL_MAP_SLOT", true );
+        MaterialTestAccess::AppendTextureDefines( material, fragmentOnly, false, false );
         CHECK_FALSE( declaresNormalMap( fragmentOnly ) );
         CHECK( MaterialTestAccess::FallbackSlots( fragmentOnly ) == 0u );
 
-        // A fragment module carrying NEED_TEXTURE_DATA_ALL_STAGES (e.g. from _extraShaderDefines) must not share the slot
-        ShaderProgramDescriptor extraDefineProgram = InputProgram( true,
-                                                                   "material.glsl" );
+        ShaderProgramDescriptor extraDefineProgram = InputProgram( true, "material.glsl" );
         extraDefineProgram._modules.back()._defines.emplace_back( "NEED_TEXTURE_DATA_ALL_STAGES", true );
         MaterialTestAccess::AppendTextureDefines( material, extraDefineProgram, false, false );
         CHECK_FALSE( declaresNormalMap( extraDefineProgram ) );
@@ -454,8 +453,9 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        Application app;
-        Kernel kernel{ EngineCommandLine{}, app };
+        Application      app;
+        Kernel           kernel{ EngineCommandLine{}, app };
+
         PlatformContext& context = kernel.platformContext();
         SCOPE_EXIT
         {
@@ -465,15 +465,24 @@ namespace Divide
         Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
         TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
         REQUIRE( loader.init( 1u ) );
-        SCOPE_EXIT { loader.shutdown(); };
+        SCOPE_EXIT
+        {
+            loader.shutdown();
+        };
         InitConditionalWait( context );
         ResourceCache::Init( RenderAPI::None, context );
-        SCOPE_EXIT { ResourceCache::Stop(); };
+        SCOPE_EXIT
+        {
+            ResourceCache::Stop();
+        };
 
         Handle<Material> handle = CreateResource( ResourceDescriptor<Material>{ "shared-compute-tbn-extra-define-test" } );
-        SCOPE_EXIT { DestroyResource( handle ); };
+        SCOPE_EXIT
+        {
+            DestroyResource( handle );
+        };
         REQUIRE( handle != INVALID_HANDLE<Material> );
-        Material* material = Get( handle );
+        Material* const material = Get( handle );
         REQUIRE( material != nullptr );
         material->ignoreXMLData( true );
         material->properties().shadingMode( ShadingMode::PBR_MR );
@@ -492,29 +501,28 @@ namespace Divide
         };
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
 
-        material->addShaderDefine( ShaderType::VERTEX,
-                                   "SHARE_NORMAL_MAP_SLOT" );
-        ShaderProgramDescriptor sharedProgram = MaterialProgram( "customVertex.glsl",
-                                                                 "material.glsl" );
+        material->addShaderDefine( ShaderType::VERTEX, "SHARE_NORMAL_MAP_SLOT" );
+        ShaderProgramDescriptor sharedProgram = MaterialProgram( "customVertex.glsl", "material.glsl" );
         MaterialTestAccess::ComputeShaderDefines( *material, sharedProgram, colourPass );
         CHECK( hasGlobalDefine( sharedProgram, "COMPUTE_TBN" ) );
         CHECK( declaresNormalMap( sharedProgram ) );
 
-        ShaderProgramDescriptor prePass = MaterialProgram( "customVertex.glsl",
-                                                           "depthPass.glsl",
-                                                           "PrePass" );
+        ShaderProgramDescriptor prePass = MaterialProgram( "customVertex.glsl", "depthPass.glsl", "PrePass" );
         MaterialTestAccess::ComputeShaderDefines( *material,
                                                   prePass,
                                                   { RenderStage::DISPLAY, RenderPassType::PRE_PASS } );
         CHECK( hasGlobalDefine( prePass, "COMPUTE_TBN" ) );
         CHECK( declaresNormalMap( prePass ) );
 
-        ShaderProgramDescriptor shadow = MaterialProgram( "customVertex.glsl",
-                                                          "depthPass.glsl",
-                                                          "Shadow.VSM" );
-        MaterialTestAccess::ComputeShaderDefines( *material,
-                                                  shadow,
-                                                  { RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u, static_cast<RenderStagePass::VariantType>( ShadowType::CSM ) } );
+        ShaderProgramDescriptor shadow = MaterialProgram( "customVertex.glsl", "depthPass.glsl", "Shadow.VSM" );
+        const RenderStagePass shadowPass
+        {
+            RenderStage::SHADOW,
+            RenderPassType::MAIN_PASS,
+            0u,
+            static_cast<RenderStagePass::VariantType>( ShadowType::CSM )
+        };
+        MaterialTestAccess::ComputeShaderDefines( *material, shadow, shadowPass );
         CHECK_FALSE( hasGlobalDefine( shadow, "COMPUTE_TBN" ) );
         CHECK_FALSE( declaresNormalMap( shadow ) );
         CHECK( MaterialTestAccess::HasCommonInputs( shadow ) );
@@ -522,17 +530,13 @@ namespace Divide
         // Extra defines are merged before SharesNormalMapSlot, so COMPUTE_TBN and the slot stay in lockstep
         SECTION( "Textures visible to all stages" )
         {
-            material->addShaderDefine( ShaderType::FRAGMENT,
-                                       "NEED_TEXTURE_DATA_ALL_STAGES" );
+            material->addShaderDefine( ShaderType::FRAGMENT, "NEED_TEXTURE_DATA_ALL_STAGES" );
         }
         SECTION( "Raw fragment text" )
         {
-            material->addShaderDefine( ShaderType::FRAGMENT,
-                                       "#define CUSTOM_INPUT",
-                                       false );
+            material->addShaderDefine( ShaderType::FRAGMENT, "#define CUSTOM_INPUT", false );
         }
-        ShaderProgramDescriptor extraColourProgram = MaterialProgram( "customVertex.glsl",
-                                                                      "material.glsl" );
+        ShaderProgramDescriptor extraColourProgram = MaterialProgram( "customVertex.glsl", "material.glsl" );
         MaterialTestAccess::ComputeShaderDefines( *material, extraColourProgram, colourPass );
         CHECK_FALSE( hasGlobalDefine( extraColourProgram, "COMPUTE_TBN" ) );
         CHECK_FALSE( declaresNormalMap( extraColourProgram ) );
@@ -547,7 +551,7 @@ namespace Divide
             MaterialTestAccess::SetTexturePresence( material, TextureSlot::NORMALMAP, false );
         };
         material.properties().bumpMethod( BumpMethod::NORMAL );
-        const auto packedBumpMethod = [&]
+        const auto packedBumpMethod = [&material]
         {
             NodeMaterialData data{};
             material.getData( 0u, data );
@@ -562,34 +566,34 @@ namespace Divide
 
     TEST_CASE( "Fallback bindings cover every slot a texture-less material program declares", "[materials][descriptors][render_smoke]" )
     {
-        Material material{ ResourceDescriptor<Material>{ "fallback-cover-test" } };
+        Material  material{ ResourceDescriptor<Material>{ "fallback-cover-test" } };
         ImageView fallback{};
-        fallback._targetType = TextureType::TEXTURE_2D_ARRAY;
+        fallback._targetType                  = TextureType::TEXTURE_2D_ARRAY;
         fallback._subRange._layerRange._count = 1u;
 
-        for ( const ShaderProgramDescriptor& prototype : {
-                  InputProgram( true,
-                                "material.glsl" ),
-                  InputProgram( true,
-                                "depthPass.glsl",
-                                "PrePass" ),
-                  InputProgram( true,
-                                "depthPass.glsl",
-                                "Shadow.VSM" ),
-                  InputProgram( true,
-                                "material.glsl",
-                                "Custom" ),
-                  MaterialProgram( "baseVertexShaders.glsl", "material.glsl" ),
-                  MaterialProgram( "baseVertexShaders.glsl", "depthPass.glsl", "PrePass" ) } )
+        const std::array prototypes
         {
-            const bool prePass = prototype._modules.back()._variant == "PrePass";
+            InputProgram( true, "material.glsl" ),
+            InputProgram( true, "depthPass.glsl", "PrePass" ),
+            InputProgram( true, "depthPass.glsl", "Shadow.VSM" ),
+            InputProgram( true, "material.glsl", "Custom" ),
+            MaterialProgram( "baseVertexShaders.glsl", "material.glsl" ),
+            MaterialProgram( "baseVertexShaders.glsl", "depthPass.glsl", "PrePass" )
+        };
+        for ( const ShaderProgramDescriptor& prototype : prototypes )
+        {
+            const bool prePass    = prototype._modules.back()._variant == "PrePass";
             const bool shadowPass = prototype._modules.back()._variant == "Shadow.VSM";
+
             ShaderProgramDescriptor descriptor = prototype;
             MaterialTestAccess::AppendTextureDefines( material, descriptor, prePass, shadowPass );
             CAPTURE( prototype._modules.front()._sourceFile, prototype._modules.back()._variant );
 
             DescriptorSet bindings{};
-            MaterialTestAccess::AddFallbackBindings( bindings, MaterialTestAccess::FallbackSlots( descriptor ), fallback, SamplerDescriptor{} );
+            MaterialTestAccess::AddFallbackBindings( bindings,
+                                                     MaterialTestAccess::FallbackSlots( descriptor ),
+                                                     fallback,
+                                                     SamplerDescriptor{} );
             for ( const ModuleDefine& define : descriptor._globalDefines )
             {
                 for ( U8 slot = 0u; slot < to_U8( TextureSlot::COUNT ); ++slot )
@@ -597,8 +601,7 @@ namespace Divide
                     if ( define._define == Util::StringFormat( "USE_{}_TEXTURE", Names::textureSlot[slot] ).c_str() )
                     {
                         CAPTURE( define._define.c_str() );
-                        const DescriptorSetBinding* binding = FindBinding( bindings,
-                                                                           slot );
+                        const DescriptorSetBinding* binding = FindBinding( bindings, slot );
                         REQUIRE( binding != nullptr );
                         CHECK( binding->_shaderStageVisibility == to_base( ShaderStageVisibility::FRAGMENT ) );
                     }
