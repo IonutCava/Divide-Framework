@@ -64,7 +64,7 @@ namespace Divide::Animation
         string _defaultTag;
     };
 
-    /// Reads the optional <hitVolumes default="tag"> child of an import settings node, with one <bone name="" tag=""/> per entry.
+    /// Reads the optional `<hitVolumes default="tag">` child of an import settings node, with one `<bone name="" tag=""/>` per entry.
     /// Returns the number of bone entries skipped because they have no name; the caller reports them.
     [[nodiscard]] U32 ReadHitVolumeTable( const XML::Node& importSettings, HitVolumeTable& tableOut );
 

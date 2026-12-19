@@ -1636,9 +1636,9 @@ namespace Divide
     void GFXDevice::drawToWindow( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Graphics);
-        if ( !_api->drawToWindow( window ) )
+        if ( !_api->drawToWindow( window ) && RenderSmokeTest::FixedCaptureStepRequested() && window.getGUID() == context().mainWindow().getGUID() )
         {
-            NOP();
+            RenderSmokeTest::SkipCaptureFrame();
         }
     }
 
@@ -1792,8 +1792,8 @@ namespace Divide
         if ( _queuedMaterialDebugFlag.has_value() )
         {
             materialDebugFlag( *_queuedMaterialDebugFlag );
-            // Keep the shader flag and program selection together even on frames without a simulation tick.
-            _sceneData->materialDebugFlag( *_queuedMaterialDebugFlag );
+            // Publish the view even on frames without a simulation tick.
+            _sceneData->setMaterialDebugFlag( *_queuedMaterialDebugFlag );
             Material::SelectDebugView( *_queuedMaterialDebugFlag );
             _queuedMaterialDebugFlag.reset();
         }

@@ -8,6 +8,7 @@
 
 #include "ECS/Systems/Headers/AnimationSystem.h"
 #include "ECS/Systems/Headers/BoundsSystem.h"
+#include "ECS/Systems/Headers/DecalSystem.h"
 #include "ECS/Systems/Headers/RenderingSystem.h"
 #include "ECS/Systems/Headers/SelectionSystem.h"
 #include "ECS/Systems/Headers/TransformSystem.h"
@@ -27,7 +28,8 @@
 #include <ECS/SystemManager.h>
 
 namespace Divide {
-    constexpr U16 BYTE_BUFFER_VERSION = 1u;
+    /// Each system writes an entry per node, so adding a system changes the layout
+    constexpr U16 BYTE_BUFFER_VERSION = 2u;
     constexpr U32 g_cacheMarkerByteValue[2]{ 0xBADDCAFE, 0xDEADBEEF };
 
 #define STUB_SYSTEM(Name) \
@@ -62,6 +64,7 @@ ECSManager::ECSManager(PlatformContext& context, ECS::ECSEngine& engine)
     auto* SelSys = _ecsEngine.GetSystemManager()->AddSystem<SelectionSystem>(_ecsEngine, _context);
     auto* UnitSys = _ecsEngine.GetSystemManager()->AddSystem<UnitSystem>(_ecsEngine);
     auto* ProbeSys = _ecsEngine.GetSystemManager()->AddSystem<EnvironmentProbeSystem>(_ecsEngine, _context);
+    auto* DecalSys = _ecsEngine.GetSystemManager()->AddSystem<DecalSystem>(_ecsEngine);
     
     ASys->AddDependencies(TSys);
     BSys->AddDependencies(ASys);
@@ -80,6 +83,7 @@ ECSManager::ECSManager(PlatformContext& context, ECS::ECSEngine& engine)
     ScpSys->AddDependencies(UnitSys);
     SelSys->AddDependencies(UnitSys);
     ProbeSys->AddDependencies(UnitSys);
+    DecalSys->AddDependencies(TSys);
 
     _ecsEngine.GetSystemManager()->UpdateSystemWorkOrder();
 }

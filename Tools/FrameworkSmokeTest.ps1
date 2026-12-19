@@ -54,6 +54,7 @@ param(
     [string] $CameraScript = '',
     [ValidateRange(0, 1000000)]
     [int] $CameraStepUS = 0,
+    [switch] $FixedCaptureStep,
     [switch] $FreezeSimulation,
     [ValidateRange(0, 1000000)]
     [int] $CaptureEvery = 0,
@@ -113,6 +114,14 @@ if ($DisableBindingCache -and -not $PerfMode)
     throw '-DisableBindingCache requires -PerfMode.'
 }
 $captureFrames = $CaptureEvery -gt 0 -or $CaptureRange
+if ($FixedCaptureStep -and (-not $captureFrames -or $DiagnosticPresents -eq 0))
+{
+    throw '-FixedCaptureStep requires -DiagnosticPresents and frame capture (-CaptureEvery or -CaptureRange).'
+}
+if ($FixedCaptureStep -and ($FreezeSimulation -or $EditorPaused -or $PSBoundParameters.ContainsKey('CameraStepUS')))
+{
+    throw '-FixedCaptureStep sets the camera step to one simulation tick and cannot be combined with -CameraStepUS, -FreezeSimulation or -EditorPaused.'
+}
 if ($Configuration -eq 'Release' -and -not ($PerfMode -or $captureFrames))
 {
     throw '-Configuration Release requires -PerfMode or diagnostic frame capture (-CaptureEvery or -CaptureRange). Acceptance uses Debug.'
@@ -1993,6 +2002,11 @@ exit $LASTEXITCODE
         }
         if ($CaptureEvery -gt 0 -or $CaptureRange)
         {
+            if ($FixedCaptureStep -and $result['fixed_capture_step'] -ne '1')
+            {
+                Write-Timeline 'The renderer did not confirm fixed capture stepping.'
+                return $false
+            }
             $framesDirectory = Join-Path $Attempt 'frames'
             $savedFrames = if ([IO.Directory]::Exists($framesDirectory)) { @([IO.Directory]::GetFiles($framesDirectory, 'frame-*.png')).Count } else { 0 }
             if (-not $result.ContainsKey('frame_captures') -or [int]$result['frame_captures'] -le 0 -or [int]$result['frame_captures'] -ne $savedFrames)
@@ -2807,6 +2821,7 @@ int main(int argc, char** argv)
         cameraScript = if ($CameraScript) { $CameraScript } else { $null }
         cameraStepUS = if ($CameraStepUS -gt 0) { $CameraStepUS } else { $null }
         freezeSimulation = [bool]$FreezeSimulation
+        fixedCaptureStep = [bool]$FixedCaptureStep
         captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
         music = [bool]$Music
@@ -2873,6 +2888,7 @@ int main(int argc, char** argv)
     if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }
     if ($CameraStepUS -gt 0) { $arguments += "--smokeCameraStepUS=$CameraStepUS" }
     if ($FreezeSimulation) { $arguments += '--smokeFreezeSimulation' }
+    if ($FixedCaptureStep) { $arguments += '--smokeFixedCaptureStep' }
     if ($CaptureEvery -gt 0) { $arguments += "--smokeCaptureEvery=$CaptureEvery" }
     if ($CaptureRange) { $arguments += "--smokeCaptureRange=$CaptureRange" }
     $program = $engine.Executable
