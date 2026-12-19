@@ -871,8 +871,8 @@ TEST_CASE( "Decal definitions appended after a load keep the earlier definitions
 {
     // The editor adds definitions after the loaded ones and rebuilds the arrays; loaded definitions keep their store
     // entries, and after a failed rebuild their layers must still index the arrays that were kept
-    constexpr U8 colour = to_base( TextureArray::COLOUR );
-    constexpr U8 normal = to_base( TextureArray::NORMAL );
+    constexpr U8 COLOUR = to_base( TextureArray::COLOUR );
+    constexpr U8 NORMAL = to_base( TextureArray::NORMAL );
 
     vector<DefinitionAsset> loaded( 3u );
     loaded[0]._textures = { Str<64>{ "blood.png" }, Str<64>{ "blood_n.png" }, Str<64>{} };
@@ -883,6 +883,7 @@ TEST_CASE( "Decal definitions appended after a load keep the earlier definitions
     CHECK( AssignTextureLayers( loaded, loadedFiles ) == 0u );
 
     vector<DefinitionAsset> appended = loaded;
+
     appended.emplace_back()._textures = { Str<64>{ "scorch.png" }, Str<64>{ "holes_n.png" }, Str<64>{} };
     appended.emplace_back()._textures = { Str<64>{ "holes.png" }, Str<64>{ "blood_n.png" }, Str<64>{ "holes_s.png" } };
 
@@ -907,8 +908,8 @@ TEST_CASE( "Decal definitions appended after a load keep the earlier definitions
     }
 
     // New textures take new layers; textures already loaded keep theirs
-    CHECK( appended[3]._definition._colourLayer == loadedFiles[colour].size() );
-    CHECK( appended[3]._definition._normalLayer == loadedFiles[normal].size() );
+    CHECK( appended[3]._definition._colourLayer == loadedFiles[COLOUR].size() );
+    CHECK( appended[3]._definition._normalLayer == loadedFiles[NORMAL].size() );
     CHECK( appended[4]._definition._colourLayer == loaded[1]._definition._colourLayer );
     CHECK( appended[4]._definition._normalLayer == loaded[0]._definition._normalLayer );
     CHECK( appended[4]._definition._surfaceLayer == loaded[1]._definition._surfaceLayer );
@@ -1007,18 +1008,17 @@ TEST_CASE( "Decal definition catalogue lists descriptor names sorted and once", 
     };
 
     platformInitRunListener::PlatformInit();
-    Application app;
-    PlatformContext context{ app };
-    DecalDefinitionPicker picker;
-    DecalComponent component{ nullptr, context };
-    std::array components{ &component };
+    Application           app{};
+    PlatformContext       context{ app };
+    DecalDefinitionPicker picker{};
+    DecalComponent        component{ nullptr, context };
+    const std::array      components{ &component };
     component.definitionName( "typed" );
     picker.setFiles( files );
-    picker.sync( components,
-                 1u );
+    picker.sync( components, 1u );
 
-    auto& fields = component.editorComponent().fields();
-    const auto entry = eastl::find_if( fields.begin(), fields.end(), []( const EditorComponentField& field )
+    auto&      fields = component.editorComponent().fields();
+    const auto entry  = eastl::find_if( fields.begin(), fields.end(), []( const EditorComponentField& field )
     {
         return field._type == EditorComponentFieldType::DROPDOWN_TYPE;
     } );
@@ -1039,8 +1039,7 @@ TEST_CASE( "Decal definition catalogue lists descriptor names sorted and once", 
 
         const std::array rescanned{ ResourcePath{ "blood.xml" }, ResourcePath{ "other.xml" } };
         picker.setFiles( rescanned );
-        picker.sync( components,
-                     1u );
+        picker.sync( components, 1u );
         REQUIRE( entry->_range.y == 2.f );
         CHECK( entry->get<U32>() == 0u );
         undo( &previous );

@@ -109,7 +109,7 @@ namespace Divide
 
         /// Editor builds: draws the box and projection direction of every selected decal. Run it after syncToPool, so the
         /// box matches what the decal draws with. The debug primitives outlive a few frames, so once per fixed step is enough.
-        void drawSelectedBoxes(GFXDevice& gfx, bool editMode);
+        void drawSelectedBoxes( GFXDevice& gfxInOut, bool editMode );
 
     private:
         /// Releases slots held by components that no longer exist. True when it released any.
