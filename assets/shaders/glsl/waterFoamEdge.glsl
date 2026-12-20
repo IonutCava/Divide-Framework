@@ -6,8 +6,8 @@
 #include "waterComposite.cmn"
 
 // Rewrites the refraction target's alpha with WATER_FOAM_EDGE, measured from the refracted scene up to the water surface.
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, 12, rgba16f) uniform ACCESS_RW image2D refractionImage;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D refractionDepth;
+DESCRIPTOR_SET_RESOURCE_LAYOUT( PER_DRAW, IMAGE_0, rgba16f ) uniform ACCESS_RW image2D refractionImage;
+DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_1 ) uniform sampler2D refractionDepth;
 
 layout(local_size_x = LOCAL_SIZE, local_size_y = LOCAL_SIZE, local_size_z = 1) in;
 void main()

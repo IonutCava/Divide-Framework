@@ -85,13 +85,14 @@ float waterFoamNoise(in vec2 positionWXZ)
 vec3 waterFoamRadiance(in NodeMaterialData data, in vec3 normalWV, in vec3 viewWV, in vec4 positionDx, in vec4 positionDy)
 {
     PBRMaterial material;
-    material._specular = vec4(0.f);
-    material._diffuseColour = vec3(WATER_FOAM_ALBEDO);
-    material._F0 = vec3(0.04f);
-    material._emissive = vec3(0.f);
-    material._occlusion = 1.f;
-    material._metallic = 0.f;
-    material._roughness = 1.f;
+    material._specular      = vec4( 0.f );
+    material._diffuseColour = vec3( WATER_FOAM_ALBEDO );
+    material._F0            = vec3( 0.04f );
+    material._F90           = 1.f;
+    material._emissive      = vec3( 0.f );
+    material._occlusion     = 1.f;
+    material._metallic      = 0.f;
+    material._roughness     = 1.f;
 
     const uint probeID = dvd_ProbeIndex(data);
     vec3 irradiance = dvd_AmbientColour.rgb;
