@@ -53,13 +53,7 @@ namespace {
     U64    g_captureFrame = U64_MAX;
     std::atomic_bool g_skyFailed{ false };
     std::atomic_bool g_lutFailed{ false };
-    struct FilterResult
-    {
-        bool             _recorded{ false };
-        std::atomic_bool _prefilterFailed{ false };
-        std::atomic_bool _irradianceFailed{ false };
-    };
-    std::array<FilterResult, Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u> g_filterResults{};
+    std::array<SceneEnvironmentProbePool::FilterResult, Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u> g_filterResults{};
 
 }
 
@@ -222,13 +216,15 @@ void SceneEnvironmentProbePool::publishProbeLayers( GFXDevice& context ) const
     }
 }
 
-void SceneEnvironmentProbePool::FilterQueue::finishFilter( const U16 layer,
-                                                           const bool prefilterFailed,
-                                                           const bool irradianceFailed )
+void SceneEnvironmentProbePool::FilterQueue::finishFilter( const U16 layer, FilterResult& resultInOut )
 {
+    // A discarded buffer issues no dispatches. Reset the counts even for retired owners.
+    const U32 expected = std::exchange( resultInOut._expected, 0u );
+    const U32 issued   = resultInOut._issued.exchange( 0u, std::memory_order_relaxed );
+    DIVIDE_ASSERT( expected > 0u && issued <= expected );
     if ( layer == SkyProbeLayerIndex() )
     {
-        if ( prefilterFailed || irradianceFailed )
+        if ( issued != expected )
         {
             enqueue( layer );
         }
@@ -241,14 +237,14 @@ void SceneEnvironmentProbePool::FilterQueue::finishFilter( const U16 layer,
         // A different owner has already claimed the source or the probe has been retired.
         return;
     }
-    if ( !prefilterFailed && !irradianceFailed )
+    if ( issued == expected )
     {
         slice._needsRepair = false;
         return;
     }
 
-    // A partial write must stay hidden through retries until both binds succeed.
-    slice._filtered    = prefilterFailed && irradianceFailed && slice._hadFilteredPair;
+    // A partial write must stay hidden through retries until every mip and irradiance dispatch runs.
+    slice._filtered    = issued == 0u && slice._hadFilteredPair;
     slice._needsRepair = !slice._filtered;
     enqueue( layer, slice._owner );
 }
@@ -387,9 +383,8 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
     s_lutTextureDirty = true;
     for ( FilterResult& result : g_filterResults )
     {
-        result._recorded         = false;
-        result._prefilterFailed  = false;
-        result._irradianceFailed = false;
+        result._expected = 0u;
+        result._issued   = 0u;
     }
 
     // Reflection Targets
@@ -701,11 +696,10 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         {
             // Another player can recapture the layer before this frame's binds execute.
             FilterResult& result = g_filterResults[s_filters.front()];
-            if ( result._recorded )
+            if ( result._expected != 0u )
             {
                 break;
             }
-            result._recorded = s_filters.stage() == ComputationStages::FILTER_LIGHTING;
             ProcessEnvironmentMapInternal( s_filters.front(), s_filters.stage(), bufferInOut );
             s_filters.advance();
             if ( !s_AlwaysProcessFullProbeRefreshPerFrame || s_filters.stage() == ComputationStages::MIP_MAP_SOURCE )
@@ -791,9 +785,7 @@ void SceneEnvironmentProbePool::PrefilterEnvMap(const U16 layerID, GFX::CommandB
     auto scopeCmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut);
     Util::StringFormatTo( scopeCmd->_scopeName, "PreFilter environment map #{}", layerID);
 
-    auto* const bind   = GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut );
-    bind->_pipeline    = s_pipelineCalcPrefiltered;
-    bind->_bindFailure = &g_filterResults[layerID]._prefilterFailed;
+    GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = s_pipelineCalcPrefiltered;
 
     // width is the width/length of a single face of our cube map
     const U16 width = sourceTex->width();
@@ -833,7 +825,10 @@ void SceneEnvironmentProbePool::PrefilterEnvMap(const U16 layerID, GFX::CommandB
 
         // Dispatch enough groups to cover the entire _mipped_ face
         const U16 mipWidth = width / to_U16(std::pow(2.f, mipLevel));
-        GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = { std::max(1u, mipWidth / 8u), std::max(1u, mipWidth / 8u), 1 };
+        auto* const dispatch = GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut );
+        dispatch->_workGroupSize = { std::max( 1u, mipWidth / 8u ), std::max( 1u, mipWidth / 8u ), 1u };
+        dispatch->_issuedCount   = &g_filterResults[layerID]._issued;
+        ++g_filterResults[layerID]._expected;
 
         GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_textureLayoutChanges.emplace_back(TextureLayoutChange
         {
@@ -857,9 +852,7 @@ void SceneEnvironmentProbePool::ComputeIrradianceMap( const U16 layerID, GFX::Co
     auto scopeCmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut);
     Util::StringFormatTo( scopeCmd->_scopeName, "Compute Irradiance #{}", layerID);
 
-    auto* const bind   = GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut );
-    bind->_pipeline    = s_pipelineCalcIrradiance;
-    bind->_bindFailure = &g_filterResults[layerID]._irradianceFailed;
+    GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = s_pipelineCalcIrradiance;
 
     ImageView destinationView = Get(destinationAtt->texture())->getView( TextureType::TEXTURE_CUBE_ARRAY, { 0u, 1u }, { 0u , ALL_LAYERS });
 
@@ -885,7 +878,10 @@ void SceneEnvironmentProbePool::ComputeIrradianceMap( const U16 layerID, GFX::Co
 
     const U32 groupsX = to_U32(std::ceil(s_IrradianceTextureSize / to_F32(8)));
     const U32 groupsY = to_U32(std::ceil(s_IrradianceTextureSize / to_F32(8)));
-    GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = { groupsX, groupsY, 1 };
+    auto* const dispatch = GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut );
+    dispatch->_workGroupSize = { groupsX, groupsY, 1u };
+    dispatch->_issuedCount   = &g_filterResults[layerID]._issued;
+    ++g_filterResults[layerID]._expected;
 
     GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_textureLayoutChanges.emplace_back( TextureLayoutChange
     {
@@ -1112,14 +1108,11 @@ void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
     for ( U16 layer = 0u; layer < g_filterResults.size(); ++layer )
     {
         FilterResult& result = g_filterResults[layer];
-        if ( !std::exchange( result._recorded, false ) )
+        if ( result._expected != 0u )
         {
-            continue;
+            LockGuard<Mutex> guard( s_queueLock );
+            s_filters.finishFilter( layer, result );
         }
-        const bool prefilterFailed  = result._prefilterFailed.exchange( false );
-        const bool irradianceFailed = result._irradianceFailed.exchange( false );
-        LockGuard<Mutex> guard( s_queueLock );
-        s_filters.finishFilter( layer, prefilterFailed, irradianceFailed );
     }
 
     const size_t count = std::exchange( g_captureCount, 0u );

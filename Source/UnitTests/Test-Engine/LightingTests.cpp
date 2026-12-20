@@ -21,6 +21,7 @@
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Graphs/Headers/SceneNodeRenderState.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
+#include "Platform/Video/Headers/Commands.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
 #include "Environment/Sky/Headers/Sun.h"
@@ -50,7 +51,10 @@ namespace Divide
         filters.advance();
         REQUIRE( filters.empty() );
         filters.beginPass();
-        filters.finishFilter( 0u, prefilterFailed, irradianceFailed );
+        SceneEnvironmentProbePool::FilterResult result{};
+        result._issued   = ( prefilterFailed ? 0u : 1u ) + ( irradianceFailed ? 0u : 1u );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
         if ( !prefilterFailed && !irradianceFailed )
         {
             CHECK( filters.empty() );
@@ -63,40 +67,96 @@ namespace Divide
         CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
         filters.advance();
         CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
-        filters.finishFilter( 0u, true, true );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
         CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
         filters.advance();
         filters.advance();
-        filters.finishFilter( 0u, false, false );
+        result._issued   = 2u;
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "Discarding a repair keeps mixed lighting hidden until all dispatches run", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        GFX::DispatchShaderTaskCommand prefilter{};
+        GFX::DispatchShaderTaskCommand irradiance{};
+        prefilter._issuedCount  = &result._issued;
+        irradiance._issuedCount = &result._issued;
+
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        result._expected = 3u;
+        prefilter.noteIssued();
+        // A skipped prefilter mip must block publication even when irradiance succeeded.
+        irradiance.noteIssued();
+        filters.finishFilter( 0u, result );
+        REQUIRE( filters.pending( 0u ) );
+        REQUIRE( filters.sampleLayer( 10 ) == SKY );
+
+        filters.advance();
+        filters.advance();
+        // Acquisition failed. No dispatch reached the backend.
+        result._expected = 3u;
+        filters.finishFilter( 0u, result );
+        REQUIRE( filters.pending( 0u ) );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        filters.advance();
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        result._expected = 3u;
+        prefilter.noteIssued();
+        prefilter.noteIssued();
+        irradiance.noteIssued();
+        filters.finishFilter( 0u, result );
+        CHECK( filters.empty() );
         CHECK( filters.sampleLayer( 10 ) == 0u );
     }
 
     TEST_CASE( "Filter retries preserve ownership and defer to newer captures", "[lighting][ibl][warmup]" )
     {
         SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
         constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
         filters.enqueue( 0u, 10 );
         filters.advance();
         filters.advance();
-        filters.finishFilter( 0u, true, true );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
         CHECK( filters.ownedLayer( 10 ) == 0u );
         CHECK( filters.sampleLayer( 10 ) == SKY );
         filters.advance();
         filters.advance();
-        filters.finishFilter( 0u, false, false );
+        result._issued   = 2u;
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
         CHECK( filters.sampleLayer( 10 ) == 0u );
 
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
         filters.enqueue( 0u, 11 );
-        filters.finishFilter( 0u, true, true );
+        result._issued   = GENERATE( 0u, 1u, 2u );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
         CHECK( filters.ownedLayer( 10 ) == SKY );
         CHECK( filters.ownedLayer( 11 ) == 0u );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        REQUIRE( filters.pending( 0u ) );
         filters.advance();
         filters.advance();
         CHECK( filters.empty() );
         filters.forgetLayer( 0u );
-        filters.finishFilter( 0u, true, true );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
         CHECK( filters.empty() );
-        filters.finishFilter( SKY, false, true );
+        result._expected = 2u;
+        filters.finishFilter( SKY, result );
         CHECK( filters.pending( SKY ) );
     }
 

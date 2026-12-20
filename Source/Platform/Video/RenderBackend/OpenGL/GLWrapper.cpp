@@ -1862,6 +1862,7 @@ namespace Divide
                         case PrimitiveTopology::COMPUTE:
                         {
                             gl46core::glDispatchCompute( crtCmd->_workGroupSize.x, crtCmd->_workGroupSize.y, crtCmd->_workGroupSize.z );
+                            crtCmd->noteIssued();
                         } break;
 
                         case PrimitiveTopology::MESHLET:

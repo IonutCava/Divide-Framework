@@ -63,6 +63,12 @@ public:
         COUNT
     };
 
+    struct FilterResult
+    {
+        U32              _expected{ 0u };
+        std::atomic_uint _issued{ 0u };
+    };
+
     /// Each queued capture owns its source layer until its final read has been recorded.
     class FilterQueue
     {
@@ -75,7 +81,7 @@ public:
         [[nodiscard]] U16 front() const noexcept { return _layers.front(); }
         [[nodiscard]] ComputationStages stage() const noexcept { return _stage; }
         void advance();
-        void finishFilter( U16 layer, bool prefilterFailed, bool irradianceFailed );
+        void finishFilter( U16 layer, FilterResult& resultInOut );
 
         [[nodiscard]] bool fitsOnDemand( size_t count ) const noexcept;
         void forgetLayer( U16 layer ) noexcept;

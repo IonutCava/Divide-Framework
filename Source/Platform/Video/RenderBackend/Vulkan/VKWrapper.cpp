@@ -4643,6 +4643,7 @@ namespace Divide
                         case PrimitiveTopology::COMPUTE:
                         {
                             VK_PROFILE( vkCmdDispatch, cmdBuffer, crtCmd->_workGroupSize.x, crtCmd->_workGroupSize.y, crtCmd->_workGroupSize.z );
+                            crtCmd->noteIssued();
                         } break;
                         case PrimitiveTopology::MESHLET:
                         {
