@@ -27,6 +27,19 @@ runs:
         submodules: true
         fetch-depth: 0
 
+    # The scheduler can build a PR head that predates the checkout layout.
+    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      if: inputs.runner_type != 'GitHub' && hashFiles('ci-source/Config/Config.xml', 'ci-source/Tools/Validation/CheckAssetPaths.mjs') != ''
+      with:
+        node-version: '24'
+        package-manager-cache: false
+
+    - name: Validate checkout paths
+      if: hashFiles('ci-source/Config/Config.xml', 'ci-source/Tools/Validation/CheckAssetPaths.mjs') != ''
+      shell: bash
+      working-directory: ci-source
+      run: node Tools/Validation/CheckAssetPaths.mjs
+
     - uses: ./.github/actions/build-tools/linux
       if: inputs.runner_type == 'GitHub'
 

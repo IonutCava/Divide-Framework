@@ -59,10 +59,12 @@ namespace Divide::Warmup
         Totals _preReveal{};
         Totals _postReveal{};
         U64 _revealWaitUS{ 0u };
+        /// The longest time between two main loop iterations after the reveal
+        U64 _postRevealMaxFrameGapUS{ 0u };
         bool _revealed{ false };
     };
 
-    /// Shader program loads and render-thread pipeline creations, split at the splash reveal.
+    /// Shader program loads and pipeline creations, on the render thread or behind the splash on workers, split at the splash reveal.
     /// Events cost one relaxed atomic add and may come from any thread. reset() is for start-up and tests only.
     class Counters
     {
@@ -92,6 +94,29 @@ namespace Divide::Warmup
             _splashShownUS = nowUS;
         }
 
+        /// Main thread, once per main loop iteration: keeps the longest gap between iterations after the reveal
+        void frameStarted( const U64 nowUS ) noexcept
+        {
+            if ( !_revealed.load( std::memory_order_acquire ) || _frameGapClosed.load( std::memory_order_acquire ) )
+            {
+                return;
+            }
+
+            if ( nowUS > _lastFrameUS )
+            {
+                _postRevealMaxFrameGapUS.store( std::max( _postRevealMaxFrameGapUS.load( std::memory_order_relaxed ), nowUS - _lastFrameUS ),
+                                                std::memory_order_relaxed );
+            }
+            _lastFrameUS = nowUS;
+        }
+
+        /// Stops tracking frame gaps, so that a smoke run's closing image capture is not reported as a stall
+        void closeFrameGapWindow( const U64 nowUS ) noexcept
+        {
+            frameStarted( nowUS );
+            _frameGapClosed.store( true, std::memory_order_release );
+        }
+
         /// Everything counted from here on is "post reveal". Only the first call per run counts.
         void splashRevealed( const U64 nowUS ) noexcept
         {
@@ -100,6 +125,7 @@ namespace Divide::Warmup
                 return;
             }
 
+            _lastFrameUS = nowUS;
             _baseline = load();
             _revealWaitUS = nowUS > _splashShownUS ? nowUS - _splashShownUS : 0u;
             _revealed.store( true, std::memory_order_release );
@@ -117,6 +143,7 @@ namespace Divide::Warmup
 
             result._revealed = true;
             result._revealWaitUS = _revealWaitUS;
+            result._postRevealMaxFrameGapUS = _postRevealMaxFrameGapUS.load( std::memory_order_relaxed );
             result._preReveal = _baseline;
             result._postReveal._programs = totals._programs - _baseline._programs;
             for ( size_t i = 0u; i < totals._pipelines.size(); ++i )
@@ -143,6 +170,9 @@ namespace Divide::Warmup
             _baseline = {};
             _splashShownUS = 0u;
             _revealWaitUS = 0u;
+            _lastFrameUS = 0u;
+            _postRevealMaxFrameGapUS.store( 0u, std::memory_order_relaxed );
+            _frameGapClosed.store( false, std::memory_order_release );
         }
 
     private:
@@ -173,14 +203,18 @@ namespace Divide::Warmup
         Totals _baseline{};
         U64 _splashShownUS{ 0u };
         U64 _revealWaitUS{ 0u };
+        U64 _lastFrameUS{ 0u };
+        std::atomic<U64> _postRevealMaxFrameGapUS{ 0u };
         std::atomic<U32> _programs{ 0u };
         std::atomic<bool> _revealed{ false };
+        std::atomic<bool> _frameGapClosed{ false };
     };
 
     [[nodiscard]] Counters& GetCounters() noexcept;
 
     /// Writes the one-line `WARMUP` record into the buffer and returns it, without allocating.
     /// The leading fields count graphics and compute pipelines; wireframe pipelines follow separately.
+    /// The last field is the longest gap between two main loop iterations after the reveal.
     [[nodiscard]] inline std::string_view FormatReport( const Report& report, const std::span<char> buffer ) noexcept
     {
         if ( buffer.empty() )
@@ -199,17 +233,37 @@ namespace Divide::Warmup
         const PipelineTotals& postWireframe = report._postReveal.pipelines( PipelineKind::WIREFRAME );
         const PipelineTotals& preWireframe = report._preReveal.pipelines( PipelineKind::WIREFRAME );
 
-        const int written = std::snprintf( buffer.data(), buffer.size(),
-                                           "WARMUP postRevealPrograms=%u postRevealPsoHit=%u postRevealPsoMiss=%u postRevealPsoMissMS=%.1f revealWaitMS=%.1f"
-                                           " revealed=%u postRevealPsoHitMS=%.1f postRevealComputePsoHit=%u postRevealComputePsoMiss=%u"
-                                           " postRevealWireframePsoHit=%u postRevealWireframePsoMiss=%u postRevealWireframePsoMissMS=%.1f"
-                                           " preRevealPrograms=%u preRevealPsoHit=%u preRevealPsoMiss=%u preRevealPsoMissMS=%.1f"
-                                           " preRevealWireframePsoHit=%u preRevealWireframePsoMiss=%u",
-                                           report._postReveal._programs, post._hits, post._misses, toMS( post._missUS ), toMS( report._revealWaitUS ),
-                                           report._revealed ? 1u : 0u, toMS( post._hitUS ), postCompute._hits, postCompute._misses,
-                                           postWireframe._hits, postWireframe._misses, toMS( postWireframe._missUS ),
-                                           report._preReveal._programs, pre._hits, pre._misses, toMS( pre._missUS ),
-                                           preWireframe._hits, preWireframe._misses );
+        constexpr char FORMAT[] =
+            "WARMUP postRevealPrograms=%u postRevealPsoHit=%u postRevealPsoMiss=%u"
+            " postRevealPsoMissMS=%.1f revealWaitMS=%.1f revealed=%u"
+            " postRevealPsoHitMS=%.1f postRevealComputePsoHit=%u"
+            " postRevealComputePsoMiss=%u postRevealWireframePsoHit=%u"
+            " postRevealWireframePsoMiss=%u postRevealWireframePsoMissMS=%.1f"
+            " preRevealPrograms=%u preRevealPsoHit=%u preRevealPsoMiss=%u"
+            " preRevealPsoMissMS=%.1f preRevealWireframePsoHit=%u"
+            " preRevealWireframePsoMiss=%u postRevealMaxFrameGapMS=%.1f";
+        const int written = std::snprintf( buffer.data(),                               //buffer
+                                           buffer.size(),                               //size
+                                           FORMAT,                                      //format
+                                           report._postReveal._programs,                //postRevealPrograms
+                                           post._hits,                                  //postRevealPsoHit
+                                           post._misses,                                //postRevealPsoMiss
+                                           toMS( post._missUS ),                        //postRevealPsoMissMS
+                                           toMS( report._revealWaitUS ),                //revealWaitMS
+                                           report._revealed ? 1u : 0u,                  //revealed
+                                           toMS( post._hitUS ),                         //postRevealPsoHitMS
+                                           postCompute._hits,                           //postRevealComputePsoHit
+                                           postCompute._misses,                         //postRevealComputePsoMiss
+                                           postWireframe._hits,                         //postRevealWireframePsoHit
+                                           postWireframe._misses,                       //postRevealWireframePsoMiss
+                                           toMS( postWireframe._missUS ),               //postRevealWireframePsoMissMS
+                                           report._preReveal._programs,                 //preRevealPrograms
+                                           pre._hits,                                   //preRevealPsoHit
+                                           pre._misses,                                 //preRevealPsoMiss
+                                           toMS( pre._missUS ),                         //preRevealPsoMissMS
+                                           preWireframe._hits,                          //preRevealWireframePsoHit
+                                           preWireframe._misses,                        //preRevealWireframePsoMiss
+                                           toMS( report._postRevealMaxFrameGapUS ) );   //postRevealMaxFrameGapMS
         if ( written < 0 )
         {
             buffer[0] = '\0';
