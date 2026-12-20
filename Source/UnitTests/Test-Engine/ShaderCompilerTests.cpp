@@ -521,6 +521,17 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
         CHECK( getSSRWeight( 1.f, 1.f ) == Catch::Approx( 0.f ) );
         CHECK( getSSRWeight( 1.f, 0.5f ) < getSSRWeight( 1.f, 0.4f ) );
     }
+    SECTION( "Planar reflections cover the mirror face only and fade like screen-space hits" )
+    {
+        CHECK( getPlanarReflectionWeight( 1.f, 0.f ) == Catch::Approx( 1.f ) );
+        CHECK( getPlanarReflectionWeight( 0.f, 0.f ) == Catch::Approx( 0.f ) );
+        CHECK( getPlanarReflectionWeight( -1.f, 0.f ) == Catch::Approx( 0.f ) );
+        CHECK( getPlanarReflectionWeight( 1.f, 0.6f ) == Catch::Approx( 0.f ) );
+        for ( const F32 roughness : { 0.f, 0.35f, 0.45f, 0.55f } )
+        {
+            CHECK( getPlanarReflectionWeight( 1.f, roughness ) == Catch::Approx( getSSRWeight( 1.f, roughness ) ) );
+        }
+    }
 }
 
 TEST_CASE( "Rough screen-space reflections need support from the depth-tested hit", "[shader][ibl][ssr]" )

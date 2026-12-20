@@ -130,6 +130,33 @@ vec3 ApplySSR(in float roughness, in vec3 reflectedRadiance)
 
 #endif  //NO_SSR || NO_IBL
 
+// Only the main view reads a planar reflector's target: the reflection pass rendered it for that camera.
+#if defined(USE_PLANAR_REFLECTOR) && defined(MAIN_DISPLAY_PASS) && !defined(SKIP_REFLECT_REFRACT) && !defined(NO_IBL)
+
+// The pass mirrored this view about the node's local +Y face (PlanarReflector::FacePlane), so a point on
+// that face finds its reflection at its own screen position. Like a screen-space hit, the image traced its own
+// visibility and replaces the reflected radiance. Other faces keep their radiance, as do draws without a reflection this
+// frame: RenderingComponent then binds the 1x1 default texture. A reflection target is only that narrow when the render
+// resolution is (GFXDevice::PlanarTargetResolution).
+vec3 ApplyPlanarReflection(in float roughness, in vec3 reflectedRadiance)
+{
+    if (textureSize(texReflect, 0).x <= 1)
+    {
+        return reflectedRadiance;
+    }
+
+    const vec3 mirrorNormalW = QuaternionRotate(dvd_Transforms[TRANSFORM_IDX]._transform._rotation, vec3(0.f, 1.f, 0.f));
+    const vec3 faceNormalW = normalize(mat3(dvd_InverseViewMatrix) * VAR._normalWV);
+    const float weight = getPlanarReflectionWeight(dot(faceNormalW, mirrorNormalW), roughness);
+    return weight > 0.f ? mix(reflectedRadiance, SampleScreenTexture(texReflect).rgb, weight) : reflectedRadiance;
+}
+
+#else //USE_PLANAR_REFLECTOR && MAIN_DISPLAY_PASS
+
+#define ApplyPlanarReflection(Mr,R) (R)
+
+#endif //USE_PLANAR_REFLECTOR && MAIN_DISPLAY_PASS
+
 // Alpha-tested grass/canopies are absent from the depth pre-pass that feeds SSAO, so sampling
 // the buffer would darken them with occlusion from terrain and other surfaces behind them.
 #if defined(NO_SSAO) || defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
@@ -195,6 +222,7 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     const float occlusion = getIndirectOcclusion(material);
     // A screen-space hit already traced visibility, so occlusion only applies to the probe radiance it replaces.
     reflectedRadiance = ApplySSR(material._roughness, reflectedRadiance * getSpecularOcclusion(NdotV, occlusion, material._roughness));
+    reflectedRadiance = ApplyPlanarReflection(material._roughness, reflectedRadiance);
 
     const vec2 envBRDF = textureGrad(texBRDFLut, vec2(NdotV, material._roughness), gradients._brdfDx, gradients._brdfDy).rg;
 
