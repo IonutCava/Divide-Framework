@@ -100,7 +100,8 @@ struct GrassClutterCard
     const F32 noise = Lerp( Lerp( hashCell( x, z ), hashCell( x + 1, z ), ux ),
                             Lerp( hashCell( x, z + 1 ), hashCell( x + 1, z + 1 ), ux ),
                             uz );
-    // The upper part of the noise becomes patches, so most of the ground between them stays plain grass
+    // The upper part of the noise becomes patches, so most of the ground between them stays plain grass.
+    // Cached placements hold the result: bump GRASS_CACHE_VERSION when the noise or these bounds change.
     constexpr F32 PATCH_EDGE = 0.6f;
     constexpr F32 PATCH_CORE = 0.85f;
     const F32 t = std::clamp( (noise - PATCH_EDGE) / (PATCH_CORE - PATCH_EDGE), 0.f, 1.f );
@@ -121,6 +122,38 @@ struct GrassClutterCard
         }
     }
     return shares.size();
+}
+
+/// The billboard layer a grass clump draws. The clutter cards follow the grass billboards in the texture arrays, so a
+/// terrain that names fewer grass billboards than a clump can roll keeps the clump on its last grass billboard.
+[[nodiscard]] inline U8 GrassBillboardLayer( const U8 rolledLayer, const std::span<const GrassClutterCard> cards ) noexcept
+{
+    if ( cards.empty() || cards.front()._layer == 0u )
+    {
+        return rolledLayer;
+    }
+    return std::min( rolledLayer, to_U8( cards.front()._layer - 1u ) );
+}
+
+/// How much of the wind sway and the view lean each billboard layer follows, four layers per vector with a layer at
+/// [layer / 4][layer % 4]. Grass billboards follow all of it and each clutter card follows its own bend.
+using GrassLayerBends = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
+[[nodiscard]] inline GrassLayerBends BuildGrassLayerBends( const std::span<const GrassClutterCard> cards ) noexcept
+{
+    static_assert( MAX_GRASS_BILLBOARD_LAYERS % 4u == 0u, "Billboard layer bends are packed four to a vector" );
+    GrassLayerBends bends{};
+    for ( float4& layerBend : bends )
+    {
+        layerBend.set( 1.f );
+    }
+    for ( const GrassClutterCard& card : cards )
+    {
+        if ( card._layer < MAX_GRASS_BILLBOARD_LAYERS )
+        {
+            bends[card._layer / 4u][card._layer % 4u] = card._bend;
+        }
+    }
+    return bends;
 }
 
 struct GrassCameraPushSettings

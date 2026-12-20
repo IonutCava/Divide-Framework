@@ -267,16 +267,7 @@ namespace Divide
         }
 
         _cameraPush = _descriptor.grassCameraPush;
-        static_assert( MAX_GRASS_BILLBOARD_LAYERS % 4u == 0u, "Billboard layer bends are packed four to a vector" );
-        for ( float4& layerBend : _grassLayerBend )
-        {
-            layerBend.set( 1.f );
-        }
-        for ( const GrassClutterCard& card : _descriptor.grassClutter )
-        {
-            DIVIDE_ASSERT( card._layer < MAX_GRASS_BILLBOARD_LAYERS );
-            _grassLayerBend[card._layer / 4u][card._layer % 4u] = card._bend;
-        }
+        _grassLayerBend = BuildGrassLayerBends( { _descriptor.grassClutter.data(), _descriptor.grassClutter.size() } );
         setBounds( _descriptor.parentTerrain->getBounds() );
 
         renderState().addToDrawExclusionMask( RenderStage::SHADOW );
@@ -1966,7 +1957,8 @@ namespace Divide
                 }
                 else if ( !treeData )
                 {
-                    arrayLayer = to_U8( distribution[index]( generator ) );
+                    arrayLayer = GrassBillboardLayer( to_U8( distribution[index]( generator ) ),
+                                                      { descriptor.grassClutter.data(), descriptor.grassClutter.size() } );
                 }
 
                 // Don't go under 75% of the scale specified in the data files
