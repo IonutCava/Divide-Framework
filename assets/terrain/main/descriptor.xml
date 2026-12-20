@@ -34,10 +34,10 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     <!-- One grassMap element per layer (up to 8). RGBA masks: 1=red, 2=green, 4=blue, 8=alpha. Only grass materials generate grass. -->
     <grassMap channelMask="3">alpha_maps_Alpha1.png</grassMap>
     <grassMap channelMask="8">alpha_maps_Alpha2.png</grassMap>
-    <grassBillboard1 scale="0.8">grass_meadow_dense.png</grassBillboard1>
-    <grassBillboard2 scale="1.0">grass_meadow_tall.png</grassBillboard2>
-    <grassBillboard3 scale="0.65">grass_meadow_short.png</grassBillboard3>
-    <grassBillboard4 scale="0.9">grass_meadow_mixed.png</grassBillboard4>
+    <grassBillboard1 scale="0.8" normal="grass_meadow_dense_normal.png" orm="grass_meadow_dense_orm.png">grass_meadow_dense.png</grassBillboard1>
+    <grassBillboard2 scale="1.0" normal="grass_meadow_tall_normal.png" orm="grass_meadow_tall_orm.png">grass_meadow_tall.png</grassBillboard2>
+    <grassBillboard3 scale="0.65" normal="grass_meadow_short_normal.png" orm="grass_meadow_short_orm.png">grass_meadow_short.png</grassBillboard3>
+    <grassBillboard4 scale="0.9" normal="grass_meadow_mixed_normal.png" orm="grass_meadow_mixed_orm.png">grass_meadow_mixed.png</grassBillboard4>
     <treeMap>alpha_maps_Alpha1.png</treeMap>
     <!-- Mango FBX units are converted on import; scale the converted meshes to match the birch. -->
 	<treeMesh1 scale = "1.5" density = "3" rotate_x = "-90" rotate_y = "0" rotate_z = "0">tree_mango_01.fbx</treeMesh1>
