@@ -86,6 +86,9 @@ namespace Divide
             }
         }
 
+        // Each card sways at GRASS_WIND_CARD_MIN_STRENGTH to full strength, never past the turn sampled below
+        STATIC_REQUIRE(GRASS_WIND_CARD_MIN_STRENGTH > 0.f && GRASS_WIND_CARD_MIN_STRENGTH <= 1.f);
+
         const float4 grassExtents{1.f, 1.f, 1.f, 1.6f};
         for (const float2 wind : {float2{0.1f, 0.7f}, float2{1.f, -1.f}, float2{0.f, 1.f}, float2{0.f, 0.f}})
         {
