@@ -125,6 +125,11 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
 float surfaceShadow( vec3 lightWV );
 #endif
 
+#if !defined(NO_DECALS) && MAX_DECALS_PER_CLUSTER > 0 && !defined(SHADING_MODE_FLAT)
+#define DECAL_RELIEF_SHADOW
+vec2 g_decalVisibility = vec2( 1.f );
+#endif
+
 vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool receivesShadows,
                           in vec4 positionDx, in vec4 positionDy, vec3 radianceIn)
 {
@@ -148,6 +153,12 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         if ( receivesShadows && shadowMultiplier > 0.f && ndl > M_EPSILON )
         {
             shadowMultiplier *= surfaceShadow( lightVec );
+        }
+#endif
+#if defined( DECAL_RELIEF_SHADOW )
+        if ( receivesShadows && lightIdx < 2u )
+        {
+            shadowMultiplier *= g_decalVisibility[lightIdx];
         }
 #endif
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, shadowMultiplier, ndl, ndv, material);

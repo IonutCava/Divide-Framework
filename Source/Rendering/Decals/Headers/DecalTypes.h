@@ -47,6 +47,7 @@ namespace Decals
     namespace DefinitionFlags
     {
         constexpr U8 HAS_HEIGHT = 1u << 0u;
+        constexpr U8 SELF_SHADOW = 1u << 1u;
     }
 
     /// One instance slot as the shaders read it (DecalRecord in decalInput.cmn)
