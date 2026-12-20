@@ -40,6 +40,7 @@ Read the matching guide before starting a task below, even if your agent's skill
 
 ## Subsystem boundaries
 
+- Keep feature policy in the subsystem that owns it. Pass generic capabilities down to shared code. For example, vegetation selects its shader bindings and materials apply them without recognising feature names or asset paths.
 - Register new C++ scenes through [ScenePool](Source/Scenes/ScenePool.cpp). Keep loading scenes private until ready. Update readers and writers together and preserve imported hierarchy overrides.
 - Use owned snapshots for background navigation builds. Never mutate tiles in active use. Keep long bakes and texture encodes out of frame-thread task waits.
 - Keep Jolt types inside [the backend](Source/Physics/Jolt/). Preserve scale on pose write-back. Keep terrain and instanced vegetation static and avoid a body per tree.
