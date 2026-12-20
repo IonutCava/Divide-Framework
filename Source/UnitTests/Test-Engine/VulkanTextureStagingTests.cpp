@@ -115,4 +115,61 @@ namespace Divide
         CHECK( vkTexture::StagingOffsetAlignment( 12u ) == 12u );
         CHECK( vkTexture::StagingOffsetAlignment( 16u ) == 16u );
     }
+
+    TEST_CASE( "Vulkan mip barriers on depth-sliced 3D images stay inside the mip level", "[vulkan][textures]" )
+    {
+        constexpr VkImageSubresourceRange allLayers
+        {
+            .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
+            .baseMipLevel   = 0u,
+            .levelCount     = VK_REMAINING_MIP_LEVELS,
+            .baseArrayLayer = 0u,
+            .layerCount     = VK_REMAINING_ARRAY_LAYERS
+        };
+
+        // A 32-slice volume has 6 mip levels; a wider one keeps a single slice on the levels after that.
+        constexpr U32 baseDepth = 32u;
+        for ( U32 mip = 0u; mip < 8u; ++mip )
+        {
+            const VkImageSubresourceRange range = vkTexture::MipBarrierRange( allLayers, mip, true, baseDepth );
+            const U32 mipDepth = std::max( 1u, baseDepth >> mip );
+
+            CHECK( range.aspectMask == allLayers.aspectMask );
+            CHECK( range.baseMipLevel == mip );
+            CHECK( range.levelCount == 1u );
+            CHECK( range.layerCount != VK_REMAINING_ARRAY_LAYERS );
+            CHECK( range.baseArrayLayer + range.layerCount == mipDepth );
+        }
+
+        // A caller's slice selection cannot leave part of the level in its old layout while the blit writes all of it.
+        VkImageSubresourceRange firstLayerOnly = allLayers;
+        firstLayerOnly.layerCount = 1u;
+        const VkImageSubresourceRange wholeLevel = vkTexture::MipBarrierRange( firstLayerOnly, 1u, true, baseDepth );
+        CHECK( wholeLevel.baseArrayLayer == 0u );
+        CHECK( wholeLevel.layerCount == 16u );
+    }
+
+    TEST_CASE( "Vulkan mip barriers keep the caller's layers when layers are not depth slices", "[vulkan][textures]" )
+    {
+        constexpr VkImageSubresourceRange cubeFaces
+        {
+            .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
+            .baseMipLevel   = 0u,
+            .levelCount     = 1u,
+            .baseArrayLayer = 6u,
+            .layerCount     = 6u
+        };
+
+        const VkImageSubresourceRange faces = vkTexture::MipBarrierRange( cubeFaces, 3u, false, 1u );
+        CHECK( faces.baseMipLevel == 3u );
+        CHECK( faces.levelCount == 1u );
+        CHECK( faces.baseArrayLayer == 6u );
+        CHECK( faces.layerCount == 6u );
+
+        VkImageSubresourceRange remaining = cubeFaces;
+        remaining.baseArrayLayer = 0u;
+        remaining.layerCount     = VK_REMAINING_ARRAY_LAYERS;
+        // Without maintenance9 a 3D image has one layer, which only VK_REMAINING_ARRAY_LAYERS names on every device.
+        CHECK( vkTexture::MipBarrierRange( remaining, 2u, false, 32u ).layerCount == VK_REMAINING_ARRAY_LAYERS );
+    }
 }
