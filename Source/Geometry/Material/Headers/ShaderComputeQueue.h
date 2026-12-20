@@ -65,6 +65,8 @@ public:
     void addToQueueBack(const ShaderQueueElement& element);
     void cancel( ShaderProgramInfo& shaderInfo );
     void waitForPendingLoads() const;
+    /// A material shader is queued or loading
+    [[nodiscard]] bool hasPendingWork() const;
     // Starts queued shader loads until the queue is empty or MAX_SHADER_LOADS_IN_FLIGHT loads are running.
     // idle() calls this; call it directly when the shaders are needed immediately
     // Returns true if at least one entry was processed
@@ -79,7 +81,7 @@ private:
 
     Time::ProfileTimer& _queueComputeTimer;
 
-    SharedMutex _queueLock;
+    mutable SharedMutex _queueLock;
     eastl::deque<ShaderQueueElement> _shaderComputeQueue;
     std::atomic_uint _maxShaderLoadsInFlight{0u};
 };
