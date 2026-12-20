@@ -1,5 +1,5 @@
 # Copyright (c) 2026 DIVIDE-Studio
-cmake_minimum_required(VERSION 3.29.2)
+cmake_minimum_required(VERSION 4.2)
 
 # Doxygen passes the input path as the last argument. Preserve line numbers
 # so that links still point at the unfiltered source in the HTML browser.
