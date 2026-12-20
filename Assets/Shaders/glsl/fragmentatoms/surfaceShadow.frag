@@ -11,7 +11,7 @@ float g_reliefScale = 0.f;
 
 float surfaceShadow( vec3 lightWV )
 {
-    if ( g_reliefScale <= 0.f || g_surfaceHit._t <= 0.f )
+    if ( !dvd_ParallaxSelfShadow || g_reliefScale <= 0.f || g_surfaceHit._t <= 0.f )
     {
         return 1.f;
     }

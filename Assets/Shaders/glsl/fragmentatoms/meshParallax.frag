@@ -6,7 +6,7 @@
 #define PARALLAX_HEIGHT_ARRAY texHeight
 #include "parallax.frag"
 
-#if defined( MESH_POM ) && !defined( PRE_PASS )
+#if defined( SURFACE_RELIEF_SHADOW )
 vec3 g_meshDxWV;
 vec3 g_meshDyWV;
 vec2 g_meshDxUV;
@@ -65,7 +65,7 @@ vec2 meshHitPixels( vec2 uv, vec3 positionWV, float scale )
     ray._steps     = ParallaxStepCount( viewTS.z, fade, high ? 6 : 3, high ? 24 : 10 );
     ray._flags     = high ? PARALLAX_FLAG_REFINE : 0u;
     const ParallaxHit hit = ParallaxMarch( ray );
-#if defined( MESH_POM ) && !defined( PRE_PASS )
+#if defined( SURFACE_RELIEF_SHADOW )
     g_meshDxWV    = px;
     g_meshDyWV    = py;
     g_meshDxUV    = dx;
