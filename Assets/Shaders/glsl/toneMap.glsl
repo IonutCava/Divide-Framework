@@ -11,6 +11,9 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_3) uniform sampler2D texGodRays;
 
 layout(location = 0) out vec4 _colourOut;
 
+// The weights the saturation matrix is built with on the CPU (linear sRGB to CIE Y).
+#define GRADE_LUMINANCE_WEIGHTS vec3(0.2126729f, 0.7151522f, 0.0721750f)
+
 float Reinhard(float x) {
     return x / (1.0f + x);
 }
@@ -187,10 +190,17 @@ vec3 FitDisplayRange(in vec3 colour, in float luminance)
 // SOFTWARE.
 vec3 tonemapACESPerChannel(in vec3 colour)
 {
+    const float ACES_FIT_MAX_INPUT = 1000000.f;
+
     vec3 working;
     working.r = dot(vec3(0.59719f, 0.35458f, 0.04823f), colour);
     working.g = dot(vec3(0.07600f, 0.90834f, 0.01566f), colour);
     working.b = dot(vec3(0.02840f, 0.13383f, 0.83777f), colour);
+
+    // Not part of BakingLab: both quadratics below square their input, so extreme exposure and grading settings
+    // overflow them to infinity and the fit to NaN. At this bound the fit is within one part in a million of its
+    // limit, so the cap changes nothing visible and smaller inputs are untouched.
+    working = min(working, vec3(ACES_FIT_MAX_INPUT));
 
     const vec3 numerator = working * (working + 0.0245786f) - 0.000090537f;
     const vec3 denominator = working * (0.983729f * working + 0.4329510f) + 0.238081f;
@@ -242,6 +252,26 @@ float tonemapLuminance(in float luminance)
     return luminance;
 }
 
+// Brings a colour with a negative channel back into the gamut without changing its luminance: it is blended towards
+// its own grey just far enough for the lowest channel to reach zero. Clamping the channel instead would add light.
+vec3 fitGamut(in vec3 colour)
+{
+    const float trough = min(colour.r, min(colour.g, colour.b));
+    if (trough >= 0.f)
+    {
+        return colour;
+    }
+
+    const float grey = dot(colour, GRADE_LUMINANCE_WEIGHTS);
+    if (grey <= 0.f)
+    {
+        return vec3(0.f);
+    }
+
+    // The max only absorbs rounding: the blend puts the lowest channel at zero.
+    return max(mix(vec3(grey), colour, grey / (grey - trough)), vec3(0.f));
+}
+
 // Scene-referred grading of an exposed, scene-linear colour, before the tone curve: white balance, exposure offset and
 // saturation (one matrix), then vibrance, then contrast around mid-grey. Working here leaves the highlight roll-off to
 // the curve, so no control can push a colour out of the display range.
@@ -249,26 +279,27 @@ vec3 gradeScene(in vec3 colour)
 {
     const float MID_GREY = 0.18f;
 
-    colour = max(vec3(dot(gradeSceneRow0, colour), dot(gradeSceneRow1, colour), dot(gradeSceneRow2, colour)), vec3(0.f));
+    // White balance and saturation above one can both leave the gamut.
+    colour = fitGamut(vec3(dot(gradeSceneRow0, colour), dot(gradeSceneRow1, colour), dot(gradeSceneRow2, colour)));
 
-    // Vibrance changes saturation less the more saturated a colour already is.
+    // Vibrance changes saturation less the more saturated a colour already is. Raising it can leave the gamut too.
     const float peak = max(colour.r, max(colour.g, colour.b));
     const float trough = min(colour.r, min(colour.g, colour.b));
     const float saturation = (peak - trough) / max(peak, 0.0001f);
-    const float grey = dot(colour, vec3(0.2126729f, 0.7151522f, 0.0721750f));
-    colour = max(mix(vec3(grey), colour, 1.f + gradeVibrance * (1.f - saturation)), vec3(0.f));
+    const float grey = dot(colour, GRADE_LUMINANCE_WEIGHTS);
+    colour = fitGamut(mix(vec3(grey), colour, 1.f + gradeVibrance * (1.f - saturation)));
 
     return MID_GREY * pow(colour / MID_GREY, vec3(gradeContrast));
 }
 
 // Display-referred grading after the tone curve: lift, gamma and gain shape the shadows, midtones and highlights of the
-// image the viewer sees. They work on the gamma-encoded signal, where equal steps look equal, and return linear values.
+// image the viewer sees. They work on the sRGB-encoded signal the display receives, and return linear values.
 vec3 gradeDisplay(in vec3 colour)
 {
-    vec3 encoded = ToSRGB(Saturate(colour));
+    vec3 encoded = ToSRGBAccurate(Saturate(colour));
     encoded = encoded * gradeGain + gradeLift * (1.f - encoded);
     encoded = pow(Saturate(encoded), gradeInverseGamma);
-    return ToLinear(encoded);
+    return ToLinearAccurate(encoded);
 }
 
 void main()
