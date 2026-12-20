@@ -38,11 +38,15 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     <grassBillboard2 scale="0.5">grass_billboards1.png</grassBillboard2>
     <grassBillboard3 scale="1">grass_billboards2.png</grassBillboard3>
     <grassBillboard4 scale="1">grass_billboards3.png</grassBillboard4>
-    <treeMap>alpha_maps_Alpha1.png</treeMap>
-    <!-- Tree meshes are in metres with Y up and the trunk base at the origin. The scales bring oaks to about 16-24 m,
-         birches to 12-16 m and maples to 12-17 m. Density is each mesh's share of the mix. -->
-    <treeMesh1 scale="0.9" density="1.5" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_large_02.gltf</treeMesh1>
-    <treeMesh2 scale="1.1" density="2.5" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_big_01.gltf</treeMesh2>
-    <treeMesh3 scale="1.3" density="3" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Birch/birch_03.gltf</treeMesh3>
-    <treeMesh4 scale="0.9" density="2" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Maple/maple_large_03.gltf</treeMesh4>
+    <!-- tree_map.png is the strongest channel of alpha_maps_Alpha1.png, stored in red and thinned evenly to keep about
+         one tree in three. A tree stands where the map is above zero; values of 191 to 255 take a tree from 75% to
+         100% of its mesh scale. -->
+    <treeMap>tree_map.png</treeMap>
+    <!-- Tree meshes are in metres with Y up and the trunk base at the origin. The scales bring oaks to about 14-19 m,
+         birches to 10-13 m and maples to 12-16 m. Density is each mesh's share of the mix: oaks lead, maples follow
+         and birches stay a minority. -->
+    <treeMesh1 scale="0.72" density="3" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_large_02.gltf</treeMesh1>
+    <treeMesh2 scale="0.95" density="3.5" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_big_01.gltf</treeMesh2>
+    <treeMesh3 scale="1.1" density="1" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Birch/birch_03.gltf</treeMesh3>
+    <treeMesh4 scale="0.87" density="2" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Maple/maple_large_03.gltf</treeMesh4>
 </vegetation>
