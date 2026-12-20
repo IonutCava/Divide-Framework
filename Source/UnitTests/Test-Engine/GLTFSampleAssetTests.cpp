@@ -10,7 +10,7 @@ namespace Divide
 
         [[nodiscard]] ResourcePath SampleRoot()
         {
-            return ResourcePath{ "assets" } / "models" / "glTF-Sample-Assets";
+            return ResourcePath{ "Assets" } / "Models" / "glTF-Sample-Assets";
         }
 
         [[nodiscard]] ResourcePath SceneNodeDirectory()
@@ -134,7 +134,7 @@ namespace Divide
         for ( const string& model : sceneModels )
         {
             INFO( "Scene model: " << model.c_str() );
-            CHECK( fileExists( ResourcePath{ "assets" } / "models" / model ) );
+            CHECK( fileExists( ResourcePath{ "Assets" } / "Models" / model ) );
         }
     }
 }

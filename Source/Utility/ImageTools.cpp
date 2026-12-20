@@ -270,6 +270,12 @@ ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
         }
     }
 
+    // POSIX absolute paths have no drive name. Keep external sources distinct from checkout-relative paths.
+    if ( source.is_absolute() && rootKey.empty() )
+    {
+        rootKey = "_absolute_";
+    }
+
     std::filesystem::path key{ rootKey };
     for ( const std::filesystem::path& part : source.relative_path() )
     {

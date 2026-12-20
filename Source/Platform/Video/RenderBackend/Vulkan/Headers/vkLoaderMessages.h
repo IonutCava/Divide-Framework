@@ -2,7 +2,7 @@
 
 #pragma once
 
-// Shared with Tools/VulkanRecoveryProbe.cpp, which builds without the engine PCH:
+// Shared with Tools/Diagnostics/VulkanRecoveryProbe.cpp, which builds without the engine PCH:
 // includers must provide <string_view> before this header.
 #include <vulkan/vulkan_core.h>
 

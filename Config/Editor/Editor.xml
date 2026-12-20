@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<editor>
+    <showMemEditor>false</showMemEditor>
+    <showSampleWindow>false</showSampleWindow>
+    <theme>System</theme>
+    <uiScalePercent>100</uiScalePercent>
+    <textEditor/>
+    <lastOpenSceneName/>
+    <grid enabled_scene="true" enabled_node="true" axisWidth="2" scale="1"/>
+    <nodeBGColour r="0.349999994" g="0.319999993" b="0.449999988"/>
+    <nodePreviewSky enabled="true"/>
+</editor>
