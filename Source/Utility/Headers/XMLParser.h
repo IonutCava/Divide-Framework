@@ -90,11 +90,14 @@ namespace XML
         struct SerializerContext
         {
             mutable Document _document{ KeyCase::INSENSITIVE };
+            // Optional baseline for sparse settings. The owner keeps the document alive through the write.
+            Node _defaults;
             string _rootNodeName;
             string _fileName;
             ResourcePath _filePath;
 
             [[nodiscard]] bool read( const ResourcePath& filePath, const char* fileName, std::string_view rootNodeName );
+            [[nodiscard]] bool readOverrides( const ResourcePath& directory, const char* fileName );
             [[nodiscard]] bool write( const ResourcePath& filePath, const char* fileName ) const;
 
             [[nodiscard]] Node rootNode() const noexcept;
@@ -121,14 +124,22 @@ namespace XML
             void put( const std::string_view memberPath, const T& value ) const
             {
                 FormattedValue buffer{};
-                EnsureMemberPath( _document.root().ensureChild( _rootNodeName ), memberPath ).setText( TextOf( value, buffer ) );
+                const std::string_view text = TextOf( value, buffer );
+                if ( const Node baseline = FindMemberPath( _defaults, memberPath ); !baseline || baseline.text() != text )
+                {
+                    EnsureMemberPath( _document.root().ensureChild( _rootNodeName ), memberPath ).setText( text );
+                }
             }
 
             template<typename T>
             void putAttribute( const std::string_view memberPath, const std::string_view attributeName, const T& value ) const
             {
                 FormattedValue buffer{};
-                EnsureMemberPath( _document.root().ensureChild( _rootNodeName ), memberPath ).setAttribute( attributeName, TextOf( value, buffer ) );
+                const std::string_view text = TextOf( value, buffer );
+                if ( FindMemberPath( _defaults, memberPath ).attribute( attributeName ) != text )
+                {
+                    EnsureMemberPath( _document.root().ensureChild( _rootNodeName ), memberPath ).setAttribute( attributeName, text );
+                }
             }
         };
     }
