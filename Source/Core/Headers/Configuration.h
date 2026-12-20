@@ -192,7 +192,8 @@ struct Configuration final : XML::IXMLSerializable {
         } decals = {};
         struct Parallax
         {
-            U8 quality = 0u; // Off, Low, High
+            U8   quality    = 0u; // Off, Low, High
+            bool selfShadow = false;
         } parallax = {};
         bool enableFog = true;
         F32 fogDensity = 0.01f;

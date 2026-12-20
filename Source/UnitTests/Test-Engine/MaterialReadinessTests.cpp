@@ -1101,6 +1101,7 @@ namespace Divide
             const XML::Node node = input.root().appendChild( "Material" );
             node.appendChild( "version" ).setValue( 1u );
             const XML::Node method = node.appendChild( "bumpMethod" );
+            node.appendChild( "parallaxSelfShadow" ).setValue( true );
             const XML::Node height = node.appendChild( "texture" ).appendChild( "HEIGHTMAP" );
             height.appendChild( "path" ).setText( directory.fileSystemPath().string() );
             height.appendChild( "name" ).setText( "large.pgm" );
@@ -1117,6 +1118,11 @@ namespace Divide
                 method.setText( TypeUtil::BumpMethodToString( mode ) );
                 loaded.loadFromXML( node );
                 REQUIRE( loaded.getTexture( slot ) != INVALID_HANDLE<Texture> );
+                CHECK( loaded.properties().parallaxSelfShadow() );
+                XML::Document saved;
+                const XML::Node output = saved.root().appendChild( "Material" );
+                loaded.saveToXML( output );
+                CHECK( output.child( "parallaxSelfShadow" ).value<bool>( false ) );
                 const TextureDescriptor& desc = Get( loaded.getTexture( slot ) )->descriptor();
                 CHECK( desc._packing == GFXImagePacking::NORMALIZED );
                 CHECK( desc._textureOptions._outputFormat == ImageTools::ImageOutputFormat::BC4 );

@@ -90,14 +90,27 @@ bool terrainNeedsRay( vec3 eyeWV, float submerged, uint ring )
 }
 
 #if defined( TERRAIN_POM )
+#if defined( MAIN_DISPLAY_PASS ) && !defined( PRE_PASS )
+mat3 g_terrainFrameWV;
+
+vec3 surfaceLightTS( vec3 lightWV )
+{
+    return lightWV * g_terrainFrameWV;
+}
+
+#define SURFACE_SHADOW_MARCH terrainShadow
+#include "surfaceShadow.frag"
+#endif
+
 vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade )
 {
     const int  MIN_STEPS = 2;
     const int  MAX_STEPS = dvd_ParallaxQuality == 2 ? 5 : 3;
+    const float relief = 0.025f * fade * smoothstep( 0.f, 0.3f, viewTS.z );
     ParallaxRay ray;
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = baseUV;
-    ray._shift     = ParallaxShiftUV( viewTS, vec2( 1.f ), 0.025f * fade * smoothstep( 0.f, 0.3f, viewTS.z ) );
+    ray._shift     = ParallaxShiftUV( viewTS, vec2( 1.f ), relief );
     ray._curvature = vec2( 0.f );
     ray._steps     = ParallaxStepCount( viewTS.z, fade, MIN_STEPS, MAX_STEPS );
     ray._flags     = dvd_ParallaxQuality == 2 ? PARALLAX_FLAG_REFINE : 0u;
@@ -109,7 +122,13 @@ vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade 
     const float widthUV  = max( strideUV, max( length( uvDx ), length( uvDy ) ) );
     ray._dUVdx = vec2( widthUV, 0.f );
     ray._dUVdy = vec2( 0.f, widthUV );
-    return terrainMarch( ray )._uv;
+    const ParallaxHit hit = terrainMarch( ray );
+#if defined( MAIN_DISPLAY_PASS ) && !defined( PRE_PASS )
+    g_surfaceRay  = ray;
+    g_surfaceHit  = hit;
+    g_reliefScale = relief;
+#endif
+    return hit._uv;
 }
 
 #endif

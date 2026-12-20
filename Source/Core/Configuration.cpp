@@ -165,6 +165,7 @@ void Configuration::readValues()
     GET_PARAM(rendering.decals.decalsPerCluster);
     GET_PARAM(rendering.decals.visibleCap);
     GET_PARAM(rendering.parallax.quality);
+    GET_PARAM( rendering.parallax.selfShadow );
     rendering.parallax.quality = std::min( rendering.parallax.quality, U8{ 2u } );
     GET_PARAM(rendering.enableFog);
     GET_PARAM(rendering.fogDensity);
@@ -374,6 +375,7 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.decals.decalsPerCluster);
     PUT_PARAM(rendering.decals.visibleCap);
     PUT_PARAM(rendering.parallax.quality);
+    PUT_PARAM( rendering.parallax.selfShadow );
     PUT_PARAM(rendering.enableFog);
     PUT_PARAM(rendering.fogDensity);
     PUT_PARAM(rendering.fogScatter);
