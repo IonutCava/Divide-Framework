@@ -110,8 +110,8 @@ namespace Divide::AI::Navigation
         , _debugDrawInterface( std::make_unique<NavMeshDebugDraw>( context.gfx() ) )
         , _recastInterface( recastInterface )
     {
-        _filePath =  Scene::GetSceneFullPath( _parentScene ) / Paths::g_navMeshesLocation;
-        _configFile = (_filePath / "navMeshConfig.ini").string();
+        _filePath   = Scene::GetSceneDataPath( parentScene, Paths::g_cacheLocation / Paths::g_navMeshesLocation );
+        _configFile = (Scene::GetSceneFullPath( parentScene ) / Paths::g_navMeshesLocation / "navMeshConfig.ini").string();
 
         _buildThreaded = true;
         _debugDraw = false;

@@ -86,7 +86,7 @@ namespace Divide::RenderSmokeTest
     /// Schedule the simulation pose for the next counted present, keeping application time real.
     void UpdateCaptureTiming( LoopTimingData& timing, U64 elapsedTimeUSApp, U32 presentsBefore ) noexcept;
 
-    /// Options::_msaaSamples value when the run keeps rendering.MSAASamples from config.xml
+    /// Options::_msaaSamples value when the run keeps rendering.MSAASamples from Config/Config.xml
     inline constexpr U8 MSAA_SAMPLES_FROM_CONFIG = U8_MAX;
 
     [[nodiscard]] constexpr bool IsValidMSAASampleCount( const U32 samples ) noexcept

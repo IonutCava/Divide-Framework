@@ -46,6 +46,7 @@ class PlatformContext;
 class GUIConsoleCommandParser final : public CommandParser, public PlatformContextComponent {
    public:
     GUIConsoleCommandParser(PlatformContext& context);
+    ~GUIConsoleCommandParser() override;
 
     [[nodiscard]] bool processCommand(const string& commandString) override;
 
@@ -64,6 +65,7 @@ class GUIConsoleCommandParser final : public CommandParser, public PlatformConte
    private:
     hashMap<U64, const char*> _commandHelp;
     Handle<AudioDescriptor> _sound{INVALID_HANDLE<AudioDescriptor>};
+    Handle<AudioDescriptor> _music{INVALID_HANDLE<AudioDescriptor>};
 };
 
 };  // namespace Divide
