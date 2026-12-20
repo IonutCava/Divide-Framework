@@ -57,6 +57,19 @@ constexpr U8 MAX_GRASS_CLUTTER_CARDS = 4u;
 /// Layers of a billboard texture array: the grass billboards first, then the clutter cards.
 constexpr U8 MAX_GRASS_BILLBOARD_LAYERS = MAX_GRASS_BILLBOARDS + MAX_GRASS_CLUTTER_CARDS;
 
+/// A soft highlight a billboard layer adds where the sun grazes its blades. A layer has none until it sets a strength.
+struct GrassLayerSheen
+{
+    static constexpr F32 MIN_ROUGHNESS = 0.3f;
+
+    /// Share of the grazing sunlight the sheen returns, in [0, 1]. Zero turns the sheen off.
+    F32 _strength{ 0.f };
+    /// Width of the highlight, in [MIN_ROUGHNESS, 1]. A rougher sheen reaches further from the grazing angles.
+    F32 _roughness{ 0.6f };
+    /// How far the sheen takes the blade's own colour instead of the light's, in [0, 1]
+    F32 _tint{ 0.5f };
+};
+
 /// A sparse card, such as flowers or weeds, that stands in for a share of the grass placements
 struct GrassClutterEntry
 {
@@ -66,6 +79,7 @@ struct GrassClutterEntry
     string _albedo;
     string _normal;
     string _orm;
+    GrassLayerSheen _sheen{};
     /// Fraction of the grass placements this card takes, in [0, 1]
     F32 _share{ 0.f };
     F32 _scale{ 1.f };
@@ -84,12 +98,15 @@ struct PropertyDescriptor<Terrain>
     using LayerData = std::array<LayerDataEntry, 8>;
     using GrassMaps = fixed_vector<GrassMapEntry, MAX_GRASS_MAP_LAYERS, false>;
     using GrassClutter = fixed_vector<GrassClutterEntry, MAX_GRASS_CLUTTER_CARDS, false>;
+    using GrassBillboardSheen = std::array<GrassLayerSheen, MAX_GRASS_BILLBOARDS>;
 
     hashMap<U64, string> _variables{};
     hashMap<U64, F32>    _variablesf{};
     GrassMaps            _grassMaps{};
     GrassClutter         _grassClutter{};
     LayerData            _layerDataEntries{};
+    /// The sheen of grassBillboard1 to grassBillboard4, whether or not the descriptor names them
+    GrassBillboardSheen  _grassSheen{};
     std::array<U8, 16>   _ringTileCount = {};
     string               _name;
     float2            _altitudeRange{0.f, 1.f};
@@ -110,9 +127,12 @@ void Init( TerrainDescriptor& descriptor, std::string_view name );
 [[nodiscard]] bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, std::string_view name );
 /// Reads every `<grassMap channelMask="..">file</grassMap>` child of the `<vegetation>` node, in order. Needs 1 to MAX_GRASS_MAP_LAYERS entries.
 [[nodiscard]] bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, std::string_view terrainDescriptorName );
+/// Reads the `sheen`, `sheenRoughness` and `sheenTint` attributes of a grass billboard or clutter card. Missing ones keep
+/// their defaults, so a layer without a `sheen` has none. Out-of-range tuning is clamped.
+[[nodiscard]] GrassLayerSheen ReadGrassLayerSheen( const XML::Node& layerNode, std::string_view terrainDescriptorName );
 /// Reads every `<grassClutter share=".." scale=".." bend=".." patchSize=".." normal=".." orm="..">file</grassClutter>`
-/// child of the `<vegetation>` node, in order. Out-of-range tuning is clamped and shares that sum to more than one are
-/// scaled down together. Fails on a card without an image and on more than MAX_GRASS_CLUTTER_CARDS cards.
+/// child of the `<vegetation>` node, in order, with its sheen. Out-of-range tuning is clamped and shares that sum to
+/// more than one are scaled down together. Fails on a card without an image and on more than MAX_GRASS_CLUTTER_CARDS cards.
 [[nodiscard]] bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::GrassClutter& clutterOut, std::string_view terrainDescriptorName );
               void SaveToXML( const TerrainDescriptor& descriptor, const XML::Node& pt);
 
@@ -134,6 +154,8 @@ struct GrassBillboardLists
     float4 _heightScales{ 1.f };
     /// Layer of the first clutter card: the number of grass billboards the descriptor names
     U8 _clutterFirstLayer{ 0u };
+    /// The sheen of each layer the lists hold
+    std::array<GrassLayerSheen, MAX_GRASS_BILLBOARD_LAYERS> _sheen{};
     /// How many of the descriptor's clutter cards the lists hold: none when it names no grass billboard
     U8 _clutterCount{ 0u };
 };

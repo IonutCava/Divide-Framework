@@ -379,6 +379,7 @@ namespace Divide
         _cameraPush = _descriptor.grassCameraPush;
         _grassLayerBend = BuildGrassLayerBends( { _descriptor.grassClutter.data(), _descriptor.grassClutter.size() } );
         _grassLayerHeight = BuildGrassLayerHeights( _descriptor.grassHeightScales, { _descriptor.grassClutter.data(), _descriptor.grassClutter.size() } );
+        _grassLayerSheen = BuildGrassLayerSheenData( _descriptor.grassSheen );
         setBounds( _descriptor.parentTerrain->getBounds() );
 
         renderState().addToDrawExclusionMask( RenderStage::SHADOW );
@@ -878,7 +879,7 @@ namespace Divide
         pipeDesc._shaderProgramHandle = _occlusionShaderTrees;
         _occlusionPipelineTrees = context.gfx().newPipeline( pipeDesc );
 
-        Get( _vegetationMaterial )->computeShaderCBK( [grassInstances = _maxGrassInstances]( [[maybe_unused]] Material* material, const RenderStagePass stagePass )
+        Get( _vegetationMaterial )->computeShaderCBK( [grassInstances = _maxGrassInstances, grassSheen = GrassSheenEnabled( _descriptor.grassSheen )]( [[maybe_unused]] Material* material, const RenderStagePass stagePass )
         {
             ShaderProgramDescriptor shaderDescriptor = {};
             shaderDescriptor._modules.emplace_back( ShaderType::VERTEX, "grass.glsl" );
@@ -886,6 +887,11 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "MAX_GRASS_INSTANCES {}", grassInstances ) );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_CARD_SEGMENTS {}", g_grassCardSegments ) );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_LAYER_BEND_VECTORS {}", MAX_GRASS_BILLBOARD_LAYERS / 4u ) );
+            if ( grassSheen )
+            {
+                // Terrains whose grass has no sheen compile it out
+                shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_SHEEN_LAYERS {}", MAX_GRASS_BILLBOARD_LAYERS ) );
+            }
 
             ShaderModuleDescriptor fragModule{ ShaderType::FRAGMENT, "grass.glsl" };
             if ( IsDepthPass( stagePass ) )
@@ -1390,6 +1396,7 @@ namespace Divide
             uniforms->set( _ID( "dvd_grassRootFade" ), PushConstantType::VEC2, float2{ rootFadeStart, rootFadeEnd } );
             uniforms->set( _ID( "dvd_grassLayerBend" ), PushConstantType::VEC4, _grassLayerBend );
             uniforms->set( _ID( "dvd_grassLayerHeight" ), PushConstantType::VEC4, _grassLayerHeight );
+            uniforms->set( _ID( "dvd_grassLayerSheen" ), PushConstantType::VEC4, _grassLayerSheen );
         }
 
         if ( IsZPrePass( renderStagePass ) )
