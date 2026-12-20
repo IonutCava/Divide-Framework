@@ -75,7 +75,7 @@ namespace Divide
     {
         using std::sin;
         using std::min;
-        // Separate arcs are padded for one at a time, which holds because the reach is concave in the turn
+        // Separate bends are padded for one at a time, which holds because the reach is concave in the turn
         CHECK(GRASS_BEND_REACH(0.f) == 0.f);
         for (const F32 a : {0.1f, 0.5f, 1.f, 1.5f})
         {
@@ -806,7 +806,7 @@ namespace Divide
             // The cull sphere sits half a blade from the root in the instance's orientation. Its centre reaches
             // furthest along a world axis, so the six axis offsets cover every orientation.
             const F32 centreOffset = grassExtents.y * scale * 0.5f;
-            // Its radius is the blade reach plus the sway and push arcs, which move no point further than their
+            // Its radius is the blade reach plus the sway and push bends, which move no point further than their
             // factors times its distance from the root.
             const F32 furthestFromRoot = centreOffset + grassExtents.w * scale;
             const F32 bendReach = (1.f + VegetationGrassSwayFactor( wind.x, wind.y )) * (1.f + cameraPushFactor) - 1.f;
