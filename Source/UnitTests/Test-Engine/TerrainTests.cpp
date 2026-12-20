@@ -5,8 +5,10 @@
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
+#include "../../../Assets/Shaders/glsl/common/vegetationCanopy.cmn"
 #include "../../../Assets/Shaders/glsl/common/terrainTessellation.cmn"
 
+#include <glm/common.hpp>
 #include <sstream>
 
 namespace Divide
@@ -664,6 +666,87 @@ namespace Divide
         const BoundingBox bounds{ float3{ -3.f, -4.f, -2.f }, float3{ 1.f, 2.f, 6.f } };
         CHECK( VegetationTreeCullRadius( bounds ) == Catch::Approx( std::sqrt( 61.f ) ) );
         CHECK( VegetationTreeCullRadius( BoundingBox{ float3{ -1.f }, float3{ 1.f } } ) == Catch::Approx( std::sqrt( 3.f ) ) );
+    }
+
+    TEST_CASE( "Tree canopy sky visibility stays a fraction and never closes going up or out", "[vegetation]" )
+    {
+        using glm::smoothstep;
+        using std::max;
+        using std::sqrt;
+
+        const auto visibility = []( const F32 cullRadius, const F32 height, const F32 axisDistance, const F32 vertexHeight )
+        {
+            const F32 radius = TREE_CANOPY_RADIUS( cullRadius, height );
+            return TREE_CANOPY_VISIBILITY( TREE_CANOPY_CORE_DISTANCE( axisDistance / radius, TREE_CANOPY_RISE( vertexHeight / height ) ) );
+        };
+
+        struct Tree
+        {
+            F32 _cullRadius;
+            F32 _height;
+        };
+        // Broken content: a mesh that lies flat on the ground and one that hangs under its root have no height. The
+        // shaders still get one to divide by.
+        const BoundingBox flatBounds{ float3{ -4.f, 0.f, -3.f }, float3{ 3.f, 0.f, 5.f } };
+        const BoundingBox buriedBounds{ float3{ -4.f, -6.f, -3.f }, float3{ 3.f, -1.f, 5.f } };
+        const quatf upright{};
+        CHECK( VegetationTreeHeight( flatBounds, upright ) == 0.f );
+        CHECK( VegetationTreeHeight( buriedBounds, upright ) == 0.f );
+        const F32 flatReach = VegetationTreeCullRadius( flatBounds );
+        const F32 buriedReach = VegetationTreeCullRadius( buriedBounds );
+        const Tree flatTree{ flatReach, VegetationTreeShaderHeight( 0.f, flatReach ) };
+        const Tree buriedTree{ buriedReach, VegetationTreeShaderHeight( 0.f, buriedReach ) };
+        CHECK( flatTree._height > 0.f );
+        CHECK( buriedTree._height > 0.f );
+        // A mesh with a height of its own keeps it.
+        CHECK( VegetationTreeShaderHeight( 12.f, 15.f ) == 12.f );
+
+        // A wide canopy, a mesh with no width, a cull radius that falls short of the height, a tree a millimetre tall and
+        // the two without a height.
+        for ( const Tree& tree : { Tree{ 15.f, 12.f }, Tree{ 12.f, 12.f }, Tree{ 3.f, 12.f }, Tree{ 1.2e-3f, 1e-3f },
+                                   flatTree, buriedTree } )
+        {
+            const F32 radius = TREE_CANOPY_RADIUS( tree._cullRadius, tree._height );
+            CHECK( radius > 0.f );
+            // The lower trunk sees less sky than the crown.
+            const F32 lowerTrunk = visibility( tree._cullRadius, tree._height, 0.f, tree._height * 0.1f );
+            const F32 crown = visibility( tree._cullRadius, tree._height, 0.f, tree._height );
+            CHECK( lowerTrunk < crown );
+
+            // On the trunk axis and far outside the canopy, under the root and over the crown.
+            for ( const F32 axisRatio : { 0.f, 1e-4f, 1.f, 1000.f } )
+            {
+                for ( const F32 heightRatio : { -1.f, 0.f, 0.5f, 1.f, 2.f } )
+                {
+                    const F32 current = visibility( tree._cullRadius, tree._height, radius * axisRatio, tree._height * heightRatio );
+                    CHECK( std::isfinite( current ) );
+                    CHECK( current >= 0.f );
+                    CHECK( current <= 1.f );
+                }
+            }
+
+            // Moving out from the trunk or up the tree never loses sky.
+            for ( const F32 heightRatio : { 0.f, 0.3f, 0.6f, 0.9f } )
+            {
+                F32 previous = 0.f;
+                for ( I32 i = 0; i <= 12; ++i )
+                {
+                    const F32 current = visibility( tree._cullRadius, tree._height, radius * to_F32( i ) * 0.1f, tree._height * heightRatio );
+                    CHECK( current >= previous );
+                    previous = current;
+                }
+            }
+            for ( const F32 axisRatio : { 0.f, 0.4f, 0.8f } )
+            {
+                F32 previous = 0.f;
+                for ( I32 i = 0; i <= 10; ++i )
+                {
+                    const F32 current = visibility( tree._cullRadius, tree._height, radius * axisRatio, tree._height * to_F32( i ) * 0.1f );
+                    CHECK( current >= previous );
+                    previous = current;
+                }
+            }
+        }
     }
 
     TEST_CASE( "Placed trees keep their authored pose upright under any spin", "[vegetation]" )

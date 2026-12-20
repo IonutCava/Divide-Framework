@@ -873,6 +873,10 @@ namespace Divide
             passData.append( Util::StringFormat( baseString, "_texCoord1", "_texCoord1" ) );
             passData.append( "\n#endif //USE_SECOND_UV\n" );
 
+            passData.append( "#if defined(ENABLE_VERTEX_OCCLUSION)\n" );
+            passData.append( Util::StringFormat( baseString, "_vertexOcclusion", "_vertexOcclusion" ) );
+            passData.append( "\n#endif //ENABLE_VERTEX_OCCLUSION\n" );
+
             passData.append( "}\n" );
 
             return passData;
@@ -899,6 +903,10 @@ namespace Divide
             AppendToShaderHeader( type, "#if defined(USE_SECOND_UV)" );
             AppendToShaderHeader( type, "    vec2 _texCoord1;" );
             AppendToShaderHeader( type, "#endif //USE_SECOND_UV" );
+
+            AppendToShaderHeader( type, "#if defined(ENABLE_VERTEX_OCCLUSION)" );
+            AppendToShaderHeader( type, "    float _vertexOcclusion;" );
+            AppendToShaderHeader( type, "#endif //ENABLE_VERTEX_OCCLUSION" );
         };
 
         // Initialize GLSW
@@ -1119,6 +1127,12 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#if defined(COMPUTE_TBN) && !defined(ENABLE_TBN)" );
         AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_TBN" );
         AppendToShaderHeader( ShaderType::COUNT, "#endif //COMPUTE_TBN && !ENABLE_TBN" );
+
+        // A material asks for occlusion of its indirect light from its vertex stage with USE_VERTEX_OCCLUSION. Only lit
+        // passes carry it.
+        AppendToShaderHeader( ShaderType::COUNT, "#if defined(USE_VERTEX_OCCLUSION) && !defined(DEPTH_PASS)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_VERTEX_OCCLUSION" );
+        AppendToShaderHeader( ShaderType::COUNT, "#endif //USE_VERTEX_OCCLUSION && !DEPTH_PASS" );
 
         AppendToShaderHeader( ShaderType::GEOMETRY, "#if !defined(INPUT_PRIMITIVE_SIZE)" );
         AppendToShaderHeader( ShaderType::GEOMETRY, "#   define INPUT_PRIMITIVE_SIZE 1" );
