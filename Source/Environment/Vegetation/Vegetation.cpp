@@ -163,6 +163,14 @@ namespace Divide
             {
                 hash = (hash ^ std::bit_cast<U32>( value )) * prime_64_const;
             }
+            // Terrains without clutter keep the hash, and so the caches, they had before clutter existed
+            for ( const GrassClutterCard& card : descriptor.grassClutter )
+            {
+                hash = (hash ^ std::bit_cast<U32>( card._share )) * prime_64_const;
+                hash = (hash ^ std::bit_cast<U32>( card._scale )) * prime_64_const;
+                hash = (hash ^ std::bit_cast<U32>( card._patchSize )) * prime_64_const;
+                hash = (hash ^ card._layer) * prime_64_const;
+            }
 
             hash = (hash ^ descriptor.chunkSize) * prime_64_const;
             if ( descriptor.parentTerrain != nullptr )
@@ -259,6 +267,16 @@ namespace Divide
         }
 
         _cameraPush = _descriptor.grassCameraPush;
+        static_assert( MAX_GRASS_BILLBOARD_LAYERS % 4u == 0u, "Billboard layer bends are packed four to a vector" );
+        for ( float4& layerBend : _grassLayerBend )
+        {
+            layerBend.set( 1.f );
+        }
+        for ( const GrassClutterCard& card : _descriptor.grassClutter )
+        {
+            DIVIDE_ASSERT( card._layer < MAX_GRASS_BILLBOARD_LAYERS );
+            _grassLayerBend[card._layer / 4u][card._layer % 4u] = card._bend;
+        }
         setBounds( _descriptor.parentTerrain->getBounds() );
 
         renderState().addToDrawExclusionMask( RenderStage::SHADOW );
@@ -804,6 +822,7 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( "ENABLE_TBN" );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "MAX_GRASS_INSTANCES {}", grassInstances ) );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_CARD_SEGMENTS {}", g_grassCardSegments ) );
+            shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_LAYER_BEND_VECTORS {}", MAX_GRASS_BILLBOARD_LAYERS / 4u ) );
 
             ShaderModuleDescriptor fragModule{ ShaderType::FRAGMENT, "grass.glsl" };
             if ( IsDepthPass( stagePass ) )
@@ -913,8 +932,12 @@ namespace Divide
         if ( instance->_drawState._grassInstanceCount > 0u )
         {
             const float4& scales = _descriptor.grassScales;
-            const F32 maxScale = 1.25f * std::max( { std::abs( scales.x ), std::abs( scales.y ),
-                                                     std::abs( scales.z ), std::abs( scales.w ) } );
+            F32 largestScale = std::max( { std::abs( scales.x ), std::abs( scales.y ), std::abs( scales.z ), std::abs( scales.w ) } );
+            for ( const GrassClutterCard& card : _descriptor.grassClutter )
+            {
+                largestScale = std::max( largestScale, std::abs( card._scale ) );
+            }
+            const F32 maxScale = 1.25f * largestScale;
             instancePadding = _grassExtents.w * maxScale + 0.25f * std::max( 1.f, std::abs( maxScale - 1.f ) );
         }
         for ( const VegetationData& entry : instance->_grassCandidates )
@@ -1302,6 +1325,7 @@ namespace Divide
             uniforms->set( _ID( "dvd_grassRootBlend" ), PushConstantType::VEC4,
                            float4{ groundBlend._rootHeight, groundBlend._rootStrength, groundBlend._rootOcclusion, 0.f } );
             uniforms->set( _ID( "dvd_grassRootFade" ), PushConstantType::VEC2, float2{ rootFadeStart, rootFadeEnd } );
+            uniforms->set( _ID( "dvd_grassLayerBend" ), PushConstantType::VEC4, _grassLayerBend );
         }
 
         if ( IsZPrePass( renderStagePass ) )
@@ -1825,6 +1849,8 @@ namespace Divide
 
             std::default_random_engine generator( Random<U32>() );
             std::uniform_real_distribution<F32> rotation( 0.f, 360.f );
+            std::uniform_real_distribution<F32> clutterRoll( 0.f, 1.f );
+            const size_t clutterCount = treeData ? 0u : descriptor.grassClutter.size();
             std::array<U32, MAX_VEGETATION_TREE_MESHES> enabledMeshes{};
             std::array<D64, MAX_VEGETATION_TREE_MESHES> treeWeights{};
             size_t enabledCount = 0u;
@@ -1918,9 +1944,31 @@ namespace Divide
                 const U32 meshID = treeData
                     ? (container.size() < enabledCount ? enabledMeshes[container.size()] : to_U32( treeDistribution( generator ) ))
                     : 0u;
-                const U8 arrayLayer = treeData ? 0u : to_U8( distribution[index]( generator ) );
+                // A clutter card stands in for the grass clump, so clutter adds no instances
+                size_t clutterIndex = clutterCount;
+                if ( clutterCount > 0u )
+                {
+                    std::array<F32, MAX_GRASS_CLUTTER_CARDS> shares{};
+                    for ( size_t i = 0u; i < clutterCount; ++i )
+                    {
+                        const GrassClutterCard& card = descriptor.grassClutter[i];
+                        shares[i] = card._share * GrassClutterPatchDensity( pos, card._patchSize, i );
+                    }
+                    clutterIndex = GrassClutterPick( { shares.data(), clutterCount }, clutterRoll( generator ) );
+                }
+                const bool isClutter = clutterIndex < clutterCount;
+                U8 arrayLayer = 0u;
+                F32 xmlScale = scales[treeData ? meshID : index];
+                if ( isClutter )
+                {
+                    arrayLayer = descriptor.grassClutter[clutterIndex]._layer;
+                    xmlScale   = descriptor.grassClutter[clutterIndex]._scale;
+                }
+                else if ( !treeData )
+                {
+                    arrayLayer = to_U8( distribution[index]( generator ) );
+                }
 
-                const F32 xmlScale = scales[treeData ? meshID : index];
                 // Don't go under 75% of the scale specified in the data files
                 const F32 minXmlScale = xmlScale * 7.5f / 10.0f;
                 // Don't go over 125% of the scale specified in the data files

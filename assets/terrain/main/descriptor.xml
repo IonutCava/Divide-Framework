@@ -45,6 +45,11 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     <grassBillboard2 scale="1.0" normal="grass_meadow_tall_normal.png" orm="grass_meadow_tall_orm.png">grass_meadow_tall.png</grassBillboard2>
     <grassBillboard3 scale="0.65" normal="grass_meadow_short_normal.png" orm="grass_meadow_short_orm.png">grass_meadow_short.png</grassBillboard3>
     <grassBillboard4 scale="0.9" normal="grass_meadow_mixed_normal.png" orm="grass_meadow_mixed_orm.png">grass_meadow_mixed.png</grassBillboard4>
+    <!-- Sparse clutter cards (up to 4). Each stands in for a share of the grass clumps, so clutter adds no instances. With a patchSize (metres) the card gathers in patches and its share applies at their heart. bend scales the wind sway and the view lean (1 = like grass). -->
+    <grassClutter share="0.18" patchSize="12" scale="0.8" bend="0.6" normal="meadow_clutter_yellow_normal.png" orm="meadow_clutter_yellow_orm.png">meadow_clutter_yellow.png</grassClutter>
+    <grassClutter share="0.18" patchSize="14" scale="0.8" bend="0.6" normal="meadow_clutter_pale_normal.png" orm="meadow_clutter_pale_orm.png">meadow_clutter_pale.png</grassClutter>
+    <grassClutter share="0.22" patchSize="9" scale="0.6" bend="0.5" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
+    <grassClutter share="0.26" patchSize="11" scale="0.75" bend="1.0" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
     <treeMap>alpha_maps_Alpha1.png</treeMap>
     <!-- Mango FBX units are converted on import; scale the converted meshes to match the birch. -->
 	<treeMesh1 scale = "1.5" density = "3" rotate_x = "-90" rotate_y = "0" rotate_z = "0">tree_mango_01.fbx</treeMesh1>
