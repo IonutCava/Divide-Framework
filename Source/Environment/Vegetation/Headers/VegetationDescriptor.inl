@@ -180,6 +180,11 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
         Util::Hash_combine( hash, card._share, card._scale, card._bend, card._heightScale, card._patchSize, card._layer );
     }
 
+    for ( const GrassLayerSheen& sheen : descriptor.grassSheen )
+    {
+        Util::Hash_combine( hash, sheen._strength, sheen._roughness, sheen._tint );
+    }
+
     if ( descriptor.treeMap )
     {
         Util::Hash_combine( hash, descriptor.treeMap->fullPath());

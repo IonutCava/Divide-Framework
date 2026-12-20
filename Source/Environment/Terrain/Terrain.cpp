@@ -1221,6 +1221,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.grassScales = billboards._scales;
     vegDetails.grassLeans = billboards._leans;
     vegDetails.grassHeightScales = billboards._heightScales;
+    vegDetails.grassSheen = billboards._sheen;
     for ( U8 i = 0u; i < billboards._clutterCount; ++i )
     {
         const GrassClutterEntry& clutter = _descriptor._grassClutter[i];

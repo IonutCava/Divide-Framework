@@ -779,6 +779,22 @@ namespace Divide
             CHECK( clutter[0]._patchSize == 0.f );
         }
 
+        SECTION( "A card reads its own sheen and has none without one" )
+        {
+            XML::Document node;
+            addClutter( node.root(), "plain.png" );
+            const XML::Node shiny = addClutter( node.root(), "shiny.png" );
+            shiny.setAttribute( "sheen", 0.4f );
+            shiny.setAttribute( "sheenRoughness", 0.7f );
+            shiny.setAttribute( "sheenTint", 0.2f );
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 2u );
+            CHECK( clutter[0]._sheen._strength == 0.f );
+            CHECK( clutter[1]._sheen._strength == Catch::Approx( 0.4f ) );
+            CHECK( clutter[1]._sheen._roughness == Catch::Approx( 0.7f ) );
+            CHECK( clutter[1]._sheen._tint == Catch::Approx( 0.2f ) );
+        }
+
         SECTION( "Shares that add up to more than every placement are scaled down together" )
         {
             XML::Document node;
@@ -788,6 +804,56 @@ namespace Divide
             REQUIRE( clutter.size() == 2u );
             CHECK( clutter[0]._share == Catch::Approx( 0.75f ) );
             CHECK( clutter[1]._share == Catch::Approx( 0.25f ) );
+        }
+    }
+
+    TEST_CASE( "Grass layers have no sheen unless the descriptor gives them one", "[terrain][vegetation]" )
+    {
+        SECTION( "A layer without sheen attributes is off" )
+        {
+            XML::Document node;
+            const GrassLayerSheen sheen = ReadGrassLayerSheen( node.root().appendChild( "grassBillboard1" ), "test" );
+            CHECK( sheen._strength == 0.f );
+            CHECK( sheen._roughness >= GrassLayerSheen::MIN_ROUGHNESS );
+            CHECK( sheen._roughness <= 1.f );
+            CHECK_FALSE( GrassSheenEnabled( GrassLayerSheens{} ) );
+        }
+
+        SECTION( "Out-of-range sheen tuning is clamped" )
+        {
+            XML::Document node;
+            const XML::Node layer = node.root().appendChild( "grassBillboard1" );
+            layer.setAttribute( "sheen", 3.f );
+            layer.setAttribute( "sheenRoughness", 0.f );
+            layer.setAttribute( "sheenTint", -1.f );
+            const GrassLayerSheen sheen = ReadGrassLayerSheen( layer, "test" );
+            CHECK( sheen._strength == 1.f );
+            CHECK( sheen._roughness == Catch::Approx( GrassLayerSheen::MIN_ROUGHNESS ) );
+            CHECK( sheen._tint == 0.f );
+        }
+
+        SECTION( "Each sheen follows its billboard or card to its layer in the arrays" )
+        {
+            TerrainDescriptor descriptor;
+            Init( descriptor, "GrassSheenLayers" );
+            // Billboards 2 and 3 are not named, so billboard 4 draws from layer 1 and the card from layer 2
+            AddVariable( descriptor, "grassBillboard1", "a.png" );
+            AddVariable( descriptor, "grassBillboard4", "d.png" );
+            descriptor._grassSheen[1]._strength = 0.9f;
+            descriptor._grassSheen[3] = GrassLayerSheen{ ._strength = 0.5f, ._roughness = 0.8f, ._tint = 0.1f };
+            descriptor._grassClutter.push_back( GrassClutterEntry{ ._albedo = "f.png", ._sheen = GrassLayerSheen{ ._strength = 0.25f } } );
+
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._sheen[0]._strength == 0.f );
+            CHECK( lists._sheen[1]._strength == 0.5f );
+            CHECK( lists._sheen[1]._roughness == 0.8f );
+            CHECK( lists._sheen[2]._strength == 0.25f );
+            CHECK( lists._sheen[3]._strength == 0.f );
+            CHECK( GrassSheenEnabled( lists._sheen ) );
+
+            const GrassLayerSheenData data = BuildGrassLayerSheenData( lists._sheen );
+            CHECK( data[1] == float4{ 0.5f, 0.8f, 0.1f, 0.f } );
+            CHECK( data[0].x == 0.f );
         }
     }
 
