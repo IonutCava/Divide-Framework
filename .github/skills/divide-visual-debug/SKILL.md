@@ -45,6 +45,8 @@ Choose a per-channel threshold and `-MaxChangedFraction` for the symptom. Exclud
 
 Run a Windows diagnostic on `Rendering Experiments / TestDecals` with `-MaterialDebugView DECAL_HEATMAP`. Let the simulation advance. Check the overlap stack from the [greybox generator](../../../Tools/Assets/GenerateDecalGreybox.py) for white overflow and follow the moving box. The heat map shows cluster coverage. It cannot verify surface shading. For shading, run the [tour track](../../../Tools/Smoke/CameraTracks/testdecals-tour.camtrack) with `-FreezeSimulation`, `-CameraStepUS 16667`, `-CaptureEvery 120` and the debug view off. Each capture lands in the middle of a hold.
 
+For a grazing view of the non-square bullet hole, turn material debug off and set `rendering.parallax.quality` in `Config/Config.xml` to 2. Run the [relief track](../../../Tools/Smoke/CameraTracks/testdecals-relief.camtrack) with `-FreezeSimulation -CameraStepUS 16667 -DiagnosticPresents 150 -CaptureRange 86-110 -CaptureEvery 1`. Check the hold through present 90 for shimmer. Compare matching frames against quality 0, then restore the original setting. For a fixed close-up timing run, use the same track with `-CameraStepUS 1000 -DiagnosticPresents 720 -PerfMode -GpuScopeTimings` and omit capture flags. This keeps the camera on the initial hold inside both quality tiers' distance limits.
+
 For a lighting regression, compare matching `LightEngine` captures with simulation frozen and the debug view off. Use `-ReferenceDirectory` and report the tolerance.
 
 ## Missing or incorrect draw
