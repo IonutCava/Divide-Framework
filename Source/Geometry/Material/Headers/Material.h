@@ -188,6 +188,7 @@ class Material final : public CachedResource {
         PROPERTY_RW(F32, roughness, 0.5f);
         PROPERTY_RW(F32, occlusion, 1.0f);
         PROPERTY_RW(F32, parallaxFactor, 1.0f);
+        PROPERTY_RW( bool, parallaxSelfShadow, false );
         /// glTF normalTexture.scale: multiplies the X and Y of the sampled tangent-space normal
         PROPERTY_RW(F32, normalScale, 1.0f);
         /// glTF occlusionTexture.strength: occlusion = 1 + strength * (texture - 1)

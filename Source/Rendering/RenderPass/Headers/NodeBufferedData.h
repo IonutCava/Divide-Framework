@@ -104,7 +104,7 @@ namespace Divide {
         float4 _colourData;
         //x = 4x8U: occlusion, metallic, roughness, isDoubleSided
         //y = 4x8U: specular.r, specular.g, specular.b (specular-glossiness F0), use packed OMR
-        //z = 4x8U: bump method, shadingMode, reserved, reserved
+        //z = 4x8U: bump method, shadingMode, parallax self-shadow, reserved
         //w = Probe lookup index + 1 (0 = sky cubemap)
         uint4 _data;
         //x = 4x8U: tex op Unit0, tex op Unit1, tex op Specular, Emissive

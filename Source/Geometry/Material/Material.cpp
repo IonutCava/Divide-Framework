@@ -2049,7 +2049,7 @@ namespace Divide
                                         : BumpMethod::NONE;
         dataOut._data.z = Util::PACK_UNORM4x8( to_U8( bumpMethod ),
                                                to_U8( properties().shadingMode() ),
-                                               0u,
+                                               to_U8( properties().parallaxSelfShadow() ),
                                                0u );
         dataOut._data.w = bestProbeID;
         dataOut._factors.set( properties().normalScale(), properties().occlusionStrength(), properties().alphaCutoff(),

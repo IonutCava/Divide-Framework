@@ -25,6 +25,7 @@
         <receivesShadows>true</receivesShadows>
         <bumpMethod>PARALLAX_OCCLUSION</bumpMethod>
         <parallaxFactor>0.055</parallaxFactor>
+        <parallaxSelfShadow>true</parallaxSelfShadow>
         <transparencyEnabled>false</transparencyEnabled>
         <useAlphaDiscard>false</useAlphaDiscard>
         <texture>

@@ -111,6 +111,7 @@
 		<parallax>
 			<!-- Display mesh, terrain and decal relief. 0 off, 1 low, 2 high. -->
 			<quality>0</quality>
+			<selfShadow>false</selfShadow>
 		</parallax>
 		<MSAASamples>4</MSAASamples>
 		<maxAnisotropicFilteringLevel>16</maxAnisotropicFilteringLevel>

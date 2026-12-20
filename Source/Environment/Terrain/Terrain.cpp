@@ -457,6 +457,7 @@ bool Terrain::load( PlatformContext& context )
     terrainMaterial->properties().metallic(0.0f);
     terrainMaterial->properties().roughness(0.8f);
     terrainMaterial->properties().parallaxFactor(0.3f);
+    terrainMaterial->properties().parallaxSelfShadow( GetVariableF( _descriptor, "parallaxSelfShadow" ) > 0.f );
     terrainMaterial->properties().toggleTransparency(false);
 
     const TerrainDescriptor::LayerData& layerTileData = _descriptor._layerDataEntries;

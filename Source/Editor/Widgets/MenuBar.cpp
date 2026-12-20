@@ -1403,6 +1403,10 @@ namespace Divide
                             _context.config().changed( true );
                         }
                     }
+                    if ( ImGui::MenuItem( "Directional self-shadowing", nullptr, &_context.config().rendering.parallax.selfShadow ) )
+                    {
+                        _context.config().changed( true );
+                    }
                     ImGui::EndMenu();
                 }
 

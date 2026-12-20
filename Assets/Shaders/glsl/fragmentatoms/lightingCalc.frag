@@ -121,6 +121,11 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
     return ret;
 }
 
+#if !defined( PRE_PASS ) && ( defined( MESH_POM ) || ( defined( TERRAIN_POM ) && defined( MAIN_DISPLAY_PASS ) ) )
+#define SURFACE_POM_SHADOW
+float surfaceShadow( vec3 lightWV );
+#endif
+
 vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool receivesShadows,
                           in vec4 positionDx, in vec4 positionDy, vec3 radianceIn)
 {
@@ -137,7 +142,16 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const float ndl = GetNdotL(N, lightVec);
         const int shadowIndex = light._options.y;
-        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
+        float shadowMultiplier = shadowIndex >= 0 && receivesShadows
+                               ? getShadowMultiplierDirectional( shadowIndex, TanAcosNdL( ndl ), positionDx, positionDy )
+                               : 1.f;
+#if defined( SURFACE_POM_SHADOW )
+        if ( dvd_ParallaxSelfShadow && receivesShadows && shadowMultiplier > 0.f && ndl > M_EPSILON &&
+             dvd_ReceivesParallaxShadow( MATERIAL_IDX ) )
+        {
+            shadowMultiplier *= surfaceShadow( lightVec );
+        }
+#endif
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, shadowMultiplier, ndl, ndv, material);
     }
 
