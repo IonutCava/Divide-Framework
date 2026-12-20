@@ -1418,6 +1418,13 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
         }
 
+        if ( renderStagePass._stage == RenderStage::DISPLAY &&
+             properties().bumpMethod() == BumpMethod::PARALLAX_OCCLUSION &&
+             _textures[to_base( TextureSlot::HEIGHTMAP )]._ptr != INVALID_HANDLE<Texture> &&
+             UsesStandardMaterialStages( shaderDescriptor ) )
+        {
+            shaderDescriptor._globalDefines.emplace_back( "MESH_POM", true );
+        }
         appendTextureShaderDefines( shaderDescriptor, isPrePass, isShadowPass );
     }
 
@@ -2531,11 +2538,8 @@ namespace Divide
                     srgb = textureNode.child("srgb").value<bool>(srgb);
 
                     Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
-                    if ( crtTex == INVALID_HANDLE<Texture> )
-                    {
-                        op = TextureOperation::NONE;
-                    }
-                    else if ( (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
+                    if ( crtTex != INVALID_HANDLE<Texture> &&
+                         ( Get( crtTex )->assetLocation() / Get( crtTex )->assetName() ) == ( texPath / texName ) )
                     {
                         continue;
                     }

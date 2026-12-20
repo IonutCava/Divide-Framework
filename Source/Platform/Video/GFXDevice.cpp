@@ -628,12 +628,10 @@ namespace Divide
             Configuration::Rendering::Decals& decals = config.rendering.decals;
             const U8 decalsPerCluster = to_U8( Decals::ResolveDecalsPerCluster( decals.decalsPerCluster ) );
             const U16 visibleCap = to_U16( Decals::ResolveVisibleCap( decals.visibleCap ) );
-            const U8 parallaxQuality = std::min( decals.parallaxQuality, U8{ 2u } );
-            if ( decalsPerCluster != decals.decalsPerCluster || visibleCap != decals.visibleCap || parallaxQuality != decals.parallaxQuality )
+            if ( decalsPerCluster != decals.decalsPerCluster || visibleCap != decals.visibleCap )
             {
                 decals.decalsPerCluster = decalsPerCluster;
                 decals.visibleCap = visibleCap;
-                decals.parallaxQuality = parallaxQuality;
                 config.changed( true );
             }
         }

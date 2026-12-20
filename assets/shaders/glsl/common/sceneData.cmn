@@ -22,7 +22,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
     vec4 dvd_sunColour;
     // x,y,z - direction, w - speed
     vec4 dvd_windDetails;
-    // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - unused
+    // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - parallax quality
     vec4 dvd_appData;
     FogDetails dvd_fogDetails;
     WaterBodyData dvd_waterEntities[GLOBAL_WATER_BODIES_COUNT];
@@ -32,6 +32,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
 #define GetSunFWDDirection() normalize(dvd_sunDirection.xyz)
 #define dvd_GameTimeMS int(dvd_appData.x)
 #define dvd_GlobalTimeMS int(dvd_appData.y)
+#define dvd_ParallaxQuality int(dvd_appData.w)
 #define dvd_MaterialDebugFlag int(dvd_appData.z)
 // -1 to 1. -1 = night, 1 = noon
 #define dvd_sunAltitude dvd_sunDirection.w

@@ -144,7 +144,6 @@ struct Configuration final : XML::IXMLSerializable {
     {
         U8 detailLevel = 0;
         U8 textureQuality = 0;
-        U8 parallaxMode = 0;
         bool heightBlend = true;
         bool wireframe = false;
         bool showNormals = false;
@@ -183,12 +182,14 @@ struct Configuration final : XML::IXMLSerializable {
             bool includeDynamicObjects = false;
         } reflection = {};
         I32 numLightsPerCluster = -1;
+        struct Parallax
+        {
+            U8 quality = 0u; // Off, Low, High
+        } parallax = {};
         struct Decals
         {
             U16 visibleCap = 1024u;
             U8 decalsPerCluster = 32u;
-            /// 0 = off, 1 = low, 2 = high
-            U8 parallaxQuality = 2u;
             bool enabled = true;
         } decals = {};
         bool enableFog = true;
