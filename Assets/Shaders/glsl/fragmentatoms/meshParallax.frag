@@ -80,6 +80,7 @@ vec2 meshHitPixels( vec2 uv, vec3 positionWV, vec3 normalWV, float scale )
         return vec2( 0.f );
     }
     float relief = scale * fade;
+    float grazing = smoothstep( 0.f, 0.25f, viewTS.z );
 #if defined( POM_CURVATURE )
     // Fading at the outline would leave an uncut rim around the silhouette.
     const float depth = parallaxDepthMetres( dx, dy, px, py, relief );
@@ -93,13 +94,10 @@ vec2 meshHitPixels( vec2 uv, vec3 positionWV, vec3 normalWV, float scale )
                                                     depth );  //depth
     const bool curved = curvature.x > 0.f || curvature.y > 0.f ||
                         curvature.z * curvature.z > 4.f * curvature.x * curvature.y;
-#else
-    const bool curved = false;
+    const vec2 shift = ParallaxShiftUV( viewTS, vec2( 1.f ), relief );
+    grazing = parallaxGrazingScale( grazing, parallaxDirectionalDrop( curvature, shift ) );
 #endif
-    if ( !curved )
-    {
-        relief *= smoothstep( 0.f, 0.25f, viewTS.z );
-    }
+    relief *= grazing;
     ParallaxRay ray;
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = uv;
@@ -116,7 +114,8 @@ vec2 meshHitPixels( vec2 uv, vec3 positionWV, vec3 normalWV, float scale )
 #if defined( POM_CURVATURE )
     if ( curved )
     {
-        ray._curvature = curvature;
+        // The coefficients are normalised by the unfaded depth.
+        ray._curvature = curvature / max( grazing, 1e-6f );
         ray._flags |= PARALLAX_FLAG_CURVED;
     }
 #endif
