@@ -196,7 +196,8 @@ vec4 getUnderwaterAlbedo(in vec2 uv, in float waterDepth) {
                 UNDERWATER_ROUGNESS);
 }
 
-#if defined(HAS_COVERAGE_TINT)
+// Colour passes only: the depth pre-pass does not bind the mask
+#if defined(HAS_COVERAGE_TINT) && !defined(PRE_PASS)
 // rgb: the colour the ground takes where the coverage mask is set. a: the tint's strength.
 uniform vec4 dvd_coverageTint;
 // Viewer distances, across the ground, at which the tint starts and at which it is complete
@@ -211,7 +212,7 @@ vec3 applyCoverageTint(in vec3 albedo) {
     const float coverage = texture(texOcclusion, vec3(VAR._texCoord, 0)).r;
     return mix(albedo, dvd_coverageTint.rgb, coverage * dvd_coverageTint.a * fade);
 }
-#endif //HAS_COVERAGE_TINT
+#endif //HAS_COVERAGE_TINT && !PRE_PASS
 
 vec4 BuildTerrainData(out vec3 normalWV) {
     const vec2 waterData = GetTerrainWaterData();
@@ -227,9 +228,9 @@ vec4 BuildTerrainData(out vec3 normalWV) {
     normalWV = normalize(GetTerrainTBNWV() * normalMap);
 #endif //MAIN_DISPLAY_PASS && !PRE_PASS
 
-#if defined(HAS_COVERAGE_TINT)
+#if defined(HAS_COVERAGE_TINT) && !defined(PRE_PASS)
     terrainAlbedo.rgb = applyCoverageTint(terrainAlbedo.rgb);
-#endif //HAS_COVERAGE_TINT
+#endif //HAS_COVERAGE_TINT && !PRE_PASS
 
     const vec4 ret = mix(terrainAlbedo, getUnderwaterAlbedo(VAR._texCoord * dvd_underwaterTileScale, waterData.y), waterData.x);
     _private_roughness = ret.a;
