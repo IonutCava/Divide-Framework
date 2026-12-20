@@ -34,6 +34,13 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     <!-- One grassMap element per layer (up to 8). RGBA masks: 1=red, 2=green, 4=blue, 8=alpha. Only grass materials generate grass. -->
     <grassMap channelMask="3">alpha_maps_Alpha1.png</grassMap>
     <grassMap channelMask="8">alpha_maps_Alpha2.png</grassMap>
+    <!--
+    How the grass meets the ground. The lowest rootHeight of every card (a share of its height) fades into the ground's colour
+    by rootStrength, shaded by rootOcclusion. Where grass grows but thins out with distance the ground takes the tint colour
+    (as the terrain's albedo maps store colour) by tintStrength, fading in between tintStart and tintEnd as fractions of the
+    grass draw distance.
+    -->
+    <groundBlend rootHeight="0.22" rootStrength="0.9" rootOcclusion="0.3" tintRed="0.13" tintGreen="0.21" tintBlue="0.04" tintStrength="0.8" tintStart="0.35" tintEnd="0.95"/>
     <grassBillboard1 scale="0.8" normal="grass_meadow_dense_normal.png" orm="grass_meadow_dense_orm.png">grass_meadow_dense.png</grassBillboard1>
     <grassBillboard2 scale="1.0" normal="grass_meadow_tall_normal.png" orm="grass_meadow_tall_orm.png">grass_meadow_tall.png</grassBillboard2>
     <grassBillboard3 scale="0.65" normal="grass_meadow_short_normal.png" orm="grass_meadow_short_orm.png">grass_meadow_short.png</grassBillboard3>

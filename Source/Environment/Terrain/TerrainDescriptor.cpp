@@ -139,6 +139,16 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "grassCameraPushHeight", grassCameraPushHeight );
         AddVariableF( descriptor, "grassCameraPushSpringFrequency", grassCameraPushSpringFrequency );
         AddVariableF( descriptor, "grassCameraPushSpringDamping", grassCameraPushSpringDamping );
+        const GrassGroundBlendSettings groundBlend = ReadGrassGroundBlend( vegetation, terrainDescriptorPath.string() );
+        AddVariableF( descriptor, "grassRootBlendHeight", groundBlend._rootHeight );
+        AddVariableF( descriptor, "grassRootBlendStrength", groundBlend._rootStrength );
+        AddVariableF( descriptor, "grassRootOcclusion", groundBlend._rootOcclusion );
+        AddVariableF( descriptor, "grassTintRed", groundBlend._tintColour.r );
+        AddVariableF( descriptor, "grassTintGreen", groundBlend._tintColour.g );
+        AddVariableF( descriptor, "grassTintBlue", groundBlend._tintColour.b );
+        AddVariableF( descriptor, "grassTintStrength", groundBlend._tintStrength );
+        AddVariableF( descriptor, "grassTintStart", groundBlend._tintStart );
+        AddVariableF( descriptor, "grassTintEnd", groundBlend._tintEnd );
         if ( !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) )
         {
             return false;
