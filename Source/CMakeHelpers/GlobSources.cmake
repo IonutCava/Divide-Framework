@@ -715,6 +715,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Shaders/Headers/ShaderProgramFwd.inl
                              Platform/Video/Shaders/Headers/UniformUploadPageCursor.h
                              Platform/Video/Shaders/Headers/WarmupCounters.h
+                             Platform/Video/Shaders/Headers/WarmupRevealGate.h
                              Platform/Video/Textures/Headers/SamplerDescriptor.h
                              Platform/Video/Textures/Headers/SamplerDescriptor.inl
                              Platform/Video/Textures/Headers/Texture.h
@@ -1059,6 +1060,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/VulkanImmediateSubmitTests.cpp
                         UnitTests/Test-Engine/VulkanTextureStagingTests.cpp
                         UnitTests/Test-Engine/WarmupCountersTests.cpp
+                        UnitTests/Test-Engine/WarmupRevealGateTests.cpp
                         UnitTests/Test-Engine/SunTests.cpp
                         UnitTests/Test-Engine/SkyTests.cpp
                         UnitTests/Test-Engine/WaterTests.cpp

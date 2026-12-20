@@ -74,6 +74,28 @@ namespace detail
         return _document.load( loadPath, Whitespace::TRIM ) && rootNode().valid();
     }
 
+    bool SerializerContext::readOverrides( const ResourcePath& directory, const char* fileName )
+    {
+        _document.clear();
+        const auto load = [this]( const ResourcePath& path )
+        {
+            return fileExists( path ) && _document.load( path, Whitespace::TRIM ) && rootNode().valid();
+        };
+        if ( load( directory / fileName ) )
+        {
+            return true;
+        }
+
+        const string backup = string{ fileName } + ".bak";
+        if ( load( directory / backup ) )
+        {
+            // Restore only a verified backup. Never rotate a broken primary over the last valid copy.
+            return copyFile( directory, backup, directory, fileName, true ) == FileError::NONE;
+        }
+        _document.clear();
+        return !fileExists( directory / fileName ) && !fileExists( directory / backup );
+    }
+
     bool SerializerContext::write( const ResourcePath& filePath, const char* fileName ) const
     {
         const ResourcePath savePath = filePath / fileName;
@@ -83,11 +105,13 @@ namespace detail
             const auto[file, path] = splitPathToNameAndLocation(savePath);
 
             const FileError backupReturnCode = copyFile(path, file, path, (file + ".bak"), true);
-            if (backupReturnCode != FileError::NONE &&
-                backupReturnCode != FileError::FILE_NOT_FOUND &&
-                backupReturnCode != FileError::FILE_EMPTY)
+            if ( backupReturnCode != FileError::NONE )
             {
-                Console::errorfn("Failed to back up XML file '{}': {}", savePath, Names::fileError[to_base(backupReturnCode)]);
+                Console::errorfn( "Failed to back up XML file '{}': {}", savePath, Names::fileError[to_base( backupReturnCode )] );
+                if ( _defaults )
+                {
+                    return false;
+                }
             }
         }
         else if (!createFile(savePath, true))

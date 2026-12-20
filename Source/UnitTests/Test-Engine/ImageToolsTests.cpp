@@ -943,7 +943,7 @@ namespace Divide
         SECTION( "A 16-bit source cooks to an uncompressed entry that keeps its precision" )
         {
             // The terrain heightfield: 2048 x 2048, one 16-bit channel
-            REQUIRE( copyFile( ResourcePath{ "assets/terrain/main" }, "heightfield.png", path, "height.png", false ) == FileError::NONE );
+            REQUIRE( copyFile( ResourcePath{ "Assets/Terrain/main" }, "heightfield.png", path, "height.png", false ) == FileError::NONE );
             options._skipMipMaps = true;
 
             ImageTools::ImageData reference;
@@ -2423,12 +2423,15 @@ namespace Divide
         CHECK( Paths::g_geometryCacheLocation.fileSystemPath().filename() == "geometry" );
         CHECK( Paths::g_terrainCacheLocation.fileSystemPath().filename() == "terrain" );
         CHECK( Paths::g_collisionMeshCacheLocation.fileSystemPath().filename() == "collisionmeshes" );
-        CHECK( cacheFolder( "assets/MiscImages/SkyBoxes" ) == ( root / "assets/miscimages/skyboxes" ).lexically_normal() );
+        const std::filesystem::path skyboxes = "Assets/MiscImages/skyboxes";
+        CHECK( cacheFolder( skyboxes ) == ( root / "assets/miscimages/skyboxes" ).lexically_normal() );
+        CHECK( cacheFolder( getWorkingDirectory().fileSystemPath() / skyboxes ) == cacheFolder( skyboxes ) );
 
         const std::filesystem::path absolute = getTemporaryDirectory().fileSystemPath() / "textures";
         REQUIRE( absolute.is_absolute() );
         CHECK( isInsideRoot( cacheFolder( absolute ) ) );
         CHECK( cacheFolder( absolute ) != cacheFolder( "textures" ) );
+        CHECK( cacheFolder( absolute ) != cacheFolder( absolute.relative_path() ) );
 
         CHECK( isInsideRoot( cacheFolder( "../../outside/textures" ) ) );
         // Encoded ".." parents must not collapse onto a sibling under the cache root
