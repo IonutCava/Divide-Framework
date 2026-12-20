@@ -88,6 +88,15 @@ namespace Divide
 
         // Each card sways at GRASS_WIND_CARD_MIN_STRENGTH to full strength, never past the turn sampled below
         STATIC_REQUIRE(GRASS_WIND_CARD_MIN_STRENGTH > 0.f && GRASS_WIND_CARD_MIN_STRENGTH <= 1.f);
+        // Up the blade, the wind's share of the turn never passes the full share it reaches at the tip
+        for (U8 step = 0u; step <= 16u; ++step)
+        {
+            const F32 fraction = to_F32(step) / 16.f;
+            CHECK(GRASS_WIND_STEADY_PROFILE(fraction) >= 0.f);
+            CHECK(GRASS_WIND_STEADY_PROFILE(fraction) <= 1.f + 1e-6f);
+            CHECK(GRASS_WIND_FLUTTER_PROFILE(fraction) >= 0.f);
+            CHECK(GRASS_WIND_FLUTTER_PROFILE(fraction) <= 1.f + 1e-6f);
+        }
 
         const float4 grassExtents{1.f, 1.f, 1.f, 1.6f};
         for (const float2 wind : {float2{0.1f, 0.7f}, float2{1.f, -1.f}, float2{0.f, 1.f}, float2{0.f, 0.f}})

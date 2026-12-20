@@ -46,6 +46,8 @@ namespace Divide
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
         constexpr U16 TREE_CACHE_VERSION = 9u;
+        /// Rows from root to tip of each grass card. grass.glsl traces the bent blade one row at a time (GRASS_CARD_SEGMENTS).
+        constexpr U8 g_grassCardSegments = 6u;
 
         U8 TreeLoDCounterGroup()
         {
@@ -399,7 +401,7 @@ namespace Divide
 
         // Each card is a strip of rows, left then right vertex, so the wind can bend it from a still root.
         // The texture's V is the row's fraction up the card, which grass.glsl bends by.
-        constexpr U8 cardSegments = 6u;
+        constexpr U8 cardSegments = g_grassCardSegments;
         // Rows each LoD partition steps over. The nearest chunks draw every row so the wind and the camera push curve the cards
         // smoothly. The last partition is drawn past the range where grass sways, so it keeps only the root and the tip.
         constexpr std::array<U8, 3> partitionRowSteps{ 1u, 2u, cardSegments };
@@ -728,6 +730,7 @@ namespace Divide
             shaderDescriptor._modules.emplace_back( ShaderType::VERTEX, "grass.glsl" );
             shaderDescriptor._globalDefines.emplace_back( "ENABLE_TBN" );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "MAX_GRASS_INSTANCES {}", grassInstances ) );
+            shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_CARD_SEGMENTS {}", g_grassCardSegments ) );
 
             ShaderModuleDescriptor fragModule{ ShaderType::FRAGMENT, "grass.glsl" };
             if ( IsDepthPass( stagePass ) )
