@@ -162,11 +162,27 @@ include("${CMAKE_CURRENT_LIST_DIR}/Source/CMakeHelpers/ConfigureDependencies.cma
 
 project(
     Divide-Framework
-    VERSION 0.2
+    VERSION 0.5.0
     LANGUAGES C CXX
-    HOMEPAGE_URL "http://divide-studio.co.uk"
+    HOMEPAGE_URL "https://divide-studio.co.uk"
     DESCRIPTION "A test framework for various game development and rendering techniques"
 )
+
+configure_file(Source/CMakeHelpers/EngineMetadata.h.in generated/EngineMetadata.h @ONLY)
+include(Source/CMakeHelpers/Doxygen.cmake)
+configure_file(ToolConfig/Doxyfile.in Doxyfile @ONLY)
+
+find_program(DIVIDE_DOXYGEN_EXECUTABLE NAMES doxygen)
+if(DIVIDE_DOXYGEN_EXECUTABLE)
+    add_custom_target(docs
+        COMMAND "${CMAKE_COMMAND}"
+        "-DDOXYGEN=${DIVIDE_DOXYGEN_EXECUTABLE}"
+        "-DDOXYFILE=${CMAKE_CURRENT_BINARY_DIR}/Doxyfile"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/ToolConfig/GenerateDocs.cmake"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        VERBATIM
+    )
+endif()
 
 set(PROJECT_LICENSE_FILE "${CMAKE_SOURCE_DIR}/../LICENSE" CACHE FILEPATH "Path to the license file for this project.")
 
