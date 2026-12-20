@@ -11,7 +11,7 @@
 </TRANSFORM>
 <NETWORKING/>
 <DECAL>
-    <Definition>greybox_bullet_holes</Definition>
+    <Definition>greybox_bullet_relief</Definition>
     <Size x="1.2" y="1.2" z="0.6"/>
     <Tint r="1" g="1" b="1"/>
     <Opacity>1</Opacity>
