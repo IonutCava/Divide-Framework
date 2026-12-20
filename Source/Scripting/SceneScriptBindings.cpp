@@ -3,6 +3,7 @@
 #include "Headers/SceneScriptBindings.h"
 
 #include "Headers/Script.h"
+#include "Rendering/Decals/Headers/DecalPool.h"
 
 #include "Core/Headers/Console.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -46,6 +47,7 @@ namespace
 
     constexpr const char* g_callNames[] =
     {
+        "spawnDecal",
         "findNode",
         "getPosition",
         "setPosition",
@@ -77,6 +79,54 @@ std::span<const char* const> SceneScriptBindings::CallNames() noexcept
 bool SceneScriptBindings::registerWith( Script& script )
 {
     bool ret = true;
+    const auto spawn = [this, &script]( const std::string_view name,
+                                        const float3 position,
+                                        const float3 yawPitchRoll,
+                                        const float3 size,
+                                        const F32 seconds,
+                                        const I32 handle,
+                                        const I32 variant )
+    {
+        if ( _sceneGraph == nullptr || script.runningBody() || seconds < 0.f || !( seconds < 4294967.f ) ||
+             variant < 0 || variant > U16_MAX || handle < -1 )
+        {
+            return false;
+        }
+        for ( U8 i = 0u; i < 3u; ++i )
+        {
+            if ( !std::isfinite( position[i] ) || !std::isfinite( yawPitchRoll[i] ) ||
+                 !( size[i] > 0.f && size[i] <= Config::Decals::MAX_AUTHORED_SIZE ) )
+            {
+                return false;
+            }
+        }
+        const NodeEntry* owner = handle == -1 ? nullptr : entry( handle );
+        if ( handle != -1 && ( owner == nullptr || owner->_transform == nullptr ) )
+        {
+            return false;
+        }
+        DecalPool& pool = *_sceneGraph->parentScene().decalPool();
+        Decals::Placement placement{};
+        placement._definition = pool.findDefinition( name );
+        if ( placement._definition == Decals::INVALID_DEFINITION )
+        {
+            return false;
+        }
+        const auto& asset = pool.definitionAsset( placement._definition );
+        const quatf rotation( Angle::to_RADIANS( Angle::DEGREES_F( yawPitchRoll.y ) ),
+                              Angle::to_RADIANS( Angle::DEGREES_F( yawPitchRoll.x ) ),
+                              Angle::to_RADIANS( Angle::DEGREES_F( yawPitchRoll.z ) ) );
+        placement._position      = position;
+        placement._size          = size;
+        placement._axisX         = rotation * WORLD_X_AXIS;
+        placement._axisY         = rotation * WORLD_Y_AXIS;
+        placement._axisZ         = rotation * WORLD_Z_AXIS;
+        placement._lifetimeMS    = seconds * 1000.f;
+        placement._fadeOutMS     = std::min( 500.f, placement._lifetimeMS );
+        placement._uvScaleOffset = Decals::SheetCellUVScaleOffset( asset._sheetColumns, asset._sheetRows, to_U16( variant ) );
+        return pool.spawnDecal( 0u, placement, owner != nullptr ? owner->_guid : -1 );
+    };
+    ret = script.registerFunction( "spawnDecal", spawn ) && ret;
     ret = script.registerFunction( "findNode", [this]( const std::string_view name ) { return findNode( name ); } ) && ret;
     ret = script.registerFunction( "getPosition", [this]( const I32 handle ) { return getPosition( handle ); } ) && ret;
     ret = script.registerFunction( "setPosition", [this]( const I32 handle, const vec3<F32> position ) { setPosition( handle, position ); } ) && ret;

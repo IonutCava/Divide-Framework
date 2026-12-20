@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Adopted for [storage, culling, surface shading, authored decals and their editor fields](../Architecture/index.md#rendering). The [shared picker](0015-selection-picking.md) uses the same oriented box as the editor gizmo. Transient storage and game-time expiry are adopted. Gameplay and script spawning remain design intent.
+Adopted for [storage, culling, surface shading, authored decals and their editor fields](../Architecture/index.md#rendering). The [shared picker](0015-selection-picking.md) uses the same oriented box as the editor gizmo. Transient storage and game-time expiry are adopted. Gameplay and scripts enqueue placements during fixed steps.
 
 ## Context
 
@@ -20,9 +20,7 @@ Project boxes along [local −Z](0001-world-conventions.md) in forward colour pa
 
 Keep transient slots in a fixed ring. Reuse holes before evicting the oldest transient decal and preserve authored placements. Use the same game clock for fixed-step expiry and shader fading.
 
-## Future intent
-
-Order spawn requests on the fixed tick by stable caller keys because parallel loading can change GUID order.
+Give each producer a fixed buffer selected by its stable requester key. Drain in key order and insertion order after transforms settle on each fixed tick. Reject overflow within that producer so worker scheduling cannot change which requests survive. Attached placements use node-local coordinates and expire with their owner. Node identifiers serve only to resolve ownership.
 
 ## Consequences
 

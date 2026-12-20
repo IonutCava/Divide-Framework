@@ -1642,6 +1642,7 @@ namespace Divide
         {
             vector<Str<64>> definitionNames;
             decals->collectDefinitionNames( definitionNames );
+            collectRuntimeDecalDefinitions( definitionNames );
             _decalPool->loadDefinitions( definitionNames );
             if constexpr ( Config::Build::ENABLE_EDITOR )
             {
@@ -1755,6 +1756,7 @@ namespace Divide
 
     void Scene::onRemoveActive()
     {
+        _decalPool->resetTransients();
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
@@ -2125,10 +2127,7 @@ namespace Divide
 
         sceneRuntimeUS( sceneRuntimeUS() + deltaTimeUS );
 
-        if ( _decalPool->enabled() )
-        {
-            _decalPool->store().expireTransients( gameTimeMS );
-        }
+        _decalPool->beginStep( gameTimeMS );
         _lightPool->onSimulationTick();
         updateSceneStateInternal( deltaTimeUS );
         if constexpr ( Config::Build::ENABLE_EDITOR )
@@ -2153,6 +2152,7 @@ namespace Divide
 
         _sceneGraph->updateStaticGeometryBounds();
         _aiManager->update( deltaTimeUS );
+        _decalPool->finishStep( gameTimeMS );
     }
 
     void Scene::updateSceneStateInternal( [[maybe_unused]] const U64 deltaTimeUS )
@@ -3044,7 +3044,12 @@ namespace Divide
             }
         }
 
-        return _sceneGraph->loadCache( inputBuffer );
+        if ( !_sceneGraph->loadCache( inputBuffer ) )
+        {
+            return false;
+        }
+        _decalPool->resetTransients();
+        return true;
     }
 
     Camera* Scene::playerCamera( const bool skipOverride ) const

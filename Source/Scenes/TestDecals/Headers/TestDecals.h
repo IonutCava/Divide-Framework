@@ -5,15 +5,17 @@
 #define DVD_TEST_DECALS_SCENE_H
 
 #include "Scenes/Headers/Scene.h"
+#include "Scripting/Headers/Script.h"
 
 namespace Divide
 {
 
 class SceneGraphNode;
+class SceneScriptBindings;
 
 /// Greybox validation scene for clustered decals. The decals are DecalComponent nodes in the scene data: wall and floor
 /// grids, overlapping priorities, an overlap stack past the per-cluster cap, a masked receiver, a decal outside the
-/// default view and one that follows a moving box. The code only moves the box.
+/// default view and one that follows a moving box. A fixed-step script adds transient impacts.
 BEGIN_SCENE(TestDecals)
     explicit TestDecals(PlatformContext& context, Project& parent, const SceneEntry& entry);
     ~TestDecals() override;
@@ -26,6 +28,14 @@ BEGIN_SCENE(TestDecals)
     void updateSceneStateInternal(U64 deltaTimeUS) override;
 
    private:
+    void onNodeDestroyInternal( SceneGraphNode& node ) override;
+    void tickImpacts();
+    std::unique_ptr<SceneScriptBindings> _bindings;
+    std::unique_ptr<Script> _impacts;
+    Script::FunctionHandle _spawn{};
+    I64 _probeOwner{ -1 };
+    U32 _checkStep{ 0u };
+    U32 _authoredCount{ 0u };
     SceneGraphNode* _movingBox{ nullptr };
     float3 _movingBoxHome{};
     D64 _movingBoxTimeS{ 0.0 };
