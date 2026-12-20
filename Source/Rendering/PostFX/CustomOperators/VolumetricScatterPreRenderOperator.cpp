@@ -200,23 +200,26 @@ void VolumetricScatterPreRenderOperator::refreshDebugView()
 
 VolumetricScattering::Medium VolumetricScatterPreRenderOperator::resolveMedium() const
 {
-    bool scattersLight = false;
-    float2 sceneFog = VECTOR2_ZERO;
+    bool   scattersLight = false;
+    float2 sceneFog      = VECTOR2_ZERO;
 
     PlatformContext& platformContext = _context.context();
-    const auto& projectManager = platformContext.kernel().projectManager();
-    if (projectManager != nullptr && projectManager->activeProject() != nullptr)
+    const auto&      projectManager  = platformContext.kernel().projectManager();
+    if ( projectManager != nullptr && projectManager->activeProject() != nullptr )
     {
-        if (Scene* scene = projectManager->activeProject()->getActiveScene(); scene != nullptr)
+        if ( Scene* scene = projectManager->activeProject()->getActiveScene(); scene != nullptr )
         {
             const SceneRenderState& renderState = scene->state()->renderState();
-            const FogDetails fog = renderState.fogDetails();
+            const FogDetails        fog         = renderState.fogDetails();
             scattersLight = renderState.fogScattersLight();
-            sceneFog = { fog._colourAndDensity.a, fog._colourSunScatter.a };
+            sceneFog      = { fog._colourAndDensity.a, fog._colourSunScatter.a };
         }
     }
 
-    return VolumetricScattering::ResolveMedium(_settings, scattersLight, platformContext.config().rendering.enableFog, sceneFog);
+    return VolumetricScattering::ResolveMedium( _settings,
+                                                scattersLight,
+                                                platformContext.config().rendering.enableFog,
+                                                sceneFog );
 }
 
 bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut)
@@ -267,8 +270,8 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
         const VolumetricScattering::Medium medium = resolveMedium();
         _marchUniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
         _marchUniforms.set(_ID("invViewMatrix"), PushConstantType::MAT4, cameraSnapshot._invViewMatrix);
-        _marchUniforms.set(_ID("mediumParams"), PushConstantType::VEC4, float4(medium.standaloneDensity, _settings.anisotropy, _settings.maxDistance, _settings.intensity));
-        _marchUniforms.set(_ID("marchParams"), PushConstantType::VEC4, float4(to_F32(_settings.sampleCount), to_F32(GFXDevice::FrameCount() % NOISE_FRAME_PERIOD), medium.sceneFog.x, medium.sceneFog.y));
+        _marchUniforms.set(_ID("mediumParams"), PushConstantType::VEC4, float4(medium._standaloneDensity, _settings.anisotropy, _settings.maxDistance, _settings.intensity));
+        _marchUniforms.set(_ID("marchParams"), PushConstantType::VEC4, float4(to_F32(_settings.sampleCount), to_F32(GFXDevice::FrameCount() % NOISE_FRAME_PERIOD), medium._sceneFog.x, medium._sceneFog.y));
 
         GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
         renderPassCmd->_target = _march._targetID;

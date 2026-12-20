@@ -1030,23 +1030,23 @@ namespace Divide
         SECTION( "Without either request the standalone density stays the medium" )
         {
             const VolumetricScattering::Medium medium = VolumetricScattering::ResolveMedium( settings, false, true, sceneFog );
-            CHECK( medium.standaloneDensity == 0.02f );
-            CHECK( medium.sceneFog == VECTOR2_ZERO );
+            CHECK( medium._standaloneDensity == 0.02f );
+            CHECK( medium._sceneFog == VECTOR2_ZERO );
         }
 
         SECTION( "A scene whose fog scatters light replaces the standalone density" )
         {
             const VolumetricScattering::Medium medium = VolumetricScattering::ResolveMedium( settings, true, true, sceneFog );
-            CHECK( medium.standaloneDensity == 0.f );
-            CHECK( medium.sceneFog == sceneFog );
+            CHECK( medium._standaloneDensity == 0.f );
+            CHECK( medium._sceneFog == sceneFog );
         }
 
         SECTION( "The global setting still makes the scene fog the medium" )
         {
             settings.useSceneFog = true;
             const VolumetricScattering::Medium medium = VolumetricScattering::ResolveMedium( settings, false, true, sceneFog );
-            CHECK( medium.standaloneDensity == 0.f );
-            CHECK( medium.sceneFog == sceneFog );
+            CHECK( medium._standaloneDensity == 0.f );
+            CHECK( medium._sceneFog == sceneFog );
         }
 
         SECTION( "With fog disabled, scene fog mode leaves no medium instead of falling back" )
@@ -1054,6 +1054,19 @@ namespace Divide
             CHECK( VolumetricScattering::ResolveMedium( settings, true, false, sceneFog ) == VolumetricScattering::Medium{} );
             settings.useSceneFog = true;
             CHECK( VolumetricScattering::ResolveMedium( settings, false, false, sceneFog ) == VolumetricScattering::Medium{} );
+        }
+
+        SECTION( "Disabling fog keeps the standalone density when no one asked for scene fog" )
+        {
+            const VolumetricScattering::Medium medium = VolumetricScattering::ResolveMedium( settings, false, false, sceneFog );
+            CHECK( medium._standaloneDensity == 0.02f );
+            CHECK( medium._sceneFog == VECTOR2_ZERO );
+        }
+
+        SECTION( "Scene fog mode without a scene leaves no medium" )
+        {
+            settings.useSceneFog = true;
+            CHECK( VolumetricScattering::ResolveMedium( settings, false, true, VECTOR2_ZERO ) == VolumetricScattering::Medium{} );
         }
     }
 
