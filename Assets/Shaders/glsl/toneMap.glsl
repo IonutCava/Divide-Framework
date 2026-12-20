@@ -156,10 +156,35 @@ vec3 FitDisplayRange(in vec3 colour, in float luminance)
 }
 
 // A filmic curve applied to each channel instead of to luminance alone, so bright saturated colours lose saturation
-// on their way to white, as they do on film. The fit and both matrices are Stephen Hill's approximation of the ACES
-// reference rendering and sRGB output transforms (BakingLab, MIT licence): https://github.com/TheRealMJP/BakingLab
-// The input matrix takes linear sRGB to the ACES working primaries and blends the channels slightly, which keeps the
-// hue of a saturated colour steady while one channel after another reaches the shoulder. The output matrix undoes it.
+// on their way to white, as they do on film. The input matrix takes linear sRGB to the ACES working primaries and
+// blends the channels slightly, which keeps the hue of a saturated colour steady while one channel after another
+// reaches the shoulder. The output matrix undoes it.
+//
+// ---- Begin code adapted from BakingLab (https://github.com/TheRealMJP/BakingLab, BakingLab/ACES.hlsl) ----
+// The fit and both matrices are Stephen Hill's approximation of the ACES reference rendering and sRGB output
+// transforms. Adapted from HLSL: the matrices are written as row dot products. BakingLab's licence follows.
+//
+// MIT License
+//
+// Copyright (c) 2016 MJP
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
 vec3 tonemapACESPerChannel(in vec3 colour)
 {
     vec3 working;
@@ -177,6 +202,7 @@ vec3 tonemapACESPerChannel(in vec3 colour)
     display.b = dot(vec3(-0.00327f, -0.07276f,  1.07602f), working);
     return Saturate(display);
 }
+// ---- End code adapted from BakingLab ----
 
 float tonemapLuminance(in float luminance)
 {
