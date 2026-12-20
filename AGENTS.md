@@ -23,7 +23,7 @@ Use the [triage label mapping](Docs/Agents/triage-labels.md).
 
 ### Domain docs
 
-Follow the [domain guide](Docs/Agents/domain.md) and the [checkout layout](Docs/Decisions/0036-checkout-layout.md).
+Follow the [domain guide](Docs/Agents/domain.md) and the [checkout layout](Docs/Decisions/0037-checkout-layout.md).
 Keep these links here when updating agent integrations.
 
 ## Task guides

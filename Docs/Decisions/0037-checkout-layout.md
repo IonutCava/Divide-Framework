@@ -1,4 +1,4 @@
-# 0036 · Checkout layout and local state
+# 0037 · Checkout layout and local state
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
