@@ -109,7 +109,7 @@
 	</terrain>
 	<rendering>
 		<parallax>
-			<!-- Display mesh and terrain relief. 0 off, 1 low, 2 high. -->
+			<!-- Display mesh, terrain and decal relief. 0 off, 1 low, 2 high. -->
 			<quality>0</quality>
 		</parallax>
 		<MSAASamples>4</MSAASamples>

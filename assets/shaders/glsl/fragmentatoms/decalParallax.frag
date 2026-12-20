@@ -1,0 +1,63 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _DECAL_PARALLAX_FRAG_
+#define _DECAL_PARALLAX_FRAG_
+
+// A separate hook keeps the receiver's height sampler independent of the projected layer.
+float g_decalHeightLayer;
+#define PARALLAX_MARCH_NAME decalMarch
+#define PARALLAX_SHADOW_NAME decalShadow
+#define PARALLAX_SAMPLE_HEIGHT(UV, DX, DY) textureGrad(decalNormalArray, vec3(UV, g_decalHeightLayer), DX, DY).a
+#include "parallaxMarch.cmn"
+
+ParallaxHit decalParallaxHit( vec2 uv, vec2 dx, vec2 dy, vec4 cell, vec4 settings,
+                              vec3 px, vec3 py, vec3 toEye, float distanceToEye, uint layer, bool hasSurface, int quality )
+{
+    const ParallaxHit flatHit = ParallaxHit( uv, 0.f, false );
+    const bool high = quality == 2;
+    const float limit = high ? 20.f : 10.f;
+    const float endDistance = settings.y > 0.f ? min( settings.y, limit ) : limit;
+    if ( distanceToEye >= endDistance || distanceToEye <= 0.f || settings.x <= 0.f ||
+         any( lessThanEqual( cell.xy, vec2( 0.f ) ) ) )
+    {
+        return flatHit;
+    }
+
+    // Work in box coordinates so atlas layout cannot change the physical relief.
+    const vec3 viewTS = surfaceParallaxView( dx / cell.xy, dy / cell.xy, px, py, toEye / distanceToEye );
+    const float fade = ParallaxDistanceFade( distanceToEye, endDistance * 0.6f, endDistance );
+    const float scale = settings.x * fade * smoothstep( 0.f, 0.25f, viewTS.z );
+    if ( scale <= 0.f )
+    {
+        return flatHit;
+    }
+
+    const int maximum = clamp( int( settings.w ), 1, high ? 32 : 10 );
+    const int minimum = clamp( int( settings.z ), 1, min( maximum, high ? 32 : 4 ) );
+    ParallaxRay ray;
+    ray._uvBounds = vec4( 0.f, 0.f, 1.f, 1.f );
+    if ( any( lessThan( cell.xy, vec2( 1.f ) ) ) )
+    {
+        // The march samples at the exit point. Reserve half a texel even under magnification,
+        // plus room for the filtered footprint as the cell recedes.
+        const float width = float( textureSize( decalNormalArray, 0 ).x );
+        const float surfaceWidth = hasSurface ? float( textureSize( decalSurfaceArray, 0 ).x ) : width;
+        const float inset = decalParallaxInset( width, surfaceWidth, max( length( dx ), length( dy ) ) );
+        ray._uvBounds = decalParallaxBounds( cell, inset );
+        if ( !ParallaxInsideUVBounds( uv, ray._uvBounds ) )
+        {
+            return flatHit;
+        }
+    }
+    ray._uv = uv;
+    ray._dUVdx = dx;
+    ray._dUVdy = dy;
+    ray._shift = ParallaxShiftUV( viewTS, cell.xy, scale );
+    ray._curvature = vec2( 0.f );
+    ray._steps = ParallaxStepCount( viewTS.z, fade, minimum, maximum );
+    ray._flags = PARALLAX_FLAG_CLIP_UV | ( high ? PARALLAX_FLAG_REFINE : 0u );
+    g_decalHeightLayer = float( layer );
+    return decalMarch( ray );
+}
+
+#endif //_DECAL_PARALLAX_FRAG_

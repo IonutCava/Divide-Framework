@@ -90,12 +90,28 @@ namespace ParallaxMathTests
 {
 using namespace Divide;
 
+TEST_CASE( "Decal relief reserves the filter footprint at shared sheet edges", "[decals][parallax]" )
+{
+    using namespace ParallaxMathFixture;
+    const F32 inset = decalParallaxInset( 1024.f, 512.f, 0.f );
+    CHECK( inset == 0.5f / 512.f );
+    CHECK( decalParallaxInset( 1024.f, 512.f, 0.01f ) > inset );
+    const float4 left = decalParallaxBounds( { 0.5f, 1.f, 0.f, 0.f }, inset );
+    CHECK( ParallaxInsideUVBounds( { 0.f, 1.f }, left ) );
+    CHECK( ParallaxInsideUVBounds( { 0.5f - inset, 0.5f }, left ) );
+    CHECK_FALSE( ParallaxInsideUVBounds( { 0.5f, 0.5f }, left ) );
+    const float4 upper = decalParallaxBounds( { 0.5f, 0.5f, 0.5f, 0.5f }, inset );
+    CHECK_FALSE( ParallaxInsideUVBounds( { 0.5f, 0.75f }, upper ) );
+    CHECK_FALSE( ParallaxInsideUVBounds( { 0.75f, 0.5f }, upper ) );
+    CHECK( ParallaxInsideUVBounds( { 1.f, 1.f }, upper ) );
+}
+
 TEST_CASE( "Mesh relief follows world direction through UV transforms", "[parallax][render_smoke]" )
 {
     using namespace ParallaxMathFixture;
     const auto check = []( const float2 dx, const float2 dy, const float2 expected )
     {
-        const float3 view = meshParallaxView( dx, dy, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.6f, 0.f, 0.8f } );
+        const float3 view = surfaceParallaxView( dx, dy, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.6f, 0.f, 0.8f } );
         const float2 shift = ParallaxShiftUV( view, { 1.f, 1.f }, 1.f );
         CHECK( shift == expected );
         const float2 pixels = meshParallaxPixels( shift, dx, dy, dx.x * dy.y - dx.y * dy.x );
