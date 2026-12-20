@@ -301,6 +301,7 @@ namespace Divide
 
     std::array<U16, to_base( ShadowType::COUNT )> ShadowMap::s_shadowPassIndex;
     std::array<ShadowMap::ShadowCameraPool, to_base( ShadowType::COUNT )> ShadowMap::s_shadowCameras;
+    U8 ShadowMap::s_csmCascadesPerLight = 1u;
 
     ShadowMapGenerator::ShadowMapGenerator( GFXDevice& context, const ShadowType type ) noexcept
         : _context( context ),
@@ -379,6 +380,11 @@ namespace Divide
 
         Configuration::Rendering::ShadowMapping& settings = context.context().config().rendering.shadowMapping;
 
+        // The CSM layers below are allocated for this count, so it holds until the next start.
+        s_csmCascadesPerLight   = CSMCascadeCount( settings.csm.splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
+        const U16 csmLayerCount = CSMLayerCount( s_csmCascadesPerLight );
+        Console::printfn( "[ShadowMap] CSM cascades per light: {}, layers: {}", s_csmCascadesPerLight, csmLayerCount );
+
         if ( !isPowerOfTwo( settings.csm.shadowMapResolution ) )
         {
             settings.csm.shadowMapResolution = nextPOW2( settings.csm.shadowMapResolution );
@@ -438,12 +444,12 @@ namespace Divide
 
                     // Default filters, LINEAR is OK for this
                     TextureDescriptor shadowMapDescriptor{};
-                    shadowMapDescriptor._dataType = isCSM ? GFXDataFormat::FLOAT_32 : GFXDataFormat::FLOAT_16;
-                    shadowMapDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-                    shadowMapDescriptor._baseFormat = GFXImageFormat::RG;
-                    shadowMapDescriptor._packing = GFXImagePacking::UNNORMALIZED;
+                    shadowMapDescriptor._dataType        = isCSM ? GFXDataFormat::FLOAT_32 : GFXDataFormat::FLOAT_16;
+                    shadowMapDescriptor._texType         = TextureType::TEXTURE_2D_ARRAY;
+                    shadowMapDescriptor._baseFormat      = GFXImageFormat::RG;
+                    shadowMapDescriptor._packing         = GFXImagePacking::UNNORMALIZED;
                     shadowMapDescriptor._mipMappingState = MipMappingState::MANUAL;
-                    shadowMapDescriptor._layerCount = isCSM ? CSM_LAYER_COUNT : Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS;
+                    shadowMapDescriptor._layerCount      = isCSM ? csmLayerCount : Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS;
 
                     RenderTargetDescriptor desc = {};
                     desc._resolution.set( to_U16( isCSM ? settings.csm.shadowMapResolution : settings.spot.shadowMapResolution ) );
@@ -691,11 +697,13 @@ namespace Divide
 
     bool ShadowMap::tryReuseShadowMapsLocked( const Light& light )
     {
-        const U16 offset = light.getShadowArrayOffset();
-        const ShadowType shadowType = getShadowTypeForLightType( light.getLightType() );
-        const U32 contentCount = getLightLayerRequirements( light );
-        const size_t reservationCount = ShadowReservationCount( contentCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT,
-                                                                 shadowType == ShadowType::CSM );
+        const U16        offset       = light.getShadowArrayOffset();
+        const ShadowType shadowType   = getShadowTypeForLightType( light.getLightType() );
+        const U32        contentCount = getLightLayerRequirements( light );
+
+        const size_t reservationCount = ShadowReservationCount( contentCount,
+                                                                s_csmCascadesPerLight,
+                                                                shadowType == ShadowType::CSM );
         if ( offset == ALL_LAYERS || reservationCount == 0u )
         {
             return false;
@@ -707,10 +715,14 @@ namespace Divide
 
     bool ShadowMap::commitLayerRange( Light& light )
     {
-        const ShadowType shadowType = getShadowTypeForLightType( light.getLightType() );
-        const U32 contentCount = getLightLayerRequirements( light );
-        const size_t reservationCount = ShadowReservationCount( contentCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT,
-                                                                 shadowType == ShadowType::CSM );
+        const ShadowType shadowType   = getShadowTypeForLightType( light.getLightType() );
+        const U32        contentCount = getLightLayerRequirements( light );
+        DIVIDE_ASSERT( shadowType != ShadowType::CSM || contentCount <= s_csmCascadesPerLight,
+                       "Directional light exceeds the cascade count reserved at startup." );
+
+        const size_t reservationCount = ShadowReservationCount( contentCount,
+                                                                s_csmCascadesPerLight,
+                                                                shadowType == ShadowType::CSM );
         if ( reservationCount == 0u ) [[unlikely]]
         {
             return false;
