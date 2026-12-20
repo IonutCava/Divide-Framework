@@ -76,7 +76,7 @@ namespace Divide
     {
         EditorComponentField definitionField = {};
         definitionField._name = "Definition";
-        definitionField._tooltip = "Decal definition file in assets/decals, without its extension";
+        definitionField._tooltip = "Decal definition file in Assets/Decals, without its extension";
         definitionField._type = EditorComponentFieldType::TEXT_TYPE;
         definitionField._dataGetter = [&settings](void* dataOut, [[maybe_unused]] void* user_data)
         {

@@ -45,8 +45,9 @@ namespace Divide {
                     }
                     break;
                 case EnvironmentProbeComponent::UpdateType::ON_RATE:
-                    if (comp->_queueRefresh) {
-                        comp->dirty(++comp->_currentUpdateCall % comp->_updateRate == 0);
+                    if ( comp->_queueRefresh && !comp->dirty() )
+                    {
+                        comp->dirty( ++comp->_currentUpdateCall % comp->_updateRate == 0 );
                     }
                     break;
                 case EnvironmentProbeComponent::UpdateType::ONCE:

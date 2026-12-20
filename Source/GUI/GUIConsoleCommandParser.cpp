@@ -8,6 +8,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/StringHelper.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Rendering/Camera/Headers/Camera.h"
@@ -16,6 +17,7 @@
 #include "AI/Headers/AIManager.h"
 
 #include "Platform/Audio/Headers/SFXDevice.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
 namespace Divide {
@@ -43,16 +45,25 @@ GUIConsoleCommandParser::GUIConsoleCommandParser(PlatformContext& context)
     _commandHelp[_ID("invalidhelp")] = LOCALE_STR("CONSOLE_INVALID_HELP_ARGUMENT");
 }
 
+GUIConsoleCommandParser::~GUIConsoleCommandParser()
+{
+    if ( _music != INVALID_HANDLE<AudioDescriptor> )
+    {
+        _context.sfx().removeMusic( _music );
+        DestroyResource( _music );
+    }
+    if ( _sound != INVALID_HANDLE<AudioDescriptor> )
+    {
+        DestroyResource( _sound );
+    }
+}
+
 bool GUIConsoleCommandParser::processCommand(const string& commandString) {
     if (commandString.length() >= 1) {
         if (commandString.at(0) == '/') {
             const string::size_type commandEnd = commandString.find(' ', 1);
             string command = commandString.substr(1, commandEnd - 1);
-            string commandArgs = commandString.substr(commandEnd + 1, commandString.length() - (commandEnd + 1));
-
-            if (commandString != commandArgs) {
-                commandArgs.clear();
-            }
+            const string commandArgs = commandEnd == string::npos ? string{} : commandString.substr( commandEnd + 1u );
             for (auto& it : command) {
                 it = static_cast<char>(tolower(it));
             }
@@ -106,10 +117,15 @@ void GUIConsoleCommandParser::handlePlaySoundCommand(const string& args) {
         return;
     }
 
-    const ResourcePath filename(Paths::g_assetsLocation / args);
+    const auto         relative = ResourcePath{ args }.fileSystemPath().lexically_normal();
+    const auto         folder   = Paths::g_musicLocation.fileSystemPath().filename();
+    const bool         music    = !relative.empty() && Util::CompareIgnoreCase( relative.begin()->string(), folder.string() );
+    const ResourcePath filename = music
+                                    ? Paths::g_musicLocation / ResourcePath{ relative.lexically_relative( *relative.begin() ) }
+                                    : Paths::g_assetsLocation / args;
 
-    const std::ifstream soundfile(filename.string().c_str() );
-    if (soundfile) {
+    if ( fileExists( filename ) )
+    {
         // Check extensions (not really, musicwav.abc would still be valid, but
         // still ...)
         if (!hasExtension(filename, "wav") &&
@@ -119,15 +135,26 @@ void GUIConsoleCommandParser::handlePlaySoundCommand(const string& args) {
             return;
         }
 
-        const FileNameAndPath data = splitPathToNameAndLocation(filename);
+        // The mixer caches tracks by handle. Reuse one for each playback type across file changes.
+        Handle<AudioDescriptor>& clip = music ? _music : _sound;
+        if ( clip == INVALID_HANDLE<AudioDescriptor> )
+        {
+            ResourceDescriptor<AudioDescriptor> descriptor{ music ? "consoleMusicPlayback" : "consoleFilePlayback" };
+            descriptor.waitForReady( true );
+            clip = CreateResource( descriptor );
+            if ( clip == INVALID_HANDLE<AudioDescriptor> )
+            {
+                return;
+            }
+        }
 
-        ResourceDescriptor<AudioDescriptor> sound("consoleFilePlayback");
-        sound.assetName(data._fileName);
-        sound.assetLocation(data._path);
-        _sound = CreateResource(sound);
-        if (filename.string().find("music") != string::npos) {
-            _context.sfx().playMusic(_sound);
-        } else {
+        Get( clip )->setAudioFile( filename );
+        if ( music )
+        {
+            _context.sfx().playMusic( _music );
+        }
+        else
+        {
             // play sound but stop music first if it's playing
             _context.sfx().stopMusic();
             _context.sfx().playSound(_sound);
