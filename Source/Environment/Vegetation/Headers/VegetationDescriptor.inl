@@ -140,6 +140,7 @@ inline GrassPlacementSettings ReadGrassPlacement( const XML::Node& vegetationNod
     settings._patchVariation = read( "patchVariation", settings._patchVariation, 0.f, GrassPlacementSettings::MAX_PATCH_VARIATION );
     settings._clumpVariation = read( "clumpVariation", settings._clumpVariation, 0.f, GrassPlacementSettings::MAX_CLUMP_VARIATION );
     settings._leanDegrees    = read( "lean", settings._leanDegrees, 0.f, GrassPlacementSettings::MAX_LEAN_DEGREES );
+    settings._density        = read( "density", settings._density, GrassPlacementSettings::MIN_DENSITY, GrassPlacementSettings::MAX_DENSITY );
     return settings;
 }
 

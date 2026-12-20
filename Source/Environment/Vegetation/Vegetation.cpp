@@ -186,6 +186,7 @@ namespace Divide
                 placement._patchVariation,
                 placement._clumpVariation,
                 placement._leanDegrees,
+                placement._density,
                 // Only patches that vary read their size
                 placement._patchVariation > 0.f ? placement._patchSize : placementDefaults._patchSize,
                 // Only clumps that lean read their billboard's share of the lean
@@ -200,6 +201,7 @@ namespace Divide
                 placementDefaults._patchVariation,
                 placementDefaults._clumpVariation,
                 placementDefaults._leanDegrees,
+                placementDefaults._density,
                 placementDefaults._patchSize,
                 1.f,
                 1.f,
@@ -573,9 +575,17 @@ namespace Divide
         circleA.center[1] = -posOffset;
         circleB.center[1] = posOffset;
 
-        constexpr F32 dR[2] = 
+        // The pattern's points lie where two families of rings cross, so their count over the same ground grows with the
+        // square of how closely the rings are packed. Closer rings need more steps to reach across the same pattern.
+        const F32 grassRingPacking = std::sqrt( _descriptor.grassPlacement._density );
+        const I16 radiusSteps[2] =
         {
-            g_distanceRingsBaseGrass * g_PointRadiusBaseGrass,
+            to_I16( std::ceil( g_maxRadiusSteps * std::max( grassRingPacking, 1.f ) ) ),
+            g_maxRadiusSteps
+        };
+        const F32 dR[2] =
+        {
+            g_distanceRingsBaseGrass * g_PointRadiusBaseGrass / grassRingPacking,
             g_distanceRingsBaseTrees * g_PointRadiusBaseTrees
         };
 
@@ -583,10 +593,10 @@ namespace Divide
         {
             auto& set = (i == 0 ? grassPattern : treePattern);
 
-            for ( I16 RadiusStepA = 0; RadiusStepA < g_maxRadiusSteps; ++RadiusStepA )
+            for ( I16 RadiusStepA = 0; RadiusStepA < radiusSteps[i]; ++RadiusStepA )
             {
                 const F32 Ar = g_ArBase + dR[i] * to_F32( RadiusStepA );
-                for ( I16 RadiusStepB = 0; RadiusStepB < g_maxRadiusSteps; ++RadiusStepB )
+                for ( I16 RadiusStepB = 0; RadiusStepB < radiusSteps[i]; ++RadiusStepB )
                 {
                     const F32 Br = g_BrBase + dR[i] * to_F32( RadiusStepB );
                     circleA.radius = Ar + (RadiusStepB % 3 ? 0.0f : 0.3f * dR[i]);
