@@ -20,7 +20,7 @@ ring# = number of tiles per side of the "ring". See nVidia's DX11 Tessellated Te
 min and max basically remap what 0 and 1 respectively mean in the heightmap
 -->
 <altitudeRange min="-39.02" max="75.13"/>
-<alphaMaps file="alpha_maps.xml">
+<alphaMaps file="alpha_maps.xml" heightBlend="true">
 	<!--<tileFactor material="0...8" channel="0...3" s="1.0 ... 255.0" t="1.0f ... 255.0f"/> -->
 	<tileFactor material="0" channel="0" s="1.5" t="1.5"/>
 	<tileFactor material="0" channel="2" s="2" t="2"/> 
