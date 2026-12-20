@@ -182,16 +182,16 @@ struct Configuration final : XML::IXMLSerializable {
             bool includeDynamicObjects = false;
         } reflection = {};
         I32 numLightsPerCluster = -1;
-        struct Parallax
-        {
-            U8 quality = 0u; // Off, Low, High
-        } parallax = {};
         struct Decals
         {
             U16 visibleCap = 1024u;
             U8 decalsPerCluster = 32u;
             bool enabled = true;
         } decals = {};
+        struct Parallax
+        {
+            U8 quality = 0u; // Off, Low, High
+        } parallax = {};
         bool enableFog = true;
         F32 fogDensity = 0.01f;
         F32 fogScatter = 0.01f;
