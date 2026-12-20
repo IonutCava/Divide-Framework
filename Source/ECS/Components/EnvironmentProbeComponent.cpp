@@ -12,7 +12,6 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Rendering/Camera/Headers/Camera.h"
-#include "Scenes/Headers/SceneShaderData.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 
@@ -140,6 +139,10 @@ EnvironmentProbeComponent::EnvironmentProbeComponent(SceneGraphNode* sgn, Platfo
 
 EnvironmentProbeComponent::~EnvironmentProbeComponent()
 {
+    if ( updateType() == UpdateType::ALWAYS )
+    {
+        SceneEnvironmentProbePool::UnlockSlice( rtLayerIndex() );
+    }
     Attorney::SceneEnvironmentProbeComponent::unregisterProbe(&_parentSGN->sceneGraph()->parentScene(), this);
     enabled(false);
 }
@@ -173,29 +176,31 @@ bool EnvironmentProbeComponent::checkCollisionAndQueueUpdate(const BoundingSpher
 }
 
 bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) {
-    if (!dirty()) {
+    if ( !enabled() || !dirty() )
+    {
         return false;
     }
-    dirty(false);
-    _queueRefresh = false;
 
-    SceneEnvironmentProbePool::ProbesDirty(true);
-
-    if (updateType() != UpdateType::ALWAYS)
+    if ( updateType() == UpdateType::ALWAYS )
     {
-        rtLayerIndex(SceneEnvironmentProbePool::AllocateSlice(false));
-        if ( rtLayerIndex() == Config::MAX_REFLECTIVE_PROBES_PER_PASS)
+        if ( SceneEnvironmentProbePool::LayerPending( rtLayerIndex() ) )
         {
-            if constexpr ( Config::Build::IS_DEBUG_BUILD )
-            {
-                DIVIDE_UNEXPECTED_CALL();
-            }
-            else
-            {
-                return false;
-            }
+            return false;
         }
     }
+    else
+    {
+        const U16 layer = SceneEnvironmentProbePool::AllocateSlice( false, poolIndex(), getGUID() );
+        if ( layer == Config::MAX_REFLECTIVE_PROBES_PER_PASS )
+        {
+            return false;
+        }
+        rtLayerIndex( layer );
+    }
+
+    dirty( false );
+    _queueRefresh = false;
+    SceneEnvironmentProbePool::ProbesDirty( true );
 
     auto cmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut);
     Util::StringFormatTo( cmd->_scopeName, "EnvironmentProbePass Id: [ {} ]", rtLayerIndex() ),
@@ -220,7 +225,6 @@ bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::Me
     params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLUE, true };
     params._drawMask &= ~(1u << to_base( RenderPassParams::Flags::DRAW_TRANSLUCENT_NODES ));
 
-    _retryFrame = 0u;
     SceneEnvironmentProbePool::TrackCapture( params, getGUID() );
     _context.gfx().generateCubeMap(params,
                                    rtLayerIndex(),
@@ -232,7 +236,8 @@ bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::Me
 
     GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
 
-    SceneEnvironmentProbePool::ProcessEnvironmentMap( rtLayerIndex(), updateType() == UpdateType::ALWAYS );
+    SceneEnvironmentProbePool::ProcessEnvironmentMap( rtLayerIndex(), getGUID() );
+    _lastCaptureFrame = GFXDevice::FrameCount();
 
     _currentUpdateCall = 0;
     return true;
@@ -243,34 +248,28 @@ bool EnvironmentProbeComponent::enabled() const
     return Parent::enabled();
 }
 
-void EnvironmentProbeComponent::enabled(const bool state)
+void EnvironmentProbeComponent::enabled( const bool state )
 {
-    Parent::enabled(state);
-    const auto& sceneData = _context.gfx().sceneData();
-    if (sceneData != nullptr)
+    // Disabled probes lose their published layer, even for one-shot captures.
+    if ( NeedsCaptureOnEnable( Parent::enabled(), state ) )
     {
-        sceneData->probeState(poolIndex(), state);
+        dirty( true );
     }
-}
-
-void EnvironmentProbeComponent::updateProbeData() const noexcept {
-    const auto& sceneData = _context.gfx().sceneData();
-    sceneData->probeData(poolIndex(), _aabb.getCenter(), _aabb.getHalfExtent());
+    Parent::enabled( state );
 }
 
 void EnvironmentProbeComponent::poolIndex(const U16 index) noexcept {
     _poolIndex = index;
-    updateProbeData();
 }
 
 void EnvironmentProbeComponent::setBounds(const float3& min, const float3& max) noexcept {
     _aabb.set(min, max);
-    updateProbeData();
+    dirty( true );
 }
 
 void EnvironmentProbeComponent::setBounds(const float3& center, const F32 radius) noexcept {
     _aabb.createFromSphere(center, radius);
-    updateProbeData();
+    dirty( true );
 }
 
 void EnvironmentProbeComponent::updateType(const UpdateType type) {
@@ -287,22 +286,15 @@ void EnvironmentProbeComponent::updateType(const UpdateType type) {
     _updateType = type;
     if (type == UpdateType::ALWAYS)
     {
-        const U16 newSlice = SceneEnvironmentProbePool::AllocateSlice(true);
+        const U16 newSlice = SceneEnvironmentProbePool::AllocateSlice( true, poolIndex(), getGUID() );
         if (newSlice < Config::MAX_REFLECTIVE_PROBES_PER_PASS )
         {
             rtLayerIndex(newSlice);
         }
         else
         {
-            if constexpr (Config::Build::IS_DEBUG_BUILD)
-            {
-                DIVIDE_UNEXPECTED_CALL();
-            }
-            else
-            {
-                // Failed to allocate a slice. Fallback to manual updates
-                updateType(UpdateType::ON_DIRTY);
-            }
+            // No persistent slice was acquired, so there is nothing to unlock.
+            _updateType = UpdateType::ON_DIRTY;
         }
     }
 }
@@ -334,7 +326,7 @@ void EnvironmentProbeComponent::OnData(const ECS::CustomEvent& data)
 void EnvironmentProbeComponent::loadFromXML(const XML::Node& pt)
 {
     SGNComponent::loadFromXML(pt);
-    updateProbeData();
+    dirty( true );
 }
 
 } //namespace Divide

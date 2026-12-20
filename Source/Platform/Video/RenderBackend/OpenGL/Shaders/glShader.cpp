@@ -489,12 +489,12 @@ namespace
             return;
         }
 
-        constexpr std::string_view ELLIPSIS  = " ... ";
-        const size_t               requested = to_size( logSize );
+        static constexpr std::string_view ELLIPSIS = " ... ";
+        const size_t requested = to_size( logSize );
 
-        const auto runWithBuffer = [&readLog, &consume, ELLIPSIS]( const std::span<char> buffer,
-                                                                   const size_t copyBytes,
-                                                                   const bool truncated )
+        const auto runWithBuffer = [&readLog, &consume]( const std::span<char> buffer,
+                                                         const size_t copyBytes,
+                                                         const bool truncated )
         {
             gl46core::GLsizei written = 0;
             readLog( to_I32( copyBytes ), &written, buffer.data() );

@@ -160,15 +160,15 @@ namespace Divide
         //Blur FBO
         {
             TextureDescriptor blurMapDescriptor{};
-            blurMapDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-            blurMapDescriptor._dataType = texDescriptor._dataType;
-            blurMapDescriptor._baseFormat = texDescriptor._baseFormat;
-            blurMapDescriptor._packing = texDescriptor._packing;
-            blurMapDescriptor._layerCount = Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
+            blurMapDescriptor._texType         = TextureType::TEXTURE_2D_ARRAY;
+            blurMapDescriptor._dataType        = texDescriptor._dataType;
+            blurMapDescriptor._baseFormat      = texDescriptor._baseFormat;
+            blurMapDescriptor._packing         = texDescriptor._packing;
+            blurMapDescriptor._layerCount      = ShadowMap::CSMCascadesPerLight();
             blurMapDescriptor._mipMappingState = MipMappingState::OFF;
 
             // Carries each texel's unfiltered depth from the horizontal pass to the vertical one.
-            TextureDescriptor casterDepthDescriptor = ShadowMap::CasterDepthDescriptor( Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
+            TextureDescriptor casterDepthDescriptor = ShadowMap::CasterDepthDescriptor( ShadowMap::CSMCascadesPerLight() );
 
             RenderTargetDescriptor desc = {};
             desc._attachments = 
@@ -307,7 +307,8 @@ namespace Divide
         params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
         const U16 layerOffset = dirLight.getShadowArrayOffset();
-        if ( !DIVIDE_ASSERT( to_size( layerOffset ) + numSplits <= _staticLayers.size(), "CSM shadow cache layers out of range" ) )
+        const U16 layerCount  = ShadowMap::CSMLayerCount( ShadowMap::CSMCascadesPerLight() );
+        if ( !DIVIDE_ASSERT( to_size( layerOffset ) + numSplits <= layerCount, "CSM shadow cache layers out of range" ) )
         {
             return;
         }

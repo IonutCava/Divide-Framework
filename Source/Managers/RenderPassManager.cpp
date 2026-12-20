@@ -292,10 +292,13 @@ void RenderPassManager::render(const RenderParams& params)
         GFX::MemoryBarrierCommand memCmd{};
         {
             PROFILE_SCOPE("RenderPassManager::update sky light", Profiler::Category::Scene );
+            SceneEnvironmentProbePool* const probes = projectManager->getEnvProbes();
+            probes->redrawIfContentRevised();
+            probes->publishProbeLayers( gfx );
             gfx.updateSceneDescriptorSet(*skyLightRenderBuffer, memCmd );
             Attorney::ProjectManagerRenderPass::decalPool( projectManager ).prepareFrame( *skyLightRenderBuffer, memCmd );
-            SceneEnvironmentProbePool::UpdateSkyLight(gfx, *skyLightRenderBuffer, memCmd );
-            projectManager->getEnvProbes()->prepareDebugData();
+            SceneEnvironmentProbePool::UpdateSkyLight( gfx, *skyLightRenderBuffer, memCmd );
+            probes->prepareDebugData();
         }
 
         const Rect<I32>& targetViewport = params._targetViewport;

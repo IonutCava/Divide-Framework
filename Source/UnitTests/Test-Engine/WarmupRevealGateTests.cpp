@@ -2,7 +2,10 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Headers/Application.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 
 namespace Divide
 {
@@ -16,6 +19,44 @@ namespace Divide
         {
             return gateInOut.endFrame( true, workPending, 10u, SETTLE_FRAMES, CAP_US );
         }
+    }
+
+    TEST_CASE( "Startup game time stays frozen through failed presents and respects pause after handoff", "[warmup][reveal]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto directory = getTemporaryDirectory().fileSystemPath() / ( "divide-splash-" + std::to_string( suffix ) );
+        REQUIRE( createDirectory( ResourcePath{ directory / "Editor" } ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = ResourcePath{ directory.string() };
+        SCOPE_EXIT
+        {
+            Paths::g_xmlDataLocation = previousXML;
+            DIVIDE_UNUSED( removeDirectory( ResourcePath{ directory } ) );
+        };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            kernel.platformContext().terminate();
+        };
+
+        for ( U32 attempt = 0u; attempt < 2u; ++attempt )
+        {
+            kernel.timingData().freezeGameTime( false );
+            Attorney::KernelTestAccess::AdvanceSplashClock( kernel, false );
+            CHECK( kernel.timingData().gameCurrentTimeUS() == 0u );
+            CHECK( kernel.timingData().gameTimeDeltaUS() == 0u );
+        }
+        app.mainLoopPaused( true );
+        Attorney::KernelTestAccess::AdvanceSplashClock( kernel, true );
+        CHECK( kernel.timingData().gameCurrentTimeUS() == 0u );
+        app.mainLoopPaused( false );
+        Attorney::KernelTestAccess::AdvanceSplashClock( kernel, true );
+        CHECK( kernel.timingData().gameCurrentTimeUS() == FIXED_UPDATE_RATE_US );
     }
 
     TEST_CASE( "A reveal gate that was never armed holds nothing back", "[warmup][reveal]" )
@@ -136,7 +177,8 @@ namespace Divide
         CHECK_FALSE( gate.endFrame( true, true, 500u + CAP_US - 1u, SETTLE_FRAMES, CAP_US ) );
         CHECK( gate.armed() );
 
-        CHECK( gate.endFrame( false, true, 500u + CAP_US, SETTLE_FRAMES, CAP_US ) );
+        CHECK_FALSE( gate.endFrame( true, true, 500u + CAP_US, SETTLE_FRAMES, CAP_US ) );
+        CHECK( gate.endFrame( true, true, 501u + CAP_US, SETTLE_FRAMES, CAP_US ) );
         CHECK( gate.waived() );
         CHECK_FALSE( gate.armed() );
         // Content captured while draws were skipped is drawn again, now that nothing is skipped
@@ -181,7 +223,7 @@ namespace Divide
         Warmup::RevealGate gate;
         gate.arm( 0u );
         gate.noteUnsettled();
-        CHECK( gate.endFrame( true, false, CAP_US, SETTLE_FRAMES, CAP_US ) );
+        CHECK_FALSE( gate.endFrame( true, false, CAP_US, SETTLE_FRAMES, CAP_US ) );
         CHECK( gate.waived() );
         CHECK( gate.contentRevision() == 1u );
 
@@ -212,8 +254,9 @@ namespace Divide
         CHECK( gate.armed() );
         CHECK_FALSE( gate.waived() );
         CHECK_FALSE( gate.endFrame( true, false, START_US + CAP_US - 1u, SETTLE_FRAMES, CAP_US ) );
-        CHECK( gate.endFrame( true, false, START_US + CAP_US, SETTLE_FRAMES, CAP_US ) );
+        CHECK_FALSE( gate.endFrame( true, false, START_US + CAP_US, SETTLE_FRAMES, CAP_US ) );
         CHECK( gate.waived() );
         CHECK_FALSE( gate.armed() );
+        CHECK( gate.endFrame( true, false, START_US + CAP_US + 1u, SETTLE_FRAMES, CAP_US ) );
     }
 } // namespace Divide

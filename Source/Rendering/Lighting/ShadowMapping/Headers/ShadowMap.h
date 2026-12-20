@@ -125,6 +125,7 @@ NOINITVTABLE_CLASS(ShadowMap)
 {
   public:
     static constexpr U8 MAX_SHADOW_FRAME_LIFETIME = 32u;
+    /// Most CSM layers the shadow maps can hold. They allocate CSMCascadesPerLight() layers per directional light.
     static constexpr U8 CSM_LAYER_COUNT = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
     /// Stage pass index of the world AO pass. It follows the cascade passes; its depth maps live in their own target.
     static constexpr U8 WORLD_AO_PASS_INDEX = CSM_LAYER_COUNT;
@@ -140,6 +141,17 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     [[nodiscard]] static TextureDescriptor CasterDepthDescriptor( U16 layerCount ) noexcept;
     [[nodiscard]] static SamplerDescriptor CasterDepthSampler() noexcept;
+
+    /// Shadow map layers reserved per directional light: the configured cascade count, fixed at start-up.
+    [[nodiscard]] static U8 CSMCascadesPerLight() noexcept
+    {
+        return s_csmCascadesPerLight;
+    }
+
+    [[nodiscard]] static constexpr U16 CSMLayerCount( const U8 cascadesPerLight ) noexcept
+    {
+        return to_U16( Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * cascadesPerLight );
+    }
 
     [[nodiscard]] static constexpr RTBlitEntry ScratchBlit( const U16 destinationLayer ) noexcept
     {
@@ -289,6 +301,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     using ShadowCameraPool = vector<Camera*>;
     static std::array<U16, to_base(ShadowType::COUNT)> s_shadowPassIndex;
     static std::array<ShadowCameraPool, to_base(ShadowType::COUNT)> s_shadowCameras;
+    static U8 s_csmCascadesPerLight;
 };
 
 }  // namespace Divide

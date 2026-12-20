@@ -48,26 +48,10 @@ layout(location = ATTRIB_FREE_START + 2) in flat vec2 _windUV;
 
 #include "bumpMapping.frag"
 #include "waterComposite.cmn"
+#include "valueNoise.cmn"
 
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(SKIP_REFLECT_REFRACT) && defined(USE_PLANAR_REFRACTOR)
 #define WATER_FOAM_ENABLED
-
-// Integer hash: stays exact at large world coordinates, unlike fract(sin()) hashes
-float waterFoamHash(in ivec2 cell)
-{
-    const uvec2 v = uvec2(cell) * uvec2(1597334673u, 3812015801u);
-    const uint n = (v.x ^ v.y) * 1597334673u;
-    return float(n >> 8u) * (1.f / 16777216.f);
-}
-
-float waterFoamValueNoise(in vec2 p)
-{
-    const ivec2 cell = ivec2(floor(p));
-    const vec2 f = fract(p);
-    const vec2 u = f * f * (3.f - 2.f * f);
-    return mix(mix(waterFoamHash(cell), waterFoamHash(cell + ivec2(1, 0)), u.x),
-               mix(waterFoamHash(cell + ivec2(0, 1)), waterFoamHash(cell + ivec2(1, 1)), u.x), u.y);
-}
 
 // Two octaves in [0, 1], with features about 0.4 m across, drift downwind at different speeds and break the foam band into patches
 float waterFoamNoise(in vec2 positionWXZ)
@@ -76,8 +60,8 @@ float waterFoamNoise(in vec2 positionWXZ)
     const float windLength = length(wind);
     const vec2 drift = (windLength > M_EPSILON ? wind * (dvd_windDetails.w / windLength) : vec2(0.f)) * MSToSeconds(dvd_GameTimeMS);
     const vec2 p = positionWXZ * 2.5f;
-    return 0.65f * waterFoamValueNoise(p - 0.13f * drift) +
-           0.35f * waterFoamValueNoise(p * 2.3f - 0.14f * drift);
+    return 0.65f * valueNoise(p - 0.13f * drift) +
+           0.35f * valueNoise(p * 2.3f - 0.14f * drift);
 }
 
 // The planar targets arrive already lit, but the foam is a rough white surface on the water: light it like the rest of the scene.
@@ -85,13 +69,14 @@ float waterFoamNoise(in vec2 positionWXZ)
 vec3 waterFoamRadiance(in NodeMaterialData data, in vec3 normalWV, in vec3 viewWV, in vec4 positionDx, in vec4 positionDy)
 {
     PBRMaterial material;
-    material._specular = vec4(0.f);
-    material._diffuseColour = vec3(WATER_FOAM_ALBEDO);
-    material._F0 = vec3(0.04f);
-    material._emissive = vec3(0.f);
-    material._occlusion = 1.f;
-    material._metallic = 0.f;
-    material._roughness = 1.f;
+    material._specular      = vec4( 0.f );
+    material._diffuseColour = vec3( WATER_FOAM_ALBEDO );
+    material._F0            = vec3( 0.04f );
+    material._F90           = 1.f;
+    material._emissive      = vec3( 0.f );
+    material._occlusion     = 1.f;
+    material._metallic      = 0.f;
+    material._roughness     = 1.f;
 
     const uint probeID = dvd_ProbeIndex(data);
     vec3 irradiance = dvd_AmbientColour.rgb;

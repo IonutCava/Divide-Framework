@@ -96,6 +96,11 @@ public:
     //gets rendered that has this probe as the nearest one
     void queueRefresh() noexcept { _queueRefresh = true; }
 
+    [[nodiscard]] static constexpr bool NeedsCaptureOnEnable( const bool wasEnabled, const bool enabled ) noexcept
+    {
+        return enabled && !wasEnabled;
+    }
+
     [[nodiscard]] bool enabled() const override;
                   void enabled(bool state) override;
 
@@ -116,9 +121,8 @@ protected:
 
     [[nodiscard]] SceneGraphNode* findNodeToIgnore() const noexcept;
 
-    void updateProbeData() const noexcept;
+    U64 _lastCaptureFrame{ 0u };
 protected:
-    U64 _retryFrame{ 0u };
     BoundingBox _aabb{ float3(-1), float3(1) };
     BoundingBox _refaabb{ float3(-1), float3(1) };
 
