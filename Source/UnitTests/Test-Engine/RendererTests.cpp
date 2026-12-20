@@ -2662,6 +2662,9 @@ namespace Divide
         tracker._boundRenderingSignature = tracker._renderingSignature;
         CHECK_FALSE( tracker.needsGraphicsPipelineRebind() );
 
+        // The same signature may be retained when a deferred draw reaches a non-skippable target.
+        CHECK( tracker.needsGraphicsPipelineRebind( true ) );
+
         tracker._renderingSignature._depthFormat = VK_FORMAT_D32_SFLOAT;
         CHECK( tracker.needsGraphicsPipelineRebind() );
         tracker._boundRenderingSignature = tracker._renderingSignature;

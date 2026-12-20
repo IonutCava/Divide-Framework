@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-[Counters](../../Source/Platform/Video/Shaders/WarmupCounters.cpp) adopted. Scene replay, pipeline priming and the extra reveal condition are planned.
+[Counters](../../Source/Platform/Video/Shaders/WarmupCounters.cpp) adopted. The reveal condition and pipeline builds off the render thread are adopted in [0036](0036-splash-reveal-gate.md). Scene replay and pipeline priming are planned.
 
 ## Context
 
