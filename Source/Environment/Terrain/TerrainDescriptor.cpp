@@ -170,6 +170,9 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             AddVariable( descriptor, Util::StringFormat( "grassBillboard{}", j ), grassBillboard.text() );
             AddVariable( descriptor, Util::StringFormat( "treeMesh{}", j ), treeMesh.text() );
             AddVariableF( descriptor, Util::StringFormat( "grassScale{}", j ), grassBillboard.attribute( "scale", 1.0f ) );
+            AddVariableF( descriptor,
+                          Util::StringFormat( "grassLean{}", j ),
+                          ClampVegetationTuning( "lean", ReadVegetationTuning( grassBillboard.attribute( "lean" ), "lean", 1.f ), 1.f, 0.f, 1.f, terrainDescriptorPath.string() ) );
             AddVariable( descriptor, Util::StringFormat( "grassNormal{}", j ), grassBillboard.attribute( "normal" ).value_or( "" ) );
             AddVariable( descriptor, Util::StringFormat( "grassORM{}", j ), grassBillboard.attribute( "orm" ).value_or( "" ) );
             AddVariableF( descriptor, Util::StringFormat( "treeScale{}", j ), treeMesh.attribute( "scale", 1.0f ) );

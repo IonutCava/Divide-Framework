@@ -231,7 +231,11 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassScales.x,
                         descriptor.grassScales.y,
                         descriptor.grassScales.z,
-                        descriptor.grassScales.w
+                        descriptor.grassScales.w,
+                        descriptor.grassLeans.x,
+                        descriptor.grassLeans.y,
+                        descriptor.grassLeans.z,
+                        descriptor.grassLeans.w
     );
 
     for ( const auto& treeMesh : descriptor.treeMeshes )
