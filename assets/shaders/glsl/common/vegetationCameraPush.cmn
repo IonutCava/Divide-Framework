@@ -8,11 +8,9 @@
 // w = height fade end.
 uniform vec4 dvd_grassCameraPush;
 
-// No vertex of a bent blade moves further than this fraction of its distance from the root: the centreline and the
-// sideways offset each move at most 2 * sin(turn / 2) of their length, and together they are at most sqrt(2) times
-// that distance. Keep in sync with VegetationGrassCameraPushFactor() in Vegetation.h.
+// GRASS_BEND_REACH (vegetationWind.cmn) for the largest push. Keep in sync with VegetationGrassCameraPushFactor() in Vegetation.h.
 float grassCameraPushFactor() {
-    return 2.8284271f * sin(0.5f * dvd_grassCameraPush.y);
+    return GRASS_BEND_REACH(dvd_grassCameraPush.y);
 }
 
 #if defined(VEGETATION_GRASS_DRAW)
@@ -55,29 +53,36 @@ vec2 grassCameraPush(in vec3 rootW) {
     return push;
 }
 
-// Bends the blade along a circular arc that starts upright at the root, so the card keeps its length.
-// rotation receives the turn of the blade's surface at this vertex, so normals and tangents can follow the bend.
-vec3 grassCameraPushBend(in vec3 rootW, in vec3 vertexW, in float cardFraction, out vec4 rotation) {
-    rotation = vec4(0.f, 0.f, 0.f, 1.f);
+// The tip turn, in radians towards the push, that the camera gives a blade rooted at rootW
+vec2 grassCameraPushTurn(in vec3 rootW) {
     if (dvd_grassCameraPush.y <= 0.f) {
-        return vertexW;
+        return vec2(0.f);
     }
     const vec2 toTrail = rootW.xz - dvd_grassCameraTrailBounds.xz;
     if (dot(toTrail, toTrail) > dvd_grassCameraTrailBounds.w * dvd_grassCameraTrailBounds.w) {
-        return vertexW;
+        return vec2(0.f);
     }
 
     const vec2 push = grassCameraPush(rootW);
     const float amount = length(push);
-    if (amount < 1e-4f) {
+    return amount < 1e-4f ? vec2(0.f) : push * (dvd_grassCameraPush.y * min(amount, 1.f) / amount);
+}
+
+// Bends the blade along a circular arc that starts upright at the root, so the card keeps its length. tipTurn is the
+// turn of the blade's tip in radians, pointing the way it bends; GRASS_BEND_REACH bounds how far any vertex moves.
+// rotation receives the turn of the blade's surface at this vertex, so normals and tangents can follow the bend.
+vec3 grassArcBend(in vec3 rootW, in vec3 vertexW, in float cardFraction, in vec2 tipTurn, out vec4 rotation) {
+    rotation = vec4(0.f, 0.f, 0.f, 1.f);
+    const float tipAngle = length(tipTurn);
+    if (tipAngle < 1e-4f) {
         return vertexW;
     }
 
     // The chord to a point on the arc turns by half the angle its tangent has turned by.
-    const float angle = 0.5f * dvd_grassCameraPush.y * min(amount, 1.f) * cardFraction;
+    const float angle = 0.5f * min(tipAngle, M_PI) * cardFraction;
     const float chord = angle > 1e-3f ? sin(angle) / angle : 1.f;
 
-    const vec2 direction = push / amount;
+    const vec2 direction = tipTurn / tipAngle;
     const vec3 axis = vec3(direction.y, 0.f, -direction.x);
     const vec3 fromRoot = vertexW - rootW;
 

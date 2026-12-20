@@ -27,7 +27,7 @@
 // The vegetation cull stores the per-pass wind flag in the draw data's x component.
 #define TREE_WIND_ENABLED(DRAW_FLAG) ((DRAW_FLAG) > 0.5f)
 
-// The cull shader and VegetationGrassReach() pad for GRASS_WIND_SCALE * 1.5 of the blade per unit of wind.
+// Grass sways as a bend: GRASS_WIND_ALONG and GRASS_WIND_ACROSS give the tip's turn in units of GRASS_WIND_TURN radians.
 #define GRASS_WIND_SCALE 0.075f
 #define GRASS_WIND_LEAN 0.6f
 #define GRASS_WIND_GUST 0.6f
@@ -37,10 +37,21 @@
 #define GRASS_WIND_FLUTTER_RATE 5.f
 #define GRASS_WIND_GUST_WAVE 0.3f
 #define GRASS_WIND_FLUTTER_WAVE 2.65f
-
-// Height above the root times the fraction up the card: the root stays put and the sway grows quadratically to the tip.
-#define GRASS_WIND_BEND(HEIGHT, CARD_FRACTION) ((HEIGHT) * (CARD_FRACTION))
+// Radians the flutter's phase falls behind from the root to the tip, so it runs up the blade as a ripple
+#define GRASS_WIND_FLUTTER_TRAVEL 2.5f
+// Radians of tip turn per unit of GRASS_WIND_ALONG or GRASS_WIND_ACROSS
+#define GRASS_WIND_TURN 2.f
+// Largest tip turn of nearby clumps leaning away from the camera, so close cards do not show their edges
+#define GRASS_VIEW_LEAN_TURN 1.f
+// Past this camera distance the view lean fades out over half as far again
+#define GRASS_VIEW_LEAN_DISTANCE 50.f
 #define GRASS_WIND_ALONG(GUST_PHASE, FLUTTER_PHASE) (GRASS_WIND_SCALE * (GRASS_WIND_LEAN + GRASS_WIND_GUST * sin(GUST_PHASE) + GRASS_WIND_FLUTTER * sin(FLUTTER_PHASE)))
 #define GRASS_WIND_ACROSS(GUST_PHASE) (GRASS_WIND_SCALE * GRASS_WIND_CROSS * sin(1.7f * (GUST_PHASE)))
+// Largest tip turn the wind and the view lean give a blade together, per unit of wind length
+#define GRASS_SWAY_MAX_TURN(WIND_LENGTH) (GRASS_WIND_TURN * GRASS_WIND_SCALE * (GRASS_WIND_LEAN + GRASS_WIND_GUST + GRASS_WIND_FLUTTER + GRASS_WIND_CROSS) * (WIND_LENGTH) + GRASS_VIEW_LEAN_TURN)
+// A blade bent along an arc whose tip turns by TURN moves no vertex further than this fraction of its distance from the
+// root: the centreline and the sideways offset each move at most 2 * sin(turn / 2) of their length, and together at
+// most sqrt(2) times that distance. Concave in TURN, so separate turns can be padded for one at a time.
+#define GRASS_BEND_REACH(TURN) (2.8284271f * sin(0.5f * min((TURN), 3.14159265f)))
 
 #endif
