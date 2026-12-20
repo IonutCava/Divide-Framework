@@ -18,7 +18,7 @@ ErrorCode Engine::Init(Application& app, const EngineCommandLine& commandLine)
     Profiler::RegisterApp(&app);
 
     // If it fails to start, RunInternal shuts the profiler down and then stops the application
-    const ErrorCode errorCode = app.start("config.xml", commandLine);
+    const ErrorCode errorCode = app.start("Config.xml", commandLine);
 
     if ( errorCode != ErrorCode::NO_ERR)
     {

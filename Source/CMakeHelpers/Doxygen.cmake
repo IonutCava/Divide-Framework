@@ -1,4 +1,11 @@
 # Copyright (c) 2026 DIVIDE-Studio
+
+set(DIVIDE_DOXYGEN_FILTER "\\\"${CMAKE_COMMAND}\\\" -P Tools/Doxygen/DoxygenFilter.cmake")
+if(CMAKE_HOST_WIN32)
+    # Doxygen appends a quoted input path. Keep cmd.exe from stripping the executable's quotes.
+    string(PREPEND DIVIDE_DOXYGEN_FILTER "call ")
+endif()
+
 # Doxygen parses headers independently, without the engine's precompiled header.
 # Import the actual property and managed type definitions, including their helpers.
 block(PROPAGATE DIVIDE_DOXYGEN_MACROS)
