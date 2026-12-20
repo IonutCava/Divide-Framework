@@ -13,7 +13,7 @@ struct DecalRecord
     vec4 _uvScaleOffset;
     // rgb linear tint, a opacity
     vec4 _tintOpacity;
-    // x spawn time (ms, float bits), y lifetime (ms, float bits, 0 = forever),
+    // x spawn time (ms, unsigned), y lifetime (ms, float bits, 0 = forever),
     // z definition index (16 bits) | flags << 16 | projects-onto mask << 24, w fade-out duration (ms, float bits)
     uvec4 _packed;
 };
@@ -41,7 +41,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT( PER_FRAME, DECAL_RECORDS, std430 ) ACCESS_R buff
 #define DecalDefinitionIndex(R)   ((R)._packed.z & 0xFFFFu)
 #define DecalFlags(R)             (((R)._packed.z >> 16u) & 0xFFu)
 #define DecalProjectsOntoMask(R)  ((R)._packed.z >> 24u)
-#define DecalSpawnTimeMS(R)       uintBitsToFloat((R)._packed.x)
+#define DecalSpawnTimeMS(R)       ((R)._packed.x)
 #define DecalLifetimeMS(R)        uintBitsToFloat((R)._packed.y)
 #define DecalFadeOutMS(R)         uintBitsToFloat((R)._packed.w)
 

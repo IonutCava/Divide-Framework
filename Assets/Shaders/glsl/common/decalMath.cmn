@@ -156,13 +156,14 @@ float DecalRangeFade(const float distance, const float fadeStart, const float fa
 }
 
 // A lifetime of 0 means forever. Otherwise the decal fades out linearly over the last fadeOutMS of its lifetime.
-float DecalLifetimeFade(const float nowMS, const float spawnMS, const float lifetimeMS, const float fadeOutMS)
+float DecalLifetimeFade(const uint nowMS, const uint spawnMS, const float lifetimeMS, const float fadeOutMS)
 {
     if (lifetimeMS <= 0.f)
     {
         return 1.f;
     }
-    const float remainingMS = spawnMS + lifetimeMS - nowMS;
+    // Subtract before converting so short lifetimes survive clock rollover and long sessions.
+    const float remainingMS = lifetimeMS - float(nowMS - spawnMS);
     const float fadeMS = min(fadeOutMS, lifetimeMS);
     if (fadeMS <= 0.f)
     {

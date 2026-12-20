@@ -218,7 +218,7 @@ class Scene : public Resource, public PlatformContextComponent {
         virtual void onChangeFocus(bool hasFocus);
         virtual void updateSceneStateInternal(U64 deltaTimeUS);
         /// Update animations, network data, sounds, triggers etc.
-        void updateSceneState(U64 deltaTimeUS);
+        void updateSceneState( U64 deltaTimeUS, U32 gameTimeMS );
 
 #pragma endregion
 

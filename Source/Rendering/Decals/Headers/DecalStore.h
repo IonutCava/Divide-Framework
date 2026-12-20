@@ -59,6 +59,15 @@ namespace Decals
         /// Returns INVALID_SLOT when the authored slots are full, the placement names an unknown definition, or its size
         /// is not finite and positive on every axis. update() rejects the same placements and keeps the previous record.
         [[nodiscard]] U32 addAuthored( const Placement& placement ) noexcept;
+        /// Updating a live transient preserves its original spawn time, lifetime and fade duration.
+        /// The same game clock drives CPU expiry and the shader fade. A zero lifetime lasts until removal or eviction.
+        [[nodiscard]] U32 addTransient( Placement placement, U32 gameTimeMS ) noexcept;
+        void expireTransients( U32 gameTimeMS ) noexcept;
+        void clearTransients() noexcept;
+        PROPERTY_R( U32, transientCount, 0u );
+        PROPERTY_R( U64, spawnedCount, 0u );
+        PROPERTY_R( U64, evictedCount, 0u );
+
         [[nodiscard]] bool update( U32 slot, const Placement& placement ) noexcept;
         [[nodiscard]] bool remove( U32 slot ) noexcept;
         [[nodiscard]] bool isLive( U32 slot ) const noexcept;
@@ -88,6 +97,8 @@ namespace Decals
         [[nodiscard]] const void* gpuData() const noexcept { return &_gpu; }
 
     private:
+        void activate( U32 slot, const Placement& placement ) noexcept;
+        void releaseTransient( U32 index ) noexcept;
         void markRecordDirty( U32 slot ) noexcept;
         void markDefinitionDirty( U16 index ) noexcept;
         void writeSlot( U32 slot, const Placement& placement ) noexcept;
@@ -115,6 +126,15 @@ namespace Decals
         std::array<U32, Config::Decals::MAX_ACTIVE_DECALS> _livePosition{};
         std::array<U32, AUTHORED_SLOT_COUNT> _freeAuthored{};
 
+        /// From the head, free slots precede live slots in oldest-to-newest order.
+        /// Links are relative to AUTHORED_SLOT_COUNT so arbitrary removals need no compaction.
+        struct RingLinks
+        {
+            U32 _next;
+            U32 _previous;
+        };
+        std::array<RingLinks, Config::Decals::MAX_TRANSIENT_DECALS> _ring{};
+        U32 _head{ 0u };
         U32 _liveCount{ 0u };
         U32 _freeAuthoredCount{ 0u };
         U32 _nextSequence{ 0u };

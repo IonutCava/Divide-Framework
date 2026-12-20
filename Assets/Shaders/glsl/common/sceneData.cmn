@@ -31,6 +31,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
 
 #define GetSunFWDDirection() normalize(dvd_sunDirection.xyz)
 #define dvd_GameTimeMS int(dvd_appData.x)
+#define dvd_GameClockMS floatBitsToUint(dvd_appData.w)
 #define dvd_GlobalTimeMS int(dvd_appData.y)
 #define dvd_MaterialDebugFlag int(dvd_appData.z)
 // -1 to 1. -1 = night, 1 = noon

@@ -77,9 +77,11 @@ class SceneShaderData
 
     void appData(const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,const MaterialDebugFlag materialDebugFlag)
     {
-        if (!COMPARE(_sceneBufferData._appData.x, to_F32(elapsedGameTimeMS)))
+        // Preserve the exact modulo clock alongside the floating-point animation time.
+        if ( std::bit_cast<U32>( _sceneBufferData._appData.w ) != elapsedGameTimeMS )
         {
-            _sceneBufferData._appData.x = to_F32(elapsedGameTimeMS);
+            _sceneBufferData._appData.x = to_F32( elapsedGameTimeMS );
+            _sceneBufferData._appData.w = std::bit_cast<F32>( elapsedGameTimeMS );
             _sceneDataDirty = true;
         }
         if (!COMPARE(_sceneBufferData._appData.y, to_F32(elapsedAppTimeMS)))

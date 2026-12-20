@@ -525,8 +525,15 @@ namespace Divide
                 if ( present > 0u && present % Config::Decals::PERF_LOG_INTERVAL_PRESENTS == 0u && present != _lastPerfLogPresent )
                 {
                     _lastPerfLogPresent = present;
-                    Console::printfn( "[DecalMetrics] frame={} active={} transient={} visible={} capped={} spawned={} evicted={}",
-                                      frame, _store->liveCount(), 0u, _lastFrameMetrics._visible, _lastFrameMetrics._capped, 0u, 0u );
+                    constexpr std::string_view FORMAT = "[DecalMetrics] frame={} active={} transient={} visible={} capped={} spawned={} evicted={}";
+                    Console::printfn( FORMAT,                      //format
+                                      frame,                       //frame
+                                      _store->liveCount(),         //active
+                                      _store->transientCount(),    //transient
+                                      _lastFrameMetrics._visible,  //visible
+                                      _lastFrameMetrics._capped,   //capped
+                                      _store->spawnedCount(),      //spawned
+                                      _store->evictedCount() );    //evicted
                 }
             }
 
