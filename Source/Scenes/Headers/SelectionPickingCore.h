@@ -33,10 +33,40 @@
 #ifndef DVD_SELECTION_PICKING_CORE_H_
 #define DVD_SELECTION_PICKING_CORE_H_
 
+#include "Core/Math/BoundingVolumes/Headers/OBB.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
 
 namespace Divide
 {
+    class SceneGraphNode;
+
+    struct EditorPickBox
+    {
+        OBB _box;
+        SceneGraphNode* _node;
+    };
+
+    /// Clip an editor volume query against the same sorted collision hits as an ordinary pick.
+    template<typename IsOccluder>
+    [[nodiscard]] float2 VisiblePickRange( const vector<SGNRayResult>& hits, float2 range, const IsOccluder& isOccluder )
+    {
+        for ( const SGNRayResult& hit : hits )
+        {
+            if ( hit.collider && !hit.inside && hit.dist > 0.f && isOccluder( hit ) )
+            {
+                range.y = std::min( range.y, hit.dist );
+                break;
+            }
+        }
+        return range;
+    }
+
+    [[nodiscard]] inline F32 PickBoxDistance( const OBB& box, const IntersectionRay& ray, const float2 range ) noexcept
+    {
+        const RayResult result = box.intersect( ray, range.x, range.y );
+        return result.hit && !result.inside && result.dist > 0.f ? result.dist : F32_MAX;
+    }
+
     /// One selection result. Picks order results by priority (highest first), then distance, then GUID.
     struct PickHit
     {

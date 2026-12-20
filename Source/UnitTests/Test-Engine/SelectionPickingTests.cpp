@@ -16,6 +16,29 @@ namespace Divide
         const auto s_alwaysOccludes = [](const SGNRayResult&) noexcept { return true; };
     } // namespace
 
+    TEST_CASE( "Editor boxes respect camera clipping and collision occlusion", "[selection]" )
+    {
+        const OBB box( { 0.f, 0.f, 6.f }, { 1.f, 2.f, 3.f }, { WORLD_Z_AXIS, WORLD_Y_AXIS, WORLD_X_NEG_AXIS } );
+        Ray ray{};
+        ray._direction = WORLD_Z_AXIS;
+        const IntersectionRay forward = GetIntersectionRay( ray );
+        const float2 range{ 1.f, 10.f };
+        vector<SGNRayResult> hits
+        {
+            MakeHit( 1, 2.f, true, true ),
+            MakeHit( 2, 3.f, false, false ),
+            MakeHit( 3, 5.f, false, true )
+        };
+        CHECK( PickBoxDistance( box, forward, VisiblePickRange( hits, range, s_alwaysOccludes ) ) == 5.f );
+        hits.back().dist = 4.f;
+        CHECK( PickBoxDistance( box, forward, VisiblePickRange( hits, range, s_alwaysOccludes ) ) == F32_MAX );
+        CHECK( PickBoxDistance( box, forward, VisiblePickRange( hits, range, s_neverOccludes ) ) == 5.f );
+        CHECK( PickBoxDistance( box, forward, { 8.f, 10.f } ) == F32_MAX );
+        CHECK( PickBoxDistance( box, forward, { 1.f, 4.f } ) == F32_MAX );
+        ray._origin = float4{ 0.f, 0.f, 6.f, 1.f };
+        CHECK( PickBoxDistance( box, GetIntersectionRay( ray ), range ) == F32_MAX );
+    }
+
     TEST_CASE("Rect pick samples the centre and inset corners of the clipped box", "[selection]")
     {
         const PickScreenBox box{ { 0.f, 0.f }, { 100.f, 100.f } };
