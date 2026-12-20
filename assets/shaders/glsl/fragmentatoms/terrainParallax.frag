@@ -16,26 +16,60 @@ vec4 sampleNearTerrain( sampler2DArray tex, vec3 coords, bool isNormal, vec2 dx,
 // Keep the painted coverage fixed throughout the march, even when the detail UV crosses a splat boundary.
 vec4 g_terrainWeights[MAX_TEXTURE_LAYERS];
 
-float terrainHeight( vec2 uv, vec2 uvDx, vec2 uvDy )
+ivec2 g_heightLayers;
+float g_secondHeightWeight;
+
+#if defined( REDUCE_TEXTURE_TILE_ARTIFACT )
+float mirroredHeight( vec3 coords, vec2 tile, vec2 dx, vec2 dy )
 {
+    const vec4 transform = hash4( tile );
+    const vec2 mirror    = sign( transform.zw - 0.5f );
+    coords.xy = coords.xy * mirror + transform.xy;
+    return textureGrad( texMetalness, coords, dx * mirror, dy * mirror ).r;
+}
+#endif
+
+float climateHeight( int layer, vec2 uv, vec2 uvDx, vec2 uvDy )
+{
+    const vec2 factor = CURRENT_TILE_FACTORS[layer];
+    const vec3 coords = vec3( uv * factor, layer );
+    const vec2 dx     = uvDx * factor;
+    const vec2 dy     = uvDy * factor;
+#if defined( REDUCE_TEXTURE_TILE_ARTIFACT )
+    // Split the four-way overlap along its diagonal. Both triangles agree on the
+    // diagonal and match textureNoTileGrad on every edge of the overlap.
+    const vec2 tile = floor( coords.xy );
+    const vec2 b    = smoothstep( 0.25f, 0.75f, fract( coords.xy ) );
+    const float hi  = max( b.x, b.y );
+    const float lo  = min( b.x, b.y );
     float height = 0.f;
-    for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
+    if ( hi < 1.f )
     {
-        for ( int j = 0; j < 4; ++j )
-        {
-            const float weight = g_terrainWeights[i][j];
-            if ( weight > 0.f )
-            {
-                const int  layer  = i * 4 + j;
-                const vec2 factor = CURRENT_TILE_FACTORS[layer];
-                const vec3 coords = vec3( uv * factor, layer );
-                const vec2 dx     = uvDx * factor;
-                const vec2 dy     = uvDy * factor;
-                height += weight * sampleNearTerrain( texMetalness, coords, false, dx, dy ).r;
-            }
-        }
+        height = ( 1.f - hi ) * mirroredHeight( coords, tile, dx, dy );
+    }
+    if ( hi > lo )
+    {
+        const vec2 edge = b.x > b.y ? vec2( 1.f, 0.f ) : vec2( 0.f, 1.f );
+        height += ( hi - lo ) * mirroredHeight( coords, tile + edge, dx, dy );
+    }
+    if ( lo > 0.f )
+    {
+        height += lo * mirroredHeight( coords, tile + 1.f, dx, dy );
     }
     return height;
+#else
+    return textureGrad( texMetalness, coords, dx, dy ).r;
+#endif
+}
+
+float terrainHeight( vec2 uv, vec2 uvDx, vec2 uvDy )
+{
+    const float first = climateHeight( g_heightLayers.x, uv, uvDx, uvDy );
+    if ( g_secondHeightWeight > 0.f )
+    {
+        return mix( first, climateHeight( g_heightLayers.y, uv, uvDx, uvDy ), g_secondHeightWeight );
+    }
+    return first;
 }
 
 #define PARALLAX_MARCH_NAME terrainMarch
@@ -58,23 +92,43 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged )
     const float fade          = ParallaxDistanceFade( distanceToEye, 4.f, TERRAIN_POM_END ) * ( 1.f - submerged );
 
     const int layerCount  = textureSize( texMetalness, 0 ).z;
-    float     totalWeight = 0.f;
     for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
     {
         g_terrainWeights[i] = texture( texOpacityMap, vec3( splatUV, i ) );
         // An incomplete last splat map has no matching slices for the unused channels.
         const ivec4 layers = i * 4 + ivec4( 0, 1, 2, 3 );
         g_terrainWeights[i] *= vec4( lessThan( layers, ivec4( layerCount ) ) );
-        totalWeight         += dot( g_terrainWeights[i], vec4( 1.f ) );
     }
-    if ( fade <= 0.f || eyeTS.z <= 0.f || totalWeight <= 0.f )
+    if ( fade <= 0.f || eyeTS.z <= 0.f )
     {
         return baseUV;
     }
+    // Strict comparisons preserve the earlier layer on ties. Shading still uses every weight.
+    vec2 strongest = vec2( 0.f );
+    g_heightLayers = ivec2( 0 );
     for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
     {
-        g_terrainWeights[i] /= totalWeight;
+        for ( int j = 0; j < 4; ++j )
+        {
+            const float weight = g_terrainWeights[i][j];
+            const int   layer  = i * 4 + j;
+            if ( weight > strongest.x )
+            {
+                strongest      = vec2( weight, strongest.x );
+                g_heightLayers = ivec2( layer, g_heightLayers.x );
+            }
+            else if ( weight > strongest.y )
+            {
+                strongest.y      = weight;
+                g_heightLayers.y = layer;
+            }
+        }
     }
+    if ( strongest.x <= 0.f )
+    {
+        return baseUV;
+    }
+    g_secondHeightWeight = strongest.y / ( strongest.x + strongest.y );
 
     const int  MIN_STEPS = 2;
     const int  MAX_STEPS = 5;
