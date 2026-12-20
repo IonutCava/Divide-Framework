@@ -1177,6 +1177,7 @@ namespace Divide
             const XML::Node node = input.root().appendChild( "Material" );
             node.appendChild( "version" ).setValue( 1u );
             const XML::Node method = node.appendChild( "bumpMethod" );
+            node.appendChild( "parallaxFactor" ).setValue( 0.0625f );
             node.appendChild( "parallaxSelfShadow" ).setValue( true );
             node.appendChild( "parallaxDepthOffset" ).setValue( true );
             node.appendChild( "parallaxClipUV" ).setValue( true );
@@ -1201,6 +1202,7 @@ namespace Divide
                 XML::Document saved;
                 const XML::Node output = saved.root().appendChild( "Material" );
                 loaded.saveToXML( output );
+                CHECK( output.child( "parallaxFactor" ).value<F32>( 0.f ) == 0.0625f );
                 CHECK( output.child( "parallaxSelfShadow" ).value<bool>( false ) );
                 CHECK( output.child( "parallaxDepthOffset" ).value<bool>( false ) );
                 CHECK( output.child( "parallaxClipUV" ).value<bool>( false ) );

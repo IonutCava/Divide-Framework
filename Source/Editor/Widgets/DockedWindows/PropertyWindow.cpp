@@ -2512,6 +2512,50 @@ namespace Divide
             }
             { // Parallax
                 ImGui::Separator();
+                const BumpMethod current = material->properties().bumpMethod();
+                ImGui::BeginDisabled( readOnly );
+                const char* preview = current == BumpMethod::PARALLAX ? "Legacy parallax (normal only)"
+                                                                     : TypeUtil::BumpMethodToString( current );
+                if ( ImGui::BeginCombo( "Bump method", preview ) )
+                {
+                    for ( const BumpMethod method : { BumpMethod::NONE, BumpMethod::NORMAL, BumpMethod::PARALLAX_OCCLUSION } )
+                    {
+                        if ( ImGui::Selectable( TypeUtil::BumpMethodToString( method ), current == method ) && current != method )
+                        {
+                            RegisterUndo<I32, false>( _parent,                         //editor
+                                                      PushConstantType::INT,           //Type
+                                                      to_I32( current ),               //oldVal
+                                                      to_I32( method ),                //newVal
+                                                      "Bump method",                   //name
+                                                      [material]( const I32& value )   //dataSetter
+                                                      {
+                                                          material->properties().bumpMethod( static_cast<BumpMethod>( value ) );
+                                                      },
+                                                      undoOwnerGUID );                 //ownerGUID
+                            material->properties().bumpMethod( method );
+                            ret = true;
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ret = ApplyAllButton( id, readOnly, *material, []( const Material& base, Material* instance )
+                {
+                    instance->properties().bumpMethod( base.properties().bumpMethod() );
+                } ) || ret;
+                const Handle<Texture> heightMap = material->getTexture( TextureSlot::HEIGHTMAP );
+                if ( heightMap != INVALID_HANDLE<Texture> )
+                {
+                    if ( ImGui::Button( "Preview height map" ) )
+                    {
+                        _previewTexture = heightMap;
+                    }
+                }
+                else if ( current == BumpMethod::PARALLAX_OCCLUSION )
+                {
+                    ImGui::TextDisabled( "No height map. Parallax is inactive." );
+                }
                 F32 parallax = material->properties().parallaxFactor();
                 EditorComponentField tempField = {};
                 tempField._name = "Parallax";
@@ -2519,7 +2563,7 @@ namespace Divide
                 tempField._type = EditorComponentFieldType::SLIDER_TYPE;
                 tempField._readOnly = readOnly;
                 tempField._data = &parallax;
-                tempField._range = { 0.0f, 1.0f };
+                tempField._range = { 0.0f, 0.2f };
                 tempField._undoOwnerGUID = undoOwnerGUID;
                 tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
                 {
