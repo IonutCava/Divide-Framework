@@ -45,7 +45,8 @@ namespace Divide::Warmup
         {
             _waived = true;
             settle();
-            return true;
+            // This frame may already contain skipped draws. Present the next frame recorded with deferral disabled.
+            return false;
         }
 
         if ( unsettled || !sceneDrawn )

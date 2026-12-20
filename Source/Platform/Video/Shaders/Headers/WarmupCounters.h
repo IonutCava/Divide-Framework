@@ -102,7 +102,7 @@ namespace Divide::Warmup
                 return;
             }
 
-            if ( _lastFrameUS != 0u && nowUS > _lastFrameUS )
+            if ( nowUS > _lastFrameUS )
             {
                 _postRevealMaxFrameGapUS.store( std::max( _postRevealMaxFrameGapUS.load( std::memory_order_relaxed ), nowUS - _lastFrameUS ),
                                                 std::memory_order_relaxed );
@@ -111,8 +111,9 @@ namespace Divide::Warmup
         }
 
         /// Stops tracking frame gaps, so that a smoke run's closing image capture is not reported as a stall
-        void closeFrameGapWindow() noexcept
+        void closeFrameGapWindow( const U64 nowUS ) noexcept
         {
+            frameStarted( nowUS );
             _frameGapClosed.store( true, std::memory_order_release );
         }
 
@@ -124,6 +125,7 @@ namespace Divide::Warmup
                 return;
             }
 
+            _lastFrameUS = nowUS;
             _baseline = load();
             _revealWaitUS = nowUS > _splashShownUS ? nowUS - _splashShownUS : 0u;
             _revealed.store( true, std::memory_order_release );

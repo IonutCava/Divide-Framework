@@ -130,9 +130,7 @@ void Kernel::startSplashScreen()
         return;
     }
 
-    const U64 splashShownUS = to_U64( Time::App::ElapsedMicroseconds() );
-    Warmup::GetCounters().splashShown( splashShownUS );
-    Warmup::GetRevealGate().arm( splashShownUS );
+    _splashShown = false;
 
     _platformContext.sfx().setMusicPlaybackReady( false );
 
@@ -152,7 +150,10 @@ void Kernel::startSplashScreen()
     _platformContext.app().windowManager().drawToWindow(window);
     _splashStartUS = Time::App::ElapsedMicroseconds();
     renderSplash( window.getDrawableSize() );
-    _platformContext.app().windowManager().flushWindow();
+    if ( _platformContext.app().windowManager().flushWindow() )
+    {
+        onSplashPresented();
+    }
 
     _splashLastDrawableSize = {};
     _splashStableFrames = 0u;
@@ -276,7 +277,8 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
 
     }
 
-    if ( RenderSmokeTest::FreezeSimulationRequested() ) [[unlikely]]
+    if ( ( _splashPresenting.load( std::memory_order_acquire ) && !_splashScenePresented ) ||
+         RenderSmokeTest::FreezeSimulationRequested() ) [[unlikely]]
     {
         _timingData.freezeGameTime( true );
     }
@@ -284,6 +286,12 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
 
 void Kernel::updateLoopTiming()
 {
+    if ( _splashPresenting.load( std::memory_order_acquire ) ) [[unlikely]]
+    {
+        _timingData.freezeGameTime( !_splashScenePresented || _platformContext.app().mainLoopPaused() ||
+                                    RenderSmokeTest::FreezeSimulationRequested() );
+    }
+
     const U64 elapsedUS = to_U64( Time::App::ElapsedMicroseconds() );
     if ( RenderSmokeTest::FixedCaptureStepRequested() ) [[unlikely]]
     {
@@ -991,9 +999,8 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
         _splashLastDrawableSize = drawableSize;
 
-        // The gate judges the frames executed so far; this frame's commands run later, in GFXDevice::frameEnded.
-        // Once it settles nothing is skipped any more, so the frame it lets through draws completely.
-        const bool sceneDrawn  = splashRevealReady();
+        // Scene commands may have executed already. A cap waiver keeps this frame behind the splash.
+        const bool sceneDrawn  = _splashShown && splashRevealReady();
         const bool workSettled = Warmup::GetRevealGate().endFrame( sceneDrawn,
                                                                    _platformContext.gfx().shaderComputeQueue().hasPendingWork(),
                                                                    to_U64( Time::App::ElapsedMicroseconds() ),
@@ -1022,8 +1029,6 @@ void Kernel::warmup()
     hideMainWindowForHandoff();
     restoreMainWindowGeometry();
     warmupSplashUntilSceneReady();
-
-    _timingData.freezeGameTime( RenderSmokeTest::FreezeSimulationRequested() );
 
     updateLoopTiming();
 
@@ -1166,6 +1171,17 @@ bool Kernel::presentLoadingFrame()
     }
 
     return presented;
+}
+
+void Kernel::onSplashPresented() noexcept
+{
+    if ( !_splashShown )
+    {
+        _splashShown = true;
+        const U64 nowUS = to_U64( Time::App::ElapsedMicroseconds() );
+        Warmup::GetCounters().splashShown( nowUS );
+        Warmup::GetRevealGate().arm( nowUS );
+    }
 }
 
 void Kernel::onSplashScenePresented() noexcept

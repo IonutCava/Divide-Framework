@@ -209,8 +209,6 @@ namespace Divide
         counters.frameStarted( 900'000u );
         counters.splashRevealed( 1'000'000u );
 
-        // The first frame after the reveal only starts the clock
-        counters.frameStarted( 1'000'000u );
         counters.frameStarted( 1'016'000u );
         counters.frameStarted( 1'266'000u );
         counters.frameStarted( 1'282'000u );
@@ -225,15 +223,16 @@ namespace Divide
         CHECK( line.ends_with( " postRevealMaxFrameGapMS=250.0" ) );
 
         // Frames after the window closes are not counted, however long
-        counters.closeFrameGapWindow();
+        counters.closeFrameGapWindow( 1'582'000u );
         counters.frameStarted( 5'000'000u );
-        CHECK( counters.report()._postRevealMaxFrameGapUS == 250'000u );
+        CHECK( counters.report()._postRevealMaxFrameGapUS == 300'000u );
 
         // A reset reopens the window for the next run
         counters.reset();
         CHECK( counters.report()._postRevealMaxFrameGapUS == 0u );
         counters.splashRevealed( 0u );
         counters.frameStarted( 10'000u );
+        CHECK( counters.report()._postRevealMaxFrameGapUS == 10'000u );
         counters.frameStarted( 30'000u );
         CHECK( counters.report()._postRevealMaxFrameGapUS == 20'000u );
     }

@@ -56,7 +56,6 @@ Pipeline* SceneEnvironmentProbePool::s_pipelineCalcPrefiltered = nullptr;
 Pipeline* SceneEnvironmentProbePool::s_pipelineCalcIrradiance = nullptr;
 bool SceneEnvironmentProbePool::s_debuggingSkyLight = false;
 bool SceneEnvironmentProbePool::s_skyLightNeedsRefresh = true;
-U32 SceneEnvironmentProbePool::s_contentRevision = 0u;
 bool SceneEnvironmentProbePool::s_lutTextureDirty = true;
 
 SceneEnvironmentProbePool::SceneEnvironmentProbePool(Scene& parentScene) noexcept
@@ -793,21 +792,21 @@ void SceneEnvironmentProbePool::OnTimeOfDayChange(const SceneEnvironmentProbePoo
     SkyLightNeedsRefresh(true);
 }
 
-void SceneEnvironmentProbePool::RedrawIfContentRevised( const SceneEnvironmentProbePool& probePool ) noexcept
+void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
 {
     const U32 revision = Warmup::GetRevealGate().contentRevision();
-    if ( s_contentRevision == revision )
+    if ( _contentRevision == revision )
     {
         return;
     }
-    s_contentRevision = revision;
+    _contentRevision = revision;
 
-    probePool.lockProbeList();
-    for ( const auto& probe : probePool.getLocked() )
+    lockProbeList();
+    for ( const auto& probe : getLocked() )
     {
         probe->dirty( true );
     }
-    probePool.unlockProbeList();
+    unlockProbeList();
     SkyLightNeedsRefresh( true );
 }
 

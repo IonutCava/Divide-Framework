@@ -1869,6 +1869,10 @@ namespace Divide
             Memory::EndFrameRingSlot( to_U8( FrameCount() % Config::MAX_FRAMES_IN_FLIGHT ) );
             presentSucceeded = context().app().windowManager().flushWindow();
             lastFramePresented( presentSucceeded );
+            if ( splashPresenting && !splashScenePresented && presentSucceeded )
+            {
+                Attorney::KernelGFXDevice::splashPresented( context().kernel() );
+            }
         }
         _debugViews.releaseRetired();
 

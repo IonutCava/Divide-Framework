@@ -3785,8 +3785,7 @@ namespace Divide
 
     void VK_API::collectPipelineBuilds()
     {
-        discardAbandonedPipelineBuilds( false );
-        if ( _pendingBuildPool == nullptr || _pendingBuildPool->_activeSlots.empty() )
+        if ( _pendingBuildPool == nullptr || !_pendingBuildPool->hasPendingOrAbandoned() )
         {
             return;
         }
@@ -3798,6 +3797,7 @@ namespace Divide
             return;
         }
 
+        discardAbandonedPipelineBuilds( false );
         size_t i = 0u;
         while ( i < _pendingBuildPool->_activeSlots.size() )
         {
@@ -3913,7 +3913,7 @@ namespace Divide
                 *activeIt = _pendingBuildPool->_activeSlots.back();
                 _pendingBuildPool->_activeSlots.pop_back();
                 _pendingBuildPool->releaseSlot( slotIdx );
-                if ( !adopted )
+                if ( !adopted && canDeferPipelineBuild() )
                 {
                     return ShaderResult::Failed;
                 }
@@ -4035,7 +4035,8 @@ namespace Divide
                     };
                     Task* const task = CreateTask( nullptr, buildPipeline );
                     // The asset workers stay at their load-time count until the reveal and are idle once the scene has loaded
-                    _context.context().taskPool( TaskPoolType::ASSET_LOADER ).enqueue( *task, TaskPriority::HIGH );
+                    TaskPool& loader = _context.context().taskPool( TaskPoolType::ASSET_LOADER );
+                    loader.enqueue( *task, TaskPriority::HIGH, {}, TaskPool::QueueFailure::RUN_INLINE );
 
                     return DeferPipelineBind( stateTracker, pipeline, compiledPipeline );
                 }

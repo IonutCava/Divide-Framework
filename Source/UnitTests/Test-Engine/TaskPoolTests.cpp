@@ -16,6 +16,24 @@
 
 namespace Divide
 {
+    TEST_CASE( "A rejected standalone task publishes its result and releases its captures", "[threading][warmup]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "STOPPED_LOADER" };
+        U32 calls = 0u;
+        auto value = std::make_shared<U32>( 1u );
+        const std::weak_ptr<U32> lifetime = value;
+        Task* const task = CreateTask( nullptr, [value = MOV( value ), &calls]( const Task& )
+        {
+            calls += *value;
+        } );
+        pool.enqueue( *task, TaskPriority::HIGH, {}, TaskPool::QueueFailure::RUN_INLINE );
+        REQUIRE( calls == 1u );
+        REQUIRE( Finished( *task ) );
+        CHECK( lifetime.expired() );
+        pool.wait( *task );
+    }
+
     TEST_CASE( "Task callable storage preserves empty and oversized targets", "[threading]" )
     {
         struct Work

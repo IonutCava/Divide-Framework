@@ -241,9 +241,12 @@ namespace Divide
         WAIT_FOR_CONDITION(_activeThreads.load() == 0u, false);
     }
 
-    void TaskPool::enqueue( Task& task, const TaskPriority priority, Completion&& onCompletionFunction )
+    void TaskPool::enqueue( Task& task,
+                            const TaskPriority priority,
+                            Completion&& onCompletionFunction,
+                            const QueueFailure onFailure )
     {
-        enqueueInternal( task, priority, MOV( onCompletionFunction ), false );
+        enqueueInternal( task, priority, MOV( onCompletionFunction ), false, onFailure );
     }
 
     void TaskPool::enqueueJoined( Task& task, const TaskPriority priority )
@@ -251,11 +254,17 @@ namespace Divide
         enqueueInternal( task, priority, {}, true );
     }
 
-    void TaskPool::enqueueInternal( Task& task, const TaskPriority priority, Completion&& onCompletionFunction, const bool joinedRoot )
+    void TaskPool::enqueueInternal( Task& task,
+                                    const TaskPriority priority,
+                                    Completion&& onCompletionFunction,
+                                    const bool joinedRoot,
+                                    const QueueFailure onFailure )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
-        DIVIDE_ASSERT(_isRunning.load(), "TaskPool::enqueue error: Task pool is not running!");
+        const bool allowInline = onFailure == QueueFailure::RUN_INLINE;
+        DIVIDE_ASSERT( !allowInline || ( !joinedRoot && task._parent == nullptr && !onCompletionFunction && task._unfinishedJobs.load() == 1u ) );
+        DIVIDE_ASSERT( allowInline || _isRunning.load(), "TaskPool::enqueue error: Task pool is not running!" );
 
         const bool realtime = priority == TaskPriority::REALTIME;
         if (realtime) [[unlikely]]
@@ -308,9 +317,14 @@ namespace Divide
 
         PoolTask poolTask{ QueuedTask{ &task, priority, MOV( onCompletionFunction ) } };
 
-#if DVD_ALLOCATION_TRACKING
-        if ( !getQueue( priority ).enqueue( MOV( poolTask ) ) )
+        if ( ( allowInline && !_isRunning.load() ) || !getQueue( priority ).enqueue( MOV( poolTask ) ) ) [[unlikely]]
         {
+            if ( allowInline )
+            {
+                runTask( task, {}, true );
+                return;
+            }
+#if DVD_ALLOCATION_TRACKING
             if ( task._allocTicketActive != 0u )
             {
                 task._allocTicketActive = 0u;
@@ -318,10 +332,10 @@ namespace Divide
             }
             task._allocEpoch = 0u;
             DIVIDE_UNEXPECTED_CALL_MSG( "TaskPool::enqueue failed to enqueue task!" );
-        }
 #else
-        DIVIDE_EXPECTED_CALL( getQueue(priority).enqueue(MOV(poolTask)) );
+            DIVIDE_ASSERT( false, "TaskPool::enqueue failed to enqueue task!" );
 #endif
+        }
     }
 
     bool TaskPool::runQueuedTask( QueuedTask& work, const bool isIdleCall )

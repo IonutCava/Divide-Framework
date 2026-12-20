@@ -211,7 +211,6 @@ namespace Divide
                     SceneEnvironmentProbePool::Prepare( bufferInOut );
 
                     SceneEnvironmentProbePool* envProbPool = Attorney::SceneRenderPass::getEnvProbes( mgr->activeProject()->getActiveScene() );
-                    SceneEnvironmentProbePool::RedrawIfContentRevised( *envProbPool );
                     envProbPool->lockProbeList();
                     const EnvironmentProbeList& probes = envProbPool->sortAndGetLocked( camera->snapshot()._eye );
                     U32 probeIdx = 0u;

@@ -97,7 +97,7 @@ public:
 
     static void OnTimeOfDayChange(const SceneEnvironmentProbePool& probePool) noexcept;
     /// Probes and the sky light captured while the reveal gate let draws be skipped are captured again (decision 0036)
-    static void RedrawIfContentRevised( const SceneEnvironmentProbePool& probePool ) noexcept;
+    void redrawIfContentRevised() noexcept;
 
     [[nodiscard]] static bool DebuggingSkyLight() noexcept;
                   static void DebuggingSkyLight(bool state) noexcept;
@@ -122,10 +122,10 @@ private:
 protected:
     mutable SharedMutex _probeLock;
     EnvironmentProbeList _envProbes;
+    U32 _contentRevision{ 0u };
 
     static vector<DebugView_ptr> s_debugViews;
     static bool s_probesDirty;
-    static U32 s_contentRevision;
     static bool s_debuggingSkyLight;
     static bool s_skyLightNeedsRefresh;
 
