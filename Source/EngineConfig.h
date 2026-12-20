@@ -281,6 +281,9 @@ namespace Decals
     constexpr U32 MAX_VISIBLE_DECALS_PER_VIEW = 1024u;
     /// Upper bound of the per-cluster decal slice
     constexpr U32 MAX_DECALS_PER_CLUSTER = 32u;
+    /// One candidate word per row and per column, one bit per retained decal.
+    constexpr U32 SUBTILES_PER_AXIS = 8u;
+    static_assert( MAX_DECALS_PER_CLUSTER <= 32u );
     /// Visible decals loaded into shared memory per step of the decal cull
     constexpr U32 CULL_BATCH_SIZE = 128u;
     /// Entries in the definitions table that follows the records

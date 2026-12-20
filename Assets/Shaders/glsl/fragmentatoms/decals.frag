@@ -93,7 +93,16 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         return result;
     }
 
-    const uint sliceStart = DecalSliceStart(cluster);
+    const uint sliceStart = DecalSliceStart( cluster );
+    const vec2 tileUV     = fract( ( gl_FragCoord.xy - dvd_ViewPort.xy ) / dvd_ClusterSizes );
+    const uvec2 subtile   = uvec2( tileUV * float( DECAL_SUBTILES ) );
+    uint candidates = globalLightIndexList[DecalColumns( sliceStart ) + subtile.x] &
+                      globalLightIndexList[DecalRows( sliceStart ) + subtile.y];
+    if ( candidates == 0u )
+    {
+        return result;
+    }
+
     const float nowMS = float(dvd_GameTimeMS);
     const float cameraDistance = distance(positionW, dvd_CameraPosition);
     vec3 normalW = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
@@ -111,9 +120,11 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
     bool normalChanged = false;
 
     // The slice is stored newest first; blending runs oldest first so newer decals land on top
-    for (uint i = count; i > 0u; --i)
+    while ( candidates != 0u )
     {
-        const DecalRecord record = dvd_Decals[globalLightIndexList[sliceStart + i - 1u]];
+        const uint entry = uint( findMSB( candidates ) );
+        candidates ^= 1u << entry;
+        const DecalRecord record = dvd_Decals[globalLightIndexList[sliceStart + entry]];
         if ((DecalProjectsOntoMask(record) & receiverMask) == 0u)
         {
             continue;

@@ -1015,6 +1015,7 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_DECALS_PER_CLUSTER " + Util::to_string( config.rendering.decals.enabled ? to_U32( config.rendering.decals.decalsPerCluster ) : 0u ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_ACTIVE_DECALS " + Util::to_string( Config::Decals::MAX_ACTIVE_DECALS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_DECAL_DEFINITIONS " + Util::to_string( Config::Decals::MAX_DECAL_DEFINITIONS ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define DECAL_SUBTILES " + Util::to_string( Config::Decals::SUBTILES_PER_AXIS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define DECAL_CULL_BATCH_SIZE " + Util::to_string( Config::Decals::CULL_BATCH_SIZE ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_RESOLUTION " + Util::to_string( reflectionProbeRes ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_MIP_COUNT " + Util::to_string( SceneEnvironmentProbePool::RoughnessMipCount( reflectionProbeRes ) ) );

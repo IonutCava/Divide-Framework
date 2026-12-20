@@ -14,6 +14,8 @@ Let each scene own its decals. Keep placement rules and projection maths indepen
 
 At both view and cluster limits, keep higher priorities first and favour newer decals on ties. Skip decals on failed uploads to avoid stale projections.
 
+Filter each retained list by screen region before fetching decal records. Store separate row and column bitsets for projected bounds so storage grows linearly with the subdivision count. Each bit identifies a list entry, preserving priority and overflow decisions. Keep the exact box test for surviving candidates.
+
 Describe each definition in its own descriptor under `Assets/Decals/`, shared by every project, and load the descriptors a scene names once at scene load. Cook their textures like other textures, without normal-map processing, into one fixed-size array per layer kind. Show broken or missing content as a placeholder and keep loading. Author placements as components on scene nodes, so scene data saves and loads them and the node transform is the box. Write component changes into the store from one thread after each fixed step's transforms. Register new placements in scene-graph path order, because parallel loading can change creation order.
 
 Project boxes along [local −Z](0001-world-conventions.md) onto receiving surfaces. Blend lower priorities first, oldest first within a priority. Use texture arrays for portability across both backends. Set receiver masks per material and require skinned surfaces to opt in. Keep trees, grass, water, particles and sky out of decal shading.

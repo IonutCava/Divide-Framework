@@ -104,10 +104,12 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
 
     { //Light Index Buffer, followed by one decal slice per cluster in the stages that receive decals
         const U32 totalLights = numClusters * to_U32(config.rendering.numLightsPerCluster);
-        bufferDescriptor._elementSize = sizeof(U32);
-        for (U8 i = 0u; i < to_base(RenderStage::COUNT) - 1; ++i) {
-            const bool decalSlices = Decals::StageHasDecalSlices( static_cast<RenderStage>(i) );
-            bufferDescriptor._elementCount = totalLights + (decalSlices ? numClusters * _decalsPerCluster : 0u);
+        const U32 decalStride = _decalsPerCluster > 0u ? _decalsPerCluster + 2u * Config::Decals::SUBTILES_PER_AXIS : 0u;
+        bufferDescriptor._elementSize = sizeof( U32 );
+        for ( U8 i = 0u; i < to_base( RenderStage::COUNT ) - 1; ++i )
+        {
+            const bool decalSlices = Decals::StageHasDecalSlices( static_cast<RenderStage>( i ) );
+            bufferDescriptor._elementCount = totalLights + ( decalSlices ? numClusters * decalStride : 0u );
             Util::StringFormatTo( bufferDescriptor._name, "LIGHT_INDEX_SSBO_{}", TypeUtil::RenderStageToString(static_cast<RenderStage>(i)));
             _lightDataPerStage[i]._lightIndexBuffer = _context.gfx().newShaderBuffer(bufferDescriptor);
         }
@@ -351,6 +353,7 @@ void Renderer::prepareLighting(const RenderStage stage,
             PushConstantsStruct& pushConstants = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
             pushConstants.data[0] = cameraSnapshot._invViewMatrix;
             pushConstants.data[1]._vec[0].x = to_F32( lightData._decalCount );
+            pushConstants.data[1]._vec[1]   = viewport;
             GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut )->_workGroupSize =
             {
                 Config::Lighting::ClusteredForward::CLUSTERS_X / Config::Lighting::ClusteredForward::CLUSTERS_X_THREADS,
