@@ -960,29 +960,41 @@ void Terrain::createVegetation( PlatformContext& context )
     vegDetails.grassCameraPush._springFrequency = GetVariableF( _descriptor, "grassCameraPushSpringFrequency" );
     vegDetails.grassCameraPush._springDamping = GetVariableF( _descriptor, "grassCameraPushSpringDamping" );
 
-    string currentImage = GetVariable( _descriptor, "grassBillboard1" );
-    if ( !currentImage.empty() )
+    // A surface map array is used only if every billboard names its map, so its layers line up with the albedo array's
+    bool everyBillboardHasNormals = true;
+    bool everyBillboardHasORM = true;
+    for ( I32 i = 1; i < 5; ++i )
     {
-        vegDetails.billboardTextureArray += currentImage;
+        const string image = GetVariable( _descriptor, Util::StringFormat( "grassBillboard{}", i ) );
+        if ( image.empty() )
+        {
+            continue;
+        }
+
+        const string normalMap = GetVariable( _descriptor, Util::StringFormat( "grassNormal{}", i ) );
+        const string ormMap = GetVariable( _descriptor, Util::StringFormat( "grassORM{}", i ) );
+        everyBillboardHasNormals = everyBillboardHasNormals && !normalMap.empty();
+        everyBillboardHasORM = everyBillboardHasORM && !ormMap.empty();
+
+        const char* separator = vegDetails.billboardTextureArray.empty() ? "" : ",";
+        vegDetails.billboardTextureArray.append( separator ).append( image );
+        vegDetails.billboardNormalArray.append( separator ).append( normalMap );
+        vegDetails.billboardORMArray.append( separator ).append( ormMap );
     }
 
-    currentImage = GetVariable( _descriptor, "grassBillboard2" );
-    if ( !currentImage.empty() )
+    const auto dropPartialMaps = [&]( string& mapArray, const bool complete, const char* attribute )
     {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
-
-    currentImage = GetVariable( _descriptor, "grassBillboard3" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
-
-    currentImage = GetVariable( _descriptor, "grassBillboard4" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
+        if ( !complete )
+        {
+            if ( mapArray.find_first_not_of( ',' ) != string::npos )
+            {
+                Console::warnfn( "Terrain {} names a grass billboard {} map for some billboards only. The grass ignores those maps.", resourceName().c_str(), attribute );
+            }
+            mapArray.clear();
+        }
+    };
+    dropPartialMaps( vegDetails.billboardNormalArray, everyBillboardHasNormals, "normal" );
+    dropPartialMaps( vegDetails.billboardORMArray, everyBillboardHasORM, "orm" );
 
     vegDetails.name = resourceName() + "_vegetation";
 

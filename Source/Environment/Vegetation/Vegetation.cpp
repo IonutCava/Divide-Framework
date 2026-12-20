@@ -404,13 +404,19 @@ namespace Divide
         constexpr U8 billboardsPlaneCount = to_U8( std::size( transform ) );
 
         vector<float3> vertices{};
+        vector<float3> tangents{};
         vector<float2> texCoords{};
         vertices.reserve( billboardsPlaneCount * cardVertices );
+        tangents.reserve( billboardsPlaneCount * cardVertices );
         texCoords.reserve( billboardsPlaneCount * cardVertices );
         for ( U8 i = 0u; i < billboardsPlaneCount; ++i )
         {
+            // Every card's normal faces up. Its tangent runs along the card, which grass.glsl rounds and tilts the normal towards.
+            const float3 cardTangent = Normalized( float3( transform[i] * float4( 1.f, 0.f, 0.f, 0.f ) ) );
             for ( U8 row = 0u; row <= cardSegments; ++row )
             {
+                tangents.push_back( cardTangent );
+                tangents.push_back( cardTangent );
                 const F32 cardFraction = to_F32( row ) / cardSegments;
                 vertices.push_back( transform[i] * float4( -1.f, cardFraction, 0.f, 1.f ) );
                 vertices.push_back( transform[i] * float4( 1.f, cardFraction, 0.f, 1.f ) );
@@ -429,7 +435,7 @@ namespace Divide
         {
             _buffer->modifyPositionValue( i, vertices[i] );
             _buffer->modifyNormalValue( i, WORLD_Y_AXIS );
-            _buffer->modifyTangentValue( i, WORLD_X_AXIS );
+            _buffer->modifyTangentValue( i, tangents[i] );
             _buffer->modifyTexCoordValue( i, texCoords[i].s, texCoords[i].t );
         }
 
@@ -621,8 +627,9 @@ namespace Divide
             grassSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
             grassSampler._anisotropyLevel = 8u;
 
+            const ResourcePath billboardLocation{ GetVariable( _descriptor.parentTerrain->descriptor(), "vegetationTextureLocation" ) };
             ResourceDescriptor<Texture> vegetationBillboards( "Vegetation Billboards" );
-            vegetationBillboards.assetLocation( ResourcePath { GetVariable( _descriptor.parentTerrain->descriptor(), "vegetationTextureLocation" ) } );
+            vegetationBillboards.assetLocation( billboardLocation );
             vegetationBillboards.assetName(_descriptor.billboardTextureArray );
             vegetationBillboards.waitForReady( false );
             TextureDescriptor& grassTexDescriptor = vegetationBillboards._propertyDescriptor;
@@ -630,6 +637,30 @@ namespace Divide
             grassTexDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
             Handle<Texture> grassBillboardArray = CreateResource( vegetationBillboards, loadTasks );
             matPtr->setTexture( TextureSlot::UNIT0, grassBillboardArray, grassSampler, TextureOperation::REPLACE, true );
+
+            // The surface maps share the albedo array's layers. grass.glsl reads them itself, so the material's bump method stays off.
+            const auto createSurfaceMaps = [&]( const char* name, const string& maps, const bool isNormalMap )
+            {
+                ResourceDescriptor<Texture> surfaceMaps( name );
+                surfaceMaps.assetLocation( billboardLocation );
+                surfaceMaps.assetName( maps );
+                surfaceMaps.waitForReady( false );
+                TextureDescriptor& surfaceDescriptor = surfaceMaps._propertyDescriptor;
+                surfaceDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+                surfaceDescriptor._textureOptions._alphaChannelTransparency = false;
+                surfaceDescriptor._textureOptions._isNormalMap = isNormalMap;
+                return CreateResource( surfaceMaps, loadTasks );
+            };
+            if ( !_descriptor.billboardNormalArray.empty() )
+            {
+                matPtr->setTexture( TextureSlot::NORMALMAP, createSurfaceMaps( "Vegetation Billboard Normals", _descriptor.billboardNormalArray, true ), grassSampler, TextureOperation::NONE, true );
+            }
+            if ( !_descriptor.billboardORMArray.empty() )
+            {
+                // The map's roughness and metalness scale the material's factors
+                matPtr->properties().roughness( 1.f );
+                matPtr->setTexture( TextureSlot::METALNESS, createSurfaceMaps( "Vegetation Billboard ORM", _descriptor.billboardORMArray, false ), grassSampler, TextureOperation::NONE, true );
+            }
         }
 
         ShaderModuleDescriptor compModule = {};
