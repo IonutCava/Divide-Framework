@@ -104,7 +104,7 @@ The engine's macOS `x86_64` presets default to `AVX` on Intel hosts. On Apple Si
 
 ### All platforms
 * Clone with recursive submodules (`git clone --recurse-submodules`), needed for `vcpkg`. If cloned without submodules, CMake attempts to initialize `vcpkg` automatically during configure, or you can run `git submodule update --init vcpkg`.
-* Install **CMake >= 3.29.2**, **Ninja**, and a **C++23-capable compiler**.
+* Install **CMake 4.2 or newer**, **Ninja**, and a **C++23-capable compiler**. Check `cmake --version` in your build shell. If your IDE bundles CMake, check its selected version too. To match CI, use the [pinned CMake and Ninja versions](.github/actions/common-config/action.yml).
 
 ### Checkout layout
 
@@ -127,7 +127,7 @@ Run `node Tools/Validation/CheckAssetPaths.mjs` after staging changes to check t
 * Works on Windows, Linux, and macOS.
 
 ### Windows
-* For deeply nested worktrees, use CMake 4.2 or newer. Divide uses [short intermediate names](https://cmake.org/cmake/help/latest/variable/CMAKE_INTERMEDIATE_DIR_STRATEGY.html) on Windows and keeps the usual executable paths. With older CMake versions, use a shorter checkout path if you see `CMAKE_OBJECT_PATH_MAX` warnings.
+* Divide uses [short intermediate names](https://cmake.org/cmake/help/latest/variable/CMAKE_INTERMEDIATE_DIR_STRATEGY.html) by default to keep object paths short in nested worktrees. Executable paths stay the same.
 * Debug and RelWithDebInfo presets embed compiler debug information in object files (`/Z7`) to avoid long PDB paths; the linker still emits PDBs for debugging.
 * Debug builds disable MSVC iterator debugging (`DIVIDE_DEBUG_ITERATORS=OFF`) and enable standard library hardening by default for faster multithreaded asset loading. To opt into `_ITERATOR_DEBUG_LEVEL=2`, use `windows-msvc-editor-instrumentation-iterator-debug` (or pass `-DDIVIDE_DEBUG_ITERATORS=ON`); it uses a separate vcpkg triplet, so its first configure rebuilds dependencies.
 * **Visual Studio:** open the repository root in Visual Studio (with CMake tools installed), pick a preset from the Build Preset dropdown (e.g. `windows-msvc-debug-editor`, `windows-msvc-release-editor`, or the `windows-clang-*` equivalents), and build/run.
