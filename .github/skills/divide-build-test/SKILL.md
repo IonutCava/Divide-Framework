@@ -16,7 +16,7 @@ Run from the repository root. Check [build prerequisites](../../../README.md#how
 ```powershell
 cmake --preset windows-msvc-editor
 cmake --build --preset windows-msvc-debug-editor --target Divide-Test-Engine
-.\out\build\windows-msvc-editor\bin\Debug\Divide-Test-Engine.exe "[frame-arena]"
+.\Output\Build\windows-msvc-editor\bin\Debug\Divide-Test-Engine.exe "[frame-arena]"
 ```
 
 Stop on a failed command. Catch2 accepts tags directly. CTest filters **case names**. List matches before relying on a filter, and fail on an empty selection.

@@ -48,11 +48,10 @@ constexpr const char* MSVC_PREFIX = "msvc";
 constexpr const char* MSVC_NAME = "MSVC";
 
 constexpr const char* ICONS_INV_FOLDER_NAME = "inverse";
-constexpr const char* ASSESTS_FOLDER_NAME = "assets";
-constexpr const char* ICONS_FOLDER_NAME = "icons";
+constexpr const char* ASSETS_FOLDER_NAME = "Assets";
+constexpr const char* ICONS_FOLDER_NAME = "Icons";
 constexpr const char* BUILD_FOLDER_NAME = "Build";
 constexpr const char* PROJECTS_FOLDER_NAME = "Projects";
-constexpr const char* PROJECT_MANAGER_FOLDER_NAME = "ProjectManager";
 constexpr const char* DELETE_MODAL_NAME = "Delete selected project?";
 constexpr const char* DUPLICATE_MODAL_NAME = "Duplicate existing project?";
 constexpr const char* CREATE_MODAL_NAME = "Create new project?";
@@ -128,7 +127,7 @@ constexpr const char* TOOLTIPS[] =
     /*18*/ "Scene [ {} ]\nNot launchable: {}"
 };
 
-constexpr const char* LAUNCH_ENGINE_MSG = "Started {} for project [ {} ], scene [ {} ], {}.\nThe process started; the scene load is not confirmed. Check Logs/errors.log and Logs/console.log.";
+constexpr const char* LAUNCH_ENGINE_MSG = "Started {} for project [ {} ], scene [ {} ], {}.\nThe process started; the scene load is not confirmed. Check Output/Logs/errors.log and Output/Logs/console.log.";
 constexpr const char* EDITOR_MODE_LABEL = "Editor Mode";
 constexpr const char* GAME_MODE_LABEL = "Game Mode";
 
