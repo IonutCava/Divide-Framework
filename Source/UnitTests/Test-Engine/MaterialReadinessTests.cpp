@@ -1076,6 +1076,25 @@ namespace Divide
         constexpr std::string_view small = "P5\n1 1\n255\nA";
         REQUIRE( writeFile( directory, "large.pgm", large.data(), large.size(), FileType::BINARY ) == FileError::NONE );
         REQUIRE( writeFile( directory, "small.pgm", small.data(), small.size(), FileType::BINARY ) == FileError::NONE );
+        // XML must preserve the authored operation when populating an empty slot.
+        {
+            XML::Document input;
+            const XML::Node node = input.root().appendChild( "Material" );
+            node.appendChild( "version" ).setValue( 1u );
+            const XML::Node slotNode = node.appendChild( "texture" ).appendChild( "UNIT0" );
+            slotNode.appendChild( "path" ).setText( directory.fileSystemPath().string() );
+            slotNode.appendChild( "name" ).setText( "large.pgm" );
+            slotNode.appendChild( "usage" ).setText( "REPLACE" );
+            Material loaded{ ResourceDescriptor<Material>{ "empty-slot-xml" } };
+            SCOPE_EXIT { loaded.setTexture( TextureSlot::UNIT0, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ); };
+            loaded.loadFromXML( node );
+            REQUIRE( loaded.getTexture( TextureSlot::UNIT0 ) != INVALID_HANDLE<Texture> );
+            XML::Document saved;
+            const XML::Node output = saved.root().appendChild( "Material" );
+            loaded.saveToXML( output );
+            CHECK( output.child( "texture" ).child( "UNIT0" ).child( "usage" ).text() == "REPLACE" );
+        }
+
         ResourceDescriptor<Texture> descriptor{ "terrain-helpers" };
         descriptor.assetLocation( directory );
         const bool incompatible = GENERATE( false, true );

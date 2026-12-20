@@ -26,17 +26,11 @@ vec2 meshHitPixels( vec2 uv, vec3 positionWV, float scale )
         return vec2( 0.f );
     }
 
-    const vec3 u = ( px * dy.y - py * dx.y ) * sign( det );
-    // Avoid squaring the UV determinant in the normal on very large surfaces.
-    const vec3 n = cross( px, py ) * sign( det );
-    if ( dot( n, n ) <= 0.f || dot( u, u ) <= 0.f )
+    const vec3 viewTS = meshParallaxView( dx, dy, px, py, -positionWV / distanceToEye );
+    if ( viewTS.z <= 0.f )
     {
         return vec2( 0.f );
     }
-    const vec3 eye = -positionWV / distanceToEye;
-    const vec3 tangent = normalize( u );
-    const vec3 normal = normalize( n );
-    const vec3 viewTS = vec3( dot( eye, tangent ), dot( eye, cross( normal, tangent ) ), abs( dot( eye, normal ) ) );
     ParallaxRay ray;
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = uv;
@@ -47,7 +41,7 @@ vec2 meshHitPixels( vec2 uv, vec3 positionWV, float scale )
     ray._steps     = ParallaxStepCount( viewTS.z, fade, high ? 6 : 3, high ? 24 : 10 );
     ray._flags     = high ? PARALLAX_FLAG_REFINE : 0u;
     const vec2 delta = ParallaxMarch( ray )._uv - uv;
-    return vec2( delta.x * dy.y - delta.y * dy.x, dx.x * delta.y - dx.y * delta.x ) / det;
+    return meshParallaxPixels( delta, dx, dy, det );
 }
 
 vec4 sampleMeshSlot( sampler2DArray tex, vec3 uv )
