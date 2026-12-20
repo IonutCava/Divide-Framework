@@ -114,8 +114,18 @@ class TaskPool final : public GUIDWrapper {
     /// <returns>A pointer to the newly allocated Task.</returns>
     static Task* AllocateTask(Task* parentTask, Task::Body&& func ) noexcept;
 
+    enum class QueueFailure : U8
+    {
+        REPORT,
+        RUN_INLINE
+    };
+
+    /// RUN_INLINE allows a standalone task without a completion callback to run on the caller if submission fails.
     /// REALTIME tasks and their completion callbacks run on the caller; other callbacks run on the main thread.
-    void enqueue(Task& task, TaskPriority priority = TaskPriority::DONT_CARE, Completion&& onCompletionFunction = {});
+    void enqueue( Task& task,
+                  TaskPriority priority = TaskPriority::DONT_CARE,
+                  Completion&& onCompletionFunction = {},
+                  QueueFailure onFailure = QueueFailure::REPORT );
     /// Enqueue a task that the caller will join via wait() within the current frame (a root, or a child of a joined graph).
     /// Only joined enqueues and children of a parent holding an active frame ticket are tracked; plain enqueue() of a task with a detached parent is not.
     void enqueueJoined(Task& task, TaskPriority priority = TaskPriority::DONT_CARE);
@@ -250,8 +260,13 @@ class TaskPool final : public GUIDWrapper {
     /// Returns an empty reference when every slot is held; never blocks.
     [[nodiscard]] ParallelForStateRef acquireParallelForState() noexcept;
 
-    void enqueueInternal(Task& task, TaskPriority priority, Completion&& onCompletionFunction, bool joinedRoot);
+    void enqueueInternal( Task& task,
+                          TaskPriority priority,
+                          Completion&& onCompletionFunction,
+                          bool joinedRoot,
+                          QueueFailure onFailure = QueueFailure::REPORT );
     void runTask(Task& task, Completion&& onCompletionFunction = {}, bool inlineRealtime = false);
+    void finishTask();
     bool runQueuedTask(QueuedTask& work, bool isIdleCall);
 
 #if DVD_ALLOCATION_TRACKING
@@ -293,7 +308,7 @@ class TaskPool final : public GUIDWrapper {
      std::condition_variable _taskFinishedCV;
 
      std::atomic_size_t _activeThreads{ 0u };
-     std::atomic_uint _runningTaskCount{ 0u };
+     std::atomic_uint _outstandingTaskCount{ 0u };
      std::atomic_uint _waiterCount{ 0u };
      std::atomic_uint _workerLimit{ U32_MAX };
 
