@@ -22,12 +22,10 @@ namespace Divide::VolumetricScattering
     struct Settings
     {
         F32  maxDistance = 60.f;
-        F32  density = 0.02f;
         F32  anisotropy = 0.6f;
         F32  intensity = 1.f;
         U8   resolutionScale = 2u;
         U8   sampleCount = 16u;
-        bool useSceneFog = false;
         bool temporal = true;
     };
 
@@ -42,12 +40,10 @@ namespace Divide::VolumetricScattering
         return Settings
         {
             .maxDistance = std::max(config.maxDistance, MIN_MAX_DISTANCE),
-            .density = std::max(config.density, 0.f),
             .anisotropy = CLAMPED(config.anisotropy, -MAX_ANISOTROPY, MAX_ANISOTROPY),
             .intensity = std::max(config.intensity, 0.f),
             .resolutionScale = SanitiseResolutionScale(config.resolutionScale),
             .sampleCount = CLAMPED(config.sampleCount, MIN_SAMPLE_COUNT, MAX_SAMPLE_COUNT),
-            .useSceneFog = config.useSceneFog,
             .temporal = config.temporal
         };
     }
@@ -72,35 +68,11 @@ namespace Divide::VolumetricScattering
         return { colour * scale, 1.f };
     }
 
-    /// What the march passes through: a uniform standalone density, or the scene's height fog (x = falloff, y = scatter)
-    struct Medium
-    {
-        float2 _sceneFog          = VECTOR2_ZERO;
-        F32    _standaloneDensity = 0.f;
-
-        bool operator==( const Medium& other ) const = default;
-    };
-
-    /// The scene's fog is the medium when the global setting or the scene asks for it. That mode never falls back to
-    /// the standalone density, so with fog disabled (or no scene: pass a zero sceneFog) there is no medium.
-    [[nodiscard]] inline Medium ResolveMedium( const Settings& settings,
-                                               const bool      sceneFogScattersLight,
-                                               const bool      fogEnabled,
-                                               const float2    sceneFog ) noexcept
-    {
-        if ( !settings.useSceneFog && !sceneFogScattersLight )
-        {
-            return Medium{ ._standaloneDensity = settings.density };
-        }
-
-        return Medium{ ._sceneFog = fogEnabled ? sceneFog : VECTOR2_ZERO };
-    }
-
     /// Atomic measurements shared by shadow recording, PostFX and smoke runs.
     struct Counters
     {
         std::atomic<U64> marchedFrames{ 0u };
-        /// Frames the operator ran but had nothing to march (no shadows or no scattering light)
+        /// Frames the operator ran but had nothing to march (no shadows, no scattering light or no scene fog)
         std::atomic<U64> skippedFrames{ 0u };
         /// Temporal history discarded: first frame, resize, player switch, missed frames or settings change
         std::atomic<U64> historyResets{ 0u };

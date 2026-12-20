@@ -213,18 +213,6 @@ namespace
                 sceneChanged = Util::colourInput3(_parent, tempField) || sceneChanged;
                 Util::PopNarrowLabelWidth();
             }
-            {
-                bool scattersLight = activeSceneState->renderState().fogScattersLight();
-                if (ImGui::Checkbox("Scatters light", &scattersLight))
-                {
-                    activeSceneState->renderState().fogScattersLight(scattersLight);
-                    sceneChanged = true;
-                }
-                if (ImGui::IsItemHovered())
-                {
-                    ImGui::SetTooltip("Volumetric scattering marches through this scene's fog in place of its own density,\nwhatever \"Use scene fog density\" says. With fog disabled there is no medium.");
-                }
-            }
 
             if (sceneChanged)
             {
@@ -425,12 +413,12 @@ namespace
         {
             checkBox(FilterType::FILTER_VOLUMETRIC_SCATTERING);
             ImGui::TextDisabled("Directional Light or Spot Light > Volumetric Scattering");
+            ImGui::TextDisabled("Medium: the scene's fog (Fog Settings > Fog Density B and C)");
 
             auto& params = context().config().rendering.postFX.volumetricScattering;
 
             ImGui::PushID("VolumetricScattering");
             bool dirty = false;
-            dirty = ImGui::SliderFloat("Density", &params.density, 0.f, 0.2f, "%.4f") || dirty;
             dirty = ImGui::SliderFloat("Anisotropy (g)", &params.anisotropy, -VolumetricScattering::MAX_ANISOTROPY, VolumetricScattering::MAX_ANISOTROPY) || dirty;
             dirty = ImGui::SliderFloat("Intensity", &params.intensity, 0.f, 10.f) || dirty;
             dirty = ImGui::SliderFloat("Max Distance", &params.maxDistance, VolumetricScattering::MIN_MAX_DISTANCE, 2000.f) || dirty;
@@ -445,11 +433,6 @@ namespace
             }
 
             dirty = ImGui::Checkbox("Temporal accumulation", &params.temporal) || dirty;
-            dirty = ImGui::Checkbox("Use scene fog density", &params.useSceneFog) || dirty;
-            if (ImGui::IsItemHovered())
-            {
-                ImGui::SetTooltip("For every scene. A scene whose fog \"Scatters light\" uses its fog even when this is off.");
-            }
             ImGui::PopID();
 
             if (dirty)

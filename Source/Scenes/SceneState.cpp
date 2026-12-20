@@ -6,36 +6,32 @@
 
 namespace Divide
 {
-    SceneFogSettings LoadSceneFogSettings( const XML::Node& sceneTree, const SceneFogSettings& defaults )
+    FogDetails LoadSceneFog( const XML::Node& sceneTree, const FogDetails& defaults )
     {
-        SceneFogSettings result = defaults;
+        FogDetails result = defaults;
         const XML::Node fog = sceneTree.child( "fog" );
         if ( !fog.valid() )
         {
             return result;
         }
 
-        float4& colourAndDensity = result._details._colourAndDensity;
         const XML::Node colour = fog.child( "fogColour" );
-        colourAndDensity.r                  = colour.attribute<F32>( "r", colourAndDensity.r );
-        colourAndDensity.g                  = colour.attribute<F32>( "g", colourAndDensity.g );
-        colourAndDensity.b                  = colour.attribute<F32>( "b", colourAndDensity.b );
-        colourAndDensity.a                  = fog.child( "fogDensity" ).value( colourAndDensity.a );
-        result._details._colourSunScatter.a = fog.child( "fogScatter" ).value( result._details._colourSunScatter.a );
-        result._scattersLight               = fog.child( "scattersLight" ).value<bool>( result._scattersLight );
+        result._colourAndDensity.r = colour.attribute<F32>( "r", result._colourAndDensity.r );
+        result._colourAndDensity.g = colour.attribute<F32>( "g", result._colourAndDensity.g );
+        result._colourAndDensity.b = colour.attribute<F32>( "b", result._colourAndDensity.b );
+        result._colourAndDensity.a = fog.child( "fogDensity" ).value( result._colourAndDensity.a );
+        result._colourSunScatter.a = fog.child( "fogScatter" ).value( result._colourSunScatter.a );
         return result;
     }
 
-    void SaveSceneFogSettings( const XML::Node& sceneTree, const SceneFogSettings& settings )
+    void SaveSceneFog( const XML::Node& sceneTree, const FogDetails& fog )
     {
-        const XML::Node fog = sceneTree.ensureChild( "fog" );
-        const float4& colourAndDensity = settings._details._colourAndDensity;
-        fog.ensureChild( "fogDensity" ).setValue( colourAndDensity.a );
-        fog.ensureChild( "fogScatter" ).setValue( settings._details._colourSunScatter.a );
-        fog.ensureChild( "fogColour" ).setAttribute( "r", colourAndDensity.r );
-        fog.ensureChild( "fogColour" ).setAttribute( "g", colourAndDensity.g );
-        fog.ensureChild( "fogColour" ).setAttribute( "b", colourAndDensity.b );
-        fog.ensureChild( "scattersLight" ).setValue( settings._scattersLight );
+        const XML::Node fogNode = sceneTree.ensureChild( "fog" );
+        fogNode.ensureChild( "fogDensity" ).setValue( fog._colourAndDensity.a );
+        fogNode.ensureChild( "fogScatter" ).setValue( fog._colourSunScatter.a );
+        fogNode.ensureChild( "fogColour" ).setAttribute( "r", fog._colourAndDensity.r );
+        fogNode.ensureChild( "fogColour" ).setAttribute( "g", fog._colourAndDensity.g );
+        fogNode.ensureChild( "fogColour" ).setAttribute( "b", fog._colourAndDensity.b );
     }
 
     void SceneStatePerPlayer::resetMoveDirections() noexcept

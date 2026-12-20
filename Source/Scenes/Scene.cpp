@@ -333,7 +333,7 @@ namespace Divide
                 }
             }
 
-            SaveSceneFogSettings( pt, SceneFogSettings{ state()->renderState().fogDetails(), state()->renderState().fogScattersLight() } );
+            SaveSceneFog( pt, state()->renderState().fogDetails() );
 
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("x", state()->renderState().lodThresholds().x);
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("y", state()->renderState().lodThresholds().y);
@@ -417,13 +417,10 @@ namespace Divide
         _dayNightData._speedFactor = pt.child("dayNight").child("timeOfDay").attribute("timeFactor", _dayNightData._speedFactor);
         _dayNightData._resetTime = true;
 
-        SceneFogSettings fogDefaults{};
-        fogDefaults._details._colourAndDensity.set( config.rendering.fogColour, config.rendering.fogDensity );
-        fogDefaults._details._colourSunScatter.a = config.rendering.fogScatter;
-
-        const SceneFogSettings fog = LoadSceneFogSettings( pt, fogDefaults );
-        state()->renderState().fogDetails( fog._details );
-        state()->renderState().fogScattersLight( fog._scattersLight );
+        FogDetails fogDefaults{};
+        fogDefaults._colourAndDensity.set( config.rendering.fogColour, config.rendering.fogDensity );
+        fogDefaults._colourSunScatter.a = config.rendering.fogScatter;
+        state()->renderState().fogDetails( LoadSceneFog( pt, fogDefaults ) );
 
         vec4<U16> lodThresholds( config.rendering.lodThresholds );
 

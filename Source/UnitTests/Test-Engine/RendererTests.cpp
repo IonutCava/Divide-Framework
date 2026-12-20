@@ -1021,60 +1021,10 @@ namespace Divide
         CHECK( VolumetricScattering::LightScattering( true, FColour3{ 0.f }, 1.f, 1.f ) == VECTOR4_ZERO );
     }
 
-    TEST_CASE( "Volumetric scattering marches through scene fog only when the scene or the global setting asks", "[renderer][volumetric][fog]" )
-    {
-        VolumetricScattering::Settings settings{};
-        settings.density = 0.02f;
-        const float2 sceneFog{ 0.03f, 0.06f };
-
-        SECTION( "Without either request the standalone density stays the medium" )
-        {
-            const VolumetricScattering::Medium medium = VolumetricScattering::ResolveMedium( settings, false, true, sceneFog );
-            CHECK( medium._standaloneDensity == 0.02f );
-            CHECK( medium._sceneFog == VECTOR2_ZERO );
-        }
-
-        SECTION( "A scene whose fog scatters light replaces the standalone density" )
-        {
-            const VolumetricScattering::Medium medium = VolumetricScattering::ResolveMedium( settings, true, true, sceneFog );
-            CHECK( medium._standaloneDensity == 0.f );
-            CHECK( medium._sceneFog == sceneFog );
-        }
-
-        SECTION( "The global setting still makes the scene fog the medium" )
-        {
-            settings.useSceneFog = true;
-            const VolumetricScattering::Medium medium = VolumetricScattering::ResolveMedium( settings, false, true, sceneFog );
-            CHECK( medium._standaloneDensity == 0.f );
-            CHECK( medium._sceneFog == sceneFog );
-        }
-
-        SECTION( "With fog disabled, scene fog mode leaves no medium instead of falling back" )
-        {
-            CHECK( VolumetricScattering::ResolveMedium( settings, true, false, sceneFog ) == VolumetricScattering::Medium{} );
-            settings.useSceneFog = true;
-            CHECK( VolumetricScattering::ResolveMedium( settings, false, false, sceneFog ) == VolumetricScattering::Medium{} );
-        }
-
-        SECTION( "Disabling fog keeps the standalone density when no one asked for scene fog" )
-        {
-            const VolumetricScattering::Medium medium = VolumetricScattering::ResolveMedium( settings, false, false, sceneFog );
-            CHECK( medium._standaloneDensity == 0.02f );
-            CHECK( medium._sceneFog == VECTOR2_ZERO );
-        }
-
-        SECTION( "Scene fog mode without a scene leaves no medium" )
-        {
-            settings.useSceneFog = true;
-            CHECK( VolumetricScattering::ResolveMedium( settings, false, true, VECTOR2_ZERO ) == VolumetricScattering::Medium{} );
-        }
-    }
-
     TEST_CASE( "Volumetric scattering settings are clamped to supported ranges", "[renderer][volumetric]" )
     {
         Configuration::Rendering::PostFX::VolumetricScattering config{};
         config.maxDistance = -5.f;
-        config.density = -1.f;
         config.anisotropy = 2.f;
         config.intensity = -3.f;
         config.resolutionScale = 3u;
@@ -1082,7 +1032,6 @@ namespace Divide
 
         const VolumetricScattering::Settings settings = VolumetricScattering::Sanitise( config );
         CHECK( settings.maxDistance == VolumetricScattering::MIN_MAX_DISTANCE );
-        CHECK( settings.density == 0.f );
         CHECK( settings.anisotropy == VolumetricScattering::MAX_ANISOTROPY );
         CHECK( settings.intensity == 0.f );
         CHECK( settings.resolutionScale == 4u );

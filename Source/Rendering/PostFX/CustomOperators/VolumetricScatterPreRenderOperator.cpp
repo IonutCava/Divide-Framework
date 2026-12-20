@@ -198,36 +198,32 @@ void VolumetricScatterPreRenderOperator::refreshDebugView()
     _context.addDebugView(_marchDebugView);
 }
 
-VolumetricScattering::Medium VolumetricScatterPreRenderOperator::resolveMedium() const
+float2 VolumetricScatterPreRenderOperator::sceneFog() const
 {
-    bool   scattersLight = false;
-    float2 sceneFog      = VECTOR2_ZERO;
-
     PlatformContext& platformContext = _context.context();
     const auto&      projectManager  = platformContext.kernel().projectManager();
-    if ( projectManager != nullptr && projectManager->activeProject() != nullptr )
+    if ( !platformContext.config().rendering.enableFog || projectManager == nullptr || projectManager->activeProject() == nullptr )
     {
-        if ( Scene* scene = projectManager->activeProject()->getActiveScene(); scene != nullptr )
-        {
-            const SceneRenderState& renderState = scene->state()->renderState();
-            const FogDetails        fog         = renderState.fogDetails();
-            scattersLight = renderState.fogScattersLight();
-            sceneFog      = { fog._colourAndDensity.a, fog._colourSunScatter.a };
-        }
+        return VECTOR2_ZERO;
     }
 
-    return VolumetricScattering::ResolveMedium( _settings,
-                                                scattersLight,
-                                                platformContext.config().rendering.enableFog,
-                                                sceneFog );
+    const Scene* scene = projectManager->activeProject()->getActiveScene();
+    if ( scene == nullptr )
+    {
+        return VECTOR2_ZERO;
+    }
+
+    const FogDetails fog = scene->state()->renderState().fogDetails();
+    return { fog._colourAndDensity.a, fog._colourSunScatter.a };
 }
 
 bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut)
 {
     const auto& shadowConfig = _context.context().config().rendering.shadowMapping;
-    // Without a shadow pass this frame the shadow block is stale, and there is nothing to march through.
+    // Without a shadow pass this frame the shadow block is stale, and without scene fog there is nothing to march through.
     VolumetricScattering::Counters& counters = VolumetricScattering::GetCounters();
-    if (!shadowConfig.enabled || !LightPool::HasVolumetricScatterCandidate())
+    const float2 fog = sceneFog();
+    if (!shadowConfig.enabled || !LightPool::HasVolumetricScatterCandidate() || fog.x * fog.y <= 0.f)
     {
         _historyValid = false;
         counters.skippedFrames.fetch_add(1u, std::memory_order_relaxed);
@@ -267,11 +263,10 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     { // March
         ShadowMap::bindShadowMaps(bufferInOut);
 
-        const VolumetricScattering::Medium medium = resolveMedium();
         _marchUniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
         _marchUniforms.set(_ID("invViewMatrix"), PushConstantType::MAT4, cameraSnapshot._invViewMatrix);
-        _marchUniforms.set(_ID("mediumParams"), PushConstantType::VEC4, float4(medium._standaloneDensity, _settings.anisotropy, _settings.maxDistance, _settings.intensity));
-        _marchUniforms.set(_ID("marchParams"), PushConstantType::VEC4, float4(to_F32(_settings.sampleCount), to_F32(GFXDevice::FrameCount() % NOISE_FRAME_PERIOD), medium._sceneFog.x, medium._sceneFog.y));
+        _marchUniforms.set(_ID("mediumParams"), PushConstantType::VEC4, float4(fog.x, _settings.anisotropy, _settings.maxDistance, _settings.intensity));
+        _marchUniforms.set(_ID("marchParams"), PushConstantType::VEC4, float4(to_F32(_settings.sampleCount), to_F32(GFXDevice::FrameCount() % NOISE_FRAME_PERIOD), fog.y, 0.f));
 
         GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
         renderPassCmd->_target = _march._targetID;
