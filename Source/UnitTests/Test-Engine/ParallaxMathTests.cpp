@@ -90,6 +90,26 @@ namespace ParallaxMathTests
 {
 using namespace Divide;
 
+TEST_CASE( "Decal relief in box units is independent of atlas layout", "[decals][parallax]" )
+{
+    using namespace ParallaxMathFixture;
+    const auto shift = []( const float2 cell )
+    {
+        const float3 view = decalParallaxView( { 0.5f * cell.x, 0.f },   //dx
+                                               { 0.f, cell.y },          //dy
+                                               cell,                     //cellSize
+                                               { 1.f, 0.f, 0.f },        //px
+                                               { 0.f, 1.f, 0.f },        //py
+                                               { 0.36f, 0.48f, 0.8f } ); //eye
+        return ParallaxShiftUV( view, { 1.f, 1.f }, 0.04f );
+    };
+    const float2 full = shift( { 1.f, 1.f } );
+    CHECK( full.x == Catch::Approx( -0.009f ) );
+    CHECK( full.y == Catch::Approx( -0.024f ) );
+    CHECK( shift( { 0.25f, 0.25f } ) == full * 0.25f );
+    CHECK( shift( { 0.5f, 0.25f } ) == float2{ full.x * 0.5f, full.y * 0.25f } );
+}
+
 TEST_CASE( "Decal relief reserves the filter footprint at shared sheet edges", "[decals][parallax]" )
 {
     using namespace ParallaxMathFixture;

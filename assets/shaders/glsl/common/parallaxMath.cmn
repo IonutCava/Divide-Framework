@@ -47,6 +47,13 @@ vec3 surfaceParallaxView( vec2 dx, vec2 dy, vec3 px, vec3 py, vec3 eye )
     return vec3( dot( eye, gu ) / rate, dot( eye, gv ) / rate, abs( dot( eye, normal ) ) );
 }
 
+// Project in box units, then convert the lateral components back to atlas units.
+vec3 decalParallaxView( vec2 dx, vec2 dy, vec2 cellSize, vec3 px, vec3 py, vec3 eye )
+{
+    const vec3 view = surfaceParallaxView( dx / cellSize, dy / cellSize, px, py, eye );
+    return vec3( view.x * cellSize.x, view.y * cellSize.y, view.z );
+}
+
 vec2 meshParallaxPixels( vec2 delta, vec2 dx, vec2 dy, float det )
 {
     return vec2( delta.x * dy.y - delta.y * dy.x, dx.x * delta.y - dx.y * delta.x ) / det;

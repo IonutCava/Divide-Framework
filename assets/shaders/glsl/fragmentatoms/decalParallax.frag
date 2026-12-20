@@ -10,8 +10,19 @@ float g_decalHeightLayer;
 #define PARALLAX_SAMPLE_HEIGHT(UV, DX, DY) textureGrad(decalNormalArray, vec3(UV, g_decalHeightLayer), DX, DY).a
 #include "parallaxMarch.cmn"
 
-ParallaxHit decalParallaxHit( vec2 uv, vec2 dx, vec2 dy, vec4 cell, vec4 settings,
-                              vec3 px, vec3 py, vec3 toEye, float distanceToEye, uint layer, bool hasSurface, int quality )
+ParallaxHit decalParallaxHit( vec2 uv,
+                              vec2 dx,
+                              vec2 dy,
+                              vec4 cell,
+                              vec4 settings,
+                              vec3 px,
+                              vec3 py,
+                              vec3 toEye,
+                              float distanceToEye,
+                              uint layer,
+                              bool hasColour,
+                              bool hasSurface,
+                              int quality )
 {
     const ParallaxHit flatHit = ParallaxHit( uv, 0.f, false );
     const bool high = quality == 2;
@@ -24,7 +35,12 @@ ParallaxHit decalParallaxHit( vec2 uv, vec2 dx, vec2 dy, vec4 cell, vec4 setting
     }
 
     // Work in box coordinates so atlas layout cannot change the physical relief.
-    const vec3 viewTS = surfaceParallaxView( dx / cell.xy, dy / cell.xy, px, py, toEye / distanceToEye );
+    const vec3 viewTS = decalParallaxView( dx,                      //dx
+                                           dy,                      //dy
+                                           cell.xy,                 //cellSize
+                                           px,                      //px
+                                           py,                      //py
+                                           toEye / distanceToEye ); //eye
     const float fade = ParallaxDistanceFade( distanceToEye, endDistance * 0.6f, endDistance );
     const float scale = settings.x * fade * smoothstep( 0.f, 0.25f, viewTS.z );
     if ( scale <= 0.f )
@@ -40,19 +56,21 @@ ParallaxHit decalParallaxHit( vec2 uv, vec2 dx, vec2 dy, vec4 cell, vec4 setting
     {
         // The march samples at the exit point. Reserve half a texel even under magnification,
         // plus room for the filtered footprint as the cell recedes.
-        const float width = float( textureSize( decalNormalArray, 0 ).x );
+        const float normalWidth = float( textureSize( decalNormalArray, 0 ).x );
+        const float width = hasColour ? min( normalWidth, float( textureSize( decalColourArray, 0 ).x ) ) : normalWidth;
         const float surfaceWidth = hasSurface ? float( textureSize( decalSurfaceArray, 0 ).x ) : width;
         const float inset = decalParallaxInset( width, surfaceWidth, max( length( dx ), length( dy ) ) );
         ray._uvBounds = decalParallaxBounds( cell, inset );
-        if ( !ParallaxInsideUVBounds( uv, ray._uvBounds ) )
+        if ( any( greaterThanEqual( ray._uvBounds.xy, ray._uvBounds.zw ) ) ||
+             !ParallaxInsideUVBounds( uv, ray._uvBounds ) )
         {
-            return flatHit;
+            return ParallaxHit( uv, 0.f, true );
         }
     }
     ray._uv = uv;
     ray._dUVdx = dx;
     ray._dUVdy = dy;
-    ray._shift = ParallaxShiftUV( viewTS, cell.xy, scale );
+    ray._shift = ParallaxShiftUV( viewTS, vec2( 1.f ), scale );
     ray._curvature = vec2( 0.f );
     ray._steps = ParallaxStepCount( viewTS.z, fade, minimum, maximum );
     ray._flags = PARALLAX_FLAG_CLIP_UV | ( high ? PARALLAX_FLAG_REFINE : 0u );
