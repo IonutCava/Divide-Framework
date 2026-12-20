@@ -117,9 +117,10 @@ U16 SceneEnvironmentProbePool::FilterQueue::ownedLayer( const I64 owner ) const 
 U16 SceneEnvironmentProbePool::FilterQueue::sampleLayer( const I64 owner ) const noexcept
 {
     const U16 layer = ownedLayer( owner );
-    // Irradiance is recorded before the scene draws that consume this snapshot.
+    // Recaptures keep the previous pair through source mip generation. Both outputs
+    // are replaced together before scene draws consume this snapshot.
     if ( layer < _slices.size() &&
-         ( _slices[layer]._filtered || ( !empty() && front() == layer && stage() == ComputationStages::IRRADIANCE_CALC ) ) )
+         ( _slices[layer]._filtered || ( !empty() && front() == layer && stage() == ComputationStages::FILTER_LIGHTING ) ) )
     {
         return layer;
     }
@@ -207,12 +208,9 @@ void SceneEnvironmentProbePool::FilterQueue::advance()
     switch ( _stage )
     {
         case ComputationStages::MIP_MAP_SOURCE:
-            _stage = ComputationStages::PREFILTER_MAP;
+            _stage = ComputationStages::FILTER_LIGHTING;
             break;
-        case ComputationStages::PREFILTER_MAP:
-            _stage = ComputationStages::IRRADIANCE_CALC;
-            break;
-        case ComputationStages::IRRADIANCE_CALC:
+        case ComputationStages::FILTER_LIGHTING:
             if ( front() < _slices.size() )
             {
                 _slices[front()]._filtered = true;
@@ -710,13 +708,10 @@ void SceneEnvironmentProbePool::ProcessEnvironmentMapInternal( const U16 layerID
 
             GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
         } break;
-        case ComputationStages::PREFILTER_MAP:
+        case ComputationStages::FILTER_LIGHTING:
         {
-            PrefilterEnvMap(layerID, bufferInOut);
-        } break;
-        case ComputationStages::IRRADIANCE_CALC:
-        {
-            ComputeIrradianceMap(layerID, bufferInOut);
+            PrefilterEnvMap( layerID, bufferInOut );
+            ComputeIrradianceMap( layerID, bufferInOut );
         } break;
         case ComputationStages::COUNT:
         default:

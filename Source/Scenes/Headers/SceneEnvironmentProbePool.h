@@ -58,8 +58,7 @@ class SceneEnvironmentProbePool final : public SceneComponent {
 public:
     enum class ComputationStages : U8 {
         MIP_MAP_SOURCE,
-        PREFILTER_MAP,
-        IRRADIANCE_CALC,
+        FILTER_LIGHTING,
         COUNT
     };
 

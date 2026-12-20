@@ -22,6 +22,7 @@
 #include "Graphs/Headers/SceneNodeRenderState.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
+#include "ECS/Components/Headers/EnvironmentProbeComponent.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "../../../assets/shaders/glsl/common/shadowStrength.cmn"
 #include "../../../assets/shaders/glsl/common/spotShadowProjection.cmn"
@@ -32,6 +33,76 @@
 
 namespace Divide
 {
+    TEST_CASE( "Re-enabled one-shot probes compete once even when oversubscribed", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+
+        filters.forgetLayer( 0u );
+        REQUIRE( filters.allocateSlice( true, 0u, 11 ) == 0u );
+        const bool full = GENERATE( false, true );
+        if ( full )
+        {
+            for ( U16 layer = 2u; layer < SKY; ++layer )
+            {
+                filters.enqueue( layer, 20 + layer );
+                filters.advance();
+                filters.advance();
+            }
+        }
+        filters.enqueue( 1u, 12 );
+        filters.beginPass();
+        REQUIRE_FALSE( filters.fitsOnDemand( SKY ) );
+        REQUIRE( EnvironmentProbeComponent::NeedsCaptureOnEnable( false, true ) );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 2u );
+        filters.enqueue( 2u, 10 );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        CHECK( filters.ownedLayer( 22 ) == SKY );
+        CHECK( filters.pending( 1u ) );
+        CHECK( filters.ownedLayer( 12 ) == 1u );
+        filters.advance();
+        filters.advance();
+        filters.advance();
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 2u );
+        CHECK_FALSE( EnvironmentProbeComponent::NeedsCaptureOnEnable( true, true ) );
+        CHECK_FALSE( EnvironmentProbeComponent::NeedsCaptureOnEnable( true, false ) );
+    }
+
+    TEST_CASE( "Frequent recaptures retain the previous lighting pair until both outputs update", "[lighting][ibl]" )
+    {
+        using Stage = SceneEnvironmentProbePool::ComputationStages;
+        SceneEnvironmentProbePool::FilterQueue filters;
+        REQUIRE( filters.allocateSlice( true, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        for ( U8 cycle = 0u; cycle < 3u; ++cycle )
+        {
+            filters.enqueue( 1u, 11 );
+            filters.enqueue( 0u, 10 );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            filters.advance();
+            filters.advance();
+            REQUIRE( filters.front() == 0u );
+            CHECK( filters.stage() == Stage::MIP_MAP_SOURCE );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            filters.advance();
+            filters.enqueue( 0u, 10 );
+            CHECK( filters.stage() == Stage::FILTER_LIGHTING );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            CHECK( filters.pending( 0u ) );
+            filters.advance();
+            CHECK( filters.empty() );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+        }
+    }
+
     TEST_CASE( "Recovery accounts for disabled probes that retain their reservation", "[lighting][ibl]" )
     {
         SceneEnvironmentProbePool::FilterQueue filters;
@@ -68,7 +139,6 @@ namespace Divide
         {
             const U16 layer = filters.front();
             filters.advance();
-            filters.advance();
             CHECK( filters.sampleLayer( owner ) == layer );
             filters.advance();
             CHECK( filters.sampleLayer( owner ) == layer );
@@ -103,7 +173,6 @@ namespace Divide
         CHECK( filters.allocateSlice( false, 0u, 10 ) == Config::MAX_REFLECTIVE_PROBES_PER_PASS );
         filters.advance();
         filters.advance();
-        filters.advance();
         CHECK( filters.allocateSlice( false, 0u, 10 ) == 0u );
     }
 
@@ -121,12 +190,10 @@ namespace Divide
         CHECK( filters.allocateSlice( false, 1u, 11 ) == INVALID );
         CHECK( filters.allocateSlice( false, 2u, 12 ) == 2u );
         filters.advance();
-        filters.advance();
         filters.beginPass();
         REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
         filters.enqueue( 0u, 10 );
         CHECK( filters.allocateSlice( false, 1u, 11 ) == INVALID );
-        filters.advance();
         filters.advance();
         filters.advance();
         filters.beginPass();
@@ -143,7 +210,7 @@ namespace Divide
         filters.enqueue( sky );
         CHECK_FALSE( filters.pending( 1u ) );
 
-        for ( const Stage stage : { Stage::MIP_MAP_SOURCE, Stage::PREFILTER_MAP, Stage::IRRADIANCE_CALC } )
+        for ( const Stage stage : { Stage::MIP_MAP_SOURCE, Stage::FILTER_LIGHTING } )
         {
             REQUIRE_FALSE( filters.empty() );
             CHECK( filters.front() == 0u );
@@ -160,7 +227,7 @@ namespace Divide
         filters.enqueue( 0u );
         for ( U16 layer : { sky, U16{ 0u } } )
         {
-            for ( const Stage stage : { Stage::MIP_MAP_SOURCE, Stage::PREFILTER_MAP, Stage::IRRADIANCE_CALC } )
+            for ( const Stage stage : { Stage::MIP_MAP_SOURCE, Stage::FILTER_LIGHTING } )
             {
                 REQUIRE_FALSE( filters.empty() );
                 CHECK( filters.front() == layer );

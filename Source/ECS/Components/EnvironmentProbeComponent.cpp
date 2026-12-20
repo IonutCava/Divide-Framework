@@ -247,9 +247,14 @@ bool EnvironmentProbeComponent::enabled() const
     return Parent::enabled();
 }
 
-void EnvironmentProbeComponent::enabled(const bool state)
+void EnvironmentProbeComponent::enabled( const bool state )
 {
-    Parent::enabled(state);
+    // Disabled probes lose their published layer, even for one-shot captures.
+    if ( NeedsCaptureOnEnable( Parent::enabled(), state ) )
+    {
+        dirty( true );
+    }
+    Parent::enabled( state );
 }
 
 void EnvironmentProbeComponent::poolIndex(const U16 index) noexcept {
