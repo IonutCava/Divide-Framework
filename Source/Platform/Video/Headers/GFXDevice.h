@@ -518,7 +518,8 @@ public:
     // Render the texture using a custom viewport
     void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool drawBlend, GFX::CommandBuffer& bufferInOut);
 
-    /// The destination may be the source render target.
+    /// Separable blur of a 2D attachment that reaches 'kernelSize' texels to each side (at most Config::MAX_BLUR_KERNEL_SIZE), with
+    /// Gaussian weights (sigma = kernelSize / 3) or tent weights. The destination may be the source render target.
     void blurTarget(RenderTargetHandle& blurSource,
                     RenderTargetHandle& blurBuffer,
                     const RenderTargetHandle& blurTarget,
@@ -526,7 +527,6 @@ public:
                     RTColourAttachmentSlot slot,
                     I32 kernelSize,
                     bool gaussian,
-                    U8 layerCount,
                     GFX::CommandBuffer& bufferInOut);
 
     void updateSceneDescriptorSet(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) const;
@@ -671,10 +671,7 @@ private:
     Handle<ShaderProgram> _instanceCountPatchProgram = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _displayShader = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _depthShader = INVALID_HANDLE<ShaderProgram>;
-    Handle<ShaderProgram> _blurBoxShaderSingle = INVALID_HANDLE<ShaderProgram>;
-    Handle<ShaderProgram> _blurBoxShaderLayered = INVALID_HANDLE<ShaderProgram>;
-    Handle<ShaderProgram> _blurGaussianShaderSingle = INVALID_HANDLE<ShaderProgram>;
-    Handle<ShaderProgram> _blurGaussianShaderLayered = INVALID_HANDLE<ShaderProgram>;
+    Handle<ShaderProgram> _blurShader = INVALID_HANDLE<ShaderProgram>;
 
 
     Pipeline* _hIZPipeline = nullptr;
@@ -687,10 +684,7 @@ private:
     GFX::BindPipelineCommand _drawFSTexturePipelineCmd;
     GFX::BindPipelineCommand _drawFSTexturePipelineBlendCmd;
     GFX::BindPipelineCommand _drawFSDepthPipelineCmd;
-    GFX::BindPipelineCommand _blurBoxPipelineSingleCmd;
-    GFX::BindPipelineCommand _blurBoxPipelineLayeredCmd;
-    GFX::BindPipelineCommand _blurGaussianPipelineSingleCmd;
-    GFX::BindPipelineCommand _blurGaussianPipelineLayeredCmd;
+    GFX::BindPipelineCommand _blurPipelineCmd;
 
     GFXDescriptorSets _descriptorSets;
     Mutex _graphicsResourceMutex;
