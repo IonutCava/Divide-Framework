@@ -617,6 +617,8 @@ struct VKStateTracker
 
     U8 _activeMSAASamples{ 1u };
     bool _pushConstantsValid{ false };
+    /// The active camera is mirrored (see RenderAPIWrapper::setFrontFaceFlipped)
+    bool _frontFaceFlipped{ false };
 
     bool* _enabledAPIDebugging;
     bool* _assertOnAPIError;

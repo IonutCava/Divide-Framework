@@ -318,6 +318,25 @@ namespace Divide
             return VK_API::GetStateTracker()._activeRenderTargetID == SCREEN_TARGET_ID;
         }
 
+        /// Offscreen targets use an unflipped viewport (see setViewportInternal), which mirrors triangles in framebuffer space, so winding must be inverted to match OpenGL.
+        /// A mirrored view reverses winding again.
+        [[nodiscard]] FORCE_INLINE bool IsFrontFaceInverted() noexcept
+        {
+            return !IsSwapChainTargetActive() != VK_API::GetStateTracker()._frontFaceFlipped;
+        }
+
+        /// Re-applies the bound state's front face after the target type or the view's mirroring changed
+        void RefreshBoundFrontFace( const VkCommandBuffer cmdBuffer ) noexcept
+        {
+            auto& activeState = VK_API::GetStateTracker()._activeWindow->_activeState;
+            const bool invertFrontFace = IsFrontFaceInverted();
+            if ( activeState._isSet && activeState._frontFaceInverted != invertFrontFace )
+            {
+                vkCmdSetFrontFace( cmdBuffer, (activeState._block._frontFaceCCW != invertFrontFace) ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE );
+                activeState._frontFaceInverted = invertFrontFace;
+            }
+        }
+
         [[nodiscard]] VkShaderStageFlags GetFlagsForStageVisibility( const BaseType<ShaderStageVisibility> mask ) noexcept
         {
             VkShaderStageFlags ret = 0u;
@@ -1118,6 +1137,7 @@ namespace Divide
         _drawIndirectBufferOffset = 0u;
         _pipelineStageMask = VK_FLAGS_NONE;
         _pushConstantsValid = false;
+        _frontFaceFlipped = false;
         _pipelineRenderInfo = {};
         ResetBoundDescriptorState();
         _pipelineRenderInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
@@ -3385,8 +3405,7 @@ namespace Divide
             ret = true;
         }
 
-        // Offscreen targets use an unflipped viewport (see setViewportInternal), which mirrors triangles in framebuffer space, so winding must be inverted to match OpenGL
-        const bool invertFrontFace = !IsSwapChainTargetActive();
+        const bool invertFrontFace = IsFrontFaceInverted();
         if ( !activeState._isSet ||
              activeState._block._frontFaceCCW != currentState._frontFaceCCW ||
              activeState._frontFaceInverted != invertFrontFace )
@@ -4379,13 +4398,7 @@ namespace Divide
                     _context.setScissor( renderArea );
 
                     // A pipeline bound before this pass may have set its front face for the other target type
-                    auto& activeState = stateTracker._activeWindow->_activeState;
-                    const bool invertFrontFace = !IsSwapChainTargetActive();
-                    if ( activeState._isSet && activeState._frontFaceInverted != invertFrontFace )
-                    {
-                        vkCmdSetFrontFace( cmdBuffer, (activeState._block._frontFaceCCW != invertFrontFace) ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE );
-                        activeState._frontFaceInverted = invertFrontFace;
-                    }
+                    RefreshBoundFrontFace( cmdBuffer );
 
                     VK_PROFILE( vkCmdBeginRendering, cmdBuffer, &renderingInfo);
                 }
@@ -5075,6 +5088,22 @@ namespace Divide
     bool VK_API::setScissorInternal( const Rect<I32>& newScissor ) noexcept
     {
         return setScissorInternal( newScissor, GetCurrentCommandBuffer() );
+    }
+
+    void VK_API::setFrontFaceFlipped( const bool flipped ) noexcept
+    {
+        VKStateTracker& stateTracker = GetStateTracker();
+        if ( stateTracker._frontFaceFlipped == flipped )
+        {
+            return;
+        }
+
+        stateTracker._frontFaceFlipped = flipped;
+        // Without a bound state, the next pipeline bind sets the front face
+        if ( stateTracker._activeWindow != nullptr )
+        {
+            RefreshBoundFrontFace( GetCurrentCommandBuffer() );
+        }
     }
 
     bool VK_API::setScissorInternal( const Rect<I32>& newScissor, VkCommandBuffer cmdBuffer ) noexcept
