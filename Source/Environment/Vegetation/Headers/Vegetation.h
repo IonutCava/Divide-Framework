@@ -452,6 +452,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     std::atomic_bool _appliedWindAnimation{ true };
     F32 _windBoundsPadding = 0.f;
     float4 _grassExtents = VECTOR4_UNIT;
+    /// How much of the wind sway and the view lean each billboard layer follows, four layers per vector
+    std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u> _grassLayerBend{};
     Mutex _sceneUpdateLock;
     Mutex _geometryLock;
     Mutex _treeMaterialLock;
