@@ -18,7 +18,7 @@ VegetationData GrassData(in uint instanceID) {
 }
 
 layout(location = ATTRIB_FREE_START + 0) flat out uint  _layer;
-layout(location = ATTRIB_FREE_START + 1) flat out vec2  _variation;
+layout(location = ATTRIB_FREE_START + 1) flat out vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      out float _alphaFactor;
 
 #define GRASS_DISPLACEMENT_DISTANCE 50.0f
@@ -29,6 +29,8 @@ layout(location = ATTRIB_FREE_START + 2)      out float _alphaFactor;
 // Per-clump height range. The cull sphere's radius covers the card's top corner, which leaves room for the stretch.
 #define GRASS_HEIGHT_STRETCH_MIN 0.85f
 #define GRASS_HEIGHT_STRETCH_MAX 1.15f
+// How far the normal leans out towards a card's edges, so each clump shades like a rounded tuft rather than flat cards
+#define GRASS_NORMAL_ROUNDING 0.6f
 
 #if !defined(VEGETATION_WIND_DISABLED)
 vec2 grassWindSway(in vec3 rootW, in vec3 vertexW, in float bend) {
@@ -54,13 +56,16 @@ void main() {
     const float patches = 0.65f * valueNoise(rootXZ / GRASS_PATCH_SIZE_LARGE) + 0.35f * valueNoise(rootXZ / GRASS_PATCH_SIZE_SMALL);
     // Clumps stand about a metre apart, so a 1/16 m cell gives each its own hashes
     const ivec2 clumpCell = ivec2(floor(rootXZ * 16.f));
-    _variation = vec2(smoothstep(0.35f, 0.8f, patches), hashCell(clumpCell));
     // Each clump stretches its height and may mirror its cards, so the four card textures do not read as repeated copies
     const float heightStretch = mix(GRASS_HEIGHT_STRETCH_MIN, GRASS_HEIGHT_STRETCH_MAX, hashCell(clumpCell + ivec2(0, 7919)));
-    if (hashCell(clumpCell + ivec2(7919, 0)) < 0.5f)
+    const bool mirrored = hashCell(clumpCell + ivec2(7919, 0)) < 0.5f;
+    // -1 at the card's left edge and 1 at its right, before any mirroring
+    const float cardSide = 2.f * VAR._texCoord.s - 1.f;
+    if (mirrored)
     {
         VAR._texCoord.s = 1.f - VAR._texCoord.s;
     }
+    _variation = vec3(smoothstep(0.35f, 0.8f, patches), hashCell(clumpCell), mirrored ? -1.f : 1.f);
     float scale = data.positionAndScale.w * Saturate(data.data.z);
 
     _alphaFactor = Saturate(data.data.z);
@@ -102,6 +107,7 @@ void main() {
 
     VAR._vertexWV = dvd_ViewMatrix * VAR._vertexW;
     computeLightVectors(QuaternionDot(bendRotation, data.orientationQuad), vec3(scale));
+    VAR._normalWV = normalize(VAR._normalWV + GRASS_NORMAL_ROUNDING * cardSide * VAR._tbnWV[0]);
 
     const vec4 clipPosition = dvd_ProjectionMatrix * VAR._vertexWV;
     gl_Position = clipPosition;
@@ -128,6 +134,7 @@ layout(early_fragment_tests) in;
 #define GRASS_TRANSMISSION_FORWARD 0.55f
 #define GRASS_TRANSMISSION_FORWARD_POWER 6.f
 
+#define USE_CUSTOM_TEXTURE_OMR
 #include "BRDF.frag"
 #include "output.frag"
 #include "transparentCoverage.cmn"
@@ -136,8 +143,10 @@ layout(early_fragment_tests) in;
 #endif //ALPHA_TEST_PASS
 
 layout(location = ATTRIB_FREE_START + 0) flat in uint  _layer;
-layout(location = ATTRIB_FREE_START + 1) flat in vec2  _variation;
+layout(location = ATTRIB_FREE_START + 1) flat in vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
+
+#include "grassSurface.frag"
 
 #if !defined(PRE_PASS)
 // Thin blades transmit sunlight, which the surface BRDF of a single-sided card cannot produce
@@ -199,7 +208,7 @@ void main (void){
     }
 #endif //DEBUG_LODS
 
-    const vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0));
+    const vec3 normalWV = grassNormalWV(VAR._texCoord);
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
     PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq);
@@ -215,12 +224,15 @@ void main (void){
 
 --Fragment.PrePass
 
+#define USE_CUSTOM_TEXTURE_OMR
 #include "prePass.frag"
 #include "texturing.frag"
 
 layout(location = ATTRIB_FREE_START + 0) flat in uint  _layer;
-layout(location = ATTRIB_FREE_START + 1) flat in vec2  _variation;
+layout(location = ATTRIB_FREE_START + 1) flat in vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
+
+#include "grassSurface.frag"
 
 void main() {
     const float normalDerivativesSq = vertexNormalDerivativesSq();
@@ -228,13 +240,13 @@ void main() {
         discard;
     }
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
-    writeGBuffer(data, normalDerivativesSq);
+    writeGBuffer(grassNormalWV(VAR._texCoord), getRoughness(data, VAR._texCoord, 0.f, normalDerivativesSq));
 }
 
 --Fragment.Shadow.VSM
 
 layout(location = ATTRIB_FREE_START + 0) flat in uint  _layer;
-layout(location = ATTRIB_FREE_START + 1) flat in vec2  _variation;
+layout(location = ATTRIB_FREE_START + 1) flat in vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
 
 #include "texturing.frag"

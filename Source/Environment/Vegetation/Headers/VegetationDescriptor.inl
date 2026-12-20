@@ -150,6 +150,8 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassCameraPush._springFrequency,
                         descriptor.grassCameraPush._springDamping,
                         descriptor.billboardTextureArray,
+                        descriptor.billboardNormalArray,
+                        descriptor.billboardORMArray,
                         descriptor.treeScales.x,
                         descriptor.treeScales.y,
                         descriptor.treeScales.z,
