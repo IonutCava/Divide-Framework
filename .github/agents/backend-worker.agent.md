@@ -12,7 +12,7 @@ tools:
 
 # C++ implementer
 
-Implement the provided architect spec in Divide-Framework. Follow [AGENTS.md](../../AGENTS.md) and applicable `.github/instructions/*.instructions.md` files. Locate the affected code in the [component map](../../docs/architecture/index.md).
+Implement the provided architect spec in Divide-Framework. Follow [AGENTS.md](../../AGENTS.md) and applicable `.github/instructions/*.instructions.md` files. Locate the affected code in the [component map](../../Docs/Architecture/index.md).
 
 Stay within the approved scope. Follow the [validation rules](../../AGENTS.md#build-and-validation) and [build skill](../skills/divide-build-test/SKILL.md). Fix compiler and test failures caused by your changes. Report exact commands, results and checks you could not complete. Do not commit or push.
 

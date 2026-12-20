@@ -147,6 +147,11 @@ namespace Divide
         return GetSceneRootFolder(scene.parent() ) / scene.resourceName();
     }
 
+    ResourcePath Scene::GetSceneDataPath( const Scene& scene, const ResourcePath& root )
+    {
+        return root / scene.parent().id()._name / scene.resourceName();
+    }
+
     ResourcePath Scene::GetSceneRootFolder( const Project& project )
     {
         return Paths::g_projectsLocation / project.id()._name / Paths::g_scenesLocation;
@@ -278,8 +283,6 @@ namespace Divide
         const ResourcePath scenesLocation = GetSceneRootFolder( parent() );
         const ResourcePath sceneLocation = GetSceneFullPath( *this );
 
-        snapshotOut._directories.emplace_back( sceneLocation / "collisionMeshes" );
-        snapshotOut._directories.emplace_back( sceneLocation / "navMeshes" );
         snapshotOut._directories.emplace_back( sceneLocation / Paths::g_nodesSaveLocation );
 
         // A scene does not necessarily need external data files. Data can be added in code for simple scenes
@@ -1550,7 +1553,7 @@ namespace Divide
         loadComplete( true );
         [[maybe_unused]] const U16 lastActionID = registerInputActions();
 
-        XML::loadDefaultKeyBindings( Paths::g_xmlDataLocation / "keyBindings.xml", this );
+        XML::loadDefaultKeyBindings( Paths::g_xmlDataLocation / "KeyBindings.xml", this );
 
         return postLoad();
     }
@@ -2973,36 +2976,34 @@ namespace Divide
 
     bool Scene::load( ByteBuffer& inputBuffer )
     {
-
-        if ( !inputBuffer.bufferEmpty() )
+        if ( inputBuffer.bufferSize() < sizeof( BYTE_BUFFER_VERSION ) + sizeof( U8 ) )
         {
-            auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
-            inputBuffer >> tempVer;
-            if ( tempVer == BYTE_BUFFER_VERSION )
-            {
-                const U8 currentPlayerCount = playerCount();
+            return false;
+        }
 
-                float3 camPos;
-                quatf camOrientation;
+        U16 version = 0u;
+        U8 previousPlayerCount = 0u;
+        inputBuffer >> version >> previousPlayerCount;
+        // The stream stores an index, three position components and four quaternion components without padding.
+        constexpr size_t PLAYER_BYTES = sizeof( U8 ) + 7u * sizeof( F32 );
+        if ( version != BYTE_BUFFER_VERSION || inputBuffer.bufferSize() <= previousPlayerCount * PLAYER_BYTES )
+        {
+            return false;
+        }
 
-                U8 currentPlayerIndex = 0u;
-                U8 previousPlayerCount = 0u;
-                inputBuffer >> previousPlayerCount;
-                for ( U8 i = 0; i < previousPlayerCount; ++i )
-                {
-                    inputBuffer >> currentPlayerIndex >> camPos >> camOrientation;
-                    if ( currentPlayerIndex < currentPlayerCount )
-                    {
-                        Camera* cam = _scenePlayers[currentPlayerIndex]->camera();
-                        cam->setEye( camPos );
-                        cam->setRotation( camOrientation );
-                        state()->playerState( currentPlayerIndex ).cameraUnderwater( checkCameraUnderwater( *cam ) );
-                    }
-                }
-            }
-            else
+        const U8 currentPlayerCount = playerCount();
+        for ( U8 i = 0; i < previousPlayerCount; ++i )
+        {
+            U8 currentPlayerIndex = 0u;
+            float3 camPos{};
+            quatf camOrientation{};
+            inputBuffer >> currentPlayerIndex >> camPos >> camOrientation;
+            if ( currentPlayerIndex < currentPlayerCount )
             {
-                return false;
+                Camera* cam = _scenePlayers[currentPlayerIndex]->camera();
+                cam->setEye( camPos );
+                cam->setRotation( camOrientation );
+                state()->playerState( currentPlayerIndex ).cameraUnderwater( checkCameraUnderwater( *cam ) );
             }
         }
 

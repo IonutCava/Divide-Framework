@@ -17,7 +17,7 @@ set "buildPreset=windows-msvc-debug-editor"
 :locate
 pushd "%~dp0"
 if errorlevel 1 exit /b 1
-set "binaryRoot=out\build\windows-msvc-editor\bin"
+set "binaryRoot=Output\Build\windows-msvc-editor\bin"
 if exist "%binaryRoot%\%configuration%\Divide-Project-Manager.exe" goto launch
 if /I "%configuration%"=="Debug" goto build
 if not exist "%binaryRoot%\Debug\Divide-Project-Manager.exe" goto build
