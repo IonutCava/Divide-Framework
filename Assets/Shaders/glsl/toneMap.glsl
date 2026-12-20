@@ -11,7 +11,8 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_3) uniform sampler2D texGodRays;
 
 layout(location = 0) out vec4 _colourOut;
 
-// The weights the saturation matrix is built with on the CPU (linear sRGB to CIE Y).
+// The weights the saturation matrix is built with on the CPU (linear sRGB to CIE Y). Keep in step with
+// LUMINANCE_WEIGHTS in ToneMapSettings.cpp.
 #define GRADE_LUMINANCE_WEIGHTS vec3(0.2126729f, 0.7151522f, 0.0721750f)
 
 float Reinhard(float x) {
