@@ -661,6 +661,16 @@ TEST_CASE( "Depth offset, curvature conversion and UV bounds follow their formul
     const float3 cylinder = curvatureFor( x, zero );
     CHECK( cylinder.x + cylinder.y + cylinder.z == Catch::Approx( 0.f ) );
     CHECK( cylinder.x + cylinder.y - cylinder.z == Catch::Approx( 5.f ) );
+    using ParallaxMathFixture::parallaxDirectionalDrop;
+    using ParallaxMathFixture::parallaxGrazingScale;
+    const float2 axis( 1.f, 1.f );
+    const float2 across( 1.f, -1.f );
+    CHECK( parallaxGrazingScale( 0.1f, parallaxDirectionalDrop( cylinder, axis ) ) == Catch::Approx( 0.1f ) );
+    CHECK( parallaxGrazingScale( 0.1f, parallaxDirectionalDrop( cylinder, across ) ) == Catch::Approx( 1.f ) );
+    CHECK( parallaxGrazingScale( 0.1f, 0.125f ) == Catch::Approx( 0.55f ) );
+    const float3 saddle( 0.f, 0.f, 1.f );
+    CHECK( parallaxGrazingScale( 0.1f, parallaxDirectionalDrop( saddle, across ) ) == Catch::Approx( 0.1f ) );
+    CHECK( parallaxGrazingScale( 0.1f, parallaxDirectionalDrop( saddle, axis ) ) == Catch::Approx( 1.f ) );
     const float3 ball = curvatureFor( x * 0.5f, y * 0.5f );
     CHECK( ball.x + ball.y + ball.z == Catch::Approx( 2.5f ) );
     CHECK( curvatureFor( zero, zero ) == zero );
@@ -751,6 +761,17 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
     ParallaxRay distant = stays;
     distant._steps = 1;
     CHECK_FALSE( March( &FlatDepth0p4, distant )._clipped );
+
+    distant._steps = 3;
+    CHECK_FALSE( March( &FlatHalfDepth, distant )._clipped );
+
+    // k = 0.3. The ray stays in the groove until it reaches the far wall at t = 2.5.
+    ParallaxRay groove = MakeRay( float2( 0.f ), float2( 0.25f, 0.f ), 24, flags );
+    groove._curvature = float3( 4.8f, 0.f, 0.f );
+    const auto farWall = []( const float2& uv ) -> F32 { return uv.x >= 0.625f ? 0.7f : 0.f; };
+    const ParallaxHit wall = March( farWall, groove );
+    CHECK_FALSE( wall._clipped );
+    CHECK( wall._t > 2.f );
 
     // The curvature is ignored without the flag.
     ParallaxRay flatSurface = stays;
