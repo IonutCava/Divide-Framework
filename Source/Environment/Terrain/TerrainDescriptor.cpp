@@ -357,9 +357,18 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
                   GetVariable( descriptor, Util::StringFormat( "grassORM{}", i ) ) );
         ++lists._clutterFirstLayer;
     }
-    for ( const GrassClutterEntry& clutter : descriptor._grassClutter )
+    if ( lists._clutterFirstLayer == 0u && !descriptor._grassClutter.empty() )
     {
-        addLayer( clutter._albedo, clutter._normal, clutter._orm );
+        // Clutter stands in for grass clumps, so without a grass billboard there is nothing for it to replace
+        Console::warnfn( "Terrain descriptor {} names grass clutter without a grass billboard. The clutter is ignored.", descriptor._name.c_str() );
+    }
+    else
+    {
+        for ( const GrassClutterEntry& clutter : descriptor._grassClutter )
+        {
+            addLayer( clutter._albedo, clutter._normal, clutter._orm );
+            ++lists._clutterCount;
+        }
     }
 
     const auto dropPartialList = [&descriptor]( string& list, const bool complete, const bool named, const char* attribute )
