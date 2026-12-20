@@ -628,6 +628,12 @@ TEST_CASE( "The UV shift follows the per-axis UV rate, so a 4:1 decal marches co
 
 TEST_CASE( "Depth offset, curvature conversion and UV bounds follow their formulas", "[parallax][math]" )
 {
+    const float3 px( 0.04f, 0.f, 0.f );
+    const float3 py( 0.f, 0.02f, 0.f );
+    const float2 dx( -0.01f, 0.f );
+    const float2 dy( 0.f, 0.01f );
+    CHECK( ParallaxMathFixture::parallaxDepthMetres( dx, dy, px, py, 0.1f ) == Catch::Approx( 0.2f ) );
+    CHECK( ParallaxMathFixture::parallaxDepthMetres( dx, dy, px, px, 0.1f ) == 0.f );
     CHECK( ParallaxDepthOffsetView( 0.5f, 0.2f, float3( 0.f, 0.f, 1.f ) ) == Catch::Approx( 0.1f ) );
     CHECK( ParallaxDepthOffsetView( 0.5f, 0.2f, float3( 0.6f, 0.f, 0.8f ) ) == Catch::Approx( 0.125f ) );
     CHECK( ParallaxDepthOffsetView( 1.f, 0.2f, float3( 1.f, 0.f, 0.f ) ) == Catch::Approx( 4.f ) );

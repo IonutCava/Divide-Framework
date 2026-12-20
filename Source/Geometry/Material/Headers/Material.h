@@ -189,6 +189,8 @@ class Material final : public CachedResource {
         PROPERTY_RW(F32, occlusion, 1.0f);
         PROPERTY_RW(F32, parallaxFactor, 1.0f);
         PROPERTY_R( bool, parallaxSelfShadow, false );
+        PROPERTY_R( bool, parallaxDepthOffset, false );
+        PROPERTY_R( bool, parallaxClipUV, false );
         /// glTF normalTexture.scale: multiplies the X and Y of the sampled tangent-space normal
         PROPERTY_RW(F32, normalScale, 1.0f);
         /// glTF occlusionTexture.strength: occlusion = 1 + strength * (texture - 1)
@@ -274,6 +276,8 @@ class Material final : public CachedResource {
         void alphaTested(bool state) noexcept;
         void alphaModeFromContent(bool state) noexcept;
         void parallaxSelfShadow( bool state ) noexcept;
+        void parallaxDepthOffset( bool state ) noexcept;
+        void parallaxClipUV( bool state ) noexcept;
         void specularAntiAliasing(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
         void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
@@ -385,6 +389,7 @@ class Material final : public CachedResource {
     [[nodiscard]] bool textureReplacesFactor(TextureSlot slot) const noexcept;
     [[nodiscard]] const TextureInfo& getTextureInfo(TextureSlot usage) const;
     [[nodiscard]] const RenderStateBlock& getOrCreateRenderStateBlock(RenderStagePass renderStagePass);
+    [[nodiscard]] RenderStateBlock pipelineRenderState( RenderStagePass renderStagePass );
     [[nodiscard]] Handle<Texture> getTexture(TextureSlot textureUsage) const;
     [[nodiscard]] bool getDescriptorSet(const RenderStagePass& renderStagePass,
                                         const ShaderProgramDescriptor& shaderDescriptor,
@@ -420,7 +425,15 @@ class Material final : public CachedResource {
 
     PROPERTY_RW(Properties, properties);
     PROPERTY_RW(ShaderData, baseShaderData);
-    PROPERTY_RW(ComputeShaderCBK, computeShaderCBK);
+    PROPERTY_R( ComputeShaderCBK, computeShaderCBK );
+    void computeShaderCBK( ComputeShaderCBK callback )
+    {
+        _customShader = true;
+        _computeShaderCBK = MOV( callback );
+        properties()._needsNewShader = true;
+    }
+
+    [[nodiscard]] bool writesReliefDepth( RenderStage stage ) const noexcept;
     PROPERTY_RW(ComputeRenderStateCBK, computeRenderStateCBK);
     PROPERTY_RW(RecomputeShadersCBK, recomputeShadersCBK);
     /// False for materials whose shaders do not include the material debug views, so no debug programs are built for them
@@ -538,7 +551,10 @@ class Material final : public CachedResource {
     [[nodiscard]] bool usesTextureInShader(TextureSlot slot, bool isPrePass, bool isShadowPass) const noexcept;
 
    private:
-     GFXDevice* _context = nullptr;
+    GFXDevice* _context        = nullptr;
+    bool       _customShader   = false;
+    bool       _lateRelief     = false;
+    bool       _reliefEligible = false;
 
     struct RenderStateBlockEntry
     {

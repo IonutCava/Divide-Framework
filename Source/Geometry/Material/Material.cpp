@@ -418,6 +418,9 @@ namespace Divide
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
         cloneMat->_computeShaderCBK = srcMat->_computeShaderCBK;
+        cloneMat->_customShader   = srcMat->_customShader;
+        cloneMat->_lateRelief     = srcMat->_lateRelief;
+        cloneMat->_reliefEligible = srcMat->_reliefEligible;
         cloneMat->_debugViewPrograms = srcMat->_debugViewPrograms;
         cloneMat->_computeRenderStateCBK = srcMat->_computeRenderStateCBK;
         cloneMat->_defaultRenderStates = srcMat->_defaultRenderStates;
@@ -510,6 +513,26 @@ namespace Divide
         if ( _extensionsDirty.exchange( false, std::memory_order_acq_rel ) )
         {
             updateExtensionBlock();
+        }
+        // Snapshot the route before queue preparation. The pass, shader and depth state
+        // must change together when the global quality crosses Off.
+        if ( properties()._needsNewShader || s_shadersDirty )
+        {
+            _reliefEligible = ( properties().parallaxDepthOffset() || properties().parallaxClipUV() ) &&
+                              properties().bumpMethod() == BumpMethod::PARALLAX_OCCLUSION &&
+                              !_customShader &&
+                              ( _baseShaderData._colourShaderVertSource == "baseVertexShaders" ||
+                                HasDefine( _extraShaderDefines[to_base( ShaderType::VERTEX )], "SHARE_NORMAL_MAP_SLOT" ) ) &&
+                              _baseShaderData._colourShaderFragSource == "material" &&
+                              _baseShaderData._colourShaderFragVariant.empty() &&
+                              getTexture( TextureSlot::HEIGHTMAP ) != INVALID_HANDLE<Texture>;
+        }
+        const bool lateRelief = _reliefEligible && ( !hasTransparency() || isAlphaTested() ) &&
+                                _context != nullptr && _context->context().config().rendering.parallax.quality != 0u;
+        if ( _lateRelief != lateRelief )
+        {
+            _lateRelief = lateRelief;
+            properties()._needsNewShader = true;
         }
         if ( properties()._needsNewShader || s_shadersDirty )
         {
@@ -1257,7 +1280,9 @@ namespace Divide
             default:                       DIVIDE_UNEXPECTED_CALL();
         }
 
-        if ( properties().specularAntiAliasing() && ComputesRoughness( renderStagePass, isAlphaTested() ) )
+        const bool reliefPass = writesReliefDepth( renderStagePass._stage ) &&
+                                renderStagePass._passType == RenderPassType::MAIN_PASS;
+        if ( properties().specularAntiAliasing() && ComputesRoughness( renderStagePass, isAlphaTested() || reliefPass ) )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_SPECULAR_AA", true );
         }
@@ -1425,6 +1450,21 @@ namespace Divide
              UsesStandardMaterialStages( shaderDescriptor ) )
         {
             shaderDescriptor._globalDefines.emplace_back( "MESH_POM", true );
+            if ( reliefPass )
+            {
+                if ( !isAlphaTested() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "ALPHA_TEST_PASS", true );
+                }
+                if ( properties().parallaxDepthOffset() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "POM_DEPTH_OFFSET", true );
+                }
+                if ( properties().parallaxClipUV() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "POM_CLIP_UV", true );
+                }
+            }
             if ( !isPrePass && properties().parallaxSelfShadow() )
             {
                 shaderDescriptor._globalDefines.emplace_back( "SURFACE_RELIEF_SHADOW", true );
@@ -1806,6 +1846,11 @@ namespace Divide
         _descriptorSetShadow._bindingCount = 0u;
     }
 
+    bool Material::writesReliefDepth( const RenderStage stage ) const noexcept
+    {
+        return stage == RenderStage::DISPLAY && _lateRelief;
+    }
+
     const RenderStateBlock& Material::getOrCreateRenderStateBlock( const RenderStagePass renderStagePass )
     {
         auto&[ret, isSet] = _defaultRenderStates[to_base( renderStagePass._stage )][to_base( renderStagePass._passType )][to_base( renderStagePass._variant )];
@@ -1867,6 +1912,18 @@ namespace Divide
         }
 
         return ret;
+    }
+
+    RenderStateBlock Material::pipelineRenderState( const RenderStagePass renderStagePass )
+    {
+        // Never expose the temporary depth override to material editing or serialisation.
+        RenderStateBlock state = getOrCreateRenderStateBlock( renderStagePass );
+        if ( writesReliefDepth( renderStagePass._stage ) && renderStagePass._passType == RenderPassType::MAIN_PASS )
+        {
+            state._zFunc             = ComparisonFunction::LEQUAL;
+            state._depthWriteEnabled = true;
+        }
+        return state;
     }
 
     bool Material::usesAlphaToCoverage( const RenderStagePass renderStagePass ) const noexcept
