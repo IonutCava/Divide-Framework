@@ -42,6 +42,9 @@ namespace Divide
         mat4<F32> _projectionMatrix;
         mat4<F32> _invProjectionMatrix;
         quatf _orientation;
+        /// The part of the uncropped view that the projection covers, in that view's normalised device coordinates (min xy, max xy).
+        /// See Camera::setProjectionCrop.
+        float4 _projectionCrop{ -1.f, -1.f, 1.f, 1.f };
         std::array<Plane<F32>, 6> _frustumPlanes;
         float3 _eye;
         float2 _zPlanes;

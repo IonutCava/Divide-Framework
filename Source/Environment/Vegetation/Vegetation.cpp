@@ -1261,9 +1261,8 @@ namespace Divide
                     uniforms->set( _ID( "dvd_treeRangeOffsets" ), PushConstantType::UVEC4, treeRangeOffsets );
                     uniforms->set( _ID( "dvd_treeRangeCounts" ), PushConstantType::UVEC4, treeRangeCounts );
                 }
-                // mat4 'a * b' composes as b·a, so name the order: the cull shader expects P·V, as GFXDevice::occlusionCull passes it
-                uniforms->set( _ID( "dvd_occlusionViewProjection" ), PushConstantType::MAT4,
-                               mat4<F32>::Multiply( cameraSnapshot._projectionMatrix, cameraSnapshot._viewMatrix ) );
+                // The Hi-Z buffer spans the whole target, so cull through the uncropped view, as GFXDevice::occlusionCull does
+                uniforms->set( _ID( "dvd_occlusionViewProjection" ), PushConstantType::MAT4, Camera::FullViewProjection( cameraSnapshot ) );
 
                 // Cull in every pass that can still draw the instances, even at zero distance: the dispatch then writes
                 // an empty visible count that replaces the previous results. Grass never draws into shadow maps and
