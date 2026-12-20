@@ -87,6 +87,13 @@ runs:
       shell: bash
       working-directory: ci-source
       run: |
+        # PR heads predating the checkout layout still build in out/build.
+        build_root=Output/Build
+        if [[ ! -d "$build_root" ]]; then
+          build_root=out/build
+        fi
+        [[ -d "$build_root" ]] || exit 0
+
         if ! command -v gdb; then
           apt_parts="$(mktemp -d)"
           trap 'rm -rf "$apt_parts"' EXIT
@@ -103,7 +110,7 @@ runs:
             -ex 'x/12i $pc-16' -ex 'info registers' \
             --args "$executable" --list-tests
           echo "::endgroup::"
-        done < <(find out/build -type f -executable -name 'Divide-Test-*')
+        done < <(find "$build_root" -type f -executable -name 'Divide-Test-*')
 
     - name: Record build end time and metrics
       shell: bash

@@ -1,5 +1,5 @@
 # Copyright (c) 2026 DIVIDE-Studio
-cmake_minimum_required(VERSION 3.29.2)
+cmake_minimum_required(VERSION 4.2)
 project(DivideSIMDPreflight LANGUAGES CXX)
 
 set(WINDOWS_OS_BUILD ${WIN32})
