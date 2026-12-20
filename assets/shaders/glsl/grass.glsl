@@ -139,6 +139,26 @@ layout(location = ATTRIB_FREE_START + 0) flat in uint  _layer;
 layout(location = ATTRIB_FREE_START + 1) flat in vec2  _variation;
 layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
 
+#if !defined(PRE_PASS)
+// Thin blades transmit sunlight, which the surface BRDF of a single-sided card cannot produce
+vec3 grassTransmission(in vec3 diffuseColour, in vec3 viewVec, in bool receivesShadows, in vec4 positionDx, in vec4 positionDy)
+{
+    vec3 transmitted = vec3(0.f);
+    for (uint lightIdx = 0u; lightIdx < DIRECTIONAL_LIGHT_COUNT; ++lightIdx)
+    {
+        const Light light = dvd_LightSource[lightIdx];
+        const vec3 lightVec = normalize(-light._directionWV.xyz);
+        const int shadowIndex = light._options.y;
+        // A blade is lit from either side, so the bias uses a fixed mid angle instead of the card normal
+        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(0.5f), positionDx, positionDy) : 1.f;
+        const float forward = pow(Saturate(dot(-viewVec, lightVec)), GRASS_TRANSMISSION_FORWARD_POWER);
+        const float transmission = GRASS_TRANSMISSION_DIFFUSE + GRASS_TRANSMISSION_FORWARD * forward;
+        transmitted += light._colour.rgb * (transmission * shadowMultiplier);
+    }
+    return diffuseColour * transmitted / M_PI;
+}
+#endif //!PRE_PASS
+
 void main (void){
     const vec4 positionDx = dFdx(VAR._vertexW);
     const vec4 positionDy = dFdy(VAR._vertexW);
@@ -182,26 +202,15 @@ void main (void){
     const vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0));
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
-    const PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq);
+    PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq);
     const IBLGradients gradients = IBL_GRADIENTS(vec3(0.f), vec2(0.f));
 
-    vec4 colour = getPixelColour(albedo, data, normalWV, material, viewVec, gradients, positionDx, positionDy);
 #if !defined(PRE_PASS)
-    // Thin blades transmit sunlight, which the surface BRDF of a single-sided card cannot produce
-    const bool receivesShadows = dvd_ReceivesShadows(data);
-    for (uint lightIdx = 0u; lightIdx < DIRECTIONAL_LIGHT_COUNT; ++lightIdx)
-    {
-        const Light light = dvd_LightSource[lightIdx];
-        const vec3 lightVec = normalize(-light._directionWV.xyz);
-        const int shadowIndex = light._options.y;
-        // A blade is lit from either side, so the bias uses a fixed mid angle instead of the card normal
-        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(0.5f), positionDx, positionDy) : 1.f;
-        const float forward = pow(Saturate(dot(-viewVec, lightVec)), GRASS_TRANSMISSION_FORWARD_POWER);
-        const float transmission = GRASS_TRANSMISSION_DIFFUSE + GRASS_TRANSMISSION_FORWARD * forward;
-        colour.rgb += material._diffuseColour * light._colour.rgb * (transmission * shadowMultiplier / M_PI);
-    }
+    // Added with the emissive light, so the radiance clamp and fog apply to it like the rest of the lighting
+    material._emissive += grassTransmission(material._diffuseColour, viewVec, dvd_ReceivesShadows(data), positionDx, positionDy);
 #endif //!PRE_PASS
-    writeScreenColour(colour, vec3(0.f), normalWV);
+
+    writeScreenColour(getPixelColour(albedo, data, normalWV, material, viewVec, gradients, positionDx, positionDy), vec3(0.f), normalWV);
 }
 
 --Fragment.PrePass
