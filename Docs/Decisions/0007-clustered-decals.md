@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Adopted for [storage, culling, surface shading, authored decals and their editor fields](../Architecture/index.md#rendering). Viewport picking of decal boxes and runtime spawning remain design intent.
+Adopted for [storage, culling, surface shading, authored decals and their editor fields](../Architecture/index.md#rendering). The [shared picker](0015-selection-picking.md) uses the same oriented box as the editor gizmo. Runtime spawning remains design intent.
 
 ## Context
 
