@@ -193,6 +193,15 @@ void Material::Properties::alphaModeFromContent(const bool state) noexcept
     }
 }
 
+void Material::Properties::parallaxSelfShadow( const bool state ) noexcept
+{
+    if ( _parallaxSelfShadow != state )
+    {
+        _parallaxSelfShadow = state;
+        _needsNewShader     = true;
+    }
+}
+
 void Material::Properties::specularAntiAliasing(const bool state) noexcept
 {
     if (_specularAntiAliasing != state)

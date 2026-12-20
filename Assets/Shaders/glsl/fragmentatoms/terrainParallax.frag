@@ -90,7 +90,7 @@ bool terrainNeedsRay( vec3 eyeWV, float submerged, uint ring )
 }
 
 #if defined( TERRAIN_POM )
-#if defined( MAIN_DISPLAY_PASS ) && !defined( PRE_PASS )
+#if defined( SURFACE_RELIEF_SHADOW )
 mat3 g_terrainFrameWV;
 
 vec3 surfaceLightTS( vec3 lightWV )
@@ -123,7 +123,7 @@ vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade 
     ray._dUVdx = vec2( widthUV, 0.f );
     ray._dUVdy = vec2( 0.f, widthUV );
     const ParallaxHit hit = terrainMarch( ray );
-#if defined( MAIN_DISPLAY_PASS ) && !defined( PRE_PASS )
+#if defined( SURFACE_RELIEF_SHADOW )
     g_surfaceRay  = ray;
     g_surfaceHit  = hit;
     g_reliefScale = relief;

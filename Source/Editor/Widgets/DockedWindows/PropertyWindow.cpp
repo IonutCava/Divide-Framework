@@ -2539,6 +2539,32 @@ namespace Divide
                                 } );
                 ImGui::Separator();
             }
+            {
+                bool enabled = material->properties().parallaxSelfShadow();
+                ImGui::BeginDisabled( readOnly );
+                if ( ImGui::Checkbox( "Directional parallax shadows", &enabled ) )
+                {
+                    RegisterUndo<bool, false>( _parent,                         //editor
+                                               PushConstantType::BOOL,          //Type
+                                               !enabled,                        //oldVal
+                                               enabled,                         //newVal
+                                               "ParallaxSelfShadow",            //name
+                                               [material]( const bool& value )  //dataSetter
+                                               {
+                                                   material->properties().parallaxSelfShadow( value );
+                                               },
+                                               undoOwnerGUID );                 //ownerGUID
+                    material->properties().parallaxSelfShadow( enabled );
+                    ret = true;
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ret = ApplyAllButton( id, readOnly, *material, []( const Material& base, Material* instance )
+                {
+                    instance->properties().parallaxSelfShadow( base.properties().parallaxSelfShadow() );
+                } ) || ret;
+                ImGui::Separator();
+            }
             { // Imported factors: glTF normal scale, occlusion strength, alpha cutoff, transmission, specular and IOR
                 using Getter = F32 ( * )( const Material& );
                 using Setter = void ( * )( Material&, F32 );

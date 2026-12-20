@@ -121,8 +121,7 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
     return ret;
 }
 
-#if !defined( PRE_PASS ) && ( defined( MESH_POM ) || ( defined( TERRAIN_POM ) && defined( MAIN_DISPLAY_PASS ) ) )
-#define SURFACE_POM_SHADOW
+#if defined( SURFACE_RELIEF_SHADOW )
 float surfaceShadow( vec3 lightWV );
 #endif
 
@@ -145,9 +144,8 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         float shadowMultiplier = shadowIndex >= 0 && receivesShadows
                                ? getShadowMultiplierDirectional( shadowIndex, TanAcosNdL( ndl ), positionDx, positionDy )
                                : 1.f;
-#if defined( SURFACE_POM_SHADOW )
-        if ( dvd_ParallaxSelfShadow && receivesShadows && shadowMultiplier > 0.f && ndl > M_EPSILON &&
-             dvd_ReceivesParallaxShadow( MATERIAL_IDX ) )
+#if defined( SURFACE_RELIEF_SHADOW )
+        if ( receivesShadows && shadowMultiplier > 0.f && ndl > M_EPSILON )
         {
             shadowMultiplier *= surfaceShadow( lightVec );
         }

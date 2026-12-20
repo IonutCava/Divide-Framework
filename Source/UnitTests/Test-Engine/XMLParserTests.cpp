@@ -44,13 +44,15 @@ namespace Divide
             REQUIRE( XML::loadFromXML( config, path, fileName ) );
             CHECK( config.terrain.heightBlend );
             CHECK( config.rendering.parallax.quality == 2u );
-            config.rendering.parallax.quality = 1u;
+            config.rendering.parallax.quality    = 1u;
+            config.rendering.parallax.selfShadow = true;
             config.terrain.heightBlend = false;
             REQUIRE( XML::saveToXML( config, path, fileName ) );
             Configuration restored{};
             REQUIRE( XML::loadFromXML( restored, path, fileName ) );
             CHECK_FALSE( restored.terrain.heightBlend );
             CHECK( restored.rendering.parallax.quality == 1u );
+            CHECK( restored.rendering.parallax.selfShadow );
         }
 
         SECTION( "a directory without a backup fails" )

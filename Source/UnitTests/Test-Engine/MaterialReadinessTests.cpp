@@ -520,6 +520,9 @@ namespace Divide
                 }
                 MaterialTestAccess::ComputeShaderDefines( *material, descriptor, pass );
                 const bool enabled = hasGlobalDefine( descriptor, "MESH_POM" );
+                const bool shadow = enabled && pass._passType != RenderPassType::PRE_PASS &&
+                                    material->properties().parallaxSelfShadow();
+                CHECK( hasGlobalDefine( descriptor, "SURFACE_RELIEF_SHADOW" ) == shadow );
                 if ( enabled )
                 {
                     CHECK( hasGlobalDefine( descriptor, "USE_HEIGHTMAP_TEXTURE" ) );
@@ -529,6 +532,8 @@ namespace Divide
             material->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
             CHECK_FALSE( marches( colourPass ) );
             MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
+            CHECK( marches( colourPass ) );
+            material->properties().parallaxSelfShadow( true );
             CHECK( marches( colourPass ) );
             CHECK( marches( { RenderStage::DISPLAY, RenderPassType::PRE_PASS } ) );
             CHECK_FALSE( marches( { RenderStage::REFLECTION, RenderPassType::MAIN_PASS } ) );

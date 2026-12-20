@@ -63,7 +63,7 @@ struct NodeMaterialData
     vec4 _colourData;
     //x = 4x8U: occlusion, metallic, roughness, isDoubleSided
     //y = 4x8U: specularR, specularG, specularB (specular-glossiness F0), use packed OMR
-    //z = 4x8U: bump method, shadingMode, parallax self-shadow, reserved
+    //z = 4x8U: bump method, shadingMode, reserved, reserved
     //w = Probe lookup index + 1 (0 = sky cubemap)
     uvec4 _data;
     //x = 4x8U: tex op Unit0, tex op Unit1, tex op Specular, Emissive
@@ -90,7 +90,6 @@ struct NodeMaterialData
 #define dvd_IsDoubleSided(materialData) (uint(unpackUnorm4x8(materialData._data.x).a) == 1u)
 #define dvd_Specular(materialData) unpackUnorm4x8(materialData._data.y).rgb
 #define dvd_UsePackedOMR(materialData) (uint(unpackUnorm4x8(materialData._data.y).w) == 1u)
-#define dvd_ReceivesParallaxShadow(X) ( unpackUnorm4x8( dvd_Materials[X]._data.z ).z > 0.f )
 #define dvd_BumpMethod(X) uint(unpackUnorm4x8(dvd_Materials[X]._data.z).x * 255)
 #define dvd_ShadingMode(materialData) uint(unpackUnorm4x8(materialData._data.z).y * 255)
 #define dvd_ProbeIndex(materialData) materialData._data.w

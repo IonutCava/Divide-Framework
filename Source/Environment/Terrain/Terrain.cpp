@@ -547,7 +547,7 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, "DISABLE_SHADOW_MAPPING");
     }
 
-    terrainMaterial->computeShaderCBK([name, terrainConfig]([[maybe_unused]] Material* material, const RenderStagePass stagePass) {
+    terrainMaterial->computeShaderCBK([name, terrainConfig, useHeight](Material* material, const RenderStagePass stagePass) {
         
         const Terrain::WireframeMode wMode = terrainConfig.wireframe 
                                                     ? Terrain::WireframeMode::EDGES 
@@ -647,6 +647,10 @@ bool Terrain::load( PlatformContext& context )
                 }
                 shaderDescriptor._name = ("Terrain_PrePass-" + name + propName).c_str();
             } else {
+                if ( useHeight && material->properties().parallaxSelfShadow() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "SURFACE_RELIEF_SHADOW", true );
+                }
                 shaderDescriptor._name = ("Terrain_Colour-" + name + propName).c_str();
             }
         } else { // Not RenderStage::DISPLAY
