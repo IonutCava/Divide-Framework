@@ -688,6 +688,7 @@ TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][ser
     definition._angleFadeEnd = 75.f;
     definition._fadeStartDistance = 10.f;
     definition._fadeEndDistance = 30.f;
+    definition._flags = DefinitionFlags::SELF_SHADOW;
     definition._parallaxScale = 0.0625f;
     definition._parallaxDistance = 20.f;
     definition._parallaxMinSteps = 4u;
@@ -727,8 +728,13 @@ TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][ser
     CHECK( read._parallaxMaxSteps == 16u );
     CHECK( read._sortPriority == 7u );
     CHECK( read._projectsOntoMask == 0x5u );
+    CHECK( ( read._flags & DefinitionFlags::SELF_SHADOW ) != 0u );
     // A parallax scale turns on the height march
     CHECK( ( read._flags & DefinitionFlags::HAS_HEIGHT ) != 0u );
+
+    root.child( "parallax" ).setAttribute( "selfShadow", false );
+    CHECK( LoadDefinitionXML( root, loaded, &errors ) );
+    CHECK( ( read._flags & DefinitionFlags::SELF_SHADOW ) == 0u );
 
     // Layers are assigned by the pool, never read from a descriptor
     CHECK( read._colourLayer == NO_LAYER );
@@ -743,7 +749,7 @@ TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][ser
     CHECK( fromEmpty._sheetColumns == defaults._sheetColumns );
     CHECK( fromEmpty._definition._strengths == defaults._definition._strengths );
     CHECK( fromEmpty._definition._angleFadeEnd.value == defaults._definition._angleFadeEnd.value );
-    CHECK( ( fromEmpty._definition._flags & DefinitionFlags::HAS_HEIGHT ) == 0u );
+    CHECK( ( fromEmpty._definition._flags & ( DefinitionFlags::HAS_HEIGHT | DefinitionFlags::SELF_SHADOW ) ) == 0u );
 }
 
 TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports them", "[decals][serialization]" )

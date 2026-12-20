@@ -832,6 +832,15 @@ TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[
         CHECK( FieldShadow( ray, hit, float2( -0.4f, 0.f ), steps ) == 1.f );
     }
 
+    // A wall in the next atlas cell cannot shadow this hit.
+    g_heightFunction = &WallField;
+    {
+        ParallaxRay ray = MakeRay( float2( 0.3f, 0.5f ), float2( 0.f ), 16, PARALLAX_FLAG_CLIP_UV );
+        ray._uvBounds = float4( 0.f, 0.f, 0.34f, 1.f );
+        const ParallaxHit hit = FieldMarch( ray );
+        CHECK( FieldShadow( ray, hit, float2( -0.4f, 0.f ), steps ) == 1.f );
+    }
+
     // The floor is at depth 0.8. The light is towards +u, where a full-height wall stands from u = 0.35.
     g_heightFunction = &WallField;
     {

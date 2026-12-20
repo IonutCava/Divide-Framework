@@ -10,6 +10,36 @@ float g_decalHeightLayer;
 #define PARALLAX_SAMPLE_HEIGHT(UV, DX, DY) textureGrad(decalNormalArray, vec3(UV, g_decalHeightLayer), DX, DY).a
 #include "parallaxMarch.cmn"
 
+#if defined( DECAL_RELIEF_SHADOW )
+ParallaxRay g_decalRay;
+float g_decalScale;
+
+vec2 decalLightVisibility( ParallaxHit hit, vec2 cellSize, vec3 px, vec3 py, vec3 receiver )
+{
+    vec2 visibility = vec2( 1.f );
+    for ( uint i = 0u; i < min( 2u, DIRECTIONAL_LIGHT_COUNT ); ++i )
+    {
+        const vec3 lightW = normalize( mat3( dvd_InverseViewMatrix ) * -dvd_LightSource[i]._directionWV.xyz );
+        if ( dot( receiver, lightW ) <= 0.f )
+        {
+            continue;
+        }
+        const vec3 lightTS = decalParallaxView( g_decalRay._dUVdx, //dx
+                                               g_decalRay._dUVdy, //dy
+                                               cellSize,          //cellSize
+                                               px,                //px
+                                               py,                //py
+                                               lightW );          //eye
+        if ( lightTS.z > 0.f )
+        {
+            const vec2 shift = ParallaxShiftUV( lightTS, vec2( 1.f ), g_decalScale );
+            visibility[i] = decalShadow( g_decalRay, hit, shift, dvd_ParallaxQuality == 2 ? 6 : 3 );
+        }
+    }
+    return visibility;
+}
+#endif
+
 ParallaxHit decalParallaxHit( vec2 uv,
                               vec2 dx,
                               vec2 dy,
@@ -75,6 +105,10 @@ ParallaxHit decalParallaxHit( vec2 uv,
     ray._steps = ParallaxStepCount( viewTS.z, fade, minimum, maximum );
     ray._flags = PARALLAX_FLAG_CLIP_UV | ( high ? PARALLAX_FLAG_REFINE : 0u );
     g_decalHeightLayer = float( layer );
+#if defined( DECAL_RELIEF_SHADOW )
+    g_decalRay = ray;
+    g_decalScale = scale;
+#endif
     return decalMarch( ray );
 }
 

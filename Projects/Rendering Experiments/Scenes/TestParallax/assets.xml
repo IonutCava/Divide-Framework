@@ -12,6 +12,7 @@
         <node name="Column" type="MESH">
             <node name="Column_0" type="SUBMESH" />
         </node>
+        <node name="Impact" type="TRANSFORM" />
         <node name="Paving" type="TRANSFORM" />
     </node>
 </entities>
