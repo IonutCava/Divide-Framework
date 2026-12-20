@@ -125,6 +125,31 @@ inline GrassGroundBlendSettings ReadGrassGroundBlend( const XML::Node& vegetatio
     return settings;
 }
 
+inline GrassPlacementSettings ReadGrassPlacement( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const XML::Node placement = vegetationNode.child( "grassPlacement" );
+    const auto read = [&]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( placement.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name, value, fallback, minValue, maxValue, source );
+    };
+
+    GrassPlacementSettings settings{};
+    settings._jitter         = read( "jitter", settings._jitter, 0.f, GrassPlacementSettings::MAX_JITTER );
+    settings._patchSize      = read( "patchSize", settings._patchSize, GrassPlacementSettings::MIN_PATCH_SIZE, F32_MAX );
+    settings._patchVariation = read( "patchVariation", settings._patchVariation, 0.f, GrassPlacementSettings::MAX_PATCH_VARIATION );
+    settings._clumpVariation = read( "clumpVariation", settings._clumpVariation, 0.f, GrassPlacementSettings::MAX_CLUMP_VARIATION );
+    settings._leanDegrees    = read( "lean", settings._leanDegrees, 0.f, GrassPlacementSettings::MAX_LEAN_DEGREES );
+    return settings;
+}
+
+inline U32 ReadVegetationPlacementSeed( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const char* name = "placementSeed";
+    const F32 value = ReadVegetationTuning( vegetationNode.attribute( name ), name, 0.f );
+    return to_U32( std::round( ClampVegetationTuning( name, value, 0.f, 0.f, to_F32( MAX_VEGETATION_PLACEMENT_SEED ), source ) ) );
+}
+
 inline XML::Document VegetationSavedSettings( const XML::Node& nodeXML )
 {
     XML::Document settings;
@@ -186,6 +211,12 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassGroundBlend._tintStrength,
                         descriptor.grassGroundBlend._tintStart,
                         descriptor.grassGroundBlend._tintEnd,
+                        descriptor.grassPlacement._jitter,
+                        descriptor.grassPlacement._patchSize,
+                        descriptor.grassPlacement._patchVariation,
+                        descriptor.grassPlacement._clumpVariation,
+                        descriptor.grassPlacement._leanDegrees,
+                        descriptor.placementSeed,
                         descriptor.billboardTextureArray,
                         descriptor.billboardNormalArray,
                         descriptor.billboardORMArray,
