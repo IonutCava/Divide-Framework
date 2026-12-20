@@ -413,7 +413,7 @@ namespace
         {
             checkBox(FilterType::FILTER_VOLUMETRIC_SCATTERING);
             ImGui::TextDisabled("Directional Light or Spot Light > Volumetric Scattering");
-            ImGui::TextDisabled("Medium: the scene's fog (Fog Settings > Fog Density B and C)");
+            ImGui::TextDisabled("Medium: the scene fog's density and scatter (Fog Settings)");
 
             auto& params = context().config().rendering.postFX.volumetricScattering;
 
