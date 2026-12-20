@@ -403,6 +403,27 @@ namespace Camera
     constexpr F32 TRAIL_TELEPORT_MIN_DISTANCE = 2.f;
 } // namespace Camera
 
+namespace ColourGrading
+{
+    /// Limits of the colour grading controls. Resolved values are clamped to them and the editor sliders stop at them.
+    constexpr F32 MIN_LIFT = -0.5f;
+    constexpr F32 MAX_LIFT = 0.5f;
+    constexpr F32 MIN_GAMMA = 0.2f;
+    constexpr F32 MAX_GAMMA = 5.f;
+    constexpr F32 MIN_GAIN = 0.f;
+    constexpr F32 MAX_GAIN = 4.f;
+    /// Temperature and tint run from minus this to plus this
+    constexpr F32 MAX_WHITE_BALANCE = 1.f;
+    /// The exposure offset runs from minus this to plus this, in stops
+    constexpr F32 MAX_EXPOSURE_OFFSET = 5.f;
+    constexpr F32 MIN_CONTRAST = 0.5f;
+    constexpr F32 MAX_CONTRAST = 2.f;
+    /// Saturation runs from zero (greyscale) to this
+    constexpr F32 MAX_SATURATION = 2.f;
+    /// Vibrance runs from minus this to plus this
+    constexpr F32 MAX_VIBRANCE = 1.f;
+} // namespace ColourGrading
+
 namespace AllocationTracking
 {
     constexpr U32 SMOKE_WARMUP_PRESENTS = 60u;

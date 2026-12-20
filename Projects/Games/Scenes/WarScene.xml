@@ -41,6 +41,17 @@
     <fogScatter>0.06</fogScatter>
     <fogColour r="0.62" g="0.66" b="0.7" />
 </fog>
+<postFX>
+    <toneMap>
+        <mappingFunction>ACES_PER_CHANNEL</mappingFunction>
+        <grading>
+            <gamma r="1.15" g="1.15" b="1.15" />
+            <temperature>0.05</temperature>
+            <exposureOffset>-0.3</exposureOffset>
+            <contrast>0.8</contrast>
+        </grading>
+    </toneMap>
+</postFX>
 <lod>
     <lodThresholds x="15" y="45" z="85" w="165" />
 </lod>

@@ -255,6 +255,16 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
         toneMap._propertyDescriptor._globalDefines.emplace_back( "skipToneMapping uint(PushData0[0].w)" );
         toneMap._propertyDescriptor._globalDefines.emplace_back( "bloomStrength PushData0[1].x" );
         toneMap._propertyDescriptor._globalDefines.emplace_back( "godRaysStrength PushData0[1].y" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "hasSceneGrade uint(PushData0[1].z)" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "hasDisplayGrade uint(PushData0[1].w)" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeSceneRow0 PushData0[2].xyz" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeContrast PushData0[2].w" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeSceneRow1 PushData0[3].xyz" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeVibrance PushData0[3].w" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeSceneRow2 PushData1[0].xyz" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeLift PushData1[1].xyz" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeInverseGamma PushData1[2].xyz" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeGain PushData1[3].xyz" );
         toneMap.waitForReady(false);
         _toneMap = CreateResource( toneMap, loadTasks);
     }
@@ -794,8 +804,17 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
                                      toneMap._adaptive ? 1.f : 0.f,
                                      _context.materialDebugFlag() != MaterialDebugFlag::COUNT ? 1.f : 0.f);
 
-        pushData.data[0]._vec[1].x = bloomEnabled ? _context.context().config().rendering.postFX.bloom.strength : 0.f;
-        pushData.data[0]._vec[1].y = godRaysEnabled ? 1.f : 0.f;
+        const ColourGradingShaderData grading = ComputeColourGradingShaderData( toneMap._grading );
+        pushData.data[0]._vec[1].set( bloomEnabled ? _context.context().config().rendering.postFX.bloom.strength : 0.f,
+                                     godRaysEnabled ? 1.f : 0.f,
+                                     grading._hasSceneGrade ? 1.f : 0.f,
+                                     grading._hasDisplayGrade ? 1.f : 0.f );
+        pushData.data[0]._vec[2].set( grading._sceneMatrix[0], grading._contrast );
+        pushData.data[0]._vec[3].set( grading._sceneMatrix[1], grading._vibrance );
+        pushData.data[1]._vec[0].set( grading._sceneMatrix[2], 0.f );
+        pushData.data[1]._vec[1].set( grading._lift, 0.f );
+        pushData.data[1]._vec[2].set( grading._inverseGamma, 0.f );
+        pushData.data[1]._vec[3].set( grading._gain, 0.f );
         GFX::EnqueueCommand<GFX::DrawCommand>(bufferInOut)->_drawCommands.emplace_back();
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
