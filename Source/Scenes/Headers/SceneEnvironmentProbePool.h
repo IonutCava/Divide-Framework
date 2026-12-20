@@ -63,6 +63,33 @@ public:
         COUNT
     };
 
+    /// Each queued capture owns its source layer until its final read has been recorded.
+    class FilterQueue
+    {
+    public:
+        [[nodiscard]] bool pending( U16 layer ) const noexcept;
+        void enqueue( U16 layer );
+        [[nodiscard]] bool empty() const noexcept { return _layers.empty(); }
+        [[nodiscard]] U16 front() const noexcept { return _layers.front(); }
+        [[nodiscard]] ComputationStages stage() const noexcept { return _stage; }
+        void advance();
+
+        void beginPass() noexcept;
+        [[nodiscard]] U16 allocateSlice( bool lock, U16 preferred ) noexcept;
+        void unlockSlice( U16 slice ) noexcept;
+
+    private:
+        struct ProbeSlice
+        {
+            bool _available{ true };
+            bool _locked{ false };
+        };
+
+        std::array<ProbeSlice, Config::MAX_REFLECTIVE_PROBES_PER_PASS> _slices{};
+        fixed_vector<U16, Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u, false> _layers;
+        ComputationStages _stage{ ComputationStages::MIP_MAP_SOURCE };
+    };
+
     SceneEnvironmentProbePool(Scene& parentScene) noexcept;
     ~SceneEnvironmentProbePool();
 
@@ -89,7 +116,7 @@ public:
 
     void onNodeUpdated(const SceneGraphNode& node) noexcept;
 
-    static U16  AllocateSlice(bool lock);
+    static U16 AllocateSlice( bool lock, U16 preferred );
     static void UnlockSlice(U16 slice) noexcept;
 
     static bool ProbesDirty()                 noexcept { return s_probesDirty; }
@@ -115,7 +142,8 @@ protected:
     static void ProcessEnvironmentMap(U16 layerID, bool highPriority);
 
 private:
-    static void ProcessEnvironmentMapInternal(const U16 layerID, ComputationStages& stage, GFX::CommandBuffer& bufferInOut);
+    static bool LayerPending( U16 layer ) noexcept;
+    static void ProcessEnvironmentMapInternal( U16 layerID, ComputationStages stage, GFX::CommandBuffer& bufferInOut );
     static void PrefilterEnvMap(const U16 layerID, GFX::CommandBuffer& bufferInOut);
     static void ComputeIrradianceMap(const U16 layerID, GFX::CommandBuffer& bufferInOut);
 
@@ -130,12 +158,6 @@ protected:
     static bool s_skyLightNeedsRefresh;
 
 private:
-    struct ProbeSlice {
-        bool _available = true;
-        bool _locked = false;
-    };
-
-    static std::array<ProbeSlice, Config::MAX_REFLECTIVE_PROBES_PER_PASS> s_availableSlices;
     static RenderTargetHandle s_reflection;
     static RenderTargetHandle s_prefiltered;
     static RenderTargetHandle s_irradiance;

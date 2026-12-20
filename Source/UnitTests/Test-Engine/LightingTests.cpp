@@ -32,6 +32,86 @@
 
 namespace Divide
 {
+    TEST_CASE( "Locking and releasing a captured probe does not release its pending reads", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        REQUIRE( filters.allocateSlice( false, 0u ) == 0u );
+        filters.enqueue( 0u );
+        REQUIRE( filters.allocateSlice( true, 0u ) == 0u );
+        filters.beginPass();
+        CHECK( filters.pending( 0u ) );
+        filters.unlockSlice( 0u );
+        CHECK( filters.allocateSlice( false, 0u ) == Config::MAX_REFLECTIVE_PROBES_PER_PASS );
+        filters.advance();
+        filters.advance();
+        filters.advance();
+        CHECK( filters.allocateSlice( false, 0u ) == 0u );
+    }
+
+    TEST_CASE( "Deferred probes keep their material layer when an earlier probe becomes clean", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 INVALID = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        REQUIRE( filters.allocateSlice( false, 0u ) == 0u );
+        REQUIRE( filters.allocateSlice( false, 1u ) == 1u );
+        filters.enqueue( 0u );
+        filters.enqueue( 1u );
+        filters.advance();
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, 0u ) == INVALID );
+        CHECK( filters.allocateSlice( false, 1u ) == INVALID );
+        CHECK( filters.allocateSlice( false, 2u ) == 2u );
+        filters.advance();
+        filters.advance();
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u ) == 0u );
+        filters.enqueue( 0u );
+        CHECK( filters.allocateSlice( false, 1u ) == INVALID );
+        filters.advance();
+        filters.advance();
+        filters.advance();
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, 1u ) == 1u );
+        CHECK( filters.pending( 0u ) );
+    }
+
+    TEST_CASE( "Probe layers remain reserved through the last filter read", "[lighting][ibl][warmup]" )
+    {
+        using Stage = SceneEnvironmentProbePool::ComputationStages;
+        SceneEnvironmentProbePool::FilterQueue filters;
+        const U16 sky = SceneEnvironmentProbePool::SkyProbeLayerIndex();
+        filters.enqueue( 0u );
+        filters.enqueue( sky );
+        CHECK_FALSE( filters.pending( 1u ) );
+
+        for ( const Stage stage : { Stage::MIP_MAP_SOURCE, Stage::PREFILTER_MAP, Stage::IRRADIANCE_CALC } )
+        {
+            REQUIRE_FALSE( filters.empty() );
+            CHECK( filters.front() == 0u );
+            CHECK( filters.stage() == stage );
+            CHECK( filters.pending( 0u ) );
+            CHECK( filters.pending( sky ) );
+            filters.enqueue( 0u );
+            filters.advance();
+        }
+
+        CHECK_FALSE( filters.pending( 0u ) );
+        REQUIRE_FALSE( filters.empty() );
+        CHECK( filters.front() == sky );
+        filters.enqueue( 0u );
+        for ( U16 layer : { sky, U16{ 0u } } )
+        {
+            for ( const Stage stage : { Stage::MIP_MAP_SOURCE, Stage::PREFILTER_MAP, Stage::IRRADIANCE_CALC } )
+            {
+                REQUIRE_FALSE( filters.empty() );
+                CHECK( filters.front() == layer );
+                CHECK( filters.stage() == stage );
+                filters.advance();
+            }
+        }
+        CHECK( filters.empty() );
+    }
+
     TEST_CASE("Probe roughness maps onto the mips large enough to hold a specular lobe", "[lighting][ibl]")
     {
         CHECK(SceneEnvironmentProbePool::RoughnessMipCount(256u) == 8u - Config::REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS);

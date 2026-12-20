@@ -173,29 +173,31 @@ bool EnvironmentProbeComponent::checkCollisionAndQueueUpdate(const BoundingSpher
 }
 
 bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) {
-    if (!dirty()) {
+    if ( !dirty() )
+    {
         return false;
     }
-    dirty(false);
-    _queueRefresh = false;
 
-    SceneEnvironmentProbePool::ProbesDirty(true);
-
-    if (updateType() != UpdateType::ALWAYS)
+    if ( updateType() == UpdateType::ALWAYS )
     {
-        rtLayerIndex(SceneEnvironmentProbePool::AllocateSlice(false));
-        if ( rtLayerIndex() == Config::MAX_REFLECTIVE_PROBES_PER_PASS)
+        if ( SceneEnvironmentProbePool::LayerPending( rtLayerIndex() ) )
         {
-            if constexpr ( Config::Build::IS_DEBUG_BUILD )
-            {
-                DIVIDE_UNEXPECTED_CALL();
-            }
-            else
-            {
-                return false;
-            }
+            return false;
         }
     }
+    else
+    {
+        const U16 layer = SceneEnvironmentProbePool::AllocateSlice( false, poolIndex() );
+        if ( layer == Config::MAX_REFLECTIVE_PROBES_PER_PASS )
+        {
+            return false;
+        }
+        rtLayerIndex( layer );
+    }
+
+    dirty( false );
+    _queueRefresh = false;
+    SceneEnvironmentProbePool::ProbesDirty( true );
 
     auto cmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut);
     Util::StringFormatTo( cmd->_scopeName, "EnvironmentProbePass Id: [ {} ]", rtLayerIndex() ),
@@ -285,22 +287,15 @@ void EnvironmentProbeComponent::updateType(const UpdateType type) {
     _updateType = type;
     if (type == UpdateType::ALWAYS)
     {
-        const U16 newSlice = SceneEnvironmentProbePool::AllocateSlice(true);
+        const U16 newSlice = SceneEnvironmentProbePool::AllocateSlice( true, poolIndex() );
         if (newSlice < Config::MAX_REFLECTIVE_PROBES_PER_PASS )
         {
             rtLayerIndex(newSlice);
         }
         else
         {
-            if constexpr (Config::Build::IS_DEBUG_BUILD)
-            {
-                DIVIDE_UNEXPECTED_CALL();
-            }
-            else
-            {
-                // Failed to allocate a slice. Fallback to manual updates
-                updateType(UpdateType::ON_DIRTY);
-            }
+            // No persistent slice was acquired, so there is nothing to unlock.
+            _updateType = UpdateType::ON_DIRTY;
         }
     }
 }
