@@ -308,8 +308,6 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     const Configuration& _config;
     const SceneNodeType _nodeType;
 
-    vector<EnvironmentProbeComponent*> _envProbes{};
-
     Handle<Material> _materialInstance{ INVALID_HANDLE<Material> };
     // Material clones are cached by name and can be shared by several nodes.
     std::optional<float3> _emissiveOverride;
@@ -346,7 +344,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     U32 _indirectionBufferEntry{ NodeIndirectionData::INVALID_IDX };
     U32 _renderMask{ 0u };
     std::atomic<U32> _lodCountedView{ 0u };
-    U16 _reflectionProbeIndex{ 0u };
+    float3 _reflectionProbePosition{ VECTOR3_ZERO };
 
 
     std::atomic<U8> _displayLoDLevel{ 0u };

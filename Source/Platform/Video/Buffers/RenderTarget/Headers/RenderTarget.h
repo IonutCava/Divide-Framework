@@ -90,6 +90,10 @@ NOINITVTABLE_CLASS(RenderTarget) : public GUIDWrapper, public GraphicsResource
 
     [[nodiscard]] const Str<64>& name() const noexcept;
 
+    /// Draws into this target may be skipped while their pipeline is still being built behind the splash (decision 0036).
+    /// Allow it only when the target is drawn again every frame, or when its owner follows Warmup::RevealGate.
+    PROPERTY_RW( bool, allowSkippedDraws, false );
+
     [[nodiscard]] static TextureDescriptor BuildRenderTextureDescriptor( const InternalRTAttachmentDescriptor& attDesc, U8 msaaSamples ) noexcept;
     [[nodiscard]] static TextureDescriptor BuildResolveTextureDescriptor( const InternalRTAttachmentDescriptor& attDesc ) noexcept;
 

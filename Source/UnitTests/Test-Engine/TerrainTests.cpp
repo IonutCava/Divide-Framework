@@ -4,8 +4,8 @@
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
-#include "../../../assets/shaders/glsl/common/vegetationWind.cmn"
-#include "../../../assets/shaders/glsl/common/terrainTessellation.cmn"
+#include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
+#include "../../../Assets/Shaders/glsl/common/terrainTessellation.cmn"
 
 #include <sstream>
 
