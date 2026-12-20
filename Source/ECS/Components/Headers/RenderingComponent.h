@@ -51,6 +51,7 @@ struct NodeMaterialData;
 class Sky;
 class SubMesh;
 class Material;
+class PlanarReflector;
 class GFXDevice;
 class RenderBin;
 class RenderPass;
@@ -226,6 +227,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     [[nodiscard]] inline DrawCommands& drawCommands() noexcept { return _drawCommands; }
 
+    /// Without a callback, a node whose material reflects PLANAR renders its own planar reflection (renderPlanarReflection)
     inline void setReflectionCallback(const RenderCallback& cbk) { _reflectionCallback = cbk; }
     inline void setRefractionCallback(const RenderCallback& cbk) { _refractionCallback = cbk; }
 
@@ -298,6 +300,17 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                                         GFX::CommandBuffer& bufferInOut,
                                         GFX::MemoryBarrierCommand& memCmdInOut);
 
+    /// The reflection pass of a node whose material reflects PLANAR and that sets no reflection callback. It mirrors the view about
+    /// the node's local +Y face (PlanarReflector::FacePlane), and only faces along that axis show the reflection: a mesh whose flat
+    /// side faces another axis, such as a Quad3D, renders the pass for nothing.
+    /// Returns false, rendering nothing, when the camera is behind the mirror plane.
+    [[nodiscard]] bool renderPlanarReflection( const RenderCbkParams& params,
+                                               GFX::CommandBuffer& bufferInOut,
+                                               GFX::MemoryBarrierCommand& memCmdInOut );
+    /// Drops the planar reflection a node without a callback holds once its material stops reflecting, since no reflection pass
+    /// updates or clears it after that. Called by the scene update, outside the passes.
+    void releaseStaleReflection();
+
     void updateNearestProbes(const float3& position);
  
     void onParentUsageChanged(NodeUsageContext context) const;
@@ -317,6 +330,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     U32 _instanceCountElement{ 0u };
     RenderCallback _reflectionCallback{};
     RenderCallback _refractionCallback{};
+    /// Created on the first planar reflection pass of a node without a reflection callback
+    std::unique_ptr<PlanarReflector> _planarReflector;
 
     IM::LineDescriptor _axisGizmoLinesDescriptor;
     IM::LineDescriptor _skeletonLinesDescriptor;

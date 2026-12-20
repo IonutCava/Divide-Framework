@@ -34,6 +34,7 @@
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
+#include "Rendering/RenderPass/Headers/PlanarReflector.h"
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 
 #include "Utility/Headers/Localization.h"
@@ -1066,8 +1067,11 @@ namespace Divide
                                                GFX::CommandBuffer& bufferInOut,
                                                GFX::MemoryBarrierCommand& memCmdInOut )
     {
+        const bool hasDefaultPass = reflectorType == ReflectorType::PLANAR &&
+                                    _materialInstance != INVALID_HANDLE<Material> &&
+                                    Get( _materialInstance )->properties().reflectorType() == ReflectorType::PLANAR;
 
-        if ( inBudget && _materialInstance != INVALID_HANDLE<Material> && _reflectionCallback )
+        if ( inBudget && _materialInstance != INVALID_HANDLE<Material> && (_reflectionCallback || hasDefaultPass) )
         {
             const RenderTargetID reflectRTID( reflectorType == ReflectorType::PLANAR
                                                              ? RenderTargetNames::REFLECT::PLANAR[reflectionIndex]
@@ -1093,7 +1097,9 @@ namespace Divide
                 camera
             };
 
-            if ( _reflectionCallback( params, bufferInOut, memCmdInOut ) )
+            const bool rendered = _reflectionCallback ? _reflectionCallback( params, bufferInOut, memCmdInOut )
+                                                      : renderPlanarReflection( params, bufferInOut, memCmdInOut );
+            if ( rendered )
             {
                 RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget(reflectRTID)->getAttachment(RTAttachmentType::COLOUR);
 
@@ -1117,10 +1123,78 @@ namespace Divide
             }
         }
 
+        // Nothing new was drawn. The target kept from an earlier frame may hold another reflector's view by now, so a node that
+        // renders its own reflection binds the default texture instead. Nodes with a reflection callback, such as water, keep
+        // their last image rather than lose their reflection outright. Only this pass and the scene update (releaseStaleReflection)
+        // write the handles, and the update never runs during the passes, so the check needs no lock.
+        std::pair<Handle<Texture>, SamplerDescriptor>& previous = reflectorType == ReflectorType::PLANAR ? _reflectionPlanar : _reflectionCube;
+        if ( !_reflectionCallback && previous.first != INVALID_HANDLE<Texture> )
+        {
+            LockGuard<SharedMutex> w_lock( _renderPackagesLock );
+            previous = { INVALID_HANDLE<Texture>, {} };
+            _materialUpdateMask |= to_base( MaterialUpdateResult::NEW_REFLECTION );
+            _updateReflection = true;
+        }
+
         return false;
     }
 
-    bool RenderingComponent::updateRefraction( const RefractorType refractorType, 
+    bool RenderingComponent::renderPlanarReflection( const RenderCbkParams& params,
+                                                     GFX::CommandBuffer& bufferInOut,
+                                                     GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        // Mirror about the pose the node is drawn with this frame, as RenderPassExecutor::processVisibleNodeTransform blends it, not
+        // the latest simulation pose
+        const TransformComponent::Values& world = _parentSGN->get<TransformComponent>()->world();
+        const TransformValues pose = Lerp( world._previousValues, world._values, to_F32( GFXDevice::FrameInterpolationFactor() ) );
+        const Plane<F32> mirrorPlane = PlanarReflector::FacePlane( pose._translation,
+                                                                   pose._orientation,
+                                                                   pose._scale,
+                                                                   _parentSGN->getNode().getBounds() );
+
+        // From behind the plane the mirror face is out of sight
+        params._camera->updateLookAt();
+        if ( mirrorPlane.signedDistanceToPoint( params._camera->snapshot()._eye ) <= 0.f )
+        {
+            return false;
+        }
+
+        if ( _planarReflector == nullptr )
+        {
+            Str<256> cameraName{};
+            Util::StringFormatTo( cameraName, "PlanarReflection_{}", _parentSGN->getGUID() );
+            _planarReflector = std::make_unique<PlanarReflector>( cameraName );
+        }
+        const PlanarReflector::Settings settings
+        {
+            ._blurKernelSize = Config::PLANAR_MIRROR_BLUR_KERNEL_SIZE,
+            ._gaussianBlur   = false
+        };
+        _planarReflector->render( params, mirrorPlane, settings, bufferInOut, memCmdInOut );
+        return true;
+    }
+
+    void RenderingComponent::releaseStaleReflection()
+    {
+        if ( _reflectionCallback || _reflectionPlanar.first == INVALID_HANDLE<Texture> || _materialInstance == INVALID_HANDLE<Material> )
+        {
+            return;
+        }
+
+        // The reflection passes only visit nodes whose material passes this test (ProjectManager::getSortedReflectiveNodes). The
+        // shader still samples the planar slot while the material keeps its PLANAR reflector type, and another reflector may draw
+        // into that slot now.
+        if ( Get( _materialInstance )->isReflective() )
+        {
+            return;
+        }
+
+        LockGuard<SharedMutex> w_lock( _renderPackagesLock );
+        _reflectionPlanar = { INVALID_HANDLE<Texture>, {} };
+        _materialUpdateMask |= to_base( MaterialUpdateResult::NEW_REFLECTION );
+    }
+
+    bool RenderingComponent::updateRefraction( const RefractorType refractorType,
                                                const U16 refractionIndex,
                                                const bool inBudget,
                                                Camera* camera,
