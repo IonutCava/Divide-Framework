@@ -84,6 +84,8 @@ namespace Divide
 
     struct PickQuery
     {
+        /// Borrowed for this query only. Explicit tool volumes are independent of the ordinary node type mask.
+        std::span<const EditorPickBox> _editorBoxes{};
         const PickFilter* _filter = nullptr;
         PickTypeMask _editorExcludedTypes = DEFAULT_EDITOR_PICK_EXCLUSIONS;
         PickEligibility _eligibility = PickEligibility::GAME;
@@ -128,6 +130,7 @@ namespace Divide
             std::array<float2, Config::Selection::RECT_SAMPLES_PER_CANDIDATE> _samples;
             SceneGraphNode* _node = nullptr;
             SceneGraphNode* _target = nullptr;
+            const OBB* _editorBox = nullptr;
             I32 _priority = 0;
             /// Distance from the eye to the bounding sphere; ranks candidates when there are more than the cap
             F32 _dist = 0.f;

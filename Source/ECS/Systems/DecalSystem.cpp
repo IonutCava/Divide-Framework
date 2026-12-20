@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/DecalSystem.h"
+#include "Scenes/Headers/SelectionPickingCore.h"
 
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Editor/Headers/DecalDefinitionPicker.h"
@@ -13,6 +14,21 @@ namespace Divide
 {
     namespace
     {
+        [[nodiscard]] OBB PlacementBox( const DecalComponent& comp )
+        {
+            const TransformComponent* const transform = comp.parentSGN()->get<TransformComponent>();
+            const quatf&  orientation = transform->getWorldOrientation();
+            const float3& scale       = transform->getWorldScale();
+            const float3  size        = comp.settings().size() * float3{ std::abs( scale.x ), std::abs( scale.y ), std::abs( scale.z ) };
+            const OBB::OBBAxis axes
+            {
+                Normalized( orientation * WORLD_X_AXIS ),
+                Normalized( orientation * WORLD_Y_AXIS ),
+                Normalized( orientation * WORLD_Z_AXIS )
+            };
+            return OBB( transform->getWorldPosition(), size * 0.5f, axes );
+        }
+
         [[nodiscard]] bool WantsSlot( const DecalComponent& comp ) noexcept
         {
             return comp.enabled() && comp.parentSGN()->hasFlag( SceneGraphNode::Flags::ACTIVE );
@@ -31,6 +47,7 @@ namespace Divide
         {
             _picker = std::make_unique<DecalDefinitionPicker>();
         }
+        _pickBoxes.reserve( Decals::DecalStore::AUTHORED_SLOT_COUNT );
         _picker->rescan();
         refreshComponentCache();
         _picker->sync( _componentCache, _componentsGeneration );
@@ -245,6 +262,20 @@ namespace Divide
         _pendingRegistrations.clear();
     }
 
+    std::span<const EditorPickBox> DecalSystem::editorPickBoxes()
+    {
+        refreshComponentCache();
+        _pickBoxes.clear();
+        for ( DecalComponent* comp : _componentCache )
+        {
+            if ( WantsSlot( *comp ) )
+            {
+                _pickBoxes.push_back( { PlacementBox( *comp ), comp->parentSGN() } );
+            }
+        }
+        return _pickBoxes;
+    }
+
     void DecalSystem::drawSelectedBoxes( GFXDevice& gfxInOut, const bool editMode )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -266,26 +297,15 @@ namespace Divide
                 continue;
             }
 
-            const TransformComponent* const transform = node->get<TransformComponent>();
-
-            const quatf&  orientation = transform->getWorldOrientation();
-            const float3& scale       = transform->getWorldScale();
-            const float3  size        = comp->settings().size() * float3{ std::abs( scale.x ), std::abs( scale.y ), std::abs( scale.z ) };
-            const float3  position    = transform->getWorldPosition();
-            const float3  axisZ       = Normalized( orientation * WORLD_Z_AXIS );
-
             IM::OBBDescriptor box{};
-            const OBB::OBBAxis axes
-            {
-                Normalized( orientation * WORLD_X_AXIS ),
-                Normalized( orientation * WORLD_Y_AXIS ),
-                axisZ
-            };
-            box.box    = OBB( position, size * 0.5f, axes );
+            box.box    = PlacementBox( *comp );
             box.colour = colour;
             gfxInOut.debugDrawOBB( debugID( node->getGUID(), 0 ), box );
 
             // An arrowhead from the centre to the back face: the decal projects along -Z
+            const float3 position = box.box.position();
+            const float3 axisZ    = box.box.axis()[2];
+            const float3 size     = box.box.size();
             IM::ConeDescriptor direction{};
             direction.root      = position - axisZ * ( size.z * 0.5f );
             direction.direction = axisZ;

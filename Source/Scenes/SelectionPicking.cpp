@@ -45,9 +45,15 @@ namespace Divide
         [[nodiscard]] bool ProjectBounds(const CameraSnapshot& snapshot, const Rect<I32>& viewport, const OBB& obb, PickScreenBox& boxOut) noexcept
         {
             std::array<float3, 8> viewCorners;
+            bool beyondFar = true;
             for (U8 i = 0u; i < 8u; ++i)
             {
                 viewCorners[i] = (snapshot._viewMatrix * float4{ obb.cornerPoint(i), 1.f }).xyz;
+                beyondFar &= viewCorners[i].z < -snapshot._zPlanes.y;
+            }
+            if ( beyondFar )
+            {
+                return false;
             }
 
             boxOut._min = { F32_MAX, F32_MAX };
@@ -208,7 +214,7 @@ namespace Divide
         hitOut = {};
         castRay(ray, range);
 
-        const bool found = BestVisibleHit(_rayHits,
+        bool found = BestVisibleHit(_rayHits,
             [&](const SGNRayResult& hit, PickHit& pickOut)
             {
                 SceneGraphNode* hitNode = _sceneGraph.findNodeByGUID(hit.sgnGUID);
@@ -226,6 +232,30 @@ namespace Divide
                 return occludes(hit.sgnGUID);
             },
             hitOut);
+
+        if ( query._eligibility == PickEligibility::EDITOR && !query._editorBoxes.empty() )
+        {
+            const IntersectionRay boxRay = GetIntersectionRay( ray );
+            const float2 visible = VisiblePickRange( _rayHits, range, [this]( const SGNRayResult& hit )
+            {
+                return occludes( hit.sgnGUID );
+            } );
+            for ( const EditorPickBox& box : query._editorBoxes )
+            {
+                const F32 distance = PickBoxDistance( box._box, boxRay, visible );
+                I32 priority = 0;
+                if ( distance == F32_MAX || !AcceptedByFilter( query, *box._node, priority ) )
+                {
+                    continue;
+                }
+                const PickHit candidate{ box._node->getGUID(), distance, priority };
+                if ( !found || PickHitBefore( candidate, hitOut ) )
+                {
+                    hitOut = candidate;
+                    found = true;
+                }
+            }
+        }
 
         _stats._timeUS += Time::App::ElapsedMicroseconds() - startUS;
         return found;
@@ -257,6 +287,53 @@ namespace Divide
             { to_F32(rect.x + rect.z), to_F32(rect.y + rect.w) }
         };
 
+        const auto queueCandidate = [this, &snapshot, &viewport, &rectBox, &rectCandidateBefore]( RectCandidate candidate, const OBB& bounds )
+        {
+            PickScreenBox box;
+            if ( !ProjectBounds( snapshot, viewport, bounds, box ) )
+            {
+                return;
+            }
+
+            candidate._sampleCount = RectSamplePoints( box, rectBox, Config::Selection::RECT_SAMPLE_CORNER_INSET, candidate._samples );
+            if ( candidate._sampleCount == 0u )
+            {
+                return;
+            }
+            if ( _rectCandidates.size() < Config::Selection::MAX_RECT_CANDIDATES )
+            {
+                _rectCandidates.push_back( candidate );
+                std::push_heap( _rectCandidates.begin(), _rectCandidates.end(), rectCandidateBefore );
+            }
+            else if ( rectCandidateBefore( candidate, _rectCandidates.front() ) )
+            {
+                std::pop_heap( _rectCandidates.begin(), _rectCandidates.end(), rectCandidateBefore );
+                _rectCandidates.back() = candidate;
+                std::push_heap( _rectCandidates.begin(), _rectCandidates.end(), rectCandidateBefore );
+            }
+        };
+
+        if ( query._eligibility == PickEligibility::EDITOR )
+        {
+            for ( const EditorPickBox& box : query._editorBoxes )
+            {
+                RectCandidate candidate{};
+                if ( ( !snapshot._isOrthoCamera && box._box.containsPoint( snapshot._eye ) ) ||
+                     frustum.ContainsSphere( box._box.position(), box._box.size().length() * 0.5f ) == FrustumCollision::FRUSTUM_OUT )
+                {
+                    continue;
+                }
+                if ( AcceptedByFilter( query, *box._node, candidate._priority ) )
+                {
+                    candidate._node      = box._node;
+                    candidate._target    = box._node;
+                    candidate._editorBox = &box._box;
+                    candidate._dist      = box._box.distance( snapshot._eye );
+                    queueCandidate( candidate, box._box );
+                }
+            }
+        }
+
         for (U8 t = 0u; t < to_U8(SceneNodeType::COUNT); ++t)
         {
             const SceneNodeType type = static_cast<SceneNodeType>(t);
@@ -281,33 +358,12 @@ namespace Divide
                     continue;
                 }
 
-                PickScreenBox box;
-                if (!ProjectBounds(snapshot, viewport, bounds->getOBB(), box))
-                {
-                    continue;
-                }
-
                 RectCandidate candidate{};
-                candidate._sampleCount = RectSamplePoints(box, rectBox, Config::Selection::RECT_SAMPLE_CORNER_INSET, candidate._samples);
-                if (candidate._sampleCount == 0u)
-                {
-                    continue;
-                }
-                candidate._node = node;
-                candidate._target = target;
+                candidate._node     = node;
+                candidate._target   = target;
                 candidate._priority = priority;
-                candidate._dist = bounds->getBoundingSphere().getDistanceFromPoint(snapshot._eye);
-                if (_rectCandidates.size() < Config::Selection::MAX_RECT_CANDIDATES)
-                {
-                    _rectCandidates.push_back(candidate);
-                    std::push_heap(_rectCandidates.begin(), _rectCandidates.end(), rectCandidateBefore);
-                }
-                else if (rectCandidateBefore(candidate, _rectCandidates.front()))
-                {
-                    std::pop_heap(_rectCandidates.begin(), _rectCandidates.end(), rectCandidateBefore);
-                    _rectCandidates.back() = candidate;
-                    std::push_heap(_rectCandidates.begin(), _rectCandidates.end(), rectCandidateBefore);
-                }
+                candidate._dist     = bounds->getBoundingSphere().getDistanceFromPoint( snapshot._eye );
+                queueCandidate( candidate, bounds->getOBB() );
             }
         }
 
@@ -320,6 +376,24 @@ namespace Divide
                 Ray ray{};
                 float2 range{};
                 ScreenPickRay(snapshot, viewport, candidate._samples[s], ray, range);
+                if ( candidate._editorBox != nullptr )
+                {
+                    const F32 distance = PickBoxDistance( *candidate._editorBox, GetIntersectionRay( ray ), range );
+                    if ( distance != F32_MAX )
+                    {
+                        castRay( ray, range );
+                        const float2 visible = VisiblePickRange( _rayHits, range, [this]( const SGNRayResult& hit )
+                        {
+                            return occludes( hit.sgnGUID );
+                        } );
+                        if ( distance <= visible.y )
+                        {
+                            hitsOut.push_back( { candidate._target->getGUID(), distance, candidate._priority } );
+                            break;
+                        }
+                    }
+                    continue;
+                }
                 castRay(ray, range);
                 const I32 index = FirstVisibleHit(_rayHits,
                     [&](const SGNRayResult& hit)
