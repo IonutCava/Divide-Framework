@@ -7,6 +7,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "GUI/Headers/GUIConsoleCommandParser.h"
 #include "Platform/Audio/Headers/AudioDescriptor.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
 #include "Platform/Audio/sdl_mixer/Headers/SDLWrapper.h"
@@ -125,6 +126,7 @@ namespace Divide
             StartupCancelled,
             StartupMissingFile,
             RemovePlaying,
+            ConsoleMusic,
         };
 
         // Drives the production shutdown path: PlatformContext::terminate resets its owning pointer to the SFXDevice,
@@ -174,6 +176,7 @@ namespace Divide
             };
 
             const std::filesystem::path wav = directory / wavName;
+            REQUIRE( createDirectory( ResourcePath{ wav.parent_path() } ) == FileError::NONE );
             SCOPE_EXIT
             {
                 const FileError removeError = deleteFile( ResourcePath{ wav } );
@@ -243,6 +246,22 @@ namespace Divide
 
                     terminated = true;
                     context.terminate();
+                    return;
+                }
+                if ( mode == TeardownMode::ConsoleMusic )
+                {
+                    const ResourcePath previousAssets = Paths::g_assetsLocation;
+                    const ResourcePath previousMusic  = Paths::g_musicLocation;
+                    SCOPE_EXIT
+                    {
+                        Paths::g_assetsLocation = previousAssets;
+                        Paths::g_musicLocation  = previousMusic;
+                    };
+                    Paths::g_assetsLocation = ResourcePath{ directory };
+                    Paths::g_musicLocation  = ResourcePath{ wav.parent_path() };
+                    GUIConsoleCommandParser parser{ context };
+                    REQUIRE( parser.processCommand( "/playsound music/Console Track.wav" ) );
+                    REQUIRE( Attorney::MusicRemovalTestAccess::HasTrackAudio( sfx ) );
                     return;
                 }
                 if ( mode == TeardownMode::SimulationPaused )
@@ -395,6 +414,11 @@ namespace Divide
     TEST_CASE( "Destroying the device while music is paused does not touch the platform context", "[audio]" )
     {
         RunTeardown( "dummy", "divide-audio-teardown-paused.wav", true, TeardownMode::Paused );
+    }
+
+    TEST_CASE( "The console recognises the Music folder regardless of case and preserves spaces in the file name", "[audio][console]" )
+    {
+        RunTeardown( "dummy", "Music/Console Track.wav", true, TeardownMode::ConsoleMusic );
     }
 
     TEST_CASE( "One-shot sound requests are processed only while simulation playback is active", "[audio]" )
