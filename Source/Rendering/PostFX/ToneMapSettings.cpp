@@ -139,6 +139,7 @@ namespace Divide
         constexpr F32 LMS_TO_RGB[3][3] = { {  2.858311096f, -1.628707960f, -0.024818697f },
                                            { -0.210434776f,  1.158414934f,  0.000320463f },
                                            { -0.041889504f, -0.118154333f,  1.068886565f } };
+        // Keep in step with GRADE_LUMINANCE_WEIGHTS in toneMap.glsl.
         constexpr F32 LUMINANCE_WEIGHTS[3] = { 0.2126729f, 0.7151522f, 0.0721750f };
 
         /// Cone response gains that make a white of the given temperature and tint neutral.
