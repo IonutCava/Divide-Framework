@@ -45,10 +45,15 @@
 #define GRASS_VIEW_LEAN_TURN 1.f
 // Past this camera distance the view lean fades out over half as far again
 #define GRASS_VIEW_LEAN_DISTANCE 50.f
+// The view lean's tip turn for a clump this far from the camera
+#define GRASS_VIEW_LEAN(DISTANCE) (GRASS_VIEW_LEAN_TURN * (1.f - smoothstep(GRASS_VIEW_LEAN_DISTANCE, GRASS_VIEW_LEAN_DISTANCE * 1.5f, (DISTANCE))))
+// Only clumps at the cull shader's LoD 0 and 1 bend. Farther ones skip the wind, the camera push and the view lean.
+#define GRASS_LOD_BENDS(LOD) ((LOD) < 2u)
 #define GRASS_WIND_ALONG(GUST_PHASE, FLUTTER_PHASE) (GRASS_WIND_SCALE * (GRASS_WIND_LEAN + GRASS_WIND_GUST * sin(GUST_PHASE) + GRASS_WIND_FLUTTER * sin(FLUTTER_PHASE)))
 #define GRASS_WIND_ACROSS(GUST_PHASE) (GRASS_WIND_SCALE * GRASS_WIND_CROSS * sin(1.7f * (GUST_PHASE)))
-// Largest tip turn the wind and the view lean give a blade together, per unit of wind length
-#define GRASS_SWAY_MAX_TURN(WIND_LENGTH) (GRASS_WIND_TURN * GRASS_WIND_SCALE * (GRASS_WIND_LEAN + GRASS_WIND_GUST + GRASS_WIND_FLUTTER + GRASS_WIND_CROSS) * (WIND_LENGTH) + GRASS_VIEW_LEAN_TURN)
+// Largest tip turn the wind gives a blade, and that turn with the strongest view lean added
+#define GRASS_WIND_MAX_TURN(WIND_LENGTH) (GRASS_WIND_TURN * GRASS_WIND_SCALE * (GRASS_WIND_LEAN + GRASS_WIND_GUST + GRASS_WIND_FLUTTER + GRASS_WIND_CROSS) * (WIND_LENGTH))
+#define GRASS_SWAY_MAX_TURN(WIND_LENGTH) (GRASS_WIND_MAX_TURN(WIND_LENGTH) + GRASS_VIEW_LEAN_TURN)
 // A blade bent along an arc whose tip turns by TURN moves no vertex further than this fraction of its distance from the
 // root: the centreline and the sideways offset each move at most 2 * sin(turn / 2) of their length, and together at
 // most sqrt(2) times that distance. Concave in TURN, so separate turns can be padded for one at a time.
