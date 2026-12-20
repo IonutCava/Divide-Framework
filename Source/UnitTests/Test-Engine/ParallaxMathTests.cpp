@@ -287,6 +287,20 @@ namespace
     }
 }
 
+TEST_CASE( "Refining a coarse parallax hit narrows the bracket on either side of a wall", "[parallax][math]" )
+{
+    for ( const F32 start : { 0.f, 0.2f } )
+    {
+        const float2 uv{ start, 0.f };
+        const float2 shift{ 1.f, 0.f };
+        const ParallaxHit coarse  = March( &WallField, MakeRay( uv, shift, 2 ) );
+        const ParallaxHit refined = March( &WallField, MakeRay( uv, shift, 2, PARALLAX_FLAG_REFINE ) );
+        CHECK( std::abs( refined._uv.x - 0.35f ) < std::abs( coarse._uv.x - 0.35f ) );
+        CHECK( refined._uv.x == Catch::Approx( start + refined._t ) );
+        CHECK_FALSE( refined._clipped );
+    }
+}
+
 TEST_CASE( "A flat field at the surface height returns the start UV with a hit fraction of zero", "[parallax][math]" )
 {
     TestRandom random;
