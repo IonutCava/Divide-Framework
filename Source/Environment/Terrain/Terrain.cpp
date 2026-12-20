@@ -1687,9 +1687,10 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
         // Past any distance a scene draws, so an unset fade leaves the ground untinted without overflowing in the shader
         constexpr F32 maxFadeDistance = 1.e9f;
         const F32 fadeStart = std::min( _coverageTintStart.load( std::memory_order_relaxed ), maxFadeDistance );
-        const F32 fadeEnd = std::min( _coverageTintEnd.load( std::memory_order_relaxed ), maxFadeDistance );
+        // The end stays past the start, by a step a float this large can still hold
+        const F32 fadeEnd = std::clamp( _coverageTintEnd.load( std::memory_order_relaxed ), fadeStart + std::max( 1.f, fadeStart * 0.001f ), 2.f * maxFadeDistance );
         uniforms->set(_ID("dvd_coverageTint"), PushConstantType::VEC4, _coverageTint);
-        uniforms->set(_ID("dvd_coverageTintFade"), PushConstantType::VEC2, float2( fadeStart, std::max( fadeEnd, fadeStart + 1.f ) ));
+        uniforms->set(_ID("dvd_coverageTintFade"), PushConstantType::VEC2, float2( fadeStart, fadeEnd ));
     }
 
     Object3D::prepareRender(sgn, rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData);
