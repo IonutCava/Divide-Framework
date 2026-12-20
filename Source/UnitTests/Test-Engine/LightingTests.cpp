@@ -1509,7 +1509,9 @@ namespace Divide
             REQUIRE( cascades == splitCount );
 
             std::array<Layer, ShadowMap::CSM_LAYER_COUNT> storage{};
-            const std::span<Layer> layers{ storage.data(), size_t{ LIGHT_COUNT } * splitCount };
+            const size_t layerCount = ShadowMap::CSMLayerCount( cascades );
+            REQUIRE( layerCount <= storage.size() );
+            const std::span<Layer> layers{ storage.data(), layerCount };
             const size_t count = ShadowReservationCount( cascades, cascades, true );
             REQUIRE( count == cascades );
             for ( U8 light = 0u; light < LIGHT_COUNT; ++light )

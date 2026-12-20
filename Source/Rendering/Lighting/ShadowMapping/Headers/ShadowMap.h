@@ -148,6 +148,11 @@ NOINITVTABLE_CLASS(ShadowMap)
         return s_csmCascadesPerLight;
     }
 
+    [[nodiscard]] static constexpr U16 CSMLayerCount( const U8 cascadesPerLight ) noexcept
+    {
+        return to_U16( Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * cascadesPerLight );
+    }
+
     [[nodiscard]] static constexpr RTBlitEntry ScratchBlit( const U16 destinationLayer ) noexcept
     {
         return

@@ -305,7 +305,8 @@ namespace Divide
         params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
         const U16 layerOffset = dirLight.getShadowArrayOffset();
-        if ( !DIVIDE_ASSERT( to_size( layerOffset ) + numSplits <= _staticLayers.size(), "CSM shadow cache layers out of range" ) )
+        const U16 layerCount  = ShadowMap::CSMLayerCount( ShadowMap::CSMCascadesPerLight() );
+        if ( !DIVIDE_ASSERT( to_size( layerOffset ) + numSplits <= layerCount, "CSM shadow cache layers out of range" ) )
         {
             return;
         }

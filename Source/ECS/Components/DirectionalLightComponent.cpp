@@ -3,15 +3,15 @@
 
 #include "Headers/DirectionalLightComponent.h"
 
-#include "Rendering/Lighting/Headers/ShadowPassState.h"
-#include "Managers/Headers/ProjectManager.h"
-#include "Platform/Video/Headers/GFXDevice.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
-#include "Graphs/Headers/SceneGraph.h"
-#include "Graphs/Headers/SceneGraphNode.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Environment/Sky/Headers/Sun.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Graphs/Headers/SceneGraphNode.h"
+#include "Managers/Headers/ProjectManager.h"
+#include "Platform/Video/Headers/GFXDevice.h"
+#include "Rendering/Lighting/Headers/ShadowPassState.h"
 
 namespace Divide {
 

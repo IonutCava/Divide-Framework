@@ -382,7 +382,7 @@ namespace Divide
 
         // The CSM layers below are allocated for this count, so it holds until the next start.
         s_csmCascadesPerLight   = CSMCascadeCount( settings.csm.splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
-        const U16 csmLayerCount = to_U16( Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * s_csmCascadesPerLight );
+        const U16 csmLayerCount = CSMLayerCount( s_csmCascadesPerLight );
         Console::printfn( "[ShadowMap] CSM cascades per light: {}, layers: {}", s_csmCascadesPerLight, csmLayerCount );
 
         if ( !isPowerOfTwo( settings.csm.shadowMapResolution ) )
