@@ -13,6 +13,13 @@ namespace Divide::Attorney
     class KernelTestAccess
     {
     public:
+        static void AdvanceSplashClock( Kernel& kernelInOut, const bool scenePresented )
+        {
+            kernelInOut._splashPresenting     = true;
+            kernelInOut._splashScenePresented = scenePresented;
+            kernelInOut.updateLoopTiming();
+        }
+
         static void PresentStartupScene( Kernel& kernel )
         {
             kernel.onSplashScenePresented();
