@@ -111,8 +111,8 @@ void main(void) {
 #else
                 const float scale = abs(instance.positionAndScale.w);
                 const vec4 extents = Extents * scale;
-                const float windPadding = 0.075f * (3.f * abs(dvd_windDetails.x) + 1.5f * abs(dvd_windDetails.z) + 0.128f);
-                const float radius = (extents.w + extents.w * windPadding + 0.5f + 0.25f * (1.f + scale)) * (1.f + grassCameraPushFactor());
+                const float swayReach = GRASS_BEND_REACH(GRASS_SWAY_MAX_TURN(length(dvd_windDetails.xz)));
+                const float radius = (extents.w + extents.w * swayReach + 0.5f + 0.25f * (1.f + scale)) * (1.f + grassCameraPushFactor());
 #endif
                 visible = !HiZCull(instance.positionAndScale.xyz, radius);
             }
@@ -133,7 +133,9 @@ void main(void) {
                 const vec4 extents = Extents * abs(instance.positionAndScale.w);
                 const vec3 positionW = rotate_vertex_position(vec3(0.f, extents.y * 0.5f, 0.f), instance.orientationQuad) + instance.positionAndScale.xyz;
                 const float dist = distance(positionW.xz, dvd_cameraPosition.xz);
-                if (dvd_visibilityDistance > 0.f && dist <= dvd_visibilityDistance && SphereInFrustum(positionW, extents.w + (extents.w + extents.y * 0.5f) * grassCameraPushFactor())) {
+                // The sway and the camera push each bend the blade along an arc; padding for them in turn covers both
+                const float bendReach = (1.f + GRASS_BEND_REACH(GRASS_SWAY_MAX_TURN(length(dvd_windDetails.xz)))) * (1.f + grassCameraPushFactor()) - 1.f;
+                if (dvd_visibilityDistance > 0.f && dist <= dvd_visibilityDistance && SphereInFrustum(positionW, extents.w + (extents.w + extents.y * 0.5f) * bendReach)) {
                     instance.data.z = max(1.f - smoothstep(dvd_visibilityDistance * 0.85f, dvd_visibilityDistance * 0.995f, dist), 0.05f);
                     instance.data.y = float(getLoD(dist));
                     instance.data.w = dist;
