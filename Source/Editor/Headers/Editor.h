@@ -357,6 +357,7 @@ namespace Divide
         void onResolutionChange( const SizeChangeParams& params );
         void selectionChangeCallback( PlayerIndex idx, std::span<SceneGraphNode* const> nodes ) const;
         void onChangeScene( Scene* newScene );
+        void onNodeReparented( const SceneGraphNode& node );
         void onNodeSpatialChange( const SceneGraphNode& node);
 
         [[nodiscard]] bool Undo() const;
@@ -498,7 +499,6 @@ namespace Divide
 
         void onRemoveComponent( const EditorComponent& comp ) const;
         void clearUndoForOwner( I64 ownerGUID ) const;
-        void clearUndoForNode( const SceneGraphNode& node ) const;
 
         [[nodiscard]] const ProjectIDs& getProjectList() const noexcept;
         [[nodiscard]] const SceneEntries& getSceneList() const noexcept;
@@ -736,10 +736,6 @@ namespace Divide
                 editor.queueRemoveNode( nodeGUID );
             }
 
-            static void ClearUndoForNode( const Editor& editor, const SceneGraphNode& node )
-            {
-                editor.clearUndoForNode( node );
-            }
 
             [[nodiscard]] static bool lockSolutionExplorer( const Editor& editor )
             {
@@ -1096,10 +1092,6 @@ namespace Divide
                 editor.clearUndoForOwner( ownerGUID );
             }
 
-            static void ClearUndoForNode( const Editor& editor, const SceneGraphNode& node )
-            {
-                editor.clearUndoForNode( node );
-            }
 
             friend class Divide::EditorComponent;
             friend class Divide::RenderingComponent;

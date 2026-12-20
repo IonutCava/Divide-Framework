@@ -240,6 +240,15 @@ namespace Divide
         if ( _simulationBaseline.active() )
         {
             _simulationResetPending = true;
+            _simulationBeginPending = true;
+        }
+    }
+
+    void Scene::requestSimulationStop() noexcept
+    {
+        if ( _simulationBaseline.active() )
+        {
+            _simulationResetPending = true;
             // A Play queued since the last reset is cancelled; a Play after this Stop queues it again
             _simulationBeginPending = false;
         }
@@ -325,6 +334,11 @@ namespace Divide
 
     void Scene::rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent )
     {
+        if ( _context.hasEditor() )
+        {
+            _context.editor().onNodeReparented( node );
+        }
+
         const TransformComponent* transform = node.get<TransformComponent>();
         if ( !_simulationBaseline.active() || transform == nullptr )
         {
@@ -368,6 +382,26 @@ namespace Divide
         return true;
     }
 
+    size_t Scene::restoreSimulationTransforms()
+    {
+        size_t restored = 0u;
+        if ( SceneGraphNode* root = _sceneGraph->getRoot() )
+        {
+            ForEachSimulationNode( *root, [this, &restored]( SceneGraphNode& node )
+            {
+                TransformComponent* transform = node.get<TransformComponent>();
+                const TransformValues* defaultValues = transform != nullptr ? _simulationBaseline.findTransform( node.getGUID() ) : nullptr;
+                if ( defaultValues != nullptr && Attorney::TransformComponentScene::PendingLocalValues( *transform ) != *defaultValues )
+                {
+                    transform->setTransform( *defaultValues );
+                    ++restored;
+                }
+            } );
+        }
+
+        return restored;
+    }
+
     void Scene::applySimulationReset()
     {
         _simulationResetPending = false;
@@ -385,27 +419,21 @@ namespace Divide
         _physicsPlayTools->onSimulationReset();
         _sceneGraph->restoreSimulationNodes();
 
-        // Runs first so scene state the hook writes, such as a re-run script body, is overwritten by the restored defaults
+        // A script can cache a local origin during evaluation. Reapply defaults after any body writes.
+        const size_t restored = restoreSimulationTransforms();
         if ( !onSimulationReset() )
         {
             Console::errorfn( "Scene reset hook failed; the scene continues without that hook's runtime state" );
         }
 
-        size_t restored = 0u;
-        if ( SceneGraphNode* root = _sceneGraph->getRoot() )
-        {
-            ForEachSimulationNode( *root, [this, &restored]( SceneGraphNode& node )
-            {
-                TransformComponent* transform = node.get<TransformComponent>();
-                const TransformValues* defaultValues = transform != nullptr ? _simulationBaseline.findTransform( node.getGUID() ) : nullptr;
-                if ( defaultValues != nullptr && Attorney::TransformComponentScene::PendingLocalValues( *transform ) != *defaultValues )
-                {
-                    transform->setTransform( *defaultValues );
-                    ++restored;
-                }
-            } );
-        }
+        // Report changed gameplay poses once, excluding writes made by the reset hook itself.
+        DIVIDE_UNUSED( restoreSimulationTransforms() );
+        const SimulationBaseline::SceneDefaults& defaults = _simulationBaseline.sceneDefaults();
+        setTimeOfDay( defaults._timeOfDay );
+        setSunDate( defaults._sunDate );
+        setDayNightCycleTimeFactor( defaults._dayNightSpeedFactor );
 
+        updateDayNight( 0u );
         _sceneGraph->GetECSManager().onSimulationReset();
         _context.pfx().resetSimulationState();
         _sceneGraph->GetECSManager().resolveTransformsNow();
@@ -419,11 +447,6 @@ namespace Divide
                 upsertWaterBodySlot( *node );
             }
         }
-
-        const SimulationBaseline::SceneDefaults& defaults = _simulationBaseline.sceneDefaults();
-        setTimeOfDay( defaults._timeOfDay );
-        setSunDate( defaults._sunDate );
-        setDayNightCycleTimeFactor( defaults._dayNightSpeedFactor );
 
         for ( const SimulationBaseline::PlayerCameraDefault& cameraDefault : _simulationBaseline.playerCameras() )
         {
@@ -2623,6 +2646,11 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         processInternalTimers( appDeltaTimeUS, gameDeltaTimeUS, _taskTimers );
+        updateDayNight( gameDeltaTimeUS );
+    }
+
+    void Scene::updateDayNight( const U64 gameDeltaTimeUS )
+    {
 
         if ( _dayNightData._skyInstance != nullptr )
         {

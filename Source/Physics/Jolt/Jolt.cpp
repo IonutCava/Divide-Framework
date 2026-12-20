@@ -5604,6 +5604,7 @@ namespace Divide
             {
                 it->reset();
             }
+            backend.resetSimulationState();
             for ( const ECS::EntityId entityId : entityIds )
             {
                 engine.GetEntityManager()->DestroyAndRemoveEntity( entityId );

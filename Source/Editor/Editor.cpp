@@ -1082,7 +1082,7 @@ namespace Divide
                 {
                     if ( scene != nullptr )
                     {
-                        scene->requestSimulationReset();
+                        scene->requestSimulationStop();
                     }
                     _stepQueue                   = 0u;
                     _simulationStopStatusPending = scene != nullptr && scene->simulationBaseline().active();
@@ -3264,8 +3264,9 @@ namespace Divide
         _undoManager->removeEntriesForOwner( ownerGUID );
     }
 
-    void Editor::clearUndoForNode( const SceneGraphNode& node ) const
+    void Editor::onNodeReparented( const SceneGraphNode& node )
     {
+        unsavedSceneChanges( true );
         if ( const TransformComponent* transform = node.get<TransformComponent>() )
         {
             _undoManager->removeEntriesForOwner( transform->editorComponent().getGUID() );

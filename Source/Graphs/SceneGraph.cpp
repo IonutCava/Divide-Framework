@@ -1283,8 +1283,9 @@ namespace Divide
 
             const SceneGraphNode::ChildContainer& children = node->getChildren();
             SharedLock<SharedMutex> r_lock( children._lock );
-            for ( SceneGraphNode* child : children._data )
+            for ( size_t i = 0u; i < children._data.size(); ++i )
             {
+                SceneGraphNode* child = children.authoredAt( i );
                 if ( !child->simulationSpawned() && child->serialize() )
                 {
                     dumpSGNtoAssets( child, entry.appendChild( "node" ) );

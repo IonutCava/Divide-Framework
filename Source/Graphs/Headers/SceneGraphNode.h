@@ -164,6 +164,10 @@ namespace Divide
 
             void append( SceneGraphNode* child );
             void suspend( SceneGraphNode* child );
+            /// Account for a permanent erasure from the live prefix. Caller holds the write lock.
+            void erased( size_t index );
+            /// Read the same order as restore() without changing live membership.
+            [[nodiscard]] SceneGraphNode* authoredAt( size_t index ) const;
             void restore();
 
             /// Return a specific child by index. Does not recurse.

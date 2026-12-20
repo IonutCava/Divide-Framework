@@ -2067,8 +2067,6 @@ namespace Divide::RenderSmokeTest
         if ( state._progress.consumeSimulationReset( state._options._resetSimulationAtPresent ) )
         {
             scene.requestSimulationReset();
-            // Play after Stop queues a fresh baseline once the scene has restored its defaults.
-            scene.beginSimulation();
         }
     }
 

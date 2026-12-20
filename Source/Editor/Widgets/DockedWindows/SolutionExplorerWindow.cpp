@@ -991,8 +991,6 @@ namespace Divide {
                 if ( canReparent )
                 {
                     childNode->setParent( tempParent, true, true );
-                    Attorney::EditorSolutionExplorerWindow::ClearUndoForNode( _parent, *childNode );
-                    Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
                 }
                 _childNodeGUID  = -1;
                 _tempParentGUID = -1;

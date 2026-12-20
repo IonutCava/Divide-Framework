@@ -309,8 +309,10 @@ class Scene : public Resource, public PlatformContextComponent {
 #pragma region Simulation Reset
         /// Captures the defaults the simulation resets to. Does nothing when a baseline is already active
         void beginSimulation();
-        /// Applies the reset at the next frame start. Does nothing when no baseline is active
-        void                                    requestSimulationReset() noexcept;
+        /// Reset an active game at frame start and capture a fresh baseline before the next tick.
+        void requestSimulationReset() noexcept;
+        /// End an active run at frame start. A subsequent beginSimulation queues a restart.
+        void requestSimulationStop() noexcept;
         [[nodiscard]] bool                      simulationResetPending() const noexcept;
         [[nodiscard]] SimulationBaseline&       simulationBaseline() noexcept;
         [[nodiscard]] const SimulationBaseline& simulationBaseline() const noexcept;
@@ -460,6 +462,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
         void               applySimulationReset();
+        size_t             restoreSimulationTransforms();
+        void               updateDayNight( U64 gameDeltaTimeUS );
         /// Composes the default local values from the root down; false when no node on the chain has a transform
         [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const;
 

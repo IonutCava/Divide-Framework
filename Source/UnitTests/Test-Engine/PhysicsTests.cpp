@@ -2073,9 +2073,11 @@ namespace Divide
         {
             PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
             setup._angularVelocity = float3{ 0.f, 2.f, 1.f };
-            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset(jolt, setup);
-            REQUIRE(result._valid);
-            REQUIRE(result._bodyCount == 1u);
+            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset( jolt, setup );
+            REQUIRE( result._valid );
+            REQUIRE( result._bodyCount == 1u );
+            // Exercise the next write-back on the same backend after the probe destroyed its bodies.
+            REQUIRE( PhysicsJoltRayTestAccess::ProbeSimulationReset( jolt, setup )._valid );
             const auto& body = result._bodies[0];
 
             REQUIRE(body._positionAfterFall.y < setup._start.y - 0.5f);
@@ -2111,7 +2113,7 @@ namespace Divide
         {
             PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
             setup._withChild = true;
-            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset(jolt, setup);
+            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset( jolt, setup );
             REQUIRE(result._valid);
             REQUIRE(result._bodyCount == 2u);
             const auto& parent = result._bodies[0];

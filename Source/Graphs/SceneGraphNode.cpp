@@ -315,6 +315,42 @@ void SceneGraphNode::ChildContainer::suspend( SceneGraphNode* child )
     --_count;
 }
 
+void SceneGraphNode::ChildContainer::erased( size_t index )
+{
+    // Replay pending insertions from newest to oldest, tracking the erased sibling's rank.
+    for ( size_t i = _count; i < _data.size(); ++i )
+    {
+        U32& insertion = _data[i]->_removedIndex;
+        if ( index < insertion )
+        {
+            --insertion;
+        }
+        else
+        {
+            ++index;
+        }
+    }
+}
+
+SceneGraphNode* SceneGraphNode::ChildContainer::authoredAt( size_t index ) const
+{
+    DIVIDE_ASSERT( index < _data.size() );
+    // Undo the insertions in reverse order until the requested rank belongs to a live child.
+    for ( size_t i = _data.size(); i > _count; --i )
+    {
+        SceneGraphNode* child = _data[i - 1u];
+        if ( index == child->_removedIndex )
+        {
+            return child;
+        }
+        if ( index > child->_removedIndex )
+        {
+            --index;
+        }
+    }
+    return _data[index];
+}
+
 void SceneGraphNode::ChildContainer::restore()
 {
     while ( _count < _data.size() )
@@ -542,8 +578,10 @@ bool SceneGraphNode::removeChildNode(const SceneGraphNode* node, const bool recu
             {
                 if ((*it)->getGUID() == targetGUID)
                 {
-                    _children._data.erase(it);
+                    const size_t index = to_size( it - _children._data.begin() );
+                    _children._data.erase( it );
                     --_children._count;
+                    _children.erased( index );
                     removed = true;
                     break;
                 }
@@ -924,6 +962,10 @@ void SceneGraphNode::destroyChild(const I64 guid)
         return;
     }
 
+    {
+        LockGuard<SharedMutex> lock( _children._lock );
+        _children.erased( childIndex );
+    }
     invalidateAggregateBounds();
     invalidateRelationshipCache();
 }
@@ -1510,8 +1552,9 @@ void SceneGraphNode::saveChildSnapshots(const ResourcePath& sceneLocation, const
 {
     hashMap<U64, U32> generatedOccurrences;
     SharedLock<SharedMutex> r_lock(_children._lock);
-    for ( const SceneGraphNode* child : _children._data )
+    for ( size_t i = 0u; i < _children._data.size(); ++i )
     {
+        const SceneGraphNode* child = _children.authoredAt( i );
         if ( child->simulationSpawned() )
         {
             continue;
