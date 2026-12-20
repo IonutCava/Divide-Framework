@@ -442,8 +442,9 @@ namespace Divide
                     texInfo._operation,
                     texInfo._useInGeometryPasses );
                 cloneMat->setTextureUVMapping( static_cast<TextureSlot>(i), texInfo._uvSet, texInfo._uvTransform );
-                cloneMat->_textures[i]._importedUvSet = texInfo._importedUvSet;
+                cloneMat->_textures[i]._importedUvSet       = texInfo._importedUvSet;
                 cloneMat->_textures[i]._importedUvTransform = texInfo._importedUvTransform;
+                cloneMat->_textures[i]._label               = texInfo._label;
             }
         }
 
@@ -626,6 +627,11 @@ namespace Divide
 
         setTextureOperationLocked( textureUsageSlot, hasTexture ? op : TextureOperation::NONE );
 
+        if ( texInfo._ptr != texture )
+        {
+            // The label described the texture this replaces
+            texInfo._label = nullptr;
+        }
         DestroyResource( texInfo._ptr );
         texInfo._srgb = hasTexture && resource->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB;
         texInfo._useInGeometryPasses = hasTexture && useInGeometryPasses;
@@ -695,6 +701,12 @@ namespace Divide
                 properties()._transparencyUpdated = true;
             }
         }
+    }
+
+    void Material::setTextureLabel( const TextureSlot textureUsageSlot, const char* label )
+    {
+        LockGuard<SharedMutex> lock( _textureLock );
+        _textures[to_base( textureUsageSlot )]._label = label;
     }
 
     void Material::setTextureUVMapping( const TextureSlot textureUsageSlot, const U8 uvSet, const UVTransform& transform )

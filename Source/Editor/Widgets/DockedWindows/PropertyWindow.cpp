@@ -2478,10 +2478,14 @@ namespace Divide
                 tempField._basicType = PushConstantType::FLOAT;
                 tempField._type = EditorComponentFieldType::SLIDER_TYPE;
                 const bool occlusionReplaced = material->textureReplacesFactor( TextureSlot::OCCLUSION );
+                // Set when the material's owner keeps something other than an occlusion map in the slot
+                const char* occlusionSlotLabel = material->getTextureInfo( TextureSlot::OCCLUSION )._label;
                 tempField._readOnly = occlusionReplaced || readOnly;
                 if ( fromTexture )
                 {
-                    tempField._tooltip = occlusionReplaced ? "Replaced by the bound texture" : "Still used by the shader with the bound texture";
+                    tempField._tooltip = occlusionSlotLabel != nullptr ? "The bound texture is not an occlusion map"
+                                       : occlusionReplaced             ? "Replaced by the bound texture"
+                                                                       : "Still used by the shader with the bound texture";
                 }
                 tempField._data = &occlusion;
                 tempField._range = { 0.0f, 1.0f };
@@ -2507,6 +2511,10 @@ namespace Divide
                 if ( PreviewTextureButton( id, texture, !fromTexture ) )
                 {
                     _previewTexture = texture;
+                }
+                if ( fromTexture && occlusionSlotLabel != nullptr )
+                {
+                    ImGui::TextDisabled( "Occlusion slot holds: %s", occlusionSlotLabel );
                 }
                 ImGui::Separator();
             }
@@ -2717,12 +2725,12 @@ namespace Divide
                     const UVTransform& transform = info._uvTransform;
                     if ( transform.isIdentity() )
                     {
-                        ImGui::Text( "%s: UV set %d", Names::textureSlot[slot], to_I32( info._uvSet ) );
+                        ImGui::Text( "%s: UV set %d", material->textureSlotName( textureSlot ), to_I32( info._uvSet ) );
                     }
                     else
                     {
                         ImGui::Text( "%s: UV set %d, offset (%.4f, %.4f), scale (%.4f, %.4f), rotation %.3f deg",
-                                     Names::textureSlot[slot],
+                                     material->textureSlotName( textureSlot ),
                                      to_I32( info._uvSet ),
                                      transform._offset.x, transform._offset.y,
                                      transform._scale.x, transform._scale.y,

@@ -924,6 +924,8 @@ bool Terrain::coverageTint( const TerrainCoverageTint& tint )
         return false;
     }
 
+    // Tells the editor the slot holds the mask, not ambient occlusion
+    material->setTextureLabel( TextureSlot::OCCLUSION, tint._label );
     material->addShaderDefine( ShaderType::FRAGMENT, "HAS_COVERAGE_TINT" );
     _coverageTint.set( tint._colour, std::clamp( tint._strength, 0.f, 1.f ) );
     return true;

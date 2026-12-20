@@ -150,6 +150,8 @@ struct TerrainCoverageTint
     std::span<const U8> _coverage;
     /// As the terrain's albedo maps store colour
     FColour3 _colour{ 0.f, 0.f, 0.f };
+    /// What the editor calls the mask. Static storage duration.
+    const char* _label = "Coverage tint";
     /// How much of the colour the ground takes at full coverage, 0 to 1
     F32 _strength = 0.f;
     U16 _size = 0u;

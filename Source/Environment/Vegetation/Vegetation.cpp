@@ -739,6 +739,7 @@ namespace Divide
             const vector<U8> coverage = BakeGrassCoverage( _descriptor.grassMaps, Config::Terrain::COVERAGE_TINT_MAP_SIZE );
             TerrainCoverageTint tint{};
             tint._coverage = coverage;
+            tint._label    = "Grass coverage";
             tint._colour   = groundBlend._tintColour;
             tint._strength = groundBlend._tintStrength;
             tint._size     = Config::Terrain::COVERAGE_TINT_MAP_SIZE;
