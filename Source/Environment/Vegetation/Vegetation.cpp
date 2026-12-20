@@ -203,6 +203,44 @@ namespace Divide
         }
     }
 
+    vector<U8> BakeGrassCoverage( const std::span<const GrassMapLayer> grassMaps, const U16 size )
+    {
+        // Sample positions inside a texel, per axis
+        constexpr std::array<F32, 2> taps{ 0.25f, 0.75f };
+        constexpr U32 tapCount = to_U32( taps.size() * taps.size() );
+
+        vector<U8> coverage( to_size( size ) * size, 0u );
+        const size_t layerCount = std::min( grassMaps.size(), to_size( MAX_GRASS_MAP_LAYERS ) );
+        std::array<GrassPlacementSample, MAX_GRASS_MAP_LAYERS> samples{};
+        for ( U16 y = 0u; y < size; ++y )
+        {
+            for ( U16 x = 0u; x < size; ++x )
+            {
+                U32 covered = 0u;
+                for ( const F32 tapY : taps )
+                {
+                    for ( const F32 tapX : taps )
+                    {
+                        for ( size_t i = 0u; i < layerCount; ++i )
+                        {
+                            const ImageTools::ImageData& image = *grassMaps[i]._image;
+                            const vec3<U16>& imageSize = image.dimensions( 0u, 0u );
+                            samples[i]._colour = image.getColour( std::min( to_I32( (x + tapX) / size * imageSize.width ), imageSize.width - 1 ),
+                                                                  std::min( to_I32( (y + tapY) / size * imageSize.height ), imageSize.height - 1 ) );
+                            samples[i]._channelMask = grassMaps[i]._channelMask;
+                        }
+                        if ( GrassPlacementCovers( { samples.data(), layerCount } ) )
+                        {
+                            ++covered;
+                        }
+                    }
+                }
+                coverage[to_size( y ) * size + x] = to_U8( covered * 255u / tapCount );
+            }
+        }
+        return coverage;
+    }
+
     Vegetation::Vegetation( const ResourceDescriptor<Vegetation>& descriptor )
         : SceneNode( descriptor,
                      GetSceneNodeType<Vegetation>(),
@@ -673,6 +711,40 @@ namespace Divide
                 {
                     Console::warnfn( "Vegetation {} could not bind its billboard occlusion, roughness and metalness maps.", _descriptor.name.c_str() );
                 }
+            }
+
+            // The foot of every card fades into the terrain's ground colour. Without the map the cards keep their own colour.
+            if ( _descriptor.parentTerrain->groundColourMap() != INVALID_HANDLE<Texture> )
+            {
+                // The material owns a reference of its own
+                Handle<Texture> groundColourMap = GetResourceRef( _descriptor.parentTerrain->groundColourMap() );
+                SamplerDescriptor groundSampler = {};
+                groundSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
+                groundSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
+                groundSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
+                groundSampler._mipSampling = TextureMipSampling::NONE;
+                groundSampler._anisotropyLevel = 0u;
+                if ( !matPtr->setTexture( TextureSlot::UNIT1, groundColourMap, groundSampler, TextureOperation::NONE, true ) )
+                {
+                    DestroyResource( groundColourMap );
+                    Console::warnfn( "Vegetation {} could not bind the terrain's ground colour map.", _descriptor.name.c_str() );
+                }
+            }
+        }
+
+        // Where grass is too far away to be drawn, the terrain shows its colour instead
+        const GrassGroundBlendSettings& groundBlend = _descriptor.grassGroundBlend;
+        if ( groundBlend._tintStrength > 0.f )
+        {
+            const vector<U8> coverage = BakeGrassCoverage( _descriptor.grassMaps, Config::Terrain::GRASS_COVERAGE_MAP_SIZE );
+            TerrainCoverageTint tint{};
+            tint._coverage = coverage;
+            tint._colour   = groundBlend._tintColour;
+            tint._strength = groundBlend._tintStrength;
+            tint._size     = Config::Terrain::GRASS_COVERAGE_MAP_SIZE;
+            if ( !_descriptor.parentTerrain->coverageTint( tint ) )
+            {
+                Console::warnfn( "Vegetation {} could not tint its terrain where distant grass grows.", _descriptor.name.c_str() );
             }
         }
 
@@ -1216,6 +1288,19 @@ namespace Divide
                            float4{ _cameraPush._radius, bendAngle, 1.f / releaseStep, _cameraPush._height } );
             uniforms->set( _ID( "dvd_grassCameraTrailBounds" ), PushConstantType::VEC4, trailBounds );
             uniforms->set( _ID( "dvd_grassCameraTrail" ), PushConstantType::VEC4, trailSamples );
+
+            const GrassGroundBlendSettings& groundBlend = _descriptor.grassGroundBlend;
+            const BoundingBox& terrainBounds = _descriptor.parentTerrain->getBounds();
+            const float3 terrainSize = terrainBounds._max - terrainBounds._min;
+            // The roots let go of the ground's colour over the band in which the terrain takes the grass's
+            const bool tintsTerrain = groundBlend._tintStrength > 0.f;
+            const F32 rootFadeStart = tintsTerrain ? groundBlend._tintStart * _grassDistance : F32_MAX * 0.25f;
+            const F32 rootFadeEnd = tintsTerrain ? std::max( groundBlend._tintEnd * _grassDistance, rootFadeStart + 1.f ) : F32_MAX * 0.5f;
+            uniforms->set( _ID( "dvd_grassGroundUV" ), PushConstantType::VEC4,
+                           float4{ terrainBounds._min.x, terrainBounds._min.z, 1.f / terrainSize.x, 1.f / terrainSize.z } );
+            uniforms->set( _ID( "dvd_grassRootBlend" ), PushConstantType::VEC4,
+                           float4{ groundBlend._rootHeight, groundBlend._rootStrength, groundBlend._rootOcclusion, 0.f } );
+            uniforms->set( _ID( "dvd_grassRootFade" ), PushConstantType::VEC2, float2{ rootFadeStart, rootFadeEnd } );
         }
 
         if ( IsZPrePass( renderStagePass ) )
@@ -1464,6 +1549,10 @@ namespace Divide
             const F32 sceneTreeDistance = std::min( renderState.treeVisibility(), sceneRenderRange );
             _grassDistance = sceneGrassDistance;
             _treeDistance = sceneTreeDistance;
+            // The terrain's tint fades in where the grass thins out
+            const GrassGroundBlendSettings& groundBlend = _descriptor.grassGroundBlend;
+            _descriptor.parentTerrain->coverageTintFade( groundBlend._tintStart * sceneGrassDistance,
+                                                         std::max( groundBlend._tintEnd * sceneGrassDistance, groundBlend._tintStart * sceneGrassDistance + 1.f ) );
 
             RenderingComponent* rComp = sgn->get<RenderingComponent>();
             const F32 chunkDistance = instance->_drawState.requiredRenderRange( sceneGrassDistance, sceneTreeDistance );
