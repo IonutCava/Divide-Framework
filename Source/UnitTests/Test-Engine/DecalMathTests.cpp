@@ -60,7 +60,7 @@ namespace DecalMathFixture
         return Divide::Normalized( v );
     }
 
-#include "../../../assets/shaders/glsl/common/decalMath.cmn"
+#include "../../../Assets/Shaders/glsl/common/decalMath.cmn"
 }
 
 namespace DecalMathTests
