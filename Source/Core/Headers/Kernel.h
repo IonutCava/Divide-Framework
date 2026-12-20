@@ -130,6 +130,8 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         PROPERTY_RW(LoopTimingData, timingData);
         PROPERTY_RW(bool, keepAlive, true);
+        /// Startup selects whether this session can read and write personal settings, saves and screenshots.
+        PROPERTY_R( bool, userDataEnabled, false );
         PROPERTY_R(FrameStatus, frameStatus);
         PROPERTY_R(std::unique_ptr<ProjectManager>, projectManager);
         PROPERTY_R(std::unique_ptr<RenderPassManager>, renderPassManager);
@@ -171,6 +173,7 @@ class Kernel final : public Input::InputAggregatorInterface,
         bool presentLoadingFrame();
         void renderSplash( const vec2<U16>& drawableSize );
         bool splashRevealReady() const;
+        void onSplashPresented() noexcept;
         void onSplashScenePresented() noexcept;
         void updateLoopTiming();
         bool mainLoopScene(FrameEvent& evt);
@@ -220,6 +223,7 @@ class Kernel final : public Input::InputAggregatorInterface,
         vec2<U16> _splashLastDrawableSize{};
         U8 _splashStableFrames = 0u;
         U8 _splashHandoffOpacity = U8_MAX;
+        bool _splashShown = false;
         bool _splashScenePresentationPending = false;
         bool _splashScenePresented = false;
         bool _splashRevealTimedOut = false;
@@ -298,6 +302,11 @@ namespace Attorney
 
         static bool scenePresentationPending(const Kernel& kernel) noexcept {
             return kernel._splashScenePresentationPending;
+        }
+
+        static void splashPresented( Kernel& kernel ) noexcept
+        {
+            kernel.onSplashPresented();
         }
 
         static void scenePresented(Kernel& kernel) noexcept {
