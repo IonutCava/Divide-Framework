@@ -34,7 +34,7 @@
 
 #include "Core/Math/Headers/MathHelper.h"
 
-/// Converts Blinn-Phong material parameters to metallic-roughness. See docs/decisions/0013-legacy-material-conversion.md.
+/// Converts Blinn-Phong material parameters to metallic-roughness. See Docs/Decisions/0013-legacy-material-conversion.md.
 namespace Divide::LegacyMaterial
 {
     /// Node XML saved before the conversion stored the exponent remapped from [0, 1000] to [0, 255].
