@@ -20,6 +20,15 @@ VegetationData GrassData(in uint instanceID) {
 layout(location = ATTRIB_FREE_START + 0) flat out uint  _layer;
 layout(location = ATTRIB_FREE_START + 1) flat out vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      out float _alphaFactor;
+// xy: the clump root's coordinates in the ground colour map. z: how strongly its foot fades into the ground.
+layout(location = ATTRIB_FREE_START + 3) flat out vec3  _groundBlend;
+
+// xy: world XZ of the ground colour map's first corner. zw: one over its world size.
+uniform vec4 dvd_grassGroundUV;
+// x: share of the card's height that fades into the ground. y: strength of the fade at the root. z: contact occlusion at the root.
+uniform vec4 dvd_grassRootBlend;
+// Camera distances between which the foot's fade lets go, because the ground there takes the grass's colour instead
+uniform vec2 dvd_grassRootFade;
 
 // Feature sizes in metres of the two noise octaves that pick lush and dry patches
 #define GRASS_PATCH_SIZE_LARGE 23.f
@@ -156,6 +165,8 @@ void main() {
 
     _layer = uint(data.data.x);
     VAR._LoDLevel = uint(data.data.y);
+    _groundBlend = vec3((rootXZ - dvd_grassGroundUV.xy) * dvd_grassGroundUV.zw,
+                        dvd_grassRootBlend.y * (1.f - smoothstep(dvd_grassRootFade.x, dvd_grassRootFade.y, data.data.w)));
 
     // The card's V runs from 0 at the root to 1 at the tip.
     const float cardFraction = VAR._texCoord.t;
@@ -231,6 +242,7 @@ layout(early_fragment_tests) in;
 layout(location = ATTRIB_FREE_START + 0) flat in uint  _layer;
 layout(location = ATTRIB_FREE_START + 1) flat in vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
+layout(location = ATTRIB_FREE_START + 3) flat in vec3  _groundBlend;
 
 #include "grassSurface.frag"
 
@@ -279,6 +291,8 @@ void main (void){
 
     // Dry patches shift towards straw and each clump varies its brightness a little
     albedo.rgb *= mix(GRASS_LUSH_TINT, GRASS_DRY_TINT, _variation.x) * (0.85f + 0.3f * _variation.y);
+    prepareGrassRootBlend(VAR._texCoord);
+    albedo.rgb = grassRootAlbedo(albedo.rgb);
 
 #if defined(DEBUG_LODS)
     if (VAR._LoDLevel == 0) {
@@ -302,7 +316,8 @@ void main (void){
 
 #if !defined(PRE_PASS)
     // Added with the emissive light, so the radiance clamp and fog apply to it like the rest of the lighting
-    material._emissive += grassTransmission(material._diffuseColour, viewVec, dvd_ReceivesShadows(data), positionDx, positionDy);
+    // The foot is ground, which passes no light on
+    material._emissive += (1.f - grassRootFade()) * grassTransmission(material._diffuseColour, viewVec, dvd_ReceivesShadows(data), positionDx, positionDy);
 #endif //!PRE_PASS
 
     writeScreenColour(getPixelColour(albedo, data, normalWV, material, viewVec, gradients, positionDx, positionDy), vec3(0.f), normalWV);
@@ -317,6 +332,7 @@ void main (void){
 layout(location = ATTRIB_FREE_START + 0) flat in uint  _layer;
 layout(location = ATTRIB_FREE_START + 1) flat in vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
+layout(location = ATTRIB_FREE_START + 3) flat in vec3  _groundBlend;
 
 #include "grassSurface.frag"
 
@@ -325,6 +341,7 @@ void main() {
     if (texture(texDiffuse0, vec3(VAR._texCoord, _layer)).a * _alphaFactor < ALPHA_DISCARD_THRESHOLD) {
         discard;
     }
+    prepareGrassRootBlend(VAR._texCoord);
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
     writeGBuffer(grassNormalWV(VAR._texCoord), getRoughness(data, VAR._texCoord, 0.f, normalDerivativesSq));
 }

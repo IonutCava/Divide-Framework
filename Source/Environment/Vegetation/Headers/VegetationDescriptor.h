@@ -81,6 +81,31 @@ struct GrassCameraPushSettings
     bool _enabled = true;
 };
 
+/// How grass meets the ground. The foot of every card fades into the ground's colour, and where grass thins out with
+/// distance the ground takes the grass's colour instead.
+struct GrassGroundBlendSettings
+{
+    static constexpr F32 MIN_ROOT_HEIGHT = 0.01f;
+
+    /// The colour the ground takes where grass grows but is too far away to be drawn, as the terrain's albedo maps store colour
+    FColour3 _tintColour{ 0.13f, 0.21f, 0.04f };
+    /// Share of a card's height, from its root, that fades into the ground
+    F32 _rootHeight = 0.22f;
+    /// How much of the ground's colour and roughness the root takes, 0 to 1
+    F32 _rootStrength = 0.9f;
+    /// How much the blades around a root shade it, 0 to 1
+    F32 _rootOcclusion = 0.3f;
+    /// How much of the tint colour the ground takes at full coverage, 0 to 1
+    F32 _tintStrength = 0.8f;
+    /// The tint fades in between these fractions of the grass draw distance, and the roots' fade lets go over the same band
+    F32 _tintStart = 0.35f;
+    F32 _tintEnd = 0.95f;
+};
+
+/// Reads the `<groundBlend>` child of a terrain descriptor's `<vegetation>` node. Absent values keep their defaults and
+/// values out of range are clamped and logged against source.
+[[nodiscard]] GrassGroundBlendSettings ReadGrassGroundBlend( const XML::Node& vegetationNode, std::string_view source );
+
 /// The vegetation settings in a terrain node's saved XML. The terrain reads its XML before its vegetation exists,
 /// so it keeps these until the vegetation is created.
 [[nodiscard]] XML::Document VegetationSavedSettings( const XML::Node& nodeXML );
@@ -100,6 +125,7 @@ struct PropertyDescriptor<Vegetation>
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
     float4 grassScales = VECTOR4_UNIT;
     GrassCameraPushSettings grassCameraPush{};
+    GrassGroundBlendSettings grassGroundBlend{};
     float4 treeScales = VECTOR4_UNIT;
     float4 treeDensities = VECTOR4_UNIT;
     Terrain* parentTerrain = nullptr;
@@ -124,6 +150,17 @@ using VegetationDescriptor = PropertyDescriptor<Vegetation>;
     }
     return colour;
 }
+
+/// True where placement grows grass: a channel that its layer's mask selects is set at all.
+[[nodiscard]] inline bool GrassPlacementCovers( const std::span<const GrassPlacementSample> samples ) noexcept
+{
+    const UColour4 colour = GrassPlacementColour( samples );
+    return (colour.r | colour.g | colour.b | colour.a) != 0u;
+}
+
+/// Where the grass maps place grass, for a terrain's coverage tint: per texel, the share of its placement samples that
+/// grow grass, from 0 to 255. Row-major, size * size texels laid over the terrain like the grass maps.
+[[nodiscard]] vector<U8> BakeGrassCoverage( std::span<const GrassMapLayer> grassMaps, U16 size );
 
 template<>
 inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept;

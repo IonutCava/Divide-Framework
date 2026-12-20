@@ -196,6 +196,23 @@ vec4 getUnderwaterAlbedo(in vec2 uv, in float waterDepth) {
                 UNDERWATER_ROUGNESS);
 }
 
+#if defined(HAS_COVERAGE_TINT)
+// rgb: the colour the ground takes where the coverage mask is set. a: the tint's strength.
+uniform vec4 dvd_coverageTint;
+// Viewer distances, across the ground, at which the tint starts and at which it is complete
+uniform vec2 dvd_coverageTintFade;
+
+vec3 applyCoverageTint(in vec3 albedo) {
+    const float fade = smoothstep(dvd_coverageTintFade.x, dvd_coverageTintFade.y, distance(VAR._vertexW.xz, dvd_CameraPosition.xz));
+    if (fade <= 0.f) {
+        return albedo;
+    }
+    // The mask lies over the terrain like the blend maps
+    const float coverage = texture(texOcclusion, vec3(VAR._texCoord, 0)).r;
+    return mix(albedo, dvd_coverageTint.rgb, coverage * dvd_coverageTint.a * fade);
+}
+#endif //HAS_COVERAGE_TINT
+
 vec4 BuildTerrainData(out vec3 normalWV) {
     const vec2 waterData = GetTerrainWaterData();
     vec4 terrainAlbedo = vec4(0.f);
@@ -209,6 +226,10 @@ vec4 BuildTerrainData(out vec3 normalWV) {
     const vec3 normalMap = mix(blendedNormal, getUnderwaterNormal(), waterData.x);
     normalWV = normalize(GetTerrainTBNWV() * normalMap);
 #endif //MAIN_DISPLAY_PASS && !PRE_PASS
+
+#if defined(HAS_COVERAGE_TINT)
+    terrainAlbedo.rgb = applyCoverageTint(terrainAlbedo.rgb);
+#endif //HAS_COVERAGE_TINT
 
     const vec4 ret = mix(terrainAlbedo, getUnderwaterAlbedo(VAR._texCoord * dvd_underwaterTileScale, waterData.y), waterData.x);
     _private_roughness = ret.a;

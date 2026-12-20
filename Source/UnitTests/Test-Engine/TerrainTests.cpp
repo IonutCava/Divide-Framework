@@ -823,4 +823,126 @@ namespace Divide
         CHECK( VegetationGrassReach( grassExtents, 1.f, 0.5f, 0.9f ) > VegetationGrassReach( grassExtents, 1.f, wind.x, wind.y ) );
         CHECK( VegetationTreeReach( cullRadius, 1.f, 0.5f, 0.9f ) > VegetationTreeReach( cullRadius, 1.f, wind.x, wind.y ) );
     }
+
+    TEST_CASE( "Grass ground blend settings default when absent and clamp values out of range", "[terrain][vegetation][serialization]" )
+    {
+        const GrassGroundBlendSettings defaults{};
+
+        SECTION( "A descriptor without the element keeps every default" )
+        {
+            XML::Document node;
+            const GrassGroundBlendSettings settings = ReadGrassGroundBlend( node.root(), "test" );
+            CHECK( settings._rootHeight == Catch::Approx( defaults._rootHeight ) );
+            CHECK( settings._rootStrength == Catch::Approx( defaults._rootStrength ) );
+            CHECK( settings._rootOcclusion == Catch::Approx( defaults._rootOcclusion ) );
+            CHECK( settings._tintColour == defaults._tintColour );
+            CHECK( settings._tintStrength == Catch::Approx( defaults._tintStrength ) );
+            CHECK( settings._tintStart == Catch::Approx( defaults._tintStart ) );
+            CHECK( settings._tintEnd == Catch::Approx( defaults._tintEnd ) );
+        }
+
+        SECTION( "Present values replace the defaults and absent ones keep them" )
+        {
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "groundBlend@rootHeight", 0.5f );
+            UnitTests::PutXML( node.root(), "groundBlend@tintGreen", 0.75f );
+            UnitTests::PutXML( node.root(), "groundBlend@tintStart", 0.25f );
+            UnitTests::PutXML( node.root(), "groundBlend@tintEnd", 0.5f );
+            const GrassGroundBlendSettings settings = ReadGrassGroundBlend( node.root(), "test" );
+            CHECK( settings._rootHeight == Catch::Approx( 0.5f ) );
+            CHECK( settings._rootStrength == Catch::Approx( defaults._rootStrength ) );
+            CHECK( settings._tintColour.r == Catch::Approx( defaults._tintColour.r ) );
+            CHECK( settings._tintColour.g == Catch::Approx( 0.75f ) );
+            CHECK( settings._tintStart == Catch::Approx( 0.25f ) );
+            CHECK( settings._tintEnd == Catch::Approx( 0.5f ) );
+        }
+
+        SECTION( "Values out of range are clamped and text falls back to the default" )
+        {
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "groundBlend@rootHeight", 0.f );
+            UnitTests::PutXML( node.root(), "groundBlend@rootStrength", 4.f );
+            UnitTests::PutXML( node.root(), "groundBlend@rootOcclusion", -1.f );
+            UnitTests::PutXML( node.root(), "groundBlend@tintStrength", "strong" );
+            const GrassGroundBlendSettings settings = ReadGrassGroundBlend( node.root(), "test" );
+            CHECK( settings._rootHeight == Catch::Approx( GrassGroundBlendSettings::MIN_ROOT_HEIGHT ) );
+            CHECK( settings._rootStrength == Catch::Approx( 1.f ) );
+            CHECK( settings._rootOcclusion == Catch::Approx( 0.f ) );
+            CHECK( settings._tintStrength == Catch::Approx( defaults._tintStrength ) );
+        }
+
+        SECTION( "The tint band never ends before it starts" )
+        {
+            XML::Document inverted;
+            UnitTests::PutXML( inverted.root(), "groundBlend@tintStart", 0.75f );
+            UnitTests::PutXML( inverted.root(), "groundBlend@tintEnd", 0.25f );
+            const GrassGroundBlendSettings clamped = ReadGrassGroundBlend( inverted.root(), "test" );
+            CHECK( clamped._tintStart == Catch::Approx( 0.75f ) );
+            CHECK( clamped._tintEnd == Catch::Approx( 0.75f ) );
+
+            XML::Document lateStart;
+            UnitTests::PutXML( lateStart.root(), "groundBlend@tintStart", 1.f );
+            const GrassGroundBlendSettings late = ReadGrassGroundBlend( lateStart.root(), "test" );
+            CHECK( late._tintEnd == Catch::Approx( 1.f ) );
+        }
+    }
+
+    TEST_CASE( "Grass coverage counts only the channels a layer's mask selects", "[vegetation]" )
+    {
+        std::array<GrassPlacementSample, 2> samples{};
+        CHECK_FALSE( GrassPlacementCovers( samples ) );
+
+        // Blue is set but the mask selects red and green
+        samples[0]._colour = UColour4{ 0u, 0u, 200u, 0u };
+        samples[0]._channelMask = 3u;
+        CHECK_FALSE( GrassPlacementCovers( samples ) );
+
+        // The faintest selected channel still places grass
+        samples[1]._colour = UColour4{ 0u, 0u, 0u, 1u };
+        samples[1]._channelMask = 8u;
+        CHECK( GrassPlacementCovers( samples ) );
+        CHECK_FALSE( GrassPlacementCovers( { samples.data(), 1u } ) );
+    }
+
+    TEST_CASE( "Ground colour texels weight each splat layer by its blend map channel", "[terrain]" )
+    {
+        SECTION( "A layer average is the mean of the stored values, roughness included" )
+        {
+            const std::array<U8, 8> texels{ 255u, 0u, 51u, 255u,
+                                            0u,   0u, 51u, 0u };
+            const FColour4 average = TerrainLayerAverage( texels );
+            CHECK( average.r == Catch::Approx( 0.5f ) );
+            CHECK( average.g == Catch::Approx( 0.f ) );
+            CHECK( average.b == Catch::Approx( 0.2f ) );
+            CHECK( average.a == Catch::Approx( 0.5f ) );
+            CHECK( TerrainLayerAverage( {} ) == FColour4{ 0.f, 0.f, 0.f, 0.f } );
+        }
+
+        // Two blend maps: layers 0 to 3 belong to the first and 4 to 7 to the second
+        std::array<FColour4, 8> layers{};
+        layers[1] = FColour4{ 1.f, 0.f, 0.f, 0.2f };
+        layers[7] = FColour4{ 0.f, 1.f, 0.f, 0.6f };
+        std::array<FColour4, 2> weights{};
+
+        SECTION( "A single weighted channel gives its layer whatever the weight" )
+        {
+            weights[0].g = 3.f;
+            CHECK( TerrainGroundColourTexel( weights, layers ) == UColour4{ 255u, 0u, 0u, 51u } );
+        }
+
+        SECTION( "Layers of different blend maps mix by their share of the total weight" )
+        {
+            weights[0].g = 30.f;
+            weights[1].a = 90.f;
+            CHECK( TerrainGroundColourTexel( weights, layers ) == UColour4{ 64u, 191u, 0u, 128u } );
+        }
+
+        SECTION( "No weight at all, or a layer without an average, counts as black" )
+        {
+            CHECK( TerrainGroundColourTexel( weights, layers ) == UColour4{ 0u, 0u, 0u, 0u } );
+
+            weights[1].a = 1.f;
+            CHECK( TerrainGroundColourTexel( weights, { layers.data(), 4u } ) == UColour4{ 0u, 0u, 0u, 0u } );
+        }
+    }
 }
