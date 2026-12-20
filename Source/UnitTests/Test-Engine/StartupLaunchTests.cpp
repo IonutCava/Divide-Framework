@@ -1,7 +1,10 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
+#include "Core/Headers/EngineCommandLine.h"
+#include "Managers/Headers/ProjectManager.h"
 #include "Core/Headers/StartupLaunch.h"
 #include "ProjectManager/SceneLaunch.h"
 
@@ -362,6 +365,132 @@ namespace Divide
         CHECK( reloaded.debug.renderer.enableRenderAPIBestPractices );
         CHECK( reloaded.debug.renderer.enableRenderAPISyncValidation );
         CHECK( reloaded.debug.renderer.enableSynchronousRenderAPIDebugging );
+    }
+
+    TEST_CASE( "Personal settings override individual shared values and recover from backup", "[startup_launch][configuration]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        TempProject temp;
+        const ResourcePath shared{ temp._root };
+        const ResourcePath personal = shared / "UserData";
+        constexpr const char* FILE_NAME = "Config.xml";
+        constexpr std::string_view ORIGINAL =
+            "<config><runtime><frameRateLimit>60</frameRateLimit>"
+            R"(<resolution width="800" height="600"/></runtime></config>)";
+        REQUIRE( writeFile( shared, FILE_NAME, ORIGINAL.data(), ORIGINAL.size(), FileType::TEXT ) == FileError::NONE );
+
+        Configuration settings;
+        REQUIRE( settings.loadSettings( shared, personal, FILE_NAME ) );
+        CHECK_FALSE( pathExists( personal ) );
+        settings.runtime.frameRateLimit  = 37;
+        settings.runtime.resolution.width = 900u;
+        settings.changed( true );
+        settings.save();
+        REQUIRE_FALSE( settings.changed() );
+        XML::Document overrides;
+        REQUIRE( overrides.load( personal / FILE_NAME, XML::Whitespace::TRIM ) );
+        const XML::Node runtime = overrides.root().child( "config" ).child( "runtime" );
+        CHECK( runtime.child( "resolution" ).attribute( "width", 0u ) == 900u );
+        CHECK_FALSE( runtime.child( "resolution" ).attribute( "height" ).has_value() );
+        CHECK_FALSE( overrides.root().child( "config" ).child( "rendering" ).valid() );
+        CHECK_FALSE( fileExists( shared / "Config.xml.bak" ) );
+
+        SECTION( "updated defaults flow through until explicitly overridden" )
+        {
+            constexpr std::string_view UPDATED =
+                "<config><runtime><frameRateLimit>75</frameRateLimit>"
+                R"(<resolution width="1024" height="720"/></runtime></config>)";
+            REQUIRE( writeFile( shared, FILE_NAME, UPDATED.data(), UPDATED.size(), FileType::TEXT ) == FileError::NONE );
+            Configuration next;
+            REQUIRE( next.loadSettings( shared, personal, FILE_NAME ) );
+            CHECK( next.runtime.frameRateLimit == 37 );
+            CHECK( next.runtime.resolution.width == 900u );
+            CHECK( next.runtime.resolution.height == 720u );
+            next.runtime.frameRateLimit = 75;
+            next.changed( true );
+            next.save();
+            REQUIRE( overrides.load( personal / FILE_NAME, XML::Whitespace::TRIM ) );
+            CHECK_FALSE( overrides.root().child( "config" ).child( "runtime" ).child( "frameRateLimit" ).valid() );
+        }
+
+        SECTION( "a smoke launch reads only shared values and never persists its changes" )
+        {
+            Configuration smoke;
+            REQUIRE( smoke.loadSettings( shared, {}, FILE_NAME ) );
+            CHECK( smoke.runtime.frameRateLimit == 60 );
+            smoke.runtime.frameRateLimit = 42;
+            smoke.changed( true );
+            smoke.save();
+            Configuration next;
+            REQUIRE( next.loadSettings( shared, personal, FILE_NAME ) );
+            CHECK( next.runtime.frameRateLimit == 37 );
+            REQUIRE( overrides.load( shared / FILE_NAME, XML::Whitespace::TRIM ) );
+            CHECK( overrides.root().child( "config" ).child( "runtime" ).child( "frameRateLimit" ).value( 0 ) == 60 );
+        }
+
+        SECTION( "command-line renderer flags never become local preferences" )
+        {
+            EngineCommandLineFlags flags{};
+            flags._disableSPIRVForOpenGL = true;
+            settings.applyRendererOverrides( flags );
+            settings.runtime.frameRateLimit = 75;
+            settings.changed( true );
+            settings.save();
+            CHECK_FALSE( settings.debug.renderer.useSPIRVForOpenGL );
+            Configuration next;
+            REQUIRE( next.loadSettings( shared, personal, FILE_NAME ) );
+            CHECK( next.debug.renderer.useSPIRVForOpenGL );
+            CHECK( next.runtime.frameRateLimit == 75 );
+        }
+
+        SECTION( "a blocked personal backup leaves the current overrides intact" )
+        {
+            REQUIRE( createDirectory( personal / "Config.xml.bak" ) == FileError::NONE );
+            settings.runtime.frameRateLimit = 120;
+            settings.changed( true );
+            settings.save();
+            CHECK( settings.changed() );
+            Configuration next;
+            REQUIRE( next.loadSettings( shared, personal, FILE_NAME ) );
+            CHECK( next.runtime.frameRateLimit == 37 );
+        }
+
+        SECTION( "an invalid primary restores the last good settings" )
+        {
+            settings.runtime.frameRateLimit = 120;
+            settings.changed( true );
+            settings.save();
+            REQUIRE( fileExists( personal / "Config.xml.bak" ) );
+            constexpr std::string_view INVALID = "<other/>";
+            REQUIRE( writeFile( personal, FILE_NAME, INVALID.data(), INVALID.size(), FileType::TEXT ) == FileError::NONE );
+            Configuration recovered;
+            REQUIRE( recovered.loadSettings( shared, personal, FILE_NAME ) );
+            CHECK( recovered.runtime.frameRateLimit == 37 );
+            CHECK( recovered.runtime.resolution.width == 900u );
+        }
+    }
+
+    TEST_CASE( "Scene saves create their directory before rotating an existing save", "[startup_launch][scene_save]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TempProject temp;
+        const ResourcePath folder = ResourcePath{ temp._root } / "Saves" / "Project" / "Scene";
+        ByteBuffer first;
+        first << U32{ 17u };
+        REQUIRE( LoadSave::writeSceneCache( folder, first ) );
+        CHECK_FALSE( fileExists( folder / "save.bak" ) );
+        ByteBuffer second;
+        second << U32{ 42u };
+        REQUIRE( LoadSave::writeSceneCache( folder, second ) );
+        ByteBuffer saved;
+        U32 value = 0u;
+        REQUIRE( saved.loadFromFile( folder, "save.bak" ) );
+        saved >> value;
+        CHECK( value == 17u );
+        REQUIRE( saved.loadFromFile( folder, "current_save.sav" ) );
+        saved >> value;
+        CHECK( value == 42u );
     }
 
     TEST_CASE( "A scene override applies to the initial selection and is strict", "[startup_launch]" )

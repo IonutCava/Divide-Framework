@@ -625,7 +625,7 @@ constexpr U8 MAX_LOCAL_PLAYER_COUNT = 4u;
 /// Maximum number of nested debug scopes we support in the renderer
 constexpr U8 MAX_DEBUG_SCOPE_DEPTH = 32u;
 
-/// Stencil bit ownership. See docs/decisions/0008-stencil-buffer.md.
+/// Stencil bit ownership. See Docs/Decisions/0008-stencil-buffer.md.
 namespace Stencil {
     /// Bits 0-3 belong to game projects. Engine passes never read or write them.
     constexpr U8 GAME_BITS_MASK = 0x0Fu;
