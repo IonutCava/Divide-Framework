@@ -304,6 +304,7 @@ namespace Divide
             {
                 RenderSmokeTest::Fail( "frame_capture", "Unable to inspect the saved frame image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
+            RenderSmokeTest::RecordScenePixels( present, g_smokeFrameData );
             RenderSmokeTest::RecordFrameCapture( present, bytes );
         }
 
@@ -1608,6 +1609,7 @@ namespace Divide
                 RenderSmokeTest::FinishCapture( false );
                 RenderSmokeTest::Fail( "capture", "Unable to save scene image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
+            RenderSmokeTest::RecordScenePixels( RenderSmokeTest::PresentCount(), data );
             RenderSmokeTest::FinishCapture( true );
             if ( editorReadback != nullptr )
             {

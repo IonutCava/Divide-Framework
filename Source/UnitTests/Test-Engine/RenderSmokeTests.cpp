@@ -2,6 +2,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Platform/Video/Headers/TextureData.h"
 #include "Core/Headers/SmokeOutput.h"
 #include "Core/Headers/SmokeRuntimeDialogs.h"
 #include "Core/Headers/VulkanRecoveryPolicy.h"
@@ -13,6 +14,64 @@
 
 namespace Divide
 {
+    TEST_CASE( "Parallax captures separate overlapping rays, zero-step hits and saturation", "[render_smoke][parallax]" )
+    {
+        ImageReadbackData data{};
+        data._width = 7u;
+        data._height = 1u;
+        data._numComponents = 4u;
+        data._data = {
+            Byte{12}, Byte{199}, Byte{197}, Byte{173}, // Mesh and decal, five and seven steps.
+            Byte{4}, Byte{4}, Byte{3}, Byte{173},      // Two-layer terrain.
+            Byte{0}, Byte{128}, Byte{1}, Byte{173},    // Mesh hit at the first sample.
+            Byte{255}, Byte{255}, Byte{188}, Byte{173},
+            Byte{13}, Byte{199}, Byte{197}, Byte{173}, // Damaged payload.
+            Byte{31}, Byte{31}, Byte{31}, Byte{255}, // Ordinary grey that passes the RGB check.
+            Byte{0}, Byte{0}, Byte{0}, Byte{255}
+        };
+        for ( const bool bgr : { false, true } )
+        {
+            data._sourceIsBGR = bgr;
+            if ( bgr )
+            {
+                for ( size_t i = 0u; i < data._data.size(); i += 4u )
+                {
+                    std::swap( data._data[i], data._data[i + 2u] );
+                }
+            }
+            const auto m = RenderSmokeTest::MeasureParallax( data, false );
+            CHECK( m._meshPixels == 2u );
+            CHECK( m._decalRays == 1u );
+            CHECK( m._terrainPixels == 1u );
+            CHECK( m._terrainLayerPixels == 2u );
+            CHECK( m._steps == 16u );
+            CHECK( m._maxSteps == 7u );
+            CHECK( m._overflowPixels == 1u );
+        }
+        data._data.pop_back();
+        CHECK( RenderSmokeTest::MeasureParallax( data, false )._steps == 0u );
+    }
+
+    TEST_CASE( "Parallax source capture counts unique visible slots including zero", "[render_smoke][parallax]" )
+    {
+        ImageReadbackData data{};
+        data._width = 6u;
+        data._height = 1u;
+        data._numComponents = 4u;
+        data._data = {
+            Byte{0}, Byte{0}, Byte{1}, Byte{173},
+            Byte{0}, Byte{1}, Byte{1}, Byte{173},
+            Byte{1}, Byte{2}, Byte{3}, Byte{173},
+            Byte{2}, Byte{0}, Byte{2}, Byte{173},
+            Byte{0}, Byte{0}, Byte{4}, Byte{173},
+            Byte{0}, Byte{0}, Byte{4}, Byte{173}
+        };
+        const auto m = RenderSmokeTest::MeasureParallax( data, true );
+        CHECK( m._materials == 2u );
+        CHECK( m._layers == 2u );
+        CHECK( m._decals == 1u );
+    }
+
     TEST_CASE( "Smoke runs can diagnose paused editor startup without changing ordinary startup", "[render_smoke][runtime]" )
     {
         CHECK_FALSE( RenderSmokeTest::InitialSimulationPaused( true, true, false ) );

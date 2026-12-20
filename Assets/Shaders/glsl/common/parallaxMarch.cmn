@@ -13,6 +13,9 @@
 #define _PARALLAX_MARCH_TYPES_CMN_
 
 #include "parallaxMath.cmn"
+#if defined( MATERIAL_DEBUG_VIEWS )
+#include "parallaxDebug.cmn"
+#endif
 
 #define PARALLAX_FLAG_CLIP_UV 1u
 #define PARALLAX_FLAG_CURVED 2u
@@ -100,11 +103,18 @@ ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
     // The surface depth is where the relief starts: its carved depth, plus the curved surface's drop when curved.
     float currentLayer = 0.f;
     float currentSurface = 1.f - PARALLAX_SAMPLE_HEIGHT(ray._uv, ray._dUVdx, ray._dUVdy);
+#if defined( MATERIAL_DEBUG_VIEWS )
+    g_rayHeight = 1.f - currentSurface;
+    g_raySteps = 0;
+#endif
     float previousLayer = currentLayer;
     float previousSurface = currentSurface;
 
     for (int i = 0; i < ray._steps && currentLayer < currentSurface; ++i)
     {
+#if defined( MATERIAL_DEBUG_VIEWS )
+        ++g_raySteps;
+#endif
         previousLayer = currentLayer;
         previousSurface = currentSurface;
 

@@ -65,6 +65,13 @@ namespace Divide {
         SHADOW_PENUMBRA,
         VOLUMETRIC_SCATTERING,
         DECAL_HEATMAP,
+        PARALLAX_HEIGHT,
+        PARALLAX_DEPTH,
+        PARALLAX_STEPS,
+        PARALLAX_SHADOW,
+        PARALLAX_OVERDRAW,
+        PARALLAX_METRICS,
+        PARALLAX_SOURCES,
         LOD_LEVELS,
         COUNT
     };
@@ -100,6 +107,13 @@ namespace Divide {
             "SHADOW_PENUMBRA",
             "VOLUMETRIC_SCATTERING",
             "DECAL_HEATMAP",
+            "PARALLAX_HEIGHT",
+            "PARALLAX_DEPTH",
+            "PARALLAX_STEPS",
+            "PARALLAX_SHADOW",
+            "PARALLAX_OVERDRAW",
+            "PARALLAX_METRICS",
+            "PARALLAX_SOURCES",
             "LOD_LEVELS",
             "NONE"
         };

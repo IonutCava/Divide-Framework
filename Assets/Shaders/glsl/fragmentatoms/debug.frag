@@ -135,6 +135,29 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
 
             debugColour = turboColormap(float(lights) / MAX_LIGHTS_PER_CLUSTER);
         } break;
+        case DEBUG_PARALLAX_HEIGHT: debugColour = vec3( g_visibleRelief.x ); break;
+        case DEBUG_PARALLAX_DEPTH: debugColour = vec3( clamp( g_visibleRelief.y, 0.f, 1.f ) ); break;
+        case DEBUG_PARALLAX_SOURCES: debugColour = reliefSources( int( MATERIAL_IDX ) ); break;
+        case DEBUG_PARALLAX_METRICS: debugColour = reliefMetrics(); break;
+        case DEBUG_PARALLAX_STEPS:
+        {
+            if ( g_visibleRelief.z > 0.f )
+            {
+                debugColour = turboColormap( g_visibleRelief.z / 32.f );
+            }
+        } break;
+        case DEBUG_PARALLAX_OVERDRAW:
+        {
+            if ( g_decalRays > 0 )
+            {
+                debugColour = turboColormap( min( float( g_decalSteps ) / 64.f, 1.f ) );
+            }
+        } break;
+        case DEBUG_PARALLAX_SHADOW:
+        {
+            getLightContribution( material, normalWV, viewVec, dvd_ReceivesShadows( materialData ), positionDx, positionDy, vec3( 0.f ) );
+            debugColour = vec3( g_reliefVisibility );
+        } break;
         case DEBUG_DECAL_HEATMAP:
         {
             const LightGrid cluster = lightGrid[GetClusterIndex( gl_FragCoord )];

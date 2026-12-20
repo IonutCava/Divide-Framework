@@ -1,0 +1,74 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _PARALLAX_DEBUG_CMN_
+#define _PARALLAX_DEBUG_CMN_
+
+// Scratch for the current ray, separate from the last visible hit and total work.
+int g_raySteps = 0;
+float g_rayHeight = 0.f;
+int g_surfaceKind = 0;
+int g_visibleDecal = -1;
+ivec2 g_terrainSources = ivec2( 0 );
+int g_decalRays = 0;
+int g_decalSteps = 0;
+int g_totalSteps = 0;
+int g_longestMarch = 0;
+float g_reliefVisibility = 1.f;
+vec3 g_visibleRelief = vec3( 0.f );
+
+void recordReliefHit( float depth )
+{
+    g_visibleRelief = vec3( g_rayHeight, depth, float( g_raySteps ) );
+}
+
+void recordReliefWork( int kind )
+{
+    g_totalSteps += g_raySteps;
+    g_longestMarch = max( g_longestMarch, g_raySteps );
+    if ( kind == 0 )
+    {
+        ++g_decalRays;
+        g_decalSteps += g_raySteps;
+    }
+    else
+    {
+        g_surfaceKind = kind;
+    }
+}
+
+// RenderSmokeTest::MeasureParallax reads these bytes after the sRGB back-buffer write.
+vec3 reliefBytes( ivec3 bytes )
+{
+    const vec3 code = vec3( bytes ) / 255.f;
+    return mix( pow( ( code + 0.055f ) / 1.055f, vec3( 2.4f ) ), code / 12.92f, lessThanEqual( code, vec3( 0.04045f ) ) );
+}
+
+// The topmost contributing decal takes precedence over its receiver.
+vec3 reliefSources( int materialIndex )
+{
+    if ( g_visibleDecal >= 0 )
+    {
+        return reliefBytes( ivec3( g_visibleDecal & 255, g_visibleDecal >> 8, 4 ) );
+    }
+    if ( g_surfaceKind == 1 )
+    {
+        return reliefBytes( ivec3( materialIndex & 255, materialIndex >> 8, 1 ) );
+    }
+    return reliefBytes( ivec3( g_terrainSources, g_surfaceKind ) );
+}
+
+vec3 reliefMetrics()
+{
+    if ( g_surfaceKind == 0 && g_decalRays == 0 )
+    {
+        return vec3( 0.f );
+    }
+    const bool overflow = g_totalSteps > 255 || g_decalRays > 15;
+    const int steps = overflow ? 255 : g_totalSteps;
+    const int longest = overflow ? 63 : g_longestMarch;
+    const int counts = 4 * min( g_decalRays, 15 ) + g_surfaceKind;
+    const int check = ( steps + 3 * longest + 7 * counts + 11 ) & 15;
+    return reliefBytes( ivec3( steps, longest + 64 * ( check & 3 ), counts + 64 * ( check >> 2 ) ) );
+}
+
+#endif
