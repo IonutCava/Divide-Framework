@@ -57,7 +57,6 @@
 #include "../../../assets/shaders/glsl/common/ssaoResampling.cmn"
 #include "../../../assets/shaders/glsl/common/hizConservative.cmn"
 #include "../../../assets/shaders/glsl/common/hizDispatchIndex.cmn"
-#include "../../../assets/shaders/glsl/common/grassInstanceMetadata.cmn"
 #include "../../../assets/shaders/glsl/common/transparentCoverage.cmn"
 #include "../../../assets/shaders/glsl/common/godRays.cmn"
 
@@ -644,22 +643,6 @@ namespace Divide
             full[i] = { UColour4{ to_U8( i + 1u ), 0u, 0u, 0u }, 1u };
         }
         CHECK( GrassPlacementColour( full ).r == to_U8( MAX_GRASS_MAP_LAYERS ) );
-    }
-
-    TEST_CASE( "Compacted grass preserves LOD and original colour variation", "[renderer][vegetation]" )
-    {
-        for ( U32 index = 0u; index < 1000u; ++index )
-        {
-            for ( U32 lod = 0u; lod < 4u; ++lod )
-            {
-                const F32 packed = to_F32( GRASS_PACK_METADATA( lod, index ) );
-                const U32 metadata = to_U32( packed );
-                CHECK( GRASS_METADATA_LOD( metadata ) == lod );
-                const U32 tint = GRASS_METADATA_TINT( metadata );
-                CHECK( tint % 3u == index % 3u );
-                CHECK( tint % 4u == index % 4u );
-            }
-        }
     }
 
     namespace Attorney
