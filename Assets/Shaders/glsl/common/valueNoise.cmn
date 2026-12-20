@@ -1,0 +1,23 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#ifndef DVD_VALUE_NOISE_CMN_
+#define DVD_VALUE_NOISE_CMN_
+
+// Integer hash of a grid cell in [0, 1): stays exact at large world coordinates, unlike fract(sin()) hashes
+float hashCell(in ivec2 cell)
+{
+    const uvec2 v = uvec2(cell) * uvec2(1597334673u, 3812015801u);
+    const uint n = (v.x ^ v.y) * 1597334673u;
+    return float(n >> 8u) * (1.f / 16777216.f);
+}
+
+// Smoothly interpolated cell hashes in [0, 1] with one feature per unit of p
+float valueNoise(in vec2 p)
+{
+    const ivec2 cell = ivec2(floor(p));
+    const vec2 f = fract(p);
+    const vec2 u = f * f * (3.f - 2.f * f);
+    return mix(mix(hashCell(cell), hashCell(cell + ivec2(1, 0)), u.x),
+               mix(hashCell(cell + ivec2(0, 1)), hashCell(cell + ivec2(1, 1)), u.x), u.y);
+}
+
+#endif //DVD_VALUE_NOISE_CMN_
