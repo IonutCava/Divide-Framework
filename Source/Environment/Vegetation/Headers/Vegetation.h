@@ -454,6 +454,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     float4 _grassExtents = VECTOR4_UNIT;
     GrassLayerBends _grassLayerBend{};
     GrassLayerHeights _grassLayerHeight{};
+    GrassLayerSheenData _grassLayerSheen{};
     Mutex _sceneUpdateLock;
     Mutex _geometryLock;
     Mutex _treeMaterialLock;

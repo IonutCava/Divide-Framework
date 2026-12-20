@@ -143,6 +143,27 @@ struct GrassClutterCard
     return std::min( rolledLayer, to_U8( cards.front()._layer - 1u ) );
 }
 
+/// The sheen of every billboard layer, by its layer in the billboard texture arrays
+using GrassLayerSheens = std::array<GrassLayerSheen, MAX_GRASS_BILLBOARD_LAYERS>;
+
+/// True when any layer has a sheen. The grass shaders compile the sheen out otherwise.
+[[nodiscard]] inline bool GrassSheenEnabled( const GrassLayerSheens& sheens ) noexcept
+{
+    return std::ranges::any_of( sheens, []( const GrassLayerSheen& sheen ) noexcept { return sheen._strength > 0.f; } );
+}
+
+/// The sheen of every billboard layer as grass.glsl reads it: x = strength, y = roughness, z = tint.
+using GrassLayerSheenData = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS>;
+[[nodiscard]] inline GrassLayerSheenData BuildGrassLayerSheenData( const GrassLayerSheens& sheens ) noexcept
+{
+    GrassLayerSheenData data{};
+    for ( size_t i = 0u; i < sheens.size(); ++i )
+    {
+        data[i].set( sheens[i]._strength, sheens[i]._roughness, sheens[i]._tint, 0.f );
+    }
+    return data;
+}
+
 /// How much of the wind sway and the view lean each billboard layer follows, four layers per vector with a layer at
 /// [layer / 4][layer % 4]. Grass billboards follow all of it and each clutter card follows its own bend.
 using GrassLayerBends = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
@@ -294,6 +315,7 @@ struct PropertyDescriptor<Vegetation>
     float4 grassLeans = VECTOR4_UNIT;
     /// Height of each layer's grass billboard cards as a multiple of what its scale gives them, by layer
     float4 grassHeightScales = VECTOR4_UNIT;
+    GrassLayerSheens grassSheen{};
     fixed_vector<GrassClutterCard, MAX_GRASS_CLUTTER_CARDS, false> grassClutter;
     GrassCameraPushSettings grassCameraPush{};
     GrassGroundBlendSettings grassGroundBlend{};
