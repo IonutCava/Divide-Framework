@@ -31,14 +31,18 @@ layout(location = ATTRIB_FREE_START + 2)      out float _alphaFactor;
 #define GRASS_NORMAL_ROUNDING 0.6f
 
 #if !defined(VEGETATION_WIND_DISABLED)
-// The wind's tip turn. Every phase comes from the clump's root and the row's height, so both edges of a row move together
-// and the flutter ripples up the card's rows.
-vec2 grassWindTurn(in vec3 rootW, in float cardFraction) {
+// The wind's tip turn. The gust rolls across the field from the clump's root. Each card lags it by its own share and
+// sways at its own strength, so the cards of a clump move apart. The flutter ripples up the card's rows, out of step
+// between the card's two edges, so the card twists like a tuft of blades instead of swinging as one sheet.
+// cardSeed is a [0, 1) hash per card and cardSide is -1 at the card's left edge and 1 at its right.
+vec2 grassWindTurn(in vec3 rootW, in float cardFraction, in float cardSeed, in float cardSide) {
     const float time = dvd_windDetails.w * MSToSeconds(dvd_GameTimeMS);
     const vec2 wind = dvd_windDetails.xz;
-    const float gustPhase = time * GRASS_WIND_GUST_RATE - dot(rootW.xz, wind) * GRASS_WIND_GUST_WAVE;
-    const float flutterPhase = time * GRASS_WIND_FLUTTER_RATE + (rootW.x + rootW.z) * GRASS_WIND_FLUTTER_WAVE - cardFraction * GRASS_WIND_FLUTTER_TRAVEL;
-    return GRASS_WIND_TURN * (wind * GRASS_WIND_ALONG(gustPhase, flutterPhase) + vec2(-wind.y, wind.x) * GRASS_WIND_ACROSS(gustPhase));
+    const float gustPhase = time * GRASS_WIND_GUST_RATE - dot(rootW.xz, wind) * GRASS_WIND_GUST_WAVE - cardSeed * GRASS_WIND_CARD_GUST_SPREAD;
+    const float flutterPhase = time * GRASS_WIND_FLUTTER_RATE + (rootW.x + rootW.z) * GRASS_WIND_FLUTTER_WAVE + cardSeed * M_PI * 2.f +
+                               cardSide * (0.5f * GRASS_WIND_EDGE_PHASE) - cardFraction * GRASS_WIND_FLUTTER_TRAVEL;
+    const float strength = mix(GRASS_WIND_CARD_MIN_STRENGTH, 1.f, fract(cardSeed * 7.f));
+    return (strength * GRASS_WIND_TURN) * (wind * GRASS_WIND_ALONG(gustPhase, flutterPhase) + vec2(-wind.y, wind.x) * GRASS_WIND_ACROSS(gustPhase));
 }
 #endif //!VEGETATION_WIND_DISABLED
 
@@ -99,7 +103,9 @@ void main() {
         const vec3 rootW = data.positionAndScale.xyz;
         vec2 tipTurn = grassViewLeanTurn(rootW, data.data.w);
 #if !defined(VEGETATION_WIND_DISABLED)
-        tipTurn += grassWindTurn(rootW, cardFraction);
+        // The card's own axis tells the clump's cards apart. Every vertex of a card shares it.
+        const float cardSeed = hashCell(clumpCell + ivec2(round(dvd_Tangent.xz * 64.f)));
+        tipTurn += grassWindTurn(rootW, cardFraction, cardSeed, cardSide);
 #endif //!VEGETATION_WIND_DISABLED
 #if !defined(SHADOW_PASS)
         tipTurn += grassCameraPushTurn(rootW);

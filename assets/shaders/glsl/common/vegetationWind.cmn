@@ -30,15 +30,21 @@
 // Grass sways as a bend: GRASS_WIND_ALONG and GRASS_WIND_ACROSS give the tip's turn in units of GRASS_WIND_TURN radians.
 #define GRASS_WIND_SCALE 0.075f
 #define GRASS_WIND_LEAN 0.6f
-#define GRASS_WIND_GUST 0.6f
+#define GRASS_WIND_GUST 0.5f
 #define GRASS_WIND_CROSS 0.15f
-#define GRASS_WIND_FLUTTER 0.15f
+#define GRASS_WIND_FLUTTER 0.25f
 #define GRASS_WIND_GUST_RATE 0.75f
 #define GRASS_WIND_FLUTTER_RATE 5.f
 #define GRASS_WIND_GUST_WAVE 0.3f
 #define GRASS_WIND_FLUTTER_WAVE 2.65f
 // Radians the flutter's phase falls behind from the root to the tip, so it runs up the blade as a ripple
 #define GRASS_WIND_FLUTTER_TRAVEL 2.5f
+// The cards of a clump sway on their own: up to this many radians apart in the gust, a whole cycle apart in the flutter,
+// and at GRASS_WIND_CARD_MIN_STRENGTH to full strength
+#define GRASS_WIND_CARD_GUST_SPREAD 1.2f
+#define GRASS_WIND_CARD_MIN_STRENGTH 0.7f
+// Radians the flutter's phase differs between a card's two edges, so the card twists instead of moving as one sheet
+#define GRASS_WIND_EDGE_PHASE 1.5f
 // Radians of tip turn per unit of GRASS_WIND_ALONG or GRASS_WIND_ACROSS
 #define GRASS_WIND_TURN 2.f
 // Largest tip turn of nearby clumps leaning away from the camera, so close cards do not show their edges
