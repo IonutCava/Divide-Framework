@@ -67,6 +67,8 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
 
 
     void enableEmitter(bool state) noexcept;
+    /// Queue once on the first source before simulation. Capacity overflow is dropped during emission.
+    [[nodiscard]] bool queueBurst( U32 count ) noexcept;
 
     void setDrawImpostor(const bool state) noexcept { _drawImpostor = state; }
 

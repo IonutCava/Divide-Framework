@@ -708,6 +708,12 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setLightRange(handle, 25)
             setRectangleRadiance(handle, -1)
             assert(getRectangleRadiance(handle) == 0)
+            assert(emitParticleBurst(handle, 3) == false)
+            assert(emitParticleBurst(handle, 1.5) == false)
+            assert(emitParticleBurst(handle, -1) == false)
+            assert(emitParticleBurst(handle, 4294967296) == false)
+            assert(emitParticleBurst(handle, math.huge) == false)
+            assert(emitParticleBurst(0/0, 1) == false)
             report(position, getEmissive(handle), getLightIntensity(handle))
         end
     )" );

@@ -468,10 +468,25 @@ U32 ParticleEmitter::getAliveParticleCount() const noexcept
     return _particles ? _particles->aliveCount() : 0u;
 }
 
-void ParticleEmitter::enableEmitter(const bool state) noexcept
+void ParticleEmitter::enableEmitter( const bool state ) noexcept
 {
+    if ( !state && !_sources.empty() )
+    {
+        _sources.front()->cancelQueuedBurst();
+    }
     _enabled = state;
-    renderState().drawState(state && getAliveParticleCount() > 0u);
+    renderState().drawState( state && getAliveParticleCount() > 0u );
+}
+
+bool ParticleEmitter::queueBurst( const U32 count ) noexcept
+{
+    if ( !_enabled || !_particles || _sources.empty() || count == 0u )
+    {
+        return false;
+    }
+
+    _sources.front()->queueBurst( count );
+    return true;
 }
 
 void ParticleEmitter::addSource(const std::shared_ptr<ParticleSource>& source)
