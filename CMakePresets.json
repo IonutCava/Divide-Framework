@@ -6,8 +6,8 @@
       "description": "Configure with vcpkg toolchain and generate Ninja project files for all configurations.",
       "hidden": true,
       "generator": "Ninja Multi-Config",
-      "binaryDir": "${sourceDir}/out/build/${presetName}",
-      "installDir": "${sourceDir}/out/install/${presetName}",
+      "binaryDir": "${sourceDir}/Output/Build/${presetName}",
+      "installDir": "${sourceDir}/Output/Install/${presetName}",
       "warnings": { "dev": false },
       "environment": {
         "MIMALLOC_DISABLE_REDIRECT": "1"

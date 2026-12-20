@@ -2,7 +2,7 @@
 
 Read and follow [`AGENTS.md`](../AGENTS.md) for shared project conventions, documentation, and validation guidance.
 
-Follow applicable `.github/instructions/*.instructions.md` files. Use the [component map](../docs/architecture/index.md) to find source and [task guides](../AGENTS.md#task-guides) for procedures.
+Follow applicable `.github/instructions/*.instructions.md` files. Use the [component map](../Docs/Architecture/index.md) to find source and [task guides](../AGENTS.md#task-guides) for procedures.
 
 ## Agent selection
 

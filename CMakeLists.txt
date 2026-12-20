@@ -1,6 +1,11 @@
 # Copyright (c) 2026 DIVIDE-Studio
 cmake_minimum_required (VERSION 3.29.2)
 
+# Leave room for nested dependency builds in deep Windows worktrees.
+if(CMAKE_HOST_WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 4.2)
+    set(CMAKE_INTERMEDIATE_DIR_STRATEGY SHORT CACHE STRING "Naming strategy for target directories and object files")
+endif()
+
 include(CMakeDependentOption)
 
 option(BUILD_TESTING_INTERNAL "Build unit test executables" ON)
@@ -170,7 +175,13 @@ project(
 
 configure_file(Source/CMakeHelpers/EngineMetadata.h.in generated/EngineMetadata.h @ONLY)
 include(Source/CMakeHelpers/Doxygen.cmake)
-configure_file(ToolConfig/Doxyfile.in Doxyfile @ONLY)
+configure_file(Tools/Doxygen/Doxyfile.in Doxyfile @ONLY)
+
+if(WIN32)
+    foreach(profile IN ITEMS Nsight/Divide-Framework.ngfx-proj Nsight/nSightProject.ngfx-proj RenderDoc/RenderDocSettings.cap)
+        configure_file("Tools/Profiling/${profile}.in" "Profiling/${profile}" @ONLY)
+    endforeach()
+endif()
 
 find_program(DIVIDE_DOXYGEN_EXECUTABLE NAMES doxygen)
 if(DIVIDE_DOXYGEN_EXECUTABLE)
@@ -178,7 +189,7 @@ if(DIVIDE_DOXYGEN_EXECUTABLE)
         COMMAND "${CMAKE_COMMAND}"
         "-DDOXYGEN=${DIVIDE_DOXYGEN_EXECUTABLE}"
         "-DDOXYFILE=${CMAKE_CURRENT_BINARY_DIR}/Doxyfile"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/ToolConfig/GenerateDocs.cmake"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/Tools/Doxygen/GenerateDocs.cmake"
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         VERBATIM
     )
