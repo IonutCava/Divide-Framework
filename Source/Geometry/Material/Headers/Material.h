@@ -298,6 +298,8 @@ class Material final : public CachedResource {
         UVTransform _uvTransform{};
         /// Mapping the material held after import; scene XML writes defaults only when they override this
         UVTransform _importedUvTransform{};
+        /// What the bound texture holds when it is not the slot's usual map. nullptr: the slot's own name
+        const char* _label{ nullptr };
         TextureOperation _operation{ TextureOperation::NONE };
         U8 _uvSet{0u}; ///< The UV set the texture samples: 0 or 1
         U8 _importedUvSet{0u};
@@ -349,6 +351,12 @@ class Material final : public CachedResource {
                      TextureOperation op,
                      bool useInGeometryPasses = false );
     void setTextureOperation(TextureSlot textureUsageSlot, TextureOperation op);
+    /// Names what the bound texture holds when its owner puts something other than the slot's usual map there, such
+    /// as a mask in a slot its shaders never read. The editor shows it in place of the slot's name. label must have
+    /// static storage duration. Binding another texture to the slot clears it.
+    void setTextureLabel(TextureSlot textureUsageSlot, const char* label);
+    /// The slot's label if its owner set one, else the slot's own name
+    [[nodiscard]] const char* textureSlotName(TextureSlot textureUsageSlot) const noexcept;
     /// The UV set a texture samples and its UV transform. A set the mesh lacks falls back to the first one in the shader.
     void setTextureUVMapping(TextureSlot textureUsageSlot, U8 uvSet, const UVTransform& transform);
     /// Records the current UV mappings as the import baseline used when deciding which defaults to write to XML
