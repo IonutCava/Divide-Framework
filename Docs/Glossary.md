@@ -67,6 +67,7 @@ For source locations, use the [component map](Architecture/index.md).
 | `RenderBin` | A group of render items with a common ordering policy. |
 | `RenderPackage` | The draw or compute work and associated state prepared for submission. |
 | `GFXRTPool` | The graphics device's render target pool. |
+| `PlanarReflector` | Renders the scene mirrored about a plane into a planar reflection target, for water, mirrors and other flat reflectors. |
 | `DecalPool` | A scene's collection of projected decals and their shared definitions. |
 | Decal definition | The appearance and priority shared by a set of decals, described in one descriptor file. |
 | Decal placement | One oriented projection box that references a decal definition. |
