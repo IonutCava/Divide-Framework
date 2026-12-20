@@ -33,7 +33,7 @@ namespace Divide::Decals
                 valueOut = *value;
                 return true;
             }
-            AppendError( errorOut, Util::StringFormat( "<{}> attribute '{}' is not a number", node.name(), name ) );
+            AppendError( errorOut, Util::StringFormat( "<{}> attribute '{}' has an invalid value", node.name(), name ) );
             return false;
         }
 

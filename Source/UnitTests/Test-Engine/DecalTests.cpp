@@ -774,12 +774,14 @@ TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports t
     const XML::Node parallax = root.ensureChild( "parallax" );
     parallax.setAttribute( "scale", 0.25f );
     parallax.setAttribute( "minSteps", 0u );
+    parallax.setAttribute( "selfShadow", "maybe" );
     root.ensureChild( "sortPriority" ).setValue( 300u );
     root.ensureChild( "projectsOnto" ).setValue( 256u );
 
     DefinitionAsset loaded{};
     string errors;
     CHECK_FALSE( LoadDefinitionXML( root, loaded, &errors ) );
+    CHECK( errors.find( "<parallax> attribute 'selfShadow' has an invalid value" ) != string::npos );
     for ( const char* element : { "version", "sheet", "albedo", "normal", "roughness", "metalness", "angleFade", "distanceFade", "parallax", "sortPriority", "projectsOnto" } )
     {
         INFO( "error for <" << element << "> in: " << errors );

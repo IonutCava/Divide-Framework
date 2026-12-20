@@ -173,14 +173,19 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         }
 
 #if defined( DECAL_RELIEF_SHADOW )
-        if ( dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData ) )
+        if ( normalLayer != DECAL_NO_LAYER && dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData ) )
         {
             vec2 visibility = vec2( 1.f );
             if ( hit._t > 0.f && ( definition._layers & DECAL_SELF_SHADOW ) != 0u )
             {
                 visibility = decalLightVisibility( hit, record._uvScaleOffset.xy, positionDx, positionDy, receiverNormalW );
             }
-            g_decalVisibility = mix( g_decalVisibility, visibility, opacity );
+            // Height owns its own coverage. A flat overlay only replaces the
+            // underlying relief where it also replaces the receiver normal.
+            const float coverage = ( definition._layers & DECAL_HAS_HEIGHT ) != 0u
+                                 ? opacity
+                                 : opacity * DecalChannelStrength( definition, DECAL_CHANNEL_NORMAL );
+            g_decalVisibility = mix( g_decalVisibility, visibility, coverage );
         }
 #endif
         const vec3 albedo = colour.rgb * record._tintOpacity.rgb;
