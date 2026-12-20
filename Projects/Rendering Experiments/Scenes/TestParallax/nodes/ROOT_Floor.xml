@@ -30,25 +30,25 @@
         <texture>
             <UNIT0>
                 <name>Albedo.jpg</name>
-                <path>assets/terrain/climates_1k/std_cliffs_grey/</path>
+                <path>Assets/Terrain/climates_1k/std_cliffs_grey/</path>
                 <usage>REPLACE</usage>
                 <srgb>true</srgb>
             </UNIT0>
             <NORMALMAP>
                 <name>Normal.jpg</name>
-                <path>assets/terrain/climates_1k/std_cliffs_grey/</path>
+                <path>Assets/Terrain/climates_1k/std_cliffs_grey/</path>
                 <usage>REPLACE</usage>
                 <srgb>false</srgb>
             </NORMALMAP>
             <HEIGHTMAP>
                 <name>Displacement.jpg</name>
-                <path>assets/terrain/climates_1k/std_cliffs_grey/</path>
+                <path>Assets/Terrain/climates_1k/std_cliffs_grey/</path>
                 <usage>REPLACE</usage>
                 <srgb>false</srgb>
             </HEIGHTMAP>
             <ROUGHNESS>
                 <name>Roughness.jpg</name>
-                <path>assets/terrain/climates_1k/std_cliffs_grey/</path>
+                <path>Assets/Terrain/climates_1k/std_cliffs_grey/</path>
                 <usage>REPLACE</usage>
                 <srgb>false</srgb>
             </ROUGHNESS>
