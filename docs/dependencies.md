@@ -71,3 +71,11 @@ threads changed them.
   Compared with the [Irrlicht sample](https://github.com/zaki/irrlicht/blob/97472da9c22ae4a49dfcefb9da5156601fa6a82a/media/dwarf-Read-Me.txt),
   `dwarf.x` has different material data and two additional animation sets.
   The mesh geometry and `dwarf.jpg` match.
+
+## Grass card textures
+
+- `assets/miscimages/grass_meadow_{dense,tall,short,mixed}.png` are composed from the
+  [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) blade atlas by Rico Cilliers (Poly Haven,
+  [CC0](https://polyhaven.com/license)): its 1k diffuse, dry diffuse and alpha maps. Blades were cut out,
+  narrowed, tinted, arranged into 2:1 clumps and darkened towards the root, and their colour was spread
+  into transparent texels.
