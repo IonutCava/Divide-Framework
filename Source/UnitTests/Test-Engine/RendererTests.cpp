@@ -3648,6 +3648,67 @@ namespace Divide
         CHECK( commands.commands().empty() );
     }
 
+    TEST_CASE( "Batching keeps viewport and scissor commands that the previous state does not cover", "[renderer][command_buffer]" )
+    {
+        const Rect<I32> area{ 10, 20, 30, 40 };
+        const auto countOf = []( const GFX::CommandBuffer& buffer, const GFX::CommandType type )
+        {
+            return std::ranges::count_if( buffer.commands(), [type]( const GFX::CommandBase* cmd )
+            {
+                return cmd->type() == type;
+            } );
+        };
+
+        // Batching validates the buffer, and a draw needs a pipeline
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        const Pipeline pipeline{ descriptor };
+        GFX::CommandBuffer commands;
+        const auto draw = [&pipeline, &commands]
+        {
+            commands.add<GFX::BindPipelineCommand>()->_pipeline = &pipeline;
+            commands.add<GFX::DrawCommand>()->_drawCommands.emplace_back()._cmd.indexCount = 3u;
+        };
+
+        SECTION( "Each render pass resets them, so every pass keeps its own" )
+        {
+            for ( U8 pass = 0u; pass < 2u; ++pass )
+            {
+                commands.add<GFX::BeginRenderPassCommand>();
+                commands.add<GFX::SetViewportCommand>()->_viewport = area;
+                commands.add<GFX::SetScissorCommand>()->_rect = area;
+                draw();
+                commands.add<GFX::EndRenderPassCommand>();
+            }
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 2 );
+            CHECK( countOf( commands, GFX::CommandType::SET_SCISSOR ) == 2 );
+        }
+        SECTION( "A pushed viewport is not the one set before it" )
+        {
+            commands.add<GFX::BeginRenderPassCommand>();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            commands.add<GFX::PushViewportCommand>()->_viewport = Rect<I32>{ 0, 0, 5, 5 };
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::PopViewportCommand>();
+            commands.add<GFX::EndRenderPassCommand>();
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 2 );
+        }
+        SECTION( "Repeats within one pass are still dropped" )
+        {
+            commands.add<GFX::BeginRenderPassCommand>();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::EndRenderPassCommand>();
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 1 );
+        }
+    }
+
     namespace
     {
         template<size_t... Indices>

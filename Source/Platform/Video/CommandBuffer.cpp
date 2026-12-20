@@ -520,6 +520,18 @@ namespace
                         erase = true;
                     }
                 } break;
+                case CommandType::BEGIN_RENDER_PASS:
+                {
+                    // Beginning a render pass resets the viewport to the whole target, and on Vulkan the scissor too, so a
+                    // viewport or scissor command after it is never redundant
+                    prevViewportRect = nullptr;
+                    prevScissorRect = nullptr;
+                } break;
+                case CommandType::PUSH_VIEWPORT:
+                case CommandType::POP_VIEWPORT:
+                {
+                    prevViewportRect = nullptr;
+                } break;
                 default: break;
             };
 
