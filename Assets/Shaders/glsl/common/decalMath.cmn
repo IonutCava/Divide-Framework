@@ -133,6 +133,18 @@ bool DecalOverlapsAABB(const vec3 boxMin, const vec3 boxMax, const DecalBounds d
            abs(localCentre.z) <= DECAL_HALF_EXTENT + localExtent.z;
 }
 
+// The two display passes need the same projection angle, even after the first perturbs the normal.
+// Orient the geometric face towards the eye regardless of the framebuffer Y convention.
+vec3 decalReceiverNormal( const vec3 positionDx, const vec3 positionDy, const vec3 toViewer )
+{
+    const vec3 face = cross( positionDx, positionDy );
+    if ( dot( face, face ) <= 0.f )
+    {
+        return vec3( 0.f, 0.f, 0.f );
+    }
+    return normalize( dot( face, toViewer ) < 0.f ? -face : face );
+}
+
 // 1 while the receiver faces the projector within the start angle, 0 past the end angle. Both are cosines of the
 // angle between the receiver normal and the decal's +Z axis, with cosStart >= cosEnd.
 float DecalAngleFade(const vec3 receiverNormal, const vec3 decalAxisZ, const float cosStart, const float cosEnd)
