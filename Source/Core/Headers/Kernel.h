@@ -130,6 +130,8 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         PROPERTY_RW(LoopTimingData, timingData);
         PROPERTY_RW(bool, keepAlive, true);
+        /// Startup selects whether this session can read and write personal settings, saves and screenshots.
+        PROPERTY_R( bool, userDataEnabled, false );
         PROPERTY_R(FrameStatus, frameStatus);
         PROPERTY_R(std::unique_ptr<ProjectManager>, projectManager);
         PROPERTY_R(std::unique_ptr<RenderPassManager>, renderPassManager);

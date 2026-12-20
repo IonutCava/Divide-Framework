@@ -66,7 +66,7 @@ More screenshots, full-size clips (including underwater caustics, 90 animated ch
 
 ## Features
 
-See the [component map](docs/architecture/index.md) for source locations, the [glossary](GLOSSARY.md) for terminology, and [docs/decisions](docs/decisions/README.md) for architectural decisions.
+See the [component map](Docs/Architecture/index.md) for source locations, the [glossary](Docs/Glossary.md) for terminology, and [Docs/Decisions](Docs/Decisions/README.md) for architectural decisions.
 
 ### Rendering & Lighting
 * **Dual rendering backends:** Vulkan 1.4 (dynamic rendering, VMA, vk-bootstrap, GLSL-to-SPIR-V with SPIRV-Reflect) and OpenGL 4.6 (AZDO), plus early NVIDIA NRI scaffolding
@@ -106,6 +106,20 @@ The engine's macOS `x86_64` presets default to `AVX` on Intel hosts. On Apple Si
 * Clone with recursive submodules (`git clone --recurse-submodules`), needed for `vcpkg`. If cloned without submodules, CMake attempts to initialize `vcpkg` automatically during configure, or you can run `git submodule update --init vcpkg`.
 * Install **CMake >= 3.29.2**, **Ninja**, and a **C++23-capable compiler**.
 
+### Checkout layout
+
+Run from the checkout root. Shared settings live in `Config/`. Normal runs save personal settings, editor layout,
+screenshots and per-project scene saves in `UserData/`. Back up that ignored folder before discarding a worktree
+or cleaning ignored files. You can regenerate `Output/` by rebuilding and running Divide.
+
+Before switching an existing checkout, back up `SaveData/`, `Screenshots/`, `imgui.ini` and any local changes
+or backups under `XML/` outside the checkout. Divide does not import them automatically. Copy the saves you
+want to keep into `UserData/Saves/<Project>/<Scene>/`, and keep only personal overrides in `UserData/Config.xml`
+and `UserData/Editor/Editor.xml`. The layout file is `UserData/Editor/ImGui.ini`. Old build and cache folders
+stay ignored while branches switch layouts. Remove them once no branch needs them.
+
+Run `node Tools/Validation/CheckAssetPaths.mjs` after staging changes to check tracked paths, asset references and local documentation links.
+
 ### Visual Studio Code
 * Open the repository root in VS Code (with the CMake Tools and C++ extensions installed).
 * Under the **CMake Project Status** view, select the desired Configure preset followed by the desired Build preset.
@@ -113,6 +127,7 @@ The engine's macOS `x86_64` presets default to `AVX` on Intel hosts. On Apple Si
 * Works on Windows, Linux, and macOS.
 
 ### Windows
+* For deeply nested worktrees, use CMake 4.2 or newer. Divide uses [short intermediate names](https://cmake.org/cmake/help/latest/variable/CMAKE_INTERMEDIATE_DIR_STRATEGY.html) on Windows and keeps the usual executable paths. With older CMake versions, use a shorter checkout path if you see `CMAKE_OBJECT_PATH_MAX` warnings.
 * Debug and RelWithDebInfo presets embed compiler debug information in object files (`/Z7`) to avoid long PDB paths; the linker still emits PDBs for debugging.
 * Debug builds disable MSVC iterator debugging (`DIVIDE_DEBUG_ITERATORS=OFF`) and enable standard library hardening by default for faster multithreaded asset loading. To opt into `_ITERATOR_DEBUG_LEVEL=2`, use `windows-msvc-editor-instrumentation-iterator-debug` (or pass `-DDIVIDE_DEBUG_ITERATORS=ON`); it uses a separate vcpkg triplet, so its first configure rebuilds dependencies.
 * **Visual Studio:** open the repository root in Visual Studio (with CMake tools installed), pick a preset from the Build Preset dropdown (e.g. `windows-msvc-debug-editor`, `windows-msvc-release-editor`, or the `windows-clang-*` equivalents), and build/run.
@@ -120,11 +135,11 @@ The engine's macOS `x86_64` presets default to `AVX` on Intel hosts. On Apple Si
   ```powershell
   cmake --preset windows-msvc-editor
   cmake --build --preset windows-msvc-debug-editor --target Divide-Project-Manager
-  .\out\build\windows-msvc-editor\bin\Debug\Divide-Project-Manager.exe
+  .\Output\Build\windows-msvc-editor\bin\Debug\Divide-Project-Manager.exe
   ```
 * **Project Manager & `RUN.bat`:**
   * Building `Divide-Project-Manager` also builds `Divide-Framework` in the same configuration and places it beside the launcher.
-  * `RUN.bat` launches the Release manager from `out\build\windows-msvc-editor\bin\Release`, falling back to an existing Debug build. Use `RUN.bat -D` (or `Debug`) for Debug, or `RUN.bat -R` (or `Release`) for Release.
+  * `RUN.bat` launches the Release manager from `Output\Build\windows-msvc-editor\bin\Release`, falling back to an existing Debug build. Use `RUN.bat -D` (or `Debug`) for Debug, or `RUN.bat -R` (or `Release`) for Release.
   * If no suitable executable exists, `RUN.bat` configures `windows-msvc-editor` and builds `Divide-Project-Manager` with the matching build preset (requires a developer command prompt with CMake and Ninja on `PATH`).
   * The manager includes a button to open the framework workspace in VS Code when detected.
 
@@ -134,7 +149,7 @@ Install the [native packages used by Linux CI](.github/actions/build-tools/linux
 ```sh
 cmake --preset linux-gcc-editor
 cmake --build --preset linux-gcc-debug-editor --target Divide-Project-Manager
-./out/build/linux-gcc-editor/bin/Debug/Divide-Project-Manager
+./Output/Build/linux-gcc-editor/bin/Debug/Divide-Project-Manager
 ```
 
 ### macOS
@@ -143,7 +158,7 @@ Install the Xcode Command Line Tools and the Homebrew prerequisites used by macO
 ```sh
 cmake --preset macos-clang-arm64-editor
 cmake --build --preset macos-clang-arm64-debug-editor --target Divide-Project-Manager
-./out/build/macos-clang-arm64-editor/bin/Debug/Divide-Project-Manager
+./Output/Build/macos-clang-arm64-editor/bin/Debug/Divide-Project-Manager
 ```
 
 ### Running unit tests
@@ -165,7 +180,7 @@ ctest --preset test-macos-clang-arm64-debug-editor
 
 ### Generating API documentation
 
-CMake generates a Doxyfile in the build directory from [ToolConfig/Doxyfile.in](https://github.com/IonutCava/Divide-Framework/blob/master/ToolConfig/Doxyfile.in). To generate HTML on demand, install Doxygen before configuring and run `cmake --build <build-directory> --target docs`. That target locks `Doxygen/html` for the run. Open `Doxygen/html/index.html` to browse the result. Doxywizard can open the generated Doxyfile with the working directory set to the repository root, but only while the docs target is not running, because Doxywizard does not take that lock.
+CMake generates a Doxyfile in the build directory from [Tools/Doxygen/Doxyfile.in](https://github.com/IonutCava/Divide-Framework/blob/master/Tools/Doxygen/Doxyfile.in). To generate HTML on demand, install Doxygen before configuring and run `cmake --build <build-directory> --target docs`. That target locks `Output/Doxygen/html` for the run. Open `Output/Doxygen/html/index.html` to browse the result. Doxywizard can open the generated Doxyfile with the working directory set to the repository root, but only while the docs target is not running, because Doxywizard does not take that lock.
 
 ## Selecting a project and scene
 
@@ -176,7 +191,7 @@ Bundled projects under `Projects/` include `Default`, `Feature Tests`, `Games` (
 To bypass the launcher, run the built engine from the repository root with explicit startup flags. For example, with the Windows Debug editor preset:
 
 ```powershell
-.\out\build\windows-msvc-editor\bin\Debug\Divide-Framework.exe "--project=Games" "--scene=WarScene" --enableEditor
+.\Output\Build\windows-msvc-editor\bin\Debug\Divide-Framework.exe "--project=Games" "--scene=WarScene" --enableEditor
 ```
 
 Replace the project and scene names with existing targets (`--scene` requires `--project`). Use `--disableEditor` for Game mode. Project and scene names must match exactly; an explicit missing selection fails instead of loading another target. These overrides apply only to that launch and do not replace saved startup settings. See [StartupLaunch.cpp](Source/Core/StartupLaunch.cpp) for project and scene selection rules.
@@ -186,7 +201,7 @@ Replace the project and scene names with existing targets (`--scene` requires `-
 > If I accidentally breached any license, please open an issue and I will address it immediately.
 > I did try to comply with all of them, but I may have missed something.
 
-Vendored library revisions, licenses, overlay port patches, and legacy asset provenance are tracked in [docs/dependencies.md](docs/dependencies.md).
+Vendored library revisions, licenses, overlay port patches, and legacy asset provenance are tracked in [Docs/Dependencies.md](Docs/Dependencies.md).
 
 ### Core, Containers, Threading & Memory
 * **EASTL:** https://github.com/electronicarts/EASTL
@@ -269,6 +284,6 @@ Vendored library revisions, licenses, overlay port patches, and legacy asset pro
 * **CMake modules:** Matthias Kretz (`Vc` — `OptimizeForArchitecture.cmake`, `AddCompilerFlag.cmake`), Kitware / Alexander Neundorf (`CheckC/CXXCompilerFlag.cmake`), Martin Gräßlin (`FindWayland.cmake`)
 
 ### Third-Party Sample Assets & Fonts
-* **Khronos glTF Sample Assets** (`assets/models/glTF-Sample-Assets/`, see per-model `LICENSE.md` files): https://github.com/KhronosGroup/glTF-Sample-Assets
-* **Legacy character test assets:** *Bob* by Ken Beyer / KatsBits ([bob.source.txt](assets/models/bob.source.txt)) and *Dwarf* by Psionic Design ([dwarf-Read-Me.txt](assets/models/dwarf-Read-Me.txt))
-* **Bundled fonts & icon sets** (`assets/gui/fonts/`, individual licenses included alongside each font): DejaVu, Droid, Open Sans, Ubuntu, ProggyClean (via Dear ImGui), Font Awesome, Fork Awesome, Kenney Icons, and Material Design Icons
+* **Khronos glTF Sample Assets** (`Assets/Models/glTF-Sample-Assets/`, see per-model `LICENSE.md` files): https://github.com/KhronosGroup/glTF-Sample-Assets
+* **Legacy character test assets:** *Bob* by Ken Beyer / KatsBits ([bob.source.txt](Assets/Models/bob.source.txt)) and *Dwarf* by Psionic Design ([dwarf-Read-Me.txt](Assets/Models/dwarf-Read-Me.txt))
+* **Bundled fonts & icon sets** (`Assets/GUI/fonts/`, individual licenses included alongside each font): DejaVu, Droid, Open Sans, Ubuntu, ProggyClean (via Dear ImGui), Font Awesome, Fork Awesome, Kenney Icons, and Material Design Icons

@@ -54,12 +54,12 @@
 #include "Rendering/RenderPass/Headers/RenderBin.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Environment/Vegetation/Headers/VegetationDescriptor.h"
-#include "../../../assets/shaders/glsl/common/ssaoResampling.cmn"
-#include "../../../assets/shaders/glsl/common/hizConservative.cmn"
-#include "../../../assets/shaders/glsl/common/hizDispatchIndex.cmn"
-#include "../../../assets/shaders/glsl/common/grassInstanceMetadata.cmn"
-#include "../../../assets/shaders/glsl/common/transparentCoverage.cmn"
-#include "../../../assets/shaders/glsl/common/godRays.cmn"
+#include "../../../Assets/Shaders/glsl/common/ssaoResampling.cmn"
+#include "../../../Assets/Shaders/glsl/common/hizConservative.cmn"
+#include "../../../Assets/Shaders/glsl/common/hizDispatchIndex.cmn"
+#include "../../../Assets/Shaders/glsl/common/grassInstanceMetadata.cmn"
+#include "../../../Assets/Shaders/glsl/common/transparentCoverage.cmn"
+#include "../../../Assets/Shaders/glsl/common/godRays.cmn"
 
 #include <bit>
 
