@@ -3,7 +3,8 @@
 #ifndef _DECALS_FRAG_
 #define _DECALS_FRAG_
 
-// The per-fragment decal loop. It runs after getAlbedo and getNormalWV, before NdotV, oldest decal first.
+// Opaque display shading shares projection and opacity between two evaluations, oldest decal first.
+// The pre-pass writes normals and roughness. Forward shading reads them and folds the remaining channels.
 // The decal normal blends over the receiver normal immediately. Every other channel folds into an affine pair
 // (scale, bias), result = base * scale + bias, that initMaterialProperties applies after reading the material's own
 // values and before deriving the BRDF inputs:
@@ -43,6 +44,7 @@ DecalResult DecalResultIdentity(in vec3 normalWV)
 
 #if defined(HAS_DECALS)
 
+#include "lightInput.cmn"
 #include "decalInput.cmn"
 
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_COLOUR_ARRAY) uniform sampler2DArray decalColourArray;
@@ -94,9 +96,18 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
     const uint sliceStart = DecalSliceStart(cluster);
     const float nowMS = float(dvd_GameTimeMS);
     const float cameraDistance = distance(positionW, dvd_CameraPosition);
-    // The angle fade tests the receiver's surface; normalW accumulates the decal normals
-    const vec3 receiverNormalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
-    vec3 normalW = receiverNormalW;
+    vec3 normalW = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
+#if defined( PRE_PASS ) || defined( USE_SCENE_NORMALS )
+    const vec3 toViewer        = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz
+                                                                    : dvd_CameraPosition - positionW;
+    const vec3 receiverNormalW = decalReceiverNormal( positionDx, positionDy, toViewer );
+    if ( all( equal( receiverNormalW, vec3( 0.f ) ) ) )
+    {
+        return result;
+    }
+#else
+    const vec3 receiverNormalW = normalW;
+#endif
     bool normalChanged = false;
 
     // The slice is stored newest first; blending runs oldest first so newer decals land on top
@@ -135,6 +146,18 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         const uint normalLayer = (definition._layers >> 8u) & 0xFFu;
         const uint surfaceLayer = (definition._layers >> 16u) & 0xFFu;
 
+#if defined( PRE_PASS )
+        if ( normalLayer == DECAL_NO_LAYER )
+        {
+            continue;
+        }
+#elif defined( USE_SCENE_NORMALS )
+        if ( colourLayer == DECAL_NO_LAYER && surfaceLayer == DECAL_NO_LAYER )
+        {
+            continue;
+        }
+#endif
+
         if (dvd_ParallaxQuality > 0 && normalLayer != DECAL_NO_LAYER && (definition._layers & DECAL_HAS_HEIGHT) != 0u)
         {
             const vec3 toEye = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz * cameraDistance
@@ -170,6 +193,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
             continue;
         }
 
+#if !defined( PRE_PASS )
         const vec3 albedo = colour.rgb * record._tintOpacity.rgb;
         if (colourLayer != DECAL_NO_LAYER)
         {
@@ -177,6 +201,8 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
                                         DecalChannelBlendMode(definition, DECAL_CHANNEL_ALBEDO));
         }
 
+#endif
+#if !defined( USE_SCENE_NORMALS )
         if (normalLayer != DECAL_NO_LAYER)
         {
             const vec4 normalTexel = textureGrad(decalNormalArray, vec3(uv, float(normalLayer)), dUVdx, dUVdy);
@@ -193,6 +219,8 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
                                            DecalChannelBlendMode(definition, DECAL_CHANNEL_ROUGHNESS));
         }
 
+#endif
+#if !defined( PRE_PASS )
         if (surfaceLayer != DECAL_NO_LAYER)
         {
             const vec4 surface = textureGrad(decalSurfaceArray, vec3(uv, float(surfaceLayer)), dUVdx, dUVdy);
@@ -203,6 +231,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
             result._emissive = DecalFold3(result._emissive, albedo * surface.b, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_EMISSIVE),
                                           DecalChannelBlendMode(definition, DECAL_CHANNEL_EMISSIVE));
         }
+#endif
     }
 
     if (normalChanged)
