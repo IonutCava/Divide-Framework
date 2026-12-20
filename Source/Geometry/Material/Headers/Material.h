@@ -195,7 +195,7 @@ class Material final : public CachedResource {
         /// Alpha below this is cut away by an alpha-tested material (glTF alphaCutoff)
         PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
         /// glTF KHR_materials_transmission factor. Above 0 the material blends: the background shows through, tinted by
-        /// the base colour, and the diffuse term fades. There is no refraction (docs/decisions/0011-gltf-asset-conventions.md)
+        /// the base colour, and the diffuse term fades. There is no refraction (Docs/Decisions/0011-gltf-asset-conventions.md)
         PROPERTY_R(F32, transmission, 0.f);
 
         PROPERTY_R(BumpMethod, bumpMethod, BumpMethod::NONE);

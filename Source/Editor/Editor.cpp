@@ -34,6 +34,8 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 
+#include "Utility/Headers/XMLParser.h"
+
 #include <IconsForkAwesome.h>
 #include <imgui_memory_editor/imgui_memory_editor.h>
 #include <imgui_internal.h>
@@ -47,7 +49,6 @@ namespace Divide
         const string g_editorLogFontFile{ "Cousine-Regular.ttf" };
         const string g_editorIconFile{ FONT_ICON_FILE_NAME_FK };
         const string g_editorSaveFile{ "Editor.xml" };
-        const string g_editorSaveFileBak{ "Editor.xml.bak" };
 
         WindowManager* g_windowManager = nullptr;
 
@@ -348,7 +349,6 @@ namespace Divide
             return false;
         }
 
-        DIVIDE_EXPECTED_CALL( createDirectory( Paths::g_saveLocation / Paths::Editor::g_saveLocation ) == FileError::NONE );
 
         _mainWindow = &_context.app().windowManager().getWindow( 0u );
         _render2DSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D_FLIP_Y )->snapshot();
@@ -495,13 +495,20 @@ namespace Divide
 
         ImGuiPlatformIO& platform_io = editorContext->PlatformIO;
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-        if ( RenderSmokeTest::Enabled() )
+        const ResourcePath defaultLayout = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation / "ImGui.ini";
+        io.IniFilename = nullptr;
+        if ( _context.kernel().userDataEnabled() )
         {
-            if ( io.IniFilename != nullptr )
+            const ResourcePath editorPath = Paths::g_userDataLocation / Paths::Editor::g_saveLocation;
+            if ( createDirectory( editorPath ) == FileError::NONE )
             {
-                ImGui::LoadIniSettingsFromDisk( io.IniFilename );
+                _layoutFile = (editorPath / "ImGui.ini").string();
+                io.IniFilename = _layoutFile.c_str();
             }
-            io.IniFilename = nullptr;
+        }
+        if ( io.IniFilename == nullptr || !fileExists( ResourcePath{ _layoutFile } ) )
+        {
+            ImGui::LoadIniSettingsFromDisk( defaultLayout.string().c_str() );
         }
         createFontTexture(io);
         initBasicImGUIState( io, platform_io, true, _imguiStringBuffers[to_base(ImGuiContextType::Editor)] );
@@ -793,10 +800,7 @@ namespace Divide
         ImGuiContext*& gizmoContext = _imguiContexts[to_base( ImGuiContextType::Gizmo )];
         gizmoContext = ImGui::CreateContext( io.Fonts );
         gizmoContext->Style.FontScaleDpi = editorContext->Style.FontScaleDpi;
-        if ( RenderSmokeTest::Enabled() )
-        {
-            gizmoContext->IO.IniFilename = nullptr;
-        }
+        gizmoContext->IO.IniFilename = nullptr;
         initBasicImGUIState( gizmoContext->IO, gizmoContext->PlatformIO, false, _imguiStringBuffers[to_base(ImGuiContextType::Gizmo)]);
         gizmoContext->Viewports[0]->PlatformHandle = _mainWindow;
 
@@ -917,8 +921,12 @@ namespace Divide
     {
         processInput(false);
 
-        if ( !RenderSmokeTest::Enabled() && saveToXML() )
+        if ( _context.kernel().userDataEnabled() )
         {
+            if ( _canSaveSettings && !saveToXML() )
+            {
+                Console::errorfn( "Failed to save personal editor settings." );
+            }
             _context.config().save();
         }
         if ( _infiniteGridPrimitive && !_context.gfx().destroyIMP( _infiniteGridPrimitive ) )
@@ -2486,16 +2494,16 @@ namespace Divide
 
     bool Editor::saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback ) const
     {
-        if ( _context.kernel().projectManager()->saveActiveScene( false, true, msgCallback, finishCallback ) )
+        if ( !_context.kernel().projectManager()->saveActiveScene( false, true, msgCallback, finishCallback ) )
         {
-            if ( saveToXML() )
-            {
-                _context.config().save();
-                return true;
-            }
+            return false;
         }
-
-        return false;
+        if ( _canSaveSettings && !saveToXML() )
+        {
+            Console::errorfn( "Failed to save personal editor settings." );
+        }
+        _context.config().save();
+        return true;
     }
 
     bool Editor::openProject(const ProjectID& projectID)
@@ -3142,111 +3150,104 @@ namespace Divide
 
     bool Editor::saveToXML() const
     {
-        XML::Document document;
-        const XML::Node pt = document.root();
-        const ResourcePath editorPath = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation;
+        if ( !_canSaveSettings )
+        {
+            return false;
+        }
 
-        pt.ensureChild("editor").ensureChild("showMemEditor").setValue(_showMemoryEditor);
-        pt.ensureChild("editor").ensureChild("showSampleWindow").setValue(_showSampleWindow);
-        pt.ensureChild("editor").ensureChild("theme").setText( EditorTheme::NAMES[_currentTheme] );
-        pt.ensureChild("editor").ensureChild("uiScalePercent").setValue( _uiScalePercent );
-        pt.ensureChild("editor").ensureChild("textEditor").setText(_externalTextEditorPath.string());
-        pt.ensureChild("editor").ensureChild("lastOpenSceneName").setText(_lastOpenSceneName);
-        pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_scene", infiniteGridEnabledScene());
-        pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_node", infiniteGridEnabledNode());
-        pt.ensureChild("editor").ensureChild("grid").setAttribute("axisWidth", infiniteGridAxisWidth());
-        pt.ensureChild("editor").ensureChild("grid").setAttribute("scale", infiniteGridScale());
-        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("r", nodePreviewBGColour().r);
-        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("g", nodePreviewBGColour().g);
-        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("b", nodePreviewBGColour().b);
-        pt.ensureChild("editor").ensureChild("nodePreviewSky").setAttribute("enabled", nodePreviewRenderSky());
+        XML::detail::SerializerContext settings;
+        settings._rootNodeName = "editor";
+        settings._defaults     = _sharedSettings.root().child( "editor" );
+        const XML::Node editor = settings._document.root().ensureChild( "editor" );
+        settings.put( "showMemEditor", _showMemoryEditor );
+        settings.put( "showSampleWindow", _showSampleWindow );
+        settings.put( "theme", std::string_view{ EditorTheme::NAMES[_currentTheme] } );
+        settings.put( "uiScalePercent", _uiScalePercent );
+        settings.put( "textEditor", _externalTextEditorPath.string() );
+        settings.put( "lastOpenSceneName", _lastOpenSceneName );
+        settings.putAttribute( "grid", "enabled_scene", infiniteGridEnabledScene() );
+        settings.putAttribute( "grid", "enabled_node", infiniteGridEnabledNode() );
+        settings.putAttribute( "grid", "axisWidth", infiniteGridAxisWidth() );
+        settings.putAttribute( "grid", "scale", infiniteGridScale() );
+        settings.putAttribute( "nodeBGColour", "r", nodePreviewBGColour().r );
+        settings.putAttribute( "nodeBGColour", "g", nodePreviewBGColour().g );
+        settings.putAttribute( "nodeBGColour", "b", nodePreviewBGColour().b );
+        settings.putAttribute( "nodePreviewSky", "enabled", nodePreviewRenderSky() );
 
         if ( _recentSceneList.size() > 0u )
         {
-            const XML::Node recentScenes = pt.ensureChild( "editor" ).ensureChild( "recentScene" );
+            const XML::Node recentScenes = editor.ensureChild( "recentScene" );
             for ( size_t i = 0u; i < _recentSceneList.size(); ++i )
             {
                 recentScenes.appendChild( "entry" ).setText( _recentSceneList.get( i )._name.c_str() );
             }
         }
 
-        if ( createDirectory( editorPath ) == FileError::NONE )
-        {
-            if ( copyFile( editorPath,
-                           g_editorSaveFile,
-                           editorPath,
-                           g_editorSaveFileBak,
-                           true )
-                 == FileError::NONE )
-            {
-                return XML::writeXML( editorPath / g_editorSaveFile, document );
-            }
-        }
-
-        return false;
+        return settings.write( Paths::g_userDataLocation / Paths::Editor::g_saveLocation, g_editorSaveFile.c_str() );
     }
 
     bool Editor::loadFromXML()
     {
-        const ResourcePath editorPath = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation;
-        if ( !fileExists( editorPath / g_editorSaveFile ) )
+        const ResourcePath sharedPath = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation / g_editorSaveFile;
+        if ( !_sharedSettings.load( sharedPath, XML::Whitespace::TRIM ) || !_sharedSettings.root().child( "editor" ) )
         {
-            if ( fileExists( editorPath / g_editorSaveFileBak ) )
+            return false;
+        }
+
+        const auto applySettings = [this]( const XML::Node editor )
+        {
+            _showMemoryEditor = editor.child( "showMemEditor" ).value( _showMemoryEditor );
+            _showSampleWindow = editor.child( "showSampleWindow" ).value( _showSampleWindow );
+            _currentTheme     = EditorTheme::FromName( editor.child( "theme" ).textOr( EditorTheme::NAMES[_currentTheme] ) );
+            _uiScalePercent   = EditorUIScale::ClampPercent( editor.child( "uiScalePercent" ).value( _uiScalePercent ) );
+            if ( const XML::Node path = editor.child( "textEditor" ) )
             {
-                if ( copyFile( editorPath,
-                               g_editorSaveFileBak,
-                               editorPath,
-                               g_editorSaveFile,
-                               true )
-                     != FileError::NONE )
+                _externalTextEditorPath = ResourcePath{ path.text() };
+            }
+            if ( const XML::Node scene = editor.child( "lastOpenSceneName" ) )
+            {
+                _lastOpenSceneName.assign( scene.text().data(), scene.text().size() );
+            }
+            const XML::Node grid = editor.child( "grid" );
+            infiniteGridEnabledScene( grid.attribute( "enabled_scene", infiniteGridEnabledScene() ) );
+            infiniteGridEnabledNode( grid.attribute( "enabled_node", infiniteGridEnabledNode() ) );
+            infiniteGridAxisWidth( grid.attribute( "axisWidth", infiniteGridAxisWidth() ) );
+            infiniteGridScale( grid.attribute( "scale", infiniteGridScale() ) );
+            const XML::Node colour = editor.child( "nodeBGColour" );
+            _nodePreviewBGColour.set( colour.attribute( "r", nodePreviewBGColour().r ),
+                                      colour.attribute( "g", nodePreviewBGColour().g ),
+                                      colour.attribute( "b", nodePreviewBGColour().b ) );
+            _nodePreviewRenderSky = editor.child( "nodePreviewSky" ).attribute( "enabled", nodePreviewRenderSky() );
+        };
+
+        applySettings( _sharedSettings.root().child( "editor" ) );
+        _canSaveSettings = false;
+        if ( _context.kernel().userDataEnabled() )
+        {
+            XML::detail::SerializerContext personal;
+            personal._rootNodeName = "editor";
+            _canSaveSettings = personal.readOverrides( Paths::g_userDataLocation / Paths::Editor::g_saveLocation,
+                                                       g_editorSaveFile.c_str() );
+            if ( !_canSaveSettings )
+            {
+                Console::errorfn( "Cannot recover personal editor settings. Using shared defaults without saving." );
+            }
+            else if ( personal.rootNode() )
+            {
+                applySettings( personal.rootNode() );
+                for ( const XML::Node entry : personal.rootNode().child( "recentScene" ).children() )
                 {
-                    return false;
+                    if ( const std::string_view name = entry.text(); !name.empty() )
+                    {
+                        _recentSceneList.put( SceneEntry{ ._name = name } );
+                    }
                 }
             }
         }
 
-        if ( fileExists( editorPath / g_editorSaveFile ) )
-        {
-            XML::Document document;
-            const bool editorRead = XML::readXML( editorPath / g_editorSaveFile, document );
-            DIVIDE_UNUSED( editorRead );
-            const XML::Node pt = document.root();
-            _showMemoryEditor = pt.child("editor").child("showMemEditor").value(false);
-            _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
-            _currentTheme = EditorTheme::FromName( pt.child("editor").child("theme").textOr( EditorTheme::NAMES[_currentTheme] ) );
-            _uiScalePercent = EditorUIScale::ClampPercent( pt.child("editor").child("uiScalePercent").value( EditorUIScale::DEFAULT_PERCENT ) );
-            _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
-            applyUIScale();
-            _externalTextEditorPath = ResourcePath { pt.child("editor").child("textEditor").textOr("notepad") };
-            if ( _lastOpenSceneName == string{ pt.child("editor").child("lastOpenSceneName").textOr("") } )
-            {
-                NOP();
-            }
-            else
-            {
-                NOP();
-            }
-            for ( const XML::Node entry : pt.child( "editor" ).child( "recentScene" ).children() )
-            {
-                if ( const std::string_view name = entry.text(); !name.empty() )
-                {
-                    _recentSceneList.put( SceneEntry { ._name = name } );
-                }
-            }
-
-            infiniteGridEnabledScene( pt.child("editor").child("grid").attribute("enabled_scene", infiniteGridEnabledScene()) );
-            infiniteGridEnabledNode( pt.child("editor").child("grid").attribute("enabled_node", infiniteGridEnabledNode()) );
-            infiniteGridAxisWidth( pt.child("editor").child("grid").attribute("axisWidth", infiniteGridAxisWidth()) );
-            infiniteGridScale( pt.child("editor").child("grid").attribute("scale", infiniteGridScale()) );
-            _nodePreviewBGColour.set(
-                pt.child("editor").child("nodeBGColour").attribute("r", nodePreviewBGColour().r),
-                pt.child("editor").child("nodeBGColour").attribute("g", nodePreviewBGColour().g),
-                pt.child("editor").child("nodeBGColour").attribute("b", nodePreviewBGColour().b) );
-            _nodePreviewRenderSky = pt.child("editor").child("nodePreviewSky").attribute("enabled", nodePreviewRenderSky());
-            return true;
-        }
-
-        return false;
+        _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
+        applyUIScale();
+        return true;
     }
 
     void Editor::initBasicImGUIState(ImGuiIO& io, ImGuiPlatformIO& platform_io, const bool enableViewportSupport, string& clipboardStringBuffer) noexcept

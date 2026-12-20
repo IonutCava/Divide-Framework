@@ -272,7 +272,7 @@ namespace
 #define _MATERIAL_DATA_FRAG_
 #define _LIGHTING_CALC_FRAG_
 #define in
-#include "../../../assets/shaders/glsl/fragmentatoms/BRDF.frag"
+#include "../../../Assets/Shaders/glsl/fragmentatoms/BRDF.frag"
 #undef in
 #undef _BRDF_FRAG_
 #undef _LIGHTING_CALC_FRAG_
@@ -298,7 +298,7 @@ namespace
         }
 
 #define in
-#include "../../../assets/shaders/glsl/common/iblComposition.cmn"
+#include "../../../Assets/Shaders/glsl/common/iblComposition.cmn"
 #undef in
     }
 
@@ -317,7 +317,7 @@ namespace
         F32 mix( const F32 a, const F32 b, const F32 t ) { return a + ( b - a ) * t; }
 
 #define in
-#include "../../../assets/shaders/glsl/common/pbrTerms.cmn"
+#include "../../../Assets/Shaders/glsl/common/pbrTerms.cmn"
 #undef in
 
         struct Albedo

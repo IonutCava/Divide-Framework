@@ -55,18 +55,18 @@ namespace ParallaxMathFixture
         return 1.f - 0.5f * uv.x;
     }
 
-#include "../../../assets/shaders/glsl/common/parallaxMath.cmn"
-#include "../../../assets/shaders/glsl/common/terrainHeightBlend.cmn"
+#include "../../../Assets/Shaders/glsl/common/parallaxMath.cmn"
+#include "../../../Assets/Shaders/glsl/common/terrainHeightBlend.cmn"
 
 #define PARALLAX_MARCH_NAME FieldMarch
 #define PARALLAX_SHADOW_NAME FieldShadow
 #define PARALLAX_SAMPLE_HEIGHT( UV, DX, DY ) SampleField( UV, DX, DY )
-#include "../../../assets/shaders/glsl/common/parallaxMarch.cmn"
+#include "../../../Assets/Shaders/glsl/common/parallaxMarch.cmn"
 
 #define PARALLAX_MARCH_NAME SlopeMarch
 #define PARALLAX_SHADOW_NAME SlopeShadow
 #define PARALLAX_SAMPLE_HEIGHT( UV, DX, DY ) SampleSlope( UV, DX, DY )
-#include "../../../assets/shaders/glsl/common/parallaxMarch.cmn"
+#include "../../../Assets/Shaders/glsl/common/parallaxMarch.cmn"
 }
 
 namespace ParallaxMathTests
