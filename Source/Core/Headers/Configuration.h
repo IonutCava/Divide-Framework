@@ -172,8 +172,10 @@ struct Configuration final : XML::IXMLSerializable {
     {
         U8 MSAASamples = 0u;
         U8 maxAnisotropicFilteringLevel = 16;
+        /// Face size of environment probe and cube reflector captures. Rounded up to a power of two.
         U16 reflectionProbeResolution = 256;
-        U16 reflectionPlaneResolution = 512;
+        /// Short side of planar reflection and refraction targets. See GFXDevice::PlanarTargetResolution.
+        U16 reflectionPlaneResolution = 1024;
         struct Reflection
         {
             // Viewer-relative distance caps (world units) for vegetation in planar reflection/refraction passes. 0 = use scene distance.
