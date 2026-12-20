@@ -64,6 +64,8 @@ BEGIN_SCENE(WarScene)
     void onNodeDestroyInternal(SceneGraphNode& node) override;
 
    private:
+    void collectRuntimeDecalDefinitions( vector<Str<64>>& namesInOut ) const override;
+    I64 _pendingSelectionMark{ -1 };
     void onSetActive() override;
     void startSimulation(I64 btnGUID);
     void toggleCamera(const InputParams& param);

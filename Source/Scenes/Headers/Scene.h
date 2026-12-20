@@ -219,6 +219,9 @@ class Scene : public Resource, public PlatformContextComponent {
         virtual void updateSceneStateInternal(U64 deltaTimeUS);
         /// Update animations, network data, sounds, triggers etc.
         void updateSceneState( U64 deltaTimeUS, U32 gameTimeMS );
+        virtual void collectRuntimeDecalDefinitions( vector<Str<64>>& ) const
+        {
+        }
 
 #pragma endregion
 

@@ -1,6 +1,10 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/DecalPool.h"
+#include "Headers/DecalSpawnQueue.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Graphs/Headers/SceneGraphNode.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
@@ -43,7 +47,8 @@ namespace Divide
         }
 
         _visibleCap = Decals::ResolveVisibleCap( settings.visibleCap );
-        _store = std::make_unique<Decals::DecalStore>();
+        _store  = std::make_unique<Decals::DecalStore>();
+        _spawns = std::make_unique<Decals::SpawnQueue>();
 
         ShaderBufferDescriptor descriptor{};
         descriptor._ringBufferLength = RECORD_RING_LENGTH;
@@ -480,6 +485,55 @@ namespace Divide
         }
 
         return built;
+    }
+
+    bool DecalPool::spawnDecal( const U32 requester, const Decals::Placement& placement, const I64 owner ) noexcept
+    {
+        return _acceptSpawns && placement._definition < _store->definitionCount() &&
+               _spawns->push( requester, placement, owner );
+    }
+
+    void DecalPool::beginStep( const U32 gameTimeMS )
+    {
+        if ( enabled() )
+        {
+            _store->expireTransients( gameTimeMS );
+            _acceptSpawns = true;
+        }
+    }
+
+    void DecalPool::finishStep( const U32 gameTimeMS )
+    {
+        if ( !_acceptSpawns )
+        {
+            return;
+        }
+        _acceptSpawns = false;
+        _spawns->apply( *_store, gameTimeMS, [this]( const I64 owner, Decals::Placement& worldInOut )
+        {
+            const SceneGraphNode* node = parentScene().sceneGraph()->findNodeByGUID( owner );
+            const TransformComponent* transform = node != nullptr ? node->get<TransformComponent>() : nullptr;
+            if ( transform == nullptr )
+            {
+                return false;
+            }
+            const mat4<F32>& matrix = transform->getWorldMatrix();
+            worldInOut._position = matrix * worldInOut._position;
+            return Decals::ResolveAttachmentAxes( ( matrix * float4{ worldInOut._axisX, 0.f } ).xyz,
+                                                  ( matrix * float4{ worldInOut._axisY, 0.f } ).xyz,
+                                                  ( matrix * float4{ worldInOut._axisZ, 0.f } ).xyz,
+                                                  worldInOut );
+        } );
+    }
+
+    void DecalPool::resetTransients()
+    {
+        if ( enabled() )
+        {
+            _acceptSpawns = false;
+            _spawns->clear();
+            _store->clearTransients();
+        }
     }
 
     U16 DecalPool::findDefinition( const std::string_view name ) const noexcept

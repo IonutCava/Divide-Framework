@@ -16,6 +16,9 @@ class TransformComponent;
 /// Scene functions for scripts. Every node is addressed the same
 /// way, so moving a light and moving a box use the same calls:
 ///
+///   spawnDecal(name, position, yawPitchRoll, size, seconds, handle, variant) -> accepted for this fixed step
+///     Use a loaded definition, degrees, metres and a sheet cell. Handle -1 selects world coordinates,
+///     otherwise the pose is relative to the node. Zero seconds lasts until removal or eviction.
 ///   findNode(name)                          -> handle, or -1 if no node has that name
 ///   getPosition(handle)                     -> vector, local space, including a
 ///                                              position set earlier in the same frame
