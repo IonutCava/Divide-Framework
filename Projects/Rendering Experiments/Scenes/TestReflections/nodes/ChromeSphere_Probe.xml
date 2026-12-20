@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<!-- A child of the sphere so the capture leaves the sphere out. The box spans floor to roof around it. -->
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="0" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<ENVIRONMENT_PROBE>
+    <Is__Local>true</Is__Local>
+    <Bounding__Box>
+        <aabb>
+            <min x="-4.5" y="-1.1" z="-4.5" />
+            <max x="4.5" y="2.9" z="4.5" />
+        </aabb>
+    </Bounding__Box>
+    <Update__Rate>1</Update__Rate>
+    <Show__parallax__correction__AABB>false</Show__parallax__correction__AABB>
+</ENVIRONMENT_PROBE>
