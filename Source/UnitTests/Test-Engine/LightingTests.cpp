@@ -32,46 +32,105 @@
 
 namespace Divide
 {
+    TEST_CASE( "Recovery accounts for disabled probes that retain their reservation", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr size_t COUNT = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        REQUIRE( filters.allocateSlice( true, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.forgetLayer( 0u );
+        filters.beginPass();
+        CHECK_FALSE( filters.fitsOnDemand( COUNT ) );
+        CHECK( filters.fitsOnDemand( COUNT - 1u ) );
+        filters.unlockSlice( 0u );
+        CHECK( filters.fitsOnDemand( COUNT ) );
+        CHECK( filters.pending( 0u ) );
+    }
+
+    TEST_CASE( "Probe fallback skips pending and locked layers and leaves room for a displaced neighbour", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        REQUIRE( filters.allocateSlice( true, 1u, 11 ) == 1u );
+        REQUIRE( filters.allocateSlice( false, SKY, 12 ) == 2u );
+        filters.enqueue( 2u, 12 );
+        REQUIRE( filters.allocateSlice( false, 2u, 13 ) == 3u );
+        filters.enqueue( 3u, 13 );
+        REQUIRE( filters.allocateSlice( false, 1u, 14 ) == 4u );
+        filters.enqueue( 4u, 14 );
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, SKY, 15 ) == 5u );
+        CHECK( filters.allocateSlice( false, SKY, 16 ) == SKY );
+        CHECK( filters.sampleLayer( 12 ) == SKY );
+        CHECK( filters.sampleLayer( 0 ) == SKY );
+        for ( I64 owner : { 10, 12, 13, 14 } )
+        {
+            const U16 layer = filters.front();
+            filters.advance();
+            filters.advance();
+            CHECK( filters.sampleLayer( owner ) == layer );
+            filters.advance();
+            CHECK( filters.sampleLayer( owner ) == layer );
+        }
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, SKY, 19 ) == 5u );
+        filters.enqueue( 5u, 19 );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+        REQUIRE( filters.allocateSlice( false, SKY, 20 ) == 0u );
+        filters.enqueue( 0u, 20 );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        CHECK( filters.sampleLayer( 20 ) == SKY );
+        CHECK( filters.sampleLayer( 13 ) == 3u );
+        REQUIRE( filters.allocateSlice( false, 0u, 21 ) == 2u );
+        filters.enqueue( 2u, 21 );
+        CHECK( filters.sampleLayer( 12 ) == SKY );
+        filters.forgetLayer( 3u );
+        CHECK( filters.sampleLayer( 13 ) == SKY );
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, 0u, 13 ) == 3u );
+    }
+
     TEST_CASE( "Locking and releasing a captured probe does not release its pending reads", "[lighting][ibl][warmup]" )
     {
         SceneEnvironmentProbePool::FilterQueue filters;
-        REQUIRE( filters.allocateSlice( false, 0u ) == 0u );
-        filters.enqueue( 0u );
-        REQUIRE( filters.allocateSlice( true, 0u ) == 0u );
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        REQUIRE( filters.allocateSlice( true, 0u, 10 ) == 0u );
         filters.beginPass();
         CHECK( filters.pending( 0u ) );
         filters.unlockSlice( 0u );
-        CHECK( filters.allocateSlice( false, 0u ) == Config::MAX_REFLECTIVE_PROBES_PER_PASS );
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == Config::MAX_REFLECTIVE_PROBES_PER_PASS );
         filters.advance();
         filters.advance();
         filters.advance();
-        CHECK( filters.allocateSlice( false, 0u ) == 0u );
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == 0u );
     }
 
     TEST_CASE( "Deferred probes keep their material layer when an earlier probe becomes clean", "[lighting][ibl][warmup]" )
     {
         SceneEnvironmentProbePool::FilterQueue filters;
         constexpr U16 INVALID = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
-        REQUIRE( filters.allocateSlice( false, 0u ) == 0u );
-        REQUIRE( filters.allocateSlice( false, 1u ) == 1u );
-        filters.enqueue( 0u );
-        filters.enqueue( 1u );
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        REQUIRE( filters.allocateSlice( false, 1u, 11 ) == 1u );
+        filters.enqueue( 0u, 10 );
+        filters.enqueue( 1u, 11 );
         filters.advance();
         filters.beginPass();
-        CHECK( filters.allocateSlice( false, 0u ) == INVALID );
-        CHECK( filters.allocateSlice( false, 1u ) == INVALID );
-        CHECK( filters.allocateSlice( false, 2u ) == 2u );
-        filters.advance();
-        filters.advance();
-        filters.beginPass();
-        REQUIRE( filters.allocateSlice( false, 0u ) == 0u );
-        filters.enqueue( 0u );
-        CHECK( filters.allocateSlice( false, 1u ) == INVALID );
-        filters.advance();
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == INVALID );
+        CHECK( filters.allocateSlice( false, 1u, 11 ) == INVALID );
+        CHECK( filters.allocateSlice( false, 2u, 12 ) == 2u );
         filters.advance();
         filters.advance();
         filters.beginPass();
-        CHECK( filters.allocateSlice( false, 1u ) == 1u );
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        CHECK( filters.allocateSlice( false, 1u, 11 ) == INVALID );
+        filters.advance();
+        filters.advance();
+        filters.advance();
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, 1u, 11 ) == 1u );
         CHECK( filters.pending( 0u ) );
     }
 

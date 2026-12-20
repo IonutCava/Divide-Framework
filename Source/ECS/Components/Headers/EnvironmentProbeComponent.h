@@ -116,7 +116,7 @@ protected:
 
     [[nodiscard]] SceneGraphNode* findNodeToIgnore() const noexcept;
 
-    void updateProbeData() const noexcept;
+    U64 _lastCaptureFrame{ 0u };
 protected:
     BoundingBox _aabb{ float3(-1), float3(1) };
     BoundingBox _refaabb{ float3(-1), float3(1) };

@@ -12,7 +12,6 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Rendering/Camera/Headers/Camera.h"
-#include "Scenes/Headers/SceneShaderData.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 
@@ -140,6 +139,10 @@ EnvironmentProbeComponent::EnvironmentProbeComponent(SceneGraphNode* sgn, Platfo
 
 EnvironmentProbeComponent::~EnvironmentProbeComponent()
 {
+    if ( updateType() == UpdateType::ALWAYS )
+    {
+        SceneEnvironmentProbePool::UnlockSlice( rtLayerIndex() );
+    }
     Attorney::SceneEnvironmentProbeComponent::unregisterProbe(&_parentSGN->sceneGraph()->parentScene(), this);
     enabled(false);
 }
@@ -173,7 +176,7 @@ bool EnvironmentProbeComponent::checkCollisionAndQueueUpdate(const BoundingSpher
 }
 
 bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) {
-    if ( !dirty() )
+    if ( !enabled() || !dirty() )
     {
         return false;
     }
@@ -187,7 +190,7 @@ bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::Me
     }
     else
     {
-        const U16 layer = SceneEnvironmentProbePool::AllocateSlice( false, poolIndex() );
+        const U16 layer = SceneEnvironmentProbePool::AllocateSlice( false, poolIndex(), getGUID() );
         if ( layer == Config::MAX_REFLECTIVE_PROBES_PER_PASS )
         {
             return false;
@@ -232,7 +235,8 @@ bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::Me
 
     GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
 
-    SceneEnvironmentProbePool::ProcessEnvironmentMap( rtLayerIndex(), updateType() == UpdateType::ALWAYS );
+    SceneEnvironmentProbePool::ProcessEnvironmentMap( rtLayerIndex(), getGUID() );
+    _lastCaptureFrame = GFXDevice::FrameCount();
 
     _currentUpdateCall = 0;
     return true;
@@ -246,31 +250,20 @@ bool EnvironmentProbeComponent::enabled() const
 void EnvironmentProbeComponent::enabled(const bool state)
 {
     Parent::enabled(state);
-    const auto& sceneData = _context.gfx().sceneData();
-    if (sceneData != nullptr)
-    {
-        sceneData->probeState(poolIndex(), state);
-    }
-}
-
-void EnvironmentProbeComponent::updateProbeData() const noexcept {
-    const auto& sceneData = _context.gfx().sceneData();
-    sceneData->probeData(poolIndex(), _aabb.getCenter(), _aabb.getHalfExtent());
 }
 
 void EnvironmentProbeComponent::poolIndex(const U16 index) noexcept {
     _poolIndex = index;
-    updateProbeData();
 }
 
 void EnvironmentProbeComponent::setBounds(const float3& min, const float3& max) noexcept {
     _aabb.set(min, max);
-    updateProbeData();
+    dirty( true );
 }
 
 void EnvironmentProbeComponent::setBounds(const float3& center, const F32 radius) noexcept {
     _aabb.createFromSphere(center, radius);
-    updateProbeData();
+    dirty( true );
 }
 
 void EnvironmentProbeComponent::updateType(const UpdateType type) {
@@ -287,7 +280,7 @@ void EnvironmentProbeComponent::updateType(const UpdateType type) {
     _updateType = type;
     if (type == UpdateType::ALWAYS)
     {
-        const U16 newSlice = SceneEnvironmentProbePool::AllocateSlice( true, poolIndex() );
+        const U16 newSlice = SceneEnvironmentProbePool::AllocateSlice( true, poolIndex(), getGUID() );
         if (newSlice < Config::MAX_REFLECTIVE_PROBES_PER_PASS )
         {
             rtLayerIndex(newSlice);
@@ -327,7 +320,7 @@ void EnvironmentProbeComponent::OnData(const ECS::CustomEvent& data)
 void EnvironmentProbeComponent::loadFromXML(const XML::Node& pt)
 {
     SGNComponent::loadFromXML(pt);
-    updateProbeData();
+    dirty( true );
 }
 
 } //namespace Divide

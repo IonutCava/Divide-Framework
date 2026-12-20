@@ -68,19 +68,25 @@ public:
     {
     public:
         [[nodiscard]] bool pending( U16 layer ) const noexcept;
-        void enqueue( U16 layer );
+        void enqueue( U16 layer, I64 owner = 0 );
+        [[nodiscard]] U16 ownedLayer( I64 owner ) const noexcept;
+        [[nodiscard]] U16 sampleLayer( I64 owner ) const noexcept;
         [[nodiscard]] bool empty() const noexcept { return _layers.empty(); }
         [[nodiscard]] U16 front() const noexcept { return _layers.front(); }
         [[nodiscard]] ComputationStages stage() const noexcept { return _stage; }
         void advance();
 
+        [[nodiscard]] bool fitsOnDemand( size_t count ) const noexcept;
+        void forgetLayer( U16 layer ) noexcept;
         void beginPass() noexcept;
-        [[nodiscard]] U16 allocateSlice( bool lock, U16 preferred ) noexcept;
+        [[nodiscard]] U16 allocateSlice( bool lock, U16 preferred, I64 owner ) noexcept;
         void unlockSlice( U16 slice ) noexcept;
 
     private:
         struct ProbeSlice
         {
+            I64 _owner{ 0 };
+            bool _filtered{ false };
             bool _available{ true };
             bool _locked{ false };
         };
@@ -116,7 +122,9 @@ public:
 
     void onNodeUpdated(const SceneGraphNode& node) noexcept;
 
-    static U16 AllocateSlice( bool lock, U16 preferred );
+    static U16 AllocateSlice( bool lock, U16 preferred, I64 owner );
+    void publishProbeLayers( GFXDevice& context ) const;
+    [[nodiscard]] static U16 SampleLayer( const float3& position ) noexcept;
     static void UnlockSlice(U16 slice) noexcept;
 
     static bool ProbesDirty()                 noexcept { return s_probesDirty; }
@@ -139,7 +147,7 @@ public:
 protected:
     friend class EnvironmentProbeComponent;
     void createDebugView(U16 layerIndex);
-    static void ProcessEnvironmentMap(U16 layerID, bool highPriority);
+    static void ProcessEnvironmentMap( U16 layerID, I64 owner );
 
 private:
     static bool LayerPending( U16 layer ) noexcept;
