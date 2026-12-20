@@ -71,7 +71,7 @@ ParallaxHit decalParallaxHit( vec2 uv,
     ray._dUVdx = dx;
     ray._dUVdy = dy;
     ray._shift = ParallaxShiftUV( viewTS, vec2( 1.f ), scale );
-    ray._curvature = vec2( 0.f );
+    ray._curvature = vec3( 0.f );
     ray._steps = ParallaxStepCount( viewTS.z, fade, minimum, maximum );
     ray._flags = PARALLAX_FLAG_CLIP_UV | ( high ? PARALLAX_FLAG_REFINE : 0u );
     g_decalHeightLayer = float( layer );

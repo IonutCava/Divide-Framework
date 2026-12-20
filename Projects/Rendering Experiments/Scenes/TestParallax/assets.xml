@@ -8,6 +8,10 @@
         <node name="Slab" type="BOX_3D" />
         <node name="Relief" type="BOX_3D" />
         <node name="Inlay" type="BOX_3D" />
+        <node name="Rock" type="SPHERE_3D" />
+        <node name="Column" type="MESH">
+            <node name="Column_0" type="SUBMESH" />
+        </node>
         <node name="Paving" type="TRANSFORM" />
     </node>
 </entities>

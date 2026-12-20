@@ -29,7 +29,7 @@ vec3 surfaceLightTS( vec3 lightWV )
 #include "surfaceShadow.frag"
 #endif
 
-#if defined( POM_CLIP_UV )
+#if defined( POM_CLIP_UV ) || defined( POM_CURVATURE )
 bool g_meshClipped = false;
 #endif
 #if defined( POM_DEPTH_OFFSET )
@@ -40,12 +40,16 @@ float g_meshDepthOffset = 0.f;
 // gradients, including UV1 and affine transforms, without differentiating the hit.
 vec2 g_meshHitPixels = vec2( 0.f );
 
-vec2 meshHitPixels( vec2 uv, vec3 positionWV, float scale )
+vec2 meshHitPixels( vec2 uv, vec3 positionWV, vec3 normalWV, float scale )
 {
     const vec2 dx = dFdx( uv );
     const vec2 dy = dFdy( uv );
-    const vec3 px = dFdx( positionWV );
-    const vec3 py = dFdy( positionWV );
+    vec3 px = dFdx( positionWV );
+    vec3 py = dFdy( positionWV );
+#if defined( POM_CURVATURE )
+    const vec3 nx = dFdx( normalWV );
+    const vec3 ny = dFdy( normalWV );
+#endif
 #if defined( POM_CLIP_UV )
     const vec4 bounds = vec4( 0.f, 0.f, 1.f, 1.f );
     if ( dvd_ParallaxQuality != 0 && !ParallaxInsideUVBounds( uv, bounds ) )
@@ -64,27 +68,60 @@ vec2 meshHitPixels( vec2 uv, vec3 positionWV, float scale )
         return vec2( 0.f );
     }
 
+#if defined( POM_CURVATURE )
+    // Use the smooth tangent plane so the ray moves continuously across facets.
+    const vec3 normal = normalWV * inversesqrt( max( dot( normalWV, normalWV ), 1e-12f ) );
+    px -= normal * dot( normal, px );
+    py -= normal * dot( normal, py );
+#endif
     const vec3 viewTS = surfaceParallaxView( dx, dy, px, py, -positionWV / distanceToEye );
     if ( viewTS.z <= 0.f )
     {
         return vec2( 0.f );
     }
-    const float relief = scale * fade * smoothstep( 0.f, 0.25f, viewTS.z );
+    float relief = scale * fade;
+#if defined( POM_CURVATURE )
+    // Fading at the outline would leave an uncut rim around the silhouette.
+    const float depth = parallaxDepthMetres( dx, dy, px, py, relief );
+    const vec3 curvature = parallaxSurfaceCurvature( dx,       //dx
+                                                    dy,       //dy
+                                                    px,       //px
+                                                    py,       //py
+                                                    nx,       //nx
+                                                    ny,       //ny
+                                                    det,      //det
+                                                    depth );  //depth
+    const bool curved = curvature.x > 0.f || curvature.y > 0.f ||
+                        curvature.z * curvature.z > 4.f * curvature.x * curvature.y;
+#else
+    const bool curved = false;
+#endif
+    if ( !curved )
+    {
+        relief *= smoothstep( 0.f, 0.25f, viewTS.z );
+    }
     ParallaxRay ray;
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = uv;
     ray._dUVdx     = dx;
     ray._dUVdy     = dy;
     ray._shift     = ParallaxShiftUV( viewTS, vec2( 1.f ), relief );
-    ray._curvature = vec2( 0.f );
+    ray._curvature = vec3( 0.f );
     ray._steps     = ParallaxStepCount( viewTS.z, fade, high ? 6 : 3, high ? 24 : 10 );
     ray._flags     = high ? PARALLAX_FLAG_REFINE : 0u;
 #if defined( POM_CLIP_UV )
     ray._uvBounds = bounds;
     ray._flags |= PARALLAX_FLAG_CLIP_UV;
 #endif
+#if defined( POM_CURVATURE )
+    if ( curved )
+    {
+        ray._curvature = curvature;
+        ray._flags |= PARALLAX_FLAG_CURVED;
+    }
+#endif
     const ParallaxHit hit = ParallaxMarch( ray );
-#if defined( POM_CLIP_UV )
+#if defined( POM_CLIP_UV ) || defined( POM_CURVATURE )
     g_meshClipped = hit._clipped;
 #endif
 #if defined( POM_DEPTH_OFFSET )

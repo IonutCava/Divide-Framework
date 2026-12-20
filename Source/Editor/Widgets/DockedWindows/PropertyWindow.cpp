@@ -2574,6 +2574,8 @@ namespace Divide
                               &Material::Properties::parallaxDepthOffset );
                 reliefOption( "Clip parallax at UV edges", material->properties().parallaxClipUV(),
                               &Material::Properties::parallaxClipUV );
+                reliefOption( "Clip curved silhouettes", material->properties().parallaxCurvature(),
+                              &Material::Properties::parallaxCurvature );
                 ImGui::Separator();
             }
             { // Imported factors: glTF normal scale, occlusion strength, alpha cutoff, transmission, specular and IOR
