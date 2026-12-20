@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio. Deterministic greybox physics fixture. -->
+<heightfield>heightfield.raw</heightfield>
+<heightfieldTex>heightfield.png</heightfieldTex>
+<heightfieldResolution x="64" y="64"/>
+<tileSettings startWidth="0.125" ringCount="4" ring1="8" ring2="16" ring3="16" ring4="24"/>
+<altitudeRange min="0" max="13"/>
+<alphaMaps file="alpha_maps.xml">
+    <tileFactor material="0" channel="0" s="4" t="4"/>
+    <tileFactor material="0" channel="1" s="4" t="4"/>
+    <tileFactor material="0" channel="2" s="4" t="4"/>
+    <tileFactor material="0" channel="3" s="4" t="4"/>
+</alphaMaps>
+<vegetation>
+    <vegetationTextureLocation>Assets/MiscImages</vegetationTextureLocation>
+    <grassMap channelMask="0">no_vegetation.png</grassMap>
+    <grassBillboard1 scale="0.75">billboardgrass0001.png</grassBillboard1>
+    <treeMap>no_vegetation.png</treeMap>
+    <treeMesh1 scale="1.5" density="1" rotate_x="-90" rotate_y="0" rotate_z="0">tree_mango_01.fbx</treeMesh1>
+</vegetation>

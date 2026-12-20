@@ -9,13 +9,13 @@
 
 #define WATER_SATURATE(X) WaterTestSaturate((X))
 #define WATER_SMOOTHSTEP(LO, HI, X) WaterTestSmoothStep((LO), (HI), (X))
-#include "../../../assets/shaders/glsl/common/waterComposite.cmn"
+#include "../../../Assets/Shaders/glsl/common/waterComposite.cmn"
 
 #define UNDERWATER_SMOOTHSTEP(EDGE0, EDGE1, X) WaterTestSmoothStep((EDGE0), (EDGE1), (X))
 #define UNDERWATER_SATURATE(X) WaterTestSaturate((X))
 #define UNDERWATER_MIN(A, B) std::min((A), (B))
 #define UNDERWATER_MAX(A, B) std::max((A), (B))
-#include "../../../assets/shaders/glsl/common/underwaterBlend.cmn"
+#include "../../../Assets/Shaders/glsl/common/underwaterBlend.cmn"
 
 #include <algorithm>
 #include <cmath>

@@ -54,11 +54,11 @@
 #include "Rendering/RenderPass/Headers/RenderBin.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Environment/Vegetation/Headers/VegetationDescriptor.h"
-#include "../../../assets/shaders/glsl/common/ssaoResampling.cmn"
-#include "../../../assets/shaders/glsl/common/hizConservative.cmn"
-#include "../../../assets/shaders/glsl/common/hizDispatchIndex.cmn"
-#include "../../../assets/shaders/glsl/common/transparentCoverage.cmn"
-#include "../../../assets/shaders/glsl/common/godRays.cmn"
+#include "../../../Assets/Shaders/glsl/common/ssaoResampling.cmn"
+#include "../../../Assets/Shaders/glsl/common/hizConservative.cmn"
+#include "../../../Assets/Shaders/glsl/common/hizDispatchIndex.cmn"
+#include "../../../Assets/Shaders/glsl/common/transparentCoverage.cmn"
+#include "../../../Assets/Shaders/glsl/common/godRays.cmn"
 
 #include <bit>
 
@@ -2644,6 +2644,9 @@ namespace Divide
         tracker._renderingSignature._sampleCount = 1u;
         tracker._boundRenderingSignature = tracker._renderingSignature;
         CHECK_FALSE( tracker.needsGraphicsPipelineRebind() );
+
+        // The same signature may be retained when a deferred draw reaches a non-skippable target.
+        CHECK( tracker.needsGraphicsPipelineRebind( true ) );
 
         tracker._renderingSignature._depthFormat = VK_FORMAT_D32_SFLOAT;
         CHECK( tracker.needsGraphicsPipelineRebind() );
