@@ -133,6 +133,11 @@ namespace Vulkan
     /// Device creation fails after this many incomplete attempts in a row.
     inline constexpr unsigned char PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS = 4u;
 
+    /// Pre-allocated pool capacity for graphics pipelines built off the render thread behind the splash.
+    /// Extra concurrent builds fall back to building synchronously on the render thread.
+    constexpr U16 MAX_PENDING_PIPELINE_BUILDS = 512u;
+    /// Inline capacity for shader modules retired while worker pipeline builds are in flight.
+    constexpr size_t MAX_RETIRED_SHADER_MODULES = 256u;
     /// A device-local, host-visible heap smaller than this fraction of the largest device-local heap is a BAR window
     /// (no resizable BAR), so large buffers skip it and use device-local memory filled through staging instead
     constexpr size_t SMALL_BAR_HEAP_DIVISOR = 2u;
@@ -435,6 +440,14 @@ namespace Startup
     /// checking on subsequent frames instead of revealing a blank frame.
     constexpr U32 SPLASH_REVEAL_TIMEOUT_MS = 15000u;
 
+    /// Consecutive scene frames with no skipped draw, no pipeline build in flight and no material waiting for its
+    /// shader program before the splash is dropped. They also give content cached across frames time to draw again.
+    constexpr U32 SPLASH_REVEAL_SETTLE_FRAMES = 4u;
+
+    /// The reveal stops waiting for shader and pipeline work this long after the splash appeared.
+    /// Whatever is still missing is then built on the render thread.
+    constexpr U32 SPLASH_REVEAL_WORK_CAP_MS = 60000u;
+
     /// While a scene loads on a loader thread, the main thread presents one splash frame per iteration.
     /// Iterations that finish early sleep up to this long, so a no-vsync swapchain does not spin a core that the loader needs.
     constexpr U32 LOADING_FRAME_TARGET_MS = 16u;
@@ -604,7 +617,7 @@ constexpr U8 MAX_LOCAL_PLAYER_COUNT = 4u;
 /// Maximum number of nested debug scopes we support in the renderer
 constexpr U8 MAX_DEBUG_SCOPE_DEPTH = 32u;
 
-/// Stencil bit ownership. See docs/decisions/0008-stencil-buffer.md.
+/// Stencil bit ownership. See Docs/Decisions/0008-stencil-buffer.md.
 namespace Stencil {
     /// Bits 0-3 belong to game projects. Engine passes never read or write them.
     constexpr U8 GAME_BITS_MASK = 0x0Fu;

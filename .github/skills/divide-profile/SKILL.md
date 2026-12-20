@@ -14,7 +14,7 @@ Establish a [validated smoke run](../divide-smoke/SKILL.md) first. Copy its Powe
 ```powershell
 $perf = $run.Clone()
 $perf.OutputRoot = $run.OutputRoot + '-release-perf'
-.\Tools\FrameworkSmokeTest.ps1 @perf -DiagnosticPresents 600 -Configuration Release -PerfMode
+.\Tools\Smoke\FrameworkSmokeTest.ps1 @perf -DiagnosticPresents 600 -Configuration Release -PerfMode
 ```
 
 - Use comparable repeated runs. `-PerfMode` disables API validation, so keep a separate validation run. Inspect `[PerfMetrics]` in the captured logs. Compare frame distributions and account for warm-up.
@@ -24,18 +24,18 @@ $perf.OutputRoot = $run.OutputRoot + '-release-perf'
 
 ## CPU call sites
 
-For a long instrumented Windows diagnostic, run the [Optick capture helper](../../../Tools/Profiling/optick_capture.py) in another terminal. Set `$root` to the active supervisor output directory. Verify the new attempt and available disk space first.
+For a long instrumented Windows diagnostic, run the [Optick capture helper](../../../Tools/Profiling/Optick/optick_capture.py) in another terminal. Set `$root` to the active supervisor output directory. Verify the new attempt and available disk space first.
 
 ```powershell
 $state = Get-Content -Raw -LiteralPath (Join-Path $root 'state.json') | ConvertFrom-Json
 if ($state.phase -ne 'running') { throw 'The supervised renderer must be running.' }
 $capture = Join-Path $state.attempt 'cpu.opt'
-python Tools/Profiling/optick_capture.py --attempt $state.attempt --output $capture --start-after 100 --frames 32
+python Tools/Profiling/Optick/optick_capture.py --attempt $state.attempt --output $capture --start-after 100 --frames 32
 if ($LASTEXITCODE -ne 0) { throw 'Capture failed.' }
-python Tools/Profiling/optick_summary.py $capture
+python Tools/Profiling/Optick/optick_summary.py $capture
 ```
 
-Check the supervisor result before using the [summary](../../../Tools/Profiling/optick_summary.py). Use CPU-only Optick captures and measure overhead against an uncaptured baseline.
+Check the supervisor result before using the [summary](../../../Tools/Profiling/Optick/optick_summary.py). Use CPU-only Optick captures and measure overhead against an uncaptured baseline.
 
 ## Mid-frame allocations
 
@@ -45,10 +45,10 @@ Use a Windows Debug diagnostic. Run `Report` first, then set `$mode` to `'Gate'`
 $mode = 'Report'
 $alloc = $run.Clone()
 $alloc.OutputRoot = $run.OutputRoot + '-alloc-' + $mode
-.\Tools\FrameworkSmokeTest.ps1 @alloc -DiagnosticPresents 120 -MidFrameAllocations $mode
+.\Tools\Smoke\FrameworkSmokeTest.ps1 @alloc -DiagnosticPresents 120 -MidFrameAllocations $mode
 ```
 
-Keep Optick, performance mode, camera scripts and capture options out of gate runs. Check [runner constraints](../../../Tools/FrameworkSmokeTest.ps1) if changing the window.
+Keep Optick, performance mode, camera scripts and capture options out of gate runs. Check [runner constraints](../../../Tools/Smoke/FrameworkSmokeTest.ps1) if changing the window.
 
 1. Compare `MID_FRAME_ALLOC` in `events.log` with `result.txt`. Separate rendering success from allocation results.
 2. For `mid_frame_alloc_coverage` check `failure_reason`, observer support, measured presents and worker participation. Restore coverage before interpreting totals.

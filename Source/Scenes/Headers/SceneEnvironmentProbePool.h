@@ -58,9 +58,41 @@ class SceneEnvironmentProbePool final : public SceneComponent {
 public:
     enum class ComputationStages : U8 {
         MIP_MAP_SOURCE,
-        PREFILTER_MAP,
-        IRRADIANCE_CALC,
+        FILTER_LIGHTING,
         COUNT
+    };
+
+    /// Each queued capture owns its source layer until its final read has been recorded.
+    class FilterQueue
+    {
+    public:
+        [[nodiscard]] bool pending( U16 layer ) const noexcept;
+        void enqueue( U16 layer, I64 owner = 0 );
+        [[nodiscard]] U16 ownedLayer( I64 owner ) const noexcept;
+        [[nodiscard]] U16 sampleLayer( I64 owner ) const noexcept;
+        [[nodiscard]] bool empty() const noexcept { return _layers.empty(); }
+        [[nodiscard]] U16 front() const noexcept { return _layers.front(); }
+        [[nodiscard]] ComputationStages stage() const noexcept { return _stage; }
+        void advance();
+
+        [[nodiscard]] bool fitsOnDemand( size_t count ) const noexcept;
+        void forgetLayer( U16 layer ) noexcept;
+        void beginPass() noexcept;
+        [[nodiscard]] U16 allocateSlice( bool lock, U16 preferred, I64 owner ) noexcept;
+        void unlockSlice( U16 slice ) noexcept;
+
+    private:
+        struct ProbeSlice
+        {
+            I64 _owner{ 0 };
+            bool _filtered{ false };
+            bool _available{ true };
+            bool _locked{ false };
+        };
+
+        std::array<ProbeSlice, Config::MAX_REFLECTIVE_PROBES_PER_PASS> _slices{};
+        fixed_vector<U16, Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u, false> _layers;
+        ComputationStages _stage{ ComputationStages::MIP_MAP_SOURCE };
     };
 
     SceneEnvironmentProbePool(Scene& parentScene) noexcept;
@@ -89,13 +121,17 @@ public:
 
     void onNodeUpdated(const SceneGraphNode& node) noexcept;
 
-    static U16  AllocateSlice(bool lock);
+    static U16 AllocateSlice( bool lock, U16 preferred, I64 owner );
+    void publishProbeLayers( GFXDevice& context ) const;
+    [[nodiscard]] static U16 SampleLayer( const float3& position ) noexcept;
     static void UnlockSlice(U16 slice) noexcept;
 
     static bool ProbesDirty()                 noexcept { return s_probesDirty; }
     static void ProbesDirty(const bool state) noexcept { s_probesDirty = state; }
 
     static void OnTimeOfDayChange(const SceneEnvironmentProbePool& probePool) noexcept;
+    /// Probes and the sky light captured while the reveal gate let draws be skipped are captured again (decision 0036)
+    void redrawIfContentRevised() noexcept;
 
     [[nodiscard]] static bool DebuggingSkyLight() noexcept;
                   static void DebuggingSkyLight(bool state) noexcept;
@@ -110,16 +146,18 @@ public:
 protected:
     friend class EnvironmentProbeComponent;
     void createDebugView(U16 layerIndex);
-    static void ProcessEnvironmentMap(U16 layerID, bool highPriority);
+    static void ProcessEnvironmentMap( U16 layerID, I64 owner );
 
 private:
-    static void ProcessEnvironmentMapInternal(const U16 layerID, ComputationStages& stage, GFX::CommandBuffer& bufferInOut);
+    static bool LayerPending( U16 layer ) noexcept;
+    static void ProcessEnvironmentMapInternal( U16 layerID, ComputationStages stage, GFX::CommandBuffer& bufferInOut );
     static void PrefilterEnvMap(const U16 layerID, GFX::CommandBuffer& bufferInOut);
     static void ComputeIrradianceMap(const U16 layerID, GFX::CommandBuffer& bufferInOut);
 
 protected:
     mutable SharedMutex _probeLock;
     EnvironmentProbeList _envProbes;
+    U32 _contentRevision{ 0u };
 
     static vector<DebugView_ptr> s_debugViews;
     static bool s_probesDirty;
@@ -127,12 +165,6 @@ protected:
     static bool s_skyLightNeedsRefresh;
 
 private:
-    struct ProbeSlice {
-        bool _available = true;
-        bool _locked = false;
-    };
-
-    static std::array<ProbeSlice, Config::MAX_REFLECTIVE_PROBES_PER_PASS> s_availableSlices;
     static RenderTargetHandle s_reflection;
     static RenderTargetHandle s_prefiltered;
     static RenderTargetHandle s_irradiance;

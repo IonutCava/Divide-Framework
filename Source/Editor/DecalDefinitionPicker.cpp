@@ -91,7 +91,7 @@ namespace Divide
 
         EditorComponentField picker = {};
         picker._name                = PICKER_FIELD_NAME;
-        picker._tooltip             = "Choose a definition from assets/decals. New definitions load at frame end.";
+        picker._tooltip             = "Choose a definition from Assets/Decals. New definitions load at frame end.";
         picker._type                = EditorComponentFieldType::DROPDOWN_TYPE;
         picker._basicType           = PushConstantType::UINT;
         picker._range               = { 0.f, to_F32( _names.size() ) };
@@ -124,13 +124,13 @@ namespace Divide
         };
         picker._displayNameGetter = [this]( const U32 index, void* ) noexcept
         {
-            return index < _names.size() ? _names[index].c_str() : "(not in assets/decals)";
+            return index < _names.size() ? _names[index].c_str() : "(not in Assets/Decals)";
         };
         editor.registerField( MOV( picker ) );
 
         EditorComponentField button = {};
         button._name                = RESCAN_FIELD_NAME;
-        button._tooltip             = "List the definition files in assets/decals again";
+        button._tooltip             = "List the definition files in Assets/Decals again";
         button._type                = EditorComponentFieldType::BUTTON;
         button._serialise           = false;
         button._buttonEditsScene    = false;

@@ -1080,19 +1080,36 @@ namespace Divide
 
     bool SceneGraph::loadCache( ByteBuffer& inputBuffer )
     {
+        // Reject a torn save before applying any node state. The final root ID can be followed
+        // by a format byte, unless its last byte already matched the ByteBuffer version.
+        const U64 rootID = _ID( _root->name().c_str() );
+        if ( inputBuffer.bufferSize() < sizeof( BYTE_BUFFER_VERSION ) + 2u * sizeof( rootID ) + sizeof( g_cacheMarkerByteValue ) )
+        {
+            return false;
+        }
+        U64 terminator = 0u;
+        const size_t lastID = inputBuffer.wpos() - sizeof( rootID );
+        inputBuffer.readNoSkipFrom( lastID, terminator );
+        if ( terminator != rootID )
+        {
+            inputBuffer.readNoSkipFrom( lastID - sizeof( ByteBuffer::BUFFER_FORMAT_VERSION ), terminator );
+            if ( terminator != rootID )
+            {
+                return false;
+            }
+        }
+
         auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
         inputBuffer >> tempVer;
         if ( tempVer == BYTE_BUFFER_VERSION )
         {
-            const U64 rootID = _ID( _root->name().c_str() );
-
             U64 nodeID = 0u;
 
             bool skipRoot = true;
             bool missingData = false;
             do
             {
-                if ( !inputBuffer.bufferEmpty() )
+                if ( inputBuffer.bufferSize() >= sizeof( nodeID ) )
                 {
                     inputBuffer >> nodeID;
                     if ( nodeID == rootID && !skipRoot )
