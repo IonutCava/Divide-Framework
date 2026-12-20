@@ -89,7 +89,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
     }
 
     const uint sliceStart = DecalSliceStart(cluster);
-    const float nowMS = float(dvd_GameTimeMS);
+    const uint nowMS = dvd_GameClockMS;
     const float cameraDistance = distance(positionW, dvd_CameraPosition);
     // The angle fade tests the receiver's surface; normalW accumulates the decal normals
     const vec3 receiverNormalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);

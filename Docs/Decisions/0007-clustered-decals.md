@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Adopted for [storage, culling, surface shading, authored decals and their editor fields](../Architecture/index.md#rendering). The [shared picker](0015-selection-picking.md) uses the same oriented box as the editor gizmo. Runtime spawning remains design intent.
+Adopted for [storage, culling, surface shading, authored decals and their editor fields](../Architecture/index.md#rendering). The [shared picker](0015-selection-picking.md) uses the same oriented box as the editor gizmo. Transient storage and game-time expiry are adopted. Gameplay and script spawning remain design intent.
 
 ## Context
 
@@ -18,9 +18,11 @@ Describe each definition in its own descriptor under `Assets/Decals/`, shared by
 
 Project boxes along [local −Z](0001-world-conventions.md) in forward colour passes. Blend lower priorities first, oldest first within a priority. Use texture arrays for portability across both backends. Set receiver masks per material and require skinned surfaces to opt in. Keep trees, grass, water, particles and sky out of decal shading.
 
+Keep transient slots in a fixed ring. Reuse holes before evicting the oldest transient decal and preserve authored placements. Use the same game clock for fixed-step expiry and shader fading.
+
 ## Future intent
 
-Order spawn requests on the fixed tick by stable caller keys because parallel loading can change GUID order. Age decals by game time. Evict the oldest transient decal when full and preserve authored placements.
+Order spawn requests on the fixed tick by stable caller keys because parallel loading can change GUID order.
 
 ## Consequences
 

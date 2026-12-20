@@ -1836,7 +1836,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 const vec4 texel = textureGrad(decalTextures, vec3(uv, positionAndLayer.w), dUVdx, dUVdy);
                 const float weight = texel.a * DecalAngleFade(normal, DecalAxis(row2), 0.8f, 0.2f) *
                                      DecalRangeFade(length(positionW), 20.f, 40.f) *
-                                     DecalLifetimeFade(normalAndTime.w, 0.f, 4000.f, 1000.f);
+                                     DecalLifetimeFade(uint(normalAndTime.w), 0u, 4000.f, 1000.f);
                 const vec3 blendedNormal = DecalBlendNormal(frame, normalize(texel.xyz * 2.f - 1.f), weight);
                 const DecalChannel3 albedo = DecalFold3(DecalChannel3Identity(), texel.rgb, weight, DECAL_BLEND_MULTIPLY);
                 const DecalChannel1 roughness = DecalFold1(DecalChannel1Identity(), texel.b, weight, DECAL_BLEND_ALPHA);

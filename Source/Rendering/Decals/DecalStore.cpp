@@ -72,7 +72,7 @@ namespace Divide::Decals
         }
         record._uvScaleOffset = placement._uvScaleOffset;
         record._tintOpacity.set( placement._tint, placement._opacity );
-        record._packed.set( std::bit_cast<U32>( placement._spawnTimeMS ),
+        record._packed.set( placement._spawnTimeMS,
                             std::bit_cast<U32>( placement._lifetimeMS ),
                             to_U32( placement._definition ) | ( to_U32( placement._flags ) << 16u ) | ( to_U32( projectsOntoMask ) << 24u ),
                             std::bit_cast<U32>( placement._fadeOutMS ) );
@@ -125,6 +125,12 @@ namespace Divide::Decals
             _freeAuthored[i] = AUTHORED_SLOT_COUNT - 1u - i;
         }
         _freeAuthoredCount = AUTHORED_SLOT_COUNT;
+        constexpr U32 CAPACITY = Config::Decals::MAX_TRANSIENT_DECALS;
+        static_assert( CAPACITY > 0u );
+        for ( U32 i = 0u; i < CAPACITY; ++i )
+        {
+            _ring[i] = { ( i + 1u ) % CAPACITY, ( i + CAPACITY - 1u ) % CAPACITY };
+        }
         _livePosition.fill( INVALID_SLOT );
         _recordDirtyRingSlots.fill( ALL_RING_SLOTS_DIRTY );
         _definitionDirtyRingSlots.fill( ALL_RING_SLOTS_DIRTY );
@@ -178,11 +184,87 @@ namespace Divide::Decals
             return INVALID_SLOT;
         }
         const U32 slot = _freeAuthored[--_freeAuthoredCount];
+        activate( slot, placement );
+        return slot;
+    }
+
+    void DecalStore::activate( const U32 slot, const Placement& placement ) noexcept
+    {
         _livePosition[slot] = _liveCount;
         _live[_liveCount++] = slot;
         _sequence[slot] = _nextSequence++;
         writeSlot( slot, placement );
+    }
+
+    U32 DecalStore::addTransient( Placement placement, const U32 gameTimeMS ) noexcept
+    {
+        if ( placement._definition >= _definitionCount || !ValidPlacementSize( placement._size ) ||
+             !std::isfinite( placement._lifetimeMS ) || placement._lifetimeMS < 0.f || placement._lifetimeMS >= to_F32( U32_MAX ) ||
+             !std::isfinite( placement._fadeOutMS ) || placement._fadeOutMS < 0.f )
+        {
+            return INVALID_SLOT;
+        }
+
+        const U32 slot = AUTHORED_SLOT_COUNT + _head;
+        _head                  = _ring[_head]._next;
+        placement._spawnTimeMS = gameTimeMS;
+        if ( _transientCount == _ring.size() )
+        {
+            ++_evictedCount;
+            _sequence[slot] = _nextSequence++;
+            writeSlot( slot, placement );
+        }
+        else
+        {
+            ++_transientCount;
+            activate( slot, placement );
+        }
+        ++_spawnedCount;
         return slot;
+    }
+
+    void DecalStore::releaseTransient( const U32 index ) noexcept
+    {
+        --_transientCount;
+        if ( index != _head )
+        {
+            // Move the released slot to the front without changing the order of survivors.
+            const RingLinks links = _ring[index];
+            _ring[links._previous]._next = links._next;
+            _ring[links._next]._previous = links._previous;
+            const U32 tail = _ring[_head]._previous;
+            _ring[index] = { _head, tail };
+            _ring[tail]._next = index;
+            _ring[_head]._previous = index;
+            _head = index;
+        }
+    }
+
+    void DecalStore::expireTransients( const U32 gameTimeMS ) noexcept
+    {
+        U32 index = _ring[_head]._previous;
+        for ( U32 remaining = _transientCount; remaining > 0u; --remaining )
+        {
+            const U32 slot = AUTHORED_SLOT_COUNT + index;
+            index = _ring[index]._previous;
+            const Placement& placement = _placements[slot];
+            if ( placement._lifetimeMS > 0.f && to_F32( gameTimeMS - placement._spawnTimeMS ) >= placement._lifetimeMS )
+            {
+                const auto removed = remove( slot );
+                DIVIDE_UNUSED( removed );
+            }
+        }
+    }
+
+    void DecalStore::clearTransients() noexcept
+    {
+        while ( _transientCount > 0u )
+        {
+            const auto removed = remove( AUTHORED_SLOT_COUNT + _ring[_head]._previous );
+            DIVIDE_UNUSED( removed );
+        }
+        _spawnedCount = 0u;
+        _evictedCount = 0u;
     }
 
     bool DecalStore::update( const U32 slot, const Placement& placement ) noexcept
@@ -191,7 +273,18 @@ namespace Divide::Decals
         {
             return false;
         }
-        writeSlot( slot, placement );
+        if ( slot >= AUTHORED_SLOT_COUNT )
+        {
+            Placement updated = placement;
+            updated._spawnTimeMS = _placements[slot]._spawnTimeMS;
+            updated._lifetimeMS  = _placements[slot]._lifetimeMS;
+            updated._fadeOutMS   = _placements[slot]._fadeOutMS;
+            writeSlot( slot, updated );
+        }
+        else
+        {
+            writeSlot( slot, placement );
+        }
         return true;
     }
 
@@ -209,6 +302,10 @@ namespace Divide::Decals
         if ( slot < AUTHORED_SLOT_COUNT )
         {
             _freeAuthored[_freeAuthoredCount++] = slot;
+        }
+        else
+        {
+            releaseTransient( slot - AUTHORED_SLOT_COUNT );
         }
         _gpu._records[slot] = {};
         _gpu._records[slot]._tintOpacity.a = 0.f;

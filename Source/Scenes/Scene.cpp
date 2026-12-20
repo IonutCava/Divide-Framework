@@ -2119,12 +2119,16 @@ namespace Divide
         }
     }
 
-    void Scene::updateSceneState( const U64 deltaTimeUS )
+    void Scene::updateSceneState( const U64 deltaTimeUS, const U32 gameTimeMS )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         sceneRuntimeUS( sceneRuntimeUS() + deltaTimeUS );
 
+        if ( _decalPool->enabled() )
+        {
+            _decalPool->store().expireTransients( gameTimeMS );
+        }
         _lightPool->onSimulationTick();
         updateSceneStateInternal( deltaTimeUS );
         if constexpr ( Config::Build::ENABLE_EDITOR )

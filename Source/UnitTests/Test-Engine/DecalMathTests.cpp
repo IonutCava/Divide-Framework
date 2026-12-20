@@ -354,16 +354,19 @@ TEST_CASE( "Decal fades reach their end points", "[decals][math]" )
     CHECK( DecalRangeFade( 20.f, 20.f, 20.f ) == Catch::Approx( 0.f ) );
     CHECK( DecalRangeFade( 25.f, 20.f, 20.f ) == Catch::Approx( 0.f ) );
 
-    CHECK( DecalLifetimeFade( 1.0e6f, 0.f, 0.f, 500.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 1000.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 4500.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 0.5f ) );
-    CHECK( DecalLifetimeFade( 5000.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
-    CHECK( DecalLifetimeFade( 9000.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
-    CHECK( DecalLifetimeFade( 4900.f, 1000.f, 4000.f, 0.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 5000.f, 1000.f, 4000.f, 0.f ) == Catch::Approx( 0.f ) );
+    CHECK( DecalLifetimeFade( 2147483785u, 2147483768u, 50.f, 50.f ) == Catch::Approx( 0.66f ) );
+    CHECK( DecalLifetimeFade( 33554432u, 33554432u, 1.f, 0.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 0u, 4294967040u, 512.f, 512.f ) == Catch::Approx( 0.5f ) );
+    CHECK( DecalLifetimeFade( 1000000u, 0u, 0.f, 500.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 1000u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 4500u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 0.5f ) );
+    CHECK( DecalLifetimeFade( 5000u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
+    CHECK( DecalLifetimeFade( 9000u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
+    CHECK( DecalLifetimeFade( 4900u, 1000u, 4000.f, 0.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 5000u, 1000u, 4000.f, 0.f ) == Catch::Approx( 0.f ) );
     // A fade longer than the lifetime starts at spawn.
-    CHECK( DecalLifetimeFade( 1000.f, 1000.f, 4000.f, 8000.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 3000.f, 1000.f, 4000.f, 8000.f ) == Catch::Approx( 0.5f ) );
+    CHECK( DecalLifetimeFade( 1000u, 1000u, 4000.f, 8000.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 3000u, 1000u, 4000.f, 8000.f ) == Catch::Approx( 0.5f ) );
 }
 
 TEST_CASE( "Decal tangent frames follow the receiver and keep the decal's orientation", "[decals][math]" )
