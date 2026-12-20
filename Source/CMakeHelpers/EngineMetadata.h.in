@@ -1,0 +1,12 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#pragma once
+
+namespace Divide::Config
+{
+    constexpr char ENGINE_NAME[] = "@PROJECT_NAME@";
+    constexpr char ENGINE_HOMEPAGE[] = "@PROJECT_HOMEPAGE_URL@";
+    constexpr char ENGINE_DESCRIPTION[] = "@PROJECT_DESCRIPTION@";
+    constexpr auto ENGINE_VERSION_MAJOR = @PROJECT_VERSION_MAJOR@u;
+    constexpr auto ENGINE_VERSION_MINOR = @PROJECT_VERSION_MINOR@u;
+    constexpr auto ENGINE_VERSION_PATCH = @PROJECT_VERSION_PATCH@u;
+}
