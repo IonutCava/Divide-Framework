@@ -277,18 +277,27 @@ bool Terrain::load( PlatformContext& context )
         splatTextures.push_back(GetVariable( _descriptor, "blendMap" + layerOffsetStr));
     }
 
-    for (U8 i = 0u; i < layerCount; ++i) {
-        layerOffsetStr = Util::to_string(i);
-        for (const auto& [channelName, channel] : channels) {
-            currentMaterial = GetVariable( _descriptor, channelName + layerOffsetStr + "_mat");
-            if (currentMaterial.empty()) {
+    bool alignedLayers = true;
+    for ( U8 i = 0u; i < layerCount; ++i )
+    {
+        layerOffsetStr = Util::to_string( i );
+        for ( const auto& [channelName, channel] : channels )
+        {
+            currentMaterial = GetVariable( _descriptor, channelName + layerOffsetStr + "_mat" );
+            if ( currentMaterial.empty() )
+            {
                 continue;
             }
 
-            for (U8 k = 0u; k < to_base( TextureUsageType::COUNT); ++k)
+            for ( U8 k = 0u; k < to_base( TextureUsageType::COUNT ); ++k )
             {
-                const string textureName = Util::StringFormat( "{}.{}", textureNames[k], k == to_base( TextureUsageType::ALBEDO_ROUGHNESS ) ? "png" : "jpg" );
-                FindOrInsert(textureQuality, textures[k], ResourcePath{ textureName }, currentMaterial);
+                const char* const extension  = k == to_base( TextureUsageType::ALBEDO_ROUGHNESS ) ? "png" : "jpg";
+                const string textureName     = Util::StringFormat( "{}.{}", textureNames[k], extension );
+                const auto [layer, inserted] = FindOrInsert( textureQuality,
+                                                             textures[k],
+                                                             ResourcePath{ textureName },
+                                                             currentMaterial );
+                alignedLayers = alignedLayers && inserted && layer == i * 4u + to_base( channel );
             }
         }
     }
@@ -411,13 +420,21 @@ bool Terrain::load( PlatformContext& context )
 
     terrainMaterial->properties().shadingMode(ShadingMode::PBR_MR);
 
-    const Terrain::ParallaxMode pMode = static_cast<Terrain::ParallaxMode>(CLAMPED(to_I32(to_U8(context.config().terrain.parallaxMode)), 0, 2));
-    if (pMode == Terrain::ParallaxMode::NORMAL) {
-        terrainMaterial->properties().bumpMethod(BumpMethod::PARALLAX);
-    } else if (pMode == Terrain::ParallaxMode::OCCLUSION) {
-        terrainMaterial->properties().bumpMethod(BumpMethod::PARALLAX_OCCLUSION);
-    } else {
-        terrainMaterial->properties().bumpMethod(BumpMethod::NONE);
+    const U8   mode        = std::min( context.config().terrain.parallaxMode, to_U8( ParallaxMode::OCCLUSION ) );
+    const auto pMode       = static_cast<ParallaxMode>( mode );
+    const bool useParallax = pMode == ParallaxMode::OCCLUSION && alignedLayers && extraMapCount > 0u;
+    if ( pMode == ParallaxMode::OCCLUSION && !alignedLayers )
+    {
+        Console::warnfn( "Terrain {} has mismatched climate layers. Disabling parallax.", name.c_str() );
+    }
+    if ( useParallax )
+    {
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_POM" );
+        terrainMaterial->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
+    }
+    else
+    {
+        terrainMaterial->properties().bumpMethod( pMode == ParallaxMode::NORMAL ? BumpMethod::PARALLAX : BumpMethod::NONE );
     }
 
     terrainMaterial->properties().baseColour(FColour4(DefaultColours::WHITE.rgb * 0.5f, 1.0f));
@@ -473,7 +490,11 @@ bool Terrain::load( PlatformContext& context )
          !terrainMaterial->setTexture( TextureSlot::NORMALMAP, textureNormalMaps, albedoSampler, TextureOperation::NONE ) ||
          !terrainMaterial->setTexture( TextureSlot::HEIGHTMAP, heightMapTexture, heightMapSampler, TextureOperation::NONE, true ) ||
          !terrainMaterial->setTexture( TextureSlot::SPECULAR, textureWaterCaustics, albedoSampler, TextureOperation::NONE, true ) ||
-         !terrainMaterial->setTexture( TextureSlot::METALNESS, textureExtraMaps, albedoSampler, TextureOperation::NONE ) ||
+         !terrainMaterial->setTexture( TextureSlot::METALNESS,
+                                       textureExtraMaps,
+                                       albedoSampler,
+                                       TextureOperation::NONE,
+                                       useParallax ) ||
          !terrainMaterial->setTexture( TextureSlot::EMISSIVE, GetResourceRef( Texture::DefaultTexture2DArray() ), albedoSampler, TextureOperation::NONE ) )
     {
         DestroyResource( terrainMaterialHandle );
