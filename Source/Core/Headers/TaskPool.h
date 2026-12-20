@@ -266,6 +266,7 @@ class TaskPool final : public GUIDWrapper {
                           bool joinedRoot,
                           QueueFailure onFailure = QueueFailure::REPORT );
     void runTask(Task& task, Completion&& onCompletionFunction = {}, bool inlineRealtime = false);
+    void finishTask();
     bool runQueuedTask(QueuedTask& work, bool isIdleCall);
 
 #if DVD_ALLOCATION_TRACKING
@@ -307,7 +308,7 @@ class TaskPool final : public GUIDWrapper {
      std::condition_variable _taskFinishedCV;
 
      std::atomic_size_t _activeThreads{ 0u };
-     std::atomic_uint _runningTaskCount{ 0u };
+     std::atomic_uint _outstandingTaskCount{ 0u };
      std::atomic_uint _waiterCount{ 0u };
      std::atomic_uint _workerLimit{ U32_MAX };
 
