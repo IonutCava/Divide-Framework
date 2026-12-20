@@ -367,6 +367,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
                                 Environment/Vegetation/Headers/Vegetation.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.inl
+                                Environment/Vegetation/Headers/VegetationPlacement.h
                                 Environment/Water/Headers/Water.h
 )
 

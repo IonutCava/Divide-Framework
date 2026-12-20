@@ -149,6 +149,13 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "grassTintStrength", groundBlend._tintStrength );
         AddVariableF( descriptor, "grassTintStart", groundBlend._tintStart );
         AddVariableF( descriptor, "grassTintEnd", groundBlend._tintEnd );
+        const GrassPlacementSettings grassPlacement = ReadGrassPlacement( vegetation, terrainDescriptorPath.string() );
+        AddVariableF( descriptor, "grassPlacementJitter", grassPlacement._jitter );
+        AddVariableF( descriptor, "grassPlacementPatchSize", grassPlacement._patchSize );
+        AddVariableF( descriptor, "grassPlacementPatchVariation", grassPlacement._patchVariation );
+        AddVariableF( descriptor, "grassPlacementClumpVariation", grassPlacement._clumpVariation );
+        AddVariableF( descriptor, "grassPlacementLean", grassPlacement._leanDegrees );
+        AddVariableF( descriptor, "vegetationPlacementSeed", to_F32( ReadVegetationPlacementSeed( vegetation, terrainDescriptorPath.string() ) ) );
         if ( !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) ||
              !ParseGrassClutter( vegetation, descriptor._grassClutter, terrainDescriptorPath.string() ) )
         {

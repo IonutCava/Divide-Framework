@@ -1,0 +1,227 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#pragma once
+#ifndef DVD_VEGETATION_PLACEMENT_H_
+#define DVD_VEGETATION_PLACEMENT_H_
+
+#include "VegetationDescriptor.h"
+
+namespace Divide
+{
+
+/// What a placement stream lays out. Grass and trees never share draws.
+enum class VegetationPlacementKind : U8
+{
+    GRASS = 0u,
+    TREES = 1u
+};
+
+/// The random draws of one placement stream: SplitMix64 over integer state. Every draw is exact integer arithmetic and
+/// unit() maps 24 of its bits exactly to an F32, so every compiler and standard library gives the same draws. The
+/// standard distributions do not: their output is implementation defined.
+class VegetationPlacementRandom
+{
+  public:
+    explicit constexpr VegetationPlacementRandom( const U64 state ) noexcept
+        : _state( state )
+    {
+    }
+
+    [[nodiscard]] constexpr U64 next() noexcept
+    {
+        _state += 0x9E3779B97F4A7C15ull;
+        U64 bits = _state;
+        bits = (bits ^ (bits >> 30u)) * 0xBF58476D1CE4E5B9ull;
+        bits = (bits ^ (bits >> 27u)) * 0x94D049BB133111EBull;
+        return bits ^ (bits >> 31u);
+    }
+
+    /// A draw in [0, 1)
+    [[nodiscard]] constexpr F32 unit() noexcept
+    {
+        return to_F32( next() >> 40u ) * (1.f / 16777216.f);
+    }
+
+    /// A draw in [-1, 1)
+    [[nodiscard]] constexpr F32 signedUnit() noexcept
+    {
+        return 2.f * unit() - 1.f;
+    }
+
+    /// A draw in [0, count). Zero when count is zero.
+    [[nodiscard]] constexpr U32 below( const U32 count ) noexcept
+    {
+        return to_U32( ((next() >> 32u) * count) >> 32u );
+    }
+
+    /// The index of a weight, drawn in proportion to the weights. Weights below zero count as zero. Without a positive
+    /// weight the pick is weights.size().
+    [[nodiscard]] constexpr size_t pick( const std::span<const F32> weights ) noexcept
+    {
+        F32 total = 0.f;
+        for ( const F32 weight : weights )
+        {
+            total += std::max( weight, 0.f );
+        }
+
+        const F32 roll = unit() * total;
+        F32 sliceEnd = 0.f;
+        size_t lastPositive = weights.size();
+        for ( size_t i = 0u; i < weights.size(); ++i )
+        {
+            if ( weights[i] <= 0.f )
+            {
+                continue;
+            }
+            sliceEnd += weights[i];
+            if ( roll < sliceEnd )
+            {
+                return i;
+            }
+            lastPositive = i;
+        }
+        // Rounding can leave the roll level with the last slice's end
+        return lastPositive;
+    }
+
+  private:
+    U64 _state;
+};
+
+/// The stream that lays out one kind of vegetation in one terrain chunk. The same terrain seed, chunk and kind give the
+/// same stream on every run and platform.
+[[nodiscard]] constexpr U64 VegetationPlacementSeed( const U32 terrainSeed, const U32 chunkID, const VegetationPlacementKind kind ) noexcept
+{
+    VegetationPlacementRandom mixer( (to_U64( terrainSeed ) << 32u) | chunkID );
+    return mixer.next() ^ (to_U64( to_base( kind ) ) * 0xD1342543DE82EF95ull);
+}
+
+/// The draws of one point of a chunk's placement pattern. A point keeps its draws whether or not its neighbours grow
+/// anything, so editing a density map leaves the rest of the chunk as it was.
+[[nodiscard]] constexpr VegetationPlacementRandom VegetationPointRandom( const U64 placementSeed, const U32 pointIndex ) noexcept
+{
+    return VegetationPlacementRandom( placementSeed ^ ((to_U64( pointIndex ) + 1u) * 0xD1342543DE82EF95ull) );
+}
+
+/// The largest multiple of a billboard's or card's scale that placement gives a clump
+[[nodiscard]] constexpr F32 GrassPlacementMaxScale( const GrassPlacementSettings& settings ) noexcept
+{
+    return GrassPlacementSettings::MAX_DENSITY_SCALE * (1.f + settings._patchVariation) * (1.f + settings._clumpVariation);
+}
+
+/// A pattern point moved by the settings' jitter. A move that would leave the chunk folds back in at its edge, so the
+/// clump stays inside the bounds its chunk culls by and the chunk's edge gathers no row of clumps.
+[[nodiscard]] inline float2 GrassPlacementJitter( VegetationPlacementRandom& randomInOut,
+                                                  const GrassPlacementSettings& settings,
+                                                  const float2 point,
+                                                  const float2 chunkMin,
+                                                  const float2 chunkMax ) noexcept
+{
+    // Both draws are taken even without jitter, so the clump's later draws do not depend on the setting
+    const float2 offset{ randomInOut.signedUnit() * settings._jitter, randomInOut.signedUnit() * settings._jitter };
+    const auto fold = []( const F32 value, const F32 minValue, const F32 maxValue ) noexcept
+    {
+        const F32 folded = value < minValue ? 2.f * minValue - value : (value > maxValue ? 2.f * maxValue - value : value);
+        return std::clamp( folded, minValue, maxValue );
+    };
+    return float2{ fold( point.x + offset.x, chunkMin.x, chunkMax.x ), fold( point.y + offset.y, chunkMin.y, chunkMax.y ) };
+}
+
+/// How tall the grass grows at a world position, as a multiple of a clump's scale: patches of taller grass one
+/// settings._patchSize across, with finer patches inside them. Nothing grows shorter than its billboard's scale, because
+/// seen from eye height a meadow bares its ground quickly as it shortens.
+[[nodiscard]] inline F32 GrassPatchScale( const float2 positionXZ, const GrassPlacementSettings& settings ) noexcept
+{
+    if ( settings._patchVariation <= 0.f )
+    {
+        return 1.f;
+    }
+
+    // Salts that no clutter card's patches use
+    constexpr U32 PATCH_SALT = 101u;
+    constexpr U32 DETAIL_SALT = 102u;
+    constexpr F32 DETAIL_SIZE = 0.37f;
+    const F32 noise = 0.65f * VegetationValueNoise( positionXZ / settings._patchSize, PATCH_SALT ) +
+                      0.35f * VegetationValueNoise( positionXZ / (settings._patchSize * DETAIL_SIZE), DETAIL_SALT );
+    // Summed octaves gather around one half. Stretching them lets patches reach the whole range.
+    const F32 height = std::clamp( (noise - 0.5f) * 3.f, 0.f, 1.f );
+    return 1.f + settings._patchVariation * height;
+}
+
+/// How often a clump draws each grass billboard, by the density-map channel that grows it: a channel favours the
+/// billboard of its own number and mixes in the others.
+inline constexpr std::array<std::array<F32, MAX_GRASS_BILLBOARDS>, 4u> GRASS_BILLBOARD_WEIGHTS
+{ {
+    { 5.f, 2.f, 2.f, 1.f },
+    { 1.f, 5.f, 2.f, 2.f },
+    { 2.f, 1.f, 5.f, 2.f },
+    { 2.f, 2.f, 1.f, 5.f }
+} };
+
+/// What stands at a placement point
+struct GrassClump
+{
+    /// The clump's size as a multiple of its unit cards, before the terrain's slope thins it
+    F32 _scale = 1.f;
+    /// The clump's layer in the billboard texture arrays
+    U8 _layer = 0u;
+};
+
+/// Picks what grows at a placement point: a clutter card or a grass billboard, and how large. mapChannel is the
+/// density-map channel that grows the clump and mapValue that channel's value there. The clump takes the scale of the
+/// billboard or card it draws, which the density map, its patch and its own variation then stretch.
+[[nodiscard]] inline GrassClump ChooseGrassClump( VegetationPlacementRandom& randomInOut,
+                                                  const VegetationDescriptor& descriptor,
+                                                  const float2 positionXZ,
+                                                  const U8 mapChannel,
+                                                  const U8 mapValue ) noexcept
+{
+    const std::span<const GrassClutterCard> cards{ descriptor.grassClutter.data(), descriptor.grassClutter.size() };
+
+    // A clutter card stands in for the grass clump, so clutter adds no instances
+    std::array<F32, MAX_GRASS_CLUTTER_CARDS> shares{};
+    for ( size_t i = 0u; i < cards.size(); ++i )
+    {
+        shares[i] = cards[i]._share * GrassClutterPatchDensity( positionXZ, cards[i]._patchSize, i );
+    }
+    // Every draw is taken whatever the clump turns out to be, so a setting never shifts the draws that follow it
+    const size_t clutterIndex = GrassClutterPick( { shares.data(), cards.size() }, randomInOut.unit() );
+    const size_t rolledLayer = randomInOut.pick( GRASS_BILLBOARD_WEIGHTS[mapChannel] );
+    const F32 clumpVariation = 1.f + descriptor.grassPlacement._clumpVariation * randomInOut.signedUnit();
+
+    GrassClump clump{};
+    F32 layerScale = 1.f;
+    if ( clutterIndex < cards.size() )
+    {
+        clump._layer = cards[clutterIndex]._layer;
+        layerScale = cards[clutterIndex]._scale;
+    }
+    else
+    {
+        clump._layer = GrassBillboardLayer( to_U8( rolledLayer ), cards );
+        layerScale = descriptor.grassScales[clump._layer];
+    }
+
+    const F32 densityScale = std::clamp( (to_F32( mapValue ) + 1.f) / 256.f,
+                                         GrassPlacementSettings::MIN_DENSITY_SCALE,
+                                         GrassPlacementSettings::MAX_DENSITY_SCALE );
+    clump._scale = layerScale * densityScale * GrassPatchScale( positionXZ, descriptor.grassPlacement ) * clumpVariation;
+    return clump;
+}
+
+/// The direction a clump grows in: the ground's normal, leant by up to the settings' lean in a direction of its own.
+[[nodiscard]] inline float3 GrassClumpUp( VegetationPlacementRandom& randomInOut, const GrassPlacementSettings& settings, const float3& groundNormal ) noexcept
+{
+    // The square root spreads the leans evenly over the cap of directions instead of gathering them at its centre
+    const Angle::RADIANS_F lean = Angle::to_RADIANS( Angle::DEGREES_F( settings._leanDegrees * std::sqrt( randomInOut.unit() ) ) );
+    const F32 heading = randomInOut.unit() * M_PI_MUL_2_f;
+    if ( lean.value <= 0.f )
+    {
+        return groundNormal;
+    }
+    return Normalized( groundNormal + float3{ std::cos( heading ), 0.f, std::sin( heading ) } * std::tan( lean.value ) );
+}
+
+} //namespace Divide
+
+#endif //DVD_VEGETATION_PLACEMENT_H_
