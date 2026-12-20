@@ -551,7 +551,7 @@ int main( int, char** )
         SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_ERROR, WINDOW_TITLE, "Cannot find Projects above the working directory or manager executable.", nullptr );
         return EXIT_FAILURE;
     }
-    g_iconsPath = g_projectPath / ASSESTS_FOLDER_NAME / ICONS_FOLDER_NAME;
+    g_iconsPath = g_projectPath / ASSETS_FOLDER_NAME / ICONS_FOLDER_NAME;
 
     // Setup SDL
     SDL_ASSERT(SDL_Init( SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) );
@@ -575,6 +575,7 @@ int main( int, char** )
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 
@@ -631,7 +632,7 @@ int main( int, char** )
     style.Colors[ImGuiCol_SeparatorActive] = brandAmber;
     ImFontConfig interfaceFont{};
     interfaceFont.Flags |= ImFontFlags_NoLoadError;
-    const auto interfaceFontPath = g_projectPath / ASSESTS_FOLDER_NAME / "gui" / "fonts" / "OpenSans.ttf";
+    const auto interfaceFontPath = g_projectPath / ASSETS_FOLDER_NAME / "GUI" / "fonts" / "OpenSans.ttf";
     if ( !Divide::fileExists( Divide::ResourcePath{ interfaceFontPath } ) ||
          io.Fonts->AddFontFromFileTTF( Divide::StartupLaunch::Utf8Name( interfaceFontPath ).c_str(), 15.f, &interfaceFont ) == nullptr )
     {
@@ -643,7 +644,7 @@ int main( int, char** )
     fallbackFont.Flags |= ImFontFlags_NoLoadError;
     for ( const char* font : { "DejaVuSans.ttf", "DroidSansJapanese.ttf" } )
     {
-        const auto fontPath = g_projectPath / ASSESTS_FOLDER_NAME / "gui" / "fonts" / font;
+        const auto fontPath = g_projectPath / ASSETS_FOLDER_NAME / "GUI" / "fonts" / font;
         if ( !Divide::fileExists( Divide::ResourcePath{ fontPath } ) ||
              io.Fonts->AddFontFromFileTTF( fontPath.string().c_str(), 0.f, &fallbackFont ) == nullptr )
         {
@@ -761,7 +762,7 @@ int main( int, char** )
             if ( exitCode != 0 )
             {
                 g_globalMessage = fmt::format( "{} exited with code {}.{}", process._name, exitCode,
-                                              process._engine ? " Check Logs/errors.log and Logs/console.log." : "" );
+                                              process._engine ? " Check Output/Logs/errors.log and Output/Logs/console.log." : "" );
                 std::fprintf( stderr, "%s\n", g_globalMessage.c_str() );
             }
             return true;

@@ -16,6 +16,79 @@
 
 namespace Divide
 {
+    TEST_CASE( "A rejected standalone task publishes its result and releases its captures", "[threading][warmup]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "STOPPED_LOADER" };
+        U32 calls = 0u;
+        auto value = std::make_shared<U32>( 1u );
+        const std::weak_ptr<U32> lifetime = value;
+        Task* const task = CreateTask( nullptr, [value = MOV( value ), &calls]( const Task& )
+        {
+            calls += *value;
+        } );
+        pool.enqueue( *task, TaskPriority::HIGH, {}, TaskPool::QueueFailure::RUN_INLINE );
+        REQUIRE( calls == 1u );
+        REQUIRE( Finished( *task ) );
+        CHECK( lifetime.expired() );
+        pool.wait( *task );
+    }
+
+    TEST_CASE( "Shutdown drains accepted standalone jobs before restarting workers", "[threading][warmup]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "DRAIN_LOADER" };
+        REQUIRE( pool.init( 1u ) );
+
+        constexpr U32 JOBS = 32u;
+        std::atomic_uint calls{ 0u };
+        std::atomic_bool submitted{ false };
+        std::atomic_bool expired{ false };
+        std::weak_ptr<U32> lifetime;
+        Task* const seed = CreateTask( []( const Task& ) {} );
+        bool completed = false;
+        pool.enqueue( *seed, TaskPriority::HIGH, [&pool, &submitted, &expired, &lifetime, &calls, &completed]
+        {
+            // Occupy the only worker while the final shutdown callback submits the batch.
+            pool.enqueue( *CreateTask( [&submitted, &expired]( const Task& )
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+                while ( !submitted.load() && std::chrono::steady_clock::now() < deadline )
+                {
+                    std::this_thread::yield();
+                }
+                expired = !submitted.load();
+            } ), TaskPriority::HIGH, [&completed] { completed = true; } );
+            auto value = std::make_shared<U32>( 1u );
+            lifetime = value;
+            for ( U32 i = 0u; i < JOBS; ++i )
+            {
+                Task* const task = CreateTask( [value, &calls]( const Task& )
+                {
+                    calls.fetch_add( *value );
+                } );
+                pool.enqueue( *task, TaskPriority::HIGH, {}, TaskPool::QueueFailure::RUN_INLINE );
+            }
+            submitted = true;
+        } );
+        pool.waitForAllTasks();
+        if ( GENERATE( false, true ) )
+        {
+            pool.waitForAllTasks( true );
+            CHECK( completed );
+            CHECK( calls.load() == JOBS );
+        }
+        pool.shutdown();
+        CHECK( completed );
+        CHECK_FALSE( expired.load() );
+        CHECK( calls.load() == JOBS );
+        CHECK( lifetime.expired() );
+
+        REQUIRE( pool.init( 1u ) );
+        pool.shutdown();
+        CHECK( calls.load() == JOBS );
+    }
+
     TEST_CASE( "Task callable storage preserves empty and oversized targets", "[threading]" )
     {
         struct Work

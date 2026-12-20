@@ -22,16 +22,222 @@
 #include "Graphs/Headers/SceneNodeRenderState.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
+#include "ECS/Components/Headers/EnvironmentProbeComponent.h"
 #include "Environment/Sky/Headers/Sun.h"
-#include "../../../assets/shaders/glsl/common/shadowStrength.cmn"
-#include "../../../assets/shaders/glsl/common/spotShadowProjection.cmn"
-#include "../../../assets/shaders/glsl/common/softShadows.cmn"
+#include "../../../Assets/Shaders/glsl/common/shadowStrength.cmn"
+#include "../../../Assets/Shaders/glsl/common/spotShadowProjection.cmn"
+#include "../../../Assets/Shaders/glsl/common/softShadows.cmn"
 
 #include <algorithm>
 #include <glm/common.hpp>
 
 namespace Divide
 {
+    TEST_CASE( "Re-enabled one-shot probes compete once even when oversubscribed", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+
+        filters.forgetLayer( 0u );
+        REQUIRE( filters.allocateSlice( true, 0u, 11 ) == 0u );
+        const bool full = GENERATE( false, true );
+        if ( full )
+        {
+            for ( U16 layer = 2u; layer < SKY; ++layer )
+            {
+                filters.enqueue( layer, 20 + layer );
+                filters.advance();
+                filters.advance();
+            }
+        }
+        filters.enqueue( 1u, 12 );
+        filters.beginPass();
+        REQUIRE_FALSE( filters.fitsOnDemand( SKY ) );
+        REQUIRE( EnvironmentProbeComponent::NeedsCaptureOnEnable( false, true ) );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 2u );
+        filters.enqueue( 2u, 10 );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        CHECK( filters.ownedLayer( 22 ) == SKY );
+        CHECK( filters.pending( 1u ) );
+        CHECK( filters.ownedLayer( 12 ) == 1u );
+        filters.advance();
+        filters.advance();
+        filters.advance();
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 2u );
+        CHECK_FALSE( EnvironmentProbeComponent::NeedsCaptureOnEnable( true, true ) );
+        CHECK_FALSE( EnvironmentProbeComponent::NeedsCaptureOnEnable( true, false ) );
+    }
+
+    TEST_CASE( "Frequent recaptures retain the previous lighting pair until both outputs update", "[lighting][ibl]" )
+    {
+        using Stage = SceneEnvironmentProbePool::ComputationStages;
+        SceneEnvironmentProbePool::FilterQueue filters;
+        REQUIRE( filters.allocateSlice( true, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        for ( U8 cycle = 0u; cycle < 3u; ++cycle )
+        {
+            filters.enqueue( 1u, 11 );
+            filters.enqueue( 0u, 10 );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            filters.advance();
+            filters.advance();
+            REQUIRE( filters.front() == 0u );
+            CHECK( filters.stage() == Stage::MIP_MAP_SOURCE );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            filters.advance();
+            filters.enqueue( 0u, 10 );
+            CHECK( filters.stage() == Stage::FILTER_LIGHTING );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            CHECK( filters.pending( 0u ) );
+            filters.advance();
+            CHECK( filters.empty() );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+        }
+    }
+
+    TEST_CASE( "Recovery accounts for disabled probes that retain their reservation", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr size_t COUNT = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        REQUIRE( filters.allocateSlice( true, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.forgetLayer( 0u );
+        filters.beginPass();
+        CHECK_FALSE( filters.fitsOnDemand( COUNT ) );
+        CHECK( filters.fitsOnDemand( COUNT - 1u ) );
+        filters.unlockSlice( 0u );
+        CHECK( filters.fitsOnDemand( COUNT ) );
+        CHECK( filters.pending( 0u ) );
+    }
+
+    TEST_CASE( "Probe fallback skips pending and locked layers and leaves room for a displaced neighbour", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        REQUIRE( filters.allocateSlice( true, 1u, 11 ) == 1u );
+        REQUIRE( filters.allocateSlice( false, SKY, 12 ) == 2u );
+        filters.enqueue( 2u, 12 );
+        REQUIRE( filters.allocateSlice( false, 2u, 13 ) == 3u );
+        filters.enqueue( 3u, 13 );
+        REQUIRE( filters.allocateSlice( false, 1u, 14 ) == 4u );
+        filters.enqueue( 4u, 14 );
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, SKY, 15 ) == 5u );
+        CHECK( filters.allocateSlice( false, SKY, 16 ) == SKY );
+        CHECK( filters.sampleLayer( 12 ) == SKY );
+        CHECK( filters.sampleLayer( 0 ) == SKY );
+        for ( I64 owner : { 10, 12, 13, 14 } )
+        {
+            const U16 layer = filters.front();
+            filters.advance();
+            CHECK( filters.sampleLayer( owner ) == layer );
+            filters.advance();
+            CHECK( filters.sampleLayer( owner ) == layer );
+        }
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, SKY, 19 ) == 5u );
+        filters.enqueue( 5u, 19 );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+        REQUIRE( filters.allocateSlice( false, SKY, 20 ) == 0u );
+        filters.enqueue( 0u, 20 );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        CHECK( filters.sampleLayer( 20 ) == SKY );
+        CHECK( filters.sampleLayer( 13 ) == 3u );
+        REQUIRE( filters.allocateSlice( false, 0u, 21 ) == 2u );
+        filters.enqueue( 2u, 21 );
+        CHECK( filters.sampleLayer( 12 ) == SKY );
+        filters.forgetLayer( 3u );
+        CHECK( filters.sampleLayer( 13 ) == SKY );
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, 0u, 13 ) == 3u );
+    }
+
+    TEST_CASE( "Locking and releasing a captured probe does not release its pending reads", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        REQUIRE( filters.allocateSlice( true, 0u, 10 ) == 0u );
+        filters.beginPass();
+        CHECK( filters.pending( 0u ) );
+        filters.unlockSlice( 0u );
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == Config::MAX_REFLECTIVE_PROBES_PER_PASS );
+        filters.advance();
+        filters.advance();
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == 0u );
+    }
+
+    TEST_CASE( "Deferred probes keep their material layer when an earlier probe becomes clean", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 INVALID = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        REQUIRE( filters.allocateSlice( false, 1u, 11 ) == 1u );
+        filters.enqueue( 0u, 10 );
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == INVALID );
+        CHECK( filters.allocateSlice( false, 1u, 11 ) == INVALID );
+        CHECK( filters.allocateSlice( false, 2u, 12 ) == 2u );
+        filters.advance();
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        CHECK( filters.allocateSlice( false, 1u, 11 ) == INVALID );
+        filters.advance();
+        filters.advance();
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, 1u, 11 ) == 1u );
+        CHECK( filters.pending( 0u ) );
+    }
+
+    TEST_CASE( "Probe layers remain reserved through the last filter read", "[lighting][ibl][warmup]" )
+    {
+        using Stage = SceneEnvironmentProbePool::ComputationStages;
+        SceneEnvironmentProbePool::FilterQueue filters;
+        const U16 sky = SceneEnvironmentProbePool::SkyProbeLayerIndex();
+        filters.enqueue( 0u );
+        filters.enqueue( sky );
+        CHECK_FALSE( filters.pending( 1u ) );
+
+        for ( const Stage stage : { Stage::MIP_MAP_SOURCE, Stage::FILTER_LIGHTING } )
+        {
+            REQUIRE_FALSE( filters.empty() );
+            CHECK( filters.front() == 0u );
+            CHECK( filters.stage() == stage );
+            CHECK( filters.pending( 0u ) );
+            CHECK( filters.pending( sky ) );
+            filters.enqueue( 0u );
+            filters.advance();
+        }
+
+        CHECK_FALSE( filters.pending( 0u ) );
+        REQUIRE_FALSE( filters.empty() );
+        CHECK( filters.front() == sky );
+        filters.enqueue( 0u );
+        for ( U16 layer : { sky, U16{ 0u } } )
+        {
+            for ( const Stage stage : { Stage::MIP_MAP_SOURCE, Stage::FILTER_LIGHTING } )
+            {
+                REQUIRE_FALSE( filters.empty() );
+                CHECK( filters.front() == layer );
+                CHECK( filters.stage() == stage );
+                filters.advance();
+            }
+        }
+        CHECK( filters.empty() );
+    }
+
     TEST_CASE("Probe roughness maps onto the mips large enough to hold a specular lobe", "[lighting][ibl]")
     {
         CHECK(SceneEnvironmentProbePool::RoughnessMipCount(256u) == 8u - Config::REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS);
@@ -1488,6 +1694,43 @@ namespace Divide
         CHECK(allocate(30, 4u) == 0u);
         CHECK(TryReuseShadowLayers(layers, 20, 4u, 4u, 4u));
         CHECK_FALSE(TryReuseShadowLayers(layers, 20, 4u, 4u, 3u));
+    }
+
+    TEST_CASE( "Every directional light fits the configured CSM layers", "[lighting][shadows][csm]" )
+    {
+        constexpr U8 MAX_CASCADES = Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
+        constexpr U8 LIGHT_COUNT  = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS;
+        STATIC_CHECK( CSMCascadeCount( 0u, MAX_CASCADES ) == 1u );
+        STATIC_CHECK( CSMCascadeCount( U8_MAX, MAX_CASCADES ) == MAX_CASCADES );
+
+        struct Layer
+        {
+            U8 _lifetime = ShadowMap::MAX_SHADOW_FRAME_LIFETIME;
+        };
+
+        for ( U8 splitCount = 1u; splitCount <= MAX_CASCADES; ++splitCount )
+        {
+            CAPTURE( splitCount );
+            const U8 cascades = CSMCascadeCount( splitCount, MAX_CASCADES );
+            REQUIRE( cascades == splitCount );
+
+            std::array<Layer, ShadowMap::CSM_LAYER_COUNT> storage{};
+            const size_t layerCount = ShadowMap::CSMLayerCount( cascades );
+            REQUIRE( layerCount <= storage.size() );
+            const std::span<Layer> layers{ storage.data(), layerCount };
+            const size_t count = ShadowReservationCount( cascades, cascades, true );
+            REQUIRE( count == cascades );
+            for ( U8 light = 0u; light < LIGHT_COUNT; ++light )
+            {
+                const size_t offset = FindAvailableShadowLayers( layers, count, ShadowMap::MAX_SHADOW_FRAME_LIFETIME );
+                REQUIRE( offset != layers.size() );
+                for ( Layer& layer : layers.subspan( offset, count ) )
+                {
+                    layer._lifetime = 0u;
+                }
+            }
+            CHECK( FindAvailableShadowLayers( layers, 1u, ShadowMap::MAX_SHADOW_FRAME_LIFETIME ) == layers.size() );
+        }
     }
 
     TEST_CASE("Shadow slots cover the budget and repack cached lights safely", "[lighting][shadows]")
