@@ -200,7 +200,6 @@ bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::Me
 
     dirty( false );
     _queueRefresh = false;
-    SceneEnvironmentProbePool::ProbesDirty( true );
 
     auto cmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut);
     Util::StringFormatTo( cmd->_scopeName, "EnvironmentProbePass Id: [ {} ]", rtLayerIndex() ),

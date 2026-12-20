@@ -33,6 +33,44 @@
 
 namespace Divide
 {
+    TEST_CASE( "A failed replacement keeps only an untouched resident lighting pair", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        const bool prefilterFailed  = GENERATE( true, false );
+        const bool irradianceFailed = GENERATE( true, false );
+        const bool intact = prefilterFailed == irradianceFailed;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.empty() );
+        filters.beginPass();
+        filters.finishFilter( 0u, prefilterFailed, irradianceFailed );
+        if ( !prefilterFailed && !irradianceFailed )
+        {
+            CHECK( filters.empty() );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            return;
+        }
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == SKY );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        filters.finishFilter( 0u, true, true );
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        filters.advance();
+        filters.advance();
+        filters.finishFilter( 0u, false, false );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
     TEST_CASE( "Filter retries preserve ownership and defer to newer captures", "[lighting][ibl][warmup]" )
     {
         SceneEnvironmentProbePool::FilterQueue filters;
@@ -40,24 +78,25 @@ namespace Divide
         filters.enqueue( 0u, 10 );
         filters.advance();
         filters.advance();
-        filters.retryFilter( 0u );
+        filters.finishFilter( 0u, true, true );
         CHECK( filters.ownedLayer( 10 ) == 0u );
         CHECK( filters.sampleLayer( 10 ) == SKY );
         filters.advance();
         filters.advance();
+        filters.finishFilter( 0u, false, false );
         CHECK( filters.sampleLayer( 10 ) == 0u );
 
         filters.enqueue( 0u, 11 );
-        filters.retryFilter( 0u );
+        filters.finishFilter( 0u, true, true );
         CHECK( filters.ownedLayer( 10 ) == SKY );
         CHECK( filters.ownedLayer( 11 ) == 0u );
         filters.advance();
         filters.advance();
         CHECK( filters.empty() );
         filters.forgetLayer( 0u );
-        filters.retryFilter( 0u );
+        filters.finishFilter( 0u, true, true );
         CHECK( filters.empty() );
-        filters.retryFilter( SKY );
+        filters.finishFilter( SKY, false, true );
         CHECK( filters.pending( SKY ) );
     }
 

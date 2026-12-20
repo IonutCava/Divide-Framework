@@ -75,7 +75,7 @@ public:
         [[nodiscard]] U16 front() const noexcept { return _layers.front(); }
         [[nodiscard]] ComputationStages stage() const noexcept { return _stage; }
         void advance();
-        void retryFilter( U16 layer );
+        void finishFilter( U16 layer, bool prefilterFailed, bool irradianceFailed );
 
         [[nodiscard]] bool fitsOnDemand( size_t count ) const noexcept;
         void forgetLayer( U16 layer ) noexcept;
@@ -88,6 +88,8 @@ public:
         {
             I64 _owner{ 0 };
             bool _filtered{ false };
+            bool _hadFilteredPair{ false };
+            bool _needsRepair{ false };
             bool _available{ true };
             bool _locked{ false };
         };
@@ -100,7 +102,7 @@ public:
     SceneEnvironmentProbePool(Scene& parentScene) noexcept;
     ~SceneEnvironmentProbePool();
 
-    static void Prepare(GFX::CommandBuffer& bufferInOut);
+    static void Prepare();
     static void UpdateSkyLight(GFXDevice& context, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut);
     static void OnStartup(GFXDevice& context);
     static void OnShutdown(GFXDevice& context);
@@ -127,9 +129,6 @@ public:
     void publishProbeLayers( GFXDevice& context ) const;
     [[nodiscard]] static U16 SampleLayer( const float3& position ) noexcept;
     static void UnlockSlice(U16 slice) noexcept;
-
-    static bool ProbesDirty()                 noexcept { return s_probesDirty; }
-    static void ProbesDirty(const bool state) noexcept { s_probesDirty = state; }
 
     static void OnTimeOfDayChange(const SceneEnvironmentProbePool& probePool) noexcept;
     static void TrackCapture( RenderPassParams& paramsInOut, I64 owner ) noexcept;
@@ -163,7 +162,6 @@ protected:
     U32 _contentRevision{ 0u };
 
     static vector<DebugView_ptr> s_debugViews;
-    static bool s_probesDirty;
     static bool s_debuggingSkyLight;
     static bool s_skyLightNeedsRefresh;
 
