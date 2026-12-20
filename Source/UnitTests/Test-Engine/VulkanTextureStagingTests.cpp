@@ -174,4 +174,80 @@ namespace Divide
         // Without maintenance9 a 3D image has one layer, which only VK_REMAINING_ARRAY_LAYERS names on every device.
         CHECK( vkTexture::MipBarrierRange( remaining, 2u, false, 32u ).layerCount == VK_REMAINING_ARRAY_LAYERS );
     }
+
+    TEST_CASE( "Vulkan volume updates transition the written slices of one mip", "[vulkan][textures]" )
+    {
+        constexpr VkImageSubresourceRange layers{ VK_IMAGE_ASPECT_COLOR_BIT, 2u, 1u, 0u, 1u };
+        constexpr VkImageSubresourceLayers copy = vkTexture::TransferSubresource( layers, true );
+        const VkImageSubresourceRange barrier = vkTexture::CopyBarrierRange( copy, true, 3u, 2u );
+        CHECK( barrier.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT );
+        CHECK( barrier.baseMipLevel == 2u );
+        CHECK( barrier.levelCount == 1u );
+        CHECK( barrier.baseArrayLayer == 3u );
+        CHECK( barrier.layerCount == 2u );
+        CHECK( copy.baseArrayLayer == 0u );
+        CHECK( copy.layerCount == 1u );
+
+        const VkImageSubresourceRange legacy = vkTexture::CopyBarrierRange( copy, false, 3u, 2u );
+        CHECK( legacy.baseArrayLayer == 0u );
+        CHECK( legacy.layerCount == 1u );
+    }
+
+    TEST_CASE( "Vulkan whole-level volume clears transition all slices of the selected mip", "[vulkan][textures]" )
+    {
+        constexpr VkImageSubresourceRange clear
+        {
+            .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
+            .baseMipLevel   = 2u,
+            .levelCount     = 1u,
+            .baseArrayLayer = 0u,
+            .layerCount     = VK_REMAINING_ARRAY_LAYERS
+        };
+        const VkImageSubresourceRange barrier = vkTexture::MipBarrierRange( clear, clear.baseMipLevel, true, 30u );
+        CHECK( barrier.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT );
+        CHECK( barrier.baseMipLevel == 2u );
+        CHECK( barrier.levelCount == 1u );
+        CHECK( barrier.baseArrayLayer == 0u );
+        CHECK( barrier.layerCount == 7u );
+
+        const VkImageSubresourceRange legacy = vkTexture::MipBarrierRange( clear, clear.baseMipLevel, false, 30u );
+        CHECK( legacy.baseArrayLayer == 0u );
+        CHECK( legacy.layerCount == VK_REMAINING_ARRAY_LAYERS );
+    }
+
+    TEST_CASE( "Vulkan image copies keep transfer layers separate from volume barriers", "[vulkan][textures]" )
+    {
+        constexpr VkImageSubresourceRange source{ VK_IMAGE_ASPECT_COLOR_BIT, 2u, 1u, 0u, VK_REMAINING_ARRAY_LAYERS };
+        constexpr VkImageSubresourceRange target{ VK_IMAGE_ASPECT_COLOR_BIT, 1u, 1u, 4u, 3u };
+        const VkImageSubresourceLayers sourceCopy = vkTexture::TransferSubresource( source, true );
+        const VkImageSubresourceLayers targetCopy = vkTexture::TransferSubresource( target, true );
+        CHECK( sourceCopy.mipLevel == 2u );
+        CHECK( sourceCopy.baseArrayLayer == 0u );
+        CHECK( sourceCopy.layerCount == 1u );
+        CHECK( targetCopy.mipLevel == 1u );
+        CHECK( targetCopy.baseArrayLayer == 0u );
+        CHECK( targetCopy.layerCount == 1u );
+
+        const VkImageSubresourceRange sourceBarrier = vkTexture::CopyBarrierRange( sourceCopy, true, 2u, 3u );
+        const VkImageSubresourceRange targetBarrier = vkTexture::CopyBarrierRange( targetCopy, true, 0u, 3u );
+        CHECK( sourceBarrier.baseMipLevel == 2u );
+        CHECK( sourceBarrier.levelCount == 1u );
+        CHECK( sourceBarrier.baseArrayLayer == 2u );
+        CHECK( sourceBarrier.layerCount == 3u );
+        CHECK( targetBarrier.baseMipLevel == 1u );
+        CHECK( targetBarrier.levelCount == 1u );
+        CHECK( targetBarrier.baseArrayLayer == 0u );
+        CHECK( targetBarrier.layerCount == 3u );
+
+        const VkImageSubresourceRange legacy = vkTexture::CopyBarrierRange( sourceCopy, false, 2u, 3u );
+        CHECK( legacy.baseArrayLayer == 0u );
+        CHECK( legacy.layerCount == 1u );
+
+        const VkImageSubresourceLayers arrayCopy = vkTexture::TransferSubresource( target, false );
+        const VkImageSubresourceRange arrayBarrier = vkTexture::CopyBarrierRange( arrayCopy, false, 0u, 1u );
+        CHECK( arrayCopy.baseArrayLayer == 4u );
+        CHECK( arrayCopy.layerCount == 3u );
+        CHECK( arrayBarrier.baseArrayLayer == 4u );
+        CHECK( arrayBarrier.layerCount == 3u );
+    }
 }

@@ -257,6 +257,13 @@ namespace Divide
         /// Staging offset alignment for vkCmdCopyBufferToImage: a multiple of both the texel size and 4 bytes.
         [[nodiscard]] static size_t StagingOffsetAlignment( size_t bytesPerTexel ) noexcept;
 
+        [[nodiscard]] bool usesDepthSliceBarriers() const noexcept;
+
+        [[nodiscard]] static constexpr U32 MipDimension( const U32 baseDimension, const U32 mipLevel ) noexcept
+        {
+            return std::max( 1u, baseDimension >> mipLevel );
+        }
+
         /// Narrows `layers` to the one mip level a barrier transitions. With maintenance9 the layers of a 3D image
         /// created 2D-array compatible are its depth slices (`barriersNameDepthSlices`), and a mip level has fewer of
         /// them than the base level. Those barriers name the level's own slice count instead of
@@ -272,9 +279,31 @@ namespace Divide
             if ( barriersNameDepthSlices )
             {
                 layers.baseArrayLayer = 0u;
-                layers.layerCount     = std::max( 1u, baseDepth >> mipLevel );
+                layers.layerCount     = MipDimension( baseDepth, mipLevel );
             }
             return layers;
+        }
+
+        /// Copy and blit regions of a 3D image always name its one array layer. The region's Z coordinates select slices.
+        [[nodiscard]] static constexpr VkImageSubresourceLayers TransferSubresource( const VkImageSubresourceRange range,
+                                                                                     const bool is3D ) noexcept
+        {
+            return { range.aspectMask, range.baseMipLevel, is3D ? 0u : range.baseArrayLayer, is3D ? 1u : range.layerCount };
+        }
+
+        /// Transition the slices touched by a copy, or its array layers when the barrier does not name depth slices.
+        [[nodiscard]] static constexpr VkImageSubresourceRange CopyBarrierRange( const VkImageSubresourceLayers subresource,
+                                                                                 const bool barriersNameDepthSlices,
+                                                                                 const U32 firstSlice,
+                                                                                 const U32 sliceCount ) noexcept
+        {
+            return {
+                .aspectMask     = subresource.aspectMask,
+                .baseMipLevel   = subresource.mipLevel,
+                .levelCount     = 1u,
+                .baseArrayLayer = barriersNameDepthSlices ? firstSlice : subresource.baseArrayLayer,
+                .layerCount     = barriersNameDepthSlices ? sliceCount : subresource.layerCount
+            };
         }
 
         struct NamedVKImage
