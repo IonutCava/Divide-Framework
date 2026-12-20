@@ -2,14 +2,16 @@
 // Copyright (c) 2009-2026 Ionut Cava
 
 #include "Headers/DirectionalLightComponent.h"
-#include "Managers/Headers/ProjectManager.h"
-#include "Platform/Video/Headers/GFXDevice.h"
+
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
-#include "Graphs/Headers/SceneGraph.h"
-#include "Graphs/Headers/SceneGraphNode.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Environment/Sky/Headers/Sun.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Graphs/Headers/SceneGraphNode.h"
+#include "Managers/Headers/ProjectManager.h"
+#include "Platform/Video/Headers/GFXDevice.h"
+#include "Rendering/Lighting/Headers/ShadowPassState.h"
 
 namespace Divide {
 
@@ -24,8 +26,9 @@ DirectionalLightComponent::DirectionalLightComponent(SceneGraphNode* sgn, Platfo
       Light(sgn, g_defaultLightDistance, LightType::DIRECTIONAL, *sgn->sceneGraph()->parentScene().lightPool())
 {
     _shadowProperties._lightDetails.z = 0.00001f;
-    // Split data lives in fixed per-light arrays, so an out-of-range config value must not reach them.
-    csmSplitCount(std::clamp<U8>(context.config().rendering.shadowMapping.csm.splitCount, 1u, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT));
+    // Must match the layers the shadow maps reserve per light, and split data lives in fixed per-light arrays.
+    const U8 splitCount = context.config().rendering.shadowMapping.csm.splitCount;
+    csmSplitCount( CSMCascadeCount( splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT ) );
 
     EditorComponentField directionField = {};
     directionField._name = "Direction";
