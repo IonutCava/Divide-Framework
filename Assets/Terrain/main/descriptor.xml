@@ -45,11 +45,12 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     Where grass clumps stand and how they differ. Each clump moves up to jitter metres from its pattern point along each
     ground axis. Patches patchSize metres across grow up to patchVariation (a share of the billboard's scale) taller than
     the grass around them. Each clump differs from its patch by up to clumpVariation and leans up to lean degrees off the
-    ground's normal. A placementSeed attribute on the vegetation element (a whole number, 0 when absent) picks another
+    ground's normal. A grass billboard's own lean attribute (0 to 1, 1 when absent) is the share of that lean its clumps
+    take: dense billboards open gaps when they lean. A placementSeed attribute on the vegetation element (a whole number, 0 when absent) picks another
     layout of grass and trees. The same seed always gives the same layout.
     -->
-    <grassPlacement jitter="0.3" patchSize="9" patchVariation="0.25" clumpVariation="0.08" lean="8"/>
-    <grassBillboard1 scale="0.85" normal="grass_meadow_dense_normal.png" orm="grass_meadow_dense_orm.png">grass_meadow_dense.png</grassBillboard1>
+    <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.25" clumpVariation="0.05" lean="8"/>
+    <grassBillboard1 scale="0.85" lean="0" normal="grass_meadow_dense_normal.png" orm="grass_meadow_dense_orm.png">grass_meadow_dense.png</grassBillboard1>
     <grassBillboard2 scale="1.0" normal="grass_meadow_tall_normal.png" orm="grass_meadow_tall_orm.png">grass_meadow_tall.png</grassBillboard2>
     <grassBillboard3 scale="0.75" normal="grass_meadow_short_normal.png" orm="grass_meadow_short_orm.png">grass_meadow_short.png</grassBillboard3>
     <grassBillboard4 scale="0.9" normal="grass_meadow_mixed_normal.png" orm="grass_meadow_mixed_orm.png">grass_meadow_mixed.png</grassBillboard4>

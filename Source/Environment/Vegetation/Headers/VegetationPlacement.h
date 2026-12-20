@@ -163,6 +163,8 @@ struct GrassClump
 {
     /// The clump's size as a multiple of its unit cards, before the terrain's slope thins it
     F32 _scale = 1.f;
+    /// Share of the placement's lean the clump takes, in [0, 1]
+    F32 _leanShare = 1.f;
     /// The clump's layer in the billboard texture arrays
     U8 _layer = 0u;
 };
@@ -200,6 +202,7 @@ struct GrassClump
     {
         clump._layer = GrassBillboardLayer( to_U8( rolledLayer ), cards );
         layerScale = descriptor.grassScales[clump._layer];
+        clump._leanShare = descriptor.grassLeans[clump._layer];
     }
 
     const F32 densityScale = std::clamp( (to_F32( mapValue ) + 1.f) / 256.f,
@@ -209,11 +212,15 @@ struct GrassClump
     return clump;
 }
 
-/// The direction a clump grows in: the ground's normal, leant by up to the settings' lean in a direction of its own.
-[[nodiscard]] inline float3 GrassClumpUp( VegetationPlacementRandom& randomInOut, const GrassPlacementSettings& settings, const float3& groundNormal ) noexcept
+/// The direction a clump grows in: the ground's normal, leant in a direction of its own by up to leanShare of the
+/// settings' lean.
+[[nodiscard]] inline float3 GrassClumpUp( VegetationPlacementRandom& randomInOut,
+                                          const GrassPlacementSettings& settings,
+                                          const F32 leanShare,
+                                          const float3& groundNormal ) noexcept
 {
     // The square root spreads the leans evenly over the cap of directions instead of gathering them at its centre
-    const Angle::RADIANS_F lean = Angle::to_RADIANS( Angle::DEGREES_F( settings._leanDegrees * std::sqrt( randomInOut.unit() ) ) );
+    const Angle::RADIANS_F lean = Angle::to_RADIANS( Angle::DEGREES_F( settings._leanDegrees * leanShare * std::sqrt( randomInOut.unit() ) ) );
     const F32 heading = randomInOut.unit() * M_PI_MUL_2_f;
     if ( lean.value <= 0.f )
     {

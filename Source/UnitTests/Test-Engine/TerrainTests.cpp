@@ -1042,7 +1042,7 @@ namespace Divide
                 placed._scale = clump._scale;
                 placed._layer = clump._layer;
                 placed._spin  = random.unit();
-                placed._up    = GrassClumpUp( random, descriptor.grassPlacement, WORLD_Y_AXIS );
+                placed._up    = GrassClumpUp( random, descriptor.grassPlacement, clump._leanShare, WORLD_Y_AXIS );
             }
             return clumps;
         };
@@ -1084,6 +1084,7 @@ namespace Divide
     {
         VegetationDescriptor descriptor{};
         descriptor.grassScales.set( 1.f, 2.f, 4.f, 8.f );
+        descriptor.grassLeans.set( 1.f, 0.5f, 0.25f, 0.f );
 
         SECTION( "Whichever density-map channel grows the clump, its scale is its own billboard's" )
         {
@@ -1096,6 +1097,7 @@ namespace Divide
                     const GrassClump clump = ChooseGrassClump( random, descriptor, float2{ to_F32( i ), 3.f }, channel, 255u );
                     REQUIRE( clump._layer < MAX_GRASS_BILLBOARDS );
                     REQUIRE( clump._scale == descriptor.grassScales[clump._layer] );
+                    REQUIRE( clump._leanShare == descriptor.grassLeans[clump._layer] );
                     drawn[clump._layer] = true;
                 }
                 // Every channel mixes in every billboard, so the channel's number cannot stand in for the layer
@@ -1204,18 +1206,28 @@ namespace Divide
         {
             VegetationPlacementRandom random( 3u );
             const float3 slope = Normalized( float3{ 0.3f, 1.f, -0.2f } );
-            CHECK( GrassClumpUp( random, GrassPlacementSettings{}, slope ) == slope );
+            CHECK( GrassClumpUp( random, GrassPlacementSettings{}, 1.f, slope ) == slope );
 
             const GrassPlacementSettings settings{ ._leanDegrees = 10.f };
             F32 largestLean = 0.f;
             for ( U32 i = 0u; i < 1024u; ++i )
             {
-                const float3 up = GrassClumpUp( random, settings, WORLD_Y_AXIS );
+                const float3 up = GrassClumpUp( random, settings, 1.f, WORLD_Y_AXIS );
                 REQUIRE( up.length() == Catch::Approx( 1.f ) );
                 largestLean = std::max( largestLean, Angle::to_DEGREES( Angle::RADIANS_F( std::acos( std::clamp( Dot( up, WORLD_Y_AXIS ), -1.f, 1.f ) ) ) ).value );
             }
             CHECK( largestLean <= settings._leanDegrees + 0.01f );
             CHECK( largestLean > 0.5f * settings._leanDegrees );
+
+            // A billboard that takes a share of the lean stays within that share, and one that takes none stands on the normal
+            F32 largestSharedLean = 0.f;
+            for ( U32 i = 0u; i < 1024u; ++i )
+            {
+                const float3 up = GrassClumpUp( random, settings, 0.25f, WORLD_Y_AXIS );
+                largestSharedLean = std::max( largestSharedLean, Angle::to_DEGREES( Angle::RADIANS_F( std::acos( std::clamp( Dot( up, WORLD_Y_AXIS ), -1.f, 1.f ) ) ) ).value );
+            }
+            CHECK( largestSharedLean <= 0.25f * settings._leanDegrees + 0.01f );
+            CHECK( GrassClumpUp( random, settings, 0.f, slope ) == slope );
         }
     }
 
