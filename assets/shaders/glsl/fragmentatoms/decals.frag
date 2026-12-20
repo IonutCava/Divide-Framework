@@ -49,6 +49,9 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_COLOUR_ARRAY) uniform sampler2DArray de
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_NORMAL_ARRAY) uniform sampler2DArray decalNormalArray;
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_SURFACE_ARRAY) uniform sampler2DArray decalSurfaceArray;
 
+#include "decalParallax.frag"
+
+#define DECAL_HAS_HEIGHT (1u << 24u)
 #define DECAL_NO_LAYER 255u
 #define DECAL_CHANNEL_ALBEDO 0u
 #define DECAL_CHANNEL_NORMAL 1u
@@ -124,13 +127,28 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
             continue;
         }
 
-        const vec2 uv = DecalSubRectUV(DecalBoxUV(local), record._uvScaleOffset);
+        vec2 uv = DecalSubRectUV(DecalBoxUV(local), record._uvScaleOffset);
         const vec2 dUVdx = DecalUVGradient(row0, row1, row2, positionDx, record._uvScaleOffset);
         const vec2 dUVdy = DecalUVGradient(row0, row1, row2, positionDy, record._uvScaleOffset);
 
         const uint colourLayer = definition._layers & 0xFFu;
         const uint normalLayer = (definition._layers >> 8u) & 0xFFu;
         const uint surfaceLayer = (definition._layers >> 16u) & 0xFFu;
+
+        if (dvd_ParallaxQuality > 0 && normalLayer != DECAL_NO_LAYER && (definition._layers & DECAL_HAS_HEIGHT) != 0u)
+        {
+            const vec3 toEye = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz * cameraDistance
+                                                                  : dvd_CameraPosition - positionW;
+            const ParallaxHit hit = decalParallaxHit(uv, dUVdx, dUVdy, record._uvScaleOffset, definition._parallax,
+                                                     positionDx, positionDy, toEye,
+                                                     cameraDistance, normalLayer, surfaceLayer != DECAL_NO_LAYER,
+                                                     dvd_ParallaxQuality);
+            if (hit._clipped)
+            {
+                continue;
+            }
+            uv = hit._uv;
+        }
 
         vec4 colour = vec4(1.f);
         if (colourLayer != DECAL_NO_LAYER)

@@ -5,5 +5,7 @@
         <node name="DefaultSky" type="SKY" />
         <node name="DefaultLight" type="TRANSFORM" />
         <node name="Floor" type="BOX_3D" />
+        <node name="Slab" type="BOX_3D" />
+        <node name="Paving" type="TRANSFORM" />
     </node>
 </entities>
