@@ -11,21 +11,23 @@ Choose the smallest scene that exercises the change. Check its [project data](..
 
 | Project | Useful scenes |
 |---|---|
-| [Rendering Experiments](../../../Projects/Rendering%20Experiments/Scenes/) | `TestPBR`, `TestLegacyMaterials`, `TestGLTF`, `TestReflections`, `LightEngine` for clustered lights, [LocalEmitters](../../../Projects/Rendering%20Experiments/Scenes/LocalEmitters/) with its [fixed camera](../../../Tools/SmokeCameraTracks/local-emitters.camtrack) for local shadows, [ShadowContacts](../../../Projects/Rendering%20Experiments/Scenes/ShadowContacts/) for leaks, [TestDecals](../divide-visual-debug/SKILL.md#clustered-decals) for decal culling, `TestOIT` for transparency, `TestDepthPrecision` for depth precision at range, `test-particles` and `test-particles-stress` |
+| [Rendering Experiments](../../../Projects/Rendering%20Experiments/Scenes/) | `TestPBR`, `TestLegacyMaterials`, `TestGLTF`, `TestReflections`, `LightEngine` for clustered lights, [LocalEmitters](../../../Projects/Rendering%20Experiments/Scenes/LocalEmitters/) with its [fixed camera](../../../Tools/Smoke/CameraTracks/local-emitters.camtrack) for local shadows, [ShadowContacts](../../../Projects/Rendering%20Experiments/Scenes/ShadowContacts/) for leaks, [TestDecals](../divide-visual-debug/SKILL.md#clustered-decals) for decal culling, `TestOIT` for transparency, `TestDepthPrecision` for depth precision at range, `test-particles` and `test-particles-stress` |
 | [Feature Tests](../../../Projects/Feature%20Tests/Scenes/) | `TestPhysics` and `TestNavigation` |
 | [Games](../../../Projects/Games/Scenes/) | `WarScene` for general coverage |
 
 ### Local emitter comparisons
 
-For [LightEngine](../../../Projects/Rendering%20Experiments/Scenes/LightEngine/), leave simulation running for the scripting check. The opening camera faces the point, spot and area stages from left to right. The [stage track](../../../Tools/SmokeCameraTracks/light-engine-shadows.camtrack) holds each close-up for a second. Keep the receivers beyond the animated grid's maximum reach, including orbit radius and light range.
+For [LightEngine](../../../Projects/Rendering%20Experiments/Scenes/LightEngine/), leave simulation running for the scripting check. The opening camera faces the point, spot and area stages from left to right. The [stage track](../../../Tools/Smoke/CameraTracks/light-engine-shadows.camtrack) holds each close-up for a second. Keep the receivers beyond the animated grid's maximum reach, including orbit radius and light range.
 
 Use the fixed camera with frozen simulation, manual exposure 1, tone mapping off and bloom, god rays and volumetric scattering disabled. Keep the single [emitter](../../../Projects/Rendering%20Experiments/Scenes/LocalEmitters/nodes/ROOT_Emitter.xml) and compare **Hard**, **Low** and **High** under **Local Shadows**. Check the short box for contact detail, the tall box for leaks and the walls for cube seams. For a direct-only reference use the panel underside as the only emitter.
 
-For leaks, use [ShadowContacts](../../../Projects/Rendering%20Experiments/Scenes/ShadowContacts/) with the [fixed camera](../../../Tools/SmokeCameraTracks/shadow-contacts.camtrack) and the same direct-only settings. From left to right, compare a thin wall, an inside corner and overlapping blockers. All three front faces meet the floor at Z = 0. Compare Hard, Low and High against a scratch copy with `Is__Shadow__Caster` disabled on the emitter. Check the contact line separately from the penumbra. For a fully blocked floor sample, rays to all four emitter corners must cross the same solid wall face. To isolate overlap, move only `RearBlocker` beyond light range in a scratch copy. Adding it back should leave the fully blocked region behind the front wall dark. Compare at fixed exposure with a tolerance of four display levels per pixel. Exclude silhouettes and the axes overlay.
+For leaks, use [ShadowContacts](../../../Projects/Rendering%20Experiments/Scenes/ShadowContacts/) with the [fixed camera](../../../Tools/Smoke/CameraTracks/shadow-contacts.camtrack) and the same direct-only settings. From left to right, compare a thin wall, an inside corner and overlapping blockers. All three front faces meet the floor at Z = 0. Compare Hard, Low and High against a scratch copy with `Is__Shadow__Caster` disabled on the emitter. Check the contact line separately from the penumbra. For a fully blocked floor sample, rays to all four emitter corners must cross the same solid wall face. To isolate overlap, move only `RearBlocker` beyond light range in a scratch copy. Adding it back should leave the fully blocked region behind the front wall dark. Compare at fixed exposure with a tolerance of four display levels per pixel. Exclude silhouettes and the axes overlay.
 
-For camera-dependent leaks, replay the [contact track](../../../Tools/SmokeCameraTracks/shadow-contact-motion.camtrack) in ShadowContacts on Vulkan with `-FreezeSimulation -CameraStepUS 20000 -DiagnosticPresents 220 -CaptureRange 21-210 -CaptureEvery 1`. Set `rendering.postFX.motionBlur.velocityScale` to zero. Compare frames 21–120 and 131–210 separately. Skip the transition between them. Track fixed floor points through the camera poses, excluding silhouettes and the axes. Check frame-to-frame changes and absolute brightness against the front-wall-only control. A steady leak can pass a motion check.
+For the ShadowContacts and LightEngine motion checks below, note the current `rendering.postFX.motionBlur.velocityScale` in the tracked `Config/Config.xml` and temporarily set it to zero. Restore just that value after each run, before staging any changes.
 
-To check motion, use the [local shadow track](../../../Tools/SmokeCameraTracks/local-shadow-motion.camtrack) in LightEngine with `-CameraStepUS 20000 -DiagnosticPresents 150 -CaptureRange 21-145 -CaptureEvery 1` on Vulkan. Set `rendering.postFX.motionBlur.velocityScale` to zero in `XML/config.xml`. Leave the simulation running for the binding check. Compare the three lateral moves, the approach and the grazing pass separately using the frame ranges in the track. Exclude the moving grid, axes and camera cuts. Track the same points on the receiver plane as the camera moves. Check both sample budgets. OpenGL can replay the track and capture the endpoint.
+For camera-dependent leaks, replay the [contact track](../../../Tools/Smoke/CameraTracks/shadow-contact-motion.camtrack) in ShadowContacts on Vulkan with `-FreezeSimulation -CameraStepUS 20000 -DiagnosticPresents 220 -CaptureRange 21-210 -CaptureEvery 1`. Compare frames 21–120 and 131–210 separately. Skip the transition between them. Track fixed floor points through the camera poses, excluding silhouettes and the axes. Check frame-to-frame changes and absolute brightness against the front-wall-only control. A steady leak can pass a motion check.
+
+To check motion, use the [local shadow track](../../../Tools/Smoke/CameraTracks/local-shadow-motion.camtrack) in LightEngine with `-CameraStepUS 20000 -DiagnosticPresents 150 -CaptureRange 21-145 -CaptureEvery 1` on Vulkan. Leave the simulation running for the binding check. Compare the three lateral moves, the approach and the grazing pass separately using the frame ranges in the track. Exclude the moving grid, axes and camera cuts. Track the same points on the receiver plane as the camera moves. Check both sample budgets. OpenGL can replay the track and capture the endpoint.
 
 To isolate light motion, hold the area camera and use a scratch copy of the scene script. Move `AreaEmitter` and `AreaLamp` together along local X from -1.5 to +1.5 m relative to their starting positions. Compare by lamp position because the number of simulation steps per present can vary. Inspect the tower's left face at the positive end for grazing self-shadow and the floor for detached contacts.
 
@@ -35,7 +37,7 @@ For punctual controls, replace the rectangle fields in a scratch scene with inte
 
 ## Windows
 
-Run the [supervisor](../../../Tools/FrameworkSmokeTest.ps1) from the repository root. Both backends require x64 MSVC and `VULKAN_SDK` with headers and the loader library. Install WinDbg for optional CDB capture. Use one absolute output root outside the checkout per investigation and configuration. Keep the same root through repairs.
+Run the [supervisor](../../../Tools/Smoke/FrameworkSmokeTest.ps1) from the repository root. Both backends require x64 MSVC and `VULKAN_SDK` with headers and the loader library. Install WinDbg for optional CDB capture. Use one absolute output root outside the checkout per investigation and configuration. Keep the same root through repairs.
 
 Windows supervisors under the same user share a GPU queue across worktrees and backends. Invoke each supervisor directly. A wrapper holding the same GPU lock would deadlock. Builds and CPU tests can overlap across checkouts. The timeline reports the queue position before the renderer timeout starts. After cancelling a wait, rerun with the same output root. If a GPU recovery is pending, resume the reported investigation first. Standalone renderers do not join the queue.
 
@@ -47,17 +49,20 @@ $run = @{
     Project = 'Games'
     Scene = 'WarScene'
 }
-.\Tools\FrameworkSmokeTest.ps1 @run -DiagnosticPresents 60
+.\Tools\Smoke\FrameworkSmokeTest.ps1 @run -DiagnosticPresents 60
 ```
 
-- For a first run on an unfamiliar machine, check the debugger and process supervision with `.\Tools\FrameworkSmokeTest.ps1 @run -PreflightOnly` before the diagnostic. Preflight alone provides no rendering evidence.
+- For a first run on an unfamiliar machine, check the debugger and process supervision with `.\Tools\Smoke\FrameworkSmokeTest.ps1 @run -PreflightOnly` before the diagnostic. Preflight alone provides no rendering evidence.
 - Require exit 0 and a completion entry for the current run in `timeline.log`. A successful diagnostic leaves `state.json` at `needs_fix` because full acceptance is outstanding. Inspect `scene.png` and `editor.png` in the recorded attempt directory. The supervisor's focused tests do not cover the full [test suite](../divide-build-test/SKILL.md).
-- For full acceptance run `.\Tools\FrameworkSmokeTest.ps1 @run -MinimumPresents 300` without diagnostic switches. Confirm `success` in `state.json`. Use `-Revalidate` to repeat after changing a previously accepted build.
+- For full acceptance run `.\Tools\Smoke\FrameworkSmokeTest.ps1 @run -MinimumPresents 300` without diagnostic switches. Confirm `success` in `state.json`. Use `-Revalidate` to repeat after changing a previously accepted build.
 - For an OpenGL comparison use a separate root, `-Backend OpenGL` and `-ExpectedGPU` with the 32 hexadecimal digits after `GPU uuid=` in the Vulkan attempt's `events.log`. Keep the scene, camera, resolution and settings matched.
+
+Smoke runs use shared settings and layout from `Config/`. They skip personal overrides, saves and layout writes.
+Vulkan validates the GPU preference in the shared configuration. Keep supervised evidence outside the checkout.
 
 ## API validation
 
-Smoke runs pin three [render API validation](../../../docs/decisions/0024-render-api-validation.md) features instead of reading them from `XML/config.xml`. Change them for one run:
+Smoke runs pin three [render API validation](../../../Docs/Decisions/0024-render-api-validation.md) features instead of reading them from `Config/Config.xml`. Change them for one run:
 
 | Supervisor | Direct mode | Default | Notes |
 |---|---|---|---|
@@ -67,16 +72,16 @@ Smoke runs pin three [render API validation](../../../docs/decisions/0024-render
 
 - Full acceptance keeps best practices and synchronization validation on. None of these combine with `-PerfMode`, which turns all API validation off. Direct mode also rejects duplicates, values other than `on` or `off`, and an option for the other backend.
 - For a quicker Vulkan check with core validation only, add `-BestPractices Off -SyncValidation Off` to a diagnostic run. Such a run does not count as the pre-PR quick smoke, which keeps the defaults.
-- The `START` line in `events.log` and `environment.json` record what the run used as `bestPractices`, `syncValidation` and `syncDebugOutput`; a feature that does not apply to the backend is recorded as off. `assertOnRenderAPIError` from `config.xml` still makes OpenGL output synchronous, which `syncDebugOutput` does not show.
+- The `START` line in `events.log` and `environment.json` record what the run used as `bestPractices`, `syncValidation` and `syncDebugOutput`; a feature that does not apply to the backend is recorded as off. `assertOnRenderAPIError` from `Config/Config.xml` still makes OpenGL output synchronous, which `syncDebugOutput` does not show.
 - `--disableRenderAPIDebugging` turns all render API validation off for an ordinary launch; smoke runs reject it.
 
 ## Failure and recovery
 
 If the supervisor reports an incomplete GPU recovery, resume the indicated output root with its original options. If a Vulkan crash preceded device reporting, confirm the affected GPU's UUID from the device logs and add `-RecoveryGPU <32 hex digits>` only when the pending recovery has no recorded UUID. Never guess a device. Restore a missing `VulkanRecoveryProbe.exe` at the reported path from the same build. If the device cannot be identified, stop and report the missing evidence. Leave the shared recovery marker in place until the probe succeeds.
 
-Read the first failure in `timeline.log`, the attempt's `events.log`, `failure.txt` and debugger output where present. Check `Logs/errors.log` and `Logs/console.log`. Keep evidence local. Diagnose before retrying, and compare the first failure and present count with the previous attempt.
+Read the first failure in `timeline.log`, the attempt's `events.log`, `failure.txt` and debugger output where present. Check `Output/Logs/errors.log` and `Output/Logs/console.log`. Keep evidence local. Diagnose before retrying, and compare the first failure and present count with the previous attempt.
 
-After device loss, a reset or a suspected hang, require the supervisor's [recovery probe](../../../Tools/VulkanRecoveryProbe.cpp) to verify progress on the same GPU before another launch. Honour stop states and request explicit user approval when the runner requires it. Never bypass a stop with another root, raise the attempt budget to evade it or terminate unrelated applications.
+After device loss, a reset or a suspected hang, require the supervisor's [recovery probe](../../../Tools/Diagnostics/VulkanRecoveryProbe.cpp) to verify progress on the same GPU before another launch. Honour stop states and request explicit user approval when the runner requires it. Never bypass a stop with another root, raise the attempt budget to evade it or terminate unrelated applications.
 
 ## Linux and macOS
 
@@ -84,7 +89,7 @@ Build the Debug editor using the [Linux](../../../README.md#linux) or [macOS](..
 
 ```sh
 output=$(mktemp -d /tmp/divide-smoke.XXXXXXXX)
-./out/build/linux-gcc-editor/bin/Debug/Divide-Framework \
+./Output/Build/linux-gcc-editor/bin/Debug/Divide-Framework \
   --frameworkSmokeTest=Vulkan --smokeOutput="$output" --smokeRun=scene-check \
   --smokeFrames=60 --smokeProject=Games --smokeScene=WarScene
 ```

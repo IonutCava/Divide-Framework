@@ -187,6 +187,8 @@ class Scene : public Resource, public PlatformContextComponent {
 
         /// Return the full path to the scene's location on disk. It's equivalent to GetSceneRootFolder(scene.parent()) + scene.name(). (e.g. ./Projects/Foo/Scenes/MyScene/ for project "Foo" and scene "MyScene")
         [[nodiscard]] static ResourcePath GetSceneFullPath( const Scene& scene );
+        /// Project and scene names scope generated data under the supplied save or cache root.
+        [[nodiscard]] static ResourcePath GetSceneDataPath( const Scene& scene, const ResourcePath& root );
         /// Return the full path to the location of Scenes folder in the project (e.g. ./Projects/Foo/Scenes/ for project "Foo")
         [[nodiscard]] static ResourcePath GetSceneRootFolder( const Project& project );
 

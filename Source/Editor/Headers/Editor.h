@@ -46,6 +46,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Editor/Widgets/Headers/DockedWindow.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include "Platform/Video/Headers/Pipeline.h"
 #include "Platform/Headers/DisplayWindow.h"
@@ -495,9 +496,12 @@ namespace Divide
         POINTER_R_IW( Camera, nodePreviewCamera, nullptr );
         PROPERTY_R_IW( bool, nodePreviewWindowVisible, false);
         PROPERTY_RW( bool, infiniteGridEnabledScene, true );
+        // Keep personal grid and sky preferences when saving the studio layout.
+        PROPERTY_RW( bool, infiniteGridEnabledNode, true );
         PROPERTY_R( F32, infiniteGridAxisWidth, 2.f );
         PROPERTY_R( F32, infiniteGridScale, 1.f );
         PROPERTY_R_IW( FColour3, nodePreviewBGColour );
+        PROPERTY_R_IW( bool, nodePreviewRenderSky, true );
         /// True while the preview window has a supported node to draw this frame.
         PROPERTY_R_IW( bool, nodePreviewHasNode, false );
         PROPERTY_INTERNAL( bool, lockSolutionExplorer, false );
@@ -580,6 +584,8 @@ namespace Divide
 
         SamplerDescriptor _editorSampler{};
 
+        XML::Document _sharedSettings{ XML::KeyCase::INSENSITIVE };
+        string         _layoutFile;
         string         _lastOpenSceneName{ "" };
         I64            _activeSceneUndoGUID{ -1 };
         U32            _stepQueue = 1u;
@@ -593,6 +599,7 @@ namespace Divide
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
         std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };
+        bool           _canSaveSettings = false;
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;

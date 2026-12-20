@@ -2570,7 +2570,7 @@ namespace Divide
 
     TEST_CASE( "Flat geometry cache names keep nested paths and underscores distinct", "[mesh_import]" )
     {
-        const ResourcePath modelPath{ "assets/models" };
+        const ResourcePath modelPath{ "Assets/Models" };
         Import::ImportData nested{ modelPath, "folder/mesh.gltf" };
         Import::ImportData underscored{ modelPath, "folder_mesh.gltf" };
         Import::ImportData nestedBackslash{ modelPath, "folder\\mesh.gltf" };
@@ -2617,7 +2617,7 @@ namespace Divide
             context.terminate();
         };
 
-        const ResourcePath nestedPath{ "assets/models" };
+        const ResourcePath nestedPath{ "Assets/Models" };
         const ResourcePath wrongPath{ "assets/other" };
         const Str<256> nestedName{ "folder/mesh.gltf" };
         const Str<256> underscoredName{ "folder_mesh.gltf" };
@@ -2692,7 +2692,7 @@ namespace Divide
             DIVIDE_UNUSED( removeError );
         };
 
-        const ResourcePath modelPath{ "assets/models" };
+        const ResourcePath modelPath{ "Assets/Models" };
         const Str<256> modelName{ "animated.fbx" };
         Import::ImportData identity{ modelPath, modelName };
         const string stem = Import::FlatGeometryCacheFileName( identity );

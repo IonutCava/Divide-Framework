@@ -25,6 +25,7 @@ namespace Divide
         {
             { "Camera::loadFromXML", "Camera state survives an XML round trip" },
             { "Camera::saveToXML", "Camera state survives an XML round trip" },
+            { "Configuration::loadSettings", "Personal settings override individual shared values and recover from backup" },
             { "DecalDefinitionAsset::LoadDefinitionXML", "Decal definitions round-trip every field through XML" },
             { "DecalDefinitionAsset::SaveDefinitionXML", "Decal definitions round-trip every field through XML" },
             { "EditorComponent::loadFieldFromXML", "Matrix and vector fields round-trip through XML element by element" },
@@ -399,9 +400,9 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        const ResourcePath configDirectory = getWorkingDirectory() / "XML";
+        const ResourcePath configDirectory = getWorkingDirectory() / "Config";
         XML::Document document{ XML::KeyCase::INSENSITIVE };
-        REQUIRE( document.load( configDirectory / "config.xml", XML::Whitespace::TRIM ) );
+        REQUIRE( document.load( configDirectory / "Config.xml", XML::Whitespace::TRIM ) );
         const XML::Node root = document.root().child( "config" );
         REQUIRE( root.valid() );
         REQUIRE( root.ensureChild( "runtime" ).ensureChild( "assetLoaderThreads" ).setValue( 7u ) );

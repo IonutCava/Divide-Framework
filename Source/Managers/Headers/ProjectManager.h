@@ -58,7 +58,7 @@ namespace Divide
         // the scene has saving disabled.
         [[nodiscard]] static bool serializeSceneCache( Scene* activeScene, ByteBuffer& dataOut );
         // File I/O only; safe on any thread.
-        [[nodiscard]] static bool writeSceneCache( std::string_view sceneName, ByteBuffer& data );
+        [[nodiscard]] static bool writeSceneCache( const ResourcePath& path, ByteBuffer& data );
 
         static bool saveNodeToXML( Scene* activeScene, const SceneGraphNode* node );
         static bool loadNodeFromXML( Scene* activeScene, SceneGraphNode* node );
