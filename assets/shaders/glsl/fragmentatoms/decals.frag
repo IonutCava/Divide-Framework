@@ -139,10 +139,19 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         {
             const vec3 toEye = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz * cameraDistance
                                                                   : dvd_CameraPosition - positionW;
-            const ParallaxHit hit = decalParallaxHit(uv, dUVdx, dUVdy, record._uvScaleOffset, definition._parallax,
-                                                     positionDx, positionDy, toEye,
-                                                     cameraDistance, normalLayer, surfaceLayer != DECAL_NO_LAYER,
-                                                     dvd_ParallaxQuality);
+            const ParallaxHit hit = decalParallaxHit( uv,                             //uv
+                                                      dUVdx,                          //dx
+                                                      dUVdy,                          //dy
+                                                      record._uvScaleOffset,          //cell
+                                                      definition._parallax,           //settings
+                                                      positionDx,                     //px
+                                                      positionDy,                     //py
+                                                      toEye,                          //toEye
+                                                      cameraDistance,                 //distanceToEye
+                                                      normalLayer,                    //layer
+                                                      colourLayer != DECAL_NO_LAYER,  //hasColour
+                                                      surfaceLayer != DECAL_NO_LAYER, //hasSurface
+                                                      dvd_ParallaxQuality );          //quality
             if (hit._clipped)
             {
                 continue;
