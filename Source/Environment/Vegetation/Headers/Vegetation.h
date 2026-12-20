@@ -116,6 +116,16 @@ struct VegetationData
     return height;
 }
 
+/// Smallest tree height the shaders are given, as a fraction of the cull radius.
+constexpr F32 MIN_VEGETATION_TREE_HEIGHT_RATIO = 1e-3f;
+
+/// Height tree.glsl is given for a tree mesh. The shader divides by it, so a mesh with nothing above its root, which is
+/// broken content, gets a sliver of its cull radius instead and still draws.
+[[nodiscard]] inline F32 VegetationTreeShaderHeight( const F32 height, const F32 cullRadius ) noexcept
+{
+    return std::max( height, cullRadius * MIN_VEGETATION_TREE_HEIGHT_RATIO );
+}
+
 /// Orientation of a placed tree: the mesh's authored rotation, then a spin about world up. Trees stand upright whatever
 /// the slope under them, so no placed vertex rises above VegetationTreeHeight().
 [[nodiscard]] inline quatf VegetationTreeOrientation( const quatf& modelRotation, const Angle::RADIANS_F spin ) noexcept
@@ -442,6 +452,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     GrassCameraPushSettings _cameraPush{};
     /// State currently applied to the vegetation materials. Written on the main thread by applyWindAnimation.
     std::atomic_bool _appliedWindAnimation{ true };
+    /// One bit per tree species whose mesh has already been reported as having no height above its root.
+    std::atomic<U8> _flatTreeMeshesReported{ 0u };
     F32 _windBoundsPadding = 0.f;
     float4 _grassExtents = VECTOR4_UNIT;
     Mutex _sceneUpdateLock;

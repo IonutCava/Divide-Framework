@@ -8,6 +8,7 @@
 #include "vegetationData.cmn"
 #include "lightingDefaults.vert"
 #include "vegetationWind.cmn"
+#include "vegetationCanopy.cmn"
 
 VegetationData TreeData(in uint instanceID) {
     return treeData[dvd_InstanceDataOffset + instanceID];
@@ -30,6 +31,15 @@ vec2 treeWindSway(in vec3 vertex, in vec3 rootW, in float treeHeight) {
 }
 #endif //!VEGETATION_WIND_DISABLED
 
+#if defined(ENABLE_VERTEX_OCCLUSION)
+// vertex is upright and relative to the root, in the mesh units of the recorded cull radius and height.
+float treeCanopyVisibility(in vec3 vertex, in float cullRadius, in float treeHeight)
+{
+    const float axisRatio = length(vertex.xz) / TREE_CANOPY_RADIUS(cullRadius, treeHeight);
+    return TREE_CANOPY_VISIBILITY(TREE_CANOPY_CORE_DISTANCE(axisRatio, TREE_CANOPY_RISE(vertex.y / treeHeight)));
+}
+#endif //ENABLE_VERTEX_OCCLUSION
+
 void main(void){
 
     const NodeTransformData nodeData = fetchInputData();
@@ -51,7 +61,12 @@ void main(void){
 #endif
 
 
-    dvd_Vertex.xyz = rotate_vertex_position(dvd_Vertex.xyz * scale, data.orientationQuad);
+    dvd_Vertex.xyz = rotate_vertex_position(dvd_Vertex.xyz, data.orientationQuad);
+#if defined(ENABLE_VERTEX_OCCLUSION)
+    // Taken where the leaf grows: before the scale that hides a culled instance and before the wind carries it off.
+    VAR._vertexOcclusion = treeCanopyVisibility(dvd_Vertex.xyz, data.data.y, data.data.w);
+#endif //ENABLE_VERTEX_OCCLUSION
+    dvd_Vertex.xyz *= scale;
 #if !defined(VEGETATION_WIND_DISABLED)
     if (TREE_WIND_ENABLED(data.data.x) && TREE_WIND_ANIMATED(swayBand, dvd_Vertex.y)) {
         dvd_Vertex.xz += treeWindSway(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w * scale);

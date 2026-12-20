@@ -1,0 +1,39 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _VEGETATION_CANOPY_CMN_
+#define _VEGETATION_CANOPY_CMN_
+
+// Sky visibility inside a tree, estimated per vertex from the tree's own proportions instead of traced or baked.
+// The leaves are taken as a dome around a core on the trunk axis: it tops out at the tree height and reaches as far
+// from the trunk as the mesh does. The top and the outer shell see the sky. The core does not, and neither does
+// anything on the trunk under it.
+
+// Height of the core on the trunk axis, as a fraction of the tree height.
+#define TREE_CANOPY_CORE_HEIGHT 0.5f
+// Share of the sky that still reaches the core.
+#define TREE_CANOPY_CORE_VISIBILITY 0.15f
+// How much standing one canopy radius off the trunk opens the sky, next to rising from the core to the crown. The far
+// side of the canopy and the trees around it still hide the low sky from the outer leaves.
+#define TREE_CANOPY_SIDE_OPENING 0.5f
+// Distances from the core between which the visibility rises from the core's share to 1. The crown is 1 away.
+#define TREE_CANOPY_OPEN_START 0.15f
+#define TREE_CANOPY_OPEN_END 1.f
+// Smallest canopy radius as a fraction of the tree height, for a mesh with no width to measure.
+#define TREE_CANOPY_MIN_RADIUS 0.05f
+
+// Radius of a round canopy that fills the mesh bounds. The cull radius is the distance from the root to the furthest
+// corner of the bounds and the height is its vertical part, which leaves the horizontal half diagonal: sqrt(2) radii.
+#define TREE_CANOPY_RADIUS(CULL_RADIUS, HEIGHT) \
+    max(sqrt(max((CULL_RADIUS) * (CULL_RADIUS) - (HEIGHT) * (HEIGHT), 0.f) * 0.5f), (HEIGHT) * TREE_CANOPY_MIN_RADIUS)
+
+// Height above the core as a fraction of the dome's height. Everything under the core counts as level with it, so the
+// trunk stays covered down to the root and only the distance from the axis opens the sky there.
+#define TREE_CANOPY_RISE(HEIGHT_RATIO) (max((HEIGHT_RATIO) - TREE_CANOPY_CORE_HEIGHT, 0.f) / (1.f - TREE_CANOPY_CORE_HEIGHT))
+// Distance from the core, 1 at the crown. AXIS_RATIO is the distance from the trunk axis in canopy radii and RISE comes
+// from TREE_CANOPY_RISE.
+#define TREE_CANOPY_CORE_DISTANCE(AXIS_RATIO, RISE) \
+    sqrt((AXIS_RATIO) * (AXIS_RATIO) * (TREE_CANOPY_SIDE_OPENING * TREE_CANOPY_SIDE_OPENING) + (RISE) * (RISE))
+#define TREE_CANOPY_VISIBILITY(CORE_DISTANCE) \
+    (TREE_CANOPY_CORE_VISIBILITY + (1.f - TREE_CANOPY_CORE_VISIBILITY) * smoothstep(TREE_CANOPY_OPEN_START, TREE_CANOPY_OPEN_END, (CORE_DISTANCE)))
+
+#endif //_VEGETATION_CANOPY_CMN_

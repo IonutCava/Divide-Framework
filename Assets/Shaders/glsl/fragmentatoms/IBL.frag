@@ -145,7 +145,13 @@ vec3 ApplySSR(in float roughness, in vec3 reflectedRadiance)
 // Occlusion only ever attenuates indirect light. Direct light has its own visibility term: the shadow maps.
 float getIndirectOcclusion(in PBRMaterial material)
 {
-    return min(material._occlusion, GetScreenSpaceAO());
+    const float occlusion = min(material._occlusion, GetScreenSpaceAO());
+#if defined(ENABLE_VERTEX_OCCLUSION)
+    // Kept out of the material's own occlusion, which FLAT and TOON also put on direct light.
+    return occlusion * VAR._vertexOcclusion;
+#else //ENABLE_VERTEX_OCCLUSION
+    return occlusion;
+#endif //ENABLE_VERTEX_OCCLUSION
 }
 
 // Flat stand-in for bounced light where no probe data applies. It must not be added on top of probe lighting.
