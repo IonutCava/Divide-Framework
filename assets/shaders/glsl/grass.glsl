@@ -21,8 +21,6 @@ layout(location = ATTRIB_FREE_START + 0) flat out uint  _layer;
 layout(location = ATTRIB_FREE_START + 1) flat out vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      out float _alphaFactor;
 
-#define GRASS_DISPLACEMENT_DISTANCE 50.0f
-#define GRASS_DISPLACEMENT_MAGNITUDE 0.5f
 // Feature sizes in metres of the two noise octaves that pick lush and dry patches
 #define GRASS_PATCH_SIZE_LARGE 23.f
 #define GRASS_PATCH_SIZE_SMALL 7.f
@@ -33,14 +31,27 @@ layout(location = ATTRIB_FREE_START + 2)      out float _alphaFactor;
 #define GRASS_NORMAL_ROUNDING 0.6f
 
 #if !defined(VEGETATION_WIND_DISABLED)
-vec2 grassWindSway(in vec3 rootW, in vec3 vertexW, in float bend) {
+// The wind's tip turn. Every phase comes from the clump's root and the row's height, so both edges of a row move together
+// and the flutter ripples up the card's rows.
+vec2 grassWindTurn(in vec3 rootW, in float cardFraction) {
     const float time = dvd_windDetails.w * MSToSeconds(dvd_GameTimeMS);
     const vec2 wind = dvd_windDetails.xz;
     const float gustPhase = time * GRASS_WIND_GUST_RATE - dot(rootW.xz, wind) * GRASS_WIND_GUST_WAVE;
-    const float flutterPhase = time * GRASS_WIND_FLUTTER_RATE + (vertexW.x + vertexW.z) * GRASS_WIND_FLUTTER_WAVE;
-    return bend * (wind * GRASS_WIND_ALONG(gustPhase, flutterPhase) + vec2(-wind.y, wind.x) * GRASS_WIND_ACROSS(gustPhase));
+    const float flutterPhase = time * GRASS_WIND_FLUTTER_RATE + (rootW.x + rootW.z) * GRASS_WIND_FLUTTER_WAVE - cardFraction * GRASS_WIND_FLUTTER_TRAVEL;
+    return GRASS_WIND_TURN * (wind * GRASS_WIND_ALONG(gustPhase, flutterPhase) + vec2(-wind.y, wind.x) * GRASS_WIND_ACROSS(gustPhase));
 }
 #endif //!VEGETATION_WIND_DISABLED
+
+// Nearby clumps lean away from the camera, so close cards fan out instead of showing their edges
+vec2 grassViewLeanTurn(in vec3 rootW, in float cameraDistance) {
+    const vec2 away = rootW.xz - dvd_CameraPosition.xz;
+    const float awayLength = length(away);
+    if (awayLength < 1e-3f) {
+        return vec2(0.f);
+    }
+    const float lean = GRASS_VIEW_LEAN_TURN * (1.f - smoothstep(GRASS_VIEW_LEAN_DISTANCE, GRASS_VIEW_LEAN_DISTANCE * 1.5f, cameraDistance));
+    return away * (lean / awayLength);
+}
 
 void main() {
     VegetationData data = GrassData(VEGETATION_INSTANCE_INDEX);
@@ -85,20 +96,16 @@ void main() {
 
     vec4 bendRotation = vec4(0.f, 0.f, 0.f, 1.f);
     if (animate) {
+        // The wind, the camera push and the view lean add up to one arc, so the rows of a card curve smoothly
+        const vec3 rootW = data.positionAndScale.xyz;
+        vec2 tipTurn = grassViewLeanTurn(rootW, data.data.w);
 #if !defined(VEGETATION_WIND_DISABLED)
-        VAR._vertexW.xz += grassWindSway(data.positionAndScale.xyz, VAR._vertexW.xyz, GRASS_WIND_BEND(max(dvd_Vertex.y, 0.f), cardFraction));
+        tipTurn += grassWindTurn(rootW, cardFraction);
 #endif //!VEGETATION_WIND_DISABLED
 #if !defined(SHADOW_PASS)
-        VAR._vertexW.xyz = grassCameraPushBend(data.positionAndScale.xyz, VAR._vertexW.xyz, cardFraction, bendRotation);
+        tipTurn += grassCameraPushTurn(rootW);
 #endif //!SHADOW_PASS
-#       if 1
-            const vec2 viewDirection = normalize(VAR._vertexW.xz - dvd_CameraPosition.xz);
-#       else
-            const vec2 viewDirection = normalize(mat3(dvd_InverseViewMatrix) * vec3(0.f, 0.f, -1.f)).xz;
-#       endif
-
-        const float displacement = (GRASS_DISPLACEMENT_MAGNITUDE * (1.f - smoothstep(GRASS_DISPLACEMENT_DISTANCE, GRASS_DISPLACEMENT_DISTANCE * 1.5f, data.data.w)));
-        VAR._vertexW.xz += viewDirection * (displacement * cardFraction * cardFraction);
+        VAR._vertexW.xyz = grassArcBend(rootW, VAR._vertexW.xyz, cardFraction, tipTurn, bendRotation);
     }
 
 #if !defined(SHADOW_PASS)

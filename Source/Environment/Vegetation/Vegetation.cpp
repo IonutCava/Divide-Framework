@@ -1425,7 +1425,7 @@ namespace Divide
 
             LockGuard<Mutex> w_lock( _sceneUpdateLock );
             const F32 windPadding = _instanceBoundsPadding * (1.f + cameraPushFactor) *
-                (1.f + 0.075f * (3.f * std::abs(windX) + 1.5f * std::abs(windZ) + 0.128f)) + 0.75f;
+                (1.f + VegetationGrassSwayFactor( windX, windZ )) + 0.75f;
             if (windPadding > _windBoundsPadding)
             {
                 _windBoundsPadding = windPadding;
