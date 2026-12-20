@@ -815,6 +815,7 @@ namespace Divide
             CHECK( lists._normals == "a_n.png,d_n.png,f_n.png,w_n.png" );
             CHECK( lists._orm == "a_orm.png,d_orm.png,f_orm.png,w_orm.png" );
             CHECK( lists._clutterFirstLayer == 2u );
+            CHECK( lists._clutterCount == 2u );
         }
 
         SECTION( "A map that one card lacks is dropped for every billboard and card" )
@@ -824,6 +825,16 @@ namespace Divide
             CHECK( lists._albedo == "a.png,d.png,f.png" );
             CHECK( lists._normals == "a_n.png,d_n.png,f_n.png" );
             CHECK( lists._orm.empty() );
+        }
+
+        SECTION( "Clutter without a grass billboard is left out" )
+        {
+            TerrainDescriptor clutterOnly;
+            Init( clutterOnly, "GrassClutterOnly" );
+            clutterOnly._grassClutter.push_back( GrassClutterEntry{ ._albedo = "f.png" } );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( clutterOnly );
+            CHECK( lists._albedo.empty() );
+            CHECK( lists._clutterCount == 0u );
         }
 
         SECTION( "A full set of billboards and cards fills every layer of the arrays" )
@@ -948,19 +959,8 @@ namespace Divide
                                                       GrassClutterCard{ ._bend = 0.25f, ._layer = 4u },
                                                       GrassClutterCard{ ._bend = 0.f, ._layer = 7u } };
         const GrassLayerBends bends = BuildGrassLayerBends( cards );
-        for ( U8 layer = 0u; layer < MAX_GRASS_BILLBOARD_LAYERS; ++layer )
-        {
-            F32 expected = 1.f;
-            for ( const GrassClutterCard& card : cards )
-            {
-                if ( card._layer == layer )
-                {
-                    expected = card._bend;
-                }
-            }
-            INFO( "layer " << to_U32( layer ) );
-            CHECK( bends[layer / 4u][layer % 4u] == expected );
-        }
+        CHECK( bends[0] == float4{ 1.f, 1.f, 1.f, 0.5f } );
+        CHECK( bends[1] == float4{ 0.25f, 1.f, 1.f, 0.f } );
 
         const GrassLayerBends grassOnly = BuildGrassLayerBends( {} );
         CHECK( grassOnly[0] == float4{ 1.f } );

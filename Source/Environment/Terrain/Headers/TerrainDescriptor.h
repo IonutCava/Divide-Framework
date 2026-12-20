@@ -124,6 +124,8 @@ struct GrassBillboardLists
     string _orm;
     /// Layer of the first clutter card: the number of grass billboards the descriptor names
     U8 _clutterFirstLayer{ 0u };
+    /// How many of the descriptor's clutter cards the lists hold: none when it names no grass billboard
+    U8 _clutterCount{ 0u };
 };
 /// Logs once for a surface map that only some billboards or cards name
 [[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
