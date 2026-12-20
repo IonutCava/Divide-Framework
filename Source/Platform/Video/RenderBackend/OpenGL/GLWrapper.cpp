@@ -1690,9 +1690,18 @@ namespace Divide
                     // A failed bind clears the active pipeline, so the following draws are skipped.
                     _context.noteBindFailed( cmd->As<GFX::BindPipelineCommand>()->_bindFailure );
                 }
-                else if ( _lastPushConstants.dataFlags() != PushConstantsStruct::DataFlags::NONE )
+                else
                 {
-                    Attorney::GLAPIShaderProgram::uploadPushConstants( *s_stateTracker._activeShaderProgram, _lastPushConstants );
+                    // A partial separable program can still draw. Report it even on a cached pipeline bind.
+                    glShaderProgram& program = *s_stateTracker._activeShaderProgram;
+                    if ( !program.complete() )
+                    {
+                        _context.noteIncompleteFrame();
+                    }
+                    if ( _lastPushConstants.dataFlags() != PushConstantsStruct::DataFlags::NONE )
+                    {
+                        Attorney::GLAPIShaderProgram::uploadPushConstants( program, _lastPushConstants );
+                    }
                 }
             } break;
             case GFX::CommandType::SEND_PUSH_CONSTANTS:
@@ -2508,7 +2517,8 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        if ( s_stateTracker._activePipeline && *s_stateTracker._activePipeline == pipeline )
+        if ( s_stateTracker._activeShaderProgram != nullptr && s_stateTracker._activePipeline != nullptr &&
+             *s_stateTracker._activePipeline == pipeline )
         {
             return ShaderResult::OK;
         }

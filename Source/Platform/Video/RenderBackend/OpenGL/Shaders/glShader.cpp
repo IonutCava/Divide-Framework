@@ -604,6 +604,46 @@ bool glShader::submitCompile( const Configuration& config )
     return true;
 }
 
+U64 glShader::ProgramBinaryKey( const U64 driverInputKey ) noexcept
+{
+    // Earlier writers could save a partial link under the full program's input key.
+    return driverInputKey == 0u ? 0u : ShaderCache::CombineFingerprint( driverInputKey, _ID( "GL_COMPLETE_STAGES" ) );
+}
+
+glShader::StageCoverage glShader::LinkedStages( const ShaderProgram::ShaderLoadData& stages ) noexcept
+{
+    using namespace Reflection;
+
+    const auto mergePushConstantsState = []( const PushConstantsState a, const PushConstantsState b ) noexcept
+    {
+        if ( a == PushConstantsState::NOT_CHECKED || a == PushConstantsState::NOT_USED )
+        {
+            return b == PushConstantsState::NOT_CHECKED ? a : b;
+        }
+        if ( b == PushConstantsState::NOT_CHECKED || b == PushConstantsState::NOT_USED || a == b )
+        {
+            return a;
+        }
+        return PushConstantsState::USED_BOTH;
+    };
+
+    StageCoverage coverage{};
+    for ( const ShaderProgram::LoadData& stage : stages )
+    {
+        if ( stage._type != ShaderType::COUNT )
+        {
+            auto& mask = stage._compiled ? coverage._linked : coverage._missing;
+            mask |= GetStageMask( stage._type );
+            if ( stage._compiled )
+            {
+                coverage._pushConstants = mergePushConstantsState( coverage._pushConstants,
+                                                                   stage._reflectionData._pushConstantsState );
+            }
+        }
+    }
+    return coverage;
+}
+
 ShaderResult glShader::uploadToGPU(const Configuration& config)
 {
     if (!_valid)
@@ -675,7 +715,6 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
 
         bool shouldLink = false;
         size_t submittedStage = 0u;
-        bool   allStagesReady = true;
 
         const bool usingSPIRV = UsesSPIRVInput( s_spirvSupport, config.debug.renderer.useSPIRVForOpenGL, _loadData );
 
@@ -706,7 +745,6 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
                 if ( compiled == gl46core::GL_FALSE )
                 {
                     // The lazy retry reports any stage that still fails.
-                    allStagesReady = false;
                     gl46core::glDetachShader( _handle, shader );
                     gl46core::glDeleteShader( shader );
                     shader = GL_NULL_HANDLE;
@@ -748,7 +786,6 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
                     data._compiled = true;
                 }
             }
-            allStagesReady = allStagesReady && data._compiled;
 
             if constexpr(Config::ENABLE_GPU_VALIDATION)
             {
@@ -825,12 +862,14 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
                 GLUtil::SetObjectLabel( gl46core::GL_PROGRAM, _handle,
                                         std::string_view{ _name.c_str(), _name.size() } );
             }
-            _valid = true;
+            _coverage     = LinkedStages( _loadData );
+            _stageMask    = _coverage._linked;
+            _valid        = true;
             _uploadFailed = false;
             _loadData = {};
 
             // A partial fallback cannot be restored under the complete stage set's binary key.
-            if ( useProgramBinary && allStagesReady )
+            if ( useProgramBinary && _coverage.complete() )
             {
                 ShaderCache::Stats& stats = ShaderCache::GetStats();
                 if (restoredFromBinary)
@@ -895,34 +934,8 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
 
 bool glShader::load(const ShaderProgram::ShaderLoadData& data, const U64 binaryKey, vector<Byte>&& programBinary)
 {
-    using namespace Reflection;
-
-    const auto mergePushConstantsState = [](const PushConstantsState a, const PushConstantsState b) noexcept
-    {
-        if (a == PushConstantsState::USED_BOTH || b == PushConstantsState::USED_BOTH)
-        {
-            return PushConstantsState::USED_BOTH;
-        }
-
-        const bool aSlot1 = a == PushConstantsState::USED_SLOT_1;
-        const bool aSlot2 = a == PushConstantsState::USED_SLOT_2;
-        const bool bSlot1 = b == PushConstantsState::USED_SLOT_1;
-        const bool bSlot2 = b == PushConstantsState::USED_SLOT_2;
-
-        if ((aSlot1 && bSlot2) || (aSlot2 && bSlot1))
-        {
-            return PushConstantsState::USED_BOTH;
-        }
-
-        if (a == PushConstantsState::NOT_CHECKED) return b;
-        if (b == PushConstantsState::NOT_CHECKED) return a;
-        if (a == PushConstantsState::NOT_USED)    return b;
-        if (b == PushConstantsState::NOT_USED)    return a;
-
-        return a;
-    };
-
     _loadData = data;
+    _coverage = {};
 
     _valid            = false;
     _linked           = false;
@@ -935,7 +948,6 @@ bool glShader::load(const ShaderProgram::ShaderLoadData& data, const U64 binaryK
     }
 
     _stageMask = gl46core::UseProgramStageMask::GL_NONE_BIT;
-    _pushConstantsState = PushConstantsState::NOT_CHECKED;
     _programBinary = MOV(programBinary);
     _binaryKey = binaryKey;
     for (const ShaderProgram::LoadData& it : _loadData)
@@ -947,9 +959,6 @@ bool glShader::load(const ShaderProgram::ShaderLoadData& data, const U64 binaryK
 
         DIVIDE_ASSERT(!it._sourceCodeGLSL.empty() || !it._sourceCodeSpirV.empty());
         _stageMask |= GetStageMask(it._type);
-
-        _pushConstantsState = mergePushConstantsState(_pushConstantsState, it._reflectionData._pushConstantsState);
-
     }
 
     if (_stageMask == gl46core::UseProgramStageMask::GL_NONE_BIT)
@@ -985,7 +994,8 @@ glShaderEntry glShader::LoadShader(GFXDevice& context,
     const Configuration& config = context.context().config();
     if (isNewShader && config.runtime.useOpenGLProgramBinaries)
     {
-        binaryKey = ShaderProgram::DriverInputKey(data, UsesSPIRVInput(s_spirvSupport, config.debug.renderer.useSPIRVForOpenGL, data));
+        const bool spirv = UsesSPIRVInput( s_spirvSupport, config.debug.renderer.useSPIRVForOpenGL, data );
+        binaryKey = ProgramBinaryKey( ShaderProgram::DriverInputKey( data, spirv ) );
         if (binaryKey != 0u)
         {
             // A missing file is the cold path: the first upload compiles from source and saves the binary
@@ -1038,15 +1048,18 @@ void glShader::onParentValidation()
 void glShader::uploadPushConstants(const PushConstantsStruct& pushConstants)
 {
     using namespace Reflection;
-    DIVIDE_GPU_ASSERT (_pushConstantsState != PushConstantsState::NOT_CHECKED);
-    if ( _pushConstantsState != PushConstantsState::NOT_USED)
+    const PushConstantsState usage = _coverage._pushConstants;
+    DIVIDE_GPU_ASSERT( usage != PushConstantsState::NOT_CHECKED );
+    if ( usage != PushConstantsState::NOT_USED )
     {
         const auto flags = pushConstants.dataFlags();
-        if (flags & to_base(PushConstantsStruct::DataFlags::FIRST) && (_pushConstantsState == PushConstantsState::USED_SLOT_1 || _pushConstantsState == PushConstantsState::USED_BOTH))
+        if ( ( flags & to_base( PushConstantsStruct::DataFlags::FIRST ) ) != 0u &&
+             ( usage == PushConstantsState::USED_SLOT_1 || usage == PushConstantsState::USED_BOTH ) )
         {
             gl46core::glProgramUniformMatrix4fv(_handle, ShaderProgram::GL_PUSH_CONSTANTS_LOCATION, 1, gl46core::GL_FALSE, pushConstants.data[0].mat);
         }
-        if (flags & to_base(PushConstantsStruct::DataFlags::SECOND) && (_pushConstantsState == PushConstantsState::USED_SLOT_2 || _pushConstantsState == PushConstantsState::USED_BOTH))
+        if ( ( flags & to_base( PushConstantsStruct::DataFlags::SECOND ) ) != 0u &&
+             ( usage == PushConstantsState::USED_SLOT_2 || usage == PushConstantsState::USED_BOTH ) )
         {
             gl46core::glProgramUniformMatrix4fv(_handle, ShaderProgram::GL_PUSH_CONSTANTS_LOCATION + 1, 1, gl46core::GL_FALSE, pushConstants.data[1].mat);
         }

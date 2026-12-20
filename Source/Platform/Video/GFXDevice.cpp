@@ -1651,13 +1651,18 @@ namespace Divide
         }
     }
 
-    void GFXDevice::noteBindFailed( std::atomic_bool* const failure ) noexcept
+    void GFXDevice::noteIncompleteFrame() noexcept
     {
-        _bindFailedThisFrame = true;
+        _incompleteFrame = true;
         if ( Warmup::GetRevealGate().armed() )
         {
             Warmup::GetRevealGate().noteUnsettled();
         }
+    }
+
+    void GFXDevice::noteBindFailed( std::atomic_bool* const failure ) noexcept
+    {
+        noteIncompleteFrame();
         if ( _passBindFailure != nullptr )
         {
             _passBindFailure->store( true, std::memory_order_relaxed );
@@ -1860,7 +1865,7 @@ namespace Divide
         bool splashScenePresented = false;
         bool presentSucceeded = false;
         lastFramePresented( false );
-        _bindFailedThisFrame = false;
+        _incompleteFrame = false;
         {
             Attorney::AllocationTrackerGFX::ScopedPresentationResume allocPresentResume{};
             const Memory::ScopedAllocationTag presentTag{ Memory::AllocationPhase::PRESENTATION };
@@ -1899,7 +1904,7 @@ namespace Divide
             if ( splashScenePresented )
             {
                 const bool executed = executeQueuedCommandBuffers( context().mainWindow() );
-                if ( executed && _bindFailedThisFrame )
+                if ( executed && _incompleteFrame )
                 {
                     splashScenePresented = Attorney::KernelGFXDevice::AcceptIncompleteFrame( context().kernel() );
                 }

@@ -105,6 +105,19 @@ class glShader final : public ShaderModule
     /// Render thread, with the context current: hands loaded programs to the driver's compiler threads until the budget is spent
     static void SubmitEarlyCompiles( const Configuration& config, U64 budgetUS );
 
+    struct StageCoverage
+    {
+        gl46core::UseProgramStageMask _linked{ gl46core::UseProgramStageMask::GL_NONE_BIT };
+        gl46core::UseProgramStageMask _missing{ gl46core::UseProgramStageMask::GL_NONE_BIT };
+
+        Reflection::PushConstantsState _pushConstants{ Reflection::PushConstantsState::NOT_CHECKED };
+
+        [[nodiscard]] bool complete() const noexcept { return _missing == gl46core::UseProgramStageMask::GL_NONE_BIT; }
+    };
+
+    [[nodiscard]] static StageCoverage LinkedStages( const ShaderProgram::ShaderLoadData& stages ) noexcept;
+    [[nodiscard]] static U64 ProgramBinaryKey( U64 driverInputKey ) noexcept;
+
     PROPERTY_R_IW( gl46core::UseProgramStageMask, stageMask, gl46core::UseProgramStageMask::GL_NONE_BIT);
     PROPERTY_R_IW( gl46core::GLuint, handle, GL_NULL_HANDLE);
 
@@ -132,16 +145,16 @@ class glShader final : public ShaderModule
     fixed_vector<gl46core::GLuint, to_base( ShaderType::COUNT ), false> _shaderIDs;
     /// The cached program binary file, released by the first upload
     vector<Byte> _programBinary;
-    /// ShaderProgram::DriverInputKey of the linked stages. Zero: the program is not cacheable.
+    /// Versioned OpenGL binary key. Zero disables caching.
     U64 _binaryKey{ 0u };
     /// Time submitCompile spent handing the stages to the driver
     D64 _submitDurationUS{ 0.0 };
+    StageCoverage _coverage{};
     bool _linked = false;
     /// submitCompile ran: uploadToGPU only collects the result
     bool _compileSubmitted = false;
     /// Compile or link failed for this generation. Later binds return Failed without compiling again.
     bool _uploadFailed = false;
-    Reflection::PushConstantsState _pushConstantsState{ Reflection::PushConstantsState::NOT_CHECKED };
 };
 
 };  // namespace Divide

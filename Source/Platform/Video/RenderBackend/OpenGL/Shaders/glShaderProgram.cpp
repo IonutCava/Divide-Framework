@@ -174,6 +174,7 @@ ShaderResult glShaderProgram::validatePreBind(const Configuration& config, const
             {
                 DIVIDE_ASSERT(_glHandle != GL_NULL_HANDLE);
 
+                _complete = true;
                 for ( const glShaderEntry& shader : _shaderStage )
                 {
                     ret = shader._shader->uploadToGPU( config );
@@ -182,7 +183,14 @@ ShaderResult glShaderProgram::validatePreBind(const Configuration& config, const
                         // A transient failure must retry attachment on the next bind.
                         return ret;
                     }
-                    gl46core::glUseProgramStages( _glHandle, shader._shader->stageMask(), shader._shader->handle() );
+                    const glShader::StageCoverage& coverage = shader._shader->_coverage;
+                    if ( !coverage.complete() )
+                    {
+                        // A reload must detach any previous executable for the missing stages.
+                        gl46core::glUseProgramStages( _glHandle, coverage._missing, 0u );
+                        _complete = false;
+                    }
+                    gl46core::glUseProgramStages( _glHandle, coverage._linked, shader._shader->handle() );
                 }
 
                 _validationQueued = true;
@@ -201,6 +209,7 @@ bool glShaderProgram::loadInternal(hashMap<U64, PerFileShaderData>& fileData, co
     if (ShaderProgram::loadInternal(fileData, overwrite))
     {
         _stagesBound = false;
+        _complete    = false;
 
         for (auto& [fileHash, loadDataPerFile] : fileData)
         {
