@@ -21,6 +21,7 @@ ResourcePath Paths::g_xmlDataLocation;
 ResourcePath Paths::g_scenesLocation;
 ResourcePath Paths::g_projectsLocation;
 
+ResourcePath Paths::g_userDataLocation;
 ResourcePath Paths::g_saveLocation;
 ResourcePath Paths::g_nodesSaveLocation;
 ResourcePath Paths::g_imagesLocation;
@@ -85,30 +86,32 @@ ResourcePath Paths::Shaders::GLSL::g_comnAtomLoc;
 
 ErrorCode Paths::initPaths()
 {
-    g_logPath          = ResourcePath( "Logs" );
-    g_xmlDataLocation  = ResourcePath( "XML" );
-    g_screenshotPath   = ResourcePath( "Screenshots" );
-    g_projectsLocation = ResourcePath( "Projects" );
-    g_saveLocation     = ResourcePath( "SaveData" );
-    g_assetsLocation   = ResourcePath( "assets" );
-    g_localisationPath = ResourcePath( "Localisation" );
-    g_cacheLocation    = ResourcePath( "Cache" );
+    const ResourcePath output{ "Output" };
+    g_logPath          = output / "Logs";
+    g_cacheLocation    = output / "Cache";
+    g_xmlDataLocation  = ResourcePath{ "Config" };
+    g_userDataLocation = ResourcePath{ "UserData" };
+    g_screenshotPath   = g_userDataLocation / "Screenshots";
+    g_saveLocation     = g_userDataLocation / "Saves";
+    g_projectsLocation = ResourcePath{ "Projects" };
+    g_assetsLocation   = ResourcePath{ "Assets" };
+    g_localisationPath = g_assetsLocation / "Localisation";
 
     g_terrainCacheLocation       = g_cacheLocation / "terrain";
     g_geometryCacheLocation      = g_cacheLocation / "geometry";
     g_collisionMeshCacheLocation = g_cacheLocation / "collisionmeshes";
 
-    g_modelsLocation    = g_assetsLocation / "models";
-    g_shadersLocation   = g_assetsLocation / "shaders";
-    g_imagesLocation    = g_assetsLocation / "miscimages";
-    g_materialsLocation = g_assetsLocation / "materials";
-    g_GUILocation       = g_assetsLocation / "gui";
-    g_iconsPath         = g_assetsLocation / "icons";
-    g_soundsLocation    = g_assetsLocation / "sounds";
-    g_musicLocation     = g_assetsLocation / "music";
-    g_texturesLocation  = g_assetsLocation / "textures";
-    g_heightmapLocation = g_assetsLocation / "terrain";
-    g_decalsLocation    = g_assetsLocation / "decals";
+    g_modelsLocation    = g_assetsLocation / "Models";
+    g_shadersLocation   = g_assetsLocation / "Shaders";
+    g_imagesLocation    = g_assetsLocation / "MiscImages";
+    g_materialsLocation = g_assetsLocation / "Materials";
+    g_GUILocation       = g_assetsLocation / "GUI";
+    g_iconsPath         = g_assetsLocation / "Icons";
+    g_soundsLocation    = g_assetsLocation / "Sounds";
+    g_musicLocation     = g_assetsLocation / "Music";
+    g_texturesLocation  = g_assetsLocation / "Textures";
+    g_heightmapLocation = g_assetsLocation / "Terrain";
+    g_decalsLocation    = g_assetsLocation / "Decals";
 
     g_decalTexturesLocation = g_decalsLocation / "textures";
 
@@ -140,7 +143,7 @@ ErrorCode Paths::initPaths()
         g_buildTypeLocation = ResourcePath("Release");
     }
 
-    Scripts::g_scriptsLocation      = g_assetsLocation / "scripts";
+    Scripts::g_scriptsLocation      = g_assetsLocation / "Scripts";
     Scripts::g_scriptsAtomsLocation = Scripts::g_scriptsLocation / "atoms";
 
     Editor::g_saveLocation        = ResourcePath("Editor");
@@ -185,19 +188,17 @@ ErrorCode Paths::initPaths()
     Shaders::GLSL::g_taskAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "taskatoms";
     Shaders::GLSL::g_comnAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "common";
 
-    ErrorCode ret = ErrorCode::NO_ERR;
-
-    if (!pathExists(g_logPath) ||
-        !pathExists(g_xmlDataLocation) ||
-        !pathExists(g_projectsLocation) ||
-        !pathExists(g_assetsLocation) ||
-        !pathExists(g_localisationPath))
+    if ( !pathExists( g_xmlDataLocation ) ||
+         !pathExists( g_projectsLocation ) ||
+         !pathExists( g_assetsLocation ) ||
+         !pathExists( g_localisationPath ) ||
+         createDirectory( g_logPath ) != FileError::NONE ||
+         createDirectory( g_cacheLocation ) != FileError::NONE )
     {
-        ret = ErrorCode::PATHS_ERROR;
+        return ErrorCode::PATHS_ERROR;
     }
 
-    return ret;
+    return ErrorCode::NO_ERR;
 }
-
 
 } //namespace Divide

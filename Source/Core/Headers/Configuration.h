@@ -38,6 +38,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide
 {
 
+struct EngineCommandLineFlags;
+
 struct Configuration final : XML::IXMLSerializable {
     struct Debug
     {
@@ -319,17 +321,28 @@ struct Configuration final : XML::IXMLSerializable {
     } rendering = {};
     struct DefaultAssetLocation
     {
-        string textures = "textures/";
-        string shaders = "shaders/";
+        string textures = "Textures/";
+        string shaders = "Shaders/";
     } defaultAssetLocation;
 
     PROPERTY_RW(bool, changed, false);
 
+    // An empty user directory selects read-only, shared settings.
+    [[nodiscard]] bool loadSettings( const ResourcePath& sharedDirectory, const ResourcePath& userDirectory, const char* fileName );
+    void applyRendererOverrides( const EngineCommandLineFlags& flags );
     void save();
 
 protected:
     bool fromXML(const ResourcePath& xmlFilePath, const char* fileName) override;
     bool toXML(const ResourcePath& xmlFilePath, const char* fileName) const override;
+
+private:
+    void readValues();
+    void writeValues() const;
+
+    XML::Document _sharedValues{ XML::KeyCase::INSENSITIVE };
+    std::optional<Debug::Renderer> _rendererBeforeLaunch;
+    bool _readOnly{ false };
 };
 }; //namespace Divide
 
