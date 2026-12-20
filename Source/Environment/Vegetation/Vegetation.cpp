@@ -399,7 +399,11 @@ namespace Divide
 
         // Each card is a strip of rows, left then right vertex, so the wind can bend it from a still root.
         // The texture's V is the row's fraction up the card, which grass.glsl bends by.
-        constexpr U8 cardSegments = 3u;
+        constexpr U8 cardSegments = 6u;
+        // Rows each LoD partition steps over. The nearest chunks draw every row so the wind and the camera push curve the cards
+        // smoothly. The last partition is drawn past the range where grass sways, so it keeps only the root and the tip.
+        constexpr std::array<U8, 3> partitionRowSteps{ 1u, 2u, cardSegments };
+        static_assert( cardSegments % partitionRowSteps[1] == 0u, "Every partition must end on the card's top row" );
         constexpr U8 cardVertices = (cardSegments + 1u) * 2u;
         constexpr U8 billboardsPlaneCount = to_U8( std::size( transform ) );
 
@@ -439,7 +443,6 @@ namespace Divide
             _buffer->modifyTexCoordValue( i, texCoords[i].s, texCoords[i].t );
         }
 
-        // The last partition is drawn past the range where grass sways, so it skips the inner rows.
         const auto addPlanes = [&]( const U8 count, const U8 rowStep )
         {
             for ( U8 i = 0u; i < count; ++i )
@@ -457,10 +460,10 @@ namespace Divide
             }
         };
 
+        static_assert( partitionRowSteps.size() == std::tuple_size_v<decltype( _lodPartitions )> );
         for ( U8 i = 0; i < _lodPartitions.size(); ++i )
         {
-            const bool lastPartition = i + 1u == _lodPartitions.size();
-            addPlanes( to_U8( billboardsPlaneCount / (i + 1) ), lastPartition ? cardSegments : U8{ 1u } );
+            addPlanes( to_U8( billboardsPlaneCount / (i + 1) ), partitionRowSteps[i] );
             _lodPartitions[i] = _buffer->partitionBuffer();
         }
 
