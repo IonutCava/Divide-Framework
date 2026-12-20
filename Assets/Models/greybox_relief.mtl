@@ -1,0 +1,9 @@
+# Copyright (c) 2026 DIVIDE-Studio
+newmtl ReliefProbe
+Kd 1 1 1
+Ks 0.04 0.04 0.04
+Ns 8
+illum 2
+map_Kd ../Terrain/climates_1k/std_cliffs_grey/Albedo.jpg
+map_bump ../Terrain/climates_1k/std_cliffs_grey/Normal.jpg
+disp ../Terrain/climates_1k/std_cliffs_grey/Displacement.jpg

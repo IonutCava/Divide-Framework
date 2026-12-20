@@ -1957,11 +1957,6 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Other material properties
-        F32 bumpScaling = 0.0f;
-        if (AI_SUCCESS == aiGetMaterialFloat(mat, AI_MATKEY_BUMPSCALING, &bumpScaling)) {
-            material.parallaxFactor(bumpScaling);
-        }
-
         I32 twoSided = 0;
         aiGetMaterialInteger(mat, AI_MATKEY_TWOSIDED, &twoSided);
         material.doubleSided(twoSided != 0);
@@ -2065,7 +2060,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
 
             material._textures[to_base(usage)] = texture;
         }
-
+        return found;
     };
 
     // GetTexture leaves the operation, UV index and any axis the material does not state untouched, so reset them for every lookup
@@ -2110,44 +2105,35 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             Console::errorfn(LOCALE_STR("MATERIAL_EXTRA_DIFFUSE"), materialName.c_str());
         }
     }
-    bool hasNormalMap = false;
-    { // Normal map
-        if (getTexture(aiTextureType_NORMAL_CAMERA, 0) ||
-            getTexture(aiTextureType_NORMALS, 0))
+    const auto loadReliefMap = [&getTexture, &loadTexture, &tName, &op, &mode, &materialName]( const aiTextureType type,
+                                                                                               const TextureSlot slot )
+    {
+        if ( !getTexture( type, 0 ) )
         {
-            if (tName.length > 0) {
-                loadTexture(TextureSlot::NORMALMAP, detail::AssimpTextureOperation(op), tName, mode);
-                material.bumpMethod(BumpMethod::NORMAL);
-                hasNormalMap = true;
-            } else {
-                Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "NORMALMAP");
-            }
+            return false;
         }
-    }
-    { // Height map or Displacement map. Just one here that acts as a parallax map. Height can act as a backup normalmap as well
-        if (getTexture(aiTextureType_HEIGHT, 0)) {
-            if (tName.length > 0) {
-                if (convertHeightToBumpMap && !hasNormalMap) {
-                    loadTexture(TextureSlot::NORMALMAP, detail::AssimpTextureOperation(op), tName, mode);
-                    material.bumpMethod(BumpMethod::NORMAL);
-                    hasNormalMap = true;
-                } else {
-                    loadTexture(TextureSlot::HEIGHTMAP, detail::AssimpTextureOperation(op), tName, mode);
-                    material.bumpMethod(BumpMethod::PARALLAX);
-                }
-            } else {
-                Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "NORMALMAP");
-            }
+        if ( tName.length == 0 )
+        {
+            const char* label = slot == TextureSlot::NORMALMAP ? "NORMALMAP" : "HEIGHTMAP";
+            Console::errorfn( LOCALE_STR( "MATERIAL_NO_NAME_TEXTURE" ), materialName.c_str(), label );
+            return false;
         }
+        return loadTexture( slot, detail::AssimpTextureOperation( op ), tName, mode );
+    };
 
-        if (getTexture(aiTextureType_DISPLACEMENT, 0)) {
-            if (tName.length > 0) {
-                loadTexture(TextureSlot::HEIGHTMAP, detail::AssimpTextureOperation(op), tName, mode);
-                material.bumpMethod(BumpMethod::PARALLAX);
-            } else {
-                Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "HEIGHTMAP");
-            }
-        }
+    // OBJ map_bump is exposed as HEIGHT. A missing normal file must not
+    // turn that fallback normal into displacement.
+    const bool hasNormal = loadReliefMap( aiTextureType_NORMAL_CAMERA, TextureSlot::NORMALMAP ) ||
+                           loadReliefMap( aiTextureType_NORMALS, TextureSlot::NORMALMAP );
+    const bool heightIsNormal = convertHeightToBumpMap && !hasNormal;
+    if ( hasNormal || ( heightIsNormal && loadReliefMap( aiTextureType_HEIGHT, TextureSlot::NORMALMAP ) ) )
+    {
+        material.bumpMethod( BumpMethod::NORMAL );
+    }
+    if ( loadReliefMap( aiTextureType_DISPLACEMENT, TextureSlot::HEIGHTMAP ) ||
+         ( !heightIsNormal && loadReliefMap( aiTextureType_HEIGHT, TextureSlot::HEIGHTMAP ) ) )
+    {
+        material.bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
     }
     { // Opacity map
         if (getTexture(aiTextureType_OPACITY, 0)) {
