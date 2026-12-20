@@ -2010,7 +2010,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             layout( location = 0 ) out vec2 _detailUV;
             void main()
             {
-                _detailUV = terrainDetailUV( uv * 512.f, uv, eyeTS, 0.f, 0u );
+                const vec3 ray = terrainNeedsRay( eyeTS, 0.f, 0u ) ? eyeTS : vec3( 0.f );
+                _detailUV = terrainDetailUV( uv * 512.f, uv, ray, 0.f );
             }
         )";
 

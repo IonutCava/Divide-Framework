@@ -43,12 +43,19 @@ float terrainHeight( vec2 uv, vec2 uvDx, vec2 uvDy )
 #define PARALLAX_SAMPLE_HEIGHT(UV, DX, DY) terrainHeight( UV, DX, DY )
 #include "parallaxMarch.cmn"
 
-vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, uint ring )
+const float TERRAIN_POM_END = 12.f;
+
+bool terrainNeedsRay( vec3 eyeWV, float submerged, uint ring )
+{
+    return ring == 0u && submerged < 1.f && dot( eyeWV, eyeWV ) < TERRAIN_POM_END * TERRAIN_POM_END;
+}
+
+vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged )
 {
     const vec2  uvDx          = dFdx( baseUV );
     const vec2  uvDy          = dFdy( baseUV );
     const float distanceToEye = length( eyeTS );
-    const float fade          = ParallaxDistanceFade( distanceToEye, 4.f, 12.f ) * ( 1.f - submerged );
+    const float fade          = ParallaxDistanceFade( distanceToEye, 4.f, TERRAIN_POM_END ) * ( 1.f - submerged );
 
     const int layerCount  = textureSize( texMetalness, 0 ).z;
     float     totalWeight = 0.f;
@@ -60,7 +67,7 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, ui
         g_terrainWeights[i] *= vec4( lessThan( layers, ivec4( layerCount ) ) );
         totalWeight         += dot( g_terrainWeights[i], vec4( 1.f ) );
     }
-    if ( ring != 0u || fade <= 0.f || eyeTS.z <= 0.f || totalWeight <= 0.f )
+    if ( fade <= 0.f || eyeTS.z <= 0.f || totalWeight <= 0.f )
     {
         return baseUV;
     }

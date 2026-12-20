@@ -212,7 +212,10 @@ vec4 GetTerrainNormalWVAndRoughness()
     const mat3 tbnWV     = GetTerrainTBNWV();
     vec2       uv        = ScaledTextureCoords( VAR._texCoord, TEXTURE_TILE_SIZE );
 #if defined( TERRAIN_POM )
-    uv = terrainDetailUV( uv, VAR._texCoord, terrainEyeTS( tbnWV[2] ), waterData.x, VAR._LoDLevel );
+    const vec3 eyeTS = terrainNeedsRay( VAR._vertexWV.xyz, waterData.x, VAR._LoDLevel )
+                     ? terrainEyeTS( tbnWV[2] )
+                     : vec3( 0.f );
+    uv = terrainDetailUV( uv, VAR._texCoord, eyeTS, waterData.x );
 #endif
     vec4 albedo;
     vec3 normal;
@@ -241,7 +244,10 @@ vec4 BuildTerrainData( out vec3 normalWV )
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS)
     vec2 uv = ScaledTextureCoords( VAR._texCoord, TEXTURE_TILE_SIZE );
 #if defined( TERRAIN_POM )
-    uv = terrainDetailUV( uv, VAR._texCoord, terrainEyeTS( GetTerrainSurfaceNormalWV() ), waterData.x, VAR._LoDLevel );
+    const vec3 eyeTS = terrainNeedsRay( VAR._vertexWV.xyz, waterData.x, VAR._LoDLevel )
+                     ? terrainEyeTS( GetTerrainSurfaceNormalWV() )
+                     : vec3( 0.f );
+    uv = terrainDetailUV( uv, VAR._texCoord, eyeTS, waterData.x );
 #endif
     buildBlendedSurface( uv, terrainAlbedo, normalWV );
     normalWV = normalize( unpackNormal( sampleTexSceneNormals().rg ) );
