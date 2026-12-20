@@ -202,7 +202,9 @@ float2 VolumetricScatterPreRenderOperator::sceneFog() const
 {
     PlatformContext& platformContext = _context.context();
     const auto&      projectManager  = platformContext.kernel().projectManager();
-    if ( !platformContext.config().rendering.enableFog || projectManager == nullptr || projectManager->activeProject() == nullptr )
+    if ( !platformContext.config().rendering.enableFog ||
+         projectManager == nullptr ||
+         projectManager->activeProject() == nullptr )
     {
         return VECTOR2_ZERO;
     }
@@ -223,7 +225,9 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     // Without a shadow pass this frame the shadow block is stale, and without scene fog there is nothing to march through.
     VolumetricScattering::Counters& counters = VolumetricScattering::GetCounters();
     const float2 fog = sceneFog();
-    if (!shadowConfig.enabled || !LightPool::HasVolumetricScatterCandidate() || fog.x * fog.y <= 0.f)
+    if ( !shadowConfig.enabled ||
+         !LightPool::HasVolumetricScatterCandidate() ||
+         !VolumetricScattering::FogIsMedium( fog ) )
     {
         _historyValid = false;
         counters.skippedFrames.fetch_add(1u, std::memory_order_relaxed);

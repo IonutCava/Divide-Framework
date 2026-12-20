@@ -68,6 +68,13 @@ namespace Divide::VolumetricScattering
         return { colour * scale, 1.f };
     }
 
+    /// The march runs only through a scene fog that ApplyFog also draws: both the falloff (x) and the scatter (y) must
+    /// be positive. Without one there is no medium and nothing to scatter.
+    [[nodiscard]] inline bool FogIsMedium( const float2 sceneFog ) noexcept
+    {
+        return sceneFog.x > 0.f && sceneFog.y > 0.f;
+    }
+
     /// Atomic measurements shared by shadow recording, PostFX and smoke runs.
     struct Counters
     {

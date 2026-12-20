@@ -84,6 +84,11 @@ struct FogDetails
     bool operator==(const FogDetails& other) const = default;
 };
 
+namespace XML
+{
+    class Node;
+}
+
 /// Reads a scene's `<fog>` (the height fog the shaders apply and volumetric scattering marches through).
 /// Fields the XML lacks keep the values in defaults.
 [[nodiscard]] FogDetails LoadSceneFog( const XML::Node& sceneTree, const FogDetails& defaults );

@@ -2,7 +2,7 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Scenes/Headers/SceneState.h"
-#include "XMLTestHelpers.h"
+#include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
 namespace Divide
 {

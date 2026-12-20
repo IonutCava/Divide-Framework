@@ -1021,6 +1021,16 @@ namespace Divide
         CHECK( VolumetricScattering::LightScattering( true, FColour3{ 0.f }, 1.f, 1.f ) == VECTOR4_ZERO );
     }
 
+    TEST_CASE( "Volumetric scattering marches only through a scene fog that draws", "[renderer][volumetric][fog]" )
+    {
+        CHECK( VolumetricScattering::FogIsMedium( float2{ 0.02f, 0.06f } ) );
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( VECTOR2_ZERO ) );
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( float2{ 0.f, 0.06f } ) );
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( float2{ 0.02f, 0.f } ) );
+        // Both negative: the product is positive, but ApplyFog draws nothing, so there must be no medium either
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( float2{ -0.05f, -0.6f } ) );
+    }
+
     TEST_CASE( "Volumetric scattering settings are clamped to supported ranges", "[renderer][volumetric]" )
     {
         Configuration::Rendering::PostFX::VolumetricScattering config{};
