@@ -422,10 +422,16 @@ bool Terrain::load( PlatformContext& context )
 
     const U8   mode        = std::min( context.config().terrain.parallaxMode, to_U8( ParallaxMode::OCCLUSION ) );
     const auto pMode       = static_cast<ParallaxMode>( mode );
-    const bool useParallax = pMode == ParallaxMode::OCCLUSION && alignedLayers && extraMapCount > 0u;
-    if ( pMode == ParallaxMode::OCCLUSION && !alignedLayers )
+    const bool heightBlend = GetVariableF( _descriptor, "heightBlend" ) > 0.f;
+    const bool validHeight = alignedLayers && extraMapCount > 0u;
+    const bool useParallax = pMode == ParallaxMode::OCCLUSION && validHeight;
+    if ( ( heightBlend || pMode == ParallaxMode::OCCLUSION ) && !validHeight )
     {
-        Console::warnfn( "Terrain {} has mismatched climate layers. Disabling parallax.", name.c_str() );
+        Console::warnfn( "Terrain {} lacks aligned height layers. Disabling parallax and height blending.", name.c_str() );
+    }
+    if ( heightBlend && validHeight )
+    {
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_HEIGHT_BLEND" );
     }
     if ( useParallax )
     {
@@ -494,7 +500,7 @@ bool Terrain::load( PlatformContext& context )
                                        textureExtraMaps,
                                        albedoSampler,
                                        TextureOperation::NONE,
-                                       useParallax ) ||
+                                       useParallax || ( heightBlend && validHeight ) ) ||
          !terrainMaterial->setTexture( TextureSlot::EMISSIVE, GetResourceRef( Texture::DefaultTexture2DArray() ), albedoSampler, TextureOperation::NONE ) )
     {
         DestroyResource( terrainMaterialHandle );

@@ -56,6 +56,7 @@ namespace ParallaxMathFixture
     }
 
 #include "../../../assets/shaders/glsl/common/parallaxMath.cmn"
+#include "../../../assets/shaders/glsl/common/terrainHeightBlend.cmn"
 
 #define PARALLAX_MARCH_NAME FieldMarch
 #define PARALLAX_SHADOW_NAME FieldShadow
@@ -71,6 +72,17 @@ namespace ParallaxMathFixture
 namespace ParallaxMathTests
 {
 using namespace Divide;
+
+TEST_CASE( "Terrain raises the higher material without painting new coverage", "[terrain][parallax][render_smoke]" )
+{
+    using ParallaxMathFixture::terrainHeightCoverage;
+    CHECK( terrainHeightCoverage( 0.f, 1.f ) == 0.f );
+    CHECK( terrainHeightCoverage( 1.f, -1.f ) == 1.f );
+    CHECK( terrainHeightCoverage( 0.3f, 0.f ) == 0.3f );
+    CHECK( terrainHeightCoverage( 0.35f, 0.1f ) > 0.5f );
+    CHECK( terrainHeightCoverage( 0.65f, -0.1f ) < 0.5f );
+}
+
 using ParallaxMathFixture::ParallaxRay;
 using ParallaxMathFixture::ParallaxHit;
 using ParallaxMathFixture::HeightFunction;

@@ -159,7 +159,7 @@ void buildBlendedSurface( vec2 uv, out vec4 albedoOut, out vec3 normalOut )
     float totalWeight = 0.f;
     for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
     {
-#if defined( TERRAIN_POM ) && defined( MAIN_DISPLAY_PASS )
+#if defined( MAIN_DISPLAY_PASS ) && ( defined( TERRAIN_POM ) || defined( TERRAIN_HEIGHT_BLEND ) )
         const vec4 weights = g_terrainWeights[i];
 #else
         const vec4 weights = GetBlend( vec3( VAR._texCoord, i ) );
@@ -215,7 +215,16 @@ vec4 GetTerrainNormalWVAndRoughness()
     const vec3 eyeTS = terrainNeedsRay( VAR._vertexWV.xyz, waterData.x, VAR._LoDLevel )
                      ? terrainEyeTS( tbnWV[2] )
                      : vec3( 0.f );
-    uv = terrainDetailUV( uv, VAR._texCoord, eyeTS, waterData.x );
+#elif defined( TERRAIN_HEIGHT_BLEND )
+    const vec3 eyeTS = vec3( 0.f );
+#endif
+#if defined( TERRAIN_POM ) || defined( TERRAIN_HEIGHT_BLEND )
+    uv = terrainDetailUV( uv,                         //baseUV
+                          VAR._texCoord,              //splatUV
+                          eyeTS,                      //eyeTS
+                          waterData.x,                //submerged
+                          length( VAR._vertexWV.xyz ),//distanceToEye
+                          VAR._LoDLevel );            //ring
 #endif
     vec4 albedo;
     vec3 normal;
@@ -247,7 +256,16 @@ vec4 BuildTerrainData( out vec3 normalWV )
     const vec3 eyeTS = terrainNeedsRay( VAR._vertexWV.xyz, waterData.x, VAR._LoDLevel )
                      ? terrainEyeTS( GetTerrainSurfaceNormalWV() )
                      : vec3( 0.f );
-    uv = terrainDetailUV( uv, VAR._texCoord, eyeTS, waterData.x );
+#elif defined( TERRAIN_HEIGHT_BLEND )
+    const vec3 eyeTS = vec3( 0.f );
+#endif
+#if defined( TERRAIN_POM ) || defined( TERRAIN_HEIGHT_BLEND )
+    uv = terrainDetailUV( uv,                         //baseUV
+                          VAR._texCoord,              //splatUV
+                          eyeTS,                      //eyeTS
+                          waterData.x,                //submerged
+                          length( VAR._vertexWV.xyz ),//distanceToEye
+                          VAR._LoDLevel );            //ring
 #endif
     buildBlendedSurface( uv, terrainAlbedo, normalWV );
     normalWV = normalize( unpackNormal( sampleTexSceneNormals().rg ) );
