@@ -149,6 +149,11 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
         Util::Hash_combine( hash, layer._channelMask );
     }
 
+    for ( const GrassClutterCard& card : descriptor.grassClutter )
+    {
+        Util::Hash_combine( hash, card._share, card._scale, card._bend, card._patchSize, card._layer );
+    }
+
     if ( descriptor.treeMap )
     {
         Util::Hash_combine( hash, descriptor.treeMap->fullPath());

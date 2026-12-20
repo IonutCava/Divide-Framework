@@ -1216,6 +1216,15 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.billboardTextureArray = MOV( billboards._albedo );
     vegDetails.billboardNormalArray = MOV( billboards._normals );
     vegDetails.billboardORMArray = MOV( billboards._orm );
+    for ( const GrassClutterEntry& clutter : _descriptor._grassClutter )
+    {
+        GrassClutterCard& card = vegDetails.grassClutter.emplace_back();
+        card._share     = clutter._share;
+        card._scale     = clutter._scale;
+        card._bend      = clutter._bend;
+        card._patchSize = clutter._patchSize;
+        card._layer     = to_U8( billboards._clutterFirstLayer + vegDetails.grassClutter.size() - 1u );
+    }
 
     vegDetails.name = resourceName() + "_vegetation";
 

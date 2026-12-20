@@ -55,6 +55,74 @@ struct GrassPlacementSample
     U8 _channelMask = 15u;
 };
 
+/// A clutter card as the vegetation places and draws it
+struct GrassClutterCard
+{
+    /// Fraction of the grass placements the card takes, at the heart of its patches when it has a patch size
+    F32 _share = 0.f;
+    F32 _scale = 1.f;
+    /// How much of the wind sway and the view lean the card follows, in [0, 1]
+    F32 _bend = 1.f;
+    /// Size in metres of the patches the card gathers in. Zero spreads it evenly.
+    F32 _patchSize = 0.f;
+    /// The card's layer in the billboard texture arrays
+    U8 _layer = 0u;
+};
+
+/// How much of its share a clutter card keeps at a world position, in [0, 1]: one at the heart of a patch and zero
+/// between patches, with one patch or gap per patchSize metres. Cards differ in where their patches fall. A patch
+/// size of zero keeps the whole share everywhere.
+[[nodiscard]] inline F32 GrassClutterPatchDensity( const float2 positionXZ, const F32 patchSize, const size_t cardIndex ) noexcept
+{
+    if ( patchSize <= 0.f )
+    {
+        return 1.f;
+    }
+
+    // Integer hash of a lattice cell in [0, 1], so the patches stay put at large world coordinates
+    const auto hashCell = [cardIndex]( const I32 x, const I32 z ) noexcept
+    {
+        // Cells west and south of the origin wrap around on purpose: the hash only needs distinct bits per cell
+        const U32 hx = (static_cast<U32>( x ) + to_U32( cardIndex ) * 7919u) * 1597334673u;
+        const U32 hz = static_cast<U32>( z ) * 3812015801u;
+        return to_F32( ((hx ^ hz) * 1597334673u) >> 8u ) / 16777215.f;
+    };
+
+    const float2 p = positionXZ / patchSize;
+    const F32 cellX = std::floor( p.x );
+    const F32 cellZ = std::floor( p.y );
+    const F32 fx = p.x - cellX;
+    const F32 fz = p.y - cellZ;
+    const F32 ux = fx * fx * (3.f - 2.f * fx);
+    const F32 uz = fz * fz * (3.f - 2.f * fz);
+    const I32 x = to_I32( cellX );
+    const I32 z = to_I32( cellZ );
+    const F32 noise = Lerp( Lerp( hashCell( x, z ), hashCell( x + 1, z ), ux ),
+                            Lerp( hashCell( x, z + 1 ), hashCell( x + 1, z + 1 ), ux ),
+                            uz );
+    // The upper part of the noise becomes patches, so most of the ground between them stays plain grass
+    constexpr F32 PATCH_EDGE = 0.6f;
+    constexpr F32 PATCH_CORE = 0.85f;
+    const F32 t = std::clamp( (noise - PATCH_EDGE) / (PATCH_CORE - PATCH_EDGE), 0.f, 1.f );
+    return t * t * (3.f - 2.f * t);
+}
+
+/// The clutter card a placement goes to, or shares.size() when it stays grass. The cards take consecutive slices of
+/// [0, 1) as wide as their shares and roll, a uniform draw from that range, picks the slice.
+[[nodiscard]] inline size_t GrassClutterPick( const std::span<const F32> shares, const F32 roll ) noexcept
+{
+    F32 sliceEnd = 0.f;
+    for ( size_t i = 0u; i < shares.size(); ++i )
+    {
+        sliceEnd += std::max( shares[i], 0.f );
+        if ( roll < sliceEnd )
+        {
+            return i;
+        }
+    }
+    return shares.size();
+}
+
 struct GrassCameraPushSettings
 {
     void saveToXML( const XML::Node& pt ) const;
@@ -124,6 +192,7 @@ struct PropertyDescriptor<Vegetation>
     string billboardORMArray = "";
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
     float4 grassScales = VECTOR4_UNIT;
+    fixed_vector<GrassClutterCard, MAX_GRASS_CLUTTER_CARDS, false> grassClutter;
     GrassCameraPushSettings grassCameraPush{};
     GrassGroundBlendSettings grassGroundBlend{};
     float4 treeScales = VECTOR4_UNIT;
