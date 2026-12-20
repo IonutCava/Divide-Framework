@@ -78,7 +78,7 @@ float terrainHeight( vec2 uv, vec2 uvDx, vec2 uvDy )
 #define PARALLAX_SAMPLE_HEIGHT(UV, DX, DY) terrainHeight( UV, DX, DY )
 #include "parallaxMarch.cmn"
 
-const float TERRAIN_POM_END = 12.f;
+const float TERRAIN_POM_END = min( 12.f, TERRAIN_FINE_RADIUS );
 
 bool terrainNeedsRay( vec3 eyeWV, float submerged, uint ring )
 {
@@ -132,12 +132,13 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
 #if defined( TERRAIN_POM )
     if ( eyeTS.z > 0.f )
     {
-        fade = ParallaxDistanceFade( distanceToEye, 4.f, TERRAIN_POM_END ) * ( 1.f - submerged );
+        fade = ParallaxDistanceFade( distanceToEye, TERRAIN_POM_END / 3.f, TERRAIN_POM_END ) * ( 1.f - submerged );
     }
 #endif
     float blend = 0.f;
 #if defined( TERRAIN_HEIGHT_BLEND )
-    blend = ( 1.f - smoothstep( 16.f, 32.f, distanceToEye ) ) * ( 1.f - submerged );
+    const float fadeEnd = min( 32.f, TERRAIN_FINE_RADIUS );
+    blend = ( 1.f - smoothstep( 0.5f * fadeEnd, fadeEnd, distanceToEye ) ) * ( 1.f - submerged );
 #endif
     if ( fade <= 0.f && blend <= 0.f )
     {

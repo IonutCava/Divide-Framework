@@ -78,6 +78,7 @@ struct TessellationParams
 
     PROPERTY_RW(float2, WorldScale);
     PROPERTY_RW(float2, SnapGridSize);
+    PROPERTY_R( F32, fineRingRadius, 0.f );
     PROPERTY_RW(U32, tessellatedTriangleWidth, 32u);
 
     static constexpr U8 VTX_PER_TILE_EDGE = 9; // overlap => -2

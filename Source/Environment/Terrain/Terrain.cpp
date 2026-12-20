@@ -195,7 +195,15 @@ namespace
 
 void TessellationParams::fromDescriptor(const TerrainDescriptor& descriptor) noexcept
 {
-    WorldScale(descriptor._dimensions * 0.5f / to_F32(PATCHES_PER_TILE_EDGE));
+    WorldScale( descriptor._dimensions * 0.5f / to_F32( PATCHES_PER_TILE_EDGE ) );
+
+    // Ring zero starts at index one. Tile widths double up to the outermost ring.
+    const F32 outerTile = std::ldexp( descriptor._startWidth, to_I32( descriptor._ringCount ) - 2 );
+    SnapGridSize( WorldScale() * outerTile / PATCHES_PER_TILE_EDGE );
+
+    // Floor snapping can move the eye almost one grid interval towards either positive edge.
+    const float2 halfExtent = WorldScale() * ( 0.5f * descriptor._startWidth * descriptor._ringTileCount[1] );
+    _fineRingRadius = std::max( 0.f, ( halfExtent - SnapGridSize() ).minComponent() );
 }
 
 Terrain::Terrain( const ResourceDescriptor<Terrain>& descriptor )
@@ -420,16 +428,24 @@ bool Terrain::load( PlatformContext& context )
 
     terrainMaterial->properties().shadingMode(ShadingMode::PBR_MR);
 
-    const U8   mode        = std::min( context.config().terrain.parallaxMode, to_U8( ParallaxMode::OCCLUSION ) );
+    const Configuration::Terrain terrainConfig = context.config().terrain;
+    const U8   mode        = std::min( terrainConfig.parallaxMode, to_U8( ParallaxMode::OCCLUSION ) );
     const auto pMode       = static_cast<ParallaxMode>( mode );
-    const bool heightBlend = GetVariableF( _descriptor, "heightBlend" ) > 0.f;
+    const bool heightBlend = terrainConfig.heightBlend && GetVariableF( _descriptor, "heightBlend" ) > 0.f;
     const bool validHeight = alignedLayers && extraMapCount > 0u;
-    const bool useParallax = pMode == ParallaxMode::OCCLUSION && validHeight;
+    const bool useHeight   = validHeight && tessParams().fineRingRadius() > 0.f;
+    const bool useParallax = pMode == ParallaxMode::OCCLUSION && useHeight;
+    const bool useBlend    = heightBlend && useHeight;
     if ( ( heightBlend || pMode == ParallaxMode::OCCLUSION ) && !validHeight )
     {
         Console::warnfn( "Terrain {} lacks aligned height layers. Disabling parallax and height blending.", name.c_str() );
     }
-    if ( heightBlend && validHeight )
+    if ( useBlend || useParallax )
+    {
+        const auto radius = Util::StringFormat( "TERRAIN_FINE_RADIUS {:.9e}", tessParams().fineRingRadius() );
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, radius );
+    }
+    if ( useBlend )
     {
         terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_HEIGHT_BLEND" );
     }
@@ -500,14 +516,13 @@ bool Terrain::load( PlatformContext& context )
                                        textureExtraMaps,
                                        albedoSampler,
                                        TextureOperation::NONE,
-                                       useParallax || ( heightBlend && validHeight ) ) ||
+                                       useParallax || useBlend ) ||
          !terrainMaterial->setTexture( TextureSlot::EMISSIVE, GetResourceRef( Texture::DefaultTexture2DArray() ), albedoSampler, TextureOperation::NONE ) )
     {
         DestroyResource( terrainMaterialHandle );
         return false;
     }
 
-    const Configuration::Terrain terrainConfig = context.config().terrain;
     const float2 WorldScale = tessParams().WorldScale();
     Handle<Texture> albedoTileHandle = terrainMaterial->getTexture(TextureSlot::UNIT0);
     ResourcePtr<Texture> albedoTile = Get(albedoTileHandle);
@@ -1361,14 +1376,6 @@ void Terrain::postBuild( PlatformContext& context )
             tileWidth *= 2.0f;
         }
 
-        // This is a whole fraction of the max tessellation, i.e., 64/N.  The intent is that 
-        // the height field scrolls through the terrain mesh in multiples of the polygon spacing.
-        // So polygon vertices mostly stay fixed relative to the displacement map and this reduces
-        // scintillation.  Without snapping, it scintillates badly.  Additionally, we make the
-        // snap size equal to one patch width, purely to stop the patches dancing around like crazy.
-        // The non-debug rendering works fine either way, but crazy flickering of the debug patches 
-        // makes understanding much harder.
-        _tessParams.SnapGridSize(tessParams().WorldScale() * _tileRings[ringCount - 1].tileSize() / TessellationParams::PATCHES_PER_TILE_EDGE);
         vector<U16> indices = CreateTileQuadListIB();
 
         // Create a single buffer to hold the data for all of our tile rings
