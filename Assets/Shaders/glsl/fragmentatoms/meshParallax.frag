@@ -29,6 +29,13 @@ vec3 surfaceLightTS( vec3 lightWV )
 #include "surfaceShadow.frag"
 #endif
 
+#if defined( POM_CLIP_UV )
+bool g_meshClipped = false;
+#endif
+#if defined( POM_DEPTH_OFFSET )
+float g_meshDepthOffset = 0.f;
+#endif
+
 // Express the hit as a screen offset. Each slot projects it through its own
 // gradients, including UV1 and affine transforms, without differentiating the hit.
 vec2 g_meshHitPixels = vec2( 0.f );
@@ -39,6 +46,14 @@ vec2 meshHitPixels( vec2 uv, vec3 positionWV, float scale )
     const vec2 dy = dFdy( uv );
     const vec3 px = dFdx( positionWV );
     const vec3 py = dFdy( positionWV );
+#if defined( POM_CLIP_UV )
+    const vec4 bounds = vec4( 0.f, 0.f, 1.f, 1.f );
+    if ( dvd_ParallaxQuality != 0 && !ParallaxInsideUVBounds( uv, bounds ) )
+    {
+        g_meshClipped = true;
+        return vec2( 0.f );
+    }
+#endif
     const bool high = dvd_ParallaxQuality == 2;
     const float distanceToEye = length( positionWV );
     const float fade = ParallaxDistanceFade( distanceToEye, high ? 6.f : 3.f, high ? 20.f : 10.f );
@@ -64,7 +79,18 @@ vec2 meshHitPixels( vec2 uv, vec3 positionWV, float scale )
     ray._curvature = vec2( 0.f );
     ray._steps     = ParallaxStepCount( viewTS.z, fade, high ? 6 : 3, high ? 24 : 10 );
     ray._flags     = high ? PARALLAX_FLAG_REFINE : 0u;
+#if defined( POM_CLIP_UV )
+    ray._uvBounds = bounds;
+    ray._flags |= PARALLAX_FLAG_CLIP_UV;
+#endif
     const ParallaxHit hit = ParallaxMarch( ray );
+#if defined( POM_CLIP_UV )
+    g_meshClipped = hit._clipped;
+#endif
+#if defined( POM_DEPTH_OFFSET )
+    const float metres = parallaxDepthMetres( dx, dy, px, py, relief );
+    g_meshDepthOffset = ParallaxDepthOffsetView( hit._t, metres, viewTS );
+#endif
 #if defined( SURFACE_RELIEF_SHADOW )
     g_meshDxWV    = px;
     g_meshDyWV    = py;

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<halfExtent x="4" y="0.25" z="4" />
+<model>BOX_3D</model>
+<BOX_3D />
+<TRANSFORM>
+    <Transform>
+        <position x="24" y="-0.25" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>PBR_MR</shadingMode>
+        <colour r="0.5" g="0.5" b="0.5" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <ambient r="0" g="0" b="0" />
+        <metallic>0</metallic>
+        <roughness>0.9</roughness>
+        <doubleSided>false</doubleSided>
+        <receivesShadows>true</receivesShadows>
+        <bumpMethod>PARALLAX_OCCLUSION</bumpMethod>
+        <parallaxFactor>0.072</parallaxFactor>
+        <parallaxDepthOffset>true</parallaxDepthOffset>
+        <parallaxClipUV>true</parallaxClipUV>
+        <transparencyEnabled>false</transparencyEnabled>
+        <useAlphaDiscard>false</useAlphaDiscard>
+        <texture>
+            <UNIT0>
+                <name>Albedo.jpg</name>
+                <path>Assets/Terrain/climates_1k/std_cliffs_grey/</path>
+                <usage>REPLACE</usage>
+                <srgb>true</srgb>
+            </UNIT0>
+            <NORMALMAP>
+                <name>Normal.jpg</name>
+                <path>Assets/Terrain/climates_1k/std_cliffs_grey/</path>
+                <usage>REPLACE</usage>
+                <srgb>false</srgb>
+            </NORMALMAP>
+            <HEIGHTMAP>
+                <name>Displacement.jpg</name>
+                <path>Assets/Terrain/climates_1k/std_cliffs_grey/</path>
+                <usage>REPLACE</usage>
+                <srgb>false</srgb>
+            </HEIGHTMAP>
+            <ROUGHNESS>
+                <name>Roughness.jpg</name>
+                <path>Assets/Terrain/climates_1k/std_cliffs_grey/</path>
+                <usage>REPLACE</usage>
+                <srgb>false</srgb>
+            </ROUGHNESS>
+        </texture>
+    </Material>
+</RENDERING>

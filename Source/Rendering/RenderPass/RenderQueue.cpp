@@ -66,7 +66,7 @@ namespace Divide
         return sortOrder;
     }
 
-    RenderBinType RenderQueue::getBinForNode( const SceneGraphNode* node, const Handle<Material> matInstance )
+    RenderBinType RenderQueue::getBinForNode( const SceneGraphNode* node, const Handle<Material> matInstance, const RenderStage stage )
     {
         switch ( node->getNode().type() )
         {
@@ -97,6 +97,10 @@ namespace Divide
                 {
                     // Check if the object has a material with transparency/translucency
                     const Material* material = matInstance != INVALID_HANDLE<Material> ? Get( matInstance ) : nullptr;
+                    if ( material != nullptr && material->writesReliefDepth( stage ) )
+                    {
+                        return RenderBinType::ALPHA_TESTED;
+                    }
                     if ( material != nullptr && material->hasTransparency() )
                     {
                         // Add it to the appropriate bin if so ...
@@ -126,7 +130,7 @@ namespace Divide
             const RenderingComponent* const renderingCmp = sgn->get<RenderingComponent>();
             // We need a rendering component to render the node
             DIVIDE_ASSERT( renderingCmp != nullptr );
-            rbType = getBinForNode( sgn, renderingCmp->getMaterialInstance() );
+            rbType = getBinForNode( sgn, renderingCmp->getMaterialInstance(), stagePass._stage );
         }
 
         DIVIDE_ASSERT( rbType != RenderBinType::COUNT );

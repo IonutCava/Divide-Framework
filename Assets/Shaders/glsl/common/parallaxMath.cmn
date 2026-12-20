@@ -87,6 +87,23 @@ vec2 ParallaxReconstructUV(const vec2 uv, const vec2 shift, const float t)
     return vec2(uv.x + shift.x * t, uv.y + shift.y * t);
 }
 
+// Convert the shift at 45 degrees to metres using the same maximum UV rate
+// as surfaceParallaxView. The area cancels the unnormalised dual basis.
+float parallaxDepthMetres( vec2 dx, vec2 dy, vec3 px, vec3 py, float relief )
+{
+    const vec3 n = cross( px, py );
+    const float area = length( n );
+    if ( area <= 0.f )
+    {
+        return 0.f;
+    }
+    const vec3 normal = n / area;
+    const vec3 gx = cross( py, normal );
+    const vec3 gy = cross( normal, px );
+    const float rate = max( length( gx * dx.x + gy * dy.x ), length( gx * dx.y + gy * dy.y ) );
+    return rate > 0.f ? relief * area / rate : 0.f;
+}
+
 // View-space distance along the view ray from the geometric surface to the hit.
 float ParallaxDepthOffsetView(const float t, const float depthW, const vec3 viewTS)
 {
