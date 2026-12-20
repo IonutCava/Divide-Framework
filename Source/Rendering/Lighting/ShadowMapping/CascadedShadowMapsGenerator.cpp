@@ -154,6 +154,7 @@ namespace Divide
             desc._msaaSamples = g_shadowSettings.csm.MSAASamples;
 
             _drawBufferDepth = context.renderTargetPool().allocateRT( desc );
+            _drawBufferDepth._rt->allowSkippedDraws( true );
         }
 
         //Blur FBO
@@ -180,6 +181,7 @@ namespace Divide
             desc._resolution = rt->getResolution();
 
             _blurBuffer = _context.renderTargetPool().allocateRT( desc );
+            _blurBuffer._rt->allowSkippedDraws( true );
         }
 
         WAIT_FOR_CONDITION( _blurPipelineAO != nullptr );

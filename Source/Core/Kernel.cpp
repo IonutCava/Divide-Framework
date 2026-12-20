@@ -26,6 +26,8 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
+#include "Geometry/Material/Headers/ShaderComputeQueue.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Camera/Headers/CameraAnimator.h"
@@ -128,7 +130,7 @@ void Kernel::startSplashScreen()
         return;
     }
 
-    Warmup::GetCounters().splashShown( to_U64( Time::App::ElapsedMicroseconds() ) );
+    _splashShown = false;
 
     _platformContext.sfx().setMusicPlaybackReady( false );
 
@@ -148,7 +150,10 @@ void Kernel::startSplashScreen()
     _platformContext.app().windowManager().drawToWindow(window);
     _splashStartUS = Time::App::ElapsedMicroseconds();
     renderSplash( window.getDrawableSize() );
-    _platformContext.app().windowManager().flushWindow();
+    if ( _platformContext.app().windowManager().flushWindow() )
+    {
+        onSplashPresented();
+    }
 
     _splashLastDrawableSize = {};
     _splashStableFrames = 0u;
@@ -162,6 +167,7 @@ void Kernel::startSplashScreen()
 
 void Kernel::stopSplashScreen()
 {
+    Warmup::GetRevealGate().release();
     revealMainWindowAfterHandoff();
     _splashPresenting = false;
     _splashScreenUpdating = false;
@@ -271,7 +277,8 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
 
     }
 
-    if ( RenderSmokeTest::FreezeSimulationRequested() ) [[unlikely]]
+    if ( ( _splashPresenting.load( std::memory_order_acquire ) && !_splashScenePresented ) ||
+         RenderSmokeTest::FreezeSimulationRequested() ) [[unlikely]]
     {
         _timingData.freezeGameTime( true );
     }
@@ -279,6 +286,12 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
 
 void Kernel::updateLoopTiming()
 {
+    if ( _splashPresenting.load( std::memory_order_acquire ) ) [[unlikely]]
+    {
+        _timingData.freezeGameTime( !_splashScenePresented || _platformContext.app().mainLoopPaused() ||
+                                    RenderSmokeTest::FreezeSimulationRequested() );
+    }
+
     const U64 elapsedUS = to_U64( Time::App::ElapsedMicroseconds() );
     if ( RenderSmokeTest::FixedCaptureStepRequested() ) [[unlikely]]
     {
@@ -302,6 +315,8 @@ void Kernel::onLoop()
 {
     const U64 frameStartNS = SDL_GetTicksNS();
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
+
+    Warmup::GetCounters().frameStarted( to_U64( Time::App::ElapsedMicroseconds() ) );
 
     {
         Time::ScopedTimer timer(_appLoopTimerMain);
@@ -984,7 +999,14 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
         _splashLastDrawableSize = drawableSize;
 
-        _splashScenePresentationPending = Config::Startup::ShouldPresentSceneFrame( _splashStableFrames, splashRevealReady() );
+        // Scene commands may have executed already. A cap waiver keeps this frame behind the splash.
+        const bool sceneDrawn  = _splashShown && splashRevealReady();
+        const bool workSettled = Warmup::GetRevealGate().endFrame( sceneDrawn,
+                                                                   _platformContext.gfx().shaderComputeQueue().hasPendingWork(),
+                                                                   to_U64( Time::App::ElapsedMicroseconds() ),
+                                                                   Config::Startup::SPLASH_REVEAL_SETTLE_FRAMES,
+                                                                   to_U64( Config::Startup::SPLASH_REVEAL_WORK_CAP_MS ) * 1000u );
+        _splashScenePresentationPending = Config::Startup::ShouldPresentSceneFrame( _splashStableFrames, sceneDrawn && workSettled );
         if ( !_splashScenePresentationPending )
         {
             renderSplash( drawableSize );
@@ -1007,8 +1029,6 @@ void Kernel::warmup()
     hideMainWindowForHandoff();
     restoreMainWindowGeometry();
     warmupSplashUntilSceneReady();
-
-    _timingData.freezeGameTime( RenderSmokeTest::FreezeSimulationRequested() );
 
     updateLoopTiming();
 
@@ -1153,10 +1173,22 @@ bool Kernel::presentLoadingFrame()
     return presented;
 }
 
+void Kernel::onSplashPresented() noexcept
+{
+    if ( !_splashShown )
+    {
+        _splashShown = true;
+        const U64 nowUS = to_U64( Time::App::ElapsedMicroseconds() );
+        Warmup::GetCounters().splashShown( nowUS );
+        Warmup::GetRevealGate().arm( nowUS );
+    }
+}
+
 void Kernel::onSplashScenePresented() noexcept
 {
     _splashScenePresented = true;
     _splashScenePresentationPending = false;
+    Warmup::GetRevealGate().release();
     revealMainWindowAfterHandoff();
     Warmup::GetCounters().splashRevealed( to_U64( Time::App::ElapsedMicroseconds() ) );
     _platformContext.sfx().setMusicPlaybackReady( true );
@@ -1187,7 +1219,8 @@ bool Kernel::splashRevealReady() const
 
     // A real scene draw (sky qualifies) was submitted in the display stage this frame.
     // Draw submission is a readiness proxy, not proof of visible pixels. The drawable-size
-    // stability gate (in warmupSplashUntilSceneReady) confirms the window has settled.
+    // stability gate (in warmupSplashUntilSceneReady) confirms the window has settled, and
+    // Warmup::RevealGate holds the reveal until shader and pipeline work has settled.
     return _renderPassManager->getLastTotalBinSize( RenderStage::DISPLAY ) > 0u;
 }
 
@@ -1574,6 +1607,7 @@ void Kernel::shutdown()
         _platformContext.editor().toggle(false);
     }
 
+    Warmup::GetRevealGate().release();
     ProjectManager::OnShutdown(_platformContext);
     Script::OnShutdown();
     _projectManager.reset();

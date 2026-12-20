@@ -37,6 +37,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0033 · Material debug views in dedicated programs](0033-material-debug-programs.md)
 - [0034 · Vulkan cross-queue submission](0034-vulkan-cross-queue-submission.md)
 - [0035 · Vulkan uploads on the transfer queue](0035-vulkan-transfer-queue-uploads.md)
+- [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 
 ## Recording a decision
 
