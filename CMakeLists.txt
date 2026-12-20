@@ -1,6 +1,11 @@
 # Copyright (c) 2026 DIVIDE-Studio
 cmake_minimum_required (VERSION 3.29.2)
 
+# Leave room for nested dependency builds in deep Windows worktrees.
+if(CMAKE_HOST_WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 4.2)
+    set(CMAKE_INTERMEDIATE_DIR_STRATEGY SHORT CACHE STRING "Naming strategy for target directories and object files")
+endif()
+
 include(CMakeDependentOption)
 
 option(BUILD_TESTING_INTERNAL "Build unit test executables" ON)
