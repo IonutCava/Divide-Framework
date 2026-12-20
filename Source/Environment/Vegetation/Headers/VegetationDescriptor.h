@@ -265,6 +265,8 @@ struct PropertyDescriptor<Vegetation>
     string billboardORMArray = "";
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
     float4 grassScales = VECTOR4_UNIT;
+    /// Share of the placement's lean each grass billboard takes, in [0, 1]
+    float4 grassLeans = VECTOR4_UNIT;
     fixed_vector<GrassClutterCard, MAX_GRASS_CLUTTER_CARDS, false> grassClutter;
     GrassCameraPushSettings grassCameraPush{};
     GrassGroundBlendSettings grassGroundBlend{};

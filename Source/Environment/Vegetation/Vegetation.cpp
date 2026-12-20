@@ -187,7 +187,12 @@ namespace Divide
                 placement._clumpVariation,
                 placement._leanDegrees,
                 // Only patches that vary read their size
-                placement._patchVariation > 0.f ? placement._patchSize : placementDefaults._patchSize
+                placement._patchVariation > 0.f ? placement._patchSize : placementDefaults._patchSize,
+                // Only clumps that lean read their billboard's share of the lean
+                placement._leanDegrees > 0.f ? descriptor.grassLeans.x : 1.f,
+                placement._leanDegrees > 0.f ? descriptor.grassLeans.y : 1.f,
+                placement._leanDegrees > 0.f ? descriptor.grassLeans.z : 1.f,
+                placement._leanDegrees > 0.f ? descriptor.grassLeans.w : 1.f
             };
             const F32 defaultValues[] =
             {
@@ -195,7 +200,11 @@ namespace Divide
                 placementDefaults._patchVariation,
                 placementDefaults._clumpVariation,
                 placementDefaults._leanDegrees,
-                placementDefaults._patchSize
+                placementDefaults._patchSize,
+                1.f,
+                1.f,
+                1.f,
+                1.f
             };
             if ( !std::ranges::equal( placementValues, defaultValues ) || descriptor.placementSeed != 0u )
             {
@@ -1983,6 +1992,7 @@ namespace Divide
                 U32 meshID = 0u;
                 U8 arrayLayer = 0u;
                 F32 scale = 1.f;
+                F32 leanShare = 1.f;
                 if ( treeData )
                 {
                     meshID = container.size() < enabledCount
@@ -1998,6 +2008,7 @@ namespace Divide
                     const GrassClump clump = ChooseGrassClump( random, descriptor, pos, index, colour[index] );
                     arrayLayer = clump._layer;
                     scale      = clump._scale * slopeScaleFactor;
+                    leanShare  = clump._leanShare;
                 }
 
                 DIVIDE_ASSERT( scale > EPSILON_F32 );
@@ -2014,7 +2025,7 @@ namespace Divide
                 else
                 {
                     // Grass follows the ground: stand it on the terrain normal, leant a little its own way, then spin it about that axis.
-                    const float3 up = GrassClumpUp( random, descriptor.grassPlacement, vert._normal );
+                    const float3 up = GrassClumpUp( random, descriptor.grassPlacement, leanShare, vert._normal );
                     const quatf groundRotation = RotationFromVToU( WORLD_Y_AXIS, up, WORLD_Z_NEG_AXIS );
                     entry._orientationQuat = (quatf( up, spin ) * groundRotation)._elements;
                 }
