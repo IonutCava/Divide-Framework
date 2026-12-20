@@ -1021,6 +1021,42 @@ namespace Divide
         CHECK( VolumetricScattering::LightScattering( true, FColour3{ 0.f }, 1.f, 1.f ) == VECTOR4_ZERO );
     }
 
+    TEST_CASE( "Volumetric scattering marches through scene fog only when the scene or the global setting asks", "[renderer][volumetric][fog]" )
+    {
+        VolumetricScattering::Settings settings{};
+        settings.density = 0.02f;
+        const float2 sceneFog{ 0.03f, 0.06f };
+
+        SECTION( "Without either request the standalone density stays the medium" )
+        {
+            const VolumetricScattering::Medium medium = VolumetricScattering::ResolveMedium( settings, false, true, sceneFog );
+            CHECK( medium.standaloneDensity == 0.02f );
+            CHECK( medium.sceneFog == VECTOR2_ZERO );
+        }
+
+        SECTION( "A scene whose fog scatters light replaces the standalone density" )
+        {
+            const VolumetricScattering::Medium medium = VolumetricScattering::ResolveMedium( settings, true, true, sceneFog );
+            CHECK( medium.standaloneDensity == 0.f );
+            CHECK( medium.sceneFog == sceneFog );
+        }
+
+        SECTION( "The global setting still makes the scene fog the medium" )
+        {
+            settings.useSceneFog = true;
+            const VolumetricScattering::Medium medium = VolumetricScattering::ResolveMedium( settings, false, true, sceneFog );
+            CHECK( medium.standaloneDensity == 0.f );
+            CHECK( medium.sceneFog == sceneFog );
+        }
+
+        SECTION( "With fog disabled, scene fog mode leaves no medium instead of falling back" )
+        {
+            CHECK( VolumetricScattering::ResolveMedium( settings, true, false, sceneFog ) == VolumetricScattering::Medium{} );
+            settings.useSceneFog = true;
+            CHECK( VolumetricScattering::ResolveMedium( settings, false, false, sceneFog ) == VolumetricScattering::Medium{} );
+        }
+    }
+
     TEST_CASE( "Volumetric scattering settings are clamped to supported ranges", "[renderer][volumetric]" )
     {
         Configuration::Rendering::PostFX::VolumetricScattering config{};

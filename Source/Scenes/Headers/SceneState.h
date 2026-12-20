@@ -95,8 +95,8 @@ struct SceneFogSettings
 };
 
 /// Reads `<fog>` from a scene tree. Fields it lacks keep the values in defaults.
-[[nodiscard]] SceneFogSettings LoadSceneFogSettings(const XML::Node& sceneTree, const SceneFogSettings& defaults);
-void SaveSceneFogSettings(const XML::Node& sceneTree, const SceneFogSettings& settings);
+[[nodiscard]] SceneFogSettings LoadSceneFogSettings( const XML::Node& sceneTree, const SceneFogSettings& defaults );
+void SaveSceneFogSettings( const XML::Node& sceneTree, const SceneFogSettings& settings );
 
 class Scene;
 class LightPool;

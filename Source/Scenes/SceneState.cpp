@@ -17,12 +17,12 @@ namespace Divide
 
         float4& colourAndDensity = result._details._colourAndDensity;
         const XML::Node colour = fog.child( "fogColour" );
-        colourAndDensity.r = colour.attribute<F32>( "r", colourAndDensity.r );
-        colourAndDensity.g = colour.attribute<F32>( "g", colourAndDensity.g );
-        colourAndDensity.b = colour.attribute<F32>( "b", colourAndDensity.b );
-        colourAndDensity.a = fog.child( "fogDensity" ).value( colourAndDensity.a );
+        colourAndDensity.r                  = colour.attribute<F32>( "r", colourAndDensity.r );
+        colourAndDensity.g                  = colour.attribute<F32>( "g", colourAndDensity.g );
+        colourAndDensity.b                  = colour.attribute<F32>( "b", colourAndDensity.b );
+        colourAndDensity.a                  = fog.child( "fogDensity" ).value( colourAndDensity.a );
         result._details._colourSunScatter.a = fog.child( "fogScatter" ).value( result._details._colourSunScatter.a );
-        result._scattersLight = fog.child( "scattersLight" ).value<bool>( result._scattersLight );
+        result._scattersLight               = fog.child( "scattersLight" ).value<bool>( result._scattersLight );
         return result;
     }
 

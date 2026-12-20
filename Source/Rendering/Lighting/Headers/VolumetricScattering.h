@@ -72,6 +72,27 @@ namespace Divide::VolumetricScattering
         return { colour * scale, 1.f };
     }
 
+    /// What the march passes through: a uniform standalone density, or the scene's height fog (x = falloff, y = scatter)
+    struct Medium
+    {
+        float2 sceneFog = VECTOR2_ZERO;
+        F32    standaloneDensity = 0.f;
+
+        bool operator==(const Medium& other) const = default;
+    };
+
+    /// The scene's fog is the medium when the global setting or the scene asks for it. That mode never falls back to
+    /// the standalone density, so with fog disabled (or no scene: pass a zero sceneFog) there is no medium.
+    [[nodiscard]] inline Medium ResolveMedium(const Settings& settings, const bool sceneFogScattersLight, const bool fogEnabled, const float2 sceneFog) noexcept
+    {
+        if (!settings.useSceneFog && !sceneFogScattersLight)
+        {
+            return Medium{ .standaloneDensity = settings.density };
+        }
+
+        return Medium{ .sceneFog = fogEnabled ? sceneFog : VECTOR2_ZERO };
+    }
+
     /// Atomic measurements shared by shadow recording, PostFX and smoke runs.
     struct Counters
     {

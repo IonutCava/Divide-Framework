@@ -222,7 +222,7 @@ namespace
                 }
                 if (ImGui::IsItemHovered())
                 {
-                    ImGui::SetTooltip("Volumetric scattering marches through this scene's fog in place of its own density");
+                    ImGui::SetTooltip("Volumetric scattering marches through this scene's fog in place of its own density,\nwhatever \"Use scene fog density\" says. With fog disabled there is no medium.");
                 }
             }
 
@@ -446,6 +446,10 @@ namespace
 
             dirty = ImGui::Checkbox("Temporal accumulation", &params.temporal) || dirty;
             dirty = ImGui::Checkbox("Use scene fog density", &params.useSceneFog) || dirty;
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("For every scene. A scene whose fog \"Scatters light\" uses its fog even when this is off.");
+            }
             ImGui::PopID();
 
             if (dirty)
