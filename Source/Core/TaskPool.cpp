@@ -198,23 +198,26 @@ namespace Divide
         {
             DIVIDE_ASSERT(Runtime::isMainThread());
             using namespace std::chrono_literals;
-            while (_runningTaskCount.load() > 0u)
+            do
             {
-                PlatformContextIdleCall();
-                flushCallbackQueue();
-
-                WaitForSignal(_taskFinishedMutex, _taskFinishedCV, _waiterCount, 2ms, [this]() noexcept
+                while ( _outstandingTaskCount.load() > 0u )
                 {
-                    return _runningTaskCount.load() == 0u;
-                });
-            }
-            flushCallbackQueue();
+                    PlatformContextIdleCall();
+                    flushCallbackQueue();
+
+                    WaitForSignal( _taskFinishedMutex, _taskFinishedCV, _waiterCount, 2ms, [this]() noexcept
+                    {
+                        return _outstandingTaskCount.load() == 0u;
+                    } );
+                }
+                // A completion may submit more work, including work with its own completion.
+            } while ( flushCallbackQueue() != 0u );
         }
-        else if (_runningTaskCount.load() > 0u)
+        else if (_outstandingTaskCount.load() > 0u)
         {
             WaitForSignal(_taskFinishedMutex, _taskFinishedCV, _waiterCount, std::chrono::milliseconds(0), [this]() noexcept
             {
-                return _runningTaskCount.load() == 0u;
+                return _outstandingTaskCount.load() == 0u;
             });
         }
     }
@@ -241,9 +244,12 @@ namespace Divide
         WAIT_FOR_CONDITION(_activeThreads.load() == 0u, false);
     }
 
-    void TaskPool::enqueue( Task& task, const TaskPriority priority, Completion&& onCompletionFunction )
+    void TaskPool::enqueue( Task& task,
+                            const TaskPriority priority,
+                            Completion&& onCompletionFunction,
+                            const QueueFailure onFailure )
     {
-        enqueueInternal( task, priority, MOV( onCompletionFunction ), false );
+        enqueueInternal( task, priority, MOV( onCompletionFunction ), false, onFailure );
     }
 
     void TaskPool::enqueueJoined( Task& task, const TaskPriority priority )
@@ -251,11 +257,17 @@ namespace Divide
         enqueueInternal( task, priority, {}, true );
     }
 
-    void TaskPool::enqueueInternal( Task& task, const TaskPriority priority, Completion&& onCompletionFunction, const bool joinedRoot )
+    void TaskPool::enqueueInternal( Task& task,
+                                    const TaskPriority priority,
+                                    Completion&& onCompletionFunction,
+                                    const bool joinedRoot,
+                                    const QueueFailure onFailure )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
-        DIVIDE_ASSERT(_isRunning.load(), "TaskPool::enqueue error: Task pool is not running!");
+        const bool allowInline = onFailure == QueueFailure::RUN_INLINE;
+        DIVIDE_ASSERT( !allowInline || ( !joinedRoot && task._parent == nullptr && !onCompletionFunction && task._unfinishedJobs.load() == 1u ) );
+        DIVIDE_ASSERT( allowInline || _isRunning.load(), "TaskPool::enqueue error: Task pool is not running!" );
 
         const bool realtime = priority == TaskPriority::REALTIME;
         if (realtime) [[unlikely]]
@@ -280,6 +292,7 @@ namespace Divide
             task._allocEpoch = Attorney::AllocationTrackerTaskPool::CurrentThreadEpoch();
             task._allocTicketActive = 0u;
 #endif
+            _outstandingTaskCount.fetch_add( 1u );
             runTask( task, {}, true );
             if (onCompletionFunction)
             {
@@ -308,9 +321,17 @@ namespace Divide
 
         PoolTask poolTask{ QueuedTask{ &task, priority, MOV( onCompletionFunction ) } };
 
-#if DVD_ALLOCATION_TRACKING
-        if ( !getQueue( priority ).enqueue( MOV( poolTask ) ) )
+        // Count before publication so a drain cannot miss queued or just-dequeued work.
+        _outstandingTaskCount.fetch_add( 1u );
+        if ( ( allowInline && !_isRunning.load() ) || !getQueue( priority ).enqueue( MOV( poolTask ) ) ) [[unlikely]]
         {
+            if ( allowInline )
+            {
+                runTask( task, {}, true );
+                return;
+            }
+            finishTask();
+#if DVD_ALLOCATION_TRACKING
             if ( task._allocTicketActive != 0u )
             {
                 task._allocTicketActive = 0u;
@@ -318,10 +339,10 @@ namespace Divide
             }
             task._allocEpoch = 0u;
             DIVIDE_UNEXPECTED_CALL_MSG( "TaskPool::enqueue failed to enqueue task!" );
-        }
 #else
-        DIVIDE_EXPECTED_CALL( getQueue(priority).enqueue(MOV(poolTask)) );
+            DIVIDE_ASSERT( false, "TaskPool::enqueue failed to enqueue task!" );
 #endif
+        }
     }
 
     bool TaskPool::runQueuedTask( QueuedTask& work, const bool isIdleCall )
@@ -351,8 +372,6 @@ namespace Divide
     void TaskPool::runTask( Task& task, Completion&& onCompletionFunction, const bool inlineRealtime )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
-
-        _runningTaskCount.fetch_add(1);
 
 #if DVD_ALLOCATION_TRACKING
         Attorney::AllocationTrackerTaskPool::ScopedTaskExecution execGuard(
@@ -402,7 +421,12 @@ namespace Divide
         }
 
         task._unfinishedJobs.fetch_sub(1);
-        _runningTaskCount.fetch_sub(1);
+        finishTask();
+    }
+
+    void TaskPool::finishTask()
+    {
+        _outstandingTaskCount.fetch_sub( 1u );
 
         if ( _waiterCount.load( std::memory_order_seq_cst ) > 0u )
         {

@@ -42,8 +42,8 @@ namespace Divide {
 
     struct VertexInputDescription {
 
-        vector<VkVertexInputBindingDescription> bindings;
-        vector<VkVertexInputAttributeDescription> attributes;
+        fixed_vector<VkVertexInputBindingDescription, to_base( AttribLocation::COUNT ), true> bindings;
+        fixed_vector<VkVertexInputAttributeDescription, to_base( AttribLocation::COUNT ), false> attributes;
 
         VkPipelineVertexInputStateCreateFlags flags{0u};
     };

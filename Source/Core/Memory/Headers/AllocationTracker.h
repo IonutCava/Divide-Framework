@@ -88,7 +88,7 @@ namespace Divide
 
 #if DVD_ALLOCATION_TRACKING
         // Runtime switch for allocation tracking and its logs. Off by default. Set from debug.enableAllocationTracking
-        // in config.xml, or implicitly by a smoke run that requests mid-frame allocation reports.
+        // in Config/Config.xml or UserData/Config.xml. Smoke runs can request mid-frame allocation reports.
         inline std::atomic<bool> g_runtimeAllocationTrackingEnabled{ false };
 
         [[nodiscard]] inline bool RuntimeAllocationTrackingEnabled() noexcept
