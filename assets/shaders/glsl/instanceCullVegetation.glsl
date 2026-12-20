@@ -46,7 +46,8 @@ vec3 rotate_vertex_position(vec3 position, vec4 q) {
 
 #if !defined(CULL_TREES)
 // How far grass.glsl's bend moves a clump's vertices, as a fraction of their distance from the root. The sway and the
-// camera push each bend along an arc; padding for them in turn covers both. Only clumps at a bending LoD move at all.
+// camera push each turn the blade's surface by no more than their largest turn; padding for them in turn covers both.
+// Only clumps at a bending LoD move at all.
 float grassBendReach(in float lod, in float dist) {
     if (!GRASS_LOD_BENDS(uint(lod))) {
         return 0.f;
