@@ -5,6 +5,7 @@
 // runs unchanged here. The fixture lives outside namespace Divide so its GLSL-named aliases never reach engine templates.
 namespace ParallaxMathFixture
 {
+    using std::sqrt;
     using Divide::F32;
     using Divide::U32;
     using Divide::float2;
@@ -276,7 +277,7 @@ namespace
         ray._dUVdx = float2( 0.001f, 0.f );
         ray._dUVdy = float2( 0.f, 0.001f );
         ray._shift = shift;
-        ray._curvature = float2( 0.f, 0.f );
+        ray._curvature = float3( 0.f, 0.f, 0.f );
         ray._steps = steps;
         ray._flags = flags;
         return ray;
@@ -641,6 +642,29 @@ TEST_CASE( "Depth offset, curvature conversion and UV bounds follow their formul
     // A back-facing z offsets like its mirror image, matching ParallaxShiftUV.
     CHECK( ParallaxDepthOffsetView( 0.5f, 0.2f, float3( 0.6f, 0.f, -0.8f ) ) == Catch::Approx( 0.125f ) );
 
+    const float3 x( 1.f, 0.f, 0.f );
+    const float3 y( 0.f, 1.f, 0.f );
+    const float3 zero( 0.f );
+    const float2 du( -1.f, 1.f );
+    const float2 dv( 1.f, 1.f );
+    const auto curvatureFor = [&du, &dv, &x, &y]( float3 nx, float3 ny )
+    {
+        return ParallaxMathFixture::parallaxSurfaceCurvature( du,      //dx
+                                                              dv,      //dy
+                                                              x,       //px
+                                                              y,       //py
+                                                              nx,      //nx
+                                                              ny,      //ny
+                                                              -2.f,    //det
+                                                              0.1f );  //depth
+    };
+    const float3 cylinder = curvatureFor( x, zero );
+    CHECK( cylinder.x + cylinder.y + cylinder.z == Catch::Approx( 0.f ) );
+    CHECK( cylinder.x + cylinder.y - cylinder.z == Catch::Approx( 5.f ) );
+    const float3 ball = curvatureFor( x * 0.5f, y * 0.5f );
+    CHECK( ball.x + ball.y + ball.z == Catch::Approx( 2.5f ) );
+    CHECK( curvatureFor( zero, zero ) == zero );
+
     // A sphere of radius 1 m with 0.1 m of relief over a surface that spans 1 m of UV.
     const float2 curvature = ParallaxCurvatureToRay( float2( 1.f, 0.5f ), float2( 1.f, 2.f ), 0.1f );
     CHECK( curvature.x == Catch::Approx( 5.f ) );
@@ -708,7 +732,7 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
     // L < cu * shift.x^2 * L^2, which is past L = 1 / (cu * shift.x^2).
     const float2 sphere = ParallaxCurvatureToRay( float2( 1.f, 1.f ), float2( 1.f, 1.f ), 0.1f );
     ParallaxRay exits = MakeRay( float2( 0.5f, 0.5f ), shift, steps, flags );
-    exits._curvature = sphere;
+    exits._curvature = float3( sphere.x, sphere.y, 0.f );
     const F32 exitDepth = 1.f / ( sphere.x * shift.x * shift.x );
     REQUIRE( exitDepth == Catch::Approx( 0.8f ) );
     const ParallaxHit leaves = March( &FlatDeep, exits );
@@ -718,11 +742,15 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
 
     // A gentler sphere keeps the ray inside until the relief at depth 0.4 plus the curved drop: 0.5 L^2 - L + 0.4 = 0.
     ParallaxRay stays = MakeRay( float2( 0.5f, 0.5f ), shift, steps, flags );
-    stays._curvature = float2( 2.f, 0.f );
+    stays._curvature = float3( 2.f, 0.f, 0.f );
     const F32 analytic = 1.f - std::sqrt( 1.f - 4.f * 0.5f * 0.4f );
     const ParallaxHit hits = March( &FlatDepth0p4, stays );
     CHECK_FALSE( hits._clipped );
     CHECK( std::abs( hits._t - analytic ) <= 1.f / to_F32( steps ) );
+
+    ParallaxRay distant = stays;
+    distant._steps = 1;
+    CHECK_FALSE( March( &FlatDepth0p4, distant )._clipped );
 
     // The curvature is ignored without the flag.
     ParallaxRay flatSurface = stays;
@@ -733,7 +761,7 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
 
     // A concave surface (negative curvature) never leaves it and hits earlier than the flat one.
     ParallaxRay concave = stays;
-    concave._curvature = float2( -2.f, 0.f );
+    concave._curvature = float3( -2.f, 0.f, 0.f );
     const ParallaxHit concaveHit = March( &FlatDepth0p4, concave );
     CHECK_FALSE( concaveHit._clipped );
     CHECK( concaveHit._t < 0.4f );
@@ -746,17 +774,23 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
     // A curved surface that meets the ray exactly at the deepest layer is a hit: twelve accumulated steps of 1/12 would
     // stop just short of depth 1 and report a miss.
     ParallaxRay touches = MakeRay( float2( 0.5f, 0.5f ), float2( 1.f, 0.f ), 12, flags );
-    touches._curvature = float2( 0.25f, 0.f );
+    touches._curvature = float3( 0.25f, 0.f, 0.f );
     const ParallaxHit touchHit = March( &StepField, touches );
     CHECK_FALSE( touchHit._clipped );
     CHECK( touchHit._t == Catch::Approx( 1.f ).margin( g_tolerance ) );
 
     // A surface that stays below the ray for the whole march is a miss, not a hit at the last step.
     ParallaxRay passes = MakeRay( float2( 0.5f, 0.5f ), float2( 1.f, 0.f ), 4, flags );
-    passes._curvature = float2( 0.5f, 0.f );
+    passes._curvature = float3( 0.5f, 0.f, 0.f );
     const ParallaxHit misses = March( &FlatDeep, passes );
     CHECK( misses._clipped );
-    CHECK( misses._t == Catch::Approx( 1.f ) );
+    CHECK( misses._t == Catch::Approx( 2.f ) );
+
+    // Even black texels are inside a gently curved silhouette.
+    stays._curvature = float3( 0.04f, 0.f, 0.f );
+    const ParallaxHit deep = March( &FlatDeep, stays );
+    CHECK_FALSE( deep._clipped );
+    CHECK( deep._t == Catch::Approx( 2.f / ( 1.f + std::sqrt( 0.96f ) ) ) );
 }
 
 TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[parallax][math]" )
@@ -792,7 +826,7 @@ TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[
     g_heightFunction = &FlatDepth0p4;
     {
         ParallaxRay ray = MakeRay( float2( 0.5f, 0.5f ), float2( 0.5f, 0.f ), 32, PARALLAX_FLAG_CURVED );
-        ray._curvature = float2( 2.f, 0.f );
+        ray._curvature = float3( 2.f, 0.f, 0.f );
         const ParallaxHit hit = FieldMarch( ray );
         REQUIRE_FALSE( hit._clipped );
         REQUIRE( hit._t > 0.5f );

@@ -111,7 +111,7 @@ vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade 
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = baseUV;
     ray._shift     = ParallaxShiftUV( viewTS, vec2( 1.f ), relief );
-    ray._curvature = vec2( 0.f );
+    ray._curvature = vec3( 0.f );
     ray._steps     = ParallaxStepCount( viewTS.z, fade, MIN_STEPS, MAX_STEPS );
     ray._flags     = dvd_ParallaxQuality == 2 ? PARALLAX_FLAG_REFINE : 0u;
 

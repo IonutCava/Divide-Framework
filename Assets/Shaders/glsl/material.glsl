@@ -76,7 +76,7 @@ void main (void) {
     const IBLGradients gradients = IBL_GRADIENTS(iblNormalW, iblBRDFCoords);
 
 // Each displaced slot needs the original quad derivatives, including cutout edges.
-#if defined( POM_CLIP_UV )
+#if defined( POM_CLIP_UV ) || defined( POM_CURVATURE )
     if ( g_meshClipped )
     {
         discard;

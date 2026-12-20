@@ -191,6 +191,7 @@ class Material final : public CachedResource {
         PROPERTY_R( bool, parallaxSelfShadow, false );
         PROPERTY_R( bool, parallaxDepthOffset, false );
         PROPERTY_R( bool, parallaxClipUV, false );
+        PROPERTY_R( bool, parallaxCurvature, false );
         /// glTF normalTexture.scale: multiplies the X and Y of the sampled tangent-space normal
         PROPERTY_RW(F32, normalScale, 1.0f);
         /// glTF occlusionTexture.strength: occlusion = 1 + strength * (texture - 1)
@@ -278,6 +279,7 @@ class Material final : public CachedResource {
         void parallaxSelfShadow( bool state ) noexcept;
         void parallaxDepthOffset( bool state ) noexcept;
         void parallaxClipUV( bool state ) noexcept;
+        void parallaxCurvature( bool state ) noexcept;
         void specularAntiAliasing(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
         void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
