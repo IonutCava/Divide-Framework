@@ -40,6 +40,23 @@ namespace ParallaxMathFixture
         return a * ( 1.f - t ) + b * t;
     }
 
+    inline F32 length( const vec3& v ) noexcept
+    {
+        return v.length();
+    }
+
+    inline F32 dot( const vec3& a, const vec3& b ) noexcept
+    {
+        return a.dot( b );
+    }
+
+    inline vec3 cross( const vec3& a, const vec3& b ) noexcept
+    {
+        vec3 result;
+        result.cross( a, b );
+        return result;
+    }
+
     using HeightFunction = F32 ( * )( const vec2& uv );
 
     inline HeightFunction g_heightFunction = nullptr;
@@ -72,6 +89,23 @@ namespace ParallaxMathFixture
 namespace ParallaxMathTests
 {
 using namespace Divide;
+
+TEST_CASE( "Mesh relief follows world direction through UV transforms", "[parallax][render_smoke]" )
+{
+    using namespace ParallaxMathFixture;
+    const auto check = []( const float2 dx, const float2 dy, const float2 expected )
+    {
+        const float3 view = meshParallaxView( dx, dy, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.6f, 0.f, 0.8f } );
+        const float2 shift = ParallaxShiftUV( view, { 1.f, 1.f }, 1.f );
+        CHECK( shift == expected );
+        const float2 pixels = meshParallaxPixels( shift, dx, dy, dx.x * dy.y - dx.y * dy.x );
+        CHECK( pixels == float2{ -0.75f, 0.f } );
+    };
+    check( { 1.f, 0.f }, { 0.f, 1.f }, { -0.75f, 0.f } );
+    check( { -1.f, 0.f }, { 0.f, 1.f }, { 0.75f, 0.f } );
+    check( { 0.f, 1.f }, { -1.f, 0.f }, { 0.f, -0.75f } );
+    check( { 0.0625f, 0.f }, { 0.f, 1.f }, { -0.046875f, 0.f } );
+}
 
 TEST_CASE( "Terrain raises the higher material without painting new coverage", "[terrain][parallax][render_smoke]" )
 {
