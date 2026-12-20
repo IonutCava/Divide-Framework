@@ -34,7 +34,7 @@ namespace Divide
         static_assert( std::size( toneMapFunctions ) == to_base( ToneMapFunction::COUNT ) );
     }
 
-    /// Colour grading applied by the tone map pass. See Docs/Decisions/NNNN-colour-grading-stage.md for the order and the
+    /// Colour grading applied by the tone map pass. See Docs/Decisions/0039-colour-grading-stage.md for the order and the
     /// space of each control. The defaults leave the image untouched.
     struct ColourGrading
     {
