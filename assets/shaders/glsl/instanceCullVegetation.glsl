@@ -44,6 +44,18 @@ vec3 rotate_vertex_position(vec3 position, vec4 q) {
     return v + 2.0f * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
+#if !defined(CULL_TREES)
+// How far grass.glsl's bend moves a clump's vertices, as a fraction of their distance from the root. The sway and the
+// camera push each bend along an arc; padding for them in turn covers both. Only clumps at a bending LoD move at all.
+float grassBendReach(in float lod, in float dist) {
+    if (!GRASS_LOD_BENDS(uint(lod))) {
+        return 0.f;
+    }
+    const float swayTurn = GRASS_WIND_MAX_TURN(length(dvd_windDetails.xz)) + GRASS_VIEW_LEAN(dist);
+    return (1.f + GRASS_BEND_REACH(swayTurn)) * (1.f + grassCameraPushFactor()) - 1.f;
+}
+#endif //!CULL_TREES
+
 float getLoD(in float dist) {
     if (dist < dvd_visibilityDistance * 0.15f) {
         return 0.f;
@@ -111,8 +123,8 @@ void main(void) {
 #else
                 const float scale = abs(instance.positionAndScale.w);
                 const vec4 extents = Extents * scale;
-                const float swayReach = GRASS_BEND_REACH(GRASS_SWAY_MAX_TURN(length(dvd_windDetails.xz)));
-                const float radius = (extents.w + extents.w * swayReach + 0.5f + 0.25f * (1.f + scale)) * (1.f + grassCameraPushFactor());
+                // The first cull wrote the clump's LoD and camera distance
+                const float radius = (extents.w + 0.5f + 0.25f * (1.f + scale)) * (1.f + grassBendReach(instance.data.y, instance.data.w));
 #endif
                 visible = !HiZCull(instance.positionAndScale.xyz, radius);
             }
@@ -133,11 +145,11 @@ void main(void) {
                 const vec4 extents = Extents * abs(instance.positionAndScale.w);
                 const vec3 positionW = rotate_vertex_position(vec3(0.f, extents.y * 0.5f, 0.f), instance.orientationQuad) + instance.positionAndScale.xyz;
                 const float dist = distance(positionW.xz, dvd_cameraPosition.xz);
-                // The sway and the camera push each bend the blade along an arc; padding for them in turn covers both
-                const float bendReach = (1.f + GRASS_BEND_REACH(GRASS_SWAY_MAX_TURN(length(dvd_windDetails.xz)))) * (1.f + grassCameraPushFactor()) - 1.f;
+                const float lod = getLoD(dist);
+                const float bendReach = grassBendReach(lod, dist);
                 if (dvd_visibilityDistance > 0.f && dist <= dvd_visibilityDistance && SphereInFrustum(positionW, extents.w + (extents.w + extents.y * 0.5f) * bendReach)) {
                     instance.data.z = max(1.f - smoothstep(dvd_visibilityDistance * 0.85f, dvd_visibilityDistance * 0.995f, dist), 0.05f);
-                    instance.data.y = float(getLoD(dist));
+                    instance.data.y = lod;
                     instance.data.w = dist;
                     visible = true;
                 }
