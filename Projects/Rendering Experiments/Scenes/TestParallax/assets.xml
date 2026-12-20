@@ -6,6 +6,8 @@
         <node name="DefaultLight" type="TRANSFORM" />
         <node name="Floor" type="BOX_3D" />
         <node name="Slab" type="BOX_3D" />
+        <node name="Relief" type="BOX_3D" />
+        <node name="Inlay" type="BOX_3D" />
         <node name="Paving" type="TRANSFORM" />
     </node>
 </entities>

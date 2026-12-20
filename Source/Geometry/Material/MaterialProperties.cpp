@@ -193,6 +193,24 @@ void Material::Properties::alphaModeFromContent(const bool state) noexcept
     }
 }
 
+void Material::Properties::parallaxDepthOffset( const bool state ) noexcept
+{
+    if ( _parallaxDepthOffset != state )
+    {
+        _parallaxDepthOffset = state;
+        _needsNewShader     = true;
+    }
+}
+
+void Material::Properties::parallaxClipUV( const bool state ) noexcept
+{
+    if ( _parallaxClipUV != state )
+    {
+        _parallaxClipUV = state;
+        _needsNewShader = true;
+    }
+}
+
 void Material::Properties::parallaxSelfShadow( const bool state ) noexcept
 {
     if ( _parallaxSelfShadow != state )
@@ -336,6 +354,8 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("parallaxFactor").setValue(parallaxFactor());
     node.ensureChild( "parallaxSelfShadow" ).setValue( parallaxSelfShadow() );
+    node.ensureChild( "parallaxClipUV" ).setValue( parallaxClipUV() );
+    node.ensureChild( "parallaxDepthOffset" ).setValue( parallaxDepthOffset() );
 
     node.ensureChild("normalScale").setValue(normalScale());
 
@@ -443,6 +463,8 @@ void Material::Properties::loadFromXML(const XML::Node& node)
 
     parallaxFactor(node.child("parallaxFactor").value<F32>(parallaxFactor()));
     parallaxSelfShadow( node.child( "parallaxSelfShadow" ).value<bool>( parallaxSelfShadow() ) );
+    parallaxClipUV( node.child( "parallaxClipUV" ).value<bool>( parallaxClipUV() ) );
+    parallaxDepthOffset( node.child( "parallaxDepthOffset" ).value<bool>( parallaxDepthOffset() ) );
 
     normalScale(node.child("normalScale").value<F32>(normalScale()));
 

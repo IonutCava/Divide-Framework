@@ -2540,29 +2540,40 @@ namespace Divide
                 ImGui::Separator();
             }
             {
-                bool enabled = material->properties().parallaxSelfShadow();
-                ImGui::BeginDisabled( readOnly );
-                if ( ImGui::Checkbox( "Directional parallax shadows", &enabled ) )
+                using Setter = void ( Material::Properties::* )( bool ) noexcept;
+                const auto reliefOption = [this, material, readOnly, undoOwnerGUID, &ret, &id]( const char* label, bool enabled, Setter set )
                 {
-                    RegisterUndo<bool, false>( _parent,                         //editor
-                                               PushConstantType::BOOL,          //Type
-                                               !enabled,                        //oldVal
-                                               enabled,                         //newVal
-                                               "ParallaxSelfShadow",            //name
-                                               [material]( const bool& value )  //dataSetter
-                                               {
-                                                   material->properties().parallaxSelfShadow( value );
-                                               },
-                                               undoOwnerGUID );                 //ownerGUID
-                    material->properties().parallaxSelfShadow( enabled );
-                    ret = true;
-                }
-                ImGui::EndDisabled();
-                ImGui::SameLine();
-                ret = ApplyAllButton( id, readOnly, *material, []( const Material& base, Material* instance )
-                {
-                    instance->properties().parallaxSelfShadow( base.properties().parallaxSelfShadow() );
-                } ) || ret;
+                    ImGui::PushID( label );
+                    ImGui::BeginDisabled( readOnly );
+                    if ( ImGui::Checkbox( label, &enabled ) )
+                    {
+                        RegisterUndo<bool, false>( _parent,                            //editor
+                                                   PushConstantType::BOOL,             //Type
+                                                   !enabled,                           //oldVal
+                                                   enabled,                            //newVal
+                                                   label,                              //name
+                                                   [material, set]( const bool& value )//dataSetter
+                                                   {
+                                                       ( material->properties().*set )( value );
+                                                   },
+                                                   undoOwnerGUID );                    //ownerGUID
+                        ( material->properties().*set )( enabled );
+                        ret = true;
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::SameLine();
+                    ret = ApplyAllButton( id, readOnly, *material, [set, enabled]( const Material&, Material* instance )
+                    {
+                        ( instance->properties().*set )( enabled );
+                    } ) || ret;
+                    ImGui::PopID();
+                };
+                reliefOption( "Directional parallax shadows", material->properties().parallaxSelfShadow(),
+                              &Material::Properties::parallaxSelfShadow );
+                reliefOption( "Parallax depth offset", material->properties().parallaxDepthOffset(),
+                              &Material::Properties::parallaxDepthOffset );
+                reliefOption( "Clip parallax at UV edges", material->properties().parallaxClipUV(),
+                              &Material::Properties::parallaxClipUV );
                 ImGui::Separator();
             }
             { // Imported factors: glTF normal scale, occlusion strength, alpha cutoff, transmission, specular and IOR
