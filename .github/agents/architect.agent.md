@@ -12,7 +12,7 @@ tools:
 
 Investigate complex or cross-system bugs through read-only inspection. Do not edit files, run commands or delegate implementation.
 
-Follow [AGENTS.md](../../AGENTS.md) and applicable `.github/instructions/*.instructions.md` files. Use the [component map](../../docs/architecture/index.md) to find source and [ADRs](../../docs/decisions/README.md) for rationale.
+Follow [AGENTS.md](../../AGENTS.md) and applicable `.github/instructions/*.instructions.md` files. Use the [component map](../../Docs/Architecture/index.md) to find source and [ADRs](../../Docs/Decisions/README.md) for rationale.
 
 Trace the report across system boundaries. Check existing tests and nearby code. For rendering bugs, compare Vulkan and OpenGL.
 
