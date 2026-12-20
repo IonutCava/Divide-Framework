@@ -124,6 +124,7 @@ private:
 
     bool setViewportInternal(const Rect<I32>& viewport) override;
     bool setScissorInternal( const Rect<I32>& scissor ) override;
+    void setFrontFaceFlipped( bool flipped ) override;
 
 
     void flushTextureBindQueue();
