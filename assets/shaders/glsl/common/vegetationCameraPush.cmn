@@ -87,7 +87,7 @@ vec3 grassArcBend(in vec3 rootW, in vec3 vertexW, in float cardFraction, in vec2
     const vec3 fromRoot = vertexW - rootW;
 
     // rootW is the card's centre at its base. Only the centreline above it follows the arc; the vertex's sideways
-    // offset (half the card width, plus wind sway) turns rigidly with the blade's surface, so the card keeps its width.
+    // offset (half the card width) turns rigidly with the blade's surface, so the card keeps its width.
     const vec3 bentCentre = fromRoot.y * chord * vec3(direction.x * sin(angle), cos(angle), direction.y * sin(angle));
     const vec3 sideways = vec3(fromRoot.x, 0.f, fromRoot.z);
     // Turning drops an edge that reaches along the push by reach * sin(turn). A short, wide or offset card would sink
