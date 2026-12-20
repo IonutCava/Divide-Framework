@@ -166,6 +166,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         }
 
         const XML::Node alphaMaps = descTree.child( "alphaMaps" );
+        AddVariableF( descriptor, "heightBlend", alphaMaps.attribute( "heightBlend", false ) ? 1.f : 0.f );
         alphaMapDescriptor = ResourcePath{ alphaMaps.attribute( "file" ).value_or( "" ) };
         for ( const XML::Node layerData : alphaMaps.children() )
         {

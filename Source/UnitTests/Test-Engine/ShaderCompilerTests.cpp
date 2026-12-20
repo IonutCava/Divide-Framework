@@ -1995,7 +1995,6 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
         constexpr char HOST[] = R"(
             #define _NODE_BUFFERED_INPUT_CMN_
-            #define TERRAIN_POM
             #define MAX_TEXTURE_LAYERS 2
             const vec2 CURRENT_TILE_FACTORS[8] = vec2[8](
                 vec2( 1.f ), vec2( 2.f ), vec2( 1.f ), vec2( 0.5f ),
@@ -2011,7 +2010,12 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             void main()
             {
                 const vec3 ray = terrainNeedsRay( eyeTS, 0.f, 0u ) ? eyeTS : vec3( 0.f );
-                _detailUV = terrainDetailUV( uv * 512.f, uv, ray, 0.f );
+                _detailUV = terrainDetailUV( uv * 512.f,                 //baseUV
+                                             uv,                         //splatUV
+                                             ray,                        //eyeTS
+                                             0.f,                        //submerged
+                                             length( eyeTS ),            //distanceToEye
+                                             0u );                       //ring
             }
         )";
 
@@ -2019,7 +2023,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         {
             for ( const bool mirrored : { false, true } )
             {
-                CAPTURE( api, mirrored );
+                const auto features = GENERATE( "#define TERRAIN_POM\n", "#define TERRAIN_HEIGHT_BLEND\n",
+                                                "#define TERRAIN_POM\n#define TERRAIN_HEIGHT_BLEND\n" );
+                CAPTURE( api, mirrored, features );
                 string source;
                 for ( const PerDrawSlot slot : { PerDrawSlot::TEX_1, PerDrawSlot::TEX_5 } )
                 {
@@ -2027,6 +2033,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                                                   Names::perDrawSlot[to_base( slot )],
                                                   to_U32( to_base( slot ) ) );
                 }
+                source += features;
                 source += HOST;
                 eastl::vector_set<U64> atoms;
                 Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );

@@ -12,7 +12,8 @@ vec4 sampleNearTerrain( sampler2DArray tex, vec3 coords, bool isNormal, vec2 dx,
 #endif
 }
 
-#if defined( TERRAIN_POM )
+#if defined( TERRAIN_POM ) || defined( TERRAIN_HEIGHT_BLEND )
+#include "terrainHeightBlend.cmn"
 // Keep the painted coverage fixed throughout the march, even when the detail UV crosses a splat boundary.
 vec4 g_terrainWeights[MAX_TEXTURE_LAYERS];
 
@@ -84,55 +85,11 @@ bool terrainNeedsRay( vec3 eyeWV, float submerged, uint ring )
     return ring == 0u && submerged < 1.f && dot( eyeWV, eyeWV ) < TERRAIN_POM_END * TERRAIN_POM_END;
 }
 
-vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged )
+#if defined( TERRAIN_POM )
+vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade )
 {
-    const vec2  uvDx          = dFdx( baseUV );
-    const vec2  uvDy          = dFdy( baseUV );
-    const float distanceToEye = length( eyeTS );
-    const float fade          = ParallaxDistanceFade( distanceToEye, 4.f, TERRAIN_POM_END ) * ( 1.f - submerged );
-
-    const int layerCount  = textureSize( texMetalness, 0 ).z;
-    for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
-    {
-        g_terrainWeights[i] = texture( texOpacityMap, vec3( splatUV, i ) );
-        // An incomplete last splat map has no matching slices for the unused channels.
-        const ivec4 layers = i * 4 + ivec4( 0, 1, 2, 3 );
-        g_terrainWeights[i] *= vec4( lessThan( layers, ivec4( layerCount ) ) );
-    }
-    if ( fade <= 0.f || eyeTS.z <= 0.f )
-    {
-        return baseUV;
-    }
-    // Strict comparisons preserve the earlier layer on ties. Shading still uses every weight.
-    vec2 strongest = vec2( 0.f );
-    g_heightLayers = ivec2( 0 );
-    for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
-    {
-        for ( int j = 0; j < 4; ++j )
-        {
-            const float weight = g_terrainWeights[i][j];
-            const int   layer  = i * 4 + j;
-            if ( weight > strongest.x )
-            {
-                strongest      = vec2( weight, strongest.x );
-                g_heightLayers = ivec2( layer, g_heightLayers.x );
-            }
-            else if ( weight > strongest.y )
-            {
-                strongest.y      = weight;
-                g_heightLayers.y = layer;
-            }
-        }
-    }
-    if ( strongest.x <= 0.f )
-    {
-        return baseUV;
-    }
-    g_secondHeightWeight = strongest.y / ( strongest.x + strongest.y );
-
     const int  MIN_STEPS = 2;
     const int  MAX_STEPS = 5;
-    const vec3 viewTS    = eyeTS / distanceToEye;
     ParallaxRay ray;
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = baseUV;
@@ -151,6 +108,101 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged )
     return terrainMarch( ray )._uv;
 }
 
-#endif //TERRAIN_POM
+#endif
+
+vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, float distanceToEye, uint ring )
+{
+    const vec2 uvDx = dFdx( baseUV );
+    const vec2 uvDy = dFdy( baseUV );
+    const int layerCount  = textureSize( texMetalness, 0 ).z;
+    for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
+    {
+        g_terrainWeights[i] = texture( texOpacityMap, vec3( splatUV, i ) );
+        // An incomplete last splat map has no matching slices for the unused channels.
+        const ivec4 layers = i * 4 + ivec4( 0, 1, 2, 3 );
+        g_terrainWeights[i] *= vec4( lessThan( layers, ivec4( layerCount ) ) );
+    }
+    // Outer rings use different tile transforms. Keep their painted weights.
+    if ( ring != 0u )
+    {
+        return baseUV;
+    }
+
+    float fade = 0.f;
+#if defined( TERRAIN_POM )
+    if ( eyeTS.z > 0.f )
+    {
+        fade = ParallaxDistanceFade( distanceToEye, 4.f, TERRAIN_POM_END ) * ( 1.f - submerged );
+    }
+#endif
+    float blend = 0.f;
+#if defined( TERRAIN_HEIGHT_BLEND )
+    blend = ( 1.f - smoothstep( 16.f, 32.f, distanceToEye ) ) * ( 1.f - submerged );
+#endif
+    if ( fade <= 0.f && blend <= 0.f )
+    {
+        return baseUV;
+    }
+
+    // Strict comparisons preserve the earlier layer on ties. Shading still uses every weight.
+    float third    = 0.f;
+    vec2 strongest = vec2( 0.f );
+    g_heightLayers = ivec2( 0 );
+    for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
+    {
+        for ( int j = 0; j < 4; ++j )
+        {
+            const float weight = g_terrainWeights[i][j];
+            const int   layer  = i * 4 + j;
+            if ( weight > strongest.x )
+            {
+                third          = strongest.y;
+                strongest      = vec2( weight, strongest.x );
+                g_heightLayers = ivec2( layer, g_heightLayers.x );
+            }
+            else if ( weight > strongest.y )
+            {
+                third            = strongest.y;
+                strongest.y      = weight;
+                g_heightLayers.y = layer;
+            }
+            else
+            {
+                third = max( third, weight );
+            }
+        }
+    }
+    if ( strongest.x <= 0.f )
+    {
+        return baseUV;
+    }
+    g_secondHeightWeight = strongest.y / ( strongest.x + strongest.y );
+
+    vec2 uv = baseUV;
+#if defined( TERRAIN_POM )
+    if ( fade > 0.f )
+    {
+        uv = marchTerrainUV( baseUV, uvDx, uvDy, normalize( eyeTS ), fade );
+    }
+#endif
+#if defined( TERRAIN_HEIGHT_BLEND )
+    // Ease out at a change in the dominant pair. Never transfer paint to a third layer.
+    if ( blend > 0.f && strongest.y > third )
+    {
+        const int first  = g_heightLayers.x;
+        const int second = g_heightLayers.y;
+        const float delta = climateHeight( second, uv, uvDx, uvDy ) - climateHeight( first, uv, uvDx, uvDy );
+        const float coverage = terrainHeightCoverage( g_secondHeightWeight, delta );
+        blend *= smoothstep( 0.f, 0.25f, ( strongest.y - third ) / strongest.y );
+        const float total = strongest.x + strongest.y;
+        const float adjusted = total * mix( g_secondHeightWeight, coverage, blend );
+        g_terrainWeights[first / 4][first % 4]   = total - adjusted;
+        g_terrainWeights[second / 4][second % 4] = adjusted;
+    }
+#endif
+    return uv;
+}
+
+#endif //TERRAIN_POM || TERRAIN_HEIGHT_BLEND
 
 #endif //_TERRAIN_PARALLAX_FRAG_
