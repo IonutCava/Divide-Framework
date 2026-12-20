@@ -1211,6 +1211,12 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.grassGroundBlend._tintStrength = GetVariableF( _descriptor, "grassTintStrength" );
     vegDetails.grassGroundBlend._tintStart = GetVariableF( _descriptor, "grassTintStart" );
     vegDetails.grassGroundBlend._tintEnd = GetVariableF( _descriptor, "grassTintEnd" );
+    vegDetails.grassPlacement._jitter         = GetVariableF( _descriptor, "grassPlacementJitter" );
+    vegDetails.grassPlacement._patchSize      = GetVariableF( _descriptor, "grassPlacementPatchSize" );
+    vegDetails.grassPlacement._patchVariation = GetVariableF( _descriptor, "grassPlacementPatchVariation" );
+    vegDetails.grassPlacement._clumpVariation = GetVariableF( _descriptor, "grassPlacementClumpVariation" );
+    vegDetails.grassPlacement._leanDegrees    = GetVariableF( _descriptor, "grassPlacementLean" );
+    vegDetails.placementSeed = to_U32( GetVariableF( _descriptor, "vegetationPlacementSeed" ) );
 
     GrassBillboardLists billboards = BuildGrassBillboardLists( _descriptor );
     vegDetails.billboardTextureArray = MOV( billboards._albedo );
