@@ -916,6 +916,57 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Grass clumps stay on the grass billboards when clutter cards follow them", "[vegetation]" )
+    {
+        SECTION( "Without clutter a clump keeps the layer it rolled" )
+        {
+            CHECK( GrassBillboardLayer( 3u, {} ) == 3u );
+        }
+
+        SECTION( "A clump never lands on a clutter card's layer" )
+        {
+            const std::array<GrassClutterCard, 2u> cards{ GrassClutterCard{ ._layer = 2u }, GrassClutterCard{ ._layer = 3u } };
+            CHECK( GrassBillboardLayer( 0u, cards ) == 0u );
+            CHECK( GrassBillboardLayer( 1u, cards ) == 1u );
+            CHECK( GrassBillboardLayer( 2u, cards ) == 1u );
+            CHECK( GrassBillboardLayer( 3u, cards ) == 1u );
+        }
+
+        SECTION( "Four grass billboards keep every layer a clump can roll" )
+        {
+            const std::array<GrassClutterCard, 1u> cards{ GrassClutterCard{ ._layer = 4u } };
+            for ( U8 layer = 0u; layer < MAX_GRASS_BILLBOARDS; ++layer )
+            {
+                CHECK( GrassBillboardLayer( layer, cards ) == layer );
+            }
+        }
+    }
+
+    TEST_CASE( "Each billboard layer follows the bend of the card that owns it", "[vegetation]" )
+    {
+        const std::array<GrassClutterCard, 3u> cards{ GrassClutterCard{ ._bend = 0.5f, ._layer = 3u },
+                                                      GrassClutterCard{ ._bend = 0.25f, ._layer = 4u },
+                                                      GrassClutterCard{ ._bend = 0.f, ._layer = 7u } };
+        const GrassLayerBends bends = BuildGrassLayerBends( cards );
+        for ( U8 layer = 0u; layer < MAX_GRASS_BILLBOARD_LAYERS; ++layer )
+        {
+            F32 expected = 1.f;
+            for ( const GrassClutterCard& card : cards )
+            {
+                if ( card._layer == layer )
+                {
+                    expected = card._bend;
+                }
+            }
+            INFO( "layer " << to_U32( layer ) );
+            CHECK( bends[layer / 4u][layer % 4u] == expected );
+        }
+
+        const GrassLayerBends grassOnly = BuildGrassLayerBends( {} );
+        CHECK( grassOnly[0] == float4{ 1.f } );
+        CHECK( grassOnly[1] == float4{ 1.f } );
+    }
+
     TEST_CASE( "Vegetation draw readiness and range belong to each chunk", "[vegetation][render_smoke]" )
     {
         std::array<VegetationChunkDrawState, 4> chunks{};
