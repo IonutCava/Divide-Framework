@@ -178,12 +178,19 @@ namespace
                 }
             }
             {
+                constexpr ImGuiSliderFlags SCATTER_FLAGS = ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp;
+
                 F32 fogScatter = activeSceneState->renderState().fogDetails()._colourSunScatter.a;
-                if (ImGui::SliderFloat("Fog Density C", &fogScatter, 0.0001f, 0.25f, "%.6f"))
+                if ( ImGui::SliderFloat( "Fog Scatter",    //label
+                                         &fogScatter,      //v
+                                         0.f,              //v_min
+                                         1.f,              //v_max
+                                         "%.6f",           //format
+                                         SCATTER_FLAGS ) ) //flags
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
                     details._colourSunScatter.a = fogScatter;
-                    activeSceneState->renderState().fogDetails(details);
+                    activeSceneState->renderState().fogDetails( details );
                     sceneChanged = true;
                 }
             }
