@@ -178,7 +178,7 @@ void main() {
     dvd_Vertex.y *= heightStretch;
     dvd_Vertex.xyz *= scale;
     // Small clumps sink a little. Large ones stay rooted instead of rising off the ground.
-    dvd_Vertex.y -= max(1.f - scale, 0.f) * 0.25f;
+    dvd_Vertex.y -= max(1.f - scale, 0.f) * scale * 0.25f;
     dvd_Vertex.xyz = QuaternionRotate(data.orientationQuad, dvd_Vertex.xyz);
     VAR._vertexW = dvd_Vertex + vec4(data.positionAndScale.xyz, 0.0f);
 

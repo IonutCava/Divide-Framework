@@ -1243,6 +1243,7 @@ namespace Divide
             CHECK( settings._patchVariation == 0.f );
             CHECK( settings._clumpVariation == 0.f );
             CHECK( settings._leanDegrees == 0.f );
+            CHECK( settings._density == 1.f );
             CHECK( settings._patchSize == Catch::Approx( defaults._patchSize ) );
             CHECK( GrassPlacementMaxScale( settings ) == Catch::Approx( GrassPlacementSettings::MAX_DENSITY_SCALE ) );
             CHECK( ReadVegetationPlacementSeed( node.root(), "test" ) == 0u );
@@ -1256,12 +1257,14 @@ namespace Divide
             UnitTests::PutXML( node.root(), "grassPlacement@patchVariation", 0.25f );
             UnitTests::PutXML( node.root(), "grassPlacement@clumpVariation", 0.125f );
             UnitTests::PutXML( node.root(), "grassPlacement@lean", 6.f );
+            UnitTests::PutXML( node.root(), "grassPlacement@density", 1.5f );
             const GrassPlacementSettings settings = ReadGrassPlacement( node.root(), "test" );
             CHECK( settings._jitter == Catch::Approx( 0.5f ) );
             CHECK( settings._patchSize == Catch::Approx( 12.f ) );
             CHECK( settings._patchVariation == Catch::Approx( 0.25f ) );
             CHECK( settings._clumpVariation == Catch::Approx( 0.125f ) );
             CHECK( settings._leanDegrees == Catch::Approx( 6.f ) );
+            CHECK( settings._density == Catch::Approx( 1.5f ) );
         }
 
         SECTION( "Values out of range are clamped and unreadable ones keep the default" )
@@ -1272,12 +1275,14 @@ namespace Divide
             UnitTests::PutXML( node.root(), "grassPlacement@patchVariation", 4.f );
             UnitTests::PutXML( node.root(), "grassPlacement@clumpVariation", "some" );
             UnitTests::PutXML( node.root(), "grassPlacement@lean", 80.f );
+            UnitTests::PutXML( node.root(), "grassPlacement@density", 0.f );
             const GrassPlacementSettings settings = ReadGrassPlacement( node.root(), "test" );
             CHECK( settings._jitter == 0.f );
             CHECK( settings._patchSize == Catch::Approx( GrassPlacementSettings::MIN_PATCH_SIZE ) );
             CHECK( settings._patchVariation == Catch::Approx( GrassPlacementSettings::MAX_PATCH_VARIATION ) );
             CHECK( settings._clumpVariation == Catch::Approx( defaults._clumpVariation ) );
             CHECK( settings._leanDegrees == Catch::Approx( GrassPlacementSettings::MAX_LEAN_DEGREES ) );
+            CHECK( settings._density == Catch::Approx( GrassPlacementSettings::MIN_DENSITY ) );
         }
 
         SECTION( "The placement seed is a whole number a terrain variable holds exactly" )

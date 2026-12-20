@@ -216,6 +216,8 @@ struct GrassPlacementSettings
     static constexpr F32 MAX_PATCH_VARIATION = 0.6f;
     static constexpr F32 MAX_CLUMP_VARIATION = 0.3f;
     static constexpr F32 MAX_LEAN_DEGREES = 30.f;
+    static constexpr F32 MIN_DENSITY = 0.25f;
+    static constexpr F32 MAX_DENSITY = 4.f;
     /// The scale a density map alone gives a clump, as a multiple of its billboard's or card's scale
     static constexpr F32 MIN_DENSITY_SCALE = 0.75f;
     static constexpr F32 MAX_DENSITY_SCALE = 1.25f;
@@ -230,6 +232,8 @@ struct GrassPlacementSettings
     F32 _clumpVariation = 0.f;
     /// Furthest a clump leans off the ground's normal, in degrees, each in a direction of its own
     F32 _leanDegrees = 0.f;
+    /// How many pattern points the grass gets for each one of the default pattern, over the same ground
+    F32 _density = 1.f;
 };
 
 /// Reads the `<grassPlacement>` child of a terrain descriptor's `<vegetation>` node. Absent values keep their defaults
