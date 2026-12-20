@@ -488,6 +488,9 @@ public:  // Accessors and Mutators
     static void OverrideGPUSelection(const GPUSelectionState& state);
     /// Saves 'adapter' (nullptr = automatic) as the GPU to use from the next start.
     static void SetPreferredGPU(Configuration& config, const GPUAdapterInfo* adapter);
+    /// Planar reflection and refraction targets are sampled at screen coordinates, so they keep the render aspect ratio. Their short
+    /// side is 'planeResolution', clamped to [16, 4096] and never longer than the render resolution's.
+    [[nodiscard]] static vec2<U16> PlanarTargetResolution(vec2<U16> renderResolution, U16 planeResolution) noexcept;
 
     [[nodiscard]] static bool IsSubmitCommand(GFX::CommandType type) noexcept;
 

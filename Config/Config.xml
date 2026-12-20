@@ -112,8 +112,8 @@
 		<maxAnisotropicFilteringLevel>16</maxAnisotropicFilteringLevel>
 		<!-- Environment probe resolution. Clamped between 16 and 4096 and rounded to a power of 2 -->
 		<reflectionProbeResolution>128</reflectionProbeResolution>
-		<!-- Planar reflector resolution. Clamped between 16 and 4096 and rounded to a power of 2 -->
-		<reflectionPlaneResolution>256</reflectionPlaneResolution>
+		<!-- Short side of planar reflection and refraction targets, which keep the render aspect ratio. Clamped between 16 and 4096 and never longer than the render resolution allows -->
+		<reflectionPlaneResolution>1024</reflectionPlaneResolution>
 		<!-- Scene content in planar reflections and environment probes. SSR remains independent. -->
 		<reflection>
 			<includeGrass>true</includeGrass>
