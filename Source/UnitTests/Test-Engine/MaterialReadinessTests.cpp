@@ -1508,7 +1508,7 @@ namespace Divide
         xmlMaterial.child( "specular" ).setAttribute( "b", 1.f );
         xmlMaterial.child( "specular" ).setAttribute( "a", 25.5f );
         xmlMaterial.appendChild( "texture" ).appendChild( "SPECULAR" ).appendChild( "name" ).setText( missingMap );
-        xmlMaterial.child( "texture" ).child( "SPECULAR" ).appendChild( "path" ).setText( "assets/textures/legacymaterials" );
+        xmlMaterial.child( "texture" ).child( "SPECULAR" ).appendChild( "path" ).setText( "Assets/Textures/legacymaterials" );
 
         for ( U8 load = 0u; load < 2u; ++load )
         {

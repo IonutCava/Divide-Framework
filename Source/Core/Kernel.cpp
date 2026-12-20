@@ -317,9 +317,9 @@ void Kernel::onLoop()
             // exiting the rendering loop will return us to the last control point
             _platformContext.app().mainLoopActive(false);
 
-            if ( !RenderSmokeTest::Enabled() )
+            if ( userDataEnabled() )
             {
-                DIVIDE_EXPECTED_CALL( projectManager()->saveActiveScene(true, false) );
+                DIVIDE_EXPECTED_CALL( projectManager()->saveActiveScene( true, false ) );
             }
 
             return;
@@ -1203,20 +1203,15 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     g_printTimer = g_printTimerBase;
 
     Configuration& config = _platformContext.config();
-    loadFromXML( config, Paths::g_xmlDataLocation, entryPoint.c_str() );
+    const ResourcePath userDirectory = RenderSmokeTest::Enabled() ? ResourcePath{} : Paths::g_userDataLocation;
+    if ( !config.loadSettings( Paths::g_xmlDataLocation, userDirectory, entryPoint.c_str() ) )
+    {
+        Console::errorfn( "Failed to load settings from {}", entryPoint );
+        return ErrorCode::PATHS_ERROR;
+    }
 
-    if (_commandLine._flags._disableRenderAPIDebugging)
-    {
-        config.debug.renderer.enableRenderAPIDebugging = false;
-        config.debug.renderer.enableRenderAPIBestPractices = false;
-        config.debug.renderer.enableRenderAPISyncValidation = false;
-        config.debug.renderer.enableSynchronousRenderAPIDebugging = false;
-    }
-    if (_commandLine._flags._disableAssertOnRenderAPIError)
-    {
-        config.debug.renderer.assertOnRenderAPIError = false;
-    }
-    config.debug.renderer.useSPIRVForOpenGL = ResolveSPIRVForOpenGL( _commandLine._flags, config.debug.renderer.useSPIRVForOpenGL );
+    _userDataEnabled = !userDirectory.empty();
+    config.applyRendererOverrides( _commandLine._flags );
     std::string startupError;
     if ( !_commandLine._startupValid )
     {
@@ -1264,10 +1259,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
             return ErrorCode::RENDER_SMOKE_TEST_FAILED;
         }
 
-        // The smoke backend switch is explicit; override in memory only (config.xml is not written back).
+        // Apply the smoke backend override in memory only.
         config.runtime.targetRenderingAPI = to_U8( vulkan ? RenderAPI::Vulkan : RenderAPI::OpenGL );
         // Perf mode measures renderer cost without validation layers / GL debug output; the smoke options pin each
-        // validation feature so a run never depends on the local config.xml.
+        // validation feature independently of Config/Config.xml.
         config.debug.renderer.enableRenderAPIDebugging = !perfMode;
         config.debug.renderer.enableRenderAPIBestPractices = RenderSmokeTest::APIBestPracticesRequested();
         config.debug.renderer.enableRenderAPISyncValidation = RenderSmokeTest::APISyncValidationRequested();
@@ -1553,7 +1548,7 @@ void Kernel::shutdown()
 {
     Console::printfn(LOCALE_STR("STOP_KERNEL"));
 
-    if ( !RenderSmokeTest::Enabled() )
+    if ( userDataEnabled() )
     {
         _platformContext.config().save();
     }

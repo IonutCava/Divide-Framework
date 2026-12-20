@@ -23,9 +23,9 @@
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "Environment/Sky/Headers/Sun.h"
-#include "../../../assets/shaders/glsl/common/shadowStrength.cmn"
-#include "../../../assets/shaders/glsl/common/spotShadowProjection.cmn"
-#include "../../../assets/shaders/glsl/common/softShadows.cmn"
+#include "../../../Assets/Shaders/glsl/common/shadowStrength.cmn"
+#include "../../../Assets/Shaders/glsl/common/spotShadowProjection.cmn"
+#include "../../../Assets/Shaders/glsl/common/softShadows.cmn"
 
 #include <algorithm>
 #include <glm/common.hpp>
