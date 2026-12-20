@@ -33,9 +33,9 @@
 #define GRASS_WIND_LEAN 0.6f
 #define GRASS_WIND_GUST 0.5f
 #define GRASS_WIND_CROSS 0.15f
-#define GRASS_WIND_FLUTTER 0.25f
+#define GRASS_WIND_FLUTTER 0.6f
 #define GRASS_WIND_GUST_RATE 0.75f
-#define GRASS_WIND_FLUTTER_RATE 5.f
+#define GRASS_WIND_FLUTTER_RATE 7.f
 #define GRASS_WIND_GUST_WAVE 0.3f
 #define GRASS_WIND_FLUTTER_WAVE 2.65f
 // Radians the flutter's phase falls behind from the root to the tip, so it runs up the blade as an S-shaped ripple

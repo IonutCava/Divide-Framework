@@ -184,7 +184,7 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
 /// GRASS_BEND_REACH( GRASS_SWAY_MAX_TURN( wind length ) ) in common/vegetationWind.cmn. Keep in sync with that file.
 [[nodiscard]] inline F32 VegetationGrassSwayFactor( const F32 windX, const F32 windZ ) noexcept
 {
-    const F32 turn = 2.f * 0.075f * (0.6f + 0.5f + 0.25f + 0.15f) * std::hypot( windX, windZ ) + 1.f;
+    const F32 turn = 2.f * 0.075f * (0.6f + 0.5f + 0.6f + 0.15f) * std::hypot( windX, windZ ) + 1.f;
     return 2.f * std::numbers::sqrt2_v<F32> * std::sin( 0.5f * std::min( turn, std::numbers::pi_v<F32> ) );
 }
 
@@ -194,7 +194,7 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
 {
     const F32 absScale = std::abs( scale );
     const F32 blade = grassExtents.w * absScale + 0.25f * std::max( 1.f, std::abs( absScale - 1.f ) );
-    // The arcs' reach is concave in their turn, so padding for the sway and the push one after the other covers both together
+    // The bends' reach is concave in their turn, so padding for the sway and the push one after the other covers both together
     return ((blade + 0.5f * grassExtents.y * absScale) * (1.f + VegetationGrassSwayFactor( windX, windZ )) + 0.5f) * (1.f + std::max( cameraPushFactor, 0.f ));
 }
 

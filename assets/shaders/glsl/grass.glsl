@@ -81,8 +81,8 @@ vec3 grassBladeDirection(in vec2 turn) {
     return vec3(direction.x, cos(angle), direction.y);
 }
 
-// Bends the card from its still root one row at a time. Each row keeps its length and points the way the surface has
-// turned at its middle, so the blade curves more where the turn changes fastest. The vertex's sideways offset (half the
+// Bends the card from its still root one row at a time. Each row points the way the surface has turned at its middle
+// without stretching, so the blade curves more where the turn changes fastest. The vertex's sideways offset (half the
 // card width) turns rigidly with the surface at its row, so the card keeps its width. Rows are traced the same way for
 // every LoD, so coarser LoDs pass through the same points. GRASS_BEND_REACH bounds how far any vertex moves.
 // rotation receives the surface's turn at the vertex, so normals and tangents can follow the bend.
