@@ -29,7 +29,6 @@ uniform vec3 dvd_cameraPosition;
 
 #include "frustumCulling.cmn"
 #include "vegetationData.cmn"
-#include "grassInstanceMetadata.cmn"
 #include "sceneData.cmn"
 #include "waterData.cmn"
 #include "vegetationWind.cmn"
@@ -136,8 +135,7 @@ void main(void) {
                 const float dist = distance(positionW.xz, dvd_cameraPosition.xz);
                 if (dvd_visibilityDistance > 0.f && dist <= dvd_visibilityDistance && SphereInFrustum(positionW, extents.w + (extents.w + extents.y * 0.5f) * grassCameraPushFactor())) {
                     instance.data.z = max(1.f - smoothstep(dvd_visibilityDistance * 0.85f, dvd_visibilityDistance * 0.995f, dist), 0.05f);
-                    // Preserve the original modulo-3/modulo-4 colour variation after reordering.
-                    instance.data.y = float(GRASS_PACK_METADATA(uint(getLoD(dist)), idx));
+                    instance.data.y = float(getLoD(dist));
                     instance.data.w = dist;
                     visible = true;
                 }
