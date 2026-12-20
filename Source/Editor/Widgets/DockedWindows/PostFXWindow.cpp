@@ -55,6 +55,27 @@ namespace
         return ret;
     }
 
+    /// Sliders that also clamp typed values, so a control never stores a value outside its limits.
+    bool ClampedSlider( const char* label, F32& valueInOut, const F32 min, const F32 max )
+    {
+        return ImGui::SliderFloat( label,                           //label
+                                   &valueInOut,                     //v
+                                   min,                             //v_min
+                                   max,                             //v_max
+                                   "%.3f",                          //format
+                                   ImGuiSliderFlags_AlwaysClamp );  //flags
+    }
+
+    bool ClampedSlider( const char* label, float3& valueInOut, const F32 min, const F32 max )
+    {
+        return ImGui::SliderFloat3( label,                           //label
+                                    valueInOut._v,                   //v
+                                    min,                             //v_min
+                                    max,                             //v_max
+                                    "%.3f",                          //format
+                                    ImGuiSliderFlags_AlwaysClamp );  //flags
+    }
+
     bool DrawToneMapOverrides( const Configuration& config, SceneToneMapSettings& settings )
     {
         const SceneToneMapSettings previous = settings;
@@ -110,7 +131,7 @@ namespace
             ImGui::PushID( label );
             beginOverride( label, field, fallback );
             F32 value = field.value_or( fallback );
-            if ( ImGui::SliderFloat( "##value", &value, min, max, "%.3f", ImGuiSliderFlags_AlwaysClamp ) )
+            if ( ClampedSlider( "##value", value, min, max ) )
             {
                 field = value;
             }
@@ -122,7 +143,7 @@ namespace
             ImGui::PushID( label );
             beginOverride( label, field, fallback );
             float3 value = field.value_or( fallback );
-            if ( ImGui::SliderFloat3( "##value", value._v, min, max, "%.3f", ImGuiSliderFlags_AlwaysClamp ) )
+            if ( ClampedSlider( "##value", value, min, max ) )
             {
                 field = value;
             }
@@ -741,15 +762,15 @@ namespace
                 using namespace Config::ColourGrading;
                 auto& grading = global.grading;
                 ImGui::SeparatorText( "Colour grading" );
-                dirty |= ImGui::SliderFloat( "Temperature", &grading.temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
-                dirty |= ImGui::SliderFloat( "Tint", &grading.tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
-                dirty |= ImGui::SliderFloat( "Exposure offset", &grading.exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
-                dirty |= ImGui::SliderFloat( "Contrast", &grading.contrast, MIN_CONTRAST, MAX_CONTRAST );
-                dirty |= ImGui::SliderFloat( "Saturation", &grading.saturation, 0.f, MAX_SATURATION );
-                dirty |= ImGui::SliderFloat( "Vibrance", &grading.vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
-                dirty |= ImGui::SliderFloat3( "Lift", grading.lift._v, MIN_LIFT, MAX_LIFT );
-                dirty |= ImGui::SliderFloat3( "Gamma", grading.gamma._v, MIN_GAMMA, MAX_GAMMA );
-                dirty |= ImGui::SliderFloat3( "Gain", grading.gain._v, MIN_GAIN, MAX_GAIN );
+                dirty |= ClampedSlider( "Temperature", grading.temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+                dirty |= ClampedSlider( "Tint", grading.tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+                dirty |= ClampedSlider( "Exposure offset", grading.exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
+                dirty |= ClampedSlider( "Contrast", grading.contrast, MIN_CONTRAST, MAX_CONTRAST );
+                dirty |= ClampedSlider( "Saturation", grading.saturation, 0.f, MAX_SATURATION );
+                dirty |= ClampedSlider( "Vibrance", grading.vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
+                dirty |= ClampedSlider( "Lift", grading.lift, MIN_LIFT, MAX_LIFT );
+                dirty |= ClampedSlider( "Gamma", grading.gamma, MIN_GAMMA, MAX_GAMMA );
+                dirty |= ClampedSlider( "Gain", grading.gain, MIN_GAIN, MAX_GAIN );
                 if ( dirty )
                 {
                     _context.config().changed( true );

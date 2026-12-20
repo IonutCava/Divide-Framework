@@ -432,6 +432,39 @@ namespace Divide
         CHECK( magenta.r > grey.r );
     }
 
+    TEST_CASE( "Colour grading shader data stays finite at every limit", "[postfx]" )
+    {
+        Configuration config{};
+        for ( const F32 sign : { -1.f, 1.f } )
+        {
+            for ( const F32 colourLimit : { -1000.f, 1000.f } )
+            {
+                CAPTURE( sign, colourLimit );
+                SceneToneMapSettings extreme{};
+                extreme._grading._lift           = float3{ colourLimit };
+                extreme._grading._gamma          = float3{ colourLimit };
+                extreme._grading._gain           = float3{ colourLimit };
+                extreme._grading._temperature    = sign * 1000.f;
+                extreme._grading._tint           = -sign * 1000.f;
+                extreme._grading._exposureOffset = sign * 1000.f;
+                extreme._grading._contrast       = sign * 1000.f;
+                extreme._grading._saturation     = sign * 1000.f;
+                extreme._grading._vibrance       = sign * 1000.f;
+
+                const ColourGradingShaderData data = ComputeColourGradingShaderData( ResolveToneMap( config, extreme )._grading );
+                for ( const float3& value : { data._sceneMatrix[0], data._sceneMatrix[1], data._sceneMatrix[2], data._lift, data._inverseGamma, data._gain } )
+                {
+                    CHECK( std::isfinite( value.x ) );
+                    CHECK( std::isfinite( value.y ) );
+                    CHECK( std::isfinite( value.z ) );
+                }
+                CHECK( std::isfinite( data._contrast ) );
+                CHECK( data._contrast > 0.f );
+                CHECK( std::isfinite( data._vibrance ) );
+            }
+        }
+    }
+
     TEST_CASE( "Camera state survives an XML round trip", "[xml][camera]" )
     {
         Camera source{ "xml-round-trip-camera", Camera::Mode::FREE_FLY };
