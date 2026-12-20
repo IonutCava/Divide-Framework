@@ -74,3 +74,23 @@ threads changed them.
   Compared with the [Irrlicht sample](https://github.com/zaki/irrlicht/blob/97472da9c22ae4a49dfcefb9da5156601fa6a82a/media/dwarf-Read-Me.txt),
   `dwarf.x` has different material data and two additional animation sets.
   The mesh geometry and `dwarf.jpg` match.
+
+## WarScene trees
+
+The trees of the [main terrain](../Assets/Terrain/main/descriptor.xml) come from three
+packs by LOLIPOP ([lolipop_1707](https://sketchfab.com/lolipop_1707)), each licensed under
+[CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Each folder keeps the pack's
+licence text.
+
+- [Oak](../Assets/Models/Trees/Oak/license.txt): this work is based on
+  ["Oak trees pack (17var, LODs, seasons, gameready)"](https://sketchfab.com/3d-models/oak-trees-pack-17var-lods-seasons-gameready-a5e4e64f9f1d4089bdcc6170a9333393).
+- [Birch](../Assets/Models/Trees/Birch/license.txt): this work is based on
+  ["Five Birch trees pack (lowpoly, LODs)"](https://sketchfab.com/3d-models/five-birch-trees-pack-lowpoly-lods-08fe5117138e4fdaa7ca440ef1201e07).
+- [Maple](../Assets/Models/Trees/Maple/license.txt): this work is based on
+  ["Maple trees pack (lowpoly, game ready, LODs)"](https://sketchfab.com/3d-models/maple-trees-pack-lowpoly-game-ready-lods-b5d2833c258f4054a01ee2b4ef85adf0).
+
+Changes from the packs: each glTF holds one level of detail of one summer tree, with the
+node transforms applied to the vertices, the second UV set removed and the leaf material
+alpha-tested. The other variants, seasons, billboards and reference props are left out.
+Textures are downscaled to 2048 pixels for leaves and 1024 pixels for bark, and maps
+without an alpha channel are stored as JPEG.
