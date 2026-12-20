@@ -185,7 +185,10 @@ namespace Divide::AI::Navigation
         /// @param config Recast settings with bmin / bmax set to the geometry bounds the grid should cover.
         [[nodiscard]] static std::unique_ptr<DivideTileCache> Create( const rcConfig& config );
         /// Reads and fully validates a sidecar written by save(). Returns null on any mismatch or corruption.
-        /// @param config Recast settings; bmin / bmax are taken from the file.
+        /// @param filePath Sidecar to read.
+        /// @param config Recast settings with bmin and bmax taken from the file.
+        /// @param configHash Expected hash of the bake settings.
+        /// @param geometryHash Expected hash of the source geometry.
         [[nodiscard]] static std::unique_ptr<DivideTileCache> Load( const char* filePath, const rcConfig& config, U64 configHash, U64 geometryHash );
 
         [[nodiscard]] bool save( const char* filePath, U64 configHash, U64 geometryHash ) const;

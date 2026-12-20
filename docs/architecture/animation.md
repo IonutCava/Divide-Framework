@@ -72,6 +72,8 @@ Planned beyond the CPU reference.
 
 The CPU evaluator is the reference for both. A GPU result must match it within the tolerance the tests state.
 
+<a id="layers-and-crossfade"></a>
+
 ### Layers and crossfade
 
 Planned for step 3, for both pose sources. Switching clips fades smoothly instead of snapping, and a layer can play on part of the skeleton.
@@ -84,6 +86,8 @@ Planned for step 3, for both pose sources. Switching clips fades smoothly instea
 - Fade and layer weights advance only in the fixed simulation step, linearly, so replays reproduce them. Fade times and masks are game data, set from scene XML or scripts, not compiled constants.
 - Culling bounds for a baked character are the union of the per-clip bounds of every clip active in any layer.
 - The GPU source in step 5 evaluates the same stack: up to eight clip samples per character, with masks in a shared buffer.
+
+<a id="morph-targets"></a>
 
 ### Morph targets
 
@@ -250,6 +254,8 @@ These budgets are targets until step 3 measures the test scene.
 - `JointTransform` is not laid out for GPU buffers: its scale sits at byte 28, where std430 would expect a `vec3` at 32. The GPU pose source in step 5 repacks clips into an explicit GPU layout instead of uploading samples directly.
 - Caches written before this change keep the old bind pose until their geometry is reimported; the geometry cache version bump forces that on the next load.
 - Morph targets are not supported.
+
+<a id="implementation-steps"></a>
 
 ## Implementation steps
 
