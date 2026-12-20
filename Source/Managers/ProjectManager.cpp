@@ -434,11 +434,20 @@ namespace Divide
         _scenePool.activeScene( *scene );
 
         Attorney::SceneProjectManager::onSetActive( scene );
-        // Captures the simulation defaults first, so a save checkpoint never becomes the pose Reset returns to
-        parent().platformContext().editor().onChangeScene( scene );
-        if ( parent().sceneSaveCacheEnabled() && !LoadSave::loadScene( scene ) )
+        // Capture authored defaults before a game checkpoint can change the live pose.
+        PlatformContext& context = parent().platformContext();
+        if ( context.hasEditor() )
         {
-            //corrupt save
+            context.editor().onChangeScene( scene );
+        }
+        else
+        {
+            scene->beginSimulation();
+        }
+
+        if ( parent().sceneSaveCacheEnabled() )
+        {
+            DIVIDE_UNUSED( LoadSave::loadScene( scene ) );
         }
 
         parent().platformContext().gui().onChangeScene( scene );
@@ -651,6 +660,11 @@ namespace Divide
 
     bool ProjectManager::sceneSaveCacheEnabled() const
     {
+        if ( !parent().userDataEnabled() )
+        {
+            return false;
+        }
+
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
             const PlatformContext& context = platformContext();
@@ -905,7 +919,7 @@ namespace Divide
         }
         _saveTimer += deltaGameTimeUS;
 
-        if ( !RenderSmokeTest::Enabled() && sceneSaveCacheEnabled() &&
+        if ( sceneSaveCacheEnabled() &&
              _saveTimer >= Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 ) )
         {
             // Serialized at frame end: the scene must not be read while the update loop is still changing it.
@@ -975,7 +989,10 @@ namespace Divide
         Scene* activeScene = activeProject()->getActiveScene();
         if ( activeScene->state()->screenshotRequestQueued() )
         {
-            platformContext().gfx().screenshot( Util::StringFormat("Frame_{}", GFXDevice::FrameCount()), bufferInOut);
+            if ( parent().userDataEnabled() )
+            {
+                platformContext().gfx().screenshot( Util::StringFormat( "Frame_{}", GFXDevice::FrameCount() ), bufferInOut );
+            }
             activeScene->state()->screenshotRequestQueued(false);
         }
     }
@@ -1429,47 +1446,29 @@ namespace Divide
             return true;
         }
 
-        const Str<256>& sceneName = activeScene->resourceName();
+        const ResourcePath path = Scene::GetSceneDataPath( *activeScene, Paths::g_saveLocation );
 
-        const ResourcePath path = Paths::g_saveLocation / sceneName;
-
-        bool isLoadFromBackup = false;
-        // If file is missing, restore from bak
-        if ( !fileExists( path / g_saveFile ) )
+        for ( const char* file : { g_saveFile, g_bakSaveFile } )
         {
-            isLoadFromBackup = true;
-
-            // Save file might be deleted if it was corrupted
-            if ( copyFile( path, g_bakSaveFile, path, g_saveFile, false ) != FileError::NONE )
+            ByteBuffer save;
+            if ( !save.loadFromFile( path, file ) || save.bufferSize() <= sizeof( BYTE_BUFFER_VERSION ) )
             {
-                NOP();
+                continue;
             }
-        }
 
-        ByteBuffer save;
-        if ( save.loadFromFile( path, g_saveFile ) )
-        {
-            auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
-            save >> tempVer;
-            if ( tempVer == BYTE_BUFFER_VERSION )
+            auto version = decltype( BYTE_BUFFER_VERSION ){ 0 };
+            save >> version;
+            if ( version == BYTE_BUFFER_VERSION && Attorney::SceneLoadSave::load( activeScene, save ) )
             {
-                if ( !Attorney::SceneLoadSave::load( activeScene, save ) )
+                if ( file == g_bakSaveFile )
                 {
-                    //Remove the save and try the backup
-                    if ( deleteFile( path, g_saveFile ) != FileError::NONE )
-                    {
-                        NOP();
-                    }
-                    if ( !isLoadFromBackup )
-                    {
-                        return loadScene( activeScene );
-                    }
+                    return copyFile( path, g_bakSaveFile, path, g_saveFile, true ) == FileError::NONE;
                 }
+                return true;
             }
         }
         return false;
     }
-
 
     bool LoadSave::saveNodeToXML( Scene* activeScene, const SceneGraphNode* node )
     {
@@ -1493,22 +1492,20 @@ namespace Divide
         return Attorney::SceneLoadSave::save( activeScene, dataOut );
     }
 
-    bool LoadSave::writeSceneCache( const std::string_view sceneName, ByteBuffer& data )
+    bool LoadSave::writeSceneCache( const ResourcePath& path, ByteBuffer& data )
     {
         if ( data.bufferEmpty() )
         {
             return true;
         }
 
-        const ResourcePath path = Paths::g_saveLocation / sceneName;
-        if ( copyFile( path, g_saveFile, path, g_bakSaveFile, true ) != FileError::NONE )
+        if ( createDirectory( path ) != FileError::NONE ||
+             ( fileExists( path / g_saveFile ) && copyFile( path, g_saveFile, path, g_bakSaveFile, true ) != FileError::NONE ) )
         {
             return false;
         }
 
-        const bool ret = data.dumpToFile( path, g_saveFile );
-        DIVIDE_ASSERT( ret );
-        return ret;
+        return data.dumpToFile( path, g_saveFile );
     }
 
     bool LoadSave::snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut )
@@ -1521,6 +1518,11 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         Scene* activeScene = activeProject()->getActiveScene();
+
+        if ( !parent().userDataEnabled() )
+        {
+            return false;
+        }
 
         // Ignore any auto-save (or manual saves) on the default scene
         if ( activeScene->getGUID() == Scene::DEFAULT_SCENE_GUID )
@@ -1547,11 +1549,11 @@ namespace Divide
         {
             auto saveData = std::make_shared<ByteBuffer>();
             const bool serialized = LoadSave::serializeSceneCache( activeScene, *saveData );
-            const string sceneName = activeScene->resourceName().c_str();
+            const ResourcePath path = Scene::GetSceneDataPath( *activeScene, Paths::g_saveLocation );
             _saveTask = CreateTask( nullptr,
-                                   [saveData, serialized, sceneName, finishCallback]( const Task& /*parentTask*/ )
+                                   [saveData, serialized, path, finishCallback]( const Task& /*parentTask*/ )
             {
-                const bool ret = serialized && LoadSave::writeSceneCache( sceneName, *saveData );
+                const bool ret = serialized && LoadSave::writeSceneCache( path, *saveData );
                 if ( finishCallback )
                 {
                     finishCallback( ret );

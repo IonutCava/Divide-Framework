@@ -7,6 +7,7 @@
 #include "Headers/SmokeOutput.h"
 #include "Headers/SmokeRuntimeDialogs.h"
 
+#include "Core/Time/Headers/ApplicationTimer.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
@@ -1991,6 +1992,7 @@ namespace Divide::RenderSmokeTest
         Runtime& state = State();
         if ( Enabled() && state._progress.tryBeginCapture( state._options._fixedCaptureStep ) )
         {
+            Warmup::GetCounters().closeFrameGapWindow( to_U64( Time::App::ElapsedMicroseconds() ) );
             Emit( "CAPTURE_START" );
             return true;
         }

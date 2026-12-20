@@ -47,6 +47,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Scenes/Headers/SimulationBaseline.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include "Platform/Video/Headers/Pipeline.h"
 #include "Platform/Headers/DisplayWindow.h"
@@ -556,6 +557,8 @@ namespace Divide
 
         SamplerDescriptor _editorSampler{};
 
+        XML::Document _sharedSettings{ XML::KeyCase::INSENSITIVE };
+        string         _layoutFile;
         string         _lastOpenSceneName{ "" };
         I64            _activeSceneUndoGUID{ -1 };
         U32            _stepQueue = 1u;
@@ -567,8 +570,9 @@ namespace Divide
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
         std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };
-        SimulationState                _simulationState             = SimulationState::STOPPED;
-        bool                           _simulationStopStatusPending = false;
+        SimulationState _simulationState             = SimulationState::STOPPED;
+        bool            _simulationStopStatusPending = false;
+        bool            _canSaveSettings             = false;
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;

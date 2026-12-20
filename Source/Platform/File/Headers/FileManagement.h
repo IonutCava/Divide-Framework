@@ -89,6 +89,7 @@ struct Paths {
     static ResourcePath g_navMeshesLocation;
     static ResourcePath g_scenesLocation;
     static ResourcePath g_projectsLocation;
+    static ResourcePath g_userDataLocation;
     static ResourcePath g_saveLocation;
     static ResourcePath g_nodesSaveLocation;
     static ResourcePath g_GUILocation;

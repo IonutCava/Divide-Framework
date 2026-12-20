@@ -49,6 +49,8 @@ namespace Divide
 {
 
 class Pipeline;
+struct PendingPipelineBuild;
+struct PendingPipelineBuildPool;
 namespace Attorney
 {
     class VKAPITestAccess;
@@ -77,6 +79,7 @@ public:
 public:
  
     VK_API(GFXDevice& context) noexcept;
+    ~VK_API() override;
 
     [[nodiscard]] VKDevice* getDevice() { return _device.get(); }
 
@@ -126,6 +129,18 @@ private:
     bool setScissorInternal( const Rect<I32>& newScissor, VkCommandBuffer cmdBuffer ) noexcept;
     void destroyPipelineCache();
     void destroyPipeline( CompiledPipeline& pipeline, bool defer );
+    /// True when draws into the active target may be skipped while the reveal gate holds (decision 0036)
+    [[nodiscard]] bool canDeferPipelineBuild() const;
+    /// Takes over a pipeline a worker thread has finished building. Returns false if the build failed.
+    [[nodiscard]] bool adoptPipelineBuild( CompiledPipeline& pipelineInOut, const PendingPipelineBuild& build );
+    /// Blocks until every worker build has finished and takes each result over
+    void finishPendingPipelineBuilds();
+    /// Once a frame: takes over finished worker builds, and waits for the rest once the reveal gate no longer holds
+    void collectPipelineBuilds();
+    /// Destroys the results of worker builds the render thread stopped waiting for
+    void discardAbandonedPipelineBuilds( bool wait );
+    /// Shader modules outlive every pipeline build that may still read them
+    void destroyRetiredShaderModules();
     void loadPipelineCache( VkPhysicalDevice physicalDevice, VkDevice device );
     /// Asynchronous saves need a running low priority task pool
     void savePipelineCache( bool async );
@@ -168,6 +183,8 @@ public:
     static void PopDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, bool gpuProfile = true);
 
     static void OnShaderReloaded( I64 programGUID );
+    /// Destroys the module on the render thread once no pipeline build can still be reading it. Callable from any thread.
+    static void RetireShaderModule( VkShaderModule shaderModule );
 private:
     GFXDevice& _context;
     vkb::Instance _vkbInstance;
@@ -193,6 +210,8 @@ private:
 
     hashMap<I64, VKPerWindowState> _perWindowState;
     hashMap<VKPipelineCacheKey, CompiledPipeline, VKPipelineCacheKeyHash> _compiledPipelines;
+    /// Fixed-capacity pool of graphics pipeline builds running on worker threads behind the splash
+    std::unique_ptr<PendingPipelineBuildPool> _pendingBuildPool;
     vector<I64> _shaderReloadsToProcess;
 
     std::array<DynamicBindings, to_base( DescriptorSetUsage::COUNT )> _descriptorDynamicBindings;
@@ -221,6 +240,9 @@ private:
 
     static Mutex s_reloadedShadersLock;
     static vector<I64> s_reloadedShaders;
+    static Mutex s_retiredShaderModulesLock;
+    static fixed_vector<VkShaderModule, Config::Vulkan::MAX_RETIRED_SHADER_MODULES, true> s_retiredShaderModules;
+    static std::atomic_bool s_hasRetiredShaderModules;
 
 public:
     struct DepthFormatInformation
