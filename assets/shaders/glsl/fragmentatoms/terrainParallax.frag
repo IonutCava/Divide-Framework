@@ -69,16 +69,24 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, ui
         g_terrainWeights[i] /= totalWeight;
     }
 
-    const vec3 viewTS = eyeTS / distanceToEye;
+    const int  MIN_STEPS = 2;
+    const int  MAX_STEPS = 5;
+    const vec3 viewTS    = eyeTS / distanceToEye;
     ParallaxRay ray;
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = baseUV;
-    ray._dUVdx     = uvDx;
-    ray._dUVdy     = uvDy;
-    ray._shift     = ParallaxShiftUV( viewTS, vec2( 1.f ), 0.025f * fade );
+    ray._shift     = ParallaxShiftUV( viewTS, vec2( 1.f ), 0.025f * fade * smoothstep( 0.f, 0.3f, viewTS.z ) );
     ray._curvature = vec2( 0.f );
-    ray._steps     = ParallaxStepCount( viewTS.z, fade, 2, 5 );
-    ray._flags     = 0u;
+    ray._steps     = ParallaxStepCount( viewTS.z, fade, MIN_STEPS, MAX_STEPS );
+    ray._flags     = PARALLAX_FLAG_REFINE;
+
+    // At grazing angles adjacent samples can be many texels apart. Filter height over that interval
+    // using the continuous step count so the mip level does not jump when the march rounds it.
+    const float steps    = mix( float( MAX_STEPS ), float( MIN_STEPS ), viewTS.z ) * fade;
+    const float strideUV = length( ray._shift ) / max( 1.f, steps );
+    const float widthUV  = max( strideUV, max( length( uvDx ), length( uvDy ) ) );
+    ray._dUVdx = vec2( widthUV, 0.f );
+    ray._dUVdy = vec2( 0.f, widthUV );
     return terrainMarch( ray )._uv;
 }
 

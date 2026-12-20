@@ -16,6 +16,7 @@
 
 #define PARALLAX_FLAG_CLIP_UV 1u
 #define PARALLAX_FLAG_CURVED 2u
+#define PARALLAX_FLAG_REFINE 4u
 
 struct ParallaxRay
 {
@@ -138,6 +139,24 @@ ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
         hit._t = currentLayer;
         hit._clipped = true;
         return hit;
+    }
+
+    if ( ( ray._flags & PARALLAX_FLAG_REFINE ) != 0u && currentLayer > previousLayer )
+    {
+        const float midLayer   = 0.5f * ( previousLayer + currentLayer );
+        const vec2  midUV      = ParallaxReconstructUV( ray._uv, ray._shift, midLayer );
+        const float drop       = curved ? ParallaxSurfaceDrop( ray, midLayer ) : 0.f;
+        const float midSurface = 1.f - PARALLAX_SAMPLE_HEIGHT( midUV, ray._dUVdx, ray._dUVdy ) + drop;
+        if ( midLayer < midSurface )
+        {
+            previousLayer   = midLayer;
+            previousSurface = midSurface;
+        }
+        else
+        {
+            currentLayer   = midLayer;
+            currentSurface = midSurface;
+        }
     }
 
     // Intersect the ray with the straight line between the last two surface samples.

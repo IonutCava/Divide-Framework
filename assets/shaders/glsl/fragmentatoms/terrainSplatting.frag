@@ -122,6 +122,29 @@ mat3 GetTerrainTBNWV()
     return mat3(T, B * bSign, N);
 }
 
+#if defined( TERRAIN_POM ) && defined( MAIN_DISPLAY_PASS )
+vec3 terrainEyeTS( vec3 normalWV )
+{
+    // U follows the intersection of the surface and the local XY plane. Differencing
+    // whole-terrain UVs loses precision when a pixel covers a fraction of a height texel.
+    TransformData node = dvd_Transforms[TRANSFORM_IDX]._transform;
+    const vec3  zWV     = mat3( dvd_ViewMatrix ) * QuaternionRotate( node._rotation, vec3( 0.f, 0.f, 1.f ) );
+    const vec3  xWV     = mat3( dvd_ViewMatrix ) * QuaternionRotate( node._rotation, vec3( 1.f, 0.f, 0.f ) );
+    const vec3  tangent = cross( normalWV, zWV );
+    const float lenSq   = dot( tangent, tangent );
+    if ( lenSq <= 1e-8f )
+    {
+        return vec3( 0.f );
+    }
+
+    const vec3 uWV = tangent * inversesqrt( lenSq );
+    const vec3 vWV = cross( uWV, normalWV );
+    const vec3 tWV = uWV * sign( dot( uWV, xWV ) * node._scale.x );
+    const vec3 bWV = vWV * sign( node._scale.z );
+    return -VAR._vertexWV.xyz * mat3( tWV, bWV, normalWV );
+}
+#endif
+
 void buildBlendedSurface( vec2 uv, out vec4 albedoOut, out vec3 normalOut )
 {
     albedoOut = vec4( 0.f );
@@ -189,7 +212,7 @@ vec4 GetTerrainNormalWVAndRoughness()
     const mat3 tbnWV     = GetTerrainTBNWV();
     vec2       uv        = ScaledTextureCoords( VAR._texCoord, TEXTURE_TILE_SIZE );
 #if defined( TERRAIN_POM )
-    uv = terrainDetailUV( uv, VAR._texCoord, -VAR._vertexWV.xyz * tbnWV, waterData.x, VAR._LoDLevel );
+    uv = terrainDetailUV( uv, VAR._texCoord, terrainEyeTS( tbnWV[2] ), waterData.x, VAR._LoDLevel );
 #endif
     vec4 albedo;
     vec3 normal;
@@ -218,7 +241,7 @@ vec4 BuildTerrainData( out vec3 normalWV )
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS)
     vec2 uv = ScaledTextureCoords( VAR._texCoord, TEXTURE_TILE_SIZE );
 #if defined( TERRAIN_POM )
-    uv = terrainDetailUV( uv, VAR._texCoord, -VAR._vertexWV.xyz * GetTerrainTBNWV(), waterData.x, VAR._LoDLevel );
+    uv = terrainDetailUV( uv, VAR._texCoord, terrainEyeTS( GetTerrainSurfaceNormalWV() ), waterData.x, VAR._LoDLevel );
 #endif
     buildBlendedSurface( uv, terrainAlbedo, normalWV );
     normalWV = normalize( unpackNormal( sampleTexSceneNormals().rg ) );
