@@ -212,6 +212,18 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 maxLogLuminance = 3.f;
                 F32 tau = 1.1f;
                 string mappingFunction = "UNCHARTED_2";
+                struct Grading
+                {
+                    float3 lift = { 0.f, 0.f, 0.f };
+                    float3 gamma = { 1.f, 1.f, 1.f };
+                    float3 gain = { 1.f, 1.f, 1.f };
+                    F32 temperature = 0.f;
+                    F32 tint = 0.f;
+                    F32 exposureOffset = 0.f;
+                    F32 contrast = 1.f;
+                    F32 saturation = 1.f;
+                    F32 vibrance = 0.f;
+                } grading;
             } toneMap;
             struct DOF
             {

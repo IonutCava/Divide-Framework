@@ -104,6 +104,45 @@ namespace
         }
         ImGui::EndDisabled();
 
+        ImGui::SeparatorText( "Colour grading overrides" );
+        const auto overrideValue = [&beginOverride]( const char* label, std::optional<F32>& field, const F32 fallback, const F32 min, const F32 max )
+        {
+            ImGui::PushID( label );
+            beginOverride( label, field, fallback );
+            F32 value = field.value_or( fallback );
+            if ( ImGui::SliderFloat( "##value", &value, min, max, "%.3f", ImGuiSliderFlags_AlwaysClamp ) )
+            {
+                field = value;
+            }
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        };
+        const auto overrideColour = [&beginOverride]( const char* label, std::optional<float3>& field, const float3& fallback, const F32 min, const F32 max )
+        {
+            ImGui::PushID( label );
+            beginOverride( label, field, fallback );
+            float3 value = field.value_or( fallback );
+            if ( ImGui::SliderFloat3( "##value", value._v, min, max, "%.3f", ImGuiSliderFlags_AlwaysClamp ) )
+            {
+                field = value;
+            }
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        };
+
+        using namespace Config::ColourGrading;
+        SceneColourGrading& grading = settings._grading;
+        const ColourGrading& inheritedGrading = inherited._grading;
+        overrideValue( "Temperature", grading._temperature, inheritedGrading._temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+        overrideValue( "Tint", grading._tint, inheritedGrading._tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+        overrideValue( "Exposure offset", grading._exposureOffset, inheritedGrading._exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
+        overrideValue( "Contrast", grading._contrast, inheritedGrading._contrast, MIN_CONTRAST, MAX_CONTRAST );
+        overrideValue( "Saturation", grading._saturation, inheritedGrading._saturation, 0.f, MAX_SATURATION );
+        overrideValue( "Vibrance", grading._vibrance, inheritedGrading._vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
+        overrideColour( "Lift", grading._lift, inheritedGrading._lift, MIN_LIFT, MAX_LIFT );
+        overrideColour( "Gamma", grading._gamma, inheritedGrading._gamma, MIN_GAMMA, MAX_GAMMA );
+        overrideColour( "Gain", grading._gain, inheritedGrading._gain, MIN_GAIN, MAX_GAIN );
+
         ImGui::BeginDisabled( settings == SceneToneMapSettings{} );
         if ( ImGui::Button( "Clear scene overrides" ) )
         {
@@ -698,6 +737,19 @@ namespace
                 dirty |= ImGui::SliderFloat( "Min Log Luminance", &global.minLogLuminance, -16.f, 0.f );
                 dirty |= ImGui::SliderFloat( "Max Log Luminance", &global.maxLogLuminance, 0.f, 16.f );
                 dirty |= ImGui::SliderFloat( "Tau", &global.tau, 0.1f, 2.f );
+
+                using namespace Config::ColourGrading;
+                auto& grading = global.grading;
+                ImGui::SeparatorText( "Colour grading" );
+                dirty |= ImGui::SliderFloat( "Temperature", &grading.temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+                dirty |= ImGui::SliderFloat( "Tint", &grading.tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+                dirty |= ImGui::SliderFloat( "Exposure offset", &grading.exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
+                dirty |= ImGui::SliderFloat( "Contrast", &grading.contrast, MIN_CONTRAST, MAX_CONTRAST );
+                dirty |= ImGui::SliderFloat( "Saturation", &grading.saturation, 0.f, MAX_SATURATION );
+                dirty |= ImGui::SliderFloat( "Vibrance", &grading.vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
+                dirty |= ImGui::SliderFloat3( "Lift", grading.lift._v, MIN_LIFT, MAX_LIFT );
+                dirty |= ImGui::SliderFloat3( "Gamma", grading.gamma._v, MIN_GAMMA, MAX_GAMMA );
+                dirty |= ImGui::SliderFloat3( "Gain", grading.gain._v, MIN_GAIN, MAX_GAIN );
                 if ( dirty )
                 {
                     _context.config().changed( true );

@@ -155,43 +155,153 @@ vec3 FitDisplayRange(in vec3 colour, in float luminance)
     return mix(vec3(grey), colour, Saturate((fittedPeak - grey) / max(peak - grey, 0.0001f)));
 }
 
-void main() {
+// A filmic curve applied to each channel instead of to luminance alone, so bright saturated colours lose saturation
+// on their way to white, as they do on film. The fit and both matrices are Stephen Hill's approximation of the ACES
+// reference rendering and sRGB output transforms (BakingLab, MIT licence): https://github.com/TheRealMJP/BakingLab
+// The input matrix takes linear sRGB to the ACES working primaries and blends the channels slightly, which keeps the
+// hue of a saturated colour steady while one channel after another reaches the shoulder. The output matrix undoes it.
+vec3 tonemapACESPerChannel(in vec3 colour)
+{
+    vec3 working;
+    working.r = dot(vec3(0.59719f, 0.35458f, 0.04823f), colour);
+    working.g = dot(vec3(0.07600f, 0.90834f, 0.01566f), colour);
+    working.b = dot(vec3(0.02840f, 0.13383f, 0.83777f), colour);
+
+    const vec3 numerator = working * (working + 0.0245786f) - 0.000090537f;
+    const vec3 denominator = working * (0.983729f * working + 0.4329510f) + 0.238081f;
+    working = numerator / denominator;
+
+    vec3 display;
+    display.r = dot(vec3( 1.60475f, -0.53108f, -0.07367f), working);
+    display.g = dot(vec3(-0.10208f,  1.10813f, -0.00605f), working);
+    display.b = dot(vec3(-0.00327f, -0.07276f,  1.07602f), working);
+    return Saturate(display);
+}
+
+float tonemapLuminance(in float luminance)
+{
+    if (mappingFunction == REINHARD)
+    {
+        return Reinhard(luminance);
+    }
+    else if (mappingFunction == REINHARD_MODIFIED)
+    {
+        return Reinhard2(luminance);
+    }
+    else if (mappingFunction == GT)
+    {
+        return Tonemap_Uchimura(luminance);
+    }
+    else if (mappingFunction == ACES)
+    {
+        return Tonemap_ACES(luminance);
+    }
+    else if (mappingFunction == UNREAL_ACES)
+    {
+        return Tonemap_Unreal(luminance);
+    }
+    else if (mappingFunction == AMD_ACES)
+    {
+        return Tonemap_Lottes(luminance);
+    }
+    else if (mappingFunction == GT_DIFF_PARAMETERS)
+    {
+        return Tonemap_Uchimura(luminance, 1.0f, 1.7f, 0.1f, 0.0f, 1.33f, 0.0f);
+    }
+    else if (mappingFunction == UNCHARTED_2)
+    {
+        return Uncharted2(luminance);
+    }
+
+    return luminance;
+}
+
+// Scene-referred grading of an exposed, scene-linear colour, before the tone curve: white balance, exposure offset and
+// saturation (one matrix), then vibrance, then contrast around mid-grey. Working here leaves the highlight roll-off to
+// the curve, so no control can push a colour out of the display range.
+vec3 gradeScene(in vec3 colour)
+{
+    const float MID_GREY = 0.18f;
+
+    colour = max(vec3(dot(gradeSceneRow0, colour), dot(gradeSceneRow1, colour), dot(gradeSceneRow2, colour)), vec3(0.f));
+
+    // Vibrance changes saturation less the more saturated a colour already is.
+    const float peak = max(colour.r, max(colour.g, colour.b));
+    const float trough = min(colour.r, min(colour.g, colour.b));
+    const float saturation = (peak - trough) / max(peak, 0.0001f);
+    const float grey = dot(colour, vec3(0.2126729f, 0.7151522f, 0.0721750f));
+    colour = max(mix(vec3(grey), colour, 1.f + gradeVibrance * (1.f - saturation)), vec3(0.f));
+
+    return MID_GREY * pow(colour / MID_GREY, vec3(gradeContrast));
+}
+
+// Display-referred grading after the tone curve: lift, gamma and gain shape the shadows, midtones and highlights of the
+// image the viewer sees. They work on the gamma-encoded signal, where equal steps look equal, and return linear values.
+vec3 gradeDisplay(in vec3 colour)
+{
+    vec3 encoded = ToSRGB(Saturate(colour));
+    encoded = encoded * gradeGain + gradeLift * (1.f - encoded);
+    encoded = pow(Saturate(encoded), gradeInverseGamma);
+    return ToLinear(encoded);
+}
+
+void main()
+{
     const vec4 inputColour = texture(texScreen, VAR._texCoord);
 
     vec3 bloomColour = texture(texBloom, VAR._texCoord).rgb;
     vec3 screenColour = mix(inputColour.rgb, bloomColour, vec3(bloomStrength));
     screenColour += texture(texGodRays, VAR._texCoord).rgb * godRaysStrength;
 
-    if (skipToneMapping == 0u && mappingFunction != NONE) {
-        vec3 Yxy = vec3(0.f);
+    if (skipToneMapping == 0u && mappingFunction != NONE)
+    {
+        const bool isPerChannel = mappingFunction == ACES_PER_CHANNEL;
 
-        if (useAdaptiveExposure != 0u) {
+        vec3 Yxy = vec3(0.f);
+        if (hasSceneGrade != 0u || isPerChannel)
+        {
+            float exposure = manualExposureFactor;
+            if (useAdaptiveExposure != 0u)
+            {
+                exposure /= 9.6f * texture(texExposure, VAR._texCoord).r + 0.0001f;
+            }
+
+            screenColour *= exposure;
+            if (hasSceneGrade != 0u)
+            {
+                screenColour = gradeScene(screenColour);
+            }
+            if (!isPerChannel)
+            {
+                Yxy = convertRGB2Yxy(screenColour);
+            }
+        }
+        else if (useAdaptiveExposure != 0u)
+        {
+            // The ungraded luminance path keeps its original operation order, so it stays bit-identical.
             Yxy = convertRGB2Yxy(screenColour);
             const float avgLuminance = texture(texExposure, VAR._texCoord).r;
             Yxy.x = (Yxy.x / (9.6f * avgLuminance + 0.0001f)) * manualExposureFactor;
-        } else {
+        }
+        else
+        {
             Yxy = convertRGB2Yxy(screenColour * manualExposureFactor);
         }
 
-        if (mappingFunction == REINHARD)     {
-            Yxy.x = Reinhard(Yxy.x);
-        } else if (mappingFunction == REINHARD_MODIFIED)     {
-            Yxy.x = Reinhard2(Yxy.x);
-        } else if (mappingFunction == GT)     {
-            Yxy.x = Tonemap_Uchimura(Yxy.x);
-        } else if (mappingFunction == ACES)     {
-            Yxy.x = Tonemap_ACES(Yxy.x);
-        } else if (mappingFunction == UNREAL_ACES)     {
-            Yxy.x = Tonemap_Unreal(Yxy.x);
-        } else if (mappingFunction == AMD_ACES)     {
-            Yxy.x = Tonemap_Lottes(Yxy.x);
-        } else if (mappingFunction == GT_DIFF_PARAMETERS)     {
-            Yxy.x = Tonemap_Uchimura(Yxy.x, 1.0f, 1.7f, 0.1f, 0.0f, 1.33f, 0.0f);
-        } else if (mappingFunction == UNCHARTED_2)     {
-            Yxy.x = Uncharted2(Yxy.x);
+        if (isPerChannel)
+        {
+            screenColour = tonemapACESPerChannel(screenColour);
+        }
+        else
+        {
+            Yxy.x = tonemapLuminance(Yxy.x);
+            screenColour = FitDisplayRange(convertYxy2RGB(Yxy), Yxy.x);
         }
 
-        screenColour = FitDisplayRange(convertYxy2RGB(Yxy), Yxy.x);
+        if (hasDisplayGrade != 0u)
+        {
+            screenColour = gradeDisplay(screenColour);
+        }
     }
 
     //Do not apply gamma correction here as edge-detection in subsequent passes work best in linear space

@@ -148,8 +148,22 @@
 				<minLogLuminance>-4</minLogLuminance>
 				<maxLogLuminance>3</maxLogLuminance>
 				<tau>1.10000002</tau>
-				<!-- REINHARD, REINHARD_MODIFIED, GT, ACES, UNREAL_ACES, AMD_ACES, GT_DIFF_PARAMETERS, UNCHARTED_2, NONE -->
+				<!-- REINHARD, REINHARD_MODIFIED, GT, ACES, UNREAL_ACES, AMD_ACES, GT_DIFF_PARAMETERS, UNCHARTED_2, ACES_PER_CHANNEL, NONE -->
 				<mappingFunction>REINHARD_MODIFIED</mappingFunction>
+				<!-- Colour grading folded into the tone map pass. These values leave the image untouched. -->
+				<grading>
+					<lift r="0" g="0" b="0"/>
+					<gamma r="1" g="1" b="1"/>
+					<gain r="1" g="1" b="1"/>
+					<!-- White balance in [-1, 1]: positive temperature is warmer, positive tint is more magenta -->
+					<temperature>0</temperature>
+					<tint>0</tint>
+					<!-- Stops added to the manual or adaptive exposure -->
+					<exposureOffset>0</exposureOffset>
+					<contrast>1</contrast>
+					<saturation>1</saturation>
+					<vibrance>0</vibrance>
+				</grading>
 			</toneMap>
 			<dof>
 				<enabled>false</enabled>
