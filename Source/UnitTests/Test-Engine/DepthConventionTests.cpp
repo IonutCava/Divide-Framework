@@ -12,7 +12,7 @@
 
 #define Z_TEST_SIGMA 0.00001f
 #define INV_Z_TEST_SIGMA 0.99999f
-#include "../../../assets/shaders/glsl/common/depthConvention.cmn"
+#include "../../../Assets/Shaders/glsl/common/depthConvention.cmn"
 
 namespace Divide
 {
@@ -380,7 +380,7 @@ namespace Divide
         CHECK_FALSE( usesRawDepth( "const vec3 p = ViewSpacePos(vec2(a, 0.f), depth, invProj);" ) );
         CHECK_FALSE( usesRawDepth( "gl_Position = vec4(inVertexData, 1.f);" ) );
 
-        const ResourcePath shaderRoot{ "assets/shaders/glsl" };
+        const ResourcePath shaderRoot{ "Assets/Shaders/glsl" };
         vector<DirectoryEntry> entries;
         REQUIRE( listDirectory( shaderRoot, true, entries ) == FileError::NONE );
 

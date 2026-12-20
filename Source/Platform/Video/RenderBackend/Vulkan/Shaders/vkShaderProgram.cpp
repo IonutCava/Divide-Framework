@@ -25,7 +25,7 @@ namespace Divide {
     {
         if (_handle != VK_NULL_HANDLE)
         {
-            vkDestroyShaderModule(VK_API::GetStateTracker()._device->getVKDevice(), _handle, nullptr);
+            VK_API::RetireShaderModule( _handle );
             _handle = VK_NULL_HANDLE;
             _createInfo = {};
         }
