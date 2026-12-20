@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/Application.h"
+#include "Geometry/Material/Headers/SurfaceHeight.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
@@ -317,6 +318,61 @@ namespace Divide
             REQUIRE( SourceIndex::ContentHash( path / name, sourceHash ) );
             return cacheDirectory / ImageTools::DDSCacheFileName( name, options, false, true, sourceHash ).c_str();
         };
+
+        SECTION( "Surface height cooks linear red separately from colour and reuses BC4 layers" )
+        {
+            options._waitForDDSConversion = true;
+            options._alphaChannelTransparency = false;
+            ImageTools::ImageData colour;
+            REQUIRE( load( colour, options, "first.bmp" ) );
+            const auto colourFile = cacheFile( "first.bmp" );
+            const TextureDescriptor height = SurfaceHeightDescriptor( 2u );
+            REQUIRE( height._packing == GFXImagePacking::NORMALIZED );
+            options = height._textureOptions;
+            options._waitForDDSConversion = true;
+            options._fastCompression = true;
+            ImageTools::ImageData cooked;
+            REQUIRE( load( cooked, options, "first.bmp" ) );
+            REQUIRE( cooked.format() == GFXImageFormat::BC4u );
+            const auto heightFile = cacheFile( "first.bmp" );
+            CHECK( heightFile != colourFile );
+            CHECK( FileSizeOf( heightFile ) < FileSizeOf( colourFile ) );
+            REQUIRE( load( cooked, options, "second.bmp" ) );
+            CHECK( cooked.layerCount() == 2u );
+            CHECK( ImageTools::HaveCompatibleMipChains( cooked.imageLayers() ) );
+            options._waitForDDSConversion = false;
+            ImageTools::ImageData warm;
+            REQUIRE( load( warm, options, "first.bmp" ) );
+            REQUIRE( warm.format() == GFXImageFormat::BC4u );
+            REQUIRE( warm.mipCount() == 4u );
+            ImageTools::ImageData source;
+            REQUIRE( source.loadUncooked( false, 0u, 0u, path, "first.bmp" ) );
+            for ( const I32 y : { 0, 7 } )
+            {
+                CHECK( warm.getColour( 0, y ).r == source.getColour( 0, y ).r );
+            }
+            // Compare against the same linear filter with opacity weighting disabled.
+            REQUIRE( source.format() == GFXImageFormat::RGBA );
+            const auto* top = source.imageLayers().front().getMip( 0u );
+            vector<vector<U8>> reference;
+            ImageTools::CompressionSettings filter{};
+            filter._alphaIsOpacity = false;
+            REQUIRE( ImageTools::GenerateLowerMips( { static_cast<const U8*>( top->data() ), top->_size },
+                                                   8u,
+                                                   8u,
+                                                   filter,
+                                                   reference ) );
+            REQUIRE( reference.size() == 3u );
+            const auto* last = warm.imageLayers().front().getMip( 3u );
+            REQUIRE( last != nullptr );
+            std::array<U8, 4> decoded{};
+            REQUIRE( ImageTools::DecompressBlocks( ImageTools::BlockFormat::BC4,
+                                                   { static_cast<const Byte*>( last->data() ), last->_size },
+                                                   1u,
+                                                   1u,
+                                                   decoded ) );
+            CHECK( decoded[0] == reference.back()[0] );
+        }
 
         SECTION( "A requested synchronous conversion loads the newly created DDS" )
         {
