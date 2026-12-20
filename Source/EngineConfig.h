@@ -350,8 +350,8 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
     /// Texels per side of a terrain's ground colour map (RGBA8, 1 MiB at 512)
     constexpr U16 GROUND_COLOUR_MAP_SIZE = 512u;
-    /// Texels per side of the coverage map vegetation bakes for the terrain's coverage tint (R8, 256 KiB at 512)
-    constexpr U16 GRASS_COVERAGE_MAP_SIZE = 512u;
+    /// Texels per side of the coverage map handed to a terrain's coverage tint (R8, 256 KiB at 512)
+    constexpr U16 COVERAGE_TINT_MAP_SIZE = 512u;
 } // namespace Terrain
 
 namespace Animation

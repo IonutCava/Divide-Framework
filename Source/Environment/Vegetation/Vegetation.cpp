@@ -736,12 +736,12 @@ namespace Divide
         const GrassGroundBlendSettings& groundBlend = _descriptor.grassGroundBlend;
         if ( groundBlend._tintStrength > 0.f )
         {
-            const vector<U8> coverage = BakeGrassCoverage( _descriptor.grassMaps, Config::Terrain::GRASS_COVERAGE_MAP_SIZE );
+            const vector<U8> coverage = BakeGrassCoverage( _descriptor.grassMaps, Config::Terrain::COVERAGE_TINT_MAP_SIZE );
             TerrainCoverageTint tint{};
             tint._coverage = coverage;
             tint._colour   = groundBlend._tintColour;
             tint._strength = groundBlend._tintStrength;
-            tint._size     = Config::Terrain::GRASS_COVERAGE_MAP_SIZE;
+            tint._size     = Config::Terrain::COVERAGE_TINT_MAP_SIZE;
             if ( !_descriptor.parentTerrain->coverageTint( tint ) )
             {
                 Console::warnfn( "Vegetation {} could not tint its terrain where distant grass grows.", _descriptor.name.c_str() );
@@ -1551,8 +1551,16 @@ namespace Divide
             _treeDistance = sceneTreeDistance;
             // The terrain's tint fades in where the grass thins out
             const GrassGroundBlendSettings& groundBlend = _descriptor.grassGroundBlend;
-            _descriptor.parentTerrain->coverageTintFade( groundBlend._tintStart * sceneGrassDistance,
-                                                         std::max( groundBlend._tintEnd * sceneGrassDistance, groundBlend._tintStart * sceneGrassDistance + 1.f ) );
+            if ( sceneGrassDistance > 0.f )
+            {
+                _descriptor.parentTerrain->coverageTintFade( groundBlend._tintStart * sceneGrassDistance,
+                                                             std::max( groundBlend._tintEnd * sceneGrassDistance, groundBlend._tintStart * sceneGrassDistance + 1.f ) );
+            }
+            else
+            {
+                // No grass is drawn, so the ground keeps its own colour
+                _descriptor.parentTerrain->coverageTintFade( F32_MAX, F32_MAX );
+            }
 
             RenderingComponent* rComp = sgn->get<RenderingComponent>();
             const F32 chunkDistance = instance->_drawState.requiredRenderRange( sceneGrassDistance, sceneTreeDistance );
