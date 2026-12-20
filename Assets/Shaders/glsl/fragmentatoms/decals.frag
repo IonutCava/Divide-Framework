@@ -173,7 +173,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         }
 
 #if defined( DECAL_RELIEF_SHADOW )
-        if ( dvd_ParallaxSelfShadow )
+        if ( dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData ) )
         {
             vec2 visibility = vec2( 1.f );
             if ( hit._t > 0.f && ( definition._layers & DECAL_SELF_SHADOW ) != 0u )
