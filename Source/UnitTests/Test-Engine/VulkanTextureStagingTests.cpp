@@ -129,22 +129,24 @@ namespace Divide
 
         // A 32-slice volume has 6 mip levels; a wider one keeps a single slice on the levels after that.
         constexpr U32 baseDepth = 32u;
-        for ( U32 mip = 0u; mip < 8u; ++mip )
+        constexpr std::array<U32, 8u> sliceCountPerMip{ 32u, 16u, 8u, 4u, 2u, 1u, 1u, 1u };
+        for ( size_t i = 0u; i < sliceCountPerMip.size(); ++i )
         {
+            const U32 mip = to_U32( i );
             const VkImageSubresourceRange range = vkTexture::MipBarrierRange( allLayers, mip, true, baseDepth );
-            const U32 mipDepth = std::max( 1u, baseDepth >> mip );
 
             CHECK( range.aspectMask == allLayers.aspectMask );
             CHECK( range.baseMipLevel == mip );
             CHECK( range.levelCount == 1u );
-            CHECK( range.layerCount != VK_REMAINING_ARRAY_LAYERS );
-            CHECK( range.baseArrayLayer + range.layerCount == mipDepth );
+            CHECK( range.baseArrayLayer == 0u );
+            CHECK( range.layerCount == sliceCountPerMip[i] );
         }
 
         // A caller's slice selection cannot leave part of the level in its old layout while the blit writes all of it.
-        VkImageSubresourceRange firstLayerOnly = allLayers;
-        firstLayerOnly.layerCount = 1u;
-        const VkImageSubresourceRange wholeLevel = vkTexture::MipBarrierRange( firstLayerOnly, 1u, true, baseDepth );
+        VkImageSubresourceRange middleSliceOnly = allLayers;
+        middleSliceOnly.baseArrayLayer = 2u;
+        middleSliceOnly.layerCount = 1u;
+        const VkImageSubresourceRange wholeLevel = vkTexture::MipBarrierRange( middleSliceOnly, 1u, true, baseDepth );
         CHECK( wholeLevel.baseArrayLayer == 0u );
         CHECK( wholeLevel.layerCount == 16u );
     }
