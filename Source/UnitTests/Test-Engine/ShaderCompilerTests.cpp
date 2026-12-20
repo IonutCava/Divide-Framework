@@ -1794,6 +1794,12 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             #define decalSurfaceArray decalTextures
             #define decalColourArray decalTextures
             #define decalNormalArray decalTextures
+            #define DECAL_RELIEF_SHADOW
+            #define DIRECTIONAL_LIGHT_COUNT 1u
+            #define dvd_InverseViewMatrix mat4(1.f)
+            #define dvd_ParallaxQuality 2
+            struct TestSun { vec4 _directionWV; };
+            const TestSun dvd_LightSource[1] = TestSun[1](TestSun(vec4(1.f, -0.2f, 0.f, 0.f)));
             #include "decalParallax.frag"
             #define PARALLAX_HEIGHT_ARRAY decalTextures
             #include "parallax.frag"
@@ -1857,7 +1863,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 const vec3 blendedNormal = DecalBlendNormal(frame, normalize(texel.xyz * 2.f - 1.f), weight);
                 const DecalChannel3 albedo = DecalFold3(DecalChannel3Identity(), texel.rgb, weight, DECAL_BLEND_MULTIPLY);
                 const DecalChannel1 roughness = DecalFold1(DecalChannel1Identity(), texel.b, weight, DECAL_BLEND_ALPHA);
-                colourOut = vec4(DecalApply3(albedo, blendedNormal) * shadow, DecalApply1(roughness, 0.5f) + depthOffset);
+                const vec2 visibility = decalLightVisibility( projected, sheetCell.xy, dFdx(positionW), dFdy(positionW), normal );
+                colourOut = vec4(DecalApply3(albedo, blendedNormal) * shadow * visibility.x, DecalApply1(roughness, 0.5f) + depthOffset);
             }
         )";
         constexpr char computeHost[] = R"(
