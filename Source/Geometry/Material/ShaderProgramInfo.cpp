@@ -26,14 +26,14 @@ ShaderProgramInfo::ShaderProgramInfo( ShaderProgramInfo&& other ) noexcept
     , _shaderRef( other._shaderRef )
     , _shaderCompStage( other._shaderCompStage.load( std::memory_order_acquire ) )
     , _readyNotificationPending( other._readyNotificationPending.load( std::memory_order_relaxed ) )
-    , _hasCommonMaterialInputs( other._hasCommonMaterialInputs.load( std::memory_order_relaxed ) )
+    , _fallbackTextureSlots( other._fallbackTextureSlots.load( std::memory_order_relaxed ) )
 {
     DIVIDE_ASSERT( !other._shaderQueued.load() );
     other._shaderKeyCache = I64_LOWEST;
     other._shaderRef = INVALID_HANDLE<ShaderProgram>;
     other._shaderCompStage.store( ShaderBuildStage::COUNT, std::memory_order_release );
     other._readyNotificationPending.store( false, std::memory_order_relaxed );
-    other._hasCommonMaterialInputs.store( false, std::memory_order_relaxed );
+    other._fallbackTextureSlots.store( 0u, std::memory_order_relaxed );
 }
 
 ShaderProgramInfo& ShaderProgramInfo::operator=( ShaderProgramInfo&& other ) noexcept
@@ -45,13 +45,14 @@ ShaderProgramInfo& ShaderProgramInfo::operator=( ShaderProgramInfo&& other ) noe
         _shaderKeyCache = other._shaderKeyCache;
         _shaderRef = other._shaderRef;
         _readyNotificationPending.store( other._readyNotificationPending.load( std::memory_order_relaxed ), std::memory_order_relaxed );
-        _hasCommonMaterialInputs.store( other._hasCommonMaterialInputs.load( std::memory_order_relaxed ), std::memory_order_relaxed );
+        _fallbackTextureSlots.store( other._fallbackTextureSlots.load( std::memory_order_relaxed ),
+                                     std::memory_order_relaxed );
         _shaderCompStage.store( other._shaderCompStage.load( std::memory_order_acquire ), std::memory_order_release );
         other._shaderKeyCache = I64_LOWEST;
         other._shaderRef = INVALID_HANDLE<ShaderProgram>;
         other._shaderCompStage.store( ShaderBuildStage::COUNT, std::memory_order_release );
         other._readyNotificationPending.store( false, std::memory_order_relaxed );
-        other._hasCommonMaterialInputs.store( false, std::memory_order_relaxed );
+        other._fallbackTextureSlots.store( 0u, std::memory_order_relaxed );
     }
 
     return *this;
@@ -85,7 +86,8 @@ ShaderProgramInfo ShaderProgramInfo::clone() const
     {
         ret._shaderRef = GetResourceRef( _shaderRef );
     }
-    ret._hasCommonMaterialInputs.store( _hasCommonMaterialInputs.load( std::memory_order_relaxed ), std::memory_order_relaxed );
+    ret._fallbackTextureSlots.store( _fallbackTextureSlots.load( std::memory_order_relaxed ),
+                                     std::memory_order_relaxed );
     ret._readyNotificationPending.store( true, std::memory_order_relaxed );
     ret._shaderCompStage.store( ShaderBuildStage::READY, std::memory_order_release );
 
