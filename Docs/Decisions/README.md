@@ -39,6 +39,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0035 · Vulkan uploads on the transfer queue](0035-vulkan-transfer-queue-uploads.md)
 - [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
+- [0038 · Screen-rect fitted planar reflections](0038-screen-rect-fitted-planar-reflections.md)
 
 ## Recording a decision
 

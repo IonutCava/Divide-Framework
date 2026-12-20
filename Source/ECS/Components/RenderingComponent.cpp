@@ -1147,10 +1147,11 @@ namespace Divide
         // the latest simulation pose
         const TransformComponent::Values& world = _parentSGN->get<TransformComponent>()->world();
         const TransformValues pose = Lerp( world._previousValues, world._values, to_F32( GFXDevice::FrameInterpolationFactor() ) );
+        const BoundingBox& localBounds = _parentSGN->getNode().getBounds();
         const Plane<F32> mirrorPlane = PlanarReflector::FacePlane( pose._translation,
                                                                    pose._orientation,
                                                                    pose._scale,
-                                                                   _parentSGN->getNode().getBounds() );
+                                                                   localBounds );
 
         // From behind the plane the mirror face is out of sight
         params._camera->updateLookAt();
@@ -1165,13 +1166,17 @@ namespace Divide
             Util::StringFormatTo( cameraName, "PlanarReflection_{}", _parentSGN->getGUID() );
             _planarReflector = std::make_unique<PlanarReflector>( cameraName );
         }
+        // The lit shader samples the reflection at each fragment's own screen position (ApplyPlanarReflection)
         const PlanarReflector::Settings settings
         {
             ._blurKernelSize = Config::PLANAR_MIRROR_BLUR_KERNEL_SIZE,
             ._gaussianBlur   = false
         };
-        _planarReflector->render( params, mirrorPlane, settings, bufferInOut, memCmdInOut );
-        return true;
+        const std::array<float3, 4> faceCorners = PlanarReflector::FaceCorners( pose._translation,
+                                                                                pose._orientation,
+                                                                                pose._scale,
+                                                                                localBounds );
+        return _planarReflector->render( params, mirrorPlane, faceCorners, settings, bufferInOut, memCmdInOut );
     }
 
     void RenderingComponent::releaseStaleReflection()

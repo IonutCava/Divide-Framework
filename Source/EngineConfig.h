@@ -598,6 +598,10 @@ constexpr U8 MAX_REFLECTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 3u : 5u
 /// edges without visibly blurring the image.
 constexpr U16 PLANAR_MIRROR_BLUR_KERNEL_SIZE = 1u;
 
+/// Texels a planar reflection pass renders beyond what its surface samples and its blur reads, so that bilinear filtering at the
+/// edge of the face does not reach the clear colour around the rendered area
+constexpr I32 PLANAR_REFLECTION_FILTER_MARGIN = 2;
+
 /// Similar to MAX_REFLECTIVE_*_NODES_IN_VIEW but for custom refraction passes (e.g. Water, special glass, etc). Also a candidate for removal
 constexpr U8 MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
 constexpr U8 MAX_REFRACTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
