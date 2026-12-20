@@ -149,13 +149,6 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
            COUNT
        };
 
-       enum class ParallaxMode : U8
-       {
-           NONE = 0,
-           NORMAL,
-           OCCLUSION
-       };
-
        enum class TextureUsageType : U8
        {
            ALBEDO_ROUGHNESS = 0,
