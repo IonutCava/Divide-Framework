@@ -148,10 +148,8 @@ using GrassLayerBends = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
     }
     for ( const GrassClutterCard& card : cards )
     {
-        if ( card._layer < MAX_GRASS_BILLBOARD_LAYERS )
-        {
-            bends[card._layer / 4u][card._layer % 4u] = card._bend;
-        }
+        DIVIDE_ASSERT( card._layer < MAX_GRASS_BILLBOARD_LAYERS );
+        bends[card._layer / 4u][card._layer % 4u] = card._bend;
     }
     return bends;
 }
