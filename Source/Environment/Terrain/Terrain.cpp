@@ -1221,6 +1221,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.grassPlacement._patchVariation = GetVariableF( _descriptor, "grassPlacementPatchVariation" );
     vegDetails.grassPlacement._clumpVariation = GetVariableF( _descriptor, "grassPlacementClumpVariation" );
     vegDetails.grassPlacement._leanDegrees    = GetVariableF( _descriptor, "grassPlacementLean" );
+    vegDetails.grassPlacement._density        = GetVariableF( _descriptor, "grassPlacementDensity" );
     vegDetails.placementSeed = to_U32( GetVariableF( _descriptor, "vegetationPlacementSeed" ) );
 
     GrassBillboardLists billboards = BuildGrassBillboardLists( _descriptor );
