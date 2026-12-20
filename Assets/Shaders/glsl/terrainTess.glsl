@@ -569,13 +569,14 @@ void main(void) {
 --Fragment.PrePass
 
 #include "terrainUtils.cmn" 
+#define DECAL_RECEIVER
 #include "prePass.frag"
 #include "terrainSplatting.frag"
 
 void main(void) {
 
     const vec4 normalWVAndRoughness = GetTerrainNormalWVAndRoughness();
-    writeGBuffer(normalWVAndRoughness.xyz, normalWVAndRoughness.w);
+    writeGBuffer( dvd_Materials[MATERIAL_IDX], normalWVAndRoughness.xyz, normalWVAndRoughness.w );
 }
 
 --Fragment.Shadow
