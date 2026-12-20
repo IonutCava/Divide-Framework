@@ -67,7 +67,8 @@ class SceneShaderData
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[16];
+        uint4 _gameClockMS{ 0u, 0u, 0u, 0u };
+        float4 _padding[15];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -78,10 +79,10 @@ class SceneShaderData
     void appData(const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,const MaterialDebugFlag materialDebugFlag)
     {
         // Preserve the exact modulo clock alongside the floating-point animation time.
-        if ( std::bit_cast<U32>( _sceneBufferData._appData.w ) != elapsedGameTimeMS )
+        if ( _sceneBufferData._gameClockMS.x != elapsedGameTimeMS )
         {
             _sceneBufferData._appData.x = to_F32( elapsedGameTimeMS );
-            _sceneBufferData._appData.w = std::bit_cast<F32>( elapsedGameTimeMS );
+            _sceneBufferData._gameClockMS.x = elapsedGameTimeMS;
             _sceneDataDirty = true;
         }
         if (!COMPARE(_sceneBufferData._appData.y, to_F32(elapsedAppTimeMS)))
