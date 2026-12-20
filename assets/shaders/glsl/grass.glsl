@@ -49,8 +49,7 @@ vec2 grassViewLeanTurn(in vec3 rootW, in float cameraDistance) {
     if (awayLength < 1e-3f) {
         return vec2(0.f);
     }
-    const float lean = GRASS_VIEW_LEAN_TURN * (1.f - smoothstep(GRASS_VIEW_LEAN_DISTANCE, GRASS_VIEW_LEAN_DISTANCE * 1.5f, cameraDistance));
-    return away * (lean / awayLength);
+    return away * (GRASS_VIEW_LEAN(cameraDistance) / awayLength);
 }
 
 void main() {
@@ -86,7 +85,7 @@ void main() {
 
     // The card's V runs from 0 at the root to 1 at the tip.
     const float cardFraction = VAR._texCoord.t;
-    const bool animate = VAR._LoDLevel < 2u && cardFraction > 0.f;
+    const bool animate = GRASS_LOD_BENDS(VAR._LoDLevel) && cardFraction > 0.f;
 
     dvd_Vertex.y *= heightStretch;
     dvd_Vertex.xyz *= scale;
