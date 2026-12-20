@@ -41,6 +41,23 @@ $frames = Join-Path $state.attempt 'frames'
 
 Choose a per-channel threshold and `-MaxChangedFraction` for the symptom. Exclude known dynamic rectangles with `-Mask 'x,y,width,height'`, or measure one rectangle with `-Region 'x,y,width,height'`, which adds it to the CSV name so one run can be measured per region. Inspect outliers with `-HeatmapDirectory`. Report skipped frames, masks and tolerances. A low whole-frame difference can still hide a missing object.
 
+## Parallax occlusion mapping
+
+Set `rendering.parallax.quality` to High and use a frozen camera in `Rendering Experiments / TestParallax` with the [mesh](../../../Tools/Smoke/CameraTracks/mesh-pom.camtrack) or [decal](../../../Tools/Smoke/CameraTracks/decal-pom.camtrack) track. Use [terrain](../../../Tools/Smoke/CameraTracks/terrain-pom.camtrack) in `Games / WarScene`. Compare the same present with quality Off. Select a material debug view in the editor or pass `-MaterialDebugView` to a diagnostic smoke run.
+
+- `PARALLAX_HEIGHT` shows the initial filtered height. White is the top of the relief.
+- `PARALLAX_DEPTH` shows the hit depth. White means one full relief depth or deeper.
+- `PARALLAX_STEPS` maps the visible hit's linear iterations to Turbo from 0 to 32. Zero is black. These three views follow the newest contributing relief decal over its receiver.
+- `PARALLAX_SHADOW` shows the lowest combined relief visibility across directional lights. White means no attenuation. Enable self-shadowing globally and on the surface under test.
+- `PARALLAX_OVERDRAW` sums decal iterations on the receiver, including clipped marches. Turbo saturates at 64 steps. Black means no decal marched.
+
+For counters, use matching diagnostic captures at native resolution with `-MSAASamples 0` and no UI. Search the smoke output for `[ParallaxMetrics]`. The following views encode data, so their colours have no visual meaning.
+
+- `PARALLAX_SOURCES` counts distinct visible material slots, terrain layer indices and decal records. The newest contributing relief decal hides its receiver in this count. Layer indices are local to a terrain, so isolate one terrain per run.
+- `PARALLAX_METRICS` counts receiver pixels, terrain layer contributions and all decal marches on those pixels. The average includes zero-step hits. Initial samples, refinement and shadow rays are excluded. Pixels with more than 15 decal rays or 255 steps are reported separately and excluded from totals. Missing height imports and BC4 load failures are cumulative load events. A cached asset can skip import.
+
+Only tagged, resolved opaque or cutout pixels survive the capture. Blending, resizing and MSAA can corrupt or remove samples. Use ordinary rendering for frame-time measurements.
+
 ## Clustered decals
 
 Run a Windows diagnostic on `Rendering Experiments / TestDecals` with `-MaterialDebugView DECAL_HEATMAP`. Let the simulation advance. Check the overlap stack from the [greybox generator](../../../Tools/Assets/GenerateDecalGreybox.py) for white overflow and follow the moving box. The heat map shows cluster coverage. It cannot verify surface shading. For shading, run the [tour track](../../../Tools/Smoke/CameraTracks/testdecals-tour.camtrack) with `-FreezeSimulation`, `-CameraStepUS 16667`, `-CaptureEvery 120` and the debug view off. Each capture lands in the middle of a hold.

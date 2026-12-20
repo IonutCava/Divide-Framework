@@ -136,6 +136,9 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         const uint normalLayer = (definition._layers >> 8u) & 0xFFu;
         const uint surfaceLayer = (definition._layers >> 16u) & 0xFFu;
 
+#if defined( MATERIAL_DEBUG_VIEWS )
+        const int previousRays = g_decalRays;
+#endif
         ParallaxHit hit = ParallaxHit( uv, 0.f, false );
         if (dvd_ParallaxQuality > 0 && normalLayer != DECAL_NO_LAYER && (definition._layers & DECAL_HAS_HEIGHT) != 0u)
         {
@@ -171,6 +174,13 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         {
             continue;
         }
+#if defined( MATERIAL_DEBUG_VIEWS )
+        if ( g_decalRays != previousRays )
+        {
+            g_visibleDecal = int( globalLightIndexList[sliceStart + i - 1u] );
+            recordReliefHit( hit._t );
+        }
+#endif
 
 #if defined( DECAL_RELIEF_SHADOW )
         if ( normalLayer != DECAL_NO_LAYER && dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData ) )

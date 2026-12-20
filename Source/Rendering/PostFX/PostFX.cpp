@@ -1,6 +1,7 @@
 
 
 #include "Headers/PostFX.h"
+#include "Geometry/Material/Headers/MaterialEnums.h"
 #include "Headers/PreRenderOperator.h"
 #include "CustomOperators/Headers/DoFPreRenderOperator.h"
 #include "CustomOperators/Headers/PostAAPreRenderOperator.h"
@@ -154,6 +155,12 @@ namespace Divide
     void PostFX::apply( const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, GFX::CommandBuffer& bufferInOut )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::POST_PROCESSING };
+        // Preserve the diagnostic payload through the linear screen to sRGB back-buffer copy.
+        const MaterialDebugFlag view = context().gfx().materialDebugFlag();
+        if ( view == MaterialDebugFlag::PARALLAX_METRICS || view == MaterialDebugFlag::PARALLAX_SOURCES )
+        {
+            return;
+        }
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "PostFX: Apply";
         GFX::EnqueueCommand( bufferInOut, _setCameraCmd );
 

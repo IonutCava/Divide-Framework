@@ -27,6 +27,10 @@ void rectangleAxes(in Light light, out vec3 halfU, out vec3 halfV)
     halfV = up * light._directionWV.w;
 }
 
+#if defined( MATERIAL_DEBUG_VIEWS )
+#include "parallaxDebug.cmn"
+#endif
+
 float pointVisibility(in Light light, in float ndl, in vec4 positionDx, in vec4 positionDy, in vec3 halfU, in vec3 halfV)
 {
     return getShadowMultiplierPoint(light._options.y, TanAcosNdL(ndl), positionDx, positionDy,
@@ -149,17 +153,30 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         float shadowMultiplier = shadowIndex >= 0 && receivesShadows
                                ? getShadowMultiplierDirectional( shadowIndex, TanAcosNdL( ndl ), positionDx, positionDy )
                                : 1.f;
+#if defined( MATERIAL_DEBUG_VIEWS )
+        float reliefVisibility = 1.f;
+#endif
 #if defined( SURFACE_RELIEF_SHADOW )
         if ( receivesShadows && shadowMultiplier > 0.f && ndl > M_EPSILON )
         {
-            shadowMultiplier *= surfaceShadow( lightVec );
+            const float visibility = surfaceShadow( lightVec );
+            shadowMultiplier *= visibility;
+#if defined( MATERIAL_DEBUG_VIEWS )
+            reliefVisibility *= visibility;
+#endif
         }
 #endif
 #if defined( DECAL_RELIEF_SHADOW )
         if ( receivesShadows && lightIdx < 2u )
         {
             shadowMultiplier *= g_decalVisibility[lightIdx];
+#if defined( MATERIAL_DEBUG_VIEWS )
+            reliefVisibility *= g_decalVisibility[lightIdx];
+#endif
         }
+#endif
+#if defined( MATERIAL_DEBUG_VIEWS )
+        g_reliefVisibility = min( g_reliefVisibility, reliefVisibility );
 #endif
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, shadowMultiplier, ndl, ndv, material);
     }
