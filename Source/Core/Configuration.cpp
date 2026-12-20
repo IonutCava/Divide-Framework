@@ -72,6 +72,7 @@ bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileNam
         GET_PARAM(terrain.detailLevel);
         GET_PARAM(terrain.textureQuality);
         GET_PARAM(terrain.parallaxMode);
+        GET_PARAM(terrain.heightBlend);
         GET_PARAM(terrain.wireframe);
         GET_PARAM(terrain.showNormals);
         GET_PARAM(terrain.showLoDs);
@@ -284,6 +285,7 @@ bool Configuration::toXML(const ResourcePath& xmlFilePath, const char* fileName 
     PUT_PARAM(terrain.detailLevel);
     PUT_PARAM(terrain.textureQuality);
     PUT_PARAM(terrain.parallaxMode);
+    PUT_PARAM(terrain.heightBlend);
     PUT_PARAM(terrain.wireframe);
     PUT_PARAM(terrain.showNormals);
     PUT_PARAM(terrain.showLoDs);

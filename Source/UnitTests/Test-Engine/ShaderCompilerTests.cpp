@@ -1978,7 +1978,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         }
     }
 
-    TEST_CASE( "Terrain marches blended climate heights with ordinary and mirrored tiles", "[shader][terrain][parallax][render_smoke]" )
+    TEST_CASE( "Terrain height blending and parallax compile with ordinary and mirrored tiles", "[shader][terrain][parallax][render_smoke]" )
     {
         const NonInteractiveAssertions nonInteractive{};
         REQUIRE( nonInteractive._ready );
@@ -1993,8 +1993,11 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             Attorney::ShaderProgramTestAccess::ClearAtoms();
         };
 
+        const auto features = GENERATE( "#define TERRAIN_POM\n", "#define TERRAIN_HEIGHT_BLEND\n",
+                                        "#define TERRAIN_POM\n#define TERRAIN_HEIGHT_BLEND\n" );
         constexpr char HOST[] = R"(
             #define _NODE_BUFFERED_INPUT_CMN_
+            #define TERRAIN_FINE_RADIUS 6.000000000e+00
             #define MAX_TEXTURE_LAYERS 2
             const vec2 CURRENT_TILE_FACTORS[8] = vec2[8](
                 vec2( 1.f ), vec2( 2.f ), vec2( 1.f ), vec2( 0.5f ),
@@ -2023,8 +2026,6 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         {
             for ( const bool mirrored : { false, true } )
             {
-                const auto features = GENERATE( "#define TERRAIN_POM\n", "#define TERRAIN_HEIGHT_BLEND\n",
-                                                "#define TERRAIN_POM\n#define TERRAIN_HEIGHT_BLEND\n" );
                 CAPTURE( api, mirrored, features );
                 string source;
                 for ( const PerDrawSlot slot : { PerDrawSlot::TEX_1, PerDrawSlot::TEX_5 } )
