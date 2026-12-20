@@ -639,7 +639,7 @@ namespace Divide
             matPtr->setTexture( TextureSlot::UNIT0, grassBillboardArray, grassSampler, TextureOperation::REPLACE, true );
 
             // The surface maps share the albedo array's layers. grass.glsl reads them itself, so the material's bump method stays off.
-            const auto createSurfaceMaps = [&]( const char* name, const string& maps, const bool isNormalMap )
+            const auto bindSurfaceMaps = [&]( const TextureSlot slot, const char* name, const string& maps, const bool isNormalMap )
             {
                 ResourceDescriptor<Texture> surfaceMaps( name );
                 surfaceMaps.assetLocation( billboardLocation );
@@ -649,17 +649,25 @@ namespace Divide
                 surfaceDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
                 surfaceDescriptor._textureOptions._alphaChannelTransparency = false;
                 surfaceDescriptor._textureOptions._isNormalMap = isNormalMap;
-                return CreateResource( surfaceMaps, loadTasks );
+                const Handle<Texture> texture = CreateResource( surfaceMaps, loadTasks );
+                return texture != INVALID_HANDLE<Texture> && matPtr->setTexture( slot, texture, grassSampler, TextureOperation::NONE, true );
             };
-            if ( !_descriptor.billboardNormalArray.empty() )
+            if ( !_descriptor.billboardNormalArray.empty() &&
+                 !bindSurfaceMaps( TextureSlot::NORMALMAP, "Vegetation Billboard Normals", _descriptor.billboardNormalArray, true ) )
             {
-                matPtr->setTexture( TextureSlot::NORMALMAP, createSurfaceMaps( "Vegetation Billboard Normals", _descriptor.billboardNormalArray, true ), grassSampler, TextureOperation::NONE, true );
+                Console::warnfn( "Vegetation {} could not bind its billboard normal maps. The grass keeps its geometric normals.", _descriptor.name.c_str() );
             }
             if ( !_descriptor.billboardORMArray.empty() )
             {
-                // The map's roughness and metalness scale the material's factors
-                matPtr->properties().roughness( 1.f );
-                matPtr->setTexture( TextureSlot::METALNESS, createSurfaceMaps( "Vegetation Billboard ORM", _descriptor.billboardORMArray, false ), grassSampler, TextureOperation::NONE, true );
+                if ( bindSurfaceMaps( TextureSlot::METALNESS, "Vegetation Billboard ORM", _descriptor.billboardORMArray, false ) )
+                {
+                    // The map's roughness and metalness scale the material's factors
+                    matPtr->properties().roughness( 1.f );
+                }
+                else
+                {
+                    Console::warnfn( "Vegetation {} could not bind its billboard occlusion, roughness and metalness maps.", _descriptor.name.c_str() );
+                }
             }
         }
 

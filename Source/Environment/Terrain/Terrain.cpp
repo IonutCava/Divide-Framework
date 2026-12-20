@@ -960,41 +960,10 @@ void Terrain::createVegetation( PlatformContext& context )
     vegDetails.grassCameraPush._springFrequency = GetVariableF( _descriptor, "grassCameraPushSpringFrequency" );
     vegDetails.grassCameraPush._springDamping = GetVariableF( _descriptor, "grassCameraPushSpringDamping" );
 
-    // A surface map array is used only if every billboard names its map, so its layers line up with the albedo array's
-    bool everyBillboardHasNormals = true;
-    bool everyBillboardHasORM = true;
-    for ( I32 i = 1; i < 5; ++i )
-    {
-        const string image = GetVariable( _descriptor, Util::StringFormat( "grassBillboard{}", i ) );
-        if ( image.empty() )
-        {
-            continue;
-        }
-
-        const string normalMap = GetVariable( _descriptor, Util::StringFormat( "grassNormal{}", i ) );
-        const string ormMap = GetVariable( _descriptor, Util::StringFormat( "grassORM{}", i ) );
-        everyBillboardHasNormals = everyBillboardHasNormals && !normalMap.empty();
-        everyBillboardHasORM = everyBillboardHasORM && !ormMap.empty();
-
-        const char* separator = vegDetails.billboardTextureArray.empty() ? "" : ",";
-        vegDetails.billboardTextureArray.append( separator ).append( image );
-        vegDetails.billboardNormalArray.append( separator ).append( normalMap );
-        vegDetails.billboardORMArray.append( separator ).append( ormMap );
-    }
-
-    const auto dropPartialMaps = [&]( string& mapArray, const bool complete, const char* attribute )
-    {
-        if ( !complete )
-        {
-            if ( mapArray.find_first_not_of( ',' ) != string::npos )
-            {
-                Console::warnfn( "Terrain {} names a grass billboard {} map for some billboards only. The grass ignores those maps.", resourceName().c_str(), attribute );
-            }
-            mapArray.clear();
-        }
-    };
-    dropPartialMaps( vegDetails.billboardNormalArray, everyBillboardHasNormals, "normal" );
-    dropPartialMaps( vegDetails.billboardORMArray, everyBillboardHasORM, "orm" );
+    GrassBillboardLists billboards = BuildGrassBillboardLists( _descriptor );
+    vegDetails.billboardTextureArray = MOV( billboards._albedo );
+    vegDetails.billboardNormalArray = MOV( billboards._normals );
+    vegDetails.billboardORMArray = MOV( billboards._orm );
 
     vegDetails.name = resourceName() + "_vegetation";
 
