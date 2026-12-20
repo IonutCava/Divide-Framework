@@ -21,7 +21,8 @@ namespace Divide
     }
 
     /// Renders the scene mirrored about a plane into a planar reflection target, for any reflector: water, mirrors and the
-    /// like. The caller picks the plane and decides whether the reflection is visible at all.
+    /// like. The caller picks the plane and the face that shows the reflection. Only the part of the target that the face covers
+    /// on screen is rendered.
     class PlanarReflector final : private NonCopyable, private NonMovable
     {
       public:
@@ -30,6 +31,9 @@ namespace Divide
             FColour4 _clearColour{ DefaultColours::BLACK };
             /// Nodes whose bounds are smaller than this on every axis are left out of the reflection
             float3   _minExtents{ 0.f };
+            /// How far from its own screen position the reflecting surface samples the reflection, as a fraction of the screen, for
+            /// distortion. The pass renders this far beyond the face.
+            F32      _sampleMargin{ 0.f };
             /// Blurs the reflection when not 0, reaching this many texels to each side. See GFXDevice::blurTarget.
             U16      _blurKernelSize{ 0u };
             /// Gaussian weights when true, tent weights otherwise
@@ -47,11 +51,26 @@ namespace Divide
                                                    const quatf& worldOrientation,
                                                    const float3& worldScale,
                                                    const BoundingBox& localBounds ) noexcept;
+        /// The world-space corners of the face that FacePlane passes through
+        [[nodiscard]] static std::array<float3, 4> FaceCorners( const float3& worldPosition,
+                                                                const quatf& worldOrientation,
+                                                                const float3& worldScale,
+                                                                const BoundingBox& localBounds ) noexcept;
+        /// The texels of a 'targetSize' target, laid out like the screen, that show 'faceCorners' through 'viewProjection'. The
+        /// rectangle (x, y, width, height) grows by 'marginTexels' on each side, snaps outwards to whole texels and stays inside the
+        /// target. It is empty when no part of the face is in front of the eye and on screen.
+        [[nodiscard]] static Rect<I32> ScreenRect( std::span<const float3> faceCorners,
+                                                   const mat4<F32>& viewProjection,
+                                                   vec2<U16> targetSize,
+                                                   vec2<I32> marginTexels ) noexcept;
 
         /// Mirrors params._camera about 'mirrorPlane' and renders into params._renderTarget, clipping everything behind the
-        /// plane (negative signed distance). Builds the target's mip chain afterwards.
-        void render( const RenderCbkParams& params,
+        /// plane (negative signed distance). Only the part of the target that 'faceCorners' cover on screen is drawn; the rest
+        /// keeps the clear colour. Builds the target's mip chain afterwards. Returns false, rendering nothing, when the face is
+        /// off screen.
+        bool render( const RenderCbkParams& params,
                      const Plane<F32>& mirrorPlane,
+                     std::span<const float3> faceCorners,
                      const Settings& settings,
                      GFX::CommandBuffer& bufferInOut,
                      GFX::MemoryBarrierCommand& memCmdInOut ) const;

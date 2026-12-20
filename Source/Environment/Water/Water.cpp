@@ -666,15 +666,21 @@ namespace Divide
         updatePlaneEquation( renderParams._sgn, reflectionPlane, true, reflPlaneOffset() );
         reflectionPlane._distance += g_reflectionPlaneCorrectionHeight;
 
+        // The waves move each lookup by the noise factor times the difference of two view-space normals (WATER_WAVE_OFFSET).
+        // Allow a difference of up to one per axis; lookups pushed further read the clear colour.
         const PlanarReflector::Settings settings
         {
             ._clearColour    = DefaultColours::BLUE,
             ._minExtents     = float3( 1.5f ),
+            ._sampleMargin   = std::max( _noiseFactor.x, _noiseFactor.y ),
             ._blurKernelSize = _blurReflections ? _blurKernelSize : U16_ZERO
         };
-        _reflector->render( renderParams, reflectionPlane, settings, bufferInOut, memCmdInOut );
-
-        return true;
+        const TransformComponent* transform = renderParams._sgn->get<TransformComponent>();
+        const std::array<float3, 4> surfaceCorners = PlanarReflector::FaceCorners( transform->getWorldPosition(),
+                                                                                   transform->getWorldOrientation(),
+                                                                                   transform->getWorldScale(),
+                                                                                   getBounds() );
+        return _reflector->render( renderParams, reflectionPlane, surfaceCorners, settings, bufferInOut, memCmdInOut );
     }
 
     void WaterPlane::updatePlaneEquation( const SceneGraphNode* sgn, Plane<F32>& plane, const bool reflection, const F32 offset ) const

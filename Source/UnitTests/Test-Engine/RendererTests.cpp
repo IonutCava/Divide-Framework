@@ -1117,6 +1117,101 @@ namespace Divide
             CHECK( plane.signedDistanceToPoint( float3( 1.f, 3.f, -5.75f ) ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
             CHECK( plane.signedDistanceToPoint( float3( 0.f, 2.f, 0.f ) ) > 0.f );
         }
+        SECTION( "The face corners are the top corners of the bounds, on the face plane" )
+        {
+            const quatf standUp( WORLD_X_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 90.f } ) );
+            const float3 position( 0.f, 2.f, -6.f );
+            const float3 scale( 2.f, 1.f, 1.f );
+            const Plane<F32> plane = PlanarReflector::FacePlane( position, standUp, scale, slab );
+            const std::array<float3, 4> corners = PlanarReflector::FaceCorners( position, standUp, scale, slab );
+            for ( const float3& corner : corners )
+            {
+                CAPTURE( corner.x, corner.y, corner.z );
+                CHECK( plane.signedDistanceToPoint( corner ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+                CHECK( std::abs( corner.x ) == Catch::Approx( 4.f ) );
+                CHECK( std::abs( corner.y - 2.f ) == Catch::Approx( 2.f ) );
+            }
+        }
+    }
+
+    TEST_CASE( "Planar reflectors render only the screen rectangle their face covers", "[renderer][reflection]" )
+    {
+        // An orthographic view of x in [-8, 8] and y in [-4, 4] onto a 200 x 100 target: 12.5 texels per unit
+        Camera camera{ "planar-screen-rect-test", Camera::Mode::STATIC };
+        camera.lookAt( float3( 0.f, 0.f, 10.f ), float3( 0.f ), WORLD_Y_AXIS );
+        camera.setProjection( float4( -8.f, 8.f, -4.f, 4.f ), float2( 0.1f, 100.f ) );
+        camera.updateLookAt();
+        const mat4<F32> orthoViewProjection = Camera::FullViewProjection( camera.snapshot() );
+        const vec2<U16> targetSize( 200u, 100u );
+        const auto quad = []( const F32 x0, const F32 x1, const F32 y0, const F32 y1, const F32 z0, const F32 z1 )
+        {
+            return std::array<float3, 4>{ float3( x0, y0, z0 ), float3( x1, y0, z0 ), float3( x1, y1, z1 ), float3( x0, y1, z1 ) };
+        };
+
+        SECTION( "A face in view covers its texels plus the margin" )
+        {
+            CHECK( PlanarReflector::ScreenRect( quad( -4.f, 4.f, 0.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 0, 0 ) ) == Rect<I32>( 50, 50, 100, 25 ) );
+            CHECK( PlanarReflector::ScreenRect( quad( -4.f, 4.f, 0.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 3, 2 ) ) == Rect<I32>( 47, 48, 106, 29 ) );
+            // Partial texels round outwards
+            CHECK( PlanarReflector::ScreenRect( quad( -3.96f, 3.96f, 0.04f, 1.96f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 0, 0 ) ) == Rect<I32>( 50, 50, 100, 25 ) );
+        }
+        SECTION( "The rectangle stays inside the target" )
+        {
+            CHECK( PlanarReflector::ScreenRect( quad( 4.f, 12.f, -2.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 3, 3 ) ) == Rect<I32>( 147, 22, 53, 56 ) );
+            CHECK( PlanarReflector::ScreenRect( quad( -12.f, 12.f, -6.f, 6.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 8, 8 ) ) == Rect<I32>( 0, 0, 200, 100 ) );
+        }
+        SECTION( "A face off screen covers nothing" )
+        {
+            const Rect<I32> offScreen = PlanarReflector::ScreenRect( quad( 10.f, 12.f, -2.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 3, 3 ) );
+            CHECK( offScreen.z == 0 );
+            CHECK( offScreen.w == 0 );
+        }
+
+        // A perspective view from the origin down -Z
+        camera.lookAt( float3( 0.f ), float3( 0.f, 0.f, -1.f ), WORLD_Y_AXIS );
+        camera.setProjection( 2.f, 60.f, float2( 0.1f, 100.f ) );
+        camera.updateLookAt();
+        const mat4<F32> viewProjection = Camera::FullViewProjection( camera.snapshot() );
+
+        SECTION( "Only the part of a face in front of the eye counts" )
+        {
+            const Rect<I32> behind = PlanarReflector::ScreenRect( quad( -1.f, 1.f, -1.f, -1.f, 2.f, 5.f ), viewProjection, targetSize, vec2<I32>( 0, 0 ) );
+            CHECK( behind.z == 0 );
+            CHECK( behind.w == 0 );
+
+            // A floor running from behind the eye to in front of it reaches down to the bottom edge and across the screen, but stays
+            // below the horizon
+            const Rect<I32> floor = PlanarReflector::ScreenRect( quad( -1.f, 1.f, -1.f, -1.f, 5.f, -5.f ), viewProjection, targetSize, vec2<I32>( 0, 0 ) );
+            CHECK( floor == Rect<I32>( 0, 0, 200, floor.w ) );
+            CHECK( floor.w > 0 );
+            CHECK( floor.w < 50 );
+        }
+        SECTION( "A face thousands of units across that crosses the eye plane still reaches the screen edge" )
+        {
+            // WarScene's water, 4608 units across, seen from just above its surface: it fills the screen below the horizon
+            camera.lookAt( float3( 0.f, 0.25f, 0.f ), float3( 0.f, 0.25f, -1.f ), WORLD_Y_AXIS );
+            camera.updateLookAt();
+            const Rect<I32> water = PlanarReflector::ScreenRect( quad( -2304.f, 2304.f, 0.f, 0.f, 2304.f, -2304.f ),
+                                                                 Camera::FullViewProjection( camera.snapshot() ),
+                                                                 targetSize,
+                                                                 vec2<I32>( 0, 0 ) );
+            CHECK( water == Rect<I32>( 0, 0, 200, 50 ) );
+        }
+        SECTION( "Points on the mirror plane keep their screen position in the reflected view" )
+        {
+            camera.lookAt( float3( 2.f, 3.f, 8.f ), float3( 0.f ), WORLD_Y_AXIS );
+            camera.updateLookAt();
+            Camera reflected{ "planar-screen-rect-reflected", Camera::Mode::STATIC };
+            reflected.fromCamera( camera );
+            reflected.setReflection( Plane<F32>( WORLD_Y_AXIS, 0.f ) );
+            reflected.updateLookAt();
+
+            const float4 point( 1.5f, 0.f, -2.f, 1.f );
+            const float4 viewClip = Camera::FullViewProjection( camera.snapshot() ) * point;
+            const float4 reflectedClip = Camera::FullViewProjection( reflected.snapshot() ) * point;
+            CHECK( reflectedClip.x / reflectedClip.w == Catch::Approx( viewClip.x / viewClip.w ).margin( 1e-4f ) );
+            CHECK( reflectedClip.y / reflectedClip.w == Catch::Approx( viewClip.y / viewClip.w ).margin( 1e-4f ) );
+        }
     }
 
     TEST_CASE( "LoD counter groups are found by name and capped", "[renderer][lod]" )
