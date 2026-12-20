@@ -1978,6 +1978,71 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         }
     }
 
+    TEST_CASE( "Terrain marches blended climate heights with ordinary and mirrored tiles", "[shader][terrain][parallax][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        SCOPE_EXIT
+        {
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+        };
+
+        constexpr char HOST[] = R"(
+            #define _NODE_BUFFERED_INPUT_CMN_
+            #define TERRAIN_POM
+            #define MAX_TEXTURE_LAYERS 2
+            const vec2 CURRENT_TILE_FACTORS[8] = vec2[8](
+                vec2( 1.f ), vec2( 2.f ), vec2( 1.f ), vec2( 0.5f ),
+                vec2( 1.f ), vec2( 1.f ), vec2( 2.f, 1.f ), vec2( 1.f ) );
+            layout( binding = PER_DRAW_TEX_1 ) uniform sampler2DArray texOpacityMap;
+            layout( binding = PER_DRAW_TEX_5 ) uniform sampler2DArray texMetalness;
+            #include "texturing.frag"
+            #include "terrainParallax.frag"
+
+            layout( location = 0 ) in vec2 uv;
+            layout( location = 1 ) in vec3 eyeTS;
+            layout( location = 0 ) out vec2 _detailUV;
+            void main()
+            {
+                _detailUV = terrainDetailUV( uv * 512.f, uv, eyeTS, 0.f, 0u );
+            }
+        )";
+
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            for ( const bool mirrored : { false, true } )
+            {
+                CAPTURE( api, mirrored );
+                string source;
+                for ( const PerDrawSlot slot : { PerDrawSlot::TEX_1, PerDrawSlot::TEX_5 } )
+                {
+                    source += Util::StringFormat( "#define PER_DRAW_{} {}\n",
+                                                  Names::perDrawSlot[to_base( slot )],
+                                                  to_U32( to_base( slot ) ) );
+                }
+                source += HOST;
+                eastl::vector_set<U64> atoms;
+                Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
+                REQUIRE_FALSE( source.empty() );
+                CHECK( atoms.contains( _ID( "parallaxMarch.cmn" ) ) );
+                if ( mirrored )
+                {
+                    source.insert( 0, "#define REDUCE_TEXTURE_TILE_ARTIFACT\n" );
+                }
+                source.insert( 0, "#version 460 core\n" );
+                std::vector<unsigned int> spirv;
+                REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api ) );
+                CHECK_FALSE( spirv.empty() );
+            }
+        }
+    }
+
     TEST_CASE( "OIT composition shader variants match their output and sampler contracts", "[shader][render_smoke][oit]" )
     {
         const NonInteractiveAssertions nonInteractive{};
