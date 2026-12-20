@@ -198,14 +198,11 @@ void VolumetricScatterPreRenderOperator::refreshDebugView()
     _context.addDebugView(_marchDebugView);
 }
 
-float2 VolumetricScatterPreRenderOperator::sceneFogParameters() const
+float2 VolumetricScatterPreRenderOperator::sceneFogParameters( bool& usesSceneFogOut ) const
 {
-    PlatformContext& platformContext = _context.context();
-    if (!_settings.useSceneFog || !platformContext.config().rendering.enableFog)
-    {
-        return VECTOR2_ZERO;
-    }
+    usesSceneFogOut = _settings.useSceneFog;
 
+    PlatformContext& platformContext = _context.context();
     const auto& projectManager = platformContext.kernel().projectManager();
     if (projectManager == nullptr || projectManager->activeProject() == nullptr)
     {
@@ -218,7 +215,14 @@ float2 VolumetricScatterPreRenderOperator::sceneFogParameters() const
         return VECTOR2_ZERO;
     }
 
-    const FogDetails fog = scene->state()->renderState().fogDetails();
+    const SceneRenderState& renderState = scene->state()->renderState();
+    usesSceneFogOut = usesSceneFogOut || renderState.fogScattersLight();
+    if (!usesSceneFogOut || !platformContext.config().rendering.enableFog)
+    {
+        return VECTOR2_ZERO;
+    }
+
+    const FogDetails fog = renderState.fogDetails();
     return { fog._colourAndDensity.a, fog._colourSunScatter.a };
 }
 
@@ -267,9 +271,10 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     { // March
         ShadowMap::bindShadowMaps(bufferInOut);
 
-        const float2 fog = sceneFogParameters();
+        bool usesSceneFog = false;
+        const float2 fog = sceneFogParameters( usesSceneFog );
         // Scene fog mode never falls back to the standalone density: no scene fog means no medium.
-        const F32 standaloneDensity = _settings.useSceneFog ? 0.f : _settings.density;
+        const F32 standaloneDensity = usesSceneFog ? 0.f : _settings.density;
         _marchUniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
         _marchUniforms.set(_ID("invViewMatrix"), PushConstantType::MAT4, cameraSnapshot._invViewMatrix);
         _marchUniforms.set(_ID("mediumParams"), PushConstantType::VEC4, float4(standaloneDensity, _settings.anisotropy, _settings.maxDistance, _settings.intensity));

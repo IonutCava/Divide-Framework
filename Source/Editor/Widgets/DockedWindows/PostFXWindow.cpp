@@ -213,6 +213,18 @@ namespace
                 sceneChanged = Util::colourInput3(_parent, tempField) || sceneChanged;
                 Util::PopNarrowLabelWidth();
             }
+            {
+                bool scattersLight = activeSceneState->renderState().fogScattersLight();
+                if (ImGui::Checkbox("Scatters light", &scattersLight))
+                {
+                    activeSceneState->renderState().fogScattersLight(scattersLight);
+                    sceneChanged = true;
+                }
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip("Volumetric scattering marches through this scene's fog in place of its own density");
+                }
+            }
 
             if (sceneChanged)
             {

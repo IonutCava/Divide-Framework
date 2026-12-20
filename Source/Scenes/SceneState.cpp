@@ -2,9 +2,42 @@
 
 #include "Headers/SceneState.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide
 {
+    SceneFogSettings LoadSceneFogSettings( const XML::Node& sceneTree, const SceneFogSettings& defaults )
+    {
+        SceneFogSettings result = defaults;
+        const XML::Node fog = sceneTree.child( "fog" );
+        if ( !fog.valid() )
+        {
+            return result;
+        }
+
+        float4& colourAndDensity = result._details._colourAndDensity;
+        const XML::Node colour = fog.child( "fogColour" );
+        colourAndDensity.r = colour.attribute<F32>( "r", colourAndDensity.r );
+        colourAndDensity.g = colour.attribute<F32>( "g", colourAndDensity.g );
+        colourAndDensity.b = colour.attribute<F32>( "b", colourAndDensity.b );
+        colourAndDensity.a = fog.child( "fogDensity" ).value( colourAndDensity.a );
+        result._details._colourSunScatter.a = fog.child( "fogScatter" ).value( result._details._colourSunScatter.a );
+        result._scattersLight = fog.child( "scattersLight" ).value<bool>( result._scattersLight );
+        return result;
+    }
+
+    void SaveSceneFogSettings( const XML::Node& sceneTree, const SceneFogSettings& settings )
+    {
+        const XML::Node fog = sceneTree.ensureChild( "fog" );
+        const float4& colourAndDensity = settings._details._colourAndDensity;
+        fog.ensureChild( "fogDensity" ).setValue( colourAndDensity.a );
+        fog.ensureChild( "fogScatter" ).setValue( settings._details._colourSunScatter.a );
+        fog.ensureChild( "fogColour" ).setAttribute( "r", colourAndDensity.r );
+        fog.ensureChild( "fogColour" ).setAttribute( "g", colourAndDensity.g );
+        fog.ensureChild( "fogColour" ).setAttribute( "b", colourAndDensity.b );
+        fog.ensureChild( "scattersLight" ).setValue( settings._scattersLight );
+    }
+
     void SceneStatePerPlayer::resetMoveDirections() noexcept
     {
         _moveFB.reset();

@@ -84,6 +84,20 @@ struct FogDetails
     bool operator==(const FogDetails& other) const = default;
 };
 
+/// A scene's fog (scene XML `<fog>`): the height fog the shaders apply and whether volumetric scattering marches through it
+struct SceneFogSettings
+{
+    FogDetails _details{};
+    /// The fog is the medium volumetric scattering marches through, whatever the global scattering setting says
+    bool _scattersLight = false;
+
+    bool operator==(const SceneFogSettings& other) const = default;
+};
+
+/// Reads `<fog>` from a scene tree. Fields it lacks keep the values in defaults.
+[[nodiscard]] SceneFogSettings LoadSceneFogSettings(const XML::Node& sceneTree, const SceneFogSettings& defaults);
+void SaveSceneFogSettings(const XML::Node& sceneTree, const SceneFogSettings& settings);
+
 class Scene;
 class LightPool;
 class RenderPass;
@@ -126,6 +140,8 @@ class SceneRenderState : public SceneComponent {
     PROPERTY_RW(F32, treeVisibility, 1000.0f);
     PROPERTY_RW(U8, renderPass, 0u);
     PROPERTY_RW(FogDetails, fogDetails);
+    /// The fog is the medium volumetric scattering marches through, whatever the global scattering setting says
+    PROPERTY_RW(bool, fogScattersLight, false);
     PROPERTY_RW(SceneToneMapSettings, toneMapSettings);
     PROPERTY_RW(I64, singleNodeRenderGUID, -1);
     [[nodiscard]] vec4<U16>& lodThresholds() noexcept { return _lodThresholds; }
