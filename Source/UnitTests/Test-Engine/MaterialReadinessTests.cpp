@@ -518,7 +518,7 @@ namespace Divide
                         material->properties().parallaxDepthOffset( offset );
                         material->properties().parallaxClipUV( clip );
                         material->properties().parallaxCurvature( curved );
-                        for ( const U8 quality : std::array<U8, 4>{ 0u, 1u, 2u, 0u } )
+                        for ( const U8 quality : std::array<U8, 4>{ { 0u, 1u, 2u, 0u } } )
                         {
                             context.config().rendering.parallax.quality = quality;
                             static_cast<void>( material->update( 0u ) );
