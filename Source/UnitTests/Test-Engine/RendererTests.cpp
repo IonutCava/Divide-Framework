@@ -49,6 +49,7 @@
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
+#include "Rendering/RenderPass/Headers/PlanarReflector.h"
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 #include "Rendering/RenderPass/Headers/RenderBin.h"
@@ -1087,6 +1088,35 @@ namespace Divide
         CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1280u, 720u ), 1024u ) == vec2<U16>( 1280u, 720u ) );
         // A minimised window still gets a valid target
         CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 0u, 0u ), 1024u ) == vec2<U16>( 1u, 1u ) );
+    }
+
+    TEST_CASE( "Planar reflectors mirror the scene about their local +Y face", "[renderer][reflection]" )
+    {
+        // A 4 x 0.5 x 4 slab whose top face is the mirror
+        const BoundingBox slab{ float3( -2.f, -0.25f, -2.f ), float3( 2.f, 0.25f, 2.f ) };
+
+        SECTION( "An upright slab mirrors about its top face" )
+        {
+            const Plane<F32> plane = PlanarReflector::FacePlane( float3( 3.f, 1.f, -4.f ), quatf{}, float3( 1.f ), slab );
+            CHECK( plane._normal.y == Catch::Approx( 1.f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 0.f, 1.25f, 0.f ) ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 7.f, 3.25f, 9.f ) ) == Catch::Approx( 2.f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 3.f, 1.f, -4.f ) ) < 0.f );
+        }
+        SECTION( "Scale moves the face along the mirror normal" )
+        {
+            const Plane<F32> plane = PlanarReflector::FacePlane( float3( 0.f ), quatf{}, float3( 5.f, 4.f, 5.f ), slab );
+            CHECK( plane.signedDistanceToPoint( float3( 0.f, 1.f, 0.f ) ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        }
+        SECTION( "A slab stood up facing +Z mirrors about its front face" )
+        {
+            const quatf standUp( WORLD_X_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 90.f } ) );
+            const Plane<F32> plane = PlanarReflector::FacePlane( float3( 0.f, 2.f, -6.f ), standUp, float3( 1.f ), slab );
+            CHECK( plane._normal.z == Catch::Approx( 1.f ) );
+            CHECK( plane._normal.y == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 1.f, 3.f, -5.75f ) ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 0.f, 2.f, 0.f ) ) > 0.f );
+        }
     }
 
     TEST_CASE( "LoD counter groups are found by name and capped", "[renderer][lod]" )
