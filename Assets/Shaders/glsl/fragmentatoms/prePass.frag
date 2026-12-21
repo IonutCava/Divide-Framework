@@ -14,7 +14,7 @@
 #define NO_OCCLUSION_TEX
 #define NO_METALNESS_TEX
 #include "materialData.frag"
-#if defined( MAIN_DISPLAY_PASS ) && defined( DECAL_RECEIVER )
+#if defined( MAIN_DISPLAY_PASS ) && defined( DECAL_RECEIVER ) && !defined( SCENE_NORMALS_FORWARD_ONLY )
 #include "decals.frag"
 #endif
 

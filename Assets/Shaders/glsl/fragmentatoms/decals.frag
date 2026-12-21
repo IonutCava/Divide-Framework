@@ -5,6 +5,8 @@
 
 // Opaque display shading shares projection and opacity between two evaluations, oldest decal first.
 // The pre-pass writes normals and roughness. Forward shading reads them and folds the remaining channels.
+// With SCENE_NORMALS_FORWARD_ONLY no screen-space pass reads the pre-pass normals, so the pre-pass skips decals
+// and forward shading evaluates every channel once. PARALLAX_OFF compiles the relief march out.
 // The decal normal blends over the receiver normal immediately. Every other channel folds into an affine pair
 // (scale, bias), result = base * scale + bias, that initMaterialProperties applies after reading the material's own
 // values and before deriving the BRDF inputs:
@@ -42,6 +44,10 @@ DecalResult DecalResultIdentity(in vec3 normalWV)
 #define HAS_DECALS
 #endif //!NO_DECALS && MAX_DECALS_PER_CLUSTER > 0
 
+#if defined( USE_SCENE_NORMALS ) && !defined( SCENE_NORMALS_FORWARD_ONLY )
+#define DECAL_NORMALS_FROM_PRE_PASS
+#endif
+
 #if defined(HAS_DECALS)
 
 #include "lightInput.cmn"
@@ -51,7 +57,9 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_COLOUR_ARRAY) uniform sampler2DArray de
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_NORMAL_ARRAY) uniform sampler2DArray decalNormalArray;
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_SURFACE_ARRAY) uniform sampler2DArray decalSurfaceArray;
 
+#if !defined( PARALLAX_OFF )
 #include "decalParallax.frag"
+#endif //!PARALLAX_OFF
 
 #define DECAL_HAS_HEIGHT (1u << 24u)
 #define DECAL_NO_LAYER 255u
@@ -162,13 +170,14 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         {
             continue;
         }
-#elif defined( USE_SCENE_NORMALS )
+#elif defined( DECAL_NORMALS_FROM_PRE_PASS )
         if ( colourLayer == DECAL_NO_LAYER && surfaceLayer == DECAL_NO_LAYER )
         {
             continue;
         }
 #endif
 
+#if !defined( PARALLAX_OFF )
         if (dvd_ParallaxQuality > 0 && normalLayer != DECAL_NO_LAYER && (definition._layers & DECAL_HAS_HEIGHT) != 0u)
         {
             const vec3 toEye = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz * cameraDistance
@@ -192,6 +201,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
             }
             uv = hit._uv;
         }
+#endif //!PARALLAX_OFF
 
         vec4 colour = vec4(1.f);
         if (colourLayer != DECAL_NO_LAYER)
@@ -213,7 +223,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         }
 
 #endif
-#if !defined( USE_SCENE_NORMALS )
+#if !defined( DECAL_NORMALS_FROM_PRE_PASS )
         if (normalLayer != DECAL_NO_LAYER)
         {
             const vec4 normalTexel = textureGrad(decalNormalArray, vec3(uv, float(normalLayer)), dUVdx, dUVdy);
