@@ -33,6 +33,7 @@ For source locations, use the [component map](Architecture/index.md).
 | Fixed tick | One simulation interval, independent of the number of images displayed. |
 | Game time | The simulation clock, which can pause while application time advances. |
 | Present | One displayed frame counted by the smoke runner. |
+| Input script | The `.inputscript` text form of recorded or authored keyboard and mouse input, replayed through the Kernel one fixed tick at a time. |
 | Frame arena | Temporary storage whose lifetime ends at its owner's next arena reset. |
 | Frame in flight | A submitted frame whose GPU work may still use its resources. |
 | Mid-frame allocation gate | The smoke check for allocation tracking coverage and disallowed allocations during measured frames. |

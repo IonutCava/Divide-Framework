@@ -50,6 +50,7 @@ namespace Input
 {
 
 class InputHandler;
+class InputPlayer;
 
 namespace Attorney
 {
@@ -93,6 +94,8 @@ struct MouseButtonEvent final : MouseEvent
     PROPERTY_RW(InputState, pressedState, InputState::COUNT);
     PROPERTY_RW(MouseButton, button, MouseButton::MB_Left);
     PROPERTY_RW(U8, numCliks, 0u);
+    /// KeyModifier bits held when the button changed state
+    PROPERTY_RW(U16, modMask, 0u);
 
     MouseAxis X{};
     MouseAxis Y{};
@@ -131,6 +134,7 @@ namespace Attorney
         }
 
         friend class Input::InputHandler;
+        friend class Input::InputPlayer;
     };
 } //Attorney
 

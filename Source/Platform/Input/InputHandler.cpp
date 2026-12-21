@@ -90,51 +90,8 @@ bool InputHandler::onSDLEvent(SDL_Event event)
             arg._sdlScancode = event.key.scancode;
             arg._sdlKey = event.key.key;
 
-            if ((event.key.mod & SDL_KMOD_LSHIFT) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::LSHIFT);
-            }
-            if ((event.key.mod & SDL_KMOD_RSHIFT) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::RSHIFT);
-            }
-            if ((event.key.mod & SDL_KMOD_LCTRL) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::LCTRL);
-            }
-            if ((event.key.mod & SDL_KMOD_RCTRL) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::RCTRL);
-            }
-            if ((event.key.mod & SDL_KMOD_LALT) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::LALT);
-            }
-            if ((event.key.mod & SDL_KMOD_RALT) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::RALT);
-            }
-            if ((event.key.mod & SDL_KMOD_LGUI) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::LGUI);
-            }
-            if ((event.key.mod & SDL_KMOD_RGUI) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::RGUI);
-            }
-            if ((event.key.mod & SDL_KMOD_NUM) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::NUM);
-            }
-            if ((event.key.mod & SDL_KMOD_CAPS) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::CAPS);
-            }
-            if ((event.key.mod & SDL_KMOD_MODE) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::MODE);
-            }
-            
+            arg._modMask = KeyModifierMaskFromSDL(event.key.mod);
+
             return _eventListener.onKey(arg);
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -156,6 +113,7 @@ bool InputHandler::onSDLEvent(SDL_Event event)
             }
 
             arg.numCliks(to_U8(event.button.clicks));
+            arg.modMask(CurrentKeyModifierMask());
             auto& state = Attorney::MouseEventInputHandler::state(arg);
             state.X.abs = event.button.x;
             state.Y.abs = event.button.y;

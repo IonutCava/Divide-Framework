@@ -9,11 +9,6 @@
 namespace Divide
 {
 
-    namespace
-    {
-        constexpr bool g_recordInput = true;
-    }
-
     void PressReleaseActionCbks::from( const PressReleaseActions& actions, const InputActionList& actionList )
     {
 
@@ -136,18 +131,6 @@ namespace Divide
         processInput(false);
     }
 
-    void SceneInput::onPlayerAdd( const U8 index )
-    {
-        _keyLog[index]._entries.clear();
-        _mouseBtnLog[index]._entries.clear();
-    }
-
-    void SceneInput::onPlayerRemove( const U8 index )
-    {
-        _keyLog[index]._entries.clear();
-        _mouseBtnLog[index]._entries.clear();
-    }
-
     PlayerIndex SceneInput::getPlayerIndexForDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex ) const
     {
         if (deviceIndex != 0 && deviceIndex != Input::InputEvent::INVALID_DEVICE_INDEX)
@@ -169,6 +152,7 @@ namespace Divide
 
     bool SceneInput::handleCallbacks( const PressReleaseActionCbks* cbks,
                                       const InputParams& params,
+                                      const U16 modifierMask,
                                       const bool onPress )
     {
         if ( cbks == nullptr )
@@ -184,10 +168,10 @@ namespace Divide
 
         for ( const PressReleaseActionCbks::Entry& entry : cbks->_entries )
         {
-            //Check modifiers
+            // Test the event's own modifiers, not the live keyboard, so replayed input sees the modifiers it was recorded with
             for ( const Input::KeyCode modifier : entry._modifiers )
             {
-                if ( GetKeyState( params._deviceIndex, modifier ) != Input::InputState::PRESSED )
+                if ( ( modifierMask & Input::KeyModifierForKey( modifier ) ) == 0u )
                 {
                     goto next;
                 }
@@ -218,22 +202,12 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        if ( g_recordInput )
-        {
-            _keyLog[getPlayerIndexForDevice( argInOut._deviceType, argInOut._deviceIndex )]._entries.push_back(
-                KeyLogState{
-                    argInOut._key,
-                    argInOut._state
-                }
-            );
-        }
-
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
                            to_base(argInOut._key));
         params._modMask = argInOut._modMask;
 
-        return handleCallbacks( getKeyMapping( argInOut._key ), params, argInOut._state == Input::InputState::PRESSED );
+        return handleCallbacks( getKeyMapping( argInOut._key ), params, argInOut._modMask, argInOut._state == Input::InputState::PRESSED );
     }
 
     bool SceneInput::onMouseMovedInternal( Input::MouseMoveEvent& argInOut)
@@ -294,17 +268,6 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        if ( g_recordInput )
-        {
-            _mouseBtnLog[getPlayerIndexForDevice( argInOut._deviceType, argInOut._deviceIndex )]._entries.push_back(
-                MouseLogState{
-                    ._position = {argInOut.state().X.abs, argInOut.state().Y.abs},
-                    ._button = argInOut.button(),
-                    ._state = argInOut.pressedState()
-                }
-            );
-        }
-
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
                            to_base(argInOut.button()));
@@ -315,7 +278,7 @@ namespace Divide
             argInOut.state().Y.abs
         };
 
-        return handleCallbacks( getMouseMapping( argInOut.button() ), params, argInOut.pressedState() == Input::InputState::PRESSED );
+        return handleCallbacks( getMouseMapping( argInOut.button() ), params, argInOut.modMask(), argInOut.pressedState() == Input::InputState::PRESSED );
     }
 
     bool SceneInput::onJoystickButtonInternal(Input::JoystickEvent& argInOut)
@@ -326,6 +289,7 @@ namespace Divide
 
         return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ),
                                 InputParams( argInOut._deviceType, argInOut._deviceIndex, argInOut._elementIndex ),
+                                Input::CurrentKeyModifierMask(),
                                 argInOut._state == Input::InputState::PRESSED );
     }
 
@@ -342,7 +306,7 @@ namespace Divide
         params._signedData[0] = argInOut._axisMovement[0]; // value
         params._signedData[1] = argInOut._axisMovement[1]; // deadzone
 
-        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, true );
+        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, Input::CurrentKeyModifierMask(), true );
     }
 
     bool SceneInput::onJoystickPovMovedInternal(Input::JoystickEvent& argInOut)
@@ -356,7 +320,7 @@ namespace Divide
                            argInOut._elementIndex);
         params._povMask = argInOut._povMask;
 
-        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, true );
+        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, Input::CurrentKeyModifierMask(), true );
     }
 
     bool SceneInput::onJoystickBallMovedInternal( Input::JoystickEvent& argInOut )
@@ -371,7 +335,7 @@ namespace Divide
         params._signedData[0] = argInOut._ballRelMovement[0]; //xRel
         params._signedData[1] = argInOut._ballRelMovement[1]; //yRel
 
-        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, true );
+        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, Input::CurrentKeyModifierMask(), true );
     }
 
     bool SceneInput::onJoystickRemapInternal( Input::JoystickEvent& argInOut )
@@ -383,24 +347,12 @@ namespace Divide
     bool SceneInput::onTextInputInternal( Input::TextInputEvent& argInOut )
     {
         onInputEvent(argInOut);
-
-        if ( g_recordInput )
-        {
-           NOP();
-        }
-
         return false;
     }
 
     bool SceneInput::onTextEditInternal( Input::TextEditEvent& argInOut )
     {
         onInputEvent(argInOut);
-
-        if (g_recordInput)
-        {
-            NOP();
-        }
-
         return false;
     }
 
