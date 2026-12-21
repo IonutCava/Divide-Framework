@@ -427,6 +427,24 @@ namespace SmokeCapture
     constexpr U32 SCENE_GRAPH_STATS_INTERVAL_PRESENTS = 8u;
 } // namespace SmokeCapture
 
+namespace InputRecording
+{
+    /// Events one recording holds. The buffer is allocated when recording starts: 65536 events of 40 bytes, 2.5 MiB.
+    constexpr size_t MAX_EVENTS = 65536u;
+    /// A full recording writes about 40 bytes per event line plus its waits
+    constexpr size_t MAX_SCRIPT_BYTES = 8u * 1024u * 1024u;
+    /// Events, and ops, a parsed script may expand to after repeat blocks and look moves
+    constexpr size_t MAX_SCRIPT_OPS = 262144u;
+    constexpr size_t MAX_REPEAT_DEPTH = 8u;
+    constexpr U32 MAX_REPEAT_COUNT = 10000u;
+    constexpr U32 MAX_WAIT_SECONDS = 3600u;
+    /// Editor builds toggle recording with this key (an SDL key name, as in .inputscript files) while the modifiers below are held
+    constexpr const char* HOTKEY_KEY_NAME = "F9";
+    constexpr bool HOTKEY_NEEDS_CTRL = true;
+    constexpr bool HOTKEY_NEEDS_SHIFT = true;
+    constexpr bool HOTKEY_NEEDS_ALT = false;
+} // namespace InputRecording
+
 namespace Startup
 {
     /// Consecutive frames the main window's drawable size must stay unchanged while the

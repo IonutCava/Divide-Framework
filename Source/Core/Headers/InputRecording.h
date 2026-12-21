@@ -1,0 +1,159 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#pragma once
+#ifndef DVD_CORE_INPUT_RECORDING_H_
+#define DVD_CORE_INPUT_RECORDING_H_
+
+#include "InputScript.h"
+
+namespace Divide
+{
+    class DisplayWindow;
+}
+
+namespace Divide::Input
+{
+    struct KeyEvent;
+    struct MouseButtonEvent;
+    struct MouseMoveEvent;
+    struct InputAggregatorInterface;
+
+    /// The key chord that toggles recording in editor builds
+    struct RecordingHotkey
+    {
+        KeyCode _key{ KeyCode::KC_UNASSIGNED };
+        bool _needsCtrl{ false };
+        bool _needsShift{ false };
+        bool _needsAlt{ false };
+
+        /// A first press of the key, not an automatic repeat, while the required modifiers are held
+        [[nodiscard]] bool matches( const KeyEvent& event ) const noexcept;
+        /// The hotkey or one of the modifier keys the chord needs
+        [[nodiscard]] bool isChordKey( KeyCode key ) const noexcept;
+        [[nodiscard]] bool isChordModifier( KeyCode key ) const noexcept;
+    };
+
+    /// Config::InputRecording's chord, resolved by key name
+    [[nodiscard]] RecordingHotkey DefaultRecordingHotkey() noexcept;
+
+    struct InputRecordingStats
+    {
+        size_t _eventCount{ 0u };
+        /// Gamepad, joystick, text and unnamed-key events the recording could not hold
+        size_t _skippedEvents{ 0u };
+        /// The buffer filled up and the recording ended before it was stopped
+        bool _stoppedEarly{ false };
+    };
+
+    /// Records the keyboard and mouse events the Kernel receives, stamped with the first simulation tick that sees each one.
+    /// Observes every event, recording or not, so it knows what is held when a recording starts.
+    class InputRecorder
+    {
+      public:
+        struct StartParams
+        {
+            /// Simulation tick the recording starts on
+            U64 _tick{ 0u };
+            /// Events the recording holds before it stops early
+            size_t _capacity{ Config::InputRecording::MAX_EVENTS };
+            /// Started by this hotkey: its chord keys held now are left out and their releases are not recorded
+            const RecordingHotkey* _hotkey{ nullptr };
+            /// Main window size in window units
+            U16 _windowWidth{ 0u };
+            U16 _windowHeight{ 0u };
+            bool _midSession{ false };
+        };
+
+        /// Allocates the event buffer and writes a press for every key and button already held. False if already recording.
+        [[nodiscard]] bool start( const StartParams& params );
+        /// tick is the simulation tick that will see the event
+        void observeKey( const KeyEvent& event, U64 tick );
+        void observeMouseButton( const MouseButtonEvent& event, U64 tick );
+        void observeMouseMove( const MouseMoveEvent& event, U64 tick );
+        /// Counts an event a recording cannot hold, such as gamepad or text input
+        void observeUnsupported() noexcept;
+        /// Ends the recording on tick, releasing everything still held, and frees the buffer. With the hotkey that ended it, the
+        /// trailing presses of its chord modifiers are dropped. False if nothing was recording.
+        [[nodiscard]] bool stop( U64 tick, const RecordingHotkey* hotkey, InputScript& scriptOut, InputRecordingStats& statsOut );
+
+        [[nodiscard]] bool isRecording() const noexcept { return _isRecording; }
+        /// The buffer is full: the owner should stop and save the recording
+        [[nodiscard]] bool isFull() const noexcept { return _isFull; }
+        [[nodiscard]] const HeldInput& held() const noexcept { return _held; }
+
+      private:
+        void observe( const RecordedInputEvent& event, U64 tick );
+        void append( RecordedInputEvent event, U64 tick );
+
+        vector<RecordedInputEvent> _events;
+        HeldInput _held;
+        /// Hotkey chord keys held when recording started: their repeats and releases belong to the hotkey
+        std::bitset<256> _suppressedKeys;
+        U64 _startTick{ 0u };
+        size_t _capacity{ 0u };
+        size_t _skippedEvents{ 0u };
+        std::array<U32, 2> _lastDevices{};
+        I32 _cursorX{ 0 };
+        I32 _cursorY{ 0 };
+        U16 _windowWidth{ 0u };
+        U16 _windowHeight{ 0u };
+        U16 _lockBits{ 0u };
+        bool _isRecording{ false };
+        bool _isFull{ false };
+        bool _midSession{ false };
+    };
+
+    enum class InputPlaybackState : U8
+    {
+        IDLE     = 0u,
+        RUNNING  = 1u,
+        FINISHED = 2u,
+        STOPPED  = 3u,
+        ERROR    = 4u,
+        COUNT
+    };
+
+    enum class InputPlaybackError : U8
+    {
+        NONE                 = 0u,
+        BUSY                 = 1u,
+        WINDOW_SIZE_MISMATCH = 2u,
+        COUNT
+    };
+
+    /// Plays a compiled input script into an input aggregator, one fixed simulation tick at a time. Does not allocate after start.
+    class InputPlayer
+    {
+      public:
+        /// Takes the script and starts on tick. A window size the script states must equal the given one: coordinates are never
+        /// rescaled. Fails with BUSY while running.
+        [[nodiscard]] InputPlaybackError start( InputScript script, U64 tick, U16 windowWidth, U16 windowHeight );
+        /// Delivers, in order, every event due on tick. Call once per fixed tick, before scene input is processed.
+        /// Releases whatever the script still holds when it ends.
+        void update( U64 tick, InputAggregatorInterface& target, DisplayWindow* window );
+        /// Ends a running playback early, releasing everything it holds
+        void stop( InputAggregatorInterface& target, DisplayWindow* window );
+
+        [[nodiscard]] InputPlaybackState state() const noexcept { return _state; }
+        [[nodiscard]] bool isRunning() const noexcept { return _state == InputPlaybackState::RUNNING; }
+        [[nodiscard]] InputPlaybackError error() const noexcept { return _error; }
+        [[nodiscard]] const InputScript& script() const noexcept { return _script; }
+
+      private:
+        void deliver( const RecordedInputEvent& event, InputAggregatorInterface& target, DisplayWindow* window );
+        void releaseHeld( InputAggregatorInterface& target, DisplayWindow* window );
+
+        InputScript _script;
+        HeldInput _held;
+        U64 _resumeTick{ 0u };
+        size_t _nextOp{ 0u };
+        std::array<U32, 2> _lastDevices{};
+        I32 _cursorX{ 0 };
+        I32 _cursorY{ 0 };
+        U16 _lockBits{ 0u };
+        InputPlaybackState _state{ InputPlaybackState::IDLE };
+        InputPlaybackError _error{ InputPlaybackError::NONE };
+    };
+} // namespace Divide::Input
+
+#endif // DVD_CORE_INPUT_RECORDING_H_
