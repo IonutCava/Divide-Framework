@@ -127,8 +127,8 @@ the leaf material to one of their own.
   skyline that falls towards the card's ends. Each canvas was narrowed to 1024x512 with alpha-weighted colour, and
   alpha was scaled so as many texels pass the alpha test as before. The blades were then darkened towards the root
   and to two thirds of their brightness in linear light, and their colour was spread into transparent texels.
-  Last, the lowest 15 to 25 percent of the alpha was cut so neighbouring blades start at uneven heights, higher at
-  the card's ends.
+  Last, the alpha was cut at the foot so neighbouring blades start at uneven heights: up to 15 percent of the card's
+  height, and up to 25 percent at its ends.
 - `Assets/MiscImages/grass_knee_*_normal.png` and `grass_knee_*_orm.png` place the same blades from that
   atlas's 1k OpenGL normal, roughness and ambient occlusion maps. The normals follow each blade's mirror and
   lean. The packed maps hold occlusion in red, roughness in green and no metalness in blue.
