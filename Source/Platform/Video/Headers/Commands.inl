@@ -55,6 +55,8 @@ namespace GFX {
 
 DEFINE_COMMAND_BEGIN(BindPipelineCommand, CommandType::BIND_PIPELINE);
     const Pipeline* _pipeline = nullptr;
+    /// Optional failure flag for a standalone bind. Must outlive command execution.
+    std::atomic_bool* _bindFailure{ nullptr };
 DEFINE_COMMAND_END(BindPipelineCommand);
 
 DEFINE_COMMAND_BEGIN(SendPushConstantsCommand, CommandType::SEND_PUSH_CONSTANTS);
@@ -200,6 +202,15 @@ DEFINE_COMMAND_END(AddDebugMessageCommand);
 
 DEFINE_COMMAND_BEGIN(DispatchShaderTaskCommand, CommandType::DISPATCH_SHADER_TASK);
     uint3 _workGroupSize;
+    /// Optional count of compute dispatches issued to the API. Must outlive command execution.
+    std::atomic_uint* _issuedCount{ nullptr };
+    void noteIssued() const noexcept
+    {
+        if ( _issuedCount != nullptr )
+        {
+            _issuedCount->fetch_add( 1u, std::memory_order_relaxed );
+        }
+    }
 DEFINE_COMMAND_END(DispatchShaderTaskCommand);
 
 DEFINE_COMMAND_BEGIN(MemoryBarrierCommand, CommandType::MEMORY_BARRIER);

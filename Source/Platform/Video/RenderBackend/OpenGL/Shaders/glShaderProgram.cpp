@@ -59,7 +59,8 @@ void glShaderProgram::AdvancePrelinks( const Configuration& config, const bool p
         g_activePrelinks.push_back( next );
     }
     // A source compile runs on this thread, so a frame starts at most one, with or without parallel compile.
-    // Binary restores and completion polls do not count. Once a frame has compiled, other new uploads wait.
+    // Binary restores, completion polls and stages the early compile queue already submitted do not count.
+    // Once a frame has compiled, other new uploads wait.
     bool submitted = false;
     const auto isFinished = [&config, parallel, &submitted]( const Handle<ShaderProgram> handle )
     {
@@ -86,8 +87,10 @@ void glShaderProgram::AdvancePrelinks( const Configuration& config, const bool p
             {
                 return false;
             }
-            const ShaderResult result = stage._shader->uploadToGPU( config, parallel );
-            submitted = submitted || ( needsUpload && stage._shader->compiledFromSource() );
+            bool               compiled = false;
+            const ShaderResult result   = stage._shader->advancePrelink( config, parallel, compiled );
+
+            submitted = submitted || compiled;
             if ( result == ShaderResult::PENDING )
             {
                 return false;
@@ -258,22 +261,27 @@ ShaderResult glShaderProgram::validatePreBind(const Configuration& config, const
             {
                 DIVIDE_ASSERT(_glHandle != GL_NULL_HANDLE);
 
-                for ( glShaderEntry& shader : _shaderStage)
+                _complete = true;
+                for ( const glShaderEntry& shader : _shaderStage )
                 {
-                    ret = shader._shader->uploadToGPU(config);
-                    if (ret != ShaderResult::OK) {
-                        _stagesBound = true;
-                        break;
+                    ret = shader._shader->uploadToGPU( config );
+                    if ( ret != ShaderResult::OK )
+                    {
+                        // A transient failure must retry attachment on the next bind.
+                        return ret;
                     }
-
-                    gl46core::glUseProgramStages(_glHandle, shader._shader->stageMask(), shader._shader->handle());
+                    const glShader::StageCoverage& coverage = shader._shader->_coverage;
+                    if ( !coverage.complete() )
+                    {
+                        // A reload must detach any previous executable for the missing stages.
+                        gl46core::glUseProgramStages( _glHandle, coverage._missing, 0u );
+                        _complete = false;
+                    }
+                    gl46core::glUseProgramStages( _glHandle, coverage._linked, shader._shader->handle() );
                 }
 
-                if (ret == ShaderResult::OK)
-                {
-                    _validationQueued = true;
-                    _stagesBound = true;
-                }
+                _validationQueued = true;
+                _stagesBound      = true;
             }
         }
     }
@@ -289,6 +297,7 @@ bool glShaderProgram::loadInternal(hashMap<U64, PerFileShaderData>& fileData, co
     {
         _prelink.store( ShaderResult::COUNT );
         _stagesBound = false;
+        _complete    = false;
 
         for (auto& [fileHash, loadDataPerFile] : fileData)
         {
