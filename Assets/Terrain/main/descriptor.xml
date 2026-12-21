@@ -68,7 +68,7 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     between blades. stiffness keeps the bend in the upper blade (0 bends evenly) and gustHighlight
     brightens the blades of bowed clumps. It scales the blade colour only: a billboard's sheen is added on top, unchanged.
     -->
-    <grassWind lean="22" calm="0.15" sway="2" swayFrequency="0.8" flutter="1.2" flutterFrequency="1.9" lullSway="0.5" variety="0.3" stiffness="0.7" gustHighlight="0.35"/>
+    <grassWind lean="22" calm="0.15" sway="3.5" swayFrequency="0.8" flutter="1.5" flutterFrequency="1.9" lullSway="0.35" variety="0.3" stiffness="0.7" gustHighlight="0.7"/>
     <!--
     How trees answer the same wind, as shares of the tree's height per unit of wind strength: the top leans by lean in a
     full gust (calm is the share left in a lull) and swings about that by sway, outer branches bob by branch and leaves
