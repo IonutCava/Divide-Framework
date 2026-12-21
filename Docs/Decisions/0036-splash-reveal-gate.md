@@ -17,7 +17,7 @@ While the gate holds, the Vulkan backend builds a missing graphics pipeline on t
 Content that outlives a frame must not keep a frame with skipped draws:
 
 - Passes that report pending shaders report them for as long as the gate holds. Shadow and world ambient occlusion caches therefore stay provisional and are drawn again after the reveal.
-- The gate advances a content revision when work settles. Environment probes and the sky light follow it and draw again.
+- The gate advances a content revision when work settles. Environment probes and the sky light follow it and draw again. The sky light goes first, because probe captures are lit by it. Until a probe draws again, nodes inside it are lit by the sky light.
 
 A target that keeps its content across frames may opt in only if its owner follows one of these two signals.
 
@@ -29,4 +29,4 @@ OpenGL links each program's stages as a separable program and joins them in a pr
 
 ## Consequences
 
-Shadows are drawn every frame while the gate holds and once more after the reveal. The reveal comes later even when everything is cached, because it waits for every material program and the settle frames rather than for the first sky draw. Probes beyond the per-frame budget may finish drawing after the reveal. A new opt-in target, or a new cache on an existing one, has to follow the gate. See the [gate tests](../../Source/UnitTests/Test-Engine/WarmupRevealGateTests.cpp).
+Shadows are drawn every frame while the gate holds and once more after the reveal. The reveal comes later even when everything is cached, because it waits for every material program and the settle frames rather than for the first sky draw. When no other capture waits to be filtered, the settle frames cover the sky light and one probe drawing again. Other probes may finish after the reveal. A new opt-in target, or a new cache on an existing one, has to follow the gate. See the [gate tests](../../Source/UnitTests/Test-Engine/WarmupRevealGateTests.cpp).
