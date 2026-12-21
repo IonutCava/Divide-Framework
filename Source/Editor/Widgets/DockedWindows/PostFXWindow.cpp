@@ -45,7 +45,7 @@ namespace
         }
         if (ImGui::IsItemHovered())
         {
-            ImGui::SetTooltip(Util::StringFormat("Preview texture : {}", Get(tex)->assetName()).c_str());
+            ImGui::SetTooltip("%s", Util::StringFormat("Preview texture : {}", Get(tex)->assetName()).c_str());
         }
         if (readOnly)
         {

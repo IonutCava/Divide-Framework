@@ -388,10 +388,10 @@ namespace Divide {
                     pathString = file._path.string();
                     if (!hasTooltip && ImGui::IsItemHovered())
                     {
-                        ImGui::SetTooltip( pathString.c_str() );
+                        ImGui::SetTooltip( "%s", pathString.c_str() );
                     }
 
-                    ImGui::Text( pathString.c_str() );
+                    ImGui::TextUnformatted( pathString.c_str() );
 
                     ImGui::PopID();
                     ImGui::NextColumn();
