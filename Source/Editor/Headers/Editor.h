@@ -147,7 +147,9 @@ namespace Divide
         [[nodiscard]] constexpr HistoryAction HistoryShortcut( const Input::KeyCode key, const U16 modMask, const bool pressed, const bool editing ) noexcept
         {
             constexpr U16 ctrlMask = to_U16( to_base( Input::KeyModifier::LCTRL ) | to_base( Input::KeyModifier::RCTRL ) );
-            if ( !pressed || !editing || (modMask & ctrlMask) == 0u )
+            // Windows reports AltGr as left Ctrl plus right Alt; AltGr chords type characters, so they are not Ctrl
+            constexpr U16 altGrMask = to_base( Input::KeyModifier::RALT );
+            if ( !pressed || !editing || (modMask & ctrlMask) == 0u || (modMask & altGrMask) != 0u )
             {
                 return HistoryAction::NONE;
             }

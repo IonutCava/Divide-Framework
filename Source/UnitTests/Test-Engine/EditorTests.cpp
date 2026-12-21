@@ -635,13 +635,14 @@ namespace Divide
         CHECK( HistoryShortcut( Input::KeyCode::KC_Y, rightCtrl, true, true ) == HistoryAction::REDO );
         CHECK( HistoryShortcut( Input::KeyCode::KC_Z, to_U16( leftCtrl | shift ), true, true ) == HistoryAction::UNDO );
 
-        // Releases, plain letters, other Ctrl chords and play mode leave the key to its normal owner
+        // Releases, plain letters, other Ctrl chords, AltGr and play mode leave the key to its normal owner
         CHECK( HistoryShortcut( Input::KeyCode::KC_Z, leftCtrl, false, true ) == HistoryAction::NONE );
         CHECK( HistoryShortcut( Input::KeyCode::KC_Z, 0u, true, true ) == HistoryAction::NONE );
         CHECK( HistoryShortcut( Input::KeyCode::KC_Z, shift, true, true ) == HistoryAction::NONE );
         CHECK( HistoryShortcut( Input::KeyCode::KC_X, leftCtrl, true, true ) == HistoryAction::NONE );
         CHECK( HistoryShortcut( Input::KeyCode::KC_Z, leftCtrl, true, false ) == HistoryAction::NONE );
         CHECK( HistoryShortcut( Input::KeyCode::KC_Y, rightCtrl, true, false ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, to_U16( leftCtrl | to_base( Input::KeyModifier::RALT ) ), true, true ) == HistoryAction::NONE );
     }
 
     TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )
