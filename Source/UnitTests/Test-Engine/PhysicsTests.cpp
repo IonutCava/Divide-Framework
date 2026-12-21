@@ -7,6 +7,7 @@
 #include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "Physics/None/Headers/None.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Core/Math/Headers/Ray.h"
 #include "Core/Headers/Application.h"
@@ -616,7 +617,7 @@ namespace Divide
     TEST_CASE( "Quad colliders stay on the rendered surface at any scale", "[physics]" )
     {
         constexpr F32 minHalfExtent = 0.01f;
-        constexpr F32 margin = 0.0025f;
+        constexpr F32 margin = Quad3D::BOUNDS_DEPTH_MARGIN;
         const float3 groundScale{ 400.f, 400.f, 400.f };
 
         SECTION( "A flat quad's collider is the thin clamp around its plane" )
