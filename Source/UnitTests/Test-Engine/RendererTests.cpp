@@ -1079,6 +1079,16 @@ namespace Divide
         CHECK( RenderingComponent::DrawnLoDLevel( {}, 2u ) == 0u );
     }
 
+    TEST_CASE( "Planar targets keep the render aspect ratio with the configured short side", "[renderer][reflection]" )
+    {
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1920u, 1080u ), 1024u ) == vec2<U16>( 1820u, 1024u ) );
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1080u, 1920u ), 1024u ) == vec2<U16>( 1024u, 1820u ) );
+        // Never sharper than the screen they are sampled from
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1280u, 720u ), 1024u ) == vec2<U16>( 1280u, 720u ) );
+        // A minimised window still gets a valid target
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 0u, 0u ), 1024u ) == vec2<U16>( 1u, 1u ) );
+    }
+
     TEST_CASE( "LoD counter groups are found by name and capped", "[renderer][lod]" )
     {
         const U8 group = RenderingComponent::RegisterLoDCounterGroup( "unit-test-lod-group" );
