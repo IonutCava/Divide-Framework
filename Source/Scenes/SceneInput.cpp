@@ -137,30 +137,19 @@ namespace Divide
     {
         _keyLog[index]._entries.clear();
         _mouseBtnLog[index]._entries.clear();
-
-        if ( index == 0u )
-        {
-            for ( const Input::InputDeviceType type : { Input::InputDeviceType::KEYBOARD, Input::InputDeviceType::MOUSE } )
-            {
-                if ( _deviceBindings.boundPlayer( type, 0u ) == Input::DeviceBindings::NO_PLAYER )
-                {
-                    auto ret = _deviceBindings.bind( type, 0u, 0u );
-                    DIVIDE_UNUSED( ret );
-                }
-            }
-        }
+        _deviceBindings.addPlayer( index );
     }
 
     void SceneInput::onPlayerRemove( const U8 index )
     {
         _keyLog[index]._entries.clear();
         _mouseBtnLog[index]._entries.clear();
-        _deviceBindings.unbindPlayer( index );
+        _deviceBindings.removePlayer( index );
     }
 
     PlayerIndex SceneInput::getPlayerIndexForDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex ) const
     {
-        const PlayerIndex player = _deviceBindings.playerForDevice( deviceType, deviceIndex, _parentScene.playerCount() );
+        const PlayerIndex player = _deviceBindings.playerForDevice( deviceType, deviceIndex );
         return player == Input::DeviceBindings::NO_PLAYER ? PlayerIndex{ 0u } : player;
     }
 
@@ -434,7 +423,7 @@ namespace Divide
 
     bool SceneInput::drivesPlayer( const Input::InputEvent& event ) const noexcept
     {
-        return _deviceBindings.playerForDevice( event._deviceType, event._deviceIndex, _parentScene.playerCount() ) != Input::DeviceBindings::NO_PLAYER;
+        return _deviceBindings.playerForDevice( event._deviceType, event._deviceIndex ) != Input::DeviceBindings::NO_PLAYER;
     }
 
     bool SceneInput::bindDevice( const PlayerIndex player, const Input::InputDeviceType deviceType, const U32 deviceIndex )

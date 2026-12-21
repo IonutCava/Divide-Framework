@@ -197,7 +197,7 @@ namespace Divide
         /// The player the device drives. Scene callbacks only see devices that drive a player; any other device gets player 0.
         [[nodiscard]] PlayerIndex getPlayerIndexForDevice( Input::InputDeviceType deviceType, U32 deviceIndex ) const;
 
-        /// Binds a device to a local player. Keyboard and mouse start bound to player 0. See Input::DeviceBindings.
+        /// Binds a device to a local player. Keyboard and mouse start with the first player to join. See Input::DeviceBindings.
         bool bindDevice( PlayerIndex player, Input::InputDeviceType deviceType, U32 deviceIndex );
         void unbindDevice( Input::InputDeviceType deviceType, U32 deviceIndex );
         /// Binds the lowest-slot open gamepad that drives nobody. Returns its device ID, or GamepadSlots::NO_DEVICE if every open pad is bound.

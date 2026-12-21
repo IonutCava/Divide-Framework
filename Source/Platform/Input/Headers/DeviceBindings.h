@@ -35,11 +35,14 @@
 
 #include "Input.h"
 
+#include <bit>
+
 namespace Divide::Input
 {
     /// Which local player each input device drives. The game binds devices, for example from its lobby.
     /// With one local player every device drives that player; with more, a device with no binding drives nobody.
-    /// Keyboards and mice count as one device per type, whatever SDL ID an event carries.
+    /// Keyboards and mice count as one device per type, whatever SDL ID an event carries. They go to the first
+    /// player to join and pass to the lowest remaining player when theirs leaves.
     class DeviceBindings
     {
       public:
@@ -94,15 +97,57 @@ namespace Divide::Input
             }
         }
 
-        void unbindPlayer( const PlayerIndex player ) noexcept
+        void addPlayer( const PlayerIndex player ) noexcept
         {
+            if ( player >= Config::MAX_LOCAL_PLAYER_COUNT )
+            {
+                return;
+            }
+
+            _livePlayers |= PlayerBit( player );
+            for ( const InputDeviceType type : SHARED_DEVICES )
+            {
+                if ( boundPlayer( type, 0u ) == NO_PLAYER )
+                {
+                    auto ret = bind( type, 0u, player );
+                    DIVIDE_UNUSED( ret );
+                }
+            }
+        }
+
+        /// Drops the player's bindings. Its keyboard and mouse pass to the lowest remaining player.
+        void removePlayer( const PlayerIndex player ) noexcept
+        {
+            if ( player >= Config::MAX_LOCAL_PLAYER_COUNT )
+            {
+                return;
+            }
+
+            _livePlayers &= ~PlayerBit( player );
+
+            const PlayerIndex heir = LowestPlayer( _livePlayers );
             for ( Entry& entry : _entries )
             {
-                if ( entry._player == player )
+                if ( entry._player != player )
+                {
+                    continue;
+                }
+
+                const bool shared = entry._type == InputDeviceType::KEYBOARD || entry._type == InputDeviceType::MOUSE;
+                if ( shared && heir != NO_PLAYER )
+                {
+                    entry._player = heir;
+                }
+                else
                 {
                     entry = {};
                 }
             }
+        }
+
+        [[nodiscard]] bool isPlayerLive( const PlayerIndex player ) const noexcept
+        {
+            return player < Config::MAX_LOCAL_PLAYER_COUNT && (_livePlayers & PlayerBit( player )) != 0u;
         }
 
         /// The player the device is bound to, or NO_PLAYER.
@@ -120,13 +165,32 @@ namespace Divide::Input
             return NO_PLAYER;
         }
 
-        /// The player the device drives in a scene with playerCount local players, or NO_PLAYER.
-        [[nodiscard]] PlayerIndex playerForDevice( const InputDeviceType type, const U32 device, const U8 playerCount ) const noexcept
+        /// The player the device drives, or NO_PLAYER. With no live player, player 0.
+        [[nodiscard]] PlayerIndex playerForDevice( const InputDeviceType type, const U32 device ) const noexcept
         {
-            return playerCount <= 1u ? PlayerIndex{ 0u } : boundPlayer( type, device );
+            if ( std::popcount( _livePlayers ) <= 1 )
+            {
+                const PlayerIndex onlyPlayer = LowestPlayer( _livePlayers );
+                return onlyPlayer == NO_PLAYER ? PlayerIndex{ 0u } : onlyPlayer;
+            }
+
+            const PlayerIndex player = boundPlayer( type, device );
+            return isPlayerLive( player ) ? player : NO_PLAYER;
         }
 
       private:
+        static constexpr std::array<InputDeviceType, 2> SHARED_DEVICES{ InputDeviceType::KEYBOARD, InputDeviceType::MOUSE };
+
+        [[nodiscard]] static U8 PlayerBit( const PlayerIndex player ) noexcept
+        {
+            return to_U8( 1u << player );
+        }
+
+        [[nodiscard]] static PlayerIndex LowestPlayer( const U8 players ) noexcept
+        {
+            return players == 0u ? NO_PLAYER : to_U8( std::countr_zero( players ) );
+        }
+
         [[nodiscard]] static U32 DeviceKey( const InputDeviceType type, const U32 device ) noexcept
         {
             return type == InputDeviceType::KEYBOARD || type == InputDeviceType::MOUSE ? 0u : device;
@@ -140,6 +204,8 @@ namespace Divide::Input
         };
 
         std::array<Entry, CAPACITY> _entries{};
+        U8 _livePlayers{ 0u };
+        static_assert(Config::MAX_LOCAL_PLAYER_COUNT <= 8u, "_livePlayers holds one bit per local player");
     };
 } // namespace Divide::Input
 
