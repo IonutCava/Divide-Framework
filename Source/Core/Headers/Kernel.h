@@ -177,6 +177,7 @@ class Kernel final : public Input::InputAggregatorInterface,
         void onSplashScenePresented() noexcept;
         void updateLoopTiming();
         bool mainLoopScene(FrameEvent& evt);
+        void recordSimulationPerf(U64 frameTickUS);
         bool presentToScreen(FrameEvent& evt);
 
         bool onWindowSizeChange(const SizeChangeParams& params);
@@ -233,6 +234,17 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         bool _openEditorAtStartup{ false };
         bool _startupAssetLoad{ false };
+
+        /// Fixed tick CPU time, measured only for performance smoke runs.
+        struct SimulationPerfCounters
+        {
+            U64 _totalUS{ 0u };
+            U64 _maxTickUS{ 0u };
+            U64 _maxFrameUS{ 0u };
+            U32 _ticks{ 0u };
+            U32 _frames{ 0u };
+        };
+        SimulationPerfCounters _simulationPerf{};
 
         Rect<I32> _prevViewport = { -1, -1, -1, -1 };
         U8 _prevPlayerCount = 0u;
