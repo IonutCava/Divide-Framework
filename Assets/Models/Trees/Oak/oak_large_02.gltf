@@ -1,0 +1,326 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Divide tree pack extractor",
+  "copyright": "LOLIPOP (https://sketchfab.com/lolipop_1707), CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "extras": {
+   "author": "LOLIPOP (https://sketchfab.com/lolipop_1707)",
+   "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+   "source": "https://sketchfab.com/3d-models/oak-trees-pack-17var-lods-seasons-gameready-a5e4e64f9f1d4089bdcc6170a9333393",
+   "title": "Oak trees pack (17var, LODs, seasons, gameready)",
+   "changes": "Single tree 'Large_oak_tree_002' (Large_oak_tree_002_LOD1) extracted from the pack; node transforms baked into the vertices, second UV set dropped, leaf cards alpha-tested, textures downscaled."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "oak_large_02",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "oak_large_02",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 1,
+      "NORMAL": 2,
+      "TANGENT": 3,
+      "TEXCOORD_0": 4
+     },
+     "indices": 0,
+     "material": 0,
+     "mode": 4
+    },
+    {
+     "attributes": {
+      "POSITION": 6,
+      "NORMAL": 7,
+      "TANGENT": 8,
+      "TEXCOORD_0": 9
+     },
+     "indices": 5,
+     "material": 1,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "oak_bark",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularColorFactor": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "specularFactor": 0.2841455524663834
+    }
+   }
+  },
+  {
+   "name": "oak_leaves",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 4
+    }
+   },
+   "occlusionTexture": {
+    "index": 4
+   },
+   "normalTexture": {
+    "index": 5
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularColorFactor": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "specularFactor": 0.016028723472462654
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 5
+  }
+ ],
+ "images": [
+  {
+   "uri": "oak_bark_baseColor.jpg"
+  },
+  {
+   "uri": "oak_bark_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "oak_bark_normal.jpg"
+  },
+  {
+   "uri": "oak_leaves_baseColor.png"
+  },
+  {
+   "uri": "oak_leaves_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "oak_leaves_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5123,
+   "count": 5496,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1410,
+   "type": "VEC3",
+   "min": [
+    -9.621001243591309,
+    -0.051780302077531815,
+    -7.178025722503662
+   ],
+   "max": [
+    8.986257553100586,
+    22.068174362182617,
+    8.148614883422852
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1410,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 1410,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1410,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5123,
+   "count": 23652,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 9198,
+   "type": "VEC3",
+   "min": [
+    -12.814000129699707,
+    1.9757416248321533,
+    -10.834060668945312
+   ],
+   "max": [
+    11.680899620056152,
+    26.94101333618164,
+    11.806395530700684
+   ]
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 9198,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 9198,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 9198,
+   "type": "VEC2"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 10992,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 10992,
+   "byteLength": 16920,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 27912,
+   "byteLength": 16920,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 44832,
+   "byteLength": 22560,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 67392,
+   "byteLength": 11280,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 78672,
+   "byteLength": 47304,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 125976,
+   "byteLength": 110376,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 236352,
+   "byteLength": 110376,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 346728,
+   "byteLength": 147168,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 493896,
+   "byteLength": 73584,
+   "target": 34962
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 567480,
+   "uri": "oak_large_02.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}

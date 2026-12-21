@@ -84,9 +84,15 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     <grassClutter share="0.18" patchSize="14" scale="0.8" heightScale="0.562" bend="0.6" normal="meadow_clutter_pale_normal.png" orm="meadow_clutter_pale_orm.png">meadow_clutter_pale.png</grassClutter>
     <grassClutter share="0.22" patchSize="9" scale="0.6" heightScale="0.833" bend="0.5" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
     <grassClutter sheen="0.15" sheenRoughness="0.7" sheenTint="0.5" share="0.26" patchSize="11" scale="0.75" heightScale="0.733" bend="1.0" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
-    <treeMap>alpha_maps_Alpha1.png</treeMap>
-    <!-- Mango FBX units are converted on import; scale the converted meshes to match the birch. -->
-	<treeMesh1 scale = "1.5" density = "3" rotate_x = "-90" rotate_y = "0" rotate_z = "0">tree_mango_01.fbx</treeMesh1>
-	<treeMesh2 scale = "1.5" density = "2" rotate_x = "-90" rotate_y = "0" rotate_z = "0">tree_mango_02.fbx</treeMesh2>
-	<treeMesh3 scale = "0.0075" density = "1" rotate_x = "0" rotate_y = "0" rotate_z = "0">birch_13m.obj</treeMesh3>
+    <!-- tree_map.png is the strongest channel of alpha_maps_Alpha1.png, stored in red and thinned evenly to keep about
+         one tree in three. A tree stands where the map is above zero; values of 191 to 255 take a tree from 75% to
+         100% of its mesh scale. -->
+    <treeMap>tree_map.png</treeMap>
+    <!-- Tree meshes are in metres with Y up and the trunk base at the origin. The scales bring oaks to about 14-19 m,
+         birches to 10-13 m and maples to 12-16 m. Density is each mesh's share of the mix: oaks lead, maples follow
+         and birches stay a minority. -->
+    <treeMesh1 scale="0.72" density="3" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_large_02.gltf</treeMesh1>
+    <treeMesh2 scale="0.95" density="3.5" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_big_01.gltf</treeMesh2>
+    <treeMesh3 scale="1.1" density="1" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Birch/birch_03.gltf</treeMesh3>
+    <treeMesh4 scale="0.87" density="2" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Maple/maple_large_03.gltf</treeMesh4>
 </vegetation>
