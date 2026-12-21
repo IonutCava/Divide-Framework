@@ -862,6 +862,7 @@ namespace Divide
                                0.0f,
                                activeSceneState->windDirZ(),
                                activeSceneState->windSpeed() );
+        sceneData->windGusts( PackWindGusts( activeSceneState->windGusts() ) );
 
         Attorney::GFXDeviceProjectManager::shadowingSettings( _parent.platformContext().gfx(), activeSceneState->lightBleedBias(), activeSceneState->minShadowVariance() );
 
@@ -894,6 +895,12 @@ namespace Divide
         {
             _parent.platformContext().gfx().getRenderer().postFX().isDayTime( dayNightData._skyInstance->isDay() );
         }
+    }
+
+    void ProjectManager::updateRenderTime( const D64 interpolation, const U64 tickDurationUS, const bool gameTimeFrozen )
+    {
+        const U64 renderTimeUS = RenderGameTimeUS( _elapsedGameTime, tickDurationUS, interpolation, gameTimeFrozen );
+        parent().platformContext().gfx().sceneData()->renderTime( Time::MicrosecondsToSeconds<F32, U64>( renderTimeUS ) );
     }
 
     void ProjectManager::updateCameraAnimations( const U64 deltaSimTimeUS, const U64 deltaAppTimeUS, const bool simulationPaused )
