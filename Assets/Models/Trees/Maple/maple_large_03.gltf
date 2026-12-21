@@ -8,7 +8,7 @@
    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
    "source": "https://sketchfab.com/3d-models/maple-trees-pack-lowpoly-game-ready-lods-b5d2833c258f4054a01ee2b4ef85adf0",
    "title": "Maple trees pack (lowpoly, game ready, LODs)",
-   "changes": "Single tree 'Acer_large_3' (Acer_large_3_LOD1) extracted from the pack; node transforms baked into the vertices, second UV set dropped, leaf cards alpha-tested, textures downscaled."
+   "changes": "Single tree 'Acer_large_3' (Acer_large_3_LOD1) extracted from the pack; node transforms baked into the vertices, second UV set dropped, leaf cards alpha-tested, textures downscaled; bark textures replaced by CC0 photo-based maps (see Docs/Dependencies.md), bark UVs rescaled, bark tangents rebuilt, trunk base given a root flare that runs under the ground."
   }
  },
  "scene": 0,
@@ -75,12 +75,7 @@
    },
    "extensions": {
     "KHR_materials_specular": {
-     "specularColorFactor": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "specularFactor": 0.12677263110038645
+     "specularFactor": 0.3
     }
    }
   },
@@ -174,17 +169,17 @@
   {
    "bufferView": 0,
    "componentType": 5123,
-   "count": 7842,
+   "count": 8895,
    "type": "SCALAR"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 2046,
+   "count": 2236,
    "type": "VEC3",
    "min": [
     -4.49963903427124,
-    -0.002659421181306243,
+    -0.6000000238418579,
     -6.8843159675598145
    ],
    "max": [
@@ -196,19 +191,19 @@
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 2046,
+   "count": 2236,
    "type": "VEC3"
   },
   {
    "bufferView": 3,
    "componentType": 5126,
-   "count": 2046,
+   "count": 2236,
    "type": "VEC4"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 2046,
+   "count": 2236,
    "type": "VEC2"
   },
   {
@@ -256,67 +251,67 @@
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 15684,
+   "byteLength": 17790,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteOffset": 15684,
-   "byteLength": 24552,
+   "byteOffset": 17792,
+   "byteLength": 26832,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 40236,
-   "byteLength": 24552,
+   "byteOffset": 44624,
+   "byteLength": 26832,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 64788,
-   "byteLength": 32736,
+   "byteOffset": 71456,
+   "byteLength": 35776,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 97524,
-   "byteLength": 16368,
+   "byteOffset": 107232,
+   "byteLength": 17888,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 113892,
+   "byteOffset": 125120,
    "byteLength": 17562,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteOffset": 131456,
+   "byteOffset": 142684,
    "byteLength": 37164,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 168620,
+   "byteOffset": 179848,
    "byteLength": 37164,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 205784,
+   "byteOffset": 217012,
    "byteLength": 49552,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 255336,
+   "byteOffset": 266564,
    "byteLength": 24776,
    "target": 34962
   }
  ],
  "buffers": [
   {
-   "byteLength": 280112,
+   "byteLength": 291340,
    "uri": "maple_large_03.bin"
   }
  ],
