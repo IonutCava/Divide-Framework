@@ -125,7 +125,7 @@ namespace Divide
         }
 
         // Bind placement identity to the loaded heightfield and density-map snapshots, not a later disk rehash
-        [[nodiscard]] U64 PlacementSourceHash( const VegetationDescriptor& descriptor, const Terrain& terrain, const std::span<const PlacementExclusionMap> exclusionMaps )
+        [[nodiscard]] U64 PlacementSourceHash( const VegetationDescriptor& descriptor, const Terrain& terrain, const VegetationPlacementMaps& placementMaps )
         {
             U64 hash = _ID( "vegetation-placement-sources-v2" );
             hash = (hash ^ terrain._heightfieldContentHash) * prime_64_const;
@@ -156,12 +156,49 @@ namespace Divide
             {
                 mixImage( layer._image );
             }
-            // Terrains without exclusion maps keep the hash they had before the maps existed
-            for ( const PlacementExclusionMap& map : exclusionMaps )
+            // Terrains without exclusion maps or a forest mask keep the hash they had before those existed
+            for ( const PlacementExclusionMap& map : placementMaps._exclusions )
             {
                 mixImage( map._image );
             }
+            if ( placementMaps._forestMask != nullptr )
+            {
+                mixImage( placementMaps._forestMask );
+            }
             return hash;
+        }
+
+        /// The painted share of forest at every texel of a terrain's fields: the strongest channel the mask selects
+        [[nodiscard]] ScalarField SampleForestMask( const ImageTools::ImageData& image, const U8 channelMask, const U16 size )
+        {
+            // Sample positions inside a texel, per axis
+            constexpr std::array<F32, 2> taps{ 0.25f, 0.75f };
+            constexpr F32 tapShare = 1.f / to_F32( taps.size() * taps.size() * 255u );
+
+            ScalarField mask( size, size, 0.f );
+            const vec3<U16>& imageSize = image.dimensions( 0u, 0u );
+            if ( imageSize.width == 0u || imageSize.height == 0u )
+            {
+                return mask;
+            }
+            for ( U16 y = 0u; y < size; ++y )
+            {
+                for ( U16 x = 0u; x < size; ++x )
+                {
+                    U32 painted = 0u;
+                    for ( const F32 tapY : taps )
+                    {
+                        for ( const F32 tapX : taps )
+                        {
+                            const UColour4 colour = image.getColour( std::min( to_I32( (x + tapX) / size * imageSize.width ), imageSize.width - 1 ),
+                                                                     std::min( to_I32( (y + tapY) / size * imageSize.height ), imageSize.height - 1 ) );
+                            painted += StrongestChannel( colour, channelMask );
+                        }
+                    }
+                    mask.at( x, y ) = to_F32( painted ) * tapShare;
+                }
+            }
+            return mask;
         }
 
         /// True when an exclusion source keeps this kind of vegetation off the ground at uv, a position over a terrain
@@ -264,6 +301,11 @@ namespace Divide
             if ( descriptor.placementRules._enabled )
             {
                 hash = HashGrassPlacementRules( descriptor.placementRules, hash );
+                // Grass that answers to the canopy stands where the trees let it, so their identity is its own
+                if ( (descriptor.placementRules.grassFields() & PlacementFieldBit( PlacementField::CANOPY )) != 0u && descriptor.parentTerrain != nullptr )
+                {
+                    hash = (hash ^ TreePlacementHash( descriptor, descriptor.parentTerrain->descriptor() )) * prime_64_const;
+                }
             }
 
             hash = (hash ^ descriptor.chunkSize) * prime_64_const;
@@ -376,11 +418,21 @@ namespace Divide
         {
             return Util::StringFormat( "{}_{}_grass_{}_{:016x}.cache", terrainName, vegetationName, chunkID, placementHash );
         }
+
+        [[nodiscard]] string TreeCacheFileName( const char* terrainName, const char* vegetationName, const U32 chunkID, const U64 placementHash )
+        {
+            return Util::StringFormat( "{}_{}_trees_{}_mix7_{:016x}.cache", terrainName, vegetationName, chunkID, placementHash );
+        }
     }
 
     U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor )
     {
         return GrassPlacementHash( descriptor );
+    }
+
+    bool VegetationGrassCachesUsable( const VegetationPlacementRules& rules, const bool treesPlaced ) noexcept
+    {
+        return treesPlaced || (rules.grassFields() & PlacementFieldBit( PlacementField::CANOPY )) == 0u;
     }
 
     vector<U8> BakeGrassCoverage( const std::span<const GrassMapLayer> grassMaps, const U16 size )
@@ -961,7 +1013,7 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "MAX_GRASS_INSTANCES {}", grassInstances ) );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_CARD_SEGMENTS {}", g_grassCardSegments ) );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_CARD_COLUMNS {}", g_grassCardColumns ) );
-            shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_LAYER_BEND_VECTORS {}", MAX_GRASS_BILLBOARD_LAYERS / 4u ) );
+            shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_LAYER_BEND_VECTORS {}", GRASS_BILLBOARD_LAYER_VECTORS ) );
             if ( grassSheen )
             {
                 // Terrains whose grass has no sheen compile it out
@@ -1901,78 +1953,197 @@ namespace Divide
         Get( _parent )->unregisterInstance( _chunk->id() );
     }
 
-    std::shared_ptr<const GrassSuitability> Vegetation::measureGrassSuitability( TaskPool* pool ) const
+    bool Vegetation::everyChunkCached( const Configuration& config, const bool trees ) const
     {
+        if ( !config.debug.cache.enabled || !config.debug.cache.vegetation )
+        {
+            return false;
+        }
+        if ( !trees && !VegetationGrassCachesUsable( _descriptor.placementRules, config.debug.renderFilter.treeInstances ) )
+        {
+            return false;
+        }
+        const Terrain& terrain = *_descriptor.parentTerrain;
+        const U64 placementHash = trees ? TreePlacementHash( _descriptor, terrain.descriptor() ) : GrassPlacementHash( _descriptor );
+        for ( const TerrainChunk* chunk : terrain.terrainChunks() )
+        {
+            const string fileName = trees ? TreeCacheFileName( terrain.resourceName().c_str(), resourceName().c_str(), chunk->id(), placementHash )
+                                          : GrassCacheFileName( terrain.resourceName().c_str(), resourceName().c_str(), chunk->id(), placementHash );
+            if ( !fileExists( Paths::g_terrainCacheLocation, fileName ) )
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    std::shared_ptr<const ForestFields> Vegetation::growForest() const
+    {
+        const VegetationPlacementRules& rules = _descriptor.placementRules;
+        if ( !rules.thinsTrees() || _placementMaps._forestMask == nullptr )
+        {
+            return nullptr;
+        }
+        constexpr U16 FIELD_SIZE = Config::Terrain::ENVIRONMENT_FIELD_SIZE;
+
+        const D64 startTime = Time::App::ElapsedMilliseconds();
+        const BoundingBox& bounds = _descriptor.parentTerrain->getBounds();
+        const float2 texelSize{ (bounds._max.x - bounds._min.x) / FIELD_SIZE, (bounds._max.z - bounds._min.z) / FIELD_SIZE };
+        std::shared_ptr<const ForestFields> forest = std::make_shared<const ForestFields>(
+            BuildForestFields( SampleForestMask( *_placementMaps._forestMask, rules._forest._channelMask, FIELD_SIZE ), texelSize, rules._forest ) );
+        Console::printfn( "Vegetation [ {} ] grew its forest from the terrain's mask in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+        return forest;
+    }
+
+    ScalarField Vegetation::measureCanopy()
+    {
+        constexpr U16 FIELD_SIZE = Config::Terrain::ENVIRONMENT_FIELD_SIZE;
+
+        const VegetationPlacementRules& rules = _descriptor.placementRules;
+        const BoundingBox& bounds = _descriptor.parentTerrain->getBounds();
+        const float2 texelSize{ (bounds._max.x - bounds._min.x) / FIELD_SIZE, (bounds._max.z - bounds._min.z) / FIELD_SIZE };
+
+        vector<TreeCrown> crowns;
+        {
+            SharedLock<SharedMutex> r_lock( _instanceLock );
+            for ( const auto& [chunkID, instance] : _instances )
+            {
+                for ( const VegetationData& tree : instance->_treeCandidates )
+                {
+                    // A tree smaller than its mesh's scale has a crown that much smaller
+                    const U32 mesh = to_U32( tree._data.x );
+                    const F32 meshScale = _descriptor.treeScales[mesh];
+                    const F32 radius = meshScale > 0.f ? rules.crownRadius( mesh ) * tree._positionAndScale.w / meshScale : 0.f;
+                    if ( radius > 0.f )
+                    {
+                        crowns.push_back( TreeCrown{ ._position = float2{ tree._positionAndScale.x - bounds._min.x, tree._positionAndScale.z - bounds._min.z }, ._radius = radius } );
+                    }
+                }
+            }
+        }
+        return BuildCanopyField( FIELD_SIZE, FIELD_SIZE, texelSize, crowns );
+    }
+
+    std::shared_ptr<const GrassSuitability> Vegetation::measureGrassSuitability( TaskPool* pool, const ForestFields* forest )
+    {
+        constexpr U16 FIELD_SIZE = Config::Terrain::ENVIRONMENT_FIELD_SIZE;
+
         const D64 startTime = Time::App::ElapsedMilliseconds();
         const VegetationPlacementRules& rules = _descriptor.placementRules;
-        const TerrainFields fields = _descriptor.parentTerrain->environmentFields( rules._fields, pool );
-        std::shared_ptr<const GrassSuitability> suitability = std::make_shared<const GrassSuitability>( BuildGrassSuitability( rules._grass, fields ) );
+        const PlacementFieldMask fields = rules.grassFields();
+
+        // Only what the rules name is measured
+        PlacementFieldGrids grids{};
+        TerrainFields terrainFields{};
+        if ( (fields & TERRAIN_PLACEMENT_FIELDS) != 0u )
+        {
+            terrainFields = _descriptor.parentTerrain->environmentFields( rules._fields, pool );
+            grids = TerrainFieldGrids( terrainFields );
+        }
+        if ( forest != nullptr )
+        {
+            grids[to_base( PlacementField::FOREST )] = &forest->_forest;
+            grids[to_base( PlacementField::EDGE )]   = &forest->_edge;
+        }
+        ScalarField canopy;
+        if ( (fields & PlacementFieldBit( PlacementField::CANOPY )) != 0u )
+        {
+            canopy = measureCanopy();
+            grids[to_base( PlacementField::CANOPY )] = &canopy;
+        }
+
+        std::shared_ptr<const GrassSuitability> suitability = std::make_shared<const GrassSuitability>( BuildGrassSuitability( rules._grass, grids, FIELD_SIZE, FIELD_SIZE ) );
         Console::printfn( "Vegetation [ {} ] measured its terrain for the grass placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
         return suitability;
     }
 
-    void Vegetation::preparePlacement( PlatformContext& context, vector<PlacementExclusionMap> exclusionMaps )
+    void Vegetation::preparePlacement( PlatformContext& context, VegetationPlacementMaps maps )
     {
-        _exclusionMaps = MOV( exclusionMaps );
+        _placementMaps = MOV( maps );
 
+        const VegetationPlacementRules& rules = _descriptor.placementRules;
+        if ( !rules.thinsTrees() || _placementMaps._forestMask == nullptr )
+        {
+            return;
+        }
+
+        // Trees read the forest, and so does grass whose rules name it
         const Configuration& config = context.config();
-        if ( !_descriptor.placementRules.readsGrassSuitability() || !config.debug.renderFilter.grassInstances )
+        const bool treesReadIt = config.debug.renderFilter.treeInstances && !everyChunkCached( config, true );
+        const bool grassReadsIt = config.debug.renderFilter.grassInstances &&
+                                  (rules.grassFields() & FOREST_PLACEMENT_FIELDS) != 0u &&
+                                  !everyChunkCached( config, false );
+        if ( !treesReadIt && !grassReadsIt )
         {
             return;
         }
 
-        bool everyChunkCached = config.debug.cache.enabled && config.debug.cache.vegetation;
-        if ( everyChunkCached )
-        {
-            const Terrain& terrain = *_descriptor.parentTerrain;
-            const U64 placementHash = GrassPlacementHash( _descriptor );
-            for ( const TerrainChunk* chunk : terrain.terrainChunks() )
-            {
-                if ( !fileExists( Paths::g_terrainCacheLocation, GrassCacheFileName( terrain.resourceName().c_str(), resourceName().c_str(), chunk->id(), placementHash ) ) )
-                {
-                    everyChunkCached = false;
-                    break;
-                }
-            }
-        }
-        if ( everyChunkCached )
+        // Grown outside the lock: nothing places chunks yet
+        std::shared_ptr<const ForestFields> forest = growForest();
+        LockGuard<Mutex> lock( _placementFieldsLock );
+        _forestFields = MOV( forest );
+    }
+
+    void Vegetation::prepareGrassPlacement( PlatformContext& context )
+    {
+        const Configuration& config = context.config();
+        if ( !_descriptor.placementRules.readsGrassSuitability() || !config.debug.renderFilter.grassInstances || everyChunkCached( config, false ) )
         {
             return;
         }
 
-        // Measured outside the lock: nothing else places chunks yet, and the pool's tasks must not wait behind it
-        std::shared_ptr<const GrassSuitability> suitability = measureGrassSuitability( &context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
-        LockGuard<Mutex> lock( _grassSuitabilityLock );
+        // Measured outside the lock: nothing places chunks now, and the pool's tasks must not wait behind it
+        const std::shared_ptr<const ForestFields> forest = forestFields();
+        std::shared_ptr<const GrassSuitability> suitability = measureGrassSuitability( &context.taskPool( TaskPoolType::HIGH_PRIORITY ), forest.get() );
+        LockGuard<Mutex> lock( _placementFieldsLock );
         _grassSuitability = MOV( suitability );
+    }
+
+    std::shared_ptr<const ForestFields> Vegetation::forestFields()
+    {
+        LockGuard<Mutex> lock( _placementFieldsLock );
+        if ( _forestFields == nullptr )
+        {
+            _forestFields = growForest();
+        }
+        return _forestFields;
     }
 
     std::shared_ptr<const GrassSuitability> Vegetation::grassSuitability()
     {
-        LockGuard<Mutex> lock( _grassSuitabilityLock );
+        LockGuard<Mutex> lock( _placementFieldsLock );
         if ( _grassSuitability == nullptr )
         {
+            if ( _forestFields == nullptr )
+            {
+                _forestFields = growForest();
+            }
             // On this thread alone: a pool worker that holds the lock must not wait on the pool
-            _grassSuitability = measureGrassSuitability( nullptr );
+            _grassSuitability = measureGrassSuitability( nullptr, _forestFields.get() );
         }
         return _grassSuitability;
     }
 
     void Vegetation::releasePlacementFields()
     {
-        vector<PlacementExclusionMap>{}.swap( _exclusionMaps );
-        LockGuard<Mutex> lock( _grassSuitabilityLock );
+        _placementMaps = {};
+        LockGuard<Mutex> lock( _placementFieldsLock );
+        _forestFields.reset();
         _grassSuitability.reset();
     }
 
-    void VegetationInstance::computeTransforms()
+    void VegetationInstance::placeGrass()
     {
-        ResourcePtr<Vegetation> parentPtr = Get(_parent);
-        _drawState = {};
-
         if ( context().config().debug.renderFilter.grassInstances )
         {
             _grassCandidates = computeTransforms( false );
         }
+    }
+
+    void VegetationInstance::placeTrees()
+    {
+        ResourcePtr<Vegetation> parentPtr = Get(_parent);
+        _drawState = {};
 
         bool hasEnabledTrees = false;
         for ( size_t i = 0u; i < parentPtr->_treeMeshNames.size(); ++i )
@@ -1992,20 +2163,23 @@ namespace Divide
         ResourcePtr<Vegetation> parent = Get(_parent);
         const VegetationDescriptor& descriptor = parent->_descriptor;
         const string cacheFileName = treeData
-            ? Util::StringFormat( "{}_{}_trees_{}_mix7_{:016x}.cache", _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, TreePlacementHash( descriptor, _chunk->parent().descriptor() ) )
+            ? TreeCacheFileName( _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, TreePlacementHash( descriptor, _chunk->parent().descriptor() ) )
             : GrassCacheFileName( _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, GrassPlacementHash( descriptor ) );
         Console::printfn( Locale::Get( treeData ? _ID( "CREATE_TREE_START" ) : _ID( "CREATE_GRASS_BEGIN" ) ), ID );
 
         const U16 cacheVersion = treeData ? TREE_CACHE_VERSION : GRASS_CACHE_VERSION;
         const size_t maxInstances = treeData ? parent->_maxTreeInstances : parent->_maxGrassInstances;
-        const bool cacheEnabled = context().config().debug.cache.enabled && context().config().debug.cache.vegetation;
+        // Neither read nor written by grass placed without the trees its rules answer to
+        const bool treesPlaced = context().config().debug.renderFilter.treeInstances;
+        const bool cacheUsable = treeData || VegetationGrassCachesUsable( descriptor.placementRules, treesPlaced );
+        const bool cacheEnabled = context().config().debug.cache.enabled && context().config().debug.cache.vegetation && cacheUsable;
         vector<VegetationData> container;
 
         ByteBuffer chunkCache;
         bool cacheValid = false;
         std::call_once( parent->_placementSourceHashOnce, [&]()
         {
-            parent->_placementSourceHash = PlacementSourceHash( descriptor, _chunk->parent(), parent->_exclusionMaps );
+            parent->_placementSourceHash = PlacementSourceHash( descriptor, _chunk->parent(), parent->_placementMaps );
         } );
         const U64 sourceHash = parent->_placementSourceHash;
         constexpr size_t headerSize = sizeof( U16 ) + sizeof( U64 ) + sizeof( size_t );
@@ -2118,13 +2292,16 @@ namespace Divide
             // Each fixed slope rule holds until the terrain's own responses answer in its place
             const bool thinnedByRules = !treeData && descriptor.placementRules.thinsGrass();
             const bool sizedByRules = !treeData && descriptor.placementRules.sizesGrass();
-            const bool ruledGrass = thinnedByRules || sizedByRules;
+            const bool weighedByRules = !treeData && descriptor.placementRules.weighsGrassSlots();
+            const bool ruledGrass = thinnedByRules || sizedByRules || weighedByRules;
             const std::shared_ptr<const GrassSuitability> grassSuitability = ruledGrass ? parent->grassSuitability() : nullptr;
+            // Null for a terrain without a forest: every tree placement then keeps its tree
+            const std::shared_ptr<const ForestFields> forest = treeData ? parent->forestFields() : nullptr;
 
             const Terrain& terrain = _chunk->parent();
             const BoundingBox& terrainBounds = terrain.getBounds();
             const float2 terrainSize{ terrainBounds._max.x - terrainBounds._min.x, terrainBounds._max.z - terrainBounds._min.z };
-            const std::span<const PlacementExclusionMap> exclusionMaps{ parent->_exclusionMaps };
+            const std::span<const PlacementExclusionMap> exclusionMaps{ parent->_placementMaps._exclusions };
 
             for ( size_t pointIndex = 0u; pointIndex < positions.size(); ++pointIndex )
             {
@@ -2191,7 +2368,13 @@ namespace Divide
                     continue;
                 }
 
+                if ( forest != nullptr && !TreeGrowsInForest( forest->_forest.sample( float2{ x_fac, y_fac } ), placementSeed, to_U32( pointIndex ) ) )
+                {
+                    continue;
+                }
+
                 F32 ruleScale = 1.f;
+                GrassSlotWeights slotWeights{};
                 if ( ruledGrass )
                 {
                     const GrassRuleResult rule = ApplyGrassRules( descriptor.placementRules._grass, *grassSuitability, placementSeed, to_U32( pointIndex ), float2{ x_fac, y_fac } );
@@ -2200,6 +2383,10 @@ namespace Divide
                         continue;
                     }
                     ruleScale = rule._sizeScale;
+                    if ( weighedByRules )
+                    {
+                        slotWeights = SampleGrassSlotWeights( *grassSuitability, float2{ x_fac, y_fac } );
+                    }
                 }
 
                 U32 meshID = 0u;
@@ -2218,7 +2405,7 @@ namespace Divide
                 }
                 else
                 {
-                    const GrassClump clump = ChooseGrassClump( random, descriptor, pos, index, colour[index] );
+                    const GrassClump clump = ChooseGrassClump( random, descriptor, pos, index, colour[index], slotWeights );
                     arrayLayer = clump._layer;
                     scale      = clump._scale * slopeScaleFactor * ruleScale;
                     leanShare  = clump._leanShare;
@@ -2252,17 +2439,20 @@ namespace Divide
                 container.push_back( entry );
             }
 
-            chunkCache.clear();
-            chunkCache << cacheVersion;
-            chunkCache << sourceHash;
-            chunkCache << container.size();
-            if ( !container.empty() )
+            if ( cacheUsable )
             {
-                chunkCache.append( container.data(), container.size() );
-            }
-            if ( !chunkCache.dumpToFile( Paths::g_terrainCacheLocation, cacheFileName ) )
-            {
-                Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_CACHE_WRITE" ), cacheFileName );
+                chunkCache.clear();
+                chunkCache << cacheVersion;
+                chunkCache << sourceHash;
+                chunkCache << container.size();
+                if ( !container.empty() )
+                {
+                    chunkCache.append( container.data(), container.size() );
+                }
+                if ( !chunkCache.dumpToFile( Paths::g_terrainCacheLocation, cacheFileName ) )
+                {
+                    Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_CACHE_WRITE" ), cacheFileName );
+                }
             }
         }
 

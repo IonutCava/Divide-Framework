@@ -15,13 +15,20 @@ namespace Divide
             "slope",
             "hollow",
             "wetness",
-            "water"
+            "water",
+            "forest",
+            "edge",
+            "canopy"
         };
 
         /// What each element of `<placement>` may hold. A reader that looks names up one by one cannot see a
         /// misspelt one, so each element is checked against these.
         constexpr std::array<std::string_view, 1u> PLACEMENT_ATTRIBUTES{ "smoothing" };
-        constexpr std::array<std::string_view, 3u> PLACEMENT_CHILDREN{ "water", "exclusion", "grass" };
+        constexpr std::array<std::string_view, 6u> PLACEMENT_CHILDREN{ "water", "exclusion", "forest", "treeRule", "grass", "grassRule" };
+        constexpr std::array<std::string_view, 6u> FOREST_ATTRIBUTES{ "channelMask", "blur", "wobble", "wobbleSize", "clearings", "clearingSize" };
+        constexpr std::array<std::string_view, 2u> TREE_RULE_ATTRIBUTES{ "mesh", "crownRadius" };
+        constexpr std::array<std::string_view, 2u> GRASS_RULE_ATTRIBUTES{ "billboard", "clutter" };
+        constexpr std::array<std::string_view, 1u> GRASS_RULE_CHILDREN{ "habitat" };
         constexpr std::array<std::string_view, 5u> EXCLUSION_ATTRIBUTES{ "channelMask", "threshold", "trunkClearance", "trees", "grass" };
         constexpr std::array<std::string_view, 3u> WATER_ATTRIBUTES{ "level", "reach", "rise" };
         constexpr std::array<std::string_view, 1u> GRASS_ATTRIBUTES{ "sizeMin" };
@@ -65,7 +72,8 @@ namespace Divide
             return std::isfinite( value ) ? std::optional<F32>{ value } : std::nullopt;
         }
 
-        [[nodiscard]] std::optional<PlacementResponse> ReadResponse( const XML::Node& node, const std::string_view source )
+        /// available holds the fields the terrain's own elements give it
+        [[nodiscard]] std::optional<PlacementResponse> ReadResponse( const XML::Node& node, const PlacementFieldMask available, const std::string_view source )
         {
             const std::string_view fieldName = node.attribute( "field" ).value_or( "" );
             PlacementResponse response{};
@@ -73,6 +81,11 @@ namespace Divide
             if ( response._field == PlacementField::COUNT )
             {
                 Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], which no field is called. Ignoring the response.", source, node.name(), fieldName );
+                return std::nullopt;
+            }
+            if ( (available & PlacementFieldBit( response._field )) == 0u )
+            {
+                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], a field this terrain does not have: forest and edge need a <forest> with a mask and canopy a <treeRule> with a crownRadius. Ignoring the response.", source, node.name(), fieldName );
                 return std::nullopt;
             }
 
@@ -109,7 +122,7 @@ namespace Divide
             return response;
         }
 
-        void ReadResponses( const XML::Node& ruleNode, const char* kind, PlacementResponses& responsesOut, const std::string_view source )
+        void ReadResponses( const XML::Node& ruleNode, const char* kind, PlacementResponses& responsesOut, const PlacementFieldMask available, const std::string_view source )
         {
             for ( const XML::Node node : ruleNode.children( kind ) )
             {
@@ -118,7 +131,7 @@ namespace Divide
                     Console::warnfn( "Vegetation placement in {} lists more than {} <{}> responses for one rule. Ignoring the rest.", source, MAX_PLACEMENT_RESPONSES, kind );
                     return;
                 }
-                if ( const std::optional<PlacementResponse> response = ReadResponse( node, source ) )
+                if ( const std::optional<PlacementResponse> response = ReadResponse( node, available, source ) )
                 {
                     responsesOut.push_back( *response );
                 }
@@ -142,6 +155,136 @@ namespace Divide
             return value;
         }
 
+        /// An image's RGBA bit mask, or nothing, with a warning, for one that selects no channel
+        [[nodiscard]] std::optional<U8> ReadChannelMask( const XML::Node& node, const U8 fallback, const std::string_view file, const std::string_view source )
+        {
+            const F32 channelMask = ReadVegetationTuning( node.attribute( "channelMask" ), "channelMask", to_F32( fallback ) );
+            if ( channelMask < 1.f || channelMask > 15.f || channelMask != std::floor( channelMask ) )
+            {
+                Console::warnfn( "Vegetation placement in {} has a <{}> [ {} ] whose channelMask selects no channel: it must be an RGBA bit mask from 1 to 15. Ignoring it.", source, node.name(), file );
+                return std::nullopt;
+            }
+            return to_U8( channelMask );
+        }
+
+        /// The slot a rule names from one, counted from zero, or nothing, with a warning, when name gives no slot
+        [[nodiscard]] std::optional<U8> ReadSlot( const XML::Node& node, const char* name, const std::string_view source )
+        {
+            const F32 slot = ReadVegetationTuning( node.attribute( name ), name, 0.f );
+            if ( slot < 1.f || slot > 255.f || slot != std::floor( slot ) )
+            {
+                Console::warnfn( "Vegetation placement in {} has a <{}> whose [ {} ] names no slot: it must be a whole number from 1. Ignoring the rule.", source, node.name(), name );
+                return std::nullopt;
+            }
+            return to_U8( slot - 1.f );
+        }
+
+        void ReadForest( const XML::Node& placement, ForestSettings& forestOut, const std::string_view source )
+        {
+            const XML::Node node = ReadOnlyChild( placement, "forest", source );
+            if ( !node )
+            {
+                return;
+            }
+            WarnAboutUnknownNames( node, FOREST_ATTRIBUTES, {}, source );
+
+            ForestSettings forest{};
+            forest._file = string{ node.text() };
+            if ( forest._file.empty() )
+            {
+                Console::warnfn( "Vegetation placement in {} has a <forest> that names no mask. Ignoring it.", source );
+                return;
+            }
+            const std::optional<U8> channelMask = ReadChannelMask( node, forest._channelMask, forest._file, source );
+            if ( !channelMask )
+            {
+                return;
+            }
+            forest._channelMask = *channelMask;
+
+            const auto read = [&node, &source]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+            {
+                return ClampVegetationTuning( name, ReadVegetationTuning( node.attribute( name ), name, fallback ), fallback, minValue, maxValue, source );
+            };
+            forest._blur         = read( "blur", forest._blur, 0.f, ForestSettings::MAX_BLUR );
+            forest._wobble       = read( "wobble", forest._wobble, 0.f, ForestSettings::MAX_WOBBLE );
+            forest._wobbleSize   = read( "wobbleSize", forest._wobbleSize, ForestSettings::MIN_FEATURE_SIZE, ForestSettings::MAX_FEATURE_SIZE );
+            forest._clearings    = read( "clearings", forest._clearings, 0.f, 1.f );
+            forest._clearingSize = read( "clearingSize", forest._clearingSize, ForestSettings::MIN_FEATURE_SIZE, ForestSettings::MAX_FEATURE_SIZE );
+            forest._enabled = true;
+            forestOut = MOV( forest );
+        }
+
+        void ReadTreeRules( const XML::Node& placement, TreePlacementRules& rulesOut, const std::string_view source )
+        {
+            for ( const XML::Node node : placement.children( "treeRule" ) )
+            {
+                if ( rulesOut.size() == MAX_PLACEMENT_TREE_RULES )
+                {
+                    Console::warnfn( "Vegetation placement in {} lists more than {} <treeRule> elements. Ignoring the rest.", source, MAX_PLACEMENT_TREE_RULES );
+                    return;
+                }
+                WarnAboutUnknownNames( node, TREE_RULE_ATTRIBUTES, {}, source );
+
+                const std::optional<U8> mesh = ReadSlot( node, "mesh", source );
+                if ( !mesh )
+                {
+                    continue;
+                }
+                if ( std::ranges::any_of( rulesOut, [&mesh]( const TreePlacementRule& rule ) { return rule._mesh == *mesh; } ) )
+                {
+                    Console::warnfn( "Vegetation placement in {} has more than one <treeRule> for mesh {}. Reading the first and ignoring the rest.", source, *mesh + 1u );
+                    continue;
+                }
+                TreePlacementRule rule{};
+                rule._mesh = *mesh;
+                rule._crownRadius = ClampVegetationTuning( "crownRadius", ReadVegetationTuning( node.attribute( "crownRadius" ), "crownRadius", rule._crownRadius ), rule._crownRadius, 0.f, TreePlacementRule::MAX_CROWN_RADIUS, source );
+                rulesOut.push_back( rule );
+            }
+        }
+
+        void ReadGrassSlotRules( const XML::Node& placement, GrassSlotRules& rulesOut, const PlacementFieldMask available, const std::string_view source )
+        {
+            for ( const XML::Node node : placement.children( "grassRule" ) )
+            {
+                if ( rulesOut.size() == MAX_PLACEMENT_GRASS_SLOT_RULES )
+                {
+                    Console::warnfn( "Vegetation placement in {} lists more than {} <grassRule> elements. Ignoring the rest.", source, MAX_PLACEMENT_GRASS_SLOT_RULES );
+                    return;
+                }
+                WarnAboutUnknownNames( node, GRASS_RULE_ATTRIBUTES, GRASS_RULE_CHILDREN, source );
+
+                const bool billboard = node.attribute( "billboard" ).has_value();
+                const bool clutter = node.attribute( "clutter" ).has_value();
+                if ( billboard == clutter )
+                {
+                    Console::warnfn( "Vegetation placement in {} has a <grassRule> that names {}: it must name one. Ignoring the rule.", source, billboard ? "both a billboard and a clutter card" : "neither a billboard nor a clutter card" );
+                    continue;
+                }
+                const std::optional<U8> slot = ReadSlot( node, clutter ? "clutter" : "billboard", source );
+                if ( !slot )
+                {
+                    continue;
+                }
+                if ( std::ranges::any_of( rulesOut, [&slot, clutter]( const GrassSlotRule& rule ) { return rule._slot == *slot && rule._clutter == clutter; } ) )
+                {
+                    Console::warnfn( "Vegetation placement in {} has more than one <grassRule> for {} {}. Reading the first and ignoring the rest.", source, clutter ? "clutter card" : "billboard", *slot + 1u );
+                    continue;
+                }
+
+                GrassSlotRule rule{};
+                rule._slot = *slot;
+                rule._clutter = clutter;
+                ReadResponses( node, "habitat", rule._habitat, available, source );
+                if ( rule._habitat.empty() )
+                {
+                    Console::warnfn( "Vegetation placement in {} has a <grassRule> for {} {} without a <habitat> response it can read. Ignoring the rule.", source, clutter ? "clutter card" : "billboard", *slot + 1u );
+                    continue;
+                }
+                rulesOut.push_back( MOV( rule ) );
+            }
+        }
+
         void ReadExclusions( const XML::Node& placement, PlacementExclusions& exclusionsOut, const std::string_view source )
         {
             for ( const XML::Node node : placement.children( "exclusion" ) )
@@ -161,13 +304,12 @@ namespace Divide
                     continue;
                 }
 
-                const F32 channelMask = ReadVegetationTuning( node.attribute( "channelMask" ), "channelMask", to_F32( exclusion._channelMask ) );
-                if ( channelMask < 1.f || channelMask > 15.f || channelMask != std::floor( channelMask ) )
+                const std::optional<U8> channelMask = ReadChannelMask( node, exclusion._channelMask, exclusion._file, source );
+                if ( !channelMask )
                 {
-                    Console::warnfn( "Vegetation placement in {} has an <exclusion> [ {} ] whose channelMask selects no channel: it must be an RGBA bit mask from 1 to 15. Ignoring it.", source, exclusion._file );
                     continue;
                 }
-                exclusion._channelMask = to_U8( channelMask );
+                exclusion._channelMask = *channelMask;
 
                 exclusion._trees = ReadFlag( node, "trees", exclusion._trees, source );
                 exclusion._grass = ReadFlag( node, "grass", exclusion._grass, source );
@@ -224,6 +366,71 @@ namespace Divide
                 HashValue( hashInOut, response._weight );
             }
         }
+
+        void HashForest( U64& hashInOut, const ForestSettings& forest ) noexcept
+        {
+            const ForestSettings defaults{};
+            hashInOut = _ID( forest._file.c_str(), hashInOut );
+            hashInOut = (hashInOut ^ forest._channelMask) * prime_64_const;
+            // The fields' resolution decides what the forest is at a point
+            hashInOut = (hashInOut ^ Config::Terrain::ENVIRONMENT_FIELD_SIZE) * prime_64_const;
+            HashValue( hashInOut, forest._blur );
+            HashValue( hashInOut, forest._wobble );
+            // Only an edge that wanders reads how far apart its bends are, and only clearings read their spacing
+            HashValue( hashInOut, forest._wobble > 0.f ? forest._wobbleSize : defaults._wobbleSize );
+            HashValue( hashInOut, forest._clearings );
+            HashValue( hashInOut, forest._clearings > 0.f ? forest._clearingSize : defaults._clearingSize );
+        }
+
+        [[nodiscard]] PlacementFieldMask FieldsOf( const PlacementResponses& responses ) noexcept
+        {
+            PlacementFieldMask fields = 0u;
+            for ( const PlacementResponse& response : responses )
+            {
+                fields |= PlacementFieldBit( response._field );
+            }
+            return fields;
+        }
+
+        /// Zero below edge0, one above edge1 and a smooth rise between them
+        [[nodiscard]] F32 SmoothRise( const F32 edge0, const F32 edge1, const F32 value ) noexcept
+        {
+            const F32 t = std::clamp( (value - edge0) / (edge1 - edge0), 0.f, 1.f );
+            return t * t * (3.f - 2.f * t);
+        }
+    }
+
+    PlacementFieldMask VegetationPlacementRules::grassFields() const noexcept
+    {
+        PlacementFieldMask fields = FieldsOf( _grass._density ) | FieldsOf( _grass._size );
+        for ( const GrassSlotRule& rule : _grass._slots )
+        {
+            fields |= FieldsOf( rule._habitat );
+        }
+        return fields;
+    }
+
+    F32 VegetationPlacementRules::crownRadius( const U32 mesh ) const noexcept
+    {
+        for ( const TreePlacementRule& rule : _trees )
+        {
+            if ( rule._mesh == mesh )
+            {
+                return rule._crownRadius;
+            }
+        }
+        return 0.f;
+    }
+
+    PlacementFieldGrids TerrainFieldGrids( const TerrainFields& fields ) noexcept
+    {
+        PlacementFieldGrids grids{};
+        grids[to_base( PlacementField::HEIGHT )]  = &fields[TerrainField::HEIGHT];
+        grids[to_base( PlacementField::SLOPE )]   = &fields[TerrainField::SLOPE];
+        grids[to_base( PlacementField::HOLLOW )]  = &fields[TerrainField::HOLLOW];
+        grids[to_base( PlacementField::WETNESS )] = &fields[TerrainField::WETNESS];
+        grids[to_base( PlacementField::WATER )]   = &fields[TerrainField::WATER];
+        return grids;
     }
 
     std::string_view PlacementFieldName( const PlacementField field ) noexcept
@@ -276,15 +483,48 @@ namespace Divide
             fields._waterRise  = read( water, "rise", fields._waterRise, TerrainFieldSettings::MIN_WATER_FADE, F32_MAX );
         }
         ReadExclusions( placement, rules._exclusions, source );
+        ReadForest( placement, rules._forest, source );
+        ReadTreeRules( placement, rules._trees, source );
+
+        // The grass answers to what the elements above give the terrain, wherever they stand in the file
+        PlacementFieldMask available = TERRAIN_PLACEMENT_FIELDS;
+        if ( rules._forest._enabled )
+        {
+            available |= FOREST_PLACEMENT_FIELDS;
+        }
+        if ( std::ranges::any_of( rules._trees, []( const TreePlacementRule& rule ) { return rule._crownRadius > 0.f; } ) )
+        {
+            available |= PlacementFieldBit( PlacementField::CANOPY );
+        }
 
         if ( const XML::Node grass = ReadOnlyChild( placement, "grass", source ) )
         {
             WarnAboutUnknownNames( grass, GRASS_ATTRIBUTES, GRASS_CHILDREN, source );
             rules._grass._sizeMin = read( grass, "sizeMin", rules._grass._sizeMin, GrassPlacementRules::MIN_SIZE, 1.f );
-            ReadResponses( grass, "density", rules._grass._density, source );
-            ReadResponses( grass, "size", rules._grass._size, source );
+            ReadResponses( grass, "density", rules._grass._density, available, source );
+            ReadResponses( grass, "size", rules._grass._size, available, source );
         }
+        ReadGrassSlotRules( placement, rules._grass._slots, available, source );
         return rules;
+    }
+
+    void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, const size_t treeMeshCount, const size_t billboardCount, const size_t clutterCount, const std::string_view source )
+    {
+        for ( const TreePlacementRule& rule : rules._trees )
+        {
+            if ( rule._mesh >= treeMeshCount )
+            {
+                Console::warnfn( "Vegetation placement in {} has a <treeRule> for mesh {}, but the terrain names {} tree meshes. The rule does nothing.", source, rule._mesh + 1u, treeMeshCount );
+            }
+        }
+        for ( const GrassSlotRule& rule : rules._grass._slots )
+        {
+            const size_t count = rule._clutter ? clutterCount : billboardCount;
+            if ( rule._slot >= count )
+            {
+                Console::warnfn( "Vegetation placement in {} has a <grassRule> for {} {}, but the terrain names {} of them. The rule does nothing.", source, rule._clutter ? "clutter card" : "billboard", rule._slot + 1u, count );
+            }
+        }
     }
 
     U64 HashGrassPlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept
@@ -306,6 +546,27 @@ namespace Divide
         // Only size responses read the smallest size
         HashValue( hash, rules._grass._size.empty() ? GrassPlacementRules{}._sizeMin : rules._grass._sizeMin );
         HashExclusions( hash, rules._exclusions, false );
+        // Terrains without the rules below keep the hash they had before those rules existed
+        for ( const GrassSlotRule& rule : rules._grass._slots )
+        {
+            hash = (hash ^ (to_U32( rule._slot ) << 1u | (rule._clutter ? 1u : 0u))) * prime_64_const;
+            HashResponses( hash, rule._habitat );
+        }
+        const PlacementFieldMask fields = rules.grassFields();
+        if ( (fields & PlacementFieldBit( PlacementField::CANOPY )) != 0u )
+        {
+            // The canopy comes from the placed trees, so whatever moves a tree moves the grass under it
+            hash = HashTreePlacementRules( rules, hash );
+            for ( const TreePlacementRule& rule : rules._trees )
+            {
+                hash = (hash ^ rule._mesh) * prime_64_const;
+                HashValue( hash, rule._crownRadius );
+            }
+        }
+        else if ( (fields & FOREST_PLACEMENT_FIELDS) != 0u && rules._forest._enabled )
+        {
+            HashForest( hash, rules._forest );
+        }
         return hash;
     }
 
@@ -318,17 +579,121 @@ namespace Divide
             HashValue( hash, rules._fields._waterLevel );
         }
         HashExclusions( hash, rules._exclusions, true );
+        // Terrains without a forest keep the hash they had before forests existed
+        if ( rules._forest._enabled )
+        {
+            HashForest( hash, rules._forest );
+        }
         return hash;
     }
 
-    ScalarField BuildSuitabilityMap( const std::span<const PlacementResponse> responses, const TerrainFields& fields )
+    ForestFields BuildForestFields( const ScalarField& mask, const float2 texelSize, const ForestSettings& settings )
     {
-        const ScalarField& heights = fields[TerrainField::HEIGHT];
-        ScalarField suitability( heights.width(), heights.height(), 1.f );
+        // The share of blurred paint from which forest starts and at which it is whole. The wobble pushes the paint
+        // by no more than the first, so solid paint stays forest and bare ground stays bare away from the edge.
+        constexpr F32 FOREST_START = 0.35f;
+        constexpr F32 FOREST_WHOLE = 0.65f;
+        // The upper part of the noise becomes clearings, as it becomes patches for clutter
+        constexpr F32 CLEARING_EDGE = 0.6f;
+        constexpr F32 CLEARING_CORE = 0.85f;
+
+        ForestFields fields{};
+        fields._forest = mask;
+        const F32 meanTexel = (texelSize.x + texelSize.y) * 0.5f;
+        const U16 radius = meanTexel > 0.f ? to_U16( std::clamp( std::round( settings._blur / meanTexel ), 0.f, 4096.f ) ) : U16{ 0u };
+        BlurField( fields._forest, radius );
+        // The blur turns a straight painted edge into a ramp this long, so this much of the ramp is a metre of ground
+        const F32 rampPerMetre = meanTexel > 0.f ? 1.f / (to_F32( 2u * radius + 1u ) * meanTexel) : 0.f;
+
+        for ( U16 y = 0u; y < fields._forest.height(); ++y )
+        {
+            for ( U16 x = 0u; x < fields._forest.width(); ++x )
+            {
+                const float2 position{ (to_F32( x ) + 0.5f) * texelSize.x, (to_F32( y ) + 0.5f) * texelSize.y };
+                F32& forest = fields._forest.at( x, y );
+                F32 paint = forest;
+                if ( settings._wobble > 0.f )
+                {
+                    const F32 noise = VegetationValueNoise( position / settings._wobbleSize, Config::Vegetation::FOREST_WOBBLE_SALT ) * 2.f - 1.f;
+                    paint += std::clamp( noise * settings._wobble * rampPerMetre, -FOREST_START, FOREST_START );
+                }
+                forest = SmoothRise( FOREST_START, FOREST_WHOLE, paint );
+                if ( settings._clearings > 0.f )
+                {
+                    const F32 noise = VegetationValueNoise( position / settings._clearingSize, Config::Vegetation::FOREST_CLEARING_SALT );
+                    forest *= 1.f - settings._clearings * SmoothRise( CLEARING_EDGE, CLEARING_CORE, noise );
+                }
+            }
+        }
+
+        fields._edge = SignedDistanceField( fields._forest, 0.5f, texelSize );
+        return fields;
+    }
+
+    ScalarField BuildCanopyField( const U16 width, const U16 height, const float2 texelSize, const std::span<const TreeCrown> crowns )
+    {
+        // Sample positions inside a texel, per axis: a crown smaller than a texel still covers its share of one
+        constexpr std::array<F32, 2> TAPS{ 0.25f, 0.75f };
+        constexpr F32 TAP_SHARE = 1.f / to_F32( TAPS.size() * TAPS.size() );
+        // The outer share of a crown's radius over which its cover thins out
+        constexpr F32 RIM_SHARE = 1.f / 3.f;
+
+        ScalarField canopy( width, height, 0.f );
+        if ( width == 0u || height == 0u || texelSize.x <= 0.f || texelSize.y <= 0.f )
+        {
+            return canopy;
+        }
+
+        const auto texelAt = []( const F32 metres, const F32 texel, const U16 count ) noexcept
+        {
+            return std::clamp( to_I32( std::floor( metres / texel ) ), 0, count - 1 );
+        };
+        for ( const TreeCrown& crown : crowns )
+        {
+            if ( !(crown._radius > 0.f) )
+            {
+                continue;
+            }
+            const I32 firstX = texelAt( crown._position.x - crown._radius, texelSize.x, width );
+            const I32 lastX  = texelAt( crown._position.x + crown._radius, texelSize.x, width );
+            const I32 firstY = texelAt( crown._position.y - crown._radius, texelSize.y, height );
+            const I32 lastY  = texelAt( crown._position.y + crown._radius, texelSize.y, height );
+            const F32 rim = crown._radius * RIM_SHARE;
+            for ( I32 y = firstY; y <= lastY; ++y )
+            {
+                for ( I32 x = firstX; x <= lastX; ++x )
+                {
+                    F32 cover = 0.f;
+                    for ( const F32 tapY : TAPS )
+                    {
+                        for ( const F32 tapX : TAPS )
+                        {
+                            const F32 offsetX = (to_F32( x ) + tapX) * texelSize.x - crown._position.x;
+                            const F32 offsetY = (to_F32( y ) + tapY) * texelSize.y - crown._position.y;
+                            cover += std::clamp( (crown._radius - std::sqrt( offsetX * offsetX + offsetY * offsetY )) / rim, 0.f, 1.f );
+                        }
+                    }
+                    F32& texel = canopy.at( to_U16( x ), to_U16( y ) );
+                    texel = std::max( texel, cover * TAP_SHARE );
+                }
+            }
+        }
+        return canopy;
+    }
+
+    ScalarField BuildSuitabilityMap( const std::span<const PlacementResponse> responses, const PlacementFieldGrids& grids, const U16 width, const U16 height )
+    {
+        ScalarField suitability( width, height, 1.f );
         const std::span<F32> texels = suitability.texels();
         for ( const PlacementResponse& response : responses )
         {
-            const std::span<const F32> values = fields[PlacementTerrainField( response._field )].texels();
+            const ScalarField* grid = grids[to_base( response._field )];
+            if ( grid == nullptr )
+            {
+                continue;
+            }
+            const std::span<const F32> values = grid->texels();
+            DIVIDE_ASSERT( values.size() == texels.size(), "Placement fields must share the suitability map's size" );
             for ( size_t i = 0u; i < texels.size(); ++i )
             {
                 texels[i] *= EvaluatePlacementResponse( response, values[i] );
@@ -337,13 +702,25 @@ namespace Divide
         return suitability;
     }
 
-    GrassSuitability BuildGrassSuitability( const GrassPlacementRules& rules, const TerrainFields& fields )
+    GrassSuitability BuildGrassSuitability( const GrassPlacementRules& rules, const PlacementFieldGrids& grids, const U16 width, const U16 height )
     {
-        return GrassSuitability
+        GrassSuitability suitability
         {
-            ._density = BuildSuitabilityMap( { rules._density.data(), rules._density.size() }, fields ),
-            ._size    = BuildSuitabilityMap( { rules._size.data(), rules._size.size() }, fields )
+            ._density = BuildSuitabilityMap( { rules._density.data(), rules._density.size() }, grids, width, height ),
+            ._size    = BuildSuitabilityMap( { rules._size.data(), rules._size.size() }, grids, width, height ),
+            ._slots   = {}
         };
+        suitability._slots.reserve( rules._slots.size() );
+        for ( const GrassSlotRule& rule : rules._slots )
+        {
+            suitability._slots.push_back( GrassSlotSuitability
+            {
+                ._map     = BuildSuitabilityMap( { rule._habitat.data(), rule._habitat.size() }, grids, width, height ),
+                ._slot    = rule._slot,
+                ._clutter = rule._clutter
+            } );
+        }
+        return suitability;
     }
 
 } //namespace Divide
