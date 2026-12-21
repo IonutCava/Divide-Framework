@@ -22,6 +22,7 @@
 #include "Graphs/Headers/SceneNodeRenderState.h"
 #include "Platform/Video/Headers/CubeFaces.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
+#include "Platform/Video/Headers/Commands.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
 #include "Environment/Sky/Headers/Sun.h"
@@ -34,6 +35,132 @@
 
 namespace Divide
 {
+    TEST_CASE( "A failed replacement keeps only an untouched resident lighting pair", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        const bool prefilterFailed  = GENERATE( true, false );
+        const bool irradianceFailed = GENERATE( true, false );
+        const bool intact = prefilterFailed == irradianceFailed;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.empty() );
+        filters.beginPass();
+        SceneEnvironmentProbePool::FilterResult result{};
+        result._issued   = ( prefilterFailed ? 0u : 1u ) + ( irradianceFailed ? 0u : 1u );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        if ( !prefilterFailed && !irradianceFailed )
+        {
+            CHECK( filters.empty() );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            return;
+        }
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == SKY );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        filters.advance();
+        filters.advance();
+        result._issued   = 2u;
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "Discarding a repair keeps mixed lighting hidden until all dispatches run", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        GFX::DispatchShaderTaskCommand prefilter{};
+        GFX::DispatchShaderTaskCommand irradiance{};
+        prefilter._issuedCount  = &result._issued;
+        irradiance._issuedCount = &result._issued;
+
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        result._expected = 3u;
+        prefilter.noteIssued();
+        // A skipped prefilter mip must block publication even when irradiance succeeded.
+        irradiance.noteIssued();
+        filters.finishFilter( 0u, result );
+        REQUIRE( filters.pending( 0u ) );
+        REQUIRE( filters.sampleLayer( 10 ) == SKY );
+
+        filters.advance();
+        filters.advance();
+        // Acquisition failed. No dispatch reached the backend.
+        result._expected = 3u;
+        filters.finishFilter( 0u, result );
+        REQUIRE( filters.pending( 0u ) );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        filters.advance();
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        result._expected = 3u;
+        prefilter.noteIssued();
+        prefilter.noteIssued();
+        irradiance.noteIssued();
+        filters.finishFilter( 0u, result );
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "Filter retries preserve ownership and defer to newer captures", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.ownedLayer( 10 ) == 0u );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        filters.advance();
+        filters.advance();
+        result._issued   = 2u;
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        filters.enqueue( 0u, 11 );
+        result._issued   = GENERATE( 0u, 1u, 2u );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.ownedLayer( 10 ) == SKY );
+        CHECK( filters.ownedLayer( 11 ) == 0u );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        REQUIRE( filters.pending( 0u ) );
+        filters.advance();
+        filters.advance();
+        CHECK( filters.empty() );
+        filters.forgetLayer( 0u );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.empty() );
+        result._expected = 2u;
+        filters.finishFilter( SKY, result );
+        CHECK( filters.pending( SKY ) );
+    }
+
     TEST_CASE( "Re-enabled one-shot probes compete once even when oversubscribed", "[lighting][ibl]" )
     {
         SceneEnvironmentProbePool::FilterQueue filters;
@@ -102,6 +229,98 @@ namespace Divide
             CHECK( filters.empty() );
             CHECK( filters.sampleLayer( 10 ) == 0u );
         }
+    }
+
+    TEST_CASE( "Retired probe captures are not sampled until they are captured again", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+        // Still queued when the captures are retired
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+
+        filters.retireFiltered();
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        filters.advance();
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        CHECK( filters.ownedLayer( 10 ) == 0u );
+        CHECK( filters.ownedLayer( 11 ) == 1u );
+
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+        CHECK( filters.sampleLayer( 11 ) == 1u );
+        filters.advance();
+        CHECK( filters.sampleLayer( 11 ) == 1u );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+    }
+
+    TEST_CASE( "A retired capture whose filter partly fails is not repaired", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.retireFiltered();
+        filters.advance();
+        result._expected = 2u;
+        result._issued   = 1u;
+        filters.finishFilter( 0u, result );
+        // The probe is drawn again anyway, so the retired capture is neither repaired nor shown
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        result._expected = 2u;
+        result._issued   = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "A probe whose retired capture is still queued captures again once it is filtered", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY     = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        constexpr U16 INVALID = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        // The revised sky light is queued first, and a probe captured in the same frame waits behind it
+        filters.enqueue( SKY );
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        REQUIRE( filters.filtering( SKY ) );
+        filters.retireFiltered();
+
+        // The dirty probe cannot capture over a source that is still queued, so it stays dirty until that entry drains
+        for ( U8 step = 0u; step < 3u; ++step )
+        {
+            filters.beginPass();
+            CHECK( filters.pending( 0u ) );
+            CHECK( filters.allocateSlice( false, 0u, 10 ) == INVALID );
+            CHECK( filters.sampleLayer( 10 ) == SKY );
+            filters.advance();
+        }
+        REQUIRE( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 0u );
     }
 
     TEST_CASE( "Recovery accounts for disabled probes that retain their reservation", "[lighting][ibl]" )

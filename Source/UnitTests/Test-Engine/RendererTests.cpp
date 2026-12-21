@@ -3606,6 +3606,50 @@ namespace Divide
         CHECK( GFX::CommandMemory::GetStats()._heapAllocations == allocations );
     }
 
+    TEST_CASE( "Passes tracking separate bind failures retain their own pipeline binds",
+               "[renderer][command_buffer]" )
+    {
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        const Pipeline                  pipeline{ descriptor };
+        std::array<std::atomic_bool, 2> failures{};
+        GFX::CommandBuffer              commands;
+        for ( auto& failure : failures )
+        {
+            commands.add<GFX::BeginRenderPassCommand>()->_descriptor._bindFailure          = &failure;
+            commands.add<GFX::BindPipelineCommand>()->_pipeline                            = &pipeline;
+            commands.add<GFX::DrawCommand>()->_drawCommands.emplace_back()._cmd.indexCount = 3u;
+            commands.add<GFX::EndRenderPassCommand>();
+        }
+        commands.batch();
+        REQUIRE( commands.commands().size() == 8u );
+        CHECK( commands.commands()[5]->type() == GFX::CommandType::BIND_PIPELINE );
+        CHECK( std::get<0>( commands.validate() ) == GFX::ErrorType::NONE );
+    }
+
+    TEST_CASE( "Compute dispatches retain independent pipeline failure reports",
+               "[renderer][command_buffer]" )
+    {
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
+        const Pipeline                  pipeline{ descriptor };
+        std::array<std::atomic_bool, 2> failures{};
+        GFX::CommandBuffer              commands;
+        for ( auto& failure : failures )
+        {
+            auto* const bind   = commands.add<GFX::BindPipelineCommand>();
+            bind->_pipeline    = &pipeline;
+            bind->_bindFailure = &failure;
+            commands.add<GFX::DispatchShaderTaskCommand>()->_workGroupSize.set( 1u,
+                                                                                1u,
+                                                                                1u );
+        }
+        commands.batch();
+        REQUIRE( commands.commands().size() == 4u );
+        REQUIRE( commands.commands()[2]->type() == GFX::CommandType::BIND_PIPELINE );
+        CHECK( commands.commands()[2]->As<GFX::BindPipelineCommand>()->_bindFailure == &failures[1] );
+    }
+
     TEST_CASE( "Consecutive pipeline cleanup clears the owned command pointer", "[renderer][command_buffer]" )
     {
         PipelineDescriptor descriptor{};
