@@ -1340,7 +1340,11 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     }
     // Placement only reads its maps, so a tree map that is also a grass, exclusion or forest map is one image
     vegDetails.treeMap = maps.load( context, terrainLocation, GetVariable( _descriptor, "treeMap" ) );
-    DIVIDE_ASSERT( vegDetails.treeMap != nullptr, "Terrain::createVegetation: cannot read the tree map" );
+    if ( vegDetails.treeMap == nullptr )
+    {
+        Console::errorfn( "Terrain [ {} ] cannot read its tree map [ {} ]. It grows no trees.", resourceName().c_str(), GetVariable( _descriptor, "treeMap" ).c_str() );
+        vegDetails.treeMeshes.clear();
+    }
 
     {
         LockGuard<Mutex> lock( _vegetationLock );
