@@ -50,8 +50,9 @@ namespace Divide
         /// Rows from root to tip of each grass card. grass.glsl traces the bent blade one row at a time (GRASS_CARD_SEGMENTS).
         constexpr U8 g_grassCardSegments = 6u;
         /// Columns across each grass card in the nearest LoD. grass.glsl sways the inner columns as blade groups of their own
-        /// (GRASS_CARD_COLUMNS); the other LoDs draw the two edges only.
-        constexpr U8 g_grassCardColumns = 4u;
+        /// (GRASS_CARD_COLUMNS); the other LoDs draw the two edges only. Every column past the second costs the colour pass
+        /// as much again as the whole wind does, so the card only parts down its middle.
+        constexpr U8 g_grassCardColumns = 2u;
         /// Shares of the grass draw distance between which the blade groups inside a card settle into the card's own motion.
         /// The fade ends where the cull shader hands the clump to the LoD without inner columns (instanceCullVegetation.glsl).
         constexpr F32 g_grassBladeFadeStart = 0.09f;
