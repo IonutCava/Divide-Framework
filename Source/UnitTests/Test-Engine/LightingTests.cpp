@@ -20,6 +20,7 @@
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Graphs/Headers/SceneNodeRenderState.h"
+#include "Platform/Video/Headers/CubeFaces.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Platform/Video/Headers/Commands.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
@@ -808,8 +809,10 @@ namespace Divide
         }
     }
 
-    TEST_CASE("Cube shadow cameras agree with sampler coordinates along every shared edge", "[lighting][shadows][local]")
+    TEST_CASE("Cube capture cameras match the cube sampler on every face and shared edge", "[lighting][shadows][local][ibl]")
     {
+        // Shadow, reflection and sky light captures all aim their face cameras through CubeFaceDirection
+        // and CubeFaceUp, so one basis holds for every cube a shader samples by direction.
         // Invert the cube sampler's (s,t) coordinates on each face, including all
         // twelve edges. Off-centre witnesses distinguish mirrored seams.
         for (const F32 s : { -1.f, 0.25f, 1.f })
@@ -821,11 +824,11 @@ namespace Divide
                     { 1.f, -t, -s }, { -1.f, -t, s }, { s, 1.f, t },
                     { s, -1.f, -t }, { s, -t, 1.f }, { -s, -t, -1.f }
                 }};
-                const std::array directions{ WORLD_X_AXIS, WORLD_X_NEG_AXIS, WORLD_Y_AXIS, WORLD_Y_NEG_AXIS, WORLD_Z_AXIS, WORLD_Z_NEG_AXIS };
-                for (size_t i = 0u; i < directions.size(); ++i)
+                for (size_t i = 0u; i < rays.size(); ++i)
                 {
                     CAPTURE(i, s, t);
-                    const mat4<F32> view = Camera::LookAt(VECTOR3_ZERO, directions[i], ShadowCubeUp(directions[i]));
+                    const float3& direction = CubeFaceDirection(to_U8(i));
+                    const mat4<F32> view = Camera::LookAt(VECTOR3_ZERO, direction, CubeFaceUp(direction));
                     const float4 position = view * float4(rays[i], 1.f);
                     CHECK(position.x == Catch::Approx(s));
                     CHECK(position.y == Catch::Approx(t));

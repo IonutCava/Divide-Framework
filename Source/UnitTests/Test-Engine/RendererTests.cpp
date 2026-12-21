@@ -1021,11 +1021,20 @@ namespace Divide
         CHECK( VolumetricScattering::LightScattering( true, FColour3{ 0.f }, 1.f, 1.f ) == VECTOR4_ZERO );
     }
 
+    TEST_CASE( "Volumetric scattering marches only through a scene fog that draws", "[renderer][volumetric][fog]" )
+    {
+        CHECK( VolumetricScattering::FogIsMedium( float2{ 0.02f, 0.06f } ) );
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( VECTOR2_ZERO ) );
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( float2{ 0.f, 0.06f } ) );
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( float2{ 0.02f, 0.f } ) );
+        // Both negative: the product is positive, but ApplyFog draws nothing, so there must be no medium either
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( float2{ -0.05f, -0.6f } ) );
+    }
+
     TEST_CASE( "Volumetric scattering settings are clamped to supported ranges", "[renderer][volumetric]" )
     {
         Configuration::Rendering::PostFX::VolumetricScattering config{};
         config.maxDistance = -5.f;
-        config.density = -1.f;
         config.anisotropy = 2.f;
         config.intensity = -3.f;
         config.resolutionScale = 3u;
@@ -1033,7 +1042,6 @@ namespace Divide
 
         const VolumetricScattering::Settings settings = VolumetricScattering::Sanitise( config );
         CHECK( settings.maxDistance == VolumetricScattering::MIN_MAX_DISTANCE );
-        CHECK( settings.density == 0.f );
         CHECK( settings.anisotropy == VolumetricScattering::MAX_ANISOTROPY );
         CHECK( settings.intensity == 0.f );
         CHECK( settings.resolutionScale == 4u );
