@@ -855,6 +855,24 @@ namespace Divide
             CHECK( data[1] == float4{ 0.5f, 0.8f, 0.1f, 0.f } );
             CHECK( data[0].x == 0.f );
         }
+
+        SECTION( "Without clutter the layers past the last billboard take its sheen, as they draw it" )
+        {
+            TerrainDescriptor descriptor;
+            Init( descriptor, "GrassSheenSkippedSlots" );
+            AddVariable( descriptor, "grassBillboard1", "a.png" );
+            AddVariable( descriptor, "grassBillboard4", "d.png" );
+            // Slot 2 names no billboard, so its sheen belongs to no layer
+            descriptor._grassSheen[1] = GrassLayerSheen{ ._strength = 0.9f };
+            descriptor._grassSheen[3] = GrassLayerSheen{ ._strength = 0.5f };
+
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._sheen[0]._strength == 0.f );
+            CHECK( lists._sheen[1]._strength == 0.5f );
+            CHECK( lists._sheen[2]._strength == 0.5f );
+            CHECK( lists._sheen[3]._strength == 0.5f );
+            CHECK( lists._sheen[4]._strength == 0.f );
+        }
     }
 
     TEST_CASE( "Only settings that place grass rename its placement caches", "[vegetation]" )

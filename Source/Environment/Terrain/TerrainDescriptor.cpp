@@ -425,6 +425,14 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
             ++lists._clutterCount;
         }
     }
+    if ( lists._clutterCount == 0u && lists._clutterFirstLayer > 0u )
+    {
+        // Without clutter a clump can roll past the last billboard and still draw it, so those layers take its sheen
+        for ( U8 layer = lists._clutterFirstLayer; layer < MAX_GRASS_BILLBOARDS; ++layer )
+        {
+            lists._sheen[layer] = lists._sheen[lists._clutterFirstLayer - 1u];
+        }
+    }
 
     const auto dropPartialList = [&descriptor]( string& list, const bool complete, const bool named, const char* attribute )
     {
