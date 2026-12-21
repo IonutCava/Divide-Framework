@@ -104,38 +104,60 @@ DESCRIPTOR_SET_RESOURCE(PER_PASS, SSAO_SAMPLE) uniform sampler2D texSSAO;
 
 #if !defined(PRE_PASS)
 #if defined(SCENE_NORMALS_MSAA)
+#if defined(TERRAIN_SURFACE_NORMAL)
+vec3 GetTerrainSurfaceNormalWV();
+#define SCENE_SURFACE_NORMAL_WV() GetTerrainSurfaceNormalWV()
+#else //TERRAIN_SURFACE_NORMAL
+#define SCENE_SURFACE_NORMAL_WV() normalize(VAR._normalWV)
+#endif //TERRAIN_SURFACE_NORMAL
+
+vec4 _private_sceneNormals = vec4(0.f);
+bool _private_sceneNormalsRead = false;
+
 // Reads the normal and roughness this surface wrote. The resolved texture blends every surface in the pixel, and that
 // blend can catch a highlight none of them has. Coverage ignores depth, so a covered sample may belong to a nearer
-// surface: keep the one closest to the interpolated normal.
+// surface: where the samples differ, keep the one closest to the geometric normal.
 vec4 sampleTexSceneNormals()
 {
-#if defined(_normalW)
-    const vec3 surfaceNormal = mat3(dvd_ViewMatrix) * VAR._normalW;
-#else //_normalW
-    const vec3 surfaceNormal = VAR._normalWV;
-#endif //_normalW
-    // The prepass flips double sided normals towards the viewer
-    const vec3 reference = normalize(dot(surfaceNormal, VAR._vertexWV.xyz) > 0.f ? -surfaceNormal : surfaceNormal);
+    if (_private_sceneNormalsRead)
+    {
+        return _private_sceneNormals;
+    }
+    _private_sceneNormalsRead = true;
 
     const ivec2 pixel = ivec2(gl_FragCoord.xy);
+    const uint coverage = uint(gl_SampleMaskIn[0]);
+    _private_sceneNormals = texelFetch(texSceneNormalsMS, pixel, max(findLSB(coverage), 0));
+
     const int sampleCount = textureSamples(texSceneNormalsMS);
-    vec4 closest = vec4(0.f);
-    float closestAlignment = -2.f;
+    bool mixed = false;
+    for (int i = 0; i < sampleCount && !mixed; ++i)
+    {
+        mixed = (coverage & (1u << i)) != 0u && any(notEqual(texelFetch(texSceneNormalsMS, pixel, i), _private_sceneNormals));
+    }
+    if (!mixed)
+    {
+        return _private_sceneNormals;
+    }
+
+    const vec3 surfaceNormal = SCENE_SURFACE_NORMAL_WV();
+    float closestAlignment = -1.f;
     for (int i = 0; i < sampleCount; ++i)
     {
-        if ((gl_SampleMaskIn[0] & (1 << i)) == 0)
+        const vec4 data = texelFetch(texSceneNormalsMS, pixel, i);
+        if ((coverage & (1u << i)) == 0u || dot(data.rgb, data.rgb) <= 0.f)
         {
             continue;
         }
-        const vec4 data = texelFetch(texSceneNormalsMS, pixel, i);
-        const float alignment = dot(data.rgb, data.rgb) > 0.f ? dot(unpackNormal(data.rg), reference) : -2.f;
+        // The prepass flips the normals of double-sided surfaces, so compare the axis and ignore the sign
+        const float alignment = abs(dot(unpackNormal(data.rg), surfaceNormal));
         if (alignment > closestAlignment)
         {
-            closest = data;
+            _private_sceneNormals = data;
             closestAlignment = alignment;
         }
     }
-    return closestAlignment > -2.f ? closest : SampleScreenTexture(texSceneNormals);
+    return _private_sceneNormals;
 }
 #else //SCENE_NORMALS_MSAA
 #define sampleTexSceneNormals() SampleScreenTexture(texSceneNormals)

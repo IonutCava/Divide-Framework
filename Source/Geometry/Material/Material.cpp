@@ -256,7 +256,7 @@ namespace Divide
     static_assert( to_base( TextureSlot::COUNT ) <= 16u );
     static_assert( to_base( TextureSlot::COUNT ) <= MaterialExtensions::MAX_TRANSFORM_SLOTS );
 
-    bool Material::s_shadersDirty = false;
+    std::atomic<U32> Material::s_shaderEpoch{ 0u };
     std::atomic_bool Material::s_debugViewActive{ false };
     bool Material::s_debugViewRequired = false;
     MaterialExtensionPool Material::s_extensionPool;
@@ -270,7 +270,6 @@ namespace Divide
 
     void Material::OnShutdown()
     {
-        s_shadersDirty = false;
         s_debugViewRequired = false;
         s_debugViewActive.store( false, std::memory_order_relaxed );
         s_extensionPool.clear();
@@ -310,12 +309,7 @@ namespace Divide
 
     void Material::RecomputeShaders()
     {
-        s_shadersDirty = true;
-    }
-
-    void Material::Update( [[maybe_unused]] const U64 deltaTimeUS )
-    {
-        s_shadersDirty = false;
+        s_shaderEpoch.fetch_add( 1u, std::memory_order_relaxed );
     }
 
     Material::Material( const ResourceDescriptor<Material>& descriptor )
@@ -510,7 +504,7 @@ namespace Divide
         {
             updateExtensionBlock();
         }
-        if ( properties()._needsNewShader || s_shadersDirty )
+        if ( properties()._needsNewShader || _shaderEpoch != s_shaderEpoch.load( std::memory_order_relaxed ) )
         {
             recomputeShaders();
             properties()._needsNewShader = false;
@@ -871,6 +865,8 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
 
+        _shaderEpoch = s_shaderEpoch.load( std::memory_order_relaxed );
+
         {
             LockGuard<SharedMutex> lock( _textureLock );
             invalidateDescriptorSets();
@@ -965,7 +961,9 @@ namespace Divide
     bool Material::canDraw( const RenderStagePass renderStagePass, bool& shaderJustFinishedLoading )
     {
         shaderJustFinishedLoading = false;
-        if ( properties().needsNewShader() || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
+        // Frames can outnumber simulation ticks, so a global rebuild may still be waiting for this material's update
+        const bool outdated = properties().needsNewShader() || _shaderEpoch != s_shaderEpoch.load( std::memory_order_relaxed );
+        if ( outdated || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
         {
             // The debug program is requested only after the main one is ready, so a required view waits on both
             if ( requiredViewPending( renderStagePass ) )

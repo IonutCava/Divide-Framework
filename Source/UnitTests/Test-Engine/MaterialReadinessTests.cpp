@@ -507,6 +507,14 @@ namespace Divide
         CHECK( hasGlobalDefine( sharedProgram, "COMPUTE_TBN" ) );
         CHECK( declaresNormalMap( sharedProgram ) );
 
+        for ( const U8 samples : { to_U8( 0u ), to_U8( 4u ) } )
+        {
+            context.config().rendering.MSAASamples = samples;
+            ShaderProgramDescriptor sceneNormals = MaterialProgram( "customVertex.glsl", "material.glsl" );
+            MaterialTestAccess::ComputeShaderDefines( *material, sceneNormals, colourPass );
+            CHECK( hasGlobalDefine( sceneNormals, "SCENE_NORMALS_MSAA" ) == ( samples > 0u ) );
+        }
+
         ShaderProgramDescriptor prePass = MaterialProgram( "customVertex.glsl", "depthPass.glsl", "PrePass" );
         MaterialTestAccess::ComputeShaderDefines( *material,
                                                   prePass,
@@ -2186,6 +2194,40 @@ namespace Divide
         CHECK( justFinished );
         CHECK( material.canDraw( pass, justFinished ) );
         CHECK_FALSE( justFinished );
+    }
+
+    TEST_CASE( "A global shader rebuild stops every material drawing its old program until its own update", "[materials][startup]" )
+    {
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        Material first{ ResourceDescriptor<Material>{ "epoch-first-test" } };
+        Material second{ ResourceDescriptor<Material>{ "epoch-second-test" } };
+        for ( Material* material : { &first, &second } )
+        {
+            auto ret = material->update( 0u );
+            DIVIDE_UNUSED( ret );
+            ShaderProgramInfo& info = MaterialTestAccess::Slot( *material, pass );
+            info._shaderRef = Handle<ShaderProgram>{ ._generation = 0u, ._index = 0u };
+            info._shaderCompStage = ShaderBuildStage::READY;
+        }
+        SCOPE_EXIT
+        {
+            MaterialTestAccess::Slot( first, pass )._shaderRef = INVALID_HANDLE<ShaderProgram>;
+            MaterialTestAccess::Slot( second, pass )._shaderRef = INVALID_HANDLE<ShaderProgram>;
+        };
+
+        bool justFinished = false;
+        REQUIRE( first.canDraw( pass, justFinished ) );
+        REQUIRE( second.canDraw( pass, justFinished ) );
+
+        Material::RecomputeShaders();
+        CHECK_FALSE( first.canDraw( pass, justFinished ) );
+        CHECK_FALSE( second.canDraw( pass, justFinished ) );
+
+        // One material's update does not clear the request for another that updates later
+        CHECK( ( first.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u );
+        CHECK( MaterialTestAccess::Slot( first, pass )._shaderCompStage.load() == ShaderBuildStage::REQUESTED );
+        CHECK( ( second.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u );
+        CHECK( ( first.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) == 0u );
     }
 
     TEST_CASE( "Material debug views draw with a dedicated program once it is ready", "[materials][startup]" )
