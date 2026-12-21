@@ -344,6 +344,16 @@ void glShader::saveProgramBinary() const
                                   ProgramBinaryDriverHash(), _binaryKey, to_base(format), MOV(payload));
 }
 
+bool glShader::needsUpload() const noexcept
+{
+    return !_valid && !_linkPending;
+}
+
+bool glShader::compiledFromSource() const noexcept
+{
+    return _compiledFromSource;
+}
+
 ShaderResult glShader::uploadToGPU( const Configuration& config, const bool parallel )
 {
     if ( !_valid )
@@ -375,8 +385,9 @@ ShaderResult glShader::uploadToGPU( const Configuration& config, const bool para
         if ( !_linkPending )
         {
             Console::d_printfn( LOCALE_STR( "GLSL_LOAD_PROGRAM" ), _name.c_str(), getGUID() );
-            _linkStartUS   = workStartUS;
-            _prelinkWorkUS = 0u;
+            _linkStartUS        = workStartUS;
+            _prelinkWorkUS      = 0u;
+            _compiledFromSource = false;
             if ( _handle != GL_NULL_HANDLE )
             {
                 DIVIDE_EXPECTED_CALL( GL_API::DeleteShaderPrograms( 1, &_handle ) );
@@ -431,6 +442,7 @@ ShaderResult glShader::uploadToGPU( const Configuration& config, const bool para
                 }
 
                 DIVIDE_GPU_ASSERT( !data._sourceCodeGLSL.empty() || !data._sourceCodeSpirV.empty() );
+                _compiledFromSource = true;
 
                 const gl46core::GLuint shader = gl46core::glCreateShader( GLUtil::glShaderStageTable[to_base( data._type )] );
                 DIVIDE_GPU_ASSERT( shader != 0u && shader != GL_NULL_HANDLE );
@@ -626,9 +638,11 @@ ShaderResult glShader::uploadToGPU( const Configuration& config, const bool para
             if constexpr ( Config::ENABLE_GPU_VALIDATION )
             {
                 Console::printfn( "OpenGL prelink [{}] submission to observed completion: {:.3f} ms, "
+                                  "main-thread submission and polling: {:.3f} ms, "
                                   "status and finalization: {:.3f} ms",
                                   name().c_str(),
                                   Time::MicrosecondsToMilliseconds<F32>( completionUS ),
+                                  Time::MicrosecondsToMilliseconds<F32>( _prelinkWorkUS ),
                                   Time::MicrosecondsToMilliseconds<F32>( timingData._linkLogRetrievalTime ) );
             }
             return _valid ? ShaderResult::OK : ShaderResult::Failed;

@@ -106,6 +106,10 @@ class glShader final : public ShaderModule
    private:
     friend class glShaderProgram;
     [[nodiscard]] ShaderResult uploadToGPU( const Configuration& config, bool parallel = false );
+    /// True if the next upload starts work: no linked program and no link in flight to poll
+    [[nodiscard]] bool needsUpload() const noexcept;
+    /// True if the last upload that started work compiled from source, including a rejected cached binary
+    [[nodiscard]] bool compiledFromSource() const noexcept;
 
     void onParentValidation();
 
@@ -124,10 +128,11 @@ class glShader final : public ShaderModule
     vector<Byte> _programBinary;
     /// ShaderProgram::DriverInputKey of the linked stages. Zero: the program is not cacheable.
     U64 _binaryKey{ 0u };
-    bool _linked        = false;
-    bool _linkPending   = false;
-    D64  _linkStartUS   = 0.0;
-    U64  _prelinkWorkUS = 0u;
+    bool _linked             = false;
+    bool _linkPending        = false;
+    bool _compiledFromSource = false;
+    D64  _linkStartUS        = 0.0;
+    U64  _prelinkWorkUS      = 0u;
     Reflection::PushConstantsState _pushConstantsState{ Reflection::PushConstantsState::NOT_CHECKED };
 };
 
