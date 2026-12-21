@@ -25,6 +25,18 @@ namespace Divide::Input
         static void Deliver( const RecordedInputEvent& event, InputAggregatorInterface& target, DisplayWindow* window );
     };
 
+    /// The device that last pressed each key and button, so a release made up for held input names the device that pressed it
+    struct HeldInputDevices
+    {
+        std::array<U32, 256> _keys{};
+        std::array<U32, to_base( MouseButton::COUNT )> _buttons{};
+
+        /// Notes the device of a key or button press
+        void apply( const RecordedInputEvent& event ) noexcept;
+        /// The device that pressed the key or button of event
+        [[nodiscard]] U32 deviceOf( const RecordedInputEvent& event ) const noexcept;
+    };
+
     /// The key chord that toggles recording in editor builds
     struct RecordingHotkey
     {
@@ -92,6 +104,7 @@ namespace Divide::Input
         void observe( const RecordedInputEvent& event, U64 tick );
         void append( RecordedInputEvent event, U64 tick );
 
+        HeldInputDevices _heldDevices;
         HeldInput _held;
         /// Hotkey chord keys held when recording started: their repeats and releases belong to the hotkey
         std::bitset<256> _suppressedKeys;
@@ -99,7 +112,6 @@ namespace Divide::Input
         U64 _startTick{ 0u };
         size_t _capacity{ 0u };
         size_t _skippedEvents{ 0u };
-        std::array<U32, 2> _lastDevices{};
         I32 _cursorX{ 0 };
         I32 _cursorY{ 0 };
         U16 _windowWidth{ 0u };
@@ -151,11 +163,11 @@ namespace Divide::Input
         void deliver( const RecordedInputEvent& event, InputAggregatorInterface& target, DisplayWindow* window );
         void releaseHeld( InputAggregatorInterface& target, DisplayWindow* window );
 
+        HeldInputDevices _heldDevices;
         InputScript _script;
         HeldInput _held;
         U64 _resumeTick{ 0u };
         size_t _nextOp{ 0u };
-        std::array<U32, 2> _lastDevices{};
         I32 _cursorX{ 0 };
         I32 _cursorY{ 0 };
         U16 _lockBits{ 0u };
@@ -166,12 +178,16 @@ namespace Divide::Input
     /// Keeps device keyboard and mouse input consistent for the input consumers around a playback, which owns input while it runs.
     /// Device events are dropped during a playback. Keys and buttons held when it starts are released for the consumers, and the
     /// device releases that follow, like those of presses dropped during the playback, are swallowed. Consumers therefore never
-    /// see a key stay down after a playback or a release without its press.
+    /// see a key stay down after a playback or a release without its press. A key still held when the playback ends comes back
+    /// with its next automatic repeat, which reaches the consumers as a new press; a mouse button has no repeats and must be
+    /// pressed again. Keys without an engine key code and unknown buttons are not tracked: they are dropped during a playback,
+    /// but their later releases pass.
     class DeviceInputGate
     {
       public:
-        /// Every device event, before it is routed. False when the event must be dropped.
-        [[nodiscard]] bool admitKey( const KeyEvent& event, bool playbackRunning ) noexcept;
+        /// Every device event, before it is routed. False when the event must be dropped. A key repeat that brings a swallowed
+        /// key back is turned into a first press.
+        [[nodiscard]] bool admitKey( KeyEvent& event, bool playbackRunning ) noexcept;
         [[nodiscard]] bool admitMouseButton( const MouseButtonEvent& event, bool playbackRunning ) noexcept;
         [[nodiscard]] bool admitMouseMove( const MouseMoveEvent& event, bool playbackRunning ) noexcept;
         /// A playback starts: delivers a release for every device key and button the consumers hold and swallows their device releases
@@ -183,11 +199,12 @@ namespace Divide::Input
         [[nodiscard]] const HeldInput& swallowed() const noexcept { return _swallowed; }
 
       private:
-        [[nodiscard]] bool admit( const RecordedInputEvent& event, bool playbackRunning ) noexcept;
+        /// May turn a repeat into a first press
+        [[nodiscard]] bool admit( RecordedInputEvent& event, bool playbackRunning ) noexcept;
 
+        HeldInputDevices _heldDevices;
         HeldInput _held;
         HeldInput _swallowed;
-        std::array<U32, 2> _lastDevices{};
         I32 _cursorX{ 0 };
         I32 _cursorY{ 0 };
         U16 _lockBits{ 0u };
