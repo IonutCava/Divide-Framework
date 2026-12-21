@@ -363,6 +363,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
                                 Environment/Terrain/Headers/TerrainChunk.h
                                 Environment/Terrain/Headers/TerrainDescriptor.h
                                 Environment/Terrain/Headers/TerrainDescriptor.inl
+                                Environment/Terrain/Headers/TerrainFields.h
                                 Environment/Terrain/Headers/TileRing.h
                                 Environment/Terrain/Quadtree/Headers/Quadtree.h
                                 Environment/Terrain/Quadtree/Headers/QuadtreeNode.h
@@ -370,6 +371,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.inl
                                 Environment/Vegetation/Headers/VegetationPlacement.h
+                                Environment/Vegetation/Headers/VegetationPlacementRules.h
                                 Environment/Vegetation/Headers/VegetationWind.h
                                 Environment/Water/Headers/Water.h
 )
@@ -380,10 +382,12 @@ set( ENVIRONMENT_SOURCE Environment/Sky/Sky.cpp
                         Environment/Terrain/Terrain.cpp
                         Environment/Terrain/TerrainChunk.cpp
                         Environment/Terrain/TerrainDescriptor.cpp
+                        Environment/Terrain/TerrainFields.cpp
                         Environment/Terrain/TileRing.cpp
                         Environment/Terrain/Quadtree/Quadtree.cpp
                         Environment/Terrain/Quadtree/QuadtreeNode.cpp
                         Environment/Vegetation/Vegetation.cpp
+                        Environment/Vegetation/VegetationPlacementRules.cpp
                         Environment/Water/Water.cpp
 
 )
@@ -1060,6 +1064,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/TransformComponentTests.cpp
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
+                        UnitTests/Test-Engine/VegetationPlacementRulesTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
                         UnitTests/Test-Engine/VulkanImmediateSubmitTests.cpp
                         UnitTests/Test-Engine/VulkanTextureStagingTests.cpp

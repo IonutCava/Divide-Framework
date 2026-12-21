@@ -190,8 +190,8 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
     return 2.f * std::numbers::sqrt2_v<F32> * std::sin( 0.5f * std::min( turn, std::numbers::pi_v<F32> ) );
 }
 
-/// Names a terrain's cached grass placements: it changes with every setting that moves, picks or sizes a clump, and
-/// with nothing else. Settings that only change how a placed clump is drawn (its sheen, bend or height scale) keep it,
+/// Names a terrain's cached grass placements: it changes with every setting that moves, picks or sizes a clump, the
+/// terrain's placement rules among them while they are on, and with nothing else. Settings that only change how a placed clump is drawn (its sheen, bend or height scale) keep it,
 /// so tuning them regenerates no cache.
 [[nodiscard]] U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor );
 
@@ -416,6 +416,9 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void saveSettingsToXML( const XML::Node& pt ) const;
     void loadSettingsFromXML( const XML::Node& pt );
 
+    /// Frees what the chunks built to answer the terrain's placement rules. Call once no chunk is being placed.
+    void releasePlacementFields();
+
 
   protected:
     void postLoad(SceneGraphNode* sgn) override;
@@ -438,6 +441,9 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void updateChunkBounds(SceneGraphNode* sgn, VegetationInstance& instance, F32 windX, F32 windZ, F32 cameraPushFactor) const;
     [[nodiscard]] Handle<Material> treeMaterialFor(Handle<Material> source);
     [[nodiscard]] VegetationInstance* findInstance(U32 chunkID);
+    /// What the terrain's placement rules ask of its grass. The first chunk to ask builds it from the terrain's
+    /// environment fields while the others wait, which only happens when a chunk misses its placement cache.
+    [[nodiscard]] std::shared_ptr<const GrassSuitability> grassSuitability();
     void applyWindAnimation();
 
    protected:
@@ -457,6 +463,11 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     /// Hash of the placement source files, computed by the first chunk that needs it
     std::once_flag _placementSourceHashOnce;
     U64 _placementSourceHash = 0u;
+
+    /// Guards _grassSuitability. Held while it is built, during load only.
+    Mutex _grassSuitabilityLock;
+    /// Empty until a chunk needs it and again after releasePlacementFields
+    std::shared_ptr<const GrassSuitability> _grassSuitability;
 
     VegetationWindState _windShadowState;
     /// Editor-controlled. Disabling it compiles wind out of the vegetation shaders and keeps every shadow static.

@@ -217,6 +217,33 @@ struct GrassClump
     return clump;
 }
 
+/// What a terrain's grass rules decide for one point of a chunk's placement pattern
+struct GrassRuleResult
+{
+    /// The clump's size as a share of the size it has without rules
+    F32 _sizeScale = 1.f;
+    /// Whether the point keeps its clump
+    bool _grows = true;
+};
+
+/// Applies a terrain's grass rules to one point of a chunk's placement pattern, standing at uv over the terrain.
+/// The point keeps its clump when its roll falls under the density there, so the density is the share of points
+/// that grow and raising it only ever adds clumps. The roll comes from a stream of the rules' own: a rule never
+/// moves the draws that lay the clump out, and a point's roll never depends on its neighbours.
+[[nodiscard]] inline GrassRuleResult ApplyGrassRules( const GrassPlacementRules& rules,
+                                                      const GrassSuitability& suitability,
+                                                      const U64 placementSeed,
+                                                      const U32 pointIndex,
+                                                      const float2 uv ) noexcept
+{
+    VegetationPlacementRandom ruleRandom = VegetationPointRandom( placementSeed ^ Config::Vegetation::GRASS_RULE_SALT, pointIndex );
+
+    GrassRuleResult result{};
+    result._grows     = ruleRandom.unit() < suitability._density.sample( uv );
+    result._sizeScale = Lerp( rules._sizeMin, 1.f, std::clamp( suitability._size.sample( uv ), 0.f, 1.f ) );
+    return result;
+}
+
 /// The direction a clump grows in: the ground's normal, leant in a direction of its own by up to leanShare of the
 /// settings' lean.
 [[nodiscard]] inline float3 GrassClumpUp( VegetationPlacementRandom& randomInOut,

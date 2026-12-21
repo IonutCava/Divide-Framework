@@ -225,6 +225,12 @@ namespace Divide
                 hash = (hash ^ descriptor.placementSeed) * prime_64_const;
             }
 
+            // Terrains without placement rules keep their hash as well
+            if ( descriptor.placementRules._enabled )
+            {
+                hash = HashGrassPlacementRules( descriptor.placementRules, hash );
+            }
+
             hash = (hash ^ descriptor.chunkSize) * prime_64_const;
             if ( descriptor.parentTerrain != nullptr )
             {
@@ -1852,6 +1858,26 @@ namespace Divide
         Get( _parent )->unregisterInstance( _chunk->id() );
     }
 
+    std::shared_ptr<const GrassSuitability> Vegetation::grassSuitability()
+    {
+        LockGuard<Mutex> lock( _grassSuitabilityLock );
+        if ( _grassSuitability == nullptr )
+        {
+            const D64 startTime = Time::App::ElapsedMilliseconds();
+            const VegetationPlacementRules& rules = _descriptor.placementRules;
+            const TerrainFields fields = _descriptor.parentTerrain->environmentFields( rules._fields );
+            _grassSuitability = std::make_shared<const GrassSuitability>( BuildGrassSuitability( rules._grass, fields ) );
+            Console::printfn( "Vegetation [ {} ] measured its terrain for the grass placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+        }
+        return _grassSuitability;
+    }
+
+    void Vegetation::releasePlacementFields()
+    {
+        LockGuard<Mutex> lock( _grassSuitabilityLock );
+        _grassSuitability.reset();
+    }
+
     void VegetationInstance::computeTransforms()
     {
         ResourcePtr<Vegetation> parentPtr = Get(_parent);
@@ -2003,6 +2029,9 @@ namespace Divide
             }
             const auto& positions = treeData ? parent->_treePositions : parent->_grassPositions;
             const F32 slopeLimit = treeData ? g_slopeLimitTrees : g_slopeLimitGrass;
+            // Grass rules answer for the slope themselves, in place of the fixed limit and the fixed shrink
+            const bool ruledGrass = !treeData && descriptor.placementRules._enabled;
+            const std::shared_ptr<const GrassSuitability> grassSuitability = ruledGrass ? parent->grassSuitability() : nullptr;
 
             const Terrain& terrain = _chunk->parent();
             const BoundingBox& terrainBounds = terrain.getBounds();
@@ -2032,11 +2061,11 @@ namespace Divide
                 //const F32 length = Sqrt(lengthSq1 * lengthSq2); = 1.0f
                 constexpr F32 length = 1.0f;
                 const Angle::DEGREES_F angle = Angle::to_DEGREES( Angle::RADIANS_F(std::acos( std::clamp( dot / length, -1.f, 1.f ) ) ));
-                if ( angle > slopeLimit )
+                if ( !ruledGrass && angle > slopeLimit )
                 {
                     continue;
                 }
-                const F32 slopeScaleFactor = 1.f - MAP( angle.value, 0.f, slopeLimit, 0.f, 0.9f);
+                const F32 slopeScaleFactor = ruledGrass ? 1.f : 1.f - MAP( angle.value, 0.f, slopeLimit, 0.f, 0.9f);
 
                 DIVIDE_ASSERT( vert._position != VECTOR3_ZERO );
 
@@ -2064,6 +2093,17 @@ namespace Divide
                     continue;
                 }
 
+                F32 ruleScale = 1.f;
+                if ( ruledGrass )
+                {
+                    const GrassRuleResult rule = ApplyGrassRules( descriptor.placementRules._grass, *grassSuitability, placementSeed, to_U32( pointIndex ), float2{ x_fac, y_fac } );
+                    if ( !rule._grows )
+                    {
+                        continue;
+                    }
+                    ruleScale = rule._sizeScale;
+                }
+
                 U32 meshID = 0u;
                 U8 arrayLayer = 0u;
                 F32 scale = 1.f;
@@ -2082,7 +2122,7 @@ namespace Divide
                 {
                     const GrassClump clump = ChooseGrassClump( random, descriptor, pos, index, colour[index] );
                     arrayLayer = clump._layer;
-                    scale      = clump._scale * slopeScaleFactor;
+                    scale      = clump._scale * slopeScaleFactor * ruleScale;
                     leanShare  = clump._leanShare;
                 }
 
