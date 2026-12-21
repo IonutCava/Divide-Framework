@@ -93,4 +93,6 @@ Changes from the packs: each glTF holds one level of detail of one summer tree, 
 node transforms applied to the vertices, the second UV set removed and the leaf material
 alpha-tested. The other variants, seasons, billboards and reference props are left out.
 Textures are downscaled to 2048 pixels for leaves and 1024 pixels for bark, and maps
-without an alpha channel are stored as JPEG.
+without an alpha channel are stored as JPEG. The leaves in the birch leaf texture are
+darkened to two thirds and desaturated by a fifth, in linear light, so they sit with the
+oak and maple leaves. The bark and twigs in the same texture are unchanged.
