@@ -55,19 +55,20 @@ tuning one rule never moves what another rule or another point drew.
 
 **Cost.** All of it runs at load on the task pool. Nothing is added to a frame.
 
-**Planned.** This record governs work that lands in stages. Implemented: the terrain's fields and the grass density
-and size rules. Planned: exclusion maps, the forest, edge and canopy fields, rules per tree mesh slot, grass
-billboard and clutter card, tree spacing by crown radius, the coverage tint following placed density, and editor
-views and regeneration. Trees are to stand on a world lattice with hashed priorities, so each chunk can repeat the
-spacing test for a halo of its neighbours and chunks agree at their seams without sharing results.
+**Planned.** This record governs work that lands in stages. Still to come: the forest, edge and canopy fields,
+rules per tree mesh slot, grass billboard and clutter card, tree spacing by crown radius, the coverage tint following
+placed density, and editor views and regeneration. Trees are to stand on a world lattice with hashed priorities, so
+each chunk can repeat the spacing test for a halo of its neighbours and chunks agree at their seams without sharing
+results.
 
 ## Consequences
 
-Placement caches of a terrain that opts in gain the rules in their identity. They will gain the bytes of every
-exclusion map, and grass caches will depend on tree rules through canopy, so a tree edit regenerates grass.
+Placement caches of a terrain that opts in gain the rules in their identity, and the bytes of every exclusion map.
+Grass caches will depend on tree rules through canopy, so a tree edit regenerates grass.
 
-Suitability is as coarse as a field texel, so rule-driven edges are soft at that scale. Exclusion is to be sampled
-per candidate at the map's own resolution and stays sharp. A feature narrower than a field texel still excludes
+Suitability is as coarse as a field texel, so rule-driven edges are soft at that scale. Exclusion is sampled per
+candidate at the map's own resolution and stays sharp. A trunk keeps its clearance from every excluded texel, so a
+map one texel wide still parts the trees. Exclusion maps are held only while vegetation is placed. A feature narrower than a field texel still excludes
 vegetation but does not form a forest edge.
 
 A terrain that lists a grass density response takes responsibility for slope: the fixed slope limit no longer
@@ -92,5 +93,6 @@ Rejected alternatives:
 - Density from suitability alone for a fuller meadow: rules can only thin, and the fixed slope shrink would still
   bare sloping ground.
 
-See the [placement rule tests](../../Source/UnitTests/Test-Engine/VegetationPlacementRulesTests.cpp) and the
+See the [placement rule tests](../../Source/UnitTests/Test-Engine/VegetationPlacementRulesTests.cpp), the
+[exclusion tests](../../Source/UnitTests/Test-Engine/VegetationExclusionTests.cpp) and the
 [field tests](../../Source/UnitTests/Test-Engine/ScalarFieldTests.cpp).

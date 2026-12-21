@@ -416,11 +416,13 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void saveSettingsToXML( const XML::Node& pt ) const;
     void loadSettingsFromXML( const XML::Node& pt );
 
-    /// Measures what the terrain's placement rules read, unless every chunk of the terrain has a placement cache
-    /// to load instead. Call once the terrain's heights and chunks exist and before any chunk is placed, so the
-    /// chunks do not queue behind the first of them to need it. Shares the work across the high-priority pool.
-    void preparePlacement( PlatformContext& context );
-    /// Frees what was measured to answer the terrain's placement rules. Call once no chunk is being placed.
+    /// Takes the terrain's exclusion maps and measures what its placement rules read, unless every chunk of the
+    /// terrain has a placement cache to load instead. Call once the terrain's heights and chunks exist and before any
+    /// chunk is placed, so the chunks do not queue behind the first of them to need it. Shares the work across the
+    /// high-priority pool.
+    void preparePlacement( PlatformContext& context, vector<PlacementExclusionMap> exclusionMaps );
+    /// Frees the exclusion maps and what was measured to answer the terrain's placement rules. Call once no chunk is
+    /// being placed.
     void releasePlacementFields();
 
 
@@ -471,6 +473,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     std::once_flag _placementSourceHashOnce;
     U64 _placementSourceHash = 0u;
 
+    /// The terrain's exclusion maps, between preparePlacement and releasePlacementFields. Chunks only read them.
+    vector<PlacementExclusionMap> _exclusionMaps;
     /// Guards _grassSuitability. Held while a chunk builds it, during load only.
     Mutex _grassSuitabilityLock;
     /// Empty until preparePlacement or a chunk needs it and again after releasePlacementFields

@@ -21,7 +21,8 @@ namespace Divide
         /// What each element of `<placement>` may hold. A reader that looks names up one by one cannot see a
         /// misspelt one, so each element is checked against these.
         constexpr std::array<std::string_view, 1u> PLACEMENT_ATTRIBUTES{ "smoothing" };
-        constexpr std::array<std::string_view, 2u> PLACEMENT_CHILDREN{ "water", "grass" };
+        constexpr std::array<std::string_view, 3u> PLACEMENT_CHILDREN{ "water", "exclusion", "grass" };
+        constexpr std::array<std::string_view, 5u> EXCLUSION_ATTRIBUTES{ "channelMask", "threshold", "trunkClearance", "trees", "grass" };
         constexpr std::array<std::string_view, 3u> WATER_ATTRIBUTES{ "level", "reach", "rise" };
         constexpr std::array<std::string_view, 1u> GRASS_ATTRIBUTES{ "sizeMin" };
         constexpr std::array<std::string_view, 2u> GRASS_CHILDREN{ "density", "size" };
@@ -124,9 +125,90 @@ namespace Divide
             }
         }
 
+        /// A yes or no attribute, or the fallback when the node leaves it out or gives neither
+        [[nodiscard]] bool ReadFlag( const XML::Node& node, const char* name, const bool fallback, const std::string_view source )
+        {
+            const std::optional<std::string_view> text = node.attribute( name );
+            if ( !text )
+            {
+                return fallback;
+            }
+            bool value = fallback;
+            if ( !XML::ParseValue( *text, value ) )
+            {
+                Console::warnfn( "Vegetation placement in {} has a <{}> whose [ {} ] is [ {} ], which is neither true nor false. Using [ {} ].", source, node.name(), name, *text, fallback );
+                return fallback;
+            }
+            return value;
+        }
+
+        void ReadExclusions( const XML::Node& placement, PlacementExclusions& exclusionsOut, const std::string_view source )
+        {
+            for ( const XML::Node node : placement.children( "exclusion" ) )
+            {
+                if ( exclusionsOut.size() == MAX_PLACEMENT_EXCLUSIONS )
+                {
+                    Console::warnfn( "Vegetation placement in {} lists more than {} <exclusion> maps. Ignoring the rest.", source, MAX_PLACEMENT_EXCLUSIONS );
+                    return;
+                }
+                WarnAboutUnknownNames( node, EXCLUSION_ATTRIBUTES, {}, source );
+
+                PlacementExclusion exclusion{};
+                exclusion._file = string{ node.text() };
+                if ( exclusion._file.empty() )
+                {
+                    Console::warnfn( "Vegetation placement in {} has an <exclusion> that names no image. Ignoring it.", source );
+                    continue;
+                }
+
+                const F32 channelMask = ReadVegetationTuning( node.attribute( "channelMask" ), "channelMask", to_F32( exclusion._channelMask ) );
+                if ( channelMask < 1.f || channelMask > 15.f || channelMask != std::floor( channelMask ) )
+                {
+                    Console::warnfn( "Vegetation placement in {} has an <exclusion> [ {} ] whose channelMask selects no channel: it must be an RGBA bit mask from 1 to 15. Ignoring it.", source, exclusion._file );
+                    continue;
+                }
+                exclusion._channelMask = to_U8( channelMask );
+
+                exclusion._trees = ReadFlag( node, "trees", exclusion._trees, source );
+                exclusion._grass = ReadFlag( node, "grass", exclusion._grass, source );
+                if ( !exclusion._trees && !exclusion._grass )
+                {
+                    Console::warnfn( "Vegetation placement in {} has an <exclusion> [ {} ] that excludes neither trees nor grass. Ignoring it.", source, exclusion._file );
+                    continue;
+                }
+
+                const F32 threshold = ReadVegetationTuning( node.attribute( "threshold" ), "threshold", exclusion._threshold );
+                exclusion._threshold = ClampVegetationTuning( "threshold", threshold, exclusion._threshold, PlacementExclusion::MIN_THRESHOLD, 1.f, source );
+                const F32 trunkClearance = ReadVegetationTuning( node.attribute( "trunkClearance" ), "trunkClearance", exclusion._trunkClearance );
+                exclusion._trunkClearance = ClampVegetationTuning( "trunkClearance", trunkClearance, exclusion._trunkClearance, 0.f, PlacementExclusion::MAX_TRUNK_CLEARANCE, source );
+                exclusionsOut.push_back( MOV( exclusion ) );
+            }
+        }
+
         void HashValue( U64& hashInOut, const F32 value ) noexcept
         {
             hashInOut = (hashInOut ^ std::bit_cast<U32>( value )) * prime_64_const;
+        }
+
+        /// The exclusion sources that keep one kind of vegetation off the ground. A source's image is part of the
+        /// placement's source hash, not of this one.
+        void HashExclusions( U64& hashInOut, const PlacementExclusions& exclusions, const bool trees ) noexcept
+        {
+            for ( const PlacementExclusion& exclusion : exclusions )
+            {
+                if ( !(trees ? exclusion._trees : exclusion._grass) )
+                {
+                    continue;
+                }
+                hashInOut = _ID( exclusion._file.c_str(), hashInOut );
+                hashInOut = (hashInOut ^ exclusion._channelMask) * prime_64_const;
+                HashValue( hashInOut, exclusion._threshold );
+                // Only trunks read the clearance
+                if ( trees )
+                {
+                    HashValue( hashInOut, exclusion._trunkClearance );
+                }
+            }
         }
 
         void HashResponses( U64& hashInOut, const PlacementResponses& responses ) noexcept
@@ -193,6 +275,7 @@ namespace Divide
             fields._waterReach = read( water, "reach", fields._waterReach, TerrainFieldSettings::MIN_WATER_FADE, F32_MAX );
             fields._waterRise  = read( water, "rise", fields._waterRise, TerrainFieldSettings::MIN_WATER_FADE, F32_MAX );
         }
+        ReadExclusions( placement, rules._exclusions, source );
 
         if ( const XML::Node grass = ReadOnlyChild( placement, "grass", source ) )
         {
@@ -206,7 +289,8 @@ namespace Divide
 
     U64 HashGrassPlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept
     {
-        hash = _ID( "grass-placement-rules-v1", hash );
+        // v2: ground at or below the water level and excluded ground grow nothing
+        hash = _ID( "grass-placement-rules-v2", hash );
         // The fields' resolution decides what a rule reads at a point
         hash = (hash ^ Config::Terrain::ENVIRONMENT_FIELD_SIZE) * prime_64_const;
         hash = (hash ^ (rules._fields._hasWater ? 1u : 0u)) * prime_64_const;
@@ -221,6 +305,19 @@ namespace Divide
         HashResponses( hash, rules._grass._size );
         // Only size responses read the smallest size
         HashValue( hash, rules._grass._size.empty() ? GrassPlacementRules{}._sizeMin : rules._grass._sizeMin );
+        HashExclusions( hash, rules._exclusions, false );
+        return hash;
+    }
+
+    U64 HashTreePlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept
+    {
+        hash = _ID( "tree-placement-rules-v1", hash );
+        hash = (hash ^ (rules._fields._hasWater ? 1u : 0u)) * prime_64_const;
+        if ( rules._fields._hasWater )
+        {
+            HashValue( hash, rules._fields._waterLevel );
+        }
+        HashExclusions( hash, rules._exclusions, true );
         return hash;
     }
 
