@@ -225,10 +225,14 @@ namespace Divide::Input
                 ++position;
                 for ( ; position < token.size() && token[position] >= '0' && token[position] <= '9'; ++position )
                 {
+                    // Reject a fourth digit before it is added, so a long fraction cannot overflow
+                    if ( ++fractionDigits > 3u )
+                    {
+                        return false;
+                    }
                     fraction = fraction * 10 + ( token[position] - '0' );
-                    ++fractionDigits;
                 }
-                if ( fractionDigits == 0u || fractionDigits > 3u )
+                if ( fractionDigits == 0u )
                 {
                     return false;
                 }
@@ -431,6 +435,8 @@ namespace Divide::Input
             [[nodiscard]] bool positionOption( std::string_view token, RecordedInputEvent& eventInOut );
             [[nodiscard]] bool addEvent( RecordedInputEvent event, bool hasExplicitMask );
             [[nodiscard]] bool addWait( U32 ticks );
+            /// Charges expansion work against the parse budget; fails once it runs out
+            [[nodiscard]] bool spendSteps( size_t steps );
             [[nodiscard]] bool fail( std::string_view message );
             [[nodiscard]] bool noMoreTokens( LineTokens& tokens, std::string_view statement );
 
@@ -439,8 +445,9 @@ namespace Divide::Input
             std::string _error{};
             vector<RepeatBlock> _repeats{};
             size_t _lineNumber{ 0u };
-            /// Lines left to visit before the parse gives up; repeat bodies spend it on every pass
-            size_t _lineVisitsLeft{ 0u };
+            /// Steps left before the parse gives up: every line visit, including each pass through a repeat body, and every
+            /// tick of a 'look ... over' spends one
+            size_t _stepsLeft{ 0u };
             U32 _tick{ 0u };
             F32 _lookScale{ 0.f };
             bool _hasHeader{ false };
@@ -455,6 +462,18 @@ namespace Divide::Input
         {
             _error = "line " + std::to_string( _lineNumber ) + ": " + std::string{ message };
             return false;
+        }
+
+        bool ScriptParser::spendSteps( const size_t steps )
+        {
+            if ( steps > _stepsLeft )
+            {
+                _stepsLeft = 0u;
+                return fail( "the script expands to more than " + std::to_string( Config::InputRecording::MAX_EXPANSION_STEPS ) +
+                             " steps of repeated lines and look ticks" );
+            }
+            _stepsLeft -= steps;
+            return true;
         }
 
         bool ScriptParser::noMoreTokens( LineTokens& tokens, const std::string_view statement )
@@ -740,7 +759,8 @@ namespace Divide::Input
             event._type = RecordedInputType::MOUSE_WHEEL;
             event._deviceIndex = _defaults._devices[to_base( DeviceKind::MOUSE )];
 
-            constexpr I32 MAX_WHEEL_TICKS = I32_MAX / INPUT_COORDINATE_SCALE;
+            constexpr I32 MAX_WHEEL_TICKS = Config::InputRecording::MAX_WHEEL_TICKS;
+            static_assert( to_I64( MAX_WHEEL_TICKS ) * INPUT_COORDINATE_SCALE <= I32_MAX, "A wheel line's default amount must fit an I32" );
 
             std::string_view x;
             std::string_view y;
@@ -786,7 +806,7 @@ namespace Divide::Input
 
         bool ScriptParser::look( LineTokens& tokens )
         {
-            constexpr I64 MAX_COUNTS = 1'000'000;
+            constexpr I64 MAX_COUNTS = Config::InputRecording::MAX_LOOK_COUNTS;
 
             F32 yaw = 0.f;
             F32 pitch = 0.f;
@@ -859,6 +879,12 @@ namespace Divide::Input
             if ( countsX < -MAX_COUNTS || countsX > MAX_COUNTS || countsY < -MAX_COUNTS || countsY > MAX_COUNTS )
             {
                 return fail( "'look' moves more than " + std::to_string( MAX_COUNTS ) + " mouse counts" );
+            }
+
+            // Each tick runs the loop below even when it adds no op (zero counts, merged waits), so charge them up front
+            if ( !spendSteps( ticks ) )
+            {
+                return false;
             }
 
             _hasAction = true;
@@ -1025,18 +1051,16 @@ namespace Divide::Input
                 offset = lineEnd + 1u;
             }
 
-            _lineVisitsLeft = lines.size() + Config::InputRecording::MAX_REPEATED_LINE_VISITS;
+            _stepsLeft = lines.size() + Config::InputRecording::MAX_EXPANSION_STEPS;
             for ( size_t lineIndex = 0u; lineIndex < lines.size(); ++lineIndex )
             {
                 std::string_view line = lines[lineIndex];
                 _lineNumber = lineIndex + 1u;
-                if ( _lineVisitsLeft == 0u )
+                if ( !spendSteps( 1u ) )
                 {
-                    errorOut = "line " + std::to_string( _lineNumber ) + ": repeat blocks run more than " +
-                               std::to_string( Config::InputRecording::MAX_REPEATED_LINE_VISITS ) + " lines";
+                    errorOut = MOV( _error );
                     return false;
                 }
-                --_lineVisitsLeft;
                 if ( const size_t comment = line.find( '#' ); comment != std::string_view::npos )
                 {
                     line = line.substr( 0u, comment );
@@ -1337,6 +1361,12 @@ namespace Divide::Input
         }
 
         const std::string text = WriteInputScript( script );
+        if ( text.size() > Config::InputRecording::MAX_SCRIPT_BYTES )
+        {
+            // A recording never gets here (see MAX_EVENT_TEXT_BYTES); a larger script would save but never load
+            errorOut = "the script is larger than " + std::to_string( Config::InputRecording::MAX_SCRIPT_BYTES ) + " bytes and would not load";
+            return false;
+        }
         const FileError error = writeFile( filePath, fileName, text.data(), text.size(), FileType::BINARY );
         if ( error != FileError::NONE )
         {

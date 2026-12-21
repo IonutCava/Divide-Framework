@@ -36,6 +36,8 @@
 #include "Utility/Headers/DDSCache.h"
 #include "Utility/Headers/XMLParser.h"
 
+#include <ctime>
+
 namespace Divide
 {
 
@@ -2049,7 +2051,7 @@ void Kernel::startHotkeyRecording()
     }
 
     // A second recording within the same second gets a numbered name instead of replacing the first
-    constexpr U32 MAX_SUFFIX = 99u;
+    constexpr U32 MAX_SUFFIX = Config::InputRecording::MAX_RECORDING_NAME_SUFFIX;
     string fileName = Util::StringFormat( "{}.inputscript", stamp.data() );
     for ( U32 suffix = 2u; fileExists( directory, fileName.c_str() ); ++suffix )
     {
@@ -2181,7 +2183,9 @@ void Kernel::updateInputPlayback()
 
     if ( !_inputPlayer.isRunning() )
     {
-        Console::printfn( "Input playback finished on tick {}.", _simulationTick );
+        // A callback of a delivered event may have stopped it early
+        const bool stopped = _inputPlayer.state() == Input::InputPlaybackState::STOPPED;
+        Console::printfn( "Input playback {} on tick {}.", stopped ? "stopped" : "finished", _simulationTick );
     }
 }
 
