@@ -259,7 +259,7 @@ namespace Divide
     {
         Configuration& config = context().config();
         auto& postFX = config.rendering.postFX;
-        const bool sceneNormalsRead = postFX.ssr.enabled || postFX.ssao.enable;
+        const bool sceneNormalsRead = ReadsSceneNormals( config );
 
         const auto store = [&config]( bool& setting, const bool value )
         {
@@ -303,11 +303,15 @@ namespace Divide
             default: break;
         }
 
-        if ( sceneNormalsRead != (postFX.ssr.enabled || postFX.ssao.enable) )
+        if ( sceneNormalsRead != ReadsSceneNormals( config ) )
         {
-            // Display shaders specialise on whether a screen-space pass reads the pre-pass normals
             Material::RecomputeShaders();
         }
+    }
+
+    bool PostFX::ReadsSceneNormals( const Configuration& config ) noexcept
+    {
+        return config.rendering.postFX.ssr.enabled || config.rendering.postFX.ssao.enable;
     }
 
     void PostFX::depthOfFieldOverride( const float2 focalDepthAndAperture )

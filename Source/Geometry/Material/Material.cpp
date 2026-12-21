@@ -15,6 +15,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
 
 namespace Divide
@@ -1230,7 +1231,7 @@ namespace Divide
         {
             shaderDescriptor._globalDefines.emplace_back( "MAIN_DISPLAY_PASS", true );
             // PostFX::persistFilterState and the editor's parallax menu recompute the shaders when these change
-            if ( !config.rendering.postFX.ssr.enabled && !config.rendering.postFX.ssao.enable )
+            if ( !PostFX::ReadsSceneNormals( config ) )
             {
                 shaderDescriptor._globalDefines.emplace_back( "SCENE_NORMALS_FORWARD_ONLY", true );
             }
