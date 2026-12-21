@@ -75,6 +75,7 @@ For source locations, use the [component map](Architecture/index.md).
 | Placement rule | Terrain descriptor data that says how well vegetation does across the values of environment fields (`VegetationPlacementRules`). |
 | Suitability map | A placement rule's answer at every texel of the environment fields, from nothing grows to grows at its best. |
 | Forest mask | A painted image of where a terrain's forest is wanted. Placement softens and bends its edge and thins trees across it. |
+| Tree lattice | The world grid that offers a terrain placed by rules one candidate tree per cell (`TreeCandidate`). |
 | Vegetation census | What a terrain placed, kept after its instances move to the GPU: trees by mesh and grass by layer, counted per cell of a coarse grid (`VegetationCensus`). |
 | Canopy | The share of the ground under the crowns of a terrain's placed trees: the environment field grass rules read for shade. |
 | Reveal | The transition from the startup splash to the scene. |

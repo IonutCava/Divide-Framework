@@ -45,16 +45,44 @@ responses: a field name, a trapezoid over the field's value and a weight. Respon
 rule into one suitability map and never tests a species name, mesh name or asset path. Grass density and grass size
 are rules, and so is the habitat of each grass billboard and clutter card, which weighs it against the others at a
 point. Each fixed slope rule holds until the terrain lists a response in its place: density responses replace
-the fixed slope limit and size responses replace the fixed slope shrink. Rules only remove or resize what the
+the fixed slope limit and size responses replace the fixed slope shrink. Grass rules only remove or resize what the
 painted maps and the terrain's density setting place, so a denser meadow comes from that setting and the rules
 decide where it thins.
 
 Rules are read leniently. A name nothing reads, a repeated element or a response without a bound is logged and
 ignored, so a typing mistake leaves a default or a fixed rule in place and never changes placement silently.
 
-**Determinism.** Every pattern point of a chunk owns its random draws, and each rule draws from a stream of its own
-for that point. No choice depends on chunk order, thread count or how many candidates were rejected before it, and
-tuning one rule never moves what another rule or another point drew.
+**Trees.** On a terrain that opts in, trees leave the repeating pattern for a
+[lattice over the world](../../Source/Environment/Vegetation/Headers/VegetationTreePlacement.h): one candidate per
+cell, moved about its cell by a hash of the cell. A candidate passes these tests in order:
+
+1. Exclusion, which nothing later can undo.
+2. Intent: the painted tree map must ask for trees, and the candidate stands with a probability of the forest's share
+   there times the habitat of the species that does best there. Ground no species likes thins to nothing.
+3. Species: a draw weighted by each mesh's density in the descriptor, its habitat and its clumping. Clumping gives
+   each mesh a slow noise of its own, and the strength is an exponent: at zero species mix evenly, near one a single
+   species holds most of a patch. Density therefore shifts which species holds how much ground, not each tree's odds.
+4. Spacing: a candidate stands only if no candidate that passed the tests above, and outranks it by a hash of its
+   cell, stands closer than the terrain's share of the sum of both crown radii.
+
+Species rules are `<treeRule>` data per mesh slot: habitat responses, size responses between a smallest and a largest
+size, a crown radius in metres and the clumping. A mesh keeps the fixed slope limit until it lists a habitat response,
+and takes its size from the painted map until it lists a size response. Trees cannot answer to canopy, which they
+make. Crown radii are data because a mesh's bounds are unknown until after placement and count stray twigs.
+
+Spacing asks about candidates and not about placed trees, so the answer needs one ring of neighbours and no order.
+Each chunk evaluates its own cells and those its largest crowns can reach, and two chunks reach the same answer for
+every pair across their border. The price is a looser packing than placing trees one after another would reach, which
+a smaller share makes up for.
+
+Good ground pushes the forest's edge out and poor ground pulls it in, by as many metres as the terrain asks. The push
+and the wandering together stay inside the fade, so rules cannot plant a forest away from its paint or clear solid
+paint. The push reads the best habitat of any mesh without its responses to the forest or its edge, which do not exist
+until the edge is found.
+
+**Determinism.** Every pattern point of a chunk and every cell of the tree lattice owns its random draws, and each
+rule draws from a stream of its own for that point. No choice depends on chunk order, thread count or how many
+candidates were rejected before it, and tuning one rule never moves what another rule or another point drew.
 
 **Cost.** All of it runs at load on the task pool. Nothing is added to a frame.
 
@@ -65,10 +93,8 @@ views read. The [placement fixture](../../Source/Scenes/TestPlacement/Headers/Te
 region of its [terrain](../../Assets/Terrain/placementfixture/descriptor.xml) and reports every region where the
 census contradicts the rule.
 
-**Planned.** This record governs work that lands in stages. Still to come: habitat and size rules per tree mesh, a
-forest edge that follows them, tree spacing by crown radius, the coverage tint following placed density, and editor
-views and regeneration. Trees are to stand on a world lattice with hashed priorities, so each chunk can repeat the
-spacing test for a halo of its neighbours and chunks agree at their seams without sharing results.
+**Planned.** This record governs work that lands in stages. Still to come: the coverage tint following placed density,
+and editor views and regeneration.
 
 ## Consequences
 
@@ -85,6 +111,11 @@ only while vegetation is placed.
 A terrain that lists a grass density response takes responsibility for slope: the fixed slope limit no longer
 applies to it. If none of its density responses reads the slope, its grass grows on cliffs.
 
+Every tree setting is part of the placement caches' identity, the crown radii included, because they space the trees.
+Tree buffers hold one slot per lattice cell of a chunk, so a finer lattice costs memory whether or not trees fill it.
+A tree map painted sparse to thin the old pattern thins the candidates as well: with spacing in place it should ask
+for trees wherever they are wanted.
+
 The coverage tint must follow the density placement produced, not the painted maps, or thinned ground under canopy
 stays tinted as grass.
 
@@ -99,6 +130,9 @@ Rejected alternatives:
 - Per-species code paths: every new species or scene would edit shared placement code.
 - Reading scene water nodes: they are unknown at terrain load, movable at runtime and absent from cache identity.
 - Exact minimum-distance sampling per chunk: it needs neighbours' results, which serialises chunks or leaves seams.
+- Spacing against placed trees only: whether a tree stands would depend on a chain of neighbours of any length.
+- Larger trees outranking smaller ones: forests would lose their undergrowth species wherever crowns are mixed.
+- Species by the best habitat alone: borders between species would follow field texels, with no mixing across them.
 - One sequential random stream per chunk: a rule change that rejects one candidate reshuffles every later one.
 - Fields cached on disk: they rebuild in a fraction of a cold placement and are not needed when placement caches
   are warm.
@@ -110,5 +144,6 @@ Rejected alternatives:
 See the [placement rule tests](../../Source/UnitTests/Test-Engine/VegetationPlacementRulesTests.cpp), the
 [exclusion tests](../../Source/UnitTests/Test-Engine/VegetationExclusionTests.cpp), the
 [forest tests](../../Source/UnitTests/Test-Engine/VegetationForestTests.cpp), the
+[tree placement tests](../../Source/UnitTests/Test-Engine/VegetationTreePlacementTests.cpp), the
 [census tests](../../Source/UnitTests/Test-Engine/VegetationCensusTests.cpp) and the
 [field tests](../../Source/UnitTests/Test-Engine/ScalarFieldTests.cpp).
