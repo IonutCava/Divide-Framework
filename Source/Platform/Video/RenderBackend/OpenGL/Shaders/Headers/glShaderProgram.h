@@ -69,6 +69,7 @@ class glShaderProgram final : public ShaderProgram {
     static void AdvancePrelinks( const Configuration& config, bool parallel );
     static void ClearPrelinks();
     [[nodiscard]] ShaderResult requestPrelink( Handle<ShaderProgram> handle ) override;
+    [[nodiscard]] bool complete() const noexcept { return _complete; }
 
     /// Make sure this program is ready for deletion
     bool unload() override;
@@ -91,6 +92,7 @@ class glShaderProgram final : public ShaderProgram {
     std::atomic<ShaderResult> _prelink{ ShaderResult::COUNT };
     bool _validationQueued = false;
     bool _stagesBound = false;
+    bool _complete = false;
     glShaders _shaderStage;
 };
 
