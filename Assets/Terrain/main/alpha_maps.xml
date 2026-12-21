@@ -44,10 +44,10 @@
 				<Layer>
 					<LayerColour>alpha</LayerColour>
 					<TexList>
-						<TextureFile>"C:\Users\Ionut\L3DT\Resources\Pro 18.08.0.1 x64\Climates\common\rock\rock1.jpg"</TextureFile>
+						<TextureFile>"..\climates_1k\greybox_paving\Albedo_roughness.png"</TextureFile>
 					</TexList>
 					<MtlList>
-						<MtlName>std_cliffs_steep</MtlName>
+						<MtlName>greybox_paving</MtlName>
 					</MtlList>
 				</Layer>
 			</LayerList>
