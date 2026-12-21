@@ -24,10 +24,15 @@
     <toneMap>
         <mappingFunction>REINHARD_MODIFIED</mappingFunction>
         <grading>
+            <lift r="0" g="0" b="0" />
             <gamma r="1" g="1" b="1" />
+            <gain r="1" g="1" b="1" />
+            <temperature>0</temperature>
+            <tint>0</tint>
             <exposureOffset>0</exposureOffset>
             <contrast>1</contrast>
             <saturation>1</saturation>
+            <vibrance>0</vibrance>
         </grading>
     </toneMap>
 </postFX>
