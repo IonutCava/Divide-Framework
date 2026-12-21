@@ -254,6 +254,71 @@ namespace Divide
                 }
             } );
         }
+
+        // The points of a chunk's placement pattern, in [-chunkSize, chunkSize] on both axes: where two families of rings
+        // ringSpacing apart, centred off two of the pattern's corners, cross.
+        //ref: http://mollyrocket.com/casey/stream_0016.html
+        [[nodiscard]] vector<float2> PlacementPattern( const U32 chunkSize, const F32 ringSpacing, const I16 radiusSteps )
+        {
+            eastl::unordered_set<float2> pattern;
+            pattern.reserve( to_size( SQUARED( chunkSize ) ) );
+
+            const F32 extent = to_F32( chunkSize );
+            const F32 posOffset = to_F32( chunkSize * 2u );
+
+            float2 intersections[2]{};
+            Util::Circle circleA{}, circleB{};
+            circleA.center[0] = circleB.center[0] = -posOffset;
+            circleA.center[1] = -posOffset;
+            circleB.center[1] = posOffset;
+
+            for ( I16 RadiusStepA = 0; RadiusStepA < radiusSteps; ++RadiusStepA )
+            {
+                const F32 Ar = g_ArBase + ringSpacing * to_F32( RadiusStepA );
+                for ( I16 RadiusStepB = 0; RadiusStepB < radiusSteps; ++RadiusStepB )
+                {
+                    const F32 Br = g_BrBase + ringSpacing * to_F32( RadiusStepB );
+                    circleA.radius = Ar + (RadiusStepB % 3 ? 0.0f : 0.3f * ringSpacing);
+                    circleB.radius = Br + (RadiusStepA % 3 ? 0.0f : 0.3f * ringSpacing);
+                    // Intersect circle Ac,UseAr and Bc,UseBr
+                    if ( IntersectCircles( circleA, circleB, intersections ) )
+                    {
+                        // Add the resulting points if they are within the pattern bounds
+                        for ( const float2 record : intersections )
+                        {
+                            if ( IS_IN_RANGE_EXCLUSIVE( record.x, -extent, extent ) &&
+                                 IS_IN_RANGE_EXCLUSIVE( record.y, -extent, extent ) )
+                            {
+                                pattern.insert( record );
+                            }
+                        }
+                    }
+                }
+            }
+
+            // A point's place in the pattern picks its random draws, so the order must not follow the set's hashing
+            vector<float2> points( pattern.begin(), pattern.end() );
+            eastl::sort( points.begin(), points.end(), []( const float2 lhs, const float2 rhs ) noexcept
+            {
+                return lhs.y != rhs.y ? lhs.y < rhs.y : lhs.x < rhs.x;
+            } );
+            return points;
+        }
+    }
+
+    vector<float2> GrassPlacementPattern( const U32 chunkSize, const F32 density )
+    {
+        // The points' count over the same ground grows with the square of how closely the rings are packed. Closer rings
+        // need more steps to reach across the same pattern.
+        const F32 ringPacking = std::sqrt( std::clamp( density, Config::Vegetation::GRASS_MIN_DENSITY, Config::Vegetation::GRASS_MAX_DENSITY ) );
+        return PlacementPattern( chunkSize,
+                                 g_distanceRingsBaseGrass * g_PointRadiusBaseGrass / ringPacking,
+                                 to_I16( std::ceil( g_maxRadiusSteps * std::max( ringPacking, 1.f ) ) ) );
+    }
+
+    vector<float2> TreePlacementPattern( const U32 chunkSize )
+    {
+        return PlacementPattern( chunkSize, g_distanceRingsBaseTrees * g_PointRadiusBaseTrees, g_maxRadiusSteps );
     }
 
     vector<U8> BakeGrassCoverage( const std::span<const GrassMapLayer> grassMaps, const U16 size )
@@ -561,75 +626,8 @@ namespace Divide
             _lodPartitions[i] = _buffer->partitionBuffer();
         }
 
-        //ref: http://mollyrocket.com/casey/stream_0016.html
-        eastl::unordered_set<float2> grassPattern;
-        eastl::unordered_set<float2> treePattern;
-        grassPattern.reserve( to_size( SQUARED(_descriptor.chunkSize )));
-        treePattern.reserve( to_size( SQUARED( _descriptor.chunkSize )));
-
-        const F32 posOffset = to_F32( _descriptor.chunkSize * 2 );
-
-        float2 intersections[2]{};
-        Util::Circle circleA{}, circleB{};
-        circleA.center[0] = circleB.center[0] = -posOffset;
-        circleA.center[1] = -posOffset;
-        circleB.center[1] = posOffset;
-
-        // The pattern's points lie where two families of rings cross, so their count over the same ground grows with the
-        // square of how closely the rings are packed. Closer rings need more steps to reach across the same pattern.
-        const F32 grassRingPacking = std::sqrt( _descriptor.grassPlacement._density );
-        const I16 radiusSteps[2] =
-        {
-            to_I16( std::ceil( g_maxRadiusSteps * std::max( grassRingPacking, 1.f ) ) ),
-            g_maxRadiusSteps
-        };
-        const F32 dR[2] =
-        {
-            g_distanceRingsBaseGrass * g_PointRadiusBaseGrass / grassRingPacking,
-            g_distanceRingsBaseTrees * g_PointRadiusBaseTrees
-        };
-
-        for ( U8 i = 0; i < 2; ++i )
-        {
-            auto& set = (i == 0 ? grassPattern : treePattern);
-
-            for ( I16 RadiusStepA = 0; RadiusStepA < radiusSteps[i]; ++RadiusStepA )
-            {
-                const F32 Ar = g_ArBase + dR[i] * to_F32( RadiusStepA );
-                for ( I16 RadiusStepB = 0; RadiusStepB < radiusSteps[i]; ++RadiusStepB )
-                {
-                    const F32 Br = g_BrBase + dR[i] * to_F32( RadiusStepB );
-                    circleA.radius = Ar + (RadiusStepB % 3 ? 0.0f : 0.3f * dR[i]);
-                    circleB.radius = Br + (RadiusStepA % 3 ? 0.0f : 0.3f * dR[i]);
-                    // Intersect circle Ac,UseAr and Bc,UseBr
-                    if ( IntersectCircles( circleA, circleB, intersections ) )
-                    {
-                        // Add the resulting points if they are within the pattern bounds
-                        for ( const float2 record : intersections )
-                        {
-                            if ( IS_IN_RANGE_EXCLUSIVE( record.x, -to_F32( _descriptor.chunkSize ), to_F32( _descriptor.chunkSize ) ) &&
-                                 IS_IN_RANGE_EXCLUSIVE( record.y, -to_F32( _descriptor.chunkSize ), to_F32( _descriptor.chunkSize ) ) )
-                            {
-                                set.insert( record );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // A point's place in the pattern picks its random draws, so the order must not follow the set's hashing
-        const auto orderPattern = []( const eastl::unordered_set<float2>& pattern )
-        {
-            vector<float2> points( pattern.begin(), pattern.end() );
-            eastl::sort( points.begin(), points.end(), []( const float2 lhs, const float2 rhs ) noexcept
-            {
-                return lhs.y != rhs.y ? lhs.y < rhs.y : lhs.x < rhs.x;
-            } );
-            return points;
-        };
-        _grassPositions = orderPattern( grassPattern );
-        _treePositions  = orderPattern( treePattern );
+        _grassPositions = GrassPlacementPattern( _descriptor.chunkSize, _descriptor.grassPlacement._density );
+        _treePositions  = TreePlacementPattern( _descriptor.chunkSize );
 
         _maxGrassInstances = to_U32(_grassPositions.size());
         _maxTreeInstances  = to_U32(_treePositions.size());
@@ -2010,8 +2008,8 @@ namespace Divide
                                  : to_U32( random.pick( { treeWeights.data(), treeMeshCount } ) );
                     const F32 xmlScale = descriptor.treeScales[meshID];
                     scale = CLAMPED( (colourVal + 1.f) / 256.f * xmlScale,
-                                     xmlScale * GrassPlacementSettings::MIN_DENSITY_SCALE,
-                                     xmlScale * GrassPlacementSettings::MAX_DENSITY_SCALE );
+                                     xmlScale * Config::Vegetation::GRASS_MIN_DENSITY_SCALE,
+                                     xmlScale * Config::Vegetation::GRASS_MAX_DENSITY_SCALE );
                 }
                 else
                 {

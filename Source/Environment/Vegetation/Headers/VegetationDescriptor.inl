@@ -135,12 +135,12 @@ inline GrassPlacementSettings ReadGrassPlacement( const XML::Node& vegetationNod
     };
 
     GrassPlacementSettings settings{};
-    settings._jitter         = read( "jitter", settings._jitter, 0.f, GrassPlacementSettings::MAX_JITTER );
-    settings._patchSize      = read( "patchSize", settings._patchSize, GrassPlacementSettings::MIN_PATCH_SIZE, F32_MAX );
-    settings._patchVariation = read( "patchVariation", settings._patchVariation, 0.f, GrassPlacementSettings::MAX_PATCH_VARIATION );
-    settings._clumpVariation = read( "clumpVariation", settings._clumpVariation, 0.f, GrassPlacementSettings::MAX_CLUMP_VARIATION );
-    settings._leanDegrees    = read( "lean", settings._leanDegrees, 0.f, GrassPlacementSettings::MAX_LEAN_DEGREES );
-    settings._density        = read( "density", settings._density, GrassPlacementSettings::MIN_DENSITY, GrassPlacementSettings::MAX_DENSITY );
+    settings._jitter         = read( "jitter", settings._jitter, 0.f, Config::Vegetation::GRASS_MAX_JITTER );
+    settings._patchSize      = read( "patchSize", settings._patchSize, Config::Vegetation::GRASS_MIN_PATCH_SIZE, F32_MAX );
+    settings._patchVariation = read( "patchVariation", settings._patchVariation, 0.f, Config::Vegetation::GRASS_MAX_PATCH_VARIATION );
+    settings._clumpVariation = read( "clumpVariation", settings._clumpVariation, 0.f, Config::Vegetation::GRASS_MAX_CLUMP_VARIATION );
+    settings._leanDegrees    = read( "lean", settings._leanDegrees, 0.f, Config::Vegetation::GRASS_MAX_LEAN_DEGREES );
+    settings._density        = read( "density", settings._density, Config::Vegetation::GRASS_MIN_DENSITY, Config::Vegetation::GRASS_MAX_DENSITY );
     return settings;
 }
 
@@ -148,7 +148,7 @@ inline U32 ReadVegetationPlacementSeed( const XML::Node& vegetationNode, const s
 {
     const char* name = "placementSeed";
     const F32 value = ReadVegetationTuning( vegetationNode.attribute( name ), name, 0.f );
-    return to_U32( std::round( ClampVegetationTuning( name, value, 0.f, 0.f, to_F32( MAX_VEGETATION_PLACEMENT_SEED ), source ) ) );
+    return to_U32( std::round( ClampVegetationTuning( name, value, 0.f, 0.f, to_F32( Config::Vegetation::MAX_PLACEMENT_SEED ), source ) ) );
 }
 
 inline XML::Document VegetationSavedSettings( const XML::Node& nodeXML )
@@ -217,6 +217,7 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassPlacement._patchVariation,
                         descriptor.grassPlacement._clumpVariation,
                         descriptor.grassPlacement._leanDegrees,
+                        descriptor.grassPlacement._density,
                         descriptor.placementSeed,
                         descriptor.billboardTextureArray,
                         descriptor.billboardNormalArray,
