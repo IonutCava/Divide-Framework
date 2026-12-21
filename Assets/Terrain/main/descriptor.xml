@@ -59,7 +59,9 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     -->
     <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="1"/>
     <!--
-    How the grass answers the scene's wind and its gusts (scene XML <wind>). lean, sway and flutter are degrees of tip turn
+    How the grass answers the scene's wind and its gusts (scene XML <wind>). The length of the scene's wind direction is
+    the wind's strength: it scales every bend below, and a zero direction is still air. The scene's windSpeed sets how
+    fast gusts cross the scene and how fast water drifts, and does not change how far vegetation bends. lean, sway and flutter are degrees of tip turn
     per unit of wind strength in a full gust: the clump bows by lean (calm is the share left in a lull), swings about that
     by sway (lullSway is the share left in a lull) and trembles at the tip by flutter, which dies away in a lull.
     swayFrequency and flutterFrequency are in Hz for an average blade and variety spreads stiffness, rhythm and strength

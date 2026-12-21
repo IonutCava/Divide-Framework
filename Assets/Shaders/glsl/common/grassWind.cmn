@@ -69,35 +69,38 @@ GrassWindTurn grassWindFar(in float gust, in float cardSeed) {
 GrassWindTurn grassWindNear(in float gust, in float cardSeed, in float cardSide, in float bladeSeed, in float bladeWeight) {
     const vec2 wind = dvd_windDetails.xz;
     const vec2 across = vec2(-wind.y, wind.x);
-    const float seconds = dvd_RenderTimeSeconds;
-
     const float stiffSeed = fract(cardSeed * 7.f);
     const float rhythmSeed = fract(cardSeed * 13.f);
     // The limp cards that lean furthest also swing slowest
     const float swayHz = GRASS_WIND_SWAY_HZ * mix(1.f + GRASS_WIND_VARIETY, 1.f - GRASS_WIND_VARIETY, stiffSeed);
     const float sway = GRASS_WIND_SWAY * mix(GRASS_WIND_LULL_SWAY, 1.f, gust);
-    const float burstPhase = 2.f * M_PI * GRASS_WIND_BURST_HZ * seconds;
     const float flutter = GRASS_WIND_FLUTTER * gust;
-    const float cardBurst = mix(GRASS_WIND_BURST_REST, 1.f, 0.5f + 0.5f * sin(burstPhase * mix(0.7f, 1.3f, stiffSeed) + 2.f * M_PI * rhythmSeed));
+    const float cardBurst = mix(GRASS_WIND_BURST_REST, 1.f, 0.5f + 0.5f * sin(windPhase(GRASS_WIND_BURST_HZ * mix(0.7f, 1.3f, stiffSeed), 2.f * M_PI * rhythmSeed)));
     const float lean = grassWindLean(gust, cardSeed);
 
-    const float swayPhase = 2.f * M_PI * (swayHz * seconds + cardSeed) + GRASS_WIND_EDGE_SWAY * cardSide;
-    float alongTurn = lean + sway * ((1.f - GRASS_WIND_BEAT_SHARE) * sin(swayPhase) +
-                                     GRASS_WIND_BEAT_SHARE * sin(GRASS_WIND_BEAT_RATIO * swayPhase + 2.1f));
-    float acrossTurn = GRASS_WIND_ACROSS_SHARE * sway * sin(0.83f * swayPhase + 4.f * rhythmSeed);
+    // Every beat runs on its own whole number of cycles per clock period (windPhase), so none of them skips when the
+    // render clock starts again
+    const float swayOffset = 2.f * M_PI * cardSeed + GRASS_WIND_EDGE_SWAY * cardSide;
+    float alongTurn = lean + sway * ((1.f - GRASS_WIND_BEAT_SHARE) * sin(windPhase(swayHz, swayOffset)) +
+                                     GRASS_WIND_BEAT_SHARE * sin(windPhase(GRASS_WIND_BEAT_RATIO * swayHz, GRASS_WIND_BEAT_RATIO * swayOffset + 2.1f)));
+    float acrossTurn = GRASS_WIND_ACROSS_SHARE * sway * sin(windPhase(0.83f * swayHz, 0.83f * swayOffset + 4.f * rhythmSeed));
 
     const float flutterHz = GRASS_WIND_FLUTTER_HZ * mix(1.f - GRASS_WIND_VARIETY, 1.f + GRASS_WIND_VARIETY, rhythmSeed);
-    const float flutterPhase = 2.f * M_PI * (flutterHz * seconds + rhythmSeed) + GRASS_WIND_EDGE_FLUTTER * cardSide;
-    vec2 flutterTurn = GRASS_WIND_CARD_FLUTTER * flutter * cardBurst * vec2(sin(flutterPhase), cos(1.31f * flutterPhase));
+    const float flutterOffset = 2.f * M_PI * rhythmSeed + GRASS_WIND_EDGE_FLUTTER * cardSide;
+    vec2 flutterTurn = GRASS_WIND_CARD_FLUTTER * flutter * cardBurst *
+                       vec2(sin(windPhase(flutterHz, flutterOffset)), cos(windPhase(1.31f * flutterHz, 1.31f * flutterOffset)));
 
     if (bladeWeight > 0.f) {
         const float bladeRhythm = fract(bladeSeed * 11.f);
-        const float bladePhase = 2.f * M_PI * (swayHz * mix(0.85f, 1.2f, bladeSeed) * seconds + bladeSeed);
-        const float bladeFlutter = 2.f * M_PI * (flutterHz * mix(0.8f, 1.3f, bladeRhythm) * seconds + bladeRhythm);
-        alongTurn += bladeWeight * (GRASS_WIND_BLADE_LEAN * lean * (bladeSeed - 0.5f) + GRASS_WIND_BLADE_SWAY * sway * sin(bladePhase));
-        acrossTurn += bladeWeight * GRASS_WIND_BLADE_SWAY * sway * sin(0.77f * bladePhase + 3.f);
-        const float bladeBurst = mix(GRASS_WIND_BURST_REST, 1.f, 0.5f + 0.5f * sin(burstPhase * mix(0.7f, 1.3f, bladeRhythm) + 2.f * M_PI * bladeSeed));
-        flutterTurn += bladeWeight * flutter * bladeBurst * vec2(sin(bladeFlutter), cos(1.17f * bladeFlutter));
+        const float bladeHz = swayHz * mix(0.85f, 1.2f, bladeSeed);
+        const float bladeOffset = 2.f * M_PI * bladeSeed;
+        const float bladeFlutterHz = flutterHz * mix(0.8f, 1.3f, bladeRhythm);
+        const float bladeFlutterOffset = 2.f * M_PI * bladeRhythm;
+        alongTurn += bladeWeight * (GRASS_WIND_BLADE_LEAN * lean * (bladeSeed - 0.5f) + GRASS_WIND_BLADE_SWAY * sway * sin(windPhase(bladeHz, bladeOffset)));
+        acrossTurn += bladeWeight * GRASS_WIND_BLADE_SWAY * sway * sin(windPhase(0.77f * bladeHz, 0.77f * bladeOffset + 3.f));
+        const float bladeBurst = mix(GRASS_WIND_BURST_REST, 1.f, 0.5f + 0.5f * sin(windPhase(GRASS_WIND_BURST_HZ * mix(0.7f, 1.3f, bladeRhythm), 2.f * M_PI * bladeSeed)));
+        flutterTurn += bladeWeight * flutter * bladeBurst *
+                       vec2(sin(windPhase(bladeFlutterHz, bladeFlutterOffset)), cos(windPhase(1.17f * bladeFlutterHz, 1.17f * bladeFlutterOffset)));
     }
 
     GrassWindTurn turn;

@@ -84,6 +84,18 @@ namespace Divide
 
     I64 Scene::DEFAULT_SCENE_GUID = 0;
 
+    F32 SanitizeWindSpeed( const F32 windSpeed )
+    {
+        const F32 corrected = ValidWindSpeed( windSpeed );
+        if ( corrected == windSpeed )
+        {
+            return windSpeed;
+        }
+
+        Console::warnfn( "Wind setting [ windSpeed ] = [ {} ] must be zero or more. Using [ {} ].", windSpeed, corrected );
+        return corrected;
+    }
+
     WindGustSettings SanitizeWindGustSettings( const WindGustSettings& settings )
     {
         const WindGustSettings defaults{};
@@ -454,7 +466,7 @@ namespace Divide
 
         state()->windDirX( pt.child("wind").child("windDirX").value(state()->windDirX()) );
         state()->windDirZ( pt.child("wind").child("windDirZ").value(state()->windDirZ()) );
-        state()->windSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) );
+        state()->windSpeed( SanitizeWindSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) ) );
         state()->windGusts( LoadWindGustSettings( pt ) );
 
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );

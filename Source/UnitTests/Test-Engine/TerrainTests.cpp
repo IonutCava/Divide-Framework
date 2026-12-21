@@ -6,6 +6,7 @@
 #include "Environment/Vegetation/Headers/VegetationPlacement.h"
 #include "Scenes/Headers/SceneWind.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
+#include "../../../Assets/Shaders/glsl/common/renderClock.cmn"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
 #include "../../../Assets/Shaders/glsl/common/terrainTessellation.cmn"
 
@@ -34,12 +35,20 @@ namespace Divide
         CHECK(TreeWindPadding(still) == 0.f);
         CHECK(VegetationTreeReach(cullRadius, 1.f, 1.f, -1.f, TreeWindPadding(still)) == Catch::Approx(cullRadius));
 
-        // The wind moves every part of a tree by shares of its height that add up along, across and up the wind.
-        // Trees are no taller than their cull radius, so the padding must cover the sum for the limpest tree.
+        // The wind moves every part of a tree along, across and up the wind at once. Trees are no taller than their
+        // cull radius, so half the padding must cover the furthest each part goes for the limpest tree: the trunk's lean
+        // and sway, a limb with both beats at their peak and a leaf trembling along all three axes.
         const TreeWindSettings settings{};
         const F32 padding = TreeWindPadding(settings);
-        const F32 furthest = settings._lean * (1.f + settings._variety) + 2.f * (settings._sway + settings._branch + settings._flutter);
-        CHECK(padding >= furthest);
+        const F32 furthest = settings._lean * (1.f + settings._variety) +
+                             settings._sway * std::sqrt(1.f + 0.5f * 0.5f) +
+                             settings._branch * std::sqrt(1.f + 0.5f * 0.5f + 0.18f * 0.18f) +
+                             settings._flutter * std::sqrt(3.f);
+        CHECK(padding >= 2.f * furthest);
+        // A tree tuned to flutter hard is padded for it too
+        TreeWindSettings trembling = settings;
+        trembling._flutter = TreeWindSettings::MAX_SHARE;
+        CHECK(TreeWindPadding(trembling) - padding >= 2.f * std::sqrt(3.f) * (trembling._flutter - settings._flutter));
         CHECK(VegetationTreeReach(cullRadius, 1.f, 0.f, 0.f, padding) == Catch::Approx(cullRadius));
         for (const float2 wind : {float2{0.1f, 0.7f}, float2{1.f, -1.f}})
         {
@@ -274,6 +283,17 @@ namespace Divide
         broken._size = std::numeric_limits<F32>::quiet_NaN();
         CHECK(SanitizeWindGustSettings(broken)._size == Catch::Approx(defaults._size));
 
+        // The wind speed is a rate: it cannot run backwards, and still air is a valid speed
+        CHECK(SanitizeWindSpeed(2.5f) == 2.5f);
+        CHECK(SanitizeWindSpeed(0.f) == 0.f);
+        CHECK(SanitizeWindSpeed(-3.f) == 0.f);
+        CHECK(SanitizeWindSpeed(std::numeric_limits<F32>::infinity()) == DEFAULT_WIND_SPEED);
+        CHECK(SanitizeWindSpeed(std::numeric_limits<F32>::quiet_NaN()) == DEFAULT_WIND_SPEED);
+        // Values set after the load, from a script or the editor, are corrected the same way before shaders read them
+        CHECK(ValidWindSpeed(2.5f) == 2.5f);
+        CHECK(ValidWindSpeed(-3.f) == 0.f);
+        CHECK(ValidWindSpeed(std::numeric_limits<F32>::quiet_NaN()) == DEFAULT_WIND_SPEED);
+
         // Wider coverage starts the gusts at lower noise values, and the rise always has a width to divide by
         WindGustSettings sparse = defaults;
         sparse._coverage = 0.2f;
@@ -310,6 +330,37 @@ namespace Divide
                 previous = now;
             }
         }
+    }
+
+    TEST_CASE("The render clock stays precise however long a scene runs and restarts where shaders expect", "[scene][wind][fixed_step]")
+    {
+        STATIC_REQUIRE(to_F32(RENDER_CLOCK_PERIOD_US) / 1'000'000.f == RENDER_CLOCK_PERIOD);
+        constexpr F32 period = RENDER_CLOCK_PERIOD;
+        constexpr U64 frame = 4'000u;
+        // Seconds between two clock values, the short way round the period
+        const auto elapsed = [](const F32 from, const F32 to)
+        {
+            const F32 forward = to - from;
+            return forward < -0.5f * period ? forward + period : forward;
+        };
+
+        for (const U64 hours : {0ull, 10ull, 1000ull})
+        {
+            // Start a little before a restart, so every run crosses one
+            const U64 start = (hours * 3600ull * 1'000'000ull / RENDER_CLOCK_PERIOD_US + 1ull) * RENDER_CLOCK_PERIOD_US - 20ull * frame;
+            F32 previous = RenderClockSeconds(start);
+            for (U64 step = 1u; step <= 40u; ++step)
+            {
+                const F32 now = RenderClockSeconds(start + step * frame);
+                CHECK(now >= 0.f);
+                CHECK(now <= period);
+                // Every frame advances the clock by its own length: no stall and no jump, across the restart too
+                CHECK(elapsed(previous, now) == Catch::Approx(0.004f).margin(0.0005f));
+                previous = now;
+            }
+        }
+        CHECK(RenderClockSeconds(RENDER_CLOCK_PERIOD_US) == 0.f);
+        CHECK(RenderClockSeconds(1000ull * 3600ull * 1'000'000ull + 500'000u) == Catch::Approx(RenderClockSeconds(1000ull * 3600ull * 1'000'000ull) + 0.5f).margin(0.0005f));
     }
 
     TEST_CASE("Grass camera push settings round-trip and reject invalid values", "[vegetation][serialization]")
@@ -410,7 +461,17 @@ namespace Divide
         CHECK(state.update(3u, 16667u, float3{0.f}, true));
         CHECK_FALSE(state.update(4u, 16667u, float3{0.f}, true));
         CHECK(state.update(5u, 0u, float3{0.3f, 0.5f, 0.f}, true));
-        CHECK_FALSE(state.update(6u, 16667u, float3{0.3f, 0.5f, 0.f}, true));
+        // A wind speed of zero only stops the gusts travelling: trees still sway in a wind that has a direction
+        CHECK(state.update(6u, 16667u, float3{0.3f, 0.5f, 0.f}, true));
+        CHECK(state.update(7u, 16667u, float3{0.3f, 0.5f, 0.f}, true));
+        // Still air has no direction, whatever its speed
+        CHECK(state.update(8u, 16667u, float3{0.f, 0.f, 3.f}, true));
+        CHECK_FALSE(state.update(9u, 16667u, float3{0.f, 0.f, 3.f}, true));
+        // Switching the animation off and on redraws once each way, at any wind speed
+        CHECK(state.update(10u, 16667u, float3{0.3f, 0.5f, 0.f}, true));
+        CHECK(state.update(11u, 16667u, float3{0.3f, 0.5f, 0.f}, false));
+        CHECK_FALSE(state.update(12u, 16667u, float3{0.3f, 0.5f, 0.f}, false));
+        CHECK(state.update(13u, 0u, float3{0.3f, 0.5f, 0.f}, true));
     }
 
     TEST_CASE("Switching tree wind animation redraws cached shadows once, even while paused", "[vegetation][wind][shadow]")
