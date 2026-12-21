@@ -820,10 +820,17 @@ namespace Divide
             AddVariableF( descriptor, "grassLean2", 0.7f );
             AddVariableF( descriptor, "grassLean3", 0.9f );
             AddVariableF( descriptor, "grassLean4", 0.25f );
+            AddVariableF( descriptor, "grassHeightScale1", 0.6f );
+            AddVariableF( descriptor, "grassHeightScale2", 1.7f );
+            AddVariableF( descriptor, "grassHeightScale3", 1.9f );
+            AddVariableF( descriptor, "grassHeightScale4", 0.8f );
             const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
             // Billboard 4 draws from layer 1. A clump rolled past it draws it too, so the later layers repeat it.
             CHECK( lists._scales == float4{ 0.5f, 2.f, 2.f, 2.f } );
             CHECK( lists._leans == float4{ 1.f, 0.25f, 0.25f, 0.25f } );
+            CHECK( lists._heightScales == float4{ 0.6f, 0.8f, 0.8f, 0.8f } );
+            // The shader reads layer 1 for billboard 4's cards
+            CHECK( BuildGrassLayerHeights( lists._heightScales, {} )[0].y == 0.8f );
         }
 
         SECTION( "Cards follow the billboards in every list" )
@@ -1387,6 +1394,40 @@ namespace Divide
 
     TEST_CASE( "Each billboard layer takes the height scale of the billboard or card that owns it", "[vegetation]" )
     {
+        SECTION( "A height scale out of range is clamped on a billboard and on a clutter card alike, and a broken one is ignored" )
+        {
+            XML::Document node;
+            const XML::Node billboard = UnitTests::PutXML( node.root(), "grassBillboard1@heightScale", 0.f );
+            CHECK( ReadGrassHeightScale( billboard, "test" ) == Catch::Approx( Config::Vegetation::GRASS_MIN_HEIGHT_SCALE ) );
+            UnitTests::PutXML( node.root(), "grassBillboard1@heightScale", 50.f );
+            CHECK( ReadGrassHeightScale( billboard, "test" ) == Catch::Approx( Config::Vegetation::GRASS_MAX_HEIGHT_SCALE ) );
+            // Text that is not a number and numbers that are not finite both fall back to no height change
+            for ( const char* broken : { "tall", "nan", "inf" } )
+            {
+                UnitTests::PutXML( node.root(), "grassBillboard1@heightScale", broken );
+                CHECK( ReadGrassHeightScale( billboard, "test" ) == 1.f );
+            }
+            CHECK( ClampVegetationTuning( "heightScale",
+                                          std::numeric_limits<F32>::quiet_NaN(),
+                                          1.f,
+                                          Config::Vegetation::GRASS_MIN_HEIGHT_SCALE,
+                                          Config::Vegetation::GRASS_MAX_HEIGHT_SCALE,
+                                          "test" ) == 1.f );
+
+            XML::Document clutterNode;
+            for ( const F32 heightScale : { 0.f, 50.f } )
+            {
+                const XML::Node card = clutterNode.root().appendChild( "grassClutter" );
+                card.setText( "card.png" );
+                card.setAttribute( "heightScale", heightScale );
+            }
+            TerrainDescriptor::GrassClutter clutter;
+            REQUIRE( ParseGrassClutter( clutterNode.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 2u );
+            CHECK( clutter[0]._heightScale == Catch::Approx( Config::Vegetation::GRASS_MIN_HEIGHT_SCALE ) );
+            CHECK( clutter[1]._heightScale == Catch::Approx( Config::Vegetation::GRASS_MAX_HEIGHT_SCALE ) );
+        }
+
         SECTION( "Without height scales every layer keeps the height its scale gives it and the bounds do not grow" )
         {
             const GrassLayerHeights heights = BuildGrassLayerHeights( VegetationDescriptor{}.grassHeightScales, {} );

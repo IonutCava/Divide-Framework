@@ -162,13 +162,9 @@ using GrassLayerBends = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
     return bends;
 }
 
-/// Bounds of a billboard's or clutter card's height scale
-constexpr F32 MIN_GRASS_HEIGHT_SCALE = 0.25f;
-constexpr F32 MAX_GRASS_HEIGHT_SCALE = 2.f;
-
 /// The height of each billboard layer's cards as a multiple of what the clump's scale gives them, packed like
 /// GrassLayerBends. The clump's scale still sets the width, so a height scale below one draws lower, wider grass.
-/// Grass billboards hold the first layers and each clutter card brings its own.
+/// Grass billboards hold the first layers, with their height scales given by layer, and each clutter card brings its own.
 using GrassLayerHeights = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
 [[nodiscard]] inline GrassLayerHeights BuildGrassLayerHeights( const float4& billboardHeightScales, const std::span<const GrassClutterCard> cards ) noexcept
 {
@@ -296,7 +292,7 @@ struct PropertyDescriptor<Vegetation>
     float4 grassScales = VECTOR4_UNIT;
     /// Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer
     float4 grassLeans = VECTOR4_UNIT;
-    /// Height of each grass billboard's cards as a multiple of what its scale gives them
+    /// Height of each layer's grass billboard cards as a multiple of what its scale gives them, by layer
     float4 grassHeightScales = VECTOR4_UNIT;
     fixed_vector<GrassClutterCard, MAX_GRASS_CLUTTER_CARDS, false> grassClutter;
     GrassCameraPushSettings grassCameraPush{};
