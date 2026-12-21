@@ -370,7 +370,7 @@ namespace
             {
                 dirty = true;
             }
-            if (ImGui::SliderFloat("Strode Z Cutoff", &strideZCutoff, 0.01f, 1000.0f))
+            if (ImGui::SliderFloat("Stride Z Cutoff", &strideZCutoff, 0.01f, 1000.0f))
             {
                 dirty = true;
             }
