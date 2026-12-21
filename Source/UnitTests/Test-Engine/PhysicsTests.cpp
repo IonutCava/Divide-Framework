@@ -613,6 +613,31 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Quad colliders stay on the rendered surface at any scale", "[physics]" )
+    {
+        constexpr F32 minHalfExtent = 0.01f;
+        constexpr F32 margin = 0.0025f;
+        const float3 groundScale{ 400.f, 400.f, 400.f };
+
+        SECTION( "A flat quad's collider is the thin clamp around its plane" )
+        {
+            const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, 0.f }, float3{ 0.5f, 0.5f, margin } };
+            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const float3 half = ScaledBoxHalfExtents( collider.getHalfExtent(), groundScale, minHalfExtent );
+            const F32 top = collider.getCenter().z * groundScale.z + half.z;
+            CHECK( top == Catch::Approx( minHalfExtent ) );
+            CHECK( half.x == Catch::Approx( 200.f ) );
+        }
+
+        SECTION( "A quad with depth between its corners keeps that depth" )
+        {
+            const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, -0.25f }, float3{ 0.5f, 0.5f, 0.25f + margin } };
+            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            CHECK( collider._min.z == Catch::Approx( -0.25f ) );
+            CHECK( collider._max.z == Catch::Approx( 0.25f ) );
+        }
+    }
+
     TEST_CASE( "Pose position tolerance grows with distance from the origin", "[physics]" )
     {
         const F32 nearTolerance = PositionTolerance( float3{ 0.f, 0.f, 0.f } );

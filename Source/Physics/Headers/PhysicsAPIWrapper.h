@@ -36,6 +36,7 @@
 #include "PhysicsRayQueryScratch.h"
 #include "PhysicsSceneSettings.h"
 #include "Core/Headers/PlatformContextComponent.h"
+#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 
 #include <concepts>
 
@@ -105,6 +106,14 @@ enum class PhysicsDragMode : U8
         std::max(std::abs(localHalfExtent.y * worldScale.y), minHalfExtent),
         std::max(std::abs(localHalfExtent.z * worldScale.z), minHalfExtent)
     };
+}
+
+/// Local bounds for a quad collider: the quad's bounds without their +Z depth margin. The margin is in local units,
+/// so on a large quad it would lift the collider's top well above the rendered surface.
+[[nodiscard]] inline BoundingBox QuadColliderBounds(BoundingBox localBounds, const F32 depthMargin) noexcept
+{
+    localBounds._max.z = std::max(localBounds._min.z, localBounds._max.z - depthMargin);
+    return localBounds;
 }
 
 /// Pose comparison tolerance at a world position: 1 mm near the origin, growing with distance because a

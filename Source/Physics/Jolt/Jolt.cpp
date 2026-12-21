@@ -42,6 +42,7 @@ JPH_SUPPRESS_WARNING_POP
 #include "Graphs/Headers/SceneNode.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
+#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
@@ -1401,7 +1402,10 @@ namespace Divide
                 return nullptr;
             }
 
-            const float3 halfExtent = localBounds.getHalfExtent();
+            const BoundingBox shapeBounds = nodeType == SceneNodeType::TYPE_QUAD_3D
+                ? QuadColliderBounds(localBounds, Quad3D::BOUNDS_DEPTH_MARGIN)
+                : localBounds;
+            const float3 halfExtent = shapeBounds.getHalfExtent();
             const bool isSphere = nodeType == SceneNodeType::TYPE_SPHERE_3D;
             const F32 radius = isSphere ? ScaledSphereRadius(halfExtent, scale) : 0.f;
             if (isSphere && radius <= 0.001f)
@@ -1424,7 +1428,7 @@ namespace Divide
 
             // Nodes whose bounds are not centred on the pivot (e.g. quads) need the
             // shape offset so that it lines up with the rendered geometry; signed scale keeps mirrored offsets mirrored
-            const float3 boundsCenter = localBounds.getCenter();
+            const float3 boundsCenter = shapeBounds.getCenter();
             if (std::abs(boundsCenter._v[0]) > 0.001f ||
                 std::abs(boundsCenter._v[1]) > 0.001f ||
                 std::abs(boundsCenter._v[2]) > 0.001f)
