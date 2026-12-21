@@ -1699,6 +1699,14 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     return !bytes.empty() && decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
 }
 
+bool ImageData::loadDataMap( PlatformContext& context, const ResourcePath& path, const std::string_view name )
+{
+    ImportOptions options{};
+    options._alphaChannelTransparency = false;
+    options._outputFormat             = ImageOutputFormat::UNCOMPRESSED;
+    return loadFromFile( context, false, 0u, 0u, path, name, options );
+}
+
 bool ImageData::decodeSource( const std::span<const U8> source, const ImportOptions& options, const bool srgb, const bool flipRows, const U16 refWidth, const U16 refHeight )
 {
     const string fullPath = (_path / _name).string();
