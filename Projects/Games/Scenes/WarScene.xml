@@ -37,20 +37,10 @@
     </Player_Cam_0>
 </camera>
 <fog>
-    <fogDensity>0.02</fogDensity>
+    <fogDensity>0.008</fogDensity>
     <fogScatter>0.06</fogScatter>
-    <fogColour r="0.62" g="0.66" b="0.7" />
+    <fogColour r="0.2" g="0.27" b="0.35" />
 </fog>
-<postFX>
-    <toneMap>
-        <mappingFunction>ACES_PER_CHANNEL</mappingFunction>
-        <grading>
-            <gamma r="1.2" g="1.2" b="1.2" />
-            <temperature>0.05</temperature>
-            <contrast>0.7</contrast>
-        </grading>
-    </toneMap>
-</postFX>
 <lod>
     <lodThresholds x="15" y="45" z="85" w="165" />
 </lod>

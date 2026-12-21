@@ -40,6 +40,18 @@
     <fogScatter>0</fogScatter>
     <fogColour r="0.5" g="0.5" b="0.550000012"/>
 </fog>
+<postFX>
+    <!-- This scene judges exact brightness and colour, so it keeps an ungraded image instead of the outdoor look -->
+    <toneMap>
+        <mappingFunction>REINHARD_MODIFIED</mappingFunction>
+        <grading>
+            <gamma r="1" g="1" b="1" />
+            <exposureOffset>0</exposureOffset>
+            <contrast>1</contrast>
+            <saturation>1</saturation>
+        </grading>
+    </toneMap>
+</postFX>
 <lod>
     <lodThresholds x="25" y="45" z="85" w="165"/>
 </lod>
