@@ -58,6 +58,7 @@ Pipeline* SceneEnvironmentProbePool::s_pipelineCalcPrefiltered = nullptr;
 Pipeline* SceneEnvironmentProbePool::s_pipelineCalcIrradiance = nullptr;
 bool SceneEnvironmentProbePool::s_debuggingSkyLight = false;
 bool SceneEnvironmentProbePool::s_skyLightNeedsRefresh = true;
+bool SceneEnvironmentProbePool::s_skyLightStale = false;
 bool SceneEnvironmentProbePool::s_lutTextureDirty = true;
 
 SceneEnvironmentProbePool::SceneEnvironmentProbePool(Scene& parentScene) noexcept
@@ -120,7 +121,8 @@ U16 SceneEnvironmentProbePool::FilterQueue::sampleLayer( const I64 owner ) const
     // Recaptures keep the previous pair through source mip generation. Both outputs
     // are replaced together before scene draws consume this snapshot.
     if ( layer < _slices.size() &&
-         ( _slices[layer]._filtered || ( !empty() && front() == layer && stage() == ComputationStages::FILTER_LIGHTING ) ) )
+         ( _slices[layer]._filtered ||
+           ( !_slices[layer]._retired && !empty() && front() == layer && stage() == ComputationStages::FILTER_LIGHTING ) ) )
     {
         return layer;
     }
@@ -213,7 +215,9 @@ void SceneEnvironmentProbePool::FilterQueue::advance()
         case ComputationStages::FILTER_LIGHTING:
             if ( front() < _slices.size() )
             {
-                _slices[front()]._filtered = true;
+                ProbeSlice& slice = _slices[front()];
+                slice._filtered   = !slice._retired;
+                slice._retired    = false;
             }
             _layers.erase( _layers.begin() );
             _stage = ComputationStages::MIP_MAP_SOURCE;
@@ -248,6 +252,15 @@ void SceneEnvironmentProbePool::FilterQueue::forgetLayer( const U16 layer ) noex
     // Retire only the identity. Outstanding filter reads and persistent reservations still own the slice.
     _slices[layer]._owner    = 0;
     _slices[layer]._filtered = false;
+}
+
+void SceneEnvironmentProbePool::FilterQueue::retireFiltered() noexcept
+{
+    for ( U16 layer = 0u; layer < _slices.size(); ++layer )
+    {
+        _slices[layer]._filtered = false;
+        _slices[layer]._retired  = pending( layer );
+    }
 }
 
 void SceneEnvironmentProbePool::FilterQueue::beginPass() noexcept
@@ -640,6 +653,7 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         ProcessEnvironmentMap( SkyProbeLayerIndex(), 0 );
 
         SkyLightNeedsRefresh(false);
+        s_skyLightStale = false;
     }
     {
         LockGuard<Mutex> w_lock(s_queueLock);
@@ -1018,19 +1032,33 @@ void SceneEnvironmentProbePool::OnTimeOfDayChange(const SceneEnvironmentProbePoo
 void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
 {
     const U32 revision = Warmup::GetRevealGate().contentRevision();
-    if ( _contentRevision == revision )
+    if ( _contentRevision != revision )
+    {
+        _contentRevision     = revision;
+        _redrawAfterSkyLight = true;
+        s_skyLightStale      = true;
+        SkyLightNeedsRefresh( true );
+        return;
+    }
+
+    // A probe drawn before the revised sky light is filtered would be lit by the capture that is being replaced
+    if ( !_redrawAfterSkyLight || s_skyLightStale || LayerPending( SkyProbeLayerIndex() ) )
     {
         return;
     }
-    _contentRevision = revision;
+    _redrawAfterSkyLight = false;
 
+    {
+        // Nodes inside a probe sample its previous capture, which may also hold skipped draws
+        LockGuard<Mutex> guard( s_queueLock );
+        s_filters.retireFiltered();
+    }
     lockProbeList();
     for ( const auto& probe : getLocked() )
     {
         probe->dirty( true );
     }
     unlockProbeList();
-    SkyLightNeedsRefresh( true );
 }
 
 bool SceneEnvironmentProbePool::DebuggingSkyLight() noexcept

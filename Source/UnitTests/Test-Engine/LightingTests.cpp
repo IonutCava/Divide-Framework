@@ -104,6 +104,35 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Retired probe captures are not sampled until they are captured again", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+        // Still queued when the captures are retired
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+
+        filters.retireFiltered();
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        filters.advance();
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        CHECK( filters.ownedLayer( 10 ) == 0u );
+        CHECK( filters.ownedLayer( 11 ) == 1u );
+
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+        CHECK( filters.sampleLayer( 11 ) == 1u );
+        filters.advance();
+        CHECK( filters.sampleLayer( 11 ) == 1u );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+    }
+
     TEST_CASE( "Recovery accounts for disabled probes that retain their reservation", "[lighting][ibl]" )
     {
         SceneEnvironmentProbePool::FilterQueue filters;

@@ -77,6 +77,8 @@ public:
 
         [[nodiscard]] bool fitsOnDemand( size_t count ) const noexcept;
         void forgetLayer( U16 layer ) noexcept;
+        /// Every capture taken so far stops being sampled until its layer is captured and filtered again
+        void retireFiltered() noexcept;
         void beginPass() noexcept;
         [[nodiscard]] U16 allocateSlice( bool lock, U16 preferred, I64 owner ) noexcept;
         void unlockSlice( U16 slice ) noexcept;
@@ -88,6 +90,8 @@ public:
             bool _filtered{ false };
             bool _available{ true };
             bool _locked{ false };
+            /// Queued before retireFiltered(): its result is not published
+            bool _retired{ false };
         };
 
         std::array<ProbeSlice, Config::MAX_REFLECTIVE_PROBES_PER_PASS> _slices{};
@@ -130,7 +134,8 @@ public:
     static void ProbesDirty(const bool state) noexcept { s_probesDirty = state; }
 
     static void OnTimeOfDayChange(const SceneEnvironmentProbePool& probePool) noexcept;
-    /// Probes and the sky light captured while the reveal gate let draws be skipped are captured again (decision 0036)
+    /// Probes and the sky light captured while the reveal gate let draws be skipped are captured again (decision 0036).
+    /// The sky light goes first: probe captures are lit by its filtered result.
     void redrawIfContentRevised() noexcept;
 
     [[nodiscard]] static bool DebuggingSkyLight() noexcept;
@@ -158,11 +163,15 @@ protected:
     mutable SharedMutex _probeLock;
     EnvironmentProbeList _envProbes;
     U32 _contentRevision{ 0u };
+    /// The revised sky light is not filtered yet, so the probes still wait for their own redraw
+    bool _redrawAfterSkyLight{ false };
 
     static vector<DebugView_ptr> s_debugViews;
     static bool s_probesDirty;
     static bool s_debuggingSkyLight;
     static bool s_skyLightNeedsRefresh;
+    /// A content revision is waiting for the sky light to be captured again
+    static bool s_skyLightStale;
 
 private:
     static RenderTargetHandle s_reflection;
