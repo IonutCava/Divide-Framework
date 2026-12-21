@@ -269,7 +269,7 @@ namespace Divide
     {
         REUSE,  // Restore the cached static base and draw the dynamic casters over it.
         BUILD,  // Redraw the static base into the cache, then continue as for REUSE.
-        BYPASS  // Draw every caster straight to the shadow map and leave the cache stale.
+        BYPASS  // Draw every caster straight to the shadow map and leave the cache as it is.
     };
 
     struct ShadowStaticCacheState
