@@ -75,7 +75,7 @@ namespace Divide
     {
         SCENE_NORMALS = 0,
         DEPTH,
-        TRANSMITTANCE,
+        SCENE_NORMALS_MS,
         SSR_SAMPLE,
         SSAO_SAMPLE,
         TREE_DATA,
@@ -134,7 +134,7 @@ namespace Divide
         };
 
         static constexpr const char* perPassSlot[] = {
-            "SCENE_NORMALS", "DEPTH", "TRANSMITTANCE", "SSR_SAMPLE", "SSAO_SAMPLE", "TREE_DATA", "GRASS_DATA", "ATOMIC_COUNTER",
+            "SCENE_NORMALS", "DEPTH", "SCENE_NORMALS_MS", "SSR_SAMPLE", "SSAO_SAMPLE", "TREE_DATA", "GRASS_DATA", "ATOMIC_COUNTER",
             "LIGHT_SCENE", "LIGHT_NORMAL", "LIGHT_INDICES", "LIGHT_GRID", "LIGHT_CLUSTER_AABB", "LIGHT_GLOBAL_INDEX_COUNT",
             "COMPACTED_INSTANCE_DATA", "VISIBLE_INSTANCE_COUNTS"
         };

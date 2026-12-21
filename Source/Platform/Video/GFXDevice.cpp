@@ -283,7 +283,7 @@ namespace Divide
 
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SCENE_NORMALS,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::DEPTH,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
-        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::TRANSMITTANCE,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SCENE_NORMALS_MS,         DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SSR_SAMPLE,               DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SSAO_SAMPLE,              DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::TREE_DATA,                DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_GEOMETRY );

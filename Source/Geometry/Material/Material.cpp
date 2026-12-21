@@ -1228,6 +1228,10 @@ namespace Divide
         if ( renderStagePass._stage == RenderStage::DISPLAY )
         {
             shaderDescriptor._globalDefines.emplace_back( "MAIN_DISPLAY_PASS", true );
+            if ( _context->context().config().rendering.MSAASamples > 0u )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "SCENE_NORMALS_MSAA", true );
+            }
             if ( !properties().isStatic() )
             {
                 shaderDescriptor._globalDefines.emplace_back( "HAS_VELOCITY", true );
