@@ -140,3 +140,11 @@ oak and maple leaves. The bark and twigs in the same texture are unchanged.
   | `litter` | [Weed Plant 02](https://polyhaven.com/a/weed_plant_02) | Rob Tuytel, Rico Cilliers | Dead leaf |
   | `litter` | [Periwinkle Plant](https://polyhaven.com/a/periwinkle_plant) | Amal Kumar | Yellowed leaves, browned |
   | `fern`, `litter` | [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) | Rico Cilliers | Green and dry blades |
+
+## Greybox terrain textures
+
+- `Assets/Terrain/climates_{05k,1k,4k}/greybox_paving/` is placeholder paving for WarScene's building pad and road,
+  made from [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) by Rob Tuytel (Poly Haven,
+  [CC0](https://polyhaven.com/license)): its 4k diffuse, roughness, OpenGL normal and displacement maps. The diffuse
+  was reduced to its luminance, lowered in contrast and set to a neutral grey, with roughness in alpha. The 1k and
+  0.5k sets are scaled down from 4k. The 4k albedo is the 1k one scaled back up.
