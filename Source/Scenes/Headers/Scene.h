@@ -40,6 +40,7 @@
 #include "Core/Resources/Headers/Resource.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Core/TemplateLibraries/Headers/SharedPtrFactory.h"
+#include "Environment/Sky/Headers/CloudDrift.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Utility/Headers/XMLParser.h"
@@ -175,6 +176,7 @@ class Scene : public Resource, public PlatformContextComponent {
             std::tm _timeOfDay{};
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
+            CloudDrift _cloudDrift{};
             SimpleLocation _location = { 51.4545f, -2.5879f };
             F32 _speedFactor = 1.0f;
             F32 _timeAccumulatorSec = 0.0f;
