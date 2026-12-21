@@ -1,0 +1,31 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _WIND_GUST_CMN_
+#define _WIND_GUST_CMN_
+
+#include "sceneData.cmn"
+#include "valueNoise.cmn"
+
+// The second octave is finer and travels faster, so gust fronts change shape as they cross the scene
+#define WIND_GUST_DETAIL_SCALE 2.3f
+#define WIND_GUST_DETAIL_SPEED 1.35f
+#define WIND_GUST_DETAIL_SHARE 0.25f
+
+// The scene's gust at a world position: 0 in a lull, 1 in a full gust. Gusts travel downwind and are wider across the
+// wind than along it. Everything the wind moves samples the same field, so a gust that bows the grass also reaches the
+// trees it passes.
+float windGust(in vec2 positionXZ) {
+    const vec2 wind = dvd_windDetails.xz;
+    const float strength = length(wind);
+    if (strength < 1e-4f) {
+        return 0.f;
+    }
+    const vec2 along = wind / strength;
+    const vec2 cell = vec2(dot(positionXZ, along) * dvd_windGust.x, dot(positionXZ, vec2(-along.y, along.x)) * dvd_windGust.y);
+    const float travel = dvd_windGust.z * dvd_windDetails.w * dvd_RenderTimeSeconds;
+    const float noise = (1.f - WIND_GUST_DETAIL_SHARE) * valueNoise(cell - vec2(travel, 0.f)) +
+                        WIND_GUST_DETAIL_SHARE * valueNoise(WIND_GUST_DETAIL_SCALE * cell - vec2(WIND_GUST_DETAIL_SCALE * WIND_GUST_DETAIL_SPEED * travel, 17.f));
+    return smoothstep(dvd_windGustRange.x, dvd_windGustRange.y, noise);
+}
+
+#endif //_WIND_GUST_CMN_
