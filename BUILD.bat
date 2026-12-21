@@ -52,11 +52,11 @@ if not errorlevel 1 goto compile
 
 :configure
 cmake --preset windows-msvc-editor
-if errorlevel 1 goto failed
+if %errorlevel% neq 0 goto failed
 
 :compile
 cmake --build --preset %buildPreset% --target Divide-Project-Manager
-if errorlevel 1 goto failed
+if %errorlevel% neq 0 goto failed
 set "output=%buildDir%\bin\%configuration%"
 if not exist "%output%\Divide-Framework.exe" goto missing
 if not exist "%output%\Divide-Project-Manager.exe" goto missing

@@ -168,6 +168,8 @@ Install the prerequisites above first. BUILD uses MSVC on Windows, GCC on Linux
 and the current architecture's Clang preset on macOS. It configures the build
 directory when needed, builds the requested configuration and prints the output
 directory without launching anything. Run BUILD again after source changes.
+Building `Divide-Project-Manager` also builds `Divide-Framework` in the same
+configuration and places it beside the launcher.
 
 RUN reuses a matching Project Manager and engine. With no option, `-R` or
 `Release`, it prefers Release and falls back to an existing Debug pair. Linux

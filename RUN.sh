@@ -56,7 +56,7 @@ if [ "$configuration" = Release ]; then
     done
 fi
 
-./BUILD.sh "$configuration" || exit "$?"
+sh ./BUILD.sh "$configuration" || exit "$?"
 launch_if_ready "$1" "$configuration"
 echo "Build finished but $directory lacks an executable Project Manager or engine." >&2
 exit 1

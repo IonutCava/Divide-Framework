@@ -47,7 +47,7 @@ exit /b 0
 
 :build
 call ".\BUILD.bat" %configuration%
-if errorlevel 1 goto finish
+if %errorlevel% neq 0 goto finish
 
 :launch
 echo Launching %configuration% Project Manager (windows-msvc-editor)...
