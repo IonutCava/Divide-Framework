@@ -646,8 +646,6 @@ namespace Divide
             open._forest._blur = 30.f;
             CHECK( HashGrassPlacementRules( shaded, 0u ) != shadedWider );
             CHECK( HashGrassPlacementRules( open, 0u ) == openBase );
-            // A crown never moves a tree
-            CHECK( HashTreePlacementRules( shaded, 0u ) == HashTreePlacementRules( open, 0u ) );
         }
 
         SECTION( "A rule for a billboard or card renames the grass caches and leaves the trees' alone" )

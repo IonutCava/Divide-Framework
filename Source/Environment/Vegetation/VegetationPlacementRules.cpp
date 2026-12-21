@@ -24,9 +24,11 @@ namespace Divide
         /// What each element of `<placement>` may hold. A reader that looks names up one by one cannot see a
         /// misspelt one, so each element is checked against these.
         constexpr std::array<std::string_view, 1u> PLACEMENT_ATTRIBUTES{ "smoothing" };
-        constexpr std::array<std::string_view, 6u> PLACEMENT_CHILDREN{ "water", "exclusion", "forest", "treeRule", "grass", "grassRule" };
-        constexpr std::array<std::string_view, 6u> FOREST_ATTRIBUTES{ "channelMask", "blur", "wobble", "wobbleSize", "clearings", "clearingSize" };
-        constexpr std::array<std::string_view, 2u> TREE_RULE_ATTRIBUTES{ "mesh", "crownRadius" };
+        constexpr std::array<std::string_view, 7u> PLACEMENT_CHILDREN{ "water", "exclusion", "forest", "trees", "treeRule", "grass", "grassRule" };
+        constexpr std::array<std::string_view, 7u> FOREST_ATTRIBUTES{ "channelMask", "blur", "wobble", "wobbleSize", "clearings", "clearingSize", "habitatPush" };
+        constexpr std::array<std::string_view, 2u> TREES_ATTRIBUTES{ "cellSize", "spacing" };
+        constexpr std::array<std::string_view, 6u> TREE_RULE_ATTRIBUTES{ "mesh", "crownRadius", "clump", "clumpSize", "sizeMin", "sizeMax" };
+        constexpr std::array<std::string_view, 2u> TREE_RULE_CHILDREN{ "habitat", "size" };
         constexpr std::array<std::string_view, 2u> GRASS_RULE_ATTRIBUTES{ "billboard", "clutter" };
         constexpr std::array<std::string_view, 1u> GRASS_RULE_CHILDREN{ "habitat" };
         constexpr std::array<std::string_view, 5u> EXCLUSION_ATTRIBUTES{ "channelMask", "threshold", "trunkClearance", "trees", "grass" };
@@ -85,7 +87,7 @@ namespace Divide
             }
             if ( (available & PlacementFieldBit( response._field )) == 0u )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], a field this terrain does not have: forest and edge need a <forest> with a mask and canopy a <treeRule> with a crownRadius. Ignoring the response.", source, node.name(), fieldName );
+                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], a field this rule cannot read: forest and edge need a <forest> with a mask, canopy needs a <treeRule> with a crownRadius, and trees, which make the canopy, never read it. Ignoring the response.", source, node.name(), fieldName );
                 return std::nullopt;
             }
 
@@ -211,11 +213,13 @@ namespace Divide
             forest._wobbleSize   = read( "wobbleSize", forest._wobbleSize, ForestSettings::MIN_FEATURE_SIZE, ForestSettings::MAX_FEATURE_SIZE );
             forest._clearings    = read( "clearings", forest._clearings, 0.f, 1.f );
             forest._clearingSize = read( "clearingSize", forest._clearingSize, ForestSettings::MIN_FEATURE_SIZE, ForestSettings::MAX_FEATURE_SIZE );
+            forest._habitatPush  = read( "habitatPush", forest._habitatPush, 0.f, ForestSettings::MAX_HABITAT_PUSH );
             forest._enabled = true;
             forestOut = MOV( forest );
         }
 
-        void ReadTreeRules( const XML::Node& placement, TreePlacementRules& rulesOut, const std::string_view source )
+        /// available holds the fields the terrain has before any tree stands
+        void ReadTreeRules( const XML::Node& placement, TreePlacementRules& rulesOut, const PlacementFieldMask available, const std::string_view source )
         {
             for ( const XML::Node node : placement.children( "treeRule" ) )
             {
@@ -224,7 +228,7 @@ namespace Divide
                     Console::warnfn( "Vegetation placement in {} lists more than {} <treeRule> elements. Ignoring the rest.", source, MAX_PLACEMENT_TREE_RULES );
                     return;
                 }
-                WarnAboutUnknownNames( node, TREE_RULE_ATTRIBUTES, {}, source );
+                WarnAboutUnknownNames( node, TREE_RULE_ATTRIBUTES, TREE_RULE_CHILDREN, source );
 
                 const std::optional<U8> mesh = ReadSlot( node, "mesh", source );
                 if ( !mesh )
@@ -238,8 +242,18 @@ namespace Divide
                 }
                 TreePlacementRule rule{};
                 rule._mesh = *mesh;
-                rule._crownRadius = ClampVegetationTuning( "crownRadius", ReadVegetationTuning( node.attribute( "crownRadius" ), "crownRadius", rule._crownRadius ), rule._crownRadius, 0.f, TreePlacementRule::MAX_CROWN_RADIUS, source );
-                rulesOut.push_back( rule );
+                const auto read = [&node, &source]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+                {
+                    return ClampVegetationTuning( name, ReadVegetationTuning( node.attribute( name ), name, fallback ), fallback, minValue, maxValue, source );
+                };
+                rule._crownRadius = read( "crownRadius", rule._crownRadius, 0.f, TreePlacementRule::MAX_CROWN_RADIUS );
+                rule._clump       = read( "clump", rule._clump, 0.f, 1.f );
+                rule._clumpSize   = read( "clumpSize", rule._clumpSize, TreePlacementRule::MIN_CLUMP_SIZE, TreePlacementRule::MAX_CLUMP_SIZE );
+                rule._sizeMin     = read( "sizeMin", rule._sizeMin, TreePlacementRule::MIN_SIZE, Config::Vegetation::TREE_MAX_SIZE );
+                rule._sizeMax     = read( "sizeMax", rule._sizeMax, rule._sizeMin, Config::Vegetation::TREE_MAX_SIZE );
+                ReadResponses( node, "habitat", rule._habitat, available, source );
+                ReadResponses( node, "size", rule._size, available, source );
+                rulesOut.push_back( MOV( rule ) );
             }
         }
 
@@ -380,6 +394,11 @@ namespace Divide
             HashValue( hashInOut, forest._wobble > 0.f ? forest._wobbleSize : defaults._wobbleSize );
             HashValue( hashInOut, forest._clearings );
             HashValue( hashInOut, forest._clearings > 0.f ? forest._clearingSize : defaults._clearingSize );
+            // Terrains whose habitat does not move the edge keep the hash they had before it could
+            if ( forest._habitatPush > 0.f )
+            {
+                HashValue( hashInOut, forest._habitatPush );
+            }
         }
 
         [[nodiscard]] PlacementFieldMask FieldsOf( const PlacementResponses& responses ) noexcept
@@ -408,6 +427,23 @@ namespace Divide
             fields |= FieldsOf( rule._habitat );
         }
         return fields;
+    }
+
+    PlacementFieldMask VegetationPlacementRules::treeFields() const noexcept
+    {
+        PlacementFieldMask fields = 0u;
+        for ( const TreePlacementRule& rule : _trees )
+        {
+            fields |= FieldsOf( rule._habitat ) | FieldsOf( rule._size );
+        }
+        return fields;
+    }
+
+    bool VegetationPlacementRules::grassFollowsTrees() const noexcept
+    {
+        const PlacementFieldMask fields = grassFields();
+        return (fields & PlacementFieldBit( PlacementField::CANOPY )) != 0u ||
+               ((fields & FOREST_PLACEMENT_FIELDS) != 0u && _forest._enabled && _forest._habitatPush > 0.f);
     }
 
     F32 VegetationPlacementRules::crownRadius( const U32 mesh ) const noexcept
@@ -484,14 +520,21 @@ namespace Divide
         }
         ReadExclusions( placement, rules._exclusions, source );
         ReadForest( placement, rules._forest, source );
-        ReadTreeRules( placement, rules._trees, source );
+        if ( const XML::Node trees = ReadOnlyChild( placement, "trees", source ) )
+        {
+            WarnAboutUnknownNames( trees, TREES_ATTRIBUTES, {}, source );
+            TreeLayoutSettings& layout = rules._treeLayout;
+            layout._cellSize = read( trees, "cellSize", layout._cellSize, TreeLayoutSettings::MIN_CELL_SIZE, TreeLayoutSettings::MAX_CELL_SIZE );
+            layout._spacing  = read( trees, "spacing", layout._spacing, 0.f, TreeLayoutSettings::MAX_SPACING );
+        }
 
-        // The grass answers to what the elements above give the terrain, wherever they stand in the file
+        // Rules answer to what the elements above give the terrain, wherever they stand in the file
         PlacementFieldMask available = TERRAIN_PLACEMENT_FIELDS;
         if ( rules._forest._enabled )
         {
             available |= FOREST_PLACEMENT_FIELDS;
         }
+        ReadTreeRules( placement, rules._trees, available, source );
         if ( std::ranges::any_of( rules._trees, []( const TreePlacementRule& rule ) { return rule._crownRadius > 0.f; } ) )
         {
             available |= PlacementFieldBit( PlacementField::CANOPY );
@@ -552,18 +595,12 @@ namespace Divide
             hash = (hash ^ (to_U32( rule._slot ) << 1u | (rule._clutter ? 1u : 0u))) * prime_64_const;
             HashResponses( hash, rule._habitat );
         }
-        const PlacementFieldMask fields = rules.grassFields();
-        if ( (fields & PlacementFieldBit( PlacementField::CANOPY )) != 0u )
+        if ( rules.grassFollowsTrees() )
         {
-            // The canopy comes from the placed trees, so whatever moves a tree moves the grass under it
+            // Whatever moves a tree, or the forest's edge, moves the grass that answers to it
             hash = HashTreePlacementRules( rules, hash );
-            for ( const TreePlacementRule& rule : rules._trees )
-            {
-                hash = (hash ^ rule._mesh) * prime_64_const;
-                HashValue( hash, rule._crownRadius );
-            }
         }
-        else if ( (fields & FOREST_PLACEMENT_FIELDS) != 0u && rules._forest._enabled )
+        else if ( (rules.grassFields() & FOREST_PLACEMENT_FIELDS) != 0u && rules._forest._enabled )
         {
             HashForest( hash, rules._forest );
         }
@@ -572,11 +609,35 @@ namespace Divide
 
     U64 HashTreePlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept
     {
-        hash = _ID( "tree-placement-rules-v1", hash );
+        // v2: trees stand on the tree lattice, by the rules of their meshes
+        hash = _ID( "tree-placement-rules-v2", hash );
+        hash = (hash ^ Config::Terrain::ENVIRONMENT_FIELD_SIZE) * prime_64_const;
+        // A mesh without a habitat reads the slope, so the smoothing always counts
+        HashValue( hash, rules._fields._smoothing );
+        HashValue( hash, rules._treeLayout._cellSize );
+        HashValue( hash, rules._treeLayout._spacing );
+        for ( const TreePlacementRule& rule : rules._trees )
+        {
+            const TreePlacementRule defaults{};
+            hash = (hash ^ rule._mesh) * prime_64_const;
+            HashResponses( hash, rule._habitat );
+            HashResponses( hash, rule._size );
+            HashValue( hash, rule._crownRadius );
+            HashValue( hash, rule._sizeMin );
+            HashValue( hash, rule._sizeMax );
+            HashValue( hash, rule._clump );
+            // Only a mesh that gathers in stands reads how far apart they are
+            HashValue( hash, rule._clump > 0.f ? rule._clumpSize : defaults._clumpSize );
+        }
         hash = (hash ^ (rules._fields._hasWater ? 1u : 0u)) * prime_64_const;
         if ( rules._fields._hasWater )
         {
             HashValue( hash, rules._fields._waterLevel );
+            if ( (rules.treeFields() & PlacementFieldBit( PlacementField::WETNESS )) != 0u )
+            {
+                HashValue( hash, rules._fields._waterReach );
+                HashValue( hash, rules._fields._waterRise );
+            }
         }
         HashExclusions( hash, rules._exclusions, true );
         // Terrains without a forest keep the hash they had before forests existed
@@ -587,10 +648,10 @@ namespace Divide
         return hash;
     }
 
-    ForestFields BuildForestFields( const ScalarField& mask, const float2 texelSize, const ForestSettings& settings )
+    ForestFields BuildForestFields( const ScalarField& mask, const float2 texelSize, const ForestSettings& settings, const ScalarField* habitat )
     {
-        // The share of blurred paint from which forest starts and at which it is whole. The wobble pushes the paint
-        // by no more than the first, so solid paint stays forest and bare ground stays bare away from the edge.
+        // The share of blurred paint from which forest starts and at which it is whole. The wobble and the habitat
+        // together push the paint by no more than the first, so solid paint stays forest and bare ground stays bare away from the edge.
         constexpr F32 FOREST_START = 0.35f;
         constexpr F32 FOREST_WHOLE = 0.65f;
         // The upper part of the noise becomes clearings, as it becomes patches for clutter
@@ -603,6 +664,8 @@ namespace Divide
         const U16 radius = meanTexel > 0.f ? to_U16( std::clamp( std::round( settings._blur / meanTexel ), 0.f, 4096.f ) ) : U16{ 0u };
         BlurField( fields._forest, radius );
         // The blur turns a straight painted edge into a ramp this long, so this much of the ramp is a metre of ground
+        const bool pushed = habitat != nullptr && settings._habitatPush > 0.f;
+        DIVIDE_ASSERT( !pushed || (habitat->width() == mask.width() && habitat->height() == mask.height()), "A forest's habitat must share its mask's size" );
         const F32 rampPerMetre = meanTexel > 0.f ? 1.f / (to_F32( 2u * radius + 1u ) * meanTexel) : 0.f;
 
         for ( U16 y = 0u; y < fields._forest.height(); ++y )
@@ -611,13 +674,17 @@ namespace Divide
             {
                 const float2 position{ (to_F32( x ) + 0.5f) * texelSize.x, (to_F32( y ) + 0.5f) * texelSize.y };
                 F32& forest = fields._forest.at( x, y );
-                F32 paint = forest;
+                F32 metres = 0.f;
                 if ( settings._wobble > 0.f )
                 {
                     const F32 noise = VegetationValueNoise( position / settings._wobbleSize, Config::Vegetation::FOREST_WOBBLE_SALT ) * 2.f - 1.f;
-                    paint += std::clamp( noise * settings._wobble * rampPerMetre, -FOREST_START, FOREST_START );
+                    metres += noise * settings._wobble;
                 }
-                forest = SmoothRise( FOREST_START, FOREST_WHOLE, paint );
+                if ( pushed )
+                {
+                    metres += (2.f * habitat->at( x, y ) - 1.f) * settings._habitatPush;
+                }
+                forest = SmoothRise( FOREST_START, FOREST_WHOLE, forest + std::clamp( metres * rampPerMetre, -FOREST_START, FOREST_START ) );
                 if ( settings._clearings > 0.f )
                 {
                     const F32 noise = VegetationValueNoise( position / settings._clearingSize, Config::Vegetation::FOREST_CLEARING_SALT );
@@ -700,6 +767,70 @@ namespace Divide
             }
         }
         return suitability;
+    }
+
+    TreePlacementRules TreeRulesByMesh( const VegetationPlacementRules& rules, const size_t meshCount )
+    {
+        constexpr PlacementResponse FIXED_SLOPE_LIMIT
+        {
+            ._fullTo    = Config::Vegetation::TREE_SLOPE_LIMIT_DEGREES,
+            ._zeroAbove = Config::Vegetation::TREE_SLOPE_LIMIT_DEGREES,
+            ._field     = PlacementField::SLOPE
+        };
+
+        TreePlacementRules byMesh{};
+        for ( size_t mesh = 0u; mesh < std::min( meshCount, to_size( MAX_PLACEMENT_TREE_RULES ) ); ++mesh )
+        {
+            const auto rule = std::ranges::find( rules._trees, to_U8( mesh ), &TreePlacementRule::_mesh );
+            byMesh.push_back( rule != rules._trees.end() ? *rule : TreePlacementRule{ ._mesh = to_U8( mesh ) } );
+            if ( byMesh.back()._habitat.empty() )
+            {
+                byMesh.back()._habitat.push_back( FIXED_SLOPE_LIMIT );
+            }
+        }
+        return byMesh;
+    }
+
+    TreeSuitability BuildTreeSuitability( const TreePlacementRules& rulesByMesh, const PlacementFieldGrids& grids, const U16 width, const U16 height )
+    {
+        TreeSuitability suitability;
+        suitability.reserve( rulesByMesh.size() );
+        for ( const TreePlacementRule& rule : rulesByMesh )
+        {
+            suitability.push_back( TreeMeshSuitability
+            {
+                ._habitat = BuildSuitabilityMap( { rule._habitat.data(), rule._habitat.size() }, grids, width, height ),
+                ._size    = BuildSuitabilityMap( { rule._size.data(), rule._size.size() }, grids, width, height )
+            } );
+        }
+        return suitability;
+    }
+
+    ScalarField BuildBestHabitat( const TreePlacementRules& rulesByMesh, const std::span<const F32> densities, const PlacementFieldGrids& grids, const U16 width, const U16 height )
+    {
+        ScalarField best( width, height, 0.f );
+        for ( size_t mesh = 0u; mesh < rulesByMesh.size(); ++mesh )
+        {
+            if ( densities[mesh] <= 0.f )
+            {
+                continue;
+            }
+            const PlacementResponses& responses = rulesByMesh[mesh]._habitat;
+            const ScalarField habitat = BuildSuitabilityMap( { responses.data(), responses.size() }, grids, width, height );
+            std::ranges::transform( best.texels(), habitat.texels(), best.texels().begin(), []( const F32 lhs, const F32 rhs ) { return std::max( lhs, rhs ); } );
+        }
+        return best;
+    }
+
+    PlacementFieldGrids VegetationPlacementFields::grids() const noexcept
+    {
+        PlacementFieldGrids grids = TerrainFieldGrids( _terrain );
+        if ( !_forest._forest.empty() )
+        {
+            grids[to_base( PlacementField::FOREST )] = &_forest._forest;
+            grids[to_base( PlacementField::EDGE )]   = &_forest._edge;
+        }
+        return grids;
     }
 
     GrassSuitability BuildGrassSuitability( const GrassPlacementRules& rules, const PlacementFieldGrids& grids, const U16 width, const U16 height )

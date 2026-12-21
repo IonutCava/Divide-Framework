@@ -35,9 +35,19 @@ is constant over each 4 m block and every region's edge lies on a multiple of 4 
         <exclusion channelMask="1" threshold="0.5">exclusion.png</exclusion>
         <exclusion channelMask="2" threshold="0.5" grass="false">exclusion.png</exclusion>
         <exclusion channelMask="4" threshold="0.5" trees="false">exclusion.png</exclusion>
-        <forest channelMask="1" blur="6" wobble="0" wobbleSize="60" clearings="0" clearingSize="140">forest_mask.png</forest>
-        <treeRule mesh="1" crownRadius="8.5"/>
-        <treeRule mesh="2" crownRadius="4"/>
+        <forest channelMask="1" blur="6" wobble="0" wobbleSize="60" clearings="0" clearingSize="140" habitatPush="3">forest_mask.png</forest>
+        <!-- The first mesh keeps off wet ground and the second to the forest's edge, so the heart of the forest and the
+             shore each belong to one of them -->
+        <trees cellSize="6" spacing="0.5"/>
+        <treeRule mesh="1" crownRadius="7.2" sizeMin="0.7" sizeMax="1.1">
+            <habitat field="slope" fullTo="14" zeroAbove="30"/>
+            <habitat field="wetness" fullTo="0.05" zeroAbove="0.3"/>
+            <size field="edge" zeroBelow="-4" fullFrom="16"/>
+        </treeRule>
+        <treeRule mesh="2" crownRadius="3.3" clump="0.3" clumpSize="40" sizeMin="0.7" sizeMax="1.1">
+            <habitat field="slope" fullTo="14" zeroAbove="30"/>
+            <habitat field="edge" fullTo="10" zeroAbove="18"/>
+        </treeRule>
         <grass sizeMin="0.55">
             <density field="slope" fullTo="26" zeroAbove="44"/>
             <density field="height" zeroBelow="0.2" fullFrom="1"/>

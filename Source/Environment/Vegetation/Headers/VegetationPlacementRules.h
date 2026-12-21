@@ -168,6 +168,7 @@ struct ForestSettings
 {
     static constexpr F32 MAX_BLUR = 128.f;
     static constexpr F32 MAX_WOBBLE = 64.f;
+    static constexpr F32 MAX_HABITAT_PUSH = 64.f;
     static constexpr F32 MIN_FEATURE_SIZE = 4.f;
     static constexpr F32 MAX_FEATURE_SIZE = 4096.f;
 
@@ -182,6 +183,9 @@ struct ForestSettings
     F32 _clearings = 0.f;
     /// Metres from one clearing or stretch of closed forest to the next
     F32 _clearingSize = 140.f;
+    /// Metres the edge moves out where some tree mesh thrives and in where none can live. Like the wobble, and
+    /// together with it, it never moves the edge past the fade.
+    F32 _habitatPush = 0.f;
     /// RGBA bit mask of the channels that paint forest, read like an exclusion's
     U8 _channelMask = 7u;
     /// True when the descriptor names a mask
@@ -193,19 +197,50 @@ struct ForestSettings
 /// Tree mesh rules one terrain can list
 constexpr U8 MAX_PLACEMENT_TREE_RULES = 8u;
 
-/// A `<treeRule>`: what placement needs to know about one tree mesh
+/// A `<treeRule>`: where one tree mesh does well, how large it grows there and how much room it needs. Responses of
+/// one list multiply. No response can name the canopy, which the placed trees make.
 struct TreePlacementRule
 {
     static constexpr F32 MAX_CROWN_RADIUS = 32.f;
+    static constexpr F32 MIN_SIZE = 0.1f;
+    static constexpr F32 MIN_CLUMP_SIZE = 4.f;
+    static constexpr F32 MAX_CLUMP_SIZE = 4096.f;
 
+    /// Where the mesh grows. Until a rule lists one, the fixed slope limit decides.
+    PlacementResponses _habitat;
+    /// How large a tree grows, from _sizeMin to _sizeMax. Until a rule lists one, the painted tree map decides.
+    PlacementResponses _size;
     /// Radius in metres of the crown of a tree at its mesh's scale. A smaller tree's crown shrinks with it.
     F32 _crownRadius = 0.f;
+    /// The bounds of a tree's size, as multiples of its mesh's scale
+    F32 _sizeMin = 0.75f;
+    F32 _sizeMax = Config::Vegetation::TREE_MAX_SIZE;
+    /// How strongly the mesh gathers in stands of its own, in [0, 1]: at zero it mixes evenly with the others
+    F32 _clump = 0.f;
+    /// Metres from one stand of the mesh to the next
+    F32 _clumpSize = 60.f;
     /// The tree mesh, counted from zero in the order the descriptor's slots name them
     U8 _mesh = 0u;
 
     [[nodiscard]] bool operator==( const TreePlacementRule& ) const = default;
 };
 using TreePlacementRules = fixed_vector<TreePlacementRule, MAX_PLACEMENT_TREE_RULES, false>;
+
+/// The `<trees>` of a terrain's `<placement>`: how close its trees can stand
+struct TreeLayoutSettings
+{
+    static constexpr F32 MIN_CELL_SIZE = 3.f;
+    static constexpr F32 MAX_CELL_SIZE = 64.f;
+    static constexpr F32 MAX_SPACING = 2.f;
+
+    /// Metres along each side of a cell of the tree lattice. Each cell offers one tree, and the terrain's tree buffers
+    /// hold a slot for each.
+    F32 _cellSize = 6.f;
+    /// The distance two trees keep, as a share of the sum of their crown radii: at one their crowns only touch
+    F32 _spacing = 0.6f;
+
+    [[nodiscard]] bool operator==( const TreeLayoutSettings& ) const = default;
+};
 
 /// A terrain descriptor's `<placement>` element: rules that place vegetation by the terrain's environment fields.
 /// A terrain without the element places vegetation as it did before rules existed and keeps its placement caches.
@@ -221,12 +256,16 @@ struct VegetationPlacementRules
     [[nodiscard]] bool weighsGrassSlots() const noexcept { return _enabled && !_grass._slots.empty(); }
     /// True when placing grass reads the terrain's suitability maps
     [[nodiscard]] bool readsGrassSuitability() const noexcept { return thinsGrass() || sizesGrass() || weighsGrassSlots(); }
-    /// True when the terrain's forest mask decides which tree placements grow
+    /// True when the terrain's forest mask decides which trees grow
     [[nodiscard]] bool thinsTrees() const noexcept { return _enabled && _forest._enabled; }
     /// True for ground at or below the declared water level, in the terrain's own heights. Nothing grows there.
     [[nodiscard]] bool submerges( const F32 groundHeight ) const noexcept { return _enabled && _fields._hasWater && groundHeight <= _fields._waterLevel; }
     /// The fields the grass rules' responses name
     [[nodiscard]] PlacementFieldMask grassFields() const noexcept;
+    /// The fields the tree rules' responses name
+    [[nodiscard]] PlacementFieldMask treeFields() const noexcept;
+    /// True when the tree rules decide what the grass rules read: the canopy, or a forest whose edge they move
+    [[nodiscard]] bool grassFollowsTrees() const noexcept;
     /// The crown radius the rules give a tree mesh, counted from zero, or zero for a mesh without one
     [[nodiscard]] F32 crownRadius( U32 mesh ) const noexcept;
 
@@ -235,6 +274,7 @@ struct VegetationPlacementRules
     ForestSettings _forest{};
     TerrainFieldSettings _fields{};
     TreePlacementRules _trees{};
+    TreeLayoutSettings _treeLayout{};
     bool _enabled = false;
 
     [[nodiscard]] bool operator==( const VegetationPlacementRules& ) const = default;
@@ -245,8 +285,12 @@ struct VegetationPlacementRules
 ///     <placement smoothing="12">
 ///         <water level="0" reach="40" rise="6"/>
 ///         <exclusion channelMask="7" threshold="0.5" trunkClearance="1.5" trees="true" grass="true">roads.png</exclusion>
-///         <forest channelMask="7" blur="12" wobble="8" wobbleSize="60" clearings="0.3" clearingSize="140">forest.png</forest>
-///         <treeRule mesh="1" crownRadius="6"/>
+///         <forest channelMask="7" blur="12" wobble="8" wobbleSize="60" clearings="0.3" clearingSize="140" habitatPush="6">forest.png</forest>
+///         <trees cellSize="6" spacing="0.6"/>
+///         <treeRule mesh="1" crownRadius="6" clump="0.8" clumpSize="60" sizeMin="0.6" sizeMax="1.1">
+///             <habitat field="slope" fullTo="14" zeroAbove="30"/>
+///             <size field="edge" zeroBelow="-4" fullFrom="14"/>
+///         </treeRule>
 ///         <grass sizeMin="0.5">
 ///             <density field="slope" fullTo="24" zeroAbove="38"/>
 ///             <size field="slope" zeroBelow=".." fullFrom=".." fullTo="14" zeroAbove="38" weight="0.6"/>
@@ -266,9 +310,9 @@ struct VegetationPlacementRules
 /// a field the terrain does not have is dropped, as is one from a tree, which cannot answer to canopy. A side with
 /// one bound makes a step at it. Values out of range are clamped, bounds out of order are pulled into order, and a
 /// response naming no known field, giving no bound or past MAX_PLACEMENT_RESPONSES is dropped. Attributes and
-/// children nothing reads, such as misspelt ones, are ignored, as is every `<placement>`, `<water>`, `<forest>` or
-/// `<grass>` after the first. Each of these is logged against source, so a typing mistake never changes the rules
-/// silently.
+/// children nothing reads, such as misspelt ones, are ignored, as is every `<placement>`, `<water>`, `<forest>`,
+/// `<trees>` or `<grass>` after the first. Each of these is logged against source, so a typing mistake never changes
+/// the rules silently.
 [[nodiscard]] VegetationPlacementRules ReadVegetationPlacementRules( const XML::Node& vegetationNode, std::string_view source );
 
 /// Warns about every rule that names a tree mesh, grass billboard or clutter card past the counts the terrain has.
@@ -276,7 +320,7 @@ struct VegetationPlacementRules
 void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, size_t treeMeshCount, size_t billboardCount, size_t clutterCount, std::string_view source );
 
 /// Mixes into hash everything in the rules that decides where grass grows, how large and as what. Call only for
-/// enabled rules. Rules that read the canopy mix in the tree rules as well: the caller adds the trees' own identity.
+/// enabled rules. Where grassFollowsTrees(), they mix in the tree rules as well: the caller adds the trees' own identity.
 [[nodiscard]] U64 HashGrassPlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept;
 /// Mixes into hash everything in the rules that decides where trees grow. Call only for enabled rules.
 [[nodiscard]] U64 HashTreePlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept;
@@ -290,9 +334,11 @@ struct ForestFields
     ScalarField _edge;
 };
 /// Grows the forest a painted mask asks for. mask holds the painted share of forest, in [0, 1], at every texel of the
-/// terrain's fields, with texels texelSize metres apart. The forest is all there where the paint is solid further
-/// than the settings' blur from its edge and absent that far outside it, whatever the wobble.
-[[nodiscard]] ForestFields BuildForestFields( const ScalarField& mask, float2 texelSize, const ForestSettings& settings );
+/// terrain's fields, with texels texelSize metres apart. habitat, of the same size, holds how well the best tree mesh
+/// does at each texel for the settings' habitat push to read, and without one nothing pushes the edge. The forest is
+/// all there where the paint is solid further than the settings' blur from its edge and absent that far outside it,
+/// whatever the wobble and the push.
+[[nodiscard]] ForestFields BuildForestFields( const ScalarField& mask, float2 texelSize, const ForestSettings& settings, const ScalarField* habitat = nullptr );
 
 /// The crown of a placed tree, seen from above: its centre in metres from the terrain's first corner and its radius
 struct TreeCrown
@@ -307,6 +353,35 @@ struct TreeCrown
 /// A rule's suitability map: per texel of the fields' grids, width by height of them, the product of every
 /// response's answer there
 [[nodiscard]] ScalarField BuildSuitabilityMap( std::span<const PlacementResponse> responses, const PlacementFieldGrids& grids, U16 width, U16 height );
+
+/// The rules of a terrain's tree meshes, one for each of meshCount and in mesh order. A mesh without a rule gets a
+/// default one, and a mesh without a habitat the fixed slope limit as its only response.
+[[nodiscard]] TreePlacementRules TreeRulesByMesh( const VegetationPlacementRules& rules, size_t meshCount );
+
+/// What one tree mesh's rule asks at every texel of a terrain's fields
+struct TreeMeshSuitability
+{
+    ScalarField _habitat;
+    ScalarField _size;
+};
+/// One entry for each tree mesh, in mesh order
+using TreeSuitability = vector<TreeMeshSuitability>;
+[[nodiscard]] TreeSuitability BuildTreeSuitability( const TreePlacementRules& rulesByMesh, const PlacementFieldGrids& grids, U16 width, U16 height );
+/// How well the best of the meshes with a density above zero does at every texel: what pushes a forest's edge.
+/// Responses to a field grids does not have, as the forest's are before it is grown, answer one.
+[[nodiscard]] ScalarField BuildBestHabitat( const TreePlacementRules& rulesByMesh, std::span<const F32> densities, const PlacementFieldGrids& grids, U16 width, U16 height );
+
+/// What a terrain's rules read while its vegetation is placed, apart from the canopy
+struct VegetationPlacementFields
+{
+    [[nodiscard]] PlacementFieldGrids grids() const noexcept;
+
+    TreePlacementRules _treeRules;
+    TerrainFields _terrain;
+    /// Empty on a terrain without a forest
+    ForestFields _forest;
+    TreeSuitability _trees;
+};
 
 /// The suitability map of one grass billboard or clutter card
 struct GrassSlotSuitability
