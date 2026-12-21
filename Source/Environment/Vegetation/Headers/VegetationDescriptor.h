@@ -208,20 +208,9 @@ struct GrassGroundBlendSettings
 };
 
 /// Where grass clumps stand and how they differ from one another, per terrain. The defaults keep every clump on its
-/// pattern point, at the scale of its billboard and upright on the ground.
+/// pattern point, at the scale of its billboard and upright on the ground. Config::Vegetation holds the bounds.
 struct GrassPlacementSettings
 {
-    static constexpr F32 MAX_JITTER = 4.f;
-    static constexpr F32 MIN_PATCH_SIZE = 0.5f;
-    static constexpr F32 MAX_PATCH_VARIATION = 0.6f;
-    static constexpr F32 MAX_CLUMP_VARIATION = 0.3f;
-    static constexpr F32 MAX_LEAN_DEGREES = 30.f;
-    static constexpr F32 MIN_DENSITY = 0.25f;
-    static constexpr F32 MAX_DENSITY = 4.f;
-    /// The scale a density map alone gives a clump, as a multiple of its billboard's or card's scale
-    static constexpr F32 MIN_DENSITY_SCALE = 0.75f;
-    static constexpr F32 MAX_DENSITY_SCALE = 1.25f;
-
     /// Furthest a clump moves from its pattern point along each ground axis, in metres
     F32 _jitter = 0.f;
     /// Size in metres of the patches of taller grass
@@ -240,11 +229,8 @@ struct GrassPlacementSettings
 /// and values out of range are clamped and logged against source.
 [[nodiscard]] GrassPlacementSettings ReadGrassPlacement( const XML::Node& vegetationNode, std::string_view source );
 
-/// The largest whole number an F32 terrain variable holds exactly, which bounds a terrain's placement seed
-constexpr U32 MAX_VEGETATION_PLACEMENT_SEED = (1u << 24u) - 1u;
-
 /// Reads the `placementSeed` attribute of a terrain descriptor's `<vegetation>` node: the whole number, up to
-/// MAX_VEGETATION_PLACEMENT_SEED, that picks the terrain's layout of grass and trees. Zero when absent.
+/// Config::Vegetation::MAX_PLACEMENT_SEED, that picks the terrain's layout of grass and trees. Zero when absent.
 [[nodiscard]] U32 ReadVegetationPlacementSeed( const XML::Node& vegetationNode, std::string_view source );
 
 /// Reads the `<groundBlend>` child of a terrain descriptor's `<vegetation>` node. Absent values keep their defaults and
@@ -268,8 +254,9 @@ struct PropertyDescriptor<Vegetation>
     /// Per-layer packed occlusion (R), roughness (G) and metalness (B) maps for the billboard cards, or empty
     string billboardORMArray = "";
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
+    /// Scale of the grass billboard each of the first billboard layers draws, by layer
     float4 grassScales = VECTOR4_UNIT;
-    /// Share of the placement's lean each grass billboard takes, in [0, 1]
+    /// Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer
     float4 grassLeans = VECTOR4_UNIT;
     fixed_vector<GrassClutterCard, MAX_GRASS_CLUTTER_CARDS, false> grassClutter;
     GrassCameraPushSettings grassCameraPush{};

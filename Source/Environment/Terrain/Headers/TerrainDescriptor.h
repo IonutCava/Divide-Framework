@@ -122,6 +122,12 @@ struct GrassBillboardLists
     string _normals;
     /// Empty unless every billboard and card names a packed occlusion, roughness and metalness map
     string _orm;
+    /// Scale of the grass billboard each layer draws. The lists skip the billboards a descriptor leaves unnamed, so a
+    /// layer's number is not its billboard's: every per-billboard setting is gathered by layer here. Layers past the
+    /// last billboard repeat it, because that is the billboard a clump rolled past the end draws.
+    float4 _scales{ 1.f };
+    /// Share of the placement's lean each layer's grass billboard takes, gathered like the scales
+    float4 _leans{ 1.f };
     /// Layer of the first clutter card: the number of grass billboards the descriptor names
     U8 _clutterFirstLayer{ 0u };
     /// How many of the descriptor's clutter cards the lists hold: none when it names no grass billboard

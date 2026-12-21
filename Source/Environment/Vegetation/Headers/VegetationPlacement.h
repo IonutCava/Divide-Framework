@@ -89,7 +89,9 @@ class VegetationPlacementRandom
 };
 
 /// The stream that lays out one kind of vegetation in one terrain chunk. The same terrain seed, chunk and kind give the
-/// same stream on every run and platform.
+/// same stream on every run and platform. The placements built from it are the same on every run of one build only:
+/// the pattern's points, the terrain samples and the clumps' leans go through floating-point square roots and
+/// trigonometry, which may round differently under another compiler or maths library. Placement caches are per build.
 [[nodiscard]] constexpr U64 VegetationPlacementSeed( const U32 terrainSeed, const U32 chunkID, const VegetationPlacementKind kind ) noexcept
 {
     VegetationPlacementRandom mixer( (to_U64( terrainSeed ) << 32u) | chunkID );
@@ -103,10 +105,17 @@ class VegetationPlacementRandom
     return VegetationPlacementRandom( placementSeed ^ ((to_U64( pointIndex ) + 1u) * 0xD1342543DE82EF95ull) );
 }
 
+/// The points of a chunk's grass placement pattern, in [-chunkSize, chunkSize] on both axes and in a fixed order: by Y,
+/// then by X. density is how many points the pattern holds for each one it holds at a density of one, over the same
+/// ground. A density of one is the pattern every terrain had before the setting existed.
+[[nodiscard]] vector<float2> GrassPlacementPattern( U32 chunkSize, F32 density );
+/// The points of a chunk's tree placement pattern, laid out and ordered like the grass pattern's
+[[nodiscard]] vector<float2> TreePlacementPattern( U32 chunkSize );
+
 /// The largest multiple of a billboard's or card's scale that placement gives a clump
 [[nodiscard]] constexpr F32 GrassPlacementMaxScale( const GrassPlacementSettings& settings ) noexcept
 {
-    return GrassPlacementSettings::MAX_DENSITY_SCALE * (1.f + settings._patchVariation) * (1.f + settings._clumpVariation);
+    return Config::Vegetation::GRASS_MAX_DENSITY_SCALE * (1.f + settings._patchVariation) * (1.f + settings._clumpVariation);
 }
 
 /// A pattern point moved by the settings' jitter. A move that would leave the chunk folds back in at its edge, so the
@@ -137,12 +146,8 @@ class VegetationPlacementRandom
         return 1.f;
     }
 
-    // Salts that no clutter card's patches use
-    constexpr U32 PATCH_SALT = 101u;
-    constexpr U32 DETAIL_SALT = 102u;
-    constexpr F32 DETAIL_SIZE = 0.37f;
-    const F32 noise = 0.65f * VegetationValueNoise( positionXZ / settings._patchSize, PATCH_SALT ) +
-                      0.35f * VegetationValueNoise( positionXZ / (settings._patchSize * DETAIL_SIZE), DETAIL_SALT );
+    const F32 noise = 0.65f * VegetationValueNoise( positionXZ / settings._patchSize, Config::Vegetation::GRASS_PATCH_SALT ) +
+                      0.35f * VegetationValueNoise( positionXZ / (settings._patchSize * Config::Vegetation::GRASS_PATCH_DETAIL_SIZE), Config::Vegetation::GRASS_PATCH_DETAIL_SALT );
     // Summed octaves gather around one half. Stretching them lets patches reach the whole range.
     const F32 height = std::clamp( (noise - 0.5f) * 3.f, 0.f, 1.f );
     return 1.f + settings._patchVariation * height;
@@ -206,8 +211,8 @@ struct GrassClump
     }
 
     const F32 densityScale = std::clamp( (to_F32( mapValue ) + 1.f) / 256.f,
-                                         GrassPlacementSettings::MIN_DENSITY_SCALE,
-                                         GrassPlacementSettings::MAX_DENSITY_SCALE );
+                                         Config::Vegetation::GRASS_MIN_DENSITY_SCALE,
+                                         Config::Vegetation::GRASS_MAX_DENSITY_SCALE );
     clump._scale = layerScale * densityScale * GrassPatchScale( positionXZ, descriptor.grassPlacement ) * clumpVariation;
     return clump;
 }

@@ -366,6 +366,14 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
         addLayer( image,
                   GetVariable( descriptor, Util::StringFormat( "grassNormal{}", i ) ),
                   GetVariable( descriptor, Util::StringFormat( "grassORM{}", i ) ) );
+        // This billboard's settings hold for its layer and for every later one, until a later billboard takes its own
+        const F32 scale = GetVariableF( descriptor, Util::StringFormat( "grassScale{}", i ) );
+        const F32 lean = GetVariableF( descriptor, Util::StringFormat( "grassLean{}", i ) );
+        for ( U8 layer = lists._clutterFirstLayer; layer < MAX_GRASS_BILLBOARDS; ++layer )
+        {
+            lists._scales[layer] = scale;
+            lists._leans[layer] = lean;
+        }
         ++lists._clutterFirstLayer;
     }
     if ( lists._clutterFirstLayer == 0u && !descriptor._grassClutter.empty() )

@@ -807,6 +807,23 @@ namespace Divide
             CHECK( lists._clutterFirstLayer == 2u );
         }
 
+        SECTION( "A layer takes the settings of the billboard it draws, whichever slot named it" )
+        {
+            // Slots 2 and 3 carry settings but name no billboard, as a descriptor edited down to two billboards does
+            AddVariableF( descriptor, "grassScale1", 0.5f );
+            AddVariableF( descriptor, "grassScale2", 7.f );
+            AddVariableF( descriptor, "grassScale3", 9.f );
+            AddVariableF( descriptor, "grassScale4", 2.f );
+            AddVariableF( descriptor, "grassLean1", 1.f );
+            AddVariableF( descriptor, "grassLean2", 0.7f );
+            AddVariableF( descriptor, "grassLean3", 0.9f );
+            AddVariableF( descriptor, "grassLean4", 0.25f );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            // Billboard 4 draws from layer 1. A clump rolled past it draws it too, so the later layers repeat it.
+            CHECK( lists._scales == float4{ 0.5f, 2.f, 2.f, 2.f } );
+            CHECK( lists._leans == float4{ 1.f, 0.25f, 0.25f, 0.25f } );
+        }
+
         SECTION( "Cards follow the billboards in every list" )
         {
             descriptor._grassClutter.push_back( GrassClutterEntry{ ._albedo = "f.png", ._normal = "f_n.png", ._orm = "f_orm.png" } );
@@ -1080,6 +1097,60 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "The grass placement pattern fills its chunk at every density", "[vegetation][placement]" )
+    {
+        // The reach of the pattern's rings only just covers a chunk this large, so rings that stop short show here
+        constexpr U32 chunkSize = 256u;
+        // Points of the pattern that fall in each cell of a grid laid over it
+        constexpr U32 cells = 8u;
+        const auto pointsPerCell = []( const vector<float2>& pattern )
+        {
+            std::array<U32, cells * cells> counts{};
+            for ( const float2 point : pattern )
+            {
+                const U32 x = std::min( to_U32( (point.x + chunkSize) / (2.f * chunkSize) * cells ), cells - 1u );
+                const U32 y = std::min( to_U32( (point.y + chunkSize) / (2.f * chunkSize) * cells ), cells - 1u );
+                ++counts[y * cells + x];
+            }
+            return counts;
+        };
+
+        const vector<float2> base = GrassPlacementPattern( chunkSize, 1.f );
+
+        SECTION( "A density of one is the pattern terrains had before the setting existed" )
+        {
+            // Counted on the pattern as it was built before a density could change it. Cached placements index it.
+            CHECK( base.size() == 52069u );
+            CHECK( std::ranges::is_sorted( base, []( const float2 lhs, const float2 rhs ) { return lhs.y != rhs.y ? lhs.y < rhs.y : lhs.x < rhs.x; } ) );
+            CHECK( std::ranges::all_of( base, []( const float2 point ) { return std::abs( point.x ) < chunkSize && std::abs( point.y ) < chunkSize; } ) );
+            CHECK( GrassPlacementPattern( chunkSize, 1.f ) == base );
+        }
+
+        SECTION( "The points grow with the density and no part of the chunk is left bare" )
+        {
+            for ( const F32 density : { 0.25f, 0.5f, 1.f, 2.f, 4.f } )
+            {
+                CAPTURE( density );
+                const vector<float2> pattern = GrassPlacementPattern( chunkSize, density );
+                CHECK( to_F32( pattern.size() ) == Catch::Approx( density * to_F32( base.size() ) ).epsilon( 0.1 ) );
+
+                // An even spread gives every cell its share. A pattern whose rings stop short leaves cells empty.
+                const F32 share = to_F32( pattern.size() ) / (cells * cells);
+                for ( const U32 count : pointsPerCell( pattern ) )
+                {
+                    REQUIRE( to_F32( count ) > 0.5f * share );
+                    REQUIRE( to_F32( count ) < 1.5f * share );
+                }
+            }
+        }
+
+        SECTION( "Densities out of range build the nearest pattern in range" )
+        {
+            CHECK( GrassPlacementPattern( chunkSize, 0.f ).size() == GrassPlacementPattern( chunkSize, Config::Vegetation::GRASS_MIN_DENSITY ).size() );
+            CHECK( GrassPlacementPattern( chunkSize, 100.f ).size() == GrassPlacementPattern( chunkSize, Config::Vegetation::GRASS_MAX_DENSITY ).size() );
+        }
+    }
+
     TEST_CASE( "A grass clump takes the scale of the billboard or card it draws", "[vegetation][placement]" )
     {
         VegetationDescriptor descriptor{};
@@ -1128,8 +1199,8 @@ namespace Divide
 
         SECTION( "The density map, the patch and the clump's own variation stay inside the scale placement promises" )
         {
-            descriptor.grassPlacement._patchVariation = GrassPlacementSettings::MAX_PATCH_VARIATION;
-            descriptor.grassPlacement._clumpVariation = GrassPlacementSettings::MAX_CLUMP_VARIATION;
+            descriptor.grassPlacement._patchVariation = Config::Vegetation::GRASS_MAX_PATCH_VARIATION;
+            descriptor.grassPlacement._clumpVariation = Config::Vegetation::GRASS_MAX_CLUMP_VARIATION;
             const F32 maxScale = GrassPlacementMaxScale( descriptor.grassPlacement );
             for ( U32 i = 0u; i < 2048u; ++i )
             {
@@ -1245,7 +1316,7 @@ namespace Divide
             CHECK( settings._leanDegrees == 0.f );
             CHECK( settings._density == 1.f );
             CHECK( settings._patchSize == Catch::Approx( defaults._patchSize ) );
-            CHECK( GrassPlacementMaxScale( settings ) == Catch::Approx( GrassPlacementSettings::MAX_DENSITY_SCALE ) );
+            CHECK( GrassPlacementMaxScale( settings ) == Catch::Approx( Config::Vegetation::GRASS_MAX_DENSITY_SCALE ) );
             CHECK( ReadVegetationPlacementSeed( node.root(), "test" ) == 0u );
         }
 
@@ -1278,11 +1349,11 @@ namespace Divide
             UnitTests::PutXML( node.root(), "grassPlacement@density", 0.f );
             const GrassPlacementSettings settings = ReadGrassPlacement( node.root(), "test" );
             CHECK( settings._jitter == 0.f );
-            CHECK( settings._patchSize == Catch::Approx( GrassPlacementSettings::MIN_PATCH_SIZE ) );
-            CHECK( settings._patchVariation == Catch::Approx( GrassPlacementSettings::MAX_PATCH_VARIATION ) );
+            CHECK( settings._patchSize == Catch::Approx( Config::Vegetation::GRASS_MIN_PATCH_SIZE ) );
+            CHECK( settings._patchVariation == Catch::Approx( Config::Vegetation::GRASS_MAX_PATCH_VARIATION ) );
             CHECK( settings._clumpVariation == Catch::Approx( defaults._clumpVariation ) );
-            CHECK( settings._leanDegrees == Catch::Approx( GrassPlacementSettings::MAX_LEAN_DEGREES ) );
-            CHECK( settings._density == Catch::Approx( GrassPlacementSettings::MIN_DENSITY ) );
+            CHECK( settings._leanDegrees == Catch::Approx( Config::Vegetation::GRASS_MAX_LEAN_DEGREES ) );
+            CHECK( settings._density == Catch::Approx( Config::Vegetation::GRASS_MIN_DENSITY ) );
         }
 
         SECTION( "The placement seed is a whole number a terrain variable holds exactly" )
@@ -1293,8 +1364,8 @@ namespace Divide
             UnitTests::PutXML( node.root(), "vegetation@placementSeed", -3 );
             CHECK( ReadVegetationPlacementSeed( vegetation, "test" ) == 0u );
             UnitTests::PutXML( node.root(), "vegetation@placementSeed", 4294967295.0 );
-            CHECK( ReadVegetationPlacementSeed( vegetation, "test" ) == MAX_VEGETATION_PLACEMENT_SEED );
-            CHECK( to_U32( to_F32( MAX_VEGETATION_PLACEMENT_SEED ) ) == MAX_VEGETATION_PLACEMENT_SEED );
+            CHECK( ReadVegetationPlacementSeed( vegetation, "test" ) == Config::Vegetation::MAX_PLACEMENT_SEED );
+            CHECK( to_U32( to_F32( Config::Vegetation::MAX_PLACEMENT_SEED ) ) == Config::Vegetation::MAX_PLACEMENT_SEED );
         }
     }
 
