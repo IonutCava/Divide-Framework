@@ -136,7 +136,9 @@ class AIManager final : public SceneComponent
     /// (the user-controlled pauseUpdate state is untouched) and team crowds are refreshed before they resume.
     /// Requests for the same radius and root that are still queued are merged. The callback runs on the main thread
     /// with the success flag, and is dropped if the manager or mesh is destroyed first.
-    /// Returns false if the request was invalid (no mesh for radius, null root, invalid bounds).
+    /// Returns false when nothing was queued: an invalid request (null root, invalid bounds), no ready mesh for the
+    /// radius, a full build in progress, a mesh being destroyed or a failed geometry capture. The mesh is then
+    /// untouched and the edit is not applied: the caller retries it or requests a full rebuild.
     bool requestNavMeshRegionRebuild(AIEntity::PresetAgentRadius radius,
                                      SceneGraphNode* root,
                                      const BoundingBox& changedBounds,
