@@ -217,6 +217,10 @@ class Scene : public Resource, public PlatformContextComponent {
         /// The application has lost or gained focus
         virtual void onChangeFocus(bool hasFocus);
         virtual void updateSceneStateInternal(U64 deltaTimeUS);
+        /// Once per player per present, paused or not, after look input and before that player's view is built. A camera
+        /// that follows simulated state goes here, interpolated by GFXDevice::FrameInterpolationFactor(). The player pass
+        /// is already idx. Use playerCamera(idx, true): playerCamera(idx) returns an override camera (editor or scene) while one is set.
+        virtual void updatePlayerCamera(PlayerIndex idx);
         /// Update animations, network data, sounds, triggers etc.
         void updateSceneState(U64 deltaTimeUS);
 
