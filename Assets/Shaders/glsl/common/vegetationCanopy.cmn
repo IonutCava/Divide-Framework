@@ -10,8 +10,9 @@
 
 // Height of the core on the trunk axis, as a fraction of the tree height.
 #define TREE_CANOPY_CORE_HEIGHT 0.5f
-// Share of the sky that still reaches the core.
-#define TREE_CANOPY_CORE_VISIBILITY 0.15f
+// Share of the sky's light that still reaches the core. It also stands in for the light the ground and the trunks
+// around bounce back, which nothing else supplies: with the sky's own share alone, shaded bark goes black.
+#define TREE_CANOPY_CORE_VISIBILITY 0.45f
 // How much standing one canopy radius off the trunk opens the sky, next to rising from the core to the crown. The far
 // side of the canopy and the trees around it still hide the low sky from the outer leaves.
 #define TREE_CANOPY_SIDE_OPENING 0.5f
