@@ -59,6 +59,7 @@ class RenderQueue;
 class SceneGraphNode;
 class ParticleEmitter;
 class RenderPassExecutor;
+class UniformDataSnapshots;
 class SceneEnvironmentProbePool;
 class EnvironmentProbeComponent;
 
@@ -255,7 +256,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
   protected:
     static void ConfigureOITBlendStates(RTBlendStates& states);
 
-                  void           getCommandBuffer(RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut);
+                  void           getCommandBuffer(RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut);
     [[nodiscard]] RenderPackage& getDrawPackage(const RenderStagePass& renderStagePass);
     [[nodiscard]] U8             getLoDLevelInternal(const F32 distSQtoCenter, RenderStage renderStage, vec4<U16> lodThresholds);
 
@@ -515,9 +516,9 @@ class RenderingCompRenderPassExecutor
         renderable->_indirectionData._materialIDX = materialIDX;
     }
 
-    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut)
+    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut)
     {
-        renderable->getCommandBuffer(pkg, bufferInOut);
+        renderable->getCommandBuffer(pkg, uniformSnapshots, bufferInOut);
     }
 
     friend class Divide::RenderPassExecutor;
