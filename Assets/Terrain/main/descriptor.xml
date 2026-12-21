@@ -74,9 +74,9 @@ buildings and road surfaces.
     spacing times the sum of their crown radii. Each treeRule says where the Nth tree mesh below grows, how large (as
     multiples of its scale), its crown radius in metres, which also shades the grass, and how strongly it gathers in
     stands of its own: oaks hold the forest's heart, maples prefer damp ground and birches stand in groves by the edge.
-    The grass thins on steep ground, at the waterline and under crowns, and stays full size on gentle slopes. Each grassRule says where the Nth billboard or clutter card below does well:
-    tall and mixed grass in the open, flowers in clearings, weeds along the forest's edge, and the last two cards,
-    the understory and the litter, under the trees.
+    The grass thins on steep ground, at the waterline and under crowns, and stays full size on gentle slopes. Each
+    grassRule says where the Nth billboard or clutter card below does well: tall and mixed grass in the open, flowers in
+    clearings, weeds along the forest's edge, and the last two cards, the understory and the litter, under the trees.
     -->
     <placement smoothing="12">
         <water level="0" reach="40" rise="6"/>
@@ -158,7 +158,9 @@ buildings and road surfaces.
          on the ground: fallen leaves, sticks, moss and dead bracken seen from above. -->
     <grassClutter share="0.2" scale="1.5" heightScale="0.6" bend="0.35" normal="forest_floor_fern_normal.png" orm="forest_floor_fern_orm.png">forest_floor_fern.png</grassClutter>
     <grassClutter flat="true" share="0.2" scale="1.3" heightScale="1" normal="forest_floor_litter_normal.png" orm="forest_floor_litter_orm.png">forest_floor_litter.png</grassClutter>
-    <!-- Trees may stand wherever this map paints any ground at all. How many do, and how large, is up to the rules. -->
+    <!-- Trees may stand where this map paints one of its four blend layers: the two grasses, the cliffs and the paving,
+         which the exclusion above closes. Ground painted only by the other four, in alpha_maps_Alpha2.png, grows none:
+         the pebbles and the grey cliffs are among them. How many trees stand, and how large, is up to the rules. -->
     <treeMap>alpha_maps_Alpha1.png</treeMap>
     <!-- Tree meshes are in metres with Y up and the trunk base at the origin. The scales bring oaks to about 14-19 m,
          birches to 10-13 m and maples to 12-16 m, before the size a treeRule gives each tree. Density weighs each mesh in the
