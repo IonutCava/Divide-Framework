@@ -404,6 +404,24 @@ namespace Divide
         return false;
     }
 
+    bool SceneInput::AssignDeviceToPlayer( PlayerIdMap& idMap, const U32 deviceIndex ) noexcept
+    {
+        // Every input event asks for an entry, so a device that already has one must not take another player's
+        if ( std::ranges::find( idMap, deviceIndex ) != std::end( idMap ) )
+        {
+            return false;
+        }
+
+        const auto freeEntry = std::ranges::find( idMap, Input::InputEvent::INVALID_DEVICE_INDEX );
+        if ( freeEntry == std::end( idMap ) )
+        {
+            return false;
+        }
+
+        *freeEntry = deviceIndex;
+        return true;
+    }
+
     bool SceneInput::onDeviceAddOrRemoveInternal(Input::InputEvent& argInOut)
     {
         return onDeviceAddOrRemoveInternal(argInOut, false);
@@ -415,14 +433,7 @@ namespace Divide
 
         if ( force || argInOut._eventType == Input::InputEventType::DEVICE_ADDED)
         {
-            for (U8 playerIdx = 0u; playerIdx < Config::MAX_LOCAL_PLAYER_COUNT; ++playerIdx)
-            {
-                if (idMap[playerIdx] == Input::InputEvent::INVALID_DEVICE_INDEX)
-                {
-                    idMap[playerIdx] = argInOut._deviceIndex;
-                    return true;
-                }
-            }
+            return AssignDeviceToPlayer( idMap, argInOut._deviceIndex );
         }
         else if (argInOut._eventType == Input::InputEventType::DEVICE_REMOVED)
         {

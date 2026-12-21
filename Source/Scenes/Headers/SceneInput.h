@@ -149,6 +149,11 @@ namespace Divide
         using KeyLog = InputLog<KeyLogState>;
         using MouseBtnLog = InputLog<MouseLogState>;
 
+        using PlayerIdMap = std::array<U32, Config::MAX_LOCAL_PLAYER_COUNT>;
+
+        /// Gives the device the first free player entry unless it already has one. Returns true if it took an entry.
+        static bool AssignDeviceToPlayer( PlayerIdMap& idMap, U32 deviceIndex ) noexcept;
+
         explicit SceneInput( Scene& parentScene );
 
         [[nodiscard]] bool onKeyInternal(Input::KeyEvent& argInOut) override;
@@ -226,7 +231,6 @@ namespace Divide
         std::array<KeyLog, Config::MAX_LOCAL_PLAYER_COUNT> _keyLog;
         std::array<MouseBtnLog, Config::MAX_LOCAL_PLAYER_COUNT> _mouseBtnLog;
 
-        using PlayerIdMap = std::array<U32, Config::MAX_LOCAL_PLAYER_COUNT>;
         using DeviceIdMap = std::array<PlayerIdMap, to_base(Input::InputDeviceType::COUNT)>;
         DeviceIdMap _playerDeviceMap;
 

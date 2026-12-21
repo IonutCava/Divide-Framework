@@ -46,18 +46,18 @@ InputHandler::~InputHandler()
     }
 }
 
-void InputHandler::openGamepad(const U32 deviceID)
+bool InputHandler::openGamepad(const U32 deviceID)
 {
     if (_gamepadSlots.find(deviceID) != Joystick::COUNT)
     {
-        return;
+        return true;
     }
 
     const Joystick slot = _gamepadSlots.acquire(deviceID);
     if (slot == Joystick::COUNT)
     {
         Console::warnfn("[Input] Every gamepad slot is taken; ignoring gamepad {}", deviceID);
-        return;
+        return false;
     }
 
     SDL_Gamepad* gamepad = SDL_OpenGamepad(deviceID);
@@ -66,12 +66,13 @@ void InputHandler::openGamepad(const U32 deviceID)
         auto ret = _gamepadSlots.release(deviceID);
         DIVIDE_UNUSED(ret);
         Console::errorfn(LOCALE_STR("SDL_ERROR"), SDL_GetError());
-        return;
+        return false;
     }
 
     _gamepads[to_base(slot)] = gamepad;
     const char* name = SDL_GetGamepadName(gamepad);
     Console::printfn("[Input] Opened gamepad {} \"{}\" as joystick{}", deviceID, name != nullptr ? name : "unknown", to_base(slot) + 1u);
+    return true;
 }
 
 void InputHandler::closeGamepad(const U32 deviceID)
@@ -168,7 +169,11 @@ bool InputHandler::onSDLEvent(SDL_Event event)
     // Pads plugged in at start-up are announced before any window exists, so open them before the window lookup.
     if (event.type == SDL_EVENT_GAMEPAD_ADDED)
     {
-        openGamepad(event.gdevice.which);
+        if (!openGamepad(event.gdevice.which))
+        {
+            // An unusable pad must not take a player's place
+            return false;
+        }
     }
     else if (event.type == SDL_EVENT_GAMEPAD_REMOVED)
     {
