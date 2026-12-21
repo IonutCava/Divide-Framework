@@ -206,7 +206,12 @@ namespace Divide
 
             const auto read = [&node, &source]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
             {
-                return ClampVegetationTuning( name, ReadVegetationTuning( node.attribute( name ), name, fallback ), fallback, minValue, maxValue, source );
+                return ClampVegetationTuning( name,                                                           //name
+                                              ReadVegetationTuning( node.attribute( name ), name, fallback ), //value
+                                              fallback,                                                       //fallback
+                                              minValue,                                                       //minValue
+                                              maxValue,                                                       //maxValue
+                                              source );                                                       //source
             };
             forest._blur         = read( "blur", forest._blur, 0.f, ForestSettings::MAX_BLUR );
             forest._wobble       = read( "wobble", forest._wobble, 0.f, ForestSettings::MAX_WOBBLE );
@@ -244,7 +249,12 @@ namespace Divide
                 rule._mesh = *mesh;
                 const auto read = [&node, &source]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
                 {
-                    return ClampVegetationTuning( name, ReadVegetationTuning( node.attribute( name ), name, fallback ), fallback, minValue, maxValue, source );
+                    return ClampVegetationTuning( name,                                                           //name
+                                                  ReadVegetationTuning( node.attribute( name ), name, fallback ), //value
+                                                  fallback,                                                       //fallback
+                                                  minValue,                                                       //minValue
+                                                  maxValue,                                                       //maxValue
+                                                  source );                                                       //source
                 };
                 rule._crownRadius = read( "crownRadius", rule._crownRadius, 0.f, TreePlacementRule::MAX_CROWN_RADIUS );
                 rule._clump       = read( "clump", rule._clump, 0.f, 1.f );
@@ -388,17 +398,17 @@ namespace Divide
             hashInOut = (hashInOut ^ forest._channelMask) * prime_64_const;
             // The fields' resolution decides what the forest is at a point
             hashInOut = (hashInOut ^ Config::Terrain::ENVIRONMENT_FIELD_SIZE) * prime_64_const;
+            for ( const U32 salt : { Config::Vegetation::FOREST_WOBBLE_SALT, Config::Vegetation::FOREST_CLEARING_SALT } )
+            {
+                hashInOut = (hashInOut ^ salt) * prime_64_const;
+            }
             HashValue( hashInOut, forest._blur );
             HashValue( hashInOut, forest._wobble );
             // Only an edge that wanders reads how far apart its bends are, and only clearings read their spacing
             HashValue( hashInOut, forest._wobble > 0.f ? forest._wobbleSize : defaults._wobbleSize );
             HashValue( hashInOut, forest._clearings );
             HashValue( hashInOut, forest._clearings > 0.f ? forest._clearingSize : defaults._clearingSize );
-            // Terrains whose habitat does not move the edge keep the hash they had before it could
-            if ( forest._habitatPush > 0.f )
-            {
-                HashValue( hashInOut, forest._habitatPush );
-            }
+            HashValue( hashInOut, forest._habitatPush );
         }
 
         [[nodiscard]] PlacementFieldMask FieldsOf( const PlacementResponses& responses ) noexcept
@@ -498,8 +508,12 @@ namespace Divide
 
         const auto read = [&source]( const XML::Node& node, const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
         {
-            const F32 value = ReadVegetationTuning( node.attribute( name ), name, fallback );
-            return ClampVegetationTuning( name, value, fallback, minValue, maxValue, source );
+            return ClampVegetationTuning( name,                                                           //name
+                                          ReadVegetationTuning( node.attribute( name ), name, fallback ), //value
+                                          fallback,                                                       //fallback
+                                          minValue,                                                       //minValue
+                                          maxValue,                                                       //maxValue
+                                          source );                                                       //source
         };
 
         WarnAboutUnknownNames( placement, PLACEMENT_ATTRIBUTES, PLACEMENT_CHILDREN, source );
@@ -612,6 +626,24 @@ namespace Divide
         // v2: trees stand on the tree lattice, by the rules of their meshes
         hash = _ID( "tree-placement-rules-v2", hash );
         hash = (hash ^ Config::Terrain::ENVIRONMENT_FIELD_SIZE) * prime_64_const;
+        // The engine's own settings move trees as a terrain's do, so tuning one must not load what the old one placed
+        for ( const U64 salt : { Config::Vegetation::TREE_LATTICE_SALT,
+                                 Config::Vegetation::TREE_SPECIES_RULE_SALT,
+                                 Config::Vegetation::TREE_SIZE_RULE_SALT,
+                                 Config::Vegetation::TREE_SPIN_SALT,
+                                 Config::Vegetation::FOREST_RULE_SALT,
+                                 to_U64( Config::Vegetation::TREE_CLUMP_SALT ) } )
+        {
+            hash = (hash ^ salt) * prime_64_const;
+        }
+        for ( const F32 value : { Config::Vegetation::TREE_SLOPE_LIMIT_DEGREES,
+                                  Config::Vegetation::TREE_MIN_TRUNK_SPACING,
+                                  Config::Vegetation::TREE_JITTER_SHARE,
+                                  Config::Vegetation::TREE_SIZE_VARIATION,
+                                  Config::Vegetation::TREE_CLUMP_OCTAVES } )
+        {
+            HashValue( hash, value );
+        }
         // A mesh without a habitat reads the slope, so the smoothing always counts
         HashValue( hash, rules._fields._smoothing );
         HashValue( hash, rules._treeLayout._cellSize );
@@ -664,7 +696,7 @@ namespace Divide
         const U16 radius = meanTexel > 0.f ? to_U16( std::clamp( std::round( settings._blur / meanTexel ), 0.f, 4096.f ) ) : U16{ 0u };
         BlurField( fields._forest, radius );
         // The blur turns a straight painted edge into a ramp this long, so this much of the ramp is a metre of ground
-        const bool pushed = habitat != nullptr && settings._habitatPush > 0.f;
+        const bool pushed = habitat != nullptr && !habitat->empty() && settings._habitatPush > 0.f;
         DIVIDE_ASSERT( !pushed || (habitat->width() == mask.width() && habitat->height() == mask.height()), "A forest's habitat must share its mask's size" );
         const F32 rampPerMetre = meanTexel > 0.f ? 1.f / (to_F32( 2u * radius + 1u ) * meanTexel) : 0.f;
 
@@ -808,6 +840,10 @@ namespace Divide
 
     ScalarField BuildBestHabitat( const TreePlacementRules& rulesByMesh, const std::span<const F32> densities, const PlacementFieldGrids& grids, const U16 width, const U16 height )
     {
+        if ( std::ranges::none_of( densities.first( rulesByMesh.size() ), []( const F32 density ) { return density > 0.f; } ) )
+        {
+            return {};
+        }
         ScalarField best( width, height, 0.f );
         for ( size_t mesh = 0u; mesh < rulesByMesh.size(); ++mesh )
         {

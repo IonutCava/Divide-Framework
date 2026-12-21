@@ -72,6 +72,9 @@ struct TreeSite
                                                   const TreeCandidate& candidate,
                                                   const TreeSite& site ) noexcept;
 
+/// The distance in metres two trees keep: the layout's share of the sum of their crown radii, and never less than
+/// Config::Vegetation::TREE_MIN_TRUNK_SPACING, so meshes without a crown radius do not grow into each other
+[[nodiscard]] F32 TreeSpacing( const TreeLayoutSettings& layout, F32 crownRadiusA, F32 crownRadiusB ) noexcept;
 /// The furthest apart, in metres, that two trees of a terrain can be and still not both stand
 [[nodiscard]] F32 TreeSpacingReach( const TreePlacementRules& rules, const TreeLayoutSettings& layout ) noexcept;
 
@@ -150,7 +153,7 @@ template<typename GrowAt>
                 {
                     continue;
                 }
-                const F32 spacing = layout._spacing * (tree._growth._crownRadius + other._tree._growth._crownRadius);
+                const F32 spacing = TreeSpacing( layout, tree._growth._crownRadius, other._tree._growth._crownRadius );
                 const float2 offset = other._tree._candidate._position - position;
                 if ( offset.x * offset.x + offset.y * offset.y < spacing * spacing )
                 {

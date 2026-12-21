@@ -503,7 +503,7 @@ namespace Divide
                                        cbegin( descriptor._propertyDescriptor.treeMeshes ), 
                                        cend( descriptor._propertyDescriptor.treeMeshes ) );
 
-        DIVIDE_ASSERT( !_descriptor.grassMaps.empty() && !_descriptor.treeMap->imageLayers().empty() );
+        DIVIDE_ASSERT( !_descriptor.grassMaps.empty() && _descriptor.treeMap != nullptr && !_descriptor.treeMap->imageLayers().empty() );
         for ( const GrassMapLayer& layer : _descriptor.grassMaps )
         {
             DIVIDE_ASSERT( layer._image != nullptr && !layer._image->imageLayers().empty() );
@@ -2023,7 +2023,7 @@ namespace Divide
             fields->_forest = BuildForestFields( SampleForestMask( *_placementMaps._forestMask, rules._forest._channelMask, FIELD_SIZE ),
                                                  texelSize,
                                                  rules._forest,
-                                                 habitat.empty() ? nullptr : &habitat );
+                                                 &habitat );
         }
         fields->_trees = BuildTreeSuitability( fields->_treeRules, fields->grids(), FIELD_SIZE, FIELD_SIZE );
         Console::printfn( "Vegetation [ {} ] measured its terrain and forest for the placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
