@@ -397,6 +397,16 @@ void main (void){
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
     PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq);
+    // The blades of a tuft turn every way, so the one normal of a standing card would mirror the sun and the sky in all of
+    // them at once and wash the card out at grazing angles. A layer's sheen carries that light instead. The foot reflects
+    // as the ground it fades into does.
+#if defined(GRASS_FLAT_LAYERS)
+    if (!GRASS_LAYER_FLAT(_layer))
+#endif //GRASS_FLAT_LAYERS
+    {
+        material._F0 *= grassRootFade();
+        material._F90 *= grassRootFade();
+    }
     const IBLGradients gradients = IBL_GRADIENTS(vec3(0.f), vec2(0.f));
 
 #if !defined(PRE_PASS)
