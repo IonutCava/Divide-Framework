@@ -11,6 +11,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/EditorAppearance.h"
 
 #include "Managers/Headers/ProjectManager.h"
 
@@ -649,22 +650,11 @@ namespace Divide
         const F32 fontSize = ImGui::GetFontSize();
         ImDrawList* drawList = window->DrawList;
 
-        const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+        using EditorTheme::TitleState;
         const bool sceneStopped = _context.kernel().projectManager()->activeProject()->getActiveScene() == nullptr;
-        const ImVec4 background = ImGui::GetStyleColorVec4( ImGuiCol_WindowBg );
-        const F32 backgroundLuminance = background.x * 0.2126f + background.y * 0.7152f + background.z * 0.0722f;
-        const bool lightTheme = backgroundLuminance >= 0.5f;
-        const ImVec4 lightGradientPaused( 1.f, 0.82f, 0.1f, 1.f );
-        const ImVec4 lightGradientStopped( 0.878f, 0.302f, 0.302f, 1.f );
-        const ImVec4 stateColour = sceneStopped ? (lightTheme ? lightGradientStopped : palette._danger) :
-                                   _context.editor().simulationPaused() ? (lightTheme ? lightGradientPaused : palette._paused) :
-                                                                         palette._playing;
-        const F32 gradientAlpha = lightTheme ? 1.f : 0.14f;
-        const ImU32 gradientStart = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, gradientAlpha ) );
-        const ImU32 gradientEnd = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, 0.f ) );
-        const F32 gradientWidth = std::max( fontSize * 30.f, bar.GetWidth() * 0.45f );
-        const ImVec2 gradientMax( std::min( bar.Min.x + gradientWidth, bar.Max.x ), bar.Max.y );
-        drawList->AddRectFilledMultiColor( bar.Min, gradientMax, gradientStart, gradientEnd, gradientEnd, gradientStart );
+        const TitleState state  = sceneStopped ? TitleState::STOPPED :
+                                  _context.editor().simulationPaused() ? TitleState::PAUSED : TitleState::PLAYING;
+        EditorTheme::DrawTitleGradient( bar.Min, bar.Max, state );
 
         F32 contentStart = window->DC.CursorPos.x;
         const Texture* logo = Get( _logoIcon );
@@ -1143,85 +1133,40 @@ namespace Divide
     F32 MenuBar::drawThemeSelector( const F32 leftLimit, const F32 rightLimit, const bool hasWindowControls ) const
     {
         const F32 fontSize = ImGui::GetFontSize();
-        const ImVec2 size( fontSize * 1.95f, ImGui::GetFrameHeight() );
-        const F32 buttonSpacing = fontSize * 0.55f;
-        const F32 controlsSpacing = fontSize * (hasWindowControls ? 2.4f : 0.8f);
-        const F32 left = rightLimit - controlsSpacing - size.x * 3.f - buttonSpacing * 2.f;
+        const F32 controlsSpacing = fontSize * ( hasWindowControls ? 2.4f : 0.8f );
+        const F32 left = rightLimit - controlsSpacing - EditorTheme::SelectorWidth();
         if ( !_isMainMenu || left < leftLimit )
         {
             return rightLimit;
         }
 
         const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
-        const F32 top = bar.Min.y + (bar.GetHeight() - size.y) * 0.5f;
-
-        struct ThemeButton
-        {
-            I32 _selection;
-            const char* _icon;
-            const char* _id;
-            const char* _tooltip;
-        };
-        constexpr ThemeButton buttons[] = {
-            { EditorTheme::DIVIDE_LIGHT, ICON_FK_SUN_O, "##ThemeLight", "Light" },
-            { EditorTheme::DIVIDE_DARK, ICON_FK_MOON_O, "##ThemeDark", "Dark" },
-            { EditorTheme::SYSTEM, ICON_FK_DESKTOP, "##ThemeSystem", "Follow system appearance" },
-        };
-
+        const F32 height = ImGui::GetFrameHeight();
+        const F32 top = bar.Min.y + ( bar.GetHeight() - height ) * 0.5f;
         Editor& editor = _context.editor();
         const I32 selection = Attorney::EditorMenuBar::getTheme( editor );
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        F32 buttonX = left;
-        for ( const ThemeButton& theme : buttons )
+        const I32 requested = EditorTheme::DrawSelector( ImVec2( left, top ), selection );
+        if ( requested != selection )
         {
-            const ImVec2 buttonPos( buttonX, top );
-            ImGui::SetCursorScreenPos( buttonPos );
-            const bool pressed = ImGui::InvisibleButton( theme._id, size, ImGuiButtonFlags_EnableNav );
-            const ImGuiID buttonID = ImGui::GetItemID();
-            const bool hovered = ImGui::IsItemHovered();
-            const bool selected = selection == theme._selection;
-            const ImGuiCol buttonColour = selected ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered;
-            if ( selected || hovered )
+            static UndoEntry<I32> undo = {};
+            undo._type = PushConstantType::INT;
+            undo._name = "Theme Selection";
+            undo._oldVal = selection;
+            undo._newVal = requested;
+            undo._dataSetter = [this]( const I32& data )
             {
-                drawList->AddRectFilled( buttonPos,
-                                         buttonPos + size,
-                                         ImGui::GetColorU32( buttonColour ),
-                                         ImGui::GetStyle().FrameRounding );
-            }
-
-            const ImVec2 iconSize = ImGui::CalcTextSize( theme._icon );
-            const ImVec2 iconPos( buttonPos.x + (size.x - iconSize.x) * 0.5f,
-                                  buttonPos.y + (size.y - iconSize.y) * 0.5f );
-            drawList->AddText( iconPos, ImGui::GetColorU32( ImGuiCol_Text ), theme._icon );
-            ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + size ), buttonID, ImGuiNavRenderCursorFlags_Compact );
-
-            if ( pressed )
-            {
-                if ( selection != theme._selection )
-                {
-                    static UndoEntry<I32> undo = {};
-                    undo._type = PushConstantType::INT;
-                    undo._name = "Theme Selection";
-                    undo._oldVal = selection;
-                    undo._newVal = theme._selection;
-                    undo._dataSetter = [this]( const I32& data )
-                    {
-                        Attorney::EditorMenuBar::setTheme( _context.editor(), data );
-                    };
-                    editor.registerUndoEntry( undo );
-                }
-                Attorney::EditorMenuBar::setTheme( editor, theme._selection );
-            }
-            ImGui::SetItemTooltip( "%s", theme._tooltip );
-            buttonX += size.x + buttonSpacing;
+                Attorney::EditorMenuBar::setTheme( _context.editor(), data );
+            };
+            editor.registerUndoEntry( undo );
+            Attorney::EditorMenuBar::setTheme( editor, requested );
         }
         if ( hasWindowControls )
         {
             const F32 dividerX = rightLimit - controlsSpacing * 0.5f;
-            const F32 dividerPad = size.y * 0.15f;
-            drawList->AddLine( ImVec2( dividerX, top + dividerPad ),
-                               ImVec2( dividerX, top + size.y - dividerPad ),
-                               ImGui::GetColorU32( ImGuiCol_Separator ) );
+            const F32 dividerPad = height * 0.15f;
+            ImGui::GetWindowDrawList()->AddLine( ImVec2( dividerX, top + dividerPad ),
+                                                 ImVec2( dividerX, top + height - dividerPad ),
+                                                 ImGui::GetColorU32( ImGuiCol_Separator ) );
         }
         return left;
     }

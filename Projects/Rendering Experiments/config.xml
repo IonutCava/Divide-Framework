@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <config>
-    <logo>logo.png</logo>
+    <Icon>icon.png</Icon>
     <startupScene>Default</startupScene>
     <sceneScripts>
         <scene>NeonAlley</scene>

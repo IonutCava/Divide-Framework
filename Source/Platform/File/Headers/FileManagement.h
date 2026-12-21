@@ -251,7 +251,9 @@ struct DirectoryEntry
 [[nodiscard]] size_t numberOfFilesInDirectory(const ResourcePath& path);
 
 /// Read the contents of a file into an ifstream. Will not close the stream!
-[[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& sreamOut);
+[[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& streamOut);
+/// Read a complete native path without converting its filename to the system narrow encoding.
+[[nodiscard]] FileError readFile( const ResourcePath& path, FileType fileType, std::string& contentOut );
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, string& contentOut);
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::string& contentOut);
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, Byte* contentOut, size_t& sizeInOut);

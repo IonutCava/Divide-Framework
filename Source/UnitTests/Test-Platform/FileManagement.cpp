@@ -147,6 +147,30 @@ TEST_CASE( "createNewFile claims a path only when nothing already exists", "[fil
     CHECK( contents == "owned" );
 }
 
+TEST_CASE( "Reading a complete native path preserves Unicode filenames and binary contents", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-read-path" );
+    SCOPE_EXIT
+    {
+        CHECK( removeDirectory( directory ) == FileError::NONE );
+    };
+
+    const ResourcePath file{ directory.fileSystemPath() / u8"\u753b\u50cf 1.bin" };
+    std::string bytes;
+    CHECK( readFile( file, FileType::BINARY, bytes ) == FileError::FILE_NOT_FOUND );
+    constexpr std::string_view DATA{ "a\0b\r\n", 5u };
+    REQUIRE( writeFile( directory, "source.bin", DATA.data(), DATA.size(), FileType::BINARY ) == FileError::NONE );
+    REQUIRE( movePath( directory / "source.bin", file ) == FileError::NONE );
+    REQUIRE( readFile( file, FileType::BINARY, bytes ) == FileError::NONE );
+    CHECK( bytes == DATA );
+
+    const ResourcePath empty = directory / "empty.bin";
+    REQUIRE( createFile( empty, true ) );
+    CHECK( readFile( empty, FileType::BINARY, bytes ) == FileError::FILE_EMPTY );
+    CHECK( bytes.empty() );
+}
+
 TEST_CASE( "Buffer reads report the bytes actually read", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();

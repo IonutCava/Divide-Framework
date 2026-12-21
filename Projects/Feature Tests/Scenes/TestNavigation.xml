@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assets>assets.xml</assets>
+<Icon>preview.jpg</Icon>
 <vegetation>
     <grassVisibility>250</grassVisibility>
     <treeVisibility>500</treeVisibility>

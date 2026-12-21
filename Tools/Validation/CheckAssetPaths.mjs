@@ -143,6 +143,14 @@ for (const file of tracked) {
                 }
             }
         }
+        // Launcher images are relative to the project folder, or to the scene's folder for a scene file.
+        const iconRoot = /^Projects\/[^/]+\/Scenes\/[^/]+\.xml$/.test(file) ? file.slice(0, -4)
+            : /^Projects\/[^/]+\/config\.xml$/.test(file) ? posix.dirname(file) : null;
+        const icon = iconRoot && xml.match(/<Icon>([^<]+)<\/Icon>/)?.[1].trim();
+        if (icon) {
+            const target = posix.normalize(posix.join(iconRoot, icon));
+            if (paths.get(target.toLowerCase()) !== target) failures.add(file + " has a missing or misspelt icon " + icon);
+        }
         for (const [, model] of xml.matchAll(/<model>([^<]+)<\/model>/g)) {
             if (modelExtensions.has(posix.extname(model).toLowerCase())) {
                 ++models;

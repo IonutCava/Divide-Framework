@@ -33,6 +33,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_EDITOR_H_
 #define DVD_EDITOR_H_
 
+#include "EditorAppearance.h"
 #include "GizmoSelectionRefresh.h"
 #include "UndoManager.h"
 
@@ -66,61 +67,6 @@ namespace ImGui
 
 namespace Divide
 {
-    namespace EditorTheme
-    {
-        constexpr I32 DIVIDE_LIGHT = 0;
-        constexpr I32 DIVIDE_DARK = 1;
-        constexpr I32 SYSTEM = 2;
-        constexpr I32 COUNT = 3;
-        constexpr std::array<const char*, COUNT> NAMES{ "Light", "Dark", "System" };
-
-        [[nodiscard]] constexpr I32 FromName( const std::string_view name ) noexcept
-        {
-            for ( I32 index = 0; index < COUNT; ++index )
-            {
-                if ( name == NAMES[index] )
-                {
-                    return index;
-                }
-            }
-            return SYSTEM;
-        }
-
-        [[nodiscard]] constexpr I32 Resolve( const I32 selection, const SDL_SystemTheme systemTheme ) noexcept
-        {
-            if ( selection != DIVIDE_LIGHT && selection != DIVIDE_DARK )
-            {
-                return systemTheme == SDL_SYSTEM_THEME_LIGHT ? DIVIDE_LIGHT : DIVIDE_DARK;
-            }
-            return selection;
-        }
-    }
-
-    namespace EditorUIScale
-    {
-        constexpr I32 MIN_PERCENT = 75;
-        constexpr I32 MAX_PERCENT = 200;
-        constexpr I32 DEFAULT_PERCENT = 100;
-        constexpr std::array<I32, 9> PRESETS = { 75, 85, 90, 100, 110, 125, 150, 175, 200 };
-        constexpr std::array<const char*, PRESETS.size()> PRESET_LABELS = {
-            "75%", "85%", "90%", "100%", "110%", "125%", "150%", "175%", "200%"
-        };
-        static_assert( PRESETS.front() == MIN_PERCENT && PRESETS.back() == MAX_PERCENT );
-
-        [[nodiscard]] constexpr I32 ClampPercent( const I32 percent ) noexcept
-        {
-            return std::clamp( percent, MIN_PERCENT, MAX_PERCENT );
-        }
-
-        /// The scale applied to fonts and style sizes: monitor content scale times the user's percentage.
-        /// Both factors are always applied to the unscaled theme, so repeated changes never compound.
-        [[nodiscard]] inline F32 EffectiveScale( const F32 monitorScale, const I32 percent ) noexcept
-        {
-            const F32 monitor = (std::isfinite( monitorScale ) && monitorScale > 0.f) ? monitorScale : 1.f;
-            return monitor * (to_F32( ClampPercent( percent ) ) / 100.f);
-        }
-    }
-
     namespace SceneViewCamera
     {
         constexpr I32 NO_PLAYER = -1;
@@ -552,6 +498,8 @@ namespace Divide
         I32            _appliedTheme = -1;
         std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };
         bool           _canSaveSettings = false;
+        // Set when the theme changes in this editor, until the next save or load.
+        mutable bool   _themeEdited = false;
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;
@@ -737,6 +685,7 @@ namespace Divide
 
             static void setTheme( Editor& editor, const I32 newTheme ) noexcept
             {
+                editor._themeEdited  = editor._themeEdited || editor._currentTheme != newTheme;
                 editor._currentTheme = newTheme;
             }
 
@@ -772,6 +721,7 @@ namespace Divide
 
             static void setTheme( Editor& editor, const I32 theme ) noexcept
             {
+                editor._themeEdited  = editor._themeEdited || editor._currentTheme != theme;
                 editor._currentTheme = theme;
             }
 

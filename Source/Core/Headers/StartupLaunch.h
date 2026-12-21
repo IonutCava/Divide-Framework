@@ -11,6 +11,10 @@
 namespace Divide
 {
     struct Configuration;
+    namespace XML
+    {
+        class Node;
+    }
 }
 
 namespace Divide::StartupLaunch
@@ -90,6 +94,10 @@ namespace Divide::StartupLaunch
     };
 
     [[nodiscard]] std::vector<std::string> BuildArguments( const LaunchRequest& request );
+
+    // Paths are relative to the project or scene folder, like the rest of its assets.
+    [[nodiscard]] std::string ReadIconPath( XML::Node config );
+    void WriteIconPath( XML::Node config, std::string_view path );
 
     struct SceneCandidate
     {

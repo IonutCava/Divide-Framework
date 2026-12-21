@@ -33,6 +33,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_DISPLAY_WINDOW_H_
 #define DVD_DISPLAY_WINDOW_H_
 
+#include "WindowChrome.h"
+
 #include "Core/Headers/PlatformContextComponent.h"
 
 #include "Platform/Headers/SDLEventListener.h"
@@ -151,17 +153,6 @@ enum class WindowFlags : U16 {
     COUNT = 8
 };
 DIVIDE_ENUM_FLAGS(WindowFlags);
-
-/// A borderless window has no title bar, so the application reports where it can be dragged from.
-/// Read by the hit test the operating system runs on every mouse move over the window.
-struct WindowChromeState
-{
-    std::atomic<I32> _dragAreaX{ 0 };
-    std::atomic<I32> _dragAreaY{ 0 };
-    std::atomic<I32> _dragAreaWidth{ 0 };
-    std::atomic<I32> _dragAreaHeight{ 0 };
-    std::atomic<bool> _enabled{ false };
-};
 
 class WindowManager;
 class PlatformContext;

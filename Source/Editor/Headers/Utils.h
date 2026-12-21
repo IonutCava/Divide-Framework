@@ -153,29 +153,8 @@ namespace Util {
                         ImVec4 buttonColourHovered,
                         ImVec4 buttonColourActive);
     void PopButtonStyle();
-    // Semantic colours shared by editor widgets that show simulation state or destructive actions.
-    namespace ThemeColours
-    {
-        struct Palette
-        {
-            ImVec4 _accent;
-            ImVec4 _playing;
-            ImVec4 _paused;
-            ImVec4 _danger;
-        };
-
-        [[nodiscard]] const Palette& Current() noexcept;
-    }
-
-    // themeIndex is a resolved style index.
-    void ApplyEditorTheme( I32 themeIndex );
-
     // Green while `used` is at most half of `budget`, amber at three quarters, red once the budget is spent.
     [[nodiscard]] ImVec4 BudgetColour( F32 used, F32 budget );
-
-    // Dialog buttons share two colours: red declines (Cancel, No), green accepts (Yes, OK, Save, ...).
-    bool CancelButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );
-    bool ConfirmButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );
 
     struct AnchoredSliderState
     {

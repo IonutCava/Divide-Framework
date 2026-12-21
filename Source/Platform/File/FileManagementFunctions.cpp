@@ -50,22 +50,27 @@ ResourcePath getWorkingDirectory()
     return ec ? ResourcePath{} : ResourcePath{ path.lexically_normal() };
 }
 
-FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& sreamOut)
+namespace
 {
-    if (filePath.empty() || fileName.empty() || !fileExists(filePath, fileName))
+    [[nodiscard]] FileError OpenInputFile( const ResourcePath& path, const FileType fileType, std::ifstream& streamOut )
+    {
+        if ( !fileExists( path ) )
+        {
+            return FileError::FILE_NOT_FOUND;
+        }
+        const auto mode = fileType == FileType::BINARY ? std::ios::in | std::ios::binary : std::ios::in;
+        streamOut = std::ifstream( path.fileSystemPath(), mode );
+        return streamOut.fail() ? FileError::FILE_READ_ERROR : FileError::NONE;
+    }
+}
+
+FileError readFile( const ResourcePath& filePath, const std::string_view fileName, const FileType fileType, std::ifstream& streamOut )
+{
+    if ( filePath.empty() || fileName.empty() )
     {
         return FileError::FILE_NOT_FOUND;
     }
-
-    sreamOut = std::ifstream((filePath / fileName).fileSystemPath(),
-                              fileType == FileType::BINARY
-                                        ? std::ios::in | std::ios::binary
-                                        : std::ios::in);
-
-
-    return (sreamOut.eof() || sreamOut.fail()) 
-                            ? FileError::FILE_READ_ERROR
-                            : FileError::NONE;
+    return OpenInputFile( filePath / fileName, fileType, streamOut );
 }
 
 FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, string& contentOut)
@@ -84,19 +89,41 @@ FileError readFile(const ResourcePath& filePath, std::string_view fileName, File
     return contentOut.empty() ? FileError::FILE_EMPTY : FileError::NONE;
 }
 
-FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::string& contentOut)
+FileError readFile( const ResourcePath& filePath, const std::string_view fileName, const FileType fileType, std::string& contentOut )
+{
+    if ( filePath.empty() || fileName.empty() )
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+    return readFile( filePath / fileName, fileType, contentOut );
+}
+
+FileError readFile( const ResourcePath& path, const FileType fileType, std::string& contentOut )
 {
     std::ifstream streamIn;
-    const FileError ret = readFile(filePath, fileName, fileType, streamIn);
-    if ( ret != FileError::NONE)
+    const FileError ret = OpenInputFile( path, fileType, streamIn );
+    if ( ret != FileError::NONE )
     {
-       return ret;
+        return ret;
     }
 
-    std::stringstream buffer;
-    buffer << streamIn.rdbuf();
-    contentOut = buffer.str();
+    streamIn.seekg( 0, std::ios::end );
+    const std::streamoff length = streamIn.tellg();
+    streamIn.seekg( 0 );
+    if ( !streamIn || length < 0 || to_size( length ) > contentOut.max_size() )
+    {
+        return FileError::FILE_READ_ERROR;
+    }
 
+    contentOut.resize( to_size( length ) );
+    streamIn.read( contentOut.data(), length );
+    // Text mode can translate CRLF into a single byte. Binary reads must return the full file.
+    if ( streamIn.bad() || ( streamIn.fail() && ( fileType == FileType::BINARY || !streamIn.eof() ) ) )
+    {
+        contentOut.clear();
+        return FileError::FILE_READ_ERROR;
+    }
+    contentOut.resize( to_size( streamIn.gcount() ) );
     return contentOut.empty() ? FileError::FILE_EMPTY : FileError::NONE;
 }
 
