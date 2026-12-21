@@ -142,7 +142,7 @@ namespace Divide
 
         // Each volume endpoint may need one barrier per mip in the blit.
         constexpr size_t MAX_MIP_LEVELS = std::numeric_limits<U16>::digits;
-        std::array<VkImageMemoryBarrier2, 2u * MAX_MIP_LEVELS> imageBarriers;
+        std::array<VkImageMemoryBarrier2, 2u * MAX_MIP_LEVELS> imageBarriers{};
         U8 imageBarrierCount = 0u;
 
         const auto flushBarriers = [&imageBarriers, &imageBarrierCount](VkCommandBuffer cmdBuffer)
@@ -175,8 +175,9 @@ namespace Divide
             vkTexture* vkTexIn  = static_cast<vkTexture*>(Get(entry._copySamples ? inAtt->renderTexture() : inAtt->texture()));
             vkTexture* vkTexOut = static_cast<vkTexture*>(Get(entry._copySamples ? outAtt->renderTexture() : outAtt->texture()));
 
-            DIVIDE_GPU_ASSERT( entry._input._mipOffset + entry._mipCount <= vkTexIn->mipCount() &&
-                               entry._output._mipOffset + entry._mipCount <= vkTexOut->mipCount() );
+            // Also bounds the per-mip barrier and blit region arrays: a texture has at most MAX_MIP_LEVELS mips.
+            DIVIDE_ASSERT( entry._input._mipOffset + entry._mipCount <= vkTexIn->mipCount() &&
+                           entry._output._mipOffset + entry._mipCount <= vkTexOut->mipCount() );
 
             if (entry._copySamples &&
                 (inputDim != outputDim || input->getSampleCount() != output->getSampleCount() ||
@@ -207,7 +208,7 @@ namespace Divide
                   .baseMipLevel   = entry._input._mipOffset,
                   .levelCount     = entry._mipCount,
                   .baseArrayLayer = sourceIs3D ? 0u : entry._input._layerOffset,
-                  .layerCount     = sourceIs3D ? 1u : layerCount
+                  .layerCount     = sourceIs3D ? VK_REMAINING_ARRAY_LAYERS : layerCount
             };
 
             const VkImageSubresourceRange subResourceOut
@@ -216,7 +217,7 @@ namespace Divide
                   .baseMipLevel   = entry._output._mipOffset,
                   .levelCount     = entry._mipCount,
                   .baseArrayLayer = destinationIs3D ? 0u : entry._output._layerOffset,
-                  .layerCount     = destinationIs3D ? 1u : layerCount
+                  .layerCount     = destinationIs3D ? VK_REMAINING_ARRAY_LAYERS : layerCount
             };
 
             const bool inIsResolve = HasUsageFlagSet(vkTexIn->descriptor(), ImageUsage::RT_RESOLVE_TARGET);
@@ -271,7 +272,7 @@ namespace Divide
             sourceUsage._usage = RTUsageTracker::Layout::COPY_READ;
             destinationUsage._usage = RTUsageTracker::Layout::COPY_WRITE;
 
-            VkImageBlit2 blitRegions[MAX_MIP_LEVELS];
+            VkImageBlit2 blitRegions[MAX_MIP_LEVELS] = {};
             U8 blitRegionCount = 0u;
 
             const auto blitEnd = []( const vkTexture& texture, const U32 mip, const bool is3D )

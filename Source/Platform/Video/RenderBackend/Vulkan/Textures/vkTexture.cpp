@@ -78,11 +78,11 @@ namespace Divide
 
         struct CopyImage
         {
-            vkTexture::NamedVKImage _namedImage;
-            VkImageAspectFlags _aspect;
-            bool _is3D;
-            bool _usesDepthSliceBarriers;
-            bool _usesGeneralLayout;
+            vkTexture::NamedVKImage _namedImage{};
+            VkImageAspectFlags _aspect{ 0u };
+            bool _is3D{ false };
+            bool _usesDepthSliceBarriers{ false };
+            bool _usesGeneralLayout{ false };
         };
 
         void CopyInternal( VkCommandBuffer cmdBuffer, const CopyImage& source, const CopyImage& destination, const CopyTexParams& params )
@@ -101,10 +101,12 @@ namespace Divide
             region.extent         = { params._dimensions.width, params._dimensions.height, params._depthRange.count };
 
             const VkImageSubresourceRange sourceBarrier = vkTexture::CopyBarrierRange( region.srcSubresource,
+                                                                                       source._is3D,
                                                                                        source._usesDepthSliceBarriers,
                                                                                        to_U32( region.srcOffset.z ),
                                                                                        region.extent.depth );
             const VkImageSubresourceRange destinationBarrier = vkTexture::CopyBarrierRange( region.dstSubresource,
+                                                                                            destination._is3D,
                                                                                             destination._usesDepthSliceBarriers,
                                                                                             to_U32( region.dstOffset.z ),
                                                                                             region.extent.depth );
@@ -547,6 +549,7 @@ namespace Divide
             copyRegion.imageExtent      = { dimensions.x, dimensions.y, is3D ? to_U32( dimensions.z ) : 1u };
 
             const VkImageSubresourceRange barrierRange = CopyBarrierRange( copyRegion.imageSubresource,
+                                                                          is3D,
                                                                           usesDepthSliceBarriers(),
                                                                           offset.z,
                                                                           dimensions.z );
@@ -1177,10 +1180,18 @@ namespace Divide
             .baseArrayLayer = layerRange._offset,
             .layerCount     = layerRange._count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerRange._count
         };
-        // Clear commands address ordinary array layers and clear the full depth of a 3D mip.
-        const VkImageSubresourceRange barrierRange = mipLevel == ALL_MIPS
-            ? clearRange
-            : MipBarrierRange( clearRange, mipLevel, usesDepthSliceBarriers(), _depth );
+        // Clear commands address ordinary array layers and clear the full depth of each 3D mip, so the barrier covers
+        // every slice: all of a 3D image's one layer, narrowed to the cleared mip's own slices with maintenance9.
+        VkImageSubresourceRange barrierRange = clearRange;
+        if ( vkType() == VK_IMAGE_TYPE_3D )
+        {
+            barrierRange.baseArrayLayer = 0u;
+            barrierRange.layerCount     = VK_REMAINING_ARRAY_LAYERS;
+        }
+        if ( mipLevel != ALL_MIPS )
+        {
+            barrierRange = MipBarrierRange( barrierRange, mipLevel, usesDepthSliceBarriers(), _depth );
+        }
 
         FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_BLIT_WRITE, barrierRange, namedImage );
 

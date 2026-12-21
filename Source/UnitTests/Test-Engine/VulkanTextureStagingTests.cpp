@@ -179,7 +179,7 @@ namespace Divide
     {
         constexpr VkImageSubresourceRange layers{ VK_IMAGE_ASPECT_COLOR_BIT, 2u, 1u, 0u, 1u };
         constexpr VkImageSubresourceLayers copy = vkTexture::TransferSubresource( layers, true );
-        const VkImageSubresourceRange barrier = vkTexture::CopyBarrierRange( copy, true, 3u, 2u );
+        const VkImageSubresourceRange barrier = vkTexture::CopyBarrierRange( copy, true, true, 3u, 2u );
         CHECK( barrier.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT );
         CHECK( barrier.baseMipLevel == 2u );
         CHECK( barrier.levelCount == 1u );
@@ -188,9 +188,12 @@ namespace Divide
         CHECK( copy.baseArrayLayer == 0u );
         CHECK( copy.layerCount == 1u );
 
-        const VkImageSubresourceRange legacy = vkTexture::CopyBarrierRange( copy, false, 3u, 2u );
+        // Without maintenance9 the barrier names the volume's one layer in the form that stays valid with it.
+        const VkImageSubresourceRange legacy = vkTexture::CopyBarrierRange( copy, true, false, 3u, 2u );
+        CHECK( legacy.baseMipLevel == 2u );
+        CHECK( legacy.levelCount == 1u );
         CHECK( legacy.baseArrayLayer == 0u );
-        CHECK( legacy.layerCount == 1u );
+        CHECK( legacy.layerCount == VK_REMAINING_ARRAY_LAYERS );
     }
 
     TEST_CASE( "Vulkan whole-level volume clears transition all slices of the selected mip", "[vulkan][textures]" )
@@ -228,8 +231,8 @@ namespace Divide
         CHECK( targetCopy.baseArrayLayer == 0u );
         CHECK( targetCopy.layerCount == 1u );
 
-        const VkImageSubresourceRange sourceBarrier = vkTexture::CopyBarrierRange( sourceCopy, true, 2u, 3u );
-        const VkImageSubresourceRange targetBarrier = vkTexture::CopyBarrierRange( targetCopy, true, 0u, 3u );
+        const VkImageSubresourceRange sourceBarrier = vkTexture::CopyBarrierRange( sourceCopy, true, true, 2u, 3u );
+        const VkImageSubresourceRange targetBarrier = vkTexture::CopyBarrierRange( targetCopy, true, true, 0u, 3u );
         CHECK( sourceBarrier.baseMipLevel == 2u );
         CHECK( sourceBarrier.levelCount == 1u );
         CHECK( sourceBarrier.baseArrayLayer == 2u );
@@ -239,12 +242,12 @@ namespace Divide
         CHECK( targetBarrier.baseArrayLayer == 0u );
         CHECK( targetBarrier.layerCount == 3u );
 
-        const VkImageSubresourceRange legacy = vkTexture::CopyBarrierRange( sourceCopy, false, 2u, 3u );
+        const VkImageSubresourceRange legacy = vkTexture::CopyBarrierRange( sourceCopy, true, false, 2u, 3u );
         CHECK( legacy.baseArrayLayer == 0u );
-        CHECK( legacy.layerCount == 1u );
+        CHECK( legacy.layerCount == VK_REMAINING_ARRAY_LAYERS );
 
         const VkImageSubresourceLayers arrayCopy = vkTexture::TransferSubresource( target, false );
-        const VkImageSubresourceRange arrayBarrier = vkTexture::CopyBarrierRange( arrayCopy, false, 0u, 1u );
+        const VkImageSubresourceRange arrayBarrier = vkTexture::CopyBarrierRange( arrayCopy, false, false, 0u, 1u );
         CHECK( arrayCopy.baseArrayLayer == 4u );
         CHECK( arrayCopy.layerCount == 3u );
         CHECK( arrayBarrier.baseArrayLayer == 4u );

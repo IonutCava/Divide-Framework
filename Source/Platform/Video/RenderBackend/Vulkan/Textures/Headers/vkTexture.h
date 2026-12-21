@@ -291,19 +291,34 @@ namespace Divide
             return { range.aspectMask, range.baseMipLevel, is3D ? 0u : range.baseArrayLayer, is3D ? 1u : range.layerCount };
         }
 
-        /// Transition the slices touched by a copy, or its array layers when the barrier does not name depth slices.
+        /// Transition the slices touched by a copy when barriers name depth slices, or else the copy's array layers.
+        /// Without maintenance9 a 3D image's one layer is named as VK_REMAINING_ARRAY_LAYERS: the validation layer
+        /// warns that a count of 1 would mean a single slice once maintenance9 is enabled.
         [[nodiscard]] static constexpr VkImageSubresourceRange CopyBarrierRange( const VkImageSubresourceLayers subresource,
+                                                                                 const bool is3D,
                                                                                  const bool barriersNameDepthSlices,
                                                                                  const U32 firstSlice,
                                                                                  const U32 sliceCount ) noexcept
         {
-            return {
+            VkImageSubresourceRange range
+            {
                 .aspectMask     = subresource.aspectMask,
                 .baseMipLevel   = subresource.mipLevel,
                 .levelCount     = 1u,
-                .baseArrayLayer = barriersNameDepthSlices ? firstSlice : subresource.baseArrayLayer,
-                .layerCount     = barriersNameDepthSlices ? sliceCount : subresource.layerCount
+                .baseArrayLayer = subresource.baseArrayLayer,
+                .layerCount     = subresource.layerCount
             };
+            if ( barriersNameDepthSlices )
+            {
+                range.baseArrayLayer = firstSlice;
+                range.layerCount     = sliceCount;
+            }
+            else if ( is3D )
+            {
+                range.baseArrayLayer = 0u;
+                range.layerCount     = VK_REMAINING_ARRAY_LAYERS;
+            }
+            return range;
         }
 
         struct NamedVKImage
