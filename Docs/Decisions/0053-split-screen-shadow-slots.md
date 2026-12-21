@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Planned. Extends [0047](0047-per-cascade-shadow-refresh.md) and [0026](0026-cached-directional-shadow-coverage.md) for split-screen views.
+Adopted. Extends [0047](0047-per-cascade-shadow-refresh.md) and [0026](0026-cached-directional-shadow-coverage.md) for split-screen views.
 
 ## Context
 
@@ -14,9 +14,9 @@ Assign [cascade layers](../../Source/Rendering/Lighting/ShadowMapping/ShadowMap.
 
 - A player's pass draws and samples only its own slots. The refresh and cache state of 0047 belongs to the slot, not the light.
 - The live and cached cascades hold the same slots at the same resolution. A slot holds one layer per cascade.
-- There are at least two slots. When the active light and player pairs need more, the slot count doubles to the next power of two and every directional cascade halves its resolution, down to a fixed floor. When fewer pairs are active, the count shrinks and the resolution returns.
+- There are at least two slots. When the active light and player pairs need more, the slot count doubles to the next power of two and every directional cascade halves its resolution, down to a fixed floor ([`MIN_CSM_SLOT_RESOLUTION`](../../Source/EngineConfig.h)). When fewer pairs are active, the count shrinks and the resolution returns.
 - The rule follows `Config::MAX_LOCAL_PLAYER_COUNT` and the directional light limit. No player count is special-cased.
-- A change in the slot count or in the number of cascades per light recreates the cascade targets and drops every cached base.
+- A change in the slot count, the cascade resolution or the number of cascades per light recreates the cascade targets and drops every cached base.
 
 ## Consequences
 
