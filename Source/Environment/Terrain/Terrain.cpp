@@ -1191,16 +1191,6 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         }
     }
 
-    vegDetails.grassScales.set(
-        GetVariableF( _descriptor, "grassScale1" ),
-        GetVariableF( _descriptor, "grassScale2" ),
-        GetVariableF( _descriptor, "grassScale3" ),
-        GetVariableF( _descriptor, "grassScale4" ) );
-    vegDetails.grassLeans.set(
-        GetVariableF( _descriptor, "grassLean1" ),
-        GetVariableF( _descriptor, "grassLean2" ),
-        GetVariableF( _descriptor, "grassLean3" ),
-        GetVariableF( _descriptor, "grassLean4" ) );
     vegDetails.grassCameraPush._enabled = GetVariableF( _descriptor, "grassCameraPush" ) > 0.5f;
     vegDetails.grassCameraPush._radius = GetVariableF( _descriptor, "grassCameraPushRadius" );
     vegDetails.grassCameraPush._bendAngle = GetVariableF( _descriptor, "grassCameraPushBendAngle" );
@@ -1228,6 +1218,8 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.billboardTextureArray = MOV( billboards._albedo );
     vegDetails.billboardNormalArray = MOV( billboards._normals );
     vegDetails.billboardORMArray = MOV( billboards._orm );
+    vegDetails.grassScales = billboards._scales;
+    vegDetails.grassLeans = billboards._leans;
     for ( U8 i = 0u; i < billboards._clutterCount; ++i )
     {
         const GrassClutterEntry& clutter = _descriptor._grassClutter[i];
