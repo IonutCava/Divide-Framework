@@ -282,6 +282,9 @@ namespace Divide
         [[nodiscard]] bool sceneLoadInFlight() const noexcept;
         /// Update animations, network data, sounds, triggers etc.
         void updateSceneState( U64 deltaGameTimeUS, U64 deltaAppTimeUS );
+        /// Gives shaders the game time at the frame about to be rendered. Call once per frame after the simulation
+        /// ticks, with the frame's interpolation factor and the fixed tick duration.
+        void updateRenderTime( D64 interpolation, U64 tickDurationUS, bool gameTimeFrozen );
         /// Advances camera track playbacks after the scene update, so look-at node targets are current.
         /// Only the first player's camera drives depth of field; other players' depth-of-field tracks are ignored.
         void updateCameraAnimations( U64 deltaSimTimeUS, U64 deltaAppTimeUS, bool simulationPaused );

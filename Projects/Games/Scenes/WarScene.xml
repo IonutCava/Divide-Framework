@@ -10,6 +10,11 @@
     <windDirX>1</windDirX>
     <windDirZ>-1</windDirZ>
     <windSpeed>1</windSpeed>
+    <gustSize>8</gustSize>
+    <gustStretch>2.5</gustStretch>
+    <gustSpeed>3</gustSpeed>
+    <gustCoverage>0.5</gustCoverage>
+    <gustSoftness>0.5</gustSoftness>
 </wind>
 <options>
     <visibility>1000</visibility>

@@ -1,0 +1,19 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _RENDER_CLOCK_CMN_
+#define _RENDER_CLOCK_CMN_
+
+// dvd_RenderTimeSeconds starts again from zero after this many seconds, so it keeps sub-millisecond steps however long
+// a scene runs. Must match RENDER_CLOCK_PERIOD_US (SceneWind.h).
+#define RENDER_CLOCK_PERIOD 1024.f
+
+// How far through its cycle a motion at HZ is at SECONDS on the clock, 0 to 1. The rate is taken to the nearest whole
+// number of cycles per period (within 0.001 Hz), so the motion carries on unbroken when the clock starts again.
+#define RENDER_CLOCK_CYCLE(HZ, SECONDS) fract(round((HZ) * RENDER_CLOCK_PERIOD) * ((SECONDS) / RENDER_CLOCK_PERIOD))
+
+// Seconds before the clock starts again over which motion that cannot repeat fades into where it restarts
+#define RENDER_CLOCK_WRAP_FADE 8.f
+// 0 for most of the period, rising to 1 as the clock reaches its end
+#define RENDER_CLOCK_WRAP_BLEND(SECONDS) smoothstep(RENDER_CLOCK_PERIOD - RENDER_CLOCK_WRAP_FADE, RENDER_CLOCK_PERIOD, (SECONDS))
+
+#endif //_RENDER_CLOCK_CMN_

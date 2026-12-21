@@ -180,20 +180,41 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
     return float4{ (minEye + maxEye) * 0.5f, (maxEye - minEye).length() * 0.5f + std::max( pushRadius, 0.f ) };
 }
 
-/// Reach of a grass instance from its origin: the blades with their wind sway, camera push and view displacement
+/// How far the wind and the view lean move a grass vertex, as a fraction of its distance from the root:
+/// GRASS_BEND_REACH of the wind's largest turn plus GRASS_VIEW_LEAN_TURN (common/vegetationWind.cmn), as the cull
+/// shader pads for it. windMaxTurn is GrassWindMaxTurn of the grass wind tuning.
+[[nodiscard]] inline F32 VegetationGrassSwayFactor( const F32 windX, const F32 windZ, const F32 windMaxTurn ) noexcept
+{
+    constexpr F32 viewLeanTurn = 1.f;
+    const F32 turn = windMaxTurn * std::hypot( windX, windZ ) + viewLeanTurn;
+    return 2.f * std::numbers::sqrt2_v<F32> * std::sin( 0.5f * std::min( turn, std::numbers::pi_v<F32> ) );
+}
+
+/// Names a terrain's cached grass placements: it changes with every setting that moves, picks or sizes a clump, and
+/// with nothing else. Settings that only change how a placed clump is drawn (its sheen, bend or height scale) keep it,
+/// so tuning them regenerates no cache.
+[[nodiscard]] U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor );
+
+/// Reach of a grass instance from its origin: the blades bent by the wind, the view lean and the camera push
 /// (grass.glsl), and the sphere the cull shader tests half a blade above the origin.
-[[nodiscard]] inline F32 VegetationGrassReach( const float4& grassExtents, const F32 scale, const F32 windX, const F32 windZ, const F32 cameraPushFactor = 0.f ) noexcept
+[[nodiscard]] inline F32 VegetationGrassReach( const float4& grassExtents,
+                                               const F32 scale,
+                                               const F32 windX,
+                                               const F32 windZ,
+                                               const F32 windMaxTurn,
+                                               const F32 cameraPushFactor = 0.f ) noexcept
 {
     const F32 absScale = std::abs( scale );
     const F32 blade = grassExtents.w * absScale + 0.25f * std::max( 1.f, std::abs( absScale - 1.f ) );
-    const F32 sway = 0.075f * (3.f * std::abs( windX ) + 1.5f * std::abs( windZ ) + 0.128f);
-    return (blade * (1.f + sway) + 0.5f * grassExtents.y * absScale + 0.5f) * (1.f + std::max( cameraPushFactor, 0.f ));
+    // The bends' reach is concave in their turn, so padding for the sway and the push one after the other covers both together
+    return ((blade + 0.5f * grassExtents.y * absScale) * (1.f + VegetationGrassSwayFactor( windX, windZ, windMaxTurn )) + 0.5f) * (1.f + std::max( cameraPushFactor, 0.f ));
 }
 
-/// Reach of a tree instance from its origin, as the cull shader tests it: the mesh plus TREE_WIND_PADDING.
-[[nodiscard]] inline F32 VegetationTreeReach( const F32 cullRadius, const F32 scale, const F32 windX, const F32 windZ ) noexcept
+/// Reach of a tree instance from its origin, as the cull shader tests it: the mesh plus the wind's padding.
+/// windPadding is TreeWindPadding of the tree wind tuning.
+[[nodiscard]] inline F32 VegetationTreeReach( const F32 cullRadius, const F32 scale, const F32 windX, const F32 windZ, const F32 windPadding ) noexcept
 {
-    return cullRadius * std::abs( scale ) * (1.f + 0.125f * std::sqrt( SQUARED( windX ) + SQUARED( windZ ) ));
+    return cullRadius * std::abs( scale ) * (1.f + windPadding * std::hypot( windX, windZ ));
 }
 
 /// Instance origins and the largest instance scale: enough to bound the instances for any per-instance reach.
@@ -250,6 +271,8 @@ struct VegetationWindState
     bool _animated = false;
 
     /// True when cached tree shadows must be redrawn: the wind or the animation switch changed, or trees are swaying.
+    /// wind is the scene's direction (x, y) and speed (z). Trees sway whenever the direction has a length, at any speed:
+    /// the speed only moves the gusts (SceneWind.h).
     [[nodiscard]] bool update(const U64 frame, const U64 deltaTimeUS, const float3& wind, const bool animated) noexcept
     {
         if (_frame == frame)
@@ -261,7 +284,7 @@ struct VegetationWindState
         const bool changed = _animated != animated || (animated && _wind != wind);
         _wind = wind;
         _animated = animated;
-        return changed || (animated && deltaTimeUS > 0u && wind.z != 0.f && (wind.x != 0.f || wind.y != 0.f));
+        return changed || (animated && deltaTimeUS > 0u && (wind.x != 0.f || wind.y != 0.f));
     }
 };
 
@@ -438,12 +461,17 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     VegetationWindState _windShadowState;
     /// Editor-controlled. Disabling it compiles wind out of the vegetation shaders and keeps every shadow static.
     bool _windAnimation = true;
+    /// Whether any grass layer has sheen. Decides both the shader define and the uniform that goes with it.
+    bool _grassSheenEnabled = false;
     /// Editor-controlled. Disabling it sends a zero bend angle to the grass shader.
     GrassCameraPushSettings _cameraPush{};
     /// State currently applied to the vegetation materials. Written on the main thread by applyWindAnimation.
     std::atomic_bool _appliedWindAnimation{ true };
     F32 _windBoundsPadding = 0.f;
     float4 _grassExtents = VECTOR4_UNIT;
+    GrassLayerBends _grassLayerBend{};
+    GrassLayerHeights _grassLayerHeight{};
+    GrassLayerSheenData _grassLayerSheen{};
     Mutex _sceneUpdateLock;
     Mutex _geometryLock;
     Mutex _treeMaterialLock;
@@ -472,8 +500,9 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     vector<Handle<Mesh>> _treeMeshes;
     vector<std::pair<Handle<Material>, Handle<Material>>> _treeMaterials;
 
-    eastl::unordered_set<float2> _grassPositions;
-    eastl::unordered_set<float2> _treePositions;
+    /// The placement pattern every chunk shares, in a fixed order: a point's index picks its random draws
+    vector<float2> _grassPositions;
+    vector<float2> _treePositions;
 
     Handle<ShaderProgram> _cullShaderGrass = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _cullShaderTrees = INVALID_HANDLE<ShaderProgram>;

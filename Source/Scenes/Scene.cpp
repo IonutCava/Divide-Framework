@@ -84,6 +84,64 @@ namespace Divide
 
     I64 Scene::DEFAULT_SCENE_GUID = 0;
 
+    F32 SanitizeWindSpeed( const F32 windSpeed )
+    {
+        const F32 corrected = ValidWindSpeed( windSpeed );
+        if ( corrected == windSpeed )
+        {
+            return windSpeed;
+        }
+
+        Console::warnfn( "Wind setting [ windSpeed ] = [ {} ] must be zero or more. Using [ {} ].", windSpeed, corrected );
+        return corrected;
+    }
+
+    WindGustSettings SanitizeWindGustSettings( const WindGustSettings& settings )
+    {
+        const WindGustSettings defaults{};
+        const auto sanitize = []( const char* name, const F32 value, const F32 fallback, const F32 minValue, const F32 maxValue )
+        {
+            if ( std::isfinite( value ) && value >= minValue && value <= maxValue )
+            {
+                return value;
+            }
+
+            const F32 corrected = std::isfinite( value ) ? std::clamp( value, minValue, maxValue ) : fallback;
+            Console::warnfn( "Wind gust setting [ {} ] = [ {} ] is outside [ {}, {} ]. Using [ {} ].", name, value, minValue, maxValue, corrected );
+            return corrected;
+        };
+
+        WindGustSettings result{};
+        result._size     = sanitize( "gustSize", settings._size, defaults._size, WindGustSettings::MIN_SIZE, WindGustSettings::MAX_SIZE );
+        result._stretch  = sanitize( "gustStretch", settings._stretch, defaults._stretch, WindGustSettings::MIN_STRETCH, WindGustSettings::MAX_STRETCH );
+        result._speed    = sanitize( "gustSpeed", settings._speed, defaults._speed, 0.f, WindGustSettings::MAX_SPEED );
+        result._coverage = sanitize( "gustCoverage", settings._coverage, defaults._coverage, 0.f, 1.f );
+        result._softness = sanitize( "gustSoftness", settings._softness, defaults._softness, WindGustSettings::MIN_SOFTNESS, 1.f );
+        return result;
+    }
+
+    WindGustSettings LoadWindGustSettings( const XML::Node& sceneTree )
+    {
+        const XML::Node wind = sceneTree.child( "wind" );
+        WindGustSettings settings{};
+        settings._size     = wind.child( "gustSize" ).value( settings._size );
+        settings._stretch  = wind.child( "gustStretch" ).value( settings._stretch );
+        settings._speed    = wind.child( "gustSpeed" ).value( settings._speed );
+        settings._coverage = wind.child( "gustCoverage" ).value( settings._coverage );
+        settings._softness = wind.child( "gustSoftness" ).value( settings._softness );
+        return SanitizeWindGustSettings( settings );
+    }
+
+    void SaveWindGustSettings( const XML::Node& sceneTree, const WindGustSettings& settings )
+    {
+        const XML::Node wind = sceneTree.ensureChild( "wind" );
+        wind.ensureChild( "gustSize" ).setValue( settings._size );
+        wind.ensureChild( "gustStretch" ).setValue( settings._stretch );
+        wind.ensureChild( "gustSpeed" ).setValue( settings._speed );
+        wind.ensureChild( "gustCoverage" ).setValue( settings._coverage );
+        wind.ensureChild( "gustSoftness" ).setValue( settings._softness );
+    }
+
     Scene::Scene( PlatformContext& context, Project& parent, const SceneEntry& entry )
         : Resource( entry._name, "Scene" )
         , PlatformContextComponent( context )
@@ -304,6 +362,7 @@ namespace Divide
             pt.ensureChild("wind").ensureChild("windDirX").setValue(state()->windDirX());
             pt.ensureChild("wind").ensureChild("windDirZ").setValue(state()->windDirZ());
             pt.ensureChild("wind").ensureChild("windSpeed").setValue(state()->windSpeed());
+            SaveWindGustSettings( pt, state()->windGusts() );
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
 
@@ -407,7 +466,8 @@ namespace Divide
 
         state()->windDirX( pt.child("wind").child("windDirX").value(state()->windDirX()) );
         state()->windDirZ( pt.child("wind").child("windDirZ").value(state()->windDirZ()) );
-        state()->windSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) );
+        state()->windSpeed( SanitizeWindSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) ) );
+        state()->windGusts( LoadWindGustSettings( pt ) );
 
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );

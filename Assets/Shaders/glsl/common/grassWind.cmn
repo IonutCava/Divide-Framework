@@ -1,0 +1,123 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _GRASS_WIND_CMN_
+#define _GRASS_WIND_CMN_
+
+#include "windGust.cmn"
+
+// How grass answers the wind, from the terrain descriptor's <grassWind> (PackGrassWind in VegetationWind.h).
+// [0] x: lean, z: sway, w: flutter, in radians of tip turn per unit of wind strength in a full gust.
+//     y: share of the lean left in a lull.
+// [1] x: sway frequency, y: flutter frequency (Hz). z: variety. w: share of the sway left in a lull.
+// [2] x: stiffness. y: gust highlight. zw: camera distances between which a card's blade groups stop moving on their own.
+uniform vec4 dvd_grassWind[3];
+
+#define GRASS_WIND_LEAN dvd_grassWind[0].x
+#define GRASS_WIND_CALM dvd_grassWind[0].y
+#define GRASS_WIND_SWAY dvd_grassWind[0].z
+#define GRASS_WIND_FLUTTER dvd_grassWind[0].w
+#define GRASS_WIND_SWAY_HZ dvd_grassWind[1].x
+#define GRASS_WIND_FLUTTER_HZ dvd_grassWind[1].y
+#define GRASS_WIND_VARIETY dvd_grassWind[1].z
+#define GRASS_WIND_LULL_SWAY dvd_grassWind[1].w
+#define GRASS_WIND_STIFFNESS dvd_grassWind[2].x
+#define GRASS_WIND_GUST_HIGHLIGHT dvd_grassWind[2].y
+#define GRASS_WIND_BLADE_FADE dvd_grassWind[2].zw
+
+// A second, slower beat in every sway, so no blade repeats like a metronome
+#define GRASS_WIND_BEAT_RATIO 0.618f
+#define GRASS_WIND_BEAT_SHARE 0.35f
+// Share of the sway that also swings across the wind
+#define GRASS_WIND_ACROSS_SHARE 0.6f
+// Radians a card's two edges are out of step in the sway and in the flutter, so the card twists a little
+#define GRASS_WIND_EDGE_SWAY 0.35f
+#define GRASS_WIND_EDGE_FLUTTER 0.8f
+// Share of the flutter a whole card makes together. The rest belongs to its blade groups.
+#define GRASS_WIND_CARD_FLUTTER 0.5f
+// How far a blade group leans more or less than its card, and how much of the card's sway it adds on its own
+#define GRASS_WIND_BLADE_LEAN 0.3f
+#define GRASS_WIND_BLADE_SWAY 0.8f
+// The tremble comes and goes in bursts this many times a second, and this share of it remains between them
+#define GRASS_WIND_BURST_HZ 0.27f
+#define GRASS_WIND_BURST_REST 0.2f
+
+// The tip turn the wind gives one vertex of a card, in radians towards the bend. steadyTurn follows the blade's
+// stiffness from root to tip and flutterTurn only reaches the upper blade.
+struct GrassWindTurn {
+    vec2 steadyTurn;
+    vec2 flutterTurn;
+};
+
+// How far a card leans downwind in the gust at its clump, in radians per unit of wind strength. cardSeed is a [0, 1)
+// hash per card: a limp card leans further than a stiff one.
+float grassWindLean(in float gust, in float cardSeed) {
+    const float limp = mix(1.f - GRASS_WIND_VARIETY, 1.f + GRASS_WIND_VARIETY, fract(cardSeed * 7.f));
+    return GRASS_WIND_LEAN * limp * mix(GRASS_WIND_CALM, 1.f, gust);
+}
+
+// Far cards only bow with the gust: their sway and flutter are smaller than a pixel
+GrassWindTurn grassWindFar(in float gust, in float cardSeed) {
+    GrassWindTurn turn;
+    turn.steadyTurn = dvd_windDetails.xz * grassWindLean(gust, cardSeed);
+    turn.flutterTurn = vec2(0.f);
+    return turn;
+}
+
+// Near cards bow with the gust, swing about that lean at their own rhythm and tremble at the tip. cardSide is -1 at
+// the card's left edge and 1 at its right. bladeSeed is a [0, 1) hash per column of the card and bladeWeight how far
+// that column moves on its own: the columns between a card's edges are groups of blades that part from one another.
+GrassWindTurn grassWindNear(in float gust, in float cardSeed, in float cardSide, in float bladeSeed, in float bladeWeight) {
+    const vec2 wind = dvd_windDetails.xz;
+    const vec2 across = vec2(-wind.y, wind.x);
+    const float stiffSeed = fract(cardSeed * 7.f);
+    const float rhythmSeed = fract(cardSeed * 13.f);
+    // The limp cards that lean furthest also swing slowest
+    const float swayHz = GRASS_WIND_SWAY_HZ * mix(1.f + GRASS_WIND_VARIETY, 1.f - GRASS_WIND_VARIETY, stiffSeed);
+    const float sway = GRASS_WIND_SWAY * mix(GRASS_WIND_LULL_SWAY, 1.f, gust);
+    const float flutter = GRASS_WIND_FLUTTER * gust;
+    const float cardBurst = mix(GRASS_WIND_BURST_REST, 1.f, 0.5f + 0.5f * sin(windPhase(GRASS_WIND_BURST_HZ * mix(0.7f, 1.3f, stiffSeed), 2.f * M_PI * rhythmSeed)));
+    const float lean = grassWindLean(gust, cardSeed);
+
+    // Every beat runs on its own whole number of cycles per clock period (windPhase), so none of them skips when the
+    // render clock starts again
+    const float swayOffset = 2.f * M_PI * cardSeed + GRASS_WIND_EDGE_SWAY * cardSide;
+    float alongTurn = lean + sway * ((1.f - GRASS_WIND_BEAT_SHARE) * sin(windPhase(swayHz, swayOffset)) +
+                                     GRASS_WIND_BEAT_SHARE * sin(windPhase(GRASS_WIND_BEAT_RATIO * swayHz, GRASS_WIND_BEAT_RATIO * swayOffset + 2.1f)));
+    float acrossTurn = GRASS_WIND_ACROSS_SHARE * sway * sin(windPhase(0.83f * swayHz, 0.83f * swayOffset + 4.f * rhythmSeed));
+
+    const float flutterHz = GRASS_WIND_FLUTTER_HZ * mix(1.f - GRASS_WIND_VARIETY, 1.f + GRASS_WIND_VARIETY, rhythmSeed);
+    const float flutterOffset = 2.f * M_PI * rhythmSeed + GRASS_WIND_EDGE_FLUTTER * cardSide;
+    vec2 flutterTurn = GRASS_WIND_CARD_FLUTTER * flutter * cardBurst *
+                       vec2(sin(windPhase(flutterHz, flutterOffset)), cos(windPhase(1.31f * flutterHz, 1.31f * flutterOffset)));
+
+    if (bladeWeight > 0.f) {
+        const float bladeRhythm = fract(bladeSeed * 11.f);
+        const float bladeHz = swayHz * mix(0.85f, 1.2f, bladeSeed);
+        const float bladeOffset = 2.f * M_PI * bladeSeed;
+        const float bladeFlutterHz = flutterHz * mix(0.8f, 1.3f, bladeRhythm);
+        const float bladeFlutterOffset = 2.f * M_PI * bladeRhythm;
+        alongTurn += bladeWeight * (GRASS_WIND_BLADE_LEAN * lean * (bladeSeed - 0.5f) + GRASS_WIND_BLADE_SWAY * sway * sin(windPhase(bladeHz, bladeOffset)));
+        acrossTurn += bladeWeight * GRASS_WIND_BLADE_SWAY * sway * sin(windPhase(0.77f * bladeHz, 0.77f * bladeOffset + 3.f));
+        const float bladeBurst = mix(GRASS_WIND_BURST_REST, 1.f, 0.5f + 0.5f * sin(windPhase(GRASS_WIND_BURST_HZ * mix(0.7f, 1.3f, bladeRhythm), 2.f * M_PI * bladeSeed)));
+        flutterTurn += bladeWeight * flutter * bladeBurst *
+                       vec2(sin(windPhase(bladeFlutterHz, bladeFlutterOffset)), cos(windPhase(1.17f * bladeFlutterHz, 1.17f * bladeFlutterOffset)));
+    }
+
+    GrassWindTurn turn;
+    turn.steadyTurn = wind * alongTurn + across * acrossTurn;
+    turn.flutterTurn = wind * flutterTurn.x + across * flutterTurn.y;
+    return turn;
+}
+
+// Share of a tip turn the blade's surface has reached at fraction of its height. A stiff stem keeps the bend in the
+// upper blade. At most 1 at the tip.
+float grassWindSteadyProfile(in float fraction) {
+    return fraction * mix(1.f, fraction, GRASS_WIND_STIFFNESS);
+}
+
+// The flutter's share of its tip turn at fraction of the blade's height: only the upper blade trembles
+float grassWindFlutterProfile(in float fraction) {
+    return fraction * fraction;
+}
+
+#endif //_GRASS_WIND_CMN_
