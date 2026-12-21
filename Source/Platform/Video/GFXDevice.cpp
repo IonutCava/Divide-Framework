@@ -2260,7 +2260,7 @@ namespace Divide
         resizePlanar( RenderTargetNames::REFRACT::UTILS.BLUR );
         resizePlanar( RenderTargetNames::REFRACT::UTILS.HI_Z );
 
-        _renderer->updateResolution( w, h );
+        _renderer->updateResolution( w, h, planarRes );
         _renderingResolution.set( w, h );
 
         fitViewportInWindow();

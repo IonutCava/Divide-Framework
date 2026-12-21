@@ -8,6 +8,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Rendering/PostFX/Headers/PostFX.h"
+#include "Rendering/RenderPass/Headers/PlanarReflectionFilter.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalTypes.h"
@@ -138,6 +139,7 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
         }
     }
 
+    _planarReflectionFilter = std::make_unique<PlanarReflectionFilter>( _context.gfx(), loadTasks );
     _postFX = std::make_unique<PostFX>(context);
 
     if (config.rendering.postFX.postAA.qualityLevel > 0) {
@@ -391,10 +393,12 @@ void Renderer::idle(const U64 deltaTimeUSGame) const
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+    _planarReflectionFilter->allocateRequestedTargets();
     _postFX->idle(_context.config(), deltaTimeUSGame);
 }
 
-void Renderer::updateResolution(const U16 newWidth, const U16 newHeight) const {
+void Renderer::updateResolution(const U16 newWidth, const U16 newHeight, const vec2<U16> planarResolution) const {
+    _planarReflectionFilter->updateResolution(planarResolution);
     _postFX->updateResolution(newWidth, newHeight);
 }
 

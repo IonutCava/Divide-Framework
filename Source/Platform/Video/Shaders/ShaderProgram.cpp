@@ -988,6 +988,12 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_SHADOW_CASTING_DIR_LIGHTS " + Util::to_string( Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_SHADOW_CASTING_POINT_LIGHTS " + Util::to_string( Config::Lighting::MAX_SHADOW_CASTING_POINT_LIGHTS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_SHADOW_CASTING_SPOT_LIGHTS " + Util::to_string( Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_FILTER_LEVEL_COUNT float(" + Util::to_string( to_U32( Config::PlanarFilter::LEVEL_COUNT ) ) + ")" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_FILTER_MIN_ROUGHNESS " + Util::to_string( Config::PlanarFilter::MIN_ROUGHNESS ) + "f" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_FILTER_MAX_ROUGHNESS " + Util::to_string( Config::PlanarFilter::MAX_ROUGHNESS ) + "f" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_FILTER_FADE_START " + Util::to_string( Config::PlanarFilter::FADE_START ) + "f" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_REFLECTION_SHIFT_SCALE " + Util::to_string( Config::PlanarFilter::SHIFT_SCALE ) + "f" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_REFLECTION_MAX_SHIFT " + Util::to_string( Config::PlanarFilter::MAX_SHIFT ) + "f" );
         AppendToShaderHeader( ShaderType::COUNT, "#define WORLD_AO_LEVEL_COUNT " + Util::to_string( Config::Lighting::WORLD_AO_LEVEL_COUNT ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define WORLD_AO_RESOLUTION " + Util::to_string( Config::Lighting::WORLD_AO_RESOLUTION ) );
         if ( !config.rendering.shadowMapping.enabled )

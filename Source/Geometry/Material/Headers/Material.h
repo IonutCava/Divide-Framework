@@ -218,6 +218,9 @@ class Material final : public CachedResource {
         /// Widens roughness where the vertex normal turns quickly across a pixel, so small or distant highlights do not flicker.
         /// Opt-in: it also softens a surface that is meant to be a mirror.
         PROPERTY_R(bool, specularAntiAliasing, false);
+        /// Blurs a planar reflection by the roughness of each pixel and lets normal maps distort it (PlanarReflectionFilter).
+        /// Used only while the reflector type is PLANAR. Opt-in: it costs GPU time and memory that a clean mirror does not need.
+        PROPERTY_R(bool, roughReflections, false);
         /// The vertex colour attribute multiplies the base colour (glTF COLOR_0). Off for geometry whose colour attribute holds other data
         PROPERTY_R(bool, multipliesByVertexColour, false);
         /// glTF KHR_materials_specular and KHR_materials_ior factors, as authored. Stored in the material's extension block
@@ -273,6 +276,7 @@ class Material final : public CachedResource {
         void alphaTested(bool state) noexcept;
         void alphaModeFromContent(bool state) noexcept;
         void specularAntiAliasing(bool state) noexcept;
+        void roughReflections(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
         void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
         void albedoAlphaIsOpacity(bool state) noexcept;

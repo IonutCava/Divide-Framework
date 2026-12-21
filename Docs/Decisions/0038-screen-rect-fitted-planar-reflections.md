@@ -16,7 +16,15 @@ Each reflector renders only the rectangle of the target that its face covers on 
 
 A cropped camera records its crop in its snapshot. Code that maps clip space to target texels without drawing, such as Hi-Z occlusion culling, maps through the full view. Clears still cover the whole target, so texels outside the rectangle hold the clear colour rather than an older view. Reflecting surfaces keep sampling at their own screen position.
 
-The targets hold a single mip level. Water and mirrors sample the base level only, so a capture builds no mip chain. A reader that needs lower levels must add the chain and mip sampling together.
+The targets hold a single mip level. Water and clean mirrors sample the base level only, so a capture builds no mip chain.
+
+Rough planar reflections are a material switch, off by default. For a material that sets it, a compute [filter](../../Source/Rendering/RenderPass/PlanarReflectionFilter.cpp) writes a second image after the pass: the sharp capture in level 0, and the capture blurred with the GGX lobe of a rising roughness in the levels after it. The surface picks the level from the roughness of each pixel, so a roughness map draws smudges and puddles, and its normal map shifts the lookup by a bounded distance that the pass renders as margin. The switch also makes a planar reflector reflect whatever its metallic factor is, because wet ground and polished stone are not metals.
+
+The filter follows the probes' prefilter, but it knows the mirror plane and the view ray of each texel. It samples the lobe around the plane's normal instead of assuming that the surface faces the viewer, so reflections stretch at grazing angles as they do on a wet road. Samples that leave the rendered rectangle are dropped and the rest share their weight.
+
+Each slot gets its filtered image, and all slots share a half-resolution source, when a rough reflector first uses them. Scenes without one allocate and dispatch nothing.
+
+Planned: use the capture's depth to narrow the blur where an object touches the surface. Until then the filter treats everything as far away.
 
 Planned: where the slot holds fewer texels than the screen, give small reflectors more texels than the slot's screen density, up to one per screen pixel. Reflecting surfaces would then need a per-reflector texture-coordinate transform.
 
@@ -24,6 +32,6 @@ Planned: where the slot holds fewer texels than the screen, give small reflector
 
 Cost follows coverage. The pass culls against the cropped frustum and shades only covered texels. The blur still processes the whole target. Water that reaches the horizon still covers most of the screen.
 
-Slot memory does not change: every slot still holds a whole screen at the configured resolution.
+Slot memory does not change: every slot still holds a whole screen at the configured resolution. A rough reflector adds about a third more than one slot's colour image, plus the shared source.
 
 A surface that samples further from its own pixel than its margin reads the clear colour. Inside a render area the fragment position is relative to the target, not the area. Helpers that divide it by the viewport size, such as `SampleScreenTexture` in [utility.frag](../../Assets/Shaders/glsl/fragmentatoms/utility.frag), are wrong there, so shaders drawn in a reflection pass must not use them.

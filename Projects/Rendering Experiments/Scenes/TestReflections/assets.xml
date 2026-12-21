@@ -18,5 +18,9 @@
             <node name="Mirror" type="BOX_3D" />
             <node name="MirrorFrame" type="BOX_3D" />
         </node>
+        <node name="SmudgedMirrorStand" type="TRANSFORM">
+            <node name="SmudgedMirror" type="BOX_3D" />
+            <node name="SmudgedMirrorFrame" type="BOX_3D" />
+        </node>
     </node>
 </entities>

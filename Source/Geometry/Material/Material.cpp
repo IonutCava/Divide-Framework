@@ -1265,7 +1265,15 @@ namespace Divide
         {
             default:
             case ReflectorType::COUNT  : break;
-            case ReflectorType::PLANAR : shaderDescriptor._globalDefines.emplace_back("USE_PLANAR_REFLECTOR", true); break;
+            case ReflectorType::PLANAR :
+            {
+                shaderDescriptor._globalDefines.emplace_back("USE_PLANAR_REFLECTOR", true);
+                // Only the main view reads the reflection (ApplyPlanarReflection)
+                if ( properties().roughReflections() && renderStagePass._stage == RenderStage::DISPLAY )
+                {
+                    moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_ROUGH_PLANAR_REFLECTION", true );
+                }
+            } break;
             case ReflectorType::CUBE   : shaderDescriptor._globalDefines.emplace_back("USE_CUBE_REFLECTOR", true); break;
         }
 

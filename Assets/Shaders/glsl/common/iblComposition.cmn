@@ -31,9 +31,44 @@ float getSSRWeight(in float hitConfidence, in float roughness)
 
 // How much of the reflected radiance a planar reflector's own pass replaces. That pass mirrors the view about a single
 // face, so only fragments facing along the mirror normal (faceAlignment = dot of the two unit normals) see its image.
+float getPlanarFacing(in float faceAlignment)
+{
+    return smoothstep(0.9f, 0.99f, faceAlignment);
+}
+
 float getPlanarReflectionWeight(in float faceAlignment, in float roughness)
 {
-    return smoothstep(0.9f, 0.99f, faceAlignment) * getTracedReflectionFade(roughness);
+    return getPlanarFacing(faceAlignment) * getTracedReflectionFade(roughness);
+}
+
+// The same for a rough planar reflector. Its image is filtered up to PLANAR_FILTER_MAX_ROUGHNESS, so the probes take over late.
+float getRoughPlanarReflectionWeight(in float faceAlignment, in float roughness)
+{
+    return getPlanarFacing(faceAlignment) * (1.f - smoothstep(PLANAR_FILTER_FADE_START, PLANAR_FILTER_MAX_ROUGHNESS, roughness));
+}
+
+// A rough planar reflector samples an image with filtered levels (PlanarReflectionFilter). Level 0 is the sharp image, so
+// smooth surfaces such as standing water stay as sharp as without the filter. A lobe's width grows with the roughness squared,
+// and the square root keeps the blur of each level in step with the size of its texels.
+float getPlanarReflectionLevel(in float roughness)
+{
+    const float range = PLANAR_FILTER_MAX_ROUGHNESS - PLANAR_FILTER_MIN_ROUGHNESS;
+    return PLANAR_FILTER_LEVEL_COUNT * sqrt(Saturate((roughness - PLANAR_FILTER_MIN_ROUGHNESS) / range));
+}
+
+// The roughness that getPlanarReflectionLevel maps to a level
+float getPlanarReflectionLevelRoughness(in float level)
+{
+    const float position = level / PLANAR_FILTER_LEVEL_COUNT;
+    return PLANAR_FILTER_MIN_ROUGHNESS + (PLANAR_FILTER_MAX_ROUGHNESS - PLANAR_FILTER_MIN_ROUGHNESS) * position * position;
+}
+
+// How far a bent normal shifts the lookup into a rough planar reflection, as a fraction of the screen. tilt is the difference
+// between the shading and the face normal in view space. The shift stays below PLANAR_REFLECTION_MAX_SHIFT, which the
+// reflection pass renders beyond the face.
+vec2 getPlanarReflectionShift(in vec2 tilt)
+{
+    return tilt * (PLANAR_REFLECTION_SHIFT_SCALE / (1.f + length(tilt) * PLANAR_REFLECTION_SHIFT_SCALE / PLANAR_REFLECTION_MAX_SHIFT));
 }
 
 // On a plane the mean view distance of opposite neighbours is at least the centre distance.
