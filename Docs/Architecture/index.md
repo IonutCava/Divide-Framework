@@ -9,7 +9,7 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Looking for | Start here |
 |---|---|
 | Build targets, presets and packages | [Root CMake](../../CMakeLists.txt) · [Source targets](../../Source/CMakeLists.txt) · [Presets](../../CMakePresets.json) · [vcpkg](../../vcpkg.json) · [Vendored libraries](../Dependencies.md) |
-| Project Manager application | [Launcher](../../Source/ProjectManager/ProjectManager.cpp) · [Windows shortcut](../../RUN.bat) |
+| Project Manager application | [Launcher](../../Source/ProjectManager/ProjectManager.cpp) · [Windows shortcuts](../../RUN.bat) · [Linux and macOS shortcuts](../../RUN.sh) |
 | Engine executable and arguments | [main](../../Source/Executable/main.cpp) · [EngineMain](../../Source/EngineMain.cpp) · [EngineCommandLine](../../Source/Core/EngineCommandLine.cpp) · [StartupLaunch](../../Source/Core/StartupLaunch.cpp) |
 | Lifecycle and simulation clock | [Application](../../Source/Core/Application.cpp) · [Kernel](../../Source/Core/Kernel.cpp) · [LoopTimingData](../../Source/Core/Headers/LoopTimingData.h) · [PlatformContext](../../Source/Core/PlatformContext.cpp) |
 | Constants and settings | [EngineConfig](../../Source/EngineConfig.h) · [Configuration](../../Source/Core/Configuration.cpp) · [Runtime XML](../../Config/Config.xml) |
