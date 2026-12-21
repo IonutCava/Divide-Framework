@@ -1739,7 +1739,11 @@ bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
                 return true;
             }
         }
-        if ( !_deviceInputGate.admitKey( argInOut, _inputPlayer.isRunning() ) )
+        // The gate may deliver presses of modifier keys that come back after a playback; they must not pass through it again
+        _deliveringScriptedInput = true;
+        const bool admitted = _deviceInputGate.admitKey( argInOut, _inputPlayer.isRunning(), *this, &_platformContext.mainWindow() );
+        _deliveringScriptedInput = false;
+        if ( !admitted )
         {
             return true;
         }
@@ -1799,9 +1803,16 @@ bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 
 bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 {
-    if ( !_deliveringScriptedInput && !_deviceInputGate.admitMouseButton( argInOut, _inputPlayer.isRunning() ) )
+    if ( !_deliveringScriptedInput )
     {
-        return true;
+        // The gate may deliver presses of modifier keys that come back after a playback; they must not pass through it again
+        _deliveringScriptedInput = true;
+        const bool admitted = _deviceInputGate.admitMouseButton( argInOut, _inputPlayer.isRunning(), *this, &_platformContext.mainWindow() );
+        _deliveringScriptedInput = false;
+        if ( !admitted )
+        {
+            return true;
+        }
     }
     _inputRecorder.observeMouseButton( argInOut, _simulationTick );
     stopFullInputRecording();
@@ -2090,6 +2101,7 @@ bool Kernel::beginInputRecording( const ResourcePath& targetPath, const std::str
     Input::InputRecorder::StartParams params{};
     params._tick = _simulationTick;
     params._hotkey = hotkey;
+    params._swallowed = &_deviceInputGate.swallowed();
     params._windowWidth = windowSize.width;
     params._windowHeight = windowSize.height;
     params._midSession = midSession;
@@ -2164,10 +2176,16 @@ Input::InputPlaybackError Kernel::startInputPlayback( Input::InputScript script 
 
 void Kernel::stopInputPlayback()
 {
+    if ( !_inputPlayer.isRunning() )
+    {
+        return;
+    }
+
     // May run from a callback of an event the player is delivering, so restore the flag instead of clearing it
     const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
     _inputPlayer.stop( *this, &_platformContext.mainWindow() );
     _deliveringScriptedInput = wasDelivering;
+    Console::printfn( "Input playback stopped on tick {}.", _simulationTick );
 }
 
 void Kernel::updateInputPlayback()
@@ -2181,11 +2199,10 @@ void Kernel::updateInputPlayback()
     _inputPlayer.update( _simulationTick, *this, &_platformContext.mainWindow() );
     _deliveringScriptedInput = wasDelivering;
 
-    if ( !_inputPlayer.isRunning() )
+    // A callback of a delivered event that stopped it early went through stopInputPlayback, which logged that
+    if ( _inputPlayer.state() == Input::InputPlaybackState::FINISHED )
     {
-        // A callback of a delivered event may have stopped it early
-        const bool stopped = _inputPlayer.state() == Input::InputPlaybackState::STOPPED;
-        Console::printfn( "Input playback {} on tick {}.", stopped ? "stopped" : "finished", _simulationTick );
+        Console::printfn( "Input playback finished on tick {}.", _simulationTick );
     }
 }
 

@@ -119,6 +119,10 @@ namespace Divide::Input
             U16 _lockBits{ 0u };
         };
 
+        /// The keys behind the KeyModifier bits that are not locks
+        constexpr std::array MODIFIER_KEYS{ KeyCode::KC_LSHIFT, KeyCode::KC_RSHIFT, KeyCode::KC_LCONTROL, KeyCode::KC_RCONTROL,
+                                            KeyCode::KC_LMENU,  KeyCode::KC_RMENU,  KeyCode::KC_LWIN,     KeyCode::KC_RWIN };
+
         [[nodiscard]] bool IsModifierKey( const size_t key ) noexcept
         {
             return KeyModifierForKey( static_cast<KeyCode>( key ) ) != 0u;
@@ -304,6 +308,17 @@ namespace Divide::Input
         _events.clear();
         _events.reserve( params._capacity + RELEASE_RESERVE );
         _suppressedKeys.reset();
+        if ( params._hotkey != nullptr && params._swallowed != nullptr )
+        {
+            // Chord keys still down from a playback come back as presses once the hotkey has started the recording
+            for ( size_t key = 0u; key < params._swallowed->_keys.size(); ++key )
+            {
+                if ( params._swallowed->_keys.test( key ) && params._hotkey->isChordKey( static_cast<KeyCode>( key ) ) )
+                {
+                    _suppressedKeys.set( key );
+                }
+            }
+        }
         _startTick = params._tick;
         _capacity = params._capacity;
         _skippedEvents = 0u;
@@ -641,27 +656,28 @@ namespace Divide::Input
         } );
     }
 
-    bool DeviceInputGate::admitKey( KeyEvent& event, const bool playbackRunning ) noexcept
+    bool DeviceInputGate::admitKey( KeyEvent& event, const bool playbackRunning, InputAggregatorInterface& target, DisplayWindow* window )
     {
         RecordedInputEvent recorded = FromKeyEvent( event );
-        const bool admitted = admit( recorded, playbackRunning );
+        const bool admitted = admit( recorded, playbackRunning, &target, window );
         event._isRepeat = recorded._isRepeat;
         return admitted;
     }
 
-    bool DeviceInputGate::admitMouseButton( const MouseButtonEvent& event, const bool playbackRunning ) noexcept
+    bool DeviceInputGate::admitMouseButton( const MouseButtonEvent& event, const bool playbackRunning, InputAggregatorInterface& target, DisplayWindow* window )
     {
         RecordedInputEvent recorded = FromMouseButtonEvent( event );
-        return admit( recorded, playbackRunning );
+        return admit( recorded, playbackRunning, &target, window );
     }
 
     bool DeviceInputGate::admitMouseMove( const MouseMoveEvent& event, const bool playbackRunning ) noexcept
     {
+        // Moves carry no modifier mask, so nothing is delivered
         RecordedInputEvent recorded = FromMouseMoveEvent( event );
-        return admit( recorded, playbackRunning );
+        return admit( recorded, playbackRunning, nullptr, nullptr );
     }
 
-    bool DeviceInputGate::admit( RecordedInputEvent& event, const bool playbackRunning ) noexcept
+    bool DeviceInputGate::admit( RecordedInputEvent& event, const bool playbackRunning, InputAggregatorInterface* target, DisplayWindow* window )
     {
         if ( event._type == RecordedInputType::COUNT )
         {
@@ -684,6 +700,7 @@ namespace Divide::Input
         {
             // A press dropped now leaves a release (and repeats) to swallow later; a release ends that
             _swallowed.apply( event );
+            _heldDevices.apply( event );
             return false;
         }
         if ( _swallowed.isHeld( event ) )
@@ -701,9 +718,37 @@ namespace Divide::Input
             _swallowed.apply( swallowEnds );
             event._isRepeat = false;
         }
+        if ( target != nullptr )
+        {
+            restoreModifiers( event, *target, window );
+        }
         _held.apply( event );
         _heldDevices.apply( event );
         return true;
+    }
+
+    void DeviceInputGate::restoreModifiers( const RecordedInputEvent& event, InputAggregatorInterface& target, DisplayWindow* window )
+    {
+        for ( const KeyCode key : MODIFIER_KEYS )
+        {
+            const size_t code = to_base( key );
+            const bool isEventKey = event._type == RecordedInputType::KEY && event._code == code;
+            if ( isEventKey || !_swallowed._keys.test( code ) || ( event._modMask & KeyModifierForKey( key ) ) == 0u )
+            {
+                continue;
+            }
+
+            // Update the state before delivering: a consumer may route more input while it handles the press
+            RecordedInputEvent press{};
+            press._type = RecordedInputType::KEY;
+            press._code = to_U8( code );
+            press._state = InputState::PRESSED;
+            press._deviceIndex = _heldDevices.deviceOf( press );
+            _swallowed._keys.reset( code );
+            _held.apply( press );
+            press._modMask = _held.modifierMask() | _lockBits;
+            RecordedInputDelivery::Deliver( press, target, window );
+        }
     }
 
     void DeviceInputGate::releaseHeld( InputAggregatorInterface& target, DisplayWindow* window )

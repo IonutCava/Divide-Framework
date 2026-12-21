@@ -234,6 +234,7 @@ class Kernel final : public Input::InputAggregatorInterface,
         string _inputRecordingFile{};
         U64 _simulationTick{ 0u };
         Input::RecordingHotkey _recordingHotkey{};
+        /// Input routed now comes from the player or the gate, not a device: it skips the hotkey and the gate
         bool _deliveringScriptedInput{ false };
         bool _recordingHotkeyHeld{ false };
 
