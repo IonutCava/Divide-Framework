@@ -264,6 +264,8 @@ namespace Divide
             bool _recreateAfterChange = false;
             /// With _recreateAfterChange, removes the last box first
             bool _removeLastBoxBeforeRecreate = false;
+            /// After the settings change, removes the last box and syncs the unchanged settings before every later tick
+            bool _removeLastBoxAfterChange = false;
             /// With _sceneNode, the parent is shifted by this between a step's start and its write-back on tick _parentShiftTick
             float3 _parentShift{};
             U32 _parentShiftTick = U32_MAX;

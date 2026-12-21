@@ -1840,6 +1840,23 @@ namespace Divide
                 CHECK_FALSE(open._shapeChangeRejected);
                 CHECK(open._rayHitHeight == Catch::Approx(0.95f * 1.8f).margin(0.05f));
             }
+            SECTION("A rejected resize is installed once the way is clear without a new request")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 0.f, 1.7f, 0.f }, ._halfExtents = { 5.f, 0.5f, 5.f } } };
+                setup._settings._height = 0.9f;
+                setup._changedSettings = setup._settings;
+                setup._changedSettings._height = 1.8f;
+                setup._changeSettings = true;
+                setup._ticks = 10u;
+                setup._ticksAfterChange = 5u;
+                setup._removeLastBoxAfterChange = true;
+
+                const auto cleared = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(cleared._valid);
+                CHECK_FALSE(cleared._shapeChangeRejected);
+                CHECK(cleared._rayHitHeight == Catch::Approx(0.95f * 1.8f).margin(0.05f));
+            }
             SECTION("A box candidate is fit-checked at the node's yaw, not at the character's previous rotation")
             {
                 // The wall's face is 0.38 m from the character: a 0.3 m half width box fits square on, but its corners reach 0.42 m at 45 degrees
