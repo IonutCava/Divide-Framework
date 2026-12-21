@@ -626,7 +626,8 @@ namespace Divide
         // v2: trees stand on the tree lattice, by the rules of their meshes
         hash = _ID( "tree-placement-rules-v2", hash );
         hash = (hash ^ Config::Terrain::ENVIRONMENT_FIELD_SIZE) * prime_64_const;
-        // The engine's own settings move trees as a terrain's do, so tuning one must not load what the old one placed
+        // The engine's own settings move trees as a terrain's do, so tuning one must not load what the old one placed.
+        // Anything else that moves a tree, the constants beside the code that builds the fields included, needs a new version above.
         for ( const U64 salt : { Config::Vegetation::TREE_LATTICE_SALT,
                                  Config::Vegetation::TREE_SPECIES_RULE_SALT,
                                  Config::Vegetation::TREE_SIZE_RULE_SALT,
