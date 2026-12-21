@@ -37,4 +37,24 @@
 #define TREE_CANOPY_VISIBILITY(CORE_DISTANCE) \
     (TREE_CANOPY_CORE_VISIBILITY + (1.f - TREE_CANOPY_CORE_VISIBILITY) * smoothstep(TREE_CANOPY_OPEN_START, TREE_CANOPY_OPEN_END, (CORE_DISTANCE)))
 
+// Leaf cards face every way, and seen alone half of them turn from the sun. The canopy as a whole faces away from its
+// core: up at the crown, out at the sides and down underneath. Leaves take that direction for both of their faces and
+// keep this share of the card's own normal for detail.
+#define TREE_CANOPY_NORMAL_DETAIL 0.3f
+// Distances from the core between which a leaf turns from its own normal to the canopy's direction. The canopy has no
+// direction to give at its core, and trunk geometry that shares the leaf material lies inside the first distance.
+#define TREE_CANOPY_NORMAL_START 0.1f
+#define TREE_CANOPY_NORMAL_END 0.3f
+// Share of its own normal that a leaf keeps at CORE_DISTANCE, which comes from TREE_CANOPY_CORE_DISTANCE.
+#define TREE_CANOPY_NORMAL_OWN_SHARE(CORE_DISTANCE) \
+    mix(1.f, TREE_CANOPY_NORMAL_DETAIL, smoothstep(TREE_CANOPY_NORMAL_START, TREE_CANOPY_NORMAL_END, (CORE_DISTANCE)))
+// Upward share added to the direction, so leaves at the core face up and those level with it at the edge face mostly out.
+#define TREE_CANOPY_NORMAL_LIFT 0.25f
+// The canopy's direction, not normalised: OUT is its part away from the trunk axis, for an offset from the axis in
+// canopy radii, and UP its part along the axis at HEIGHT_RATIO up the tree. Unlike TREE_CANOPY_RISE the height keeps
+// its sign, so leaves under the core face down.
+#define TREE_CANOPY_DIRECTION_OUT(AXIS_OFFSET) ((AXIS_OFFSET) * TREE_CANOPY_SIDE_OPENING)
+#define TREE_CANOPY_DIRECTION_UP(HEIGHT_RATIO) \
+    (((HEIGHT_RATIO) - TREE_CANOPY_CORE_HEIGHT) / (1.f - TREE_CANOPY_CORE_HEIGHT) + TREE_CANOPY_NORMAL_LIFT)
+
 #endif //_VEGETATION_CANOPY_CMN_
