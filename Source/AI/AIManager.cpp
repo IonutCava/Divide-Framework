@@ -723,12 +723,13 @@ void AIManager::runRegionRebuild(const AIEntity::PresetAgentRadius radius,
 
     if (!_rebuildCancel)
     {
-        // A failed tile commit can still leave the navmesh partially updated, so refresh crowds unless cancelled.
+        // A failed edit may have changed some tiles or published a new mesh, so refresh crowds unless cancelled.
+        // Crowds stay detached from a mesh a failed tile commit left incomplete, until a later edit or build replaces it.
         LockGuard<Mutex> updateLock(_updateMutex);
         for (AITeamMap::value_type& team : _aiTeams)
         {
             team.second->removeCrowd(radius);
-            if (navMesh != nullptr && navMesh->isReady())
+            if (navMesh != nullptr && navMesh->isComplete())
             {
                 team.second->addCrowd(radius, navMesh);
             }

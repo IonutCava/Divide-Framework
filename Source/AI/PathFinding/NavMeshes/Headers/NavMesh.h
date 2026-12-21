@@ -132,6 +132,9 @@ struct NavMeshSnapshot
     /// A region edit failed, so its region may hold old or missing tiles. Saving stays blocked and the next edit
     /// runs a full rebuild, which publishes a new snapshot.
     bool _needsFullRebuild = false;
+    /// A tile commit failed part-way, so some tiles are missing or stale. Crowds are not attached to this snapshot.
+    /// Written and read under NavigationMesh::_navigationMeshLock.
+    bool _incomplete = false;
     /// Only populated when NavigationMeshConfig::getKeepInterResults() was enabled for the build
     rcContourSet* _contourSet = nullptr;
     rcPolyMesh* _polyMesh = nullptr;
@@ -190,6 +193,8 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent {
     [[nodiscard]] NavMeshSnapshotPtr getSnapshot() const noexcept;
     [[nodiscard]] float3 getExtents() const noexcept;
     [[nodiscard]] bool isReady() const noexcept { return getSnapshot() != nullptr; }
+    /// Ready, and no failed edit left the published mesh with missing or stale tiles. Crowds attach only then.
+    [[nodiscard]] bool isComplete() const noexcept;
     [[nodiscard]] bool isFullBuildInProgress() const noexcept
     {
         return _fullBuildInProgress.load(std::memory_order_acquire) ||

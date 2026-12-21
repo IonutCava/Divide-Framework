@@ -148,6 +148,12 @@ namespace Divide::AI::Navigation
         return _snapshot;
     }
 
+    bool NavigationMesh::isComplete() const noexcept
+    {
+        LockGuard<Mutex> r_lock( _navigationMeshLock );
+        return _snapshot != nullptr && !_snapshot->_incomplete;
+    }
+
     float3 NavigationMesh::getExtents() const noexcept
     {
         const NavMeshSnapshotPtr snapshot = getSnapshot();
@@ -775,11 +781,13 @@ namespace Divide::AI::Navigation
                     {
                         _snapshot->_cacheValid = false;
                         _snapshot->_needsFullRebuild = true;
+                        _snapshot->_incomplete = true;
                     }
                     _debugDrawInterface->setDirty( true );
                 }
-                Console::errorfn( "Navigation region rebuild failed while replacing tiles; the mesh may be incomplete until the next edit rebuilds it in full." );
-                return false;
+                // The capture holds the whole source geometry, so replace the damaged mesh now rather than at the next edit.
+                Console::errorfn( "Navigation region rebuild failed while replacing tiles; running a full tiled rebuild." );
+                return rebuildFullMesh();
             }
         }
 
