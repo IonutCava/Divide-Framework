@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio. Greybox building on the excluded pad. -->
+<static>true</static>
+<halfExtent x="10" y="5" z="10" />
+<model>BOX_3D</model>
+<BOX_3D />
+<TRANSFORM>
+    <Transform>
+        <position x="-80" y="7" z="96" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>PBR_MR</shadingMode>
+        <colour r="0.62" g="0.58" b="0.52" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <metallic>0</metallic>
+        <roughness>1</roughness>
+        <receivesShadows>true</receivesShadows>
+        <transparencyEnabled>false</transparencyEnabled>
+    </Material>
+</RENDERING>

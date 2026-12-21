@@ -1224,11 +1224,12 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
             Attorney::TerrainChunkVegetation::placeGrass( *chunks[i] );
         }
     } );
-    // Nothing reads what the placement rules were measured from once every chunk is placed, and the grass buffers
-    // take their size from what was placed
+    // Nothing reads what the placement rules were measured from once every chunk is placed. The census and the grass
+    // buffers both take what was placed
     if ( Vegetation* vegetationPtr = Get( _vegetation ) )
     {
         vegetationPtr->releasePlacementFields();
+        vegetationPtr->takeCensus();
         vegetationPtr->allocateGrassBuffers( context );
     }
 
@@ -1956,6 +1957,16 @@ vec2<U16> Terrain::getDimensions() const noexcept
 float2 Terrain::getAltitudeRange() const noexcept
 {
     return _descriptor._altitudeRange;
+}
+
+std::shared_ptr<const VegetationCensus> Terrain::vegetationCensus() const
+{
+    LockGuard<Mutex> lock( _vegetationLock );
+    if ( Vegetation* vegetation = Get( _vegetation ) )
+    {
+        return vegetation->census();
+    }
+    return nullptr;
 }
 
 void Terrain::saveToXML(const XML::Node& pt) const

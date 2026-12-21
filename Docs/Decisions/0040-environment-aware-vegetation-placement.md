@@ -58,6 +58,13 @@ tuning one rule never moves what another rule or another point drew.
 
 **Cost.** All of it runs at load on the task pool. Nothing is added to a frame.
 
+**Validation.** A terrain keeps a [census](../../Source/Environment/Vegetation/Headers/VegetationCensus.h) of what it
+placed: trees by mesh and grass clumps by billboard layer, counted over a coarse grid when placement ends. The placed
+instances are released once they are on the GPU, so the census is what smoke runs, validation scenes and editor
+views read. The [placement fixture](../../Source/Scenes/TestPlacement/Headers/TestPlacement.h) gives each rule a
+region of its [terrain](../../Assets/Terrain/placementfixture/descriptor.xml) and reports every region where the
+census contradicts the rule.
+
 **Planned.** This record governs work that lands in stages. Still to come: habitat and size rules per tree mesh, a
 forest edge that follows them, tree spacing by crown radius, the coverage tint following placed density, and editor
 views and regeneration. Trees are to stand on a world lattice with hashed priorities, so each chunk can repeat the
@@ -102,5 +109,6 @@ Rejected alternatives:
 
 See the [placement rule tests](../../Source/UnitTests/Test-Engine/VegetationPlacementRulesTests.cpp), the
 [exclusion tests](../../Source/UnitTests/Test-Engine/VegetationExclusionTests.cpp), the
-[forest tests](../../Source/UnitTests/Test-Engine/VegetationForestTests.cpp) and the
+[forest tests](../../Source/UnitTests/Test-Engine/VegetationForestTests.cpp), the
+[census tests](../../Source/UnitTests/Test-Engine/VegetationCensusTests.cpp) and the
 [field tests](../../Source/UnitTests/Test-Engine/ScalarFieldTests.cpp).
