@@ -104,7 +104,7 @@ namespace Divide::Input
                 return;
             }
 
-            _livePlayers |= PlayerBit( player );
+            _livePlayers = to_U8( _livePlayers | PlayerBit( player ) );
             for ( const InputDeviceType type : SHARED_DEVICES )
             {
                 if ( boundPlayer( type, 0u ) == NO_PLAYER )
@@ -123,7 +123,7 @@ namespace Divide::Input
                 return;
             }
 
-            _livePlayers &= ~PlayerBit( player );
+            _livePlayers = to_U8( _livePlayers & ~PlayerBit( player ) );
 
             const PlayerIndex heir = LowestPlayer( _livePlayers );
             for ( Entry& entry : _entries )
