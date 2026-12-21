@@ -641,7 +641,9 @@ bool Terrain::load( PlatformContext& context )
         return shaderDescriptor;
     });
     
-    terrainMaterial->computeRenderStateCBK( []( [[maybe_unused]] Material* material, const RenderStagePass stagePass, RenderStateBlock& blockInOut )
+    terrainMaterial->computeRenderStateCBK( []( [[maybe_unused]] Material* material,
+                                                const RenderStagePass stagePass,
+                                                RenderStateBlock& blockInOut )
     {
         // Every pass sees the terrain's upper side as front faces: cube captures only rotate the camera, and the backends
         // swap the front face for mirrored planar views
