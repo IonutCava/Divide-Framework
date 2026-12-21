@@ -580,17 +580,6 @@ namespace Divide
             writeFoamEdge( renderParams, underwater, bufferInOut );
         }
 
-        // The pass, the blur and the foam edge all end with the colour attachment back in its shader-read state, with or without a chain
-        if constexpr ( Config::BUILD_PLANAR_REFRACTION_MIPS )
-        {
-            const RenderTarget* refractTarget = renderParams._context.renderTargetPool().getRenderTarget( renderParams._renderTarget );
-
-            GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
-            computeMipMapsCommand._texture = refractTarget->getAttachment( RTAttachmentType::COLOUR )->texture();
-            computeMipMapsCommand._usage   = ImageUsage::SHADER_READ;
-            GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
-        }
-
         return true;
     }
 

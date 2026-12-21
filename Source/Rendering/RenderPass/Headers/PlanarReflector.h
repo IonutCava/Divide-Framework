@@ -66,8 +66,7 @@ namespace Divide
 
         /// Mirrors params._camera about 'mirrorPlane' and renders into params._renderTarget, clipping everything behind the
         /// plane (negative signed distance). Only the part of the target that 'faceCorners' cover on screen is drawn; the rest
-        /// keeps the clear colour. Builds the target's mip chain afterwards only when Config::BUILD_PLANAR_REFLECTION_MIPS asks
-        /// for one. Returns false, rendering nothing, when the face is off screen.
+        /// keeps the clear colour. Returns false, rendering nothing, when the face is off screen.
         bool render( const RenderCbkParams& params,
                      const Plane<F32>& mirrorPlane,
                      std::span<const float3> faceCorners,

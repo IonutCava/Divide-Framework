@@ -187,14 +187,6 @@ namespace Divide
                                         bufferInOut );                   //bufferInOut
         }
 
-        // The pass and the blur both end with the colour attachment back in its shader-read state, with or without a chain
-        if constexpr ( Config::BUILD_PLANAR_REFLECTION_MIPS )
-        {
-            GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
-            computeMipMapsCommand._texture = reflectTarget->getAttachment( RTAttachmentType::COLOUR )->texture();
-            computeMipMapsCommand._usage   = ImageUsage::SHADER_READ;
-            GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
-        }
         return true;
     }
 
