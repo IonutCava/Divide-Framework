@@ -827,8 +827,10 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     const auto& backBufferRT = _platformContext.gfx().renderTargetPool().getRenderTarget( RenderTargetNames::BACK_BUFFER );
     const Rect<I32> mainViewport{0, 0, to_I32(backBufferRT->getWidth()), to_I32(backBufferRT->getHeight())};
     
-    if (_prevViewport != mainViewport || _prevPlayerCount != playerCount) {
-        ComputePlayerViewports(mainViewport, playerCount, _targetViewports);
+    const SplitScreenLayout layout = SplitScreenLayoutFromSetting( _platformContext.config().runtime.splitScreenLayout );
+    if (_prevViewport != mainViewport || _prevPlayerCount != playerCount || _prevSplitScreenLayout != to_base( layout )) {
+        ComputePlayerViewports(mainViewport, playerCount, layout, _targetViewports);
+        _prevSplitScreenLayout = to_base( layout );
         _prevViewport.set(mainViewport);
         _prevPlayerCount = playerCount;
         if ( playerCount > 0u )

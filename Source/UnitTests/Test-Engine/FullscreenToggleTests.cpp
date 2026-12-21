@@ -51,7 +51,7 @@ namespace Divide
         const Rect<I32> main{ 40, 20, 1920, 1080 };
         PlayerViewports views{};
 
-        ComputePlayerViewports( main, 0u, views );
+        ComputePlayerViewports( main, 0u, SplitScreenLayout::TOP_BOTTOM, views );
         for ( const Rect<I32>& view : views )
         {
             CHECK( view.z == 0 );
@@ -62,7 +62,7 @@ namespace Divide
         {
             const U32 playerCount = count;
             CAPTURE( playerCount );
-            ComputePlayerViewports( main, count, views );
+            ComputePlayerViewports( main, count, SplitScreenLayout::TOP_BOTTOM, views );
             for ( U8 i = 0u; i < count; ++i )
             {
                 const Rect<I32>& view = views[i];
@@ -88,7 +88,7 @@ namespace Divide
             }
         }
 
-        ComputePlayerViewports( main, 1u, views );
+        ComputePlayerViewports( main, 1u, SplitScreenLayout::TOP_BOTTOM, views );
         CHECK( views[0] == main );
     }
 
@@ -96,11 +96,45 @@ namespace Divide
     {
         const Rect<I32> main{ 0, 0, 1920, 1080 };
         PlayerViewports views{};
-        ComputePlayerViewports( main, 2u, views );
+        ComputePlayerViewports( main, 2u, SplitScreenLayout::TOP_BOTTOM, views );
 
         // Viewport origins are bottom-left, so player one is the upper view.
         CHECK( views[0] == Rect<I32>{ 0, 540, 1920, 540 } );
         CHECK( views[1] == Rect<I32>{ 0, 0, 1920, 540 } );
+    }
+
+    TEST_CASE( "Two split-screen players can sit side by side", "[window][resolution][split-screen]" )
+    {
+        const Rect<I32> main{ 40, 20, 1920, 1080 };
+        PlayerViewports views{};
+        ComputePlayerViewports( main, 2u, SplitScreenLayout::SIDE_BY_SIDE, views );
+
+        // Player one is on the left.
+        CHECK( views[0] == Rect<I32>{ 40, 20, 960, 1080 } );
+        CHECK( views[1] == Rect<I32>{ 1000, 20, 960, 1080 } );
+    }
+
+    TEST_CASE( "The split-screen layout setting only affects two players", "[window][resolution][split-screen]" )
+    {
+        const Rect<I32> main{ 0, 0, 1920, 1080 };
+        for ( U8 count = 1u; count <= Config::MAX_LOCAL_PLAYER_COUNT; ++count )
+        {
+            if ( count == 2u )
+            {
+                continue;
+            }
+            const U32 playerCount = count;
+            CAPTURE( playerCount );
+            PlayerViewports stacked{};
+            PlayerViewports sideBySide{};
+            ComputePlayerViewports( main, count, SplitScreenLayout::TOP_BOTTOM, stacked );
+            ComputePlayerViewports( main, count, SplitScreenLayout::SIDE_BY_SIDE, sideBySide );
+            CHECK( stacked == sideBySide );
+        }
+
+        // A bad value in the configuration falls back to the default layout.
+        CHECK( SplitScreenLayoutFromSetting( 1u ) == SplitScreenLayout::SIDE_BY_SIDE );
+        CHECK( SplitScreenLayoutFromSetting( 200u ) == SplitScreenLayout::TOP_BOTTOM );
     }
 
     TEST_CASE( "A short last split-screen row is centred", "[window][resolution][split-screen]" )
@@ -109,7 +143,7 @@ namespace Divide
         {
             const Rect<I32> main{ 0, 0, 1920, 1080 };
             PlayerViewports views{};
-            ComputePlayerViewports( main, 3u, views );
+            ComputePlayerViewports( main, 3u, SplitScreenLayout::TOP_BOTTOM, views );
 
             CHECK( views[0] == Rect<I32>{ 0, 540, 960, 540 } );
             CHECK( views[1] == Rect<I32>{ 960, 540, 960, 540 } );
@@ -123,7 +157,7 @@ namespace Divide
         {
             const Rect<I32> main{ 0, 0, 1920, 1080 };
             PlayerViewports views{};
-            ComputePlayerViewports( main, 4u, views );
+            ComputePlayerViewports( main, 4u, SplitScreenLayout::TOP_BOTTOM, views );
 
             CHECK( views[0] == Rect<I32>{ 0, 540, 960, 540 } );
             CHECK( views[1] == Rect<I32>{ 960, 540, 960, 540 } );
