@@ -1443,12 +1443,16 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        auto [handle, cacheHit] = s_textureViewCache.allocate( srcViewHash );
+        const glTexture* srcTexture = static_cast<const glTexture*>(srcView._srcTexture);
+
+        // A view keeps deleted storage alive, so one in use every frame would show the old image forever after a resize.
+        size_t viewHash = srcViewHash;
+        Util::Hash_combine( viewHash, srcTexture->storageRevision() );
+
+        auto [handle, cacheHit] = s_textureViewCache.allocate( viewHash );
 
         if ( !cacheHit )
         {
-            const glTexture* srcTexture = static_cast<const glTexture*>(srcView._srcTexture);
-
             const gl46core::GLuint srcHandle = srcTexture->textureHandle();
             
             if ( srcHandle == GL_NULL_HANDLE )

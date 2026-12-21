@@ -170,6 +170,7 @@ void glTexture::submitTextureData(ImageUsage& crtUsageInOut)
     }
 
     _textureHandle = _loadingHandle;
+    ++_storageRevision;
     Texture::submitTextureData(crtUsageInOut);
 
     if (!Runtime::isMainThread())
