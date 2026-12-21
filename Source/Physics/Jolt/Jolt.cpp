@@ -1428,8 +1428,9 @@ namespace Divide
 
             // Nodes whose bounds are not centred on the pivot (e.g. quads) need the
             // shape offset so that it lines up with the rendered geometry
+            constexpr F32 minShapeOffset = 0.001f;
             float3 shapeOffset;
-            if (ScaledShapeOffset(shapeBounds.getCenter(), scale, 0.001f, shapeOffset))
+            if (ScaledShapeOffset(shapeBounds.getCenter(), scale, minShapeOffset, shapeOffset))
             {
                 shape = new JPH::RotatedTranslatedShape(toJoltVec3(shapeOffset), JPH::Quat::sIdentity(), shape);
             }
