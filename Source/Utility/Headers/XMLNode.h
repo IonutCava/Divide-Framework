@@ -99,6 +99,11 @@ namespace Divide::XML
         [[nodiscard]] Node firstChild() const noexcept;
 
         [[nodiscard]] std::optional<std::string_view> attribute( std::string_view name ) const noexcept;
+        // The names of the attributes that match none of the known names, in document order. A reader passes the
+        // names it reads to find what a file misspells.
+        [[nodiscard]] vector<std::string_view> unknownAttributes( std::span<const std::string_view> known ) const;
+        // The child elements whose names match none of the known names, in document order.
+        [[nodiscard]] vector<Node> unknownChildren( std::span<const std::string_view> known ) const;
 
         template<ScalarValue T>
         [[nodiscard]] std::optional<T> tryValue() const noexcept;
