@@ -60,6 +60,10 @@ NodeTransformData fetchInputData()
     // Unoccluded until the vertex shader that owns the mesh says otherwise
     VAR._vertexOcclusion = 1.f;
 #endif //ENABLE_VERTEX_OCCLUSION
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+    // Passes no light until the vertex shader that owns the mesh says otherwise
+    VAR._vertexTransmission = 0.f;
+#endif //ENABLE_VERTEX_TRANSMISSION
 
 #if defined(USE_GPU_SKINNING)
 

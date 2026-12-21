@@ -40,6 +40,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
 - [0050 · Tree leaves shade with the canopy's shared normal](0050-tree-leaf-canopy-normal.md)
+- [0051 · Tree leaves transmit sunlight](0051-tree-leaf-transmission.md)
 
 ## Recording a decision
 

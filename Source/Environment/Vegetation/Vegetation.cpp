@@ -952,6 +952,8 @@ namespace Divide
             // Cutout surfaces are the leaves. tree.glsl turns their normals to face out of the canopy, for both faces.
             material->addShaderDefine( ShaderType::VERTEX, "TREE_CANOPY_LEAVES" );
             material->addShaderDefine( ShaderType::FRAGMENT, "USE_SHARED_FACE_NORMAL" );
+            // Leaves pass sunlight through. tree.glsl gives each vertex its share (vegetationCanopy.cmn).
+            material->addShaderDefine( "USE_VERTEX_TRANSMISSION" );
         }
         material->properties().decalLayerMask( 0u );
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
