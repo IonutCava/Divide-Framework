@@ -151,6 +151,51 @@ inline U32 ReadVegetationPlacementSeed( const XML::Node& vegetationNode, const s
     return to_U32( std::round( ClampVegetationTuning( name, value, 0.f, 0.f, to_F32( Config::Vegetation::MAX_PLACEMENT_SEED ), source ) ) );
 }
 
+inline GrassWindSettings ReadGrassWind( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const XML::Node wind = vegetationNode.child( "grassWind" );
+    const auto read = [&]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( wind.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name, value, fallback, minValue, maxValue, source );
+    };
+
+    GrassWindSettings settings{};
+    settings._lean             = read( "lean", settings._lean, 0.f, GrassWindSettings::MAX_TURN_DEGREES );
+    settings._calm             = read( "calm", settings._calm, 0.f, 1.f );
+    settings._sway             = read( "sway", settings._sway, 0.f, GrassWindSettings::MAX_TURN_DEGREES );
+    settings._swayFrequency    = read( "swayFrequency", settings._swayFrequency, GrassWindSettings::MIN_FREQUENCY, GrassWindSettings::MAX_FREQUENCY );
+    settings._flutter          = read( "flutter", settings._flutter, 0.f, GrassWindSettings::MAX_TURN_DEGREES );
+    settings._flutterFrequency = read( "flutterFrequency", settings._flutterFrequency, GrassWindSettings::MIN_FREQUENCY, GrassWindSettings::MAX_FREQUENCY );
+    settings._lullSway         = read( "lullSway", settings._lullSway, 0.f, 1.f );
+    settings._variety          = read( "variety", settings._variety, 0.f, GrassWindSettings::MAX_VARIETY );
+    settings._stiffness        = read( "stiffness", settings._stiffness, 0.f, 1.f );
+    settings._gustHighlight    = read( "gustHighlight", settings._gustHighlight, 0.f, 1.f );
+    return settings;
+}
+
+inline TreeWindSettings ReadTreeWind( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const XML::Node wind = vegetationNode.child( "treeWind" );
+    const auto read = [&]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( wind.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name, value, fallback, minValue, maxValue, source );
+    };
+
+    TreeWindSettings settings{};
+    settings._lean             = read( "lean", settings._lean, 0.f, TreeWindSettings::MAX_SHARE );
+    settings._calm             = read( "calm", settings._calm, 0.f, 1.f );
+    settings._sway             = read( "sway", settings._sway, 0.f, TreeWindSettings::MAX_SHARE );
+    settings._swayFrequency    = read( "swayFrequency", settings._swayFrequency, TreeWindSettings::MIN_FREQUENCY, TreeWindSettings::MAX_FREQUENCY );
+    settings._branch           = read( "branch", settings._branch, 0.f, TreeWindSettings::MAX_SHARE );
+    settings._branchFrequency  = read( "branchFrequency", settings._branchFrequency, TreeWindSettings::MIN_FREQUENCY, TreeWindSettings::MAX_FREQUENCY );
+    settings._flutter          = read( "flutter", settings._flutter, 0.f, TreeWindSettings::MAX_SHARE );
+    settings._flutterFrequency = read( "flutterFrequency", settings._flutterFrequency, TreeWindSettings::MIN_FREQUENCY, TreeWindSettings::MAX_FREQUENCY );
+    settings._variety          = read( "variety", settings._variety, 0.f, TreeWindSettings::MAX_VARIETY );
+    return settings;
+}
+
 inline XML::Document VegetationSavedSettings( const XML::Node& nodeXML )
 {
     XML::Document settings;
@@ -199,6 +244,7 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
         );
     }
 
+    HashVegetationWind( hash, descriptor.grassWind, descriptor.treeWind );
     Util::Hash_combine( hash,
                         descriptor.name,
                         descriptor.chunkSize,
