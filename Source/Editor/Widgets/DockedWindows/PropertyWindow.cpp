@@ -1456,17 +1456,18 @@ namespace Divide
         if ( ImGui::Button( ICON_FK_UNDO" RESET", ImVec2( 90.f, 20 ) ) )
         {
             transform->reset();
-            const TransformValues newTransformValues = transform->getLocalValues();
-            RegisterUndo<TransformValues, false>( _parent,
-                                                  PushConstantType::COUNT,
-                                                  transformValues,
-                                                  newTransformValues,
-                                                  "Transform Reset",
-                                                  [transform]( const TransformValues& oldVal ) noexcept
-                                                  {
-                                                      transform->setTransform(oldVal);
-                                                  },
-                                                  undoOwnerGUID );
+            // Buttons never mark their item as edited, so RegisterUndo's IsItemDeactivatedAfterEdit path would drop the reset.
+            UndoEntry<TransformValues> undo = {};
+            undo._type = PushConstantType::COUNT;
+            undo._name = "Transform Reset";
+            undo._oldVal = transformValues;
+            undo._newVal = transform->getLocalValues();
+            undo._ownerGUID = undoOwnerGUID;
+            undo._dataSetter = [transform]( const TransformValues& val ) noexcept
+            {
+                transform->setTransform( val );
+            };
+            _parent.registerUndoEntry( undo );
 
             ret = true;
         }
