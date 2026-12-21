@@ -153,6 +153,10 @@ namespace Divide
 
     F32 ScalarField::clamped( const I32 x, const I32 y ) const noexcept
     {
+        if ( empty() )
+        {
+            return 0.f;
+        }
         return at( to_U16( std::clamp( x, 0, _width - 1 ) ), to_U16( std::clamp( y, 0, _height - 1 ) ) );
     }
 

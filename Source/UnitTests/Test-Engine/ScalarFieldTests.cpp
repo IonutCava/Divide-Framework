@@ -77,6 +77,15 @@ namespace Divide
             CHECK( field.clamped( -5, 9 ) == Catch::Approx( 10.f ) );
             CHECK( field.clamped( 40, -1 ) == Catch::Approx( 3.f ) );
         }
+
+        SECTION( "A field without texels reads zero everywhere" )
+        {
+            const ScalarField none{};
+            CHECK( none.clamped( 0, 0 ) == 0.f );
+            CHECK( none.clamped( -3, 12 ) == 0.f );
+            CHECK( none.sample( { 0.5f, 0.5f } ) == 0.f );
+            CHECK( ScalarField( 0u, 4u ).clamped( 2, 2 ) == 0.f );
+        }
     }
 
     TEST_CASE( "Blurring a scalar field averages each texel's square of neighbours", "[math][field]" )
