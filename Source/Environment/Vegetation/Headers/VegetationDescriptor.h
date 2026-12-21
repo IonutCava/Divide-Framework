@@ -50,6 +50,17 @@ struct GrassMapLayer
     U8 _channelMask = 15u;
 };
 
+/// An exclusion source of a terrain's placement rules with its image read, as placement samples it
+struct PlacementExclusionMap
+{
+    std::shared_ptr<ImageTools::ImageData> _image;
+    F32 _threshold = 0.5f;
+    F32 _trunkClearance = 0.f;
+    U8 _channelMask = 7u;
+    bool _trees = true;
+    bool _grass = true;
+};
+
 struct GrassPlacementSample
 {
     UColour4 _colour{ 0u, 0u, 0u, 0u };

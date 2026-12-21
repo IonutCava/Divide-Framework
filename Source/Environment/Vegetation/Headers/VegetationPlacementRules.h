@@ -100,6 +100,32 @@ struct GrassPlacementRules
     [[nodiscard]] bool operator==( const GrassPlacementRules& ) const = default;
 };
 
+/// Exclusion sources one terrain can list. Every source adds an image read to every placement.
+constexpr U8 MAX_PLACEMENT_EXCLUSIONS = 4u;
+
+/// An `<exclusion>` of a terrain's `<placement>`: an image beside the descriptor, laid over the terrain like its grass
+/// maps. Where the strongest of the channels its mask selects reaches the threshold, nothing of the kinds it names
+/// grows, whatever the painted maps and the rules say. A terrain blend map serves as well as an authored mask.
+struct PlacementExclusion
+{
+    static constexpr F32 MIN_THRESHOLD = 1.f / 255.f;
+    static constexpr F32 MAX_TRUNK_CLEARANCE = 16.f;
+
+    string _file;
+    /// Share of a channel's range, in (0, 1], from which the ground counts as excluded
+    F32 _threshold = 0.5f;
+    /// Metres a tree's trunk keeps from excluded ground. Its crown may hang over that ground.
+    F32 _trunkClearance = 1.5f;
+    /// RGBA bit mask: 1 = red, 2 = green, 4 = blue, 8 = alpha. Alpha counts only when asked for: an image without
+    /// an alpha channel reads as opaque everywhere, which would exclude the whole terrain.
+    U8 _channelMask = 7u;
+    bool _trees = true;
+    bool _grass = true;
+
+    [[nodiscard]] bool operator==( const PlacementExclusion& ) const = default;
+};
+using PlacementExclusions = fixed_vector<PlacementExclusion, MAX_PLACEMENT_EXCLUSIONS, false>;
+
 /// A terrain descriptor's `<placement>` element: rules that place vegetation by the terrain's environment fields.
 /// A terrain without the element places vegetation as it did before rules existed and keeps its placement caches.
 struct VegetationPlacementRules
@@ -112,8 +138,11 @@ struct VegetationPlacementRules
     [[nodiscard]] bool sizesGrass() const noexcept { return _enabled && !_grass._size.empty(); }
     /// True when placing grass reads the terrain's suitability maps
     [[nodiscard]] bool readsGrassSuitability() const noexcept { return thinsGrass() || sizesGrass(); }
+    /// True for ground at or below the declared water level, in the terrain's own heights. Nothing grows there.
+    [[nodiscard]] bool submerges( const F32 groundHeight ) const noexcept { return _enabled && _fields._hasWater && groundHeight <= _fields._waterLevel; }
 
     GrassPlacementRules _grass{};
+    PlacementExclusions _exclusions{};
     TerrainFieldSettings _fields{};
     bool _enabled = false;
 
@@ -124,6 +153,7 @@ struct VegetationPlacementRules
 ///
 ///     <placement smoothing="12">
 ///         <water level="0" reach="40" rise="6"/>
+///         <exclusion channelMask="7" threshold="0.5" trunkClearance="1.5" trees="true" grass="true">roads.png</exclusion>
 ///         <grass sizeMin="0.5">
 ///             <density field="slope" fullTo="24" zeroAbove="38"/>
 ///             <size field="slope" zeroBelow=".." fullFrom=".." fullTo="14" zeroAbove="38" weight="0.6"/>
@@ -131,6 +161,8 @@ struct VegetationPlacementRules
 ///     </placement>
 ///
 /// smoothing, reach and rise are metres and level is a terrain height. Without `<water>` the terrain has no water.
+/// Each `<exclusion>` names an image beside the descriptor, up to MAX_PLACEMENT_EXCLUSIONS of them. One without a
+/// file, with a mask that selects no channel or that names neither trees nor grass is dropped.
 /// A response names a field (height, slope, hollow, wetness or water) and the bounds of PlacementResponse. A side
 /// with one bound makes a step at it. Values out of range are clamped, bounds out of order are pulled into order,
 /// and a response naming no known field, giving no bound or past MAX_PLACEMENT_RESPONSES is dropped. Attributes and
@@ -140,6 +172,8 @@ struct VegetationPlacementRules
 
 /// Mixes into hash everything in the rules that decides where grass grows and how large. Call only for enabled rules.
 [[nodiscard]] U64 HashGrassPlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept;
+/// Mixes into hash everything in the rules that decides where trees grow. Call only for enabled rules.
+[[nodiscard]] U64 HashTreePlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept;
 
 /// A rule's suitability map: per texel of the terrain's fields, the product of every response's answer there
 [[nodiscard]] ScalarField BuildSuitabilityMap( std::span<const PlacementResponse> responses, const TerrainFields& fields );
