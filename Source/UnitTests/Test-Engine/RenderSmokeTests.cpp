@@ -867,6 +867,18 @@ namespace Divide
         CHECK_FALSE( IsSuccessfulResult( true, true, false ) );
     }
 
+    TEST_CASE( "A confirmed quit before the target is a user stop only after a clean shutdown", "[render_smoke][result]" )
+    {
+        using RenderSmokeTest::ClassifyResult;
+        using RenderSmokeTest::RunOutcome;
+        CHECK( ClassifyResult( true, true, false, true ) == RunOutcome::USER_CLOSED );
+        CHECK( ClassifyResult( true, true, true, true ) == RunOutcome::SUCCESS );
+        CHECK( ClassifyResult( true, true, true, false ) == RunOutcome::SUCCESS );
+        CHECK( ClassifyResult( true, true, false, false ) == RunOutcome::FAILED );
+        CHECK( ClassifyResult( false, true, false, true ) == RunOutcome::FAILED );
+        CHECK( ClassifyResult( true, false, false, true ) == RunOutcome::FAILED );
+    }
+
     TEST_CASE( "Smoke accessors stay disabled until a run is configured", "[render_smoke][runtime]" )
     {
         // Ordinary runs and unit tests never call Configure(), so every per-frame hook guard must read as off.

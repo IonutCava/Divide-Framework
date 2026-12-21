@@ -2971,6 +2971,18 @@ int main(int argc, char** argv)
         exit 0
     }
 
+    # A quit the user confirmed in the editor, followed by a clean shutdown, is a stop and not a failure: it needs no repair or GPU recovery
+    $userResult = Read-KeyValues (Join-Path $attempt 'result.txt')
+    if (-not $failure.ContainsKey('kind') -and -not $processResult.Reason -and $processResult.OwnershipVerified -and
+        $userResult['run_id'] -eq $runID -and $userResult['status'] -eq 'user_closed' -and (Get-FailureKind $attempt '') -ne 'gpu_crash')
+    {
+        Clear-SmokeGpuOwner
+        $script:State.phase = 'stopped_by_user'
+        Save-State
+        Write-Timeline "The user closed the $Backend renderer after $($progress.Presents) presents and it shut down cleanly; the attempt is neither a pass nor a failure and needs no recovery."
+        exit 3
+    }
+
     $fallbackKind = if ($failure.ContainsKey('kind')) { $failure['kind'] }
                     elseif ($processResult.Reason) { $processResult.Reason }
                     else { 'unexpected_exit' }
