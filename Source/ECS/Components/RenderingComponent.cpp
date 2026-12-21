@@ -731,7 +731,8 @@ namespace Divide
                                               ? cameraSnapshot._eye
                                               : sceneRenderState.parentScene().playerCamera()->snapshot()._eye;
                 const SceneNodeRenderState& renderState = _parentSGN->getNode<>().renderState();
-                if ( renderState.lod0OnCollision() && bComp->getBoundingBox().containsPoint( cameraEye ) )
+                // An attached node is held in front of the camera, and its bounds are in view space
+                if ( _viewAttachment.attached() || (renderState.lod0OnCollision() && bComp->getBoundingBox().containsPoint( cameraEye )) )
                 {
                     lodLevel = 0u;
                 }
@@ -1169,6 +1170,16 @@ namespace Divide
         return false;
     }
 
+    void RenderingComponent::setViewAttachment( const ViewAttachment& attachment, const bool recursive )
+    {
+        _viewAttachment = attachment;
+
+        if ( recursive )
+        {
+            ForEachChildRenderable( *_parentSGN, [&attachment]( RenderingComponent& child ) { child.setViewAttachment( attachment, true ); } );
+        }
+    }
+
     void RenderingComponent::updateNearestProbes( const float3& position )
     {
         _reflectionProbePosition = position;
@@ -1285,7 +1296,11 @@ namespace Divide
             {
                 const TransformComponent* tComp = static_cast<TransformComponent*>(data._sourceCmp);
                 DIVIDE_ASSERT( tComp != nullptr );
-                updateNearestProbes( tComp->getWorldPosition() );
+                // An attached node takes its probe from the eye of the view that draws it
+                if ( !_viewAttachment.attached() )
+                {
+                    updateNearestProbes( tComp->getWorldPosition() );
+                }
 
                 _axisGizmoLinesDescriptor.worldMatrix = GetMat4( tComp->getWorldOrientation() );
                 _axisGizmoLinesDescriptor.worldMatrix.setTranslation( tComp->getWorldPosition() );

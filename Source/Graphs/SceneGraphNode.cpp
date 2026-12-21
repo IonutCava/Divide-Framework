@@ -792,6 +792,12 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, c
     }
     else
     {
+        // The bounds of a view-attached node are in view space, so a world space ray says nothing about it
+        if (const RenderingComponent* rendering = get<RenderingComponent>(); rendering != nullptr && rendering->viewAttachment().attached())
+        {
+            return !intersections.empty();
+        }
+
         const BoundsComponent* bounds = get<BoundsComponent>();
         const bool traverseChildren = bounds == nullptr ||
                                       bounds->getBoundingSphere().intersect(ray, 0.f, range.max).hit;
@@ -1185,6 +1191,11 @@ FrustumCollision SceneGraphNode::stateCullNode(const NodeCullParams& params,
     }
 
     const RenderingComponent* rendering = get<RenderingComponent>();
+    if ( rendering != nullptr && rendering->viewAttachment().attached() && rendering->viewAttachment()._player != params._viewPlayer )
+    {
+        return FrustumCollision::FRUSTUM_OUT;
+    }
+
     if (params._stagePass._stage == RenderStage::SHADOW &&
         (rendering == nullptr || !IsShadowCaster(_node->type(),
             rendering->renderOptionEnabled(RenderingComponent::RenderOptions::CAST_SHADOWS))))
@@ -1258,7 +1269,14 @@ FrustumCollision SceneGraphNode::stateCullNode(const NodeCullParams& params,
                               SQUARED( closest.z - params._rangeCameraEyePos.z );
         }
 
-        if (!IS_IN_RANGE_INCLUSIVE(rangeDistanceSQ, minDistanceSQ, maxDistanceSQ))
+        // The bounds are in view space, so their distance to the eye means nothing
+        const bool viewAttached = rComp->viewAttachment().attached();
+        if ( viewAttached )
+        {
+            rangeDistanceSQ = 0.f;
+        }
+
+        if (!viewAttached && !IS_IN_RANGE_INCLUSIVE(rangeDistanceSQ, minDistanceSQ, maxDistanceSQ))
         {
             return FrustumCollision::FRUSTUM_OUT;
         }
@@ -1316,6 +1334,12 @@ FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
     const BoundsComponent* bComp = get<BoundsComponent>();
     // We may also not have a BoundsComponent for whatever reason
     if ( bComp == nullptr )
+    {
+        return FrustumCollision::FRUSTUM_IN;
+    }
+
+    // The bounds are in view space; stateCullNode() picks the view
+    if ( const RenderingComponent* rendering = get<RenderingComponent>(); rendering != nullptr && rendering->viewAttachment().attached() )
     {
         return FrustumCollision::FRUSTUM_IN;
     }

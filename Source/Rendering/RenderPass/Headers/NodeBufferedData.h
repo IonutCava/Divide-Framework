@@ -79,7 +79,7 @@ namespace Divide {
 
     struct TransformData
     {
-        float4 _position; //(w - unused)
+        float4 _position; //(w - view-attached nodes only: projection scale, otherwise 0)
         float4 _scale; //(w - unused)
         float4 _rotation;
     };

@@ -18,6 +18,18 @@
 #define SKY_CLIP_Z_FORWARD(W) ((W) - Z_TEST_SIGMA)
 #define SKY_CLIP_Z_REVERSED(W) (Z_TEST_SIGMA)
 
+// View-attached nodes write the nearest half of the depth range, whatever the near plane is. W is the view distance.
+#define VIEW_ATTACHED_NEAR 0.001f
+#define VIEW_ATTACHED_CLIP_Z_FORWARD(W) (0.5f * ((W) - VIEW_ATTACHED_NEAR))
+#define VIEW_ATTACHED_CLIP_Z_REVERSED(W) ((W) - VIEW_ATTACHED_CLIP_Z_FORWARD(W))
+// The view distance W that wrote a depth in the reserved range
+#define VIEW_ATTACHED_DISTANCE_FORWARD(DEPTH) (VIEW_ATTACHED_NEAR / max(1.f - 2.f * (DEPTH), 1e-6f))
+#define VIEW_ATTACHED_DISTANCE_REVERSED(DEPTH) (VIEW_ATTACHED_NEAR / max(2.f * (DEPTH) - 1.f, 1e-6f))
+// Only a perspective view has the reserved range, so check the projection as well. Also true for world geometry closer than
+// about twice the near plane. A view position rebuilt from such a depth is meaningless.
+#define IS_VIEW_ATTACHED_DEPTH_FORWARD(DEPTH) ((DEPTH) < 0.5f)
+#define IS_VIEW_ATTACHED_DEPTH_REVERSED(DEPTH) ((DEPTH) > 0.5f)
+
 #define DEPTH_FARTHEST_FORWARD(A, B) max((A), (B))
 #define DEPTH_FARTHEST_REVERSED(A, B) min((A), (B))
 #define DEPTH_NEAREST_FORWARD(A, B) min((A), (B))
@@ -36,6 +48,9 @@
 #define ToLinearDepth ToLinearDepth_REVERSED
 #define IS_SKY_DEPTH IS_SKY_DEPTH_REVERSED
 #define SKY_CLIP_Z SKY_CLIP_Z_REVERSED
+#define VIEW_ATTACHED_CLIP_Z VIEW_ATTACHED_CLIP_Z_REVERSED
+#define IS_VIEW_ATTACHED_DEPTH IS_VIEW_ATTACHED_DEPTH_REVERSED
+#define VIEW_ATTACHED_DISTANCE VIEW_ATTACHED_DISTANCE_REVERSED
 #define DEPTH_FARTHEST DEPTH_FARTHEST_REVERSED
 #define DEPTH_NEAREST DEPTH_NEAREST_REVERSED
 #define DEPTH_BEHIND DEPTH_BEHIND_REVERSED
@@ -46,6 +61,9 @@
 #define ToLinearDepth ToLinearDepth_FORWARD
 #define IS_SKY_DEPTH IS_SKY_DEPTH_FORWARD
 #define SKY_CLIP_Z SKY_CLIP_Z_FORWARD
+#define VIEW_ATTACHED_CLIP_Z VIEW_ATTACHED_CLIP_Z_FORWARD
+#define IS_VIEW_ATTACHED_DEPTH IS_VIEW_ATTACHED_DEPTH_FORWARD
+#define VIEW_ATTACHED_DISTANCE VIEW_ATTACHED_DISTANCE_FORWARD
 #define DEPTH_FARTHEST DEPTH_FARTHEST_FORWARD
 #define DEPTH_NEAREST DEPTH_NEAREST_FORWARD
 #define DEPTH_BEHIND DEPTH_BEHIND_FORWARD
