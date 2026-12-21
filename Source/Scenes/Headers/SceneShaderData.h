@@ -159,7 +159,8 @@ class SceneShaderData
         }
     }
 
-    /// Game time at the frame about to be rendered, in seconds. Set every frame, unlike appData.
+    /// Game time at the frame about to be rendered, in seconds into the render clock's period (RenderClockSeconds).
+    /// Set every frame, unlike appData.
     void renderTime( const F32 seconds ) noexcept
     {
         if ( !COMPARE( _sceneBufferData._appData.w, seconds ) )

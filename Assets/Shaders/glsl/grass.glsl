@@ -323,7 +323,11 @@ void main (void){
     albedo.rgb *= mix(GRASS_LUSH_TINT, GRASS_DRY_TINT, _variation.x) * (0.85f + 0.3f * _variation.y);
     // Blades bowed by a gust turn their broad faces up, which read lighter than the edges of upright blades. This scales
     // the blade's own colour. A layer's sheen is added later from the blade's hue alone, so a gust never brightens it.
-    albedo.rgb *= 1.f + dvd_grassWind[2].y * (_gust - GRASS_GUST_HIGHLIGHT_NEUTRAL) * smoothstep(GRASS_GUST_HIGHLIGHT_RISE.x, GRASS_GUST_HIGHLIGHT_RISE.y, VAR._texCoord.t);
+    // It grows with the wind up to a strength of one: grass in still air, or with its wind switched off, keeps its colour.
+#if !defined(VEGETATION_WIND_DISABLED)
+    albedo.rgb *= 1.f + dvd_grassWind[2].y * min(length(dvd_windDetails.xz), 1.f) * (_gust - GRASS_GUST_HIGHLIGHT_NEUTRAL) *
+                        smoothstep(GRASS_GUST_HIGHLIGHT_RISE.x, GRASS_GUST_HIGHLIGHT_RISE.y, VAR._texCoord.t);
+#endif //!VEGETATION_WIND_DISABLED
     prepareGrassRootBlend(VAR._texCoord);
     albedo.rgb = grassRootAlbedo(albedo.rgb);
 

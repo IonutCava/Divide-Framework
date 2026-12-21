@@ -241,7 +241,7 @@ class SceneState : public SceneComponent {
 
     PROPERTY_RW(U8, playerPass, 0u);
     PROPERTY_RW(bool, saveLoadDisabled, false);
-    PROPERTY_RW(F32, windSpeed, 1.0f);
+    PROPERTY_RW(F32, windSpeed, DEFAULT_WIND_SPEED);
     PROPERTY_RW(F32, windDirX, 0.1f);
     PROPERTY_RW(F32, windDirZ, 0.7f);
     PROPERTY_RW(WindGustSettings, windGusts);

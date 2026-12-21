@@ -14,8 +14,15 @@ namespace XML
     class Node;
 }
 
+/// A scene's wind speed until it sets one
+constexpr F32 DEFAULT_WIND_SPEED = 1.f;
+
 /// Gusts that travel downwind across a scene (scene XML `<wind>`). Shaders sample them by world position
 /// (windGust.cmn), so everything the wind moves meets the same gust at the same place and time.
+/// The length of the scene's wind direction is the wind's strength: it scales how far vegetation bends, and a zero
+/// direction is still air. The scene's wind speed is a rate: it sets how fast gusts cross the scene and how fast
+/// water drifts, and does not change how far vegetation bends. At zero the gusts stand where they are while
+/// vegetation still sways in them.
 struct WindGustSettings
 {
     static constexpr F32 MIN_SIZE     = 1.f;
@@ -48,6 +55,14 @@ struct WindGustShaderData
     float4 _range = VECTOR4_ZERO;
 };
 
+/// The scene's wind speed is a rate and cannot run backwards: negative values become zero and non-finite ones the
+/// default. Shaders read the speed through this, so a value set by a script or the editor is corrected too.
+[[nodiscard]] inline F32 ValidWindSpeed( const F32 windSpeed ) noexcept
+{
+    return std::isfinite( windSpeed ) ? std::max( windSpeed, 0.f ) : DEFAULT_WIND_SPEED;
+}
+/// ValidWindSpeed for a value read from a scene file. A correction is logged.
+[[nodiscard]] F32 SanitizeWindSpeed( F32 windSpeed );
 /// Out-of-range and non-finite values fall back to the nearest valid value or the default. Every correction is logged.
 [[nodiscard]] WindGustSettings SanitizeWindGustSettings( const WindGustSettings& settings );
 /// Reads the gust fields of `<wind>` from a scene tree. Missing fields keep their defaults.
@@ -75,8 +90,19 @@ void SaveWindGustSettings( const XML::Node& sceneTree, const WindGustSettings& s
     }
 
     const D64 remaining = 1.0 - (interpolation < 0.0 ? 0.0 : interpolation > 1.0 ? 1.0 : interpolation);
-    const U64 lag = static_cast<U64>( remaining * static_cast<D64>( tickDurationUS ) );
+    const U64 lag = to_U64( remaining * to_D64( tickDurationUS ) );
     return elapsedGameTimeUS > lag ? elapsedGameTimeUS - lag : 0u;
+}
+
+/// The clock shaders read (dvd_RenderTimeSeconds) starts again from zero after this long, so a 32-bit float keeps
+/// sub-millisecond steps however long a scene runs. Must match RENDER_CLOCK_PERIOD (renderClock.cmn). Shader motion
+/// runs at whole cycles per period and the gust field fades across the restart, so nothing jumps there.
+constexpr U64 RENDER_CLOCK_PERIOD_US = 1024ull * 1'000'000ull;
+
+/// Render time as shaders read it: seconds into the current clock period
+[[nodiscard]] constexpr F32 RenderClockSeconds( const U64 renderTimeUS ) noexcept
+{
+    return to_F32( to_D64( renderTimeUS % RENDER_CLOCK_PERIOD_US ) / 1'000'000.0 );
 }
 
 } // namespace Divide

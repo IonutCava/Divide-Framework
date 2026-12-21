@@ -11,40 +11,66 @@
 #define WIND_GUST_DETAIL_SPEED 1.35f
 #define WIND_GUST_DETAIL_SHARE 0.25f
 
+// Radians through its cycle of a motion at hz that is offset radians ahead. Seamless when the render clock starts again.
+float windPhase(in float hz, in float offset) {
+    return 2.f * M_PI * RENDER_CLOCK_CYCLE(hz, dvd_RenderTimeSeconds) + offset;
+}
+
 // The gust field's coordinates of a world position, in gust lengths along the wind and gust widths across it.
-// z is how far the gusts have travelled. Zero wind has no field.
-vec3 windGustCell(in vec2 positionXZ) {
+// False in still air, which has no field.
+bool windGustCell(in vec2 positionXZ, out vec2 cell) {
     const vec2 wind = dvd_windDetails.xz;
     const float strength = length(wind);
     if (strength < 1e-4f) {
-        return vec3(0.f, 0.f, -1.f);
+        cell = vec2(0.f);
+        return false;
     }
     const vec2 along = wind / strength;
-    return vec3(dot(positionXZ, along) * dvd_windGust.x,
-                dot(positionXZ, vec2(-along.y, along.x)) * dvd_windGust.y,
-                dvd_windGust.z * dvd_windDetails.w * dvd_RenderTimeSeconds);
+    cell = vec2(dot(positionXZ, along) * dvd_windGust.x, dot(positionXZ, vec2(-along.y, along.x)) * dvd_windGust.y);
+    return true;
+}
+
+// Gust lengths the field has travelled downwind at seconds on the render clock
+float windGustTravel(in float seconds) {
+    return dvd_windGust.z * dvd_windDetails.w * seconds;
+}
+
+// The field's noise once it has travelled so many gust lengths. The fine detail is a second octave.
+float windGustNoise(in vec2 cell, in float travel, in bool detail) {
+    const float broad = valueNoise(cell - vec2(travel, 0.f));
+    if (!detail) {
+        return broad;
+    }
+    return (1.f - WIND_GUST_DETAIL_SHARE) * broad +
+           WIND_GUST_DETAIL_SHARE * valueNoise(WIND_GUST_DETAIL_SCALE * cell - vec2(WIND_GUST_DETAIL_SCALE * WIND_GUST_DETAIL_SPEED * travel, 17.f));
+}
+
+float windGustAt(in vec2 positionXZ, in bool detail) {
+    vec2 cell;
+    if (!windGustCell(positionXZ, cell)) {
+        return 0.f;
+    }
+    float noise = windGustNoise(cell, windGustTravel(dvd_RenderTimeSeconds), detail);
+    // The gusts' travel starts again with the render clock, so their layout recurs once a period. To keep the field
+    // continuous there, over the clock's last seconds it fades into the layout the next period starts with: gusts die
+    // down as others build, with no jump.
+    const float wrapBlend = RENDER_CLOCK_WRAP_BLEND(dvd_RenderTimeSeconds);
+    if (wrapBlend > 0.f) {
+        noise = mix(noise, windGustNoise(cell, windGustTravel(dvd_RenderTimeSeconds - RENDER_CLOCK_PERIOD), detail), wrapBlend);
+    }
+    return smoothstep(dvd_windGustRange.x, dvd_windGustRange.y, noise);
 }
 
 // The scene's gust at a world position: 0 in a lull, 1 in a full gust. Gusts travel downwind and are wider across the
 // wind than along it. Everything the wind moves samples the same field, so a gust that bows the grass also reaches the
 // trees it passes.
 float windGust(in vec2 positionXZ) {
-    const vec3 cell = windGustCell(positionXZ);
-    if (cell.z < 0.f) {
-        return 0.f;
-    }
-    const float noise = (1.f - WIND_GUST_DETAIL_SHARE) * valueNoise(cell.xy - vec2(cell.z, 0.f)) +
-                        WIND_GUST_DETAIL_SHARE * valueNoise(WIND_GUST_DETAIL_SCALE * cell.xy - vec2(WIND_GUST_DETAIL_SCALE * WIND_GUST_DETAIL_SPEED * cell.z, 17.f));
-    return smoothstep(dvd_windGustRange.x, dvd_windGustRange.y, noise);
+    return windGustAt(positionXZ, true);
 }
 
 // The same gusts without their fine detail, for things too large to follow it. Half the cost of windGust.
 float windGustBroad(in vec2 positionXZ) {
-    const vec3 cell = windGustCell(positionXZ);
-    if (cell.z < 0.f) {
-        return 0.f;
-    }
-    return smoothstep(dvd_windGustRange.x, dvd_windGustRange.y, valueNoise(cell.xy - vec2(cell.z, 0.f)));
+    return windGustAt(positionXZ, false);
 }
 
 #endif //_WIND_GUST_CMN_
