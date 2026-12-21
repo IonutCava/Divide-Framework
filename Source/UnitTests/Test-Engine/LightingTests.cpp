@@ -133,6 +133,40 @@ namespace Divide
         CHECK( filters.sampleLayer( 10 ) == SKY );
     }
 
+    TEST_CASE( "A probe whose retired capture is still queued captures again once it is filtered", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY     = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        constexpr U16 INVALID = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        // The revised sky light is queued first, and a probe captured in the same frame waits behind it
+        filters.enqueue( SKY );
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        REQUIRE( filters.filtering( SKY ) );
+        filters.retireFiltered();
+
+        // The dirty probe cannot capture over a source that is still queued, so it stays dirty until that entry drains
+        for ( U8 step = 0u; step < 3u; ++step )
+        {
+            filters.beginPass();
+            CHECK( filters.pending( 0u ) );
+            CHECK( filters.allocateSlice( false, 0u, 10 ) == INVALID );
+            CHECK( filters.sampleLayer( 10 ) == SKY );
+            filters.advance();
+        }
+        REQUIRE( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
     TEST_CASE( "Recovery accounts for disabled probes that retain their reservation", "[lighting][ibl]" )
     {
         SceneEnvironmentProbePool::FilterQueue filters;
