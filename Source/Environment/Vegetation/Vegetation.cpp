@@ -378,6 +378,7 @@ namespace Divide
 
         _cameraPush = _descriptor.grassCameraPush;
         _grassLayerBend = BuildGrassLayerBends( { _descriptor.grassClutter.data(), _descriptor.grassClutter.size() } );
+        _grassLayerHeight = BuildGrassLayerHeights( _descriptor.grassHeightScales, { _descriptor.grassClutter.data(), _descriptor.grassClutter.size() } );
         setBounds( _descriptor.parentTerrain->getBounds() );
 
         renderState().addToDrawExclusionMask( RenderStage::SHADOW );
@@ -591,6 +592,11 @@ namespace Divide
         {
             _grassExtents.w = std::max( _grassExtents.w, vertex.length() );
         }
+        // Cards drawn taller than their clump's scale reach further, which the cull sphere and the bounds must hold.
+        // Lower cards stay inside the unscaled extents.
+        const F32 heightReach = GrassLayerHeightReach( _grassLayerHeight );
+        _grassExtents.y *= heightReach;
+        _grassExtents.w *= heightReach;
 
         _buffer = context.gfx().newVB(VertexBuffer::Descriptor{ ._name = "Vegetation" });
         _buffer->setVertexCount( vertices.size() );
@@ -1383,6 +1389,7 @@ namespace Divide
                            float4{ groundBlend._rootHeight, groundBlend._rootStrength, groundBlend._rootOcclusion, 0.f } );
             uniforms->set( _ID( "dvd_grassRootFade" ), PushConstantType::VEC2, float2{ rootFadeStart, rootFadeEnd } );
             uniforms->set( _ID( "dvd_grassLayerBend" ), PushConstantType::VEC4, _grassLayerBend );
+            uniforms->set( _ID( "dvd_grassLayerHeight" ), PushConstantType::VEC4, _grassLayerHeight );
         }
 
         if ( IsZPrePass( renderStagePass ) )

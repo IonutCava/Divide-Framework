@@ -1191,6 +1191,11 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         }
     }
 
+    vegDetails.grassHeightScales.set(
+        GetVariableF( _descriptor, "grassHeightScale1" ),
+        GetVariableF( _descriptor, "grassHeightScale2" ),
+        GetVariableF( _descriptor, "grassHeightScale3" ),
+        GetVariableF( _descriptor, "grassHeightScale4" ) );
     vegDetails.grassCameraPush._enabled = GetVariableF( _descriptor, "grassCameraPush" ) > 0.5f;
     vegDetails.grassCameraPush._radius = GetVariableF( _descriptor, "grassCameraPushRadius" );
     vegDetails.grassCameraPush._bendAngle = GetVariableF( _descriptor, "grassCameraPushBendAngle" );
@@ -1227,6 +1232,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         card._share     = clutter._share;
         card._scale     = clutter._scale;
         card._bend      = clutter._bend;
+        card._heightScale = clutter._heightScale;
         card._patchSize = clutter._patchSize;
         card._layer     = to_U8( billboards._clutterFirstLayer + i );
     }
