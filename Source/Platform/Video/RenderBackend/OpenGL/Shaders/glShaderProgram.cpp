@@ -52,16 +52,26 @@ void glShaderProgram::ClearPrelinks()
 
 void glShaderProgram::AdvancePrelinks( const Configuration& config, const bool parallel )
 {
-    // Admit one program per frame. Never poll on a worker or spin waiting for the driver.
+    // Fill the free slots. Never poll on a worker or spin waiting for the driver.
     Handle<ShaderProgram> next{};
-    if ( g_activePrelinks.size() < Config::Shaders::MAX_ACTIVE_GL_PRELINKS && g_prelinks.try_dequeue( next ) )
+    while ( g_activePrelinks.size() < Config::Shaders::MAX_ACTIVE_GL_PRELINKS && g_prelinks.try_dequeue( next ) )
     {
         g_activePrelinks.push_back( next );
     }
-    const auto isFinished = [&config, parallel]( const Handle<ShaderProgram> handle )
+    // A source compile runs on this thread, so a frame starts at most one, with or without parallel compile.
+    // Binary restores and completion polls do not count. Once a frame has compiled, other new uploads wait.
+    bool submitted = false;
+    const auto isFinished = [&config, parallel, &submitted]( const Handle<ShaderProgram> handle )
     {
         if ( ResourceCache::Inspect( handle )._state != ResourceState::RES_LOADED )
         {
+            // A reload resets the request too, but a dropped entry must not leave its material waiting.
+            auto* const dropped = static_cast<glShaderProgram*>( Get( handle ) );
+            if ( dropped != nullptr )
+            {
+                ShaderResult expected = ShaderResult::PENDING;
+                dropped->_prelink.compare_exchange_strong( expected, ShaderResult::COUNT );
+            }
             return true;
         }
         auto* const program = static_cast<glShaderProgram*>( Get( handle ) );
@@ -71,7 +81,13 @@ void glShaderProgram::AdvancePrelinks( const Configuration& config, const bool p
         }
         for ( const glShaderEntry& stage : program->_shaderStage )
         {
+            const bool needsUpload = stage._shader->needsUpload();
+            if ( needsUpload && submitted )
+            {
+                return false;
+            }
             const ShaderResult result = stage._shader->uploadToGPU( config, parallel );
+            submitted = submitted || ( needsUpload && stage._shader->compiledFromSource() );
             if ( result == ShaderResult::PENDING )
             {
                 return false;
