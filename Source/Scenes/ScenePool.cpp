@@ -10,6 +10,7 @@
 #include "TestNavigation/Headers/TestNavigation.h"
 #include "LightEngine/Headers/LightEngine.h"
 #include "TestDecals/Headers/TestDecals.h"
+#include "TestPlacement/Headers/TestPlacement.h"
 
 namespace Divide {
 
