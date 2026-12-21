@@ -14,4 +14,4 @@ Tick the simulation at the target display rate, 60 Hz, set by `TICK_DIVISOR` in 
 
 ## Consequences
 
-Work done once per tick runs twice as often, including scene and AI updates and anything refreshed on the tick, such as shadows of moving casters. The frame-skip limit now covers less simulated time, so a slow CPU slows the simulation at a higher frame rate than before. Replays, recorded commands and tuning counted in ticks must use `TICKS_PER_SECOND` instead of assuming a rate. Tuning expressed in seconds is unaffected.
+Work done once per tick runs twice as often, including scene and AI updates and anything refreshed on the tick, such as shadows of moving casters. A frame catches up at most six ticks, up from four, so the simulation keeps real time down to 10 fps (7.5 fps before). A frame that hits the limit runs up to 100 ms of simulation at once, and below 10 fps the simulation slows down. Replays, recorded commands and tuning counted in ticks must use `TICKS_PER_SECOND` instead of assuming a rate. Tuning expressed in seconds is unaffected.

@@ -707,7 +707,9 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
             _timingData.updateLoops(0u);
 
-            constexpr U8 MAX_FRAME_SKIP = 4u;
+            // At 60 Hz, six ticks keep the simulation in real time down to 10 fps; below that it slows down rather than
+            // spending ever longer frames catching up
+            constexpr U8 MAX_FRAME_SKIP = 6u;
             const bool measureTicks = RenderSmokeTest::PerfModeRequested();
             U64 frameTickUS = 0u;
 
