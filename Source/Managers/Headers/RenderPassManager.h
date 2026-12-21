@@ -69,6 +69,9 @@ namespace Divide
         };
 
         FrustumClipPlanes _clippingPlanes;
+        /// When its size is not zero, the passes draw only into this part of the target (x, y, width, height). Pair it with a camera
+        /// cropped to the same part (Camera::setProjectionCrop). Clears still cover the whole target.
+        Rect<I32> _renderArea{ 0, 0, 0, 0 };
         float3 _minExtents{ 0.f, 0.f, 0.f };
         ShadowCasterBounds* _shadowBoundsFeedback{ nullptr };
         bool* _pendingShaderOut{ nullptr };

@@ -209,6 +209,20 @@ namespace Divide
             executorBuffer._pendingUpdateRange.store( RenderPassExecutor::EMPTY_PACKED_UPDATE_RANGE, std::memory_order_release );
             std::ranges::fill( executorBuffer._slotUpdateRanges, RenderPassExecutor::BufferUpdateRange{} );
         }
+
+        [[nodiscard]] bool HasRenderArea( const RenderPassParams& params ) noexcept
+        {
+            return params._renderArea.z > 0 && params._renderArea.w > 0;
+        }
+
+        /// Beginning a render pass sets the viewport to the whole target. Narrows it to the pass's render area, if it has one.
+        void EnqueueRenderArea( const RenderPassParams& params, GFX::CommandBuffer& bufferInOut )
+        {
+            if ( HasRenderArea( params ) )
+            {
+                GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = params._renderArea;
+            }
+        }
     }
 
     bool RenderPassExecutor::s_globalDataInit = false;
@@ -1541,6 +1555,7 @@ namespace Divide
         renderPassCmd._clearDescriptor = params._clearDescriptorPrePass;
 
         GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+        EnqueueRenderArea( params, bufferInOut );
 
         prepareRenderQueues( params, cameraSnapshot, RenderBinContent::OPAQUE, RenderingOrder::COUNT, bufferInOut, memCmdInOut );
         GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
@@ -1626,6 +1641,7 @@ namespace Divide
             renderPassCmd._clearDescriptor = params._clearDescriptorMainPass;
 
             GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+            EnqueueRenderArea( params, bufferInOut );
 
             bindColourPassResources( params, target, prePassExecuted, hasHiZ, bufferInOut );
 
@@ -1697,6 +1713,7 @@ namespace Divide
             renderPassCmd._clearDescriptor[i] = params._clearDescriptorMainPass[i];
         }
         GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+        EnqueueRenderArea( params, bufferInOut );
 
         bindColourPassResources( params, target, prePassExecuted, hasHiZ, bufferInOut );
 
@@ -1742,6 +1759,7 @@ namespace Divide
         beginRenderPassOitCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::MODULATE )]  = true;
         beginRenderPassOitCmd->_descriptor._autoResolveMSAA = params._targetDescriptorMainPass._autoResolveMSAA;
         beginRenderPassOitCmd->_descriptor._keepMSAADataAfterResolve = params._targetDescriptorMainPass._keepMSAADataAfterResolve;
+        EnqueueRenderArea( params, bufferInOut );
 
         prepareRenderQueues( params, cameraSnapshot, RenderBinContent::TRANSLUCENT, RenderingOrder::COUNT, bufferInOut, memCmdInOut );
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut )->_transitionMask[to_base( GFXDevice::ScreenTargets::MODULATE )] = false;
@@ -1764,6 +1782,8 @@ namespace Divide
         beginRenderPassCompCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::NORMALS )] = writeNormals;
         beginRenderPassCompCmd->_descriptor._autoResolveMSAA = params._targetDescriptorMainPass._autoResolveMSAA;
         beginRenderPassCompCmd->_descriptor._keepMSAADataAfterResolve = params._targetDescriptorMainPass._keepMSAADataAfterResolve;
+        // The composition reads the accumulation at each fragment's own target position, so only the area needs it
+        EnqueueRenderArea( params, bufferInOut );
 
         GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut )->_cameraSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D )->snapshot();
         const auto variant = SelectOITCompositionVariant( writeNormals, params._useMSAA );
@@ -1798,6 +1818,7 @@ namespace Divide
         beginRenderPassTransparentCmd._descriptor = params._targetDescriptorMainPass;
 
         GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, beginRenderPassTransparentCmd );
+        EnqueueRenderArea( params, bufferInOut );
         prepareRenderQueues( params, cameraSnapshot, RenderBinContent::TRANSLUCENT, RenderingOrder::BACK_TO_FRONT, bufferInOut, memCmdInOut );
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
     }
@@ -2082,7 +2103,9 @@ namespace Divide
 #   pragma endregion
 
 #   pragma region LIGHT_PASS
-        _context.getRenderer().prepareLighting( _stage, { 0, 0, target->getWidth(), target->getHeight() }, camSnapshot, _lightDataBinding, bufferInOut, independentView );
+        // The light grid spans the viewport the passes draw through
+        const Rect<I32> lightingViewport = HasRenderArea( params ) ? params._renderArea : Rect<I32>{ 0, 0, target->getWidth(), target->getHeight() };
+        _context.getRenderer().prepareLighting( _stage, lightingViewport, camSnapshot, _lightDataBinding, bufferInOut, independentView );
 #   pragma endregion
 
 #   pragma region MAIN_PASS
