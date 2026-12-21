@@ -131,8 +131,8 @@ buildings and road surfaces.
     <grassClutter share="0.16" patchSize="9" scale="0.6" heightScale="0.833" bend="0.5" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
     <grassClutter sheen="0.15" sheenRoughness="0.7" sheenTint="0.5" share="0.18" patchSize="11" scale="0.75" heightScale="0.733" bend="1.0" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
     <!-- Forest floor: knee-high ferns with moss at their feet, and a low litter of fallen leaves, sticks, moss and dead bracken. -->
-    <grassClutter share="0.2" patchSize="10" scale="1.1" heightScale="0.7" bend="0.35" normal="forest_floor_fern_normal.png" orm="forest_floor_fern_orm.png">forest_floor_fern.png</grassClutter>
-    <grassClutter share="0.2" scale="1.0" heightScale="0.4" bend="0.1" normal="forest_floor_litter_normal.png" orm="forest_floor_litter_orm.png">forest_floor_litter.png</grassClutter>
+    <grassClutter share="0.2" scale="1.5" heightScale="0.6" bend="0.35" normal="forest_floor_fern_normal.png" orm="forest_floor_fern_orm.png">forest_floor_fern.png</grassClutter>
+    <grassClutter share="0.2" scale="1.6" heightScale="0.25" bend="0.1" normal="forest_floor_litter_normal.png" orm="forest_floor_litter_orm.png">forest_floor_litter.png</grassClutter>
     <!-- tree_map.png is the strongest channel of alpha_maps_Alpha1.png, stored in red and thinned evenly to keep about
          one tree in three. A tree stands where the map is above zero; values of 191 to 255 take a tree from 75% to
          100% of its mesh scale. -->
