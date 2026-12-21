@@ -389,7 +389,19 @@ namespace Divide
 
     TEST_CASE( "Identity colour grading asks the shader for no work", "[postfx]" )
     {
-        CHECK( IsIdentity( ColourGrading{} ) );
+        // A scene that authors every control as neutral takes nothing from the default look
+        XML::Document neutral;
+        REQUIRE( neutral.parse( "<postFX><toneMap><grading><lift r=\"0\" g=\"0\" b=\"0\"/><gamma r=\"1\" g=\"1\" b=\"1\"/><gain r=\"1\" g=\"1\" b=\"1\"/>"
+                                "<temperature>0</temperature><tint>0</tint><exposureOffset>0</exposureOffset><contrast>1</contrast>"
+                                "<saturation>1</saturation><vibrance>0</vibrance></grading></toneMap></postFX>",
+                                XML::Whitespace::KEEP, "neutral grading" ) );
+        Configuration config{};
+        auto& look = config.rendering.postFX.toneMap.grading;
+        look.lift = look.gamma = look.gain = float3{ 0.05f, 1.1f, 1.2f };
+        look.temperature = look.tint = look.exposureOffset = look.contrast = look.saturation = look.vibrance = 0.5f;
+        CHECK_FALSE( IsIdentity( ResolveToneMap( config, {} )._grading ) );
+        CHECK( IsIdentity( ResolveToneMap( config, LoadSceneToneMapSettings( neutral.root() ) )._grading ) );
+
         const ColourGradingShaderData identity = ComputeColourGradingShaderData( {} );
         CHECK_FALSE( identity._hasSceneGrade );
         CHECK_FALSE( identity._hasDisplayGrade );
