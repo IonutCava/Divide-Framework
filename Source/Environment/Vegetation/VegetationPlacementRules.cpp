@@ -641,6 +641,8 @@ namespace Divide
                                   Config::Vegetation::TREE_MIN_TRUNK_SPACING,
                                   Config::Vegetation::TREE_JITTER_SHARE,
                                   Config::Vegetation::TREE_SIZE_VARIATION,
+                                  // The largest size of a mesh without a rule, which the loop over the rules below never sees
+                                  Config::Vegetation::TREE_MAX_SIZE,
                                   Config::Vegetation::TREE_CLUMP_OCTAVES } )
         {
             HashValue( hash, value );
