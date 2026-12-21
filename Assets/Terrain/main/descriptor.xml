@@ -84,7 +84,7 @@ buildings and road surfaces.
              soft edge the grass layers are painted down, so the grass thins towards the road. -->
         <exclusion channelMask="8" threshold="0.5" trunkClearance="3">alpha_maps_Alpha1.png</exclusion>
         <forest blur="16" wobble="10" wobbleSize="70" clearings="0.9" clearingSize="110" habitatPush="14">forest_mask.png</forest>
-        <trees cellSize="6" spacing="0.53"/>
+        <trees cellSize="6" spacing="0.49"/>
         <treeRule mesh="1" crownRadius="8" clump="0.25" clumpSize="110" sizeMin="0.55" sizeMax="1.05">
             <habitat field="slope" fullTo="7" zeroAbove="13"/>
             <habitat field="height" zeroBelow="0.6" fullFrom="2.5"/>
