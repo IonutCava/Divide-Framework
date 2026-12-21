@@ -45,10 +45,9 @@
     <toneMap>
         <mappingFunction>ACES_PER_CHANNEL</mappingFunction>
         <grading>
-            <gamma r="1.15" g="1.15" b="1.15" />
+            <gamma r="1.2" g="1.2" b="1.2" />
             <temperature>0.05</temperature>
-            <exposureOffset>-0.3</exposureOffset>
-            <contrast>0.8</contrast>
+            <contrast>0.7</contrast>
         </grading>
     </toneMap>
 </postFX>
