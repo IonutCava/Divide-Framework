@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Planned. The [Kernel](../../Source/Core/Kernel.cpp) already lays out one viewport per local player and runs a render pass for each. The rest is design intent.
+Partly adopted. The [Kernel](../../Source/Core/Kernel.cpp) lays out the views and gives each camera its view's shape, and [GFXDevice](../../Source/Platform/Video/GFXDevice.cpp) sizes the screen targets to one view. The layout setting, the per-view state audit and device binding are still design intent.
 
 ## Context
 

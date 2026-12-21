@@ -29,6 +29,7 @@
 #include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Geometry/Material/Headers/ShaderComputeQueue.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
+#include "Core/Headers/RenderResolution.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Resources/Headers/ResourceCache.h"
@@ -799,103 +800,6 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
     return presentToScreen(evt);
 }
 
-static void ComputeViewports(const Rect<I32>& mainViewport, vector<Rect<I32>>& targetViewports, const U8 count) {
-    PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
-
-    const I32 xOffset = mainViewport.x;
-    const I32 yOffset = mainViewport.y;
-    const I32 width   = mainViewport.z;
-    const I32 height  = mainViewport.w;
-
-    targetViewports.resize(count);
-    if (count == 0) {
-        return;
-    } else if (count == 1) { //Single Player
-        targetViewports[0].set(mainViewport);
-        return;
-    } else if (count == 2) { //Split Screen
-        const I32 halfHeight = height / 2;
-        targetViewports[0].set(xOffset, halfHeight + yOffset, width, halfHeight);
-        targetViewports[1].set(xOffset, 0 + yOffset,          width, halfHeight);
-        return;
-    }
-
-    // Basic idea (X - viewport):
-    // Odd # of players | Even # of players
-    // X X              |      X X
-    //  X               |      X X
-    //                  |
-    // X X X            |     X X X 
-    //  X X             |     X X X
-    // etc
-    // Always try to match last row with previous one
-    // If they match, move the first viewport from the last row
-    // to the previous row and add a new entry to the end of the
-    // current row
-
-    using ViewportRow = vector<Rect<I32>>;
-    using ViewportRows = vector<ViewportRow>;
-    ViewportRows rows;
-
-    // Allocates storage for a N x N matrix of viewports that will hold numViewports
-    // Returns N;
-    const auto resizeViewportContainer = [&rows](const U32 numViewports) {
-        //Try to fit all viewports into an appropriately sized matrix.
-        //If the number of resulting rows is too large, drop empty rows.
-        //If the last row has an odd number of elements, center them later.
-        const U8 matrixSize = to_U8(minSquareMatrixSize(numViewports));
-        rows.resize(matrixSize);
-        std::for_each(std::begin(rows), std::end(rows), [matrixSize](ViewportRow& row) { row.resize(matrixSize); });
-
-        return matrixSize;
-    };
-
-    // Remove extra rows and columns, if any
-    const U8 columnCount = resizeViewportContainer(count);
-    const U8 extraColumns = columnCount * columnCount - count;
-    const U8 extraRows = extraColumns / columnCount;
-    for (U8 i = 0u; i < extraRows; ++i) {
-        rows.pop_back();
-    }
-    const U8 columnsToRemove = extraColumns - extraRows * columnCount;
-    for (U8 i = 0u; i < columnsToRemove; ++i) {
-        rows.back().pop_back();
-    }
-
-    const U8 rowCount = to_U8(rows.size());
-
-    const I32 playerWidth = width / columnCount;
-    const I32 playerHeight = height / to_I32(rowCount);
-
-    for (U8 i = 0u; i < rowCount; ++i) {
-        ViewportRow& row = rows[i];
-        const I32 playerYOffset = playerHeight * (rowCount - i - 1);
-        for (U8 j = 0; j < to_U8(row.size()); ++j) {
-            const I32 playerXOffset = playerWidth * j;
-            row[j].set(playerXOffset, playerYOffset, playerWidth, playerHeight);
-        }
-    }
-
-    //Slide the last row to center it
-    if (extraColumns > 0)
-    {
-        ViewportRow& lastRow = rows.back();
-        const I32 screenMidPoint = width / 2;
-        const I32 rowMidPoint = (to_I32(lastRow.size()) * playerWidth) / 2;
-        const I32 slideFactor = screenMidPoint - rowMidPoint;
-        for (Rect<I32>& viewport : lastRow) {
-            viewport.x += slideFactor;
-        }
-    }
-
-    U8 idx = 0u;
-    for (const ViewportRow& row : rows) {
-        for (const Rect<I32>& viewport : row) {
-            targetViewports[idx++].set(viewport);
-        }
-    }
-}
-
 static Time::ProfileTimer& GetTimer(Time::ProfileTimer& parentTimer, vector<Time::ProfileTimer*>& timers, const U8 index, const char* name) {
     while (timers.size() < to_size(index) + 1)
     {
@@ -924,9 +828,14 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     const Rect<I32> mainViewport{0, 0, to_I32(backBufferRT->getWidth()), to_I32(backBufferRT->getHeight())};
     
     if (_prevViewport != mainViewport || _prevPlayerCount != playerCount) {
-        ComputeViewports(mainViewport, _targetViewports, playerCount);
+        ComputePlayerViewports(mainViewport, playerCount, _targetViewports);
         _prevViewport.set(mainViewport);
         _prevPlayerCount = playerCount;
+        if ( playerCount > 0u )
+        {
+            // Every view in a layout has the same size, so the screen-sized targets fit them all in turn
+            _platformContext.gfx().setViewResolution( vec2<U16>( to_U16( _targetViewports[0].z ), to_U16( _targetViewports[0].w ) ) );
+        }
     }
 
 
@@ -935,6 +844,12 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
 
     for (U8 i = 0u; i < playerCount; ++i)
     {
+        // A view keeps the configured horizontal field of view and takes its own shape
+        Camera* playerCam = Attorney::ProjectManagerKernel::playerCamera( _projectManager.get(), i );
+        if ( playerCam != nullptr && _targetViewports[i].z > 0 && _targetViewports[i].w > 0 )
+        {
+            ResizePerspectiveCamera( *playerCam, to_F32( _targetViewports[i].z ) / _targetViewports[i].w );
+        }
         Attorney::ProjectManagerKernel::currentPlayerPass(_projectManager.get(), i);
         renderParams._playerPass = i;
 
