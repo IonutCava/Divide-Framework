@@ -14,7 +14,7 @@
     <visibility>1000</visibility>
 </options>
 <fog>
-    <fogDensity>0.0700000003</fogDensity>
-    <fogScatter>0.00700000022</fogScatter>
-    <fogColour r="0.699999988" g="0.699999988" b="0.800000012" />
+    <fogDensity>0.008</fogDensity>
+    <fogScatter>0.06</fogScatter>
+    <fogColour r="0.2" g="0.27" b="0.35" />
 </fog>

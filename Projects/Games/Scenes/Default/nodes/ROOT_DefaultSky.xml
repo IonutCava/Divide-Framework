@@ -3,16 +3,16 @@
 <SKY>
     <Cloud__Ray__Count>128</Cloud__Ray__Count>
     <Sun__Disk__Size>1</Sun__Disk__Size>
-    <Exposure>0.100000001</Exposure>
+    <Exposure>0.11</Exposure>
     <Planet__Radius____m__>6371000</Planet__Radius____m__>
     <Cloud__height__range____m__ x="1500" y="4000" />
-    <Rayleigh__Colour r="0.25999999" g="0.409999996" b="0.579999983" />
-    <Rayleigh__Factor>2</Rayleigh__Factor>
+    <Rayleigh__Colour r="0.07" g="0.17" b="0.45" />
+    <Rayleigh__Factor>1.5</Rayleigh__Factor>
     <Mie__Colour r="0.629999995" g="0.769999981" b="0.920000017" />
-    <Mie__Factor>0.00499999989</Mie__Factor>
+    <Mie__Factor>0.003</Mie__Factor>
     <Mie__Eccentricity__Factor>0.800000012</Mie__Eccentricity__Factor>
-    <Turbidity__Factor>10</Turbidity__Factor>
-    <Cloud__Coverage>0.349999994</Cloud__Coverage>
+    <Turbidity__Factor>2</Turbidity__Factor>
+    <Cloud__Coverage>0.14</Cloud__Coverage>
     <Cloud__Density>0.0500000007</Cloud__Density>
     <Use__Day__Skybox>true</Use__Day__Skybox>
     <Use__Night__Skybox>true</Use__Night__Skybox>
