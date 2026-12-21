@@ -89,6 +89,8 @@ struct RTDrawDescriptor
     U16 _mipWriteLevel{ ALL_MIPS };
     bool _autoResolveMSAA{true};
     bool _keepMSAADataAfterResolve{ false };
+    /// Optional failure flag owned by the caller through command execution.
+    std::atomic_bool* _bindFailure{ nullptr };
 };
 
 extern BlitEntry INVALID_BLIT_ENTRY;
