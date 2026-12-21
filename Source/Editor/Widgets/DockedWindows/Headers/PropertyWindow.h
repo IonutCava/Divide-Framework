@@ -70,7 +70,7 @@ class PropertyWindow final : public DockedWindow, public PlatformContextComponen
         //return true if the field has been modified
         [[nodiscard]] bool processField(EditorComponentField& field);
         [[nodiscard]] bool processBasicField(EditorComponentField& field);
-        [[nodiscard]] bool processTransform(TransformComponent* transform, bool readOnly, bool hex);
+        [[nodiscard]] bool processTransform(TransformComponent* transform, bool readOnly, bool hex, I64 undoOwnerGUID);
         [[nodiscard]] bool processMaterial(Material* material, bool readOnly, bool hex, I64 undoOwnerGUID);
 
     private:

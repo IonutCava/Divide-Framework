@@ -1248,7 +1248,7 @@ namespace Divide
             case EditorComponentFieldType::TRANSFORM:
             {
                 DIVIDE_ASSERT( !field._dataSetter, "Need direct access to memory" );
-                ret = processTransform( field.getPtr<TransformComponent>(), field._readOnly, field._hexadecimal );
+                ret = processTransform( field.getPtr<TransformComponent>(), field._readOnly, field._hexadecimal, field._undoOwnerGUID );
             }break;
 
             case EditorComponentFieldType::MATERIAL:
@@ -1268,7 +1268,7 @@ namespace Divide
         return ret;
     }
 
-    bool PropertyWindow::processTransform( TransformComponent* transform, const bool readOnly, const bool hex )
+    bool PropertyWindow::processTransform( TransformComponent* transform, const bool readOnly, const bool hex, const I64 undoOwnerGUID )
     {
         if ( transform == nullptr )
         {
@@ -1289,52 +1289,81 @@ namespace Divide
         float3 scale = transformValues._scale;
 
         const vec3<Angle::DEGREES_F> oldRot = rot;
-        if ( Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, transformReadOnly ).wasChanged )
+        // A drag changes the value on earlier frames than the one that deactivates the field, so record each edit from
+        // the value captured when the field was activated (as generic fields do) instead of from the last frame alone.
+        const Util::DrawReturnValue positionEdit = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, transformReadOnly );
+        if ( positionEdit.wasChanged )
         {
             ret = true;
-            RegisterUndo<float3, false>( _parent,
-                                            PushConstantType::VEC3,
-                                            transformValues._translation,
-                                            pos,
-                                            "Transform position",
-                                            [transform]( const float3& val )
-                                            {
-                                                transform->setPosition( val );
-                                            } );
             transform->setPosition( pos );
         }
-        if ( Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationReadOnly ).wasChanged )
+        NO_DESTROY static PropertyEditState<float3> positionEdits;
+        RecordPropertyEdits( positionEdits, positionEdit.activatedItem, positionEdit.deactivatedItem, positionEdit.wasDeactivatedAfterEdit,
+                             positionEdit.wasReset, transformValues._translation, pos,
+                             [this, transform, undoOwnerGUID]( const float3& oldVal, const float3& newVal )
+                             {
+                                 if ( oldVal == newVal )
+                                 {
+                                     return;
+                                 }
+                                 UndoEntry<float3> undo{};
+                                 undo._type = PushConstantType::VEC3;
+                                 undo._name = "Transform position";
+                                 undo._oldVal = oldVal;
+                                 undo._newVal = newVal;
+                                 undo._ownerGUID = undoOwnerGUID;
+                                 undo._dataSetter = [transform]( const float3& val )
+                                 {
+                                     transform->setPosition( val );
+                                 };
+                                 _parent.registerUndoEntry( undo );
+                             } );
+
+        const Util::DrawReturnValue rotationEdit = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationReadOnly );
+        if ( rotationEdit.wasChanged )
         {
             ret = true;
-            RegisterUndo<vec3<Angle::DEGREES_F>, false>( _parent,
-                                                         PushConstantType::VEC3,
-                                                         oldRot,
-                                                         rot,
-                                                         "Transform rotation",
-                                                         [transform]( const vec3<Angle::DEGREES_F>& val )
-                                                         {
-                                                             transform->setRotationEuler( val );
-                                                         } );
             transform->setRotationEuler( rot );
         }
+        NO_DESTROY static PropertyEditState<vec3<Angle::DEGREES_F>> rotationEdits;
+        RecordPropertyEdits( rotationEdits, rotationEdit.activatedItem, rotationEdit.deactivatedItem, rotationEdit.wasDeactivatedAfterEdit,
+                             rotationEdit.wasReset, oldRot, rot,
+                             [this, transform, undoOwnerGUID]( const vec3<Angle::DEGREES_F>& oldVal, const vec3<Angle::DEGREES_F>& newVal )
+                             {
+                                 if ( oldVal == newVal )
+                                 {
+                                     return;
+                                 }
+                                 UndoEntry<vec3<Angle::DEGREES_F>> undo{};
+                                 undo._type = PushConstantType::VEC3;
+                                 undo._name = "Transform rotation";
+                                 undo._oldVal = oldVal;
+                                 undo._newVal = newVal;
+                                 undo._ownerGUID = undoOwnerGUID;
+                                 undo._dataSetter = [transform]( const vec3<Angle::DEGREES_F>& val )
+                                 {
+                                     transform->setRotationEuler( val );
+                                 };
+                                 _parent.registerUndoEntry( undo );
+                             } );
         TransformComponent::ScalingMode scalingMode = transform->scalingMode();
         bool nonUniformScalingEnabled = scalingMode != TransformComponent::ScalingMode::UNIFORM;
 
-        bool scaleChanged = false;
+        Util::DrawReturnValue scaleEdit{};
         if ( nonUniformScalingEnabled )
         {
-            scaleChanged = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Scale", scale._v, scaleReadOnly, 1.f ).wasChanged;
+            scaleEdit = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Scale", scale._v, scaleReadOnly, 1.f );
         }
         else
         {
-            if ( Util::DrawVec<F32, 1, true>( ImGuiDataType_Float, "Scale", scale._v, scaleReadOnly, 1.f ).wasChanged )
+            scaleEdit = Util::DrawVec<F32, 1, true>( ImGuiDataType_Float, "Scale", scale._v, scaleReadOnly, 1.f );
+            if ( scaleEdit.wasChanged )
             {
-                scaleChanged = true;
                 scale.z = scale.y = scale.x;
             }
         }
 
-        if ( scaleChanged )
+        if ( scaleEdit.wasChanged )
         {
             ret = true;
             // Scale is tricky as it may invalidate everything if it's set wrong!
@@ -1343,21 +1372,34 @@ namespace Divide
                 scale[i] = std::max( EPSILON_F32, scale[i] );
             }
             transform->setScale( scale );
-            // A uniform node can still hold unequal axes after "Non-uniform scaling" is unticked, and setScale would
-            // pick the mode from those axes on replay, so undo and redo restore the captured mode with the vector.
-            RegisterUndo<ScaleUndoState, false>( _parent,
-                                                 PushConstantType::COUNT,
-                                                 ScaleUndoState{ transformValues._scale, scalingMode },
-                                                 ScaleUndoState{ scale, transform->scalingMode() },
-                                                 "Transform scale",
-                                                 [transform]( const ScaleUndoState& val )
-                                                 {
-                                                     // Non-uniform mode stores every axis as captured
-                                                     transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
-                                                     transform->setScale( val._scale );
-                                                     transform->scalingMode( val._mode );
-                                                 } );
         }
+        // A uniform node can still hold unequal axes after "Non-uniform scaling" is unticked, and setScale would
+        // pick the mode from those axes on replay, so undo and redo restore the captured mode with the vector.
+        NO_DESTROY static PropertyEditState<ScaleUndoState> scaleEdits;
+        RecordPropertyEdits( scaleEdits, scaleEdit.activatedItem, scaleEdit.deactivatedItem, scaleEdit.wasDeactivatedAfterEdit,
+                             scaleEdit.wasReset, ScaleUndoState{ transformValues._scale, scalingMode },
+                             ScaleUndoState{ scale, transform->scalingMode() },
+                             [this, transform, undoOwnerGUID]( const ScaleUndoState& oldVal, const ScaleUndoState& newVal )
+                             {
+                                 if ( oldVal._scale == newVal._scale && oldVal._mode == newVal._mode )
+                                 {
+                                     return;
+                                 }
+                                 UndoEntry<ScaleUndoState> undo{};
+                                 undo._type = PushConstantType::COUNT;
+                                 undo._name = "Transform scale";
+                                 undo._oldVal = oldVal;
+                                 undo._newVal = newVal;
+                                 undo._ownerGUID = undoOwnerGUID;
+                                 undo._dataSetter = [transform]( const ScaleUndoState& val )
+                                 {
+                                     // Non-uniform mode stores every axis as captured
+                                     transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
+                                     transform->setScale( val._scale );
+                                     transform->scalingMode( val._mode );
+                                 };
+                                 _parent.registerUndoEntry( undo );
+                             } );
 
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
         {
@@ -1369,6 +1411,7 @@ namespace Divide
             undo._name = "Non-uniform scaling";
             undo._oldVal = to_U32( scalingMode );
             undo._newVal = to_U32( newMode );
+            undo._ownerGUID = undoOwnerGUID;
             undo._dataSetter = [transform]( const U32& mode )
             {
                 transform->scalingMode( static_cast<TransformComponent::ScalingMode>(mode) );
@@ -1394,6 +1437,7 @@ namespace Divide
             undo._name = "Parent-relative rotations";
             undo._oldVal = to_U32( rotationMode );
             undo._newVal = to_U32( newMode );
+            undo._ownerGUID = undoOwnerGUID;
             undo._dataSetter = [transform]( const U32& mode )
             {
                 transform->rotationMode( static_cast<TransformComponent::RotationMode>(mode) );
@@ -1421,7 +1465,8 @@ namespace Divide
                                                   [transform]( const TransformValues& oldVal ) noexcept
                                                   {
                                                       transform->setTransform(oldVal);
-                                                  } );
+                                                  },
+                                                  undoOwnerGUID );
 
             ret = true;
         }
