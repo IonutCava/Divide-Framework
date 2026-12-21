@@ -99,7 +99,7 @@ class AIManager final : public SceneComponent
     Navigation::NavigationMesh* addNavMesh( PlatformContext& context, Navigation::DivideRecast& recastInterface, Scene& parentScene, AIEntity::PresetAgentRadius radius );
     void navMeshReady(AIEntity::PresetAgentRadius radius);
     /// Swaps in an already built and ready candidate and rebinds the crowds to it.
-    /// A candidate that is not ready is rejected and the current mesh and crowds stay untouched.
+    /// A candidate that is not ready, or that a failed edit left incomplete, is rejected and the current mesh and crowds stay untouched.
     bool replaceNavMesh( AIEntity::PresetAgentRadius radius, std::unique_ptr<Navigation::NavigationMesh>&& candidate );
     /// Builds candidate asynchronously against targetNode and swaps it in on completion.
     /// Returns false if the request could not be started; the callback is only invoked when true is returned.

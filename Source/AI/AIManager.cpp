@@ -269,7 +269,8 @@ void AIManager::navMeshReady(const AIEntity::PresetAgentRadius radius)
 
 bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::unique_ptr<Navigation::NavigationMesh>&& candidate)
 {
-    if (candidate == nullptr || !candidate->isReady())
+    // Crowds only attach to a complete mesh, so an incomplete candidate would leave every team without one.
+    if (candidate == nullptr || !candidate->isComplete())
     {
         return false;
     }
