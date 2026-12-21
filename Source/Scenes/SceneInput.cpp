@@ -322,7 +322,7 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ),
                                 InputParams( argInOut._deviceType, argInOut._deviceIndex, argInOut._elementIndex ),
@@ -333,7 +333,7 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
@@ -349,7 +349,7 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
@@ -363,7 +363,7 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,

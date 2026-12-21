@@ -4,6 +4,10 @@
 #include "Headers/InputAggregatorInterface.h"
 
 #include "Core/Headers/Application.h"
+#include "Utility/Headers/Localization.h"
+
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_init.h>
 
 namespace Divide {
 namespace Input {
@@ -16,6 +20,76 @@ InputHandler::InputHandler(InputAggregatorInterface& eventListener, Application&
     //Note: We only pass input events to a single listeners. Listeners should forward events where needed instead of doing a loop
     //over all, because where and how we pass input events is very context sensitive: does the ProjectManager consume the input or does it pass
     //it along to the scene? Does the editor consume the input or does it pass if along to the gizmo? Should both editor and gizmo consume an input? etc
+
+    // Pads already plugged in arrive as SDL_EVENT_GAMEPAD_ADDED once the subsystem starts.
+    _gamepadSubsystem = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    if (!_gamepadSubsystem)
+    {
+        Console::errorfn(LOCALE_STR("SDL_ERROR"), SDL_GetError());
+    }
+}
+
+InputHandler::~InputHandler()
+{
+    for (SDL_Gamepad*& gamepad : _gamepads)
+    {
+        if (gamepad != nullptr)
+        {
+            SDL_CloseGamepad(gamepad);
+            gamepad = nullptr;
+        }
+    }
+
+    if (_gamepadSubsystem)
+    {
+        SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    }
+}
+
+void InputHandler::openGamepad(const U32 deviceID)
+{
+    if (_gamepadSlots.find(deviceID) != Joystick::COUNT)
+    {
+        return;
+    }
+
+    const Joystick slot = _gamepadSlots.acquire(deviceID);
+    if (slot == Joystick::COUNT)
+    {
+        Console::warnfn("[Input] Every gamepad slot is taken; ignoring gamepad {}", deviceID);
+        return;
+    }
+
+    SDL_Gamepad* gamepad = SDL_OpenGamepad(deviceID);
+    if (gamepad == nullptr)
+    {
+        auto ret = _gamepadSlots.release(deviceID);
+        DIVIDE_UNUSED(ret);
+        Console::errorfn(LOCALE_STR("SDL_ERROR"), SDL_GetError());
+        return;
+    }
+
+    _gamepads[to_base(slot)] = gamepad;
+    const char* name = SDL_GetGamepadName(gamepad);
+    Console::printfn("[Input] Opened gamepad {} \"{}\" as joystick{}", deviceID, name != nullptr ? name : "unknown", to_base(slot) + 1u);
+}
+
+void InputHandler::closeGamepad(const U32 deviceID)
+{
+    const Joystick slot = _gamepadSlots.release(deviceID);
+    if (slot == Joystick::COUNT)
+    {
+        return;
+    }
+
+    SDL_CloseGamepad(_gamepads[to_base(slot)]);
+    _gamepads[to_base(slot)] = nullptr;
+    Console::printfn("[Input] Closed gamepad {} (joystick{})", deviceID, to_base(slot) + 1u);
+}
+
+bool InputHandler::isGamepad(const U32 deviceID) const noexcept
+{
+    return _gamepadSlots.find(deviceID) != Joystick::COUNT || SDL_IsGamepad(deviceID);
 }
 
 namespace {
@@ -58,11 +132,54 @@ namespace {
 
         return 0u;
     }
+
+    /// The device behind a joystick event, or 0 for any other event.
+    [[nodiscard]] SDL_JoystickID JoystickEventDevice(const SDL_Event& event) noexcept
+    {
+        switch (event.type)
+        {
+            case SDL_EVENT_JOYSTICK_AXIS_MOTION:  return event.jaxis.which;
+            case SDL_EVENT_JOYSTICK_BALL_MOTION:  return event.jball.which;
+            case SDL_EVENT_JOYSTICK_HAT_MOTION:   return event.jhat.which;
+            case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
+            case SDL_EVENT_JOYSTICK_BUTTON_UP:    return event.jbutton.which;
+            case SDL_EVENT_JOYSTICK_ADDED:
+            case SDL_EVENT_JOYSTICK_REMOVED:      return event.jdevice.which;
+            default: break;
+        }
+
+        return 0u;
+    }
+
+    /// Joystick and gamepad events carry no window.
+    [[nodiscard]] bool IsControllerEvent(const Uint32 type) noexcept
+    {
+        return type >= SDL_EVENT_JOYSTICK_AXIS_MOTION && type < SDL_EVENT_FINGER_DOWN;
+    }
 };
 
 bool InputHandler::onSDLEvent(SDL_Event event)
 {
-    DisplayWindow* eventWindow = _app.windowManager().getWindowByID(GetEventWindowID(event));
+    if (const SDL_JoystickID joystick = JoystickEventDevice(event); joystick != 0u && isGamepad(joystick))
+    {
+        return false;
+    }
+
+    WindowManager& windowManager = _app.windowManager();
+    DisplayWindow* eventWindow = nullptr;
+    if (IsControllerEvent(event.type))
+    {
+        eventWindow = windowManager.getFocusedWindow();
+        if (eventWindow == nullptr)
+        {
+            eventWindow = windowManager.mainWindow();
+        }
+    }
+    else
+    {
+        eventWindow = windowManager.getWindowByID(GetEventWindowID(event));
+    }
+
     if (eventWindow == nullptr)
     {
         return false;
@@ -195,6 +312,7 @@ bool InputHandler::onSDLEvent(SDL_Event event)
 
             JoystickEvent arg(eventWindow, isJoystick ? event.jaxis.which : event.gaxis.which, isJoystick);
             arg._type = JoystickElementType::AXIS_MOVE;
+            arg._joystick = _gamepadSlots.find(arg._deviceIndex);
             arg._elementIndex = isJoystick ? event.jaxis.axis : event.gaxis.axis;
             arg._axisMovement[0] = isJoystick ? event.jaxis.value : event.gaxis.value;
             arg._axisMovement[1] = DEFAULT_DEADZONE;
@@ -244,6 +362,7 @@ bool InputHandler::onSDLEvent(SDL_Event event)
 
             JoystickEvent arg(eventWindow, isJoystick ? event.jbutton.which : event.gbutton.which, isJoystick);
             arg._type = JoystickElementType::BUTTON_PRESS;
+            arg._joystick = _gamepadSlots.find(arg._deviceIndex);
             arg._elementIndex = isJoystick ? event.jbutton.button : event.gbutton.button;
             arg._state = (isJoystick ? event.jbutton.down : event.gbutton.down) ? InputState::PRESSED : InputState::RELEASED;
 
@@ -253,6 +372,7 @@ bool InputHandler::onSDLEvent(SDL_Event event)
         {
             JoystickEvent arg(eventWindow,  event.gdevice.which, false);
             arg._type = JoystickElementType::JOY_REMAP;
+            arg._joystick = _gamepadSlots.find(arg._deviceIndex);
 
             return _eventListener.onJoystickRemap(arg);
         };
@@ -264,10 +384,19 @@ bool InputHandler::onSDLEvent(SDL_Event event)
             const bool isJoystick = event.type == SDL_EVENT_JOYSTICK_ADDED || event.type == SDL_EVENT_JOYSTICK_REMOVED;
             const bool added = event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_JOYSTICK_ADDED;
 
+            if (event.type == SDL_EVENT_GAMEPAD_ADDED)
+            {
+                openGamepad(event.gdevice.which);
+            }
+            else if (event.type == SDL_EVENT_GAMEPAD_REMOVED)
+            {
+                closeGamepad(event.gdevice.which);
+            }
+
             InputEvent arg(eventWindow,
                            isJoystick ? InputDeviceType::JOYSTICK : InputDeviceType::GAMEPAD,
                            added ? InputEventType::DEVICE_ADDED : InputEventType::DEVICE_REMOVED,
-                           isJoystick ? event.jdevice.which : event.cdevice.which);
+                           isJoystick ? event.jdevice.which : event.gdevice.which);
 
             return _eventListener.onDeviceAddOrRemove(arg);
         };

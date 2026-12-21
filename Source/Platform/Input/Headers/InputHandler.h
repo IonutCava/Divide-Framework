@@ -34,6 +34,9 @@
 #define DVD_INPUT_EVENT_HANDLER_H_
 
 #include "Platform/Headers/SDLEventListener.h"
+#include "GamepadSlots.h"
+
+struct SDL_Gamepad;
 
 namespace Divide {
 
@@ -47,13 +50,23 @@ class InputHandler final : public SDLEventListener
 {
    public:
     explicit InputHandler(InputAggregatorInterface& eventListener, Application& app) noexcept;
+    ~InputHandler() override;
 
   protected:
     bool onSDLEvent(SDL_Event event) override;
 
+  private:
+    void openGamepad(U32 deviceID);
+    void closeGamepad(U32 deviceID);
+    /// SDL also reports an open gamepad as a joystick; its joystick events would duplicate the gamepad's.
+    [[nodiscard]] bool isGamepad(U32 deviceID) const noexcept;
+
   protected:
+    std::array<SDL_Gamepad*, GamepadSlots::CAPACITY> _gamepads{};
+    GamepadSlots _gamepadSlots;
     Application& _app;
     InputAggregatorInterface& _eventListener;
+    bool _gamepadSubsystem{ false };
 };
 
 };  // namespace Input
