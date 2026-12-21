@@ -1979,8 +1979,24 @@ namespace Divide
         {
             return _keyRouting.route(keyIndex, isPressed, consume);
         };
+        // While playing, editing is off, so the game keeps Ctrl+Z and Ctrl+Y
+        const auto applyHistoryShortcut = [&]()
+        {
+            switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() ) )
+            {
+                case EditorShortcuts::HistoryAction::UNDO: return Undo();
+                case EditorShortcuts::HistoryAction::REDO: return Redo();
+                case EditorShortcuts::HistoryAction::NONE: break;
+            }
+            return false;
+        };
         if ( !hasFocus() )
         {
+            // Undo and redo follow the editor while it edits, even when the scene view has keyboard focus
+            if ( applyHistoryShortcut() )
+            {
+                return routeKey(true);
+            }
             if (!isPressed && _keyRouting.forwardedPress(keyIndex))
             {
                 ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
@@ -2016,27 +2032,7 @@ namespace Divide
         }
 
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-        bool ret = false;
-        if ( isPressed && editing )
-        {
-            if (io.KeyCtrl)
-            {
-                if (argInOut._key == Input::KeyCode::KC_Z)
-                {
-                    if (Undo())
-                    {
-                        ret = true;
-                    }
-                }
-                else if (argInOut._key == Input::KeyCode::KC_Y)
-                {
-                    if (Redo())
-                    {
-                        ret = true;
-                    }
-                }
-            }
-        }
+        const bool ret = applyHistoryShortcut();
 
         if ( argInOut._key == Input::KeyCode::KC_LCONTROL || argInOut._key == Input::KeyCode::KC_RCONTROL )
         {

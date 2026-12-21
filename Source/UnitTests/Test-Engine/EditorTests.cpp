@@ -623,6 +623,27 @@ namespace Divide
         CHECK_FALSE( routing.forwardedPress(key) );
     }
 
+    TEST_CASE( "Undo and redo shortcuts follow the editing state, not keyboard focus", "[editor][input]" )
+    {
+        using EditorShortcuts::HistoryAction;
+        using EditorShortcuts::HistoryShortcut;
+        constexpr U16 leftCtrl = to_base( Input::KeyModifier::LCTRL );
+        constexpr U16 rightCtrl = to_base( Input::KeyModifier::RCTRL );
+        constexpr U16 shift = to_base( Input::KeyModifier::LSHIFT );
+
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, leftCtrl, true, true ) == HistoryAction::UNDO );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Y, rightCtrl, true, true ) == HistoryAction::REDO );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, to_U16( leftCtrl | shift ), true, true ) == HistoryAction::UNDO );
+
+        // Releases, plain letters, other Ctrl chords and play mode leave the key to its normal owner
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, leftCtrl, false, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, 0u, true, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, shift, true, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_X, leftCtrl, true, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, leftCtrl, true, false ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Y, rightCtrl, true, false ) == HistoryAction::NONE );
+    }
+
     TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )
     {
         EditorKeyRouting routing;
