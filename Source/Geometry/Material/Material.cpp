@@ -504,7 +504,7 @@ namespace Divide
         {
             updateExtensionBlock();
         }
-        if ( properties()._needsNewShader || _shaderEpoch != s_shaderEpoch.load( std::memory_order_relaxed ) )
+        if ( shadersOutdated() )
         {
             recomputeShaders();
             properties()._needsNewShader = false;
@@ -962,8 +962,7 @@ namespace Divide
     {
         shaderJustFinishedLoading = false;
         // Frames can outnumber simulation ticks, so a global rebuild may still be waiting for this material's update
-        const bool outdated = properties().needsNewShader() || _shaderEpoch != s_shaderEpoch.load( std::memory_order_relaxed );
-        if ( outdated || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
+        if ( shadersOutdated() || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
         {
             // The debug program is requested only after the main one is ready, so a required view waits on both
             if ( requiredViewPending( renderStagePass ) )
@@ -1110,6 +1109,11 @@ namespace Divide
         return true;
     }
 
+    bool Material::shadersOutdated() const noexcept
+    {
+        return properties().needsNewShader() || _shaderEpoch != s_shaderEpoch.load( std::memory_order_relaxed );
+    }
+
     bool Material::shaderPending( const RenderStagePass renderStagePass ) const
     {
         const auto pending = []( const ShaderProgramInfo& info ) noexcept
@@ -1117,7 +1121,7 @@ namespace Divide
             const ShaderBuildStage stage = info._shaderCompStage.load( std::memory_order_acquire );
             return stage != ShaderBuildStage::READY && stage != ShaderBuildStage::FAILED;
         };
-        return properties().needsNewShader() ||
+        return shadersOutdated() ||
                pending( shaderInfo( renderStagePass ) ) ||
                (s_debugViewRequired && usesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
     }

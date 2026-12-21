@@ -475,6 +475,8 @@ class Material final : public CachedResource {
                                                DescriptorSet& descriptorOut );
 
     void recomputeShaders();
+    /// True until update() requests shaders for the latest change or global rebuild
+    [[nodiscard]] bool shadersOutdated() const noexcept;
 
     void setShaderProgramInternal(RenderStagePass stagePass, bool debugProgram);
     void reportShaderFailure(ShaderProgramInfo& info, RenderStagePass stagePass, ResourceState state);

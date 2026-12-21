@@ -2218,10 +2218,15 @@ namespace Divide
         bool justFinished = false;
         REQUIRE( first.canDraw( pass, justFinished ) );
         REQUIRE( second.canDraw( pass, justFinished ) );
+        REQUIRE_FALSE( first.shaderPending( pass ) );
+        REQUIRE_FALSE( second.shaderPending( pass ) );
 
         Material::RecomputeShaders();
         CHECK_FALSE( first.canDraw( pass, justFinished ) );
         CHECK_FALSE( second.canDraw( pass, justFinished ) );
+        // Cached passes wait for materials that report pending shaders
+        CHECK( first.shaderPending( pass ) );
+        CHECK( second.shaderPending( pass ) );
 
         // One material's update does not clear the request for another that updates later
         CHECK( ( first.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u );

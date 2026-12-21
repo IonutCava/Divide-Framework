@@ -116,7 +116,8 @@ bool _private_sceneNormalsRead = false;
 
 // Reads the normal and roughness this surface wrote. The resolved texture blends every surface in the pixel, and that
 // blend can catch a highlight none of them has. Coverage ignores depth, so a covered sample may belong to a nearer
-// surface: where the samples differ, keep the one closest to the geometric normal.
+// surface: where the samples differ, keep the one written at this fragment's view distance, then the one closest to the
+// geometric normal.
 vec4 sampleTexSceneNormals()
 {
     if (_private_sceneNormalsRead)
@@ -127,11 +128,12 @@ vec4 sampleTexSceneNormals()
 
     const ivec2 pixel = ivec2(gl_FragCoord.xy);
     const uint coverage = uint(gl_SampleMaskIn[0]);
-    _private_sceneNormals = texelFetch(texSceneNormalsMS, pixel, max(findLSB(coverage), 0));
+    const int firstSample = max(findLSB(coverage), 0);
+    _private_sceneNormals = texelFetch(texSceneNormalsMS, pixel, firstSample);
 
     const int sampleCount = textureSamples(texSceneNormalsMS);
     bool mixed = false;
-    for (int i = 0; i < sampleCount && !mixed; ++i)
+    for (int i = firstSample + 1; i < sampleCount && !mixed; ++i)
     {
         mixed = (coverage & (1u << i)) != 0u && any(notEqual(texelFetch(texSceneNormalsMS, pixel, i), _private_sceneNormals));
     }
@@ -141,8 +143,9 @@ vec4 sampleTexSceneNormals()
     }
 
     const vec3 surfaceNormal = SCENE_SURFACE_NORMAL_WV();
-    float closestAlignment = -1.f;
-    for (int i = 0; i < sampleCount; ++i)
+    const float viewDistance = min(1.f / gl_FragCoord.w, 65504.f);
+    float bestScore = -10.f;
+    for (int i = firstSample; i < sampleCount; ++i)
     {
         const vec4 data = texelFetch(texSceneNormalsMS, pixel, i);
         if ((coverage & (1u << i)) == 0u || dot(data.rgb, data.rgb) <= 0.f)
@@ -150,11 +153,17 @@ vec4 sampleTexSceneNormals()
             continue;
         }
         // The prepass flips the normals of double-sided surfaces, so compare the axis and ignore the sign
-        const float alignment = abs(dot(unpackNormal(data.rg), surfaceNormal));
-        if (alignment > closestAlignment)
+        float score = abs(dot(unpackNormal(data.rg), surfaceNormal));
+        // The prepass stores a distance of 0 for nodes without local shadows: that sample could be this surface's own.
+        // The tolerance covers the target's half-float precision.
+        if (data.a > 0.f)
+        {
+            score += abs(data.a - viewDistance) <= viewDistance * 0.002f ? 2.f : -2.f;
+        }
+        if (score > bestScore)
         {
             _private_sceneNormals = data;
-            closestAlignment = alignment;
+            bestScore = score;
         }
     }
     return _private_sceneNormals;
