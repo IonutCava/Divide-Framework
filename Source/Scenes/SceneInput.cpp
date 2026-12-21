@@ -111,6 +111,18 @@ namespace Divide
         return _retired.size();
     }
 
+    bool PressReleaseActionCbks::Entry::modifiersHeld( const U16 modifierMask ) const noexcept
+    {
+        for ( const Input::KeyCode modifier : _modifiers )
+        {
+            if ( ( modifierMask & Input::KeyModifierForKey( modifier ) ) == 0u )
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     SceneInput::SceneInput( Scene& parentScene )
         : _parentScene( parentScene )
     {
@@ -168,31 +180,22 @@ namespace Divide
 
         for ( const PressReleaseActionCbks::Entry& entry : cbks->_entries )
         {
-            // Test the event's own modifiers, not the live keyboard, so replayed input sees the modifiers it was recorded with
-            for ( const Input::KeyCode modifier : entry._modifiers )
+            if ( !entry.modifiersHeld( modifierMask ) )
             {
-                if ( ( modifierMask & Input::KeyModifierForKey( modifier ) ) == 0u )
-                {
-                    goto next;
-                }
+                continue;
             }
 
+            const auto& actions = entry._actions[to_base( onPress ? PressReleaseActions::Action::PRESS
+                                                                  : PressReleaseActions::Action::RELEASE )];
+            if ( !actions.empty() )
             {
-                const auto& actions = entry._actions[to_base( onPress ? PressReleaseActions::Action::PRESS
-                                                                      : PressReleaseActions::Action::RELEASE )];
-                if ( !actions.empty() )
+                for ( const auto& action : actions )
                 {
-                    for ( const auto& action : actions )
-                    {
-                        action( params );
-                    }
-
-                    return true;
+                    action( params );
                 }
-            }
 
-        next:
-            NOP();
+                return true;
+            }
         }
 
         return false;

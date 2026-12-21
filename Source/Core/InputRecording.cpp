@@ -45,7 +45,175 @@ namespace Divide::Input
         {
             return event._type == RecordedInputType::KEY && event._state == InputState::PRESSED;
         }
+
+        [[nodiscard]] bool IsKeyOrButton( const RecordedInputEvent& event ) noexcept
+        {
+            return event._type == RecordedInputType::KEY || event._type == RecordedInputType::MOUSE_BUTTON;
+        }
+
+        /// KC_UNASSIGNED keys and unknown buttons come back with type COUNT: a recording cannot hold them
+        [[nodiscard]] RecordedInputEvent FromKeyEvent( const KeyEvent& event ) noexcept
+        {
+            RecordedInputEvent recorded{};
+            recorded._type = event._key == KeyCode::KC_UNASSIGNED ? RecordedInputType::COUNT : RecordedInputType::KEY;
+            recorded._code = to_U8( event._key );
+            recorded._state = event._state;
+            recorded._isRepeat = event._isRepeat;
+            recorded._modMask = event._modMask;
+            recorded._deviceIndex = event._deviceIndex;
+            return recorded;
+        }
+
+        [[nodiscard]] RecordedInputEvent FromMouseButtonEvent( const MouseButtonEvent& event ) noexcept
+        {
+            RecordedInputEvent recorded{};
+            recorded._type = event.button() < MouseButton::COUNT ? RecordedInputType::MOUSE_BUTTON : RecordedInputType::COUNT;
+            recorded._code = to_U8( event.button() );
+            recorded._state = event.pressedState();
+            recorded._modMask = event.modMask();
+            recorded._deviceIndex = event._deviceIndex;
+            recorded._absX = ToThousandths( event.state().X.abs );
+            recorded._absY = ToThousandths( event.state().Y.abs );
+            return recorded;
+        }
+
+        [[nodiscard]] RecordedInputEvent FromMouseMoveEvent( const MouseMoveEvent& event ) noexcept
+        {
+            RecordedInputEvent recorded{};
+            recorded._deviceIndex = event._deviceIndex;
+            if ( event._wheelEvent )
+            {
+                recorded._type = RecordedInputType::MOUSE_WHEEL;
+                recorded._wheelX = event.state().Wheel.xTicks;
+                recorded._wheelY = event.state().Wheel.yTicks;
+                recorded._wheelAmountX = ToThousandths( event.state().Wheel.xAmount );
+                recorded._wheelAmountY = ToThousandths( event.state().Wheel.yAmount );
+            }
+            else
+            {
+                recorded._type = RecordedInputType::MOUSE_MOVE;
+                recorded._absX = ToThousandths( event.state().X.abs );
+                recorded._absY = ToThousandths( event.state().Y.abs );
+                recorded._relX = ToThousandths( event.state().X.rel );
+                recorded._relY = ToThousandths( event.state().Y.rel );
+            }
+            return recorded;
+        }
+
+        /// Where and how the releases of held input are stamped
+        struct ReleaseContext
+        {
+            std::array<U32, 2> _devices{};
+            I32 _cursorX{ 0 };
+            I32 _cursorY{ 0 };
+            U32 _tick{ 0u };
+            U16 _lockBits{ 0u };
+        };
+
+        [[nodiscard]] bool IsModifierKey( const size_t key ) noexcept
+        {
+            return KeyModifierForKey( static_cast<KeyCode>( key ) ) != 0u;
+        }
+
+        /// Calls emit with a release for every held key, modifier keys last, and then every held button. Each carries the
+        /// modifier keys still held after it plus the lock bits.
+        template<typename Emit>
+        void EmitReleases( HeldInput held, const ReleaseContext& context, Emit&& emit )
+        {
+            for ( const bool modifierPass : { false, true } )
+            {
+                for ( size_t key = 0u; key < held._keys.size(); ++key )
+                {
+                    if ( !held._keys.test( key ) || IsModifierKey( key ) != modifierPass )
+                    {
+                        continue;
+                    }
+
+                    RecordedInputEvent event{};
+                    event._type = RecordedInputType::KEY;
+                    event._code = to_U8( key );
+                    event._state = InputState::RELEASED;
+                    event._deviceIndex = context._devices[KEYBOARD_DEVICE];
+                    event._tick = context._tick;
+                    held.apply( event );
+                    event._modMask = held.modifierMask() | context._lockBits;
+                    emit( event );
+                }
+            }
+            for ( size_t button = 0u; button < held._buttons.size(); ++button )
+            {
+                if ( held._buttons.test( button ) )
+                {
+                    RecordedInputEvent event{};
+                    event._type = RecordedInputType::MOUSE_BUTTON;
+                    event._code = to_U8( button );
+                    event._state = InputState::RELEASED;
+                    event._deviceIndex = context._devices[MOUSE_DEVICE];
+                    event._absX = context._cursorX;
+                    event._absY = context._cursorY;
+                    event._tick = context._tick;
+                    held.apply( event );
+                    event._modMask = held.modifierMask() | context._lockBits;
+                    emit( event );
+                }
+            }
+        }
     } // namespace
+
+    void RecordedInputDelivery::Deliver( const RecordedInputEvent& event, InputAggregatorInterface& target, DisplayWindow* window )
+    {
+        switch ( event._type )
+        {
+            case RecordedInputType::KEY:
+            {
+                KeyEvent arg{ window, event._deviceIndex };
+                arg._key = static_cast<KeyCode>( event._code );
+                arg._state = event._state;
+                arg._isRepeat = event._isRepeat;
+                arg._modMask = event._modMask;
+                arg._sdlKey = SDLKeyCodeFromKey( arg._key );
+                arg._sdlScancode = SDL_GetScancodeFromKey( arg._sdlKey, nullptr );
+                target.onKey( arg );
+            } break;
+            case RecordedInputType::MOUSE_BUTTON:
+            {
+                MouseButtonEvent arg{ window, event._deviceIndex };
+                arg.pressedState( event._state );
+                arg.button( static_cast<MouseButton>( event._code ) );
+                arg.numCliks( 1u );
+                arg.modMask( event._modMask );
+                MouseState& state = Attorney::MouseEventInputHandler::state( arg );
+                state.X.abs = ToWindowUnits( event._absX );
+                state.Y.abs = ToWindowUnits( event._absY );
+                target.onMouseButton( arg );
+            } break;
+            case RecordedInputType::MOUSE_MOVE:
+            {
+                MouseMoveEvent arg{ window, event._deviceIndex, false };
+                MouseState& state = Attorney::MouseEventInputHandler::state( arg );
+                state.X.abs = ToWindowUnits( event._absX );
+                state.Y.abs = ToWindowUnits( event._absY );
+                state.X.rel = ToWindowUnits( event._relX );
+                state.Y.rel = ToWindowUnits( event._relY );
+                target.onMouseMoved( arg );
+            } break;
+            case RecordedInputType::MOUSE_WHEEL:
+            {
+                MouseMoveEvent arg{ window, event._deviceIndex, true };
+                MouseState& state = Attorney::MouseEventInputHandler::state( arg );
+                state.Wheel.xTicks = event._wheelX;
+                state.Wheel.yTicks = event._wheelY;
+                state.Wheel.xAmount = ToWindowUnits( event._wheelAmountX );
+                state.Wheel.yAmount = ToWindowUnits( event._wheelAmountY );
+                target.onMouseMoved( arg );
+            } break;
+            case RecordedInputType::COUNT:
+            default:
+            {
+                DIVIDE_ASSERT( false, "RecordedInputDelivery: unknown recorded input type" );
+            } break;
+        }
+    }
 
     bool RecordingHotkey::matches( const KeyEvent& event ) const noexcept
     {
@@ -85,7 +253,7 @@ namespace Divide::Input
     RecordingHotkey DefaultRecordingHotkey() noexcept
     {
         RecordingHotkey hotkey{};
-        hotkey._key = KeyCodeByName( Config::InputRecording::HOTKEY_KEY_NAME );
+        hotkey._key = ScriptKeyFromName( Config::InputRecording::HOTKEY_KEY_NAME );
         hotkey._needsCtrl = Config::InputRecording::HOTKEY_NEEDS_CTRL;
         hotkey._needsShift = Config::InputRecording::HOTKEY_NEEDS_SHIFT;
         hotkey._needsAlt = Config::InputRecording::HOTKEY_NEEDS_ALT;
@@ -111,27 +279,31 @@ namespace Divide::Input
         _isRecording = true;
         _isFull = false;
 
-        // What is held now becomes presses on the first tick, in key code order and then button order
+        // What is held now becomes presses on the first tick: modifier keys first, so every later press carries them, then the
+        // other keys in key code order and then the buttons
         HeldInput pressed{};
-        for ( size_t key = 0u; key < _held._keys.size(); ++key )
+        for ( const bool modifierPass : { true, false } )
         {
-            if ( !_held._keys.test( key ) )
+            for ( size_t key = 0u; key < _held._keys.size(); ++key )
             {
-                continue;
-            }
-            if ( params._hotkey != nullptr && params._hotkey->isChordKey( static_cast<KeyCode>( key ) ) )
-            {
-                _suppressedKeys.set( key );
-                continue;
-            }
+                if ( !_held._keys.test( key ) || IsModifierKey( key ) != modifierPass )
+                {
+                    continue;
+                }
+                if ( params._hotkey != nullptr && params._hotkey->isChordKey( static_cast<KeyCode>( key ) ) )
+                {
+                    _suppressedKeys.set( key );
+                    continue;
+                }
 
-            RecordedInputEvent event{};
-            event._type = RecordedInputType::KEY;
-            event._code = to_U8( key );
-            event._deviceIndex = _lastDevices[KEYBOARD_DEVICE];
-            pressed.apply( event );
-            event._modMask = pressed.modifierMask() | _lockBits;
-            append( event, params._tick );
+                RecordedInputEvent event{};
+                event._type = RecordedInputType::KEY;
+                event._code = to_U8( key );
+                event._deviceIndex = _lastDevices[KEYBOARD_DEVICE];
+                pressed.apply( event );
+                event._modMask = pressed.modifierMask() | _lockBits;
+                append( event, params._tick );
+            }
         }
         for ( size_t button = 0u; button < _held._buttons.size(); ++button )
         {
@@ -154,60 +326,29 @@ namespace Divide::Input
 
     void InputRecorder::observeKey( const KeyEvent& event, const U64 tick )
     {
-        if ( event._key == KeyCode::KC_UNASSIGNED )
+        const RecordedInputEvent recorded = FromKeyEvent( event );
+        if ( recorded._type == RecordedInputType::COUNT )
         {
             observeUnsupported();
             return;
         }
-
-        RecordedInputEvent recorded{};
-        recorded._type = RecordedInputType::KEY;
-        recorded._code = to_U8( event._key );
-        recorded._state = event._state;
-        recorded._isRepeat = event._isRepeat;
-        recorded._modMask = event._modMask;
-        recorded._deviceIndex = event._deviceIndex;
         observe( recorded, tick );
     }
 
     void InputRecorder::observeMouseButton( const MouseButtonEvent& event, const U64 tick )
     {
-        if ( event.button() >= MouseButton::COUNT )
+        const RecordedInputEvent recorded = FromMouseButtonEvent( event );
+        if ( recorded._type == RecordedInputType::COUNT )
         {
             observeUnsupported();
             return;
         }
-
-        RecordedInputEvent recorded{};
-        recorded._type = RecordedInputType::MOUSE_BUTTON;
-        recorded._code = to_U8( event.button() );
-        recorded._state = event.pressedState();
-        recorded._modMask = event.modMask();
-        recorded._deviceIndex = event._deviceIndex;
-        recorded._absX = ToThousandths( event.state().X.abs );
-        recorded._absY = ToThousandths( event.state().Y.abs );
         observe( recorded, tick );
     }
 
     void InputRecorder::observeMouseMove( const MouseMoveEvent& event, const U64 tick )
     {
-        RecordedInputEvent recorded{};
-        recorded._deviceIndex = event._deviceIndex;
-        if ( event._wheelEvent )
-        {
-            recorded._type = RecordedInputType::MOUSE_WHEEL;
-            recorded._wheelX = event.state().Wheel.xTicks;
-            recorded._wheelY = event.state().Wheel.yTicks;
-        }
-        else
-        {
-            recorded._type = RecordedInputType::MOUSE_MOVE;
-            recorded._absX = ToThousandths( event.state().X.abs );
-            recorded._absY = ToThousandths( event.state().Y.abs );
-            recorded._relX = ToThousandths( event.state().X.rel );
-            recorded._relY = ToThousandths( event.state().Y.rel );
-        }
-        observe( recorded, tick );
+        observe( FromMouseMoveEvent( event ), tick );
     }
 
     void InputRecorder::observeUnsupported() noexcept
@@ -220,7 +361,7 @@ namespace Divide::Input
 
     void InputRecorder::observe( const RecordedInputEvent& event, const U64 tick )
     {
-        if ( event._type == RecordedInputType::KEY || event._type == RecordedInputType::MOUSE_BUTTON )
+        if ( IsKeyOrButton( event ) )
         {
             _lockBits = event._modMask & LOCK_MODIFIER_MASK;
         }
@@ -301,47 +442,22 @@ namespace Divide::Input
         }
 
         // Release everything the recorded stream still holds so a playback never leaves input down
-        HeldInput held = Replay( _events );
-        U16 lockBits = 0u;
+        ReleaseContext context{};
+        context._devices = _lastDevices;
+        context._cursorX = _cursorX;
+        context._cursorY = _cursorY;
+        context._tick = endTick;
         for ( const RecordedInputEvent& event : _events )
         {
-            if ( event._type == RecordedInputType::KEY || event._type == RecordedInputType::MOUSE_BUTTON )
+            if ( IsKeyOrButton( event ) )
             {
-                lockBits = event._modMask & LOCK_MODIFIER_MASK;
+                context._lockBits = event._modMask & LOCK_MODIFIER_MASK;
             }
         }
-        for ( size_t key = 0u; key < held._keys.size(); ++key )
+        EmitReleases( Replay( _events ), context, [this]( const RecordedInputEvent& release )
         {
-            if ( held._keys.test( key ) )
-            {
-                RecordedInputEvent event{};
-                event._type = RecordedInputType::KEY;
-                event._code = to_U8( key );
-                event._state = InputState::RELEASED;
-                event._deviceIndex = _lastDevices[KEYBOARD_DEVICE];
-                event._tick = endTick;
-                held.apply( event );
-                event._modMask = held.modifierMask() | lockBits;
-                _events.push_back( event );
-            }
-        }
-        for ( size_t button = 0u; button < held._buttons.size(); ++button )
-        {
-            if ( held._buttons.test( button ) )
-            {
-                RecordedInputEvent event{};
-                event._type = RecordedInputType::MOUSE_BUTTON;
-                event._code = to_U8( button );
-                event._state = InputState::RELEASED;
-                event._deviceIndex = _lastDevices[MOUSE_DEVICE];
-                event._absX = _cursorX;
-                event._absY = _cursorY;
-                event._modMask = held.modifierMask() | lockBits;
-                event._tick = endTick;
-                held.apply( event );
-                _events.push_back( event );
-            }
-        }
+            _events.push_back( release );
+        } );
 
         InputScript script{};
         script._windowWidth = _windowWidth;
@@ -423,6 +539,11 @@ namespace Divide::Input
                 {
                     DIVIDE_ASSERT( op._value < _script._events.size() );
                     deliver( _script._events[op._value], target, window );
+                    if ( !isRunning() )
+                    {
+                        // A callback of that event stopped the playback, which released what it held
+                        return;
+                    }
                 } break;
                 case InputScriptOpType::WAIT_TICKS:
                 {
@@ -440,8 +561,9 @@ namespace Divide::Input
             }
         }
 
-        releaseHeld( target, window );
+        // Change state first: a callback of a release that stops the playback must find it already over
         _state = InputPlaybackState::FINISHED;
+        releaseHeld( target, window );
     }
 
     void InputPlayer::stop( InputAggregatorInterface& target, DisplayWindow* window )
@@ -450,105 +572,115 @@ namespace Divide::Input
         {
             return;
         }
-        releaseHeld( target, window );
         _state = InputPlaybackState::STOPPED;
+        releaseHeld( target, window );
     }
 
     void InputPlayer::deliver( const RecordedInputEvent& event, InputAggregatorInterface& target, DisplayWindow* window )
     {
         _held.apply( event );
         _lastDevices[DeviceSlot( event._type )] = event._deviceIndex;
-
-        switch ( event._type )
+        if ( IsKeyOrButton( event ) )
         {
-            case RecordedInputType::KEY:
-            {
-                KeyEvent arg{ window, event._deviceIndex };
-                arg._key = static_cast<KeyCode>( event._code );
-                arg._state = event._state;
-                arg._isRepeat = event._isRepeat;
-                arg._modMask = event._modMask;
-                arg._sdlKey = SDLKeyCodeFromKey( arg._key );
-                arg._sdlScancode = SDL_GetScancodeFromKey( arg._sdlKey, nullptr );
-                _lockBits = event._modMask & LOCK_MODIFIER_MASK;
-                target.onKey( arg );
-            } break;
-            case RecordedInputType::MOUSE_BUTTON:
-            {
-                MouseButtonEvent arg{ window, event._deviceIndex };
-                arg.pressedState( event._state );
-                arg.button( static_cast<MouseButton>( event._code ) );
-                arg.numCliks( 1u );
-                arg.modMask( event._modMask );
-                MouseState& state = Attorney::MouseEventInputHandler::state( arg );
-                state.X.abs = ToWindowUnits( event._absX );
-                state.Y.abs = ToWindowUnits( event._absY );
-                _lockBits = event._modMask & LOCK_MODIFIER_MASK;
-                _cursorX = event._absX;
-                _cursorY = event._absY;
-                target.onMouseButton( arg );
-            } break;
-            case RecordedInputType::MOUSE_MOVE:
-            {
-                MouseMoveEvent arg{ window, event._deviceIndex, false };
-                MouseState& state = Attorney::MouseEventInputHandler::state( arg );
-                state.X.abs = ToWindowUnits( event._absX );
-                state.Y.abs = ToWindowUnits( event._absY );
-                state.X.rel = ToWindowUnits( event._relX );
-                state.Y.rel = ToWindowUnits( event._relY );
-                _cursorX = event._absX;
-                _cursorY = event._absY;
-                target.onMouseMoved( arg );
-            } break;
-            case RecordedInputType::MOUSE_WHEEL:
-            {
-                MouseMoveEvent arg{ window, event._deviceIndex, true };
-                MouseState& state = Attorney::MouseEventInputHandler::state( arg );
-                state.Wheel.xTicks = event._wheelX;
-                state.Wheel.yTicks = event._wheelY;
-                state.Wheel.xAmount = to_F32( event._wheelX );
-                state.Wheel.yAmount = to_F32( event._wheelY );
-                target.onMouseMoved( arg );
-            } break;
-            case RecordedInputType::COUNT:
-            default:
-            {
-                DIVIDE_ASSERT( false, "InputPlayer: unknown recorded input type" );
-            } break;
+            _lockBits = event._modMask & LOCK_MODIFIER_MASK;
         }
+        if ( event._type == RecordedInputType::MOUSE_MOVE || event._type == RecordedInputType::MOUSE_BUTTON )
+        {
+            _cursorX = event._absX;
+            _cursorY = event._absY;
+        }
+        RecordedInputDelivery::Deliver( event, target, window );
     }
 
     void InputPlayer::releaseHeld( InputAggregatorInterface& target, DisplayWindow* window )
     {
-        for ( size_t key = 0u; key < _held._keys.size(); ++key )
+        ReleaseContext context{};
+        context._devices = _lastDevices;
+        context._cursorX = _cursorX;
+        context._cursorY = _cursorY;
+        context._lockBits = _lockBits;
+        EmitReleases( _held, context, [&]( const RecordedInputEvent& release )
         {
-            if ( _held._keys.test( key ) )
-            {
-                RecordedInputEvent event{};
-                event._type = RecordedInputType::KEY;
-                event._code = to_U8( key );
-                event._state = InputState::RELEASED;
-                event._deviceIndex = _lastDevices[KEYBOARD_DEVICE];
-                HeldInput after = _held;
-                after.apply( event );
-                event._modMask = after.modifierMask() | _lockBits;
-                deliver( event, target, window );
-            }
-        }
-        for ( size_t button = 0u; button < _held._buttons.size(); ++button )
+            deliver( release, target, window );
+        } );
+    }
+
+    bool DeviceInputGate::admitKey( const KeyEvent& event, const bool playbackRunning ) noexcept
+    {
+        return admit( FromKeyEvent( event ), playbackRunning );
+    }
+
+    bool DeviceInputGate::admitMouseButton( const MouseButtonEvent& event, const bool playbackRunning ) noexcept
+    {
+        return admit( FromMouseButtonEvent( event ), playbackRunning );
+    }
+
+    bool DeviceInputGate::admitMouseMove( const MouseMoveEvent& event, const bool playbackRunning ) noexcept
+    {
+        return admit( FromMouseMoveEvent( event ), playbackRunning );
+    }
+
+    bool DeviceInputGate::admit( const RecordedInputEvent& event, const bool playbackRunning ) noexcept
+    {
+        if ( event._type == RecordedInputType::COUNT )
         {
-            if ( _held._buttons.test( button ) )
-            {
-                RecordedInputEvent event{};
-                event._type = RecordedInputType::MOUSE_BUTTON;
-                event._code = to_U8( button );
-                event._state = InputState::RELEASED;
-                event._deviceIndex = _lastDevices[MOUSE_DEVICE];
-                event._absX = _cursorX;
-                event._absY = _cursorY;
-                event._modMask = _held.modifierMask() | _lockBits;
-                deliver( event, target, window );
-            }
+            // Unnamed keys and unknown buttons are not tracked
+            return !playbackRunning;
         }
+
+        _lastDevices[DeviceSlot( event._type )] = event._deviceIndex;
+        if ( event._type == RecordedInputType::MOUSE_MOVE || event._type == RecordedInputType::MOUSE_BUTTON )
+        {
+            _cursorX = event._absX;
+            _cursorY = event._absY;
+        }
+        if ( !IsKeyOrButton( event ) )
+        {
+            return !playbackRunning;
+        }
+        _lockBits = event._modMask & LOCK_MODIFIER_MASK;
+
+        if ( playbackRunning )
+        {
+            // A press dropped now leaves a release (and repeats) to swallow later; a release ends that
+            _swallowed.apply( event );
+            return false;
+        }
+        if ( _swallowed.isHeld( event ) )
+        {
+            const bool newPress = event._state == InputState::PRESSED && !event._isRepeat;
+            if ( !newPress )
+            {
+                if ( event._state == InputState::RELEASED )
+                {
+                    _swallowed.apply( event );
+                }
+                return false;
+            }
+            // The release went missing: this is a new press, so pass it on
+            RecordedInputEvent missedRelease = event;
+            missedRelease._state = InputState::RELEASED;
+            _swallowed.apply( missedRelease );
+        }
+        _held.apply( event );
+        return true;
+    }
+
+    void DeviceInputGate::releaseHeld( InputAggregatorInterface& target, DisplayWindow* window )
+    {
+        ReleaseContext context{};
+        context._devices = _lastDevices;
+        context._cursorX = _cursorX;
+        context._cursorY = _cursorY;
+        context._lockBits = _lockBits;
+
+        // Take the set first: a consumer may start or stop things while the releases are delivered
+        const HeldInput held = std::exchange( _held, {} );
+        _swallowed._keys |= held._keys;
+        _swallowed._buttons |= held._buttons;
+        EmitReleases( held, context, [&]( const RecordedInputEvent& release )
+        {
+            RecordedInputDelivery::Deliver( release, target, window );
+        } );
     }
 } // namespace Divide::Input

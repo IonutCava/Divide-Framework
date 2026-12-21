@@ -66,6 +66,10 @@ namespace Divide
         {
             fixed_vector<Input::KeyCode, to_base( PressReleaseActions::Modifier::COUNT ), true> _modifiers;
             std::array<vector<DELEGATE<void, InputParams>>, to_base( PressReleaseActions::Action::COUNT )> _actions;
+
+            /// Every modifier key the binding needs is in the event's KeyModifier bits. Bindings test the event, not the live
+            /// keyboard, so replayed input sees the modifiers it was recorded with.
+            [[nodiscard]] bool modifiersHeld( U16 modifierMask ) const noexcept;
         };
 
         vector<Entry> _entries;

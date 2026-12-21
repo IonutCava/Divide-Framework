@@ -429,12 +429,15 @@ namespace SmokeCapture
 
 namespace InputRecording
 {
-    /// Events one recording holds. The buffer is allocated when recording starts: 65536 events of 40 bytes, 2.5 MiB.
+    /// Events one recording holds. The buffer is allocated when recording starts: 65536 events of 48 bytes, 3 MiB.
     constexpr size_t MAX_EVENTS = 65536u;
     /// A full recording writes about 40 bytes per event line plus its waits
     constexpr size_t MAX_SCRIPT_BYTES = 8u * 1024u * 1024u;
     /// Events, and ops, a parsed script may expand to after repeat blocks and look moves
     constexpr size_t MAX_SCRIPT_OPS = 262144u;
+    /// Script lines a parse may visit beyond one pass over the file, counting every pass through a repeat body. Bounds
+    /// nested repeats whose bodies add no ops (empty, 'wait 0' or merged waits).
+    constexpr size_t MAX_REPEATED_LINE_VISITS = 4u * MAX_SCRIPT_OPS;
     constexpr size_t MAX_REPEAT_DEPTH = 8u;
     constexpr U32 MAX_REPEAT_COUNT = 10000u;
     constexpr U32 MAX_WAIT_SECONDS = 3600u;

@@ -214,9 +214,9 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         [[nodiscard]] bool acceptsInput( const InputInterfacePair& consumer ) const noexcept;
 
-        /// Real device input is dropped while a playback runs; only the player's own delivery gets through
+        /// Device input the gate does not track (gamepad, joystick, text) is dropped while a playback runs
         [[nodiscard]] bool dropsDeviceInput() const noexcept;
-        /// Consumes the editor-build recording hotkey, its repeats and its release
+        /// Consumes the editor-build recording hotkey, its repeats and its release. Sees device key events only, playback or not.
         [[nodiscard]] bool handleRecordingHotkey( const Input::KeyEvent& event );
         [[nodiscard]] bool beginInputRecording( const ResourcePath& targetPath, std::string_view fileName, bool midSession, const Input::RecordingHotkey* hotkey );
         bool finishInputRecording( const Input::RecordingHotkey* hotkey );
@@ -227,8 +227,9 @@ class Kernel final : public Input::InputAggregatorInterface,
         fixed_vector<InputInterfacePair, to_base(InputConsumerType::COUNT), true> _inputConsumers{};
         InputConsumerLock _inputConsumerLock{};
 
-        Input::InputPlayer _inputPlayer{};
         Input::InputRecorder _inputRecorder{};
+        Input::InputPlayer _inputPlayer{};
+        Input::DeviceInputGate _deviceInputGate{};
         ResourcePath _inputRecordingPath{};
         string _inputRecordingFile{};
         U64 _simulationTick{ 0u };
