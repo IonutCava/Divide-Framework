@@ -222,7 +222,7 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
 
     for ( const GrassClutterCard& card : descriptor.grassClutter )
     {
-        Util::Hash_combine( hash, card._share, card._scale, card._bend, card._heightScale, card._patchSize, card._layer );
+        Util::Hash_combine( hash, card._share, card._scale, card._bend, card._heightScale, card._patchSize, card._layer, card._liesFlat );
     }
 
     for ( const GrassLayerSheen& sheen : descriptor.grassSheen )

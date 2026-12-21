@@ -243,6 +243,11 @@ struct GrassSlotWeights
     {
         clump._layer = cards[clutterIndex]._layer;
         layerScale = cards[clutterIndex]._scale;
+        // A flat card lies on the ground, so it follows the ground's normal without leaning off it
+        if ( cards[clutterIndex]._liesFlat )
+        {
+            clump._leanShare = 0.f;
+        }
     }
     else
     {

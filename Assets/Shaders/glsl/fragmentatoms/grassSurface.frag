@@ -10,6 +10,11 @@
 // How far the blade normal map tilts the card normal across the card
 #define GRASS_BLADE_NORMAL_STRENGTH 0.6f
 
+#if defined(GRASS_FLAT_LAYERS)
+// Flat cards lie on the ground (decision 0054)
+#define GRASS_LAYER_FLAT(LAYER) ((GRASS_FLAT_LAYERS & (1u << (LAYER))) != 0u)
+#endif //GRASS_FLAT_LAYERS
+
 // x: share of the card's height that fades into the ground. z: contact occlusion at the root. _groundBlend.z carries the fade's strength.
 uniform vec4 dvd_grassRootBlend;
 
@@ -67,13 +72,19 @@ vec3 _grassSheenNormalWV = vec3(0.f, 1.f, 0.f);
 
 // Card heights, as shares of the card, between which the sheen grows to its full strength
 #define GRASS_SHEEN_RISE vec2(0.1f, 0.7f)
+#if defined(GRASS_FLAT_LAYERS)
+// A flat card has no free upper blades, so its sheen lies evenly across it
+#define GRASS_SHEEN_HEIGHT(T) (GRASS_LAYER_FLAT(_layer) ? 1.f : smoothstep(GRASS_SHEEN_RISE.x, GRASS_SHEEN_RISE.y, T))
+#else //GRASS_FLAT_LAYERS
+#define GRASS_SHEEN_HEIGHT(T) smoothstep(GRASS_SHEEN_RISE.x, GRASS_SHEEN_RISE.y, T)
+#endif //GRASS_FLAT_LAYERS
 
 // Call once the root blend is prepared. Returns the share of its own light the blade keeps under the sheen.
 float prepareGrassSheen(in vec2 uv, in vec3 albedo, in vec3 normalWV, in float normalDerivativesSq)
 {
     const vec4 layerSheen = dvd_grassLayerSheen[_layer];
     // The foot is ground, which has no sheen, and the light catches the free upper blades most
-    const float strength = layerSheen.x * (1.f - _grassRootFade) * smoothstep(GRASS_SHEEN_RISE.x, GRASS_SHEEN_RISE.y, uv.t);
+    const float strength = layerSheen.x * (1.f - _grassRootFade) * GRASS_SHEEN_HEIGHT(uv.t);
     const vec3 bladeHue = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 1e-4f);
     // Specular AA widens the lobe where the card normals turn within a pixel, as it does for the surface highlight
     _grassSheen = vec4(strength * mix(vec3(1.f), bladeHue, layerSheen.z), min(applySpecularAA(layerSheen.y, normalDerivativesSq), 1.f));
@@ -112,6 +123,14 @@ vec3 grassNormalWV(in vec2 uv)
     // The tilt fades out with the blade towards the ground
     const float bladeTilt = (2.f * texture(texNormalMap, vec3(uv, _layer)).r - 1.f) * _variation.z * (1.f - _grassRootFade);
     normalWV = normalize(normalWV + (GRASS_BLADE_NORMAL_STRENGTH * bladeTilt) * normalize(VAR._tbnWV[0]));
+#if defined(GRASS_FLAT_LAYERS)
+    // A flat card's relief runs along it too. The texture's V runs along the card, which lies along the tangent crossed
+    // with the normal whatever the mesh's handedness.
+    if (GRASS_LAYER_FLAT(_layer)) {
+        const float lengthTilt = 2.f * texture(texNormalMap, vec3(uv, _layer)).g - 1.f;
+        normalWV = normalize(normalWV + (GRASS_BLADE_NORMAL_STRENGTH * lengthTilt) * normalize(cross(VAR._tbnWV[0], VAR._normalWV)));
+    }
+#endif //GRASS_FLAT_LAYERS
 #endif //USE_NORMALMAP_TEXTURE
     return normalWV;
 }

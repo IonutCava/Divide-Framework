@@ -53,6 +53,9 @@ namespace Divide
         /// (GRASS_CARD_COLUMNS); the other LoDs draw the two edges only. Every column past the second costs the colour pass
         /// as much again as the whole wind does, so the card only parts down its middle.
         constexpr U8 g_grassCardColumns = 2u;
+        /// A flat clutter card draws only the clump mesh's first card, which grass.glsl tells apart by its tangent: the only
+        /// one whose x reaches this (GRASS_FLAT_CARD_MIN_TANGENT_X). The other cards turn far enough off the x axis.
+        constexpr F32 g_grassFlatCardMinTangentX = 0.99f;
         /// Shares of the grass draw distance between which the blade groups inside a card settle into the card's own motion.
         /// The fade ends where the cull shader hands the clump to the LoD without inner columns (instanceCullVegetation.glsl).
         constexpr F32 g_grassBladeFadeStart = 0.09f;
@@ -256,6 +259,11 @@ namespace Divide
                 hash = (hash ^ std::bit_cast<U32>( card._scale )) * prime_64_const;
                 hash = (hash ^ std::bit_cast<U32>( card._patchSize )) * prime_64_const;
                 hash = (hash ^ card._layer) * prime_64_const;
+                // A flat card's clumps point along the ground's normal. Upright cards keep the hash they had before.
+                if ( card._liesFlat )
+                {
+                    hash = (hash ^ _ID( "flat" )) * prime_64_const;
+                }
             }
             // Terrains on the default placement and seed keep their hash too
             const GrassPlacementSettings& placement = descriptor.grassPlacement;
@@ -495,6 +503,7 @@ namespace Divide
         _grassLayerHeight = BuildGrassLayerHeights( _descriptor.grassHeightScales, { _descriptor.grassClutter.data(), _descriptor.grassClutter.size() } );
         _grassLayerSheen = BuildGrassLayerSheenData( _descriptor.grassSheen );
         _grassSheenEnabled = GrassSheenEnabled( _descriptor.grassSheen );
+        _grassFlatLayers = GrassFlatLayerMask( { _descriptor.grassClutter.data(), _descriptor.grassClutter.size() } );
         setBounds( _descriptor.parentTerrain->getBounds() );
 
         renderState().addToDrawExclusionMask( RenderStage::SHADOW );
@@ -698,6 +707,7 @@ namespace Divide
         {
             // Every card's normal faces up. Its tangent runs along the card, which grass.glsl rounds and tilts the normal towards.
             const float3 cardTangent = Normalized( float3( transform[i] * float4( 1.f, 0.f, 0.f, 0.f ) ) );
+            DIVIDE_ASSERT( (i == 0u) == (cardTangent.x >= g_grassFlatCardMinTangentX), "Only the first grass card may run along the clump's x axis" );
             for ( U8 row = 0u; row <= cardSegments; ++row )
             {
                 const F32 cardFraction = to_F32( row ) / cardSegments;
@@ -716,9 +726,15 @@ namespace Divide
         }
         // Cards drawn taller than their clump's scale reach further, which the cull sphere and the bounds must hold.
         // Lower cards stay inside the unscaled extents.
-        const F32 heightReach = GrassLayerHeightReach( _grassLayerHeight );
+        const F32 heightReach = GrassLayerHeightReach( _grassLayerHeight, _grassFlatLayers );
         _grassExtents.y *= heightReach;
         _grassExtents.w *= heightReach;
+        // Flat cards lie around their root, and the cull sphere sits half a clump above it, so it reaches that much further
+        const F32 flatReach = GrassFlatCardReach( { _descriptor.grassClutter.data(), _descriptor.grassClutter.size() } );
+        if ( flatReach > 0.f )
+        {
+            _grassExtents.w = std::max( _grassExtents.w, flatReach + 0.5f * _grassExtents.y );
+        }
 
         _buffer = context.gfx().newVB(VertexBuffer::Descriptor{ ._name = "Vegetation" });
         _buffer->setVertexCount( vertices.size() );
@@ -989,7 +1005,7 @@ namespace Divide
         pipeDesc._shaderProgramHandle = _occlusionShaderTrees;
         _occlusionPipelineTrees = context.gfx().newPipeline( pipeDesc );
 
-        Get( _vegetationMaterial )->computeShaderCBK( [grassInstances = _maxGrassInstances, grassSheen = _grassSheenEnabled]( [[maybe_unused]] Material* material, const RenderStagePass stagePass )
+        Get( _vegetationMaterial )->computeShaderCBK( [grassInstances = _maxGrassInstances, grassSheen = _grassSheenEnabled, flatLayers = _grassFlatLayers]( [[maybe_unused]] Material* material, const RenderStagePass stagePass )
         {
             ShaderProgramDescriptor shaderDescriptor = {};
             shaderDescriptor._modules.emplace_back( ShaderType::VERTEX, "grass.glsl" );
@@ -1002,6 +1018,12 @@ namespace Divide
             {
                 // Terrains whose grass has no sheen compile it out
                 shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_SHEEN_LAYERS {}", MAX_GRASS_BILLBOARD_LAYERS ) );
+            }
+            if ( flatLayers != 0u )
+            {
+                // Terrains without flat cards compile the flat path out
+                shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_FLAT_LAYERS {}u", flatLayers ) );
+                shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_FLAT_CARD_MIN_TANGENT_X {:.2f}f", g_grassFlatCardMinTangentX ) );
             }
 
             ShaderModuleDescriptor fragModule{ ShaderType::FRAGMENT, "grass.glsl" };

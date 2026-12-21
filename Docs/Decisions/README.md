@@ -41,6 +41,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
 - [0040 · Environment-aware vegetation placement](0040-environment-aware-vegetation-placement.md)
 - [0045 · Scene wind gusts and vegetation response as data](0045-scene-wind-and-vegetation-response.md)
+- [0054 · Flat clutter cards](0054-flat-clutter-cards.md)
 
 ## Recording a decision
 
