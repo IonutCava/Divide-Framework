@@ -1161,7 +1161,7 @@ namespace Divide
             const Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
             if ( playerCam != nullptr )
             {
-                _editorCamera->fromCamera( *playerCam );
+                copyPlayerCamToEditorCam();
                 _syncEditorCamToPlayerCam = false;
             }
         }
@@ -1920,7 +1920,11 @@ namespace Divide
 
     void Editor::copyPlayerCamToEditorCam() noexcept
     {
-        _editorCamera->fromCamera( *Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true ) );
+        // The view and the scene's speeds only: the player camera's locks and rotation limits are game rules, and would
+        // freeze or clamp the editor's free-fly camera
+        const Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
+        _editorCamera->fromSnapshot( playerCam->snapshot() );
+        _editorCamera->speedFactor( playerCam->speedFactor() );
     }
 
     void Editor::setEditorCamLookAt( const float3& eye,
