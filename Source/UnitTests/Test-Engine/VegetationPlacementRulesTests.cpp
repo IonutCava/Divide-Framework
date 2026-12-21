@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "Core/Headers/TaskPool.h"
 #include "Environment/Terrain/Headers/TerrainFields.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Environment/Vegetation/Headers/VegetationPlacement.h"
@@ -37,6 +38,55 @@ namespace Divide
             fields[TerrainField::WETNESS] = ScalarField( 2u, 2u, wetness );
             fields[TerrainField::WATER]   = ScalarField( 2u, 2u, water );
             return fields;
+        }
+
+        /// Collects the warnings logged while it lives, in the order they were logged
+        struct ConsoleWarningCapture
+        {
+            ConsoleWarningCapture()
+                : _out( std::cout.rdbuf() )
+                , _err( std::cerr.rdbuf() )
+                , _previousPrintToConsole( Console::IsFlagSet( Console::Flags::PRINT_TO_STD_CONSOLE ) )
+            {
+#if defined(IS_WINDOWS_BUILD)
+                constexpr const char* nullDevice = "NUL";
+#else
+                constexpr const char* nullDevice = "/dev/null";
+#endif
+                Console::Start( ResourcePath{}, nullDevice, nullDevice, false );
+                std::cout.rdbuf( _out );
+                std::cerr.rdbuf( _err );
+                Console::ToggleFlag( Console::Flags::PRINT_TO_STD_CONSOLE, false );
+                _id = Console::BindConsoleOutput( [this]( const Console::OutputEntry& entry )
+                {
+                    if ( entry._type == Console::EntryType::WARNING )
+                    {
+                        _warnings.emplace_back( entry._text.c_str() );
+                    }
+                } );
+            }
+
+            ~ConsoleWarningCapture()
+            {
+                auto ret = Console::UnbindConsoleOutput( _id );
+                DIVIDE_UNUSED( ret );
+                Console::Flush();
+                Console::Stop();
+                std::cout.rdbuf( _out );
+                std::cerr.rdbuf( _err );
+                Console::ToggleFlag( Console::Flags::PRINT_TO_STD_CONSOLE, _previousPrintToConsole );
+            }
+
+            vector<string> _warnings;
+            size_t _id{ SIZE_MAX };
+            std::streambuf* _out{ nullptr };
+            std::streambuf* _err{ nullptr };
+            bool _previousPrintToConsole{ false };
+        };
+
+        [[nodiscard]] size_t WarningsNaming( const vector<string>& warnings, const std::string_view text )
+        {
+            return to_size( std::ranges::count_if( warnings, [text]( const string& warning ) { return warning.find( text ) != string::npos; } ) );
         }
 
         XML::Node AddResponse( const XML::Node& rule, const char* kind, const char* field )
@@ -182,6 +232,138 @@ namespace Divide
             // The foot of the climb lies below what surrounds it
             CHECK( fields[TerrainField::WETNESS].at( 9u, 4u ) > 0.f );
         }
+    }
+
+    TEST_CASE( "A hollow is measured over the ground its ring really reaches", "[terrain][field]" )
+    {
+        TerrainFieldSettings settings{};
+        settings._smoothing = 12.f;
+
+        SECTION( "The same ground reads the same hollow whatever the size of the texels" )
+        {
+            // A cone that climbs 0.3 m per metre away from the centre of texel (16, 16). No whole number of texels
+            // lies 12 m away in every direction, so the ring falls nearer or farther than asked for.
+            constexpr F32 CLIMB = 0.3f;
+            for ( const float2 texelSize : { float2{ 4.f, 4.f }, float2{ 8.f, 8.f }, float2{ 5.f, 5.f }, float2{ 3.f, 7.f }, float2{ 7.f, 3.f } } )
+            {
+                ScalarField heights( 33u, 33u );
+                for ( U16 y = 0u; y < heights.height(); ++y )
+                {
+                    for ( U16 x = 0u; x < heights.width(); ++x )
+                    {
+                        heights.at( x, y ) = CLIMB * std::hypot( (x - 16) * texelSize.x, (y - 16) * texelSize.y );
+                    }
+                }
+                const TerrainFields fields = BuildTerrainFields( heights, texelSize, settings );
+                INFO( "Texels of " << texelSize.x << " by " << texelSize.y << " m" );
+                CHECK( fields[TerrainField::HOLLOW].at( 16u, 16u ) == Catch::Approx( CLIMB ).margin( 1e-4f ) );
+            }
+        }
+
+        SECTION( "A slope that runs off the terrain is no hollow and no wet ground at its border" )
+        {
+            // The grid ends on a slope: the ground past it is unknown, not level
+            const ScalarField heights = HeightsFrom( 40u, 40u, []( const F32 x, [[maybe_unused]] const F32 z ) { return 0.5f * x; } );
+            const TerrainFields fields = BuildTerrainFields( heights, TEXEL_SIZE, settings );
+            const ScalarField& hollow = fields[TerrainField::HOLLOW];
+            const ScalarField& wetness = fields[TerrainField::WETNESS];
+            for ( U16 i = 0u; i < 40u; ++i )
+            {
+                CHECK( hollow.at( 0u, i ) == 0.f );
+                CHECK( hollow.at( 39u, i ) == 0.f );
+                CHECK( hollow.at( i, 0u ) == 0.f );
+                CHECK( hollow.at( i, 39u ) == 0.f );
+                CHECK( wetness.at( 0u, i ) == 0.f );
+                CHECK( wetness.at( i, 0u ) == 0.f );
+                CHECK( wetness.at( i, 39u ) == 0.f );
+            }
+            for ( const F32 wet : wetness.texels() )
+            {
+                CHECK( wet < 0.05f );
+            }
+            for ( const F32 value : hollow.texels() )
+            {
+                CHECK( std::abs( value ) < 0.05f );
+            }
+            CHECK( hollow.at( 20u, 20u ) == Catch::Approx( 0.f ).margin( 1e-4f ) );
+        }
+
+        SECTION( "A hollow away from the border is read in full" )
+        {
+            // A cone-shaped pit whose tip is 13 texels from every border, past the 48 m the broad hollow reaches
+            ScalarField heights( 27u, 27u );
+            for ( U16 y = 0u; y < heights.height(); ++y )
+            {
+                for ( U16 x = 0u; x < heights.width(); ++x )
+                {
+                    heights.at( x, y ) = 0.25f * std::hypot( (x - 13) * TEXEL_SIZE.x, (y - 13) * TEXEL_SIZE.y );
+                }
+            }
+            const TerrainFields fields = BuildTerrainFields( heights, TEXEL_SIZE, settings );
+            CHECK( fields[TerrainField::HOLLOW].at( 13u, 13u ) == Catch::Approx( 0.25f ).margin( 1e-4f ) );
+            CHECK( fields[TerrainField::WETNESS].at( 13u, 13u ) == Catch::Approx( 0.25f ).margin( 1e-4f ) );
+        }
+    }
+
+    TEST_CASE( "A terrain's heights are sampled at the texel centres its fields are read at", "[terrain][field]" )
+    {
+        constexpr U16 SIZE = 8u;
+        const auto heightAt = []( const F32 u, const F32 v ) { return 100.f * u + 10.f * v; };
+
+        std::atomic_uint calls{ 0u };
+        const ScalarField heights = SampleTerrainHeights( SIZE, [&]( const F32 u, const F32 v )
+        {
+            calls.fetch_add( 1u );
+            CHECK( ( u > 0.f && u < 1.f && v > 0.f && v < 1.f ) );
+            return heightAt( u, v );
+        } );
+        REQUIRE( heights.width() == SIZE );
+        REQUIRE( heights.height() == SIZE );
+        CHECK( calls.load() == to_U32( SIZE ) * SIZE );
+
+        // Corners, borders and the middle: a texel holds the height at its centre, and a rule reading the field at
+        // the coordinates the terrain was asked for gets that height back
+        constexpr std::array<std::array<U16, 2u>, 7u> TEXELS{ { { 0u, 0u }, { 7u, 0u }, { 0u, 7u }, { 7u, 7u }, { 3u, 0u }, { 7u, 4u }, { 2u, 5u } } };
+        for ( const std::array<U16, 2u>& texel : TEXELS )
+        {
+            const float2 uv{ (texel[0] + 0.5f) / SIZE, (texel[1] + 0.5f) / SIZE };
+            INFO( "Texel " << texel[0] << ", " << texel[1] );
+            CHECK( heights.at( texel[0], texel[1] ) == Catch::Approx( heightAt( uv.x, uv.y ) ) );
+            CHECK( heights.sample( uv ) == Catch::Approx( heightAt( uv.x, uv.y ) ) );
+        }
+        // Between centres the field follows even ground exactly
+        CHECK( heights.sample( { 0.5f, 0.25f } ) == Catch::Approx( heightAt( 0.5f, 0.25f ) ) );
+    }
+
+    TEST_CASE( "Terrain fields measured across a task pool equal the ones measured on one thread", "[terrain][field]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "TERRAIN_FIELDS" };
+        REQUIRE( pool.init( 2u ) );
+
+        // More rows than one task takes, with ridges, basins and a shoreline
+        constexpr U16 SIZE = 96u;
+        const auto heightAt = []( const F32 u, const F32 v )
+        {
+            return 6.f * std::sin( 9.f * u ) * std::cos( 7.f * v ) + 20.f * u - 4.f;
+        };
+        TerrainFieldSettings settings{};
+        settings._smoothing = 9.f;
+        settings._hasWater = true;
+        settings._waterLevel = 1.f;
+        const float2 texelSize{ 3.f, 4.f };
+
+        const ScalarField heights = SampleTerrainHeights( SIZE, heightAt );
+        const ScalarField pooledHeights = SampleTerrainHeights( SIZE, heightAt, &pool );
+        const TerrainFields fields = BuildTerrainFields( heights, texelSize, settings );
+        const TerrainFields pooledFields = BuildTerrainFields( pooledHeights, texelSize, settings, &pool );
+        pool.shutdown();
+
+        CHECK( pooledHeights == heights );
+        CHECK( pooledFields == fields );
+        // The comparison has something to compare
+        CHECK( std::ranges::any_of( fields[TerrainField::WETNESS].texels(), []( const F32 wet ) { return wet > 0.5f; } ) );
+        CHECK( std::ranges::any_of( fields[TerrainField::HOLLOW].texels(), []( const F32 value ) { return value < -0.01f; } ) );
     }
 
     TEST_CASE( "A placement response rises to its best range and falls away past it", "[vegetation][placement]" )
@@ -375,6 +557,130 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Vegetation placement rules read past a descriptor's mistakes and report each one", "[terrain][vegetation][placement][serialization]" )
+    {
+        platformInitRunListener::PlatformInit();
+
+        SECTION( "Misspelt names, repeated elements and broken numbers load with the defaults and a warning each" )
+        {
+            XML::Document document{};
+            REQUIRE( document.parse( R"(<vegetation>
+    <placement smoothing="8" smoothng="3">
+        <water level="2" Level="9" reach="deep"/>
+        <water level="50"/>
+        <Grass sizeMin="0.9"/>
+        <grass sizeMin="0.3" sizemin="0.9">
+            <density field="slope" zeroabove="38"/>
+            <density field="slope" fullTo="20" zeroAbove="40" wieght="0.2"/>
+            <size field="hollow" fullFrom="oops"/>
+            <sise field="slope" zeroAbove="10"/>
+        </grass>
+        <grass sizeMin="0.7"><density field="height" fullFrom="5"/></grass>
+    </placement>
+    <placement smoothing="99"/>
+</vegetation>)", XML::Whitespace::TRIM, "mistakes" ) );
+
+            VegetationPlacementRules rules{};
+            vector<string> warnings;
+            {
+                ConsoleWarningCapture capture{};
+                rules = ReadVegetationPlacementRules( document.root().child( "vegetation" ), "mistakes.xml" );
+                Console::Flush();
+                warnings = capture._warnings;
+            }
+
+            CHECK( rules._enabled );
+            CHECK( rules._fields._smoothing == Catch::Approx( 8.f ) );
+            CHECK( rules._fields._hasWater );
+            CHECK( rules._fields._waterLevel == Catch::Approx( 2.f ) );
+            CHECK( rules._fields._waterReach == Catch::Approx( TerrainFieldSettings{}._waterReach ) );
+            CHECK( rules._fields._waterRise == Catch::Approx( TerrainFieldSettings{}._waterRise ) );
+            CHECK( rules._grass._sizeMin == Catch::Approx( 0.3f ) );
+            REQUIRE( rules._grass._density.size() == 1u );
+            CHECK( rules._grass._density[0] == PlacementResponse{ ._fullTo = 20.f, ._zeroAbove = 40.f, ._field = PlacementField::SLOPE } );
+            CHECK( rules._grass._size.empty() );
+
+            for ( const std::string_view misspelt : { "[ smoothng ]", "[ Level ]", "<Grass>", "[ sizemin ]", "[ zeroabove ]", "[ wieght ]", "<sise>" } )
+            {
+                INFO( "Misspelt " << misspelt );
+                CHECK( WarningsNaming( warnings, misspelt ) == 1u );
+            }
+            for ( const std::string_view repeated : { "more than one <placement>", "more than one <water>", "more than one <grass>" } )
+            {
+                INFO( "Repeated " << repeated );
+                CHECK( WarningsNaming( warnings, repeated ) == 1u );
+            }
+            for ( const std::string_view broken : { "[ deep ]", "[ oops ]" } )
+            {
+                INFO( "Broken " << broken );
+                CHECK( WarningsNaming( warnings, broken ) == 1u );
+            }
+            // The response whose only bound was misspelt and the one whose only bound was no number
+            CHECK( WarningsNaming( warnings, "without a bound" ) == 2u );
+            // Every warning names the file
+            CHECK( WarningsNaming( warnings, "mistakes.xml" ) + 2u == warnings.size() );
+        }
+
+        SECTION( "A correct descriptor reads without a warning" )
+        {
+            XML::Document document{};
+            REQUIRE( document.parse( R"(<vegetation>
+    <placement smoothing="12">
+        <!-- the lake -->
+        <water level="0" reach="40" rise="6"/>
+        <grass sizeMin="0.55">
+            <density field="slope" fullTo="26" zeroAbove="44"/>
+            <size field="slope" zeroBelow="-1" fullFrom="0" fullTo="16" zeroAbove="42" weight="0.8"/>
+        </grass>
+    </placement>
+</vegetation>)", XML::Whitespace::TRIM, "correct" ) );
+
+            vector<string> warnings;
+            {
+                ConsoleWarningCapture capture{};
+                const VegetationPlacementRules rules = ReadVegetationPlacementRules( document.root().child( "vegetation" ), "correct.xml" );
+                Console::Flush();
+                warnings = capture._warnings;
+                CHECK( rules.thinsGrass() );
+                CHECK( rules.sizesGrass() );
+            }
+            CHECK( warnings.empty() );
+        }
+
+        SECTION( "A fixed slope rule holds until the terrain lists a response in its place" )
+        {
+            XML::Document document{};
+            REQUIRE( document.parse( R"(<vegetation>
+    <placement>
+        <grass>
+            <density field="slope" zeroabove="38"/>
+            <size field="slope" fullTo="16" zeroAbove="42"/>
+        </grass>
+    </placement>
+</vegetation>)", XML::Whitespace::TRIM, "typo" ) );
+
+            VegetationPlacementRules rules{};
+            {
+                ConsoleWarningCapture capture{};
+                rules = ReadVegetationPlacementRules( document.root().child( "vegetation" ), "typo.xml" );
+            }
+            // The misspelt bound leaves no density response, so the fixed slope limit stays
+            CHECK_FALSE( rules.thinsGrass() );
+            CHECK( rules.sizesGrass() );
+            CHECK( rules.readsGrassSuitability() );
+
+            rules._enabled = false;
+            CHECK_FALSE( rules.sizesGrass() );
+            CHECK_FALSE( rules.readsGrassSuitability() );
+
+            VegetationPlacementRules empty{};
+            empty._enabled = true;
+            CHECK_FALSE( empty.thinsGrass() );
+            CHECK_FALSE( empty.sizesGrass() );
+            CHECK_FALSE( empty.readsGrassSuitability() );
+        }
+    }
+
     TEST_CASE( "A suitability map multiplies its rule's responses texel by texel", "[vegetation][placement]" )
     {
         const TerrainFields fields = UniformFields( 12.f, 20.f, -0.5f, 0.3f, 80.f );
@@ -523,7 +829,7 @@ namespace Divide
             CHECK( VegetationGrassPlacementHash( unused ) == withoutRules );
         }
 
-        SECTION( "Turning rules on renames the caches, since the fixed slope limit no longer applies" )
+        SECTION( "Turning rules on renames the caches" )
         {
             VegetationDescriptor ruled = descriptor;
             ruled.placementRules._enabled = true;

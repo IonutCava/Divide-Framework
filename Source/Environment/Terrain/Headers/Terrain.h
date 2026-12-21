@@ -213,8 +213,9 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     [[nodiscard]] Vert      getVertFromGlobal(F32 x, F32 z, bool smooth) const;
     /// The terrain's environment fields: its ground height at the centre of every texel of a grid
     /// Config::Terrain::ENVIRONMENT_FIELD_SIZE a side, and what BuildTerrainFields measures from those heights.
-    /// A texel covers the same share of the terrain as getVert's coordinates. Built anew on every call.
-    [[nodiscard]] TerrainFields environmentFields( const TerrainFieldSettings& settings ) const;
+    /// A texel covers the same share of the terrain as getVert's coordinates. Built anew on every call, across the
+    /// pool's workers when given one. The caller then must not hold a lock that those workers take.
+    [[nodiscard]] TerrainFields environmentFields( const TerrainFieldSettings& settings, TaskPool* pool = nullptr ) const;
     [[nodiscard]] vec2<U16> getDimensions() const noexcept;
     [[nodiscard]] float2 getAltitudeRange() const noexcept;
 

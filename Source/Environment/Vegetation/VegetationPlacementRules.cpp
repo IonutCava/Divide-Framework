@@ -18,6 +18,45 @@ namespace Divide
             "water"
         };
 
+        /// What each element of `<placement>` may hold. A reader that looks names up one by one cannot see a
+        /// misspelt one, so each element is checked against these.
+        constexpr std::array<std::string_view, 1u> PLACEMENT_ATTRIBUTES{ "smoothing" };
+        constexpr std::array<std::string_view, 2u> PLACEMENT_CHILDREN{ "water", "grass" };
+        constexpr std::array<std::string_view, 3u> WATER_ATTRIBUTES{ "level", "reach", "rise" };
+        constexpr std::array<std::string_view, 1u> GRASS_ATTRIBUTES{ "sizeMin" };
+        constexpr std::array<std::string_view, 2u> GRASS_CHILDREN{ "density", "size" };
+        constexpr std::array<std::string_view, 6u> RESPONSE_ATTRIBUTES{ "field", "zeroBelow", "fullFrom", "fullTo", "zeroAbove", "weight" };
+
+        /// Warns about every attribute and child of node that the rules do not read
+        void WarnAboutUnknownNames( const XML::Node& node, const std::span<const std::string_view> attributes, const std::span<const std::string_view> children, const std::string_view source )
+        {
+            for ( const std::string_view attribute : node.unknownAttributes( attributes ) )
+            {
+                Console::warnfn( "Vegetation placement in {} has a <{}> with an attribute [ {} ] that nothing reads. Names are case sensitive. Ignoring it.", source, node.name(), attribute );
+            }
+            for ( const XML::Node child : node.unknownChildren( children ) )
+            {
+                Console::warnfn( "Vegetation placement in {} has a <{}> with a child <{}> that nothing reads. Names are case sensitive. Ignoring it.", source, node.name(), child.name() );
+            }
+        }
+
+        /// The first child of parent called name, or an invalid node without one. Later ones are reported and ignored.
+        [[nodiscard]] XML::Node ReadOnlyChild( const XML::Node& parent, const char* name, const std::string_view source )
+        {
+            XML::Node first{};
+            for ( const XML::Node child : parent.children( name ) )
+            {
+                if ( !first )
+                {
+                    first = child;
+                    continue;
+                }
+                Console::warnfn( "Vegetation placement in {} has more than one <{}> in its <{}>. Reading the first and ignoring the rest.", source, name, parent.name() );
+                break;
+            }
+            return first;
+        }
+
         /// A bound of a response, or nothing when the node leaves it out or gives no finite number
         [[nodiscard]] std::optional<F32> ReadBound( const XML::Node& node, const char* name )
         {
@@ -36,10 +75,18 @@ namespace Divide
                 return std::nullopt;
             }
 
+            WarnAboutUnknownNames( node, RESPONSE_ATTRIBUTES, {}, source );
+
             const std::optional<F32> zeroBelow = ReadBound( node, "zeroBelow" );
             const std::optional<F32> fullFrom  = ReadBound( node, "fullFrom" );
             const std::optional<F32> fullTo    = ReadBound( node, "fullTo" );
             const std::optional<F32> zeroAbove = ReadBound( node, "zeroAbove" );
+            if ( !zeroBelow && !fullFrom && !fullTo && !zeroAbove )
+            {
+                // Kept, it would count as the terrain answering for this field while changing nothing
+                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ] without a bound, which answers the same everywhere. Ignoring the response.", source, node.name(), fieldName );
+                return std::nullopt;
+            }
             // A side with one bound steps at it and a side with none stays open
             response._zeroBelow = zeroBelow.value_or( fullFrom.value_or( response._zeroBelow ) );
             response._fullFrom  = fullFrom.value_or( zeroBelow.value_or( response._fullFrom ) );
@@ -130,18 +177,26 @@ namespace Divide
             return ClampVegetationTuning( name, value, fallback, minValue, maxValue, source );
         };
 
+        WarnAboutUnknownNames( placement, PLACEMENT_ATTRIBUTES, PLACEMENT_CHILDREN, source );
+        if ( placement.nextSibling( "placement" ) )
+        {
+            Console::warnfn( "Vegetation placement in {} has more than one <placement>. Reading the first and ignoring the rest.", source );
+        }
+
         TerrainFieldSettings& fields = rules._fields;
         fields._smoothing = read( placement, "smoothing", fields._smoothing, TerrainFieldSettings::MIN_SMOOTHING, TerrainFieldSettings::MAX_SMOOTHING );
-        if ( const XML::Node water = placement.child( "water" ) )
+        if ( const XML::Node water = ReadOnlyChild( placement, "water", source ) )
         {
+            WarnAboutUnknownNames( water, WATER_ATTRIBUTES, {}, source );
             fields._hasWater   = true;
             fields._waterLevel = read( water, "level", fields._waterLevel, F32_LOWEST, F32_MAX );
             fields._waterReach = read( water, "reach", fields._waterReach, TerrainFieldSettings::MIN_WATER_FADE, F32_MAX );
             fields._waterRise  = read( water, "rise", fields._waterRise, TerrainFieldSettings::MIN_WATER_FADE, F32_MAX );
         }
 
-        if ( const XML::Node grass = placement.child( "grass" ) )
+        if ( const XML::Node grass = ReadOnlyChild( placement, "grass", source ) )
         {
+            WarnAboutUnknownNames( grass, GRASS_ATTRIBUTES, GRASS_CHILDREN, source );
             rules._grass._sizeMin = read( grass, "sizeMin", rules._grass._sizeMin, GrassPlacementRules::MIN_SIZE, 1.f );
             ReadResponses( grass, "density", rules._grass._density, source );
             ReadResponses( grass, "size", rules._grass._size, source );

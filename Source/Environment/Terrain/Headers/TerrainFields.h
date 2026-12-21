@@ -9,6 +9,8 @@
 namespace Divide
 {
 
+class TaskPool;
+
 /// The environment fields a terrain derives from its heights. See Docs/Decisions/0040.
 enum class TerrainField : U8
 {
@@ -51,13 +53,43 @@ struct TerrainFields
     [[nodiscard]] const ScalarField& operator[]( const TerrainField field ) const noexcept { return _fields[to_base( field )]; }
     [[nodiscard]] ScalarField& operator[]( const TerrainField field ) noexcept { return _fields[to_base( field )]; }
 
+    [[nodiscard]] bool operator==( const TerrainFields& ) const = default;
+
     std::array<ScalarField, to_base( TerrainField::COUNT )> _fields;
 };
 
+/// Calls rows( firstRow, endRow ) until every row of [0, rowCount) is covered once, and returns when all of them ran:
+/// in one call on the calling thread without a pool, otherwise in bands shared between the pool's workers and the
+/// caller. With a pool, rows must be safe to run for different bands at once.
+void ForEachFieldRow( TaskPool* pool, U16 rowCount, const DELEGATE<void, U32, U32>& rows );
+
+/// The heights a terrain's fields are measured from: heightAt( u, v ) at the centre of every texel of a grid size
+/// texels a side laid over the unit square, so texel (x, y) holds heightAt( (x + 0.5) / size, (y + 0.5) / size ) and
+/// ScalarField::sample reads that height back at the same coordinates. With a pool, heightAt runs on several
+/// threads at once.
+template<typename HeightAt>
+[[nodiscard]] ScalarField SampleTerrainHeights( const U16 size, HeightAt&& heightAt, TaskPool* pool = nullptr )
+{
+    ScalarField heights( size, size );
+    ForEachFieldRow( pool, size, [&heights, &heightAt, size]( const U32 firstRow, const U32 endRow )
+    {
+        for ( U32 y = firstRow; y < endRow; ++y )
+        {
+            for ( U16 x = 0u; x < size; ++x )
+            {
+                heights.at( x, to_U16( y ) ) = heightAt( (x + 0.5f) / size, (y + 0.5f) / size );
+            }
+        }
+    } );
+    return heights;
+}
+
 /// Measures every terrain field from the ground's height at each texel centre, in metres, with texels texelSize metres
-/// apart along each axis. Measurements that reach past the grid read its edge texels, so the outermost smoothing
-/// distance of a sloping terrain reads as a ridge or a hollow. The result follows from the arguments alone.
-[[nodiscard]] TerrainFields BuildTerrainFields( const ScalarField& heights, float2 texelSize, const TerrainFieldSettings& settings );
+/// apart along each axis. Hollows are measured against a ring of ground around each texel. Where that ring would
+/// reach past the grid there is no ground to measure against, so the hollow, and the broad hollow wetness reads,
+/// fade to level towards the grid's border and are level on it. The result follows from heights, texelSize and
+/// settings alone: a pool only shares the work out.
+[[nodiscard]] TerrainFields BuildTerrainFields( const ScalarField& heights, float2 texelSize, const TerrainFieldSettings& settings, TaskPool* pool = nullptr );
 
 } //namespace Divide
 

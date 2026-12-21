@@ -416,7 +416,11 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void saveSettingsToXML( const XML::Node& pt ) const;
     void loadSettingsFromXML( const XML::Node& pt );
 
-    /// Frees what the chunks built to answer the terrain's placement rules. Call once no chunk is being placed.
+    /// Measures what the terrain's placement rules read, unless every chunk of the terrain has a placement cache
+    /// to load instead. Call once the terrain's heights and chunks exist and before any chunk is placed, so the
+    /// chunks do not queue behind the first of them to need it. Shares the work across the high-priority pool.
+    void preparePlacement( PlatformContext& context );
+    /// Frees what was measured to answer the terrain's placement rules. Call once no chunk is being placed.
     void releasePlacementFields();
 
 
@@ -441,9 +445,12 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void updateChunkBounds(SceneGraphNode* sgn, VegetationInstance& instance, F32 windX, F32 windZ, F32 cameraPushFactor) const;
     [[nodiscard]] Handle<Material> treeMaterialFor(Handle<Material> source);
     [[nodiscard]] VegetationInstance* findInstance(U32 chunkID);
-    /// What the terrain's placement rules ask of its grass. The first chunk to ask builds it from the terrain's
-    /// environment fields while the others wait, which only happens when a chunk misses its placement cache.
+    /// What the terrain's placement rules ask of its grass, as preparePlacement measured it. When it measured nothing
+    /// because every chunk had a cache, and a chunk then finds its cache unusable, the first such chunk measures it
+    /// while the others wait.
     [[nodiscard]] std::shared_ptr<const GrassSuitability> grassSuitability();
+    /// Builds the grass suitability from the terrain's environment fields, on the pool when given one
+    [[nodiscard]] std::shared_ptr<const GrassSuitability> measureGrassSuitability( TaskPool* pool ) const;
     void applyWindAnimation();
 
    protected:
@@ -464,9 +471,9 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     std::once_flag _placementSourceHashOnce;
     U64 _placementSourceHash = 0u;
 
-    /// Guards _grassSuitability. Held while it is built, during load only.
+    /// Guards _grassSuitability. Held while a chunk builds it, during load only.
     Mutex _grassSuitabilityLock;
-    /// Empty until a chunk needs it and again after releasePlacementFields
+    /// Empty until preparePlacement or a chunk needs it and again after releasePlacementFields
     std::shared_ptr<const GrassSuitability> _grassSuitability;
 
     VegetationWindState _windShadowState;
