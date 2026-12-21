@@ -28,6 +28,28 @@ TEST_CASE("Profile timers remain valid across application timer resets", "[profi
     CHECK(timer.get() >= 1000u);
 }
 
+TEST_CASE("A removed profile timer releases its children to a new parent", "[profiler_tests]")
+{
+    using namespace Divide;
+
+    Time::ProfileTimer& child = Time::ADD_TIMER("ProfilerTests child");
+    Time::ProfileTimer& firstParent = Time::ADD_TIMER("ProfilerTests first parent");
+    firstParent.addChildTimer(child);
+    CHECK(firstParent.hasChildTimer(child));
+
+    // A player's render timer goes away while the shared pass timers it held stay.
+    Time::ProfileTimer::removeTimer(firstParent);
+    // The slot is reused by the next timer, which must not start with the old children.
+    CHECK_FALSE(firstParent.hasChildTimer(child));
+
+    Time::ProfileTimer& secondParent = Time::ADD_TIMER("ProfilerTests second parent");
+    secondParent.addChildTimer(child);
+    CHECK(secondParent.hasChildTimer(child));
+
+    Time::ProfileTimer::removeTimer(secondParent);
+    Time::ProfileTimer::removeTimer(child);
+}
+
 #if !USE_OPTICK
 TEST_CASE("Disabled profiling does not evaluate arguments", "[profiler_tests]")
 {
