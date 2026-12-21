@@ -194,6 +194,201 @@ namespace Divide
         checkMatrix( camera.projectionMatrix(), fullProjection );
     }
 
+    TEST_CASE( "Camera copies keep the source's projection", "[camera]" )
+    {
+        // Depth is left out because it follows the depth convention. A perspective projection gives w = -z, an orthographic one w = 1.
+        const auto checkProjected = []( const mat4<F32>& projection, const float3& viewPoint, const float2& clipXY, const F32 clipW )
+        {
+            CAPTURE( viewPoint.x, viewPoint.y, viewPoint.z );
+            const float4 clip = projection * float4{ viewPoint, 1.f };
+            CHECK( clip.x == Catch::Approx( clipXY.x ).margin( 0.0001f ) );
+            CHECK( clip.y == Catch::Approx( clipXY.y ).margin( 0.0001f ) );
+            CHECK( clip.w == Catch::Approx( clipW ).margin( 0.0001f ) );
+        };
+        const auto checkSameMatrix = []( const mat4<F32>& actual, const mat4<F32>& expected )
+        {
+            for ( size_t i = 0u; i < 16u; ++i )
+            {
+                CAPTURE( i );
+                CHECK( actual.mat[i] == expected.mat[i] );
+            }
+        };
+
+        // A 90 degree vertical field of view at an aspect ratio of 2 reaches x = 2 and y = 1 at a depth of 1
+        const F32    aspectRatio = 2.f;
+        const F32    verticalFoV = 90.f;
+        const float2 zPlanes{ 1.f, 5.f };
+        // Left, right, bottom, top: 8 wide and 4 high, centred on (2, 1)
+        const float4 orthoRect{ -2.f, 6.f, -1.f, 3.f };
+
+        // An off-centre perspective projection that no field of view and aspect ratio can rebuild
+        mat4<F32> offCentre{ MAT4_ZERO };
+        offCentre.m[0][0] =  0.75f;
+        offCentre.m[1][1] =  1.25f;
+        offCentre.m[2][0] =  0.2f;
+        offCentre.m[2][1] = -0.1f;
+        offCentre.m[2][2] = -1.25f;
+        offCentre.m[2][3] = -1.f;
+        offCentre.m[3][2] = -2.5f;
+
+        SECTION( "An orthographic camera copies into a perspective one" )
+        {
+            Camera source{ "camera-copy-ortho-source", Camera::Mode::STATIC };
+            source.setProjection( orthoRect, zPlanes );
+
+            Camera copy{ "camera-copy-ortho-target", Camera::Mode::STATIC };
+            copy.setProjection( aspectRatio, verticalFoV, zPlanes );
+            copy.fromCamera( source );
+
+            CHECK( copy.snapshot()._isOrthoCamera );
+            CHECK_FALSE( copy.snapshot()._hasCustomProjection );
+            CHECK( copy.orthoRect() == orthoRect );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 6.f, 3.f, -1.f }, float2{ 1.f, 1.f }, 1.f );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 2.f, 1.f, -4.f }, float2{ 0.f, 0.f }, 1.f );
+
+            // The copy rebuilds as an orthographic camera too
+            copy.setZPlanes( float2{ 2.f, 10.f } );
+            REQUIRE( copy.updateLookAt() );
+            CHECK( copy.snapshot()._isOrthoCamera );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ -2.f, -1.f, -8.f }, float2{ -1.f, -1.f }, 1.f );
+        }
+
+        SECTION( "A perspective camera copies into an orthographic one" )
+        {
+            Camera source{ "camera-copy-perspective-source", Camera::Mode::STATIC };
+            source.setProjection( aspectRatio, verticalFoV, zPlanes );
+
+            Camera copy{ "camera-copy-perspective-target", Camera::Mode::STATIC };
+            copy.setProjection( orthoRect, zPlanes );
+            copy.fromCamera( source );
+
+            CHECK_FALSE( copy.snapshot()._isOrthoCamera );
+            CHECK_FALSE( copy.snapshot()._hasCustomProjection );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 2.f, 1.f, -1.f }, float2{ 1.f, 1.f }, 1.f );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 4.f, -2.f, -4.f }, float2{ 2.f, -2.f }, 4.f );
+
+            // The copy rebuilds as a perspective camera too
+            copy.setAspectRatio( 1.f );
+            REQUIRE( copy.updateLookAt() );
+            CHECK_FALSE( copy.snapshot()._isOrthoCamera );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 3.f, 3.f, -3.f }, float2{ 3.f, 3.f }, 3.f );
+        }
+
+        SECTION( "A snapshot alone carries an orthographic projection and its crop" )
+        {
+            Camera source{ "camera-copy-snapshot-source", Camera::Mode::STATIC };
+            source.setProjection( orthoRect, zPlanes );
+            // The lower left quarter of the view: x from -2 to 2 and y from -1 to 1
+            source.setProjectionCrop( float2{ -1.f, -1.f }, float2{ 0.f, 0.f } );
+
+            // The copy has never held an orthographic rectangle
+            Camera copy{ "camera-copy-snapshot-target", Camera::Mode::STATIC };
+            copy.fromSnapshot( source.snapshot() );
+
+            CHECK( copy.snapshot()._isOrthoCamera );
+            CHECK( copy.snapshot()._projectionCrop == float4{ -1.f, -1.f, 0.f, 0.f } );
+            CHECK( copy.orthoRect().left   == Catch::Approx( -2.f ).margin( 0.0001f ) );
+            CHECK( copy.orthoRect().right  == Catch::Approx(  6.f ).margin( 0.0001f ) );
+            CHECK( copy.orthoRect().bottom == Catch::Approx( -1.f ).margin( 0.0001f ) );
+            CHECK( copy.orthoRect().top    == Catch::Approx(  3.f ).margin( 0.0001f ) );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 2.f, 1.f, -1.f }, float2{ 1.f, 1.f }, 1.f );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ -2.f, -1.f, -4.f }, float2{ -1.f, -1.f }, 1.f );
+
+            // A rebuild keeps both the rectangle and the crop
+            copy.setZPlanes( float2{ 2.f, 10.f } );
+            REQUIRE( copy.updateLookAt() );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 0.f, 0.f, -8.f }, float2{ 0.f, 0.f }, 1.f );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 2.f, 1.f, -8.f }, float2{ 1.f, 1.f }, 1.f );
+        }
+
+        SECTION( "A directly set projection matrix survives a copy" )
+        {
+            Camera source{ "camera-copy-matrix-source", Camera::Mode::STATIC };
+            source.setProjection( offCentre, zPlanes, false );
+            CHECK( source.snapshot()._hasCustomProjection );
+
+            Camera copy{ "camera-copy-matrix-target", Camera::Mode::STATIC };
+            copy.setProjection( orthoRect, zPlanes );
+            copy.fromCamera( source );
+
+            CHECK( copy.snapshot()._hasCustomProjection );
+            CHECK_FALSE( copy.snapshot()._isOrthoCamera );
+            checkSameMatrix( copy.snapshot()._projectionMatrix, offCentre );
+            checkSameMatrix( copy.snapshot()._invProjectionMatrix, source.snapshot()._invProjectionMatrix );
+
+            // Asking the source to rebuild gives the matrix up, even before the rebuild happens
+            source.setVerticalFoV( verticalFoV );
+            source.setAspectRatio( aspectRatio );
+            copy.fromCamera( source );
+
+            CHECK_FALSE( copy.snapshot()._hasCustomProjection );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 2.f, 1.f, -1.f }, float2{ 1.f, 1.f }, 1.f );
+
+            // A sheared orthographic projection, as a shadow cascade sets, that no rectangle can rebuild
+            mat4<F32> sheared{ MAT4_ZERO };
+            sheared.m[0][0] =  0.25f;
+            sheared.m[1][0] =  0.1f;
+            sheared.m[1][1] =  0.5f;
+            sheared.m[2][2] = -0.25f;
+            sheared.m[3][0] = -0.5f;
+            sheared.m[3][1] = -0.5f;
+            sheared.m[3][2] = -0.25f;
+            sheared.m[3][3] =  1.f;
+            source.setProjection( sheared, zPlanes, true );
+            copy.fromCamera( source );
+
+            CHECK( copy.snapshot()._hasCustomProjection );
+            CHECK( copy.snapshot()._isOrthoCamera );
+            checkSameMatrix( copy.snapshot()._projectionMatrix, sheared );
+        }
+
+        SECTION( "A crop on a directly set matrix copies once" )
+        {
+            Camera source{ "camera-copy-cropped-matrix-source", Camera::Mode::STATIC };
+            source.setProjection( offCentre, zPlanes, false );
+            source.setProjectionCrop( float2{ -1.f, -1.f }, float2{ 0.f, 0.f } );
+
+            Camera copy{ "camera-copy-cropped-matrix-target", Camera::Mode::STATIC };
+            copy.fromCamera( source );
+
+            CHECK( copy.snapshot()._hasCustomProjection );
+            CHECK( copy.snapshot()._projectionCrop == float4{ -1.f, -1.f, 0.f, 0.f } );
+            checkSameMatrix( copy.snapshot()._projectionMatrix, source.snapshot()._projectionMatrix );
+            // Uncropped, (1, 1, -2) lands on x = 0.35, y = 1.45 with w = 2. The lower left quarter doubles both and adds w.
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 1.f, 1.f, -2.f }, float2{ 2.7f, 4.9f }, 2.f );
+
+            // Dropping the crop returns the matrix that was set
+            copy.setProjectionCrop( float2{ -1.f, -1.f }, float2{ 1.f, 1.f } );
+            CHECK( copy.snapshot()._hasCustomProjection );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 1.f, 1.f, -2.f }, float2{ 0.35f, 1.45f }, 2.f );
+        }
+
+        SECTION( "A cropped perspective projection copies with its crop" )
+        {
+            Camera source{ "camera-copy-crop-source", Camera::Mode::STATIC };
+            source.setProjection( aspectRatio, verticalFoV, zPlanes );
+            // The lower left quarter of the view
+            source.setProjectionCrop( float2{ -1.f, -1.f }, float2{ 0.f, 0.f } );
+
+            Camera copy{ "camera-copy-crop-target", Camera::Mode::STATIC };
+            copy.fromCamera( source );
+
+            CHECK_FALSE( copy.snapshot()._isOrthoCamera );
+            CHECK_FALSE( copy.snapshot()._hasCustomProjection );
+            CHECK( copy.snapshot()._projectionCrop == float4{ -1.f, -1.f, 0.f, 0.f } );
+            // The view's lower left corner stays put and its centre moves to the upper right corner
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ -2.f, -1.f, -1.f }, float2{ -1.f, -1.f }, 1.f );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 0.f, 0.f, -4.f }, float2{ 4.f, 4.f }, 4.f );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 2.f, 1.f, -1.f }, float2{ 3.f, 3.f }, 1.f );
+
+            // The copy keeps the crop when it rebuilds
+            copy.setAspectRatio( 1.f );
+            REQUIRE( copy.updateLookAt() );
+            CHECK( copy.snapshot()._projectionCrop == float4{ -1.f, -1.f, 0.f, 0.f } );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 1.f, 1.f, -1.f }, float2{ 3.f, 3.f }, 1.f );
+        }
+    }
+
     TEST_CASE( "Frustum classification checks later planes after intersections", "[camera][frustum][render_smoke]" )
     {
         Frustum frustum;

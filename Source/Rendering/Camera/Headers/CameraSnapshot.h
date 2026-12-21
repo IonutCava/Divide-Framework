@@ -51,6 +51,9 @@ namespace Divide
         Angle::DEGREES_F _fov{ 0.f};
         F32 _aspectRatio{ 0.f };
         bool _isOrthoCamera{false};
+        /// True while _projectionMatrix is one that Camera::setProjection took as a matrix. The field of view, the aspect ratio
+        /// and an orthographic rectangle cannot rebuild it.
+        bool _hasCustomProjection{ false };
 
         bool operator==(const CameraSnapshot& rhs) const = default;
     };
