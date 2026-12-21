@@ -2948,6 +2948,39 @@ namespace Divide
                     matInstance->properties().reflectorType(baseMaterial.properties().reflectorType());
                 });
             }
+            if ( reflectorType == ReflectorType::PLANAR )
+            {
+                bool roughReflections = material->properties().roughReflections();
+                ImGui::Text( "[Rough Reflections]" ); ImGui::SameLine();
+                if ( ImGui::ToggleButton( "[Rough Reflections]", &roughReflections ) && !readOnly )
+                {
+                    // Registered here for the same reason as the specular anti-aliasing toggle above
+                    UndoEntry<bool> undo = {};
+                    undo._type = PushConstantType::BOOL;
+                    undo._name = "RoughReflections";
+                    undo._oldVal = !roughReflections;
+                    undo._newVal = roughReflections;
+                    undo._ownerGUID = undoOwnerGUID;
+                    undo._dataSetter = [material]( const bool& oldVal )
+                    {
+                        material->properties().roughReflections( oldVal );
+                    };
+                    _parent.registerUndoEntry( undo );
+                    material->properties().roughReflections( roughReflections );
+                    ret = true;
+                }
+                if ( ImGui::IsItemHovered() )
+                {
+                    ImGui::SetTooltip( "Blurs the planar reflection by the surface roughness and lets normal maps distort it. Costs GPU time and memory. Water has its own distortion and ignores it." );
+                }
+                if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                     {
+                                         matInstance->properties().roughReflections( baseMaterial.properties().roughReflections() );
+                                     } ) )
+                {
+                    ret = true;
+                }
+            }
             {
                 static UndoEntry<I32> refractUndo = {};
                 const char* crtMode = TypeUtil::RefractorTypeToString(refractorType);

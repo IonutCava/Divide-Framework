@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<!-- Faces the scene from the left and at another angle than MirrorStand, so the two mirrors show different views -->
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="-8.3" y="0" z="-6.4" />
+        <orientation x="0" y="52" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

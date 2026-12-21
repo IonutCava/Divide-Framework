@@ -1265,7 +1265,15 @@ namespace Divide
         {
             default:
             case ReflectorType::COUNT  : break;
-            case ReflectorType::PLANAR : shaderDescriptor._globalDefines.emplace_back("USE_PLANAR_REFLECTOR", true); break;
+            case ReflectorType::PLANAR :
+            {
+                shaderDescriptor._globalDefines.emplace_back("USE_PLANAR_REFLECTOR", true);
+                // Only the main view reads the reflection (ApplyPlanarReflection)
+                if ( properties().roughReflections() && renderStagePass._stage == RenderStage::DISPLAY )
+                {
+                    moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_ROUGH_PLANAR_REFLECTION", true );
+                }
+            } break;
             case ReflectorType::CUBE   : shaderDescriptor._globalDefines.emplace_back("USE_CUBE_REFLECTOR", true); break;
         }
 
@@ -2530,12 +2538,8 @@ namespace Divide
                     op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
                     srgb = textureNode.child("srgb").value<bool>(srgb);
 
-                    Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
-                    if ( crtTex == INVALID_HANDLE<Texture> )
-                    {
-                        op = TextureOperation::NONE;
-                    }
-                    else if ( (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
+                    const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
+                    if ( crtTex != INVALID_HANDLE<Texture> && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
                     {
                         continue;
                     }
@@ -2554,7 +2558,10 @@ namespace Divide
                         texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;
                     }
 
-                    setTextureLocked( usage, texture, sampler, op, useInGeometryPasses );
+                    if ( !setTextureLocked( usage, texture, sampler, op, useInGeometryPasses ) && crtTex == INVALID_HANDLE<Texture> )
+                    {
+                        op = TextureOperation::NONE;
+                    }
                 }
             }
         }

@@ -38,6 +38,8 @@ namespace Divide
             U16      _blurKernelSize{ 0u };
             /// Gaussian weights when true, tent weights otherwise
             bool     _gaussianBlur{ true };
+            /// Filters the reflection for rough surfaces. See PlanarReflectionFilter.
+            bool     _filterRoughness{ false };
         };
 
       public:

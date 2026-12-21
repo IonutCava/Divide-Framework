@@ -67,6 +67,15 @@ void Material::Properties::reflectorType(const ReflectorType state) noexcept
     }
 }
 
+void Material::Properties::roughReflections(const bool state) noexcept
+{
+    if (_roughReflections != state)
+    {
+        _roughReflections = state;
+        _needsNewShader = true;
+    }
+}
+
 void Material::Properties::refractorType(const RefractorType state) noexcept
 {
     if (_refractorType != state)
@@ -346,6 +355,7 @@ void Material::Properties::saveToXML(const XML::Node& node) const
     node.ensureChild("specularAntiAliasing").setValue(specularAntiAliasing());
 
     node.ensureChild("reflectiveType").setText(TypeUtil::ReflectorTypeToString(reflectorType()));
+    node.ensureChild("roughReflections").setValue(roughReflections());
 
     XML::Node dielectricSpecularNode = node.ensureChild("dielectricSpecular");
     dielectricSpecularNode.setAttribute("r", dielectricSpecular()._colour.r);
@@ -463,6 +473,7 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     });
 
     reflectorType(TypeUtil::StringToReflectorType(node.child("reflectiveType").textOr(TypeUtil::ReflectorTypeToString(reflectorType()))));
+    roughReflections(node.child("roughReflections").value(roughReflections()));
 
     refractorType(TypeUtil::StringToRefractorType(node.child("refractiveType").textOr(TypeUtil::RefractorTypeToString(refractorType()))));
 

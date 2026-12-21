@@ -84,6 +84,12 @@ inline bool Material::isAlphaTested() const noexcept
 
 inline bool Material::isReflective() const noexcept
 {
+    // Rough reflections are an explicit choice that also suits dielectrics, such as wet ground, whatever their factors say
+    if ( properties().reflectorType() == ReflectorType::PLANAR && properties().roughReflections() )
+    {
+        return true;
+    }
+
     return properties().metallic() > 0.05f &&
            properties().roughness() < 0.99f &&
            properties().reflectorType() != ReflectorType::COUNT;

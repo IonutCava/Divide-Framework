@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/PlanarReflector.h"
+#include "Headers/PlanarReflectionFilter.h"
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
@@ -10,6 +11,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Headers/Renderer.h"
 
 namespace Divide
 {
@@ -185,6 +187,20 @@ namespace Divide
                                         settings._blurKernelSize,        //kernelSize
                                         settings._gaussianBlur,          //gaussian
                                         bufferInOut );                   //bufferInOut
+        }
+
+        if ( settings._filterRoughness )
+        {
+            const PlanarReflectionFilter::Params filterParams
+            {
+                ._renderArea   = renderArea,
+                ._planeNormal  = mirrorPlane._normal,
+                ._capture      = reflectTarget,
+                ._snapshot     = &params._camera->snapshot(),
+                ._borderTexels = to_I32( settings._blurKernelSize ),
+                ._slot         = params._passIndex
+            };
+            params._context.getRenderer().planarReflectionFilter().apply( filterParams, bufferInOut );
         }
 
         return true;
