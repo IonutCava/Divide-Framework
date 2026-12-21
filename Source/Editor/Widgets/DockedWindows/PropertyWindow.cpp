@@ -1457,17 +1457,21 @@ namespace Divide
         {
             transform->reset();
             // Buttons never mark their item as edited, so RegisterUndo's IsItemDeactivatedAfterEdit path would drop the reset.
-            UndoEntry<TransformValues> undo = {};
-            undo._type = PushConstantType::COUNT;
-            undo._name = "Transform Reset";
-            undo._oldVal = transformValues;
-            undo._newVal = transform->getLocalValues();
-            undo._ownerGUID = undoOwnerGUID;
-            undo._dataSetter = [transform]( const TransformValues& val ) noexcept
+            const TransformValues resetValues = transform->getLocalValues();
+            if ( transformValues != resetValues )
             {
-                transform->setTransform( val );
-            };
-            _parent.registerUndoEntry( undo );
+                UndoEntry<TransformValues> undo = {};
+                undo._type = PushConstantType::COUNT;
+                undo._name = "Transform Reset";
+                undo._oldVal = transformValues;
+                undo._newVal = resetValues;
+                undo._ownerGUID = undoOwnerGUID;
+                undo._dataSetter = [transform]( const TransformValues& val ) noexcept
+                {
+                    transform->setTransform( val );
+                };
+                _parent.registerUndoEntry( undo );
+            }
 
             ret = true;
         }
