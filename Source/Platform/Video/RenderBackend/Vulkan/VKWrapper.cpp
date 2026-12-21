@@ -1292,6 +1292,22 @@ namespace Divide
         }
     }
 
+    void VK_API::pollTextureReadbacks( const VkFence fence, const I64 windowGUID )
+    {
+        for ( auto it = _pendingTextureReadbacks.begin(); it != _pendingTextureReadbacks.end(); )
+        {
+            if ( ( fence != VK_NULL_HANDLE && it->_fence != fence ) || it->_windowGUID != windowGUID )
+            {
+                ++it;
+                continue;
+            }
+
+            vkTexture::ResolveReadback( *it->_staging, it->_data );
+            it->_callback( it->_data );
+            it = _pendingTextureReadbacks.erase( it );
+        }
+    }
+
     void VK_API::discardBufferReadbacks( const I64 windowGUID )
     {
         for ( auto it = _pendingBufferReadbacks.begin(); it != _pendingBufferReadbacks.end(); )
@@ -1385,6 +1401,7 @@ namespace Divide
             _context.getPerformanceMetrics()._gpuTimeInMS = windowState._swapChain->lastGPUTimeMS();
         }
         pollBufferReadbacks( windowState._swapChain->activeFrameFence(), window.getGUID() );
+        pollTextureReadbacks( windowState._swapChain->activeFrameFence(), window.getGUID() );
         return true;
     }
 
@@ -1786,6 +1803,7 @@ namespace Divide
         }
 
         pollBufferReadbacks( VK_NULL_HANDLE, windowState._window->getGUID() );
+        pollTextureReadbacks( VK_NULL_HANDLE, windowState._window->getGUID() );
 
         const ErrorCode err = windowState._swapChain->create( windowState._window->flags() & to_base(WindowFlags::VSYNC),
                                                               _context.context().config().runtime.adaptiveSync,
@@ -1829,6 +1847,9 @@ namespace Divide
 
     void VK_API::destroyStatePerWindow( const I64 windowGUID, VKPerWindowState& windowState )
     {
+        // The callbacks may belong to systems that are already gone, so a closing window drops its texture readbacks
+        erase_if( _pendingTextureReadbacks, [windowGUID]( const PendingTextureReadback& pending ) { return pending._windowGUID == windowGUID; } );
+
         bool hasPendingReadbacks = false;
         for ( const PendingBufferReadback& pending : _pendingBufferReadbacks )
         {
@@ -2528,6 +2549,7 @@ namespace Divide
                 {
                     discardBufferReadbacks();
                 }
+                _pendingTextureReadbacks.clear();
                 g_smokeFrameReadback.destroy( _device->getVKDevice() );
                 g_smokeFrameData = {};
                 {
@@ -4481,8 +4503,13 @@ namespace Divide
                 PROFILE_SCOPE( "READ_TEXTURE", Profiler::Category::Graphics );
 
                 const GFX::ReadTextureCommand* crtCmd = cmd->As<GFX::ReadTextureCommand>();
-                const ImageReadbackData data = static_cast<vkTexture*>(Get(crtCmd->_texture))->readData( cmdBuffer, crtCmd->_mipLevel, crtCmd->_pixelPackAlignment);
-                crtCmd->_callback( data );
+                const VKPerWindowState& windowState = *GetStateTracker()._activeWindow;
+                PendingTextureReadback pending{};
+                pending._staging = static_cast<vkTexture*>( Get( crtCmd->_texture ) )->recordReadback( cmdBuffer, crtCmd->_mipLevel, pending._data );
+                pending._callback = crtCmd->_callback;
+                pending._fence = windowState._swapChain->activeFrameFence();
+                pending._windowGUID = windowState._window->getGUID();
+                _pendingTextureReadbacks.push_back( MOV( pending ) );
             }break;
             case GFX::CommandType::BIND_PIPELINE:
             {
