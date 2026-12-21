@@ -223,16 +223,27 @@ struct TerrainMapImages
 
 namespace
 {
-    /// Reads the images of a terrain's exclusion sources. A source whose image cannot be read excludes nothing.
-    [[nodiscard]] vector<PlacementExclusionMap> LoadExclusionMaps( PlatformContext& context,
-                                                                   TerrainMapImages& maps,
-                                                                   const ResourcePath& terrainLocation,
-                                                                   const PlacementExclusions& exclusions,
-                                                                   const std::string_view terrainName )
+    /// Reads the images a terrain's placement rules name. An exclusion source whose image cannot be read excludes
+    /// nothing, and a terrain whose forest mask cannot be read places its trees as if it had no forest.
+    [[nodiscard]] VegetationPlacementMaps LoadPlacementMaps( PlatformContext& context,
+                                                             TerrainMapImages& maps,
+                                                             const ResourcePath& terrainLocation,
+                                                             const VegetationPlacementRules& rules,
+                                                             const std::string_view terrainName )
     {
-        vector<PlacementExclusionMap> exclusionMaps;
-        exclusionMaps.reserve( exclusions.size() );
-        for ( const PlacementExclusion& exclusion : exclusions )
+        VegetationPlacementMaps placementMaps{};
+        if ( rules._forest._enabled )
+        {
+            placementMaps._forestMask = maps.load( context, terrainLocation, rules._forest._file );
+            if ( placementMaps._forestMask == nullptr )
+            {
+                Console::errorfn( "Terrain [ {} ] cannot read its forest mask [ {} ]. Its trees grow as if it had no forest.", terrainName, rules._forest._file );
+            }
+        }
+
+        vector<PlacementExclusionMap>& exclusionMaps = placementMaps._exclusions;
+        exclusionMaps.reserve( rules._exclusions.size() );
+        for ( const PlacementExclusion& exclusion : rules._exclusions )
         {
             std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, exclusion._file );
             if ( image == nullptr )
@@ -250,7 +261,7 @@ namespace
                 ._grass          = exclusion._grass
             } );
         }
-        return exclusionMaps;
+        return placementMaps;
     }
 }
 
@@ -1185,9 +1196,10 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
     if ( Vegetation* vegetationPtr = Get( _vegetation ) )
     {
         const ResourcePath terrainLocation{ Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" ) };
-        vegetationPtr->preparePlacement( context, LoadExclusionMaps( context, maps, terrainLocation, _descriptor._vegetationPlacement._exclusions, resourceName().c_str() ) );
+        vegetationPtr->preparePlacement( context, LoadPlacementMaps( context, maps, terrainLocation, _descriptor._vegetationPlacement, resourceName().c_str() ) );
     }
 
+    // Every chunk's trees stand before any chunk's grass is placed: grass rules can answer to the canopy over it
     const auto& chunks = terrainChunks();
     ParallelForDescriptor vegetationJobs{};
     vegetationJobs._iterCount = to_U32( chunks.size() );
@@ -1198,6 +1210,18 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
         for ( U32 i = start; i < end; ++i )
         {
             Attorney::TerrainChunkVegetation::initVegetation( *chunks[i], context, vegetation );
+        }
+    } );
+    if ( Vegetation* vegetationPtr = Get( _vegetation ) )
+    {
+        vegetationPtr->prepareGrassPlacement( context );
+    }
+    Parallel_For( context.taskPool( TaskPoolType::HIGH_PRIORITY ), vegetationJobs,
+                  [&chunks]( const U32 start, const U32 end )
+    {
+        for ( U32 i = start; i < end; ++i )
+        {
+            Attorney::TerrainChunkVegetation::placeGrass( *chunks[i] );
         }
     } );
     // Nothing reads what the placement rules were measured from once every chunk is placed
@@ -1296,6 +1320,10 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     }
 
     vegDetails.name = resourceName() + "_vegetation";
+    if ( vegDetails.placementRules._enabled )
+    {
+        WarnAboutUnusedPlacementRules( vegDetails.placementRules, vegDetails.treeMeshes.size(), billboards._clutterFirstLayer, vegDetails.grassClutter.size(), resourceName().c_str() );
+    }
 
     const ResourcePath terrainLocation{ Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" ) };
 
