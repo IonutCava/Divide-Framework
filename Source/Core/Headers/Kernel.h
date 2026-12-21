@@ -349,6 +349,8 @@ namespace Attorney
             kernel.onSplashScenePresented();
         }
 
+        [[nodiscard]] static bool AcceptIncompleteFrame( Kernel& kernel );
+
         friend class Divide::GFXDevice;
         friend class Divide::RenderPassManager;
     };
