@@ -4,6 +4,7 @@
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Environment/Vegetation/Headers/VegetationPlacement.h"
+#include "Scenes/Headers/SceneWind.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
 #include "../../../Assets/Shaders/glsl/common/terrainTessellation.cmn"
@@ -12,43 +13,12 @@
 
 namespace Divide
 {
-    namespace
+    TEST_CASE("Tree wind animates near trees only and pads their culling bounds for every part of the motion", "[vegetation][wind]")
     {
-        // The largest sway over a sweep of gust and flutter phases, before the height bend.
-        template<typename Sway>
-        [[nodiscard]] F32 MaxWindSway( const float2& wind, Sway&& sway )
-        {
-            const float2 crossWind{ -wind.y, wind.x };
-            F32 maxSway = 0.f;
-            for ( I32 i = 0; i < 256; ++i )
-            {
-                const F32 gustPhase = to_F32( i ) * 0.05f;
-                const F32 flutterPhase = to_F32( i ) * 0.37f;
-                maxSway = std::max( maxSway, sway( wind, crossWind, gustPhase, flutterPhase ).length() );
-            }
-            return maxSway;
-        }
-    }
-
-    TEST_CASE("Tree wind keeps the trunk still and sways the canopy inside conservative culling bounds", "[vegetation][wind]")
-    {
-        using std::sin;
         CHECK_FALSE(TREE_WIND_ANIMATED(1u, 0.f));
         CHECK_FALSE(TREE_WIND_ANIMATED(1u, -0.5f));
         CHECK(TREE_WIND_ANIMATED(1u, 0.01f));
         CHECK_FALSE(TREE_WIND_ANIMATED(2u, 20.f));
-        CHECK(TREE_WIND_PADDING(20.f, 0.f) == 0.f);
-
-        CHECK(TREE_WIND_BEND(0.f) == 0.f);
-        CHECK(TREE_WIND_BEND(1.f) == 1.f);
-        CHECK(TREE_WIND_BEND(0.3f) < 0.03f);
-        F32 previousGrowth = 0.f;
-        for (I32 i = 1; i <= 10; ++i)
-        {
-            const F32 growth = TREE_WIND_BEND(to_F32(i) * 0.1f) - TREE_WIND_BEND(to_F32(i - 1) * 0.1f);
-            CHECK(growth > previousGrowth);
-            previousGrowth = growth;
-        }
 
         // Turned upside down by its model rotation, the mesh's lowest point becomes its top.
         const BoundingBox meshBounds{float3{-2.6f, -13.f, -2.3f}, float3{2.7f, 0.1f, 3.4f}};
@@ -58,17 +28,33 @@ namespace Divide
         const F32 cullRadius = VegetationTreeCullRadius(meshBounds);
         CHECK(height <= cullRadius);
 
+        // Still air and still trees need no padding
+        TreeWindSettings still{};
+        still._lean = still._sway = still._branch = still._flutter = 0.f;
+        CHECK(TreeWindPadding(still) == 0.f);
+        CHECK(VegetationTreeReach(cullRadius, 1.f, 1.f, -1.f, TreeWindPadding(still)) == Catch::Approx(cullRadius));
+
+        // The wind moves every part of a tree by shares of its height that add up along, across and up the wind.
+        // Trees are no taller than their cull radius, so the padding must cover the sum for the limpest tree.
+        const TreeWindSettings settings{};
+        const F32 padding = TreeWindPadding(settings);
+        const F32 furthest = settings._lean * (1.f + settings._variety) + 2.f * (settings._sway + settings._branch + settings._flutter);
+        CHECK(padding >= furthest);
+        CHECK(VegetationTreeReach(cullRadius, 1.f, 0.f, 0.f, padding) == Catch::Approx(cullRadius));
         for (const float2 wind : {float2{0.1f, 0.7f}, float2{1.f, -1.f}})
         {
-            const F32 sway = MaxWindSway(wind, [](const float2& w, const float2& crossWind, const F32 gustPhase, const F32 flutterPhase)
-            {
-                return w * TREE_WIND_ALONG(gustPhase, flutterPhase) + crossWind * TREE_WIND_ACROSS(gustPhase);
-            });
-            CHECK(sway > 0.f);
             for (const F32 scale : {0.05f, 1.f, 8.f})
             {
-                CHECK(height * scale * TREE_WIND_BEND(1.f) * sway <= TREE_WIND_PADDING(cullRadius * scale, wind.length()));
+                CHECK(VegetationTreeReach(cullRadius, scale, wind.x, wind.y, padding) >= (cullRadius + height * furthest * wind.length()) * scale);
             }
+        }
+
+        // Each part of the motion widens the padding
+        for (F32 TreeWindSettings::* amplitude : {&TreeWindSettings::_lean, &TreeWindSettings::_sway, &TreeWindSettings::_branch, &TreeWindSettings::_flutter, &TreeWindSettings::_variety})
+        {
+            TreeWindSettings wider = settings;
+            wider.*amplitude += 0.05f;
+            CHECK(TreeWindPadding(wider) > padding);
         }
     }
 
@@ -87,32 +73,241 @@ namespace Divide
             }
         }
 
-        // Each card sways at GRASS_WIND_CARD_MIN_STRENGTH to full strength, never past the turn sampled below
-        STATIC_REQUIRE(GRASS_WIND_CARD_MIN_STRENGTH > 0.f && GRASS_WIND_CARD_MIN_STRENGTH <= 1.f);
-        // Up the blade, the wind's share of the turn never passes the full share it reaches at the tip
-        for (U8 step = 0u; step <= 16u; ++step)
+        GrassWindSettings still{};
+        still._lean = still._sway = still._flutter = 0.f;
+        CHECK(GrassWindMaxTurn(still) == 0.f);
+
+        // A card's lean, its sway and its flutter turn the same way at their extremes
+        const GrassWindSettings settings{};
+        const F32 maxTurn = GrassWindMaxTurn(settings);
+        const F32 tipTurn = Angle::to_RADIANS(Angle::DEGREES_F{settings._lean * (1.f + settings._variety) + settings._sway + settings._flutter}).value;
+        CHECK(maxTurn >= tipTurn);
+        for (F32 GrassWindSettings::* amplitude : {&GrassWindSettings::_lean, &GrassWindSettings::_sway, &GrassWindSettings::_flutter, &GrassWindSettings::_variety})
         {
-            const F32 fraction = to_F32(step) / 16.f;
-            CHECK(GRASS_WIND_STEADY_PROFILE(fraction) >= 0.f);
-            CHECK(GRASS_WIND_STEADY_PROFILE(fraction) <= 1.f + 1e-6f);
-            CHECK(GRASS_WIND_FLUTTER_PROFILE(fraction) >= 0.f);
-            CHECK(GRASS_WIND_FLUTTER_PROFILE(fraction) <= 1.f + 1e-6f);
+            GrassWindSettings wider = settings;
+            wider.*amplitude += 0.25f;
+            CHECK(GrassWindMaxTurn(wider) > maxTurn);
         }
 
         const float4 grassExtents{1.f, 1.f, 1.f, 1.6f};
         for (const float2 wind : {float2{0.1f, 0.7f}, float2{1.f, -1.f}, float2{0.f, 1.f}, float2{0.f, 0.f}})
         {
-            const F32 windTurn = MaxWindSway(wind, [](const float2& w, const float2& crossWind, const F32 gustPhase, const F32 flutterPhase)
-            {
-                return (w * GRASS_WIND_ALONG(gustPhase, flutterPhase) + crossWind * GRASS_WIND_ACROSS(gustPhase)) * GRASS_WIND_TURN;
-            });
-            CHECK(windTurn + GRASS_VIEW_LEAN_TURN <= GRASS_SWAY_MAX_TURN(wind.length()) + 1e-5f);
-
-            const F32 swayFactor = VegetationGrassSwayFactor(wind.x, wind.y);
-            CHECK(swayFactor == Catch::Approx(GRASS_BEND_REACH(GRASS_SWAY_MAX_TURN(wind.length()))));
+            // The bounds pad for the wind's turn on top of the view lean, as the cull shader does
+            const F32 swayFactor = VegetationGrassSwayFactor(wind.x, wind.y, maxTurn);
+            CHECK(swayFactor == Catch::Approx(GRASS_BEND_REACH(maxTurn * wind.length() + GRASS_VIEW_LEAN_TURN)));
+            CHECK(swayFactor >= VegetationGrassSwayFactor(wind.x, wind.y, 0.f));
             for (const F32 scale : {0.25f, 1.f, 3.f})
             {
-                CHECK(VegetationGrassReach(grassExtents, scale, wind.x, wind.y) >= grassExtents.w * scale * (1.f + swayFactor));
+                CHECK(VegetationGrassReach(grassExtents, scale, wind.x, wind.y, maxTurn) >= grassExtents.w * scale * (1.f + swayFactor));
+            }
+        }
+    }
+
+    TEST_CASE("The grass wind reaches the shader in radians with an ordered blade fade", "[vegetation][wind]")
+    {
+        GrassWindSettings settings{};
+        settings._lean = 90.f;
+        settings._sway = 45.f;
+        settings._flutter = 30.f;
+        const GrassWindUniforms packed = PackGrassWind(settings, 20.f, 10.f);
+        CHECK(packed[0].x == Catch::Approx(std::numbers::pi_v<F32> * 0.5f));
+        CHECK(packed[0].y == Catch::Approx(settings._calm));
+        CHECK(packed[0].z == Catch::Approx(std::numbers::pi_v<F32> * 0.25f));
+        CHECK(packed[0].w == Catch::Approx(std::numbers::pi_v<F32> / 6.f));
+        CHECK(packed[1] == float4{settings._swayFrequency, settings._flutterFrequency, settings._variety, settings._lullSway});
+        CHECK(packed[2].x == Catch::Approx(settings._stiffness));
+        CHECK(packed[2].y == Catch::Approx(settings._gustHighlight));
+        // The shader divides by the fade's length
+        CHECK(packed[2].z == Catch::Approx(20.f));
+        CHECK(packed[2].w > packed[2].z);
+    }
+
+    TEST_CASE("Vegetation wind tuning defaults when absent, clamps values out of range and changes the descriptor hash", "[terrain][vegetation][serialization]")
+    {
+        const GrassWindSettings grassDefaults{};
+        const TreeWindSettings treeDefaults{};
+
+        SECTION("A descriptor without the elements keeps every default")
+        {
+            XML::Document node;
+            CHECK(ReadGrassWind(node.root(), "test") == grassDefaults);
+            CHECK(ReadTreeWind(node.root(), "test") == treeDefaults);
+        }
+
+        SECTION("Present values replace the defaults and absent ones keep them")
+        {
+            XML::Document node;
+            UnitTests::PutXML(node.root(), "grassWind@lean", 20.f);
+            UnitTests::PutXML(node.root(), "grassWind@calm", 0.5f);
+            UnitTests::PutXML(node.root(), "grassWind@sway", 3.f);
+            UnitTests::PutXML(node.root(), "grassWind@swayFrequency", 1.25f);
+            UnitTests::PutXML(node.root(), "grassWind@flutter", 0.75f);
+            UnitTests::PutXML(node.root(), "grassWind@flutterFrequency", 3.5f);
+            UnitTests::PutXML(node.root(), "grassWind@lullSway", 0.1f);
+            UnitTests::PutXML(node.root(), "grassWind@variety", 0.6f);
+            UnitTests::PutXML(node.root(), "grassWind@stiffness", 0.2f);
+            UnitTests::PutXML(node.root(), "grassWind@gustHighlight", 0.3f);
+            const GrassWindSettings grass = ReadGrassWind(node.root(), "test");
+            CHECK(grass._lean == Catch::Approx(20.f));
+            CHECK(grass._calm == Catch::Approx(0.5f));
+            CHECK(grass._sway == Catch::Approx(3.f));
+            CHECK(grass._swayFrequency == Catch::Approx(1.25f));
+            CHECK(grass._flutter == Catch::Approx(0.75f));
+            CHECK(grass._flutterFrequency == Catch::Approx(3.5f));
+            CHECK(grass._lullSway == Catch::Approx(0.1f));
+            CHECK(grass._variety == Catch::Approx(0.6f));
+            CHECK(grass._stiffness == Catch::Approx(0.2f));
+            CHECK(grass._gustHighlight == Catch::Approx(0.3f));
+            CHECK(ReadTreeWind(node.root(), "test") == treeDefaults);
+
+            UnitTests::PutXML(node.root(), "treeWind@lean", 0.05f);
+            UnitTests::PutXML(node.root(), "treeWind@calm", 0.4f);
+            UnitTests::PutXML(node.root(), "treeWind@sway", 0.02f);
+            UnitTests::PutXML(node.root(), "treeWind@swayFrequency", 0.5f);
+            UnitTests::PutXML(node.root(), "treeWind@branch", 0.01f);
+            UnitTests::PutXML(node.root(), "treeWind@branchFrequency", 1.5f);
+            UnitTests::PutXML(node.root(), "treeWind@flutter", 0.004f);
+            UnitTests::PutXML(node.root(), "treeWind@flutterFrequency", 4.f);
+            UnitTests::PutXML(node.root(), "treeWind@variety", 0.1f);
+            const TreeWindSettings trees = ReadTreeWind(node.root(), "test");
+            CHECK(trees._lean == Catch::Approx(0.05f));
+            CHECK(trees._calm == Catch::Approx(0.4f));
+            CHECK(trees._sway == Catch::Approx(0.02f));
+            CHECK(trees._swayFrequency == Catch::Approx(0.5f));
+            CHECK(trees._branch == Catch::Approx(0.01f));
+            CHECK(trees._branchFrequency == Catch::Approx(1.5f));
+            CHECK(trees._flutter == Catch::Approx(0.004f));
+            CHECK(trees._flutterFrequency == Catch::Approx(4.f));
+            CHECK(trees._variety == Catch::Approx(0.1f));
+
+            UnitTests::PutXML(node.root(), "grassWind@sway", "strong");
+            CHECK(ReadGrassWind(node.root(), "test")._sway == Catch::Approx(grassDefaults._sway));
+        }
+
+        SECTION("Values out of range are clamped")
+        {
+            XML::Document node;
+            UnitTests::PutXML(node.root(), "grassWind@lean", 400.f);
+            UnitTests::PutXML(node.root(), "grassWind@sway", -3.f);
+            UnitTests::PutXML(node.root(), "grassWind@swayFrequency", 0.f);
+            UnitTests::PutXML(node.root(), "grassWind@flutterFrequency", 100.f);
+            UnitTests::PutXML(node.root(), "grassWind@variety", 5.f);
+            UnitTests::PutXML(node.root(), "grassWind@stiffness", 2.f);
+            UnitTests::PutXML(node.root(), "treeWind@lean", 3.f);
+            UnitTests::PutXML(node.root(), "treeWind@branchFrequency", -1.f);
+            UnitTests::PutXML(node.root(), "treeWind@variety", 1.f);
+            const GrassWindSettings grass = ReadGrassWind(node.root(), "test");
+            CHECK(grass._lean == Catch::Approx(GrassWindSettings::MAX_TURN_DEGREES));
+            CHECK(grass._sway == Catch::Approx(0.f));
+            CHECK(grass._swayFrequency == Catch::Approx(GrassWindSettings::MIN_FREQUENCY));
+            CHECK(grass._flutterFrequency == Catch::Approx(GrassWindSettings::MAX_FREQUENCY));
+            CHECK(grass._variety == Catch::Approx(GrassWindSettings::MAX_VARIETY));
+            CHECK(grass._stiffness == Catch::Approx(1.f));
+            const TreeWindSettings trees = ReadTreeWind(node.root(), "test");
+            CHECK(trees._lean == Catch::Approx(TreeWindSettings::MAX_SHARE));
+            CHECK(trees._branchFrequency == Catch::Approx(TreeWindSettings::MIN_FREQUENCY));
+            CHECK(trees._variety == Catch::Approx(TreeWindSettings::MAX_VARIETY));
+        }
+
+        SECTION("Every field takes part in the hash")
+        {
+            const auto hashOf = [](const GrassWindSettings& grass, const TreeWindSettings& trees)
+            {
+                size_t hash = 17u;
+                HashVegetationWind(hash, grass, trees);
+                return hash;
+            };
+            const size_t baseHash = hashOf(grassDefaults, treeDefaults);
+            for (F32 GrassWindSettings::* field : {&GrassWindSettings::_lean, &GrassWindSettings::_calm, &GrassWindSettings::_sway,
+                                                    &GrassWindSettings::_swayFrequency, &GrassWindSettings::_flutter,
+                                                    &GrassWindSettings::_flutterFrequency, &GrassWindSettings::_lullSway,
+                                                    &GrassWindSettings::_variety, &GrassWindSettings::_stiffness, &GrassWindSettings::_gustHighlight})
+            {
+                GrassWindSettings changed = grassDefaults;
+                changed.*field += 0.125f;
+                CHECK(hashOf(changed, treeDefaults) != baseHash);
+            }
+            for (F32 TreeWindSettings::* field : {&TreeWindSettings::_lean, &TreeWindSettings::_calm, &TreeWindSettings::_sway,
+                                                   &TreeWindSettings::_swayFrequency, &TreeWindSettings::_branch,
+                                                   &TreeWindSettings::_branchFrequency, &TreeWindSettings::_flutter,
+                                                   &TreeWindSettings::_flutterFrequency, &TreeWindSettings::_variety})
+            {
+                TreeWindSettings changed = treeDefaults;
+                changed.*field += 0.125f;
+                CHECK(hashOf(grassDefaults, changed) != baseHash);
+            }
+        }
+    }
+
+    TEST_CASE("Scene wind gusts round-trip, default when absent and correct invalid values", "[scene][wind][serialization]")
+    {
+        const WindGustSettings defaults{};
+
+        XML::Document empty;
+        CHECK(LoadWindGustSettings(empty.root()) == defaults);
+
+        WindGustSettings settings{};
+        settings._size = 40.f;
+        settings._stretch = 3.f;
+        settings._speed = 6.5f;
+        settings._coverage = 0.3f;
+        settings._softness = 0.7f;
+        XML::Document tree;
+        UnitTests::PutXML(tree.root(), "wind.windSpeed", 2.f);
+        SaveWindGustSettings(tree.root(), settings);
+        CHECK(LoadWindGustSettings(tree.root()) == settings);
+        CHECK(UnitTests::GetXML<F32>(tree.root(), "wind.windSpeed") == Catch::Approx(2.f));
+
+        UnitTests::PutXML(tree.root(), "wind.gustSize", 0.f);
+        UnitTests::PutXML(tree.root(), "wind.gustStretch", 100.f);
+        UnitTests::PutXML(tree.root(), "wind.gustSpeed", -4.f);
+        UnitTests::PutXML(tree.root(), "wind.gustCoverage", 1.5f);
+        UnitTests::PutXML(tree.root(), "wind.gustSoftness", 0.f);
+        const WindGustSettings corrected = LoadWindGustSettings(tree.root());
+        CHECK(corrected._size == Catch::Approx(WindGustSettings::MIN_SIZE));
+        CHECK(corrected._stretch == Catch::Approx(WindGustSettings::MAX_STRETCH));
+        CHECK(corrected._speed == Catch::Approx(0.f));
+        CHECK(corrected._coverage == Catch::Approx(1.f));
+        CHECK(corrected._softness == Catch::Approx(WindGustSettings::MIN_SOFTNESS));
+
+        WindGustSettings broken{};
+        broken._size = std::numeric_limits<F32>::quiet_NaN();
+        CHECK(SanitizeWindGustSettings(broken)._size == Catch::Approx(defaults._size));
+
+        // Wider coverage starts the gusts at lower noise values, and the rise always has a width to divide by
+        WindGustSettings sparse = defaults;
+        sparse._coverage = 0.2f;
+        WindGustSettings wide = defaults;
+        wide._coverage = 0.8f;
+        CHECK(PackWindGusts(wide)._range.x < PackWindGusts(sparse)._range.x);
+        CHECK(PackWindGusts(corrected)._range.y > PackWindGusts(corrected)._range.x);
+        CHECK(PackWindGusts(settings)._gust.x == Catch::Approx(1.f / 40.f));
+        CHECK(PackWindGusts(settings)._gust.y == Catch::Approx(1.f / 120.f));
+        CHECK(PackWindGusts(settings)._gust.z == Catch::Approx(6.5f / 40.f));
+    }
+
+    TEST_CASE("Render time follows the interpolated simulation between ticks and holds while frozen", "[scene][wind][fixed_step]")
+    {
+        constexpr U64 tick = 33'333u;
+        constexpr U64 elapsed = 10u * tick;
+        STATIC_REQUIRE(RenderGameTimeUS(elapsed, tick, 1.0, false) == elapsed);
+        STATIC_REQUIRE(RenderGameTimeUS(elapsed, tick, 0.0, false) == elapsed - tick);
+        STATIC_REQUIRE(RenderGameTimeUS(elapsed, tick, 0.5, false) == elapsed - tick / 2u);
+        STATIC_REQUIRE(RenderGameTimeUS(elapsed, tick, 0.25, true) == elapsed);
+        // Out-of-range factors stay inside the last tick and time never runs backwards past zero
+        STATIC_REQUIRE(RenderGameTimeUS(elapsed, tick, 7.0, false) == elapsed);
+        STATIC_REQUIRE(RenderGameTimeUS(elapsed, tick, -2.0, false) == elapsed - tick);
+        STATIC_REQUIRE(RenderGameTimeUS(0u, tick, 0.0, false) == 0u);
+
+        // Frames between two ticks advance, and the next tick continues from where they stopped
+        U64 previous = 0u;
+        for (U64 ticks = 1u; ticks <= 3u; ++ticks)
+        {
+            for (const D64 alpha : {0.25, 0.5, 0.75, 1.0})
+            {
+                const U64 now = RenderGameTimeUS(ticks * tick, tick, alpha, false);
+                CHECK(now > previous);
+                previous = now;
             }
         }
     }
@@ -891,6 +1086,9 @@ namespace Divide
             shaded.grassClutter[0]._bend = 0.25f;
             shaded.grassGroundBlend._rootStrength = 0.1f;
             shaded.grassCameraPush._radius = 3.f;
+            shaded.grassWind._lean = 10.f;
+            shaded.grassWind._gustHighlight = 0.1f;
+            shaded.treeWind._sway = 0.01f;
             CHECK( VegetationGrassPlacementHash( shaded ) == placed );
         }
 
@@ -1678,11 +1876,13 @@ namespace Divide
         REQUIRE_FALSE( bounds.empty() );
         CHECK( bounds._maxScale == 2.f );
 
+        const F32 grassMaxTurn = GrassWindMaxTurn( GrassWindSettings{} );
+        const F32 treePadding = TreeWindPadding( TreeWindSettings{} );
         const F32 cameraPushFactor = VegetationGrassCameraPushFactor( 70.f );
         CHECK( cameraPushFactor > 0.f );
         CHECK( VegetationGrassCameraPushFactor( -10.f ) == 0.f );
-        const BoundingBox grassBox = bounds.padded( VegetationGrassReach( grassExtents, bounds._maxScale, wind.x, wind.y, cameraPushFactor ) );
-        const BoundingBox treeBox = bounds.padded( VegetationTreeReach( cullRadius, bounds._maxScale, wind.x, wind.y ) );
+        const BoundingBox grassBox = bounds.padded( VegetationGrassReach( grassExtents, bounds._maxScale, wind.x, wind.y, grassMaxTurn, cameraPushFactor ) );
+        const BoundingBox treeBox = bounds.padded( VegetationTreeReach( cullRadius, bounds._maxScale, wind.x, wind.y, treePadding ) );
         for ( const VegetationData& instance : instances )
         {
             const float3 origin = instance._positionAndScale.xyz;
@@ -1693,7 +1893,7 @@ namespace Divide
             // Its radius is the blade reach plus the sway and push bends, which move no point further than their
             // factors times its distance from the root.
             const F32 furthestFromRoot = centreOffset + grassExtents.w * scale;
-            const F32 bendReach = (1.f + VegetationGrassSwayFactor( wind.x, wind.y )) * (1.f + cameraPushFactor) - 1.f;
+            const F32 bendReach = (1.f + VegetationGrassSwayFactor( wind.x, wind.y, grassMaxTurn )) * (1.f + cameraPushFactor) - 1.f;
             const F32 grassRadius = grassExtents.w * scale + furthestFromRoot * bendReach;
             for ( const float3& direction : { WORLD_X_AXIS, WORLD_Y_AXIS, WORLD_Z_AXIS, WORLD_X_NEG_AXIS, WORLD_Y_NEG_AXIS, WORLD_Z_NEG_AXIS } )
             {
@@ -1701,11 +1901,11 @@ namespace Divide
             }
 
             const F32 treeRadius = cullRadius * scale;
-            CHECK( holds( treeBox, origin, treeRadius + TREE_WIND_PADDING( treeRadius, wind.length() ) ) );
+            CHECK( holds( treeBox, origin, treeRadius * (1.f + treePadding * wind.length()) ) );
         }
 
-        CHECK( VegetationGrassReach( grassExtents, 1.f, 0.5f, 0.9f ) > VegetationGrassReach( grassExtents, 1.f, wind.x, wind.y ) );
-        CHECK( VegetationTreeReach( cullRadius, 1.f, 0.5f, 0.9f ) > VegetationTreeReach( cullRadius, 1.f, wind.x, wind.y ) );
+        CHECK( VegetationGrassReach( grassExtents, 1.f, 0.5f, 0.9f, grassMaxTurn ) > VegetationGrassReach( grassExtents, 1.f, wind.x, wind.y, grassMaxTurn ) );
+        CHECK( VegetationTreeReach( cullRadius, 1.f, 0.5f, 0.9f, treePadding ) > VegetationTreeReach( cullRadius, 1.f, wind.x, wind.y, treePadding ) );
     }
 
     TEST_CASE( "Grass ground blend settings default when absent and clamp values out of range", "[terrain][vegetation][serialization]" )

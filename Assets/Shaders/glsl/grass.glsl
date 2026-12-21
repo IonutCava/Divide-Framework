@@ -11,6 +11,7 @@
 #include "sceneData.cmn"
 #include "lightingDefaults.vert"
 #include "vegetationWind.cmn"
+#include "grassWind.cmn"
 #include "vegetationCameraPush.cmn"
 
 VegetationData GrassData(in uint instanceID) {
@@ -22,6 +23,8 @@ layout(location = ATTRIB_FREE_START + 1) flat out vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      out float _alphaFactor;
 // xy: the clump root's coordinates in the ground colour map. z: how strongly its foot fades into the ground.
 layout(location = ATTRIB_FREE_START + 3) flat out vec3  _groundBlend;
+// The gust at the clump's root: 0 in a lull, 1 in a full gust
+layout(location = ATTRIB_FREE_START + 4) flat out float _gust;
 
 // xy: world XZ of the ground colour map's first corner. zw: one over its world size.
 uniform vec4 dvd_grassGroundUV;
@@ -49,38 +52,16 @@ uniform vec4 dvd_grassLayerHeight[GRASS_LAYER_BEND_VECTORS];
 struct GrassBend {
     // Tip turn spread evenly up the blade: the view lean and the camera push
     vec2 evenTurn;
-    // The wind scaled by the card's strength and GRASS_WIND_TURN
-    vec2 wind;
-    // Gust and flutter phases at the root
-    float gustPhase;
-    float flutterPhase;
+    // The wind's tip turns (grassWind.cmn)
+    GrassWindTurn wind;
 };
 
-#if !defined(VEGETATION_WIND_DISABLED)
-// The wind at a card. The gust rolls across the field from the clump's root. Each card lags it by its own share and
-// sways at its own strength, so the cards of a clump move apart. The card's two edges flutter out of step, so the card
-// twists like a tuft of blades instead of swinging as one sheet.
-// cardSeed is a [0, 1) hash per card and cardSide is -1 at the card's left edge and 1 at its right.
-void grassWind(in vec3 rootW, in float cardSeed, in float cardSide, inout GrassBend bend) {
-    const float time = dvd_windDetails.w * MSToSeconds(dvd_GameTimeMS);
-    const vec2 wind = dvd_windDetails.xz;
-    bend.gustPhase = time * GRASS_WIND_GUST_RATE - dot(rootW.xz, wind) * GRASS_WIND_GUST_WAVE - cardSeed * GRASS_WIND_CARD_GUST_SPREAD;
-    bend.flutterPhase = time * GRASS_WIND_FLUTTER_RATE + (rootW.x + rootW.z) * GRASS_WIND_FLUTTER_WAVE + cardSeed * M_PI * 2.f +
-                        cardSide * (0.5f * GRASS_WIND_EDGE_PHASE);
-    bend.wind = wind * (mix(GRASS_WIND_CARD_MIN_STRENGTH, 1.f, fract(cardSeed * 7.f)) * GRASS_WIND_TURN);
-}
-#endif //!VEGETATION_WIND_DISABLED
-
 // The turn of the blade's surface at a fraction of its height, pointing the way it bends. The stem stays stiffer than
-// the tip, the tip follows the gust a little late and the flutter runs up the blade as an S-shaped ripple.
+// the tip and only the upper blade flutters.
 vec2 grassSurfaceTurn(in GrassBend bend, in float fraction) {
     vec2 turn = bend.evenTurn * fraction;
 #if !defined(VEGETATION_WIND_DISABLED)
-    const float gustPhase = bend.gustPhase - fraction * GRASS_WIND_GUST_LAG;
-    const float flutterPhase = bend.flutterPhase - fraction * GRASS_WIND_FLUTTER_TRAVEL;
-    const float steady = GRASS_WIND_STEADY_PROFILE(fraction);
-    turn += bend.wind * GRASS_WIND_ALONG_AT(gustPhase, flutterPhase, steady, GRASS_WIND_FLUTTER_PROFILE(fraction)) +
-            vec2(-bend.wind.y, bend.wind.x) * GRASS_WIND_ACROSS_AT(gustPhase, steady);
+    turn += bend.wind.steadyTurn * grassWindSteadyProfile(fraction) + bend.wind.flutterTurn * grassWindFlutterProfile(fraction);
 #endif //!VEGETATION_WIND_DISABLED
     const float angle = length(turn);
     return angle > M_PI ? turn * (M_PI / angle) : turn;
@@ -176,7 +157,15 @@ void main() {
 
     // The card's V runs from 0 at the root to 1 at the tip.
     const float cardFraction = VAR._texCoord.t;
-    const bool animate = GRASS_LOD_BENDS(VAR._LoDLevel) && cardFraction > 0.f;
+    // Near clumps sway, flutter, lean away from the view and take the camera push. Far ones only bow with the gusts.
+    const bool nearLoD = GRASS_LOD_BENDS(VAR._LoDLevel);
+#if !defined(VEGETATION_WIND_DISABLED)
+    _gust = windGust(rootXZ);
+    const bool animate = cardFraction > 0.f;
+#else //!VEGETATION_WIND_DISABLED
+    _gust = 0.f;
+    const bool animate = nearLoD && cardFraction > 0.f;
+#endif //!VEGETATION_WIND_DISABLED
 
     dvd_Vertex.y *= heightStretch * dvd_grassLayerHeight[_layer >> 2u][_layer & 3u];
     dvd_Vertex.xyz *= scale;
@@ -190,21 +179,33 @@ void main() {
         // The wind, the camera push and the view lean add up to one bend per card, traced up its rows
         const vec3 rootW = data.positionAndScale.xyz;
         GrassBend bend;
-        bend.evenTurn = grassViewLeanTurn(rootW, data.data.w);
-        bend.wind = vec2(0.f);
-        bend.gustPhase = 0.f;
-        bend.flutterPhase = 0.f;
+        bend.evenTurn = nearLoD ? grassViewLeanTurn(rootW, data.data.w) : vec2(0.f);
+        bend.wind.steadyTurn = vec2(0.f);
+        bend.wind.flutterTurn = vec2(0.f);
 #if !defined(VEGETATION_WIND_DISABLED)
         // The card's own axis tells the clump's cards apart. Every vertex of a card shares it.
-        const float cardSeed = hashCell(clumpCell + ivec2(round(dvd_Tangent.xz * 64.f)));
-        grassWind(rootW, cardSeed, cardSide, bend);
+        const ivec2 cardCell = clumpCell + ivec2(round(dvd_Tangent.xz * 64.f));
+        const float cardSeed = hashCell(cardCell);
+        if (nearLoD) {
+            // The columns between a card's edges are groups of blades that move on their own near the camera
+            const int column = int(round((0.5f * cardSide + 0.5f) * float(GRASS_CARD_COLUMNS)));
+            const float bladeWeight = column > 0 && column < GRASS_CARD_COLUMNS
+                                          ? 1.f - smoothstep(GRASS_WIND_BLADE_FADE.x, GRASS_WIND_BLADE_FADE.y, data.data.w)
+                                          : 0.f;
+            bend.wind = grassWindNear(_gust, cardSeed, cardSide, hashCell(cardCell + ivec2(column * 131, 977)), bladeWeight);
+        } else {
+            bend.wind = grassWindFar(_gust, cardSeed);
+        }
 #endif //!VEGETATION_WIND_DISABLED
         // Stiff plants follow the wind and the view lean less. The camera push bends every layer alike.
         const float layerBend = dvd_grassLayerBend[_layer >> 2u][_layer & 3u];
         bend.evenTurn *= layerBend;
-        bend.wind *= layerBend;
+        bend.wind.steadyTurn *= layerBend;
+        bend.wind.flutterTurn *= layerBend;
 #if !defined(SHADOW_PASS)
-        bend.evenTurn += grassCameraPushTurn(rootW);
+        if (nearLoD) {
+            bend.evenTurn += grassCameraPushTurn(rootW);
+        }
 #endif //!SHADOW_PASS
         VAR._vertexW.xyz = grassBladeBend(rootW, VAR._vertexW.xyz, cardFraction, bend, bendRotation);
     }
@@ -254,6 +255,13 @@ layout(location = ATTRIB_FREE_START + 0) flat in uint  _layer;
 layout(location = ATTRIB_FREE_START + 1) flat in vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
 layout(location = ATTRIB_FREE_START + 3) flat in vec3  _groundBlend;
+layout(location = ATTRIB_FREE_START + 4) flat in float _gust;
+
+// x: stiffness. y: how much brighter the upper blades of a bowed clump read in a full gust (see grassWind.cmn).
+uniform vec4 dvd_grassWind[3];
+// Gust strength at which the gust highlight leaves the blades' colour unchanged, and the card heights between which it grows
+#define GRASS_GUST_HIGHLIGHT_NEUTRAL 0.35f
+#define GRASS_GUST_HIGHLIGHT_RISE vec2(0.15f, 0.8f)
 
 #include "grassSurface.frag"
 
@@ -313,6 +321,9 @@ void main (void){
 
     // Dry patches shift towards straw and each clump varies its brightness a little
     albedo.rgb *= mix(GRASS_LUSH_TINT, GRASS_DRY_TINT, _variation.x) * (0.85f + 0.3f * _variation.y);
+    // Blades bowed by a gust turn their broad faces up, which read lighter than the edges of upright blades. This scales
+    // the blade's own colour. A layer's sheen is added later from the blade's hue alone, so a gust never brightens it.
+    albedo.rgb *= 1.f + dvd_grassWind[2].y * (_gust - GRASS_GUST_HIGHLIGHT_NEUTRAL) * smoothstep(GRASS_GUST_HIGHLIGHT_RISE.x, GRASS_GUST_HIGHLIGHT_RISE.y, VAR._texCoord.t);
     prepareGrassRootBlend(VAR._texCoord);
     albedo.rgb = grassRootAlbedo(albedo.rgb);
 

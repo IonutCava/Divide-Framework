@@ -8,6 +8,7 @@
 #include "vegetationData.cmn"
 #include "lightingDefaults.vert"
 #include "vegetationWind.cmn"
+#include "windGust.cmn"
 
 VegetationData TreeData(in uint instanceID) {
     return treeData[dvd_InstanceDataOffset + instanceID];
@@ -19,14 +20,65 @@ vec3 rotate_vertex_position(vec3 position, vec4 q) {
 }
 
 #if !defined(VEGETATION_WIND_DISABLED)
-vec2 treeWindSway(in vec3 vertex, in vec3 rootW, in float treeHeight) {
-    const float time = dvd_windDetails.w * MSToSeconds(dvd_GameTimeMS);
+// How trees answer the wind, from the terrain descriptor's <treeWind>. Vegetation defines them (TreeWindSettings):
+// TREE_WIND_TRUNK:  x: lean, z: sway, as shares of the tree's height per unit of wind strength in a full gust.
+//                   y: share of the lean left in a lull. w: sway frequency (Hz).
+// TREE_WIND_CANOPY: x: branch bob, z: leaf flutter, as shares of the tree's height. yw: their frequencies (Hz).
+// TREE_WIND_VARIETY: how much trees differ in stiffness and rhythm.
+
+// Share of the sway and the branch bob left in a lull, and of the leaf flutter
+#define TREE_WIND_LULL_SWAY 0.4f
+#define TREE_WIND_LULL_FLUTTER 0.25f
+// Height of an average tree in metres. Taller trees swing slower, as the square root of their height.
+#define TREE_WIND_REFERENCE_HEIGHT 10.f
+// Distances from the trunk's axis, as shares of the tree's height, between which wood gives way to canopy
+#define TREE_WIND_CANOPY_START 0.02f
+#define TREE_WIND_CANOPY_END 0.2f
+// Limbs around the trunk that bob out of step, and radians their phase runs on from the lowest to the highest
+#define TREE_WIND_LIMBS 2.f
+#define TREE_WIND_LIMB_RISE 5.f
+// Radians of flutter phase per metre, so neighbouring leaves tremble out of step
+#define TREE_WIND_LEAF_WAVE vec3(5.3f, 7.1f, 6.7f)
+
+// How far the wind moves a vertex, given relative to the tree's root. The whole tree leans with the gust at its root
+// and swings about that lean at its own slow rhythm, bending most at the top. Limbs bob on their own away from the
+// trunk, and leaves tremble in the gusts.
+vec3 treeWindOffset(in vec3 vertex, in vec3 rootW, in float treeHeight) {
     const vec2 wind = dvd_windDetails.xz;
-    const float gustPhase = time * TREE_WIND_GUST_RATE - dot(rootW.xz, wind) * TREE_WIND_GUST_WAVE;
-    const float flutterPhase = time * TREE_WIND_FLUTTER_RATE + dot(vertex, vec3(1.f, 0.7f, 1.3f)) * (TREE_WIND_FLUTTER_WAVE / treeHeight);
-    const vec2 sway = wind * TREE_WIND_ALONG(gustPhase, flutterPhase) + vec2(-wind.y, wind.x) * TREE_WIND_ACROSS(gustPhase);
-    // The cull padding (TREE_WIND_PADDING) assumes the bend never exceeds the one at the tree's recorded height.
-    return sway * (treeHeight * TREE_WIND_BEND(min(vertex.y / treeHeight, 1.f)));
+    const vec2 across = vec2(-wind.y, wind.x);
+    const float seconds = dvd_RenderTimeSeconds;
+    const float gust = windGust(rootW.xz);
+
+    // Trees stand metres apart, so a quarter-metre cell gives each its own hash
+    const float treeSeed = hashCell(ivec2(floor(rootW.xz * 4.f)));
+    const float stiffSeed = fract(treeSeed * 7.f);
+    const float limp = mix(1.f - TREE_WIND_VARIETY, 1.f + TREE_WIND_VARIETY, stiffSeed);
+    const float swayHz = TREE_WIND_TRUNK.w * mix(1.f + TREE_WIND_VARIETY, 1.f - TREE_WIND_VARIETY, stiffSeed) *
+                         inversesqrt(max(treeHeight, 1.f) / TREE_WIND_REFERENCE_HEIGHT);
+    const float excite = mix(TREE_WIND_LULL_SWAY, 1.f, gust);
+    const float swayPhase = 2.f * M_PI * (swayHz * seconds + treeSeed);
+    const float alongShare = TREE_WIND_TRUNK.x * limp * mix(TREE_WIND_TRUNK.y, 1.f, gust) +
+                             TREE_WIND_TRUNK.z * excite * (0.65f * sin(swayPhase) + 0.35f * sin(0.618f * swayPhase + 2.1f));
+    const float acrossShare = 0.5f * TREE_WIND_TRUNK.z * excite * sin(0.83f * swayPhase + 4.f * treeSeed);
+
+    // The root stays put, the trunk barely moves and the crown sways most. The cull padding (dvd_treeWindPadding)
+    // assumes no part moves further than the top.
+    const float heightRatio = Saturate(vertex.y / treeHeight);
+    vec2 offset = (wind * alongShare + across * acrossShare) * (heightRatio * heightRatio * heightRatio);
+
+    const float canopy = smoothstep(TREE_WIND_CANOPY_START, TREE_WIND_CANOPY_END, length(vertex.xz) / treeHeight) * heightRatio;
+    const float branchPhase = 2.f * M_PI * (TREE_WIND_CANOPY.y * seconds + treeSeed) +
+                              TREE_WIND_LIMBS * atan(vertex.z, vertex.x) + TREE_WIND_LIMB_RISE * heightRatio;
+    const float branch = TREE_WIND_CANOPY.x * excite * canopy;
+    const float leafPhase = 2.f * M_PI * TREE_WIND_CANOPY.w * seconds + dot(vertex, TREE_WIND_LEAF_WAVE);
+    const float leaf = TREE_WIND_CANOPY.z * mix(TREE_WIND_LULL_FLUTTER, 1.f, gust) * canopy;
+    // A second, slower beat keeps a limb from bobbing like a metronome
+    const float bob = 0.65f * sin(branchPhase) + 0.35f * sin(0.618f * branchPhase + 2.1f);
+    offset += wind * (branch * bob + leaf * sin(leafPhase)) +
+              across * (0.5f * branch * sin(0.83f * branchPhase + 1.3f) + leaf * sin(1.37f * leafPhase + 2.f));
+    const float lift = length(wind) * (0.6f * branch * sin(0.71f * branchPhase + 1.2f) + leaf * sin(1.71f * leafPhase));
+
+    return vec3(offset.x, lift, offset.y) * treeHeight;
 }
 #endif //!VEGETATION_WIND_DISABLED
 
@@ -54,7 +106,7 @@ void main(void){
     dvd_Vertex.xyz = rotate_vertex_position(dvd_Vertex.xyz * scale, data.orientationQuad);
 #if !defined(VEGETATION_WIND_DISABLED)
     if (TREE_WIND_ENABLED(data.data.x) && TREE_WIND_ANIMATED(swayBand, dvd_Vertex.y)) {
-        dvd_Vertex.xz += treeWindSway(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w * scale);
+        dvd_Vertex.xyz += treeWindOffset(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w * scale);
     }
 #endif //!VEGETATION_WIND_DISABLED
 
