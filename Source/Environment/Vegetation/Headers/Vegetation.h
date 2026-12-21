@@ -271,6 +271,8 @@ struct VegetationWindState
     bool _animated = false;
 
     /// True when cached tree shadows must be redrawn: the wind or the animation switch changed, or trees are swaying.
+    /// wind is the scene's direction (x, y) and speed (z). Trees sway whenever the direction has a length, at any speed:
+    /// the speed only moves the gusts (SceneWind.h).
     [[nodiscard]] bool update(const U64 frame, const U64 deltaTimeUS, const float3& wind, const bool animated) noexcept
     {
         if (_frame == frame)
@@ -282,7 +284,7 @@ struct VegetationWindState
         const bool changed = _animated != animated || (animated && _wind != wind);
         _wind = wind;
         _animated = animated;
-        return changed || (animated && deltaTimeUS > 0u && wind.z != 0.f && (wind.x != 0.f || wind.y != 0.f));
+        return changed || (animated && deltaTimeUS > 0u && (wind.x != 0.f || wind.y != 0.f));
     }
 };
 

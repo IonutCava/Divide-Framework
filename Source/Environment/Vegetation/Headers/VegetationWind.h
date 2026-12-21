@@ -124,10 +124,13 @@ using GrassWindUniforms = std::array<float4, GRASS_WIND_UNIFORM_VECTORS>;
 }
 
 /// Largest distance, as a share of its cull radius per unit of wind strength, the wind moves any part of a tree
-/// (tree.glsl). A tree is at most two cull radii tall.
+/// (treeWindOffset in tree.glsl). A tree is at most two cull radii tall. Per unit of each setting the parts move at most:
+/// - trunk: the limpest tree's lean plus a sway of 1 along the wind and 0.5 across it, 1.12 together;
+/// - branch: (1, 0.5, 0.18) along, across and up when both beats peak together, 1.13 together;
+/// - flutter: 1 along, 1 across and 1 up when both beats peak, 1.73 together.
 [[nodiscard]] inline F32 TreeWindPadding( const TreeWindSettings& settings ) noexcept
 {
-    return 2.f * (settings._lean * (1.f + settings._variety) + 1.5f * settings._sway + settings._branch + settings._flutter);
+    return 2.f * (settings._lean * (1.f + settings._variety) + 1.15f * settings._sway + 1.15f * settings._branch + 1.75f * settings._flutter);
 }
 
 } // namespace Divide

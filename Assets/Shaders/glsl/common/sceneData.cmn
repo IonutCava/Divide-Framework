@@ -1,6 +1,8 @@
 #ifndef _SCENE_DATA_INPUT_CMN_
 #define _SCENE_DATA_INPUT_CMN_
 
+#include "renderClock.cmn"
+
 struct WaterBodyData
 {
     vec4 positionW;
@@ -22,7 +24,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
     vec4 dvd_sunColour;
     // x,y,z - direction, w - speed
     vec4 dvd_windDetails;
-    // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - game time at the rendered frame (s)
+    // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - game time at the rendered frame (s), wrapped (renderClock.cmn)
     vec4 dvd_appData;
     // x - 1 / gust length along the wind (1/m), y - 1 / gust width across it (1/m),
     // z - gust lengths travelled per second at unit wind speed
@@ -37,7 +39,8 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
 #define GetSunFWDDirection() normalize(dvd_sunDirection.xyz)
 #define dvd_GameTimeMS int(dvd_appData.x)
 #define dvd_GlobalTimeMS int(dvd_appData.y)
-// Game time at the rendered frame, so motion driven by it advances every frame rather than every simulation tick
+// Game time at the rendered frame, so motion driven by it advances every frame rather than every simulation tick.
+// It starts again from zero every RENDER_CLOCK_PERIOD seconds: read it through renderClock.cmn or windPhase.
 #define dvd_RenderTimeSeconds dvd_appData.w
 #define dvd_MaterialDebugFlag int(dvd_appData.z)
 // -1 to 1. -1 = night, 1 = noon
