@@ -1,0 +1,29 @@
+# 0047 · Per-cascade directional shadow refresh
+
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+
+Adopted. Extends [0026](0026-cached-directional-shadow-coverage.md).
+
+## Context
+
+A directional light used to redraw every cascade whenever the player camera moved or any dynamic caster moved. Cascades snap to a grid, so most camera moves leave most cascade views unchanged, and most casters overlap only one or two cascades. A static base also costs a second pass and a copy, which only pays off when a later refresh reuses it.
+
+## Decision
+
+Refresh each [cascade](../../Source/Rendering/Lighting/ShadowMapping/CascadedShadowMapsGenerator.cpp) for its own reasons. The [light pool](../../Source/Rendering/Lighting/LightPool.cpp) gathers them and the [refresh plan](../../Source/Rendering/Lighting/Headers/ShadowPassState.h) keeps them apart.
+
+- A camera move asks about every cascade and forces none. A cascade is redrawn only when the view it was last drawn from has changed.
+- A moved dynamic caster redraws the cascades its bounds overlap across the light. Its previous position is unknown, so every cascade whose last refresh drew a dynamic caster is redrawn too.
+- A caster still waiting for its shader asks again for its own cascade only.
+- A static base is written to the cache only after the same base is requested twice in a row with nothing invalidating it in between. Until then the cascade draws every caster in one pass. One cascade writes its cache per refresh, farthest first.
+
+Spot and point lights keep their whole-light refresh.
+
+## Consequences
+
+- Cascades of one light can hold content from different frames. Anything that changes what a cascade draws must mark that cascade, or the whole light, dirty. Camera movement no longer hides a missing invalidation.
+- A dynamic caster that does not move keeps the detail level it was last drawn with until its cascade is redrawn.
+- The reach test uses the bounds reported with the move. A caster drawn outside those bounds can miss a cascade until its next report.
+- A new view pays one uncached refresh before its base is cached. Views that change on every refresh, such as camera cuts and cascades with casters animated every frame, never pay for a cache they cannot reuse.
+
+See the [renderer tests](../../Source/UnitTests/Test-Engine/RendererTests.cpp).

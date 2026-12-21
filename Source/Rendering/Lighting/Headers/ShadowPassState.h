@@ -211,12 +211,19 @@ namespace Divide
 
     struct ShadowRefreshPlan
     {
-        U32 _staticMask = 0u;
+        U32 _staticMask  = 0u;
         U32 _dynamicMask = 0u;
+        /// Layers to redraw only if the view they are drawn from has changed since they were last drawn.
+        U32 _viewMask    = 0u;
 
         [[nodiscard]] constexpr U32 updateMask() const noexcept
         {
             return _staticMask | _dynamicMask;
+        }
+
+        [[nodiscard]] constexpr U32 candidateMask() const noexcept
+        {
+            return updateMask() | _viewMask;
         }
     };
 
@@ -258,11 +265,36 @@ namespace Divide
         }
     };
 
+    enum class ShadowStaticCacheAction : U8
+    {
+        REUSE,  // Restore the cached static base and draw the dynamic casters over it.
+        BUILD,  // Redraw the static base into the cache, then continue as for REUSE.
+        BYPASS  // Draw every caster straight to the shadow map and leave the cache stale.
+    };
+
     struct ShadowStaticCacheState
     {
         [[nodiscard]] bool needsRefresh(const ShadowStaticCacheKey& key, const bool staticDirty) const noexcept
         {
             return !_valid || staticDirty || _key != key;
+        }
+
+        /// A static base is cached only once it is asked for twice in a row with nothing invalidating it in between.
+        /// A base that changes on every refresh (a camera cut, casters animated every frame) would pay for the cache
+        /// write and the restore without ever being reused.
+        /// allowBuild lets the caller spread the cache writes of several layers over consecutive refreshes.
+        [[nodiscard]] ShadowStaticCacheAction plan( const ShadowStaticCacheKey& key, const bool staticDirty, const bool allowBuild ) noexcept
+        {
+            if ( !needsRefresh( key, staticDirty ) )
+            {
+                return ShadowStaticCacheAction::REUSE;
+            }
+            const bool stable = !staticDirty && _requestedValid && _requested == key;
+            _requested      = key;
+            _requestedValid = true;
+            // Whatever is drawn next, the cached base no longer matches it until complete() says so.
+            _valid = false;
+            return stable && allowBuild ? ShadowStaticCacheAction::BUILD : ShadowStaticCacheAction::BYPASS;
         }
 
         void complete(const ShadowStaticCacheKey& key, const bool pendingCasters) noexcept
@@ -272,16 +304,47 @@ namespace Divide
         }
 
         ShadowStaticCacheKey _key{};
-        bool _valid = false;
+        ShadowStaticCacheKey _requested{};
+        bool                 _valid          = false;
+        bool                 _requestedValid = false;
     };
 
-    [[nodiscard]] constexpr ShadowRefreshPlan BuildShadowRefreshPlan(const U8 layerCount, const U32 dirtyLayers,
-                                                                       const bool cacheValid, const bool staticDirty,
-                                                                       const bool dynamicDirty) noexcept
+    /// pendingCascades are the layers with a caster still waiting for its shader. dynamicLayers are the layers whose
+    /// dynamic casters changed. viewDirty asks about every layer and forces none.
+    [[nodiscard]] constexpr ShadowRefreshPlan BuildShadowRefreshPlan( const U8 layerCount,
+                                                                      const U32 dirtyLayers,
+                                                                      const bool cacheValid,
+                                                                      const bool staticDirty,
+                                                                      const bool dynamicDirty,
+                                                                      const U32 pendingCascades = 0u,
+                                                                      const U32 dynamicLayers = 0u,
+                                                                      const bool viewDirty = false ) noexcept
     {
-        const U32 staticMask = ShadowLayerUpdateMask(layerCount, dirtyLayers, cacheValid, staticDirty);
+        const U32 staticMask = ShadowLayerUpdateMask( layerCount, dirtyLayers, cacheValid, staticDirty );
         // A rebuilt static base must have dynamic casters composited again too.
-        return {staticMask, staticMask | ShadowLayerUpdateMask(layerCount, dirtyLayers, cacheValid, dynamicDirty)};
+        // An incomplete static layer already invalidated its own base. A pending dynamic caster can reuse it.
+        const U32 dynamicMask = ShadowLayerUpdateMask( layerCount, dirtyLayers | pendingCascades | dynamicLayers, cacheValid, dynamicDirty );
+        return { staticMask, staticMask | dynamicMask, viewDirty ? ShadowLayerMask( layerCount ) : 0u };
+    }
+
+    /// Whether a moved caster can change a cascade's shadow map. shadowMatrix maps world positions to the map's [0, 1]
+    /// coordinates. Only the footprint across the light is tested: a caster anywhere along the light can reach the map.
+    template<typename Matrix, typename Vec3>
+    [[nodiscard]] bool CSMCasterReachesCascade( const Matrix& shadowMatrix, const Vec3& centre, const F32 radius, const F32 minCasterExtent ) noexcept
+    {
+        // The size cull compares the largest box extent, which never exceeds the diameter of the bounding sphere.
+        if ( 2.f * radius < minCasterExtent )
+        {
+            return false;
+        }
+        const float4 origin = shadowMatrix * float4{ centre.x, centre.y, centre.z, 1.f };
+        const float4 axisX  = shadowMatrix * float4{ 1.f, 0.f, 0.f, 0.f };
+        const float4 axisY  = shadowMatrix * float4{ 0.f, 1.f, 0.f, 0.f };
+        const float4 axisZ  = shadowMatrix * float4{ 0.f, 0.f, 1.f, 0.f };
+        const F32    reachX = radius * std::sqrt( axisX.x * axisX.x + axisY.x * axisY.x + axisZ.x * axisZ.x );
+        const F32    reachY = radius * std::sqrt( axisX.y * axisX.y + axisY.y * axisY.y + axisZ.y * axisZ.y );
+        return origin.x + reachX >= 0.f && origin.x - reachX <= 1.f &&
+               origin.y + reachY >= 0.f && origin.y - reachY <= 1.f;
     }
 
     [[nodiscard]] constexpr F32 ShadowBlurTexelScale(const U8 firstLayer) noexcept

@@ -186,7 +186,13 @@ void ConfigureSpotShadowCamera(Camera& camera, const float3& position, const qua
     camera.updateLookAt();
 }
 
-void SingleShadowMapGenerator::render(const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan)
+U32 SingleShadowMapGenerator::render( const Camera& playerCamera,
+                                      Light& light,
+                                      U16 lightIndex,
+                                      PendingShadowCasters& pendingCastersOut,
+                                      GFX::CommandBuffer& bufferInOut,
+                                      GFX::MemoryBarrierCommand& memCmdInOut,
+                                      const ShadowRefreshPlan& refreshPlan )
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -206,7 +212,7 @@ void SingleShadowMapGenerator::render(const Camera& playerCamera, Light& light, 
 
     RenderPassParams params = {};
     params._sourceNode = light.sgn();
-    params._pendingShaderOut = &pendingCastersOut;
+    params._pendingShaderOut = &pendingCastersOut._wholeLight;
     params._stagePass = { RenderStage::SHADOW, RenderPassType::COUNT, lightIndex, static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE) };
     params._target = _drawBufferDepth._targetID;
     params._passName = "SingleShadowMap";
@@ -220,7 +226,7 @@ void SingleShadowMapGenerator::render(const Camera& playerCamera, Light& light, 
     const U16 cacheIndex = light.getShadowArrayOffset();
     if ( !DIVIDE_ASSERT( cacheIndex < _staticLayers.size(), "Spot shadow cache index out of range" ) )
     {
-        return;
+        return 0u;
     }
 
     auto cmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut);
@@ -242,7 +248,7 @@ void SingleShadowMapGenerator::render(const Camera& playerCamera, Light& light, 
             cache._pendingKey = key;
             cache._rebuilt = true;
             cache._pendingCasters = false;
-            cache._pendingOut = &pendingCastersOut;
+            cache._pendingOut = &pendingCastersOut._wholeLight;
             RenderPassParams staticParams = params;
             staticParams._target = staticTarget._targetID;
             staticParams._passName = "SingleShadowMap_Static";
@@ -284,6 +290,7 @@ void SingleShadowMapGenerator::render(const Camera& playerCamera, Light& light, 
     }
 
     GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
+    return refreshPlan.updateMask();
 }
 
 void SingleShadowMapGenerator::blurTarget( const U16 layerOffset, GFX::CommandBuffer& bufferInOut )

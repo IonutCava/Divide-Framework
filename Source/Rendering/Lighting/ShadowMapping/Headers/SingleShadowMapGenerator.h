@@ -50,7 +50,13 @@ class SingleShadowMapGenerator final : public ShadowMapGenerator {
     explicit SingleShadowMapGenerator(GFXDevice& context);
     ~SingleShadowMapGenerator() override;
 
-    void render(const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan) override;
+    [[nodiscard]] U32 render( const Camera& playerCamera,
+                              Light& light,
+                              U16 lightIndex,
+                              PendingShadowCasters& pendingCastersOut,
+                              GFX::CommandBuffer& bufferInOut,
+                              GFX::MemoryBarrierCommand& memCmdInOut,
+                              const ShadowRefreshPlan& refreshPlan ) override;
 
     void updateMSAASampleCount(U8 sampleCount) override;
     void finishRender() override;

@@ -124,6 +124,13 @@ public:
     PROPERTY_RW(bool, staticShadowsDirty, true);
     PROPERTY_RW(bool, dynamicShadowsDirty, true);
     PROPERTY_RW(U32, shadowLayersDirty, 0u);
+    PROPERTY_RW(U32, pendingShadowCascades, 0u);
+    /// Layers whose dynamic casters changed. The static base of these layers is still good.
+    PROPERTY_RW(U32, dynamicShadowLayersDirty, 0u);
+    /// Layers whose last refresh drew dynamic casters. A caster that moves away leaves its old shadow in these.
+    PROPERTY_RW(U32, dynamicShadowLayers, 0u);
+    /// The player view moved. Only the layers drawn from a view that follows it need a refresh.
+    PROPERTY_RW(bool, shadowViewDirty, false);
 
     /// Same as showDirectionCone but triggered differently (i.e. on selection in editor)
     PROPERTY_R_IW(bool, drawImpostor, false);

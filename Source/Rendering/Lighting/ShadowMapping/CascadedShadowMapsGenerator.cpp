@@ -281,20 +281,26 @@ namespace Divide
         }
     }
 
-    void CascadedShadowMapsGenerator::render( const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan )
+    U32 CascadedShadowMapsGenerator::render( const Camera& playerCamera,
+                                             Light& light,
+                                             U16 lightIndex,
+                                             PendingShadowCasters& pendingCastersOut,
+                                             GFX::CommandBuffer& bufferInOut,
+                                             GFX::MemoryBarrierCommand& memCmdInOut,
+                                             const ShadowRefreshPlan& refreshPlan )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         auto& dirLight = static_cast<DirectionalLightComponent&>(light);
 
-        const U32 layerMask = refreshPlan.updateMask();
         const U8 numSplits = dirLight.csmSplitCount();
         dirLight.cascadeBoundsFeedback().resize( numSplits );
-        applyFrustumSplits( dirLight, playerCamera, numSplits, layerMask );
+        // Cascades snap to a grid, so most of them keep their view while the player camera moves.
+        // Fitting an unchanged cascade again reproduces the matrices it already has.
+        applyFrustumSplits( dirLight, playerCamera, numSplits, refreshPlan.candidateMask() );
 
         RenderPassParams params = {};
         params._sourceNode = light.sgn();
-        params._pendingShaderOut = &pendingCastersOut;
         params._stagePass = { RenderStage::SHADOW, RenderPassType::COUNT, lightIndex, static_cast<RenderStagePass::VariantType>(ShadowType::CSM) };
         params._target = _drawBufferDepth._targetID;
         params._maxLoD = -1;
@@ -310,7 +316,40 @@ namespace Divide
         const U16 layerCount  = ShadowMap::CSMLayerCount( ShadowMap::CSMCascadesPerLight() );
         if ( !DIVIDE_ASSERT( to_size( layerOffset ) + numSplits <= layerCount, "CSM shadow cache layers out of range" ) )
         {
-            return;
+            return 0u;
+        }
+
+        const auto& config = _context.context().config();
+        std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> splitEnds{};
+        for ( U8 i = 0u; i < numSplits; ++i )
+        {
+            splitEnds[i] = dirLight.getShadowFloatValues( i );
+        }
+
+        std::array<ShadowStaticCacheKey, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> cacheKeys{};
+        U32 layerMask = refreshPlan.updateMask();
+        for ( U8 i = 0u; i < numSplits; ++i )
+        {
+            if ( !ShadowLayerSelected( refreshPlan.candidateMask(), i ) )
+            {
+                continue;
+            }
+            cacheKeys[i] = ShadowMap::StaticCacheKey( config,                                          //config
+                                                      light,                                           //light
+                                                      *ShadowMap::shadowCameras( ShadowType::CSM )[i], //shadowCamera
+                                                      playerCamera,                                    //playerCamera
+                                                      *_drawBufferDepth._rt,                           //target
+                                                      numSplits );                                     //splitCount
+            cacheKeys[i]._minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, i );
+            const StaticCacheLayer& layer = _staticLayers[layerOffset + i];
+            if ( !layer._drawn || layer._drawnKey != cacheKeys[i] )
+            {
+                layerMask |= 1u << i;
+            }
+        }
+        if ( layerMask == 0u )
+        {
+            return 0u;
         }
 
         auto cmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut);
@@ -320,16 +359,16 @@ namespace Divide
         RenderPassManager* rpm = _context.context().kernel().renderPassManager().get();
         const RenderTargetHandle& rtHandle = ShadowMap::getShadowMap( _type );
         const RenderTargetHandle& staticTarget = ShadowMap::getShadowMapCache(_type);
-        const auto& config = _context.context().config();
         U32 staticRebuildMask = 0u;
         U32 staticReuseMask = 0u;
+        U32 staticBypassMask = 0u;
 
         const U16 baseCullFlags = params._cullFlags;
-        std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> splitEnds{};
-        for ( U8 i = 0u; i < numSplits; ++i )
-        {
-            splitEnds[i] = dirLight.getShadowFloatValues( i );
-        }
+
+        // One cascade per refresh may write its static cache, so a camera cut does not rebuild every base in the
+        // frame that already redraws every caster. The farthest goes first: it holds the most casters and keeps
+        // its view the longest.
+        bool cacheBuildAvailable = true;
         for ( I8 i = numSplits - 1; i >= 0 && i < numSplits; i-- )
         {
             if (!ShadowLayerSelected(layerMask, to_U8(i)))
@@ -338,6 +377,7 @@ namespace Divide
             }
             Util::StringFormatTo( params._passName, "CSM_PASS_{}", i );
             params._stagePass._pass = static_cast<RenderStagePass::PassIndex>(i);
+            params._pendingShaderOut = &pendingCastersOut._cascades[to_size( i )];
             params._cullFlags = baseCullFlags;
             if ( !TreeShadowEnabledForPass( params._stagePass, config.rendering.shadowMapping.csm.treeShadowMaxCascade ) )
             {
@@ -355,20 +395,25 @@ namespace Divide
 
             const U16 cacheIndex = to_U16(layerOffset + i);
             StaticCacheLayer& cache = _staticLayers[cacheIndex];
-            if (config.rendering.shadowMapping.csm.staticCaching)
+            cache._drawnKey = cacheKeys[i];
+            cache._drawn = true;
+            pendingCastersOut._dynamicCascades[to_size( i )] = false;
+
+            ShadowStaticCacheAction cacheAction = ShadowStaticCacheAction::BYPASS;
+            if ( config.rendering.shadowMapping.csm.staticCaching )
             {
-                ShadowStaticCacheKey key = ShadowMap::StaticCacheKey(
-                    config, light, *ShadowMap::shadowCameras(ShadowType::CSM)[i], playerCamera, *_drawBufferDepth._rt, numSplits);
-                key._minCasterExtent = minCasterExtent;
-                const bool rebuild = cache._state.needsRefresh(
-                    key, ShadowLayerSelected(refreshPlan._staticMask, to_U8(i)));
+                cacheAction = cache._state.plan( cacheKeys[i], ShadowLayerSelected( refreshPlan._staticMask, to_U8( i ) ), cacheBuildAvailable );
+                cacheBuildAvailable = cacheBuildAvailable && cacheAction != ShadowStaticCacheAction::BUILD;
+            }
+            if ( cacheAction != ShadowStaticCacheAction::BYPASS )
+            {
                 cache._combinedBounds = params._shadowBoundsFeedback;
-                if (rebuild)
+                if ( cacheAction == ShadowStaticCacheAction::BUILD )
                 {
-                    cache._pendingKey = key;
+                    cache._pendingKey = cacheKeys[i];
                     cache._rebuilt = true;
                     cache._pendingCasters = false;
-                    cache._pendingOut = &pendingCastersOut;
+                    cache._pendingOut = params._pendingShaderOut;
                     cache._staticBounds.reset();
                     RenderPassParams staticParams = params;
                     staticParams._target = staticTarget._targetID;
@@ -388,8 +433,11 @@ namespace Divide
                     staticReuseMask |= 1u << i;
                 }
 
+                GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "CSM Restore Static Base";
                 ShadowMap::restoreStaticBase(staticTarget._targetID, _drawBufferDepth._targetID, cacheIndex, bufferInOut);
+                GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
                 RenderPassParams dynamicParams = params;
+                dynamicParams._dynamicNodesOut = &pendingCastersOut._dynamicCascades[to_size( i )];
                 dynamicParams._drawMask = to_U8(1u << to_base(RenderPassParams::Flags::DRAW_DYNAMIC_NODES));
                 dynamicParams._clearDescriptorMainPass[RT_DEPTH_ATTACHMENT_IDX]._enabled = false;
                 dynamicParams._clearDescriptorMainPass[0]._enabled = false;
@@ -398,18 +446,23 @@ namespace Divide
             else
             {
                 cache._state._valid = false;
-                rpm->doCustomPass( ShadowMap::shadowCameras( ShadowType::CSM )[i], params, bufferInOut, memCmdInOut );
+                staticBypassMask |= 1u << i;
+                RenderPassParams combinedParams = params;
+                combinedParams._dynamicNodesOut = &pendingCastersOut._dynamicCascades[to_size( i )];
+                rpm->doCustomPass( ShadowMap::shadowCameras( ShadowType::CSM )[i], combinedParams, bufferInOut, memCmdInOut );
             }
+            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "CSM Resolve";
             GFX::BlitRenderTargetCommand* blitRenderTargetCommand = GFX::EnqueueCommand<GFX::BlitRenderTargetCommand>( bufferInOut );
             blitRenderTargetCommand->_source = _drawBufferDepth._targetID;
             blitRenderTargetCommand->_destination = rtHandle._targetID;
             blitRenderTargetCommand->_params.emplace_back( ShadowMap::ScratchBlit( to_U16( layerOffset + i ) ) );
+            GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
         }
 
         if (RenderSmokeTest::PerfModeRequested() && GFXDevice::FrameCount() % 64u == 0u)
         {
-            Console::printfn("[CSMCacheMetrics] frame={} light={} rebuilt={} reused={} samples={}",
-                GFXDevice::FrameCount(), light.getGUID(), staticRebuildMask, staticReuseMask,
+            Console::printfn("[CSMCacheMetrics] frame={} light={} rebuilt={} reused={} bypassed={} samples={}",
+                GFXDevice::FrameCount(), light.getGUID(), staticRebuildMask, staticReuseMask, staticBypassMask,
                 _drawBufferDepth._rt->getSampleCount());
         }
 
@@ -424,6 +477,7 @@ namespace Divide
         }
 
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+        return layerMask;
     }
 
     void CascadedShadowMapsGenerator::blurTarget( const U16 layerOffset, const U16 layerCount, GFX::CommandBuffer & bufferInOut, const U8 firstLayer )
@@ -453,6 +507,7 @@ namespace Divide
         // Blur horizontally
         beginRenderPassCmd._target = _blurBuffer._targetID;
         beginRenderPassCmd._name = "DO_CSM_BLUR_PASS_HORIZONTAL";
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "CSM Blur Horizontal";
         GFX::EnqueueCommand( bufferInOut, beginRenderPassCmd );
 
         GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = layerCount == 1u ? _blurPipelineAO : _blurPipelineCSM;
@@ -476,6 +531,7 @@ namespace Divide
         GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
 
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
 
         // Blur vertically
         beginRenderPassCmd._target = rtHandle._targetID;
@@ -483,6 +539,7 @@ namespace Divide
         beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::WHITE, false };
         beginRenderPassCmd._clearDescriptor[depthSlot] = { DefaultColours::WHITE, false };
 
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "CSM Blur Vertical";
         GFX::EnqueueCommand( bufferInOut, beginRenderPassCmd );
         const auto& blurAtt = _blurBuffer._rt->getAttachment( RTAttachmentType::COLOUR );
         const auto& blurDepthAtt = _blurBuffer._rt->getAttachment( RTAttachmentType::COLOUR, ShadowMap::CSM_CASTER_DEPTH_SLOT );
@@ -504,6 +561,7 @@ namespace Divide
         GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
 
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
     }
 
     void CascadedShadowMapsGenerator::finishRender()

@@ -100,6 +100,42 @@ struct CSMShadowProperties
 using DirectionalShadowSources = std::array<DirectionalShadowSource, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS>;
 using DirectionalShadowData = std::array<CSMShadowProperties, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS>;
 
+/// What a shadow refresh learned from its passes. Pass recording may finish after render() returns, so the light
+/// pool owns these flags until the batch joins.
+struct PendingShadowCasters
+{
+    /// Cascades that skipped a caster still waiting for its shader
+    std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _cascades{};
+    /// Cascades that drew at least one dynamic caster in this refresh
+    std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _dynamicCascades{};
+    /// A light without cascades skipped a caster still waiting for its shader
+    bool _wholeLight = false;
+
+    [[nodiscard]] U32 cascadeMask() const noexcept
+    {
+        return Mask( _cascades );
+    }
+
+    [[nodiscard]] U32 dynamicCascadeMask() const noexcept
+    {
+        return Mask( _dynamicCascades );
+    }
+
+  private:
+    [[nodiscard]] static U32 Mask( const std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT>& flags ) noexcept
+    {
+        U32 mask = 0u;
+        for ( size_t i = 0u; i < flags.size(); ++i )
+        {
+            if ( flags[i] )
+            {
+                mask |= 1u << i;
+            }
+        }
+        return mask;
+    }
+};
+
 class ShadowMapGenerator {
 
 public:
@@ -109,7 +145,14 @@ protected:
     explicit ShadowMapGenerator(GFXDevice& context, ShadowType type) noexcept;
 
     friend class ShadowMap;
-    virtual void render(const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan) = 0;
+    /// Returns the layers it redrew: the plan's update mask plus any of its view layers whose view changed.
+    [[nodiscard]] virtual U32 render( const Camera& playerCamera,
+                                      Light& light,
+                                      U16 lightIndex,
+                                      PendingShadowCasters& pendingCastersOut,
+                                      GFX::CommandBuffer& bufferInOut,
+                                      GFX::MemoryBarrierCommand& memCmdInOut,
+                                      const ShadowRefreshPlan& refreshPlan ) = 0;
 
     virtual void updateMSAASampleCount([[maybe_unused]] const U8 sampleCount) { }
     virtual void finishRender() { }
@@ -222,7 +265,14 @@ NOINITVTABLE_CLASS(ShadowMap)
     static bool freeShadowMapOffset(const Light& light);
     static bool tryReuseShadowMaps(const Light& light);
     static bool markShadowMapsUsed(Light& light);
-    static bool generateShadowMaps(const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan);
+    /// refreshedLayersOut receives the layers that were redrawn, which can be none when only the view was in question.
+    static bool generateShadowMaps( const Camera& playerCamera,
+                                    Light& light,
+                                    PendingShadowCasters& pendingCastersOut,
+                                    GFX::CommandBuffer& bufferInOut,
+                                    GFX::MemoryBarrierCommand& memCmdInOut,
+                                    const ShadowRefreshPlan& refreshPlan,
+                                    U32& refreshedLayersOut );
     static void finishShadowMaps();
     /// Returns the number of slots that contribute volumetric scattering.
     [[nodiscard]] static U32 writeDirectionalShadows(const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut) noexcept;
