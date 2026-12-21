@@ -877,6 +877,10 @@ namespace Divide
             passData.append( Util::StringFormat( baseString, "_vertexOcclusion", "_vertexOcclusion" ) );
             passData.append( "\n#endif //ENABLE_VERTEX_OCCLUSION\n" );
 
+            passData.append( "#if defined(ENABLE_VERTEX_TRANSMISSION)\n" );
+            passData.append( Util::StringFormat( baseString, "_vertexTransmission", "_vertexTransmission" ) );
+            passData.append( "\n#endif //ENABLE_VERTEX_TRANSMISSION\n" );
+
             passData.append( "}\n" );
 
             return passData;
@@ -907,6 +911,10 @@ namespace Divide
             AppendToShaderHeader( type, "#if defined(ENABLE_VERTEX_OCCLUSION)" );
             AppendToShaderHeader( type, "    float _vertexOcclusion;" );
             AppendToShaderHeader( type, "#endif //ENABLE_VERTEX_OCCLUSION" );
+
+            AppendToShaderHeader( type, "#if defined(ENABLE_VERTEX_TRANSMISSION)" );
+            AppendToShaderHeader( type, "    float _vertexTransmission;" );
+            AppendToShaderHeader( type, "#endif //ENABLE_VERTEX_TRANSMISSION" );
         };
 
         // Initialize GLSW
@@ -1133,6 +1141,12 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#if defined(USE_VERTEX_OCCLUSION) && !defined(DEPTH_PASS)" );
         AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_VERTEX_OCCLUSION" );
         AppendToShaderHeader( ShaderType::COUNT, "#endif //USE_VERTEX_OCCLUSION && !DEPTH_PASS" );
+
+        // A material whose thin surfaces pass light through asks for it with USE_VERTEX_TRANSMISSION and gives the share
+        // from its vertex stage. Only lit passes carry it.
+        AppendToShaderHeader( ShaderType::COUNT, "#if defined(USE_VERTEX_TRANSMISSION) && !defined(DEPTH_PASS)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_VERTEX_TRANSMISSION" );
+        AppendToShaderHeader( ShaderType::COUNT, "#endif //USE_VERTEX_TRANSMISSION && !DEPTH_PASS" );
 
         AppendToShaderHeader( ShaderType::GEOMETRY, "#if !defined(INPUT_PRIMITIVE_SIZE)" );
         AppendToShaderHeader( ShaderType::GEOMETRY, "#   define INPUT_PRIMITIVE_SIZE 1" );

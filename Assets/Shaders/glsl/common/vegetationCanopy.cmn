@@ -62,4 +62,13 @@
 #define TREE_CANOPY_DIRECTION_UP(HEIGHT_RATIO) \
     (((HEIGHT_RATIO) - TREE_CANOPY_CORE_HEIGHT) / (1.f - TREE_CANOPY_CORE_HEIGHT) + TREE_CANOPY_NORMAL_LIFT)
 
+// Share of the sunlight on a leaf that passes through it and leaves in every direction. The leaf gives it off whichever
+// way it faces, on top of the light it reflects.
+#define TREE_LEAF_TRANSMISSION_SHARE 0.25f
+// The share at CORE_DISTANCE, which comes from TREE_CANOPY_CORE_DISTANCE. Trunk geometry that shares the leaf material
+// lies next to the trunk and passes nothing, so the share opens over the distances at which a leaf takes the canopy's
+// direction.
+#define TREE_LEAF_TRANSMISSION(CORE_DISTANCE) \
+    (TREE_LEAF_TRANSMISSION_SHARE * smoothstep(TREE_CANOPY_NORMAL_START, TREE_CANOPY_NORMAL_END, (CORE_DISTANCE)))
+
 #endif //_VEGETATION_CANOPY_CMN_

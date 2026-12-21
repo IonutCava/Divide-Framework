@@ -24,4 +24,4 @@ Vegetation asks for this on its cutout tree materials. The [material shader](../
 
 A crown takes direct and sky light as one surface: its top and its sun side are lit, and the leaves under the core face down and stay in shade, which keeps the ground under the trees dark. Normal maps add their detail around the shared normal. Shading no longer shows which way a single card lies beyond the share it keeps.
 
-The shape is a dome around a core on the trunk. A tree that departs far from it, such as a narrow one with hanging branches, gets a direction that fits it loosely. Leaves still transmit no light. See the [canopy tests](../../Source/UnitTests/Test-Engine/TerrainTests.cpp).
+The shape is a dome around a core on the trunk. A tree that departs far from it, such as a narrow one with hanging branches, gets a direction that fits it loosely. The light that passes through a leaf is a [separate choice](0051-tree-leaf-transmission.md). See the [canopy tests](../../Source/UnitTests/Test-Engine/TerrainTests.cpp).

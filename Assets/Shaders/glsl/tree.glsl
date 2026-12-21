@@ -40,6 +40,15 @@ float treeCanopyVisibility(in vec3 vertex, in float cullRadius, in float treeHei
 }
 #endif //ENABLE_VERTEX_OCCLUSION
 
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+// vertex is upright and relative to the root, in the mesh units of the recorded cull radius and height.
+float treeLeafTransmission(in vec3 vertex, in float cullRadius, in float treeHeight)
+{
+    const float axisRatio = length(vertex.xz) / TREE_CANOPY_RADIUS(cullRadius, treeHeight);
+    return TREE_LEAF_TRANSMISSION(TREE_CANOPY_CORE_DISTANCE(axisRatio, TREE_CANOPY_RISE(vertex.y / treeHeight)));
+}
+#endif //ENABLE_VERTEX_TRANSMISSION
+
 #if defined(TREE_CANOPY_LEAVES) && !defined(SHADOW_PASS)
 // Turns the leaf's normal towards the canopy's direction. vertex is upright and relative to the root, in mesh units.
 void bendNormalToCanopy(in vec3 vertex, in float cullRadius, in float treeHeight)
@@ -100,6 +109,9 @@ void main(void){
     // Taken where the leaf grows: before the scale that hides a culled instance and before the wind carries it off.
     VAR._vertexOcclusion = treeCanopyVisibility(dvd_Vertex.xyz, data.data.y, data.data.w);
 #endif //ENABLE_VERTEX_OCCLUSION
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+    VAR._vertexTransmission = treeLeafTransmission(dvd_Vertex.xyz, data.data.y, data.data.w);
+#endif //ENABLE_VERTEX_TRANSMISSION
     dvd_Vertex.xyz *= scale;
 #if !defined(VEGETATION_WIND_DISABLED)
     if (TREE_WIND_ENABLED(data.data.x) && TREE_WIND_ANIMATED(swayBand, dvd_Vertex.y)) {

@@ -822,6 +822,52 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Tree leaves pass light on from the crown and none from the trunk under the core", "[vegetation]" )
+    {
+        using glm::smoothstep;
+        using std::max;
+        using std::sqrt;
+
+        const auto transmission = []( const F32 axisRatio, const F32 heightRatio )
+        {
+            return TREE_LEAF_TRANSMISSION( TREE_CANOPY_CORE_DISTANCE( axisRatio, TREE_CANOPY_RISE( heightRatio ) ) );
+        };
+
+        // Trunk geometry in the leaf material is wood down to the root.
+        for ( const F32 heightRatio : { -1.f, 0.f, 0.25f, TREE_CANOPY_CORE_HEIGHT } )
+        {
+            CHECK( transmission( 0.f, heightRatio ) == 0.f );
+        }
+        CHECK( transmission( 0.f, 1.f ) > 0.f );
+        CHECK( transmission( 1.f, 0.f ) > 0.f );
+
+        // The share is a fraction of the light and never falls going out from the trunk or up the tree.
+        for ( const F32 heightRatio : { -1.f, 0.f, 0.6f, 2.f } )
+        {
+            F32 previous = 0.f;
+            for ( I32 i = 0; i <= 30; ++i )
+            {
+                const F32 current = transmission( to_F32( i ) * 0.1f, heightRatio );
+                CHECK( std::isfinite( current ) );
+                CHECK( current >= previous );
+                CHECK( current <= 1.f );
+                previous = current;
+            }
+        }
+        for ( const F32 axisRatio : { 0.f, 0.4f, 1000.f } )
+        {
+            F32 previous = 0.f;
+            for ( I32 i = -10; i <= 20; ++i )
+            {
+                const F32 current = transmission( axisRatio, to_F32( i ) * 0.1f );
+                CHECK( std::isfinite( current ) );
+                CHECK( current >= previous );
+                CHECK( current <= 1.f );
+                previous = current;
+            }
+        }
+    }
+
     TEST_CASE( "Placed trees keep their authored pose upright under any spin", "[vegetation]" )
     {
         constexpr F32 tolerance = 1e-3f;
