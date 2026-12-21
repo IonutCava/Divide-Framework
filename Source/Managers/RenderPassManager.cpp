@@ -293,10 +293,11 @@ void RenderPassManager::render(const RenderParams& params)
         {
             PROFILE_SCOPE("RenderPassManager::update sky light", Profiler::Category::Scene );
             SceneEnvironmentProbePool* const probes = projectManager->getEnvProbes();
+            // Before the layers are published: it may retire captures or hide partly filtered ones
+            probes->redrawIfContentRevised();
             probes->publishProbeLayers( gfx );
             gfx.updateSceneDescriptorSet(*skyLightRenderBuffer, memCmd );
             Attorney::ProjectManagerRenderPass::decalPool( projectManager ).prepareFrame( *skyLightRenderBuffer, memCmd );
-            probes->redrawIfContentRevised();
             SceneEnvironmentProbePool::UpdateSkyLight( gfx, *skyLightRenderBuffer, memCmd );
             probes->prepareDebugData();
         }
