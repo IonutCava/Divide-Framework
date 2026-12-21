@@ -36,7 +36,13 @@ vec2 treeWindSway(in vec3 vertex, in vec3 rootW, in float treeHeight) {
 float treeCanopyVisibility(in vec3 vertex, in float cullRadius, in float treeHeight)
 {
     const float axisRatio = length(vertex.xz) / TREE_CANOPY_RADIUS(cullRadius, treeHeight);
-    return TREE_CANOPY_VISIBILITY(TREE_CANOPY_CORE_DISTANCE(axisRatio, TREE_CANOPY_RISE(vertex.y / treeHeight)));
+    const float heightRatio = vertex.y / treeHeight;
+    const float coreDistance = TREE_CANOPY_CORE_DISTANCE(axisRatio, TREE_CANOPY_RISE(heightRatio));
+#if defined(TREE_CANOPY_LEAVES)
+    return TREE_CANOPY_VISIBILITY(coreDistance);
+#else //TREE_CANOPY_LEAVES
+    return TREE_WOOD_VISIBILITY(heightRatio, coreDistance);
+#endif //TREE_CANOPY_LEAVES
 }
 #endif //ENABLE_VERTEX_OCCLUSION
 
