@@ -188,6 +188,11 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
     return 2.f * std::numbers::sqrt2_v<F32> * std::sin( 0.5f * std::min( turn, std::numbers::pi_v<F32> ) );
 }
 
+/// Names a terrain's cached grass placements: it changes with every setting that moves, picks or sizes a clump, and
+/// with nothing else. Settings that only change how a placed clump is drawn (its sheen, bend or height scale) keep it,
+/// so tuning them regenerates no cache.
+[[nodiscard]] U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor );
+
 /// Reach of a grass instance from its origin: the blades bent by the wind, the view lean and the camera push
 /// (grass.glsl), and the sphere the cull shader tests half a blade above the origin.
 [[nodiscard]] inline F32 VegetationGrassReach( const float4& grassExtents, const F32 scale, const F32 windX, const F32 windZ, const F32 cameraPushFactor = 0.f ) noexcept

@@ -321,6 +321,11 @@ namespace Divide
         return PlacementPattern( chunkSize, g_distanceRingsBaseTrees * g_PointRadiusBaseTrees, g_maxRadiusSteps );
     }
 
+    U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor )
+    {
+        return GrassPlacementHash( descriptor );
+    }
+
     vector<U8> BakeGrassCoverage( const std::span<const GrassMapLayer> grassMaps, const U16 size )
     {
         // Sample positions inside a texel, per axis
