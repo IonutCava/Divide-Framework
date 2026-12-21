@@ -52,8 +52,10 @@ void bendNormalToCanopy(in vec3 vertex, in float cullRadius, in float treeHeight
     // The direction has no length at one point on the trunk axis, where the lift cancels the drop under the core. That
     // point is in the core, so the own normal stands in.
     const vec3 canopyWV = mat3(dvd_ViewMatrix) * (direction / max(length(direction), 1e-4f));
-    // A card that faces against the canopy's direction can cancel it at its share. The canopy's direction stands then.
-    const vec3 blendedWV = mix(canopyWV, VAR._normalWV, ownShare);
+    // The card's own normal counts on the canopy's side, so the two cannot cancel. The canopy's direction stands in if
+    // they ever do.
+    const vec3 ownWV = TREE_CANOPY_NORMAL_TURNS(dot(VAR._normalWV, canopyWV), ownShare) ? -VAR._normalWV : VAR._normalWV;
+    const vec3 blendedWV = mix(canopyWV, ownWV, ownShare);
     const vec3 normalWV = dot(blendedWV, blendedWV) > 1e-6f ? normalize(blendedWV) : canopyWV;
 #if defined(COMPUTE_TBN)
     // The tangent frame follows the normal, so normal maps keep adding their detail around it

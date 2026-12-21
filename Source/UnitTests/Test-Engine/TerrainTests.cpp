@@ -797,6 +797,29 @@ namespace Divide
                 previousShare = share;
             }
         }
+
+        // A card's own normal counts on the canopy's side, so the blend of the two never cancels: it keeps at least half
+        // its length whichever way the card faces. Trunk geometry keeps all of its own normal and is never turned.
+        for ( I32 i = -20; i <= 20; ++i )
+        {
+            const F32 alignment = to_F32( i ) * 0.05f;
+            CHECK_FALSE( TREE_CANOPY_NORMAL_TURNS( alignment, 1.f ) );
+            for ( I32 j = 0; j <= 20; ++j )
+            {
+                const F32 ownShare = to_F32( j ) * 0.05f;
+                const F32 turned = TREE_CANOPY_NORMAL_TURNS( alignment, ownShare ) ? -alignment : alignment;
+                const F32 lengthSq = ( 1.f - ownShare ) * ( 1.f - ownShare ) + ownShare * ownShare + 2.f * ownShare * ( 1.f - ownShare ) * turned;
+                CHECK( lengthSq >= 0.25f );
+            }
+        }
+        // A leaf that takes most of the canopy's direction sides with it whenever it faces away.
+        for ( const F32 ownShare : { 0.f, 0.25f, 0.5f } )
+        {
+            CHECK( TREE_CANOPY_NORMAL_TURNS( -1.f, ownShare ) );
+            CHECK( TREE_CANOPY_NORMAL_TURNS( -0.01f, ownShare ) );
+            CHECK_FALSE( TREE_CANOPY_NORMAL_TURNS( 0.f, ownShare ) );
+            CHECK_FALSE( TREE_CANOPY_NORMAL_TURNS( 1.f, ownShare ) );
+        }
     }
 
     TEST_CASE( "Placed trees keep their authored pose upright under any spin", "[vegetation]" )
