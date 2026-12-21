@@ -25,7 +25,7 @@ class ScalarField
     [[nodiscard]] F32& at( const U16 x, const U16 y ) noexcept { return _texels[to_size( y ) * _width + x]; }
     [[nodiscard]] F32 at( const U16 x, const U16 y ) const noexcept { return _texels[to_size( y ) * _width + x]; }
 
-    /// The texel at (x, y). Coordinates outside the grid read the nearest texel on its edge.
+    /// The texel at (x, y). Coordinates outside the grid read the nearest texel on its edge. An empty field reads zero.
     [[nodiscard]] F32 clamped( I32 x, I32 y ) const noexcept;
 
     /// The value at uv, where (0, 0) and (1, 1) are opposite corners of the rectangle: bilinear between the four
