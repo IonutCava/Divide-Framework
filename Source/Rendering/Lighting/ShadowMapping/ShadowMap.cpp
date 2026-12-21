@@ -752,8 +752,10 @@ namespace Divide
         size_t offset = FindAvailableShadowLayers( lifetimeMask, reservationCount, MAX_SHADOW_FRAME_LIFETIME );
         if ( offset == lifetimeMask.size() )
         {
-            // Layers not used in this pass can be reclaimed before their cache lifetime expires.
-            offset = FindAvailableShadowLayers( lifetimeMask, reservationCount, 1u );
+            // Layers not used recently can be reclaimed before their cache lifetime expires. Every player pass ages the
+            // layers, so a directional layer must miss a whole frame of passes: another player may hold it this frame.
+            const U16 unusedPasses = shadowType == ShadowType::CSM ? to_U16( Config::MAX_LOCAL_PLAYER_COUNT + 1u ) : 1u;
+            offset = FindAvailableShadowLayers( lifetimeMask, reservationCount, unusedPasses );
         }
         if ( offset == lifetimeMask.size() )
         {
@@ -776,7 +778,8 @@ namespace Divide
         return ComputeCSMSlotLayout( std::min( directionalLights, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS ),
                                      std::min( localPlayers, Config::MAX_LOCAL_PLAYER_COUNT ),
                                      CSMCascadeCount( csm.splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT ),
-                                     to_U16( std::min( csm.shadowMapResolution, to_U32( U16_MAX ) ) ),
+                                     // Settings may hold any value; the targets are only recreated for a power of two.
+                                     to_U16( std::min( nextPOW2( csm.shadowMapResolution ), U32{ 1u } << 15u ) ),
                                      Config::Lighting::MIN_CSM_SLOTS,
                                      Config::Lighting::MIN_CSM_SLOT_RESOLUTION );
     }
