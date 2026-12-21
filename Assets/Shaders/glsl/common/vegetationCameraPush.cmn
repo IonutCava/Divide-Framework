@@ -8,11 +8,9 @@
 // w = height fade end.
 uniform vec4 dvd_grassCameraPush;
 
-// No vertex of a bent blade moves further than this fraction of its distance from the root: the centreline and the
-// sideways offset each move at most 2 * sin(turn / 2) of their length, and together they are at most sqrt(2) times
-// that distance. Keep in sync with VegetationGrassCameraPushFactor() in Vegetation.h.
+// GRASS_BEND_REACH (vegetationWind.cmn) for the largest push. Keep in sync with VegetationGrassCameraPushFactor() in Vegetation.h.
 float grassCameraPushFactor() {
-    return 2.8284271f * sin(0.5f * dvd_grassCameraPush.y);
+    return GRASS_BEND_REACH(dvd_grassCameraPush.y);
 }
 
 #if defined(VEGETATION_GRASS_DRAW)
@@ -55,45 +53,19 @@ vec2 grassCameraPush(in vec3 rootW) {
     return push;
 }
 
-// Bends the blade along a circular arc that starts upright at the root, so the card keeps its length.
-// rotation receives the turn of the blade's surface at this vertex, so normals and tangents can follow the bend.
-vec3 grassCameraPushBend(in vec3 rootW, in vec3 vertexW, in float cardFraction, out vec4 rotation) {
-    rotation = vec4(0.f, 0.f, 0.f, 1.f);
+// The tip turn, in radians towards the push, that the camera gives a blade rooted at rootW
+vec2 grassCameraPushTurn(in vec3 rootW) {
     if (dvd_grassCameraPush.y <= 0.f) {
-        return vertexW;
+        return vec2(0.f);
     }
     const vec2 toTrail = rootW.xz - dvd_grassCameraTrailBounds.xz;
     if (dot(toTrail, toTrail) > dvd_grassCameraTrailBounds.w * dvd_grassCameraTrailBounds.w) {
-        return vertexW;
+        return vec2(0.f);
     }
 
     const vec2 push = grassCameraPush(rootW);
     const float amount = length(push);
-    if (amount < 1e-4f) {
-        return vertexW;
-    }
-
-    // The chord to a point on the arc turns by half the angle its tangent has turned by.
-    const float angle = 0.5f * dvd_grassCameraPush.y * min(amount, 1.f) * cardFraction;
-    const float chord = angle > 1e-3f ? sin(angle) / angle : 1.f;
-
-    const vec2 direction = push / amount;
-    const vec3 axis = vec3(direction.y, 0.f, -direction.x);
-    const vec3 fromRoot = vertexW - rootW;
-
-    // rootW is the card's centre at its base. Only the centreline above it follows the arc; the vertex's sideways
-    // offset (half the card width, plus wind sway) turns rigidly with the blade's surface, so the card keeps its width.
-    const vec3 bentCentre = fromRoot.y * chord * vec3(direction.x * sin(angle), cos(angle), direction.y * sin(angle));
-    const vec3 sideways = vec3(fromRoot.x, 0.f, fromRoot.z);
-    // Turning drops an edge that reaches along the push by reach * sin(turn). A short, wide or offset card would sink
-    // that edge below its base, so it turns only until it reaches the base height.
-    const float edgeReach = dot(direction, sideways.xz);
-    const float turn = edgeReach > 1e-4f ? min(2.f * angle, asin(Saturate(bentCentre.y / edgeReach))) : 2.f * angle;
-    const vec3 bentSideways = sideways * cos(turn) + cross(axis, sideways) * sin(turn) + axis * (dot(axis, sideways) * (1.f - cos(turn)));
-
-    // The surface turns by twice the chord angle, so the quaternion's half angle is the chord angle itself.
-    rotation = vec4(axis * sin(angle), cos(angle));
-    return rootW + bentCentre + bentSideways;
+    return amount < 1e-4f ? vec2(0.f) : push * (dvd_grassCameraPush.y * min(amount, 1.f) / amount);
 }
 
 #endif //VEGETATION_GRASS_DRAW

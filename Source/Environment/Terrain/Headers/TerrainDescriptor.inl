@@ -56,6 +56,27 @@ namespace Divide
             Util::Hash_combine( hash, grassMap._file, grassMap._channelMask );
         }
 
+        for ( const GrassClutterEntry& clutter : descriptor._grassClutter )
+        {
+            Util::Hash_combine( hash,
+                                clutter._albedo,
+                                clutter._normal,
+                                clutter._orm,
+                                clutter._share,
+                                clutter._scale,
+                                clutter._bend,
+                                clutter._heightScale,
+                                clutter._patchSize,
+                                clutter._sheen._strength,
+                                clutter._sheen._roughness,
+                                clutter._sheen._tint );
+        }
+
+        for ( const GrassLayerSheen& sheen : descriptor._grassSheen )
+        {
+            Util::Hash_combine( hash, sheen._strength, sheen._roughness, sheen._tint );
+        }
+
         Util::Hash_combine( hash,
                             descriptor._active,
                             descriptor._textureLayers,
@@ -65,6 +86,7 @@ namespace Divide
                             descriptor._dimensions.y,
                             descriptor._startWidth
                            );
+        HashVegetationWind( hash, descriptor._grassWind, descriptor._treeWind );
 
         for ( U8 i = 0; i < descriptor._ringCount; ++i )
         {

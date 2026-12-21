@@ -34,6 +34,7 @@
 #define DVD_SCENE_STATE_H_
 
 #include "Scenes/Headers/SceneComponent.h"
+#include "Scenes/Headers/SceneWind.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
 #include "Rendering/PostFX/Headers/ToneMapSettings.h"
 
@@ -240,9 +241,10 @@ class SceneState : public SceneComponent {
 
     PROPERTY_RW(U8, playerPass, 0u);
     PROPERTY_RW(bool, saveLoadDisabled, false);
-    PROPERTY_RW(F32, windSpeed, 1.0f);
+    PROPERTY_RW(F32, windSpeed, DEFAULT_WIND_SPEED);
     PROPERTY_RW(F32, windDirX, 0.1f);
     PROPERTY_RW(F32, windDirZ, 0.7f);
+    PROPERTY_RW(WindGustSettings, windGusts);
     PROPERTY_RW(F32, lightBleedBias, 0.2f);
     PROPERTY_RW(F32, minShadowVariance, 0.0000001f);
     PROPERTY_RW(bool, screenshotRequestQueued, false);
