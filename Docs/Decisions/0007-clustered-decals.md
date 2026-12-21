@@ -20,7 +20,7 @@ Describe each definition in its own descriptor under `Assets/Decals/`, shared by
 
 Project boxes along [local −Z](0001-world-conventions.md) onto receiving surfaces. Blend lower priorities first, oldest first within a priority. Use texture arrays for portability across both backends. Set receiver masks per material and require skinned surfaces to opt in. Keep trees, grass, water, particles and sky out of decal shading.
 
-Opaque display receivers write decal normals and roughness into the existing pre-pass target so screen-space reflections, ambient occlusion and lighting see the same surface. Cull clusters before drawing it. Use the geometric surface for projection angle in both passes so a decal cannot change its own coverage. Keep colour and the remaining channels in forward shading. Receivers that shade without that target evaluate all channels together.
+Opaque display receivers write decal normals and roughness into the existing pre-pass target so screen-space reflections, ambient occlusion and lighting see the same surface. Cull clusters before drawing it. Use the geometric surface for projection angle in both passes so a decal cannot change its own coverage. Keep colour and the remaining channels in forward shading. Receivers that shade without that target evaluate all channels together. When neither screen-space reflections nor ambient occlusion is enabled, leave decals out of the pre-pass and evaluate every channel in forward shading. Compile the decal parallax march out while parallax is off. Recompile display shaders when either setting changes.
 
 ## Future intent
 
@@ -28,4 +28,4 @@ Order spawn requests on the fixed tick by stable caller keys because parallel lo
 
 ## Consequences
 
-Fixed lists trade memory for predictable work. Shared materials share acceptance. World projections can slide on animated meshes. Splitting display shading repeats projection and opacity sampling, including any parallax march, without allocating another target. Decals leave depth and motion unchanged. Target zero steady-state allocations and at most 1 ms on minimum-tier GPUs at 1080p low settings with 256 visible decals.
+Fixed lists trade memory for predictable work. Shared materials share acceptance. World projections can slide on animated meshes. Splitting display shading repeats projection and opacity sampling, including any parallax march, without allocating another target. Without screen-space consumers, the pre-pass target keeps the receiver's own normals, so local shadow contact traces ignore decal relief. Decals leave depth and motion unchanged. Target zero steady-state allocations and at most 1 ms on minimum-tier GPUs at 1080p low settings with 256 visible decals. Integrated GPUs are outside that budget and may exceed it even when decals stay out of the pre-pass.
