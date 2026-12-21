@@ -169,6 +169,9 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent {
     /// changedBounds (world space), expanded by the tile border. Blocking: call outside per-frame scene updates.
     /// The caller must keep crowds and queries from using this mesh until it returns.
     /// Falls back to a full tiled rebuild if the geometry no longer fits the tile grid.
+    /// Both overloads may publish changes outside changedBounds. After an earlier edit failed, the call rebuilds the
+    /// whole captured geometry instead, so it also repairs the earlier region. A failed tile commit during the call
+    /// also triggers that full rebuild. Success always means the requested edit is in the published mesh.
     bool rebuildRegion(SceneGraphNode* sgn, const BoundingBox& changedBounds);
     /// Rebuilds tiles overlapping changedBounds using a scene geometry snapshot previously captured on the main thread.
     /// Safe to run on a worker without dereferencing sgn or scene-graph components.

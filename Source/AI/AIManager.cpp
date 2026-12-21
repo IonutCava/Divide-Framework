@@ -729,28 +729,37 @@ void AIManager::runRegionRebuild(const AIEntity::PresetAgentRadius radius,
         success = navMesh->rebuildRegion(root, bounds, *snapshot);
     }
 
-    if (!_rebuildCancel)
     {
-        // A failed edit may have changed some tiles or published a new mesh, so refresh crowds unless cancelled.
-        // Crowds stay detached from a mesh a failed tile commit left incomplete, until a later edit or build replaces it.
         LockGuard<Mutex> updateLock(_updateMutex);
-        for (AITeamMap::value_type& team : _aiTeams)
+        // Read once: a cancel that lands after this read finds the crowds already refreshed.
+        if (_rebuildCancel)
         {
-            team.second->removeCrowd(radius);
-            if (navMesh != nullptr && navMesh->isComplete())
-            {
-                team.second->addCrowd(radius, navMesh);
-            }
-        }
-
-        // Agents without a crowd cannot take destinations, so AI waits for a repair instead of acting on them
-        if (navMesh != nullptr && navMesh->isReady() && !navMesh->isComplete())
-        {
+            // The cancel may have arrived too late to stop the edit, so the mesh may have changed under crowds that
+            // were not refreshed. AI stays suspended until the canceller removes or replaces those crowds.
             _incompleteNavMeshes |= RadiusBit(radius);
         }
         else
         {
-            clearIncompleteNavMesh(radius);
+            // A failed edit may have changed some tiles or published a new mesh, so refresh crowds.
+            // Crowds stay detached from a mesh a failed tile commit left incomplete, until a later edit or build replaces it.
+            for (AITeamMap::value_type& team : _aiTeams)
+            {
+                team.second->removeCrowd(radius);
+                if (navMesh != nullptr && navMesh->isComplete())
+                {
+                    team.second->addCrowd(radius, navMesh);
+                }
+            }
+
+            // Agents without a crowd cannot take destinations, so AI waits for a repair instead of acting on them
+            if (navMesh != nullptr && navMesh->isReady() && !navMesh->isComplete())
+            {
+                _incompleteNavMeshes |= RadiusBit(radius);
+            }
+            else
+            {
+                clearIncompleteNavMesh(radius);
+            }
         }
     }
 

@@ -219,7 +219,9 @@ class AIManager final : public SceneComponent
     void clearIncompleteNavMesh(const AIEntity::PresetAgentRadius radius) noexcept { _incompleteNavMeshes = to_U8(_incompleteNavMeshes & ~to_U32(RadiusBit(radius))); }
     /// One bit per agent radius whose navmesh a failed edit left incomplete, with its crowds detached. update() skips
     /// all AI work, as it does during any region rebuild, until a rebuild or replacement repairs the mesh or the mesh
-    /// is destroyed. Guarded by _updateMutex.
+    /// is destroyed. A cancelled region rebuild also sets its bit, because a late cancel cannot stop the edit and the
+    /// crowds are not refreshed; every canceller (replace, destroy) then removes those crowds and clears it.
+    /// Guarded by _updateMutex.
     U8 _incompleteNavMeshes = 0u;
     std::atomic_bool _rebuildCancel = false;
     std::atomic_bool _rebuildSucceeded = false;
