@@ -139,6 +139,11 @@ class AIManager final : public SceneComponent
     /// Returns false when nothing was queued: an invalid request (null root, invalid bounds), no ready mesh for the
     /// radius, a full build in progress, a mesh being destroyed or a failed geometry capture. The mesh is then
     /// untouched and the edit is not applied: the caller retries it or requests a full rebuild.
+    /// After an earlier edit failed, the next request rebuilds the whole captured root instead of changedBounds, so it
+    /// also repairs the earlier region. Success always means the requested edit is in the published mesh.
+    /// If a failed tile commit leaves the mesh incomplete and the immediate full rebuild also fails, crowds stay
+    /// detached and all AI updates stay suspended, as during the rebuild, until a later request or replacement repairs
+    /// the mesh or it is destroyed.
     bool requestNavMeshRegionRebuild(AIEntity::PresetAgentRadius radius,
                                      SceneGraphNode* root,
                                      const BoundingBox& changedBounds,
@@ -209,6 +214,13 @@ class AIManager final : public SceneComponent
     std::atomic_bool _running;
     /// Set while a region rebuild owns the navmesh/crowds; update() skips its work without touching _pauseUpdate
     std::atomic_bool _rebuildGate = false;
+    [[nodiscard]] static constexpr U8 RadiusBit(const AIEntity::PresetAgentRadius radius) noexcept { return to_U8(1u << to_base(radius)); }
+    /// Call with _updateMutex held
+    void clearIncompleteNavMesh(const AIEntity::PresetAgentRadius radius) noexcept { _incompleteNavMeshes = to_U8(_incompleteNavMeshes & ~to_U32(RadiusBit(radius))); }
+    /// One bit per agent radius whose navmesh a failed edit left incomplete, with its crowds detached. update() skips
+    /// all AI work, as it does during any region rebuild, until a rebuild or replacement repairs the mesh or the mesh
+    /// is destroyed. Guarded by _updateMutex.
+    U8 _incompleteNavMeshes = 0u;
     std::atomic_bool _rebuildCancel = false;
     std::atomic_bool _rebuildSucceeded = false;
     NavMeshMap _navMeshes;

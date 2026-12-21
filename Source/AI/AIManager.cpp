@@ -65,6 +65,7 @@ void AIManager::destroy()
     {
         LockGuard<Mutex> w_lock(_updateMutex);
         _aiTeams.clear();
+        _incompleteNavMeshes = 0u;
     }
 
     NavMeshMap navMeshes;
@@ -99,7 +100,7 @@ void AIManager::update(const U64 deltaTimeUS) {
             /// Lock the entities during update() adding or deleting entities is
             /// suspended until this returns
             LockGuard<Mutex> r_lock(_updateMutex);
-            if (!_aiTeams.empty() && !_pauseUpdate && !_rebuildGate) {
+            if (!_aiTeams.empty() && !_pauseUpdate && !_rebuildGate && _incompleteNavMeshes == 0u) {
                 _updating = true;
                 _updatingThread.store(std::this_thread::get_id(), std::memory_order_release);
                 if (_sceneCallback) {
@@ -265,6 +266,10 @@ void AIManager::navMeshReady(const AIEntity::PresetAgentRadius radius)
     {
         team.second->addCrowd(radius, navMesh);
     }
+    if (navMesh->isComplete())
+    {
+        clearIncompleteNavMesh(radius);
+    }
 }
 
 bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::unique_ptr<Navigation::NavigationMesh>&& candidate)
@@ -336,6 +341,7 @@ bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::un
         {
             team.second->addCrowd(radius, navMesh);
         }
+        clearIncompleteNavMesh(radius);
     }
 
     // Destroy displaced meshes after crowds stopped referencing them and all locks were released.
@@ -485,6 +491,7 @@ bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
         {
             team.second->removeCrowd(radius);
         }
+        clearIncompleteNavMesh(radius);
 
         LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
         const NavMeshMap::iterator pendingIt = _pendingCandidates.find(radius);
@@ -734,6 +741,16 @@ void AIManager::runRegionRebuild(const AIEntity::PresetAgentRadius radius,
             {
                 team.second->addCrowd(radius, navMesh);
             }
+        }
+
+        // Agents without a crowd cannot take destinations, so AI waits for a repair instead of acting on them
+        if (navMesh != nullptr && navMesh->isReady() && !navMesh->isComplete())
+        {
+            _incompleteNavMeshes |= RadiusBit(radius);
+        }
+        else
+        {
+            clearIncompleteNavMesh(radius);
         }
     }
 
