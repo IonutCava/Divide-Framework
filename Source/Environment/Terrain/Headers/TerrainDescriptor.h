@@ -71,6 +71,8 @@ struct GrassClutterEntry
     F32 _scale{ 1.f };
     /// How much of the wind sway and the view lean the card follows, in [0, 1]. Stiff plants use less than grass.
     F32 _bend{ 1.f };
+    /// The card's height as a multiple of what its scale gives it. Its width follows the scale alone.
+    F32 _heightScale{ 1.f };
     /// Size in metres of the patches the card gathers in. Zero spreads it evenly.
     F32 _patchSize{ 0.f };
 };

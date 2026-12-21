@@ -729,6 +729,7 @@ namespace Divide
                 child.setAttribute( "share", 0.01f * to_F32( i + 1u ) );
                 child.setAttribute( "scale", 0.5f );
                 child.setAttribute( "bend", 0.25f );
+                child.setAttribute( "heightScale", 0.6f );
                 child.setAttribute( "patchSize", 12.f );
                 child.setAttribute( "normal", "n.png" );
                 child.setAttribute( "orm", "orm.png" );
@@ -743,6 +744,7 @@ namespace Divide
                 CHECK( clutter[i]._share == Catch::Approx( 0.01f * to_F32( i + 1u ) ) );
                 CHECK( clutter[i]._scale == Catch::Approx( 0.5f ) );
                 CHECK( clutter[i]._bend == Catch::Approx( 0.25f ) );
+                CHECK( clutter[i]._heightScale == Catch::Approx( 0.6f ) );
                 CHECK( clutter[i]._patchSize == Catch::Approx( 12.f ) );
             }
         }
@@ -1381,6 +1383,29 @@ namespace Divide
         const GrassLayerBends grassOnly = BuildGrassLayerBends( {} );
         CHECK( grassOnly[0] == float4{ 1.f } );
         CHECK( grassOnly[1] == float4{ 1.f } );
+    }
+
+    TEST_CASE( "Each billboard layer takes the height scale of the billboard or card that owns it", "[vegetation]" )
+    {
+        SECTION( "Without height scales every layer keeps the height its scale gives it and the bounds do not grow" )
+        {
+            const GrassLayerHeights heights = BuildGrassLayerHeights( VegetationDescriptor{}.grassHeightScales, {} );
+            CHECK( heights[0] == float4{ 1.f } );
+            CHECK( heights[1] == float4{ 1.f } );
+            CHECK( GrassLayerHeightReach( heights ) == 1.f );
+        }
+
+        SECTION( "A clutter card's height scale replaces the billboard's on the layer it takes" )
+        {
+            const std::array<GrassClutterCard, 2u> cards{ GrassClutterCard{ ._heightScale = 0.5f, ._layer = 3u },
+                                                          GrassClutterCard{ ._heightScale = 1.5f, ._layer = 6u } };
+            const GrassLayerHeights heights = BuildGrassLayerHeights( float4{ 0.6f, 0.7f, 0.8f, 0.9f }, cards );
+            CHECK( heights[0] == float4{ 0.6f, 0.7f, 0.8f, 0.5f } );
+            CHECK( heights[1] == float4{ 1.f, 1.f, 1.5f, 1.f } );
+            // Only cards drawn taller than their scale grow the bounds
+            CHECK( GrassLayerHeightReach( heights ) == Catch::Approx( 1.5f ) );
+            CHECK( GrassLayerHeightReach( BuildGrassLayerHeights( float4{ 0.5f }, {} ) ) == 1.f );
+        }
     }
 
     TEST_CASE( "Vegetation draw readiness and range belong to each chunk", "[vegetation][render_smoke]" )
