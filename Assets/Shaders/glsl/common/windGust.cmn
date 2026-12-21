@@ -11,21 +11,40 @@
 #define WIND_GUST_DETAIL_SPEED 1.35f
 #define WIND_GUST_DETAIL_SHARE 0.25f
 
+// The gust field's coordinates of a world position, in gust lengths along the wind and gust widths across it.
+// z is how far the gusts have travelled. Zero wind has no field.
+vec3 windGustCell(in vec2 positionXZ) {
+    const vec2 wind = dvd_windDetails.xz;
+    const float strength = length(wind);
+    if (strength < 1e-4f) {
+        return vec3(0.f, 0.f, -1.f);
+    }
+    const vec2 along = wind / strength;
+    return vec3(dot(positionXZ, along) * dvd_windGust.x,
+                dot(positionXZ, vec2(-along.y, along.x)) * dvd_windGust.y,
+                dvd_windGust.z * dvd_windDetails.w * dvd_RenderTimeSeconds);
+}
+
 // The scene's gust at a world position: 0 in a lull, 1 in a full gust. Gusts travel downwind and are wider across the
 // wind than along it. Everything the wind moves samples the same field, so a gust that bows the grass also reaches the
 // trees it passes.
 float windGust(in vec2 positionXZ) {
-    const vec2 wind = dvd_windDetails.xz;
-    const float strength = length(wind);
-    if (strength < 1e-4f) {
+    const vec3 cell = windGustCell(positionXZ);
+    if (cell.z < 0.f) {
         return 0.f;
     }
-    const vec2 along = wind / strength;
-    const vec2 cell = vec2(dot(positionXZ, along) * dvd_windGust.x, dot(positionXZ, vec2(-along.y, along.x)) * dvd_windGust.y);
-    const float travel = dvd_windGust.z * dvd_windDetails.w * dvd_RenderTimeSeconds;
-    const float noise = (1.f - WIND_GUST_DETAIL_SHARE) * valueNoise(cell - vec2(travel, 0.f)) +
-                        WIND_GUST_DETAIL_SHARE * valueNoise(WIND_GUST_DETAIL_SCALE * cell - vec2(WIND_GUST_DETAIL_SCALE * WIND_GUST_DETAIL_SPEED * travel, 17.f));
+    const float noise = (1.f - WIND_GUST_DETAIL_SHARE) * valueNoise(cell.xy - vec2(cell.z, 0.f)) +
+                        WIND_GUST_DETAIL_SHARE * valueNoise(WIND_GUST_DETAIL_SCALE * cell.xy - vec2(WIND_GUST_DETAIL_SCALE * WIND_GUST_DETAIL_SPEED * cell.z, 17.f));
     return smoothstep(dvd_windGustRange.x, dvd_windGustRange.y, noise);
+}
+
+// The same gusts without their fine detail, for things too large to follow it. Half the cost of windGust.
+float windGustBroad(in vec2 positionXZ) {
+    const vec3 cell = windGustCell(positionXZ);
+    if (cell.z < 0.f) {
+        return 0.f;
+    }
+    return smoothstep(dvd_windGustRange.x, dvd_windGustRange.y, valueNoise(cell.xy - vec2(cell.z, 0.f)));
 }
 
 #endif //_WIND_GUST_CMN_
