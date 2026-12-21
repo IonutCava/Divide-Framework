@@ -49,6 +49,39 @@ namespace Divide
         return { ( drawable.x - width ) / 2, ( drawable.y - height ) / 2, width, height };
     }
 
+    using PlayerViewports = std::array<Rect<I32>, Config::MAX_LOCAL_PLAYER_COUNT>;
+
+    /// Lays out count equally sized local player views inside mainViewport, first player first. Two players split top
+    /// and bottom. More players fill rows of equal cells from the top, and a shorter last row is centred. Rects are
+    /// x, y, width, height with y up, as viewports are. See decision 0052.
+    inline void ComputePlayerViewports( const Rect<I32>& mainViewport, const U8 count, PlayerViewports& viewportsOut ) noexcept
+    {
+        viewportsOut.fill( {} );
+        const U8 views = std::min( count, Config::MAX_LOCAL_PLAYER_COUNT );
+        if ( views == 0u )
+        {
+            return;
+        }
+
+        const I32 width = mainViewport.z;
+        const I32 height = mainViewport.w;
+        const I32 columns = views == 2u ? 1 : to_I32( minSquareMatrixSize( views ) );
+        const I32 rows = ( views + columns - 1 ) / columns;
+        const I32 cellWidth = width / columns;
+        const I32 cellHeight = height / rows;
+        for ( I32 idx = 0; idx < views; ++idx )
+        {
+            const I32 row = idx / columns;
+            const I32 column = idx % columns;
+            const I32 viewsInRow = std::min( columns, views - row * columns );
+            const I32 centring = ( width - viewsInRow * cellWidth ) / 2;
+            viewportsOut[idx].set( mainViewport.x + centring + column * cellWidth,
+                                   mainViewport.y + ( rows - row - 1 ) * cellHeight,
+                                   cellWidth,
+                                   cellHeight );
+        }
+    }
+
     inline void ResizePerspectiveCamera( Camera& camera, const F32 aspectRatio )
     {
         const auto& state = camera.snapshot();

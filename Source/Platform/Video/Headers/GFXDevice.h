@@ -431,7 +431,12 @@ public:  // GPU interface
     [[nodiscard]] const CameraTrail& activeCameraTrail() const noexcept;
 
     F32 renderingAspectRatio() const noexcept;
+    /// The back buffer's size: every local player's view is laid out inside it
     vec2<U16> renderingResolution() const noexcept;
+    /// One local player's view: the size of the screen-sized targets each view renders into (decision 0052)
+    vec2<U16> viewResolution() const noexcept;
+    /// Resizes the screen-sized targets to one view. The Kernel calls it when the layout of local player views changes.
+    void setViewResolution( vec2<U16> resolution );
 
     void setScreenMSAASampleCount(U8 sampleCount);
     void setShadowMSAASampleCount(ShadowType type, U8 sampleCount);
@@ -702,6 +707,7 @@ private:
     vector<std::tuple<GraphicsResource::Type, I64, U64>> _graphicResources;
 
     vec2<U16> _renderingResolution;
+    vec2<U16> _viewResolution;
     GFXShaderData _gpuBlock;
     std::array<bool, Config::MAX_LOCAL_PLAYER_COUNT> _previousDepthHistoryValid{};
 

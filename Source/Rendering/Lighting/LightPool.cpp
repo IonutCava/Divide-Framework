@@ -306,7 +306,7 @@ namespace Divide
         // Terrain shadow casters tessellate at the player view's pixel scale (dvd_tessEye.w in Terrain::prepareRender), which
         // follows the rendering width and the field of view. It is kept per player so local players with different fields of
         // view do not invalidate each other's passes every frame.
-        const F32 tessPixelScale = camera._projectionMatrix.m[0][0] * to_F32( _context.gfx().renderingResolution().width );
+        const F32 tessPixelScale = camera._projectionMatrix.m[0][0] * to_F32( _context.gfx().viewResolution().width );
         F32& playerTessPixelScale = _shadowTessPixelScales[playerPass];
         const bool tessScaleChanged = !COMPARE_TOLERANCE( playerTessPixelScale, tessPixelScale, SHADOW_DISTANCE_TOLERANCE );
         const bool renderPolicyChanged = _shadowRenderMask != renderMask || visibilityChanged || _shadowSampleCounts != sampleCounts ||

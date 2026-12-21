@@ -201,7 +201,8 @@ class Kernel final : public Input::InputAggregatorInterface,
         fixed_vector<InputInterfacePair, to_base(InputConsumerType::COUNT), true> _inputConsumers{};
         InputConsumerLock _inputConsumerLock{};
 
-        vector<Rect<I32>> _targetViewports{};
+        /// Each local player's view in the back buffer (ComputePlayerViewports)
+        std::array<Rect<I32>, Config::MAX_LOCAL_PLAYER_COUNT> _targetViewports{};
 
         Time::ProfileTimer& _appLoopTimerMain;
         Time::ProfileTimer& _appLoopTimerInternal;

@@ -46,6 +46,92 @@ namespace Divide
         CHECK( FitRenderViewport( { 1920, 1080 }, { 1280, 720 } ) == Rect<I32>{ 0, 0, 1920, 1080 } );
     }
 
+    TEST_CASE( "Split-screen views tile the main viewport with equal sizes", "[window][resolution][split-screen]" )
+    {
+        const Rect<I32> main{ 40, 20, 1920, 1080 };
+        PlayerViewports views{};
+
+        ComputePlayerViewports( main, 0u, views );
+        for ( const Rect<I32>& view : views )
+        {
+            CHECK( view.z == 0 );
+            CHECK( view.w == 0 );
+        }
+
+        for ( U8 count = 1u; count <= Config::MAX_LOCAL_PLAYER_COUNT; ++count )
+        {
+            const U32 playerCount = count;
+            CAPTURE( playerCount );
+            ComputePlayerViewports( main, count, views );
+            for ( U8 i = 0u; i < count; ++i )
+            {
+                const Rect<I32>& view = views[i];
+                CHECK( view.z == views[0].z );
+                CHECK( view.w == views[0].w );
+                CHECK( view.z > 0 );
+                CHECK( view.w > 0 );
+                CHECK( view.x >= main.x );
+                CHECK( view.y >= main.y );
+                CHECK( view.x + view.z <= main.x + main.z );
+                CHECK( view.y + view.w <= main.y + main.w );
+                for ( U8 j = 0u; j < i; ++j )
+                {
+                    const Rect<I32>& other = views[j];
+                    const bool apart = view.x >= other.x + other.z || other.x >= view.x + view.z ||
+                                       view.y >= other.y + other.w || other.y >= view.y + view.w;
+                    CHECK( apart );
+                }
+            }
+            for ( U8 i = count; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+            {
+                CHECK( views[i].z == 0 );
+            }
+        }
+
+        ComputePlayerViewports( main, 1u, views );
+        CHECK( views[0] == main );
+    }
+
+    TEST_CASE( "Two split-screen players stack top and bottom", "[window][resolution][split-screen]" )
+    {
+        const Rect<I32> main{ 0, 0, 1920, 1080 };
+        PlayerViewports views{};
+        ComputePlayerViewports( main, 2u, views );
+
+        // Viewport origins are bottom-left, so player one is the upper view.
+        CHECK( views[0] == Rect<I32>{ 0, 540, 1920, 540 } );
+        CHECK( views[1] == Rect<I32>{ 0, 0, 1920, 540 } );
+    }
+
+    TEST_CASE( "A short last split-screen row is centred", "[window][resolution][split-screen]" )
+    {
+        if constexpr ( Config::MAX_LOCAL_PLAYER_COUNT >= 3u )
+        {
+            const Rect<I32> main{ 0, 0, 1920, 1080 };
+            PlayerViewports views{};
+            ComputePlayerViewports( main, 3u, views );
+
+            CHECK( views[0] == Rect<I32>{ 0, 540, 960, 540 } );
+            CHECK( views[1] == Rect<I32>{ 960, 540, 960, 540 } );
+            CHECK( views[2] == Rect<I32>{ 480, 0, 960, 540 } );
+        }
+    }
+
+    TEST_CASE( "Four split-screen players fill a two by two grid", "[window][resolution][split-screen]" )
+    {
+        if constexpr ( Config::MAX_LOCAL_PLAYER_COUNT >= 4u )
+        {
+            const Rect<I32> main{ 0, 0, 1920, 1080 };
+            PlayerViewports views{};
+            ComputePlayerViewports( main, 4u, views );
+
+            CHECK( views[0] == Rect<I32>{ 0, 540, 960, 540 } );
+            CHECK( views[1] == Rect<I32>{ 960, 540, 960, 540 } );
+            CHECK( views[2] == Rect<I32>{ 0, 0, 960, 540 } );
+            CHECK( views[3] == Rect<I32>{ 960, 0, 960, 540 } );
+        }
+    }
+
     TEST_CASE( "Resolution round trips preserve camera framing without a simulation tick", "[camera][resolution]" )
     {
         Camera camera{ "resolution-test", Camera::Mode::FREE_FLY };
