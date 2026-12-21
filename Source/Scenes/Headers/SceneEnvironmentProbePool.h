@@ -67,6 +67,8 @@ public:
     {
     public:
         [[nodiscard]] bool pending( U16 layer ) const noexcept;
+        /// The layer's filter is the next step, so draws recorded after that step read its new result
+        [[nodiscard]] bool filtering( U16 layer ) const noexcept;
         void enqueue( U16 layer, I64 owner = 0 );
         [[nodiscard]] U16 ownedLayer( I64 owner ) const noexcept;
         [[nodiscard]] U16 sampleLayer( I64 owner ) const noexcept;
@@ -135,7 +137,8 @@ public:
 
     static void OnTimeOfDayChange(const SceneEnvironmentProbePool& probePool) noexcept;
     /// Probes and the sky light captured while the reveal gate let draws be skipped are captured again (decision 0036).
-    /// The sky light goes first: probe captures are lit by its filtered result.
+    /// The sky light goes first: probe captures are lit by its filtered result. Until a probe's new capture is
+    /// filtered, nodes inside it are lit by the sky light. Every probe is drawn again, whatever its update type.
     void redrawIfContentRevised() noexcept;
 
     [[nodiscard]] static bool DebuggingSkyLight() noexcept;
@@ -163,7 +166,7 @@ protected:
     mutable SharedMutex _probeLock;
     EnvironmentProbeList _envProbes;
     U32 _contentRevision{ 0u };
-    /// The revised sky light is not filtered yet, so the probes still wait for their own redraw
+    /// The revised sky light's filter is not recorded yet, so the probes still wait for their own redraw
     bool _redrawAfterSkyLight{ false };
 
     static vector<DebugView_ptr> s_debugViews;

@@ -76,6 +76,11 @@ bool SceneEnvironmentProbePool::FilterQueue::pending( const U16 layer ) const no
     return eastl::find( _layers.begin(), _layers.end(), layer ) != _layers.end();
 }
 
+bool SceneEnvironmentProbePool::FilterQueue::filtering( const U16 layer ) const noexcept
+{
+    return !empty() && front() == layer && stage() == ComputationStages::FILTER_LIGHTING;
+}
+
 void SceneEnvironmentProbePool::FilterQueue::enqueue( const U16 layer, const I64 owner )
 {
     DIVIDE_ASSERT( layer <= SkyProbeLayerIndex() );
@@ -120,9 +125,7 @@ U16 SceneEnvironmentProbePool::FilterQueue::sampleLayer( const I64 owner ) const
     const U16 layer = ownedLayer( owner );
     // Recaptures keep the previous pair through source mip generation. Both outputs
     // are replaced together before scene draws consume this snapshot.
-    if ( layer < _slices.size() &&
-         ( _slices[layer]._filtered ||
-           ( !_slices[layer]._retired && !empty() && front() == layer && stage() == ComputationStages::FILTER_LIGHTING ) ) )
+    if ( layer < _slices.size() && ( _slices[layer]._filtered || ( !_slices[layer]._retired && filtering( layer ) ) ) )
     {
         return layer;
     }
@@ -1041,18 +1044,24 @@ void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
         return;
     }
 
-    // A probe drawn before the revised sky light is filtered would be lit by the capture that is being replaced
-    if ( !_redrawAfterSkyLight || s_skyLightStale || LayerPending( SkyProbeLayerIndex() ) )
+    if ( !_redrawAfterSkyLight || s_skyLightStale )
     {
         return;
     }
-    _redrawAfterSkyLight = false;
-
     {
-        // Nodes inside a probe sample its previous capture, which may also hold skipped draws
         LockGuard<Mutex> guard( s_queueLock );
+        // A probe drawn before the revised sky light is filtered would be lit by the capture that is being replaced.
+        // UpdateSkyLight records the next filter step before this frame's probe captures, so it may be the sky's.
+        const U16 sky = SkyProbeLayerIndex();
+        if ( s_filters.pending( sky ) && !s_filters.filtering( sky ) )
+        {
+            return;
+        }
+        // Nodes inside a probe sample its previous capture, which may also hold skipped draws
         s_filters.retireFiltered();
     }
+    _redrawAfterSkyLight = false;
+
     lockProbeList();
     for ( const auto& probe : getLocked() )
     {
