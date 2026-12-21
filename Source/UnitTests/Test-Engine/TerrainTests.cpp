@@ -406,6 +406,38 @@ namespace Divide
         CHECK_FALSE( TerrainAltitudeRangeIsValid( float2{ 0.f, std::numeric_limits<F32>::infinity() } ) );
     }
 
+    TEST_CASE( "Terrain normals cover every row a partition hands over, including the partition at the grid's edge", "[terrain]" )
+    {
+        // A slope rising towards +Z, split into partitions like the terrain loader's parallel loop
+        constexpr U32 width = 6u;
+        constexpr U32 height = 70u;
+        constexpr U32 partitionRows = 64u;
+        vector<VertexBuffer::Vertex> vertices( to_size( width ) * height );
+        for ( U32 j = 0u; j < height; ++j )
+        {
+            for ( U32 i = 0u; i < width; ++i )
+            {
+                vertices[TER_COORD( i, j, width )]._position.set( to_F32( i ), 0.5f * to_F32( j ), to_F32( j ) );
+            }
+        }
+
+        for ( U32 start = 0u; start < height; start += partitionRows )
+        {
+            TerrainComputeNormalRows( vertices, width, height, start, std::min( start + partitionRows, height ) );
+        }
+
+        const float3 expected = Normalized( float3{ 0.f, 1.f, -0.5f } );
+        for ( U32 j = TERRAIN_NORMAL_SAMPLE_REACH; j + TERRAIN_NORMAL_SAMPLE_REACH < height; ++j )
+        {
+            for ( U32 i = TERRAIN_NORMAL_SAMPLE_REACH; i + TERRAIN_NORMAL_SAMPLE_REACH < width; ++i )
+            {
+                INFO( "row " << j << ", column " << i );
+                const float3 normal = Util::UNPACK_VEC3( vertices[TER_COORD( i, j, width )]._normal );
+                CHECK( Dot( normal, expected ) > 0.99f );
+            }
+        }
+    }
+
     TEST_CASE( "Terrain altitude attributes reject malformed present values and default only when absent", "[terrain]" )
     {
         platformInitRunListener::PlatformInit();

@@ -104,6 +104,14 @@ struct TessellationParams
 /// Source RAW sample for decoded-grid vertex (width, height). Reads the true edge; flipHeight maps rows without clamping.
 [[nodiscard]] U32 TerrainDecodedRawSampleIndex( U32 width, U32 height, U32 terrainWidth, U32 terrainHeight, bool flipHeight ) noexcept;
 
+/// Rows and columns this close to the edge of the decoded grid take their normal and tangent from the nearest computed one
+constexpr U32 TERRAIN_NORMAL_SAMPLE_REACH = 2u;
+
+/// Computes the normal and tangent of every vertex in the decoded-grid rows [firstRow, lastRow) from the vertices
+/// TERRAIN_NORMAL_SAMPLE_REACH away. Rows and columns within that reach of the edge keep their values. Any row range
+/// is valid, so a parallel loop can hand each partition its own rows.
+void TerrainComputeNormalRows( std::span<VertexBuffer::Vertex> vertices, U32 terrainWidth, U32 terrainHeight, U32 firstRow, U32 lastRow ) noexcept;
+
 /// Bytes read from a heightfield RAW and whether the file matched the expected size exactly.
 /// Oversized files keep the leading expectedBytes and short files are zero-filled to expectedBytes for CPU consumers;
 /// only exact-size files feed Jolt.
