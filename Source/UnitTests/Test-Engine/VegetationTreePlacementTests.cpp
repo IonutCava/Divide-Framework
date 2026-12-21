@@ -54,9 +54,32 @@ namespace Divide
             {
                 return place( min, max, []( const float2 ) { return true; }, seed );
             }
+            /// What grows at every candidate of the whole ground, before any of them yields
+            [[nodiscard]] vector<PlacedTree> grown() const
+            {
+                vector<PlacedTree> trees;
+                const I32 last = to_I32( std::ceil( (GROUND_MIN + GROUND_SIZE) / _layout._cellSize ) );
+                for ( I32 z = to_I32( std::floor( GROUND_MIN / _layout._cellSize ) ); z <= last; ++z )
+                {
+                    for ( I32 x = to_I32( std::floor( GROUND_MIN / _layout._cellSize ) ); x <= last; ++x )
+                    {
+                        const TreeCandidate candidate = TreeLatticeCandidate( SEED, x, z, _layout._cellSize );
+                        const float2 uv = GroundUV( candidate._position );
+                        if ( std::min( uv.x, uv.y ) < 0.f || std::max( uv.x, uv.y ) >= 1.f )
+                        {
+                            continue;
+                        }
+                        if ( const std::optional<TreeGrowth> growth = GrowTree( _rules, _suitability, _densities, candidate, TreeSite{ ._uv = uv, ._forestShare = _forestShare } ) )
+                        {
+                            trees.push_back( PlacedTree{ ._candidate = candidate, ._growth = *growth } );
+                        }
+                    }
+                }
+                return trees;
+            }
             [[nodiscard]] F32 spacing( const PlacedTree& a, const PlacedTree& b ) const
             {
-                return _layout._spacing * (a._growth._crownRadius + b._growth._crownRadius);
+                return TreeSpacing( _layout, a._growth._crownRadius, b._growth._crownRadius );
             }
 
             TreePlacementRules _rules;
@@ -163,12 +186,9 @@ namespace Divide
 
     TEST_CASE( "A tree yields only to a higher-ranked candidate that would grow", "[vegetation][placement][trees]" )
     {
-        Forest forest{};
+        const Forest forest{};
         const vector<PlacedTree> spaced = forest.place( WHOLE_MIN, WHOLE_MAX );
-        forest._layout._spacing = 0.f;
-        // Without spacing every candidate that grows stands
-        const vector<PlacedTree> grown = forest.place( WHOLE_MIN, WHOLE_MAX );
-        forest._layout._spacing = TreeLayoutSettings{}._spacing;
+        const vector<PlacedTree> grown = forest.grown();
         REQUIRE( grown.size() > spaced.size() );
 
         const vector<TreeKey> standing = Keys( spaced );
@@ -192,6 +212,42 @@ namespace Divide
             wrong += stands == yields ? 1u : 0u;
         }
         CHECK( wrong == 0u );
+    }
+
+    TEST_CASE( "Trunks keep their distance without any tree rule", "[vegetation][placement][trees]" )
+    {
+        // A terrain that opts in for its grass alone: its tree meshes get default rules, which have no crown
+        VegetationPlacementRules rules{};
+        rules._enabled = true;
+        Forest forest{};
+        forest._rules = TreeRulesByMesh( rules, 3u );
+        // The finest lattice offers the closest candidates, and no share of a crown can be asked to space them
+        forest._layout._cellSize = TreeLayoutSettings::MIN_CELL_SIZE;
+        forest._layout._spacing = GENERATE( 0.f, TreeLayoutSettings{}._spacing, TreeLayoutSettings::MAX_SPACING );
+        CAPTURE( forest._layout._spacing );
+
+        const auto closest = []( const std::span<const PlacedTree> trees )
+        {
+            F32 distance = F32_MAX;
+            for ( size_t i = 0u; i < trees.size(); ++i )
+            {
+                for ( size_t j = i + 1u; j < trees.size(); ++j )
+                {
+                    const float2 offset = trees[i]._candidate._position - trees[j]._candidate._position;
+                    distance = std::min( distance, std::hypot( offset.x, offset.y ) );
+                }
+            }
+            return distance;
+        };
+        const vector<PlacedTree> trees = forest.place( WHOLE_MIN, WHOLE_MAX );
+        REQUIRE( trees.size() > 100u );
+        REQUIRE( closest( forest.grown() ) < 0.5f * Config::Vegetation::TREE_MIN_TRUNK_SPACING );
+        CHECK( closest( trees ) >= Config::Vegetation::TREE_MIN_TRUNK_SPACING * 0.9999f );
+        // Chunks agree about it across their border
+        vector<PlacedTree> halves = forest.place( WHOLE_MIN, float2{ 1.f, WHOLE_MAX.y } );
+        const vector<PlacedTree> east = forest.place( float2{ 1.f, WHOLE_MIN.y }, WHOLE_MAX );
+        halves.insert( halves.end(), east.begin(), east.end() );
+        CHECK( Keys( halves ) == Keys( trees ) );
     }
 
     TEST_CASE( "No rule grows a tree on ground that is closed to trees", "[vegetation][placement][trees][exclusion]" )
@@ -275,13 +331,12 @@ namespace Divide
 
         SECTION( "Poorer ground only ever loses trees before spacing, and leaves the rest as they were" )
         {
-            forest._layout._spacing = 0.f;
-            const vector<TreeKey> rich = Keys( forest.place( WHOLE_MIN, WHOLE_MAX ) );
+            const vector<TreeKey> rich = Keys( forest.grown() );
             for ( TreeMeshSuitability& mesh : forest._suitability )
             {
                 mesh._habitat = ScalarField( GRID_SIZE, GRID_SIZE, 0.5f );
             }
-            const vector<TreeKey> poor = Keys( forest.place( WHOLE_MIN, WHOLE_MAX ) );
+            const vector<TreeKey> poor = Keys( forest.grown() );
             CHECK( poor.size() < rich.size() );
             CHECK( std::ranges::includes( rich, poor ) );
         }
@@ -351,6 +406,9 @@ namespace Divide
         settings._habitatPush = 8.f;
         CHECK( BuildForestFields( mask, texelSize, settings )._forest == still._forest );
         CHECK( BuildForestFields( mask, texelSize, settings, &middling )._forest == still._forest );
+        // Neither does a forest that no tree mesh is in the mix for
+        const ScalarField unasked = BuildBestHabitat( TreeRulesByMesh( {}, 2u ), std::array{ 0.f, 0.f }, {}, SIZE, SIZE );
+        CHECK( BuildForestFields( mask, texelSize, settings, &unasked )._forest == still._forest );
 
         const auto edgeColumn = [&]( const ScalarField& habitat )
         {
