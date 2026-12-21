@@ -1427,16 +1427,11 @@ namespace Divide
             }
 
             // Nodes whose bounds are not centred on the pivot (e.g. quads) need the
-            // shape offset so that it lines up with the rendered geometry; signed scale keeps mirrored offsets mirrored
-            const float3 boundsCenter = shapeBounds.getCenter();
-            if (std::abs(boundsCenter._v[0]) > 0.001f ||
-                std::abs(boundsCenter._v[1]) > 0.001f ||
-                std::abs(boundsCenter._v[2]) > 0.001f)
+            // shape offset so that it lines up with the rendered geometry
+            float3 shapeOffset;
+            if (ScaledShapeOffset(shapeBounds.getCenter(), scale, 0.001f, shapeOffset))
             {
-                const float3 scaledCenter{ boundsCenter._v[0] * scale._v[0],
-                                           boundsCenter._v[1] * scale._v[1],
-                                           boundsCenter._v[2] * scale._v[2] };
-                shape = new JPH::RotatedTranslatedShape(toJoltVec3(scaledCenter), JPH::Quat::sIdentity(), shape);
+                shape = new JPH::RotatedTranslatedShape(toJoltVec3(shapeOffset), JPH::Quat::sIdentity(), shape);
             }
 
             return shape;

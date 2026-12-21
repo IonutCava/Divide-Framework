@@ -116,6 +116,15 @@ enum class PhysicsDragMode : U8
     return localBounds;
 }
 
+/// Collider shape offset from the body origin: the local bounds centre scaled by the (possibly mirrored) world scale,
+/// so mirrored offsets stay mirrored. Returns false when the scaled offset is within minOffset on every axis. The test
+/// runs after scaling because a large scale turns a negligible local offset into a visible one.
+[[nodiscard]] inline bool ScaledShapeOffset(const float3& localCenter, const float3& worldScale, const F32 minOffset, float3& offsetOut) noexcept
+{
+    offsetOut = float3{ localCenter.x * worldScale.x, localCenter.y * worldScale.y, localCenter.z * worldScale.z };
+    return std::abs(offsetOut.x) > minOffset || std::abs(offsetOut.y) > minOffset || std::abs(offsetOut.z) > minOffset;
+}
+
 /// Pose comparison tolerance at a world position: 1 mm near the origin, growing with distance because a
 /// float32 world-to-local-to-world round trip loses about 1e-6 of the coordinate magnitude
 [[nodiscard]] inline F32 PositionTolerance(const float3& worldPosition) noexcept
