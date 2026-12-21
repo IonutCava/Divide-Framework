@@ -1180,7 +1180,10 @@ namespace Divide
             .baseArrayLayer = layerRange._offset,
             .layerCount     = layerRange._count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerRange._count
         };
-        const VkImageSubresourceRange barrierRange = ClearBarrierRange( clearRange, vkType() == VK_IMAGE_TYPE_3D, usesDepthSliceBarriers(), _depth );
+        const VkImageSubresourceRange barrierRange = ClearBarrierRange( clearRange,
+                                                                        vkType() == VK_IMAGE_TYPE_3D,
+                                                                        usesDepthSliceBarriers(),
+                                                                        _depth );
 
         FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_BLIT_WRITE, barrierRange, namedImage );
 
