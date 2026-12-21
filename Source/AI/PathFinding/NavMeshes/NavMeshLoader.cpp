@@ -469,7 +469,7 @@ bool AddTransformedGeometry(NavModelData& outData,
         [](const VertexBuffer::Vertex& v) noexcept -> const float3& { return v._position; });
 }
 
-static bool CaptureSubtree( const BoundingBox& box, NavSceneSnapshot& outSnapshot, SceneGraphNode* sgn, U64 pathHash )
+static bool CaptureSubtree( const BoundingBox& box, NavSceneSnapshot& outSnapshot, SceneGraphNode* sgn, size_t pathHash )
 {
     DIVIDE_ASSERT(sgn != nullptr);
     Util::Hash_combine( pathHash, sgn->nameHash() );
