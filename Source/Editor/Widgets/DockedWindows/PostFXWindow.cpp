@@ -169,7 +169,10 @@ namespace
             }
             {
                 F32 fogDensity = activeSceneState->renderState().fogDetails()._colourAndDensity.a;
-                if (ImGui::SliderFloat("Fog Density B", &fogDensity, 0.0001f, 0.25f, "%.6f"))
+                // Ctrl+click text entry accepts "nan". No clamp: the shader uses any density above epsilon,
+                // and AlwaysClamp's 0.0001 minimum would raise a typed 0, which turns height fog off.
+                if ( ImGui::SliderFloat( "Fog Density B", &fogDensity, 0.0001f, 0.25f, "%.6f" )
+                     && std::isfinite( fogDensity ) )
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
                     details._colourAndDensity.a = fogDensity;
