@@ -482,8 +482,9 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "dvd_RaySteps PushData0[0].w" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MoonColour PushData0[1].xyz" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MoonScale PushData0[1].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_UseDaySkybox (int(PushData0[2].x) == 1)" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_UseNightSkybox (int(PushData0[2].y) == 1)" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_UseDaySkybox ((int(PushData0[2].x) & 1) != 0)" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_UseNightSkybox ((int(PushData0[2].x) & 2) != 0)" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_CloudOffset vec2(PushData0[2].y, PushData1[3].w)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_CloudLayerMinMaxHeight PushData0[2].zw" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_SunDiskSize PushData0[3].x" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_PlanetRadius PushData0[3].y" );
@@ -531,12 +532,13 @@ void Sky::setSkyShaderData( const RenderStagePass renderStagePass, PushConstants
 
     constantsInOut.data[0]._vec[0].set( nightSkyColour().rgb, to_F32( targetRayCount ) );
     constantsInOut.data[0]._vec[1].set( moonColour().rgb, moonScale() );
-    constantsInOut.data[0]._vec[2].set( useDaySkybox() ? 1.f : 0.f, useNightSkybox() ? 1.f : 0.f, _atmosphere._cloudLayerMinMaxHeight.min, _atmosphere._cloudLayerMinMaxHeight.max );
+    const F32 skyboxFlags = (useDaySkybox() ? 1.f : 0.f) + (useNightSkybox() ? 2.f : 0.f);
+    constantsInOut.data[0]._vec[2].set( skyboxFlags, _cloudOffset.x, _atmosphere._cloudLayerMinMaxHeight.min, _atmosphere._cloudLayerMinMaxHeight.max );
     constantsInOut.data[0]._vec[3].set( _atmosphere._sunDiskSize, _atmosphere._planetRadius, _atmosphere._cloudDensity, _atmosphere._cloudCoverage );
     constantsInOut.data[1]._vec[0].set( enableProceduralClouds() ? 1.f : 0.f, exposure(), _atmosphere._mieEccentricity, _atmosphere._turbidity );
     constantsInOut.data[1]._vec[1].set( _atmosphere._rayleighColour.r, _atmosphere._rayleighColour.g, _atmosphere._rayleighColour.b, _atmosphere._rayleigh );
     constantsInOut.data[1]._vec[2].set( _atmosphere._mieColour.r, _atmosphere._mieColour.g, _atmosphere._mieColour.b, _atmosphere._mie );
-    constantsInOut.data[1]._vec[3].set( _groundColour.r, _groundColour.g, _groundColour.b, 0.f );
+    constantsInOut.data[1]._vec[3].set( _groundColour.r, _groundColour.g, _groundColour.b, _cloudOffset.y );
 }
 
 void Sky::postLoad( SceneGraphNode* sgn )
@@ -751,6 +753,17 @@ void Sky::registerEditorFields( PlatformContext& context )
         cloudDensityField._range = { 0.001f, 1.f };
         cloudDensityField._basicType = PushConstantType::FLOAT;
         _editorComponent->registerField( MOV( cloudDensityField ) );
+
+        EditorComponentField cloudWindSpeedField = {};
+        cloudWindSpeedField._name = "Cloud Wind Speed";
+        cloudWindSpeedField._tooltip = "Metres per second the clouds travel for each unit of scene wind speed.";
+        cloudWindSpeedField._data = &_atmosphere._cloudWindSpeed;
+        cloudWindSpeedField._type = EditorComponentFieldType::SLIDER_TYPE;
+        cloudWindSpeedField._resetValue = Config::Sky::DEFAULT_CLOUD_WIND_SPEED;
+        cloudWindSpeedField._readOnly = false;
+        cloudWindSpeedField._range = { 0.f, 200.f };
+        cloudWindSpeedField._basicType = PushConstantType::FLOAT;
+        _editorComponent->registerField( MOV( cloudWindSpeedField ) );
     }
     {
         EditorComponentField separator3Field = {};
@@ -902,6 +915,19 @@ SimpleLocation Sky::GetGeographicLocation() const noexcept
     return _sun.GetGeographicLocation();
 }
 
+float2 AdvanceCloudOffset( const float2 offset, const float2 windDirectionXZ, const F32 windSpeed, const F32 cloudWindSpeed, const F32 deltaSeconds ) noexcept
+{
+    const F32 directionLength = windDirectionXZ.length();
+    const F32 distance = windSpeed * cloudWindSpeed * deltaSeconds;
+    if ( directionLength <= EPSILON_F32 || !std::isfinite( directionLength ) || !std::isfinite( distance ) )
+    {
+        return offset;
+    }
+
+    const float2 moved = offset + windDirectionXZ * (distance / directionLength);
+    return { std::fmod( moved.x, Config::Sky::CLOUD_PATTERN_PERIOD_METRES ), std::fmod( moved.y, Config::Sky::CLOUD_PATTERN_PERIOD_METRES ) };
+}
+
 void Sky::setAtmosphere( const Atmosphere& atmosphere )
 {
     _atmosphere = atmosphere;
@@ -927,6 +953,12 @@ void Sky::sceneUpdate( const U64 deltaTimeUS, SceneGraphNode* sgn, SceneState& s
         }
         _atmosphereChanged = false;
     }
+
+    _cloudOffset = AdvanceCloudOffset( _cloudOffset,
+                                       float2{ sceneState.windDirX(), sceneState.windDirZ() },
+                                       sceneState.windSpeed(),
+                                       _atmosphere._cloudWindSpeed,
+                                       Time::MicrosecondsToSeconds<F32>( deltaTimeUS ) );
 
     SceneNode::sceneUpdate( deltaTimeUS, sgn, sceneState );
 }

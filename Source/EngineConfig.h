@@ -736,6 +736,14 @@ namespace Audio {
     constexpr I32 MAX_MIX_FREQUENCY_HZ = 48000;
 } // namespace Audio
 
+namespace Sky {
+    /// The procedural clouds' noise and weather textures both repeat over this distance in X and Z (sky.glsl samples them
+    /// at 0.00008 and 0.00006 texels per metre), so the wind offset wraps here without a seam.
+    constexpr F32 CLOUD_PATTERN_PERIOD_METRES = 50'000.f;
+    /// Cloud speed, in metres per second, for each unit of scene wind speed
+    constexpr F32 DEFAULT_CLOUD_WIND_SPEED = 30.f;
+} // namespace Sky
+
 namespace DayNight {
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;

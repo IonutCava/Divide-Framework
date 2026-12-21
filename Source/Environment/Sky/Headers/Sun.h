@@ -95,6 +95,8 @@ namespace Divide {
         F32 _planetRadius = 6'371'000.f;
         F32 _cloudCoverage = 0.35f;
         F32 _cloudDensity = 0.05f;
+        /// Metres per second for each unit of scene wind speed
+        F32 _cloudWindSpeed = Config::Sky::DEFAULT_CLOUD_WIND_SPEED;
     };
 }  // namespace Divide
 
