@@ -55,16 +55,17 @@ namespace Divide
     TEST_CASE( "Parallax source capture counts unique visible slots including zero", "[render_smoke][parallax]" )
     {
         ImageReadbackData data{};
-        data._width = 6u;
+        data._width = 7u;
         data._height = 1u;
         data._numComponents = 4u;
         data._data = {
-            Byte{0}, Byte{0}, Byte{1}, Byte{173},
-            Byte{0}, Byte{1}, Byte{1}, Byte{173},
-            Byte{1}, Byte{2}, Byte{3}, Byte{173},
-            Byte{2}, Byte{0}, Byte{2}, Byte{173},
-            Byte{0}, Byte{0}, Byte{4}, Byte{173},
-            Byte{0}, Byte{0}, Byte{4}, Byte{173}
+            Byte{0}, Byte{0}, Byte{145}, Byte{173},
+            Byte{0}, Byte{1}, Byte{169}, Byte{173},
+            Byte{1}, Byte{2}, Byte{59}, Byte{173},
+            Byte{2}, Byte{0}, Byte{218}, Byte{173},
+            Byte{0}, Byte{0}, Byte{60}, Byte{173},
+            Byte{0}, Byte{0}, Byte{60}, Byte{173},
+            Byte{1}, Byte{0}, Byte{60}, Byte{173} // Damaged decal index with the original check bits.
         };
         const auto m = RenderSmokeTest::MeasureParallax( data, true );
         CHECK( m._materials == 2u );

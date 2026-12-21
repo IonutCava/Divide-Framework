@@ -43,18 +43,24 @@ vec3 reliefBytes( ivec3 bytes )
     return mix( pow( ( code + 0.055f ) / 1.055f, vec3( 2.4f ) ), code / 12.92f, lessThanEqual( code, vec3( 0.04045f ) ) );
 }
 
+vec3 reliefSourceBytes( ivec2 indices, int kind )
+{
+    const int check = ( indices.x + 3 * indices.y + 7 * kind + 11 ) & 31;
+    return reliefBytes( ivec3( indices, kind + 8 * check ) );
+}
+
 // The topmost contributing decal takes precedence over its receiver.
 vec3 reliefSources( int materialIndex )
 {
     if ( g_visibleDecal >= 0 )
     {
-        return reliefBytes( ivec3( g_visibleDecal & 255, g_visibleDecal >> 8, 4 ) );
+        return reliefSourceBytes( ivec2( g_visibleDecal & 255, g_visibleDecal >> 8 ), 4 );
     }
     if ( g_surfaceKind == 1 )
     {
-        return reliefBytes( ivec3( materialIndex & 255, materialIndex >> 8, 1 ) );
+        return reliefSourceBytes( ivec2( materialIndex & 255, materialIndex >> 8 ), 1 );
     }
-    return reliefBytes( ivec3( g_terrainSources, g_surfaceKind ) );
+    return reliefSourceBytes( g_terrainSources, g_surfaceKind );
 }
 
 vec3 reliefMetrics()

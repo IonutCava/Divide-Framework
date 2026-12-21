@@ -157,7 +157,7 @@ namespace Divide
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::POST_PROCESSING };
         // Preserve the diagnostic payload through the linear screen to sRGB back-buffer copy.
         const MaterialDebugFlag view = context().gfx().materialDebugFlag();
-        if ( view == MaterialDebugFlag::PARALLAX_METRICS || view == MaterialDebugFlag::PARALLAX_SOURCES )
+        if ( DebugViewEncodesData( view ) )
         {
             return;
         }

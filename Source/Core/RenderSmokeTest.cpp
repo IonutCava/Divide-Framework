@@ -2070,20 +2070,25 @@ namespace Divide::RenderSmokeTest
             const U32 blue = std::to_integer<U32>( data._data[i + ( data._sourceIsBGR ? 0u : 2u )] );
             if ( sources )
             {
+                const U32 kind = blue & 7u;
+                if ( ( blue >> 3u ) != ( ( red + 3u * green + 7u * kind + 11u ) & 31u ) )
+                {
+                    continue;
+                }
                 const size_t index = red + ( green << 8u );
-                if ( blue == 1u && index < materials.size() )
+                if ( kind == 1u && index < materials.size() )
                 {
                     materials.set( index );
                 }
-                else if ( blue == 2u || blue == 3u )
+                else if ( kind == 2u || kind == 3u )
                 {
                     layers.set( red );
-                    if ( blue == 3u )
+                    if ( kind == 3u )
                     {
                         layers.set( green );
                     }
                 }
-                else if ( blue == 4u && index < decalsSeen.size() )
+                else if ( kind == 4u && index < decalsSeen.size() )
                 {
                     decalsSeen.set( index );
                 }
@@ -2125,6 +2130,10 @@ namespace Divide::RenderSmokeTest
     void RecordScenePixels( const U32 present, const ImageReadbackData& data ) noexcept
     {
         const MaterialDebugFlag view = MaterialView();
+        if ( !DebugViewEncodesData( view ) )
+        {
+            return;
+        }
         if ( view == MaterialDebugFlag::PARALLAX_SOURCES )
         {
             const ParallaxMetrics m = MeasureParallax( data, true );
@@ -2136,7 +2145,7 @@ namespace Divide::RenderSmokeTest
             const ParallaxMetrics m = MeasureParallax( data, false );
             const U64 rays = m._meshPixels + m._terrainPixels + m._decalRays;
             Emit( "[ParallaxMetrics] present=%u mesh_pixels=%" PRIu64 " terrain_pixels=%" PRIu64 " terrain_layer_pixels=%" PRIu64
-                  " decal_rays=%" PRIu64 " rays=%" PRIu64 " avg_steps=%.3f max_steps=%u overflow_pixels=%u missing_height_imports=%u bc4_load_failures=%u",
+                  " decal_rays=%" PRIu64 " rays=%" PRIu64 " avg_steps=%.3f max_steps=%u overflow_pixels=%u failed_height_import_slots=%u bc4_load_failures=%u",
                   present, m._meshPixels, m._terrainPixels, m._terrainLayerPixels, m._decalRays, rays,
                   rays == 0u ? 0.0 : to_D64( m._steps ) / to_D64( rays ), m._maxSteps, m._overflowPixels,
                   State()._missingHeightImports.load( std::memory_order_relaxed ),

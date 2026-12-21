@@ -57,7 +57,7 @@ vec4 getPixelColour(in vec4 albedo, in NodeMaterialData materialData, in vec3 no
     {
 #if !defined( TRANSPARENCY_PASS ) && !defined( OIT_PASS )
         // A distinct alpha rejects sky, overlays and mixed coverage in smoke captures.
-        if ( dvd_MaterialDebugFlag == DEBUG_PARALLAX_METRICS || dvd_MaterialDebugFlag == DEBUG_PARALLAX_SOURCES )
+        if ( DEBUG_ENCODES_DATA( dvd_MaterialDebugFlag ) )
         {
             return vec4( radianceOut, 173.f / 255.f );
         }
