@@ -2489,10 +2489,11 @@ namespace Divide
             DIVIDE_UNUSED(teleported);
         }
 
-        /// Applies sanitized settings; a shape the world has no room for is rejected until the requested settings change
+        /// Applies sanitized settings. A shape the world has no room for is rejected and tried again at every later sync
+        /// until it fits or the request changes, so a blocked stand-up completes once the way is clear.
         void applySettings(const PhysicsCharacterSettings& requested)
         {
-            if (requested == _requestedSettings)
+            if (requested == _requestedSettings && SameCharacterShape(requested, _settings))
             {
                 return;
             }
@@ -2558,9 +2559,16 @@ namespace Divide
                 _character->SetRotation(CharacterRotation(requested, *nodeOrientation));
             }
 
-            const JPH::ShapeRefC shape = CreateCharacterShape(requested, 1.f);
+            // A blocked stand-up retries every frame start: build the candidates once per requested shape
+            if (_candidateShape == nullptr || !SameCharacterShape(requested, _candidateSettings))
+            {
+                _candidateShape = CreateCharacterShape(requested, 1.f);
+                _candidateInnerShape = CreateCharacterShape(requested, Config::Physics::CHARACTER_INNER_BODY_FRACTION);
+                _candidateSettings = requested;
+            }
+
             const F32 maxPenetration = 1.5f * _backend._physicsSystem->GetPhysicsSettings().mPenetrationSlop;
-            if (!_character->SetShape(shape.GetPtr(), maxPenetration,
+            if (!_character->SetShape(_candidateShape.GetPtr(), maxPenetration,
                                       _backend._physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
                                       _backend._physicsSystem->GetDefaultLayerFilter(Layers::MOVING),
                                       {}, {}, *_backend._allocator))
@@ -2569,7 +2577,9 @@ namespace Divide
                 return false;
             }
 
-            _character->SetInnerBodyShape(CreateCharacterShape(requested, Config::Physics::CHARACTER_INNER_BODY_FRACTION).GetPtr());
+            _character->SetInnerBodyShape(_candidateInnerShape.GetPtr());
+            _candidateShape = nullptr;
+            _candidateInnerShape = nullptr;
             return true;
         }
 
@@ -2811,10 +2821,15 @@ namespace Divide
 
         PhysicsJolt& _backend;
         JPH::Ref<JPH::CharacterVirtual> _character;
+        /// Candidate shapes of a rejected request, kept so each retry reuses them instead of allocating
+        JPH::ShapeRefC _candidateShape;
+        JPH::ShapeRefC _candidateInnerShape;
         /// Settings in effect; the shape fields lag the request while a shape change is rejected
         PhysicsCharacterSettings _settings;
-        /// Last sanitized request, so a rejected shape is not retried until the request changes
+        /// Last sanitized request; its shape differs from _settings only while the shape is rejected
         PhysicsCharacterSettings _requestedSettings;
+        /// The shape fields _candidateShape was built from
+        PhysicsCharacterSettings _candidateSettings;
         /// Where the controller last left the character, in world space
         float3 _lastPosition;
         /// The position last written into the node
@@ -5125,6 +5140,8 @@ namespace Divide
         const F32 tickSeconds = Time::MicrosecondsToSeconds<F32>(setup._tickUS);
         result._maxHeight = setup._start.y;
         U32 tickIndex = 0u;
+        // Frame starts sync settings; only the harness's post-change ticks need it
+        bool resyncSettings = false;
         const auto runTicks = [&](const U32 ticks)
         {
             for (U32 tick = 0u; tick < ticks; ++tick, ++tickIndex)
@@ -5152,6 +5169,10 @@ namespace Divide
                 if (setup._sceneNode)
                 {
                     character->syncPoseFromSceneNode();
+                }
+                if (resyncSettings)
+                {
+                    character->syncSettings();
                 }
                 backend.frameStartedInternal(setup._tickUS);
                 if (setup._sceneNode)
@@ -5196,6 +5217,13 @@ namespace Divide
         {
             controller->settings(setup._changedSettings);
             character->syncSettings();
+        }
+        if (setup._removeLastBoxAfterChange && !boxIDs.empty())
+        {
+            bodies.RemoveBody(boxIDs.back());
+            bodies.DestroyBody(boxIDs.back());
+            boxIDs.pop_back();
+            resyncSettings = true;
         }
         if (setup._recreateAfterChange)
         {
