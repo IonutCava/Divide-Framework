@@ -56,7 +56,8 @@ class InputHandler final : public SDLEventListener
     bool onSDLEvent(SDL_Event event) override;
 
   private:
-    void openGamepad(U32 deviceID);
+    /// Returns false if the pad cannot be used: SDL failed to open it or every slot is taken.
+    [[nodiscard]] bool openGamepad(U32 deviceID);
     void closeGamepad(U32 deviceID);
     /// SDL also reports an open gamepad as a joystick; its joystick events would duplicate the gamepad's.
     [[nodiscard]] bool isGamepad(U32 deviceID) const noexcept;
