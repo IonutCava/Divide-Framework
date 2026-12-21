@@ -93,9 +93,9 @@ Changes from the packs: each glTF holds one level of detail of one summer tree, 
 node transforms applied to the vertices, the second UV set removed and the leaf material
 alpha-tested. The other variants, seasons, billboards and reference props are left out.
 Leaf textures are downscaled to 2048 pixels, and maps without an alpha channel are stored
-as JPEG. The leaves in the birch leaf texture are
-darkened to two thirds and desaturated by a fifth, in linear light, so they sit with the
-oak and maple leaves. The bark and twigs in the same texture are unchanged.
+as JPEG. The leaves in the birch leaf texture are darkened to two thirds and desaturated
+by a fifth, in linear light, so they sit with the oak and maple leaves. The bark and twigs
+in the same texture are unchanged.
 
 The packs' bark textures are replaced by maps made from these scans, all
 [CC0](https://creativecommons.org/publicdomain/zero/1.0/):
@@ -107,13 +107,15 @@ The packs' bark textures are replaced by maps made from these scans, all
 | `birch_bark` | [Birch Bark 01](https://www.cgbookcase.com/textures/birch-bark-01) | cgbookcase |
 | `birch_foot` | Birch Bark 01 and Bark 001, blended | cgbookcase, ambientCG |
 
-Each set is 1024 pixels square, with OpenGL normals and with occlusion in red, roughness in
-green and no metalness in blue. The 1:2 scans are joined with a mirrored copy of themselves to fill the square. `birch_foot`
-wraps the lowest two metres of a birch: rough dark bark at the ground that breaks up into the white bark above.
+Each set is 1024 pixels square, with OpenGL normals and with occlusion in red, roughness
+in green and no metalness in blue. The 1:2 scans are joined with a mirrored copy of
+themselves to fill the square. `birch_foot` wraps the lowest two metres of a birch: rough
+dark bark at the ground that breaks up into the white bark above.
 
-On the meshes, the bark UVs are rescaled to the scans' proportions and turned so the scans stand
-upright, and the bark tangents are rebuilt for OpenGL normals. The trunks have a root flare that runs on under
-the ground. The birch's two lowest trunk sections moved from the leaf material to one of their own.
+On the meshes, the bark UVs are rescaled to the scans' proportions and turned so the scans
+stand upright, and the bark tangents are rebuilt for OpenGL normals. The trunks have a
+root flare that runs on under the ground. The birch's two lowest trunk sections moved from
+the leaf material to one of their own.
 
 ## Grass card textures
 

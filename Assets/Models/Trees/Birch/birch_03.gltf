@@ -254,7 +254,7 @@
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 510,
+   "count": 560,
    "type": "VEC3",
    "min": [
     -0.5664682388305664,
@@ -270,19 +270,19 @@
   {
    "bufferView": 7,
    "componentType": 5126,
-   "count": 510,
+   "count": 560,
    "type": "VEC3"
   },
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 510,
+   "count": 560,
    "type": "VEC4"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 510,
+   "count": 560,
    "type": "VEC2"
   },
   {
@@ -366,61 +366,61 @@
   {
    "buffer": 0,
    "byteOffset": 202908,
-   "byteLength": 6120,
+   "byteLength": 6720,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 209028,
-   "byteLength": 6120,
+   "byteOffset": 209628,
+   "byteLength": 6720,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 215148,
-   "byteLength": 8160,
+   "byteOffset": 216348,
+   "byteLength": 8960,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 223308,
-   "byteLength": 4080,
+   "byteOffset": 225308,
+   "byteLength": 4480,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 227388,
+   "byteOffset": 229788,
    "byteLength": 24360,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteOffset": 251748,
+   "byteOffset": 254148,
    "byteLength": 36024,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 287772,
+   "byteOffset": 290172,
    "byteLength": 36024,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 323796,
+   "byteOffset": 326196,
    "byteLength": 48032,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 371828,
+   "byteOffset": 374228,
    "byteLength": 24016,
    "target": 34962
   }
  ],
  "buffers": [
   {
-   "byteLength": 395844,
+   "byteLength": 398244,
    "uri": "birch_03.bin"
   }
  ],
