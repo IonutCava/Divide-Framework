@@ -11,6 +11,7 @@
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
+#include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Managers/Headers/ProjectManager.h"
 
@@ -258,6 +259,7 @@ namespace Divide
     {
         Configuration& config = context().config();
         auto& postFX = config.rendering.postFX;
+        const bool sceneNormalsRead = postFX.ssr.enabled || postFX.ssao.enable;
 
         const auto store = [&config]( bool& setting, const bool value )
         {
@@ -299,6 +301,12 @@ namespace Divide
             case FilterType::FILTER_VIGNETTE:
             case FilterType::FILTER_COUNT:
             default: break;
+        }
+
+        if ( sceneNormalsRead != (postFX.ssr.enabled || postFX.ssao.enable) )
+        {
+            // Display shaders specialise on whether a screen-space pass reads the pre-pass normals
+            Material::RecomputeShaders();
         }
     }
 
