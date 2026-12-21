@@ -104,9 +104,10 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
         desc._name = "SceneEdges";
         _sceneEdges = _context.renderTargetPool().allocateRT(desc);
     }
+    for ( U8 player = 0u; player < Config::MAX_LOCAL_PLAYER_COUNT; ++player )
     {
         // Could be FLOAT_16 but due to host-readback, keeping it as 32 makes it a bit easier to manage
-        ResourceDescriptor<Texture> texture("Luminance Texture");
+        ResourceDescriptor<Texture> texture( Util::StringFormat( "Luminance Texture {}", player ) );
         texture.waitForReady(true);
 
         TextureDescriptor& lumaDescriptor = texture._propertyDescriptor;
@@ -116,10 +117,10 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
         lumaDescriptor._mipMappingState = MipMappingState::OFF;
         AddImageUsageFlag( lumaDescriptor, ImageUsage::SHADER_READ_WRITE);
 
-        _currentLuminance = CreateResource(texture);
+        _currentLuminance[player] = CreateResource(texture);
 
         F32 val = 1.f;
-        Get(_currentLuminance)->createWithData( {(Byte*)&val, 1u * sizeof(F32)}, vec3<U16>(1u), {});
+        Get(_currentLuminance[player])->createWithData( {(Byte*)&val, 1u * sizeof(F32)}, vec3<U16>(1u), {});
     }
     {
         ResourceDescriptor<Texture> texture( "Disabled SSR" );
@@ -397,7 +398,10 @@ PreRenderBatch::~PreRenderBatch()
         DIVIDE_UNEXPECTED_CALL();
     }
 
-    DestroyResource(_currentLuminance);
+    for ( Handle<Texture>& luminance : _currentLuminance )
+    {
+        DestroyResource( luminance );
+    }
     DestroyResource(_disabledSSR);
     DestroyResource(_disabledSSAO);
     DestroyResource(_toneMap);
@@ -620,7 +624,7 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
     }
 
-    const ImageView luminanceView = Get( _currentLuminance )->getView();
+    const ImageView luminanceView = Get( _currentLuminance[idx] )->getView();
 
     { // Averaging pass
 
@@ -676,7 +680,7 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
             _adaptiveExposureValueNeedsUpdate = false;
 
             auto readTextureCmd = GFX::EnqueueCommand<GFX::ReadTextureCommand>(bufferInOut);
-            readTextureCmd->_texture = _currentLuminance;
+            readTextureCmd->_texture = _currentLuminance[idx];
             readTextureCmd->_pixelPackAlignment._alignment = 1u;
             readTextureCmd->_callback = [&](const ImageReadbackData& data)
             {

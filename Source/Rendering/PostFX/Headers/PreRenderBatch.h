@@ -92,6 +92,7 @@ class PreRenderBatch {
 
     [[nodiscard]] RenderTargetHandle screenRT() const noexcept;
     [[nodiscard]] RenderTargetHandle edgesRT() const noexcept;
+    /// The first player's adapted luminance, for editor and debug previews
     [[nodiscard]] Handle<Texture> luminanceTex() const noexcept;
     [[nodiscard]] Handle<Texture> ssrTexture(bool enabled) const noexcept;
     /// When SSAO is off its result target is never written, so lighting reads a white (unoccluded) texel instead
@@ -157,7 +158,8 @@ class PreRenderBatch {
 
     ScreenTargets _screenRTs{};
     ShaderBuffer_uptr _histogramBuffer{ nullptr };
-    Handle<Texture> _currentLuminance{ INVALID_HANDLE<Texture> };
+    /// Adapted scene luminance, one texel per local player. It adapts over time, so views must not share it.
+    std::array<Handle<Texture>, Config::MAX_LOCAL_PLAYER_COUNT> _currentLuminance = create_array<Config::MAX_LOCAL_PLAYER_COUNT, Handle<Texture>>( INVALID_HANDLE<Texture> );
     Handle<Texture> _disabledSSR{ INVALID_HANDLE<Texture> };
     Handle<Texture> _disabledSSAO{ INVALID_HANDLE<Texture> };
     Handle<ShaderProgram> _toneMap{ INVALID_HANDLE<ShaderProgram> };
