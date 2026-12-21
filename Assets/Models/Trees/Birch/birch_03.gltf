@@ -8,7 +8,7 @@
    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
    "source": "https://sketchfab.com/3d-models/five-birch-trees-pack-lowpoly-lods-08fe5117138e4fdaa7ca440ef1201e07",
    "title": "Five Birch trees pack (lowpoly, LODs)",
-   "changes": "Single tree 'Birch 3' (Birch_3_LOD1) extracted from the pack; node transforms baked into the vertices, second UV set dropped, leaf cards alpha-tested, textures downscaled."
+   "changes": "Single tree 'Birch 3' (Birch_3_LOD1) extracted from the pack; node transforms baked into the vertices, second UV set dropped, leaf cards alpha-tested, textures downscaled; bark textures replaced by CC0 photo-based maps (see Docs/Dependencies.md), bark UVs rescaled, bark tangents rebuilt, trunk base given a root flare that runs under the ground."
   }
  },
  "scene": 0,
@@ -42,13 +42,24 @@
     },
     {
      "attributes": {
+      "POSITION": 11,
+      "NORMAL": 12,
+      "TANGENT": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 10,
+     "material": 1,
+     "mode": 4
+    },
+    {
+     "attributes": {
       "POSITION": 6,
       "NORMAL": 7,
       "TANGENT": 8,
       "TEXCOORD_0": 9
      },
      "indices": 5,
-     "material": 1,
+     "material": 2,
      "mode": 4
     }
    ]
@@ -63,10 +74,20 @@
      "index": 0
     },
     "metallicFactor": 0.0,
-    "roughnessFactor": 0.879618680742646
+    "metallicRoughnessTexture": {
+     "index": 4
+    }
    },
    "normalTexture": {
     "index": 1
+   },
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.3
+    }
+   },
+   "occlusionTexture": {
+    "index": 4
    }
   },
   {
@@ -83,6 +104,30 @@
    },
    "alphaMode": "MASK",
    "alphaCutoff": 0.5
+  },
+  {
+   "name": "birch_foot",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 5
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 6
+    }
+   },
+   "occlusionTexture": {
+    "index": 6
+   },
+   "normalTexture": {
+    "index": 7
+   },
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.3
+    }
+   }
   }
  ],
  "textures": [
@@ -101,6 +146,22 @@
   {
    "sampler": 0,
    "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 1,
+   "source": 5
+  },
+  {
+   "sampler": 1,
+   "source": 6
+  },
+  {
+   "sampler": 1,
+   "source": 7
   }
  ],
  "images": [
@@ -115,6 +176,18 @@
   },
   {
    "uri": "birch_leaves_normal.jpg"
+  },
+  {
+   "uri": "birch_bark_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "birch_foot_baseColor.jpg"
+  },
+  {
+   "uri": "birch_foot_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "birch_foot_normal.jpg"
   }
  ],
  "samplers": [
@@ -123,6 +196,12 @@
    "minFilter": 9987,
    "wrapS": 10497,
    "wrapT": 10497
+  },
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 33071
   }
  ],
  "accessors": [
@@ -169,17 +248,57 @@
   {
    "bufferView": 5,
    "componentType": 5123,
-   "count": 13260,
+   "count": 2700,
    "type": "SCALAR"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 3222,
+   "count": 560,
+   "type": "VEC3",
+   "min": [
+    -0.5664682388305664,
+    -0.44999998807907104,
+    -0.6519135236740112
+   ],
+   "max": [
+    0.5408501029014587,
+    1.9212900400161743,
+    0.5663623809814453
+   ]
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 560,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 560,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 560,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5123,
+   "count": 12180,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5126,
+   "count": 3002,
    "type": "VEC3",
    "min": [
     -4.391739845275879,
-    -0.06851138919591904,
+    1.8520900011062622,
     -4.388980865478516
    ],
    "max": [
@@ -189,21 +308,21 @@
    ]
   },
   {
-   "bufferView": 7,
+   "bufferView": 12,
    "componentType": 5126,
-   "count": 3222,
+   "count": 3002,
    "type": "VEC3"
   },
   {
-   "bufferView": 8,
+   "bufferView": 13,
    "componentType": 5126,
-   "count": 3222,
+   "count": 3002,
    "type": "VEC4"
   },
   {
-   "bufferView": 9,
+   "bufferView": 14,
    "componentType": 5126,
-   "count": 3222,
+   "count": 3002,
    "type": "VEC2"
   }
  ],
@@ -241,38 +360,71 @@
   {
    "buffer": 0,
    "byteOffset": 197508,
-   "byteLength": 26520,
+   "byteLength": 5400,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteOffset": 224028,
-   "byteLength": 38664,
+   "byteOffset": 202908,
+   "byteLength": 6720,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 262692,
-   "byteLength": 38664,
+   "byteOffset": 209628,
+   "byteLength": 6720,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 301356,
-   "byteLength": 51552,
+   "byteOffset": 216348,
+   "byteLength": 8960,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 352908,
-   "byteLength": 25776,
+   "byteOffset": 225308,
+   "byteLength": 4480,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 229788,
+   "byteLength": 24360,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 254148,
+   "byteLength": 36024,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 290172,
+   "byteLength": 36024,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 326196,
+   "byteLength": 48032,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 374228,
+   "byteLength": 24016,
    "target": 34962
   }
  ],
  "buffers": [
   {
-   "byteLength": 378684,
+   "byteLength": 398244,
    "uri": "birch_03.bin"
   }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
  ]
 }
