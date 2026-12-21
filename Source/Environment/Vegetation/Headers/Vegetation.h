@@ -32,6 +32,7 @@
 #ifndef DVD_VEGETATION_H_
 #define DVD_VEGETATION_H_
 
+#include "VegetationCensus.h"
 #include "VegetationDescriptor.h"
 
 #include "Utility/Headers/ImageTools.h"
@@ -441,6 +442,11 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void prepareGrassPlacement( PlatformContext& context );
     /// Frees the rules' images and what was measured to answer the rules. Call once no chunk is being placed.
     void releasePlacementFields();
+    /// Counts what the chunks placed, cell by cell over the terrain. Call once every chunk's trees and grass are
+    /// placed and before any chunk's node loads, which releases the placed instances.
+    void takeCensus();
+    /// Where the terrain's vegetation stands as takeCensus counted it, or null before that
+    [[nodiscard]] std::shared_ptr<const VegetationCensus> census();
     /// Creates the grass buffers at the size of the clumps the chunks placed. Call once every chunk's grass is
     /// placed and before any chunk's node loads.
     void allocateGrassBuffers( PlatformContext& context );
@@ -508,12 +514,14 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     /// The images of the terrain's placement rules, between preparePlacement and releasePlacementFields. Chunks only
     /// read them.
     VegetationPlacementMaps _placementMaps;
-    /// Guards _forestFields and _grassSuitability. Held while a chunk builds either, during load only.
+    /// Guards _forestFields, _grassSuitability and _census. Held while a chunk builds either field, during load only.
     Mutex _placementFieldsLock;
     /// Empty until preparePlacement or a chunk needs it and again after releasePlacementFields
     std::shared_ptr<const ForestFields> _forestFields;
     /// Empty until prepareGrassPlacement or a chunk needs it and again after releasePlacementFields
     std::shared_ptr<const GrassSuitability> _grassSuitability;
+    /// Null until takeCensus
+    std::shared_ptr<const VegetationCensus> _census;
 
     VegetationWindState _windShadowState;
     /// Editor-controlled. Disabling it compiles wind out of the vegetation shaders and keeps every shadow static.
