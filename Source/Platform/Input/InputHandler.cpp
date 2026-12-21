@@ -165,6 +165,16 @@ bool InputHandler::onSDLEvent(SDL_Event event)
         return false;
     }
 
+    // Pads plugged in at start-up are announced before any window exists, so open them before the window lookup.
+    if (event.type == SDL_EVENT_GAMEPAD_ADDED)
+    {
+        openGamepad(event.gdevice.which);
+    }
+    else if (event.type == SDL_EVENT_GAMEPAD_REMOVED)
+    {
+        closeGamepad(event.gdevice.which);
+    }
+
     WindowManager& windowManager = _app.windowManager();
     DisplayWindow* eventWindow = nullptr;
     if (IsControllerEvent(event.type))
@@ -383,15 +393,6 @@ bool InputHandler::onSDLEvent(SDL_Event event)
         {
             const bool isJoystick = event.type == SDL_EVENT_JOYSTICK_ADDED || event.type == SDL_EVENT_JOYSTICK_REMOVED;
             const bool added = event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_JOYSTICK_ADDED;
-
-            if (event.type == SDL_EVENT_GAMEPAD_ADDED)
-            {
-                openGamepad(event.gdevice.which);
-            }
-            else if (event.type == SDL_EVENT_GAMEPAD_REMOVED)
-            {
-                closeGamepad(event.gdevice.which);
-            }
 
             InputEvent arg(eventWindow,
                            isJoystick ? InputDeviceType::JOYSTICK : InputDeviceType::GAMEPAD,
