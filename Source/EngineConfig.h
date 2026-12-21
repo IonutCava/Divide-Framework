@@ -388,6 +388,22 @@ namespace Vegetation
     constexpr U64 GRASS_RULE_SALT = 0x6A09E667F3BCC909ull;
     /// Sets the draws that thin trees across a forest's edge apart from the draws that lay a tree out
     constexpr U64 FOREST_RULE_SALT = 0xBB67AE8584CAA73Bull;
+    /// Steepest ground, in degrees, that grows a tree of a mesh whose habitat no rule describes
+    constexpr F32 TREE_SLOPE_LIMIT_DEGREES = 10.f;
+    /// Largest a rule lets a tree grow, as a multiple of its mesh's scale. A chunk's bounds are padded for it.
+    constexpr F32 TREE_MAX_SIZE = 1.25f;
+    /// How far trees on the same ground differ: the largest share a tree falls short of the size its ground allows
+    constexpr F32 TREE_SIZE_VARIATION = 0.35f;
+    /// How far full clumping swings a mesh's weight either way, in powers of two
+    constexpr F32 TREE_CLUMP_OCTAVES = 16.f;
+    /// Set the draws of a lattice cell apart: where its candidate stands and how it ranks, which mesh it grows, how
+    /// large and which way it faces
+    constexpr U64 TREE_LATTICE_SALT = 0x3C6EF372FE94F82Bull;
+    constexpr U64 TREE_SPECIES_RULE_SALT = 0xA54FF53A5F1D36F1ull;
+    constexpr U64 TREE_SIZE_RULE_SALT = 0x510E527FADE682D1ull;
+    constexpr U64 TREE_SPIN_SALT = 0x9B05688C2B3E6C1Full;
+    /// Noise salt of the first tree mesh's clumps. The meshes after it take the salts that follow.
+    constexpr U32 TREE_CLUMP_SALT = 301u;
     /// Noise salts of a forest's wandering edge and of its clearings. No clutter card's patches use them.
     constexpr U32 FOREST_WOBBLE_SALT = 201u;
     constexpr U32 FOREST_CLEARING_SALT = 202u;

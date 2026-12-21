@@ -3,6 +3,7 @@
 
 #include "Headers/Vegetation.h"
 #include "Headers/VegetationPlacement.h"
+#include "Headers/VegetationTreePlacement.h"
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
@@ -80,7 +81,6 @@ namespace Divide
         constexpr F32 g_distanceRingsBaseGrass = 2.35f;
         constexpr F32 g_distanceRingsBaseTrees = 2.5f;
         constexpr F32 g_slopeLimitGrass = 30.0f;
-        constexpr F32 g_slopeLimitTrees = 10.0f;
         // Compiles wind out of the grass and tree vertex shaders when the editor disables it.
         constexpr const char* g_windDisabledDefine = "VEGETATION_WIND_DISABLED";
 
@@ -125,6 +125,17 @@ namespace Divide
                 hash = HashTreePlacementRules( descriptor.placementRules, hash );
             }
             return hash;
+        }
+
+        /// Each tree mesh's share of the mix, by mesh, and zero past the last
+        [[nodiscard]] std::array<F32, MAX_VEGETATION_TREE_MESHES> TreeDensities( const VegetationDescriptor& descriptor ) noexcept
+        {
+            std::array<F32, MAX_VEGETATION_TREE_MESHES> densities{};
+            for ( size_t mesh = 0u; mesh < std::min( descriptor.treeMeshes.size(), densities.size() ); ++mesh )
+            {
+                densities[mesh] = descriptor.treeDensities[mesh];
+            }
+            return densities;
         }
 
         // Bind placement identity to the loaded heightfield and density-map snapshots, not a later disk rehash
@@ -309,8 +320,8 @@ namespace Divide
             if ( descriptor.placementRules._enabled )
             {
                 hash = HashGrassPlacementRules( descriptor.placementRules, hash );
-                // Grass that answers to the canopy stands where the trees let it, so their identity is its own
-                if ( (descriptor.placementRules.grassFields() & PlacementFieldBit( PlacementField::CANOPY )) != 0u && descriptor.parentTerrain != nullptr )
+                // Grass that answers to what the trees decide stands where they let it, so their identity is its own
+                if ( descriptor.placementRules.grassFollowsTrees() && descriptor.parentTerrain != nullptr )
                 {
                     hash = (hash ^ TreePlacementHash( descriptor, descriptor.parentTerrain->descriptor() )) * prime_64_const;
                 }
@@ -777,10 +788,15 @@ namespace Divide
         }
 
         _grassPositions = GrassPlacementPattern( _descriptor.chunkSize, _descriptor.grassPlacement._density );
-        _treePositions  = TreePlacementPattern( _descriptor.chunkSize );
+        const bool ruledTrees = _descriptor.placementRules._enabled;
+        if ( !ruledTrees )
+        {
+            _treePositions = TreePlacementPattern( _descriptor.chunkSize );
+        }
 
         _maxGrassInstances = to_U32(_grassPositions.size());
-        _maxTreeInstances  = to_U32(_treePositions.size());
+        _maxTreeInstances  = ruledTrees ? TreeLatticeCapacity( to_F32( _descriptor.chunkSize ), _descriptor.placementRules._treeLayout._cellSize )
+                                        : to_U32(_treePositions.size());
 
         if ( _maxTreeInstances == 0u && _maxGrassInstances == 0u )
         {
@@ -1154,7 +1170,7 @@ namespace Divide
                 continue;
             }
             DIVIDE_ASSERT( range._parentNode != nullptr && range._cullRadius > 0.f && range._height > 0.f );
-            instancePadding = std::max( instancePadding, range._cullRadius * std::abs( _descriptor.treeScales[meshIndex] ) * 1.25f );
+            instancePadding = std::max( instancePadding, range._cullRadius * std::abs( _descriptor.treeScales[meshIndex] ) * Config::Vegetation::TREE_MAX_SIZE );
             for ( size_t i = range._offset; i < to_size( range._offset ) + range._count; ++i )
             {
                 instance->_treeCandidates[i]._data.y = range._cullRadius;
@@ -1985,22 +2001,33 @@ namespace Divide
         return true;
     }
 
-    std::shared_ptr<const ForestFields> Vegetation::growForest() const
+    std::shared_ptr<const VegetationPlacementFields> Vegetation::measurePlacementFields( TaskPool* pool ) const
     {
-        const VegetationPlacementRules& rules = _descriptor.placementRules;
-        if ( !rules.thinsTrees() || _placementMaps._forestMask == nullptr )
-        {
-            return nullptr;
-        }
         constexpr U16 FIELD_SIZE = Config::Terrain::ENVIRONMENT_FIELD_SIZE;
 
         const D64 startTime = Time::App::ElapsedMilliseconds();
-        const BoundingBox& bounds = _descriptor.parentTerrain->getBounds();
-        const float2 texelSize{ (bounds._max.x - bounds._min.x) / FIELD_SIZE, (bounds._max.z - bounds._min.z) / FIELD_SIZE };
-        std::shared_ptr<const ForestFields> forest = std::make_shared<const ForestFields>(
-            BuildForestFields( SampleForestMask( *_placementMaps._forestMask, rules._forest._channelMask, FIELD_SIZE ), texelSize, rules._forest ) );
-        Console::printfn( "Vegetation [ {} ] grew its forest from the terrain's mask in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
-        return forest;
+        const VegetationPlacementRules& rules = _descriptor.placementRules;
+        std::shared_ptr<VegetationPlacementFields> fields = std::make_shared<VegetationPlacementFields>();
+        fields->_treeRules = TreeRulesByMesh( rules, _descriptor.treeMeshes.size() );
+        fields->_terrain   = _descriptor.parentTerrain->environmentFields( rules._fields, pool );
+        if ( rules.thinsTrees() && _placementMaps._forestMask != nullptr )
+        {
+            ScalarField habitat;
+            if ( rules._forest._habitatPush > 0.f )
+            {
+                const std::array<F32, MAX_VEGETATION_TREE_MESHES> densities = TreeDensities( _descriptor );
+                habitat = BuildBestHabitat( fields->_treeRules, densities, fields->grids(), FIELD_SIZE, FIELD_SIZE );
+            }
+            const BoundingBox& bounds = _descriptor.parentTerrain->getBounds();
+            const float2 texelSize{ (bounds._max.x - bounds._min.x) / FIELD_SIZE, (bounds._max.z - bounds._min.z) / FIELD_SIZE };
+            fields->_forest = BuildForestFields( SampleForestMask( *_placementMaps._forestMask, rules._forest._channelMask, FIELD_SIZE ),
+                                                 texelSize,
+                                                 rules._forest,
+                                                 habitat.empty() ? nullptr : &habitat );
+        }
+        fields->_trees = BuildTreeSuitability( fields->_treeRules, fields->grids(), FIELD_SIZE, FIELD_SIZE );
+        Console::printfn( "Vegetation [ {} ] measured its terrain and forest for the placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+        return fields;
     }
 
     ScalarField Vegetation::measureCanopy()
@@ -2032,36 +2059,23 @@ namespace Divide
         return BuildCanopyField( FIELD_SIZE, FIELD_SIZE, texelSize, crowns );
     }
 
-    std::shared_ptr<const GrassSuitability> Vegetation::measureGrassSuitability( TaskPool* pool, const ForestFields* forest )
+    std::shared_ptr<const GrassSuitability> Vegetation::measureGrassSuitability( const VegetationPlacementFields& fields )
     {
         constexpr U16 FIELD_SIZE = Config::Terrain::ENVIRONMENT_FIELD_SIZE;
 
         const D64 startTime = Time::App::ElapsedMilliseconds();
         const VegetationPlacementRules& rules = _descriptor.placementRules;
-        const PlacementFieldMask fields = rules.grassFields();
 
-        // Only what the rules name is measured
-        PlacementFieldGrids grids{};
-        TerrainFields terrainFields{};
-        if ( (fields & TERRAIN_PLACEMENT_FIELDS) != 0u )
-        {
-            terrainFields = _descriptor.parentTerrain->environmentFields( rules._fields, pool );
-            grids = TerrainFieldGrids( terrainFields );
-        }
-        if ( forest != nullptr )
-        {
-            grids[to_base( PlacementField::FOREST )] = &forest->_forest;
-            grids[to_base( PlacementField::EDGE )]   = &forest->_edge;
-        }
+        PlacementFieldGrids grids = fields.grids();
         ScalarField canopy;
-        if ( (fields & PlacementFieldBit( PlacementField::CANOPY )) != 0u )
+        if ( (rules.grassFields() & PlacementFieldBit( PlacementField::CANOPY )) != 0u )
         {
             canopy = measureCanopy();
             grids[to_base( PlacementField::CANOPY )] = &canopy;
         }
 
         std::shared_ptr<const GrassSuitability> suitability = std::make_shared<const GrassSuitability>( BuildGrassSuitability( rules._grass, grids, FIELD_SIZE, FIELD_SIZE ) );
-        Console::printfn( "Vegetation [ {} ] measured its terrain for the grass placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+        Console::printfn( "Vegetation [ {} ] answered the grass placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
         return suitability;
     }
 
@@ -2070,26 +2084,23 @@ namespace Divide
         _placementMaps = MOV( maps );
 
         const VegetationPlacementRules& rules = _descriptor.placementRules;
-        if ( !rules.thinsTrees() || _placementMaps._forestMask == nullptr )
+        if ( !rules._enabled )
         {
             return;
         }
 
-        // Trees read the forest, and so does grass whose rules name it
         const Configuration& config = context.config();
-        const bool treesReadIt = config.debug.renderFilter.treeInstances && !everyChunkCached( config, true );
-        const bool grassReadsIt = config.debug.renderFilter.grassInstances &&
-                                  (rules.grassFields() & FOREST_PLACEMENT_FIELDS) != 0u &&
-                                  !everyChunkCached( config, false );
-        if ( !treesReadIt && !grassReadsIt )
+        const bool treesReadThem = config.debug.renderFilter.treeInstances && !everyChunkCached( config, true );
+        const bool grassReadsThem = config.debug.renderFilter.grassInstances && rules.readsGrassSuitability() && !everyChunkCached( config, false );
+        if ( !treesReadThem && !grassReadsThem )
         {
             return;
         }
 
-        // Grown outside the lock: nothing places chunks yet
-        std::shared_ptr<const ForestFields> forest = growForest();
+        // Measured outside the lock: nothing places chunks yet, and the pool's tasks must not wait behind it
+        std::shared_ptr<const VegetationPlacementFields> fields = measurePlacementFields( &context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
         LockGuard<Mutex> lock( _placementFieldsLock );
-        _forestFields = MOV( forest );
+        _placementFields = MOV( fields );
     }
 
     void Vegetation::prepareGrassPlacement( PlatformContext& context )
@@ -2100,34 +2111,30 @@ namespace Divide
             return;
         }
 
-        // Measured outside the lock: nothing places chunks now, and the pool's tasks must not wait behind it
-        const std::shared_ptr<const ForestFields> forest = forestFields();
-        std::shared_ptr<const GrassSuitability> suitability = measureGrassSuitability( &context.taskPool( TaskPoolType::HIGH_PRIORITY ), forest.get() );
+        const std::shared_ptr<const VegetationPlacementFields> fields = placementFields();
+        std::shared_ptr<const GrassSuitability> suitability = measureGrassSuitability( *fields );
         LockGuard<Mutex> lock( _placementFieldsLock );
         _grassSuitability = MOV( suitability );
     }
 
-    std::shared_ptr<const ForestFields> Vegetation::forestFields()
+    std::shared_ptr<const VegetationPlacementFields> Vegetation::placementFields()
     {
         LockGuard<Mutex> lock( _placementFieldsLock );
-        if ( _forestFields == nullptr )
+        if ( _placementFields == nullptr )
         {
-            _forestFields = growForest();
+            // On this thread alone: a pool worker that holds the lock must not wait on the pool
+            _placementFields = measurePlacementFields( nullptr );
         }
-        return _forestFields;
+        return _placementFields;
     }
 
     std::shared_ptr<const GrassSuitability> Vegetation::grassSuitability()
     {
+        const std::shared_ptr<const VegetationPlacementFields> fields = placementFields();
         LockGuard<Mutex> lock( _placementFieldsLock );
         if ( _grassSuitability == nullptr )
         {
-            if ( _forestFields == nullptr )
-            {
-                _forestFields = growForest();
-            }
-            // On this thread alone: a pool worker that holds the lock must not wait on the pool
-            _grassSuitability = measureGrassSuitability( nullptr, _forestFields.get() );
+            _grassSuitability = measureGrassSuitability( *fields );
         }
         return _grassSuitability;
     }
@@ -2136,7 +2143,7 @@ namespace Divide
     {
         _placementMaps = {};
         LockGuard<Mutex> lock( _placementFieldsLock );
-        _forestFields.reset();
+        _placementFields.reset();
         _grassSuitability.reset();
     }
 
@@ -2281,6 +2288,74 @@ namespace Divide
         }
     }
 
+    vector<VegetationData> VegetationInstance::growTreesByRules() const
+    {
+        ResourcePtr<Vegetation> parent = Get( _parent );
+        const VegetationDescriptor& descriptor = parent->_descriptor;
+        const VegetationPlacementRules& rules = descriptor.placementRules;
+        const std::shared_ptr<const VegetationPlacementFields> fields = parent->placementFields();
+        const std::array<F32, MAX_VEGETATION_TREE_MESHES> densities = TreeDensities( descriptor );
+        const std::span<const PlacementExclusionMap> exclusionMaps{ parent->_placementMaps._exclusions };
+
+        const Terrain& terrain = _chunk->parent();
+        const BoundingBox& terrainBounds = terrain.getBounds();
+        const float2 terrainMin{ terrainBounds._min.x, terrainBounds._min.z };
+        const float2 terrainSize{ terrainBounds._max.x - terrainBounds._min.x, terrainBounds._max.z - terrainBounds._min.z };
+        const auto treeMapSize = descriptor.treeMap->dimensions( 0u, 0u );
+
+        const auto growAt = [&]( const TreeCandidate& candidate ) -> std::optional<TreeGrowth>
+        {
+            const float2 uv = (candidate._position - terrainMin) / terrainSize;
+            if ( uv.x < 0.f || uv.y < 0.f || uv.x > 1.f || uv.y > 1.f )
+            {
+                return std::nullopt;
+            }
+            // Exclusion is absolute: no map, rule or roll below can grow anything here
+            if ( rules.submerges( terrain.getVert( uv.x, uv.y, true )._position.y ) || PlacementExcluded( exclusionMaps, uv, terrainSize, true ) )
+            {
+                return std::nullopt;
+            }
+            const UColour4 colour = descriptor.treeMap->getColour( to_I32( uv.x * (treeMapSize.width - 1u) ), to_I32( uv.y * (treeMapSize.height - 1u) ) );
+            const U8 painted = colour[BestIndex( colour )];
+            if ( painted == 0u )
+            {
+                return std::nullopt;
+            }
+            return GrowTree( fields->_treeRules,
+                             fields->_trees,
+                             densities,
+                             candidate,
+                             TreeSite{ ._uv          = uv,
+                                       ._forestShare = fields->_forest._forest.empty() ? 1.f : fields->_forest._forest.sample( uv ),
+                                       ._paintedSize = (to_F32( painted ) + 1.f) / 256.f } );
+        };
+
+        const float4 chunk = _chunk->getOffsetAndSize();
+        const F32 reach = TreeSpacingReach( fields->_treeRules, rules._treeLayout );
+        const vector<PlacedTree> trees = PlaceTrees( rules._treeLayout,        //layout
+                                                     descriptor.placementSeed, //terrainSeed
+                                                     reach,                    //reach
+                                                     chunk.xy,                 //regionMin
+                                                     chunk.xy + chunk.zw,      //regionMax
+                                                     growAt );                 //growAt
+        vector<VegetationData> instances;
+        instances.reserve( trees.size() );
+        for ( const PlacedTree& tree : trees )
+        {
+            const U32 mesh = tree._growth._mesh;
+            const float2 uv = (tree._candidate._position - terrainMin) / terrainSize;
+            const Angle::RADIANS_F spin = Angle::to_RADIANS( Angle::DEGREES_F( tree._candidate.random( Config::Vegetation::TREE_SPIN_SALT ).unit() * 360.f ) );
+            quatf modelRotation;
+            modelRotation.fromEuler( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( descriptor.treeRotations[mesh] ) ) );
+
+            VegetationData& instance = instances.emplace_back();
+            instance._positionAndScale.set( terrain.getVert( uv.x, uv.y, true )._position, tree._growth._size * descriptor.treeScales[mesh] );
+            instance._orientationQuat = VegetationTreeOrientation( modelRotation, spin )._elements;
+            instance._data.set( to_F32( mesh ), 0.f, 1.f, 1.f );
+        }
+        return instances;
+    }
+
     vector<VegetationData> VegetationInstance::computeTransforms( const bool treeData )
     {
         const U32 ID = _chunk->id();
@@ -2372,7 +2447,17 @@ namespace Divide
         if ( !cacheValid )
         {
             container.clear();
-            container.reserve( maxInstances );
+            // Trees placed by rules stand on the tree lattice, which leaves the pattern below without points
+            const bool ruledTrees = treeData && descriptor.placementRules._enabled;
+            if ( ruledTrees )
+            {
+                container = growTreesByRules();
+                DIVIDE_ASSERT( container.size() <= maxInstances, "A chunk grew more trees than its lattice has cells" );
+            }
+            else
+            {
+                container.reserve( maxInstances );
+            }
 
             const VegetationPlacementKind kind = treeData ? VegetationPlacementKind::TREES : VegetationPlacementKind::GRASS;
             const U64 placementSeed = VegetationPlacementSeed( descriptor.placementSeed, ID, kind );
@@ -2413,15 +2498,13 @@ namespace Divide
                 grassMapSizes[i] = sizeOf( *descriptor.grassMaps[i]._image );
             }
             const auto& positions = treeData ? parent->_treePositions : parent->_grassPositions;
-            const F32 slopeLimit = treeData ? g_slopeLimitTrees : g_slopeLimitGrass;
+            const F32 slopeLimit = treeData ? Config::Vegetation::TREE_SLOPE_LIMIT_DEGREES : g_slopeLimitGrass;
             // Each fixed slope rule holds until the terrain's own responses answer in its place
             const bool thinnedByRules = !treeData && descriptor.placementRules.thinsGrass();
             const bool sizedByRules = !treeData && descriptor.placementRules.sizesGrass();
             const bool weighedByRules = !treeData && descriptor.placementRules.weighsGrassSlots();
             const bool ruledGrass = thinnedByRules || sizedByRules || weighedByRules;
             const std::shared_ptr<const GrassSuitability> grassSuitability = ruledGrass ? parent->grassSuitability() : nullptr;
-            // Null for a terrain without a forest: every tree placement then keeps its tree
-            const std::shared_ptr<const ForestFields> forest = treeData ? parent->forestFields() : nullptr;
 
             const Terrain& terrain = _chunk->parent();
             const BoundingBox& terrainBounds = terrain.getBounds();
@@ -2489,11 +2572,6 @@ namespace Divide
                 const U8 index = BestIndex( colour );
                 const F32 colourVal = colour[index];
                 if ( colourVal <= EPSILON_F32 )
-                {
-                    continue;
-                }
-
-                if ( forest != nullptr && !TreeGrowsInForest( forest->_forest.sample( float2{ x_fac, y_fac } ), placementSeed, to_U32( pointIndex ) ) )
                 {
                     continue;
                 }

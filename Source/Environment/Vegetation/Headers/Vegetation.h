@@ -432,13 +432,13 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void saveSettingsToXML( const XML::Node& pt ) const;
     void loadSettingsFromXML( const XML::Node& pt );
 
-    /// Takes the images the terrain's placement rules name and grows its forest, unless every chunk of the terrain
-    /// has placement caches to load instead. Call once the terrain's heights and chunks exist and before any chunk
-    /// is placed.
+    /// Takes the images the terrain's placement rules name and measures what the rules read, unless every chunk of the
+    /// terrain has placement caches to load instead. Call once the terrain's heights and chunks exist and before any
+    /// chunk is placed. Shares the work across the high-priority pool.
     void preparePlacement( PlatformContext& context, VegetationPlacementMaps maps );
     /// Measures what the terrain's grass rules read, unless every chunk has a grass cache to load instead. Call once
     /// every chunk's trees are placed, since the canopy comes from them, and before any chunk's grass is, so the
-    /// chunks do not queue behind the first of them to need it. Shares the work across the high-priority pool.
+    /// chunks do not queue behind the first of them to need it.
     void prepareGrassPlacement( PlatformContext& context );
     /// Frees the rules' images and what was measured to answer the rules. Call once no chunk is being placed.
     void releasePlacementFields();
@@ -477,20 +477,20 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     [[nodiscard]] U32 grassChunkBase( U32 chunkID ) const;
     /// True when every chunk of the terrain has a placement cache file of the kind asked for that this run may use
     [[nodiscard]] bool everyChunkCached( const Configuration& config, bool trees ) const;
-    /// The terrain's forest as preparePlacement grew it, or null for a terrain without one. When it grew nothing
-    /// because every chunk had a cache, and a chunk then finds its cache unusable, the first such chunk grows it
-    /// while the others wait.
-    [[nodiscard]] std::shared_ptr<const ForestFields> forestFields();
+    /// What the terrain's placement rules read, as preparePlacement measured it. When it measured nothing because
+    /// every chunk had a cache, and a chunk then finds its cache unusable, the first such chunk measures it while the
+    /// others wait.
+    [[nodiscard]] std::shared_ptr<const VegetationPlacementFields> placementFields();
     /// What the terrain's placement rules ask of its grass, as prepareGrassPlacement measured it, or measured by the
-    /// first chunk to need it as the forest is
+    /// first chunk to need it as the placement fields are
     [[nodiscard]] std::shared_ptr<const GrassSuitability> grassSuitability();
-    /// Grows the forest from the terrain's mask, or returns null without one
-    [[nodiscard]] std::shared_ptr<const ForestFields> growForest() const;
+    /// Measures the terrain, grows its forest from the mask when it has one and answers the tree rules, on the pool
+    /// when given one
+    [[nodiscard]] std::shared_ptr<const VegetationPlacementFields> measurePlacementFields( TaskPool* pool ) const;
     /// The cover of the crowns of every chunk's placed trees
     [[nodiscard]] ScalarField measureCanopy();
-    /// Builds the grass suitability from the fields the grass rules name, on the pool when given one. forest is the
-    /// terrain's forest, or null without one.
-    [[nodiscard]] std::shared_ptr<const GrassSuitability> measureGrassSuitability( TaskPool* pool, const ForestFields* forest );
+    /// Builds the grass suitability from the fields the grass rules name
+    [[nodiscard]] std::shared_ptr<const GrassSuitability> measureGrassSuitability( const VegetationPlacementFields& fields );
     void applyWindAnimation();
 
    protected:
@@ -514,10 +514,11 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     /// The images of the terrain's placement rules, between preparePlacement and releasePlacementFields. Chunks only
     /// read them.
     VegetationPlacementMaps _placementMaps;
-    /// Guards _forestFields, _grassSuitability and _census. Held while a chunk builds either field, during load only.
+    /// Guards _placementFields, _grassSuitability and _census. Held while a chunk builds either of the first two,
+    /// during load only.
     Mutex _placementFieldsLock;
     /// Empty until preparePlacement or a chunk needs it and again after releasePlacementFields
-    std::shared_ptr<const ForestFields> _forestFields;
+    std::shared_ptr<const VegetationPlacementFields> _placementFields;
     /// Empty until prepareGrassPlacement or a chunk needs it and again after releasePlacementFields
     std::shared_ptr<const GrassSuitability> _grassSuitability;
     /// Null until takeCensus
@@ -569,6 +570,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
 
     /// The placement pattern every chunk shares, in a fixed order: a point's index picks its random draws
     vector<float2> _grassPositions;
+    /// Empty on a terrain with placement rules, whose trees stand on the tree lattice
     vector<float2> _treePositions;
     /// Each chunk's first element in the grass buffers, by chunk ID, then their total. Written by
     /// allocateGrassBuffers and only read afterwards.
@@ -596,6 +598,8 @@ public:
 
 private:
     vector<VegetationData> computeTransforms( bool treeData );
+    /// Places the chunk's trees by the terrain's placement rules
+    [[nodiscard]] vector<VegetationData> growTreesByRules() const;
 
 protected:
     friend class Vegetation;

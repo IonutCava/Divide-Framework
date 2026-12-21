@@ -39,6 +39,10 @@ namespace
     const Ground g_bareFloor{ { 88.f, 84.f }, { 112.f, 108.f } };
     const Ground g_lake{ { -84.f, -84.f }, { -44.f, -44.f } };
     const Ground g_shoreWood{ { -96.f, -20.f }, { -32.f, -8.f } };
+    /// The strip of that wood nearest the water, wetter than the oak's habitat allows
+    const Ground g_wetShore{ { -96.f, -32.f }, { -32.f, -24.f } };
+    /// At least 24 m inside the painted forest, past the reach of the birch's habitat
+    const Ground g_forestHeart{ { 72.f, 36.f }, { 100.f, 100.f } };
 
     /// The ramps stand side by side along z, steepest first. The grass density rule is full to 26 degrees and gone
     /// above 44, so the first ramp is bare, the next two thin out and the last two are full.
@@ -170,6 +174,14 @@ namespace
                 Util::StringFormat( "{} clumps, {} trees", counters.grass( g_lake ), counters.trees( g_lake ) ) );
         Expect( counters.trees( g_shoreWood ) > 0u, failures, "the shore wood keeps its trees above the water",
                 Util::StringFormat( "{} trees", counters.trees( g_shoreWood ) ) );
+
+        // Tree rules: the birch lives by the forest's edge and the oak off wet ground
+        Expect( counters.trees( g_forestHeart, g_birch ) == 0u && counters.trees( g_forestHeart, g_oak ) >= g_fewTrees, failures,
+                "only the oak grows at the heart of the forest",
+                Util::StringFormat( "{} oak, {} birch", counters.trees( g_forestHeart, g_oak ), counters.trees( g_forestHeart, g_birch ) ) );
+        Expect( counters.trees( g_wetShore, g_oak ) == 0u && counters.trees( g_wetShore, g_birch ) >= g_fewTrees, failures,
+                "only the birch grows along the wet shore",
+                Util::StringFormat( "{} oak, {} birch", counters.trees( g_wetShore, g_oak ), counters.trees( g_wetShore, g_birch ) ) );
 
         // Forest floor: grass thins under the crowns and the floor cards take over from the meadow's
         Expect( counters.grassDensity( g_forest ) < open * g_shadedShare, failures, "grass thins under the canopy",
