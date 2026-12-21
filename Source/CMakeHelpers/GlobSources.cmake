@@ -627,6 +627,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/BlendingProperties.h
                              Platform/Video/Headers/ClipPlanes.h
                              Platform/Video/Headers/CommandTypes.h
+                             Platform/Video/Headers/CubeFaces.h
                              Platform/Video/Headers/CommandBuffer.h
                              Platform/Video/Headers/CommandBuffer.inl
                              Platform/Video/Headers/CommandBufferPool.h
@@ -1002,6 +1003,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ByteBufferTests.cpp
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
                         UnitTests/Test-Engine/SceneSelectionTests.cpp
+                        UnitTests/Test-Engine/SceneFogTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
                         UnitTests/Test-Engine/CameraTrailTests.cpp
                         UnitTests/Test-Engine/CameraUpdateListenerTests.cpp
