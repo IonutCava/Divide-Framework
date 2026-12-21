@@ -114,7 +114,8 @@ A terrain that lists a grass density response takes responsibility for slope: th
 applies to it. If none of its density responses reads the slope, its grass grows on cliffs.
 
 Every tree setting is part of the placement caches' identity, the crown radii included, because they space the trees,
-and so are the engine constants that move a tree.
+and so are the vegetation constants in the engine configuration that move a tree. Any other change to how fields or
+trees come about, a constant beside that code included, needs a new version of the identity.
 Tree buffers hold one slot per lattice cell of a chunk, so a finer lattice costs memory whether or not trees fill it.
 A tree map painted sparse to thin the old pattern thins the candidates as well: with spacing in place it should ask
 for trees wherever they are wanted.
