@@ -178,6 +178,8 @@ protected:
     bool _redrawAfterSkyLight{ false };
     /// The probes were drawn again in the frame the sky light's filter was recorded
     bool _redrawnWithSkyFilter{ false };
+    /// That filter has to run again, so the probes are drawn again once it succeeds
+    bool _redrawWhenSkyFiltered{ false };
 
     static vector<DebugView_ptr> s_debugViews;
     static bool s_debuggingSkyLight;

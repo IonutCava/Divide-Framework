@@ -396,6 +396,7 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
     g_captureFrame    = U64_MAX;
     g_skyFailed       = false;
     g_lutFailed       = false;
+    s_skyLightStale   = false;
     s_lutTextureDirty = true;
     for ( FilterResult& result : g_filterResults )
     {
@@ -1129,7 +1130,8 @@ void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
         }
     }
     const U16 sky = SkyProbeLayerIndex();
-    bool skyFilterRetried = false;
+    bool skyFilterFinished = false;
+    bool skyFilterRetried  = false;
     for ( U16 layer = 0u; layer < g_filterResults.size(); ++layer )
     {
         FilterResult& result = g_filterResults[layer];
@@ -1137,13 +1139,25 @@ void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
         {
             LockGuard<Mutex> guard( s_queueLock );
             s_filters.finishFilter( layer, result );
-            skyFilterRetried = skyFilterRetried || ( layer == sky && s_filters.pending( sky ) );
+            if ( layer == sky )
+            {
+                skyFilterFinished = true;
+                skyFilterRetried  = s_filters.pending( sky );
+            }
         }
     }
-    // The probes drawn last frame followed the sky light's filter. If that filter runs again, so do they.
-    if ( std::exchange( _redrawnWithSkyFilter, false ) && skyFilterRetried )
+    if ( skyFilterFinished )
     {
-        _redrawAfterSkyLight = true;
+        // Probes drawn with a sky light filter that has to run again are drawn again once a retry succeeds.
+        // A filter that keeps failing leaves the previous sky light and the probes as they are.
+        if ( std::exchange( _redrawnWithSkyFilter, false ) && skyFilterRetried )
+        {
+            _redrawWhenSkyFiltered = true;
+        }
+        else if ( !skyFilterRetried && std::exchange( _redrawWhenSkyFiltered, false ) )
+        {
+            _redrawAfterSkyLight = true;
+        }
     }
 
     const size_t count = std::exchange( g_captureCount, 0u );
@@ -1164,9 +1178,10 @@ void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
         {
             // Nodes inside a probe sample its previous capture, which may also hold skipped draws
             s_filters.retireFiltered();
-            _redrawnWithSkyFilter = s_filters.filtering( sky );
-            _redrawAfterSkyLight  = false;
-            redrawAll             = true;
+            _redrawnWithSkyFilter  = s_filters.filtering( sky );
+            _redrawWhenSkyFiltered = false;
+            _redrawAfterSkyLight   = false;
+            redrawAll              = true;
         }
     }
     if ( !retry && !redrawAll )
