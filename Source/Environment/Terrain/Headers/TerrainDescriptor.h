@@ -35,6 +35,7 @@
 
 #include "Utility/Headers/XMLParser.h"
 #include "Core/Resources/Headers/Resource.h"
+#include "Environment/Vegetation/Headers/VegetationPlacementRules.h"
 #include "Environment/Vegetation/Headers/VegetationWind.h"
 
 namespace Divide {
@@ -105,6 +106,8 @@ struct PropertyDescriptor<Terrain>
     hashMap<U64, F32>    _variablesf{};
     GrassMaps            _grassMaps{};
     GrassClutter         _grassClutter{};
+    /// The descriptor's `<placement>` element, or rules that are off without one
+    VegetationPlacementRules _vegetationPlacement{};
     GrassWindSettings    _grassWind{};
     TreeWindSettings     _treeWind{};
     LayerData            _layerDataEntries{};

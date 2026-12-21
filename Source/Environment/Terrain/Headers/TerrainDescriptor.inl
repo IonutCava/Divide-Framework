@@ -87,6 +87,11 @@ namespace Divide
                             descriptor._startWidth
                            );
         HashVegetationWind( hash, descriptor._grassWind, descriptor._treeWind );
+        // Terrains without placement rules keep the hash they had before rules existed
+        if ( descriptor._vegetationPlacement._enabled )
+        {
+            Util::Hash_combine( hash, HashGrassPlacementRules( descriptor._vegetationPlacement, 0u ) );
+        }
 
         for ( U8 i = 0; i < descriptor._ringCount; ++i )
         {

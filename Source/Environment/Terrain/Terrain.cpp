@@ -1161,10 +1161,33 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
             Attorney::TerrainChunkVegetation::initVegetation( *chunks[i], context, vegetation );
         }
     } );
+    // Chunks that missed their caches built what the placement rules read. Nothing reads it once every chunk is placed.
+    if ( Vegetation* vegetationPtr = Get( _vegetation ) )
+    {
+        vegetationPtr->releasePlacementFields();
+    }
 
     ++_collisionHeightRevision;
     Console::printfn( LOCALE_STR( "TERRAIN_LOAD_END" ), resourceName() );
     return true;
+}
+
+TerrainFields Terrain::environmentFields( const TerrainFieldSettings& settings ) const
+{
+    constexpr U16 FIELD_SIZE = Config::Terrain::ENVIRONMENT_FIELD_SIZE;
+
+    ScalarField heights( FIELD_SIZE, FIELD_SIZE );
+    for ( U16 y = 0u; y < FIELD_SIZE; ++y )
+    {
+        for ( U16 x = 0u; x < FIELD_SIZE; ++x )
+        {
+            heights.at( x, y ) = getVert( (x + 0.5f) / FIELD_SIZE, (y + 0.5f) / FIELD_SIZE, true )._position.y;
+        }
+    }
+
+    const BoundingBox& bounds = getBounds();
+    const float2 texelSize{ (bounds._max.x - bounds._min.x) / FIELD_SIZE, (bounds._max.z - bounds._min.z) / FIELD_SIZE };
+    return BuildTerrainFields( heights, texelSize, settings );
 }
 
 void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps )
@@ -1215,6 +1238,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.grassPlacement._leanDegrees    = GetVariableF( _descriptor, "grassPlacementLean" );
     vegDetails.grassPlacement._density        = GetVariableF( _descriptor, "grassPlacementDensity" );
     vegDetails.placementSeed = to_U32( GetVariableF( _descriptor, "vegetationPlacementSeed" ) );
+    vegDetails.placementRules = _descriptor._vegetationPlacement;
 
     GrassBillboardLists billboards = BuildGrassBillboardLists( _descriptor );
     vegDetails.billboardTextureArray = MOV( billboards._albedo );

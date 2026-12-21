@@ -357,6 +357,9 @@ namespace Terrain
     constexpr U16 GROUND_COLOUR_MAP_SIZE = 512u;
     /// Texels per side of the coverage map handed to a terrain's coverage tint (R8, 256 KiB at 512)
     constexpr U16 COVERAGE_TINT_MAP_SIZE = 512u;
+    /// Texels per side of a terrain's environment fields (F32, 1 MiB each at 512). They exist only while vegetation
+    /// placement reads them.
+    constexpr U16 ENVIRONMENT_FIELD_SIZE = 512u;
 } // namespace Terrain
 
 namespace Vegetation
@@ -381,6 +384,8 @@ namespace Vegetation
     /// Noise salts of the taller-grass patches and their finer detail. No clutter card's patches use them.
     constexpr U32 GRASS_PATCH_SALT = 101u;
     constexpr U32 GRASS_PATCH_DETAIL_SALT = 102u;
+    /// Sets the draws of a terrain's grass placement rules apart from the draws that lay a clump out
+    constexpr U64 GRASS_RULE_SALT = 0x6A09E667F3BCC909ull;
     /// Size of the patches' finer detail as a share of the patch size
     constexpr F32 GRASS_PATCH_DETAIL_SIZE = 0.37f;
     /// Bounds of a grass billboard's or clutter card's height scale: its cards' height as a multiple of what the

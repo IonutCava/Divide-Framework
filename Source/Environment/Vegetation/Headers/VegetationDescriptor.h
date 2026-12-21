@@ -34,6 +34,7 @@
 
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
+#include "VegetationPlacementRules.h"
 
 namespace Divide
 {
@@ -305,6 +306,8 @@ struct GrassPlacementSettings
 template<>
 struct PropertyDescriptor<Vegetation>
 {
+    /// The terrain's placement rules. While they are off, vegetation is placed as it was before rules existed.
+    VegetationPlacementRules placementRules{};
     fixed_vector<GrassMapLayer, MAX_GRASS_MAP_LAYERS, false> grassMaps;
     std::shared_ptr<ImageTools::ImageData> treeMap;
     vector<Str<256>> treeMeshes;
