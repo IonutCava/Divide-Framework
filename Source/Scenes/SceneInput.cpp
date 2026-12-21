@@ -138,6 +138,7 @@ namespace Divide
         _keyLog[index]._entries.clear();
         _mouseBtnLog[index]._entries.clear();
         _deviceBindings.addPlayer( index );
+        releaseHeldMovement();
     }
 
     void SceneInput::onPlayerRemove( const U8 index )
@@ -145,6 +146,7 @@ namespace Divide
         _keyLog[index]._entries.clear();
         _mouseBtnLog[index]._entries.clear();
         _deviceBindings.removePlayer( index );
+        releaseHeldMovement();
     }
 
     PlayerIndex SceneInput::getPlayerIndexForDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex ) const
@@ -417,7 +419,7 @@ namespace Divide
         }
 
         const bool wasBound = _deviceBindings.boundPlayer( argInOut._deviceType, argInOut._deviceIndex ) != Input::DeviceBindings::NO_PLAYER;
-        _deviceBindings.unbindDevice( argInOut._deviceType, argInOut._deviceIndex );
+        unbindDevice( argInOut._deviceType, argInOut._deviceIndex );
         return wasBound;
     }
 
@@ -428,12 +430,27 @@ namespace Divide
 
     bool SceneInput::bindDevice( const PlayerIndex player, const Input::InputDeviceType deviceType, const U32 deviceIndex )
     {
-        return _deviceBindings.bind( deviceType, deviceIndex, player );
+        if ( !_deviceBindings.bind( deviceType, deviceIndex, player ) )
+        {
+            return false;
+        }
+
+        releaseHeldMovement();
+        return true;
     }
 
     void SceneInput::unbindDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex )
     {
         _deviceBindings.unbindDevice( deviceType, deviceIndex );
+        releaseHeldMovement();
+    }
+
+    void SceneInput::releaseHeldMovement() noexcept
+    {
+        for ( U8 player = 0u; player < Config::MAX_LOCAL_PLAYER_COUNT; ++player )
+        {
+            _parentScene.state()->playerState( player ).resetMoveDirections();
+        }
     }
 
     U32 SceneInput::bindFirstFreeGamepad( const PlayerIndex player )
@@ -444,7 +461,7 @@ namespace Divide
             const U32 device = gamepads.device( static_cast<Input::Joystick>(slot) );
             if ( device != Input::GamepadSlots::NO_DEVICE &&
                  _deviceBindings.boundPlayer( Input::InputDeviceType::GAMEPAD, device ) == Input::DeviceBindings::NO_PLAYER &&
-                 _deviceBindings.bind( Input::InputDeviceType::GAMEPAD, device, player ) )
+                 bindDevice( player, Input::InputDeviceType::GAMEPAD, device ) )
             {
                 return device;
             }

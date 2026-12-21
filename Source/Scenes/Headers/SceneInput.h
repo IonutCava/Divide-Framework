@@ -220,6 +220,8 @@ namespace Divide
 
         /// False for a device that drives no player; its events are dropped.
         [[nodiscard]] bool drivesPlayer( const Input::InputEvent& event ) const noexcept;
+        /// Call when a device changes player: its release events no longer reach the player it was moving.
+        void releaseHeldMovement() noexcept;
 
       private:
         Scene& _parentScene;
