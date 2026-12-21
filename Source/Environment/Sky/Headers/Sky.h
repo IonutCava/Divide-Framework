@@ -63,6 +63,10 @@ enum class RebuildCommandsState : U8
     DONE
 };
 
+/// Moves the clouds with the scene wind. Wraps at the distance the cloud textures repeat over, so the offset keeps its
+/// precision in long sessions and a change of wind never makes the clouds jump.
+[[nodiscard]] float2 AdvanceCloudOffset( float2 offset, float2 windDirectionXZ, F32 windSpeed, F32 cloudWindSpeed, F32 deltaSeconds ) noexcept;
+
 DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
 {
    public:
@@ -96,6 +100,7 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     PROPERTY_R(FColour4, nightSkyColour, DefaultColours::BLACK);
     PROPERTY_R(FColour4, groundColour, DefaultColours::WHITE);
     PROPERTY_R(SamplerDescriptor, skyboxSampler);
+    PROPERTY_R(float2, cloudOffset, VECTOR2_ZERO);
 
     void setAtmosphere(const Atmosphere& atmosphere);
     void enableProceduralClouds(bool val);
