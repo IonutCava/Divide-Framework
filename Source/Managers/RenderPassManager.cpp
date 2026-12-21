@@ -293,7 +293,7 @@ void RenderPassManager::render(const RenderParams& params)
         {
             PROFILE_SCOPE("RenderPassManager::update sky light", Profiler::Category::Scene );
             SceneEnvironmentProbePool* const probes = projectManager->getEnvProbes();
-            // Before the layers are published: a revision retires the captures taken so far
+            // Before the layers are published: it may retire captures or hide partly filtered ones
             probes->redrawIfContentRevised();
             probes->publishProbeLayers( gfx );
             gfx.updateSceneDescriptorSet(*skyLightRenderBuffer, memCmd );

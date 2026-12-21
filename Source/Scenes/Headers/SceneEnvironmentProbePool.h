@@ -38,6 +38,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide {
 class SceneGraphNode;
+struct RenderPassParams;
 
 namespace GFX {
     class CommandBuffer;
@@ -62,6 +63,12 @@ public:
         COUNT
     };
 
+    struct FilterResult
+    {
+        U32              _expected{ 0u };
+        std::atomic_uint _issued{ 0u };
+    };
+
     /// Each queued capture owns its source layer until its final read has been recorded.
     class FilterQueue
     {
@@ -76,6 +83,7 @@ public:
         [[nodiscard]] U16 front() const noexcept { return _layers.front(); }
         [[nodiscard]] ComputationStages stage() const noexcept { return _stage; }
         void advance();
+        void finishFilter( U16 layer, FilterResult& resultInOut );
 
         [[nodiscard]] bool fitsOnDemand( size_t count ) const noexcept;
         void forgetLayer( U16 layer ) noexcept;
@@ -90,6 +98,8 @@ public:
         {
             I64 _owner{ 0 };
             bool _filtered{ false };
+            bool _hadFilteredPair{ false };
+            bool _needsRepair{ false };
             bool _available{ true };
             bool _locked{ false };
             /// Queued before retireFiltered(): its result is not published
@@ -104,7 +114,7 @@ public:
     SceneEnvironmentProbePool(Scene& parentScene) noexcept;
     ~SceneEnvironmentProbePool();
 
-    static void Prepare(GFX::CommandBuffer& bufferInOut);
+    static void Prepare();
     static void UpdateSkyLight(GFXDevice& context, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut);
     static void OnStartup(GFXDevice& context);
     static void OnShutdown(GFXDevice& context);
@@ -132,13 +142,11 @@ public:
     [[nodiscard]] static U16 SampleLayer( const float3& position ) noexcept;
     static void UnlockSlice(U16 slice) noexcept;
 
-    static bool ProbesDirty()                 noexcept { return s_probesDirty; }
-    static void ProbesDirty(const bool state) noexcept { s_probesDirty = state; }
-
     static void OnTimeOfDayChange(const SceneEnvironmentProbePool& probePool) noexcept;
-    /// Probes and the sky light captured while the reveal gate let draws be skipped are captured again (decision 0036).
-    /// The sky light goes first: probe captures are lit by its filtered result. Until a probe's new capture is
-    /// filtered, nodes inside it are lit by the sky light. Every probe is drawn again, whatever its update type.
+    static void TrackCapture( RenderPassParams& paramsInOut, I64 owner ) noexcept;
+    /// Recapture provisional content and retry interrupted probe work (decision 0036). After a content revision the
+    /// sky light goes first: probe captures are lit by its filtered result. Until a probe's new capture is filtered,
+    /// nodes inside it are lit by the sky light. Every probe is drawn again, whatever its update type.
     void redrawIfContentRevised() noexcept;
 
     [[nodiscard]] static bool DebuggingSkyLight() noexcept;
@@ -168,9 +176,10 @@ protected:
     U32 _contentRevision{ 0u };
     /// The revised sky light's filter is not recorded yet, so the probes still wait for their own redraw
     bool _redrawAfterSkyLight{ false };
+    /// The probes were drawn again in the frame the sky light's filter was recorded
+    bool _redrawnWithSkyFilter{ false };
 
     static vector<DebugView_ptr> s_debugViews;
-    static bool s_probesDirty;
     static bool s_debuggingSkyLight;
     static bool s_skyLightNeedsRefresh;
     /// A content revision is waiting for the sky light to be captured again
