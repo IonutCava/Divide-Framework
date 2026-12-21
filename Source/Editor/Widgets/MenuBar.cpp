@@ -8,6 +8,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/DisplayManager.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderResolution.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Editor/Headers/Editor.h"
@@ -1406,6 +1407,23 @@ namespace Divide
                             }
                         }
                     }
+                    ImGui::EndMenu();
+                }
+
+                if ( ImGui::BeginMenu( "Two-Player Split Screen" ) )
+                {
+                    U8& layout = _context.config().runtime.splitScreenLayout;
+                    const SplitScreenLayout current = SplitScreenLayoutFromSetting( layout );
+                    const auto entry = [&]( const char* label, const SplitScreenLayout choice )
+                    {
+                        if ( ImGui::MenuItem( label, "", current == choice ) )
+                        {
+                            layout = to_base( choice );
+                            _context.config().changed( true );
+                        }
+                    };
+                    entry( "Top and Bottom", SplitScreenLayout::TOP_BOTTOM );
+                    entry( "Side by Side", SplitScreenLayout::SIDE_BY_SIDE );
                     ImGui::EndMenu();
                 }
 

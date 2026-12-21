@@ -109,6 +109,8 @@ struct Configuration final : XML::IXMLSerializable {
         F32 simSpeed = 1.f;
         F32 cameraViewDistance = 1000.0f;
         U8  horizontalFOV = 90u;
+        /// How two local players share the screen: 0 = top and bottom, 1 = side by side (SplitScreenLayout)
+        U8  splitScreenLayout = 0u;
     } runtime = {};
 
     /// Backend-global physics capacities: one shared world serves every scene, so these are never scene settings

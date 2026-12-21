@@ -237,6 +237,8 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         Rect<I32> _prevViewport = { -1, -1, -1, -1 };
         U8 _prevPlayerCount = 0u;
+        /// The SplitScreenLayout _targetViewports was computed for
+        U8 _prevSplitScreenLayout = U8_MAX;
 #if DVD_ALLOCATION_TRACKING
         Memory::FrameAllocationSnapshot _lastAllocationSnapshot{};
         I64 _diagAllocSceneGUID{ -1 };

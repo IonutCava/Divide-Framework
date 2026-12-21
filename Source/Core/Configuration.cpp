@@ -132,6 +132,7 @@ void Configuration::readValues()
     GET_PARAM(runtime.simSpeed);
     GET_PARAM(runtime.cameraViewDistance);
     GET_PARAM(runtime.horizontalFOV);
+    GET_PARAM(runtime.splitScreenLayout);
     GET_PARAM(physics.maxBodies);
     GET_PARAM(physics.maxBodyPairs);
     GET_PARAM(physics.maxContactConstraints);
@@ -339,6 +340,7 @@ void Configuration::writeValues() const
     PUT_PARAM(runtime.simSpeed);
     PUT_PARAM(runtime.cameraViewDistance);
     PUT_PARAM(runtime.horizontalFOV);
+    PUT_PARAM(runtime.splitScreenLayout);
     PUT_PARAM(physics.maxBodies);
     PUT_PARAM(physics.maxBodyPairs);
     PUT_PARAM(physics.maxContactConstraints);

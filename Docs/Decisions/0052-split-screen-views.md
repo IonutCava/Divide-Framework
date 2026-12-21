@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Partly adopted. The [Kernel](../../Source/Core/Kernel.cpp) lays out the views and gives each camera its view's shape, and [GFXDevice](../../Source/Platform/Video/GFXDevice.cpp) sizes the screen targets to one view. The layout setting, the per-view state audit and device binding are still design intent.
+Partly adopted. The [Kernel](../../Source/Core/Kernel.cpp) lays out the views and gives each camera its view's shape, and [GFXDevice](../../Source/Platform/Video/GFXDevice.cpp) sizes the screen targets to one view. The [configuration](../../Source/Core/Headers/Configuration.h) holds the layout setting. The per-view state audit and device binding are still design intent.
 
 ## Context
 

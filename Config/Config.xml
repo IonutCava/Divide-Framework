@@ -82,6 +82,8 @@
 		<simSpeed>1</simSpeed>
 		<cameraViewDistance>1000</cameraViewDistance>
 		<horizontalFOV>90</horizontalFOV>
+		<!-- how two local players share the screen: 0 = top and bottom, 1 = side by side -->
+		<splitScreenLayout>0</splitScreenLayout>
 	</runtime>
 	<audio>
 		<!-- play scene music playlists. Smoke runs keep music off unless --smokeMusic is passed -->
