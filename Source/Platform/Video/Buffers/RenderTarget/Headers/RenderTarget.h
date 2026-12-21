@@ -80,6 +80,8 @@ NOINITVTABLE_CLASS(RenderTarget) : public GUIDWrapper, public GraphicsResource
     [[nodiscard]] U8 getSampleCount() const noexcept;
 
     bool resize(U16 width, U16 height);
+    /// Resizes the target and sets the layer count of every array attachment. Rebuilds the attachments, dropping their contents.
+    bool resizeLayers(U16 width, U16 height, U16 layerCount);
     bool updateSampleCount(U8 newSampleCount);
 
 

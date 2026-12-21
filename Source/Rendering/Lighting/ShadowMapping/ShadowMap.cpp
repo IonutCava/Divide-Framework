@@ -301,7 +301,7 @@ namespace Divide
 
     std::array<U16, to_base( ShadowType::COUNT )> ShadowMap::s_shadowPassIndex;
     std::array<ShadowMap::ShadowCameraPool, to_base( ShadowType::COUNT )> ShadowMap::s_shadowCameras;
-    U8 ShadowMap::s_csmCascadesPerLight = 1u;
+    CSMSlotLayout ShadowMap::s_csmLayout{};
 
     ShadowMapGenerator::ShadowMapGenerator( GFXDevice& context, const ShadowType type ) noexcept
         : _context( context ),
@@ -380,15 +380,16 @@ namespace Divide
 
         Configuration::Rendering::ShadowMapping& settings = context.context().config().rendering.shadowMapping;
 
-        // The CSM layers below are allocated for this count, so it holds until the next start.
-        s_csmCascadesPerLight   = CSMCascadeCount( settings.csm.splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
-        const U16 csmLayerCount = CSMLayerCount( s_csmCascadesPerLight );
-        Console::printfn( "[ShadowMap] CSM cascades per light: {}, layers: {}", s_csmCascadesPerLight, csmLayerCount );
-
         if ( !isPowerOfTwo( settings.csm.shadowMapResolution ) )
         {
             settings.csm.shadowMapResolution = nextPOW2( settings.csm.shadowMapResolution );
         }
+
+        // Start with the smallest layout. updateCSMLayout grows it when local players join.
+        s_csmLayout = RequiredCSMLayout( context.context().config(), 1u, 1u );
+        const U16 csmLayerCount = s_csmLayout.layerCount();
+        Console::printfn( "[ShadowMap] CSM slots: {}, cascades per slot: {}, resolution: {}",
+                          s_csmLayout._slotCount, s_csmLayout._cascadesPerSlot, s_csmLayout._resolution );
         if ( !isPowerOfTwo( settings.spot.shadowMapResolution ) )
         {
             settings.spot.shadowMapResolution = nextPOW2( settings.spot.shadowMapResolution );
@@ -452,7 +453,7 @@ namespace Divide
                     shadowMapDescriptor._layerCount      = isCSM ? csmLayerCount : Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS;
 
                     RenderTargetDescriptor desc = {};
-                    desc._resolution.set( to_U16( isCSM ? settings.csm.shadowMapResolution : settings.spot.shadowMapResolution ) );
+                    desc._resolution.set( isCSM ? s_csmLayout._resolution : to_U16( settings.spot.shadowMapResolution ) );
                     {
                         desc._attachments = 
                         {
@@ -689,7 +690,10 @@ namespace Divide
         const ShadowType sType = getShadowTypeForLightType( light.getLightType() );
 
         LayerLifetimeMask& lifetimeMask = s_shadowMapLifetime[to_U32( sType )];
-        ReleaseShadowLayers( lifetimeMask, light.getGUID(), MAX_SHADOW_FRAME_LIFETIME );
+        for ( U8 view = 0u; view < light.shadowViewCount(); ++view )
+        {
+            ReleaseShadowLayers( lifetimeMask, ShadowLayerOwner( light.getGUID(), view, Config::MAX_LOCAL_PLAYER_COUNT ), MAX_SHADOW_FRAME_LIFETIME );
+        }
         return true;
     }
 
@@ -706,7 +710,7 @@ namespace Divide
         const U32        contentCount = getLightLayerRequirements( light );
 
         const size_t reservationCount = ShadowReservationCount( contentCount,
-                                                                s_csmCascadesPerLight,
+                                                                s_csmLayout._cascadesPerSlot,
                                                                 shadowType == ShadowType::CSM );
         if ( offset == ALL_LAYERS || reservationCount == 0u )
         {
@@ -714,18 +718,18 @@ namespace Divide
         }
 
         LayerLifetimeMask& lifetimeMask = s_shadowMapLifetime[to_U32( shadowType )];
-        return TryReuseShadowLayers( lifetimeMask, light.getGUID(), offset, reservationCount, contentCount );
+        return TryReuseShadowLayers( lifetimeMask, LayerOwner( light ), offset, reservationCount, contentCount );
     }
 
     bool ShadowMap::commitLayerRange( Light& light )
     {
         const ShadowType shadowType   = getShadowTypeForLightType( light.getLightType() );
         const U32        contentCount = getLightLayerRequirements( light );
-        DIVIDE_ASSERT( shadowType != ShadowType::CSM || contentCount <= s_csmCascadesPerLight,
-                       "Directional light exceeds the cascade count reserved at startup." );
+        DIVIDE_ASSERT( shadowType != ShadowType::CSM || contentCount <= s_csmLayout._cascadesPerSlot,
+                       "Directional light exceeds the cascade count of the CSM slots." );
 
         const size_t reservationCount = ShadowReservationCount( contentCount,
-                                                                s_csmCascadesPerLight,
+                                                                s_csmLayout._cascadesPerSlot,
                                                                 shadowType == ShadowType::CSM );
         if ( reservationCount == 0u ) [[unlikely]]
         {
@@ -742,7 +746,7 @@ namespace Divide
             {
                 return true;
             }
-            freeShadowMapOffsetLocked( light );
+            ReleaseShadowLayers( lifetimeMask, LayerOwner( light ), MAX_SHADOW_FRAME_LIFETIME );
             light.setShadowArrayOffset( ALL_LAYERS );
         }
         size_t offset = FindAvailableShadowLayers( lifetimeMask, reservationCount, MAX_SHADOW_FRAME_LIFETIME );
@@ -759,11 +763,71 @@ namespace Divide
         for ( size_t i = offset; i < offset + reservationCount; ++i )
         {
             lifetimeMask[i]._lifetime = 0u;
-            lifetimeMask[i]._lightGUID = light.getGUID();
+            lifetimeMask[i]._lightGUID = LayerOwner( light );
             lifetimeMask[i]._contentLayers = to_U16( contentCount );
         }
         light.setShadowArrayOffset( to_U16( offset ) );
         return true;
+    }
+
+    CSMSlotLayout ShadowMap::RequiredCSMLayout( const Configuration& config, const U8 directionalLights, const U8 localPlayers ) noexcept
+    {
+        const auto& csm = config.rendering.shadowMapping.csm;
+        return ComputeCSMSlotLayout( std::min( directionalLights, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS ),
+                                     std::min( localPlayers, Config::MAX_LOCAL_PLAYER_COUNT ),
+                                     CSMCascadeCount( csm.splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT ),
+                                     to_U16( std::min( csm.shadowMapResolution, to_U32( U16_MAX ) ) ),
+                                     Config::Lighting::MIN_CSM_SLOTS,
+                                     Config::Lighting::MIN_CSM_SLOT_RESOLUTION );
+    }
+
+    bool ShadowMap::updateCSMLayout( GFXDevice& context, const CSMSlotLayout& layout )
+    {
+        constexpr U8 csmIndex = to_base( ShadowType::CSM );
+        if ( layout == s_csmLayout || s_shadowMaps[csmIndex]._rt == nullptr )
+        {
+            return false;
+        }
+        DIVIDE_ASSERT( layout.layerCount() <= CSM_LAYER_COUNT && layout._resolution > 0u );
+
+        Console::printfn( "[ShadowMap] CSM slots: {} -> {}, cascades per slot: {} -> {}, resolution: {} -> {}",
+                          s_csmLayout._slotCount, layout._slotCount,
+                          s_csmLayout._cascadesPerSlot, layout._cascadesPerSlot,
+                          s_csmLayout._resolution, layout._resolution );
+        s_csmLayout = layout;
+
+        {
+            LockGuard<Mutex> w_lock( s_shadowMapUsageLock );
+            const U16 layerCount = layout.layerCount();
+            // Fewer cascades per slot over more slots can keep the same layer count and resolution.
+            auto liveResized = s_shadowMaps[csmIndex]._rt->resizeLayers( layout._resolution, layout._resolution, layerCount );
+            DIVIDE_UNUSED( liveResized );
+            auto cacheResized = s_shadowMapCaches[csmIndex]._rt->resizeLayers( layout._resolution, layout._resolution, layerCount );
+            DIVIDE_UNUSED( cacheResized );
+
+            // Every reservation is dropped: the callers clear the lights' offsets to match.
+            LayerLifetimeMask& lifetimeMask = s_shadowMapLifetime[csmIndex];
+            lifetimeMask.clear();
+            lifetimeMask.resize( layerCount );
+
+            if ( s_shadowMapGenerators[csmIndex] != nullptr )
+            {
+                static_cast<CascadedShadowMapsGenerator&>( *s_shadowMapGenerators[csmIndex] ).updateLayout( layout );
+            }
+        }
+
+        // The preview holds the replaced textures and layer offsets. Selecting the light again shows the new ones.
+        LockGuard<Mutex> previewLock( s_shadowPreviewLock );
+        if ( s_shadowPreviewLight != nullptr && s_shadowPreviewLight->getLightType() == LightType::DIRECTIONAL )
+        {
+            setDebugViewLightLocked( context, nullptr );
+        }
+        return true;
+    }
+
+    I64 ShadowMap::LayerOwner( const Light& light ) noexcept
+    {
+        return ShadowLayerOwner( light.getGUID(), light.shadowView(), Config::MAX_LOCAL_PLAYER_COUNT );
     }
 
     U32 ShadowMap::getLightLayerRequirements( const Light& light )
@@ -844,7 +908,7 @@ namespace Divide
             const Light::ShadowProperties& properties = light->getShadowProperties();
             const F32 sourceAngle = settings.softShadows ? light->shadowSourceAngle() : 0.f;
             const U8 coarsestSplit = to_U8( std::clamp( to_I32( light->csmSplitCount() ) - 1, 0, to_I32( Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT ) - 1 ) );
-            const F32 texelsPerMetre = DirectionalLightComponent::CascadeTexelsPerMetre( properties._lightVP[coarsestSplit], settings.shadowMapResolution );
+            const F32 texelsPerMetre = DirectionalLightComponent::CascadeTexelsPerMetre( properties._lightVP[coarsestSplit], s_csmLayout._resolution );
 
             target._details = properties._lightDetails;
             target._softness = DirectionalLightComponent::ShadowSoftness( Angle::DEGREES_F{ sourceAngle }, texelsPerMetre );

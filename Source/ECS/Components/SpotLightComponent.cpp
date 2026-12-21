@@ -18,7 +18,7 @@ SpotLightComponent::SpotLightComponent(SceneGraphNode* sgn, PlatformContext& con
      : BaseComponentType<SpotLightComponent, ComponentType::SPOT_LIGHT>(sgn, context)
      , Light(sgn, 30.0f, LightType::SPOT, *sgn->sceneGraph()->parentScene().lightPool())
 {
-    _shadowProperties._lightDetails.z = 0.0001f;
+    _shadowDetails.z = 0.0001f;
 
     EditorComponentField cutoffAngle = {};
     cutoffAngle._name = "Cutoff Angle";
@@ -72,8 +72,7 @@ SpotLightComponent::SpotLightComponent(SceneGraphNode* sgn, PlatformContext& con
         }
         if (field == "Cutoff Angle" || field == "Outer Cutoff Angle" || field == "Range")
         {
-            staticShadowsDirty(true);
-            dynamicShadowsDirty(true);
+            invalidateShadows();
         }
     });
 
@@ -86,8 +85,7 @@ void SpotLightComponent::coneCutoffAngle(const Angle::DEGREES_F angle) noexcept
     _coneAngles.setInner(angle);
     if (previous._inner != _coneAngles._inner || previous._outer != _coneAngles._outer)
     {
-        staticShadowsDirty(true);
-        dynamicShadowsDirty(true);
+        invalidateShadows();
     }
 }
 
@@ -97,8 +95,7 @@ void SpotLightComponent::outerConeCutoffAngle(const Angle::DEGREES_F angle) noex
     _coneAngles.setOuter(angle);
     if (previous._inner != _coneAngles._inner || previous._outer != _coneAngles._outer)
     {
-        staticShadowsDirty(true);
-        dynamicShadowsDirty(true);
+        invalidateShadows();
     }
 }
 
@@ -106,8 +103,7 @@ void SpotLightComponent::loadFromXML(const XML::Node& pt)
 {
     SGNComponent::loadFromXML(pt);
     _coneAngles.normalize();
-    staticShadowsDirty(true);
-    dynamicShadowsDirty(true);
+    invalidateShadows();
 }
 
 F32 SpotLightComponent::outerConeRadius() const noexcept

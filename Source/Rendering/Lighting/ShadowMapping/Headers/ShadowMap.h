@@ -36,6 +36,7 @@
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Platform/Video/Headers/DepthConvention.h"
+#include "Rendering/Lighting/Headers/ShadowPassState.h"
 
 namespace Divide {
 
@@ -133,10 +134,16 @@ NOINITVTABLE_CLASS(ShadowMap)
 {
   public:
     static constexpr U8 MAX_SHADOW_FRAME_LIFETIME = 32u;
-    /// Most CSM layers the shadow maps can hold. They allocate CSMCascadesPerLight() layers per directional light.
-    static constexpr U8 CSM_LAYER_COUNT = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
-    /// Stage pass index of the world AO pass. It follows the cascade passes; its depth maps live in their own target.
-    static constexpr U8 WORLD_AO_PASS_INDEX = CSM_LAYER_COUNT;
+    /// Most CSM layers the slot layout can reach (decision 0053): every directional light seen by every local player.
+    static constexpr U16 CSM_LAYER_COUNT = ComputeCSMSlotLayout( Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS,
+                                                                 Config::MAX_LOCAL_PLAYER_COUNT,
+                                                                 Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT,
+                                                                 Config::Lighting::MIN_CSM_SLOT_RESOLUTION,
+                                                                 Config::Lighting::MIN_CSM_SLOTS,
+                                                                 Config::Lighting::MIN_CSM_SLOT_RESOLUTION ).layerCount();
+    /// Stage pass index of the world AO pass. It follows the cascade passes, which are numbered per light within a
+    /// player's pass; its depth maps live in their own target.
+    static constexpr U8 WORLD_AO_PASS_INDEX = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
     /// World AO draws depth only, so it takes the variant after the light types: materials keep one shader
     /// and one render state per variant, and every light type writes moments.
     static constexpr RenderStagePass::VariantType WORLD_AO_VARIANT = static_cast<RenderStagePass::VariantType>( ShadowType::COUNT );
@@ -150,16 +157,25 @@ NOINITVTABLE_CLASS(ShadowMap)
     [[nodiscard]] static TextureDescriptor CasterDepthDescriptor( U16 layerCount ) noexcept;
     [[nodiscard]] static SamplerDescriptor CasterDepthSampler() noexcept;
 
-    /// Shadow map layers reserved per directional light: the configured cascade count, fixed at start-up.
-    [[nodiscard]] static U8 CSMCascadesPerLight() noexcept
+    /// The current split of the CSM targets into slots. It changes only through updateCSMLayout.
+    [[nodiscard]] static const CSMSlotLayout& CSMLayout() noexcept
     {
-        return s_csmCascadesPerLight;
+        return s_csmLayout;
     }
 
-    [[nodiscard]] static constexpr U16 CSMLayerCount( const U8 cascadesPerLight ) noexcept
+    /// Shadow map layers reserved per directional light and player: the configured cascade count.
+    [[nodiscard]] static U8 CSMCascadesPerLight() noexcept
     {
-        return to_U16( Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * cascadesPerLight );
+        return s_csmLayout._cascadesPerSlot;
     }
+
+    /// The layout the current settings, shadow-casting directional lights and local players need.
+    [[nodiscard]] static CSMSlotLayout RequiredCSMLayout( const Configuration& config, U8 directionalLights, U8 localPlayers ) noexcept;
+    /// Recreates the CSM targets for a new layout and drops every directional layer reservation and cached base.
+    /// Main thread only, outside a shadow pass. Returns false when the layout is unchanged.
+    static bool updateCSMLayout( GFXDevice& context, const CSMSlotLayout& layout );
+    /// Owner of a light's layers in the shadow maps: per local player for a directional light (decision 0053).
+    [[nodiscard]] static I64 LayerOwner( const Light& light ) noexcept;
 
     [[nodiscard]] static constexpr RTBlitEntry ScratchBlit( const U16 destinationLayer ) noexcept
     {
@@ -316,7 +332,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     using ShadowCameraPool = vector<Camera*>;
     static std::array<U16, to_base(ShadowType::COUNT)> s_shadowPassIndex;
     static std::array<ShadowCameraPool, to_base(ShadowType::COUNT)> s_shadowCameras;
-    static U8 s_csmCascadesPerLight;
+    static CSMSlotLayout s_csmLayout;
 };
 
 }  // namespace Divide

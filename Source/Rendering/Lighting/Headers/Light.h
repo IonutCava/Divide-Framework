@@ -70,6 +70,20 @@ public:
         bool _dirty = false;
     };
 
+    /// Shadow state of one local player's view of the light. Directional lights keep one per local player, since each
+    /// player's cascades follow its own camera (decision 0053). Other light types keep only view 0.
+    struct ShadowView
+    {
+        ShadowProperties _properties;
+        U32 _layersDirty = 0u;
+        U32 _pendingCascades = 0u;
+        U32 _dynamicLayersDirty = 0u;
+        U32 _dynamicLayers = 0u;
+        bool _staticDirty = true;
+        bool _dynamicDirty = true;
+        bool _viewDirty = false;
+    };
+
     explicit Light(SceneGraphNode* sgn, F32 range, LightType type, LightPool& parentPool);
     virtual ~Light() override;
 
@@ -101,6 +115,17 @@ public:
 
     void cleanShadowProperties() noexcept;
 
+    /// Selects the view the shadow accessors below read and write. Directional lights take the local player index.
+    void shadowView( U8 view ) noexcept;
+    [[nodiscard]] U8 shadowView() const noexcept;
+    [[nodiscard]] U8 shadowViewCount() const noexcept;
+    /// Marks the static and dynamic shadows of every view dirty, for changes that do not depend on the player.
+    void invalidateShadows() noexcept;
+    /// Forgets the shadow layers of every view, after they were released or the shadow maps were recreated.
+    void clearShadowArrayOffsets() noexcept;
+    /// True while any view holds shadow layers.
+    [[nodiscard]] bool hasShadowArrayOffset() const noexcept;
+
 
 public:
     PROPERTY_R_IW(BoundingSphere, boundingVolume);
@@ -121,17 +146,25 @@ public:
     PROPERTY_R_IW(I32, shadowPropertyIndex, -1);
     PROPERTY_RW(U32, tag, 0u);
 
-    PROPERTY_RW(bool, staticShadowsDirty, true);
-    PROPERTY_RW(bool, dynamicShadowsDirty, true);
-    PROPERTY_RW(U32, shadowLayersDirty, 0u);
+    // The shadow refresh state below belongs to the selected shadow view.
+    [[nodiscard]] bool staticShadowsDirty() const noexcept;
+    void staticShadowsDirty( bool state ) noexcept;
+    [[nodiscard]] bool dynamicShadowsDirty() const noexcept;
+    void dynamicShadowsDirty( bool state ) noexcept;
+    [[nodiscard]] U32 shadowLayersDirty() const noexcept;
+    void shadowLayersDirty( U32 mask ) noexcept;
     /// Cascades with a caster still waiting for its shader. Only these are requested again.
-    PROPERTY_RW(U32, pendingShadowCascades, 0u);
+    [[nodiscard]] U32 pendingShadowCascades() const noexcept;
+    void pendingShadowCascades( U32 mask ) noexcept;
     /// Layers whose dynamic casters changed. The static base of these layers is still good.
-    PROPERTY_RW(U32, dynamicShadowLayersDirty, 0u);
+    [[nodiscard]] U32 dynamicShadowLayersDirty() const noexcept;
+    void dynamicShadowLayersDirty( U32 mask ) noexcept;
     /// Layers whose last refresh drew dynamic casters. A caster that moves away leaves its old shadow in these.
-    PROPERTY_RW(U32, dynamicShadowLayers, 0u);
+    [[nodiscard]] U32 dynamicShadowLayers() const noexcept;
+    void dynamicShadowLayers( U32 mask ) noexcept;
     /// The player view moved. Only the layers drawn from a view that follows it need a refresh.
-    PROPERTY_RW(bool, shadowViewDirty, false);
+    [[nodiscard]] bool shadowViewDirty() const noexcept;
+    void shadowViewDirty( bool state ) noexcept;
 
     /// Same as showDirectionCone but triggered differently (i.e. on selection in editor)
     PROPERTY_R_IW(bool, drawImpostor, false);
@@ -145,11 +178,18 @@ public:
      virtual void updateBoundingVolume(const Camera* playerCamera);
 
    protected:
+    [[nodiscard]] ShadowView& activeShadowView() noexcept;
+    [[nodiscard]] const ShadowView& activeShadowView() const noexcept;
+
+   protected:
     LightPool& _parentPool;
-    ShadowProperties _shadowProperties;
+    vector<ShadowView> _shadowViews;
+    /// Shared by every view: x = light type, z = bias, w = strength. y, the layer offset, is per view.
+    float4 _shadowDetails{0.f, -1.f, 0.f, 1.f};
     ShadowRangeState _shadowRangeState;
     UColour4  _colour;
     LightType _type{LightType::COUNT};
+    U8 _shadowView = 0u;
 };
 
 };  // namespace Divide

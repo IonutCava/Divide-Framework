@@ -644,6 +644,12 @@ namespace Lighting {
     /// Used for CSM or PSSM to determine the maximum number of frustum splits
     constexpr U8 MAX_CSM_SPLITS_PER_LIGHT = 4u;
 
+    /// Fewest directional shadow slots the cascaded shadow maps hold, as a power of two. A slot is one shadow-casting
+    /// directional light seen by one local player and holds one layer per cascade (decision 0053).
+    constexpr U8 MIN_CSM_SLOTS = 2u;
+    /// Smallest cascade resolution that halving for extra slots reaches. A lower configured resolution is kept as is.
+    constexpr U16 MIN_CSM_SLOT_RESOLUTION = 512u;
+
     /// Maximum excess radius retained to avoid resampling fine shadows during a zoom.
     constexpr F32 CSM_RADIUS_SLACK = 1.f / 16.f;
 

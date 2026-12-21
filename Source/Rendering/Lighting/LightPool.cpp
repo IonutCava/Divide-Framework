@@ -331,8 +331,8 @@ namespace Divide
         const F32 tessPixelScale = camera._projectionMatrix.m[0][0] * to_F32( _context.gfx().renderingResolution().width );
         F32& playerTessPixelScale = _shadowTessPixelScales[playerPass];
         const bool tessScaleChanged = !COMPARE_TOLERANCE( playerTessPixelScale, tessPixelScale, SHADOW_DISTANCE_TOLERANCE );
-        const bool renderPolicyChanged = _shadowRenderMask != renderMask || visibilityChanged || _shadowSampleCounts != sampleCounts ||
-                                         tessScaleChanged;
+        // These apply to every player's view; the tessellation scale only to this player's.
+        const bool renderPolicyChanged = _shadowRenderMask != renderMask || visibilityChanged || _shadowSampleCounts != sampleCounts;
         _shadowRenderMask = renderMask;
         _shadowSampleCounts = sampleCounts;
         if ( tessScaleChanged )
@@ -350,7 +350,7 @@ namespace Divide
         {
             _shadowRangeCameraEye = rangeCameraEye;
         }
-        const bool cameraChanged = _directionalShadowCamera.update(
+        const bool cameraChanged = _directionalShadowCameras[playerPass].update(
             camera._viewMatrix, camera._projectionMatrix, camera._zPlanes.x, camera._zPlanes.y );
 
         constexpr U8 stageIndex = to_U8( RenderStage::SHADOW );
@@ -370,7 +370,13 @@ namespace Divide
         for ( Light* light : sortedLights )
         {
             light->shadowPropertyIndex( -1 );
+            // Each player sees a directional light through its own cascades and shadow layers.
+            light->shadowView( light->getLightType() == LightType::DIRECTIONAL ? to_U8( playerPass ) : 0u );
             if ( movementSnapshot._invalidateAll || renderPolicyChanged )
+            {
+                light->invalidateShadows();
+            }
+            else if ( tessScaleChanged )
             {
                 light->staticShadowsDirty( true );
                 light->dynamicShadowsDirty( true );
@@ -405,12 +411,11 @@ namespace Divide
             const LightContribution output = contribution( *light );
             if ( !light->enabled() || !light->castsShadows() || !output._visible )
             {
-                const U16 crtShadowIOffset = light->getShadowArrayOffset();
-                if ( crtShadowIOffset != U16_MAX )
+                if ( light->hasShadowArrayOffset() )
                 {
+                    // Releases the layers of every player's view.
                     DIVIDE_EXPECTED_CALL( ShadowMap::freeShadowMapOffset( *light ) );
-
-                    light->setShadowArrayOffset( U16_MAX );
+                    light->clearShadowArrayOffsets();
                 }
                 continue;
             }
@@ -851,8 +856,7 @@ namespace Divide
         }
         if ( rangeChanged || directionalSettingsChanged )
         {
-            light->staticShadowsDirty( true );
-            light->dynamicShadowsDirty( true );
+            light->invalidateShadows();
         }
 
         if ( movedVolumeCount > 0u )
@@ -900,6 +904,40 @@ namespace Divide
             }
         }
         return light->staticShadowsDirty() || light->dynamicShadowsDirty();
+    }
+
+    void LightPool::updateCSMLayout( const U8 localPlayerCount )
+    {
+        U8 directionalCasters = 0u;
+        {
+            SharedLock<SharedMutex> r_lock( _lightLock );
+            for ( const Light* light : _lights[to_base( LightType::DIRECTIONAL )] )
+            {
+                if ( light->enabled() && light->castsShadows() )
+                {
+                    ++directionalCasters;
+                }
+            }
+        }
+
+        const CSMSlotLayout previous = ShadowMap::CSMLayout();
+        const CSMSlotLayout layout = ShadowMap::RequiredCSMLayout( _context.config(), directionalCasters, localPlayerCount );
+        if ( !ShadowMap::updateCSMLayout( _context.gfx(), layout ) )
+        {
+            return;
+        }
+
+        SharedLock<SharedMutex> r_lock( _lightLock );
+        for ( Light* light : _lights[to_base( LightType::DIRECTIONAL )] )
+        {
+            if ( previous._cascadesPerSlot != layout._cascadesPerSlot )
+            {
+                static_cast<DirectionalLightComponent*>( light )->setCascadeCount( layout._cascadesPerSlot );
+            }
+            // The shadow maps dropped every reservation and cached base.
+            light->clearShadowArrayOffsets();
+            light->invalidateShadows();
+        }
     }
 
     void LightPool::preRenderAllPasses( const Camera* playerCamera, const LightingFrame& lightingFrame )
