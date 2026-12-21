@@ -397,6 +397,9 @@ namespace Vegetation
     /// clump's scale gives them
     constexpr F32 GRASS_MIN_HEIGHT_SCALE = 0.25f;
     constexpr F32 GRASS_MAX_HEIGHT_SCALE = 2.f;
+    /// Cells along each side of a terrain's vegetation census, which keeps a 16-bit count per cell for every tree
+    /// mesh and billboard layer
+    constexpr U16 CENSUS_SIZE = 64u;
     /// The largest whole number an F32 terrain variable holds exactly, which bounds a terrain's placement seed
     constexpr U32 MAX_PLACEMENT_SEED = (1u << 24u) - 1u;
 } // namespace Vegetation
