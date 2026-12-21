@@ -58,7 +58,7 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 | **Night sky & detailed moonlight** | **GPU-tessellated terrain wireframe** |
 | ![Moonlight](https://divide-studio.co.uk/images/divide_framework/showcase-moonlight.webp) | ![Terrain tessellated triangles](https://divide-studio.co.uk/images/divide_framework/showcase-triangles.webp) |
 | **Recast/Detour navigation mesh & pathfinding** | **Parallax occlusion mapping** |
-| ![Navigation mesh and route](https://divide-studio.co.uk/images/divide_framework/showcase-navigation.webp) | ![Parallax occlusion mapping](https://divide-studio.co.uk/images/divide_framework/005_parallax_occlusion_mapping.png) |
+| ![Navigation mesh and route](https://divide-studio.co.uk/images/divide_framework/showcase-navigation.webp) | ![Parallax occlusion mapping](https://divide-studio.co.uk/images/divide_framework/showcase-parallax.webp) |
 | **Editor · Divide Dark theme & docking** | **Editor · Divide Light theme** |
 | ![Editor dark theme](https://divide-studio.co.uk/images/divide_framework/showcase-editor-dark.webp) | ![Editor light theme](https://divide-studio.co.uk/images/divide_framework/showcase-editor-light.webp) |
 
