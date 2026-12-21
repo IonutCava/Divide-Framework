@@ -438,6 +438,31 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Terrain normals leave grids too small for their sample reach untouched", "[terrain]" )
+    {
+        constexpr U32 small = 2u * TERRAIN_NORMAL_SAMPLE_REACH;
+        const F32 untouched = Util::PACK_VEC3( float3{ 0.25f, 0.5f, 0.75f } );
+        const std::array<std::pair<U32, U32>, 4> grids{ { { 3u, 3u }, { 3u, 70u }, { 70u, 3u }, { small, small } } };
+        for ( const auto& [width, height] : grids )
+        {
+            INFO( "grid " << width << " x " << height );
+            vector<VertexBuffer::Vertex> vertices( to_size( width ) * height );
+            for ( VertexBuffer::Vertex& vertex : vertices )
+            {
+                vertex._normal  = untouched;
+                vertex._tangent = untouched;
+            }
+
+            TerrainComputeNormalRows( vertices, width, height, 0u, height );
+
+            for ( const VertexBuffer::Vertex& vertex : vertices )
+            {
+                CHECK( vertex._normal == untouched );
+                CHECK( vertex._tangent == untouched );
+            }
+        }
+    }
+
     TEST_CASE( "Terrain altitude attributes reject malformed present values and default only when absent", "[terrain]" )
     {
         platformInitRunListener::PlatformInit();
