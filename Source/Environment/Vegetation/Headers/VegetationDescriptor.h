@@ -292,6 +292,12 @@ struct GrassPlacementSettings
 /// values out of range are clamped and logged against source.
 [[nodiscard]] GrassGroundBlendSettings ReadGrassGroundBlend( const XML::Node& vegetationNode, std::string_view source );
 
+/// Reads the `<grassWind>` child of a terrain descriptor's `<vegetation>` node. Absent values keep their defaults and
+/// values out of range are clamped and logged against source.
+[[nodiscard]] GrassWindSettings ReadGrassWind( const XML::Node& vegetationNode, std::string_view source );
+/// Reads the `<treeWind>` child of a terrain descriptor's `<vegetation>` node, like ReadGrassWind.
+[[nodiscard]] TreeWindSettings ReadTreeWind( const XML::Node& vegetationNode, std::string_view source );
+
 /// The vegetation settings in a terrain node's saved XML. The terrain reads its XML before its vegetation exists,
 /// so it keeps these until the vegetation is created.
 [[nodiscard]] XML::Document VegetationSavedSettings( const XML::Node& nodeXML );
@@ -320,6 +326,8 @@ struct PropertyDescriptor<Vegetation>
     GrassCameraPushSettings grassCameraPush{};
     GrassGroundBlendSettings grassGroundBlend{};
     GrassPlacementSettings grassPlacement{};
+    GrassWindSettings grassWind{};
+    TreeWindSettings treeWind{};
     float4 treeScales = VECTOR4_UNIT;
     float4 treeDensities = VECTOR4_UNIT;
     Terrain* parentTerrain = nullptr;

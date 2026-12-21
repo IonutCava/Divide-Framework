@@ -1191,6 +1191,8 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         }
     }
 
+    vegDetails.grassWind = _descriptor._grassWind;
+    vegDetails.treeWind  = _descriptor._treeWind;
     vegDetails.grassCameraPush._enabled = GetVariableF( _descriptor, "grassCameraPush" ) > 0.5f;
     vegDetails.grassCameraPush._radius = GetVariableF( _descriptor, "grassCameraPushRadius" );
     vegDetails.grassCameraPush._bendAngle = GetVariableF( _descriptor, "grassCameraPushBendAngle" );

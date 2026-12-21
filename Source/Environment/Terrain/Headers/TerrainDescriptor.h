@@ -35,6 +35,7 @@
 
 #include "Utility/Headers/XMLParser.h"
 #include "Core/Resources/Headers/Resource.h"
+#include "Environment/Vegetation/Headers/VegetationWind.h"
 
 namespace Divide {
 
@@ -104,6 +105,8 @@ struct PropertyDescriptor<Terrain>
     hashMap<U64, F32>    _variablesf{};
     GrassMaps            _grassMaps{};
     GrassClutter         _grassClutter{};
+    GrassWindSettings    _grassWind{};
+    TreeWindSettings     _treeWind{};
     LayerData            _layerDataEntries{};
     /// The sheen of grassBillboard1 to grassBillboard4, whether or not the descriptor names them
     GrassBillboardSheen  _grassSheen{};
