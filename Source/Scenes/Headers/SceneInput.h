@@ -35,6 +35,7 @@
 
 #include "SceneInputActions.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
+#include "Platform/Input/Headers/DeviceBindings.h"
 
 #include <EASTL/bonus/fixed_ring_buffer.h>
 
@@ -193,7 +194,15 @@ namespace Divide
 
         InputActionList& actionList() noexcept;
 
-        U8 getPlayerIndexForDevice( Input::InputDeviceType deviceType, U32 deviceIndex ) const;
+        /// The player the device drives. Scene callbacks only see devices that drive a player; any other device gets player 0.
+        [[nodiscard]] PlayerIndex getPlayerIndexForDevice( Input::InputDeviceType deviceType, U32 deviceIndex ) const;
+
+        /// Binds a device to a local player. Keyboard and mouse start bound to player 0. See Input::DeviceBindings.
+        bool bindDevice( PlayerIndex player, Input::InputDeviceType deviceType, U32 deviceIndex );
+        void unbindDevice( Input::InputDeviceType deviceType, U32 deviceIndex );
+        /// Binds the lowest-slot open gamepad that drives nobody. Returns its device ID, or GamepadSlots::NO_DEVICE if every open pad is bound.
+        U32 bindFirstFreeGamepad( PlayerIndex player );
+        [[nodiscard]] const Input::DeviceBindings& deviceBindings() const noexcept { return _deviceBindings; }
 
         /// Called from an input callback, running dispatches keep their callbacks and later lookups see the current mappings
         void flushCache();
@@ -209,8 +218,8 @@ namespace Divide
                               const InputParams& params,
                               bool onPress );
 
-        void onInputEvent(const Input::InputEvent& event);
-        bool onDeviceAddOrRemoveInternal(const Input::InputEvent& argInOut, bool force);
+        /// False for a device that drives no player; its events are dropped.
+        [[nodiscard]] bool drivesPlayer( const Input::InputEvent& event ) const noexcept;
 
       private:
         Scene& _parentScene;
@@ -226,9 +235,7 @@ namespace Divide
         std::array<KeyLog, Config::MAX_LOCAL_PLAYER_COUNT> _keyLog;
         std::array<MouseBtnLog, Config::MAX_LOCAL_PLAYER_COUNT> _mouseBtnLog;
 
-        using PlayerIdMap = std::array<U32, Config::MAX_LOCAL_PLAYER_COUNT>;
-        using DeviceIdMap = std::array<PlayerIdMap, to_base(Input::InputDeviceType::COUNT)>;
-        DeviceIdMap _playerDeviceMap;
+        Input::DeviceBindings _deviceBindings;
 
     };  // SceneInput
 

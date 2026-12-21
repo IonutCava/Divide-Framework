@@ -5,6 +5,7 @@
 #include "Headers/PhysicsPlayTools.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Platform/Input/Headers/InputHandler.h"
 
 namespace Divide
 {
@@ -119,10 +120,6 @@ namespace Divide
     SceneInput::SceneInput( Scene& parentScene )
         : _parentScene( parentScene )
     {
-        for ( auto& players : _playerDeviceMap )
-        {
-            players.fill(Input::InputEvent::INVALID_DEVICE_INDEX);
-        }
     }
 
 
@@ -140,31 +137,31 @@ namespace Divide
     {
         _keyLog[index]._entries.clear();
         _mouseBtnLog[index]._entries.clear();
+
+        if ( index == 0u )
+        {
+            for ( const Input::InputDeviceType type : { Input::InputDeviceType::KEYBOARD, Input::InputDeviceType::MOUSE } )
+            {
+                if ( _deviceBindings.boundPlayer( type, 0u ) == Input::DeviceBindings::NO_PLAYER )
+                {
+                    auto ret = _deviceBindings.bind( type, 0u, 0u );
+                    DIVIDE_UNUSED( ret );
+                }
+            }
+        }
     }
 
     void SceneInput::onPlayerRemove( const U8 index )
     {
         _keyLog[index]._entries.clear();
         _mouseBtnLog[index]._entries.clear();
+        _deviceBindings.unbindPlayer( index );
     }
 
     PlayerIndex SceneInput::getPlayerIndexForDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex ) const
     {
-        if (deviceIndex != 0 && deviceIndex != Input::InputEvent::INVALID_DEVICE_INDEX)
-        {
-            DIVIDE_ASSERT(deviceType != Input::InputDeviceType::COUNT);
-            const PlayerIdMap& idMap = _playerDeviceMap[to_base(deviceType)];
-
-            for (U8 playerIdx = 0u; playerIdx < Config::MAX_LOCAL_PLAYER_COUNT; ++playerIdx)
-            {
-                if (idMap[playerIdx] == deviceIndex)
-                {
-                    return static_cast<PlayerIndex>(playerIdx);
-                }
-            }
-        }
-
-        return static_cast<PlayerIndex>(0);
+        const PlayerIndex player = _deviceBindings.playerForDevice( deviceType, deviceIndex, _parentScene.playerCount() );
+        return player == Input::DeviceBindings::NO_PLAYER ? PlayerIndex{ 0u } : player;
     }
 
     bool SceneInput::handleCallbacks( const PressReleaseActionCbks* cbks,
@@ -216,7 +213,10 @@ namespace Divide
 
     bool SceneInput::onKeyInternal( Input::KeyEvent& argInOut)
     {
-        onInputEvent(argInOut);
+        if ( !drivesPlayer( argInOut ) )
+        {
+            return false;
+        }
 
         if ( g_recordInput )
         {
@@ -238,7 +238,10 @@ namespace Divide
 
     bool SceneInput::onMouseMovedInternal( Input::MouseMoveEvent& argInOut)
     {
-        onInputEvent(argInOut);
+        if ( !drivesPlayer( argInOut ) )
+        {
+            return false;
+        }
 
         const PlayerIndex idx = getPlayerIndexForDevice( argInOut._deviceType, argInOut._deviceIndex );
         SceneStatePerPlayer& state = _parentScene.state()->playerState( idx );
@@ -292,7 +295,10 @@ namespace Divide
 
     bool SceneInput::onMouseButtonInternal( Input::MouseButtonEvent& argInOut)
     {
-        onInputEvent(argInOut);
+        if ( !drivesPlayer( argInOut ) )
+        {
+            return false;
+        }
 
         if ( g_recordInput )
         {
@@ -320,7 +326,10 @@ namespace Divide
 
     bool SceneInput::onJoystickButtonInternal(Input::JoystickEvent& argInOut)
     {
-        onInputEvent(argInOut);
+        if ( !drivesPlayer( argInOut ) )
+        {
+            return false;
+        }
 
         const Input::Joystick joy = argInOut._joystick;
 
@@ -331,7 +340,10 @@ namespace Divide
 
     bool SceneInput::onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut)
     {
-        onInputEvent(argInOut);
+        if ( !drivesPlayer( argInOut ) )
+        {
+            return false;
+        }
 
         const Input::Joystick joy = argInOut._joystick;
 
@@ -347,7 +359,10 @@ namespace Divide
 
     bool SceneInput::onJoystickPovMovedInternal(Input::JoystickEvent& argInOut)
     {
-        onInputEvent(argInOut);
+        if ( !drivesPlayer( argInOut ) )
+        {
+            return false;
+        }
 
         const Input::Joystick joy = argInOut._joystick;
 
@@ -361,7 +376,10 @@ namespace Divide
 
     bool SceneInput::onJoystickBallMovedInternal( Input::JoystickEvent& argInOut )
     {
-        onInputEvent(argInOut);
+        if ( !drivesPlayer( argInOut ) )
+        {
+            return false;
+        }
 
         const Input::Joystick joy = argInOut._joystick;
 
@@ -374,16 +392,13 @@ namespace Divide
         return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, true );
     }
 
-    bool SceneInput::onJoystickRemapInternal( Input::JoystickEvent& argInOut )
+    bool SceneInput::onJoystickRemapInternal( [[maybe_unused]] Input::JoystickEvent& argInOut )
     {
-        onInputEvent(argInOut);
         return false;
     }
 
-    bool SceneInput::onTextInputInternal( Input::TextInputEvent& argInOut )
+    bool SceneInput::onTextInputInternal( [[maybe_unused]] Input::TextInputEvent& argInOut )
     {
-        onInputEvent(argInOut);
-
         if ( g_recordInput )
         {
            NOP();
@@ -392,10 +407,8 @@ namespace Divide
         return false;
     }
 
-    bool SceneInput::onTextEditInternal( Input::TextEditEvent& argInOut )
+    bool SceneInput::onTextEditInternal( [[maybe_unused]] Input::TextEditEvent& argInOut )
     {
-        onInputEvent(argInOut);
-
         if (g_recordInput)
         {
             NOP();
@@ -406,45 +419,49 @@ namespace Divide
 
     bool SceneInput::onDeviceAddOrRemoveInternal(Input::InputEvent& argInOut)
     {
-        return onDeviceAddOrRemoveInternal(argInOut, false);
+        // Keyboards and mice bind as one device per type, so unplugging one of several must not unbind them all.
+        if ( argInOut._eventType != Input::InputEventType::DEVICE_REMOVED ||
+             argInOut._deviceType == Input::InputDeviceType::KEYBOARD ||
+             argInOut._deviceType == Input::InputDeviceType::MOUSE )
+        {
+            return false;
+        }
+
+        const bool wasBound = _deviceBindings.boundPlayer( argInOut._deviceType, argInOut._deviceIndex ) != Input::DeviceBindings::NO_PLAYER;
+        _deviceBindings.unbindDevice( argInOut._deviceType, argInOut._deviceIndex );
+        return wasBound;
     }
 
-    bool SceneInput::onDeviceAddOrRemoveInternal(const Input::InputEvent& argInOut, bool force)
+    bool SceneInput::drivesPlayer( const Input::InputEvent& event ) const noexcept
     {
-        PlayerIdMap& idMap = _playerDeviceMap[to_base(argInOut._deviceType)];
-
-        if ( force || argInOut._eventType == Input::InputEventType::DEVICE_ADDED)
-        {
-            for (U8 playerIdx = 0u; playerIdx < Config::MAX_LOCAL_PLAYER_COUNT; ++playerIdx)
-            {
-                if (idMap[playerIdx] == Input::InputEvent::INVALID_DEVICE_INDEX)
-                {
-                    idMap[playerIdx] = argInOut._deviceIndex;
-                    return true;
-                }
-            }
-        }
-        else if (argInOut._eventType == Input::InputEventType::DEVICE_REMOVED)
-        {
-            for (U8 playerIdx = 0u; playerIdx < Config::MAX_LOCAL_PLAYER_COUNT; ++playerIdx)
-            {
-                if (idMap[playerIdx] == argInOut._deviceIndex )
-                {
-                    idMap[playerIdx] = Input::InputEvent::INVALID_DEVICE_INDEX;
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return _deviceBindings.playerForDevice( event._deviceType, event._deviceIndex, _parentScene.playerCount() ) != Input::DeviceBindings::NO_PLAYER;
     }
 
-    void SceneInput::onInputEvent(const Input::InputEvent& event)
+    bool SceneInput::bindDevice( const PlayerIndex player, const Input::InputDeviceType deviceType, const U32 deviceIndex )
     {
-        if ( event._deviceType != Input::InputDeviceType::MOUSE || event._deviceIndex > 0 )
+        return _deviceBindings.bind( deviceType, deviceIndex, player );
+    }
+
+    void SceneInput::unbindDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex )
+    {
+        _deviceBindings.unbindDevice( deviceType, deviceIndex );
+    }
+
+    U32 SceneInput::bindFirstFreeGamepad( const PlayerIndex player )
+    {
+        const Input::GamepadSlots& gamepads = _parentScene.context().input().gamepads();
+        for ( size_t slot = 0u; slot < Input::GamepadSlots::CAPACITY; ++slot )
         {
-            onDeviceAddOrRemoveInternal(event, true);
+            const U32 device = gamepads.device( static_cast<Input::Joystick>(slot) );
+            if ( device != Input::GamepadSlots::NO_DEVICE &&
+                 _deviceBindings.boundPlayer( Input::InputDeviceType::GAMEPAD, device ) == Input::DeviceBindings::NO_PLAYER &&
+                 _deviceBindings.bind( Input::InputDeviceType::GAMEPAD, device, player ) )
+            {
+                return device;
+            }
         }
+
+        return Input::GamepadSlots::NO_DEVICE;
     }
 
     bool SceneInput::addKeyMapping( const Input::KeyCode key, const PressReleaseActions::Entry& keyCbks )
