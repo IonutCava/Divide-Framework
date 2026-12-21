@@ -688,7 +688,7 @@ namespace Divide::AI::Navigation
         return true;
     }
 
-    bool DivideTileCache::commitTiles( StagedTiles& staged, dtNavMesh& navMesh, Mutex* navMeshLock )
+    TileCommitResult DivideTileCache::commitTiles( StagedTiles& staged, dtNavMesh& navMesh, Mutex* navMeshLock )
     {
         // A growing tile cannot borrow slots from a later replacement.
         size_t occupied = to_size( compressedTileCount() );
@@ -701,7 +701,7 @@ namespace Divide::AI::Navigation
                 Console::errorfn( "Navigation tile cache capacity ({}) is insufficient for this tile replacement; increase the tile size or cell size.",
                                   _maxTiles );
                 staged.clear();
-                return false;
+                return TileCommitResult::REJECTED;
             }
             occupied = occupied - removed + tile._layers.size();
         }
@@ -762,7 +762,7 @@ namespace Divide::AI::Navigation
         }
 
         staged.clear();
-        return success;
+        return success ? TileCommitResult::COMMITTED : TileCommitResult::PARTIAL;
     }
 
     bool DivideTileCache::buildAllNavMeshTiles( dtNavMesh& navMesh, const std::atomic_bool* cancel )

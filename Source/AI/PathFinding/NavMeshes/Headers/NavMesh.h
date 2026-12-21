@@ -129,6 +129,9 @@ struct NavMeshSnapshot
     U64 _configHash = 0u;
     U64 _geometryHash = 0u;
     bool _cacheValid = true;
+    /// A region edit failed, so its region may hold old or missing tiles. Saving stays blocked and the next edit
+    /// runs a full rebuild, which publishes a new snapshot.
+    bool _needsFullRebuild = false;
     /// Only populated when NavigationMeshConfig::getKeepInterResults() was enabled for the build
     rcContourSet* _contourSet = nullptr;
     rcPolyMesh* _polyMesh = nullptr;

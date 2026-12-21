@@ -583,7 +583,7 @@ namespace Divide::AI::Navigation
 
         StagedTiles staged;
         if ( !tileCache->stageTiles( data, fullRange, ctx, &_cancelBuild, staged ) ||
-             !tileCache->commitTiles( staged, *navMesh, nullptr ) )
+             tileCache->commitTiles( staged, *navMesh, nullptr ) != TileCommitResult::COMMITTED )
         {
             return GenerationResult::FAILED;
         }
@@ -663,6 +663,16 @@ namespace Divide::AI::Navigation
 
         _cancelBuild = false;
         const bool success = rebuildRegionInternal( changedBounds, sceneSnapshot );
+        if ( !success )
+        {
+            // The edit's region keeps old tiles. A later edit elsewhere would store them under the new geometry hash,
+            // so the next edit rebuilds everything instead.
+            LockGuard<Mutex> w_lock( _navigationMeshLock );
+            if ( _snapshot != nullptr )
+            {
+                _snapshot->_needsFullRebuild = true;
+            }
+        }
         _building = false;
         return success;
     }
@@ -718,6 +728,12 @@ namespace Divide::AI::Navigation
             return true;
         };
 
+        if ( snapshot->_needsFullRebuild )
+        {
+            Console::printfn( "An earlier navigation edit failed; running a full tiled rebuild." );
+            return rebuildFullMesh();
+        }
+
         if ( !GridContainsBounds( _tileCache->grid(), geometryMin, geometryMax ) )
         {
             Console::printfn( "Navigation geometry no longer fits the tile grid; running a full tiled rebuild." );
@@ -746,17 +762,23 @@ namespace Divide::AI::Navigation
                 return false;
             }
 
-            if ( !_tileCache->commitTiles( staged, *snapshot->_navMesh, &_navigationMeshLock ) )
+            const TileCommitResult commit = _tileCache->commitTiles( staged, *snapshot->_navMesh, &_navigationMeshLock );
+            if ( commit == TileCommitResult::REJECTED )
+            {
+                return false;
+            }
+            if ( commit == TileCommitResult::PARTIAL )
             {
                 {
                     LockGuard<Mutex> w_lock( _navigationMeshLock );
                     if (_snapshot.get() == snapshot.get())
                     {
                         _snapshot->_cacheValid = false;
+                        _snapshot->_needsFullRebuild = true;
                     }
                     _debugDrawInterface->setDirty( true );
                 }
-                Console::errorfn( "Navigation region rebuild failed while replacing tiles; the mesh may be incomplete until the next full rebuild." );
+                Console::errorfn( "Navigation region rebuild failed while replacing tiles; the mesh may be incomplete until the next edit rebuilds it in full." );
                 return false;
             }
         }
@@ -1228,7 +1250,7 @@ namespace Divide::AI::Navigation
         }
 
         LockGuard<Mutex> saveLock(_navigationMeshLock);
-        if (_snapshot == nullptr || !_snapshot->_cacheValid || _snapshot->_navMesh == nullptr || _tileCache == nullptr)
+        if (_snapshot == nullptr || !_snapshot->_cacheValid || _snapshot->_needsFullRebuild || _snapshot->_navMesh == nullptr || _tileCache == nullptr)
         {
             return false;
         }
