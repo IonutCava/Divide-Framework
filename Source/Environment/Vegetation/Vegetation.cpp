@@ -947,6 +947,12 @@ namespace Divide
         // in for the top-down sky test, which resolves roofs and has no trees in its map.
         material->addShaderDefine( "USE_VERTEX_OCCLUSION" );
         material->addShaderDefine( ShaderType::FRAGMENT, "DISABLE_WORLD_AO" );
+        if ( material->hasTransparency() )
+        {
+            // Cutout surfaces are the leaves. tree.glsl turns their normals to face out of the canopy, for both faces.
+            material->addShaderDefine( ShaderType::VERTEX, "TREE_CANOPY_LEAVES" );
+            material->addShaderDefine( ShaderType::FRAGMENT, "USE_SHARED_FACE_NORMAL" );
+        }
         material->properties().decalLayerMask( 0u );
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
         {

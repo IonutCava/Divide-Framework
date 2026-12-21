@@ -185,12 +185,24 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     // Overhead geometry hides the sky. Until local probes or GI cover those places, the flat ambient term stands in.
     // The two blend by how much sky is visible: a hard switch turns faint partial cover into bands.
     const float skyVisibility = getSkyVisibility(probeID, positionDx, positionDy);
+#if defined(USE_SHARED_FACE_NORMAL)
+    // The face in view can lie behind a normal that both faces share. N.V would clamp to zero there and give the
+    // reflection its full grazing-angle strength. The reflection takes the normal with its part along the view
+    // direction turned to the viewer: that reflects like the front and, unlike a flip, stays continuous where the
+    // normal is side-on. The irradiance keeps the shared normal.
+    const float signedNdotV = dot(normalWV, viewDirectionWV);
+    const vec3 viewNormalWV = normalWV - 2.f * min(signedNdotV, 0.f) * viewDirectionWV;
+    const float viewNdotV = abs(signedNdotV);
+#else //USE_SHARED_FACE_NORMAL
+    const vec3 viewNormalWV = normalWV;
+    const float viewNdotV = NdotV;
+#endif //USE_SHARED_FACE_NORMAL
     vec3 irradiance = dvd_AmbientColour.rgb;
     vec3 reflectedRadiance = dvd_AmbientColour.rgb;
     if (skyVisibility > 0.f)
     {
         const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
-        const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, normalWV, positionW, probeID);
+        const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, viewNormalWV, positionW, probeID);
 
         const vec3 probeIrradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
         const vec3 probeRadiance = textureLod(texEnvPrefiltered, reflectionLookup, material._roughness * REFLECTION_PROBE_MIP_COUNT).rgb;
@@ -200,11 +212,11 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 
     const float occlusion = getIndirectOcclusion(material);
     // A screen-space hit already traced visibility, so occlusion only applies to the probe radiance it replaces.
-    reflectedRadiance = ApplySSR(material._roughness, reflectedRadiance * getSpecularOcclusion(NdotV, occlusion, material._roughness));
+    reflectedRadiance = ApplySSR(material._roughness, reflectedRadiance * getSpecularOcclusion(viewNdotV, occlusion, material._roughness));
 
-    const vec2 envBRDF = textureGrad(texBRDFLut, vec2(NdotV, material._roughness), gradients._brdfDx, gradients._brdfDy).rg;
+    const vec2 envBRDF = textureGrad(texBRDFLut, vec2(viewNdotV, material._roughness), gradients._brdfDx, gradients._brdfDy).rg;
 
-    const vec3 fresnel = computeFresnelSchlickRoughness(NdotV, material._F0, material._F90, material._roughness);
+    const vec3 fresnel = computeFresnelSchlickRoughness(viewNdotV, material._F0, material._F90, material._roughness);
     return combineIBL(material._diffuseColour, material._F0, material._F90, fresnel, envBRDF, irradiance, reflectedRadiance, occlusion);
 }
 

@@ -749,6 +749,56 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Tree canopy direction faces up at the crown, down at the root and away from the trunk", "[vegetation]" )
+    {
+        using glm::mix;
+        using glm::smoothstep;
+        using std::max;
+        using std::sqrt;
+
+        CHECK( TREE_CANOPY_DIRECTION_UP( 1.f ) > 0.f );
+        CHECK( TREE_CANOPY_DIRECTION_UP( 0.f ) < 0.f );
+        // Going up never turns the direction down, under the root and over the crown included.
+        F32 previousUp = TREE_CANOPY_DIRECTION_UP( -1.f );
+        CHECK( std::isfinite( previousUp ) );
+        for ( I32 i = -9; i <= 20; ++i )
+        {
+            const F32 up = TREE_CANOPY_DIRECTION_UP( to_F32( i ) * 0.1f );
+            CHECK( std::isfinite( up ) );
+            CHECK( up > previousUp );
+            previousUp = up;
+        }
+
+        // The direction leaves the trunk on the side the leaf is on and has no sideways part on the axis.
+        CHECK( TREE_CANOPY_DIRECTION_OUT( 0.f ) == 0.f );
+        for ( const F32 axisOffset : { 1e-4f, 0.5f, 1.f, 1000.f } )
+        {
+            CHECK( std::isfinite( TREE_CANOPY_DIRECTION_OUT( axisOffset ) ) );
+            CHECK( TREE_CANOPY_DIRECTION_OUT( axisOffset ) > 0.f );
+            CHECK( TREE_CANOPY_DIRECTION_OUT( -axisOffset ) == -TREE_CANOPY_DIRECTION_OUT( axisOffset ) );
+        }
+
+        // The trunk under the core keeps its own normal down to the root. Moving out or up never hands the normal back,
+        // and the crown has given some of it up.
+        for ( const F32 heightRatio : { -1.f, 0.f, 0.25f, TREE_CANOPY_CORE_HEIGHT } )
+        {
+            CHECK( TREE_CANOPY_NORMAL_OWN_SHARE( TREE_CANOPY_CORE_DISTANCE( 0.f, TREE_CANOPY_RISE( heightRatio ) ) ) == 1.f );
+        }
+        CHECK( TREE_CANOPY_NORMAL_OWN_SHARE( TREE_CANOPY_CORE_DISTANCE( 0.f, TREE_CANOPY_RISE( 1.f ) ) ) < 1.f );
+        for ( const F32 heightRatio : { 0.f, 0.6f, 2.f } )
+        {
+            F32 previousShare = 1.f;
+            for ( I32 i = 0; i <= 30; ++i )
+            {
+                const F32 share = TREE_CANOPY_NORMAL_OWN_SHARE( TREE_CANOPY_CORE_DISTANCE( to_F32( i ) * 0.1f, TREE_CANOPY_RISE( heightRatio ) ) );
+                CHECK( std::isfinite( share ) );
+                CHECK( share <= previousShare );
+                CHECK( share >= 0.f );
+                previousShare = share;
+            }
+        }
+    }
+
     TEST_CASE( "Placed trees keep their authored pose upright under any spin", "[vegetation]" )
     {
         constexpr F32 tolerance = 1e-3f;
