@@ -130,6 +130,8 @@ namespace XML
 
         /// Copies all of the internal data from the specified camera to the current one
         void fromCamera( const Camera& camera );
+        /// Copies the snapshot's eye, orientation and projection. The projection keeps the snapshot's type, perspective or
+        /// orthographic, its crop and a matrix that was set directly.
         void fromSnapshot( const CameraSnapshot& snapshot );
         /// Return true if the cached camera state wasn't up-to-date
         bool updateLookAt();
@@ -186,6 +188,7 @@ namespace XML
         const mat4<F32>& setProjection( Angle::DEGREES_F verticalFoV, float2 zPlanes );
         const mat4<F32>& setProjection( F32 aspectRatio, Angle::DEGREES_F verticalFoV, float2 zPlanes );
         const mat4<F32>& setProjection( const float4& rect, float2 zPlanes );
+        /// Sets the projection matrix directly. It lasts until a new field of view, aspect ratio or depth range rebuilds the projection.
         const mat4<F32>& setProjection( const mat4<F32>& projection, float2 zPlanes, bool isOrtho ) noexcept;
         /// Narrows the projection to part of the view, given in the uncropped view's normalised device coordinates. The camera then
         /// draws that part across its whole viewport. The crop lasts until the next setProjection call. A projection rebuilt for a new
@@ -266,6 +269,12 @@ namespace XML
         bool updateViewMatrix() noexcept;
         bool updateProjection() noexcept;
         void update() noexcept;
+        /// Asks for a projection rebuilt from the field of view and aspect ratio, or from the orthographic rectangle.
+        /// That gives up a matrix that was set directly.
+        void requestProjectionRebuild() noexcept;
+        /// 'orthoRect' is the rectangle of an orthographic snapshot, which the snapshot does not hold. Pass nullptr to read it
+        /// back from the snapshot's projection.
+        void applySnapshot( const CameraSnapshot& snapshot, const float4* orthoRect );
 
         [[nodiscard]] float3 worldForwardAxis() const noexcept;
         [[nodiscard]] float3 worldUpAxis()      const noexcept;

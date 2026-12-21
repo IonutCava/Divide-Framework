@@ -69,6 +69,25 @@ namespace Divide
         /// No crop: the projection covers the whole view
         const float4 FULL_PROJECTION_CROP{ -1.f, -1.f, 1.f, 1.f };
 
+        /// The rectangle (left, right, bottom, top) that an orthographic snapshot's uncropped view covers
+        [[nodiscard]] float4 OrthoRectOf( const CameraSnapshot& snapshot ) noexcept
+        {
+            const float4& crop     = snapshot._projectionCrop;
+            const float2  halfSize = (crop.zw - crop.xy) * 0.5f;
+            const float2  centre   = (crop.zw + crop.xy) * 0.5f;
+
+            // The uncropped view's edges in the snapshot's normalised device coordinates. An orthographic projection maps a
+            // view-space x to x * m[0][0] + m[3][0], and y likewise.
+            const float2 ndcMin{ (-1.f - centre.x) / halfSize.x, (-1.f - centre.y) / halfSize.y };
+            const float2 ndcMax{ ( 1.f - centre.x) / halfSize.x, ( 1.f - centre.y) / halfSize.y };
+
+            const mat4<F32>& projection = snapshot._projectionMatrix;
+            return float4{ (ndcMin.x - projection.m[3][0]) / projection.m[0][0],
+                           (ndcMax.x - projection.m[3][0]) / projection.m[0][0],
+                           (ndcMin.y - projection.m[3][1]) / projection.m[1][1],
+                           (ndcMax.y - projection.m[3][1]) / projection.m[1][1] };
+        }
+
         using CameraPool = eastl::list<CameraEntry>;
 
         std::array<Camera*, to_base( Camera::UtilityCamera::COUNT )> _utilityCameras;
@@ -342,10 +361,15 @@ namespace Divide
         rotationLocked( camera._rotationLocked );
         movementLocked( camera._movementLocked );
         frustumLocked( camera._frustumLocked );
-        fromSnapshot( camera.snapshot() );
+        applySnapshot( camera.snapshot(), &camera._orthoRect );
     }
 
     void Camera::fromSnapshot( const CameraSnapshot& snapshot )
+    {
+        applySnapshot( snapshot, nullptr );
+    }
+
+    void Camera::applySnapshot( const CameraSnapshot& snapshot, const float4* orthoRect )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
@@ -353,15 +377,24 @@ namespace Divide
         setRotation( snapshot._orientation );
         setAspectRatio( snapshot._aspectRatio );
         setVerticalFoV( snapshot._fov );
-        if ( _data._isOrthoCamera )
+        if ( snapshot._hasCustomProjection )
         {
-            setProjection( _orthoRect, snapshot._zPlanes );
+            // Nothing here can rebuild this matrix, and it already includes the snapshot's crop
+            setProjection( snapshot._projectionMatrix, snapshot._zPlanes, snapshot._isOrthoCamera );
+            _data._projectionCrop = snapshot._projectionCrop;
         }
         else
         {
-            setProjection( snapshot._aspectRatio, snapshot._fov, snapshot._zPlanes );
+            if ( snapshot._isOrthoCamera )
+            {
+                setProjection( orthoRect != nullptr ? *orthoRect : OrthoRectOf( snapshot ), snapshot._zPlanes );
+            }
+            else
+            {
+                setProjection( snapshot._aspectRatio, snapshot._fov, snapshot._zPlanes );
+            }
+            setProjectionCrop( snapshot._projectionCrop.xy, snapshot._projectionCrop.zw );
         }
-        setProjectionCrop( snapshot._projectionCrop.xy, snapshot._projectionCrop.zw );
         updateLookAt();
     }
 
@@ -539,10 +572,10 @@ namespace Divide
         setAspectRatio( aspectRatio );
         setVerticalFoV( verticalFoV );
 
-        _data._zPlanes = zPlanes;
-        _data._isOrthoCamera = false;
+        _data._zPlanes        = zPlanes;
+        _data._isOrthoCamera  = false;
         _data._projectionCrop = FULL_PROJECTION_CROP;
-        _projectionDirty = true;
+        requestProjectionRebuild();
         updateProjection();
 
         return projectionMatrix();
@@ -552,11 +585,11 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
-        _data._zPlanes = zPlanes;
-        _orthoRect = rect;
-        _data._isOrthoCamera = true;
+        _data._zPlanes        = zPlanes;
+        _orthoRect            = rect;
+        _data._isOrthoCamera  = true;
         _data._projectionCrop = FULL_PROJECTION_CROP;
-        _projectionDirty = true;
+        requestProjectionRebuild();
         updateProjection();
 
         return projectionMatrix();
@@ -568,11 +601,12 @@ namespace Divide
 
         _data._projectionMatrix.set( projection );
         _data._projectionMatrix.getInverse( _data._invProjectionMatrix );
-        _data._projectionCrop = FULL_PROJECTION_CROP;
-        _data._zPlanes = zPlanes;
-        _projectionDirty = false;
-        _frustumDirty = true;
-        _data._isOrthoCamera = isOrtho;
+        _data._projectionCrop      = FULL_PROJECTION_CROP;
+        _data._zPlanes             = zPlanes;
+        _data._isOrthoCamera       = isOrtho;
+        _data._hasCustomProjection = true;
+        _projectionDirty           = false;
+        _frustumDirty              = true;
 
         return _data._projectionMatrix;
     }
@@ -603,25 +637,31 @@ namespace Divide
     void Camera::setAspectRatio( const F32 ratio ) noexcept
     {
         _data._aspectRatio = ratio;
-        _projectionDirty = true;
+        requestProjectionRebuild();
     }
 
     void Camera::setVerticalFoV( const Angle::DEGREES_F verticalFoV ) noexcept
     {
         _data._fov = verticalFoV;
-        _projectionDirty = true;
+        requestProjectionRebuild();
     }
 
     void Camera::setHorizontalFoV( const Angle::DEGREES_F horizontalFoV ) noexcept
     {
         _data._fov = Angle::to_VerticalFoV( horizontalFoV, to_D64( _data._aspectRatio ) );
-        _projectionDirty = true;
+        requestProjectionRebuild();
     }
 
     void Camera::setZPlanes( const float2 zPlanes ) noexcept
     {
         _data._zPlanes = zPlanes;
-        _projectionDirty = true;
+        requestProjectionRebuild();
+    }
+
+    void Camera::requestProjectionRebuild() noexcept
+    {
+        _data._hasCustomProjection = false;
+        _projectionDirty           = true;
     }
 
     Angle::DEGREES_F Camera::getHorizontalFoV() const noexcept
@@ -1145,7 +1185,8 @@ namespace Divide
             node.child("offsetDir").attribute("y", _offsetDir.y),
             node.child("offsetDir").attribute("z", _offsetDir.z)
         );
-        _viewMatrixDirty = _projectionDirty = _frustumDirty = true;
+        requestProjectionRebuild();
+        _viewMatrixDirty = _frustumDirty = true;
     }
 
 } //namespace Divide
