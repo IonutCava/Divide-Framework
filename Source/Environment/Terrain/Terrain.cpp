@@ -1331,13 +1331,6 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
 
     const ResourcePath terrainLocation{ Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" ) };
 
-    vegDetails.treeMap.reset( new ImageTools::ImageData );
-
-    const auto treeMap = GetVariable( _descriptor, "treeMap" );
-
-    ImageTools::ImportOptions options{};
-    options._alphaChannelTransparency = false;
-    options._isNormalMap = false;
     for ( const GrassMapEntry& grassMap : _descriptor._grassMaps )
     {
         GrassMapLayer& layer = vegDetails.grassMaps.emplace_back();
@@ -1345,7 +1338,9 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         layer._channelMask = grassMap._channelMask;
         DIVIDE_ASSERT( layer._image != nullptr, "Terrain::createVegetation: cannot read a grass map" );
     }
-    DIVIDE_EXPECTED_CALL( vegDetails.treeMap->loadFromFile( context, false, 0, 0, terrainLocation, treeMap, options ) );
+    // Placement only reads its maps, so a tree map that is also a grass, exclusion or forest map is one image
+    vegDetails.treeMap = maps.load( context, terrainLocation, GetVariable( _descriptor, "treeMap" ) );
+    DIVIDE_ASSERT( vegDetails.treeMap != nullptr, "Terrain::createVegetation: cannot read the tree map" );
 
     {
         LockGuard<Mutex> lock( _vegetationLock );

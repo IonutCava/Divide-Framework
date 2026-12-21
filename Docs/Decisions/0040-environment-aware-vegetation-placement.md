@@ -63,12 +63,14 @@ cell, moved about its cell by a hash of the cell. A candidate passes these tests
    each mesh a slow noise of its own, and the strength is an exponent: at zero species mix evenly, near one a single
    species holds most of a patch. Density therefore shifts which species holds how much ground, not each tree's odds.
 4. Spacing: a candidate stands only if no candidate that passed the tests above, and outranks it by a hash of its
-   cell, stands closer than the terrain's share of the sum of both crown radii.
+   cell, stands closer than the terrain's share of the sum of both crown radii. Trunks keep a fixed least distance
+   whatever the crowns are, so trees without a crown radius do not grow into each other.
 
 Species rules are `<treeRule>` data per mesh slot: habitat responses, size responses between a smallest and a largest
 size, a crown radius in metres and the clumping. A mesh keeps the fixed slope limit until it lists a habitat response,
 and takes its size from the painted map until it lists a size response. Trees cannot answer to canopy, which they
-make. Crown radii are data because a mesh's bounds are unknown until after placement and count stray twigs.
+make. Crown radii are data because a mesh's bounds are unknown until after placement and count stray twigs. A mesh without
+one has no crown rather than a guessed one, which would shade grass by a number nobody chose.
 
 Spacing asks about candidates and not about placed trees, so the answer needs one ring of neighbours and no order.
 Each chunk evaluates its own cells and those its largest crowns can reach, and two chunks reach the same answer for
@@ -78,7 +80,7 @@ a smaller share makes up for.
 Good ground pushes the forest's edge out and poor ground pulls it in, by as many metres as the terrain asks. The push
 and the wandering together stay inside the fade, so rules cannot plant a forest away from its paint or clear solid
 paint. The push reads the best habitat of any mesh without its responses to the forest or its edge, which do not exist
-until the edge is found.
+until the edge is found. With no tree mesh in the mix the edge stays where the paint and the wandering put it.
 
 **Determinism.** Every pattern point of a chunk and every cell of the tree lattice owns its random draws, and each
 rule draws from a stream of its own for that point. No choice depends on chunk order, thread count or how many
@@ -111,7 +113,8 @@ only while vegetation is placed.
 A terrain that lists a grass density response takes responsibility for slope: the fixed slope limit no longer
 applies to it. If none of its density responses reads the slope, its grass grows on cliffs.
 
-Every tree setting is part of the placement caches' identity, the crown radii included, because they space the trees.
+Every tree setting is part of the placement caches' identity, the crown radii included, because they space the trees,
+and so are the engine constants that move a tree.
 Tree buffers hold one slot per lattice cell of a chunk, so a finer lattice costs memory whether or not trees fill it.
 A tree map painted sparse to thin the old pattern thins the candidates as well: with spacing in place it should ask
 for trees wherever they are wanted.

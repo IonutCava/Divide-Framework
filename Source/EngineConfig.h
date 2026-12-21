@@ -392,6 +392,11 @@ namespace Vegetation
     constexpr F32 TREE_SLOPE_LIMIT_DEGREES = 10.f;
     /// Largest a rule lets a tree grow, as a multiple of its mesh's scale. A chunk's bounds are padded for it.
     constexpr F32 TREE_MAX_SIZE = 1.25f;
+    /// The least two trunks of a terrain with placement rules keep between them, in metres, whatever their crowns ask
+    constexpr F32 TREE_MIN_TRUNK_SPACING = 2.f;
+    /// How far a tree lattice candidate can move across its cell. Short of the whole cell, so rounding never moves it
+    /// into the next one.
+    constexpr F32 TREE_JITTER_SHARE = 0.999f;
     /// How far trees on the same ground differ: the largest share a tree falls short of the size its ground allows
     constexpr F32 TREE_SIZE_VARIATION = 0.35f;
     /// How far full clumping swings a mesh's weight either way, in powers of two

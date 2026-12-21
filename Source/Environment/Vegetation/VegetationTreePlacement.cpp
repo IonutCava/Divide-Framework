@@ -7,9 +7,6 @@ namespace Divide
 
 TreeCandidate TreeLatticeCandidate( const U32 terrainSeed, const I32 cellX, const I32 cellZ, const F32 cellSize ) noexcept
 {
-    // Short of the whole cell, so rounding never moves a candidate into the next one
-    constexpr F32 JITTER_SHARE = 0.999f;
-
     TreeCandidate candidate{};
     candidate._cellX = cellX;
     candidate._cellZ = cellZ;
@@ -17,8 +14,8 @@ TreeCandidate TreeLatticeCandidate( const U32 terrainSeed, const I32 cellX, cons
     candidate._columnSeed = VegetationPlacementSeed( terrainSeed, static_cast<U32>( cellX ), VegetationPlacementKind::TREES );
 
     VegetationPlacementRandom random = candidate.random( Config::Vegetation::TREE_LATTICE_SALT );
-    const F32 shareX = random.unit() * JITTER_SHARE;
-    const F32 shareZ = random.unit() * JITTER_SHARE;
+    const F32 shareX = random.unit() * Config::Vegetation::TREE_JITTER_SHARE;
+    const F32 shareZ = random.unit() * Config::Vegetation::TREE_JITTER_SHARE;
     candidate._position.set( (to_F32( cellX ) + shareX) * cellSize, (to_F32( cellZ ) + shareZ) * cellSize );
     candidate._priority = random.next();
     return candidate;
@@ -85,6 +82,11 @@ std::optional<TreeGrowth> GrowTree( const TreePlacementRules& rules,
     return growth;
 }
 
+F32 TreeSpacing( const TreeLayoutSettings& layout, const F32 crownRadiusA, const F32 crownRadiusB ) noexcept
+{
+    return std::max( layout._spacing * (crownRadiusA + crownRadiusB), Config::Vegetation::TREE_MIN_TRUNK_SPACING );
+}
+
 F32 TreeSpacingReach( const TreePlacementRules& rules, const TreeLayoutSettings& layout ) noexcept
 {
     F32 largestCrown = 0.f;
@@ -92,7 +94,7 @@ F32 TreeSpacingReach( const TreePlacementRules& rules, const TreeLayoutSettings&
     {
         largestCrown = std::max( largestCrown, rule._crownRadius * rule._sizeMax );
     }
-    return 2.f * largestCrown * layout._spacing;
+    return TreeSpacing( layout, largestCrown, largestCrown );
 }
 
 } //namespace Divide
