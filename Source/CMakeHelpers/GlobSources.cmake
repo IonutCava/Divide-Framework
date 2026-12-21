@@ -368,6 +368,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
                                 Environment/Terrain/Quadtree/Headers/Quadtree.h
                                 Environment/Terrain/Quadtree/Headers/QuadtreeNode.h
                                 Environment/Vegetation/Headers/Vegetation.h
+                                Environment/Vegetation/Headers/VegetationCensus.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.inl
                                 Environment/Vegetation/Headers/VegetationPlacement.h
@@ -913,6 +914,7 @@ Scenes/LightEngine/Headers/LightEngine.h
 Scenes/TestDecals/Headers/TestDecals.h
 Scenes/TestNavigation/Headers/TestNavigation.h
 Scenes/TestNavigation/Headers/TestNavigationRoute.h
+Scenes/TestPlacement/Headers/TestPlacement.h
                            Scenes/Headers/CameraLookLock.h
                            Scenes/Headers/PhysicsPlayTools.h
                            Scenes/Headers/Scene.h
@@ -944,6 +946,7 @@ set( SCENES_SOURCE Scenes/Scene.cpp
                    Scenes/LightEngine/LightEngine.cpp
                    Scenes/TestDecals/TestDecals.cpp
                    Scenes/TestNavigation/TestNavigation.cpp
+                   Scenes/TestPlacement/TestPlacement.cpp
                    Scenes/WarScene/WarScene.cpp
                    Scenes/WarScene/WarSceneAI.cpp
                    Scenes/WarScene/WarSceneAIProcessor.cpp
@@ -1065,6 +1068,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
                         UnitTests/Test-Engine/VegetationExclusionTests.cpp
+                        UnitTests/Test-Engine/VegetationCensusTests.cpp
                         UnitTests/Test-Engine/VegetationForestTests.cpp
                         UnitTests/Test-Engine/VegetationPlacementRulesTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
