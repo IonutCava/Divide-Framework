@@ -335,6 +335,14 @@ namespace Divide
         return PlacementPattern( chunkSize, g_distanceRingsBaseTrees * g_PointRadiusBaseTrees, g_maxRadiusSteps );
     }
 
+    namespace
+    {
+        [[nodiscard]] string GrassCacheFileName( const char* terrainName, const char* vegetationName, const U32 chunkID, const U64 placementHash )
+        {
+            return Util::StringFormat( "{}_{}_grass_{}_{:016x}.cache", terrainName, vegetationName, chunkID, placementHash );
+        }
+    }
+
     U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor )
     {
         return GrassPlacementHash( descriptor );
@@ -1858,16 +1866,56 @@ namespace Divide
         Get( _parent )->unregisterInstance( _chunk->id() );
     }
 
+    std::shared_ptr<const GrassSuitability> Vegetation::measureGrassSuitability( TaskPool* pool ) const
+    {
+        const D64 startTime = Time::App::ElapsedMilliseconds();
+        const VegetationPlacementRules& rules = _descriptor.placementRules;
+        const TerrainFields fields = _descriptor.parentTerrain->environmentFields( rules._fields, pool );
+        std::shared_ptr<const GrassSuitability> suitability = std::make_shared<const GrassSuitability>( BuildGrassSuitability( rules._grass, fields ) );
+        Console::printfn( "Vegetation [ {} ] measured its terrain for the grass placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+        return suitability;
+    }
+
+    void Vegetation::preparePlacement( PlatformContext& context )
+    {
+        const Configuration& config = context.config();
+        if ( !_descriptor.placementRules.readsGrassSuitability() || !config.debug.renderFilter.grassInstances )
+        {
+            return;
+        }
+
+        bool everyChunkCached = config.debug.cache.enabled && config.debug.cache.vegetation;
+        if ( everyChunkCached )
+        {
+            const Terrain& terrain = *_descriptor.parentTerrain;
+            const U64 placementHash = GrassPlacementHash( _descriptor );
+            for ( const TerrainChunk* chunk : terrain.terrainChunks() )
+            {
+                if ( !fileExists( Paths::g_terrainCacheLocation, GrassCacheFileName( terrain.resourceName().c_str(), resourceName().c_str(), chunk->id(), placementHash ) ) )
+                {
+                    everyChunkCached = false;
+                    break;
+                }
+            }
+        }
+        if ( everyChunkCached )
+        {
+            return;
+        }
+
+        // Measured outside the lock: nothing else places chunks yet, and the pool's tasks must not wait behind it
+        std::shared_ptr<const GrassSuitability> suitability = measureGrassSuitability( &context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
+        LockGuard<Mutex> lock( _grassSuitabilityLock );
+        _grassSuitability = MOV( suitability );
+    }
+
     std::shared_ptr<const GrassSuitability> Vegetation::grassSuitability()
     {
         LockGuard<Mutex> lock( _grassSuitabilityLock );
         if ( _grassSuitability == nullptr )
         {
-            const D64 startTime = Time::App::ElapsedMilliseconds();
-            const VegetationPlacementRules& rules = _descriptor.placementRules;
-            const TerrainFields fields = _descriptor.parentTerrain->environmentFields( rules._fields );
-            _grassSuitability = std::make_shared<const GrassSuitability>( BuildGrassSuitability( rules._grass, fields ) );
-            Console::printfn( "Vegetation [ {} ] measured its terrain for the grass placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+            // On this thread alone: a pool worker that holds the lock must not wait on the pool
+            _grassSuitability = measureGrassSuitability( nullptr );
         }
         return _grassSuitability;
     }
@@ -1907,7 +1955,7 @@ namespace Divide
         const VegetationDescriptor& descriptor = parent->_descriptor;
         const string cacheFileName = treeData
             ? Util::StringFormat( "{}_{}_trees_{}_mix7_{:016x}.cache", _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, TreePlacementHash( descriptor, _chunk->parent().descriptor() ) )
-            : Util::StringFormat( "{}_{}_grass_{}_{:016x}.cache", _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, GrassPlacementHash( descriptor ) );
+            : GrassCacheFileName( _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, GrassPlacementHash( descriptor ) );
         Console::printfn( Locale::Get( treeData ? _ID( "CREATE_TREE_START" ) : _ID( "CREATE_GRASS_BEGIN" ) ), ID );
 
         const U16 cacheVersion = treeData ? TREE_CACHE_VERSION : GRASS_CACHE_VERSION;
@@ -2029,8 +2077,10 @@ namespace Divide
             }
             const auto& positions = treeData ? parent->_treePositions : parent->_grassPositions;
             const F32 slopeLimit = treeData ? g_slopeLimitTrees : g_slopeLimitGrass;
-            // Grass rules answer for the slope themselves, in place of the fixed limit and the fixed shrink
-            const bool ruledGrass = !treeData && descriptor.placementRules._enabled;
+            // Each fixed slope rule holds until the terrain's own responses answer in its place
+            const bool thinnedByRules = !treeData && descriptor.placementRules.thinsGrass();
+            const bool sizedByRules = !treeData && descriptor.placementRules.sizesGrass();
+            const bool ruledGrass = thinnedByRules || sizedByRules;
             const std::shared_ptr<const GrassSuitability> grassSuitability = ruledGrass ? parent->grassSuitability() : nullptr;
 
             const Terrain& terrain = _chunk->parent();
@@ -2061,11 +2111,12 @@ namespace Divide
                 //const F32 length = Sqrt(lengthSq1 * lengthSq2); = 1.0f
                 constexpr F32 length = 1.0f;
                 const Angle::DEGREES_F angle = Angle::to_DEGREES( Angle::RADIANS_F(std::acos( std::clamp( dot / length, -1.f, 1.f ) ) ));
-                if ( !ruledGrass && angle > slopeLimit )
+                if ( !thinnedByRules && angle > slopeLimit )
                 {
                     continue;
                 }
-                const F32 slopeScaleFactor = ruledGrass ? 1.f : 1.f - MAP( angle.value, 0.f, slopeLimit, 0.f, 0.9f);
+                // Rules that only thin the grass let it grow past the limit, where the fixed shrink stays at its smallest
+                const F32 slopeScaleFactor = sizedByRules ? 1.f : 1.f - MAP( std::min( angle.value, slopeLimit ), 0.f, slopeLimit, 0.f, 0.9f);
 
                 DIVIDE_ASSERT( vert._position != VECTOR3_ZERO );
 

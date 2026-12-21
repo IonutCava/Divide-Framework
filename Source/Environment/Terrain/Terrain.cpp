@@ -1149,6 +1149,11 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
 
     createVegetation( context, maps );
 
+    if ( Vegetation* vegetationPtr = Get( _vegetation ) )
+    {
+        vegetationPtr->preparePlacement( context );
+    }
+
     const auto& chunks = terrainChunks();
     ParallelForDescriptor vegetationJobs{};
     vegetationJobs._iterCount = to_U32( chunks.size() );
@@ -1161,7 +1166,7 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
             Attorney::TerrainChunkVegetation::initVegetation( *chunks[i], context, vegetation );
         }
     } );
-    // Chunks that missed their caches built what the placement rules read. Nothing reads it once every chunk is placed.
+    // Nothing reads what the placement rules were measured from once every chunk is placed
     if ( Vegetation* vegetationPtr = Get( _vegetation ) )
     {
         vegetationPtr->releasePlacementFields();
@@ -1172,22 +1177,18 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
     return true;
 }
 
-TerrainFields Terrain::environmentFields( const TerrainFieldSettings& settings ) const
+TerrainFields Terrain::environmentFields( const TerrainFieldSettings& settings, TaskPool* pool ) const
 {
     constexpr U16 FIELD_SIZE = Config::Terrain::ENVIRONMENT_FIELD_SIZE;
 
-    ScalarField heights( FIELD_SIZE, FIELD_SIZE );
-    for ( U16 y = 0u; y < FIELD_SIZE; ++y )
+    const ScalarField heights = SampleTerrainHeights( FIELD_SIZE, [this]( const F32 u, const F32 v )
     {
-        for ( U16 x = 0u; x < FIELD_SIZE; ++x )
-        {
-            heights.at( x, y ) = getVert( (x + 0.5f) / FIELD_SIZE, (y + 0.5f) / FIELD_SIZE, true )._position.y;
-        }
-    }
+        return getVert( u, v, true )._position.y;
+    }, pool );
 
     const BoundingBox& bounds = getBounds();
     const float2 texelSize{ (bounds._max.x - bounds._min.x) / FIELD_SIZE, (bounds._max.z - bounds._min.z) / FIELD_SIZE };
-    return BuildTerrainFields( heights, texelSize, settings );
+    return BuildTerrainFields( heights, texelSize, settings, pool );
 }
 
 void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps )

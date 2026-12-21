@@ -104,6 +104,15 @@ struct GrassPlacementRules
 /// A terrain without the element places vegetation as it did before rules existed and keeps its placement caches.
 struct VegetationPlacementRules
 {
+    /// True when the terrain's density responses decide which grass placements grow. They then stand in for the fixed
+    /// slope limit, which holds for as long as the terrain lists none.
+    [[nodiscard]] bool thinsGrass() const noexcept { return _enabled && !_grass._density.empty(); }
+    /// True when the terrain's size responses decide how large grass grows. They then stand in for the fixed shrink
+    /// with slope, which holds for as long as the terrain lists none.
+    [[nodiscard]] bool sizesGrass() const noexcept { return _enabled && !_grass._size.empty(); }
+    /// True when placing grass reads the terrain's suitability maps
+    [[nodiscard]] bool readsGrassSuitability() const noexcept { return thinsGrass() || sizesGrass(); }
+
     GrassPlacementRules _grass{};
     TerrainFieldSettings _fields{};
     bool _enabled = false;
@@ -124,7 +133,9 @@ struct VegetationPlacementRules
 /// smoothing, reach and rise are metres and level is a terrain height. Without `<water>` the terrain has no water.
 /// A response names a field (height, slope, hollow, wetness or water) and the bounds of PlacementResponse. A side
 /// with one bound makes a step at it. Values out of range are clamped, bounds out of order are pulled into order,
-/// and a response naming no known field or past MAX_PLACEMENT_RESPONSES is dropped, each logged against source.
+/// and a response naming no known field, giving no bound or past MAX_PLACEMENT_RESPONSES is dropped. Attributes and
+/// children nothing reads, such as misspelt ones, are ignored, as is every `<placement>`, `<water>` or `<grass>`
+/// after the first. Each of these is logged against source, so a typing mistake never changes the rules silently.
 [[nodiscard]] VegetationPlacementRules ReadVegetationPlacementRules( const XML::Node& vegetationNode, std::string_view source );
 
 /// Mixes into hash everything in the rules that decides where grass grows and how large. Call only for enabled rules.
@@ -133,7 +144,7 @@ struct VegetationPlacementRules
 /// A rule's suitability map: per texel of the terrain's fields, the product of every response's answer there
 [[nodiscard]] ScalarField BuildSuitabilityMap( std::span<const PlacementResponse> responses, const TerrainFields& fields );
 
-/// What the grass rules ask at every texel of a terrain's fields
+/// What the grass rules ask at every texel of a terrain's fields. A rule without responses asks for everything.
 struct GrassSuitability
 {
     ScalarField _density;

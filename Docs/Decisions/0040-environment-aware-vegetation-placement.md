@@ -31,18 +31,23 @@ hollow (ridge against hollow), wetness and distance to water. Water is a level d
 the terrain loads before any scene water node exists and a cached placement cannot depend on a node the editor can
 move. Vegetation owns the fields that depend on its own data: forest density, signed distance to the forest edge
 and canopy cover from the placed trees. The forest edge is fixed before trees are placed and canopy after, so trees
-read the edge and grass reads both.
+read the edge and grass reads both. Hollow, and the broad hollow that wetness reads, fade to level at the terrain's
+border, where the ground they would be measured against is unknown.
 
-Fields are transient. They are built during load, only when a chunk misses its placement cache, and freed when
-placement ends. The [field size](../../Source/EngineConfig.h) is an engine constant; smoothing distances are
-descriptor data, in metres.
+Fields are transient. They are built once during load, before any chunk is placed and only when a chunk has no
+placement cache to load, and freed when placement ends. The [field size](../../Source/EngineConfig.h) is an engine
+constant; smoothing distances are descriptor data, in metres.
 
 **Rules are data.** A [rule](../../Source/Environment/Vegetation/Headers/VegetationPlacementRules.h) lists
 responses: a field name, a trapezoid over the field's value and a weight. Responses multiply. Placement evaluates a
 rule into one suitability map and never tests a species name, mesh name or asset path. Grass density and grass size
-are rules; on a terrain that opts in they replace the fixed slope limit and the fixed slope shrink. Rules only
-remove or resize what the painted maps and the terrain's density setting place, so a denser meadow comes from that
-setting and the rules decide where it thins.
+are rules. Each fixed slope rule holds until the terrain lists a response in its place: density responses replace
+the fixed slope limit and size responses replace the fixed slope shrink. Rules only remove or resize what the
+painted maps and the terrain's density setting place, so a denser meadow comes from that setting and the rules
+decide where it thins.
+
+Rules are read leniently. A name nothing reads, a repeated element or a response without a bound is logged and
+ignored, so a typing mistake leaves a default or a fixed rule in place and never changes placement silently.
 
 **Determinism.** Every pattern point of a chunk owns its random draws, and each rule draws from a stream of its own
 for that point. No choice depends on chunk order, thread count or how many candidates were rejected before it, and
@@ -65,7 +70,8 @@ Suitability is as coarse as a field texel, so rule-driven edges are soft at that
 per candidate at the map's own resolution and stays sharp. A feature narrower than a field texel still excludes
 vegetation but does not form a forest edge.
 
-A terrain that opts in loses the fixed slope limit, so its grass grows on any slope its rules allow.
+A terrain that lists a grass density response takes responsibility for slope: the fixed slope limit no longer
+applies to it. If none of its density responses reads the slope, its grass grows on cliffs.
 
 The coverage tint must follow the density placement produced, not the painted maps, or thinned ground under canopy
 stays tinted as grass.
