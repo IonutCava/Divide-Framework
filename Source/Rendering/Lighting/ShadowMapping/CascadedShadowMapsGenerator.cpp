@@ -284,7 +284,7 @@ namespace Divide
     U32 CascadedShadowMapsGenerator::render( const Camera& playerCamera,
                                              Light& light,
                                              U16 lightIndex,
-                                             PendingShadowCasters& pendingCastersOut,
+                                             ShadowRefreshFeedback& feedbackOut,
                                              GFX::CommandBuffer& bufferInOut,
                                              GFX::MemoryBarrierCommand& memCmdInOut,
                                              const ShadowRefreshPlan& refreshPlan )
@@ -342,7 +342,7 @@ namespace Divide
                                                       numSplits );                                     //splitCount
             cacheKeys[i]._minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, i );
             const StaticCacheLayer& layer = _staticLayers[layerOffset + i];
-            if ( !layer._drawn || layer._drawnKey != cacheKeys[i] )
+            if ( !layer._hasDrawnKey || layer._drawnKey != cacheKeys[i] )
             {
                 layerMask |= 1u << i;
             }
@@ -377,7 +377,7 @@ namespace Divide
             }
             Util::StringFormatTo( params._passName, "CSM_PASS_{}", i );
             params._stagePass._pass = static_cast<RenderStagePass::PassIndex>(i);
-            params._pendingShaderOut = &pendingCastersOut._cascades[to_size( i )];
+            params._pendingShaderOut = &feedbackOut._pendingCascades[to_size( i )];
             params._cullFlags = baseCullFlags;
             if ( !TreeShadowEnabledForPass( params._stagePass, config.rendering.shadowMapping.csm.treeShadowMaxCascade ) )
             {
@@ -395,15 +395,20 @@ namespace Divide
 
             const U16 cacheIndex = to_U16(layerOffset + i);
             StaticCacheLayer& cache = _staticLayers[cacheIndex];
-            cache._drawnKey = cacheKeys[i];
-            cache._drawn = true;
-            pendingCastersOut._dynamicCascades[to_size( i )] = false;
+            cache._drawnKey    = cacheKeys[i];
+            cache._hasDrawnKey = true;
+            feedbackOut._dynamicCascades[to_size( i )] = false;
 
             ShadowStaticCacheAction cacheAction = ShadowStaticCacheAction::BYPASS;
             if ( config.rendering.shadowMapping.csm.staticCaching )
             {
                 cacheAction = cache._state.plan( cacheKeys[i], ShadowLayerSelected( refreshPlan._staticMask, to_U8( i ) ), cacheBuildAvailable );
                 cacheBuildAvailable = cacheBuildAvailable && cacheAction != ShadowStaticCacheAction::BUILD;
+            }
+            else
+            {
+                // Nothing tracks the static casters while caching is off.
+                cache._state._valid = false;
             }
             if ( cacheAction != ShadowStaticCacheAction::BYPASS )
             {
@@ -437,7 +442,7 @@ namespace Divide
                 ShadowMap::restoreStaticBase(staticTarget._targetID, _drawBufferDepth._targetID, cacheIndex, bufferInOut);
                 GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
                 RenderPassParams dynamicParams = params;
-                dynamicParams._dynamicNodesOut = &pendingCastersOut._dynamicCascades[to_size( i )];
+                dynamicParams._dynamicNodesOut = &feedbackOut._dynamicCascades[to_size( i )];
                 dynamicParams._drawMask = to_U8(1u << to_base(RenderPassParams::Flags::DRAW_DYNAMIC_NODES));
                 dynamicParams._clearDescriptorMainPass[RT_DEPTH_ATTACHMENT_IDX]._enabled = false;
                 dynamicParams._clearDescriptorMainPass[0]._enabled = false;
@@ -445,10 +450,9 @@ namespace Divide
             }
             else
             {
-                cache._state._valid = false;
                 staticBypassMask |= 1u << i;
                 RenderPassParams combinedParams = params;
-                combinedParams._dynamicNodesOut = &pendingCastersOut._dynamicCascades[to_size( i )];
+                combinedParams._dynamicNodesOut = &feedbackOut._dynamicCascades[to_size( i )];
                 rpm->doCustomPass( ShadowMap::shadowCameras( ShadowType::CSM )[i], combinedParams, bufferInOut, memCmdInOut );
             }
             GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "CSM Resolve";
@@ -461,9 +465,13 @@ namespace Divide
 
         if (RenderSmokeTest::PerfModeRequested() && GFXDevice::FrameCount() % 64u == 0u)
         {
-            Console::printfn("[CSMCacheMetrics] frame={} light={} rebuilt={} reused={} bypassed={} samples={}",
-                GFXDevice::FrameCount(), light.getGUID(), staticRebuildMask, staticReuseMask, staticBypassMask,
-                _drawBufferDepth._rt->getSampleCount());
+            Console::printfn( "[CSMCacheMetrics] frame={} light={} rebuilt={} reused={} bypassed={} samples={}", //format
+                              GFXDevice::FrameCount(),                                                           //frame
+                              light.getGUID(),                                                                   //light
+                              staticRebuildMask,                                                                 //rebuilt
+                              staticReuseMask,                                                                   //reused
+                              staticBypassMask,                                                                  //bypassed
+                              _drawBufferDepth._rt->getSampleCount() );                                          //samples
         }
 
         // Now we can either blur our target or just skip to mipmap computation.

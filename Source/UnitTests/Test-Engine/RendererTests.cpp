@@ -1339,10 +1339,10 @@ namespace Divide
 
     TEST_CASE( "Pending casters only retry affected cascades and preserve other invalidations", "[renderer][shadow]" )
     {
-        PendingShadowCasters pending{};
-        pending._cascades[1] = true;
-        pending._cascades[3] = true;
-        const U32 retries = pending.cascadeMask();
+        ShadowRefreshFeedback feedback{};
+        feedback._pendingCascades[1] = true;
+        feedback._pendingCascades[3] = true;
+        const U32 retries = feedback.pendingCascadeMask();
         const auto retry = BuildShadowRefreshPlan( 4u,        //layerCount
                                                    0u,        //dirtyLayers
                                                    true,      //cacheValid
@@ -1492,14 +1492,21 @@ namespace Divide
         CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
         CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::REUSE );
 
-        // Neither does a view that changes on every refresh.
+        // A view that changes on every refresh never writes the cache either. The base it leaves behind is untouched,
+        // so coming straight back to that view reuses it.
+        const ShadowStaticCacheKey cachedKey = key;
         for ( U32 step = 1u; step <= 4u; ++step )
         {
             key._viewProjection[12] = to_F32( step );
             CAPTURE( step );
             CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
-            CHECK_FALSE( cache._valid );
         }
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::REUSE );
+        // Unless a static caster changed while the view was away.
+        CHECK( refresh( cache, key, true, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
 
         // Without the caller's permission a stable base keeps bypassing, then builds once permitted.
         CHECK( refresh( cache, key, false, false ) == ShadowStaticCacheAction::BYPASS );
@@ -1508,7 +1515,7 @@ namespace Divide
         CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::REUSE );
 
         // Casters still loading leave the base incomplete, so the next refresh builds it again.
-        cache._valid = false;
+        CHECK( cache.plan( key, true, true ) == ShadowStaticCacheAction::BYPASS );
         CHECK( cache.plan( key, false, true ) == ShadowStaticCacheAction::BUILD );
         cache.complete( key, true );
         CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
@@ -1553,6 +1560,35 @@ namespace Divide
                                                                   0b1100u, //dynamicLayers
                                                                   true );  //viewDirty
         CHECK( clipped.candidateMask() == 0b0011u );
+    }
+
+    TEST_CASE( "A dynamic caster that changes cascade has the one it left redrawn once", "[renderer][shadow][render_smoke]" )
+    {
+        U32 holding = 0u;
+        const auto move = [&holding]( const U32 reached, const U32 drewDynamic )
+        {
+            const U32 redrawn = ShadowLayersForMovedCasters( reached, holding );
+            holding = ShadowDynamicLayersAfterRefresh( holding, redrawn, drewDynamic );
+            return redrawn;
+        };
+
+        // The caster moves inside cascade 1.
+        CHECK( move( 0b0010u, 0b0010u ) == 0b0010u );
+        // It crosses into cascade 2. Cascade 1 is redrawn to drop its old shadow.
+        CHECK( move( 0b0100u, 0b0100u ) == 0b0110u );
+        // From then on only cascade 2 follows it.
+        CHECK( move( 0b0100u, 0b0100u ) == 0b0100u );
+        // A cascade redrawn for another reason without drawing it changes nothing for the caster.
+        holding = ShadowDynamicLayersAfterRefresh( holding, 0b1000u, 0u );
+        CHECK( holding == 0b0100u );
+        // A cascade it reaches without being drawn into is redrawn for that move and not remembered.
+        CHECK( move( 0b0101u, 0b0100u ) == 0b0101u );
+        CHECK( move( 0b0100u, 0b0100u ) == 0b0100u );
+
+        std::array<bool, 4> flags{};
+        flags[0] = true;
+        flags[3] = true;
+        CHECK( ShadowLayerFlagMask( flags ) == 0b1001u );
     }
 
     TEST_CASE( "Moved casters reach only the cascades they overlap across the light", "[renderer][shadow][render_smoke]" )

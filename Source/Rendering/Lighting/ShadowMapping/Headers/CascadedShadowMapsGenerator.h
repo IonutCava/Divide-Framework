@@ -62,7 +62,7 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
     [[nodiscard]] U32 render( const Camera& playerCamera,
                               Light& light,
                               U16 lightIndex,
-                              PendingShadowCasters& pendingCastersOut,
+                              ShadowRefreshFeedback& feedbackOut,
                               GFX::CommandBuffer& bufferInOut,
                               GFX::MemoryBarrierCommand& memCmdInOut,
                               const ShadowRefreshPlan& refreshPlan ) override;
@@ -89,7 +89,7 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
         bool* _pendingOut = nullptr;
         bool _pendingCasters = false;
         bool _rebuilt = false;
-        bool _drawn = false;
+        bool _hasDrawnKey = false;
     };
     std::array<StaticCacheLayer, ShadowMap::CSM_LAYER_COUNT> _staticLayers{};
 

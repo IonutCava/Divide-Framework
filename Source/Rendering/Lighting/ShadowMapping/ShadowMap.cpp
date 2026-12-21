@@ -795,7 +795,7 @@ namespace Divide
 
     bool ShadowMap::generateShadowMaps( const Camera& playerCamera,
                                         Light& light,
-                                        PendingShadowCasters& pendingCastersOut,
+                                        ShadowRefreshFeedback& feedbackOut,
                                         GFX::CommandBuffer& bufferInOut,
                                         GFX::MemoryBarrierCommand& memCmdInOut,
                                         const ShadowRefreshPlan& refreshPlan,
@@ -816,7 +816,7 @@ namespace Divide
             refreshedLayersOut = s_shadowMapGenerators[shadowTypeIdx]->render( playerCamera,                       //playerCamera
                                                                                light,                              //light
                                                                                s_shadowPassIndex[shadowTypeIdx]++, //lightIndex
-                                                                               pendingCastersOut,                  //pendingCastersOut
+                                                                               feedbackOut,                        //feedbackOut
                                                                                bufferInOut,                        //bufferInOut
                                                                                memCmdInOut,                        //memCmdInOut
                                                                                refreshPlan );                      //refreshPlan

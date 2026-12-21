@@ -15,14 +15,14 @@ Refresh each [cascade](../../Source/Rendering/Lighting/ShadowMapping/CascadedSha
 - A camera move asks about every cascade and forces none. A cascade is redrawn only when the view it was last drawn from has changed.
 - A moved dynamic caster redraws the cascades its bounds overlap across the light. Its previous position is unknown, so every cascade whose last refresh drew a dynamic caster is redrawn too.
 - A caster still waiting for its shader asks again for its own cascade only.
-- A static base is written to the cache only after the same base is requested twice in a row with nothing invalidating it in between. Until then the cascade draws every caster in one pass. One cascade writes its cache per refresh, farthest first.
+- A static base is written to the cache only after the same base is requested twice in a row with nothing invalidating it in between. Until then the cascade draws every caster in one pass.
 
 Spot and point lights keep their whole-light refresh.
 
 ## Consequences
 
 - Cascades of one light can hold content from different frames. Anything that changes what a cascade draws must mark that cascade, or the whole light, dirty. Camera movement no longer hides a missing invalidation.
-- A dynamic caster that does not move keeps the detail level it was last drawn with until its cascade is redrawn.
+- Between redraws a cascade keeps the casters and detail levels it was last drawn with. Range and detail culling follow the player camera, so a dynamic caster that does not move can come into range on screen before its shadow appears. Static casters already behaved this way with a cached base, and now do without one.
 - The reach test uses the bounds reported with the move. A caster drawn outside those bounds can miss a cascade until its next report.
 - A new view pays one uncached refresh before its base is cached. Views that change on every refresh, such as camera cuts and cascades with casters animated every frame, never pay for a cache they cannot reuse.
 

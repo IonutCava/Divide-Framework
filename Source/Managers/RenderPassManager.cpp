@@ -45,12 +45,12 @@ struct RenderPassManager::ViewRecording
     GFX::CommandBuffer _commands;
     GFX::MemoryBarrierCommand _memory;
     size_t _position = 0u;
+    bool* _pendingShaderOut = nullptr;
+    bool* _dynamicNodesOut = nullptr;
     U32 _commandCount = 0u;
     U32 _nodeCount = 0u;
     bool _pendingShader = false;
     bool _dynamicNodes = false;
-    bool* _pendingShaderOut = nullptr;
-    bool* _dynamicNodesOut = nullptr;
 };
 
 void SetDefaultDrawDescriptor( RenderPassParams& params )

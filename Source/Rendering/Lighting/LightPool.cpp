@@ -389,9 +389,9 @@ namespace Divide
 
         struct ShadowRefresh
         {
-            Light*               _light  = nullptr;
-            U32                  _layers = 0u;
-            PendingShadowCasters _pendingCasters{};
+            Light*                _light  = nullptr;
+            U32                   _layers = 0u;
+            ShadowRefreshFeedback _feedback{};
         };
         std::array<ShadowRefresh, Config::Lighting::MAX_SHADOW_CASTING_LIGHTS> refreshes{};
         size_t refreshCount = 0u;
@@ -448,15 +448,15 @@ namespace Divide
                                   cameraChanged, movementSnapshot._count, refreshPlan._staticMask, refreshPlan._dynamicMask );
             }
             ShadowRefresh& refresh = refreshes[refreshCount];
-            refresh._pendingCasters = {};
-            refresh._layers         = 0u;
-            if ( !reuseCached && !ShadowMap::generateShadowMaps( playerCamera,            //playerCamera
-                                                                 *light,                  //light
-                                                                 refresh._pendingCasters, //pendingCastersOut
-                                                                 bufferInOut,             //bufferInOut
-                                                                 memCmdInOut,             //memCmdInOut
-                                                                 refreshPlan,             //refreshPlan
-                                                                 refresh._layers ) )      //refreshedLayersOut
+            refresh._feedback = {};
+            refresh._layers   = 0u;
+            if ( !reuseCached && !ShadowMap::generateShadowMaps( playerCamera,       //playerCamera
+                                                                 *light,             //light
+                                                                 refresh._feedback,  //feedbackOut
+                                                                 bufferInOut,        //bufferInOut
+                                                                 memCmdInOut,        //memCmdInOut
+                                                                 refreshPlan,        //refreshPlan
+                                                                 refresh._layers ) ) //refreshedLayersOut
             {
                 continue;
             }
@@ -544,10 +544,9 @@ namespace Divide
         {
             ShadowRefresh& refresh = refreshes[i];
             refresh._light->cleanShadowProperties();
-            refresh._light->pendingShadowCascades( refresh._pendingCasters.cascadeMask() );
-            refresh._light->dynamicShadowLayers( ( refresh._light->dynamicShadowLayers() & ~refresh._layers ) |
-                                                 ( refresh._pendingCasters.dynamicCascadeMask() & refresh._layers ) );
-            if ( refresh._pendingCasters._wholeLight )
+            refresh._light->pendingShadowCascades( refresh._feedback.pendingCascadeMask() );
+            refresh._light->dynamicShadowLayers( ShadowDynamicLayersAfterRefresh( refresh._light->dynamicShadowLayers(), refresh._layers, refresh._feedback.dynamicCascadeMask() ) );
+            if ( refresh._feedback._hasPendingCasters )
             {
                 refresh._light->dynamicShadowsDirty( true );
             }
@@ -897,8 +896,7 @@ namespace Divide
             }
             if ( dynamicCasterMoved )
             {
-                // The caster's previous position is unknown, but its old shadow can only be in a cascade that drew dynamic casters.
-                light->dynamicShadowLayersDirty( light->dynamicShadowLayersDirty() | dynamicLayers | light->dynamicShadowLayers() );
+                light->dynamicShadowLayersDirty( light->dynamicShadowLayersDirty() | ShadowLayersForMovedCasters( dynamicLayers, light->dynamicShadowLayers() ) );
             }
         }
         return light->staticShadowsDirty() || light->dynamicShadowsDirty();

@@ -289,12 +289,16 @@ namespace Divide
             {
                 return ShadowStaticCacheAction::REUSE;
             }
-            const bool stable = !staticDirty && _requestedValid && _requested == key;
-            _requested      = key;
-            _requestedValid = true;
-            // Whatever is drawn next, the cached base no longer matches it until complete() says so.
-            _valid = false;
-            return stable && allowBuild ? ShadowStaticCacheAction::BUILD : ShadowStaticCacheAction::BYPASS;
+            const bool build = !staticDirty && _hasRequested && _requested == key && allowBuild;
+            _requested    = key;
+            _hasRequested = true;
+            // A bypass leaves the cached base untouched, so it stays good for the view it was built from unless
+            // a static caster changed. A build rewrites it and complete() says when it is whole.
+            if ( staticDirty || build )
+            {
+                _valid = false;
+            }
+            return build ? ShadowStaticCacheAction::BUILD : ShadowStaticCacheAction::BYPASS;
         }
 
         void complete(const ShadowStaticCacheKey& key, const bool pendingCasters) noexcept
@@ -305,8 +309,8 @@ namespace Divide
 
         ShadowStaticCacheKey _key{};
         ShadowStaticCacheKey _requested{};
-        bool                 _valid          = false;
-        bool                 _requestedValid = false;
+        bool                 _valid        = false;
+        bool                 _hasRequested = false;
     };
 
     /// pendingCascades are the layers with a caster still waiting for its shader. dynamicLayers are the layers whose
@@ -327,10 +331,61 @@ namespace Divide
         return { staticMask, staticMask | dynamicMask, viewDirty ? ShadowLayerMask( layerCount ) : 0u };
     }
 
+    /// Bit i is set when flags[i] is.
+    template<size_t N>
+    [[nodiscard]] constexpr U32 ShadowLayerFlagMask( const std::array<bool, N>& flags ) noexcept
+    {
+        static_assert( N <= 32u );
+        U32 mask = 0u;
+        for ( size_t i = 0u; i < N; ++i )
+        {
+            if ( flags[i] )
+            {
+                mask |= 1u << i;
+            }
+        }
+        return mask;
+    }
+
+    /// What a shadow refresh learned from its passes. Pass recording may finish after render() returns, so the light
+    /// pool owns these flags until the batch joins.
+    struct ShadowRefreshFeedback
+    {
+        [[nodiscard]] U32 pendingCascadeMask() const noexcept
+        {
+            return ShadowLayerFlagMask( _pendingCascades );
+        }
+
+        [[nodiscard]] U32 dynamicCascadeMask() const noexcept
+        {
+            return ShadowLayerFlagMask( _dynamicCascades );
+        }
+
+        /// Cascades that skipped a caster still waiting for its shader
+        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _pendingCascades{};
+        /// Cascades that drew at least one dynamic caster in this refresh
+        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _dynamicCascades{};
+        /// A light without cascades skipped a caster still waiting for its shader
+        bool _hasPendingCasters = false;
+    };
+
+    /// The layers to redraw when dynamic casters move. reached are the layers the casters overlap now. Where they were
+    /// before is unknown, so every layer that holds a dynamic caster's shadow is redrawn as well.
+    [[nodiscard]] constexpr U32 ShadowLayersForMovedCasters( const U32 reached, const U32 holdingDynamic ) noexcept
+    {
+        return reached | holdingDynamic;
+    }
+
+    /// The layers that hold a dynamic caster's shadow after a refresh. A redrawn layer reports what it drew. The others
+    /// keep what they held.
+    [[nodiscard]] constexpr U32 ShadowDynamicLayersAfterRefresh( const U32 holdingDynamic, const U32 redrawn, const U32 drewDynamic ) noexcept
+    {
+        return ( holdingDynamic & ~redrawn ) | ( drewDynamic & redrawn );
+    }
+
     /// Whether a moved caster can change a cascade's shadow map. shadowMatrix maps world positions to the map's [0, 1]
     /// coordinates. Only the footprint across the light is tested: a caster anywhere along the light can reach the map.
-    template<typename Matrix, typename Vec3>
-    [[nodiscard]] bool CSMCasterReachesCascade( const Matrix& shadowMatrix, const Vec3& centre, const F32 radius, const F32 minCasterExtent ) noexcept
+    [[nodiscard]] inline bool CSMCasterReachesCascade( const mat4<F32>& shadowMatrix, const float3& centre, const F32 radius, const F32 minCasterExtent ) noexcept
     {
         // The size cull compares the largest box extent, which never exceeds the diameter of the bounding sphere.
         if ( 2.f * radius < minCasterExtent )

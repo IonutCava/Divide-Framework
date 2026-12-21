@@ -189,7 +189,7 @@ void ConfigureSpotShadowCamera(Camera& camera, const float3& position, const qua
 U32 SingleShadowMapGenerator::render( const Camera& playerCamera,
                                       Light& light,
                                       U16 lightIndex,
-                                      PendingShadowCasters& pendingCastersOut,
+                                      ShadowRefreshFeedback& feedbackOut,
                                       GFX::CommandBuffer& bufferInOut,
                                       GFX::MemoryBarrierCommand& memCmdInOut,
                                       const ShadowRefreshPlan& refreshPlan )
@@ -212,7 +212,7 @@ U32 SingleShadowMapGenerator::render( const Camera& playerCamera,
 
     RenderPassParams params = {};
     params._sourceNode = light.sgn();
-    params._pendingShaderOut = &pendingCastersOut._wholeLight;
+    params._pendingShaderOut = &feedbackOut._hasPendingCasters;
     params._stagePass = { RenderStage::SHADOW, RenderPassType::COUNT, lightIndex, static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE) };
     params._target = _drawBufferDepth._targetID;
     params._passName = "SingleShadowMap";
@@ -248,7 +248,7 @@ U32 SingleShadowMapGenerator::render( const Camera& playerCamera,
             cache._pendingKey = key;
             cache._rebuilt = true;
             cache._pendingCasters = false;
-            cache._pendingOut = &pendingCastersOut._wholeLight;
+            cache._pendingOut = &feedbackOut._hasPendingCasters;
             RenderPassParams staticParams = params;
             staticParams._target = staticTarget._targetID;
             staticParams._passName = "SingleShadowMap_Static";

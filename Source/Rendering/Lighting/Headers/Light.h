@@ -124,6 +124,7 @@ public:
     PROPERTY_RW(bool, staticShadowsDirty, true);
     PROPERTY_RW(bool, dynamicShadowsDirty, true);
     PROPERTY_RW(U32, shadowLayersDirty, 0u);
+    /// Cascades with a caster still waiting for its shader. Only these are requested again.
     PROPERTY_RW(U32, pendingShadowCascades, 0u);
     /// Layers whose dynamic casters changed. The static base of these layers is still good.
     PROPERTY_RW(U32, dynamicShadowLayersDirty, 0u);

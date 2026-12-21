@@ -29,7 +29,7 @@ CubeShadowMapGenerator::CubeShadowMapGenerator(GFXDevice& context)
 U32 CubeShadowMapGenerator::render( [[maybe_unused]] const Camera& playerCamera,
                                     Light& light,
                                     U16 lightIndex,
-                                    PendingShadowCasters& pendingCastersOut,
+                                    ShadowRefreshFeedback& feedbackOut,
                                     GFX::CommandBuffer& bufferInOut,
                                     GFX::MemoryBarrierCommand& memCmdInOut,
                                     const ShadowRefreshPlan& refreshPlan )
@@ -46,7 +46,7 @@ U32 CubeShadowMapGenerator::render( [[maybe_unused]] const Camera& playerCamera,
     RenderPassParams params = {};
     params._target = ShadowMap::getShadowMap(_type)._targetID;
     params._sourceNode = light.sgn();
-    params._pendingShaderOut = &pendingCastersOut._wholeLight;
+    params._pendingShaderOut = &feedbackOut._hasPendingCasters;
     params._refreshLightData = false;
     params._stagePass = { RenderStage::SHADOW, RenderPassType::MAIN_PASS, lightIndex, static_cast<RenderStagePass::VariantType>(ShadowType::CUBEMAP) };
     params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
