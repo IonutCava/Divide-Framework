@@ -103,7 +103,7 @@ vec4 filterReflection(in vec2 uv, in float roughness)
     {
         return vec4(sum.rgb / sum.a, 1.f);
     }
-    // The whole lobe missed the reflection: fall back to the nearest part of it that a wide average finds
+    // The whole lobe missed the reflection: fall back to the average of all of it
     const vec4 average = textureLod(sourceImage, uv, float(textureQueryLevels(sourceImage) - 1));
     return average.a > 0.f ? vec4(average.rgb / average.a, 1.f) : vec4(0.f);
 }

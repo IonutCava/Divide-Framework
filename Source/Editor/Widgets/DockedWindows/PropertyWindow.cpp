@@ -2971,7 +2971,7 @@ namespace Divide
                 }
                 if ( ImGui::IsItemHovered() )
                 {
-                    ImGui::SetTooltip( "Blurs the planar reflection by the surface roughness and lets normal maps distort it. Costs GPU time and memory." );
+                    ImGui::SetTooltip( "Blurs the planar reflection by the surface roughness and lets normal maps distort it. Costs GPU time and memory. Water has its own distortion and ignores it." );
                 }
                 if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                      {

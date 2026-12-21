@@ -24,13 +24,13 @@ namespace Divide
       public:
         struct Params
         {
-            const RenderTarget* _capture{ nullptr };
-            /// The camera that looks at the mirror, not the mirrored one
-            const CameraSnapshot* _snapshot{ nullptr };
             /// Texels of the capture that hold the reflection (x, y, width, height)
             Rect<I32> _renderArea{ 0, 0, 0, 0 };
             /// World-space normal of the mirror plane, facing the camera
             float3 _planeNormal{ 0.f, 1.f, 0.f };
+            const RenderTarget* _capture{ nullptr };
+            /// The camera that looks at the mirror, not the mirrored one
+            const CameraSnapshot* _snapshot{ nullptr };
             /// Texels next to the edges of _renderArea that a blur mixed with the clear colour around it
             I32 _borderTexels{ 0 };
             U16 _slot{ 0u };
