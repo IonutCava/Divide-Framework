@@ -13,14 +13,14 @@ Directional shadows keep cascade content between frames. A live cascade is redra
 Assign [cascade layers](../../Source/Rendering/Lighting/ShadowMapping/ShadowMap.cpp) to slots. A slot is one shadow-casting directional light seen by one local player.
 
 - A player's pass draws and samples only its own slots. The refresh and cache state of 0047 belongs to the slot, not the light.
-- The live and cached cascades hold the same slots at the same resolution.
+- The live and cached cascades hold the same slots at the same resolution. A slot holds one layer per cascade.
 - There are at least two slots. When the active light and player pairs need more, the slot count doubles to the next power of two and every directional cascade halves its resolution, down to a fixed floor. When fewer pairs are active, the count shrinks and the resolution returns.
 - The rule follows `Config::MAX_LOCAL_PLAYER_COUNT` and the directional light limit. No player count is special-cased.
-- A change in the slot count recreates the cascade targets and drops every cached base.
+- A change in the slot count or in the number of cascades per light recreates the cascade targets and drops every cached base.
 
 ## Consequences
 
 - One player keeps the single-player layout and resolution. Three or more players, or two players with two shadow-casting lights, halve the cascade resolution once or more. Views shrink as they multiply, so on-screen texel density stays close to the single-view level.
-- Cascade memory never exceeds the two-slot layout at the configured resolution while the resolution stays above the floor.
+- Cascade memory never exceeds the two-slot layout at the configured resolution and cascade count while the resolution stays above the floor.
 - Joining or leaving causes a hitch and one uncached refresh per slot. Players join from the lobby, not mid-match.
-- Code that reads the configured cascade resolution must read the effective resolution instead.
+- Code that reads the configured cascade resolution or cascade count must read the effective values instead.
