@@ -32,6 +32,9 @@
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshLoader.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshAtomicFile.h"
 
+#include <lz4.h>
+#include <lz4hc.h>
+
 namespace Divide::AI::Navigation
 {
     namespace
@@ -45,36 +48,39 @@ namespace Divide::AI::Navigation
             void free( void* ptr ) override { dtFree( ptr ); }
         };
 
-        /// Stores layers uncompressed: keeps the cache format dependency free at the cost of memory.
-        class PassThroughCompressor final : public dtTileCacheCompressor
+        /// LZ4 HC when baking, the fast LZ4 decoder when a tile is rebuilt. See decision 0041.
+        class Lz4TileCompressor final : public dtTileCacheCompressor
         {
           public:
             int maxCompressedSize( const int bufferSize ) override
             {
-                return bufferSize;
+                return LZ4_compressBound( bufferSize );
             }
 
             dtStatus compress( const unsigned char* buffer, const int bufferSize, unsigned char* compressed, const int maxCompressedSize, int* compressedSize ) override
             {
-                if ( bufferSize < 0 || maxCompressedSize < bufferSize )
+                const I32 written = LZ4_compress_HC( reinterpret_cast<const char*>( buffer ), reinterpret_cast<char*>( compressed ),
+                                                     bufferSize, maxCompressedSize, Config::Navigation::TILE_CACHE_LZ4HC_LEVEL );
+                // The output holds LZ4_compressBound bytes, so only a failed encoder state allocation lands here.
+                if ( written <= 0 )
                 {
-                    return DT_FAILURE | DT_BUFFER_TOO_SMALL;
+                    return DT_FAILURE | DT_OUT_OF_MEMORY;
                 }
 
-                std::memcpy( compressed, buffer, to_size( bufferSize ) );
-                *compressedSize = bufferSize;
+                *compressedSize = written;
                 return DT_SUCCESS;
             }
 
             dtStatus decompress( const unsigned char* compressed, const int compressedSize, unsigned char* buffer, const int maxBufferSize, int* bufferSize ) override
             {
-                if ( compressedSize < 0 || maxBufferSize < compressedSize )
+                const I32 read = LZ4_decompress_safe( reinterpret_cast<const char*>( compressed ), reinterpret_cast<char*>( buffer ),
+                                                      compressedSize, maxBufferSize );
+                if ( read < 0 )
                 {
-                    return DT_FAILURE | DT_BUFFER_TOO_SMALL;
+                    return DT_FAILURE | DT_INVALID_PARAM;
                 }
 
-                std::memcpy( buffer, compressed, to_size( compressedSize ) );
-                *bufferSize = compressedSize;
+                *bufferSize = read;
                 return DT_SUCCESS;
             }
         };
@@ -270,12 +276,16 @@ namespace Divide::AI::Navigation
             return false;
         }
 
-        const I64 slots = to_I64( grid._tilesX ) * to_I64( grid._tilesY ) * EXPECTED_LAYERS_PER_TILE;
-        if ( slots > (I64{ 1 } << (DETOUR_TILE_PLUS_POLY_BITS - MIN_POLY_BITS)) )
+        constexpr I64 MAX_SLOTS = I64{ 1 } << (DETOUR_TILE_PLUS_POLY_BITS - MIN_POLY_BITS);
+        const I64 cells = to_I64( grid._tilesX ) * to_I64( grid._tilesY );
+        if ( cells > MAX_SLOTS )
         {
             return false;
         }
 
+        // Most outdoor tiles have one layer. Share spare slots across the grid.
+        // commitTiles checks the actual layer count before replacing any tiles.
+        const I64 slots = std::min( MAX_SLOTS, cells * EXPECTED_LAYERS_PER_TILE );
         I32 tileBits = 0;
         while ( (I64{ 1 } << tileBits) < slots )
         {
@@ -447,7 +457,7 @@ namespace Divide::AI::Navigation
         }
 
         _allocator = std::make_unique<HeapTileCacheAllocator>();
-        _compressor = std::make_unique<PassThroughCompressor>();
+        _compressor = std::make_unique<Lz4TileCompressor>();
         _meshProcess = std::make_unique<TileMeshProcess>();
 
         dtTileCacheParams params{};
@@ -624,7 +634,16 @@ namespace Divide::AI::Navigation
                 return false;
             }
 
-            tileOut._layers.push_back( StagedTileLayer{ TileDataPtr( layerData ), layerSize } );
+            // Detour sizes the buffer for incompressible data and the cache keeps it. Store only the compressed bytes.
+            const TileDataPtr worstCase( layerData );
+            TileDataPtr fitted( static_cast<U8*>( dtAlloc( to_size( layerSize ), DT_ALLOC_PERM ) ) );
+            if ( !fitted )
+            {
+                Console::errorfn( "Navigation tile ({}, {}): failed to store layer {}.", tx, ty, i );
+                return false;
+            }
+            std::memcpy( fitted.get(), worstCase.get(), to_size( layerSize ) );
+            tileOut._layers.push_back( StagedTileLayer{ MOV( fitted ), layerSize } );
         }
 
         return true;
@@ -671,24 +690,20 @@ namespace Divide::AI::Navigation
 
     bool DivideTileCache::commitTiles( StagedTiles& staged, dtNavMesh& navMesh, Mutex* navMeshLock )
     {
-        size_t replacedTileCount = 0u;
-        size_t stagedTileCount = 0u;
+        // A growing tile cannot borrow slots from a later replacement.
+        size_t occupied = to_size( compressedTileCount() );
         for ( const StagedTile& tile : staged )
         {
             dtCompressedTileRef oldTiles[MAX_TILE_LAYERS];
-            replacedTileCount += to_size( _cache->getTilesAt( tile._tx, tile._ty, oldTiles, MAX_TILE_LAYERS ) );
-            stagedTileCount += tile._layers.size();
-        }
-
-        const size_t currentTileCount = to_size( compressedTileCount() );
-        if ( replacedTileCount > currentTileCount ||
-             stagedTileCount > to_size( _maxTiles ) ||
-             currentTileCount - replacedTileCount > to_size( _maxTiles ) - stagedTileCount )
-        {
-            Console::errorfn( "Navigation tile cache capacity ({}) is insufficient for this tile replacement; increase the tile size or cell size.",
-                              _maxTiles );
-            staged.clear();
-            return false;
+            const size_t removed = to_size( _cache->getTilesAt( tile._tx, tile._ty, oldTiles, MAX_TILE_LAYERS ) );
+            if ( removed > occupied || tile._layers.size() > to_size( _maxTiles ) - (occupied - removed) )
+            {
+                Console::errorfn( "Navigation tile cache capacity ({}) is insufficient for this tile replacement; increase the tile size or cell size.",
+                                  _maxTiles );
+                staged.clear();
+                return false;
+            }
+            occupied = occupied - removed + tile._layers.size();
         }
 
         const auto lockIfNeeded = [navMeshLock]() -> std::unique_lock<Mutex>

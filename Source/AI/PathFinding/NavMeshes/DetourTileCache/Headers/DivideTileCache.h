@@ -42,7 +42,7 @@ namespace Divide::AI::Navigation
     class NavModelData;
 
     constexpr I32 TILE_CACHE_MAGIC = 'T' << 24 | 'C' << 16 | 'N' << 8 | 'M';
-    constexpr I32 TILE_CACHE_VERSION = 2;
+    constexpr I32 TILE_CACHE_VERSION = 3;
     /// Extra cells added to the agent radius to form the overlap around each tile.
     constexpr I32 TILE_BORDER_PADDING = 3;
     constexpr I32 MAX_TILE_LAYERS = 32;
