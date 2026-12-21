@@ -857,6 +857,42 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Only settings that place grass rename its placement caches", "[vegetation]" )
+    {
+        VegetationDescriptor descriptor{};
+        descriptor.grassClutter.push_back( GrassClutterCard{ ._share = 0.2f, ._scale = 0.7f, ._patchSize = 9.f, ._layer = 4u } );
+        const U64 placed = VegetationGrassPlacementHash( descriptor );
+
+        SECTION( "How a placed clump is drawn keeps the caches" )
+        {
+            VegetationDescriptor shaded = descriptor;
+            shaded.grassSheen[0] = GrassLayerSheen{ ._strength = 0.4f, ._roughness = 0.5f, ._tint = 1.f };
+            shaded.grassSheen[4]._strength = 0.2f;
+            shaded.grassHeightScales.set( 0.6f );
+            shaded.grassClutter[0]._heightScale = 0.5f;
+            shaded.grassClutter[0]._bend = 0.25f;
+            shaded.grassGroundBlend._rootStrength = 0.1f;
+            shaded.grassCameraPush._radius = 3.f;
+            CHECK( VegetationGrassPlacementHash( shaded ) == placed );
+        }
+
+        SECTION( "Where clumps stand, which card they draw and how large they are renames them" )
+        {
+            const auto renames = [&descriptor, placed]( const auto change )
+            {
+                VegetationDescriptor moved = descriptor;
+                change( moved );
+                return VegetationGrassPlacementHash( moved ) != placed;
+            };
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassScales.y = 0.5f; } ) );
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassClutter[0]._share = 0.3f; } ) );
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassClutter[0]._scale = 0.6f; } ) );
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassPlacement._jitter = 0.2f; } ) );
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassPlacement._density = 1.5f; } ) );
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.placementSeed = 7u; } ) );
+        }
+    }
+
     TEST_CASE( "Grass billboard lists place the clutter cards after the grass billboards", "[terrain][vegetation]" )
     {
         TerrainDescriptor descriptor;
