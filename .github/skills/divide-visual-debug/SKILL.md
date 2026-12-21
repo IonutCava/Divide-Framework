@@ -54,7 +54,7 @@ Set `rendering.parallax.quality` to High and use a frozen camera in `Rendering E
 For counters, use matching diagnostic captures at native resolution with `-MSAASamples 0` and no UI. Search the smoke output for `[ParallaxMetrics]`. The following views encode data, so their colours have no visual meaning.
 
 - `PARALLAX_SOURCES` counts distinct visible material slots, terrain layer indices and decal records. The newest contributing relief decal hides its receiver in this count. Layer indices are local to a terrain, so isolate one terrain per run.
-- `PARALLAX_METRICS` counts receiver pixels, terrain layer contributions and all decal marches on those pixels. The average includes zero-step hits. Initial samples, refinement and shadow rays are excluded. Pixels with more than 15 decal rays or 255 steps are reported separately and excluded from totals. Missing height imports and BC4 load failures are cumulative load events. A cached asset can skip import.
+- `PARALLAX_METRICS` counts receiver pixels, terrain layer contributions and all decal marches on those pixels. The average includes zero-step hits. Initial samples, refinement and shadow rays are excluded. Pixels with more than 15 decal rays or 255 steps are reported separately and excluded from totals. The cumulative `failed_height_import_slots` count includes every failed slot, even if another height source succeeds. BC4 load failures are cumulative load events. A cached asset can skip import.
 
 Only tagged, resolved opaque or cutout pixels survive the capture. Blending, resizing and MSAA can corrupt or remove samples. Use ordinary rendering for frame-time measurements.
 
