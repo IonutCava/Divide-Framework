@@ -1100,7 +1100,13 @@ namespace Divide
             options._alphaChannelTransparency = false;
             options._waitForDDSConversion     = true;
             ImageTools::ImageData texture;
-            REQUIRE( texture.loadFromFile( context, false, 0u, 0u, path, "map.tga", options ) );
+            REQUIRE( texture.loadFromFile( context,     //context
+                                           false,       //srgb
+                                           0u,          //refWidth
+                                           0u,          //refHeight
+                                           path,        //path
+                                           "map.tga",   //name
+                                           options ) ); //options
             REQUIRE( texture.format() == GFXImageFormat::BC7 );
             const vector<U8>& lossyTexels = texture.imageLayers().front().decompressedData();
             REQUIRE( lossyTexels.size() == expected.size() );

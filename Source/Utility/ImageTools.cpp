@@ -1704,7 +1704,13 @@ bool ImageData::loadDataMap( PlatformContext& context, const ResourcePath& path,
     ImportOptions options{};
     options._alphaChannelTransparency = false;
     options._outputFormat             = ImageOutputFormat::UNCOMPRESSED;
-    return loadFromFile( context, false, 0u, 0u, path, name, options );
+    return loadFromFile( context,   //context
+                         false,     //srgb
+                         0u,        //refWidth
+                         0u,        //refHeight
+                         path,      //path
+                         name,      //name
+                         options ); //options
 }
 
 bool ImageData::decodeSource( const std::span<const U8> source, const ImportOptions& options, const bool srgb, const bool flipRows, const U16 refWidth, const U16 refHeight )
