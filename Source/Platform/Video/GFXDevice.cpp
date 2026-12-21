@@ -1032,10 +1032,11 @@ namespace Divide
         {
             // Reflections/refractions hold lit (HDR, linear) scene colour that gets composited back into the HDR scene, so use a float format
             // to avoid clamping highlights to 1.0 and banding in dark areas.
+            // The passes that fill these targets decide whether they build a mip chain: allocate what they will write
             TextureDescriptor environmentDescriptorPlanar{};
-            environmentDescriptorPlanar._dataType = GFXDataFormat::FLOAT_16;
-            environmentDescriptorPlanar._packing = GFXImagePacking::UNNORMALIZED;
-            environmentDescriptorPlanar._mipMappingState = MipMappingState::MANUAL;
+            environmentDescriptorPlanar._dataType        = GFXDataFormat::FLOAT_16;
+            environmentDescriptorPlanar._packing         = GFXImagePacking::UNNORMALIZED;
+            environmentDescriptorPlanar._mipMappingState = Config::BUILD_PLANAR_REFLECTION_MIPS ? MipMappingState::MANUAL : MipMappingState::OFF;
 
             TextureDescriptor depthDescriptorPlanar{};
             depthDescriptorPlanar._dataType = GFXDataFormat::UNSIGNED_INT;
@@ -1061,6 +1062,7 @@ namespace Divide
 
                 // Water writes its foam edge into the refraction colour's alpha channel from a compute pass
                 TextureDescriptor refractionDescriptorPlanar = environmentDescriptorPlanar;
+                refractionDescriptorPlanar._mipMappingState = Config::BUILD_PLANAR_REFRACTION_MIPS ? MipMappingState::MANUAL : MipMappingState::OFF;
                 AddImageUsageFlag( refractionDescriptorPlanar, ImageUsage::SHADER_WRITE );
                 refDesc._attachments =
                 {

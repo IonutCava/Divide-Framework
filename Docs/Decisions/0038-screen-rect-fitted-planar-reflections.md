@@ -20,7 +20,7 @@ Planned: where the slot holds fewer texels than the screen, give small reflector
 
 ## Consequences
 
-Cost follows coverage. The pass culls against the cropped frustum and shades only covered texels. The blur and the mip chain still process the whole target. Water that reaches the horizon still covers most of the screen.
+Cost follows coverage. The pass culls against the cropped frustum and shades only covered texels. The blur still processes the whole target. Water that reaches the horizon still covers most of the screen.
 
 Slot memory does not change: every slot still holds a whole screen at the configured resolution.
 

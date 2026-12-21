@@ -602,9 +602,19 @@ constexpr U16 PLANAR_MIRROR_BLUR_KERNEL_SIZE = 1u;
 /// edge of the face does not reach the clear colour around the rendered area
 constexpr I32 PLANAR_REFLECTION_FILTER_MARGIN = 2;
 
+/// Whether a planar reflection capture (PlanarReflector::render) builds the mip chain below its target's base level. Water and
+/// mirrors sample the base level only, through a sampler without mips, so a chain would cost a blit per level on every capture
+/// and a third more target memory for nothing. GFXDevice allocates the targets to match. A reader of the lower levels turns
+/// this on and gives the targets' sampler mip sampling.
+constexpr bool BUILD_PLANAR_REFLECTION_MIPS = false;
+
 /// Similar to MAX_REFLECTIVE_*_NODES_IN_VIEW but for custom refraction passes (e.g. Water, special glass, etc). Also a candidate for removal
 constexpr U8 MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
 constexpr U8 MAX_REFRACTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
+
+/// The same choice as BUILD_PLANAR_REFLECTION_MIPS for a planar refraction capture (WaterPlane::updateRefraction), whose readers
+/// also sample the base level only
+constexpr bool BUILD_PLANAR_REFRACTION_MIPS = false;
 
 /// Maximum number of environment probes we are allowed to update per frame
 constexpr U8 MAX_REFLECTIVE_PROBES_PER_PASS = 6u;
