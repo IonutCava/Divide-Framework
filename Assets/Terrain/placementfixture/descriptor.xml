@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio. Greybox fixture for vegetation placement by rules (Docs/Decisions/0040). -->
+<heightfield>heightfield.raw</heightfield>
+<heightfieldTex>heightfield.png</heightfieldTex>
+<heightfieldResolution x="256" y="256"/>
+<tileSettings startWidth="0.25" ringCount="4" ring1="8" ring2="16" ring3="16" ring4="24"/>
+<altitudeRange min="-4" max="34"/>
+<alphaMaps file="alpha_maps.xml">
+    <tileFactor material="0" channel="0" s="4" t="4"/>
+    <tileFactor material="0" channel="1" s="4" t="4"/>
+    <tileFactor material="0" channel="2" s="4" t="4"/>
+    <tileFactor material="0" channel="3" s="4" t="4"/>
+</alphaMaps>
+<!--
+One case per region, in metres from the terrain's centre (x east, z south to north as the maps are stored). Every map
+is constant over each 4 m block and every region's edge lies on a multiple of 4 m.
+  Meadow    x -128..0, z 8..128: open ground. The tree map asks for trees here too and the forest mask keeps them out.
+  Forest    x 4..124, z 8..124, with a painted clearing at x 12..48, z 80..116.
+  Road      z 56..68 across the terrain: the pebble layer of terrain_blend.png (blue), excluded through that layer.
+  Pad       x -96..-64, z 80..112: exclusion.png red. Nothing grows.
+  Cutting   x 52..64 through the forest: exclusion.png green, trees only. Grass grows under the gap.
+  Bare      x 84..116, z 80..112 in the forest: exclusion.png blue, grass only. The trees stay.
+  Lake      centre x -64, z -64: the ground dips below the declared water level out to about 38 m, with a small wood
+            painted across its north shore.
+  Ramps     x 32..56, five side by side from z -124 to -4, each 24 m wide: 50, 40, 34, 26 and 10 degrees.
+-->
+<vegetation cameraPush="true" cameraPushRadius="1.75" cameraPushBendAngle="70" cameraPushHeight="4" cameraPushSpringFrequency="2" cameraPushSpringDamping="0.35">
+    <vegetationTextureLocation>Assets/MiscImages</vegetationTextureLocation>
+    <grassMap channelMask="3">grass_map.png</grassMap>
+    <groundBlend rootHeight="0.22" rootStrength="0.9" rootOcclusion="0.3" tintRed="0.13" tintGreen="0.21" tintBlue="0.04" tintStrength="0.8" tintStart="0.35" tintEnd="0.95"/>
+    <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="2"/>
+    <placement smoothing="3">
+        <water level="0" reach="24" rise="3"/>
+        <exclusion channelMask="4" threshold="0.5">terrain_blend.png</exclusion>
+        <exclusion channelMask="1" threshold="0.5">exclusion.png</exclusion>
+        <exclusion channelMask="2" threshold="0.5" grass="false">exclusion.png</exclusion>
+        <exclusion channelMask="4" threshold="0.5" trees="false">exclusion.png</exclusion>
+        <forest channelMask="1" blur="6" wobble="0" wobbleSize="60" clearings="0" clearingSize="140">forest_mask.png</forest>
+        <treeRule mesh="1" crownRadius="8.5"/>
+        <treeRule mesh="2" crownRadius="4"/>
+        <grass sizeMin="0.55">
+            <density field="slope" fullTo="26" zeroAbove="44"/>
+            <density field="height" zeroBelow="0.2" fullFrom="1"/>
+            <density field="canopy" fullTo="0.1" zeroAbove="0.9" weight="0.7"/>
+            <size field="slope" fullTo="16" zeroAbove="42"/>
+            <size field="canopy" fullTo="0.15" zeroAbove="0.9" weight="0.5"/>
+        </grass>
+        <grassRule billboard="2"><habitat field="canopy" fullTo="0.15" zeroAbove="0.6"/></grassRule>
+        <grassRule clutter="1"><habitat field="canopy" fullTo="0.1" zeroAbove="0.4"/></grassRule>
+        <grassRule clutter="2"><habitat field="edge" zeroBelow="-25" fullFrom="-8" fullTo="6" zeroAbove="20"/></grassRule>
+        <grassRule clutter="3"><habitat field="canopy" zeroBelow="0.2" fullFrom="0.45"/></grassRule>
+        <grassRule clutter="4"><habitat field="canopy" zeroBelow="0.25" fullFrom="0.55"/></grassRule>
+    </placement>
+    <grassWind lean="22" calm="0.15" sway="3.5" swayFrequency="0.8" flutter="1.5" flutterFrequency="1.9" lullSway="0.35" variety="0.3" stiffness="0.7" gustHighlight="0.7"/>
+    <treeWind lean="0.012" calm="0.25" sway="0.006" swayFrequency="0.3" branch="0.008" branchFrequency="0.45" flutter="0.0016" flutterFrequency="2.6" variety="0.3"/>
+    <grassBillboard1 scale="0.85" heightScale="0.588" lean="0" normal="grass_knee_dense_normal.png" orm="grass_knee_dense_orm.png">grass_knee_dense.png</grassBillboard1>
+    <grassBillboard2 scale="1" heightScale="0.6" normal="grass_knee_tall_normal.png" orm="grass_knee_tall_orm.png">grass_knee_tall.png</grassBillboard2>
+    <grassBillboard3 scale="0.75" heightScale="0.667" normal="grass_knee_short_normal.png" orm="grass_knee_short_orm.png">grass_knee_short.png</grassBillboard3>
+    <grassBillboard4 scale="0.9" heightScale="0.611" normal="grass_knee_mixed_normal.png" orm="grass_knee_mixed_orm.png">grass_knee_mixed.png</grassBillboard4>
+    <!-- Clutter cards: meadow flowers, weeds along the forest's edge, then the forest floor's understory and litter -->
+    <grassClutter share="0.15" patchSize="12" scale="0.8" heightScale="0.562" bend="0.6" normal="meadow_clutter_yellow_normal.png" orm="meadow_clutter_yellow_orm.png">meadow_clutter_yellow.png</grassClutter>
+    <grassClutter share="0.16" patchSize="9" scale="0.6" heightScale="0.833" bend="0.5" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
+    <grassClutter share="0.2" scale="1.05" heightScale="0.75" bend="0.4" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
+    <grassClutter share="0.2" scale="0.95" heightScale="0.35" bend="0.3" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
+    <!-- Every other 4 m block asks for trees, over the whole terrain: the forest mask and the rules decide where they stand -->
+    <treeMap>tree_map.png</treeMap>
+    <treeMesh1 scale="0.95" density="3" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_big_01.gltf</treeMesh1>
+    <treeMesh2 scale="1.1" density="1" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Birch/birch_03.gltf</treeMesh2>
+</vegetation>
