@@ -488,6 +488,8 @@ namespace Divide
         inline void toggleMemoryEditor( bool state ) noexcept;
 
         void copyPlayerCamToEditorCam() noexcept;
+        /// Turns text input on for window, and off for the window it was on before. nullptr turns it off.
+        void textInputWindow( const DisplayWindow* window ) noexcept;
         void setEditorCamLookAt( const float3& eye, const float3& fwd, const float3& up );
         void setEditorCameraSpeed( const float3& speed ) noexcept;
 
@@ -542,6 +544,8 @@ namespace Divide
         string         _lastOpenSceneName{ "" };
         I64            _activeSceneUndoGUID{ -1 };
         U32            _stepQueue = 1u;
+        /// The window text input is on for while an editor text field has focus; 0 when it is off
+        U32            _textInputWindowID = 0u;
         F32            _queuedDPIValue = -1.f;
         F32            _monitorDPIScale = 1.f;
         F32            _appliedEffectiveScale = -1.f;

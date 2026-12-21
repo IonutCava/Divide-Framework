@@ -1049,6 +1049,7 @@ namespace Divide
             _context.kernel().applyMainWindowChrome( false );
             // Held keys keep their owner; the Kernel routes a closed editor's key events to settle them
             _keyRouting.suspend();
+            textInputWindow( nullptr );
             for ( ImGuiContext* imguiContext : _imguiContexts )
             {
                 if ( imguiContext != nullptr )
@@ -1208,6 +1209,27 @@ namespace Divide
                         break;
                 }
             }
+        }
+
+        // A text field that took focus last frame gets typed characters from now on. A closed editor starts no ImGui
+        // frames, so its contexts keep the last frame's state: ignore them.
+        bool wantsTextInput = false;
+        if ( running() )
+        {
+            for ( const ImGuiContext* context : _imguiContexts )
+            {
+                wantsTextInput = wantsTextInput || context->IO.WantTextInput;
+            }
+        }
+        if ( wantsTextInput )
+        {
+            WindowManager& windowManager = _context.app().windowManager();
+            const DisplayWindow* focused = windowManager.getFocusedWindow();
+            textInputWindow( focused != nullptr ? focused : windowManager.mainWindow() );
+        }
+        else
+        {
+            textInputWindow( nullptr );
         }
 
         nodePreviewWindowVisible(false);
@@ -1916,6 +1938,19 @@ namespace Divide
         }
 
         Attorney::GizmoEditor::updateSelections( _gizmo.get(), nodes );
+    }
+
+    void Editor::textInputWindow( const DisplayWindow* window ) noexcept
+    {
+        const U32 windowID = window != nullptr ? window->windowID() : 0u;
+        if ( windowID == _textInputWindowID )
+        {
+            return;
+        }
+
+        WindowManager::SetTextInput( _context.app().windowManager().getWindowByID( _textInputWindowID ), false );
+        WindowManager::SetTextInput( window, true );
+        _textInputWindowID = windowID;
     }
 
     void Editor::copyPlayerCamToEditorCam() noexcept

@@ -987,6 +987,20 @@ bool WindowManager::IsRelativeMouseMode(const DisplayWindow* window) noexcept
     return SDL_GetWindowRelativeMouseMode(window->getRawWindow());
 }
 
+void WindowManager::SetTextInput(const DisplayWindow* window, const bool state) noexcept
+{
+    SDL_Window* rawWindow = window != nullptr ? window->getRawWindow() : nullptr;
+    if (rawWindow == nullptr || SDL_TextInputActive(rawWindow) == state)
+    {
+        return;
+    }
+
+    if (!(state ? SDL_StartTextInput(rawWindow) : SDL_StopTextInput(rawWindow)))
+    {
+        Console::errorfn("WindowManager: could not {} text input: [ {} ]", state ? "start" : "stop", SDL_GetError());
+    }
+}
+
 float2 WindowManager::GetGlobalCursorPosition() noexcept
 {
     float2 ret(-1.f);
