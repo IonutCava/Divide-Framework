@@ -2980,6 +2980,7 @@ int main(int argc, char** argv)
         Clear-SmokeGpuOwner
         # The approved diagnostic after a stalled repair loop is spent; the stall stop stays in effect
         $script:State.phase = if ($approvedStalledNonDevice) { 'stopped_no_progress' } else { 'stopped_by_user' }
+        if ($approvedStalledNonDevice) { $script:State.stalledNonDeviceAttempt = '' }
         Save-State
         Write-Timeline "The user closed the $Backend renderer after $($progress.Presents) presents and it shut down cleanly; the attempt is neither a pass nor a failure and needs no recovery."
         exit 3
