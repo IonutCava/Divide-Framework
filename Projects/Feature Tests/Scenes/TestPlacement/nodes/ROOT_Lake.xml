@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio. The surface stands at the water level the terrain descriptor declares. -->
+<static>true</static>
+<dimensions width="120" length="120" depth="6" />
+<WATER />
+<TRANSFORM>
+    <Transform>
+        <position x="-64" y="0" z="-64" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<NAVIGATION />
+<BOUNDS />
+<NETWORKING />
+<RIGID_BODY />

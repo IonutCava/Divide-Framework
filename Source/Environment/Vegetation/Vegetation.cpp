@@ -2138,6 +2138,54 @@ namespace Divide
         return _grassChunkBases[chunkID];
     }
 
+    void Vegetation::takeCensus()
+    {
+        const BoundingBox& bounds = _descriptor.parentTerrain->getBounds();
+        const float2 origin{ bounds._min.x, bounds._min.z };
+        const float2 size{ bounds._max.x - bounds._min.x, bounds._max.z - bounds._min.z };
+        if ( size.x <= 0.f || size.y <= 0.f )
+        {
+            return;
+        }
+
+        const U8 treeMeshes = to_U8( std::min( _descriptor.treeMeshes.size(), MAX_VEGETATION_TREE_MESHES ) );
+        std::shared_ptr<VegetationCensus> census = std::make_shared<VegetationCensus>( treeMeshes, MAX_GRASS_BILLBOARD_LAYERS );
+        {
+            SharedLock<SharedMutex> r_lock( _instanceLock );
+            for ( const auto& [chunkID, instance] : _instances )
+            {
+                for ( const VegetationData& tree : instance->_treeCandidates )
+                {
+                    census->add( VegetationPlacementKind::TREES, to_U8( tree._data.x ), (tree._positionAndScale.xz() - origin) / size );
+                }
+                for ( const VegetationData& clump : instance->_grassCandidates )
+                {
+                    census->add( VegetationPlacementKind::GRASS, to_U8( clump._data.x ), (clump._positionAndScale.xz() - origin) / size );
+                }
+            }
+        }
+
+        string treesByMesh;
+        for ( U8 mesh = 0u; mesh < treeMeshes; ++mesh )
+        {
+            treesByMesh.append( Util::StringFormat( "{}{}", mesh == 0u ? "" : ", ", census->total( VegetationPlacementKind::TREES, 1u << mesh ) ) );
+        }
+        Console::printfn( "Vegetation [ {} ] placed {} trees ({} by mesh) and {} grass clumps",
+                          resourceName().c_str(),
+                          census->total( VegetationPlacementKind::TREES ),
+                          treesByMesh.c_str(),
+                          census->total( VegetationPlacementKind::GRASS ) );
+
+        LockGuard<Mutex> lock( _placementFieldsLock );
+        _census = MOV( census );
+    }
+
+    std::shared_ptr<const VegetationCensus> Vegetation::census()
+    {
+        LockGuard<Mutex> lock( _placementFieldsLock );
+        return _census;
+    }
+
     void Vegetation::allocateGrassBuffers( PlatformContext& context )
     {
         DIVIDE_ASSERT( _grassData == nullptr && _grassDrawData == nullptr, "The grass buffers are created once per load" );
