@@ -2972,12 +2972,14 @@ int main(int argc, char** argv)
     }
 
     # A quit the user confirmed in the editor, followed by a clean shutdown, is a stop and not a failure: it needs no repair or GPU recovery
+    $reset = Record-DisplayReset $attempt $renderer.Started
     $userResult = Read-KeyValues (Join-Path $attempt 'result.txt')
-    if (-not $failure.ContainsKey('kind') -and -not $processResult.Reason -and $processResult.OwnershipVerified -and
+    if (-not $reset -and -not $failure.ContainsKey('kind') -and -not $processResult.Reason -and $processResult.OwnershipVerified -and
         $userResult['run_id'] -eq $runID -and $userResult['status'] -eq 'user_closed' -and (Get-FailureKind $attempt '') -ne 'gpu_crash')
     {
         Clear-SmokeGpuOwner
-        $script:State.phase = 'stopped_by_user'
+        # The approved diagnostic after a stalled repair loop is spent; the stall stop stays in effect
+        $script:State.phase = if ($approvedStalledNonDevice) { 'stopped_no_progress' } else { 'stopped_by_user' }
         Save-State
         Write-Timeline "The user closed the $Backend renderer after $($progress.Presents) presents and it shut down cleanly; the attempt is neither a pass nor a failure and needs no recovery."
         exit 3
@@ -2988,7 +2990,6 @@ int main(int argc, char** argv)
                     else { 'unexpected_exit' }
     $kind = Get-FailureKind $attempt $fallbackKind
     $deviceLoss = Test-DeviceFailure $kind
-    $reset = Record-DisplayReset $attempt $renderer.Started
     if ($reset -and -not $deviceLoss)
     {
         $kind = 'driver_reset'
