@@ -169,7 +169,10 @@ namespace
             }
             {
                 F32 fogDensity = activeSceneState->renderState().fogDetails()._colourAndDensity.a;
-                if (ImGui::SliderFloat("Fog Density B", &fogDensity, 0.0001f, 0.25f, "%.6f"))
+                // Ctrl+click text entry accepts "nan". No clamp: the shader uses any density above epsilon,
+                // and AlwaysClamp's 0.0001 minimum would raise a typed 0, which turns height fog off.
+                if ( ImGui::SliderFloat( "Fog Density B", &fogDensity, 0.0001f, 0.25f, "%.6f" )
+                     && std::isfinite( fogDensity ) )
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
                     details._colourAndDensity.a = fogDensity;
@@ -178,12 +181,21 @@ namespace
                 }
             }
             {
+                constexpr ImGuiSliderFlags SCATTER_FLAGS = ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp;
+
                 F32 fogScatter = activeSceneState->renderState().fogDetails()._colourSunScatter.a;
-                if (ImGui::SliderFloat("Fog Density C", &fogScatter, 0.0001f, 0.25f, "%.6f"))
+                // Ctrl+click text entry accepts "nan", which AlwaysClamp passes through unchanged.
+                if ( ImGui::SliderFloat( "Fog Scatter",    //label
+                                         &fogScatter,      //v
+                                         0.f,              //v_min
+                                         1.f,              //v_max
+                                         "%.6f",           //format
+                                         SCATTER_FLAGS )   //flags
+                     && std::isfinite( fogScatter ) )
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
                     details._colourSunScatter.a = fogScatter;
-                    activeSceneState->renderState().fogDetails(details);
+                    activeSceneState->renderState().fogDetails( details );
                     sceneChanged = true;
                 }
             }
