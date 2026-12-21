@@ -321,6 +321,24 @@ namespace Divide
             return range;
         }
 
+        /// Clear commands address ordinary array layers and clear the full depth of each 3D mip, so a 3D image's
+        /// barrier covers every slice: its one layer as VK_REMAINING_ARRAY_LAYERS across the cleared mips, narrowed to
+        /// one cleared mip's own slices when barriers name depth slices.
+        [[nodiscard]] static constexpr VkImageSubresourceRange ClearBarrierRange( VkImageSubresourceRange clearRange,
+                                                                                  const bool is3D,
+                                                                                  const bool barriersNameDepthSlices,
+                                                                                  const U32 baseDepth ) noexcept
+        {
+            if ( is3D )
+            {
+                clearRange.baseArrayLayer = 0u;
+                clearRange.layerCount     = VK_REMAINING_ARRAY_LAYERS;
+            }
+            return clearRange.levelCount == 1u
+                ? MipBarrierRange( clearRange, clearRange.baseMipLevel, barriersNameDepthSlices, baseDepth )
+                : clearRange;
+        }
+
         struct NamedVKImage
         {
             VkImage _image{VK_NULL_HANDLE};

@@ -196,26 +196,38 @@ namespace Divide
         CHECK( legacy.layerCount == VK_REMAINING_ARRAY_LAYERS );
     }
 
-    TEST_CASE( "Vulkan whole-level volume clears transition all slices of the selected mip", "[vulkan][textures]" )
+    TEST_CASE( "Vulkan volume clears transition every slice of the cleared mips", "[vulkan][textures]" )
     {
-        constexpr VkImageSubresourceRange clear
-        {
-            .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
-            .baseMipLevel   = 2u,
-            .levelCount     = 1u,
-            .baseArrayLayer = 0u,
-            .layerCount     = VK_REMAINING_ARRAY_LAYERS
-        };
-        const VkImageSubresourceRange barrier = vkTexture::MipBarrierRange( clear, clear.baseMipLevel, true, 30u );
+        // A caller's layer range does not narrow a volume clear: the clear writes the whole depth of each mip.
+        constexpr VkImageSubresourceRange oneMip{ VK_IMAGE_ASPECT_COLOR_BIT, 2u, 1u, 1u, 1u };
+        const VkImageSubresourceRange barrier = vkTexture::ClearBarrierRange( oneMip, true, true, 30u );
         CHECK( barrier.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT );
         CHECK( barrier.baseMipLevel == 2u );
         CHECK( barrier.levelCount == 1u );
         CHECK( barrier.baseArrayLayer == 0u );
         CHECK( barrier.layerCount == 7u );
 
-        const VkImageSubresourceRange legacy = vkTexture::MipBarrierRange( clear, clear.baseMipLevel, false, 30u );
+        const VkImageSubresourceRange legacy = vkTexture::ClearBarrierRange( oneMip, true, false, 30u );
+        CHECK( legacy.baseMipLevel == 2u );
+        CHECK( legacy.levelCount == 1u );
         CHECK( legacy.baseArrayLayer == 0u );
         CHECK( legacy.layerCount == VK_REMAINING_ARRAY_LAYERS );
+
+        // Every mip at once stays one range: explicit slices would be invalid across several levels.
+        constexpr VkImageSubresourceRange allMips{ VK_IMAGE_ASPECT_COLOR_BIT, 0u, VK_REMAINING_MIP_LEVELS, 0u, 1u };
+        const VkImageSubresourceRange chain = vkTexture::ClearBarrierRange( allMips, true, true, 30u );
+        CHECK( chain.baseMipLevel == 0u );
+        CHECK( chain.levelCount == VK_REMAINING_MIP_LEVELS );
+        CHECK( chain.baseArrayLayer == 0u );
+        CHECK( chain.layerCount == VK_REMAINING_ARRAY_LAYERS );
+
+        // Array images keep the layers the caller clears.
+        constexpr VkImageSubresourceRange arrayLayers{ VK_IMAGE_ASPECT_COLOR_BIT, 1u, 1u, 2u, 3u };
+        const VkImageSubresourceRange arrayBarrier = vkTexture::ClearBarrierRange( arrayLayers, false, false, 1u );
+        CHECK( arrayBarrier.baseMipLevel == 1u );
+        CHECK( arrayBarrier.levelCount == 1u );
+        CHECK( arrayBarrier.baseArrayLayer == 2u );
+        CHECK( arrayBarrier.layerCount == 3u );
     }
 
     TEST_CASE( "Vulkan image copies keep transfer layers separate from volume barriers", "[vulkan][textures]" )

@@ -1180,18 +1180,7 @@ namespace Divide
             .baseArrayLayer = layerRange._offset,
             .layerCount     = layerRange._count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerRange._count
         };
-        // Clear commands address ordinary array layers and clear the full depth of each 3D mip, so the barrier covers
-        // every slice: all of a 3D image's one layer, narrowed to the cleared mip's own slices with maintenance9.
-        VkImageSubresourceRange barrierRange = clearRange;
-        if ( vkType() == VK_IMAGE_TYPE_3D )
-        {
-            barrierRange.baseArrayLayer = 0u;
-            barrierRange.layerCount     = VK_REMAINING_ARRAY_LAYERS;
-        }
-        if ( mipLevel != ALL_MIPS )
-        {
-            barrierRange = MipBarrierRange( barrierRange, mipLevel, usesDepthSliceBarriers(), _depth );
-        }
+        const VkImageSubresourceRange barrierRange = ClearBarrierRange( clearRange, vkType() == VK_IMAGE_TYPE_3D, usesDepthSliceBarriers(), _depth );
 
         FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_BLIT_WRITE, barrierRange, namedImage );
 

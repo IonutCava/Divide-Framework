@@ -4953,12 +4953,12 @@ namespace Divide
                             vkTexture::TransitionTexture( transitionType, barrierRange, image, imageBarriers[imageBarrierCount++] );
                         };
 
-                        if ( Is3DTexture( viewType ) && vkTex->usesDepthSliceBarriers() )
+                        if ( Is3DTexture( viewType ) )
                         {
                             const U32 levelCount = range.levelCount == VK_REMAINING_MIP_LEVELS
                                 ? vkTex->mipCount() - range.baseMipLevel
                                 : range.levelCount;
-                            if ( range.baseMipLevel != 0u || levelCount == 1u )
+                            if ( vkTex->usesDepthSliceBarriers() && ( range.baseMipLevel != 0u || levelCount == 1u ) )
                             {
                                 for ( U32 mip = range.baseMipLevel; mip < range.baseMipLevel + levelCount; ++mip )
                                 {
@@ -4966,7 +4966,10 @@ namespace Divide
                                 }
                                 continue;
                             }
-                            range.layerCount = VK_REMAINING_ARRAY_LAYERS;
+                            // The whole of a 3D image's one layer. With maintenance9 this names every slice of a mip
+                            // chain that starts at the base level; without it, a count of 1 draws a validation warning.
+                            range.baseArrayLayer = 0u;
+                            range.layerCount     = VK_REMAINING_ARRAY_LAYERS;
                         }
                         recordBarrier( range );
                     }
