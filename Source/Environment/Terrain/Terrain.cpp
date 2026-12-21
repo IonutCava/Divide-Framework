@@ -1319,6 +1319,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         card._heightScale = clutter._heightScale;
         card._patchSize = clutter._patchSize;
         card._layer     = to_U8( billboards._clutterFirstLayer + i );
+        card._liesFlat  = clutter._liesFlat;
     }
 
     vegDetails.name = resourceName() + "_vegetation";

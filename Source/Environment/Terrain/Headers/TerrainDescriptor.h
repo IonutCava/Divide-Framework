@@ -93,6 +93,8 @@ struct GrassClutterEntry
     F32 _heightScale{ 1.f };
     /// Size in metres of the patches the card gathers in. Zero spreads it evenly.
     F32 _patchSize{ 0.f };
+    /// The card lies on the ground instead of standing up: as wide as it stands, as long as it stands tall (decision 0054)
+    bool _liesFlat{ false };
 };
 
 template<>
@@ -138,9 +140,10 @@ void Init( TerrainDescriptor& descriptor, std::string_view name );
 /// Reads the `sheen`, `sheenRoughness` and `sheenTint` attributes of a grass billboard or clutter card. Missing ones keep
 /// their defaults, so a layer without a `sheen` has none. Out-of-range tuning is clamped.
 [[nodiscard]] GrassLayerSheen ReadGrassLayerSheen( const XML::Node& layerNode, std::string_view terrainDescriptorName );
-/// Reads every `<grassClutter share=".." scale=".." bend=".." patchSize=".." normal=".." orm="..">file</grassClutter>`
-/// child of the `<vegetation>` node, in order, with its sheen. Out-of-range tuning is clamped and shares that sum to
-/// more than one are scaled down together. Fails on a card without an image and on more than MAX_GRASS_CLUTTER_CARDS cards.
+/// Reads every `<grassClutter share=".." scale=".." bend=".." patchSize=".." flat=".." normal=".." orm="..">file</grassClutter>`
+/// child of the `<vegetation>` node, in order, with its sheen. Out-of-range tuning is clamped, a flat that is neither true
+/// nor false keeps the card upright, and shares that sum to more than one are scaled down together. Fails on a card
+/// without an image and on more than MAX_GRASS_CLUTTER_CARDS cards.
 [[nodiscard]] bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::GrassClutter& clutterOut, std::string_view terrainDescriptorName );
               void SaveToXML( const TerrainDescriptor& descriptor, const XML::Node& pt);
 
@@ -170,6 +173,8 @@ struct GrassBillboardLists
 /// Reads the `heightScale` attribute of a `<grassBillboardN>` or `<grassClutter>` node: its cards' height as a multiple of
 /// what the clump's scale gives them. One when absent or unreadable, and clamped to Config::Vegetation's bounds.
 [[nodiscard]] F32 ReadGrassHeightScale( const XML::Node& layerNode, std::string_view source );
+/// Grass billboards always stand upright (decision 0054): warns that a `flat` attribute on one is ignored
+void WarnIfGrassBillboardLiesFlat( const XML::Node& billboardNode, std::string_view terrainDescriptorName );
 /// Logs once for a surface map that only some billboards or cards name
 [[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
 

@@ -520,6 +520,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     bool _windAnimation = true;
     /// Whether any grass layer has sheen. Decides both the shader define and the uniform that goes with it.
     bool _grassSheenEnabled = false;
+    /// The billboard layers whose clutter cards lie flat, one bit per layer. Decides the GRASS_FLAT_LAYERS shader define.
+    U32 _grassFlatLayers = 0u;
     /// Editor-controlled. Disabling it sends a zero bend angle to the grass shader.
     GrassCameraPushSettings _cameraPush{};
     /// State currently applied to the vegetation materials. Written on the main thread by applyWindAnimation.

@@ -67,6 +67,7 @@ namespace Divide
                                 clutter._bend,
                                 clutter._heightScale,
                                 clutter._patchSize,
+                                clutter._liesFlat,
                                 clutter._sheen._strength,
                                 clutter._sheen._roughness,
                                 clutter._sheen._tint );
