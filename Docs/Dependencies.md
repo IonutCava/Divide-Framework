@@ -128,9 +128,12 @@ oak and maple leaves. The bark and twigs in the same texture are unchanged.
 - `Assets/MiscImages/forest_floor_{fern,litter}.png` and their `_normal.png` and `_orm.png` maps are composed the
   same way, on 1024x512 canvases, from the 1k diffuse, alpha or opacity, OpenGL normal, roughness and ambient
   occlusion maps of these Poly Haven atlases, all [CC0](https://polyhaven.com/license). The fern fronds were bent
-  into arches and fanned out from three crowns. The leaves were cut out with an ellipse each, recoloured to browns
-  and greyed ochres from their own shading, and laid flat at a slant. The sticks are drawn. The ferns, moss and
-  grass are darkened as on the grass cards, so the floor in the trees' shade reads no brighter than the meadow.
+  into arches and fanned out from three crowns. The leaves were cut out with an ellipse each and recoloured to browns
+  and greyed ochres from their own shading. The litter card is seen from above, because it lies flat: its leaves,
+  browned fronds and moss lie in a pile that thins out to a ragged edge, each darker the deeper it lies. The sticks
+  are drawn. The fern card is darkened as the grass cards are, so the floor in the trees' shade reads no brighter than
+  the meadow. On the litter card only the moss and fronds are: a flat card faces the sky as the ground does, so its
+  leaves keep their colour.
 
   | Card | Atlas | Authors | Pieces used |
   |---|---|---|---|
@@ -139,7 +142,7 @@ oak and maple leaves. The bark and twigs in the same texture are unchanged.
   | `fern`, `litter` | [Tree Small 02](https://polyhaven.com/a/tree_small_02) | Rico Cilliers | Leaves, browned |
   | `litter` | [Weed Plant 02](https://polyhaven.com/a/weed_plant_02) | Rob Tuytel, Rico Cilliers | Dead leaf |
   | `litter` | [Periwinkle Plant](https://polyhaven.com/a/periwinkle_plant) | Amal Kumar | Yellowed leaves, browned |
-  | `fern`, `litter` | [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) | Rico Cilliers | Green and dry blades |
+  | `fern` | [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) | Rico Cilliers | Green blades |
 
 ## Greybox terrain textures
 
