@@ -542,6 +542,7 @@ namespace Divide
         _grassData.reset();
         _grassDrawData.reset();
         _grassVisibleCounts.reset();
+        _grassChunkBases.clear();
         _buffer.reset();
 
         Console::printfn( LOCALE_STR( "UNLOAD_VEGETATION_END" ) );
@@ -798,24 +799,7 @@ namespace Divide
             countDescriptor._initialData = { zeroCounts.data(), zeroCounts.size() * sizeof( U32 ) };
             _treeVisibleCounts = context.gfx().newShaderBuffer( countDescriptor );
         }
-        if ( _maxGrassInstances > 0 )
-        {
-            bufferDescriptor._elementCount = to_U32( _maxGrassInstances * chunks.size() );
-            bufferDescriptor._name = "Grass_data";
-            _grassData = context.gfx().newShaderBuffer( bufferDescriptor );
-            bufferDescriptor._name = "Grass_draw_data";
-            _grassDrawData = context.gfx().newShaderBuffer( bufferDescriptor );
-
-            ShaderBufferDescriptor countDescriptor = {};
-            countDescriptor._elementSize = sizeof( U32 );
-            countDescriptor._elementCount = to_U32( chunks.size() );
-            countDescriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
-            countDescriptor._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
-            countDescriptor._name = "Grass_visible_counts";
-            vector<U32> zeroCounts( countDescriptor._elementCount, 0u );
-            countDescriptor._initialData = { zeroCounts.data(), zeroCounts.size() * sizeof( U32 ) };
-            _grassVisibleCounts = context.gfx().newShaderBuffer( countDescriptor );
-        }
+        // The grass buffers wait for allocateGrassBuffers: their size is the grass the chunks place
 
         std::atomic_uint loadTasks = 0u;
 
@@ -1078,7 +1062,7 @@ namespace Divide
         if ( _grassDrawData )
         {
             RenderingComponent* rComp = sgn->get<RenderingComponent>();
-            rComp->setInstanceShaderBuffer( _grassDrawData.get(), sgn->dataFlag() * _maxGrassInstances );
+            rComp->setInstanceShaderBuffer( _grassDrawData.get(), grassChunkBase( sgn->dataFlag() ) );
             rComp->setInstanceCountSource( _grassVisibleCounts.get(), sgn->dataFlag() );
         }
     }
@@ -1174,7 +1158,7 @@ namespace Divide
         {
             DIVIDE_ASSERT( _grassData != nullptr );
             const BufferLock lock = _grassData->writeData(
-                ElementRange<>{ sgn->dataFlag() * _maxGrassInstances, instance->_drawState._grassInstanceCount },
+                ElementRange<>{ grassChunkBase( sgn->dataFlag() ), instance->_drawState._grassInstanceCount },
                 instance->_grassCandidates.data() );
             DIVIDE_UNUSED( lock );
             for ( VegetationData& entry : instance->_grassCandidates )
@@ -1182,7 +1166,7 @@ namespace Divide
                 entry._data.z = -1.f;
             }
             const BufferLock drawLock = _grassDrawData->writeData(
-                ElementRange<>{ sgn->dataFlag() * _maxGrassInstances, instance->_drawState._grassInstanceCount },
+                ElementRange<>{ grassChunkBase( sgn->dataFlag() ), instance->_drawState._grassInstanceCount },
                 instance->_grassCandidates.data() );
             DIVIDE_UNUSED( drawLock );
         }
@@ -1628,6 +1612,8 @@ namespace Divide
                 uniforms->set( _ID( "dvd_grassWindMaxTurn" ), PushConstantType::FLOAT, GrassWindMaxTurn( _descriptor.grassWind ) );
                 uniforms->set( _ID( "dvd_treeWindPadding" ), PushConstantType::FLOAT, TreeWindPadding( _descriptor.treeWind ) );
                 uniforms->set( _ID( "dvd_terrainChunkOffset" ), PushConstantType::UINT, sgn->dataFlag() );
+                uniforms->set( _ID( "dvd_grassChunkBase" ), PushConstantType::UINT,
+                               instance->_drawState._grassInstanceCount > 0u ? grassChunkBase( sgn->dataFlag() ) : 0u );
                 uniforms->set( _ID( "dvd_grassInstanceCount" ), PushConstantType::UINT, instance->_drawState._grassInstanceCount );
                 uniforms->set( _ID( "dvd_treeInstanceCount" ), PushConstantType::UINT, instance->_drawState._treeInstanceCount );
                 uniforms->set( _ID( "dvd_treeWindAnimated" ), PushConstantType::UINT,
@@ -1658,7 +1644,7 @@ namespace Divide
                         DIVIDE_ASSERT( _grassData != nullptr );
                         command._bufferLocks.emplace_back( BufferLock
                         {
-                            ._range = VegetationBufferRange( sgn->dataFlag(), _maxGrassInstances, instance->_drawState._grassInstanceCount ),
+                            ._range = GrassBufferRange( grassChunkBase( sgn->dataFlag() ), instance->_drawState._grassInstanceCount ),
                             ._type = usage,
                             ._buffer = _grassDrawData->getBufferImpl()
                         } );
@@ -2130,6 +2116,75 @@ namespace Divide
         LockGuard<Mutex> lock( _placementFieldsLock );
         _forestFields.reset();
         _grassSuitability.reset();
+    }
+
+    vector<U32> PackGrassChunks( const std::span<const U32> placedCounts )
+    {
+        vector<U32> bases( placedCounts.size() + 1u, 0u );
+        size_t next = 0u;
+        for ( size_t i = 0u; i < placedCounts.size(); ++i )
+        {
+            bases[i] = to_U32( next );
+            next += placedCounts[i];
+        }
+        DIVIDE_ASSERT( next <= U32_MAX, "A terrain's grass outgrew the element indices of its buffers" );
+        bases.back() = to_U32( next );
+        return bases;
+    }
+
+    U32 Vegetation::grassChunkBase( const U32 chunkID ) const
+    {
+        DIVIDE_ASSERT( to_size( chunkID ) + 1u < _grassChunkBases.size(), "Grass chunk has no place in the grass buffers" );
+        return _grassChunkBases[chunkID];
+    }
+
+    void Vegetation::allocateGrassBuffers( PlatformContext& context )
+    {
+        DIVIDE_ASSERT( _grassData == nullptr && _grassDrawData == nullptr, "The grass buffers are created once per load" );
+
+        const size_t chunkCount = _descriptor.parentTerrain->terrainChunks().size();
+        vector<U32> placedCounts( chunkCount, 0u );
+        {
+            SharedLock<SharedMutex> r_lock( _instanceLock );
+            for ( const auto& [chunkID, instance] : _instances )
+            {
+                DIVIDE_ASSERT( chunkID < chunkCount );
+                placedCounts[chunkID] = to_U32( instance->_grassCandidates.size() );
+            }
+        }
+        _grassChunkBases = PackGrassChunks( placedCounts );
+
+        const U32 placed = _grassChunkBases.back();
+        if ( placed == 0u )
+        {
+            return;
+        }
+
+        ShaderBufferDescriptor bufferDescriptor = {};
+        bufferDescriptor._elementSize = sizeof( VegetationData );
+        bufferDescriptor._elementCount = placed;
+        bufferDescriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
+        bufferDescriptor._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
+        bufferDescriptor._name = "Grass_data";
+        _grassData = context.gfx().newShaderBuffer( bufferDescriptor );
+        bufferDescriptor._name = "Grass_draw_data";
+        _grassDrawData = context.gfx().newShaderBuffer( bufferDescriptor );
+
+        ShaderBufferDescriptor countDescriptor = {};
+        countDescriptor._elementSize = sizeof( U32 );
+        countDescriptor._elementCount = to_U32( chunkCount );
+        countDescriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
+        countDescriptor._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
+        countDescriptor._name = "Grass_visible_counts";
+        vector<U32> zeroCounts( countDescriptor._elementCount, 0u );
+        countDescriptor._initialData = { zeroCounts.data(), zeroCounts.size() * sizeof( U32 ) };
+        _grassVisibleCounts = context.gfx().newShaderBuffer( countDescriptor );
+
+        constexpr D64 MiB = 1024. * 1024.;
+        const D64 clumpBytes = 2. * sizeof( VegetationData );
+        Console::printfn( "Vegetation [ {} ] holds {} grass clumps of {} chunks in {:.1f} MiB of buffers ({:.1f} MiB if every chunk filled its pattern)",
+                          resourceName().c_str(), placed, chunkCount, placed * clumpBytes / MiB,
+                          to_D64( _maxGrassInstances ) * to_D64( chunkCount ) * clumpBytes / MiB );
     }
 
     void VegetationInstance::placeGrass()

@@ -1224,10 +1224,12 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
             Attorney::TerrainChunkVegetation::placeGrass( *chunks[i] );
         }
     } );
-    // Nothing reads what the placement rules were measured from once every chunk is placed
+    // Nothing reads what the placement rules were measured from once every chunk is placed, and the grass buffers
+    // take their size from what was placed
     if ( Vegetation* vegetationPtr = Get( _vegetation ) )
     {
         vegetationPtr->releasePlacementFields();
+        vegetationPtr->allocateGrassBuffers( context );
     }
 
     ++_collisionHeightRevision;

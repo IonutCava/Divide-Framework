@@ -93,6 +93,16 @@ struct VegetationData
              to_size( instanceCount ) * sizeof( VegetationData ) };
 }
 
+/// Every chunk's grass shares one pair of buffers, with the chunks packed end to end: each starts where the clumps
+/// placed in the chunks before it end. Returns each chunk's first element, in the order of placedCounts, then the
+/// total.
+[[nodiscard]] vector<U32> PackGrassChunks( std::span<const U32> placedCounts );
+
+[[nodiscard]] inline BufferRange<> GrassBufferRange( const U32 chunkBase, const U32 instanceCount ) noexcept
+{
+    return { to_size( chunkBase ) * sizeof( VegetationData ), to_size( instanceCount ) * sizeof( VegetationData ) };
+}
+
 [[nodiscard]] inline F32 VegetationTreeCullRadius( const BoundingBox& bounds ) noexcept
 {
     const float3 furthest
@@ -431,6 +441,9 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void prepareGrassPlacement( PlatformContext& context );
     /// Frees the rules' images and what was measured to answer the rules. Call once no chunk is being placed.
     void releasePlacementFields();
+    /// Creates the grass buffers at the size of the clumps the chunks placed. Call once every chunk's grass is
+    /// placed and before any chunk's node loads.
+    void allocateGrassBuffers( PlatformContext& context );
 
 
   protected:
@@ -454,6 +467,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void updateChunkBounds(SceneGraphNode* sgn, VegetationInstance& instance, F32 windX, F32 windZ, F32 cameraPushFactor) const;
     [[nodiscard]] Handle<Material> treeMaterialFor(Handle<Material> source);
     [[nodiscard]] VegetationInstance* findInstance(U32 chunkID);
+    /// The chunk's first element in the grass buffers
+    [[nodiscard]] U32 grassChunkBase( U32 chunkID ) const;
     /// True when every chunk of the terrain has a placement cache file of the kind asked for that this run may use
     [[nodiscard]] bool everyChunkCached( const Configuration& config, bool trees ) const;
     /// The terrain's forest as preparePlacement grew it, or null for a terrain without one. When it grew nothing
@@ -545,6 +560,9 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     /// The placement pattern every chunk shares, in a fixed order: a point's index picks its random draws
     vector<float2> _grassPositions;
     vector<float2> _treePositions;
+    /// Each chunk's first element in the grass buffers, by chunk ID, then their total. Written by
+    /// allocateGrassBuffers and only read afterwards.
+    vector<U32> _grassChunkBases;
 
     Handle<ShaderProgram> _cullShaderGrass = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _cullShaderTrees = INVALID_HANDLE<ShaderProgram>;

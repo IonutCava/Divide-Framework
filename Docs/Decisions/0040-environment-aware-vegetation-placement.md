@@ -81,6 +81,9 @@ applies to it. If none of its density responses reads the slope, its grass grows
 The coverage tint must follow the density placement produced, not the painted maps, or thinned ground under canopy
 stays tinted as grass.
 
+The grass buffers take their size from the clumps placement produced, with the chunks packed end to end, so a
+denser setting costs memory only where grass grows.
+
 The declared water level can disagree with a water node placed in a scene. Wetness from a hydrology solve,
 sun-facing slopes and rules edited as curves in the editor are left for later records.
 

@@ -11,7 +11,6 @@ uniform uint dvd_treeWindAnimated;
 // Furthest the wind moves any part of a tree, as a share of its cull radius per unit of wind strength
 uniform float dvd_treeWindPadding;
 
-#   define MAX_INSTANCES MAX_TREE_INSTANCES
 #   define Data treeData
 #   define dvd_visibilityDistance dvd_treeVisibilityDistance
 #   define dvd_instanceCount dvd_treeInstanceCount
@@ -19,10 +18,11 @@ uniform float dvd_treeWindPadding;
 uniform vec4 dvd_grassExtents;
 uniform float dvd_grassVisibilityDistance;
 uniform uint dvd_grassInstanceCount;
+// The chunk's first entry in the grass buffers. Chunks are packed end to end, each as long as the clumps it placed.
+uniform uint dvd_grassChunkBase;
 // Largest turn the wind gives a blade's surface, in radians per unit of wind strength
 uniform float dvd_grassWindMaxTurn;
 
-#   define MAX_INSTANCES MAX_GRASS_INSTANCES
 #   define Data grassData
 #   define Extents dvd_grassExtents
 #   define dvd_visibilityDistance dvd_grassVisibilityDistance
@@ -96,12 +96,15 @@ void main(void) {
     const uint rangeOffset = dvd_treeRangeOffsets[species];
     const uint countIndex = (dvd_terrainChunkOffset * MAX_VEGETATION_TREE_MESHES) + species;
     const uint rangeCount = dvd_treeRangeCounts[species];
+    // Every chunk owns MAX_TREE_INSTANCES entries
+    const uint drawBase = (dvd_terrainChunkOffset * MAX_TREE_INSTANCES) + rangeOffset;
+    const uint capacity = uint(MAX_TREE_INSTANCES) - min(rangeOffset, uint(MAX_TREE_INSTANCES));
 #else
-    const uint rangeOffset = 0u;
     const uint countIndex = dvd_terrainChunkOffset;
     const uint rangeCount = dvd_grassInstanceCount;
+    const uint drawBase = dvd_grassChunkBase;
+    const uint capacity = rangeCount;
 #endif
-    const uint drawBase = (dvd_terrainChunkOffset * MAX_INSTANCES) + rangeOffset;
 
     if (localIndex == 0u) {
 #if defined(OCCLUSION_PASS)
@@ -112,7 +115,7 @@ void main(void) {
         s_visibleCount = 0u;
     }
     barrier();
-    const uint sourceCount = min(s_sourceCount, uint(MAX_INSTANCES) - min(rangeOffset, uint(MAX_INSTANCES)));
+    const uint sourceCount = min(s_sourceCount, capacity);
 
     for (uint roundBase = 0u; roundBase < sourceCount; roundBase += WORK_GROUP_SIZE) {
         const uint idx = roundBase + localIndex;
