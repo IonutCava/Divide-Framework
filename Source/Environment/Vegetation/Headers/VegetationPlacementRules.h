@@ -210,7 +210,9 @@ struct TreePlacementRule
     PlacementResponses _habitat;
     /// How large a tree grows, from _sizeMin to _sizeMax. Until a rule lists one, the painted tree map decides.
     PlacementResponses _size;
-    /// Radius in metres of the crown of a tree at its mesh's scale. A smaller tree's crown shrinks with it.
+    /// Radius in metres of the crown of a tree at its mesh's scale. A smaller tree's crown shrinks with it. At zero the
+    /// mesh has no crown: its trees shade nothing and are spaced by their neighbours' crowns and the least distance
+    /// between trunks alone.
     F32 _crownRadius = 0.f;
     /// The bounds of a tree's size, as multiples of its mesh's scale
     F32 _sizeMin = 0.75f;
@@ -236,7 +238,8 @@ struct TreeLayoutSettings
     /// Metres along each side of a cell of the tree lattice. Each cell offers one tree, and the terrain's tree buffers
     /// hold a slot for each.
     F32 _cellSize = 6.f;
-    /// The distance two trees keep, as a share of the sum of their crown radii: at one their crowns only touch
+    /// The distance two trees keep, as a share of the sum of their crown radii: at one their crowns only touch. Trunks
+    /// keep Config::Vegetation::TREE_MIN_TRUNK_SPACING however small the share or the crowns.
     F32 _spacing = 0.6f;
 
     [[nodiscard]] bool operator==( const TreeLayoutSettings& ) const = default;
@@ -335,9 +338,9 @@ struct ForestFields
 };
 /// Grows the forest a painted mask asks for. mask holds the painted share of forest, in [0, 1], at every texel of the
 /// terrain's fields, with texels texelSize metres apart. habitat, of the same size, holds how well the best tree mesh
-/// does at each texel for the settings' habitat push to read, and without one nothing pushes the edge. The forest is
-/// all there where the paint is solid further than the settings' blur from its edge and absent that far outside it,
-/// whatever the wobble and the push.
+/// does at each texel for the settings' habitat push to read. Without one, or with an empty one, nothing pushes the
+/// edge. The forest is all there where the paint is solid further than the settings' blur from its edge and absent
+/// that far outside it, whatever the wobble and the push.
 [[nodiscard]] ForestFields BuildForestFields( const ScalarField& mask, float2 texelSize, const ForestSettings& settings, const ScalarField* habitat = nullptr );
 
 /// The crown of a placed tree, seen from above: its centre in metres from the terrain's first corner and its radius
@@ -368,7 +371,8 @@ struct TreeMeshSuitability
 using TreeSuitability = vector<TreeMeshSuitability>;
 [[nodiscard]] TreeSuitability BuildTreeSuitability( const TreePlacementRules& rulesByMesh, const PlacementFieldGrids& grids, U16 width, U16 height );
 /// How well the best of the meshes with a density above zero does at every texel: what pushes a forest's edge.
-/// Responses to a field grids does not have, as the forest's are before it is grown, answer one.
+/// Responses to a field grids does not have, as the forest's are before it is grown, answer one. Empty when no mesh
+/// has a density above zero, because then no habitat speaks for or against the forest.
 [[nodiscard]] ScalarField BuildBestHabitat( const TreePlacementRules& rulesByMesh, std::span<const F32> densities, const PlacementFieldGrids& grids, U16 width, U16 height );
 
 /// What a terrain's rules read while its vegetation is placed, apart from the canopy
