@@ -48,6 +48,11 @@
 // Share of its own normal that a leaf keeps at CORE_DISTANCE, which comes from TREE_CANOPY_CORE_DISTANCE.
 #define TREE_CANOPY_NORMAL_OWN_SHARE(CORE_DISTANCE) \
     mix(1.f, TREE_CANOPY_NORMAL_DETAIL, smoothstep(TREE_CANOPY_NORMAL_START, TREE_CANOPY_NORMAL_END, (CORE_DISTANCE)))
+// Both faces of a card share its normal, so the side the card's own normal points to means nothing: it counts on the
+// canopy's side, and the two can then never cancel in the blend. ALIGNMENT is the cosine between the own normal and
+// the canopy's direction. A vertex that keeps most of its own normal keeps its side too, so trunk geometry, which
+// keeps all of it, is never turned.
+#define TREE_CANOPY_NORMAL_TURNS(ALIGNMENT, OWN_SHARE) ((ALIGNMENT) < -max(2.f * (OWN_SHARE) - 1.f, 0.f))
 // Upward share added to the direction, so leaves at the core face up and those level with it at the edge face mostly out.
 #define TREE_CANOPY_NORMAL_LIFT 0.25f
 // The canopy's direction, not normalised: OUT is its part away from the trunk axis, for an offset from the axis in

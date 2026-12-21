@@ -14,7 +14,7 @@ Normals authored on the mesh do not settle this. Some packs author them in the c
 
 Leaf cards take their shading normal from the canopy shape that already gives them their [sky visibility](0031-world-ao-levels.md): up at the crown, out at the sides and down under the core. The [tree vertex shader](../../Assets/Shaders/glsl/tree.glsl) works it out from the tree's own proportions with the [canopy constants](../../Assets/Shaders/glsl/common/vegetationCanopy.cmn).
 
-Both faces of a card use that normal, so a leaf shades by where it sits in the crown and not by which face is in view. A card keeps a minor share of its own normal, about a third, so neighbouring cards still differ.
+Both faces of a card use that normal, so a leaf shades by where it sits in the crown and not by which face is in view. A card keeps a minor share of its own normal, about a third, so neighbouring cards still differ. That share counts on the canopy's side whichever way the card points, because the side means nothing for a normal that both faces share, and so the two never cancel.
 
 Next to the trunk under the core a vertex keeps its own normal. The canopy has no direction to give there, and some meshes put trunk geometry in the leaf material.
 
