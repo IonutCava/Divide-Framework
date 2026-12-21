@@ -1149,7 +1149,7 @@ void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
     if ( skyFilterFinished )
     {
         // Probes drawn with a sky light filter that has to run again are drawn again once a retry succeeds.
-        // A filter that keeps failing leaves the previous sky light and the probes as they are.
+        // A filter that keeps failing keeps the previous sky light and does not draw the probes again.
         if ( std::exchange( _redrawnWithSkyFilter, false ) && skyFilterRetried )
         {
             _redrawWhenSkyFiltered = true;
