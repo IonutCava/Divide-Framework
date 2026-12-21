@@ -49,6 +49,8 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     take: dense billboards open gaps when they lean. density is how many clumps the grass gets for each one of the default
     pattern (0.25 to 4, 1 when absent): low grass hides less ground per clump, and more clumps cost draw time and memory.
     A billboard's or clutter card's scale times its texture's filled height is roughly its height in metres on flat ground.
+    A heightScale attribute on a billboard or clutter card (0.25 to 2, 1 when absent) multiplies that height and leaves
+    the clump's width to the scale, for lower grass that still hides the ground.
     A placementSeed attribute on the vegetation element (a whole number, 0 when absent) picks another
     layout of grass and trees. The same seed always gives the same layout.
     -->

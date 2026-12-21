@@ -453,6 +453,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     F32 _windBoundsPadding = 0.f;
     float4 _grassExtents = VECTOR4_UNIT;
     GrassLayerBends _grassLayerBend{};
+    GrassLayerHeights _grassLayerHeight{};
     Mutex _sceneUpdateLock;
     Mutex _geometryLock;
     Mutex _treeMaterialLock;

@@ -177,7 +177,7 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
 
     for ( const GrassClutterCard& card : descriptor.grassClutter )
     {
-        Util::Hash_combine( hash, card._share, card._scale, card._bend, card._patchSize, card._layer );
+        Util::Hash_combine( hash, card._share, card._scale, card._bend, card._heightScale, card._patchSize, card._layer );
     }
 
     if ( descriptor.treeMap )
@@ -237,7 +237,11 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassLeans.x,
                         descriptor.grassLeans.y,
                         descriptor.grassLeans.z,
-                        descriptor.grassLeans.w
+                        descriptor.grassLeans.w,
+                        descriptor.grassHeightScales.x,
+                        descriptor.grassHeightScales.y,
+                        descriptor.grassHeightScales.z,
+                        descriptor.grassHeightScales.w
     );
 
     for ( const auto& treeMesh : descriptor.treeMeshes )
