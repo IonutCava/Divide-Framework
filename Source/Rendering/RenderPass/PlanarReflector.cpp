@@ -187,10 +187,6 @@ namespace Divide
                                         bufferInOut );                   //bufferInOut
         }
 
-        GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
-        computeMipMapsCommand._texture = reflectTarget->getAttachment( RTAttachmentType::COLOUR )->texture();
-        computeMipMapsCommand._usage = ImageUsage::SHADER_READ;
-        GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
         return true;
     }
 

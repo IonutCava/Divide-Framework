@@ -1032,10 +1032,11 @@ namespace Divide
         {
             // Reflections/refractions hold lit (HDR, linear) scene colour that gets composited back into the HDR scene, so use a float format
             // to avoid clamping highlights to 1.0 and banding in dark areas.
+            // Readers sample the base level only, so the targets hold one level (decision 0038)
             TextureDescriptor environmentDescriptorPlanar{};
-            environmentDescriptorPlanar._dataType = GFXDataFormat::FLOAT_16;
-            environmentDescriptorPlanar._packing = GFXImagePacking::UNNORMALIZED;
-            environmentDescriptorPlanar._mipMappingState = MipMappingState::MANUAL;
+            environmentDescriptorPlanar._dataType        = GFXDataFormat::FLOAT_16;
+            environmentDescriptorPlanar._packing         = GFXImagePacking::UNNORMALIZED;
+            environmentDescriptorPlanar._mipMappingState = MipMappingState::OFF;
 
             TextureDescriptor depthDescriptorPlanar{};
             depthDescriptorPlanar._dataType = GFXDataFormat::UNSIGNED_INT;

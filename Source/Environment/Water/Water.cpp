@@ -580,14 +580,6 @@ namespace Divide
             writeFoamEdge( renderParams, underwater, bufferInOut );
         }
 
-        const PlatformContext& context = passManager->parent().platformContext();
-        const RenderTarget* rt = context.gfx().renderTargetPool().getRenderTarget( params._target );
-
-        GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
-        computeMipMapsCommand._texture = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
-        computeMipMapsCommand._usage = ImageUsage::SHADER_READ;
-        GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
-
         return true;
     }
 
