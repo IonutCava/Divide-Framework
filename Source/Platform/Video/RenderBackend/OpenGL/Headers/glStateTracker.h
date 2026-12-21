@@ -129,6 +129,8 @@ namespace Divide {
         /// Change the current viewport area. Redundancy check is performed in GFXDevice class
         bool setViewport(const Rect<I32>& viewport);
         bool setViewport(const I32 x, const I32 y, const I32 width, const I32 height) { return setViewport({ x, y, width, height }); }
+        /// See RenderAPIWrapper::setFrontFaceFlipped
+        bool setFrontFaceFlipped( bool flipped );
         bool setClearColour(const FColour4& colour);
         bool setClearColour(const UColour4& colour) { return setClearColour(Util::ToFloatColour(colour)); }
         bool setClearDepth(F32 value);
@@ -186,6 +188,7 @@ namespace Divide {
         gl46core::GLuint _activeShaderProgramHandle{ 0u };
         gl46core::GLuint _activeShaderPipelineHandle{ 0u };
         bool _alphaToCoverageEnabled{ false };
+        bool _frontFaceFlipped{ false };
         BlendingSettings _blendPropertiesGlobal;
         gl46core::GLboolean _blendEnabledGlobal{ gl46core::GL_FALSE };
 

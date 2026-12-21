@@ -114,6 +114,23 @@ namespace Divide
         CHECK( afterBoth.mat[0] != Catch::Approx( afterProjection.mat[0] ) );
     }
 
+    TEST_CASE( "Only reflected cameras are mirrored views", "[camera][reflection]" )
+    {
+        Camera camera{ "camera-mirrored-view-test", Camera::Mode::STATIC };
+        camera.lookAt( float3{ 2.f, 3.f, 8.f }, float3{ 0.f, 0.f, 0.f }, float3{ 0.f, 1.f, 0.f } );
+        CHECK_FALSE( Camera::IsMirroredView( camera.viewMatrix() ) );
+
+        camera.setReflection( Plane<F32>( WORLD_Y_AXIS, 0.5f ) );
+        CHECK( Camera::IsMirroredView( camera.viewMatrix() ) );
+
+        camera.clearReflection();
+        CHECK_FALSE( Camera::IsMirroredView( camera.viewMatrix() ) );
+
+        // Cube captures orient every face with lookAt, including the faces that look straight up or down
+        CHECK_FALSE( Camera::IsMirroredView( Camera::LookAt( VECTOR3_ZERO, WORLD_Y_NEG_AXIS, WORLD_Z_NEG_AXIS ) ) );
+        CHECK_FALSE( Camera::IsMirroredView( Camera::LookAt( VECTOR3_ZERO, WORLD_Y_AXIS, WORLD_Z_AXIS ) ) );
+    }
+
     TEST_CASE( "Frustum classification checks later planes after intersections", "[camera][frustum][render_smoke]" )
     {
         Frustum frustum;
