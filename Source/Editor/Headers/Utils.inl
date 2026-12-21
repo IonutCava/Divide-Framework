@@ -159,7 +159,16 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     PopButtonStyle();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Reset to {}", Util::StringFormat(format, resetValue).c_str());
+        // format is the field's printf-style ImGui format, so prefix it and let ImGui print the value.
+        const string resetFormat = Util::StringFormat( "Reset to {}", format );
+        if constexpr ( std::is_floating_point_v<T> )
+        {
+            ImGui::SetTooltip( resetFormat.c_str(), to_D64( resetValue ) );
+        }
+        else
+        {
+            ImGui::SetTooltip( resetFormat.c_str(), resetValue );
+        }
     }
 
     ImGui::SameLine();
