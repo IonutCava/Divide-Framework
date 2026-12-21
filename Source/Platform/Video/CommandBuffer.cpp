@@ -432,13 +432,22 @@ namespace
                         erase = RemoveEmptyDrawCommands( cmds ) && cmds.empty();
                     }
                 } break;
+                case CommandType::BEGIN_RENDER_PASS:
+                {
+                    // A tracked pass needs its own bind result even when it reuses the previous pipeline.
+                    if ( cmd->As<BeginRenderPassCommand>()->_descriptor._bindFailure != nullptr )
+                    {
+                        prevPipeline = nullptr;
+                    }
+                } break;
                 case CommandType::BIND_PIPELINE:
                 {
                     PROFILE_SCOPE( "Clean Pipelines", Profiler::Category::Graphics );
 
-                    const Pipeline* pipeline = cmd->As<BindPipelineCommand>()->_pipeline;
-                    // If the current pipeline is identical to the previous one, remove it
-                    if ( prevPipeline == nullptr || prevPipeline->stateHash() != pipeline->stateHash() )
+                    const auto* bind         = cmd->As<BindPipelineCommand>();
+                    const Pipeline* pipeline = bind->_pipeline;
+                    if ( bind->_bindFailure != nullptr || prevPipeline == nullptr ||
+                         prevPipeline->stateHash() != pipeline->stateHash() )
                     {
                         prevPipeline = pipeline;
                     }

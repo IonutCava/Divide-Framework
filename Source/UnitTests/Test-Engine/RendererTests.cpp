@@ -1021,11 +1021,20 @@ namespace Divide
         CHECK( VolumetricScattering::LightScattering( true, FColour3{ 0.f }, 1.f, 1.f ) == VECTOR4_ZERO );
     }
 
+    TEST_CASE( "Volumetric scattering marches only through a scene fog that draws", "[renderer][volumetric][fog]" )
+    {
+        CHECK( VolumetricScattering::FogIsMedium( float2{ 0.02f, 0.06f } ) );
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( VECTOR2_ZERO ) );
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( float2{ 0.f, 0.06f } ) );
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( float2{ 0.02f, 0.f } ) );
+        // Both negative: the product is positive, but ApplyFog draws nothing, so there must be no medium either
+        CHECK_FALSE( VolumetricScattering::FogIsMedium( float2{ -0.05f, -0.6f } ) );
+    }
+
     TEST_CASE( "Volumetric scattering settings are clamped to supported ranges", "[renderer][volumetric]" )
     {
         Configuration::Rendering::PostFX::VolumetricScattering config{};
         config.maxDistance = -5.f;
-        config.density = -1.f;
         config.anisotropy = 2.f;
         config.intensity = -3.f;
         config.resolutionScale = 3u;
@@ -1033,7 +1042,6 @@ namespace Divide
 
         const VolumetricScattering::Settings settings = VolumetricScattering::Sanitise( config );
         CHECK( settings.maxDistance == VolumetricScattering::MIN_MAX_DISTANCE );
-        CHECK( settings.density == 0.f );
         CHECK( settings.anisotropy == VolumetricScattering::MAX_ANISOTROPY );
         CHECK( settings.intensity == 0.f );
         CHECK( settings.resolutionScale == 4u );
@@ -3596,6 +3604,50 @@ namespace Divide
         const size_t allocations = GFX::CommandMemory::GetStats()._heapAllocations;
         record();
         CHECK( GFX::CommandMemory::GetStats()._heapAllocations == allocations );
+    }
+
+    TEST_CASE( "Passes tracking separate bind failures retain their own pipeline binds",
+               "[renderer][command_buffer]" )
+    {
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        const Pipeline                  pipeline{ descriptor };
+        std::array<std::atomic_bool, 2> failures{};
+        GFX::CommandBuffer              commands;
+        for ( auto& failure : failures )
+        {
+            commands.add<GFX::BeginRenderPassCommand>()->_descriptor._bindFailure          = &failure;
+            commands.add<GFX::BindPipelineCommand>()->_pipeline                            = &pipeline;
+            commands.add<GFX::DrawCommand>()->_drawCommands.emplace_back()._cmd.indexCount = 3u;
+            commands.add<GFX::EndRenderPassCommand>();
+        }
+        commands.batch();
+        REQUIRE( commands.commands().size() == 8u );
+        CHECK( commands.commands()[5]->type() == GFX::CommandType::BIND_PIPELINE );
+        CHECK( std::get<0>( commands.validate() ) == GFX::ErrorType::NONE );
+    }
+
+    TEST_CASE( "Compute dispatches retain independent pipeline failure reports",
+               "[renderer][command_buffer]" )
+    {
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
+        const Pipeline                  pipeline{ descriptor };
+        std::array<std::atomic_bool, 2> failures{};
+        GFX::CommandBuffer              commands;
+        for ( auto& failure : failures )
+        {
+            auto* const bind   = commands.add<GFX::BindPipelineCommand>();
+            bind->_pipeline    = &pipeline;
+            bind->_bindFailure = &failure;
+            commands.add<GFX::DispatchShaderTaskCommand>()->_workGroupSize.set( 1u,
+                                                                                1u,
+                                                                                1u );
+        }
+        commands.batch();
+        REQUIRE( commands.commands().size() == 4u );
+        REQUIRE( commands.commands()[2]->type() == GFX::CommandType::BIND_PIPELINE );
+        CHECK( commands.commands()[2]->As<GFX::BindPipelineCommand>()->_bindFailure == &failures[1] );
     }
 
     TEST_CASE( "Consecutive pipeline cleanup clears the owned command pointer", "[renderer][command_buffer]" )
