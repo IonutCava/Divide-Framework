@@ -73,6 +73,7 @@ namespace Divide
         for ( RenderingComponent* comp : _componentCache )
         {
             comp->updateReflectRefractDescriptors( false, false );
+            comp->releaseStaleReflection();
             if ( comp->rebuildDrawCommands() || comp->parentSGN()->getNode().rebuildDrawCommands() )
             {
                 comp->parentSGN()->getNode().rebuildDrawCommands( false );

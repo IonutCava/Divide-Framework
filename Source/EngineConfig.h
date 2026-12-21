@@ -593,6 +593,11 @@ constexpr I32 MAX_BLUR_KERNEL_SIZE = 32;
 constexpr U8 MAX_REFLECTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 3u : 5u;
 constexpr U8 MAX_REFLECTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 3u : 5u;
 
+/// Tent blur radius, in texels, for the planar reflection of a mirror: a node whose material reflects PLANAR and that renders
+/// no reflection of its own. The reflection pass draws without anti-aliasing; a one-texel tent softens its stair-stepped
+/// edges without visibly blurring the image.
+constexpr U16 PLANAR_MIRROR_BLUR_KERNEL_SIZE = 1u;
+
 /// Similar to MAX_REFLECTIVE_*_NODES_IN_VIEW but for custom refraction passes (e.g. Water, special glass, etc). Also a candidate for removal
 constexpr U8 MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
 constexpr U8 MAX_REFRACTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
