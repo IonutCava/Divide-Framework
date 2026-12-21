@@ -77,6 +77,9 @@ namespace Divide::Input
             size_t _capacity{ Config::InputRecording::MAX_EVENTS };
             /// Started by this hotkey: its chord keys held now are left out and their releases are not recorded
             const RecordingHotkey* _hotkey{ nullptr };
+            /// Device keys held that the consumers have not seen pressed yet (DeviceInputGate::swallowed). They come back as
+            /// presses later; with a hotkey, its chord keys among them are left out like held ones.
+            const HeldInput* _swallowed{ nullptr };
             /// Main window size in window units
             U16 _windowWidth{ 0u };
             U16 _windowHeight{ 0u };
@@ -179,16 +182,18 @@ namespace Divide::Input
     /// Device events are dropped during a playback. Keys and buttons held when it starts are released for the consumers, and the
     /// device releases that follow, like those of presses dropped during the playback, are swallowed. Consumers therefore never
     /// see a key stay down after a playback or a release without its press. A key still held when the playback ends comes back
-    /// with its next automatic repeat, which reaches the consumers as a new press; a mouse button has no repeats and must be
+    /// with its next automatic repeat, which reaches the consumers as a new press. A modifier key, which may not repeat, also
+    /// comes back with the first key or button event whose modifier mask carries it. A mouse button has no repeats and must be
     /// pressed again. Keys without an engine key code and unknown buttons are not tracked: they are dropped during a playback,
     /// but their later releases pass.
     class DeviceInputGate
     {
       public:
         /// Every device event, before it is routed. False when the event must be dropped. A key repeat that brings a swallowed
-        /// key back is turned into a first press.
-        [[nodiscard]] bool admitKey( KeyEvent& event, bool playbackRunning ) noexcept;
-        [[nodiscard]] bool admitMouseButton( const MouseButtonEvent& event, bool playbackRunning ) noexcept;
+        /// key back is turned into a first press. Before an admitted key or button event, delivers to target a press of every
+        /// swallowed modifier key its mask carries.
+        [[nodiscard]] bool admitKey( KeyEvent& event, bool playbackRunning, InputAggregatorInterface& target, DisplayWindow* window );
+        [[nodiscard]] bool admitMouseButton( const MouseButtonEvent& event, bool playbackRunning, InputAggregatorInterface& target, DisplayWindow* window );
         [[nodiscard]] bool admitMouseMove( const MouseMoveEvent& event, bool playbackRunning ) noexcept;
         /// A playback starts: delivers a release for every device key and button the consumers hold and swallows their device releases
         void releaseHeld( InputAggregatorInterface& target, DisplayWindow* window );
@@ -199,8 +204,9 @@ namespace Divide::Input
         [[nodiscard]] const HeldInput& swallowed() const noexcept { return _swallowed; }
 
       private:
-        /// May turn a repeat into a first press
-        [[nodiscard]] bool admit( RecordedInputEvent& event, bool playbackRunning ) noexcept;
+        /// May turn a repeat into a first press. With a target, delivers the swallowed modifier keys the event carries first.
+        [[nodiscard]] bool admit( RecordedInputEvent& event, bool playbackRunning, InputAggregatorInterface* target, DisplayWindow* window );
+        void restoreModifiers( const RecordedInputEvent& event, InputAggregatorInterface& target, DisplayWindow* window );
 
         HeldInputDevices _heldDevices;
         HeldInput _held;

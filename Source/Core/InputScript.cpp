@@ -37,6 +37,7 @@
 
 #include <SDL3/SDL_keyboard.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 
@@ -410,9 +411,17 @@ namespace Divide::Input
             return true;
         }
 
+        /// Where a line starts in the script text. The parser scans forward and keeps no index of lines.
+        struct ScriptPosition
+        {
+            size_t _offset{ 0u };
+            size_t _lineNumber{ 1u };
+        };
+
         struct RepeatBlock
         {
-            size_t _bodyLine{ 0u };
+            /// The first line of the body
+            ScriptPosition _body{};
             size_t _repeatLineNumber{ 0u };
             U32 _remaining{ 0u };
         };
@@ -423,14 +432,15 @@ namespace Divide::Input
             [[nodiscard]] bool parse( std::string_view text, InputScript& scriptOut, std::string& errorOut );
 
           private:
-            [[nodiscard]] bool statement( LineTokens& tokens, std::string_view keyword, size_t& lineIndexInOut );
+            /// nextInOut is the line after this one; 'end' moves it back to the start of the repeat body
+            [[nodiscard]] bool statement( LineTokens& tokens, std::string_view keyword, ScriptPosition& nextInOut );
             [[nodiscard]] bool header( LineTokens& tokens, std::string_view keyword, bool& handledOut );
             [[nodiscard]] bool keyOrButton( LineTokens& tokens, std::string_view keyword );
             [[nodiscard]] bool move( LineTokens& tokens );
             [[nodiscard]] bool wheel( LineTokens& tokens );
             [[nodiscard]] bool look( LineTokens& tokens );
             [[nodiscard]] bool wait( LineTokens& tokens );
-            [[nodiscard]] bool repeatOrEnd( LineTokens& tokens, std::string_view keyword, size_t& lineIndexInOut );
+            [[nodiscard]] bool repeatOrEnd( LineTokens& tokens, std::string_view keyword, ScriptPosition& nextInOut );
             [[nodiscard]] bool deviceOption( std::string_view token, U32& deviceOut );
             [[nodiscard]] bool positionOption( std::string_view token, RecordedInputEvent& eventInOut );
             [[nodiscard]] bool addEvent( RecordedInputEvent event, bool hasExplicitMask );
@@ -949,7 +959,7 @@ namespace Divide::Input
             return addWait( ticks ) && noMoreTokens( tokens, "wait" );
         }
 
-        bool ScriptParser::repeatOrEnd( LineTokens& tokens, const std::string_view keyword, size_t& lineIndexInOut )
+        bool ScriptParser::repeatOrEnd( LineTokens& tokens, const std::string_view keyword, ScriptPosition& nextInOut )
         {
             _hasAction = true;
             if ( Is( keyword, "repeat" ) )
@@ -964,7 +974,7 @@ namespace Divide::Input
                 {
                     return fail( "repeat blocks nest deeper than " + std::to_string( Config::InputRecording::MAX_REPEAT_DEPTH ) );
                 }
-                _repeats.push_back( { lineIndexInOut + 1u, _lineNumber, count } );
+                _repeats.push_back( { nextInOut, _lineNumber, count } );
                 return noMoreTokens( tokens, "repeat" );
             }
 
@@ -980,14 +990,14 @@ namespace Divide::Input
             if ( --block._remaining > 0u )
             {
                 // Run the body again from the line after 'repeat'
-                lineIndexInOut = block._bodyLine - 1u;
+                nextInOut = block._body;
                 return true;
             }
             _repeats.pop_back();
             return true;
         }
 
-        bool ScriptParser::statement( LineTokens& tokens, const std::string_view keyword, size_t& lineIndexInOut )
+        bool ScriptParser::statement( LineTokens& tokens, const std::string_view keyword, ScriptPosition& nextInOut )
         {
             bool handled = false;
             if ( !header( tokens, keyword, handled ) )
@@ -1020,7 +1030,7 @@ namespace Divide::Input
             }
             if ( Is( keyword, "repeat" ) || Is( keyword, "end" ) )
             {
-                return repeatOrEnd( tokens, keyword, lineIndexInOut );
+                return repeatOrEnd( tokens, keyword, nextInOut );
             }
             return fail( "unknown keyword '" + std::string{ keyword } + "'" );
         }
@@ -1039,23 +1049,20 @@ namespace Divide::Input
                 text.remove_prefix( UTF8_BOM.size() );
             }
 
-            vector<std::string_view> lines;
-            for ( size_t offset = 0u; offset < text.size(); )
+            // One pass over the file is free; only what repeat blocks and looks add on top spends the expansion budget
+            const size_t lineCount = to_size( std::ranges::count( text, '\n' ) ) + 1u;
+            _stepsLeft = lineCount + Config::InputRecording::MAX_EXPANSION_STEPS;
+            ScriptPosition next{};
+            while ( next._offset < text.size() )
             {
-                size_t lineEnd = text.find( '\n', offset );
+                size_t lineEnd = text.find( '\n', next._offset );
                 if ( lineEnd == std::string_view::npos )
                 {
                     lineEnd = text.size();
                 }
-                lines.push_back( text.substr( offset, lineEnd - offset ) );
-                offset = lineEnd + 1u;
-            }
-
-            _stepsLeft = lines.size() + Config::InputRecording::MAX_EXPANSION_STEPS;
-            for ( size_t lineIndex = 0u; lineIndex < lines.size(); ++lineIndex )
-            {
-                std::string_view line = lines[lineIndex];
-                _lineNumber = lineIndex + 1u;
+                std::string_view line = text.substr( next._offset, lineEnd - next._offset );
+                _lineNumber = next._lineNumber;
+                next = { lineEnd + 1u, next._lineNumber + 1u };
                 if ( !spendSteps( 1u ) )
                 {
                     errorOut = MOV( _error );
@@ -1089,7 +1096,7 @@ namespace Divide::Input
                     continue;
                 }
 
-                if ( !statement( tokens, keyword, lineIndex ) )
+                if ( !statement( tokens, keyword, next ) )
                 {
                     errorOut = MOV( _error );
                     return false;
