@@ -36,6 +36,38 @@ float getPlanarReflectionWeight(in float faceAlignment, in float roughness)
     return smoothstep(0.9f, 0.99f, faceAlignment) * getTracedReflectionFade(roughness);
 }
 
+// How far a surface's view distance changes across one depth texel along one axis. The axis counts only when the
+// distance rises on one side of the texel and falls on the other: neighbours both nearer or both further mark a ridge
+// or a feature one texel wide, not a slope. It takes the smaller one-sided change, so a silhouette on one side does
+// not count either.
+float getSSRAxisStep(in float before, in float centre, in float after)
+{
+    return (before - centre) * (after - centre) < 0.f ? min(abs(before - centre), abs(after - centre)) : 0.f;
+}
+
+// The surface's change across one depth texel, from the view distances of its neighbours (-x, +x, -y, +y).
+float getSSRSurfaceStep(in float centre, in vec4 neighbours)
+{
+    return getSSRAxisStep(neighbours.x, centre, neighbours.y) + getSSRAxisStep(neighbours.z, centre, neighbours.w);
+}
+
+// A ray that really reaches a surface ends behind it by no more than the ray moves in depth across its refined bracket
+// (bracketDepth), plus the surface's own change within a texel: the depth buffer holds one depth per texel, so a steep
+// surface is a staircase there. surfaceStep is that change (getSSRSurfaceStep); minSurfaceTerm keeps an allowance for
+// surfaces the measurement understates. Every such ray keeps full confidence, wherever the bracket ends within the
+// texel. Confidence falls to 0 over the same distance again, for a ray that passed behind the surface. maxThickness is
+// the most any surface is assumed to extend behind the depth buffer: the tolerance is at most half of it, so confidence
+// reaches 0 by then.
+float getSSRHitConfidence(in float behind,
+                          in float bracketDepth,
+                          in float surfaceStep,
+                          in float minSurfaceTerm,
+                          in float maxThickness)
+{
+    const float tolerance = min(0.5f * maxThickness, bracketDepth + max(minSurfaceTerm, surfaceStep));
+    return 1.f - smoothstep(tolerance, 2.f * tolerance, behind);
+}
+
 // On a plane the mean view distance of opposite neighbours is at least the centre distance.
 // Subtract the opposing slope so a grazing surface does not look like a foreground silhouette.
 float getSSRForegroundGap(in float centre, in vec4 distances, in ivec2 texel, in ivec2 size)

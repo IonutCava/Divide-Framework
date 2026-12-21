@@ -285,6 +285,7 @@ namespace
         using vec2 = float2;
         using vec3 = float3;
         using vec4 = float4;
+        using std::abs;
         using std::exp2;
         using std::max;
         using std::min;
@@ -576,6 +577,51 @@ TEST_CASE( "Rough screen-space reflections need support from the depth-tested hi
         CHECK( getSSRHistoryConfidence( 0.1f, 1.f, 4.f, 0.f ) == Catch::Approx( confidence ) );
         CHECK( getSSRHistoryConfidence( 1.f, 100.f, 4.f, 0.f ) * 100.f < confidence * 10.f );
         CHECK( getSSRHistoryConfidence( 0.f, 100.f, 4.f, 0.f ) == 0.f );
+    }
+}
+
+TEST_CASE( "Screen-space hits on steep surfaces keep their confidence", "[shader][ibl][ssr]" )
+{
+    using namespace IBLCompositionFixture;
+
+    SECTION( "The surface step is the smaller change on each axis" )
+    {
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 9.8f, 10.2f, 9.9f, 10.1f } ) == Catch::Approx( 0.3f ) );
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 9.8f, 50.f, 9.9f, 10.1f } ) == Catch::Approx( 0.3f ) );
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 10.f, 10.f, 10.f, 10.f } ) == 0.f );
+    }
+    SECTION( "A feature one texel wide is not a slope" )
+    {
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 30.f, 30.f, 10.f, 10.f } ) == 0.f );
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 1000.f, 1000.f, 9.9f, 10.1f } ) == Catch::Approx( 0.1f ) );
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 9.8f, 9.8f, 9.9f, 10.1f } ) == Catch::Approx( 0.1f ) );
+    }
+    SECTION( "A ray inside the staircase of a steep surface is a full hit" )
+    {
+        CHECK( getSSRHitConfidence( 0.3f, 0.01f, 0.6f, 0.03f, 1.5f ) == 1.f );
+        CHECK( getSSRHitConfidence( 0.6f, 0.01f, 0.6f, 0.03f, 1.5f ) == 1.f );
+        CHECK( getSSRHitConfidence( 0.3f, 0.01f, 0.f, 0.03f, 1.5f ) == 0.f );
+    }
+    SECTION( "Where the bracket ends within the texel does not change the confidence" )
+    {
+        for ( const F32 behind : { 0.f, 0.01f, 0.02f, 0.03f, 0.039f } )
+        {
+            CHECK( getSSRHitConfidence( behind, 0.01f, 0.f, 0.03f, 1.5f ) == 1.f );
+        }
+    }
+    SECTION( "A ray far behind the surface still passes behind it" )
+    {
+        CHECK( getSSRHitConfidence( 1.f, 0.01f, 0.3f, 0.03f, 1.5f ) == 0.f );
+        CHECK( getSSRHitConfidence( 1.5f, 0.01f, 100.f, 0.03f, 1.5f ) == 0.f );
+        CHECK( getSSRHitConfidence( 0.7f, 0.01f, 100.f, 0.03f, 1.5f ) == 1.f );
+        const F32 partial = getSSRHitConfidence( 0.465f, 0.01f, 0.3f, 0.03f, 1.5f );
+        CHECK( partial > 0.f );
+        CHECK( partial < 1.f );
+    }
+    SECTION( "A gentle surface keeps the minimum allowance" )
+    {
+        CHECK( getSSRHitConfidence( 0.029f, 0.f, 0.f, 0.03f, 1.5f ) == 1.f );
+        CHECK( getSSRHitConfidence( 0.061f, 0.f, 0.f, 0.03f, 1.5f ) == 0.f );
     }
 }
 

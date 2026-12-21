@@ -238,13 +238,18 @@ struct Configuration final : XML::IXMLSerializable {
                 bool enabled = true;
                 F32 maxDistance = 200.f;
                 F32 jitterAmount = 1.f;
+                // Extra pixels per march step for rays that start at the camera, falling to none at strideZCutoff.
+                // A larger stride is cheaper but can step over thinner features.
                 F32 stride = 8.f;
+                // How far behind the depth buffer a surface is assumed to extend. The hit tolerance is at most half
+                // of it, so half of it must cover the depth step per texel of a floor seen at a grazing angle.
                 F32 zThickness = 1.5f;
                 F32 strideZCutoff = 100.f;
                 F32 screenEdgeFadeStart = 0.75f;
                 F32 eyeFadeStart = 0.5f;
                 F32 eyeFadeEnd = 1.f;
                 U16 maxSteps = 256u;
+                // Halvings of the stride that crosses the surface: enough to narrow 1 + stride pixels below one pixel.
                 U8 binarySearchIterations = 4u;
             } ssr;
             struct MotionBlur
