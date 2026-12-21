@@ -471,13 +471,18 @@ namespace Divide
         }
 
 
-        SceneGraphNode* parent = _parentSGN->parent();
-        if ( parent != nullptr && !parent->hasFlag( SceneGraphNode::Flags::PARENT_POST_RENDERED ) )
+        // Imported model hierarchies put transform-only nodes between a mesh and its submeshes: pass over them to the nearest ancestor that renders
+        for ( SceneGraphNode* ancestor = _parentSGN->parent(); ancestor != nullptr; ancestor = ancestor->parent() )
         {
-            parent->setFlag( SceneGraphNode::Flags::PARENT_POST_RENDERED );
-            if ( parent->HasComponents( ComponentType::RENDERING ) )
+            if ( ancestor->hasFlag( SceneGraphNode::Flags::PARENT_POST_RENDERED ) )
             {
-                parent->get<RenderingComponent>()->postRender( sceneRenderState, renderStagePass, bufferInOut );
+                break;
+            }
+            ancestor->setFlag( SceneGraphNode::Flags::PARENT_POST_RENDERED );
+            if ( ancestor->HasComponents( ComponentType::RENDERING ) )
+            {
+                ancestor->get<RenderingComponent>()->postRender( sceneRenderState, renderStagePass, bufferInOut );
+                break;
             }
         }
     }
