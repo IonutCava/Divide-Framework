@@ -119,6 +119,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Math/Headers/Quaternion.h
                          Core/Math/Headers/Quaternion.inl
                          Core/Math/Headers/Ray.h
+                         Core/Math/Headers/ScalarField.h
                          Core/Math/Headers/Transform.h
                          Core/Math/Headers/Transform.inl
                          Core/Math/Headers/TransformInterface.h
@@ -170,6 +171,7 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/Math/Easing.cpp
                  Core/Math/MathClasses.cpp
                  Core/Math/MathHelper.cpp
+                 Core/Math/ScalarField.cpp
                  Core/Math/Transform.cpp
                  Core/Math/BoundingVolumes/BoundingBox.cpp
                  Core/Math/BoundingVolumes/BoundingSphere.cpp
@@ -1045,6 +1047,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/RenderPackageTableTests.cpp
                         UnitTests/Test-Engine/ResourceDescriptorHashTests.cpp
                         UnitTests/Test-Engine/ResourcePoolTests.cpp
+                        UnitTests/Test-Engine/ScalarFieldTests.cpp
                         UnitTests/Test-Engine/SceneLoadStateTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
