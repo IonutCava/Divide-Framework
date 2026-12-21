@@ -1279,9 +1279,10 @@ namespace Divide
 
         Util::PushNarrowLabelWidth();
         bool ret = false;
-        const bool transformReadOnly = readOnly || transform->editorLockPosition();
-        const bool rotationReadOnly = readOnly || transform->editorLockRotation();
-        const bool scaleReadOnly = readOnly || transform->editorLockScale();
+        // DrawVec takes input-text flags and disables the drags and reset buttons only for ImGuiInputTextFlags_ReadOnly
+        const ImGuiInputTextFlags transformReadOnly = Util::GetDefaultFlagsForSettings( readOnly || transform->editorLockPosition(), false, true );
+        const ImGuiInputTextFlags rotationReadOnly  = Util::GetDefaultFlagsForSettings( readOnly || transform->editorLockRotation(), false, true );
+        const ImGuiInputTextFlags scaleReadOnly     = Util::GetDefaultFlagsForSettings( readOnly || transform->editorLockScale(), false, true );
 
         const TransformValues transformValues = transform->getLocalValues();
         float3 pos = transformValues._translation;
