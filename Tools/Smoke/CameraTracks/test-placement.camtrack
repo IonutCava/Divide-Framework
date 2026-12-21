@@ -1,0 +1,26 @@
+# TestPlacement case views (world coordinates). View n holds from 2n - 0.75 s to 2n + 0.75 s; with -CameraStepUS 16667
+# -CaptureEvery 120 the capture at present 120n lands mid-hold.
+#   1 the whole fixture from above its south edge, 2 the forest's edge and the road from the meadow,
+#   3 the pad and its building across the road, 4 the forest floor at eye level, 5 the bare floor under the trees,
+#   6 the lake with its shore wood on the far bank, 7 the five ramps,
+#   8 the cutting from above with the painted clearing to its right
+camtrack 1
+frame world
+path LINEAR
+
+key 0 eye 0 190 -170 look 0 0 10
+key 2.75 eye 0 190 -170 look 0 0 10
+key 3.25 eye -36 10 34 look 30 4 60
+key 4.75 eye -36 10 34 look 30 4 60
+key 5.25 eye -40 10 40 look -80 4 96
+key 6.75 eye -40 10 40 look -80 4 96
+key 7.25 eye 90 3.7 28 look 100 3.2 44
+key 8.75 eye 90 3.7 28 look 100 3.2 44
+key 9.25 eye 76 3.7 96 look 100 2.6 96
+key 10.75 eye 76 3.7 96 look 100 2.6 96
+key 11.25 eye -64 16 -122 look -64 0 -40
+key 12.75 eye -64 16 -122 look -64 0 -40
+key 13.25 eye 4 22 -64 look 48 10 -64
+key 14.75 eye 4 22 -64 look 48 10 -64
+key 15.25 eye 58 60 16 look 58 0 92
+key 16.75 eye 58 60 16 look 58 0 92
