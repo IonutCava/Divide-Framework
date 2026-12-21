@@ -12,7 +12,8 @@
 //   release KEY [mods=M,...] [at=X,Y] [dev=N]
 //   tap KEY [mods=M,...] [at=X,Y] [dev=N] press and release on the same tick
 //   move ABS_X ABS_Y REL_X REL_Y [dev=N]  window units, at most three decimals
-//   wheel X Y [dev=N]                     whole scroll ticks
+//   wheel X Y [amount=AX,AY] [dev=N]      whole scroll ticks; amount= is the scrolled amount in ticks, at most three
+//                                         decimals, written only where it differs from the whole ticks (precise scrolling)
 //   look yaw DEG pitch DEG [over SECONDS] positive yaw turns right, positive pitch looks down
 //   look counts X Y [over SECONDS]        raw mouse counts, spread evenly over the ticks with an exact total
 //   wait SECONDS | wait N ticks           seconds round to the nearest tick when the script loads
@@ -20,6 +21,7 @@
 //
 // KEY is an SDL key name with spaces written as '_' (W, Space, Left_Ctrl, F9) or a mouse button written
 // mouse:Left, mouse:Right, mouse:Middle or mouse:Button3 to mouse:Button7. Header statements precede the first event.
+// A UTF-8 byte order mark before the header is ignored.
 //
 // mods= lists the event's KeyModifier bits (LShift RShift LCtrl RCtrl LAlt RAlt LGui RGui Num Caps Mode, or none).
 // Without it, a key or button event carries the modifier keys held after the event plus the lock bits of the previous
@@ -36,6 +38,7 @@
 #include <SDL3/SDL_keyboard.h>
 
 #include <cctype>
+#include <cstring>
 
 namespace Divide::Input
 {
@@ -349,6 +352,50 @@ namespace Divide::Input
                                   : -( ( -numerator + denominator / 2 ) / denominator );
         }
 
+        struct KeyNameEntry
+        {
+            /// The SDL key name with spaces written as '_', as scripts spell it
+            std::array<char, 32> _name{};
+            std::array<char, 32> _lowerName{};
+            size_t _length{ 0u };
+        };
+        using KeyNameTable = std::array<KeyNameEntry, 256>;
+
+        [[nodiscard]] KeyNameTable BuildKeyNameTable()
+        {
+            // SDL's own name lookup goes through the active keyboard layout (':' can come back as ';'), so scripts are
+            // matched against the names of the engine's key table instead
+            KeyNameTable table{};
+            for ( size_t code = 1u; code < table.size(); ++code )
+            {
+                const SDL_Keycode sdlKey = SDLKeyCodeFromKey( static_cast<KeyCode>( code ) );
+                const char* sdlName = sdlKey != SDLK_UNKNOWN ? SDL_GetKeyName( sdlKey ) : nullptr;
+                const size_t length = sdlName != nullptr ? std::strlen( sdlName ) : 0u;
+                if ( length == 0u || length >= table[code]._name.size() )
+                {
+                    DIVIDE_ASSERT( length < table[code]._name.size(), "Input script key names fit 31 characters" );
+                    continue;
+                }
+
+                KeyNameEntry& entry = table[code];
+                for ( size_t i = 0u; i < length; ++i )
+                {
+                    const char c = sdlName[i] == ' ' ? '_' : sdlName[i];
+                    entry._name[i] = c;
+                    entry._lowerName[i] = static_cast<char>( std::tolower( static_cast<unsigned char>( c ) ) );
+                }
+                entry._length = length;
+            }
+            return table;
+        }
+
+        /// Built on first use; SDL_GetKeyName needs no initialised subsystem
+        [[nodiscard]] const KeyNameTable& KeyNames()
+        {
+            static const KeyNameTable s_table = BuildKeyNameTable();
+            return s_table;
+        }
+
         [[nodiscard]] bool SecondsToTicks( const F32 seconds, U32& ticksOut ) noexcept
         {
             if ( seconds < 0.f || seconds > to_F32( Config::InputRecording::MAX_WAIT_SECONDS ) )
@@ -389,9 +436,11 @@ namespace Divide::Input
 
             InputScript _script{};
             StreamDefaults _defaults{};
-            vector<RepeatBlock> _repeats{};
             std::string _error{};
+            vector<RepeatBlock> _repeats{};
             size_t _lineNumber{ 0u };
+            /// Lines left to visit before the parse gives up; repeat bodies spend it on every pass
+            size_t _lineVisitsLeft{ 0u };
             U32 _tick{ 0u };
             F32 _lookScale{ 0.f };
             bool _hasHeader{ false };
@@ -691,23 +740,43 @@ namespace Divide::Input
             event._type = RecordedInputType::MOUSE_WHEEL;
             event._deviceIndex = _defaults._devices[to_base( DeviceKind::MOUSE )];
 
+            constexpr I32 MAX_WHEEL_TICKS = I32_MAX / INPUT_COORDINATE_SCALE;
+
             std::string_view x;
             std::string_view y;
-            if ( !tokens.next( x ) || !tokens.next( y ) || !ParseInteger( x, event._wheelX ) || !ParseInteger( y, event._wheelY ) )
+            if ( !tokens.next( x ) || !tokens.next( y ) || !ParseInteger( x, event._wheelX ) || !ParseInteger( y, event._wheelY ) ||
+                 std::abs( to_I64( event._wheelX ) ) > MAX_WHEEL_TICKS || std::abs( to_I64( event._wheelY ) ) > MAX_WHEEL_TICKS )
             {
-                return fail( "'wheel' expects whole scroll ticks for x and y" );
+                return fail( "'wheel' expects whole scroll ticks for x and y, up to " + std::to_string( MAX_WHEEL_TICKS ) );
             }
+            event._wheelAmountX = event._wheelX * INPUT_COORDINATE_SCALE;
+            event._wheelAmountY = event._wheelY * INPUT_COORDINATE_SCALE;
 
+            bool hasAmount = false;
             std::string_view option;
             while ( tokens.next( option ) )
             {
-                if ( !StartsWith( option, "dev=" ) )
+                if ( StartsWith( option, "amount=" ) )
+                {
+                    const std::string_view value = option.substr( 7u );
+                    const size_t comma = value.find( ',' );
+                    if ( hasAmount || comma == std::string_view::npos ||
+                         !ParseCoordinate( value.substr( 0u, comma ), event._wheelAmountX ) || !ParseCoordinate( value.substr( comma + 1u ), event._wheelAmountY ) )
+                    {
+                        return fail( "'amount=' expects X,Y scrolled ticks with at most three decimals, once" );
+                    }
+                    hasAmount = true;
+                }
+                else if ( StartsWith( option, "dev=" ) )
+                {
+                    if ( !deviceOption( option, event._deviceIndex ) )
+                    {
+                        return false;
+                    }
+                }
+                else
                 {
                     return fail( "unknown option '" + std::string{ option } + "'" );
-                }
-                if ( !deviceOption( option, event._deviceIndex ) )
-                {
-                    return false;
                 }
             }
 
@@ -776,10 +845,18 @@ namespace Divide::Input
                 {
                     return fail( "'look yaw/pitch' needs a 'look-scale' header" );
                 }
-                countsX = std::llround( to_D64( yaw ) / to_D64( _lookScale ) );
-                countsY = std::llround( to_D64( pitch ) / to_D64( _lookScale ) );
+                // Range-check before rounding: llround of a value outside I64 is undefined
+                const D64 scaledX = to_D64( yaw ) / to_D64( _lookScale );
+                const D64 scaledY = to_D64( pitch ) / to_D64( _lookScale );
+                if ( !std::isfinite( scaledX ) || !std::isfinite( scaledY ) || std::abs( scaledX ) > to_D64( MAX_COUNTS ) || std::abs( scaledY ) > to_D64( MAX_COUNTS ) )
+                {
+                    return fail( "'look' moves more than " + std::to_string( MAX_COUNTS ) + " mouse counts" );
+                }
+                countsX = std::llround( scaledX );
+                countsY = std::llround( scaledY );
             }
-            if ( std::abs( countsX ) > MAX_COUNTS || std::abs( countsY ) > MAX_COUNTS )
+            // Compare without negating: |I64 lowest| does not exist
+            if ( countsX < -MAX_COUNTS || countsX > MAX_COUNTS || countsY < -MAX_COUNTS || countsY > MAX_COUNTS )
             {
                 return fail( "'look' moves more than " + std::to_string( MAX_COUNTS ) + " mouse counts" );
             }
@@ -922,12 +999,18 @@ namespace Divide::Input
             return fail( "unknown keyword '" + std::string{ keyword } + "'" );
         }
 
-        bool ScriptParser::parse( const std::string_view text, InputScript& scriptOut, std::string& errorOut )
+        bool ScriptParser::parse( std::string_view text, InputScript& scriptOut, std::string& errorOut )
         {
             if ( text.size() > Config::InputRecording::MAX_SCRIPT_BYTES )
             {
                 errorOut = "the script is larger than " + std::to_string( Config::InputRecording::MAX_SCRIPT_BYTES ) + " bytes";
                 return false;
+            }
+
+            constexpr std::string_view UTF8_BOM = "\xEF\xBB\xBF";
+            if ( text.starts_with( UTF8_BOM ) )
+            {
+                text.remove_prefix( UTF8_BOM.size() );
             }
 
             vector<std::string_view> lines;
@@ -942,10 +1025,18 @@ namespace Divide::Input
                 offset = lineEnd + 1u;
             }
 
+            _lineVisitsLeft = lines.size() + Config::InputRecording::MAX_REPEATED_LINE_VISITS;
             for ( size_t lineIndex = 0u; lineIndex < lines.size(); ++lineIndex )
             {
                 std::string_view line = lines[lineIndex];
                 _lineNumber = lineIndex + 1u;
+                if ( _lineVisitsLeft == 0u )
+                {
+                    errorOut = "line " + std::to_string( _lineNumber ) + ": repeat blocks run more than " +
+                               std::to_string( Config::InputRecording::MAX_REPEATED_LINE_VISITS ) + " lines";
+                    return false;
+                }
+                --_lineVisitsLeft;
                 if ( const size_t comment = line.find( '#' ); comment != std::string_view::npos )
                 {
                     line = line.substr( 0u, comment );
@@ -1060,6 +1151,14 @@ namespace Divide::Input
                     out += std::to_string( event._wheelX );
                     out += ' ';
                     out += std::to_string( event._wheelY );
+                    if ( to_I64( event._wheelAmountX ) != to_I64( event._wheelX ) * INPUT_COORDINATE_SCALE ||
+                         to_I64( event._wheelAmountY ) != to_I64( event._wheelY ) * INPUT_COORDINATE_SCALE )
+                    {
+                        out += " amount=";
+                        AppendCoordinate( out, event._wheelAmountX );
+                        out += ',';
+                        AppendCoordinate( out, event._wheelAmountY );
+                    }
                 } break;
                 case RecordedInputType::COUNT:
                 default:
@@ -1120,51 +1219,26 @@ namespace Divide::Input
 
     std::string ScriptKeyName( const KeyCode key )
     {
-        const SDL_Keycode sdlKey = SDLKeyCodeFromKey( key );
-        if ( sdlKey == SDLK_UNKNOWN )
-        {
-            return {};
-        }
-        const char* sdlName = SDL_GetKeyName( sdlKey );
-        std::string name = sdlName != nullptr ? sdlName : "";
-        std::ranges::replace( name, ' ', '_' );
-        return name;
+        const KeyNameEntry& entry = KeyNames()[to_base( key )];
+        return std::string{ entry._name.data(), entry._length };
     }
 
     KeyCode ScriptKeyFromName( const std::string_view name )
     {
-        if ( name.empty() || name.find( '#' ) != std::string_view::npos )
+        const auto lower = []( const char c ) noexcept
+        {
+            return static_cast<char>( std::tolower( static_cast<unsigned char>( c ) ) );
+        };
+
+        if ( name.empty() )
         {
             return KeyCode::KC_UNASSIGNED;
         }
-        // Scan the key table instead of asking SDL to parse the name: SDL resolves names through the active keyboard layout,
-        // so a shifted symbol such as ':' could come back as the key that types it on this machine.
-        const auto matches = [name]( const std::string_view sdlName ) noexcept
+        for ( size_t code = 1u; code < KeyNames().size(); ++code )
         {
-            if ( sdlName.size() != name.size() )
-            {
-                return false;
-            }
-            for ( size_t i = 0u; i < name.size(); ++i )
-            {
-                const char expected = sdlName[i] == ' ' ? '_' : sdlName[i];
-                if ( std::tolower( static_cast<unsigned char>( expected ) ) != std::tolower( static_cast<unsigned char>( name[i] ) ) )
-                {
-                    return false;
-                }
-            }
-            return true;
-        };
-
-        for ( U32 code = 1u; code <= U8_MAX; ++code )
-        {
-            const SDL_Keycode sdlKey = SDLKeyCodeFromKey( static_cast<KeyCode>( code ) );
-            if ( sdlKey == SDLK_UNKNOWN )
-            {
-                continue;
-            }
-            const char* sdlName = SDL_GetKeyName( sdlKey );
-            if ( sdlName != nullptr && matches( sdlName ) )
+            const KeyNameEntry& entry = KeyNames()[code];
+            if ( entry._length == name.size() &&
+                 std::equal( name.begin(), name.end(), entry._lowerName.begin(), [&lower]( const char a, const char b ) noexcept { return lower( a ) == b; } ) )
             {
                 return static_cast<KeyCode>( code );
             }

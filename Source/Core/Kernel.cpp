@@ -1585,6 +1585,12 @@ void Kernel::shutdown()
 {
     Console::printfn(LOCALE_STR("STOP_KERNEL"));
 
+    if ( _inputRecorder.isRecording() )
+    {
+        Console::warnfn( "Input recording: the engine is shutting down, so the recording ends here." );
+        finishInputRecording( nullptr );
+    }
+
     if ( userDataEnabled() )
     {
         _platformContext.config().save();
@@ -1708,13 +1714,16 @@ bool Kernel::onResolutionChange(const SizeChangeParams& params)
 
 bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 {
-    if ( dropsDeviceInput() )
+    if ( !_deliveringScriptedInput )
     {
-        return true;
-    }
-    if constexpr ( Config::Build::ENABLE_EDITOR )
-    {
-        if ( handleRecordingHotkey( argInOut ) )
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            if ( handleRecordingHotkey( argInOut ) )
+            {
+                return true;
+            }
+        }
+        if ( !_deviceInputGate.admitKey( argInOut, _inputPlayer.isRunning() ) )
         {
             return true;
         }
@@ -1745,7 +1754,7 @@ bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 
 bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 {
-    if ( dropsDeviceInput() )
+    if ( !_deliveringScriptedInput && !_deviceInputGate.admitMouseMove( argInOut, _inputPlayer.isRunning() ) )
     {
         return true;
     }
@@ -1774,7 +1783,7 @@ bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 
 bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 {
-    if ( dropsDeviceInput() )
+    if ( !_deliveringScriptedInput && !_deviceInputGate.admitMouseButton( argInOut, _inputPlayer.isRunning() ) )
     {
         return true;
     }
@@ -2012,16 +2021,29 @@ void Kernel::startHotkeyRecording()
 
     const ResourcePath directory = Scene::GetSceneDataPath( *scene, Paths::g_userDataLocation ) / "InputRecordings";
     const std::time_t now = std::time( nullptr );
+    std::tm localTime{};
+#if defined(IS_WINDOWS_BUILD)
+    const bool hasLocalTime = localtime_s( &localTime, &now ) == 0;
+#else
+    const bool hasLocalTime = localtime_r( &now, &localTime ) != nullptr;
+#endif
     std::array<char, 32> stamp{};
-    if ( std::strftime( stamp.data(), stamp.size(), "%Y%m%d-%H%M%S", std::localtime( &now ) ) == 0u )
+    if ( !hasLocalTime || std::strftime( stamp.data(), stamp.size(), "%Y%m%d-%H%M%S", &localTime ) == 0u )
     {
-        stamp = { '0' };
+        Console::errorfn( "Input recording: cannot read the local time to name the recording." );
+        return;
     }
 
     // A second recording within the same second gets a numbered name instead of replacing the first
+    constexpr U32 MAX_SUFFIX = 99u;
     string fileName = Util::StringFormat( "{}.inputscript", stamp.data() );
-    for ( U32 suffix = 2u; fileExists( directory, fileName.c_str() ) && suffix < 100u; ++suffix )
+    for ( U32 suffix = 2u; fileExists( directory, fileName.c_str() ); ++suffix )
     {
+        if ( suffix > MAX_SUFFIX )
+        {
+            Console::errorfn( "Input recording: {} already holds {} recordings named {}; not starting another.", directory, MAX_SUFFIX, stamp.data() );
+            return;
+        }
         fileName = Util::StringFormat( "{}-{}.inputscript", stamp.data(), suffix );
     }
 
@@ -2115,15 +2137,21 @@ Input::InputPlaybackError Kernel::startInputPlayback( Input::InputScript script 
     if ( error == Input::InputPlaybackError::NONE )
     {
         Console::printfn( "Input playback started on tick {} ({} ops over {} ticks).", _simulationTick, _inputPlayer.script()._ops.size(), _inputPlayer.script()._durationTicks );
+
+        // The playback owns input now: device keys and buttons held from before must not stay down for the consumers
+        const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
+        _deviceInputGate.releaseHeld( *this, &_platformContext.mainWindow() );
+        _deliveringScriptedInput = wasDelivering;
     }
     return error;
 }
 
 void Kernel::stopInputPlayback()
 {
-    _deliveringScriptedInput = true;
+    // May run from a callback of an event the player is delivering, so restore the flag instead of clearing it
+    const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
     _inputPlayer.stop( *this, &_platformContext.mainWindow() );
-    _deliveringScriptedInput = false;
+    _deliveringScriptedInput = wasDelivering;
 }
 
 void Kernel::updateInputPlayback()
@@ -2133,9 +2161,9 @@ void Kernel::updateInputPlayback()
         return;
     }
 
-    _deliveringScriptedInput = true;
+    const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
     _inputPlayer.update( _simulationTick, *this, &_platformContext.mainWindow() );
-    _deliveringScriptedInput = false;
+    _deliveringScriptedInput = wasDelivering;
 
     if ( !_inputPlayer.isRunning() )
     {

@@ -18,6 +18,13 @@ namespace Divide::Input
     struct MouseMoveEvent;
     struct InputAggregatorInterface;
 
+    /// Routes a recorded event to an input aggregator as the event the input handler would have built from the device
+    class RecordedInputDelivery
+    {
+      public:
+        static void Deliver( const RecordedInputEvent& event, InputAggregatorInterface& target, DisplayWindow* window );
+    };
+
     /// The key chord that toggles recording in editor builds
     struct RecordingHotkey
     {
@@ -85,10 +92,10 @@ namespace Divide::Input
         void observe( const RecordedInputEvent& event, U64 tick );
         void append( RecordedInputEvent event, U64 tick );
 
-        vector<RecordedInputEvent> _events;
         HeldInput _held;
         /// Hotkey chord keys held when recording started: their repeats and releases belong to the hotkey
         std::bitset<256> _suppressedKeys;
+        vector<RecordedInputEvent> _events;
         U64 _startTick{ 0u };
         size_t _capacity{ 0u };
         size_t _skippedEvents{ 0u };
@@ -131,7 +138,8 @@ namespace Divide::Input
         /// Delivers, in order, every event due on tick. Call once per fixed tick, before scene input is processed.
         /// Releases whatever the script still holds when it ends.
         void update( U64 tick, InputAggregatorInterface& target, DisplayWindow* window );
-        /// Ends a running playback early, releasing everything it holds
+        /// Ends a running playback early, releasing everything it holds. Safe to call from a callback of an event update delivers:
+        /// the update then delivers nothing more.
         void stop( InputAggregatorInterface& target, DisplayWindow* window );
 
         [[nodiscard]] InputPlaybackState state() const noexcept { return _state; }
@@ -153,6 +161,36 @@ namespace Divide::Input
         U16 _lockBits{ 0u };
         InputPlaybackState _state{ InputPlaybackState::IDLE };
         InputPlaybackError _error{ InputPlaybackError::NONE };
+    };
+
+    /// Keeps device keyboard and mouse input consistent for the input consumers around a playback, which owns input while it runs.
+    /// Device events are dropped during a playback. Keys and buttons held when it starts are released for the consumers, and the
+    /// device releases that follow, like those of presses dropped during the playback, are swallowed. Consumers therefore never
+    /// see a key stay down after a playback or a release without its press.
+    class DeviceInputGate
+    {
+      public:
+        /// Every device event, before it is routed. False when the event must be dropped.
+        [[nodiscard]] bool admitKey( const KeyEvent& event, bool playbackRunning ) noexcept;
+        [[nodiscard]] bool admitMouseButton( const MouseButtonEvent& event, bool playbackRunning ) noexcept;
+        [[nodiscard]] bool admitMouseMove( const MouseMoveEvent& event, bool playbackRunning ) noexcept;
+        /// A playback starts: delivers a release for every device key and button the consumers hold and swallows their device releases
+        void releaseHeld( InputAggregatorInterface& target, DisplayWindow* window );
+
+        /// Device keys and buttons the consumers saw pressed and not yet released
+        [[nodiscard]] const HeldInput& held() const noexcept { return _held; }
+        /// Device keys and buttons whose next release is dropped
+        [[nodiscard]] const HeldInput& swallowed() const noexcept { return _swallowed; }
+
+      private:
+        [[nodiscard]] bool admit( const RecordedInputEvent& event, bool playbackRunning ) noexcept;
+
+        HeldInput _held;
+        HeldInput _swallowed;
+        std::array<U32, 2> _lastDevices{};
+        I32 _cursorX{ 0 };
+        I32 _cursorY{ 0 };
+        U16 _lockBits{ 0u };
     };
 } // namespace Divide::Input
 

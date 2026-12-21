@@ -10,7 +10,7 @@ Gameplay checks need the same keyboard and mouse input on every run, whether a p
 
 ## Decision
 
-Record and replay at the [Kernel](../../Source/Core/Kernel.cpp) input entry, before the editor, GUI and scene route an event. Stamp each event with the first [fixed tick](0002-physics-step-coupling.md) that sees it and deliver it at the start of that tick, before scene input is processed. This holds whether window events are polled before or after the frame's ticks. While a playback runs, drop real keyboard, mouse, gamepad and text input; window events still arrive.
+Record and replay at the [Kernel](../../Source/Core/Kernel.cpp) input entry, before the editor, GUI and scene route an event. Stamp each event with the first [fixed tick](0002-physics-step-coupling.md) that sees it and deliver it at the start of that tick, before scene input is processed. This holds whether window events are polled before or after the frame's ticks. While a playback runs, drop real keyboard, mouse, gamepad and text input; window events still arrive. Release real keys and buttons that are held when a playback starts, and swallow the real releases whose presses the consumers never saw, so no input stays down or is released twice.
 
 An [input script](../../Source/Core/Headers/InputScript.h) is the text form of a recording. Recordings save to it and authored scripts compile to the same event list. Keep it separate from per-tick gameplay commands recorded after bindings. Editor builds toggle a recording with a [hotkey](../../Source/EngineConfig.h) that is never recorded. They save it under `UserData/` by project and scene, following [0037](0037-checkout-layout.md).
 

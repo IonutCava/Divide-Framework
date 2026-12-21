@@ -34,6 +34,9 @@ namespace Divide::Input
         /// MOUSE_WHEEL: whole scroll ticks, positive to the right and away from the user
         I32 _wheelX{ 0 };
         I32 _wheelY{ 0 };
+        /// MOUSE_WHEEL: the scrolled amount in thousandths of a tick. Precise scrolling moves it without whole ticks.
+        I32 _wheelAmountX{ 0 };
+        I32 _wheelAmountY{ 0 };
         U32 _deviceIndex{ 0u };
         /// KEY and MOUSE_BUTTON: KeyModifier bits
         U16 _modMask{ 0u };
