@@ -174,14 +174,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             AddVariableF( descriptor,
                           Util::StringFormat( "grassLean{}", j ),
                           ClampVegetationTuning( "lean", ReadVegetationTuning( grassBillboard.attribute( "lean" ), "lean", 1.f ), 1.f, 0.f, 1.f, terrainDescriptorPath.string() ) );
-            AddVariableF( descriptor,
-                          Util::StringFormat( "grassHeightScale{}", j ),
-                          ClampVegetationTuning( "heightScale",
-                                                 ReadVegetationTuning( grassBillboard.attribute( "heightScale" ), "heightScale", 1.f ),
-                                                 1.f,
-                                                 MIN_GRASS_HEIGHT_SCALE,
-                                                 MAX_GRASS_HEIGHT_SCALE,
-                                                 terrainDescriptorPath.string() ) );
+            AddVariableF( descriptor, Util::StringFormat( "grassHeightScale{}", j ), ReadGrassHeightScale( grassBillboard, terrainDescriptorPath.string() ) );
             AddVariable( descriptor, Util::StringFormat( "grassNormal{}", j ), grassBillboard.attribute( "normal" ).value_or( "" ) );
             AddVariable( descriptor, Util::StringFormat( "grassORM{}", j ), grassBillboard.attribute( "orm" ).value_or( "" ) );
             AddVariableF( descriptor, Util::StringFormat( "treeScale{}", j ), treeMesh.attribute( "scale", 1.0f ) );
@@ -327,7 +320,7 @@ bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::Gras
         entry._share     = readTuning( "share", defaults._share, 0.f, 1.f );
         entry._scale     = readTuning( "scale", defaults._scale, GrassClutterEntry::MIN_SCALE, GrassClutterEntry::MAX_SCALE );
         entry._bend      = readTuning( "bend", defaults._bend, 0.f, 1.f );
-        entry._heightScale = readTuning( "heightScale", defaults._heightScale, MIN_GRASS_HEIGHT_SCALE, MAX_GRASS_HEIGHT_SCALE );
+        entry._heightScale = ReadGrassHeightScale( clutter, terrainDescriptorName );
         entry._patchSize = readTuning( "patchSize", defaults._patchSize, 0.f, F32_MAX );
         totalShare += entry._share;
     }
@@ -342,6 +335,17 @@ bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::Gras
     }
 
     return true;
+}
+
+F32 ReadGrassHeightScale( const XML::Node& layerNode, const std::string_view source )
+{
+    const char* name = "heightScale";
+    return ClampVegetationTuning( name,
+                                  ReadVegetationTuning( layerNode.attribute( name ), name, 1.f ),
+                                  1.f,
+                                  Config::Vegetation::GRASS_MIN_HEIGHT_SCALE,
+                                  Config::Vegetation::GRASS_MAX_HEIGHT_SCALE,
+                                  source );
 }
 
 GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor )
@@ -378,10 +382,12 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
         // This billboard's settings hold for its layer and for every later one, until a later billboard takes its own
         const F32 scale = GetVariableF( descriptor, Util::StringFormat( "grassScale{}", i ) );
         const F32 lean = GetVariableF( descriptor, Util::StringFormat( "grassLean{}", i ) );
+        const F32 heightScale = GetVariableF( descriptor, Util::StringFormat( "grassHeightScale{}", i ) );
         for ( U8 layer = lists._clutterFirstLayer; layer < MAX_GRASS_BILLBOARDS; ++layer )
         {
             lists._scales[layer] = scale;
             lists._leans[layer] = lean;
+            lists._heightScales[layer] = heightScale;
         }
         ++lists._clutterFirstLayer;
     }
