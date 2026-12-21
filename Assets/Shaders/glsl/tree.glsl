@@ -34,8 +34,9 @@ vec3 rotate_vertex_position(vec3 position, vec4 q) {
 // Distances from the trunk's axis, as shares of the tree's height, between which wood gives way to canopy
 #define TREE_WIND_CANOPY_START 0.02f
 #define TREE_WIND_CANOPY_END 0.2f
-// Limbs around the trunk that bob out of step, and radians their phase runs on from the lowest to the highest
-#define TREE_WIND_LIMBS 2.f
+// Radians the limbs' phase runs on across a tree's height sideways and from the lowest to the highest, so limbs on
+// opposite sides and at different heights bob out of step
+#define TREE_WIND_LIMB_SPREAD vec2(11.f, 7.f)
 #define TREE_WIND_LIMB_RISE 5.f
 // Radians of flutter phase per metre, so neighbouring leaves tremble out of step
 #define TREE_WIND_LEAF_WAVE vec3(5.3f, 7.1f, 6.7f)
@@ -47,7 +48,7 @@ vec3 treeWindOffset(in vec3 vertex, in vec3 rootW, in float treeHeight) {
     const vec2 wind = dvd_windDetails.xz;
     const vec2 across = vec2(-wind.y, wind.x);
     const float seconds = dvd_RenderTimeSeconds;
-    const float gust = windGust(rootW.xz);
+    const float gust = windGustBroad(rootW.xz);
 
     // Trees stand metres apart, so a quarter-metre cell gives each its own hash
     const float treeSeed = hashCell(ivec2(floor(rootW.xz * 4.f)));
@@ -68,15 +69,17 @@ vec3 treeWindOffset(in vec3 vertex, in vec3 rootW, in float treeHeight) {
 
     const float canopy = smoothstep(TREE_WIND_CANOPY_START, TREE_WIND_CANOPY_END, length(vertex.xz) / treeHeight) * heightRatio;
     const float branchPhase = 2.f * M_PI * (TREE_WIND_CANOPY.y * seconds + treeSeed) +
-                              TREE_WIND_LIMBS * atan(vertex.z, vertex.x) + TREE_WIND_LIMB_RISE * heightRatio;
+                              dot(vertex.xz, TREE_WIND_LIMB_SPREAD) / treeHeight + TREE_WIND_LIMB_RISE * heightRatio;
     const float branch = TREE_WIND_CANOPY.x * excite * canopy;
     const float leafPhase = 2.f * M_PI * TREE_WIND_CANOPY.w * seconds + dot(vertex, TREE_WIND_LEAF_WAVE);
     const float leaf = TREE_WIND_CANOPY.z * mix(TREE_WIND_LULL_FLUTTER, 1.f, gust) * canopy;
-    // A second, slower beat keeps a limb from bobbing like a metronome
-    const float bob = 0.65f * sin(branchPhase) + 0.35f * sin(0.618f * branchPhase + 2.1f);
-    offset += wind * (branch * bob + leaf * sin(leafPhase)) +
-              across * (0.5f * branch * sin(0.83f * branchPhase + 1.3f) + leaf * sin(1.37f * leafPhase + 2.f));
-    const float lift = length(wind) * (0.6f * branch * sin(0.71f * branchPhase + 1.2f) + leaf * sin(1.71f * leafPhase));
+    // Two beats at an irrational ratio move each limb along, across and up the wind, so it never bobs like a
+    // metronome. The leaves do the same at their own rate.
+    const vec2 bob = sin(vec2(branchPhase, 0.618f * branchPhase + 2.1f));
+    const vec2 tremble = sin(vec2(leafPhase, 1.37f * leafPhase + 2.f));
+    offset += wind * (branch * (0.65f * bob.x + 0.35f * bob.y) + leaf * tremble.x) +
+              across * (0.5f * branch * bob.y + leaf * tremble.y);
+    const float lift = length(wind) * (0.6f * branch * (0.35f * bob.x - 0.65f * bob.y) + leaf * tremble.x * tremble.y);
 
     return vec3(offset.x, lift, offset.y) * treeHeight;
 }
