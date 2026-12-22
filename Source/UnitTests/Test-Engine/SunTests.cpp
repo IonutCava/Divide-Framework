@@ -161,9 +161,10 @@ namespace Divide
         }
         // The equation of time makes the sun a little faster than the clock on some days
         CHECK( largest <= Config::DayNight::SUN_STEP_DEGREES * 1.01f );
-        CHECK( largest > Config::DayNight::SUN_STEP_DEGREES * 0.9f );
-        // Not more often than that takes, so slow cycles leave the shadows alone most of the time
-        CHECK( moves <= to_U32( 360.f / Config::DayNight::SUN_STEP_DEGREES * 1.01f ) );
+        // A move can come up to one tick early. No more often than that, so slow cycles leave the shadows alone most of the time.
+        const F32 shortest = Config::DayNight::SUN_STEP_DEGREES - to_F32( std::abs( step ) / 240.0 );
+        CHECK( largest > shortest * 0.99f );
+        CHECK( moves <= to_U32( 360.f / shortest * 1.01f ) );
         // No time gets lost
         const D64 behind = std::abs( std::remainder( SecondsOfDay( clock ) - 18.0 * 3600.0, 86400.0 ) );
         CHECK( behind <= Config::DayNight::SUN_STEP_DEGREES * 240.0 * 1.01 );
