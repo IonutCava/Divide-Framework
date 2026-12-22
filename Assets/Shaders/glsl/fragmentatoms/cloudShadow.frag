@@ -18,10 +18,11 @@ float getCloudShadow( in vec3 positionW, in vec3 toLightWV )
     const float strength = dvd_cloudShadowStrength * Saturate( 1.f - aboveClouds / CLOUD_SHADOW_FADE_METRES );
     if ( strength > 0.f )
     {
-        // Follow the ray towards the light up to the underside of the clouds
+        // Follow the ray towards the light up to the height in the clouds that the map's texels lie at
         const vec3 toLight = mat3( dvd_InverseViewMatrix ) * toLightWV;
-        const vec2 entry = positionW.xz + toLight.xz * (max( dvd_cloudShadowHeight - positionW.y, 0.f ) / toLight.y);
-        const float light = textureLod( cloudShadowMap, (entry - dvd_cloudShadowOffset) / CLOUD_PATTERN_PERIOD, 0.f ).r;
+        const float climb = dvd_cloudShadowHeight + CLOUD_SHADOW_REFERENCE_METRES - positionW.y;
+        const vec2 crossing = positionW.xz + toLight.xz * (climb / toLight.y);
+        const float light = textureLod( cloudShadowMap, (crossing - dvd_cloudShadowOffset) / CLOUD_PATTERN_PERIOD, 0.f ).r;
         return SHADOW_VISIBILITY_WITH_STRENGTH( light, strength );
     }
 #endif //!DISABLE_SHADOW_MAPPING

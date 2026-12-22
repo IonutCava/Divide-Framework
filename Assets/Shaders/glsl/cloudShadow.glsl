@@ -2,8 +2,8 @@
 
 // Copyright (c) 2026 DIVIDE-Studio
 
-// Fills rows of the cloud shadow map: how much light gets through the procedural clouds. A texel stands for the ray that
-// enters the cloud layer's underside at the texel's place in the cloud pattern and leaves it towards the light.
+// Fills rows of the cloud shadow map: how much light gets through the procedural clouds. A texel stands for the ray towards the
+// light that crosses the reference height in the cloud layer at the texel's place in the cloud pattern.
 
 #define dvd_DirectionToLight PushData0[0].xyz
 #define dvd_CloudCoverage PushData0[0].w
@@ -25,7 +25,9 @@ void main()
 
     sky_b_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.x;
     sky_t_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.y;
-    const vec2 entry = (vec2( texel ) + 0.5f) * (CLOUD_PATTERN_PERIOD / float( CLOUD_SHADOW_RESOLUTION ));
+    const vec2 crossing = (vec2( texel ) + 0.5f) * (CLOUD_PATTERN_PERIOD / float( CLOUD_SHADOW_RESOLUTION ));
+    // Where that ray enters the underside of the layer
+    const vec2 entry = crossing - dvd_DirectionToLight.xz * (CLOUD_SHADOW_REFERENCE_METRES / dvd_DirectionToLight.y);
     cloudPatternOrigin = vec3( entry.x, -dvd_CloudShapeOffset, entry.y );
 
     const vec3 start = vec3( 0.f, sky_b_radius, 0.f );
