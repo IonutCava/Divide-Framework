@@ -22,10 +22,19 @@ A [channel](../../Source/Networking/Headers/NetChannel.h) turns datagrams into m
 
 Streams, files and tools keep `NetworkPacket` and `ByteBuffer`.
 
+Between machines, datagrams travel over [UDP](../../Source/Networking/Headers/UdpLink.h):
+
+- **No socket thread.** The game thread empties the socket at the start of each tick, up to a limit, so a flood cannot hold a frame. In between, the operating system keeps what arrives in a buffer sized for a stall of several seconds. A thread would only move datagrams from one queue to another, and add locks.
+- **Prove the address first.** A joining machine knocks. The host answers with a token that only the owner of the address receives, and lets the machine in when a knock brings the token back. Until then the host stores nothing about it: the token is a keyed hash of the address, and the key comes from the system's secure random source at start-up. The answer is smaller than the knock and answers per second are limited, so nobody can use a host to flood somebody else.
+- **The token stays with the connection.** Both ends drop every datagram without it. They count what they drop and log it once.
+- **This machine only** is the default, as for the TCP server. Listening to others is an explicit choice of the game.
+
 ## Consequences
 
 Packets have no field names or lengths, so both sides need the same version of every list, and a changed list is a new protocol version. A capture is unreadable without the lists.
 
 The writer limits a value to its range and counts it instead of failing. Such a value reaches the other side wrong, so a count above 0 is a bug in the ranges.
+
+The token stops forged addresses, not somebody on the path between the machines, who can read and change everything. Nothing is encrypted.
 
 Packing costs processor time for every value. General compression afterwards would find little and hide the size of a message from tests.
