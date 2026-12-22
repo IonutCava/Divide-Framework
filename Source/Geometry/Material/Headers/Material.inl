@@ -120,6 +120,12 @@ inline const Material::TextureInfo& Material::getTextureInfo(const TextureSlot u
     return _textures[to_base(usage)];
 }
 
+inline const char* Material::textureSlotName( const TextureSlot textureUsageSlot ) const noexcept
+{
+    const char* label = _textures[to_base( textureUsageSlot )]._label;
+    return label != nullptr ? label : Names::textureSlot[to_base( textureUsageSlot )];
+}
+
 inline const ModuleDefines& Material::shaderDefines(const ShaderType type) const
 {
     DIVIDE_ASSERT(type != ShaderType::COUNT);
