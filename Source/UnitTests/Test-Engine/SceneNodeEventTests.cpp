@@ -308,6 +308,78 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Scene node event queues ask for one drain however many events arrive", "[scene_graph]" )
+    {
+        SceneNodeEventQueue queue;
+        queue.push( MakeEvent( 0u ) );
+        CHECK( queue.requestDrain() );
+        queue.push( MakeEvent( 1u ) );
+        CHECK_FALSE( queue.requestDrain() );
+
+        // An event sent while the queue is draining waits for the next drain, so it has to ask for one.
+        U32 received = 0u;
+        U32 requests = 0u;
+        queue.drain( [&]( const ECS::CustomEvent& )
+        {
+            ++received;
+            queue.push( MakeEvent( 2u ) );
+            requests += queue.requestDrain() ? 1u : 0u;
+        } );
+        CHECK( received == 2u );
+        CHECK( requests == 1u );
+
+        queue.drain( [&]( const ECS::CustomEvent& ) { ++received; } );
+        CHECK( received == 4u );
+        CHECK( queue.requestDrain() );
+    }
+
+    TEST_CASE( "Scene node events are never left behind without a drain request", "[scene_graph][threading]" )
+    {
+        SceneNodeEventQueue queue;
+        constexpr U32 producerCount = 4u;
+        constexpr U32 eventsPerProducer = 5000u;
+        std::atomic_uint pendingDrains{ 0u };
+        std::atomic_uint maxPendingDrains{ 0u };
+        std::atomic_uint finished{ 0u };
+        std::array<std::thread, producerCount> producers;
+        for ( std::thread& producer : producers )
+        {
+            producer = std::thread( [&]
+            {
+                for ( U32 i = 0u; i < eventsPerProducer; ++i )
+                {
+                    queue.push( MakeEvent( i ) );
+                    if ( queue.requestDrain() )
+                    {
+                        const U32 pending = pendingDrains.fetch_add( 1u ) + 1u;
+                        U32 previousMax = maxPendingDrains.load();
+                        while ( previousMax < pending && !maxPendingDrains.compare_exchange_weak( previousMax, pending ) )
+                        {
+                        }
+                    }
+                }
+                finished.fetch_add( 1u );
+            } );
+        }
+
+        // Drains only when asked to, as the scene graph does.
+        U32 received = 0u;
+        while ( finished.load() != producerCount || pendingDrains.load() > 0u )
+        {
+            if ( pendingDrains.load() > 0u )
+            {
+                pendingDrains.fetch_sub( 1u );
+                queue.drain( [&]( const ECS::CustomEvent& ) { ++received; } );
+            }
+        }
+        for ( std::thread& producer : producers )
+        {
+            producer.join();
+        }
+        CHECK( received == producerCount * eventsPerProducer );
+        CHECK( maxPendingDrains.load() == 1u );
+    }
+
     TEST_CASE( "Scene node events ignore empty drains and keep each producer's order", "[scene_graph][threading][render_smoke]" )
     {
         SceneNodeEventQueue queue;
