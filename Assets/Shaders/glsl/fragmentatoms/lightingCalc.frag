@@ -76,7 +76,14 @@ vec3 rectangleContribution(in Light light, in vec3 toCentre, in vec3 halfU, in v
 
 // The mask holds what the main view's camera sees. Reflections, blended surfaces and previews keep the cascades alone.
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(NO_SSAO)
-#define GetScreenSpaceShadow(LIGHT) (HasScreenSpaceShadow(LIGHT) ? SampleScreenTexture(texSSAO).g : 1.f)
+#if defined(ALPHA_TEST_DEPTH_READY)
+// Leaves and blades are thin and pass light on, and their crossed cards stand in for more detail than they hold. At full
+// strength the cards would darken each other in hard-edged patches.
+#define SCREEN_SPACE_SHADOW_SHARE 0.25f
+#else //ALPHA_TEST_DEPTH_READY
+#define SCREEN_SPACE_SHADOW_SHARE 1.f
+#endif //ALPHA_TEST_DEPTH_READY
+#define GetScreenSpaceShadow(LIGHT) (HasScreenSpaceShadow(LIGHT) ? mix(1.f, SampleScreenTexture(texSSAO).g, SCREEN_SPACE_SHADOW_SHARE) : 1.f)
 #else //MAIN_DISPLAY_PASS...
 #define GetScreenSpaceShadow(LIGHT) 1.f
 #endif //MAIN_DISPLAY_PASS...
