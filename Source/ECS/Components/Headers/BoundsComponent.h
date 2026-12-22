@@ -53,6 +53,8 @@ BEGIN_COMPONENT_EXT1(Bounds, ComponentType::BOUNDS, GUIDWrapper)
         void updateBoundingBoxTransform();
         void appendChildBBs();
         void appendChildRefBBs();
+        /// Rebuilds this instance's reference box if it is stale, without walking children that are current
+        void refreshStaleRefBB();
 
         /// Replaces this node's scene-node bounds with a world-space box that its transform does not move.
         /// Call it from the node's scene update or the main thread; the bounds system applies it at its next update.
@@ -76,6 +78,9 @@ BEGIN_COMPONENT_EXT1(Bounds, ComponentType::BOUNDS, GUIDWrapper)
         template<typename T, typename U>
         friend class ECSSystem;
 
+        /// Adds a child's reference box, which must be complete
+        void addChildRefBB( const BoundsComponent& child ) noexcept;
+
         void setRefBoundingBox(const BoundingBox& nodeBounds) noexcept;
 
         // Flag the current BB as dirty and also flag all of the parents' bbs as dirty as well
@@ -94,6 +99,7 @@ BEGIN_COMPONENT_EXT1(Bounds, ComponentType::BOUNDS, GUIDWrapper)
         U64 _sourceBoundsRevision = U64_MAX;
         bool _containsWorldSpaceBounds = false;
         bool _rebuildChildBounds = false;
+        bool _refBoundsStale = false;
 
 
 END_COMPONENT(Bounds)

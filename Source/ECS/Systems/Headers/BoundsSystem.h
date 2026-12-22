@@ -64,6 +64,7 @@ private:
 
     // Components touched this frame, reused across frames so steady-state updates never allocate.
     vector<BoundsComponent*> _refChangedComponents;
+    vector<BoundsComponent*> _staleRefComponents;
     vector<BoundsComponent*> _dirtyComponents;
     vector<BoundsComponent*> _debugDrawComponents;
     bool _renderAABB{false};
