@@ -5,7 +5,10 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Utility/Headers/Localization.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
+#include "Platform/Audio/Headers/OfflineAudio.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Core/Headers/RenderSmokeTest.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 namespace Divide {
 
@@ -137,6 +140,20 @@ ErrorCode SDL_API::initAudioAPI()
             return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
         }
         Console::printfn("SDL mixer: {} channel(s) at {} Hz (device {} channel(s) at {} Hz)", spec.channels, spec.freq, deviceChannels, deviceFrequency);
+        if (RenderSmokeTest::FixedCaptureStepRequested())
+        {
+            // The capture steps the simulation slower than real time, so a device would play sounds out of step with the
+            // frames. Mix one simulation tick at a time instead and write the result beside the frames at shutdown.
+            MIX_DestroyMixer(_soundMixer);
+            _offlineSpec = SDL_AudioSpec{ SDL_AUDIO_F32, 2, 48000 };
+            _soundMixer = MIX_CreateMixer(&_offlineSpec);
+            if (_soundMixer == nullptr)
+            {
+                Console::errorfn("{}", SDL_GetError());
+                return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
+            }
+            Console::printfn("SDL mixer: mixing sounds offline for a fixed-step capture, {} channel(s) at {} Hz", _offlineSpec.channels, _offlineSpec.freq);
+        }
         _activeSongDetails._sfx = &_owner;
         _activeSongDetails._isMusic = true;
         _activeSongProperties = SDL_CreateProperties();
@@ -160,8 +177,61 @@ ErrorCode SDL_API::initAudioAPI()
     return ErrorCode::SDL_AUDIO_INIT_ERROR;
 }
 
+void SDL_API::advanceOfflineMix(const U64 durationUS)
+{
+    // Game time stands still while the scene loads, and how many ticks that takes varies between runs
+    if (_offlineSpec.freq == 0 || _soundMixer == nullptr || durationUS == 0u)
+    {
+        return;
+    }
+
+    const size_t frames = OfflineAudio::FramesPerTick(durationUS, to_U32(_offlineSpec.freq));
+    const size_t offset = _offlineSamples.size();
+    const size_t count = frames * to_size(_offlineSpec.channels);
+    _offlineSamples.resize(offset + count, 0.f);
+    const I32 bytes = to_I32(count * sizeof(F32));
+    // MIX_Generate fills the whole buffer and returns how much of it any track mixed into, so only < 0 is a failure
+    if (MIX_Generate(_soundMixer, _offlineSamples.data() + offset, bytes) < 0)
+    {
+        Console::errorfn("SDL mixer: offline mix failed: {}", SDL_GetError());
+    }
+    // This tick shows in the frame that presents next
+    _offlineTickPresents.push_back(RenderSmokeTest::PresentCount() + 1u);
+}
+
+void SDL_API::writeOfflineMix()
+{
+    if (_offlineSamples.empty())
+    {
+        return;
+    }
+
+    const std::string wav = OfflineAudio::EncodeWav(_offlineSamples, to_U16(_offlineSpec.channels), to_U32(_offlineSpec.freq));
+    if (wav.empty())
+    {
+        Console::errorfn("SDL mixer: the offline mix is too long for a WAV file");
+        return;
+    }
+
+    string ticks = "# tick present\n";
+    for (size_t i = 0u; i < _offlineTickPresents.size(); ++i)
+    {
+        ticks.append(Util::StringFormat("{} {}\n", i, _offlineTickPresents[i]));
+    }
+
+    const ResourcePath directory{ RenderSmokeTest::OutputDirectory() };
+    if (writeFile(directory, "audio.wav", wav.data(), wav.size(), FileType::BINARY) != FileError::NONE ||
+        writeFile(directory, "audio-ticks.txt", ticks.data(), ticks.size(), FileType::TEXT) != FileError::NONE)
+    {
+        Console::errorfn("SDL mixer: unable to write the offline mix to {}", RenderSmokeTest::OutputDirectory());
+        return;
+    }
+    Console::printfn("SDL mixer: wrote {} tick(s) of offline sound to {}", _offlineTickPresents.size(), RenderSmokeTest::OutputDirectory());
+}
+
 void SDL_API::closeAudioAPI()
 {
+    writeOfflineMix();
     stopMusic();
     stopAllSounds();
 

@@ -738,6 +738,9 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                     Attorney::GFXDeviceKernel::update( _platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
                 }
 
+                // Only fixed-step frame captures mix offline; otherwise this does nothing
+                _platformContext.sfx().advanceOfflineMix( evt._time._game._deltaTimeUS );
+
                 _timingData.updateLoops(_timingData.updateLoops() + 1u);
                 _timingData.accumulator(_timingData.accumulator() - FIXED_UPDATE_RATE_US);
                 cameraSimTicksThisFrame = _timingData.updateLoops();

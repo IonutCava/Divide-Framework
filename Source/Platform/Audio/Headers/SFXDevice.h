@@ -118,6 +118,7 @@ public:
     void idle();
     void playSound( Handle<AudioDescriptor> sound ) override;
     void preloadSound( Handle<AudioDescriptor> sound ) override;
+    void advanceOfflineMix( U64 durationUS ) override;
     void playMusic( Handle<AudioDescriptor> music ) override;
     void setMusicPlaybackReady( bool ready );
     [[nodiscard]] bool musicEnabled() const noexcept;

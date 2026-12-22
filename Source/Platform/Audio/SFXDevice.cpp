@@ -115,6 +115,13 @@ void SFXDevice::playSound(const Handle<AudioDescriptor> sound) {
     }
 }
 
+void SFXDevice::advanceOfflineMix(const U64 durationUS) {
+    if (_api != nullptr)
+    {
+        _api->advanceOfflineMix(durationUS);
+    }
+}
+
 void SFXDevice::preloadSound(const Handle<AudioDescriptor> sound) {
     DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: preloadSound called without init!");
 

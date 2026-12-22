@@ -27,6 +27,8 @@ For offline animation, add `-FixedCaptureStep` (direct mode `--smokeFixedCapture
 
 The first counted present samples scene time zero. Each following present advances one [fixed tick](../../../Source/Core/Headers/LoopTimingData.h), including presents skipped by the PNG selection. Exposure and fades follow that clock, as does an optional camera script until its last key. Omit `-CameraStepUS`, `-FreezeSimulation` and `-EditorPaused`. Other step sizes are unsupported. Without the switch, `-CameraStepUS` controls only the camera and simulation keeps its usual timing.
 
+With SDL audio, the run also mixes scene sounds offline, one fixed tick at a time, and writes `audio.wav` beside the attempt's `result.txt`. `audio-ticks.txt` maps each tick to the present that shows it. Before combining them, trim the sound to the tick of the first captured frame. Present 1 shows scene time zero and has no tick, so if the frames start there, delay the sound by one tick instead. Music stays on the audio device and is not in the file.
+
 Check `FIXED_CAPTURE_STEP`, `CAPTURE_TIMING` and `FRAME_CAPTURE` in `events.log` for tick duration, scene time and track time. Application-time effects and load-time variation can still differ between runs. Keep offline captures separate from performance, allocation and acceptance runs.
 
 Check the current attempt's `events.log` for the camera and capture times. Check `frame_capture_truncated` in `result.txt`. Freezing game time cannot remove variation introduced at load. Check animated lights, wind, particles and overlays in the actual scene.
