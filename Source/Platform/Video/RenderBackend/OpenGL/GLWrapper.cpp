@@ -524,6 +524,9 @@ namespace Divide
         {
             _setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
         }
+        // Compiling ahead of the first bind only pays when the driver compiles on its own threads
+        glShader::EnableEarlyCompiles( _setShaderCompilerThreads != nullptr &&
+                                       deviceInformation._shaderCompilerThreads > 1u );
         Console::printfn( LOCALE_STR( "GL_SHADER_THREADS" ), deviceInformation._shaderCompilerThreads );
 
         gl46core::glEnable( gl46core::GL_MULTISAMPLE );
@@ -796,6 +799,7 @@ namespace Divide
     void GL_API::closeRenderingAPI()
     {
         discardBufferReadbacks();
+        glShader::EnableEarlyCompiles( false );
         glShaderProgram::DestroyStaticData();
         _stableSampledBindingCache.Clear();
         glLockManager::Clear();
@@ -875,7 +879,6 @@ namespace Divide
 
     bool GL_API::prepareFlushWindow( DisplayWindow& window )
     {
-        _screenPassRecorded = false;
         GLUtil::ValidateSDL( SDL_GL_MakeCurrent( window.getRawWindow(), window.userData()._glContext ));
         return true;
     }
@@ -887,7 +890,9 @@ namespace Divide
         const bool mainWindow = window.getGUID() == _context.context().mainWindow().getGUID();
         const bool smokeEnabled = RenderSmokeTest::Enabled();
         const U32 presentsBeforeCapture = smokeEnabled ? RenderSmokeTest::PresentCount() : 0u;
-        const bool capture = smokeEnabled && mainWindow && _screenPassRecorded && RenderSmokeTest::TryBeginCapture();
+        // A handoff can prepare multiple command batches for a single swap.
+        const bool recordedScreen = std::exchange( _screenPassRecorded, false );
+        const bool capture        = smokeEnabled && mainWindow && recordedScreen && RenderSmokeTest::TryBeginCapture();
         ImageReadbackData sceneData{};
         vector<Byte> editorPixels{};
         if ( capture )
@@ -911,7 +916,7 @@ namespace Divide
 
         if ( smokeEnabled ) [[unlikely]]
         {
-            RenderSmokeTest::RecordPresent( mainWindow && _screenPassRecorded, swapSucceeded, false );
+            RenderSmokeTest::RecordPresent( mainWindow && recordedScreen, swapSucceeded, false );
             if ( !swapSucceeded )
             {
                 RenderSmokeTest::Fail( "present", SDL_GetError(), RenderSmokeTest::CAPTURE_FAILURE_EXIT );
@@ -1056,6 +1061,8 @@ namespace Divide
         }
 
         LockManager::CleanExpiredSyncObjects( RenderAPI::OpenGL, s_stateTracker._lastSyncedFrameNumber.load( std::memory_order_relaxed ) );
+
+        glShader::SubmitEarlyCompiles( _context.context().config(), Config::OpenGL::EARLY_COMPILE_BUDGET_US );
 
         return true;
     }
@@ -1437,19 +1444,22 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        auto [handle, cacheHit] = s_textureViewCache.allocate( srcViewHash );
+        const glTexture* srcTexture = static_cast<const glTexture*>(srcView._srcTexture);
+        const gl46core::GLuint srcHandle = srcTexture->textureHandle();
+        if ( srcHandle == GL_NULL_HANDLE )
+        {
+            // No storage yet. Taking a cache slot now would leave it without a view.
+            return srcHandle;
+        }
+
+        // A view keeps deleted storage alive, so one in use every frame would show the old image forever after a resize.
+        size_t viewHash = srcViewHash;
+        Util::Hash_combine( viewHash, srcTexture->storageRevision() );
+
+        auto [handle, cacheHit] = s_textureViewCache.allocate( viewHash );
 
         if ( !cacheHit )
         {
-            const glTexture* srcTexture = static_cast<const glTexture*>(srcView._srcTexture);
-
-            const gl46core::GLuint srcHandle = srcTexture->textureHandle();
-            
-            if ( srcHandle == GL_NULL_HANDLE )
-            {
-                return srcHandle;
-            }
-
             const gl46core::GLenum glInternalFormat = GLUtil::InternalFormatAndDataType( srcView._descriptor._baseFormat,
                                                                                          srcView._descriptor._dataType,
                                                                                          srcView._descriptor._packing )._format;
@@ -1680,12 +1690,22 @@ namespace Divide
                 DIVIDE_ASSERT( pipeline != nullptr );
                 if ( BindPipeline(_context, *pipeline ) == ShaderResult::Failed )
                 {
-                    const auto handle = pipeline->descriptor()._shaderProgramHandle;
-                    Console::errorfn( LOCALE_STR( "ERROR_GLSL_INVALID_BIND" ), handle._index, handle._generation );
+                    // Shader upload reports the failure once for this generation.
+                    // A failed bind clears the active pipeline, so the following draws are skipped.
+                    _context.noteBindFailed( cmd->As<GFX::BindPipelineCommand>()->_bindFailure );
                 }
-                else if ( _lastPushConstants.dataFlags() != PushConstantsStruct::DataFlags::NONE )
+                else
                 {
-                    Attorney::GLAPIShaderProgram::uploadPushConstants( *s_stateTracker._activeShaderProgram, _lastPushConstants );
+                    // A partial separable program can still draw. Report it even on a cached pipeline bind.
+                    glShaderProgram& program = *s_stateTracker._activeShaderProgram;
+                    if ( !program.complete() )
+                    {
+                        _context.noteIncompleteFrame();
+                    }
+                    if ( _lastPushConstants.dataFlags() != PushConstantsStruct::DataFlags::NONE )
+                    {
+                        Attorney::GLAPIShaderProgram::uploadPushConstants( program, _lastPushConstants );
+                    }
                 }
             } break;
             case GFX::CommandType::SEND_PUSH_CONSTANTS:
@@ -1846,6 +1866,7 @@ namespace Divide
                         case PrimitiveTopology::COMPUTE:
                         {
                             gl46core::glDispatchCompute( crtCmd->_workGroupSize.x, crtCmd->_workGroupSize.y, crtCmd->_workGroupSize.z );
+                            crtCmd->noteIssued();
                         } break;
 
                         case PrimitiveTopology::MESHLET:
@@ -2002,6 +2023,7 @@ namespace Divide
             case GFX::CommandType::SET_CAMERA:
             case GFX::CommandType::PUSH_CAMERA:
             case GFX::CommandType::POP_CAMERA:
+            case GFX::CommandType::SET_PREVIOUS_VIEW_PROJECTION:
             case GFX::CommandType::SET_CLIP_PLANES:
             case GFX::CommandType::BIND_SHADER_RESOURCES:
             case GFX::CommandType::READ_BUFFER_DATA:
@@ -2501,7 +2523,8 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        if ( s_stateTracker._activePipeline && *s_stateTracker._activePipeline == pipeline )
+        if ( s_stateTracker._activeShaderProgram != nullptr && s_stateTracker._activePipeline != nullptr &&
+             *s_stateTracker._activePipeline == pipeline )
         {
             return ShaderResult::OK;
         }
