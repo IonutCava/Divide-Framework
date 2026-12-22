@@ -1319,6 +1319,16 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         {
             config.rendering.MSAASamples = msaaSamples;
         }
+        if ( const U8 logicalCores = RenderSmokeTest::RequestedLogicalCores(); logicalCores != 0u )
+        {
+            if ( !LimitToLogicalCores( logicalCores ) )
+            {
+                Console::errorfn( "The render smoke test could not limit itself to {} CPU threads.", logicalCores );
+                return ErrorCode::RENDER_SMOKE_TEST_FAILED;
+            }
+            // The hardware thread count ignores the limit
+            config.runtime.maxWorkerThreads = logicalCores;
+        }
     }
 
 #if DVD_ALLOCATION_TRACKING

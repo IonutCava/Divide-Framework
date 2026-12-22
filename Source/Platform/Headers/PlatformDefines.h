@@ -222,6 +222,10 @@ extern void SetThreadPriority(ThreadPriority priority);
 
 extern void SetThreadName(std::string_view threadName) noexcept;
 
+/// Keeps the calling thread and every thread started later on the first logicalCores CPU threads of the machine.
+/// Returns false and changes nothing if there are fewer, or if the platform has no such limit (macOS).
+[[nodiscard]] extern bool LimitToLogicalCores(U32 logicalCores) noexcept;
+
 extern bool CallSystemCmd(std::string_view cmd, std::string_view args);
 
 bool DebugBreak(bool condition = true) noexcept;

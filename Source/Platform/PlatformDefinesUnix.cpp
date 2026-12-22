@@ -28,6 +28,7 @@
 #endif //HAS_WAYLAND_LIB
 
 #include <malloc.h>
+#include <sched.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <X11/Xlib.h>
@@ -200,6 +201,26 @@ namespace Divide
         pthread_setname_np(/*pthread_self(), */threadName.data());
 #else //IS_MACOS_BUILD
         pthread_setname_np(pthread_self(), threadName.data());
+#endif //IS_MACOS_BUILD
+    }
+
+    bool LimitToLogicalCores([[maybe_unused]] const U32 logicalCores) noexcept
+    {
+#if defined(IS_MACOS_BUILD)
+        return false;
+#else //IS_MACOS_BUILD
+        if (logicalCores == 0u || logicalCores > std::min(std::thread::hardware_concurrency(), to_U32(CPU_SETSIZE)))
+        {
+            return false;
+        }
+
+        cpu_set_t limitSet;
+        CPU_ZERO(&limitSet);
+        for (U32 i = 0u; i < logicalCores; ++i)
+        {
+            CPU_SET(i, &limitSet);
+        }
+        return sched_setaffinity(0, sizeof(limitSet), &limitSet) == 0;
 #endif //IS_MACOS_BUILD
     }
 

@@ -59,6 +59,13 @@ namespace
     }
 };
 
+TEST_CASE( "A CPU thread limit the machine cannot meet is refused", "[threading_tests]" )
+{
+    // A limit that works would slow down the rest of this process, so smoke runs cover that case
+    CHECK_FALSE( LimitToLogicalCores( 0u ) );
+    CHECK_FALSE( LimitToLogicalCores( std::thread::hardware_concurrency() + 1u ) );
+}
+
 TEST_CASE( "Task Pool Construction Test", "[threading_tests]" )
 {
     platformInitRunListener::PlatformInit();

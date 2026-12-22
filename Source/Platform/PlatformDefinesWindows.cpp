@@ -171,6 +171,22 @@ namespace Divide {
         SetThreadName(GetCurrentThreadId(), threadName);
     }
 
+    bool LimitToLogicalCores(const U32 logicalCores) noexcept
+    {
+        constexpr U32 maskBits = sizeof(DWORD_PTR) * CHAR_BIT;
+        if (logicalCores == 0u || logicalCores > maskBits)
+        {
+            return false;
+        }
+
+        DWORD_PTR processMask = 0u;
+        DWORD_PTR systemMask = 0u;
+        const DWORD_PTR limitMask = ~DWORD_PTR{0u} >> (maskBits - logicalCores);
+        return GetProcessAffinityMask(GetCurrentProcess(), &processMask, &systemMask) != 0 &&
+               (systemMask & limitMask) == limitMask &&
+               SetProcessAffinityMask(GetCurrentProcess(), limitMask) != 0;
+    }
+
     bool CallSystemCmd(const std::string_view cmd, const std::string_view args)
     {
         STARTUPINFO si;

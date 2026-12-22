@@ -37,6 +37,9 @@ param(
     [switch] $GpuScopeTimings,
     [switch] $SerialViewRecording,
     [switch] $DisableBindingCache,
+    # Performance runs only: runs on the first CPU threads and sizes the task pools for that many. 0 uses all of them.
+    [ValidateRange(0, 64)]
+    [int] $LogicalCores = 0,
     [switch] $Music,
     # Overrides rendering.MSAASamples for this run only; -1 keeps the value from Config/Config.xml.
     [ValidateSet(-1, 0, 2, 4, 8, 16)]
@@ -112,6 +115,10 @@ if ($GpuScopeTimings -and -not $PerfMode)
 if ($DisableBindingCache -and -not $PerfMode)
 {
     throw '-DisableBindingCache requires -PerfMode.'
+}
+if ($LogicalCores -gt 0 -and (-not $PerfMode -or $LogicalCores -gt [Environment]::ProcessorCount))
+{
+    throw "-LogicalCores requires -PerfMode and at most $([Environment]::ProcessorCount) CPU threads on this machine."
 }
 $captureFrames = $CaptureEvery -gt 0 -or $CaptureRange
 if ($FixedCaptureStep -and (-not $captureFrames -or $DiagnosticPresents -eq 0))
@@ -2819,6 +2826,7 @@ int main(int argc, char** argv)
         editorPaused = [bool]$EditorPaused
         serialViewRecording = [bool]$SerialViewRecording
         disableBindingCache = [bool]$DisableBindingCache
+        logicalCores = if ($LogicalCores -gt 0) { $LogicalCores } else { $null }
         cameraScript = if ($CameraScript) { $CameraScript } else { $null }
         cameraStepUS = if ($CameraStepUS -gt 0) { $CameraStepUS } else { $null }
         freezeSimulation = [bool]$FreezeSimulation
@@ -2882,6 +2890,7 @@ int main(int argc, char** argv)
     if ($GpuScopeTimings) { $arguments += '--smokeGpuScopeTimings' }
     if ($SerialViewRecording) { $arguments += '--smokeSerialViewRecording' }
     if ($DisableBindingCache) { $arguments += '--smokeDisableBindingCache' }
+    if ($LogicalCores -gt 0) { $arguments += "--smokeLogicalCores=$LogicalCores" }
     if ($Music) { $arguments += '--smokeMusic' }
     if ($MSAASamples -ge 0) { $arguments += "--smokeMSAASamples=$MSAASamples" }
     $arguments += $script:ValidationArguments
