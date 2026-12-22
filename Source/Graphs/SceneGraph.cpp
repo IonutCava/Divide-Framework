@@ -1038,9 +1038,10 @@ namespace Divide
 
     namespace
     {
-        /// Calls visit( node, id ) for every node, parents first, with the ID that identifies it in the scene state
+        /// Calls visit( node, id ) for every node, parents first, with the ID that identifies it in the scene state.
+        /// nodeCount only sizes the storage
         template<typename Visitor>
-        void ForEachNodeID( SceneGraphNode* root, Visitor&& visit )
+        void ForEachNodeID( SceneGraphNode* root, const size_t nodeCount, Visitor&& visit )
         {
             struct Entry
             {
@@ -1048,7 +1049,9 @@ namespace Divide
                 U64             _id   = 0u;
             };
 
-            vector<Entry> entries{ Entry{ root, root->nameHash() } };
+            vector<Entry> entries;
+            entries.reserve( std::max( nodeCount, size_t{ 1u } ) );
+            entries.push_back( Entry{ root, root->nameHash() } );
             vector<SceneStateCache::ChildKey> childKeys;
             vector<U64> childIDs;
 
@@ -1057,33 +1060,40 @@ namespace Divide
                 const Entry entry = entries[i];
                 visit( entry._node, entry._id );
 
-                childKeys.clear();
+                const size_t firstChild = entries.size();
                 {
                     const SceneGraphNode::ChildContainer& children = entry._node->getChildren();
                     SharedLock<SharedMutex> r_lock( children._lock );
                     const U32 childCount = children._count;
                     for ( U32 j = 0u; j < childCount; ++j )
                     {
-                        SceneGraphNode* child = children._data[j];
-                        entries.push_back( Entry{ child, 0u } );
-                        childKeys.push_back(
-                        {
-                            ._nameHash  = child->nameHash(),
-                            ._type      = child->getNode().type(),
-                            ._generated = child->generated()
-                        } );
+                        entries.push_back( Entry{ children._data[j], 0u } );
                     }
                 }
 
-                if ( !childKeys.empty() )
+                const size_t childCount = entries.size() - firstChild;
+                if ( childCount == 0u )
                 {
-                    childIDs.resize( childKeys.size() );
-                    SceneStateCache::ComputeChildIDs( entry._id, childKeys, childIDs );
-                    const size_t firstChild = entries.size() - childIDs.size();
-                    for ( size_t j = 0u; j < childIDs.size(); ++j )
+                    continue;
+                }
+
+                childKeys.resize( childCount );
+                childIDs.resize( childCount );
+                for ( size_t j = 0u; j < childCount; ++j )
+                {
+                    const SceneGraphNode* child = entries[firstChild + j]._node;
+                    childKeys[j] =
                     {
-                        entries[firstChild + j]._id = childIDs[j];
-                    }
+                        ._nameHash  = child->nameHash(),
+                        ._type      = child->getNode().type(),
+                        ._generated = child->generated()
+                    };
+                }
+
+                SceneStateCache::ComputeChildIDs( entry._id, childKeys, childIDs );
+                for ( size_t j = 0u; j < childCount; ++j )
+                {
+                    entries[firstChild + j]._id = childIDs[j];
                 }
             }
         }
@@ -1096,7 +1106,7 @@ namespace Divide
         U32 nodeCount = 0u;
         outputBuffer << nodeCount;
 
-        ForEachNodeID( _root, [&outputBuffer, &nodeCount]( const SceneGraphNode* node, const U64 nodeID )
+        ForEachNodeID( _root, getTotalNodeCount(), [&outputBuffer, &nodeCount]( const SceneGraphNode* node, const U64 nodeID )
         {
             outputBuffer << nodeID;
             const size_t block = outputBuffer.beginBlock();
@@ -1128,12 +1138,16 @@ namespace Divide
         }
         inputBuffer >> nodeCount;
 
+        const size_t graphNodeCount = getTotalNodeCount();
         hashMap<U64, SceneGraphNode*> nodes;
-        ForEachNodeID( _root, [&nodes]( SceneGraphNode* node, const U64 nodeID )
+        nodes.reserve( graphNodeCount );
+        ForEachNodeID( _root, graphNodeCount, [&nodes]( SceneGraphNode* node, const U64 nodeID )
         {
             nodes[nodeID] = node;
         } );
 
+        // Nodes change from here on. The caller checked the checksum of the whole file first, so a record below can only be
+        // incomplete if saveCache wrote it that way
         U32 missingCount = 0u;
         U32 changedCount = 0u;
         for ( U32 i = 0u; i < nodeCount; ++i )

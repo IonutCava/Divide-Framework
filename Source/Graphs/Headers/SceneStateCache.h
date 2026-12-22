@@ -36,6 +36,7 @@ namespace Divide
         /// same in every session that has the same nodes. The order of children with different keys has no effect.
         /// Children with equal keys are told apart by their order, and their IDs also depend on how many there are: once one of
         /// them is added or removed, nothing shows which of the others is which, so none of them keeps its ID.
+        /// NodeSaveLocation::child does not fit here: it gives nodes from the scene file one location for equal names
         void ComputeChildIDs( U64 parentID, std::span<const ChildKey> children, std::span<U64> idsOut );
 
         /// Starts a file in an empty buffer. The state follows, then endFile

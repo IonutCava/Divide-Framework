@@ -2,188 +2,321 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
+#include "Core/Headers/Configuration.h"
+#include "Core/Headers/Kernel.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Core/Resources/Headers/ResourceCache.h"
+#include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneStateCache.h"
+#include "Managers/Headers/ProjectManager.h"
+#include "Managers/Headers/RenderPassManager.h"
+#include "Scenes/Headers/Scene.h"
+#include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Engine/TransformTestHelpers.h"
 
 namespace Divide
 {
     namespace
     {
+        using Attorney::TransformComponentTestAccess;
+
+        /// Position of a child at each level, from the root down
+        using NodePath = std::initializer_list<size_t>;
+
         struct TestNode
         {
             const char*           _name      = "";
+            /// Edited position of the node, or 0 for a node without an edit
             I32                   _state     = 0;
-            SceneNodeType         _type      = SceneNodeType::TYPE_TRANSFORM;
             bool                  _generated = false;
             std::vector<TestNode> _children{};
         };
 
-        template<typename Node, typename Visitor>
-        void ForEachNode( Node& node, const U64 nodeID, Visitor&& visit )
+        /// A scene without content, whose graph holds the given nodes
+        class TestScene
         {
-            visit( node, nodeID );
-
-            std::vector<SceneStateCache::ChildKey> keys;
-            for ( const TestNode& child : node._children )
+          public:
+            TestScene( PlatformContext& context, Project& project, const TestNode& root )
+                : _scene( context, project, SceneEntry{ ._name = "SceneStateCacheTest" } )
             {
-                keys.push_back( { ._nameHash = _ID( child._name ), ._type = child._type, ._generated = child._generated } );
-            }
-            std::vector<U64> childIDs( keys.size() );
-            SceneStateCache::ComputeChildIDs( nodeID, keys, childIDs );
-            for ( size_t i = 0u; i < childIDs.size(); ++i )
-            {
-                ForEachNode( node._children[i], childIDs[i], visit );
-            }
-        }
-
-        [[nodiscard]] ByteBuffer Save( const TestNode& root )
-        {
-            ByteBuffer buffer;
-            SceneStateCache::BeginFile( buffer );
-            ForEachNode( root, _ID( root._name ), [&buffer]( const TestNode& node, const U64 nodeID )
-            {
-                buffer << nodeID;
-                const size_t block = buffer.beginBlock();
-                buffer << node._state;
-                buffer.endBlock( block );
-            } );
-            SceneStateCache::EndFile( buffer );
-            return buffer;
-        }
-
-        /// Returns how many records had no node, or nothing if the file was refused
-        [[nodiscard]] std::optional<U32> Load( TestNode& root, ByteBuffer buffer )
-        {
-            U16 version = 0u;
-            if ( SceneStateCache::OpenFile( buffer, version ) != SceneStateCache::OpenResult::READY )
-            {
-                return std::nullopt;
+                graph().load();
+                apply( root, *graph().getRoot() );
             }
 
-            std::unordered_map<U64, TestNode*> nodes;
-            ForEachNode( root, _ID( root._name ), [&nodes]( TestNode& node, const U64 nodeID )
+            ~TestScene()
             {
-                CHECK( nodes.emplace( nodeID, &node ).second );
-            } );
+                graph().unload();
+            }
 
-            U32 missingCount = 0u;
-            while ( buffer.bufferSize() > sizeof( ByteBuffer::BUFFER_FORMAT_VERSION ) )
+            TestScene( const TestScene& ) = delete;
+            TestScene& operator=( const TestScene& ) = delete;
+
+            [[nodiscard]] ByteBuffer save()
             {
-                U64 nodeID = 0u;
-                size_t blockEnd = 0u;
-                buffer >> nodeID;
-                REQUIRE( buffer.readBlock( blockEnd ) );
-                if ( const auto it = nodes.find( nodeID ); it != nodes.end() )
+                ByteBuffer state;
+                REQUIRE( graph().saveCache( state ) );
+                return state;
+            }
+
+            void load( ByteBuffer state )
+            {
+                REQUIRE( graph().loadCache( state ) );
+                CHECK( state.bufferEmpty() );
+            }
+
+            [[nodiscard]] I32 state( const NodePath path )
+            {
+                const SceneGraphNode* node = graph().getRoot();
+                for ( const size_t index : path )
                 {
-                    buffer >> it->second->_state;
+                    REQUIRE( index < node->getChildren()._data.size() );
+                    node = node->getChildren()._data[index];
                 }
-                else
-                {
-                    ++missingCount;
-                }
-                DIVIDE_UNUSED( buffer.rpos( blockEnd ) );
+                return to_I32( TransformComponentTestAccess::PendingLocalValues( *node->get<TransformComponent>() )._translation.x );
             }
-            return missingCount;
+
+          private:
+            [[nodiscard]] SceneGraph& graph() const { return *_scene.sceneGraph(); }
+
+            static void apply( const TestNode& source, SceneGraphNode& node )
+            {
+                if ( source._state != 0 )
+                {
+                    TransformValues values{};
+                    values._translation.x = to_F32( source._state );
+                    TransformComponentTestAccess::Edit( *node.get<TransformComponent>(), values );
+                }
+
+                for ( const TestNode& child : source._children )
+                {
+                    SceneGraphNodeDescriptor descriptor{};
+                    descriptor._name = child._name;
+                    descriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ child._name } ) );
+                    descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                    descriptor._generated = child._generated;
+                    apply( child, *node.addChildNode( descriptor ) );
+                }
+            }
+
+            Scene _scene;
+        };
+
+        /// Runs body( context, project ) with everything a scene without content needs
+        template<typename Body>
+        void WithProject( Body&& body )
+        {
+            platformInitRunListener::PlatformInit();
+            const platformInitRunListener::LocalizationScope localization{};
+            Application app;
+            Kernel kernel{ EngineCommandLine{}, app };
+            PlatformContext& context = kernel.platformContext();
+            SCOPE_EXIT
+            {
+                Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+                context.terminate();
+            };
+            context.config().rendering.decals.enabled = false;
+
+            TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+            REQUIRE( loader.init( 1u ) );
+            SCOPE_EXIT
+            {
+                loader.shutdown();
+            };
+            ResourceCache::Init( RenderAPI::None, context );
+            SCOPE_EXIT
+            {
+                ResourceCache::Stop();
+            };
+
+            std::atomic_uint loadTasks{ 0u };
+            Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
+            WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+            SCOPE_EXIT
+            {
+                Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
+                ResourceCache::OnFrameStart();
+            };
+
+            Project project{ *kernel.projectManager(), ProjectID{ ._name = "SceneStateCacheTest" } };
+            body( context, project );
         }
 
-        /// Two instances of one model, as glTF scenes have them, and nodes added by hand
-        [[nodiscard]] TestNode MakeScene( const bool hasState )
+        [[nodiscard]] TestNode MakeScene( const bool withState )
         {
-            const auto state = [hasState]( const I32 value ) { return hasState ? value : 0; };
+            const auto state = [withState]( const I32 value )
+            {
+                return withState ? value : 0;
+            };
             const auto robot = [&state]( const char* name, const I32 base )
             {
-                return TestNode{ name, state( base ), SceneNodeType::TYPE_MESH, false,
-                {
-                    { "Arm", state( base + 1 ), SceneNodeType::TYPE_TRANSFORM, true, { { "Hand", state( base + 2 ), SceneNodeType::TYPE_SUBMESH, true } } },
-                    { "Arm", state( base + 3 ), SceneNodeType::TYPE_TRANSFORM, true, { { "Hand", state( base + 4 ), SceneNodeType::TYPE_SUBMESH, true } } },
-                    { "Arm", state( base + 5 ), SceneNodeType::TYPE_TRANSFORM, false }
+                return TestNode{ name, state( base ), false, {
+                    { "Arm", state( base + 1 ), true, { { "Hand", state( base + 2 ), true } } },
+                    { "Arm", state( base + 3 ), true, { { "Hand", state( base + 4 ), true } } },
+                    { "Arm", state( base + 5 ) }
                 } };
             };
-            return TestNode{ "ROOT", state( 1 ), SceneNodeType::TYPE_TRANSFORM, false, { robot( "Robot1", 10 ), robot( "Robot2", 20 ), { "Lamp", state( 30 ) } } };
+            return TestNode{ "ROOT", state( 1 ), false, { robot( "Robot1", 10 ), robot( "Robot2", 20 ), { "Lamp", state( 30 ) } } };
         }
     }
 
-    TEST_CASE( "Nodes that share a name keep their own saved state", "[scene_graph][serialisation]" )
+    TEST_CASE( "The saved state of a scene graph returns to the nodes it came from", "[scene_graph][serialisation]" )
     {
-        TestNode scene = MakeScene( false );
-        REQUIRE( Load( scene, Save( MakeScene( true ) ) ) == 0u );
-
-        for ( const size_t robot : { 0u, 1u } )
+        WithProject( []( PlatformContext& context, Project& project )
         {
-            const TestNode& node = scene._children[robot];
-            const I32 base = to_I32( robot + 1u ) * 10;
-            CHECK( node._state == base );
-            CHECK( node._children[0]._state == base + 1 );
-            CHECK( node._children[0]._children[0]._state == base + 2 );
-            CHECK( node._children[1]._state == base + 3 );
-            CHECK( node._children[1]._children[0]._state == base + 4 );
-            CHECK( node._children[2]._state == base + 5 );
-        }
-        CHECK( scene._children[2]._state == 30 );
+            const ByteBuffer save = TestScene{ context, project, MakeScene( true ) }.save();
+            TestNode description = MakeScene( false );
+
+            SECTION( "Nodes that share a name keep their own state" )
+            {
+                TestScene scene{ context, project, description };
+                scene.load( save );
+                CHECK( scene.state( {} ) == 1 );
+                for ( const size_t robot : { 0u, 1u } )
+                {
+                    const I32 base = to_I32( robot + 1u ) * 10;
+                    CHECK( scene.state( { robot } ) == base );
+                    CHECK( scene.state( { robot, 0u } ) == base + 1 );
+                    CHECK( scene.state( { robot, 0u, 0u } ) == base + 2 );
+                    CHECK( scene.state( { robot, 1u } ) == base + 3 );
+                    CHECK( scene.state( { robot, 1u, 0u } ) == base + 4 );
+                    CHECK( scene.state( { robot, 2u } ) == base + 5 );
+                }
+                CHECK( scene.state( { 2u } ) == 30 );
+            }
+
+            SECTION( "Siblings with different names can change places" )
+            {
+                std::ranges::reverse( description._children );
+                TestScene scene{ context, project, description };
+                scene.load( save );
+                CHECK( scene.state( { 0u } ) == 30 );
+                CHECK( scene.state( { 1u } ) == 20 );
+                CHECK( scene.state( { 2u, 1u, 0u } ) == 14 );
+            }
+
+            SECTION( "A removed node loses its state together with its children" )
+            {
+                description._children.erase( description._children.begin() );
+                TestScene scene{ context, project, description };
+                scene.load( save );
+                CHECK( scene.state( { 0u } ) == 20 );
+                CHECK( scene.state( { 0u, 1u, 0u } ) == 24 );
+                CHECK( scene.state( { 1u } ) == 30 );
+            }
+
+            SECTION( "An added node keeps the state from the scene" )
+            {
+                description._children.insert( description._children.begin(), TestNode{ "Crate", 7 } );
+                TestScene scene{ context, project, description };
+                scene.load( save );
+                CHECK( scene.state( { 0u } ) == 7 );
+                CHECK( scene.state( { 1u } ) == 10 );
+                CHECK( scene.state( { 3u } ) == 30 );
+            }
+
+            SECTION( "A node under another parent does not take its old state along" )
+            {
+                description._children[0]._children.push_back( description._children[2] );
+                description._children.pop_back();
+                TestScene scene{ context, project, description };
+                scene.load( save );
+                CHECK( scene.state( { 0u, 3u } ) == 0 );
+            }
+
+            SECTION( "Without one of two namesakes nothing tells which one is left" )
+            {
+                std::vector<TestNode>& arms = description._children[0]._children;
+                arms.erase( arms.begin() );
+                TestScene scene{ context, project, description };
+                scene.load( save );
+                CHECK( scene.state( { 0u, 0u } ) == 0 );
+                CHECK( scene.state( { 0u, 0u, 0u } ) == 0 );
+                CHECK( scene.state( { 0u, 1u } ) == 15 );
+                CHECK( scene.state( { 1u, 0u } ) == 21 );
+            }
+        } );
     }
 
-    TEST_CASE( "Saved scene state follows a scene that changed", "[scene_graph][serialisation]" )
+    TEST_CASE( "The state of a scene node is complete with an editor component on one side only", "[scene_graph][serialisation]" )
     {
-        const ByteBuffer save = Save( MakeScene( true ) );
-        TestNode scene = MakeScene( false );
-
-        SECTION( "Siblings with different names can change places" )
+        /// Mesh creates its editor component after it was loaded, so the test does it by hand
+        struct TestSceneNode final : SceneNode
         {
-            std::ranges::reverse( scene._children );
-            CHECK( Load( scene, save ) == 0u );
-            CHECK( scene._children[0]._state == 30 );
-            CHECK( scene._children[1]._state == 20 );
-            CHECK( scene._children[2]._children[1]._children[0]._state == 14 );
+            TestSceneNode() : SceneNode( ResourceDescriptorBase{ "SceneStateCacheTest" }, SceneNodeType::TYPE_TRANSFORM, 0u ) {}
+            using SceneNode::registerEditorComponent;
+        };
+
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+
+        const bool whenSaving = GENERATE( false, true );
+        const bool whenLoading = GENERATE( false, true );
+        CAPTURE( whenSaving, whenLoading );
+
+        TestSceneNode saved;
+        TestSceneNode loaded;
+        if ( whenSaving )
+        {
+            saved.registerEditorComponent( context );
+        }
+        if ( whenLoading )
+        {
+            loaded.registerEditorComponent( context );
         }
 
-        SECTION( "A removed node loses its state together with its children" )
-        {
-            scene._children.erase( scene._children.begin() );
-            CHECK( Load( scene, save ) == 6u );
-            CHECK( scene._children[0]._state == 20 );
-            CHECK( scene._children[0]._children[1]._children[0]._state == 24 );
-            CHECK( scene._children[1]._state == 30 );
-        }
+        constexpr U32 NEXT_STATE = 0x01020304u;
+        ByteBuffer state;
+        REQUIRE( saved.saveCache( state ) );
+        state << NEXT_STATE;
 
-        SECTION( "An added node keeps the state from the scene" )
-        {
-            scene._children.insert( scene._children.begin(), TestNode{ "Crate", 7 } );
-            CHECK( Load( scene, save ) == 0u );
-            CHECK( scene._children[0]._state == 7 );
-            CHECK( scene._children[1]._state == 10 );
-            CHECK( scene._children[3]._state == 30 );
-        }
+        REQUIRE( loaded.loadCache( state ) );
+        U32 nextState = 0u;
+        state >> nextState;
+        CHECK( nextState == NEXT_STATE );
+    }
 
-        SECTION( "A node under another parent does not take its old state along" )
+    TEST_CASE( "The ID of a node does not depend on siblings with other names or types", "[scene_graph][serialisation]" )
+    {
+        constexpr U64 PARENT_ID = 42u;
+        const auto computeIDs = []( const std::vector<SceneStateCache::ChildKey>& keys )
         {
-            scene._children[0]._children.push_back( scene._children[2] );
-            scene._children.pop_back();
-            CHECK( Load( scene, save ) == 1u );
-            CHECK( scene._children[0]._children[3]._state == 0 );
-        }
+            std::vector<U64> ids( keys.size() );
+            SceneStateCache::ComputeChildIDs( PARENT_ID, keys, ids );
+            return ids;
+        };
 
-        SECTION( "Without one of two namesakes nothing tells which one is left" )
-        {
-            std::vector<TestNode>& arms = scene._children[0]._children;
-            arms.erase( arms.begin() );
-            CHECK( Load( scene, save ) == 4u );
-            CHECK( arms[0]._state == 0 );
-            CHECK( arms[0]._children[0]._state == 0 );
-            CHECK( arms[1]._state == 15 );
-            CHECK( scene._children[1]._children[0]._state == 21 );
-        }
+        // Three namesakes, then children that differ from them in one thing each
+        std::vector<SceneStateCache::ChildKey> keys( 3u, { ._nameHash = _ID( "Arm" ), ._type = SceneNodeType::TYPE_TRANSFORM } );
+        const std::vector<U64> namesakeIDs = computeIDs( keys );
+        keys.push_back( { ._nameHash = _ID( "Arm" ), ._type = SceneNodeType::TYPE_BOX_3D } );
+        keys.push_back( { ._nameHash = _ID( "Arm" ), ._type = SceneNodeType::TYPE_TRANSFORM, ._generated = true } );
 
-        SECTION( "A node of another type under the same name is another node" )
+        // Enough children for every way ComputeChildIDs has of counting namesakes
+        while ( keys.size() < 200u )
         {
-            scene._children[2]._type = SceneNodeType::TYPE_BOX_3D;
-            CHECK( Load( scene, save ) == 1u );
-            CHECK( scene._children[2]._state == 0 );
+            const std::vector<U64> ids = computeIDs( keys );
+            CAPTURE( keys.size() );
+            REQUIRE( std::equal( namesakeIDs.begin(), namesakeIDs.end(), ids.begin() ) );
+            REQUIRE( std::set<U64>( ids.begin(), ids.end() ).size() == ids.size() );
+            keys.push_back( { ._nameHash = 1000u + keys.size(), ._type = SceneNodeType::TYPE_TRANSFORM } );
         }
     }
 
     TEST_CASE( "A saved scene state is refused whole unless it is intact and current", "[scene_graph][serialisation]" )
     {
-        const ByteBuffer save = Save( MakeScene( true ) );
+        ByteBuffer save;
+        SceneStateCache::BeginFile( save );
+        for ( U32 i = 0u; i < 64u; ++i )
+        {
+            save << i;
+        }
+        SceneStateCache::EndFile( save );
         U16 version = 0u;
 
         const auto copyBytes = [&save]( const size_t size )

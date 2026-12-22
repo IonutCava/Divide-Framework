@@ -18,6 +18,16 @@ namespace Divide
                 U64 _stateHash = 0u;
             };
 
+            /// Position of a child among the children with an equal key, and how many of those there are
+            struct Namesakes
+            {
+                U32 _next  = 0u;
+                U32 _count = 0u;
+            };
+
+            /// Up to this many children are compared with each other, which needs no allocation
+            constexpr size_t SMALL_GROUP = 32u;
+
             constexpr size_t STATE_OFFSET = sizeof( VERSION ) + sizeof( Header );
 
             [[nodiscard]] U64 HashState( const ByteBuffer& buffer, const size_t stateSize ) noexcept
@@ -30,28 +40,53 @@ namespace Divide
         {
             DIVIDE_ASSERT( children.size() == idsOut.size() );
 
-            struct Namesakes
-            {
-                U32 _count = 0u;
-                U32 _next  = 0u;
-            };
-
-            hashMap<U64, Namesakes> namesakes;
             for ( size_t i = 0u; i < children.size(); ++i )
             {
                 const ChildKey& key = children[i];
                 size_t hash = to_size( parentID );
                 Util::Hash_combine( hash, key._nameHash, to_U32( key._type ), key._generated ? 1u : 0u );
                 idsOut[i] = to_U64( hash );
-                ++namesakes[idsOut[i]]._count;
             }
 
+            const auto addOrder = []( U64& idInOut, const Namesakes& order )
+            {
+                size_t hash = to_size( idInOut );
+                Util::Hash_combine( hash, order._next, order._count );
+                idInOut = to_U64( hash );
+            };
+
+            if ( idsOut.size() <= SMALL_GROUP )
+            {
+                std::array<Namesakes, SMALL_GROUP> orders{};
+                for ( size_t i = 0u; i < idsOut.size(); ++i )
+                {
+                    for ( size_t j = 0u; j < idsOut.size(); ++j )
+                    {
+                        if ( idsOut[j] == idsOut[i] )
+                        {
+                            orders[i]._next += j < i ? 1u : 0u;
+                            ++orders[i]._count;
+                        }
+                    }
+                }
+                for ( size_t i = 0u; i < idsOut.size(); ++i )
+                {
+                    addOrder( idsOut[i], orders[i] );
+                }
+                return;
+            }
+
+            hashMap<U64, Namesakes> namesakes;
+            namesakes.reserve( idsOut.size() );
+            for ( const U64 id : idsOut )
+            {
+                ++namesakes[id]._count;
+            }
             for ( U64& id : idsOut )
             {
                 Namesakes& group = namesakes[id];
-                size_t hash = to_size( id );
-                Util::Hash_combine( hash, group._next++, group._count );
-                id = to_U64( hash );
+                addOrder( id, group );
+                ++group._next;
             }
         }
 
