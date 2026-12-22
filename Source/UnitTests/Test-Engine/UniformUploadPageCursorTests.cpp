@@ -4,6 +4,7 @@
 #include "Platform/Video/Buffers/VertexBuffer/Headers/BufferLocks.h"
 #include "Platform/Video/Headers/GPUCompletionGuard.h"
 #include "Platform/Video/Headers/DescriptorSets.h"
+#include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glRetiredBlocks.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glFenceUtils.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/vkSwapChain.h"
 #include "Platform/Video/Shaders/Headers/ShaderDataUploader.h"
@@ -564,6 +565,33 @@ namespace Divide
         STATIC_CHECK_FALSE(GLUtil::EndFrameFenceMustWait(1u, 3u, 3u));
         STATIC_CHECK(GLUtil::EndFrameFenceMustWait(1u, 10u, 3u));
         STATIC_CHECK_FALSE(GLUtil::EndFrameFenceMustWait(8u, 10u, 3u));
+    }
+
+    TEST_CASE("Freed OpenGL buffer memory is reused only once the next end-frame fence has signalled", "[renderer][opengl]")
+    {
+        GLUtil::GLMemory::RetiredBlocks<U32> retired;
+        vector<U32> released;
+        const auto release = [&released](const U32 block) { released.push_back(block); };
+
+        retired.retire(1u, 10u);
+        retired.retire(2u, 10u);
+        retired.retire(3u, 11u);
+
+        // Fence 9 came before the blocks were freed, so the GPU may still be reading them
+        retired.releaseCompleted(9u, release);
+        CHECK(released.empty());
+
+        retired.releaseCompleted(10u, release);
+        CHECK(released == vector<U32>{1u, 2u});
+
+        // Several fences can signal at once
+        retired.retire(4u, 12u);
+        retired.releaseCompleted(13u, release);
+        CHECK(released == vector<U32>{1u, 2u, 3u, 4u});
+
+        // Nothing is released twice
+        retired.releaseCompleted(20u, release);
+        CHECK(released.size() == 4u);
     }
 
     TEST_CASE("Vulkan frame-slot completion waits for every submitted window", "[renderer][uniform-upload][vulkan]")
