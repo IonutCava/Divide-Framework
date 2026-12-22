@@ -139,7 +139,7 @@ namespace Divide
             pushData.data[0] = cameraSnapshot._projectionMatrix;
             pushData.data[1]._vec[0].set( directionWV, params._reach );
             pushData.data[1]._vec[1].set( params._thickness, params._fadeDistance, params._strength, to_F32( params._sampleCount ) );
-            pushData.data[1]._vec[2].set( cameraSnapshot._zPlanes.x, 0.f, 0.f, 0.f );
+            pushData.data[1]._vec[2].set( cameraSnapshot._zPlanes.x, to_F32( params._rayCount ), 0.f, 0.f );
 
             GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
             GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );

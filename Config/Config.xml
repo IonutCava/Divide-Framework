@@ -262,6 +262,8 @@
 				<enabled>true</enabled>
 				<!-- between 4 and 64 -->
 				<sampleCount>16</sampleCount>
+				<!-- between 1 and 16 -->
+				<rayCount>4</rayCount>
 				<strength>0.600000024</strength>
 				<!-- metres -->
 				<reach>0.5</reach>

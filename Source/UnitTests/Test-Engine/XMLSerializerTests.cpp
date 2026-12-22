@@ -290,10 +290,14 @@ namespace Divide
 
         global.strength = 7.f;
         global.sampleCount = 0u;
+        global.rayCount = 0u;
         CHECK( Resolve( config, {} )._strength == 1.f );
         CHECK( Resolve( config, {} )._sampleCount == MIN_SAMPLE_COUNT );
+        CHECK( Resolve( config, {} )._rayCount == MIN_RAY_COUNT );
         global.sampleCount = U8_MAX;
+        global.rayCount = U8_MAX;
         CHECK( Resolve( config, {} )._sampleCount == MAX_SAMPLE_COUNT );
+        CHECK( Resolve( config, {} )._rayCount == MAX_RAY_COUNT );
 
         global.fadeDistance = std::numeric_limits<F32>::quiet_NaN();
         CHECK_FALSE( HasEffect( Resolve( config, {} ) ) );

@@ -30,7 +30,9 @@ namespace Divide
         F32 _thickness = 0.f;
         /// View distance at which the effect has faded out, in metres
         F32 _fadeDistance = 0.f;
+        /// Most depth samples per ray
         U8 _sampleCount = 0u;
+        U8 _rayCount = 0u;
 
         bool operator==( const ScreenSpaceShadowParams& ) const = default;
     };
@@ -39,6 +41,8 @@ namespace Divide
     {
         constexpr U8 MIN_SAMPLE_COUNT = 4u;
         constexpr U8 MAX_SAMPLE_COUNT = 64u;
+        constexpr U8 MIN_RAY_COUNT = 1u;
+        constexpr U8 MAX_RAY_COUNT = 16u;
 
         [[nodiscard]] ScreenSpaceShadowParams Resolve( const Configuration& config, const SceneScreenSpaceShadowSettings& scene ) noexcept;
         /// False when the march could not darken anything, so that the pass can be skipped

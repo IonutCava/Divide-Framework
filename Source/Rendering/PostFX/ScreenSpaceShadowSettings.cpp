@@ -32,7 +32,8 @@ namespace Divide::ScreenSpaceShadows
             ._reach = PositiveOrZero( scene._reach.value_or( global.reach ) ),
             ._thickness = PositiveOrZero( global.thickness ),
             ._fadeDistance = PositiveOrZero( global.fadeDistance ),
-            ._sampleCount = CLAMPED( global.sampleCount, MIN_SAMPLE_COUNT, MAX_SAMPLE_COUNT )
+            ._sampleCount = CLAMPED( global.sampleCount, MIN_SAMPLE_COUNT, MAX_SAMPLE_COUNT ),
+            ._rayCount = CLAMPED( global.rayCount, MIN_RAY_COUNT, MAX_RAY_COUNT )
         };
     }
 
