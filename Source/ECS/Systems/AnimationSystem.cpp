@@ -2,11 +2,28 @@
 
 #include "Headers/AnimationSystem.h"
 
+#include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 
 namespace Divide {
+    namespace
+    {
+        void UpdatePoseBounds( AnimationComponent& comp )
+        {
+            BoundingBox poseBounds;
+            if ( comp.parentSGN() == nullptr || !comp.takePoseBounds( poseBounds ) )
+            {
+                return;
+            }
+            if ( BoundsComponent* const bounds = comp.parentSGN()->get<BoundsComponent>() )
+            {
+                bounds->setLocalBoundsOverride( poseBounds );
+            }
+        }
+    } // namespace
+
     AnimationSystem::AnimationSystem(ECS::ECSEngine& parentEngine, PlatformContext& context)
         : PlatformContextComponent(context)
         , ECSSystem(parentEngine)
@@ -70,15 +87,37 @@ namespace Divide {
             const U32 currentFrame = comp->renderedFrameIndex();
             comp->_frameTicked = currentFrame != comp->_lastObservedFrameIndex;
             comp->_lastObservedFrameIndex = currentFrame;
+        }
 
-            // The bounds system runs after this one, so the box and the drawn frame change in the same update
-            BoundingBox poseBounds;
-            if ( comp->takePoseBounds( poseBounds ) && comp->parentSGN() != nullptr )
-            {
-                if ( BoundsComponent* const bounds = comp->parentSGN()->get<BoundsComponent>() )
+        // Each component only reads its own clip and writes its own node's bounds, so crowds can be spread across workers.
+        // The bounds system runs after this one, so the box and the drawn frame change in the same update.
+        constexpr U32 g_parallelPoseThreshold = 128u;
+        constexpr U32 g_componentsPerPartition = 64u;
+        const U32 componentCount = to_U32( _componentCache.size() );
+        if ( componentCount >= g_parallelPoseThreshold )
+        {
+            Parallel_For
+            (
+                context().taskPool( TaskPoolType::HIGH_PRIORITY ),
+                ParallelForDescriptor
                 {
-                    bounds->setLocalBoundsOverride( poseBounds );
+                    ._iterCount = componentCount,
+                    ._partitionSize = g_componentsPerPartition
+                },
+                [this]( const U32 start, const U32 end )
+                {
+                    for ( U32 i = start; i < end; ++i )
+                    {
+                        UpdatePoseBounds( *_componentCache[i] );
+                    }
                 }
+            );
+        }
+        else
+        {
+            for ( AnimationComponent* comp : _componentCache )
+            {
+                UpdatePoseBounds( *comp );
             }
         }
     }
