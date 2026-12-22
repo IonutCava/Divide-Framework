@@ -19,6 +19,8 @@ namespace Divide::Networking
         FILE_TYPE_NOT_ALLOWED,
         /// A link or junction leads out of the folder
         OUTSIDE_SCENE_FOLDER,
+        /// The file is in one of Config::Networking::PRIVATE_FOLDERS
+        PRIVATE_FOLDER,
         NOT_REQUESTED,
         ALREADY_REQUESTED,
         TOO_MANY_REQUESTS,
@@ -32,7 +34,7 @@ namespace Divide::Networking
     namespace Names
     {
         static constexpr const char* fileTransferError[] = {
-            "NONE", "NO_SCENE_FOLDER", "INVALID_PATH", "FILE_TYPE_NOT_ALLOWED", "OUTSIDE_SCENE_FOLDER", "NOT_REQUESTED", "ALREADY_REQUESTED", "TOO_MANY_REQUESTS", "FILE_UNAVAILABLE", "FILE_TOO_LARGE", "SESSION_LIMIT_REACHED", "WRITE_FAILED", "UNKNOWN"
+            "NONE", "NO_SCENE_FOLDER", "INVALID_PATH", "FILE_TYPE_NOT_ALLOWED", "OUTSIDE_SCENE_FOLDER", "PRIVATE_FOLDER", "NOT_REQUESTED", "ALREADY_REQUESTED", "TOO_MANY_REQUESTS", "FILE_UNAVAILABLE", "FILE_TOO_LARGE", "SESSION_LIMIT_REACHED", "WRITE_FAILED", "UNKNOWN"
         };
     }
 
@@ -58,8 +60,8 @@ namespace Divide::Networking
                                                          std::string_view fileName,
                                                          TransferPath& pathOut );
 
-    /// Server side: reads a file a client named, if it lies inside the scene folder after following every link.
-    /// Adds the file's size to `sessionBytesInOut`, the total sent over this connection.
+    /// Server side: reads a file a client named, if it lies inside the scene folder and outside its private folders after following
+    /// every link. Adds the file's size to `sessionBytesInOut`, the total sent to this client's address.
     [[nodiscard]] FileTransferError ReadTransferFile( const ResourcePath& sceneFolder,
                                                       std::string_view folder,
                                                       std::string_view fileName,

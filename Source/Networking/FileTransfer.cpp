@@ -18,9 +18,9 @@ namespace Divide::Networking
             return c >= 'A' && c <= 'Z' ? static_cast<char>( c - 'A' + 'a' ) : c;
         }
 
-        [[nodiscard]] constexpr bool EqualsIgnoreCase( const std::string_view text, const std::string_view lowercase ) noexcept
+        [[nodiscard]] constexpr bool EqualsIgnoreCase( const std::string_view lhs, const std::string_view rhs ) noexcept
         {
-            return std::ranges::equal( text, lowercase, {}, ToLower );
+            return std::ranges::equal( lhs, rhs, {}, ToLower, ToLower );
         }
 
         [[nodiscard]] constexpr bool IsAllowedCharacter( const char c ) noexcept
@@ -84,6 +84,15 @@ namespace Divide::Networking
             const std::filesystem::path& path   = canonicalPath.fileSystemPath();
             const auto [folderEnd, pathEnd]     = std::mismatch( folder.begin(), folder.end(), path.begin(), path.end() );
             return folderEnd == folder.end() && pathEnd != path.end();
+        }
+
+        /// Both paths must already be canonical and the file inside the scene folder
+        [[nodiscard]] bool IsPrivate( const ResourcePath& canonicalSceneFolder, const ResourcePath& canonicalFile )
+        {
+            const std::filesystem::path relativePath = canonicalFile.fileSystemPath().lexically_relative( canonicalSceneFolder.fileSystemPath() );
+            const std::u8string nameBytes            = relativePath.begin()->u8string();
+            const std::string_view name{ reinterpret_cast<const char*>( nameBytes.data() ), nameBytes.size() };
+            return std::ranges::any_of( Config::Networking::PRIVATE_FOLDERS, [name]( const std::string_view folder ) { return EqualsIgnoreCase( name, folder ); } );
         }
 
         /// The folder is taken as it is written, so replacing it with a link counts as leaving it
@@ -166,6 +175,11 @@ namespace Divide::Networking
         if ( !IsInside( canonicalFolder, canonicalFile ) )
         {
             return FileTransferError::OUTSIDE_SCENE_FOLDER;
+        }
+
+        if ( IsPrivate( canonicalFolder, canonicalFile ) )
+        {
+            return FileTransferError::PRIVATE_FOLDER;
         }
 
         // A link may give a script or a program a harmless name

@@ -141,13 +141,13 @@ namespace Divide::Networking
         platformInitRunListener::PlatformInit();
         const TemporaryDirectory directory( "divide-transfer-read" );
         const ResourcePath scene = directory._path / "scene";
-        WriteBinary( scene / "nodes", "tree.xml", "contents" );
+        WriteBinary( scene / "props", "tree.xml", "contents" );
         WriteBinary( scene, "script.luau", "script" );
         WriteBinary( directory._path, "secret.xml", "secret" );
 
         U64 sessionBytes = 0u;
         vector<Byte> data;
-        REQUIRE( ReadTransferFile( scene, "nodes", "tree.xml", sessionBytes, data ) == FileTransferError::NONE );
+        REQUIRE( ReadTransferFile( scene, "props", "tree.xml", sessionBytes, data ) == FileTransferError::NONE );
         CHECK( std::ranges::equal( std::span<const Byte>{ data }, AsBytes( "contents" ) ) );
         CHECK( sessionBytes == 8u );
 
@@ -156,7 +156,7 @@ namespace Divide::Networking
         CHECK( ReadTransferFile( scene, directory._path.string(), "secret.xml", sessionBytes, data ) == FileTransferError::INVALID_PATH );
         CHECK( ReadTransferFile( scene, "", "script.luau", sessionBytes, data ) == FileTransferError::FILE_TYPE_NOT_ALLOWED );
         CHECK( ReadTransferFile( scene, "", "missing.xml", sessionBytes, data ) == FileTransferError::FILE_UNAVAILABLE );
-        CHECK( ReadTransferFile( ResourcePath{}, "nodes", "tree.xml", sessionBytes, data ) == FileTransferError::NO_SCENE_FOLDER );
+        CHECK( ReadTransferFile( ResourcePath{}, "props", "tree.xml", sessionBytes, data ) == FileTransferError::NO_SCENE_FOLDER );
         REQUIRE( createDirectory( scene / "folder.xml" ) == FileError::NONE );
         CHECK( ReadTransferFile( scene, "", "folder.xml", sessionBytes, data ) == FileTransferError::FILE_UNAVAILABLE );
 
@@ -170,9 +170,45 @@ namespace Divide::Networking
 
         data.clear();
         sessionBytes = Config::Networking::MAX_SESSION_FILE_BYTES - 7u;
-        CHECK( ReadTransferFile( scene, "nodes", "tree.xml", sessionBytes, data ) == FileTransferError::SESSION_LIMIT_REACHED );
+        CHECK( ReadTransferFile( scene, "props", "tree.xml", sessionBytes, data ) == FileTransferError::SESSION_LIMIT_REACHED );
         CHECK( data.empty() );
         CHECK( sessionBytes == Config::Networking::MAX_SESSION_FILE_BYTES - 7u );
+    }
+
+    TEST_CASE( "The server keeps node saves and received files to itself", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const TemporaryDirectory directory( "divide-transfer-private" );
+        const ResourcePath& scene = directory._path;
+        WriteBinary( scene / "nodes", "save.xml", "save" );
+        WriteBinary( scene / "nodes" / "deep", "save.xml", "save" );
+        WriteBinary( scene / Config::Networking::RECEIVED_FOLDER_NAME, "other.xml", "other" );
+        WriteBinary( scene / "props" / "nodes", "shared.xml", "shared" );
+        WriteBinary( scene, "nodes.xml", "shared" );
+
+        U64 sessionBytes = 0u;
+        vector<Byte> data;
+        const auto read = [&]( const std::string_view folder, const std::string_view fileName )
+        {
+            return ReadTransferFile( scene, folder, fileName, sessionBytes, data );
+        };
+        CHECK( read( "nodes", "save.xml" ) == FileTransferError::PRIVATE_FOLDER );
+        CHECK( read( "nodes/deep", "save.xml" ) == FileTransferError::PRIVATE_FOLDER );
+        CHECK( read( Config::Networking::RECEIVED_FOLDER_NAME, "other.xml" ) == FileTransferError::PRIVATE_FOLDER );
+        // Missing on a disk that tells the two spellings apart
+        CHECK( read( "NODES", "save.xml" ) != FileTransferError::NONE );
+        CHECK( read( "received", "other.xml" ) != FileTransferError::NONE );
+        CHECK( data.empty() );
+
+        CHECK( read( "props/nodes", "shared.xml" ) == FileTransferError::NONE );
+        CHECK( read( "", "nodes.xml" ) == FileTransferError::NONE );
+
+        if ( !LinkDirectory( LinkType::JUNCTION, scene / "nodes", scene / "link" ) &&
+             !LinkDirectory( LinkType::SYMLINK, scene / "nodes", scene / "link" ) )
+        {
+            SKIP( "This machine cannot create links" );
+        }
+        CHECK( read( "link", "save.xml" ) == FileTransferError::PRIVATE_FOLDER );
     }
 
     TEST_CASE( "Links and junctions cannot lead a file transfer out of the scene folder", "[networking_tests][file_transfer]" )

@@ -267,7 +267,7 @@ namespace Divide::Networking
             std::optional<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> _work;
         };
 
-        /// Answers file requests like the engine's server. Answers any other packet with the packets of `_injected`
+        /// Answers packets like the engine's server, except while `_injected` holds packets: then it sends those instead, once
         class FileServer final : public Server
         {
         public:
@@ -281,12 +281,18 @@ namespace Divide::Networking
                 return _asioAcceptor.local_endpoint().port();
             }
 
+            /// Counts the packets received so far and not processed yet
+            [[nodiscard]] size_t pendingPackets()
+            {
+                return _messagesIn.count();
+            }
+
             vector<NetworkPacket> _injected;
 
         protected:
             void receiveMessage( Connection_ptr client, NetworkPacket& msg ) override
             {
-                if ( msg.header()._opCode == OPCodes::CMSG_REQUEST_FILE )
+                if ( _injected.empty() )
                 {
                     Server::receiveMessage( client, msg );
                     return;
@@ -325,6 +331,120 @@ namespace Divide::Networking
                 std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
             }
             return true;
+        }
+
+        /// Talks to a server without the engine's client, so that a test controls every byte
+        class RawPeer
+        {
+        public:
+            struct Reply
+            {
+                OPCodes _opCode = OPCodes::COUNT;
+                std::string _body;
+            };
+
+            explicit RawPeer( const U16 port )
+                : _socket( _context )
+            {
+                _socket.connect( { boost::asio::ip::address_v4::loopback(), port } );
+            }
+
+            ~RawPeer()
+            {
+                boost::system::error_code ignored;
+                _socket.shutdown( boost::asio::ip::tcp::socket::shutdown_send, ignored );
+            }
+
+            void send( const NetworkPacket& packet )
+            {
+                const NetworkPacket::Header header = packet.header();
+                boost::asio::write( _socket, boost::asio::buffer( &header, sizeof( header ) ) );
+                boost::asio::write( _socket, boost::asio::buffer( packet.body().contents(), packet.body().bufferSize() ) );
+            }
+
+            void requestFile( const std::string_view folder, const std::string_view fileName )
+            {
+                NetworkPacket request{ OPCodes::CMSG_REQUEST_FILE };
+                request << string{ folder };
+                request << string{ fileName };
+                send( request );
+            }
+
+            /// Updates the server until a whole packet is here. COUNT if none arrives in time
+            [[nodiscard]] Reply receive( Server& server )
+            {
+                Reply reply;
+                NetworkPacket::Header header;
+                if ( waitFor( server, sizeof( header ) ) )
+                {
+                    boost::asio::read( _socket, boost::asio::buffer( &header, sizeof( header ) ) );
+                    reply._opCode = header._opCode;
+                    reply._body.resize( header._byteLength );
+                    boost::asio::read( _socket, boost::asio::buffer( reply._body ) );
+                }
+                return reply;
+            }
+
+            /// Skips everything before the next file reply
+            [[nodiscard]] std::string receiveFile( Server& server )
+            {
+                Reply reply = receive( server );
+                while ( reply._opCode != OPCodes::SMSG_SEND_FILE && reply._opCode != OPCodes::COUNT )
+                {
+                    reply = receive( server );
+                }
+                return reply._body;
+            }
+
+            /// True if the server closes the connection in time
+            [[nodiscard]] bool isClosedByServer()
+            {
+                boost::system::error_code error;
+                _socket.non_blocking( true, error );
+                std::array<char, 256> buffer;
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                while ( std::chrono::steady_clock::now() < deadline )
+                {
+                    const size_t count = _socket.read_some( boost::asio::buffer( buffer ), error );
+                    DIVIDE_UNUSED( count );
+                    if ( error && error != boost::asio::error::would_block && error != boost::asio::error::try_again )
+                    {
+                        return true;
+                    }
+                    std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+                }
+                return false;
+            }
+
+        private:
+            [[nodiscard]] bool waitFor( Server& server, const size_t bytes )
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                while ( _socket.available() < bytes )
+                {
+                    if ( std::chrono::steady_clock::now() > deadline )
+                    {
+                        return false;
+                    }
+                    server.update();
+                    std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+                }
+                return true;
+            }
+
+            boost::asio::io_context _context;
+            boost::asio::ip::tcp::socket _socket;
+        };
+
+        /// Waits until packets have reached the server, without processing them
+        [[nodiscard]] bool WaitForPackets( FileServer& server, const size_t count )
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+            while ( server.pendingPackets() < count && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+            }
+            return server.pendingPackets() == count;
         }
 
         [[nodiscard]] NetworkPacket MakeFilePacket( const std::string_view folder, const std::string_view fileName, const std::string_view contents )
@@ -723,7 +843,7 @@ namespace Divide::Networking
         {
             contents[i] = static_cast<char>( i % 256u );
         }
-        WriteBinary( serverScene / "nodes", "tree.dds", contents );
+        WriteBinary( serverScene / "props", "tree.dds", contents );
         WriteBinary( serverScene, "last.txt", "last" );
         WriteBinary( serverScene, "script.luau", "script" );
         WriteBinary( clientScene, "own.xml", "own" );
@@ -738,7 +858,7 @@ namespace Divide::Networking
 
         FileClient client;
         client.sceneFolder( clientScene );
-        CHECK_FALSE( client.requestFile( ResourcePath{ "nodes" }, "tree.dds" ) );
+        CHECK_FALSE( client.requestFile( ResourcePath{ "props" }, "tree.dds" ) );
         REQUIRE( client.connect( LocalHostAddress, server.port() ) );
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
         while ( client.pendingPackets() == 0u && std::chrono::steady_clock::now() < deadline )
@@ -752,10 +872,10 @@ namespace Divide::Networking
 
         CHECK_FALSE( client.requestFile( ResourcePath{ ".." }, "server.xml" ) );
         CHECK_FALSE( client.requestFile( ResourcePath{}, "script.luau" ) );
-        REQUIRE( client.requestFile( ResourcePath{ "nodes" }, "tree.dds" ) );
-        CHECK_FALSE( client.requestFile( ResourcePath{ "nodes" }, "tree.dds" ) );
-        REQUIRE( UpdateUntil( server, client, [&]() { return fileExists( received / "nodes", "tree.dds" ); } ) );
-        CHECK( ReadBinary( received / "nodes", "tree.dds" ) == contents );
+        REQUIRE( client.requestFile( ResourcePath{ "props" }, "tree.dds" ) );
+        CHECK_FALSE( client.requestFile( ResourcePath{ "props" }, "tree.dds" ) );
+        REQUIRE( UpdateUntil( server, client, [&]() { return fileExists( received / "props", "tree.dds" ); } ) );
+        CHECK( ReadBinary( received / "props", "tree.dds" ) == contents );
 
         // The server refuses a missing file, which ends that request. Packets arrive in order, so by the time the
         // last file is here, everything before it was processed
@@ -789,39 +909,11 @@ namespace Divide::Networking
         server.sceneFolder( directory._path / "scene" );
         REQUIRE( server.start() );
 
-        using boost::asio::ip::tcp;
-        boost::asio::io_context context;
-        tcp::socket peer( context );
-        peer.connect( tcp::endpoint( boost::asio::ip::address_v4::loopback(), server.port() ) );
-
+        RawPeer peer( server.port() );
         const auto exchange = [&]( const std::string_view folder, const std::string_view fileName )
         {
-            NetworkPacket request{ OPCodes::CMSG_REQUEST_FILE };
-            request << string{ folder };
-            request << string{ fileName };
-            const NetworkPacket::Header requestHeader = request.header();
-            boost::asio::write( peer, boost::asio::buffer( &requestHeader, sizeof( requestHeader ) ) );
-            boost::asio::write( peer, boost::asio::buffer( request.body().contents(), request.body().bufferSize() ) );
-
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
-            while ( std::chrono::steady_clock::now() < deadline )
-            {
-                server.update();
-                if ( peer.available() < sizeof( NetworkPacket::Header ) )
-                {
-                    std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
-                    continue;
-                }
-                NetworkPacket::Header header;
-                boost::asio::read( peer, boost::asio::buffer( &header, sizeof( header ) ) );
-                std::string body( header._byteLength, '\0' );
-                boost::asio::read( peer, boost::asio::buffer( body ) );
-                if ( header._opCode == OPCodes::SMSG_SEND_FILE )
-                {
-                    return body;
-                }
-            }
-            return std::string{};
+            peer.requestFile( folder, fileName );
+            return peer.receiveFile( server );
         };
 
         const std::string refused = exchange( "..", "secret.xml" );
@@ -838,9 +930,138 @@ namespace Divide::Networking
         REQUIRE_FALSE( served.empty() );
         CHECK( served.front() == '\1' );
         CHECK( served.ends_with( "scene" ) );
+    }
 
-        boost::system::error_code ignored;
-        peer.shutdown( tcp::socket::shutdown_send, ignored );
-        server.stop();
+    TEST_CASE( "The server answers one file request per update and takes clients in turns", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-transfer-turns" );
+        for ( const std::string_view fileName : { "1.txt", "2.txt", "3.txt" } )
+        {
+            WriteBinary( directory._path, fileName, fileName );
+        }
+        FileServer server;
+        server.sceneFolder( directory._path );
+        REQUIRE( server.start() );
+
+        RawPeer first( server.port() );
+        for ( const std::string_view fileName : { "1.txt", "2.txt", "3.txt" } )
+        {
+            first.requestFile( "", fileName );
+        }
+        REQUIRE( WaitForPackets( server, 3u ) );
+        server.update();
+
+        // The reply to this ping would come after all three files if one update had sent them all
+        NetworkPacket ping{ OPCodes::CMSG_PING };
+        ping << D64{ 1. };
+        first.send( ping );
+        RawPeer second( server.port() );
+        second.requestFile( "", "1.txt" );
+        REQUIRE( WaitForPackets( server, 2u ) );
+        server.update();
+        server.update();
+
+        // Two of the three updates served the first client, although it asked for everything before the second one connected
+        CHECK( second.receiveFile( server ).ends_with( "1.txt" ) );
+
+        vector<OPCodes> replies;
+        for ( U32 i = 0u; i < 5u; ++i )
+        {
+            replies.push_back( first.receive( server )._opCode );
+        }
+        CHECK( replies == vector<OPCodes>{ OPCodes::SMSG_ACCEPT, OPCodes::SMSG_SEND_FILE, OPCodes::SMSG_PONG, OPCodes::SMSG_SEND_FILE, OPCodes::SMSG_SEND_FILE } );
+    }
+
+    TEST_CASE( "The server keeps a limited number of file requests per client", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-transfer-queue" );
+        WriteBinary( directory._path, "queued.txt", "queued" );
+        WriteBinary( directory._path, "refused.txt", "refused" );
+        FileServer server;
+        server.sceneFolder( directory._path );
+        REQUIRE( server.start() );
+
+        constexpr size_t queued = Config::Networking::MAX_OPEN_FILE_REQUESTS;
+        RawPeer peer( server.port() );
+        for ( size_t i = 0u; i < queued; ++i )
+        {
+            peer.requestFile( "", "queued.txt" );
+        }
+        peer.requestFile( "", "refused.txt" );
+        REQUIRE( WaitForPackets( server, queued + 1u ) );
+
+        const std::string refused = peer.receiveFile( server );
+        CHECK( refused == std::string_view{ "\0\0refused.txt\0", 14u } );
+        for ( size_t i = 0u; i < queued; ++i )
+        {
+            REQUIRE( peer.receiveFile( server ).ends_with( "queued" ) );
+        }
+    }
+
+    TEST_CASE( "Reconnecting does not reset how much a server sends to an address", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-transfer-reconnect" );
+        WriteBinary( directory._path, "large.txt", std::string( Config::Networking::MAX_FILE_BYTES, 'x' ) );
+        WriteBinary( directory._path, "small.txt", "x" );
+        FileServer server;
+        server.sceneFolder( directory._path );
+        REQUIRE( server.start() );
+
+        constexpr size_t fileCount = to_size( Config::Networking::MAX_SESSION_FILE_BYTES / Config::Networking::MAX_FILE_BYTES );
+        for ( size_t i = 0u; i < fileCount; ++i )
+        {
+            RawPeer peer( server.port() );
+            peer.requestFile( "", "large.txt" );
+            REQUIRE( peer.receiveFile( server ).size() > Config::Networking::MAX_FILE_BYTES );
+        }
+
+        RawPeer peer( server.port() );
+        peer.requestFile( "", "small.txt" );
+        const std::string refused = peer.receiveFile( server );
+        REQUIRE_FALSE( refused.empty() );
+        CHECK( refused.front() == '\0' );
+    }
+
+    TEST_CASE( "A full server refuses connections until one closes", "[networking_tests]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        const U16 port = server.endpoint().port();
+        REQUIRE( server.start() );
+
+        constexpr U32 limit = to_U32( Config::Networking::MAX_SERVER_CONNECTIONS );
+        vector<std::unique_ptr<RawPeer>> peers;
+        for ( U32 i = 0u; i < limit; ++i )
+        {
+            peers.push_back( std::make_unique<RawPeer>( port ) );
+        }
+        REQUIRE( server.waitForConnections( limit, std::chrono::seconds{ 5 } ) );
+        CHECK( RawPeer( port ).isClosedByServer() );
+        CHECK_FALSE( server.waitForConnections( limit + 1u, std::chrono::milliseconds{ 20 } ) );
+
+        peers.pop_back();
+        constexpr std::chrono::milliseconds timeout = std::chrono::seconds{ 5 };
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        std::optional<LoopbackServer::ConnectionCounts> counts = server.connectionCounts( timeout );
+        while ( counts.has_value() && counts->_dropped == 0u && std::chrono::steady_clock::now() < deadline )
+        {
+            std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+            counts = server.connectionCounts( timeout );
+        }
+        REQUIRE( counts.has_value() );
+        REQUIRE( counts->_dropped == 1u );
+        const RawPeer replacement( port );
+        CHECK( server.waitForConnections( limit + 1u, timeout ) );
     }
 }

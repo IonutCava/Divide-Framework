@@ -733,14 +733,18 @@ namespace Networking {
     inline constexpr std::string_view FILE_EXTENSIONS[] = { "csv", "dds", "hdr", "jpeg", "jpg", "json", "ogg", "png", "raw", "tga", "txt", "wav", "xml" };
     /// Where a client keeps received files, inside the scene folder and apart from the project's own files
     inline constexpr std::string_view RECEIVED_FOLDER_NAME = "Received";
+    /// Folders of a scene that a server never sends from, in any letter case: node saves and files it received itself
+    inline constexpr std::string_view PRIVATE_FOLDERS[] = { "nodes", RECEIVED_FOLDER_NAME };
     constexpr size_t MAX_FILE_NAME_LENGTH = 128u;
     /// Folder and file name together, relative to the scene folder
     constexpr size_t MAX_FILE_PATH_LENGTH = 200u;
     constexpr size_t MAX_FILE_BYTES = 16u * 1024u * 1024u;
-    /// Total over one connection, in each direction
+    /// Total a client accepts over one connection, and a server sends to one address for as long as it runs
     constexpr U64 MAX_SESSION_FILE_BYTES = 128u * 1024u * 1024u;
-    /// Files a client may be waiting for at once
+    /// Files a client may be waiting for at once, and requests a server keeps per connection
     constexpr size_t MAX_OPEN_FILE_REQUESTS = 64u;
+    /// A server refuses further connections until one closes
+    constexpr size_t MAX_SERVER_CONNECTIONS = 16u;
 } // namespace Networking
 
 namespace Scripting {

@@ -183,12 +183,12 @@ namespace Divide::Networking
         return _socket.is_open() && !_closeRequested;
     }
 
-    void Connection::send(const NetworkPacket& p)
+    void Connection::send(NetworkPacket p)
     {
         boost::asio::post
         (
             _asioContext,
-            [this, lifetime = weak_from_this().lock(), p]()
+            [this, lifetime = weak_from_this().lock(), p = MOV(p)]() mutable
             {
                 if (_closeRequested || !_socket.is_open())
                 {
@@ -201,7 +201,7 @@ namespace Divide::Networking
                 // were available to be written, then start the process of writing the
                 // message at the front of the queue.
                 const bool writingMessage = !_messagesOut.empty();
-                _messagesOut.push_back(p);
+                _messagesOut.push_back(MOV(p));
 
                 if (!writingMessage)
                 {

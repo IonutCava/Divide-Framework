@@ -35,6 +35,9 @@
 #define DVD_NETWORKING_SERVER_H_	
 
 #include "Connection.h"
+#include "FileTransfer.h"
+
+#include <map>
 
 namespace Divide
 {
@@ -92,10 +95,26 @@ namespace Networking
         U32 _IDCounter = 123000;
 
     private:
+        /// Requests of one client, oldest first
+        struct FileRequestQueue
+        {
+            Connection_ptr _client;
+            std::deque<TransferPath> _requests;
+        };
+
         void waitForClientConnection();
-        void sendFile(const Connection_ptr& client, NetworkPacket& msg) const;
+        void acceptClient(boost::asio::ip::tcp::socket socket);
+        void queueFileRequest(const Connection_ptr& client, NetworkPacket& msg);
+        /// Reading a file blocks the caller, so this answers a single request and takes the clients in turns
+        void answerFileRequest();
+        void sendFile(const Connection_ptr& client, const string& folder, const string& fileName, FileTransferError error, const vector<Byte>& fileData) const;
 
         ResourcePath _sceneFolder;
+        /// The thread that updates the server owns these two. The byte counts outlive connections, so that reconnecting does not reset them
+        std::deque<FileRequestQueue> _fileRequests;
+        std::map<boost::asio::ip::address, U64> _fileBytesSent;
+        /// Context thread only
+        vector<std::weak_ptr<Connection>> _openConnections;
         std::mutex _shutdownMutex;
         std::condition_variable _shutdownCv;
         bool _shutdownStarted{ false };

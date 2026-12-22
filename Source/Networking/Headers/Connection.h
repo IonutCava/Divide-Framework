@@ -61,8 +61,8 @@ namespace Networking
 
             PROPERTY_R(U32, id, 0u);
 
-            /// Files sent over this connection so far. Used by the thread that updates the server
-            PROPERTY_RW(U64, fileBytesSent, 0u);
+            /// Where the client connected from. Set by the server before the connection starts
+            PROPERTY_RW(boost::asio::ip::address, remoteAddress);
             /// Set after the first refused file request, so a peer cannot fill the log with them
             PROPERTY_RW(bool, isFileRefusalLogged, false);
 
@@ -86,7 +86,7 @@ namespace Networking
             bool isConnected() const;
 
             // ASYNC - Send a message, connections are one-to-one so no need to specifiy the target, for a client, the target is the server and vice versa
-            void send(const NetworkPacket& p);
+            void send(NetworkPacket p);
 
         private:
             // ASYNC - Prime context to write a message header
