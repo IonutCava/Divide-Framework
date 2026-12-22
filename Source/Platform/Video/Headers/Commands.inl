@@ -122,7 +122,7 @@ DEFINE_COMMAND_BEGIN( ReadTextureCommand, CommandType::READ_TEXTURE );
     Handle<Texture> _texture{ INVALID_HANDLE<Texture> };
     PixelAlignment _pixelPackAlignment{};
     U8 _mipLevel{0u};
-    /// Vulkan calls this from the main thread a few frames later, once the GPU has copied the texture, and drops it if the window closes first
+    /// Vulkan calls this from the main thread a few frames later, once the GPU has copied the texture, or never if the window closes first
     DELEGATE_STD<void, const ImageReadbackData&> _callback;
 DEFINE_COMMAND_END( ReadTextureCommand );
 

@@ -1294,6 +1294,8 @@ namespace Divide
 
     void VK_API::pollTextureReadbacks( const VkFence fence, const I64 windowGUID )
     {
+        // A callback may queue another readback, so take the finished ones off the list before calling any
+        vector<PendingTextureReadback> finished;
         for ( auto it = _pendingTextureReadbacks.begin(); it != _pendingTextureReadbacks.end(); )
         {
             if ( ( fence != VK_NULL_HANDLE && it->_fence != fence ) || it->_windowGUID != windowGUID )
@@ -1302,9 +1304,14 @@ namespace Divide
                 continue;
             }
 
-            vkTexture::ResolveReadback( *it->_staging, it->_data );
-            it->_callback( it->_data );
+            finished.push_back( MOV( *it ) );
             it = _pendingTextureReadbacks.erase( it );
+        }
+
+        for ( PendingTextureReadback& readback : finished )
+        {
+            vkTexture::ResolveReadback( *readback._staging, readback._data );
+            readback._callback( readback._data );
         }
     }
 
@@ -1847,7 +1854,7 @@ namespace Divide
 
     void VK_API::destroyStatePerWindow( const I64 windowGUID, VKPerWindowState& windowState )
     {
-        // The callbacks may belong to systems that are already gone, so a closing window drops its texture readbacks
+        // The callbacks may belong to systems that are already gone, so shutdown drops a window's undelivered texture readbacks
         erase_if( _pendingTextureReadbacks, [windowGUID]( const PendingTextureReadback& pending ) { return pending._windowGUID == windowGUID; } );
 
         bool hasPendingReadbacks = false;
