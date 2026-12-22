@@ -193,6 +193,12 @@ namespace Divide
         CHECK( SKY_CLIP_Z_REVERSED( 3.f ) == Z_TEST_SIGMA );
         CHECK( DEPTH_BEHIND_FORWARD( 0.8f, 0.4f ) == Catch::Approx( 0.4f ) );
         CHECK( DEPTH_BEHIND_REVERSED( 0.2f, 0.6f ) == Catch::Approx( 0.4f ) );
+
+        // The names stand in for the GLSL qualifiers, valued by the direction the written depth may move
+        constexpr F32 depth_greater = 1.f;
+        constexpr F32 depth_less = -1.f;
+        CHECK( DEPTH_FARTHEST_FORWARD( 0.5f, 0.5f + 0.25f * DEPTH_RECEDING_LAYOUT_FORWARD ) == 0.75f );
+        CHECK( DEPTH_FARTHEST_REVERSED( 0.5f, 0.5f + 0.25f * DEPTH_RECEDING_LAYOUT_REVERSED ) == 0.25f );
     }
 
     TEST_CASE( "Hi-Z occlusion keeps near-plane intersections and equal-depth surfaces in both conventions", "[depth_convention][renderer][vegetation][hiz]" )
@@ -267,7 +273,7 @@ namespace Divide
             std::string_view _code;
             std::string_view _reason;
         };
-        static constexpr std::array<AuditedLine, 15> auditedLines{ {
+        static constexpr std::array<AuditedLine, 18> auditedLines{ {
             { "baseVertexShaders.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipelines do not depth test" },
             { "EdgeDetection.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipeline does not depth test" },
             { "SMAA.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipelines do not depth test" },
@@ -282,7 +288,10 @@ namespace Divide
             { "blur.glsl", ", 0.0, 1.0);", "geometry-stage full-screen quad for the shadow blur pipelines, which use the 2D state block and do not depth test" },
             { "grass.glsl", "gl_Position = vec4(2.f, 2.f, 2.f, 1.f);", "moves culled blades outside the clip volume in x and y, so depth does not matter" },
             { "display.glsl", "normalLenSq >= 0.9999f", "compares resolved normal agreement, not depth" },
-            { "fragmentatoms/shadowMapping.frag", "smoothstep(0.995f, 0.9999f, dot(n, plane.xyz))", "compares contact-plane normal agreement, not depth" }
+            { "fragmentatoms/shadowMapping.frag", "smoothstep(0.995f, 0.9999f, dot(n, plane.xyz))", "compares contact-plane normal agreement, not depth" },
+            { "material.glsl", "layout( DEPTH_RECEDING_LAYOUT ) out float gl_FragDepth;", "the write direction comes from the convention helper" },
+            { "material.glsl", "gl_FragDepth = gl_FragCoord.z;", "keeps the rasterised depth unchanged" },
+            { "material.glsl", "gl_FragDepth = DEPTH_FARTHEST( gl_FragCoord.z, computeDepth(", "relief depth projects through the camera matrix and keeps the farther depth through the convention helper" }
         } };
         static constexpr std::array<std::string_view, 6> rawDepthTokens{
             "gl_FragCoord.z", "gl_FragDepth", "gl_Position.z", "Z_TEST_SIGMA", "INV_Z_TEST_SIGMA", "0.9999"
