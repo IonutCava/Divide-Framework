@@ -30,11 +30,9 @@ namespace Divide::Networking::Wire
     } // namespace Detail
 
     template<I32 Min, I32 Max, U32 StepsPerUnit>
-        requires( Min < Max && std::has_single_bit( StepsPerUnit ) )
+        requires( Min < Max && ExactSteps<Min, Max, StepsPerUnit> )
     Encoded Fixed<Min, Max, StepsPerUnit>::Encode( const F32 value ) noexcept
     {
-        static_assert( ( I64{ Max } - Min ) * StepsPerUnit - 1 <= I64{ U32_MAX } );
-
         if ( !std::isfinite( value ) )
         {
             constexpr D64 fallback = std::clamp( 0.0, static_cast<D64>( Min ), static_cast<D64>( Max ) );
@@ -44,7 +42,7 @@ namespace Divide::Networking::Wire
     }
 
     template<I32 Min, I32 Max, U32 StepsPerUnit>
-        requires( Min < Max && std::has_single_bit( StepsPerUnit ) )
+        requires( Min < Max && ExactSteps<Min, Max, StepsPerUnit> )
     bool Fixed<Min, Max, StepsPerUnit>::Decode( const U32 code, F32& valueOut ) noexcept
     {
         if ( code > MAX_CODE )
