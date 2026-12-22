@@ -2528,7 +2528,8 @@ namespace Divide
                     bool& srgb = _textures[to_base(usage)]._srgb;
 
                     op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
-                    srgb = textureNode.child("srgb").value<bool>(srgb);
+                    // Normal maps hold vectors, so a scene file cannot mark them as sRGB
+                    srgb = usage != TextureSlot::NORMALMAP && textureNode.child("srgb").value<bool>(srgb);
 
                     const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
                     if ( crtTex != INVALID_HANDLE<Texture> && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
@@ -2545,6 +2546,7 @@ namespace Divide
 
                     TextureDescriptor& texDesc = texture._propertyDescriptor;
                     texDesc._texType = TextureType::TEXTURE_2D_ARRAY;
+                    texDesc._textureOptions._isNormalMap = usage == TextureSlot::NORMALMAP;
                     if ( srgb )
                     {
                         texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;

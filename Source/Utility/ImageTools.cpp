@@ -609,7 +609,7 @@ namespace
 string DDSCacheFileName( const std::string_view sourceName, const ImportOptions& options, const bool srgb, const bool sourceHasAlpha, const U64 sourceHash, const U16 refWidth, const U16 refHeight )
 {
     bool fellBack = false;
-    const BlockFormat format = ResolveBlockFormat( options._outputFormat, fellBack );
+    const BlockFormat format = ResolveBlockFormat( options, fellBack );
     const string encoding = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}x{}|{:016x}",
                                                 Names::blockFormat[to_base( format )],
                                                 srgb,
@@ -1521,7 +1521,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         string cacheFileName = DDSCacheFileName( _name, options, srgb, sourceHasAlpha(), sourceHash, refWidth, refHeight );
         ResourcePath cacheFilePath = cachePath / cacheFileName;
         bool cacheFormatFellBack = false;
-        const BlockFormat cacheFormat = ResolveBlockFormat( options._outputFormat, cacheFormatFellBack );
+        const BlockFormat cacheFormat = ResolveBlockFormat( options, cacheFormatFellBack );
         auto effectiveCookSize = [&]() noexcept -> std::pair<U32, U32>
         {
             if ( refWidth != 0u && refHeight != 0u )
@@ -1604,7 +1604,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
 
                     bool fellBack = false;
                     CompressionSettings settings = MipFilterSettings( options, srgb, hasAlpha && options._alphaChannelTransparency );
-                    settings._format = ResolveBlockFormat( options._outputFormat, fellBack );
+                    settings._format = ResolveBlockFormat( options, fellBack );
                     if ( fellBack )
                     {
                         Console::warnfn( LOCALE_STR( "WARN_IMAGE_TOOLS_OUTPUT_FORMAT_FALLBACK" ), fullPath, Names::blockFormat[to_base( settings._format )] );

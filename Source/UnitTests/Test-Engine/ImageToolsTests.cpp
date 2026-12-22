@@ -138,6 +138,18 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Normal maps cook to BC5 unless a format is requested", "[image_data][texture_compression]" )
+    {
+        bool fellBack = true;
+        ImageTools::ImportOptions options{};
+        CHECK( ImageTools::ResolveBlockFormat( options, fellBack ) == ImageTools::BlockFormat::BC7 );
+        options._isNormalMap = true;
+        CHECK( ImageTools::ResolveBlockFormat( options, fellBack ) == ImageTools::BlockFormat::BC5 );
+        CHECK_FALSE( fellBack );
+        options._outputFormat = ImageTools::ImageOutputFormat::BC7;
+        CHECK( ImageTools::ResolveBlockFormat( options, fellBack ) == ImageTools::BlockFormat::BC7 );
+    }
+
     TEST_CASE( "BC7 keeps the hue of colour stored next to data alpha", "[image_data][texture_compression]" )
     {
         // Near-grey colour with unrelated roughness in alpha, as the terrain layers pack it
@@ -790,7 +802,7 @@ namespace Divide
             }
         }
 
-        SECTION( "Normal-map caches preserve RGB vectors on cold and warm loads" )
+        SECTION( "Normal-map caches preserve X and Y on cold and warm loads" )
         {
             auto bytes = MakeBitmap( 32u, false, 16u );
             const size_t pixelOffset = bytes.size() - 8u * 8u * 4u;
@@ -810,12 +822,15 @@ namespace Divide
                 ImageTools::ImageData cached;
                 REQUIRE( load( cached, options, "normal.bmp" ) );
                 CHECK( fileExists( ResourcePath{ cacheFile( "normal.bmp" ) } ) );
-                CHECK( cached.format() == GFXImageFormat::BC7 );
+                CHECK( cached.format() == GFXImageFormat::BC5u );
                 CHECK( cached.mipCount() == 4u );
                 for ( const I32 y : { 0, 7 } )
                 {
                     const UColour4 colour = cached.getColour( 0, y );
-                    const float3 actual = Normalized( float3{ to_F32( colour.r ), to_F32( colour.g ), to_F32( colour.b ) } * (2.f / 255.f) - float3{ 1.f } );
+                    // Rebuild Z as decodeNormalMap does: BC5 stores no blue
+                    const F32 normalX = colour.r * (2.f / 255.f) - 1.f;
+                    const F32 normalY = colour.g * (2.f / 255.f) - 1.f;
+                    const float3 actual = Normalized( float3{ normalX, normalY, std::sqrt( std::max( 0.f, 1.f - normalX * normalX - normalY * normalY ) ) } );
                     const float3 expected = Normalized( y == 0 ? float3{ 1.f, 1.f, 255.f } : float3{ 153.f, 1.f, 205.f } );
                     CHECK( actual.dot( expected ) > 0.995f );
                 }

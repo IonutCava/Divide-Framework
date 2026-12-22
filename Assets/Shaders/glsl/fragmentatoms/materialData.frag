@@ -222,7 +222,7 @@ float applySpecularAA(in float roughness, in float normalDerivativesSq)
 #define applySpecularAA(roughness, normalDerivativesSq) roughness
 #endif //USE_SPECULAR_AA
 
-float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVariation, in float normalDerivativesSq) {
+float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalDerivativesSq) {
     float roughness = 0.f;
 
 #if defined(SHADING_MODE_PBR_SG)
@@ -232,7 +232,6 @@ float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVaria
     getTextureOMR(dvd_UsePackedOMR(matData), vec3(uv, 0), dvd_TexOperationsB(matData).xyz, OMR.rgb);
     roughness = OMR.b;
 #endif //SHADING_MODE_PBR_SG
-    roughness = mix(roughness, 1.f, normalVariation);
 
     return applySpecularAA(roughness, normalDerivativesSq);
 }
@@ -385,36 +384,11 @@ vec4 getAlbedo(in NodeMaterialData data, in vec3 uv)
 #define getAlbedo getTextureColour
 #endif //HAS_TRANSPARENCY
 
-#if defined(MAIN_DISPLAY_PASS)
 vec3 getNormalMap(in sampler2DArray tex, in vec3 uv) {
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
+    return normalize(decodeNormalMap(texture(tex, uv).rg));
 }
 
-vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) {
-    const vec3 normalMap = 2.f * texture(tex, uv).rgb - 1.f;
-    const float normalMap_Mip = textureQueryLod(tex, uv.xy).x;
-    const float normalMap_Length = length(normalMap);
-
-    // Try to reduce specular aliasing by increasing roughness when minified normal maps have high variation.
-    const float variation = 1.f - pow(normalMap_Length, 8.f);
-    const float minification = Saturate(normalMap_Mip - 2.f);
-
-    normalVariation = Saturate(variation * minification);
-
-    return normalMap / normalMap_Length;
-}
-#else //MAIN_DISPLAY_PASS
-vec3 getNormalMap(in sampler2DArray tex, in vec3 uv) {
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
-}
-vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) {
-    normalVariation = 0.f;
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
-}
-#endif //MAIN_DISPLAY_PASS
-
-vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation) {
-    normalVariation = 0.f;
+vec3 getNormalWV(in NodeMaterialData data, in vec3 uv) {
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
     return normalize(unpackNormal(sampleTexSceneNormals().rg));
 #else
@@ -423,7 +397,7 @@ vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation
     if (dvd_BumpMethod(MATERIAL_IDX) != BUMP_NONE) {
         // glTF normalTexture.scale multiplies the tangent-space X and Y
         const float normalScale = dvd_NormalScale(data);
-        const vec3 normalData = normalize(getNormalMap(texNormalMap, SLOT_UV(uv, TEXTURE_SLOT_NORMALMAP), normalVariation) * vec3(normalScale, normalScale, 1.f));
+        const vec3 normalData = normalize(getNormalMap(texNormalMap, SLOT_UV(uv, TEXTURE_SLOT_NORMALMAP)) * vec3(normalScale, normalScale, 1.f));
         normalWV = getTBNWV() * normalData;
     }
 #endif //COMPUTE_TBN
@@ -433,10 +407,5 @@ vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation
     return normalize(normalWV) * (dvd_IsDoubleSided(data) ? (2.f * float(gl_FrontFacing) - 1.f) : 1.f);
 #endif
 #endif
-}
-
-vec3 getNormalWV(in NodeMaterialData data, in vec3 uv) {
-    float variation = 0.f;
-    return getNormalWV(data, uv, variation);
 }
 #endif //_MATERIAL_DATA_FRAG_
