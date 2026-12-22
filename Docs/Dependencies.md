@@ -82,3 +82,6 @@ threads changed them.
   [CC0](https://polyhaven.com/license)): its 1k diffuse, dry diffuse and alpha maps. Blades were cut out,
   narrowed, tinted, arranged into 2:1 clumps and darkened towards the root, and their colour was spread
   into transparent texels.
+- `Assets/MiscImages/grass_meadow_*_normal.png` and `grass_meadow_*_orm.png` place the same blades from that
+  atlas's 1k OpenGL normal, roughness and ambient occlusion maps. The normals follow each blade's mirror and
+  lean. The packed maps hold occlusion in red, roughness in green and no metalness in blue.
