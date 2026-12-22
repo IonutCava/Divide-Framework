@@ -18,6 +18,8 @@ Datagrams are written bit by bit with [BitWriter and BitReader](../../Source/Net
 - **Differences use codes.** [WireDelta](../../Source/Networking/Headers/WireDelta.h) subtracts the integers of the wire types, never floats. Compilers may fuse float operations differently, integers give the same result everywhere.
 - **Reading never trusts.** A read past the end or a value no writer makes fails the packet for good, and every later read gives 0. The caller reads everything, checks `isComplete`, and only then uses the values. The [trust boundary](0057-network-trust-boundary.md) applies unchanged.
 
+A [channel](../../Source/Networking/Headers/NetChannel.h) turns datagrams into messages. State goes out once and the next one replaces it. Reliable messages are sent again until the peer confirms them and arrive once, in order. Its header is 38 bits, and a message starts with 5 bits that name its place among those the sender may send. A datagram is checked to its end before any of it is used, and a broken one is dropped whole.
+
 Streams, files and tools keep `NetworkPacket` and `ByteBuffer`.
 
 ## Consequences
