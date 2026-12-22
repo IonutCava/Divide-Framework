@@ -101,8 +101,16 @@ NOINITVTABLE_CLASS(AudioAPIWrapper) : public PlatformContextComponent, public Fr
     virtual ErrorCode initAudioAPI() = 0;
     virtual void closeAudioAPI() = 0;
 
-    virtual void playSound( Handle<AudioDescriptor> sound ) = 0;
-    virtual void preloadSound( Handle<AudioDescriptor> sound ) = 0;
+    /// Returns true if the sound started
+    virtual bool playSound( Handle<AudioDescriptor> sound ) = 0;
+    /// Returns true if the sound is loaded and can be played
+    virtual bool preloadSound( Handle<AudioDescriptor> sound ) = 0;
+    /// Applies the descriptor's current volume and position if the sound is playing
+    virtual void updateSound( [[maybe_unused]] Handle<AudioDescriptor> sound ) {}
+    /// Stops one sound and frees what the backend cached for it. Call it before destroying the descriptor.
+    virtual void releaseSound( [[maybe_unused]] Handle<AudioDescriptor> sound ) {}
+    /// Positional sounds, including those already playing, are heard from this view
+    virtual void setListener( [[maybe_unused]] const mat4<F32>& viewMatrix ) {}
     /// Called once per simulation tick with the game time it covers. Fixed-step frame captures mix that much sound offline.
     virtual void advanceOfflineMix( [[maybe_unused]] U64 durationUS ) {}
 

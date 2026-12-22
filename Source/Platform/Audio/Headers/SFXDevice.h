@@ -38,7 +38,7 @@
 
 namespace Divide {
 
-namespace Attorney { class MusicRemovalTestAccess; }
+namespace Attorney { class MusicRemovalTestAccess; class SoundListenerTestAccess; }
 
 /// Decides whether a finished music track advances the playlist. Written from the audio thread, read at frame start.
 class MusicAdvanceState
@@ -116,8 +116,11 @@ public:
     [[nodiscard]] AudioState& getActiveAudioState() noexcept { return _state; }
 
     void idle();
-    void playSound( Handle<AudioDescriptor> sound ) override;
-    void preloadSound( Handle<AudioDescriptor> sound ) override;
+    bool playSound( Handle<AudioDescriptor> sound ) override;
+    bool preloadSound( Handle<AudioDescriptor> sound ) override;
+    void updateSound( Handle<AudioDescriptor> sound ) override;
+    void releaseSound( Handle<AudioDescriptor> sound ) override;
+    void setListener( const mat4<F32>& viewMatrix ) override;
     void advanceOfflineMix( U64 durationUS ) override;
     void playMusic( Handle<AudioDescriptor> music ) override;
     void setMusicPlaybackReady( bool ready );
@@ -152,6 +155,7 @@ public:
 protected:
     friend class SDL_API;
     friend class Attorney::MusicRemovalTestAccess;
+    friend class Attorney::SoundListenerTestAccess;
     void trackFinished(const TrackDetails& details) noexcept override;
 
     [[nodiscard]] bool frameStarted( const FrameEvent& evt ) override;

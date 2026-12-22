@@ -39,6 +39,11 @@ SceneScript::SceneScript( const ResourcePath& sceneDirectory, SceneGraph* graph 
 bool SceneScript::update( const U64 deltaTimeUS )
 {
     // The editor can still run the scene update loop while game time is paused.
-    return deltaTimeUS == 0u || _script.call( _update, Time::MicrosecondsToSeconds<D64>( deltaTimeUS ) );
+    if ( deltaTimeUS == 0u )
+    {
+        return true;
+    }
+    _bindings.onTick();
+    return _script.call( _update, Time::MicrosecondsToSeconds<D64>( deltaTimeUS ) );
 }
 }
