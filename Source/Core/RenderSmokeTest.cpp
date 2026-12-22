@@ -974,9 +974,9 @@ namespace Divide::RenderSmokeTest
         return true;
     }
 
-    bool Progress::recordTick() noexcept
+    bool Progress::recordTick( const bool simulationFrozen ) noexcept
     {
-        if ( !_countTicks || _failed.load( std::memory_order_acquire ) || !_sceneReady.load( std::memory_order_acquire ) )
+        if ( !_countTicks || simulationFrozen || _failed.load( std::memory_order_acquire ) || !_sceneReady.load( std::memory_order_acquire ) )
         {
             return false;
         }
@@ -1954,10 +1954,10 @@ namespace Divide::RenderSmokeTest
         Emit( "PRESENT count=%u", presentCount );
     }
 
-    void RecordTick() noexcept
+    void RecordTick( const bool simulationFrozen ) noexcept
     {
         Runtime& state = State();
-        if ( Enabled() && state._progress.recordTick() )
+        if ( Enabled() && state._progress.recordTick( simulationFrozen ) )
         {
             Emit( "TICK count=%u", state._progress.tickCount() );
         }
@@ -2161,6 +2161,20 @@ namespace Divide::RenderSmokeTest
         }
     }
 
+    std::string FormatResultRecord( const Options& options, const bool success, const U32 progress )
+    {
+        const bool pictures = options._backend != Backend::NONE;
+        return fmt::format( "run_id={}\nstatus={}\nbackend={}\n{}={}\ntarget={}\ncapture={}\nwindow_capture={}\n",
+                            options._runID,
+                            success ? "success" : "failed",
+                            BackendName( options._backend ),
+                            ProgressUnit( options._backend ),
+                            progress,
+                            options._targetPresents,
+                            pictures ? "scene.png" : "not_applicable",
+                            !pictures ? "not_applicable" : options._windowCapture ? "editor.png" : "not_requested" );
+    }
+
     bool Complete( const bool engineClean ) noexcept
     {
         AllocationTrackerSmokeAccess::ScopedUntracked untracked{};
@@ -2209,7 +2223,6 @@ namespace Divide::RenderSmokeTest
         const std::string_view warmup = Warmup::FormatReport( Warmup::GetCounters().report(), warmupLine );
         Emit( "%.*s", to_I32( warmup.size() ), warmup.data() );
 
-        const bool pictures = state._options._backend != Backend::NONE;
         Emit( "RESULT status=%s %s=%u", success ? "success" : "failed", ProgressUnit( state._options._backend ), ProgressCount( state ) );
 
         const std::filesystem::path resultPath = std::filesystem::path{ state._options._outputDirectory } / "result.txt";
@@ -2220,15 +2233,8 @@ namespace Divide::RenderSmokeTest
             return false;
         }
 
-        const bool baseWritten = std::fprintf( output, "run_id=%s\nstatus=%s\nbackend=%s\n%s=%u\ntarget=%u\ncapture=%s\nwindow_capture=%s\n",
-                                               state._options._runID.c_str(),
-                                               success ? "success" : "failed",
-                                               BackendName( state._options._backend ),
-                                               ProgressUnit( state._options._backend ),
-                                               ProgressCount( state ),
-                                               state._options._targetPresents,
-                                               pictures ? "scene.png" : "not_applicable",
-                                               !pictures ? "not_applicable" : state._options._windowCapture ? "editor.png" : "not_requested" ) >= 0;
+        const std::string base = FormatResultRecord( state._options, success, ProgressCount( state ) );
+        const bool baseWritten = std::fwrite( base.data(), 1u, base.size(), output ) == base.size();
         if ( CameraScriptRequested() || FreezeSimulationRequested() || FrameCaptureRequested() )
         {
             std::array<char, 2048> line{};

@@ -228,6 +228,7 @@ if ($script:Root.Contains('"') -or $script:Root.Contains('%') -or $script:Repo.C
 $script:StatePath = Join-Path $script:Root 'state.json'
 $script:Timeline = Join-Path $script:Root 'timeline.log'
 $script:gpuSlot = $null
+$script:SessionExecutable = ''
 $script:ReportedDiagnosticsAttempt = ''
 $script:ReportedGPU = $false
 $script:ReportedSPIRVSupport = $false
@@ -245,15 +246,30 @@ try
     $repoHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes($script:Repo.ToLowerInvariant()))).Replace('-', '').Substring(0, 20)
 }
 finally { $hashAlgorithm.Dispose() }
+# Runs from one checkout share its build and logs, so a second one waits here
+$globalLock = $null
+$waitingForCheckout = $false
 try
 {
-    $globalLock = [IO.File]::Open((Join-Path ([IO.Path]::GetTempPath()) ("divide-vulkan-smoke-$repoHash.lock")),
-                                  [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    while ($null -eq $globalLock)
+    {
+        try
+        {
+            $globalLock = [IO.File]::Open((Join-Path ([IO.Path]::GetTempPath()) ("divide-vulkan-smoke-$repoHash.lock")),
+                                          [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        }
+        catch [IO.IOException]
+        {
+            if (($_.Exception.HResult -band 0xffff) -ne 32) { throw }
+            if (-not $waitingForCheckout) { Write-Host "Another smoke run uses the checkout '$script:Repo'. Waiting for it to finish." }
+            $waitingForCheckout = $true
+            Start-Sleep -Seconds 1
+        }
+    }
 }
-catch
+finally
 {
-    $lock.Dispose()
-    throw
+    if ($null -eq $globalLock) { $lock.Dispose() }
 }
 
 try
@@ -2853,9 +2869,23 @@ int main(int argc, char** argv)
         # Supervisors in the GPU queue wait for every process named Divide-Framework. This session uses no graphics card,
         # so it runs under its own name and nobody waits for it.
         $sessionExecutable = Join-Path (Split-Path -Parent $engine.Executable) 'Divide-Framework-None.exe'
-        Assert-NoConflictingRenderer $sessionExecutable -ThisCheckoutOnly
-        [IO.File]::Delete($sessionExecutable)
-        New-Item -ItemType HardLink -Path $sessionExecutable -Value $engine.Executable | Out-Null
+        try
+        {
+            Assert-NoConflictingRenderer $sessionExecutable -ThisCheckoutOnly
+            $script:SessionExecutable = $sessionExecutable
+            [IO.File]::Delete($sessionExecutable)
+            try { New-Item -ItemType HardLink -Path $sessionExecutable -Value $engine.Executable -ErrorAction Stop | Out-Null }
+            catch { [IO.File]::Copy($engine.Executable, $sessionExecutable, $true) }
+        }
+        catch
+        {
+            # Nothing was launched, so this is neither an interrupted nor a used attempt
+            $script:State.attempts--
+            $script:State.phase = if ($approvedStalledNonDevice) { 'stopped_no_progress' } else { 'needs_fix' }
+            $script:State.stalledNonDeviceAttempt = ''
+            Save-State
+            throw
+        }
         $engine.Executable = $sessionExecutable
     }
     $script:State.probe = $probe
@@ -3026,7 +3056,6 @@ int main(int argc, char** argv)
         {
             if ($Backend -eq 'None')
             {
-                [IO.File]::Delete($engine.Executable)
                 Write-Timeline "The session check completed after $script:TargetPresents ticks with a clean exit and an empty error log. It is not a render smoke."
             }
             else
@@ -3117,6 +3146,11 @@ int main(int argc, char** argv)
 finally
 {
     if ($null -ne $script:gpuSlot) { $script:gpuSlot.Dispose() }
+    if ($script:SessionExecutable)
+    {
+        try { [IO.File]::Delete($script:SessionExecutable) }
+        catch { Write-Host "Could not delete '$script:SessionExecutable'; the next run replaces it. $($_.Exception.Message)" }
+    }
     $globalLock.Dispose()
     $lock.Dispose()
 }

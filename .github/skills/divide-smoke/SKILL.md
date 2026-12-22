@@ -68,8 +68,9 @@ The None backend [runs a session without pictures](../../../Docs/Decisions/0064-
 .\Tools\Smoke\FrameworkSmokeTest.ps1 -OutputRoot $root -Backend None -Project Games -Scene WarScene -DiagnosticPresents 300
 ```
 
-- `-DiagnosticPresents` counts simulation ticks here. The runner refuses options for pictures, graphics cards or acceptance.
-- It takes no place in the GPU queue and no other supervisor waits for it, so it can run at any time. It still loads the processor, so keep it away from performance runs. Use a separate output root.
+- `-DiagnosticPresents` counts simulation ticks here. The runner refuses options for pictures, graphics cards or acceptance. `-Music` (`--smokeMusic`) is allowed.
+- It takes no place in the GPU queue, and no supervisor in another checkout waits for it. It can run at any time, but not beside another run or an editor from the same checkout, because they share the build and the logs. A second supervisor in the same checkout waits for the first.
+- It still loads the processor, so keep it away from performance runs. Use a separate output root.
 - Require exit 0 and the `session check completed` entry in `timeline.log`.
 
 ## API validation

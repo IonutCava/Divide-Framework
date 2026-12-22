@@ -801,26 +801,29 @@ namespace Divide
     {
         RenderSmokeTest::Progress progress{ 1u };
         progress.markSceneReady();
-        CHECK_FALSE( progress.recordTick() ); // A run with pictures never counts ticks
+        CHECK_FALSE( progress.recordTick( false ) ); // A run with pictures never counts ticks
 
         progress.resetForTicks( 2u );
-        CHECK_FALSE( progress.recordTick() ); // The scene is still loading
+        CHECK_FALSE( progress.recordTick( false ) ); // The scene is still loading
         progress.markSceneReady();
         CHECK_FALSE( progress.readyToStop() );
-        REQUIRE( progress.recordTick() );
+        REQUIRE( progress.recordTick( false ) );
+        CHECK_FALSE( progress.recordTick( true ) ); // A step of a frozen simulation proves nothing
+        CHECK( progress.tickCount() == 1u );
         CHECK_FALSE( progress.readyToStop() );
-        REQUIRE( progress.recordTick() );
+        REQUIRE( progress.recordTick( false ) );
         CHECK( progress.tickCount() == 2u );
         CHECK( progress.presentCount() == 0u );
         CHECK( progress.readyToStop() );
         progress.fail();
-        CHECK_FALSE( progress.recordTick() );
+        CHECK_FALSE( progress.recordTick( false ) );
         CHECK_FALSE( progress.readyToStop() );
 
         // The next run needs its pictures again
         progress.reset( 1u );
+        CHECK( progress.tickCount() == 0u );
         progress.markSceneReady();
-        CHECK_FALSE( progress.recordTick() );
+        CHECK_FALSE( progress.recordTick( false ) );
         CHECK_FALSE( progress.readyToStop() );
     }
 
@@ -930,6 +933,28 @@ namespace Divide
         CHECK_FALSE( IsSuccessfulResult( false, true, true ) );
         CHECK_FALSE( IsSuccessfulResult( true, false, true ) );
         CHECK_FALSE( IsSuccessfulResult( true, true, false ) );
+    }
+
+    TEST_CASE( "The smoke result names what the run counted and captured", "[render_smoke][result]" )
+    {
+        using namespace RenderSmokeTest;
+
+        Options options;
+        options._runID = "attempt";
+        options._targetPresents = 90u;
+        options._backend = Backend::NONE;
+        CHECK( FormatResultRecord( options, true, 91u ) == "run_id=attempt\nstatus=success\nbackend=None\nticks=91\ntarget=90\n"
+                                                           "capture=not_applicable\nwindow_capture=not_applicable\n" );
+
+        options._backend = Backend::VULKAN;
+        options._windowCapture = true;
+        CHECK( FormatResultRecord( options, true, 91u ) == "run_id=attempt\nstatus=success\nbackend=Vulkan\npresents=91\ntarget=90\n"
+                                                           "capture=scene.png\nwindow_capture=editor.png\n" );
+
+        options._backend = Backend::OPENGL;
+        options._windowCapture = false;
+        CHECK( FormatResultRecord( options, false, 3u ) == "run_id=attempt\nstatus=failed\nbackend=OpenGL\npresents=3\ntarget=90\n"
+                                                           "capture=scene.png\nwindow_capture=not_requested\n" );
     }
 
     TEST_CASE( "Smoke accessors stay disabled until a run is configured", "[render_smoke][runtime]" )

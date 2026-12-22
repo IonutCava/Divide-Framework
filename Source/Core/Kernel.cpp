@@ -742,9 +742,9 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
                 // Update the scene state based on current time (e.g. animation matrices)
                 _projectManager->updateSceneState( evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
-                if ( RenderSmokeTest::Enabled() && !_timingData.freezeGameTime() ) [[unlikely]]
+                if ( RenderSmokeTest::Enabled() ) [[unlikely]]
                 {
-                    RenderSmokeTest::RecordTick();
+                    RenderSmokeTest::RecordTick( _timingData.freezeGameTime() );
                 }
                 if ( !fixedCaptureStep )
                 {

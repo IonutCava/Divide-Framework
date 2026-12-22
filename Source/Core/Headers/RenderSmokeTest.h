@@ -309,7 +309,7 @@ namespace Divide::RenderSmokeTest
         /// A program the requested material view needs was still building this frame: the capture waits for a later one
         void markViewPending() noexcept;
         [[nodiscard]] bool recordPresent( bool mainWindow, bool successful, bool recreating ) noexcept;
-        [[nodiscard]] bool recordTick() noexcept;
+        [[nodiscard]] bool recordTick( bool simulationFrozen ) noexcept;
         [[nodiscard]] bool tryBeginCapture( bool requireSceneFrame = false ) noexcept;
         void finishCapture( bool successful ) noexcept;
         [[nodiscard]] bool awaitingWindowCapture() const noexcept;
@@ -550,8 +550,8 @@ namespace Divide::RenderSmokeTest
     /// A program the requested material view needs failed to build: the run fails instead of capturing the fallback
     void FailMaterialView() noexcept;
     void RecordPresent( bool mainWindow, bool successful, bool recreating ) noexcept;
-    /// Main thread, after each fixed step that advanced the simulation. Only runs on the None backend count it.
-    void RecordTick() noexcept;
+    /// Main thread, after each fixed step. Only runs on the None backend count it, and only if the simulation moved.
+    void RecordTick( bool simulationFrozen ) noexcept;
     [[nodiscard]] bool TryBeginCapture() noexcept;
     void FinishCapture( bool successful ) noexcept;
     void FinishWindowCapture( bool successful ) noexcept;
@@ -568,6 +568,8 @@ namespace Divide::RenderSmokeTest
     void FrameCaptureRelativePath( U32 present, std::span<char> buffer ) noexcept;
     void RecordFrameCapture( U32 present, U64 bytes ) noexcept;
     void RecordAppStop( bool normalStop ) noexcept;
+    /// The first lines of result.txt. progress is in the backend's own unit
+    [[nodiscard]] std::string FormatResultRecord( const Options& options, bool success, U32 progress );
     [[nodiscard]] bool Complete( bool engineClean ) noexcept;
 
     [[nodiscard]] std::FILE* BeginFailure( const char* kind ) noexcept;
