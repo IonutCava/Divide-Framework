@@ -117,7 +117,12 @@ namespace Divide
             bool _failWait{ true };
             bool _failedBefore{ false };
             U32 _waitCount{ 0u };
+            U32 _issuedCommandWaits{ 0u };
+            mutable U32 _reservationWaits{ 0u };
+            std::chrono::milliseconds _reservationLimit{ std::chrono::seconds( 60 ) };
             std::function<void()> _onWait{};
+            std::function<void()> _beforeReservationWait{};
+            std::function<void()> _afterReservationWait{};
 
             [[nodiscard]] static bool IsFree( const SyncObjectHandle& handle )
             {
@@ -141,6 +146,33 @@ namespace Divide
                     _onWait();
                 }
                 return !_failWait && LockManager::waitForSyncObject( sync, range, failedBefore );
+            }
+
+            bool waitForIssuedCommands( const BufferRange<>& range ) override
+            {
+                ++_issuedCommandWaits;
+                return !_failWait && LockManager::waitForIssuedCommands( range );
+            }
+
+            bool waitForReservation( const SyncObjectHandle& handle, const bool failedBefore ) override
+            {
+                if ( _beforeReservationWait )
+                {
+                    _beforeReservationWait();
+                }
+                const bool placed = LockManager::waitForReservation( handle, failedBefore );
+                if ( _afterReservationWait )
+                {
+                    _afterReservationWait();
+                }
+                return placed;
+            }
+
+            // Only a wait that is ready to block asks for its limit.
+            std::chrono::milliseconds reservationWaitLimit() const noexcept override
+            {
+                ++_reservationWaits;
+                return _reservationLimit;
             }
         };
 
@@ -582,6 +614,227 @@ namespace Divide
         REQUIRE(buffer.lockRange({0u, 128u}, next));
         CHECK(buffer.waitForLockedRange({0u, 128u}));
         CHECK_FALSE(buffer._manager->_failedBefore);
+    }
+
+    TEST_CASE("A range locked with a reserved fence waits until the fence is placed", "[renderer][lock-manager]")
+    {
+        platformInitRunListener::PlatformInit();
+        TestLockedBuffer buffer;
+        SyncObjectHandle sync = LockManager::ReserveSyncObject(RenderAPI::None);
+        REQUIRE(buffer.lockRange({0u, 128u}, sync));
+
+        std::atomic_bool placed{ false };
+        bool placedBeforeWait = false;
+        bool completed = false;
+        buffer._manager->_onWait = [&] { placedBeforeWait = placed.load(); };
+        std::thread writer([&] { completed = buffer.waitForLockedRange({0u, 128u}); });
+        while (TestRangeLockManager::Waiters(sync) == 0u)
+        {
+            std::this_thread::yield();
+        }
+        placed = true;
+        LockManager::PlaceReservedSyncObject(RenderAPI::None, sync);
+        writer.join();
+
+        CHECK(completed);
+        CHECK(placedBeforeWait);
+        CHECK(TestRangeLockManager::IsFree(sync));
+    }
+
+    TEST_CASE("A main thread wait leaves a reserved fence to the end of the command buffer", "[renderer][lock-manager]")
+    {
+        platformInitRunListener::PlatformInit();
+        TestLockedBuffer buffer;
+        SyncObjectHandle earlier = LockManager::CreateSyncObject(RenderAPI::None);
+        SyncObjectHandle reserved = LockManager::ReserveSyncObject(RenderAPI::None);
+        REQUIRE(buffer.lockRange({0u, 64u}, reserved));
+        REQUIRE(buffer.lockRange({128u, 64u}, earlier));
+
+        // Another range is not affected by the reservation.
+        CHECK(buffer.waitForLockedRange({64u, 64u}));
+        CHECK(buffer._manager->_issuedCommandWaits == 0u);
+
+        CHECK(buffer.waitForLockedRange({0u, 192u}));
+        CHECK(buffer._manager->_waitCount == 1u);
+        CHECK(TestRangeLockManager::IsFree(earlier));
+        CHECK(buffer._manager->_issuedCommandWaits == 1u);
+
+        buffer._manager->_failWait = true;
+        CHECK_FALSE(buffer.waitForLockedRange({0u, 64u}));
+        buffer._manager->_failWait = false;
+
+        // The range is still locked for the commands that follow.
+        CHECK_FALSE(TestRangeLockManager::IsFree(reserved));
+        LockManager::PlaceReservedSyncObject(RenderAPI::None, reserved);
+        CHECK(buffer._manager->_waitCount == 1u);
+        CHECK(buffer.waitForLockedRange({0u, 64u}));
+        CHECK(buffer._manager->_waitCount == 2u);
+        CHECK(TestRangeLockManager::IsFree(reserved));
+    }
+
+    TEST_CASE("A failed wait for a reserved fence is not repeated until the fence is placed", "[renderer][lock-manager]")
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        TestLockedBuffer buffer;
+        SyncObjectHandle sync = LockManager::ReserveSyncObject(RenderAPI::None);
+        REQUIRE(buffer.lockRange({0u, 128u}, sync));
+        buffer._manager->_reservationLimit = std::chrono::milliseconds(5);
+
+        const auto waitOnWorker = [&buffer]
+        {
+            bool completed = false;
+            std::thread worker([&] { completed = buffer.waitForLockedRange({0u, 128u}); });
+            worker.join();
+            return completed;
+        };
+
+        CHECK_FALSE(waitOnWorker());
+        CHECK(buffer._manager->_reservationWaits == 1u);
+        CHECK(TestRangeLockManager::Waiters(sync) == 0u);
+        CHECK_FALSE(TestRangeLockManager::IsFree(sync));
+
+        CHECK_FALSE(waitOnWorker());
+        CHECK(buffer._manager->_reservationWaits == 1u);
+        CHECK(buffer._manager->_waitCount == 0u);
+
+        // The fence itself has not failed, so it gets a full wait.
+        LockManager::PlaceReservedSyncObject(RenderAPI::None, sync);
+        CHECK(waitOnWorker());
+        CHECK(buffer._manager->_waitCount == 1u);
+        CHECK_FALSE(buffer._manager->_failedBefore);
+        CHECK(TestRangeLockManager::IsFree(sync));
+    }
+
+    TEST_CASE("A failed wait for a reserved fence does not count against the placed fence", "[renderer][lock-manager]")
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        TestLockedBuffer buffer;
+        TestRangeLockManager& manager = *buffer._manager;
+        SyncObjectHandle sync = LockManager::ReserveSyncObject(RenderAPI::None);
+        REQUIRE(buffer.lockRange({0u, 128u}, sync));
+        manager._reservationLimit = std::chrono::milliseconds(5);
+
+        bool completed = false;
+        const auto startWorker = [&]
+        {
+            return std::thread([&] { completed = buffer.waitForLockedRange({0u, 128u}); });
+        };
+
+        std::atomic_bool reached{ false };
+        std::atomic_bool placed{ false };
+        const auto pauseUntilPlaced = [&]
+        {
+            reached = true;
+            while (!placed)
+            {
+                std::this_thread::yield();
+            }
+        };
+        // Places the fence while a worker is held at one point of its wait.
+        const auto placeDuringWait = [&]
+        {
+            std::thread worker = startWorker();
+            while (!reached)
+            {
+                std::this_thread::yield();
+            }
+            LockManager::PlaceReservedSyncObject(RenderAPI::None, sync);
+            placed = true;
+            worker.join();
+            manager._beforeReservationWait = {};
+            manager._afterReservationWait = {};
+        };
+
+        SECTION("Placed after a later wait has seen the failure")
+        {
+            startWorker().join();
+            REQUIRE_FALSE(completed);
+
+            manager._beforeReservationWait = pauseUntilPlaced;
+            placeDuringWait();
+            CHECK(completed);
+            CHECK(manager._waitCount == 1u);
+            CHECK_FALSE(manager._failedBefore);
+        }
+
+        SECTION("Placed after the time limit but before the failure is recorded")
+        {
+            manager._afterReservationWait = pauseUntilPlaced;
+            placeDuringWait();
+            CHECK_FALSE(completed);
+            CHECK(manager._waitCount == 0u);
+
+            startWorker().join();
+            CHECK(completed);
+            CHECK(manager._waitCount == 1u);
+            CHECK_FALSE(manager._failedBefore);
+        }
+
+        SECTION("A failure of the placed fence itself is remembered")
+        {
+            manager._failWait = true;
+            manager._beforeReservationWait = pauseUntilPlaced;
+            placeDuringWait();
+            CHECK_FALSE(completed);
+            CHECK_FALSE(manager._failedBefore);
+
+            manager._failWait = false;
+            startWorker().join();
+            CHECK(completed);
+            CHECK(manager._failedBefore);
+        }
+
+        CHECK(TestRangeLockManager::IsFree(sync));
+    }
+
+    TEST_CASE("The sync object pool can be cleared while a fence is reserved", "[renderer][lock-manager]")
+    {
+        platformInitRunListener::PlatformInit();
+        const SyncObjectHandle abandoned = LockManager::ReserveSyncObject(RenderAPI::None);
+        LockManager::CleanExpiredSyncObjects(RenderAPI::OpenGL, U64_MAX - 1u);
+        CHECK_FALSE(TestRangeLockManager::IsFree(abandoned));
+        LockManager::Clear();
+
+        TestLockedBuffer buffer;
+        SyncObjectHandle sync = LockManager::ReserveSyncObject(RenderAPI::None);
+        REQUIRE(buffer.lockRange({0u, 128u}, sync));
+        LockManager::PlaceReservedSyncObject(RenderAPI::None, sync);
+        CHECK(buffer.waitForLockedRange({0u, 128u}));
+        CHECK(TestRangeLockManager::IsFree(sync));
+    }
+
+    TEST_CASE("Clearing the sync object pool lets a wait for a reserved fence end first", "[renderer][lock-manager]")
+    {
+        platformInitRunListener::PlatformInit();
+        TestLockedBuffer buffer;
+        SyncObjectHandle sync = LockManager::ReserveSyncObject(RenderAPI::None);
+        REQUIRE(buffer.lockRange({0u, 128u}, sync));
+        SyncObjectHandle other = LockManager::ReserveSyncObject(RenderAPI::None);
+        REQUIRE(buffer.lockRange({256u, 128u}, other));
+
+        std::atomic_bool waitEnding{ false };
+        bool completed = false;
+        buffer._manager->_afterReservationWait = [&waitEnding]
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            waitEnding = true;
+        };
+        std::thread writer([&] { completed = buffer.waitForLockedRange({0u, 128u}); });
+        while (TestRangeLockManager::Waiters(sync) == 0u)
+        {
+            std::this_thread::yield();
+        }
+        LockManager::Clear();
+        const bool endedBeforeClear = waitEnding;
+        writer.join();
+
+        CHECK(endedBeforeClear);
+        CHECK(completed);
+        CHECK(buffer.waitForLockedRange({256u, 128u}));
     }
 
     TEST_CASE("GPU resources are destroyed only after required completion succeeds", "[renderer][uniform-upload]")

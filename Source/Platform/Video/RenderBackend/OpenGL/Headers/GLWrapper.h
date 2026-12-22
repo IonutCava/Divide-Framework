@@ -156,6 +156,12 @@ public:
 
     [[nodiscard]] static glHardwareQueryPool* GetHardwareQueryPool() noexcept;
 
+    /// Protects every CPU write of the current command buffer. Each fence costs GPU time, so the writes share one that is placed
+    /// after the last command. Main thread only. The first call in a command buffer reserves the fence.
+    [[nodiscard]] static SyncObjectHandle PendingWriteFence();
+    /// Main thread only. Does nothing if the command buffer had no CPU write.
+    static void PlacePendingWriteFence();
+
     [[nodiscard]] static gl46core::GLsync CreateFenceSync();
     static void DestroyFenceSync( gl46core::GLsync& sync);
 
@@ -268,6 +274,8 @@ private:
     static SharedMutex s_samplerMapLock;
     static SamplerObjectMap s_samplerMap;
     static GLStateTracker s_stateTracker;
+    /// Main thread only. Invalid between command buffers. See `PendingWriteFence`.
+    static SyncObjectHandle s_pendingWriteFence;
 
     static std::array<GLUtil::GLMemory::DeviceAllocator, to_base(GLUtil::GLMemory::GLMemoryType::COUNT)> s_memoryAllocators;
     static std::array<size_t, to_base(GLUtil::GLMemory::GLMemoryType::COUNT)> s_memoryAllocatorSizes;

@@ -100,6 +100,8 @@ namespace Divide {
             U32 _waiters{ 0u };
             /// A wait on `_ptr` ran into the time limit. Later waits only check it once.
             bool _waitFailed{ false };
+            /// The fence does not exist yet. See `ReserveSyncObject`. Only the thread that acquired the entry changes it then.
+            bool _reserved{ false };
 
             void reset();
         };
@@ -107,6 +109,7 @@ namespace Divide {
         using BufferLockPool = fixed_vector<BufferLockPoolEntry, 1024, true>;
 
         static void CleanExpiredSyncObjects( RenderAPI api, U64 frameNumber );
+        /// Releases threads that wait for a reserved fence and lets every wait end before the sync objects go away.
         static void Clear();
 
     public:
@@ -119,13 +122,28 @@ namespace Divide {
         bool lockRange(size_t lockBeginBytes, size_t lockLength, SyncObjectHandle syncObj);
 
         [[nodiscard]] static SyncObjectHandle CreateSyncObject(RenderAPI api, U8 flag = DEFAULT_SYNC_FLAG_INTERNAL);
+        /// Ranges can be locked with the returned object right away. Its fence covers all commands issued before
+        /// `PlaceReservedSyncObject`. Other threads that wait for such a range wait for that call first. The main thread cannot,
+        /// so it waits for the commands issued so far and the range stays locked. Main thread only.
+        [[nodiscard]] static SyncObjectHandle ReserveSyncObject( RenderAPI api, U8 flag = DEFAULT_SYNC_FLAG_INTERNAL );
+        static void PlaceReservedSyncObject( RenderAPI api, const SyncObjectHandle& handle );
 
     protected:
+        /// The returned object is reserved until `PlaceFence`.
+        [[nodiscard]] static SyncObjectHandle AcquireSyncObject( RenderAPI api, U8 flag );
+        /// Other threads see the fence only once it is flushed.
+        static void PlaceFence( RenderAPI api, const SyncObjectHandle& handle );
         [[nodiscard]] static bool InitLockPoolEntry( RenderAPI api, BufferLockPoolEntry& entry, U8 flag, U64 frameIdx );
 
         /// Called without any lock. `failedBefore`: check the object once instead of waiting for it again.
         /// Returns false if the wait failed.
         virtual bool waitForSyncObject( SyncObject& sync, const BufferRange<>& testRange, bool failedBefore );
+        /// Waits until the main thread has placed the fence. Called without any lock. `failedBefore`: check once instead of waiting
+        /// again. Returns false if the fence was not placed in time.
+        virtual bool waitForReservation( const SyncObjectHandle& handle, bool failedBefore );
+        /// Main thread only. Waits until the GPU has finished every command issued so far. Called without any lock.
+        virtual bool waitForIssuedCommands( const BufferRange<>& testRange );
+        [[nodiscard]] virtual std::chrono::milliseconds reservationWaitLimit() const noexcept;
 
     protected:
         mutable Mutex _bufferLockslock;
@@ -133,6 +151,8 @@ namespace Divide {
 
         static Mutex s_bufferLockLock;
         static BufferLockPool s_bufferLockPool;
+        /// A fence was placed or a wait has ended.
+        static std::condition_variable s_syncObjectChanged;
     };
 
     FWD_DECLARE_MANAGED_CLASS( LockManager );

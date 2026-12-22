@@ -9,7 +9,56 @@
 
 namespace Divide
 {
-    constexpr gl46core::GLuint64 kOneSecondInNanoSeconds = 1000000000;
+    namespace
+    {
+        constexpr gl46core::GLuint64 kOneSecondInNanoSeconds = 1000000000;
+
+        [[nodiscard]] bool WaitForFence( const gl46core::GLsync fence, const BufferRange<>& testRange, const bool failedBefore )
+        {
+            if ( SDL_GL_GetCurrentContext() == nullptr )
+            {
+                Console::errorfn( "OpenGL: cannot wait for a buffer fence without a current context" );
+                return false;
+            }
+
+            gl46core::GLuint64 waitTimeout = 0u;
+            gl46core::SyncObjectMask waitFlags = gl46core::SyncObjectMask::GL_NONE_BIT;
+            for ( U8 retryCount = 0u; ; ++retryCount )
+            {
+                PROFILE_SCOPE( "Wait - OnLoop", Profiler::Category::Graphics );
+                PROFILE_TAG( "RetryCount", retryCount );
+
+                const gl46core::GLenum waitRet = gl46core::glClientWaitSync( fence, waitFlags, waitTimeout );
+                if ( waitRet == gl46core::GL_ALREADY_SIGNALED || waitRet == gl46core::GL_CONDITION_SATISFIED )
+                {
+                    return true;
+                }
+                if ( failedBefore )
+                {
+                    // Reported by the wait that reached the limit
+                    return false;
+                }
+                if ( waitRet != gl46core::GL_TIMEOUT_EXPIRED )
+                {
+                    Console::errorfn( "OpenGL: buffer fence wait failed (status {})", to_U32( waitRet ) );
+                    return false;
+                }
+                if ( retryCount == g_MaxLockWaitRetries )
+                {
+                    Console::errorfn( LOCALE_STR( "ERROR_GL_LOCK_WAIT_TIMEOUT" ), testRange._startOffset, testRange._length );
+                    return false;
+                }
+                if ( retryCount == g_LockWaitWarnRetries )
+                {
+                    Console::warnfn( LOCALE_STR( "WARN_GL_LOCK_WAIT_SLOW" ), g_LockWaitWarnRetries, testRange._startOffset, testRange._length );
+                }
+
+                // The flush only reaches this thread's context. The fences of other contexts were flushed by `PlaceFence`.
+                waitFlags = gl46core::SyncObjectMask::GL_SYNC_FLUSH_COMMANDS_BIT;
+                waitTimeout = kOneSecondInNanoSeconds;
+            }
+        }
+    }
 
     glSyncObject::glSyncObject( const U8 flag, const U64 frameIdx )
         : SyncObject(flag, frameIdx)
@@ -54,12 +103,14 @@ namespace Divide
             ret = true;
         }
 
-        if ( ret )
-        {
-            static_cast<glSyncObject*>(entry._ptr.get())->_syncObject = GL_API::CreateFenceSync();
-        }
-
         return ret;
+    }
+
+    void glLockManager::PlaceFence( SyncObject& sync )
+    {
+        static_cast<glSyncObject&>(sync)._syncObject = GL_API::CreateFenceSync();
+        // Another thread that waits for the fence cannot flush this context, and it can start to wait at any time.
+        gl46core::glFlush();
     }
 
     bool glLockManager::waitForSyncObject( SyncObject& sync, const BufferRange<>& testRange, const bool failedBefore )
@@ -75,48 +126,16 @@ namespace Divide
             return true;
         }
 
-        if ( SDL_GL_GetCurrentContext() == nullptr )
-        {
-            Console::errorfn( "OpenGL: cannot wait for a buffer fence without a current context" );
-            return false;
-        }
+        return WaitForFence( glSync._syncObject, testRange, failedBefore );
+    }
 
-        gl46core::GLuint64 waitTimeout = 0u;
-        gl46core::SyncObjectMask waitFlags = gl46core::SyncObjectMask::GL_NONE_BIT;
-        for ( U8 retryCount = 0u; ; ++retryCount )
-        {
-            PROFILE_SCOPE( "Wait - OnLoop", Profiler::Category::Graphics );
-            PROFILE_TAG( "RetryCount", retryCount );
+    bool glLockManager::waitForIssuedCommands( const BufferRange<>& testRange )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-            const gl46core::GLenum waitRet = gl46core::glClientWaitSync( glSync._syncObject, waitFlags, waitTimeout );
-            if ( waitRet == gl46core::GL_ALREADY_SIGNALED || waitRet == gl46core::GL_CONDITION_SATISFIED )
-            {
-                return true;
-            }
-            if ( failedBefore )
-            {
-                // Reported by the wait that reached the limit
-                return false;
-            }
-            if ( waitRet != gl46core::GL_TIMEOUT_EXPIRED )
-            {
-                Console::errorfn( "OpenGL: buffer fence wait failed (status {})", to_U32( waitRet ) );
-                return false;
-            }
-            if ( retryCount == g_MaxLockWaitRetries )
-            {
-                Console::errorfn( LOCALE_STR( "ERROR_GL_LOCK_WAIT_TIMEOUT" ), testRange._startOffset, testRange._length );
-                return false;
-            }
-            if ( retryCount == g_LockWaitWarnRetries )
-            {
-                Console::warnfn( LOCALE_STR( "WARN_GL_LOCK_WAIT_SLOW" ), g_LockWaitWarnRetries, testRange._startOffset, testRange._length );
-            }
-
-            // The flush only reaches this thread's context. A fence of the main context is flushed by the swap that follows the
-            // frame's commands. The main thread must not wait for this thread in between.
-            waitFlags = gl46core::SyncObjectMask::GL_SYNC_FLUSH_COMMANDS_BIT;
-            waitTimeout = kOneSecondInNanoSeconds;
-        }
+        gl46core::GLsync fence = GL_API::CreateFenceSync();
+        const bool completed = WaitForFence( fence, testRange, false );
+        GL_API::DestroyFenceSync( fence );
+        return completed;
     }
 };//namespace Divide

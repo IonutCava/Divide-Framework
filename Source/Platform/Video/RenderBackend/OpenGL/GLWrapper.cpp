@@ -44,6 +44,7 @@ namespace Divide
 {
 
     NO_DESTROY GLStateTracker GL_API::s_stateTracker;
+    SyncObjectHandle GL_API::s_pendingWriteFence{};
     NO_DESTROY GLUtil::glTextureViewCache GL_API::s_textureViewCache{};
     std::atomic_uint GL_API::s_fenceSyncCounter[GL_API::s_LockFrameLifetime]{};
     SharedMutex GL_API::s_samplerMapLock;
@@ -806,6 +807,7 @@ namespace Divide
         glShaderProgram::DestroyStaticData();
         _stableSampledBindingCache.Clear();
         glLockManager::Clear();
+        s_pendingWriteFence = {};
 
         if ( _dummyVAO != GL_NULL_HANDLE )
         {
@@ -1893,7 +1895,6 @@ namespace Divide
 
                 gl46core::MemoryBarrierMask mask = gl46core::MemoryBarrierMask::GL_NONE_BIT;
 
-                SyncObjectHandle handle{};
                 for ( const BufferLock& lock : crtCmd->_bufferLocks )
                 {
                     if ( lock._buffer == nullptr || lock._range._length == 0u)
@@ -1906,12 +1907,8 @@ namespace Divide
                     {
                         case BufferSyncUsage::CPU_WRITE_TO_GPU_READ:
                         {
-                            if ( handle._id == SyncObjectHandle::INVALID_SYNC_ID )
-                            {
-                                handle = LockManager::CreateSyncObject( RenderAPI::OpenGL );
-                            }
-
-                            DIVIDE_EXPECTED_CALL( buffer->lockRange( lock._range, handle ) );
+                            SyncObjectHandle fence = PendingWriteFence();
+                            DIVIDE_EXPECTED_CALL( buffer->lockRange( lock._range, fence ) );
                         } break;
                         case BufferSyncUsage::GPU_WRITE_TO_CPU_READ:
                         {
@@ -2046,6 +2043,8 @@ namespace Divide
     void GL_API::postFlushCommandBuffer( [[maybe_unused]] const Handle<GFX::CommandBuffer> commandBuffer )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        PlacePendingWriteFence();
 
         GetStateTracker()._activeRenderTargetID = INVALID_RENDER_TARGET_ID;
         GetStateTracker()._activeRenderTargetDimensions = _context.context().mainWindow().getDrawableSize();
@@ -2869,6 +2868,26 @@ namespace Divide
     glHardwareQueryPool* GL_API::GetHardwareQueryPool() noexcept
     {
         return s_hardwareQueryPool.get();
+    }
+
+    SyncObjectHandle GL_API::PendingWriteFence()
+    {
+        if ( s_pendingWriteFence._id == SyncObjectHandle::INVALID_SYNC_ID )
+        {
+            s_pendingWriteFence = LockManager::ReserveSyncObject( RenderAPI::OpenGL );
+        }
+        return s_pendingWriteFence;
+    }
+
+    void GL_API::PlacePendingWriteFence()
+    {
+        if ( s_pendingWriteFence._id == SyncObjectHandle::INVALID_SYNC_ID )
+        {
+            return;
+        }
+
+        LockManager::PlaceReservedSyncObject( RenderAPI::OpenGL, s_pendingWriteFence );
+        s_pendingWriteFence = {};
     }
 
     gl46core::GLsync GL_API::CreateFenceSync()

@@ -81,7 +81,6 @@ namespace Divide
         if ( !Runtime::isMainThread() && _lockManager != nullptr )
         {
             auto sync = LockManager::CreateSyncObject( RenderAPI::OpenGL, LockManager::DEFAULT_SYNC_FLAG_SSBO );
-            gl46core::glFlush();
             DIVIDE_EXPECTED_CALL( lockRange( { 0u, _params._dataSize }, sync ) );
         }
 

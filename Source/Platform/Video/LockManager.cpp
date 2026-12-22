@@ -5,10 +5,14 @@
 #include "Headers/GFXDevice.h"
 #include "RenderBackend/OpenGL/Headers/glLockManager.h"
 
+#include "Platform/Headers/PlatformRuntime.h"
+#include "Utility/Headers/Localization.h"
+
 namespace Divide
 {
     Mutex LockManager::s_bufferLockLock;
     LockManager::BufferLockPool LockManager::s_bufferLockPool;
+    std::condition_variable LockManager::s_syncObjectChanged;
 
     SyncObject::SyncObject( const U8 flag, const U64 frameIdx )
         : _frameNumber(frameIdx)
@@ -33,7 +37,7 @@ namespace Divide
         LockGuard<Mutex> r_lock( s_bufferLockLock );
         for ( BufferLockPoolEntry& syncObject : s_bufferLockPool )
         {
-            if ( syncObject._ptr->_frameNumber == SyncObject::INVALID_FRAME_NUMBER || syncObject._waiters > 0u )
+            if ( syncObject._ptr->_frameNumber == SyncObject::INVALID_FRAME_NUMBER || syncObject._waiters > 0u || syncObject._reserved )
             {
                 continue;
             }
@@ -68,11 +72,16 @@ namespace Divide
 
     void LockManager::Clear()
     {
-        LockGuard<Mutex> r_lock( s_bufferLockLock );
-        for ( [[maybe_unused]] const BufferLockPoolEntry& entry : s_bufferLockPool )
+        UniqueLock<Mutex> lock( s_bufferLockLock );
+        for ( BufferLockPoolEntry& entry : s_bufferLockPool )
         {
-            DIVIDE_GPU_ASSERT( entry._waiters == 0u );
+            entry._reserved = false;
         }
+        s_syncObjectChanged.notify_all();
+        s_syncObjectChanged.wait( lock, []
+        {
+            return std::ranges::none_of( s_bufferLockPool, []( const BufferLockPoolEntry& entry ) { return entry._waiters > 0u; } );
+        } );
         s_bufferLockPool.clear();
     }
 
@@ -114,7 +123,7 @@ namespace Divide
 
     void LockManager::BufferLockPoolEntry::reset()
     {
-        DIVIDE_GPU_ASSERT( _waiters == 0u );
+        DIVIDE_GPU_ASSERT( _waiters == 0u && !_reserved );
         _ptr->reset();
         _waitFailed = false;
     }
@@ -124,12 +133,15 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         const BufferRange<> testRange{ lockBeginBytes, lockLength };
+        const bool isMainThread = Runtime::isMainThread();
 
         while ( true )
         {
             SyncObjectHandle handle{};
             SyncObject* sync = nullptr;
             bool failedBefore = false;
+            bool reserved = false;
+            bool reservedByThisThread = false;
             {
                 LockGuard<Mutex> w_lock( _bufferLockslock );
                 if ( _bufferLocks.empty() )
@@ -141,6 +153,11 @@ namespace Divide
                 erase_if( _bufferLocks, []( const BufferLockInstance& lock )
                 {
                     DIVIDE_GPU_ASSERT( lock._syncObjHandle._id != SyncObjectHandle::INVALID_SYNC_ID );
+                    if ( lock._syncObjHandle._id >= s_bufferLockPool.size() )
+                    {
+                        // The pool was cleared
+                        return true;
+                    }
                     const BufferLockPoolEntry& entry = s_bufferLockPool[lock._syncObjHandle._id];
                     DIVIDE_GPU_ASSERT( entry._generation >= lock._syncObjHandle._generation );
                     // A free entry keeps its generation until it is handed out again.
@@ -152,10 +169,18 @@ namespace Divide
                 {
                     if ( Overlaps( testRange, lock._range ) )
                     {
+                        BufferLockPoolEntry& entry = s_bufferLockPool[lock._syncObjHandle._id];
+                        if ( entry._reserved && isMainThread )
+                        {
+                            // Placing the fence now would leave the rest of the command buffer without protection.
+                            reservedByThisThread = true;
+                            continue;
+                        }
+
                         handle = lock._syncObjHandle;
-                        BufferLockPoolEntry& entry = s_bufferLockPool[handle._id];
                         ++entry._waiters;
                         failedBefore = entry._waitFailed;
+                        reserved = entry._reserved;
                         sync = entry._ptr.get();
                         break;
                     }
@@ -164,19 +189,28 @@ namespace Divide
 
             if ( sync == nullptr )
             {
-                return true;
+                return !reservedByThisThread || waitForIssuedCommands( testRange );
             }
 
-            const bool completed = waitForSyncObject( *sync, testRange, failedBefore );
+            // An earlier failure of a reserved object was about the reservation, not about the fence.
+            const bool fenceExists = !reserved || waitForReservation( handle, failedBefore );
+            const bool completed = fenceExists && waitForSyncObject( *sync, testRange, failedBefore && !reserved );
 
             LockGuard<Mutex> w_lock( _bufferLockslock );
             LockGuard<Mutex> r_lock( s_bufferLockLock );
             BufferLockPoolEntry& entry = s_bufferLockPool[handle._id];
             DIVIDE_GPU_ASSERT( entry._generation == handle._generation && entry._waiters > 0u );
-            --entry._waiters;
+            if ( --entry._waiters == 0u )
+            {
+                s_syncObjectChanged.notify_all();
+            }
             if ( !completed )
             {
-                entry._waitFailed = true;
+                // The fence may have been placed since the wait for it gave up. It has not failed then.
+                if ( fenceExists || entry._reserved )
+                {
+                    entry._waitFailed = true;
+                }
                 return false;
             }
 
@@ -191,6 +225,16 @@ namespace Divide
     bool LockManager::waitForSyncObject( [[maybe_unused]] SyncObject& sync, [[maybe_unused]] const BufferRange<>& testRange, [[maybe_unused]] const bool failedBefore )
     {
         return true;
+    }
+
+    bool LockManager::waitForIssuedCommands( [[maybe_unused]] const BufferRange<>& testRange )
+    {
+        return true;
+    }
+
+    std::chrono::milliseconds LockManager::reservationWaitLimit() const noexcept
+    {
+        return std::chrono::seconds( g_MaxLockWaitRetries );
     }
 
     bool LockManager::lockRange( size_t lockBeginBytes, size_t lockLength, SyncObjectHandle syncObj )
@@ -223,6 +267,90 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+        const SyncObjectHandle handle = AcquireSyncObject( api, flag );
+        PlaceFence( api, handle );
+        return handle;
+    }
+
+    SyncObjectHandle LockManager::ReserveSyncObject( const RenderAPI api, const U8 flag )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+        DIVIDE_ASSERT( Runtime::isMainThread() );
+
+        return AcquireSyncObject( api, flag );
+    }
+
+    void LockManager::PlaceReservedSyncObject( const RenderAPI api, const SyncObjectHandle& handle )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+        DIVIDE_ASSERT( Runtime::isMainThread() );
+
+        PlaceFence( api, handle );
+        s_syncObjectChanged.notify_all();
+    }
+
+    bool LockManager::waitForReservation( const SyncObjectHandle& handle, const bool failedBefore )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+        DIVIDE_ASSERT( !Runtime::isMainThread(), "The main thread places the reserved fence, so it cannot wait for it" );
+
+        const auto isPlaced = [&handle] { return !s_bufferLockPool[handle._id]._reserved; };
+
+        if ( failedBefore )
+        {
+            // Reported by the wait that reached the limit
+            LockGuard<Mutex> r_lock( s_bufferLockLock );
+            return isPlaced();
+        }
+
+        const std::chrono::milliseconds limit = reservationWaitLimit();
+        const std::chrono::milliseconds warnAfter = std::min<std::chrono::milliseconds>( limit, std::chrono::seconds( g_LockWaitWarnRetries ) );
+        {
+            UniqueLock<Mutex> lock( s_bufferLockLock );
+            if ( s_syncObjectChanged.wait_for( lock, warnAfter, isPlaced ) )
+            {
+                return true;
+            }
+        }
+
+        Console::warnfn( LOCALE_STR( "WARN_LOCK_RESERVATION_WAIT_SLOW" ), warnAfter.count() );
+        {
+            UniqueLock<Mutex> lock( s_bufferLockLock );
+            if ( s_syncObjectChanged.wait_for( lock, limit - warnAfter, isPlaced ) )
+            {
+                return true;
+            }
+        }
+
+        Console::errorfn( LOCALE_STR( "ERROR_LOCK_RESERVATION_TIMEOUT" ), limit.count() );
+        return false;
+    }
+
+    void LockManager::PlaceFence( const RenderAPI api, const SyncObjectHandle& handle )
+    {
+        SyncObject* sync = nullptr;
+        {
+            LockGuard<Mutex> r_lock( s_bufferLockLock );
+            const BufferLockPoolEntry& entry = s_bufferLockPool[handle._id];
+            DIVIDE_GPU_ASSERT( entry._reserved && entry._generation == handle._generation );
+            sync = entry._ptr.get();
+        }
+
+        if ( api == RenderAPI::OpenGL )
+        {
+            // The driver call does not need the pool lock: no other thread uses a reserved object.
+            glLockManager::PlaceFence( *sync );
+        }
+
+        LockGuard<Mutex> w_lock( s_bufferLockLock );
+        BufferLockPoolEntry& entry = s_bufferLockPool[handle._id];
+        entry._reserved = false;
+        // A wait that gave up on the reservation says nothing about the fence.
+        entry._waitFailed = false;
+    }
+
+    SyncObjectHandle LockManager::AcquireSyncObject( const RenderAPI api, const U8 flag )
+    {
         LockGuard<Mutex> w_lock( s_bufferLockLock );
 
         for ( size_t i = 0u; i < s_bufferLockPool.size(); ++i )
@@ -231,6 +359,7 @@ namespace Divide
 
             if ( InitLockPoolEntry( api, syncObject, flag, GFXDevice::FrameCount() ) )
             {
+                syncObject._reserved = true;
                 return SyncObjectHandle{ i, ++syncObject._generation };
             }
         }
@@ -238,9 +367,10 @@ namespace Divide
         // We failed once, so create a new object
         BufferLockPoolEntry newEntry{};
         DIVIDE_EXPECTED_CALL( InitLockPoolEntry( api, newEntry, flag, GFXDevice::FrameCount() ) );
+        newEntry._reserved = true;
 
         s_bufferLockPool.emplace_back( MOV( newEntry ) );
-        return SyncObjectHandle{ s_bufferLockPool.size() - 1u, newEntry._generation };
+        return SyncObjectHandle{ s_bufferLockPool.size() - 1u, s_bufferLockPool.back()._generation };
     }
 
 
