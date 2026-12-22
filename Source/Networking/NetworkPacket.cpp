@@ -53,7 +53,7 @@ namespace Divide::Networking
     bool RegisterGamePacket( const U16 opCode, const PacketSender sender, const size_t maxBodyBytes ) noexcept
     {
         if ( opCode < Config::Networking::FIRST_GAME_OPCODE ||
-             opCode - Config::Networking::FIRST_GAME_OPCODE >= Config::Networking::MAX_GAME_OPCODES ||
+             to_size( opCode - Config::Networking::FIRST_GAME_OPCODE ) >= Config::Networking::MAX_GAME_OPCODES ||
              maxBodyBytes > Config::Networking::MAX_PACKET_BODY_BYTES )
         {
             return false;
