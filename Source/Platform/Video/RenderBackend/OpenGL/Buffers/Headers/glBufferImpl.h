@@ -60,6 +60,7 @@ public:
     size_t getDataOffset() const;
     size_t getDataSize() const;
     bufferPtr getDataPtr() const;
+    /// False only if the allocation failed. Writes are then dropped, reads return zeros and the buffer handle is 0.
     [[nodiscard]] bool hasPersistentMapping() const noexcept { return _memoryBlock._ptr != nullptr; }
     gl46core::GLuint getBufferHandle() const;
 

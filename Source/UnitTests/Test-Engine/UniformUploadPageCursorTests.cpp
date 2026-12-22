@@ -594,6 +594,62 @@ namespace Divide
         CHECK(released.size() == 4u);
     }
 
+    TEST_CASE("A failed OpenGL buffer allocation reuses retired memory before giving up", "[renderer][opengl]")
+    {
+        // One block of memory, still held by the GPU until the next fence
+        GLUtil::GLMemory::RetiredBlocks<U32> retired;
+        retired.retire(1u, 10u);
+        bool blockFree = false;
+        U32 attempts = 0u;
+        U32 waits = 0u;
+
+        const auto tryAllocate = [&attempts, &blockFree]()
+        {
+            ++attempts;
+            return std::exchange(blockFree, false);
+        };
+        U64 completedFence = 10u;
+        const auto waitForFence = [&waits, &retired, &blockFree, &completedFence]()
+        {
+            ++waits;
+            retired.releaseCompleted(completedFence, [&blockFree](const U32)
+            {
+                blockFree = true;
+            });
+            return true;
+        };
+
+        SECTION("Free memory is used without waiting for the GPU")
+        {
+            blockFree = true;
+            CHECK(GLUtil::GLMemory::AllocateOrReclaim(tryAllocate, waitForFence));
+            CHECK(attempts == 1u);
+            CHECK(waits == 0u);
+        }
+        SECTION("Waiting for the GPU makes the retired block available")
+        {
+            CHECK(GLUtil::GLMemory::AllocateOrReclaim(tryAllocate, waitForFence));
+            CHECK(attempts == 2u);
+            CHECK(waits == 1u);
+        }
+        SECTION("The allocation is retried only once")
+        {
+            completedFence = 9u;
+            CHECK_FALSE(GLUtil::GLMemory::AllocateOrReclaim(tryAllocate, waitForFence));
+            CHECK(attempts == 2u);
+            CHECK(waits == 1u);
+        }
+        SECTION("Without anything to wait for, the failure is reported at once")
+        {
+            const auto nothingToWaitFor = []()
+            {
+                return false;
+            };
+            CHECK_FALSE(GLUtil::GLMemory::AllocateOrReclaim(tryAllocate, nothingToWaitFor));
+            CHECK(attempts == 1u);
+        }
+    }
+
     TEST_CASE("Vulkan frame-slot completion waits for every submitted window", "[renderer][uniform-upload][vulkan]")
     {
         std::array<FrameData, VKSwapChain::FrameSlotCount()> firstWindow{};

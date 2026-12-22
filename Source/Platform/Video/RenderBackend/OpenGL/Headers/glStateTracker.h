@@ -179,6 +179,8 @@ namespace Divide {
         std::array<gl46core::GLuint, 13> _activeBufferID = create_array<13, gl46core::GLuint>(GL_NULL_HANDLE);
         gl46core::GLuint _activeVAOIB{GL_NULL_HANDLE};
         size_t _drawIndirectBufferOffset{0u};
+        /// False if no indirect buffer was bound yet or the bound one has no memory. Indirect draws are then skipped.
+        bool _hasDrawIndirectBuffer{false};
 
         PixelAlignment _packAlignment{};
         PixelAlignment _unpackAlignment{};

@@ -142,6 +142,9 @@ public:
     [[nodiscard]] static GLUtil::GLMemory::DeviceAllocator& GetMemoryAllocator(GLUtil::GLMemory::GLMemoryType memoryType) noexcept;
 
     static void QueueFlush() noexcept;
+    /// Waits for every end-frame fence, so the memory retired before them becomes available. Blocks until the GPU catches up: only
+    /// for failed allocations. Returns false if no fence completed, and always on worker threads because the main thread owns the fences.
+    [[nodiscard]] static bool WaitForEndFrameFences();
 
     static void AddDebugMessage( const Configuration& config, const char* message, U32 id = U32_MAX );
     static void PushDebugMessage( const Configuration& config, const char* message, U32 id = U32_MAX );
@@ -266,6 +269,9 @@ private:
     vector<PendingBufferReadback> _pendingBufferReadbacks;
 
 private:
+
+    /// Records the oldest end-frame fence as signalled and releases the memory that waited for it
+    static void CompleteEndFrameFence();
 
     static std::atomic_bool s_glFlushQueued;
 
