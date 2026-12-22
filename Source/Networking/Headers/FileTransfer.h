@@ -29,6 +29,10 @@ namespace Divide::Networking
         ALREADY_REQUESTED,
         /// The server changed scenes while the request waited, so the same name now means another file
         SCENE_CHANGED,
+        /// The client asked from another scene, where the same name means another file
+        OTHER_SCENE,
+        /// The request ends before its last number, so there is nothing to answer
+        MALFORMED_REQUEST,
         /// The reply does not hold as many bytes as it says
         MALFORMED_REPLY,
         TOO_MANY_REQUESTS,
@@ -46,7 +50,7 @@ namespace Divide::Networking
     namespace Names
     {
         static constexpr const char* fileTransferError[] = {
-            "NONE", "NO_SCENE_FOLDER", "INVALID_PATH", "FILE_TYPE_NOT_ALLOWED", "OUTSIDE_SCENE_FOLDER", "PRIVATE_FOLDER", "NOT_REQUESTED", "ALREADY_REQUESTED", "SCENE_CHANGED", "MALFORMED_REPLY", "TOO_MANY_REQUESTS", "FILE_UNAVAILABLE", "FILE_TOO_LARGE", "SESSION_LIMIT_REACHED", "SERVER_LIMIT_REACHED", "RECEIVED_FOLDER_FULL", "WRITE_FAILED", "UNKNOWN"
+            "NONE", "NO_SCENE_FOLDER", "INVALID_PATH", "FILE_TYPE_NOT_ALLOWED", "OUTSIDE_SCENE_FOLDER", "PRIVATE_FOLDER", "NOT_REQUESTED", "ALREADY_REQUESTED", "SCENE_CHANGED", "OTHER_SCENE", "MALFORMED_REQUEST", "MALFORMED_REPLY", "TOO_MANY_REQUESTS", "FILE_UNAVAILABLE", "FILE_TOO_LARGE", "SESSION_LIMIT_REACHED", "SERVER_LIMIT_REACHED", "RECEIVED_FOLDER_FULL", "WRITE_FAILED", "UNKNOWN"
         };
     }
 
