@@ -402,6 +402,45 @@ namespace Divide
         CHECK( accepted < 1000u );
     }
 
+    namespace
+    {
+        struct Pair
+        {
+            U32 _first  = 0u;
+            U32 _second = 0u;
+        };
+
+        template<typename Coder, ConstOrNot<Pair> Codes>
+        void Code( Coder& coder, Codes& codes, const Pair& baseline )
+        {
+            if ( coder.flag( codes._first != 0u ) )
+            {
+                coder.whole( codes._first, 9u );
+            }
+            coder.delta( codes._second, baseline._second, 12u, { ._small = 3u } );
+        }
+    }
+
+    TEST_CASE( "One layout serves the writer and the reader", "[bit-packet]" )
+    {
+        std::array<Byte, 8> storage{};
+        for ( const Pair pair : { Pair{ 0u, 70u }, Pair{ 300u, 74u }, Pair{ 511u, 4000u } } )
+        {
+            constexpr Pair BASELINE{ ._second = 70u };
+            BitWriter writer( storage );
+            CodeWriter codeWriter( writer );
+            Code( codeWriter, pair, BASELINE );
+
+            Pair read{};
+            BitReader reader( writer.bytes() );
+            CodeReader codeReader( reader );
+            Code( codeReader, read, BASELINE );
+            CHECK( reader.isComplete() );
+            CHECK( read._first == pair._first );
+            CHECK( read._second == pair._second );
+        }
+    }
+
     TEST_CASE( "Differences restore every code and cost little when little changed", "[bit-packet]" )
     {
         std::array<Byte, 16> storage{};

@@ -32,6 +32,38 @@ namespace Divide::Networking
     /// The result has at most fieldBits bits but may still be a code the wire type refuses. FromCodes checks that.
     [[nodiscard]] U32 ReadDelta( BitReader& packet, U32 baseline, U8 fieldBits, DeltaSize size ) noexcept;
 
+    /// CodeWriter and CodeReader have the same calls, so one function template can describe the layout for both sides. The writer
+    /// sends what it is given. The reader ignores that and puts what it read in its place.
+    class CodeWriter final
+    {
+    public:
+        explicit CodeWriter( BitWriter& packet ) noexcept : _packet( packet ) {}
+
+        void whole( const U32& code, const U8 bits ) noexcept { _packet.write( code, bits ); }
+        void delta( const U32& code, const U32 baseline, const U8 fieldBits, const DeltaSize size ) noexcept { WriteDelta( _packet, code, baseline, fieldBits, size ); }
+        [[nodiscard]] bool flag( const bool value ) noexcept
+        {
+            _packet.write( value ? 1u : 0u, 1u );
+            return value;
+        }
+
+    private:
+        BitWriter& _packet;
+    };
+
+    class CodeReader final
+    {
+    public:
+        explicit CodeReader( BitReader& packet ) noexcept : _packet( packet ) {}
+
+        void whole( U32& codeOut, const U8 bits ) noexcept { codeOut = _packet.read( bits ); }
+        void delta( U32& codeOut, const U32 baseline, const U8 fieldBits, const DeltaSize size ) noexcept { codeOut = ReadDelta( _packet, baseline, fieldBits, size ); }
+        [[nodiscard]] bool flag( [[maybe_unused]] const bool value ) noexcept { return _packet.read( 1u ) != 0u; }
+
+    private:
+        BitReader& _packet;
+    };
+
     /// Adds a signed number of steps to a code and stays within 0 to maxCode
     [[nodiscard]] constexpr U32 OffsetCode( const U32 code, const I64 steps, const U32 maxCode ) noexcept
     {
