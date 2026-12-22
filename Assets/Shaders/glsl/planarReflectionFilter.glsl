@@ -16,7 +16,12 @@ float getContactSharpness(in vec2 uv)
     const float depth = texelFetch(captureDepth, clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0).r;
     // Both are distances along the view axis. For each unit of it, the view ray gets this much closer to the plane.
     const vec3 ray = vec3((uv * 2.f - 1.f) * tanHalfFoV, -1.f);
-    const float approach = max(-dot(planeNormalV, ray), 0.0001f);
+    const float approach = -dot(planeNormalV, ray);
+    // Above the horizon of the mirror plane the ray never reaches it. That and the sky are as far as anything gets.
+    if (approach <= 0.f || IS_SKY_DEPTH(depth))
+    {
+        return 1.f;
+    }
     return getPlanarContactSharpness(planeDistance / approach, ToLinearDepth(depth, zPlanes));
 }
 

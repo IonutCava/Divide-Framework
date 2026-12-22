@@ -34,4 +34,4 @@ Cost follows coverage. The pass culls against the cropped frustum and shades onl
 
 Slot memory does not change: every slot still holds a whole screen at the configured resolution. A rough reflector adds about a third more than one slot's colour image, plus the shared source.
 
-A surface that samples further from its own pixel than its margin reads the clear colour. Inside a render area the fragment position is relative to the target, not the area. Helpers that divide it by the viewport size, such as `SampleScreenTexture` in [utility.frag](../../Assets/Shaders/glsl/fragmentatoms/utility.frag), are wrong there, so shaders drawn in a reflection pass must not use them.
+A surface that samples further from its own pixel than its margin reads the clear colour, or the closest rendered texel when it samples a filtered image. Inside a render area the fragment position is relative to the target, not the area. Helpers that divide it by the viewport size, such as `SampleScreenTexture` in [utility.frag](../../Assets/Shaders/glsl/fragmentatoms/utility.frag), are wrong there, so shaders drawn in a reflection pass must not use them.
