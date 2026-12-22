@@ -35,6 +35,9 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "Platform/Threading/Headers/Task.h"
 
+#include <concurrentqueue/moodycamel/concurrentqueue.h>
+#include <concurrentqueue/moodycamel/lightweightsemaphore.h>
+
 #include <variant>
 
 namespace Divide {
@@ -278,9 +281,9 @@ class TaskPool final : public GUIDWrapper {
     void join();
     /// Publishes a task and wakes one sleeping worker. Returns false if the queue could not store the task.
     [[nodiscard]] bool pushTask( PoolTask&& task, TaskPriority priority );
-    /// Takes the next task, high priority first. Idle calls never wait. Workers sleep until a task arrives in either queue.
-    bool deque( bool isIdleCall, PoolTask& taskOut, TaskPriority& priorityOut );
-    /// Returns false if there were no available tasks to run
+    /// Finds the task behind a count taken from _queuedTasks, high priority first. Returns false if the pool stopped and there is none.
+    [[nodiscard]] bool deque( PoolTask& taskOut, TaskPriority& priorityOut );
+    /// Needs a count taken from _queuedTasks. Returns false if no task ran.
     bool executeOneTask( bool isIdleCall );
 
     QueueType& getQueue(TaskPriority priority) noexcept;

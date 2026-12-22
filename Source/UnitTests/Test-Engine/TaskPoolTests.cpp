@@ -632,11 +632,11 @@ namespace Divide
             }
             group.wait();
         }
-        // A worker parks between tasks, so one that was already dequeuing when the limit dropped may run one task
+        // Even a worker that was asleep when the limit dropped leaves these tasks to the others
         for ( U32 worker = 1u; worker < threadCount; ++worker )
         {
             INFO( "worker=" << worker );
-            CHECK( std::ranges::count( ranOn, workerIds[worker] ) <= 1 );
+            CHECK( std::ranges::count( ranOn, workerIds[worker] ) == 0 );
         }
         for ( const std::thread::id& id : ranOn )
         {
@@ -726,7 +726,7 @@ namespace Divide
                 }
             }
 
-            // A worker that only noticed the task when its sleep ran out would take most of the idle wait
+            // Each task must wake a worker, not wait for its sleep to run out
             std::ranges::sort( delays );
             CHECK( delays[delays.size() / 2u] < std::chrono::milliseconds( Config::TASK_WORKER_IDLE_WAIT_MS ) / 4 );
         }
@@ -755,21 +755,20 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         TaskPool pool{ "Restart" };
-        size_t previousThreadCount = 0u;
+        const U32 totalStates = pool.freeParallelForStateCount();
 
         for ( const size_t threadCount : { 4u, 1u, 3u } )
         {
             INFO( "threads=" << threadCount );
             REQUIRE( pool.init( threadCount ) );
-            // Helpers the last shutdown left queued may still turn up, once each.
-            // A signal it left without a task would make this look for that task forever.
-            size_t leftoverHelpers = 0u;
-            while ( pool.threadWaiting() )
+            // The last shutdown left finished helpers queued, and each keeps its state referenced until it is taken.
+            // A signal left without a task would make this look for that task forever.
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+            while ( pool.threadWaiting() || ( pool.freeParallelForStateCount() != totalStates && std::chrono::steady_clock::now() < deadline ) )
             {
-                ++leftoverHelpers;
+                std::this_thread::yield();
             }
-            CHECK( leftoverHelpers <= previousThreadCount );
-            previousThreadCount = threadCount;
+            CHECK( pool.freeParallelForStateCount() == totalStates );
 
             // Hold every worker so the helpers stay queued after their Parallel_For returns
             std::atomic_size_t held{ 0u };
@@ -795,12 +794,18 @@ namespace Divide
             descriptor._iterCount = 64u;
             descriptor._partitionSize = 8u;
             descriptor._priority = TaskPriority::DONT_CARE_NO_IDLE;
-            Parallel_For( pool, descriptor, [&visits]( const U32 start, const U32 end )
+            constexpr U32 loopCount = 64u;
+            for ( U32 i = 0u; i < loopCount; ++i )
             {
-                visits.fetch_add( end - start );
-            } );
-            CHECK( visits.load() == descriptor._iterCount );
+                Parallel_For( pool, descriptor, [&visits]( const U32 start, const U32 end )
+                {
+                    visits.fetch_add( end - start );
+                } );
+            }
+            CHECK( visits.load() == descriptor._iterCount * loopCount );
 
+            // One worker cannot drain all the helpers before the pool stops
+            pool.activeWorkerLimit( 1u );
             release.store( true );
             pool.shutdown();
         }

@@ -115,9 +115,21 @@ namespace Divide
                             continue;
                         }
 
-                        if ( !executeOneTask( false ) )
+                        if ( !_queuedTasks.wait( Time::MillisecondsToMicroseconds<I64>( Config::TASK_WORKER_IDLE_WAIT_MS ) ) )
                         {
                             Memory::OnThreadIdle();
+                            continue;
+                        }
+
+                        // The limit may have dropped while this worker slept. Leave the task to a worker below it.
+                        if ( idx >= _workerLimit.load( std::memory_order_acquire ) )
+                        {
+                            _queuedTasks.signal();
+                            continue;
+                        }
+
+                        if ( !executeOneTask( false ) )
+                        {
                             std::this_thread::yield();
                         }
                     }
@@ -554,7 +566,7 @@ namespace Divide
 
     bool TaskPool::threadWaiting()
     {
-        return executeOneTask( true );
+        return _queuedTasks.tryWait() && executeOneTask( true );
     }
 
     void TaskPool::PushParallelForHelperBlock() noexcept
@@ -575,7 +587,7 @@ namespace Divide
         PoolTask task{ std::in_place_type<QueuedTask> };
         TaskPriority priorityOut = TaskPriority::DONT_CARE;
 
-        if ( !deque( isIdleCall, task, priorityOut))
+        if ( !deque( task, priorityOut ) )
         {
             return false;
         }
@@ -612,17 +624,11 @@ namespace Divide
         return true;
     }
 
-    bool TaskPool::deque( const bool isIdleCall, PoolTask& taskOut, TaskPriority& priorityOut )
+    bool TaskPool::deque( PoolTask& taskOut, TaskPriority& priorityOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
-        constexpr I64 idleWaitUS = Time::MillisecondsToMicroseconds<I64>( Config::TASK_WORKER_IDLE_WAIT_MS );
-        if ( isIdleCall ? !_queuedTasks.tryWait() : !_queuedTasks.wait( idleWaitUS ) )
-        {
-            return false;
-        }
-
-        // The count reserves one queued task for this thread, but the queue can miss it briefly while others dequeue
+        // The count reserves one queued task for this thread, but a queue can miss it briefly while others dequeue
         do
         {
             if ( _highPriorityqueue.try_dequeue( taskOut ) )
