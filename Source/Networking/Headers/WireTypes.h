@@ -8,6 +8,9 @@
 
 #include "Core/Math/Headers/MathVectors.h"
 
+#include <algorithm>
+#include <limits>
+
 /// Packs plain structs into BitWriter and BitReader. A struct lists its members once, each with the wire type that owns its range,
 /// step and size, so the two sides cannot disagree:
 ///
