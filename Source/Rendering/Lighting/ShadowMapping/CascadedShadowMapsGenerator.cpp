@@ -274,7 +274,7 @@ namespace Divide
             const bool fit = cascadeIterator > 0 && light.csmUseSceneAABBFit()[cascadeIterator] && previous._valid;
             const float3 lightPosition = ShadowMap::FitCascadeCamera( *lightCam, sliceSphere, light.directionCache(),
                 light.csmNearClipOffset(), g_shadowSettings.csm.shadowMapResolution, fit ? &previous._bounds : nullptr,
-                light.cascadeRadius( cascadeIterator ), Config::Lighting::CSM_MIN_LIGHT_REACH_M );
+                light.cascadeRadius( cascadeIterator ), Config::Lighting::CSM_MIN_LIGHT_REACH_M, &light.cascadeGrid( cascadeIterator ) );
 
             light.setShadowLightPos( cascadeIterator, lightPosition );
             light.setShadowVPMatrix( cascadeIterator, ShadowMap::BiasedViewProjection( lightCam->viewProjectionMatrix() ) );

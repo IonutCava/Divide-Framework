@@ -33,6 +33,7 @@
 #ifndef DVD_DIRECTIONAL_LIGHT_COMPONENT_H_
 #define DVD_DIRECTIONAL_LIGHT_COMPONENT_H_
 
+#include "Rendering/Lighting/Headers/CascadeGridAnchor.h"
 #include "Rendering/Lighting/Headers/Light.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 
@@ -50,6 +51,7 @@ BEGIN_COMPONENT_EXT1(DirectionalLight, ComponentType::DIRECTIONAL_LIGHT, Light)
 
     [[nodiscard]] vector<ShadowCasterBounds>& cascadeBoundsFeedback() noexcept { return _cascadeBoundsFeedback; }
     [[nodiscard]] F32& cascadeRadius(const U8 split) noexcept { return _cascadeRadii[split]; }
+    [[nodiscard]] CascadeGridAnchor& cascadeGrid(const U8 split) noexcept { return _cascadeGrids[split]; }
 
     PROPERTY_RW(U8, csmSplitCount, 3u);
     /// CSM extra back up distance for light position
@@ -85,6 +87,7 @@ protected:
     friend class LightPool;
     ShadowDirectionalSettingsState<Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _shadowDirectionalSettings;
     vector<ShadowCasterBounds> _cascadeBoundsFeedback;
+    std::array<CascadeGridAnchor, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _cascadeGrids{};
     std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _cascadeRadii{};
 END_COMPONENT(DirectionalLight);
 
