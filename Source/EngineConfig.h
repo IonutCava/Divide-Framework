@@ -750,8 +750,9 @@ namespace Sky {
     constexpr F32 CLOUD_HORIZON_FADE_HEIGHT = 0.4f;
     /// Metres above the underside of the clouds over which their shadows fade out: a peak that rises through them stands in the sun
     constexpr F32 CLOUD_SHADOW_FADE_METRES = 1000.f;
-    /// Metres above the underside of the clouds at which the map's texels lie, roughly the middle of the clouds' mass. A light that
-    /// turns between two redraws then shifts the upper and the lower parts of a shadow in opposite ways, not the whole shadow.
+    /// Metres above the underside of the clouds at which the map's texels lie, roughly the middle of the clouds' mass in a layer
+    /// 2500 m thick. A light that turns between two redraws then shifts the upper and the lower parts of a shadow in opposite ways,
+    /// not the whole shadow.
     constexpr F32 CLOUD_SHADOW_REFERENCE_METRES = 750.f;
     /// The cloud shadow map covers one repeat of the cloud pattern: 2048 texels of about 24 m, one byte each
     constexpr U32 CLOUD_SHADOW_RESOLUTION = 2048u;
@@ -759,7 +760,7 @@ namespace Sky {
     constexpr U32 CLOUD_SHADOW_ROWS_PER_FRAME = 32u;
     /// Most rows redrawn per frame, for a light that races across the sky: a full redraw in 8 frames
     constexpr U32 CLOUD_SHADOW_MAX_ROWS_PER_FRAME = 256u;
-    /// Metres the shadows may shift between two redraws of a row before more rows are redrawn per frame
+    /// Metres the shadows in a row may shift after it was drawn before more rows are redrawn per frame
     constexpr F32 CLOUD_SHADOW_MAX_SHIFT = 100.f;
     /// Samples along each ray through the cloud layer
     constexpr U32 CLOUD_SHADOW_STEPS = 32u;
