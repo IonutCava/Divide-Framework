@@ -18,4 +18,11 @@ float terrainCarvedDepth( const float height, const vec3 relief )
     return relief.x * clamp( ( relief.z - height ) / ( relief.z - relief.y ), 0.f, 1.f );
 }
 
+// Distance at which relief ends for an eye this high above the ground. A fixed
+// multiple of the height ends the relief at the same view angle for every eye.
+float terrainReliefReach( const float eyeHeight, const float nearest, const float farthest )
+{
+    return clamp( 15.f * eyeHeight, nearest, farthest );
+}
+
 #endif //_TERRAIN_HEIGHT_BLEND_CMN_
