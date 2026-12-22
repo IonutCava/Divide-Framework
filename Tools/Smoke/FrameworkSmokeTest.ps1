@@ -751,6 +751,16 @@ exit $LASTEXITCODE
         return $true
     }
 
+    # CMake answers a File API query only when it configures. A query without a newer index is still unanswered.
+    function Test-MetadataReply([string] $BuildDirectory, [string] $Query)
+    {
+        $reply = Join-Path $BuildDirectory '.cmake\api\v1\reply'
+        if (-not [IO.Directory]::Exists($reply)) { return $false }
+        $asked = [IO.File]::GetLastWriteTimeUtc($Query)
+        return @([IO.Directory]::GetFiles($reply, 'index-*.json') |
+                 Where-Object { [IO.File]::GetLastWriteTimeUtc($_) -ge $asked }).Count -gt 0
+    }
+
     function Get-TargetMetadata([string] $BuildDirectory, [string] $Name)
     {
         $reply = Join-Path $BuildDirectory '.cmake\api\v1\reply'
@@ -2655,8 +2665,7 @@ exit $LASTEXITCODE
 
     $query = Join-Path $buildDirectory '.cmake\api\v1\query\client-divide-smoke\codemodel-v2'
     [IO.Directory]::CreateDirectory((Split-Path -Parent $query)) | Out-Null
-    $queryCreated = -not [IO.File]::Exists($query)
-    if ($queryCreated) { [IO.File]::WriteAllText($query, '') }
+    if (-not [IO.File]::Exists($query)) { [IO.File]::WriteAllText($query, '') }
 
     $probe = Join-Path $attempt 'VulkanRecoveryProbe.exe'
     $fixture = Join-Path $attempt 'DebuggerFixture.exe'
@@ -2727,7 +2736,7 @@ int main(int argc, char** argv)
     )
     if (-not $PreflightOnly)
     {
-        if ($queryCreated -or -not (Test-InstrumentedConfiguration $buildDirectory))
+        if (-not (Test-MetadataReply $buildDirectory $query) -or -not (Test-InstrumentedConfiguration $buildDirectory))
         {
             $buildLines += @(
                 ('cmake --preset ' + $script:ConfigurePreset + ' -DBUILD_TESTING_INTERNAL=ON -DRUN_TESTING_INTERNAL=OFF'),
