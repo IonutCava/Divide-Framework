@@ -170,7 +170,7 @@ namespace Divide
             {
                 mixImage( layer._image );
             }
-            // Terrains without exclusion maps or a forest mask keep the hash they had before those existed
+            // Terrains without exclusion maps, a forest mask or rock maps keep the hash they had before those existed
             for ( const PlacementExclusionMap& map : placementMaps._exclusions )
             {
                 mixImage( map._image );
@@ -179,40 +179,65 @@ namespace Divide
             {
                 mixImage( placementMaps._forestMask );
             }
+            for ( const PlacementRockImage& rock : placementMaps._rocks )
+            {
+                mixImage( rock._image );
+            }
             return hash;
+        }
+
+        /// Adds to every texel of a terrain's fieldInOut what shareAt( colour ), in [0, 1], makes of the image there
+        template<typename ShareAt>
+        void AddImageShare( const ImageTools::ImageData& image, ScalarField& fieldInOut, ShareAt&& shareAt )
+        {
+            // Sample positions inside a texel, per axis
+            constexpr std::array<F32, 2> taps{ 0.25f, 0.75f };
+            constexpr F32 tapShare = 1.f / to_F32( taps.size() * taps.size() );
+
+            const vec3<U16>& imageSize = image.dimensions( 0u, 0u );
+            if ( imageSize.width == 0u || imageSize.height == 0u )
+            {
+                return;
+            }
+            for ( U16 y = 0u; y < fieldInOut.height(); ++y )
+            {
+                for ( U16 x = 0u; x < fieldInOut.width(); ++x )
+                {
+                    F32 share = 0.f;
+                    for ( const F32 tapY : taps )
+                    {
+                        for ( const F32 tapX : taps )
+                        {
+                            share += shareAt( image.getColour( std::min( to_I32( (x + tapX) / fieldInOut.width() * imageSize.width ), imageSize.width - 1 ),
+                                                               std::min( to_I32( (y + tapY) / fieldInOut.height() * imageSize.height ), imageSize.height - 1 ) ) );
+                        }
+                    }
+                    fieldInOut.at( x, y ) += share * tapShare;
+                }
+            }
         }
 
         /// The painted share of forest at every texel of a terrain's fields: the strongest channel the mask selects
         [[nodiscard]] ScalarField SampleForestMask( const ImageTools::ImageData& image, const U8 channelMask, const U16 size )
         {
-            // Sample positions inside a texel, per axis
-            constexpr std::array<F32, 2> taps{ 0.25f, 0.75f };
-            constexpr F32 tapShare = 1.f / to_F32( taps.size() * taps.size() * 255u );
-
             ScalarField mask( size, size, 0.f );
-            const vec3<U16>& imageSize = image.dimensions( 0u, 0u );
-            if ( imageSize.width == 0u || imageSize.height == 0u )
-            {
-                return mask;
-            }
-            for ( U16 y = 0u; y < size; ++y )
-            {
-                for ( U16 x = 0u; x < size; ++x )
-                {
-                    U32 painted = 0u;
-                    for ( const F32 tapY : taps )
-                    {
-                        for ( const F32 tapX : taps )
-                        {
-                            const UColour4 colour = image.getColour( std::min( to_I32( (x + tapX) / size * imageSize.width ), imageSize.width - 1 ),
-                                                                     std::min( to_I32( (y + tapY) / size * imageSize.height ), imageSize.height - 1 ) );
-                            painted += StrongestChannel( colour, channelMask );
-                        }
-                    }
-                    mask.at( x, y ) = to_F32( painted ) * tapShare;
-                }
-            }
+            AddImageShare( image, mask, [channelMask]( const UColour4& colour ) { return to_F32( StrongestChannel( colour, channelMask ) ) / 255.f; } );
             return mask;
+        }
+
+        /// The painted share of rock at every texel of a terrain's fields. Without a map it is zero everywhere.
+        [[nodiscard]] ScalarField SampleRockMaps( const std::span<const PlacementRockImage> rocks, const U16 size )
+        {
+            ScalarField share( size, size, 0.f );
+            for ( const PlacementRockImage& rock : rocks )
+            {
+                AddImageShare( *rock._image, share, [channelMask = rock._channelMask]( const UColour4& colour ) { return PaintedShare( colour, channelMask ); } );
+            }
+            for ( F32& texel : share.texels() )
+            {
+                texel = std::min( texel, 1.f );
+            }
+            return share;
         }
 
         /// True when an exclusion source keeps this kind of vegetation off the ground at uv, a position over a terrain
@@ -1158,7 +1183,8 @@ namespace Divide
                 largestScale = std::max( largestScale, std::abs( card._scale ) );
             }
             const F32 maxScale = GrassPlacementMaxScale( _descriptor.grassPlacement ) * largestScale;
-            instancePadding = _grassExtents.w * maxScale + 0.25f * std::max( 1.f, std::abs( maxScale - 1.f ) );
+            instancePadding = _grassExtents.w * maxScale * VegetationGrassUprightFactor( _descriptor.grassPlacement._upright ) +
+                              0.25f * std::max( 1.f, std::abs( maxScale - 1.f ) );
         }
         for ( const VegetationData& entry : instance->_grassCandidates )
         {
@@ -1465,12 +1491,13 @@ namespace Divide
 
         if ( !instance._grassBounds.empty() )
         {
-            addInstanceBounds( instance._grassBounds.padded( VegetationGrassReach( _grassExtents,
-                                                                                  instance._grassBounds._maxScale,
-                                                                                  wind.x,
-                                                                                  wind.y,
-                                                                                  GrassWindMaxTurn( _descriptor.grassWind ),
-                                                                                  instance._boundsCameraPushFactor ) ) );
+            const F32 reach = VegetationGrassReach( _grassExtents,                             // grassExtents
+                                                    instance._grassBounds._maxScale,           // scale
+                                                    wind.x,                                    // windX
+                                                    wind.y,                                    // windZ
+                                                    GrassWindMaxTurn( _descriptor.grassWind ), // windMaxTurn
+                                                    instance._boundsCameraPushFactor );        // cameraPushFactor
+            addInstanceBounds( instance._grassBounds.padded( reach * VegetationGrassUprightFactor( _descriptor.grassPlacement._upright ) ) );
         }
 
         for ( const VegetationTreeRange& range : instance._treeRanges )
@@ -1564,6 +1591,7 @@ namespace Divide
             uniforms->set( _ID( "dvd_grassRootBlend" ), PushConstantType::VEC4,
                            float4{ groundBlend._rootHeight, groundBlend._rootStrength, groundBlend._rootOcclusion, 0.f } );
             uniforms->set( _ID( "dvd_grassRootFade" ), PushConstantType::VEC2, float2{ rootFadeStart, rootFadeEnd } );
+            uniforms->set( _ID( "dvd_grassSlope" ), PushConstantType::VEC2, float2{ _descriptor.grassPlacement._upright, _descriptor.grassPlacement._tuft } );
             uniforms->set( _ID( "dvd_grassLayerBend" ), PushConstantType::VEC4, _grassLayerBend );
             uniforms->set( _ID( "dvd_grassLayerHeight" ), PushConstantType::VEC4, _grassLayerHeight );
             if ( _grassSheenEnabled )
@@ -1650,6 +1678,7 @@ namespace Divide
                 uniforms->set( _ID( "dvd_treeVisibilityDistance" ), PushConstantType::FLOAT, effectiveTreeDistance );
                 uniforms->set( _ID( "dvd_grassExtents" ), PushConstantType::VEC4, _grassExtents );
                 uniforms->set( _ID( "dvd_grassWindMaxTurn" ), PushConstantType::FLOAT, GrassWindMaxTurn( _descriptor.grassWind ) );
+                uniforms->set( _ID( "dvd_grassSlope" ), PushConstantType::VEC2, float2{ _descriptor.grassPlacement._upright, _descriptor.grassPlacement._tuft } );
                 uniforms->set( _ID( "dvd_treeWindPadding" ), PushConstantType::FLOAT, TreeWindPadding( _descriptor.treeWind ) );
                 uniforms->set( _ID( "dvd_terrainChunkOffset" ), PushConstantType::UINT, sgn->dataFlag() );
                 uniforms->set( _ID( "dvd_grassChunkBase" ), PushConstantType::UINT,
@@ -2012,6 +2041,11 @@ namespace Divide
         std::shared_ptr<VegetationPlacementFields> fields = std::make_shared<VegetationPlacementFields>();
         fields->_treeRules = TreeRulesByMesh( rules, _descriptor.treeMeshes.size() );
         fields->_terrain   = _descriptor.parentTerrain->environmentFields( rules._fields, pool );
+        if ( rules.readsRock() )
+        {
+            // Sampled even when no map could be read: a response without a field is skipped, not read as bare of rock
+            fields->_rock = SampleRockMaps( _placementMaps._rocks, FIELD_SIZE );
+        }
         if ( rules.thinsTrees() && _placementMaps._forestMask != nullptr )
         {
             ScalarField habitat;

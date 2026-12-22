@@ -141,6 +141,8 @@ inline GrassPlacementSettings ReadGrassPlacement( const XML::Node& vegetationNod
     settings._clumpVariation = read( "clumpVariation", settings._clumpVariation, 0.f, Config::Vegetation::GRASS_MAX_CLUMP_VARIATION );
     settings._leanDegrees    = read( "lean", settings._leanDegrees, 0.f, Config::Vegetation::GRASS_MAX_LEAN_DEGREES );
     settings._density        = read( "density", settings._density, Config::Vegetation::GRASS_MIN_DENSITY, Config::Vegetation::GRASS_MAX_DENSITY );
+    settings._upright        = read( "upright", settings._upright, 0.f, 1.f );
+    settings._tuft           = read( "tuft", settings._tuft, 0.f, 1.f );
     return settings;
 }
 
@@ -269,6 +271,8 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassPlacement._clumpVariation,
                         descriptor.grassPlacement._leanDegrees,
                         descriptor.grassPlacement._density,
+                        descriptor.grassPlacement._upright,
+                        descriptor.grassPlacement._tuft,
                         descriptor.placementSeed,
                         descriptor.billboardTextureArray,
                         descriptor.billboardNormalArray,

@@ -552,6 +552,36 @@ namespace Divide
             CHECK( rules._grass._density[0]._field == PlacementField::SLOPE );
         }
 
+        SECTION( "Rules answer to rock on a terrain that says what paints it, and to none without a rock map" )
+        {
+            XML::Document node;
+            const XML::Node placement = node.root().appendChild( "placement" );
+            const XML::Node grass = placement.appendChild( "grass" );
+            AddResponse( grass, "density", "rock" ).setAttribute( "zeroAbove", 0.7f );
+            CHECK( ReadVegetationPlacementRules( node.root(), "test" )._grass._density.empty() );
+
+            // A map without a file and one whose mask selects no channel are dropped
+            placement.appendChild( "rock" ).setAttribute( "channelMask", 4 );
+            const XML::Node noChannel = placement.appendChild( "rock" );
+            noChannel.setAttribute( "channelMask", 0 );
+            noChannel.setText( "blend.png" );
+            CHECK( ReadVegetationPlacementRules( node.root(), "test" )._grass._density.empty() );
+
+            const XML::Node rock = placement.appendChild( "rock" );
+            rock.setAttribute( "channelMask", 4 );
+            rock.setText( "blend.png" );
+            for ( U32 i = 0u; i < MAX_PLACEMENT_ROCK_MAPS; ++i )
+            {
+                placement.appendChild( "rock" ).setText( "more.png" );
+            }
+            const VegetationPlacementRules rules = ReadVegetationPlacementRules( node.root(), "test" );
+            REQUIRE( rules._grass._density.size() == 1u );
+            CHECK( rules._grass._density[0]._field == PlacementField::ROCK );
+            REQUIRE( rules._rocks.size() == MAX_PLACEMENT_ROCK_MAPS );
+            CHECK( rules._rocks[0] == PlacementRockMap{ ._file = "blend.png", ._channelMask = 4u } );
+            CHECK( rules._rocks[1] == PlacementRockMap{ ._file = "more.png" } );
+        }
+
         SECTION( "A rule keeps no more responses than its cap" )
         {
             XML::Document node;
@@ -744,6 +774,22 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Painted rock adds up the channels its mask selects", "[vegetation][placement]" )
+    {
+        const UColour4 colour{ 51u, 102u, 204u, 255u };
+        CHECK( PaintedShare( colour, 1u ) == Catch::Approx( 0.2f ) );
+        CHECK( PaintedShare( colour, 3u ) == Catch::Approx( 0.6f ) );
+        // Paint past the whole of the ground is still the whole of it, and alpha counts only when asked for
+        CHECK( PaintedShare( colour, 7u ) == 1.f );
+        CHECK( PaintedShare( UColour4{ 0u, 0u, 0u, 255u }, 7u ) == 0.f );
+
+        VegetationPlacementFields fields{};
+        fields._terrain = UniformFields( 0.f, 0.f, 0.f, 0.f, 0.f );
+        CHECK( fields.grids()[to_base( PlacementField::ROCK )] == nullptr );
+        fields._rock = ScalarField( 2u, 2u, 0.5f );
+        CHECK( fields.grids()[to_base( PlacementField::ROCK )] == &fields._rock );
+    }
+
     TEST_CASE( "Placement rules thin and size grass without disturbing the placements they keep", "[vegetation][placement]" )
     {
         constexpr U32 POINT_COUNT = 20000u;
@@ -872,6 +918,41 @@ namespace Divide
             CHECK( renames( []( VegetationPlacementRules& rules ) { rules._grass._size.clear(); } ) );
             // The same response sizes clumps instead of thinning them
             CHECK( renames( []( VegetationPlacementRules& rules ) { std::swap( rules._grass._density[0], rules._grass._size[0] ); } ) );
+        }
+
+        SECTION( "Rock maps rename the caches only while a rule answers to rock" )
+        {
+            VegetationDescriptor ruled = descriptor;
+            VegetationPlacementRules& rules = ruled.placementRules;
+            rules._enabled = true;
+            const U64 grassWithoutRock = VegetationGrassPlacementHash( ruled );
+            const U64 treesWithoutRock = HashTreePlacementRules( rules, 0u );
+            rules._rocks.push_back( PlacementRockMap{ ._file = "blend.png", ._channelMask = 4u } );
+            CHECK_FALSE( rules.readsRock() );
+            CHECK( VegetationGrassPlacementHash( ruled ) == grassWithoutRock );
+            CHECK( HashTreePlacementRules( rules, 0u ) == treesWithoutRock );
+
+            rules._grass._density.push_back( PlacementResponse{ ._zeroAbove = 0.5f, ._field = PlacementField::ROCK } );
+            CHECK( rules.readsRock() );
+            const U64 placed = VegetationGrassPlacementHash( ruled );
+            CHECK( HashTreePlacementRules( rules, 0u ) == treesWithoutRock );
+            VegetationDescriptor moved = ruled;
+            moved.placementRules._rocks[0]._channelMask = 1u;
+            CHECK( VegetationGrassPlacementHash( moved ) != placed );
+            moved = ruled;
+            moved.placementRules._rocks[0]._file = "other.png";
+            CHECK( VegetationGrassPlacementHash( moved ) != placed );
+            moved = ruled;
+            moved.placementRules._rocks.push_back( PlacementRockMap{ ._file = "blend.png", ._channelMask = 1u } );
+            CHECK( VegetationGrassPlacementHash( moved ) != placed );
+
+            // The trees' identity follows their own rules
+            TreePlacementRule tree{};
+            tree._habitat.push_back( PlacementResponse{ ._zeroAbove = 0.5f, ._field = PlacementField::ROCK } );
+            rules._trees.push_back( tree );
+            const U64 treesOnRock = HashTreePlacementRules( rules, 0u );
+            rules._rocks[0]._channelMask = 2u;
+            CHECK( HashTreePlacementRules( rules, 0u ) != treesOnRock );
         }
 
         SECTION( "Settings no rule reads keep the caches" )

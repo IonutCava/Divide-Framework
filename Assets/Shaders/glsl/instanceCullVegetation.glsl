@@ -36,6 +36,9 @@ uniform vec3 dvd_cameraPosition;
 #include "sceneData.cmn"
 #include "waterData.cmn"
 #include "vegetationWind.cmn"
+#if !defined(CULL_TREES)
+#include "grassSlope.cmn"
+#endif //!CULL_TREES
 #include "vegetationCameraPush.cmn"
 #if defined(OCCLUSION_PASS)
 uniform mat4 dvd_occlusionViewProjection;
@@ -130,7 +133,8 @@ void main(void) {
                 const float radius = treeRadius * (1.f + dvd_treeWindPadding * length(dvd_windDetails.xz));
 #else
                 const float scale = abs(instance.positionAndScale.w);
-                const vec4 extents = Extents * scale;
+                vec4 extents = Extents * scale;
+                extents.w *= grassUprightReach(rotate_vertex_position(vec3(0.f, 1.f, 0.f), instance.orientationQuad));
                 // The first cull wrote the clump's LoD and camera distance
                 const float radius = (extents.w + 0.5f + 0.25f * (1.f + scale)) * (1.f + grassBendReach(instance.data.y, instance.data.w));
 #endif
@@ -150,8 +154,10 @@ void main(void) {
                     visible = true;
                 }
 #else
-                const vec4 extents = Extents * abs(instance.positionAndScale.w);
-                const vec3 positionW = rotate_vertex_position(vec3(0.f, extents.y * 0.5f, 0.f), instance.orientationQuad) + instance.positionAndScale.xyz;
+                vec4 extents = Extents * abs(instance.positionAndScale.w);
+                const vec3 axis = rotate_vertex_position(vec3(0.f, 1.f, 0.f), instance.orientationQuad);
+                extents.w *= grassUprightReach(axis);
+                const vec3 positionW = instance.positionAndScale.xyz + grassGrowthDirection(axis) * (extents.y * 0.5f);
                 const float dist = distance(positionW.xz, dvd_cameraPosition.xz);
                 const float lod = getLoD(dist);
                 const float bendReach = grassBendReach(lod, dist);

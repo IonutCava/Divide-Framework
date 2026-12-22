@@ -211,6 +211,14 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
 /// itself.
 [[nodiscard]] bool VegetationGrassCachesUsable( const VegetationPlacementRules& rules, bool treesPlaced ) noexcept;
 
+/// How much further blades that stand upright on a slope can reach from their root than ones that follow its normal,
+/// whatever the slope: a card's foot and its height then meet at an angle of as little as zero instead of a right one.
+/// grassUprightReach (common/grassSlope.cmn) gives the reach on one slope.
+[[nodiscard]] inline constexpr F32 VegetationGrassUprightFactor( const F32 upright ) noexcept
+{
+    return upright > 0.f ? std::numbers::sqrt2_v<F32> : 1.f;
+}
+
 /// Reach of a grass instance from its origin: the blades bent by the wind, the view lean and the camera push
 /// (grass.glsl), and the sphere the cull shader tests half a blade above the origin.
 [[nodiscard]] inline F32 VegetationGrassReach( const float4& grassExtents,

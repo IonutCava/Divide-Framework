@@ -58,14 +58,16 @@ buildings and road surfaces.
     pattern (0.25 to 4, 1 when absent): low grass hides less ground per clump, and more clumps cost draw time and memory.
     A billboard's or clutter card's scale times its texture's filled height is roughly its height in metres on flat ground.
     A heightScale attribute on a billboard or clutter card (0.25 to 2, 1 when absent) multiplies that height and leaves
-    the clump's width to the scale, for lower grass that still hides the ground.
+    the clump's width to the scale, for lower grass that still hides the ground. On steep ground, upright (0 to 1, 0 when
+    absent) turns blades from the ground's normal towards straight up with their feet still on the slope, and tuft (0 to
+    1, 0 when absent) draws clumps together into narrow tufts, which follow the ground where a wide card would bridge it.
     A placementSeed attribute on the vegetation element (a whole number, 0 when absent) picks another
     layout of grass and trees. The same seed always gives the same layout.
     Each grass billboard and clutter card can add a sheen: a soft highlight where the sun grazes its blades. sheen is the
     share of that light it returns (0 to 1, none when absent), sheenRoughness (0.3 to 1) widens the highlight and sheenTint
     (0 to 1) takes it from the sun's colour towards the blade's own.
     -->
-    <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="2"/>
+    <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="2" upright="0.9" tuft="0.8"/>
     <!--
     Placement by rules (Docs/Decisions/0040). The water level keeps the lake bed bare. The forest mask is a painted
     hint of where forest is wanted (a draft, to be repainted): its edge fades over blur metres, wanders by wobble and
@@ -74,7 +76,7 @@ buildings and road surfaces.
     2 m or spacing times the sum of their crown radii. Each treeRule says where the Nth tree mesh below grows, how large
     (as multiples of its scale), its crown radius in metres, which also shades the grass, and how strongly it gathers in
     stands of its own: oaks hold the forest's heart, maples prefer damp ground and birches stand in groves by the edge.
-    The grass thins on steep ground, at the waterline and under crowns, and stays full size on gentle slopes. Each
+    The grass thins on steep ground, on rock, at the waterline and under crowns, and stays full size on gentle slopes. Each
     grassRule says where the Nth billboard or clutter card below does well: tall and mixed grass in the open, flowers in
     clearings, weeds along the forest's edge, and the last two cards, the understory and the litter, under the trees.
     -->
@@ -83,6 +85,9 @@ buildings and road surfaces.
         <!-- GREYBOX: nothing grows on the greybox paving (Alpha1 alpha) and tree trunks keep 3 m clear of it. Under its
              soft edge the grass layers are painted down, so the grass thins towards the road. -->
         <exclusion channelMask="8" threshold="0.5" trunkClearance="3">alpha_maps_Alpha1.png</exclusion>
+        <!-- The cliff layer, the pebbles and the grey cliffs: grass thins and shortens as they take over the ground -->
+        <rock channelMask="4">alpha_maps_Alpha1.png</rock>
+        <rock channelMask="3">alpha_maps_Alpha2.png</rock>
         <forest blur="16" wobble="10" wobbleSize="70" clearings="0.9" clearingSize="110" habitatPush="14">forest_mask.png</forest>
         <trees cellSize="6" spacing="0.49"/>
         <treeRule mesh="1" crownRadius="8" clump="0.25" clumpSize="110" sizeMin="0.55" sizeMax="1.05">
@@ -113,7 +118,9 @@ buildings and road surfaces.
             <density field="slope" fullTo="26" zeroAbove="44"/>
             <density field="height" zeroBelow="0.2" fullFrom="1"/>
             <density field="canopy" fullTo="0.1" zeroAbove="0.9" weight="0.7"/>
+            <density field="rock" fullTo="0.35" zeroAbove="0.9"/>
             <size field="slope" fullTo="16" zeroAbove="42"/>
+            <size field="rock" fullTo="0.15" zeroAbove="0.8"/>
             <size field="canopy" fullTo="0.15" zeroAbove="0.9" weight="0.5"/>
         </grass>
         <grassRule billboard="2"><habitat field="canopy" fullTo="0.15" zeroAbove="0.6"/></grassRule>

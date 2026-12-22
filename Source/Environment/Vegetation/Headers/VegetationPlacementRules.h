@@ -24,16 +24,18 @@ enum class PlacementField : U8
     EDGE,
     /// Share of the ground under the crowns of the placed trees, in [0, 1]
     CANOPY,
+    /// Share of the ground painted as rock, in [0, 1], from the terrain's rock maps
+    ROCK,
     COUNT
 };
 
 /// A set of placement fields, one bit each
-using PlacementFieldMask = U8;
-static_assert( to_base( PlacementField::COUNT ) <= 8u,
+using PlacementFieldMask = U16;
+static_assert( to_base( PlacementField::COUNT ) <= 16u,
                "Every placement field needs its own bit in PlacementFieldMask" );
 [[nodiscard]] constexpr PlacementFieldMask PlacementFieldBit( const PlacementField field ) noexcept
 {
-    return to_U8( 1u << to_base( field ) );
+    return to_U16( 1u << to_base( field ) );
 }
 /// The fields a terrain measures from its heights
 inline constexpr PlacementFieldMask TERRAIN_PLACEMENT_FIELDS = PlacementFieldBit( PlacementField::HEIGHT ) |
@@ -194,6 +196,22 @@ struct ForestSettings
     [[nodiscard]] bool operator==( const ForestSettings& ) const = default;
 };
 
+/// Rock maps one terrain can list
+constexpr U8 MAX_PLACEMENT_ROCK_MAPS = 4u;
+
+/// A `<rock>` of a terrain's `<placement>`: an image beside the descriptor, laid over the terrain like its grass maps,
+/// some of whose channels paint bare ground. The channels its mask selects add up, as a terrain blend map's do, and so
+/// do a terrain's rock maps. Unlike an exclusion, rock keeps nothing off the ground: rules answer to how much there is.
+struct PlacementRockMap
+{
+    string _file;
+    /// RGBA bit mask of the channels that paint rock, read like an exclusion's
+    U8 _channelMask = 7u;
+
+    [[nodiscard]] bool operator==( const PlacementRockMap& ) const = default;
+};
+using PlacementRockMaps = fixed_vector<PlacementRockMap, MAX_PLACEMENT_ROCK_MAPS, false>;
+
 /// Tree mesh rules one terrain can list
 constexpr U8 MAX_PLACEMENT_TREE_RULES = 8u;
 
@@ -267,6 +285,8 @@ struct VegetationPlacementRules
     [[nodiscard]] PlacementFieldMask grassFields() const noexcept;
     /// The fields the tree rules' responses name
     [[nodiscard]] PlacementFieldMask treeFields() const noexcept;
+    /// True when a rule answers to the terrain's painted rock
+    [[nodiscard]] bool readsRock() const noexcept;
     /// True when the tree rules decide what the grass rules read: the canopy, or a forest whose edge they move
     [[nodiscard]] bool grassFollowsTrees() const noexcept;
     /// The crown radius the rules give a tree mesh, counted from zero, or zero for a mesh without one
@@ -274,6 +294,7 @@ struct VegetationPlacementRules
 
     GrassPlacementRules _grass{};
     PlacementExclusions _exclusions{};
+    PlacementRockMaps _rocks{};
     ForestSettings _forest{};
     TerrainFieldSettings _fields{};
     TreePlacementRules _trees{};
@@ -288,6 +309,7 @@ struct VegetationPlacementRules
 ///     <placement smoothing="12">
 ///         <water level="0" reach="40" rise="6"/>
 ///         <exclusion channelMask="7" threshold="0.5" trunkClearance="1.5" trees="true" grass="true">roads.png</exclusion>
+///         <rock channelMask="4">blend.png</rock>
 ///         <forest channelMask="7" blur="12" wobble="8" wobbleSize="60" clearings="0.3" clearingSize="140" habitatPush="6">forest.png</forest>
 ///         <trees cellSize="6" spacing="0.6"/>
 ///         <treeRule mesh="1" crownRadius="6" clump="0.8" clumpSize="60" sizeMin="0.6" sizeMax="1.1">
@@ -296,6 +318,7 @@ struct VegetationPlacementRules
 ///         </treeRule>
 ///         <grass sizeMin="0.5">
 ///             <density field="slope" fullTo="24" zeroAbove="38"/>
+///             <density field="rock" fullTo="0.3" zeroAbove="0.8"/>
 ///             <size field="slope" zeroBelow=".." fullFrom=".." fullTo="14" zeroAbove="38" weight="0.6"/>
 ///         </grass>
 ///         <grassRule billboard="2"><habitat field="canopy" fullTo="0.2" zeroAbove="0.6"/></grassRule>
@@ -304,14 +327,15 @@ struct VegetationPlacementRules
 ///
 /// smoothing, reach and rise are metres and level is a terrain height. Without `<water>` the terrain has no water.
 /// Each `<exclusion>` names an image beside the descriptor, up to MAX_PLACEMENT_EXCLUSIONS of them. One without a
-/// file, with a mask that selects no channel or that names neither trees nor grass is dropped. `<forest>` names the
-/// forest mask and is dropped without a file or with such a mask. A `<treeRule>` names the Nth tree mesh the
+/// file, with a mask that selects no channel or that names neither trees nor grass is dropped. Each `<rock>` names an
+/// image whose channels paint rock, up to MAX_PLACEMENT_ROCK_MAPS of them, and `<forest>` names the forest mask. Either
+/// is dropped without a file or with such a mask. A `<treeRule>` names the Nth tree mesh the
 /// descriptor names and a `<grassRule>` its Nth grass billboard or clutter card, all counted from one. A rule
 /// for no slot, for a slot that already has one, or a `<grassRule>` left without a response is dropped.
-/// A response names a field (height, slope, hollow, wetness, water, forest, edge or canopy) and the bounds of
-/// PlacementResponse. forest and edge need a `<forest>` and canopy a `<treeRule>` with a crown radius: a response to
-/// a field the terrain does not have is dropped, as is one from a tree, which cannot answer to canopy. A side with
-/// one bound makes a step at it. Values out of range are clamped, bounds out of order are pulled into order, and a
+/// A response names a field (height, slope, hollow, wetness, water, forest, edge, canopy or rock) and the bounds of
+/// PlacementResponse. forest and edge need a `<forest>`, rock a `<rock>` and canopy a `<treeRule>` with a crown radius:
+/// a response to a field the terrain does not have is dropped, as is one from a tree, which cannot answer to canopy.
+/// A side with one bound makes a step at it. Values out of range are clamped, bounds out of order are pulled into order, and a
 /// response naming no known field, giving no bound or past MAX_PLACEMENT_RESPONSES is dropped. Attributes and
 /// children nothing reads, such as misspelt ones, are ignored, as is every `<placement>`, `<water>`, `<forest>`,
 /// `<trees>` or `<grass>` after the first. Each of these is logged against source, so a typing mistake never changes
@@ -382,6 +406,8 @@ struct VegetationPlacementFields
 
     TreePlacementRules _treeRules;
     TerrainFields _terrain;
+    /// PlacementField::ROCK. Empty on a terrain whose rules do not read it, and zero where no map paints rock
+    ScalarField _rock;
     /// Empty on a terrain without a forest
     ForestFields _forest;
     TreeSuitability _trees;

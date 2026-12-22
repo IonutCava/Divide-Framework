@@ -12,6 +12,7 @@
 #include "lightingDefaults.vert"
 #include "vegetationWind.cmn"
 #include "grassWind.cmn"
+#include "grassSlope.cmn"
 #include "vegetationCameraPush.cmn"
 
 VegetationData GrassData(in uint instanceID) {
@@ -89,7 +90,8 @@ vec3 grassBladeBend(in vec3 rootW, in vec3 vertexW, in float cardFraction, in Gr
     for (uint row = 0u; row < rows; ++row) {
         centreline += grassBladeDirection(grassSurfaceTurn(bend, (float(row) + 0.5f) / float(GRASS_CARD_SEGMENTS)));
     }
-    // rootW is the card's centre at its base, and fromRoot.y the height of the vertex's row above it
+    // rootW is the card's centre, at the height the card's base has under the vertex, and fromRoot.y the height of the
+    // vertex's row above it
     const vec3 bentCentre = centreline * (fromRoot.y / float(max(rows, 1u)));
     const vec3 sideways = vec3(fromRoot.x, 0.f, fromRoot.z);
 
@@ -210,13 +212,22 @@ void main() {
     dvd_Vertex.xyz *= scale;
     // Small clumps sink a little. Large ones stay rooted instead of rising off the ground.
     dvd_Vertex.y -= max(1.f - scale, 0.f) * scale * 0.25f;
-    dvd_Vertex.xyz = QuaternionRotate(data.orientationQuad, dvd_Vertex.xyz);
-    VAR._vertexW = dvd_Vertex + vec4(data.positionAndScale.xyz, 0.0f);
+    // The card's foot follows the ground. Its blades grow along the clump's axis, turned towards straight up on a slope.
+    const vec3 axis = QuaternionRotate(data.orientationQuad, vec3(0.f, 1.f, 0.f));
+    const vec3 growth = grassGrowthDirection(axis);
+    // Tufts keep all of the card's blades, drawn together towards the clump's root
+    dvd_Vertex.xz *= grassTuftWidth(axis, cardFraction);
+    const vec3 foot = QuaternionRotate(data.orientationQuad, vec3(dvd_Vertex.x, 0.f, dvd_Vertex.z));
+    VAR._vertexW = vec4(data.positionAndScale.xyz + foot + growth * dvd_Vertex.y, 1.f);
+    // The shortest turn from the clump's axis to where its blades grow, for the normals
+    const vec4 uprightRotation = normalize(vec4(cross(axis, growth), 1.f + dot(axis, growth)));
 
     vec4 bendRotation = vec4(0.f, 0.f, 0.f, 1.f);
     if (animate) {
         // The wind, the camera push and the view lean add up to one bend per card, traced up its rows
         const vec3 rootW = data.positionAndScale.xyz;
+        // Upright blades rise from the ground under them, up or down the slope from the clump's root
+        const vec3 footW = rootW + vec3(0.f, axis == growth ? 0.f : foot.y, 0.f);
         GrassBend bend;
         bend.evenTurn = nearLoD ? grassViewLeanTurn(rootW, data.data.w) : vec2(0.f);
         bend.wind.steadyTurn = vec2(0.f);
@@ -246,7 +257,7 @@ void main() {
             bend.evenTurn += grassCameraPushTurn(rootW);
         }
 #endif //!SHADOW_PASS
-        VAR._vertexW.xyz = grassBladeBend(rootW, VAR._vertexW.xyz, cardFraction, bend, bendRotation);
+        VAR._vertexW.xyz = grassBladeBend(footW, VAR._vertexW.xyz, cardFraction, bend, bendRotation);
     }
 
 #if !defined(SHADOW_PASS)
@@ -254,7 +265,7 @@ void main() {
 #endif //!SHADOW_PASS
 
     VAR._vertexWV = dvd_ViewMatrix * VAR._vertexW;
-    computeLightVectors(QuaternionDot(bendRotation, data.orientationQuad), vec3(scale));
+    computeLightVectors(QuaternionDot(bendRotation, QuaternionDot(uprightRotation, data.orientationQuad)), vec3(scale));
     VAR._normalWV = normalize(VAR._normalWV + GRASS_NORMAL_ROUNDING * cardSide * VAR._tbnWV[0]);
 
     const vec4 clipPosition = dvd_ProjectionMatrix * VAR._vertexWV;

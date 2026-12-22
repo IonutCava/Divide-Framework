@@ -18,13 +18,14 @@ namespace Divide
             "water",
             "forest",
             "edge",
-            "canopy"
+            "canopy",
+            "rock"
         };
 
         /// What each element of `<placement>` may hold. A reader that looks names up one by one cannot see a
         /// misspelt one, so each element is checked against these.
         constexpr std::array<std::string_view, 1u> PLACEMENT_ATTRIBUTES{ "smoothing" };
-        constexpr std::array<std::string_view, 7u> PLACEMENT_CHILDREN{ "water", "exclusion", "forest", "trees", "treeRule", "grass", "grassRule" };
+        constexpr std::array<std::string_view, 8u> PLACEMENT_CHILDREN{ "water", "exclusion", "rock", "forest", "trees", "treeRule", "grass", "grassRule" };
         constexpr std::array<std::string_view, 7u> FOREST_ATTRIBUTES{ "channelMask", "blur", "wobble", "wobbleSize", "clearings", "clearingSize", "habitatPush" };
         constexpr std::array<std::string_view, 2u> TREES_ATTRIBUTES{ "cellSize", "spacing" };
         constexpr std::array<std::string_view, 6u> TREE_RULE_ATTRIBUTES{ "mesh", "crownRadius", "clump", "clumpSize", "sizeMin", "sizeMax" };
@@ -32,6 +33,7 @@ namespace Divide
         constexpr std::array<std::string_view, 2u> GRASS_RULE_ATTRIBUTES{ "billboard", "clutter" };
         constexpr std::array<std::string_view, 1u> GRASS_RULE_CHILDREN{ "habitat" };
         constexpr std::array<std::string_view, 5u> EXCLUSION_ATTRIBUTES{ "channelMask", "threshold", "trunkClearance", "trees", "grass" };
+        constexpr std::array<std::string_view, 1u> ROCK_ATTRIBUTES{ "channelMask" };
         constexpr std::array<std::string_view, 3u> WATER_ATTRIBUTES{ "level", "reach", "rise" };
         constexpr std::array<std::string_view, 1u> GRASS_ATTRIBUTES{ "sizeMin" };
         constexpr std::array<std::string_view, 2u> GRASS_CHILDREN{ "density", "size" };
@@ -87,7 +89,7 @@ namespace Divide
             }
             if ( (available & PlacementFieldBit( response._field )) == 0u )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], a field this rule cannot read: forest and edge need a <forest> with a mask, canopy needs a <treeRule> with a crownRadius, and trees, which make the canopy, never read it. Ignoring the response.", source, node.name(), fieldName );
+                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], a field this rule cannot read: forest and edge need a <forest> with a mask, rock needs a <rock> with an image, canopy needs a <treeRule> with a crownRadius, and trees, which make the canopy, never read it. Ignoring the response.", source, node.name(), fieldName );
                 return std::nullopt;
             }
 
@@ -351,6 +353,34 @@ namespace Divide
             }
         }
 
+        void ReadRockMaps( const XML::Node& placement, PlacementRockMaps& rocksOut, const std::string_view source )
+        {
+            for ( const XML::Node node : placement.children( "rock" ) )
+            {
+                if ( rocksOut.size() == MAX_PLACEMENT_ROCK_MAPS )
+                {
+                    Console::warnfn( "Vegetation placement in {} lists more than {} <rock> maps. Ignoring the rest.", source, MAX_PLACEMENT_ROCK_MAPS );
+                    return;
+                }
+                WarnAboutUnknownNames( node, ROCK_ATTRIBUTES, {}, source );
+
+                PlacementRockMap rock{};
+                rock._file = string{ node.text() };
+                if ( rock._file.empty() )
+                {
+                    Console::warnfn( "Vegetation placement in {} has a <rock> that names no image. Ignoring it.", source );
+                    continue;
+                }
+                const std::optional<U8> channelMask = ReadChannelMask( node, rock._channelMask, rock._file, source );
+                if ( !channelMask )
+                {
+                    continue;
+                }
+                rock._channelMask = *channelMask;
+                rocksOut.push_back( MOV( rock ) );
+            }
+        }
+
         void HashValue( U64& hashInOut, const F32 value ) noexcept
         {
             hashInOut = (hashInOut ^ std::bit_cast<U32>( value )) * prime_64_const;
@@ -374,6 +404,16 @@ namespace Divide
                 {
                     HashValue( hashInOut, exclusion._trunkClearance );
                 }
+            }
+        }
+
+        /// The maps that paint a terrain's rock. As with the exclusions, their images are part of the source hash.
+        void HashRockMaps( U64& hashInOut, const PlacementRockMaps& rocks ) noexcept
+        {
+            for ( const PlacementRockMap& rock : rocks )
+            {
+                hashInOut = _ID( rock._file.c_str(), hashInOut );
+                hashInOut = (hashInOut ^ rock._channelMask) * prime_64_const;
             }
         }
 
@@ -447,6 +487,11 @@ namespace Divide
             fields |= FieldsOf( rule._habitat ) | FieldsOf( rule._size );
         }
         return fields;
+    }
+
+    bool VegetationPlacementRules::readsRock() const noexcept
+    {
+        return _enabled && ((grassFields() | treeFields()) & PlacementFieldBit( PlacementField::ROCK )) != 0u;
     }
 
     bool VegetationPlacementRules::grassFollowsTrees() const noexcept
@@ -533,6 +578,7 @@ namespace Divide
             fields._waterRise  = read( water, "rise", fields._waterRise, TerrainFieldSettings::MIN_WATER_FADE, F32_MAX );
         }
         ReadExclusions( placement, rules._exclusions, source );
+        ReadRockMaps( placement, rules._rocks, source );
         ReadForest( placement, rules._forest, source );
         if ( const XML::Node trees = ReadOnlyChild( placement, "trees", source ) )
         {
@@ -547,6 +593,10 @@ namespace Divide
         if ( rules._forest._enabled )
         {
             available |= FOREST_PLACEMENT_FIELDS;
+        }
+        if ( !rules._rocks.empty() )
+        {
+            available |= PlacementFieldBit( PlacementField::ROCK );
         }
         ReadTreeRules( placement, rules._trees, available, source );
         if ( std::ranges::any_of( rules._trees, []( const TreePlacementRule& rule ) { return rule._crownRadius > 0.f; } ) )
@@ -608,6 +658,10 @@ namespace Divide
         {
             hash = (hash ^ (to_U32( rule._slot ) << 1u | (rule._clutter ? 1u : 0u))) * prime_64_const;
             HashResponses( hash, rule._habitat );
+        }
+        if ( (rules.grassFields() & PlacementFieldBit( PlacementField::ROCK )) != 0u )
+        {
+            HashRockMaps( hash, rules._rocks );
         }
         if ( rules.grassFollowsTrees() )
         {
@@ -675,6 +729,11 @@ namespace Divide
             }
         }
         HashExclusions( hash, rules._exclusions, true );
+        // Terrains whose trees do not answer to rock keep the hash they had before rock maps existed
+        if ( (rules.treeFields() & PlacementFieldBit( PlacementField::ROCK )) != 0u )
+        {
+            HashRockMaps( hash, rules._rocks );
+        }
         // Terrains without a forest keep the hash they had before forests existed
         if ( rules._forest._enabled )
         {
@@ -864,6 +923,10 @@ namespace Divide
     PlacementFieldGrids VegetationPlacementFields::grids() const noexcept
     {
         PlacementFieldGrids grids = TerrainFieldGrids( _terrain );
+        if ( !_rock.empty() )
+        {
+            grids[to_base( PlacementField::ROCK )] = &_rock;
+        }
         if ( !_forest._forest.empty() )
         {
             grids[to_base( PlacementField::FOREST )] = &_forest._forest;

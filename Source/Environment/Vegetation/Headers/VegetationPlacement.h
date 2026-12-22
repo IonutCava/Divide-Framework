@@ -277,6 +277,21 @@ struct GrassSlotWeights
     return strongest;
 }
 
+/// The share of the ground that the channels an RGBA bit mask selects paint, in [0, 1]. Each channel is a layer's share of
+/// the ground, so they add up.
+[[nodiscard]] inline F32 PaintedShare( const UColour4& colour, const U8 channelMask ) noexcept
+{
+    U32 painted = 0u;
+    for ( U8 channel = 0u; channel < 4u; ++channel )
+    {
+        if ( (channelMask & (1u << channel)) != 0u )
+        {
+            painted += colour[channel];
+        }
+    }
+    return std::min( to_F32( painted ) / 255.f, 1.f );
+}
+
 /// True where an exclusion source excludes: the strongest channel its mask selects reaches threshold, a share of the
 /// channel's range
 [[nodiscard]] inline bool ExclusionCovers( const UColour4& colour, const U8 channelMask, const F32 threshold ) noexcept

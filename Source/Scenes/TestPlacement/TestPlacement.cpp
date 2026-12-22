@@ -34,6 +34,8 @@ namespace
     const Ground g_road{ { -124.f, 60.f }, { 124.f, 64.f } };
     const Ground g_roadside{ { -112.f, 72.f }, { -16.f, 76.f } };
     const Ground g_pad{ { -92.f, 84.f }, { -68.f, 108.f } };
+    const Ground g_outcrop{ { -44.f, 84.f }, { -36.f, 108.f } };
+    const Ground g_shelf{ { -28.f, 84.f }, { -12.f, 108.f } };
     const Ground g_cuttingSouth{ { 56.f, 16.f }, { 60.f, 52.f } };
     const Ground g_cuttingNorth{ { 56.f, 72.f }, { 60.f, 120.f } };
     const Ground g_bareFloor{ { 88.f, 84.f }, { 112.f, 108.f } };
@@ -68,6 +70,8 @@ namespace
     constexpr F32 g_fullShare = 0.8f;
     constexpr F32 g_sharpEdgeShare = 0.6f;
     constexpr F32 g_shadedShare = 0.85f;
+    constexpr F32 g_thinnedShare = 0.3f;
+    constexpr F32 g_thinnedShareMax = 0.7f;
     constexpr F32 g_gapShare = 0.2f;
     constexpr F32 g_floorCardShare = 0.15f;
     constexpr F32 g_strayCardShare = 0.01f;
@@ -168,6 +172,12 @@ namespace
                 Util::StringFormat( "{} trees, {:.2f} clumps per square metre", cuttingTrees, cuttingGrass ) );
         Expect( counters.grass( g_bareFloor ) == 0u && counters.trees( g_bareFloor ) > 0u, failures, "the bare floor excludes grass and keeps its trees",
                 Util::StringFormat( "{} clumps, {} trees", counters.grass( g_bareFloor ), counters.trees( g_bareFloor ) ) );
+
+        // Rock: its channels add up, and grass thins by its density rule until none is left
+        const F32 shelf = counters.grassDensity( g_shelf );
+        Expect( counters.grass( g_outcrop ) == 0u && shelf >= open * g_thinnedShare && shelf <= open * g_thinnedShareMax, failures,
+                "grass thins on the rocky shelf and leaves the outcrop bare",
+                Util::StringFormat( "{:.2f} clumps per square metre on the shelf, {} clumps on the outcrop", shelf, counters.grass( g_outcrop ) ) );
 
         // Water: nothing below the declared level, and the wood painted across the shore stops at it
         Expect( counters.grass( g_lake ) == 0u && counters.trees( g_lake ) == 0u, failures, "nothing grows below the water level",
