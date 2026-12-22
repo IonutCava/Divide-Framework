@@ -127,6 +127,12 @@ class DivideRecast {
                                     const float3& centerPosition, F32 radius,
                                     const float3& extents, float3& resultPt,
                                     U8 maxIters) const;
+    /// The same searches on a snapshot the caller already holds
+    [[nodiscard]] bool getRandomNavMeshPoint(const NavMeshSnapshot& snapshot, float3& resultPt) const;
+    [[nodiscard]] bool getRandomPointAroundCircle(const NavMeshSnapshot& snapshot,
+                                                  const float3& centerPosition, F32 radius,
+                                                  const float3& extents, float3& resultPt,
+                                                  U8 maxIters) const;
     /**
     * Find a point on the navmesh closest to the specified point position, within
     *predefined

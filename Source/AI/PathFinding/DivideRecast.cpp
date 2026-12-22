@@ -6,6 +6,13 @@ namespace Divide::AI::Navigation {
 
 constexpr U8 DT_TILECACHE_WALKABLE_AREA = 63;
 
+namespace {
+    /// Detour asks for random numbers from 0 to 1
+    [[nodiscard]] F32 RandomUnit() {
+        return Random<F32>(1.f);
+    }
+}
+
 DivideRecast::DivideRecast()
     : _filter(std::make_unique<dtQueryFilter>())
 {
@@ -143,12 +150,17 @@ I32 DivideRecast::getTarget (const I32 pathSlot) noexcept {
 bool DivideRecast::getRandomNavMeshPoint(const NavigationMesh& navMesh, float3& resultPt) const
 {
     const NavMeshSnapshotPtr snapshot = navMesh.getSnapshot();
-    if (snapshot != nullptr && snapshot->_navQuery->getAttachedNavMesh() != nullptr) {
+    return snapshot != nullptr && getRandomNavMeshPoint(*snapshot, resultPt);
+}
+
+bool DivideRecast::getRandomNavMeshPoint(const NavMeshSnapshot& snapshot, float3& resultPt) const
+{
+    if (snapshot._navQuery->getAttachedNavMesh() != nullptr) {
         dtPolyRef resultPoly;
-        const dtStatus status = snapshot->_navQuery->findRandomPoint(_filter.get(),
-                                                                     Random<F32>,
-                                                                     &resultPoly,
-                                                                     resultPt._v);
+        const dtStatus status = snapshot._navQuery->findRandomPoint(_filter.get(),
+                                                                    RandomUnit,
+                                                                    &resultPoly,
+                                                                    resultPt._v);
 
         return !(status & DT_FAILURE);
     }
@@ -164,17 +176,28 @@ bool DivideRecast::getRandomPointAroundCircle(const NavigationMesh& navMesh,
                                               const U8 maxIters) const {
 
     const NavMeshSnapshotPtr snapshot = navMesh.getSnapshot();
-    if (snapshot == nullptr) {
-        return false;
-    }
+    return snapshot != nullptr && getRandomPointAroundCircle(*snapshot,      //snapshot
+                                                             centerPosition, //centerPosition
+                                                             radius,         //radius
+                                                             extents,        //extents
+                                                             resultPt,       //resultPt
+                                                             maxIters);      //maxIters
+}
 
-    const dtNavMeshQuery& query = *snapshot->_navQuery;
+bool DivideRecast::getRandomPointAroundCircle(const NavMeshSnapshot& snapshot,
+                                              const float3& centerPosition,
+                                              const F32 radius,
+                                              const float3& extents,
+                                              float3& resultPt,
+                                              const U8 maxIters) const {
+
+    const dtNavMeshQuery& query = *snapshot._navQuery;
 
     if (query.getAttachedNavMesh() != nullptr) {
         const F32 radiusSq = radius * radius;
 
         dtPolyRef resultPoly;
-        const bool pointOnPolyMesh = findNearestPoly(*snapshot,
+        const bool pointOnPolyMesh = findNearestPoly(snapshot,
                                                      centerPosition,
                                                      extents,
                                                      resultPt,
@@ -185,10 +208,10 @@ bool DivideRecast::getRandomPointAroundCircle(const NavigationMesh& navMesh,
                                                                           centerPosition._v,
                                                                           radius,
                                                                           _filter.get(),
-                                                                          Random<F32>,
+                                                                          RandomUnit,
                                                                           &resultPoly,
                                                                           resultPt._v);
-                if (status != DT_FAILURE && centerPosition.distanceSquared(resultPt) <= radiusSq) {
+                if (dtStatusSucceed(status) && centerPosition.distanceSquared(resultPt) <= radiusSq) {
                     return true;
                 }
             }
