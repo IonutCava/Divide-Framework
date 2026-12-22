@@ -47,7 +47,7 @@ namespace Divide::ImageTools
         F32 _alphaCutoff{ Config::ALPHA_DISCARD_THRESHOLD };
         BlockFormat _format{ BlockFormat::BC7 };
         MipMapFilter _mipFilter{ MipMapFilter::KAISER };
-        /// Filter in linear space and weight the BC7 error perceptually
+        /// Filter in linear space and weight the BC7 error perceptually, unless alpha holds data
         bool _srgb{ false };
         /// Renormalise the RGB vector of every level
         bool _normalMap{ false };

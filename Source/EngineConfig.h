@@ -323,7 +323,7 @@ namespace TextureCache
     /// Bump when cached texture data changes encoding or must be regenerated
     constexpr U32 VERSION = 5u;
     /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
-    constexpr U32 PROFILE_VERSION = 2u;
+    constexpr U32 PROFILE_VERSION = 3u;
     /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
     constexpr U32 ENCODE_BATCH_BLOCKS = 4096u;
 } // namespace TextureCache
