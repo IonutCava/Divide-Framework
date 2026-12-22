@@ -754,6 +754,10 @@ namespace Sky {
     constexpr U32 CLOUD_SHADOW_RESOLUTION = 2048u;
     /// Rows redrawn per frame while the clouds or the sun change, so a full redraw takes 64 frames
     constexpr U32 CLOUD_SHADOW_ROWS_PER_FRAME = 32u;
+    /// Most rows redrawn per frame, for a light that races across the sky: a full redraw in 8 frames
+    constexpr U32 CLOUD_SHADOW_MAX_ROWS_PER_FRAME = 256u;
+    /// Metres the shadows may shift between two redraws of a row before more rows are redrawn per frame
+    constexpr F32 CLOUD_SHADOW_MAX_SHIFT = 100.f;
     /// Samples along each ray through the cloud layer
     constexpr U32 CLOUD_SHADOW_STEPS = 32u;
     /// Workgroup width and height of cloudShadow.glsl

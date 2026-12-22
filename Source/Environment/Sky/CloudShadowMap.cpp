@@ -15,6 +15,13 @@ namespace Divide
 
 static_assert( Config::Sky::CLOUD_SHADOW_RESOLUTION % Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME == 0u, "Strips must meet the end of the map" );
 static_assert( Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME % Config::Sky::CLOUD_SHADOW_GROUP_SIZE == 0u, "Strips are made of whole workgroups" );
+static_assert( Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME % Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME == 0u, "The largest redraw is made of whole strips" );
+
+F32 CloudShadowShift( const CloudShadowKey& from, const CloudShadowKey& to ) noexcept
+{
+    const F32 thickness = std::max( to._layerHeights.y - to._layerHeights.x, 0.f );
+    return (to._directionToLight - from._directionToLight).length() * thickness + std::abs( to._shapeOffset - from._shapeOffset );
+}
 
 CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key ) noexcept
 {
@@ -27,6 +34,12 @@ CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key ) noexcept
 
     if ( _key != key )
     {
+        constexpr U32 STRIP = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
+        constexpr U32 MAX_STRIPS = Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME / STRIP;
+        constexpr F32 STRIPS_PER_METRE = to_F32( Config::Sky::CLOUD_SHADOW_RESOLUTION / STRIP ) / Config::Sky::CLOUD_SHADOW_MAX_SHIFT;
+
+        const F32 strips = std::ceil( CloudShadowShift( _key, key ) * STRIPS_PER_METRE );
+        _rowsPerFrame = STRIP * to_U32( std::clamp( strips, 1.f, to_F32( MAX_STRIPS ) ) );
         _key = key;
         _staleRows = Config::Sky::CLOUD_SHADOW_RESOLUTION;
     }
@@ -35,7 +48,8 @@ CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key ) noexcept
         return {};
     }
 
-    const CloudShadowRows rows{ ._first = _nextRow, ._count = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME };
+    const U32 rowsLeft = std::min( _staleRows, Config::Sky::CLOUD_SHADOW_RESOLUTION - _nextRow );
+    const CloudShadowRows rows{ ._first = _nextRow, ._count = std::min( _rowsPerFrame, rowsLeft ) };
     _nextRow = (_nextRow + rows._count) % Config::Sky::CLOUD_SHADOW_RESOLUTION;
     _staleRows -= rows._count;
     return rows;
