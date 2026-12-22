@@ -181,6 +181,8 @@ $script:EffectiveSyncDebugOutput = -not $PerfMode -and $Backend -eq 'OpenGL' -an
 $script:SmokeWarmupPresents = 60
 # A diagnostic run can rely on an earlier pass of the supervision self-checks for this long, if nothing they depend on changed.
 $script:SelfCheckReuseHours = 24
+# Taken at the start, so that editing the script during a run cannot credit the new text with the old text's checks.
+$script:SupervisorHash = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
 $script:MidFrameAllocationsLower = $MidFrameAllocations.ToLowerInvariant()
 $script:TargetPresents = if ($DiagnosticPresents -gt 0) { $DiagnosticPresents } else { $MinimumPresents }
 if ($MidFrameAllocations -ne 'Off')
@@ -810,34 +812,61 @@ exit $LASTEXITCODE
         return $files
     }
 
-    # Identifies everything the abort, debugger and timeout checks depend on: this script, the fixture's header, the
-    # compiler and its debug runtime, every debugger file, PowerShell and the Windows build.
-    function Get-SelfCheckRecordPath([string] $Debugger, [string] $Compiler)
+    # Identifies what the abort, debugger and timeout checks depend on: this script, the fixture's header, the compiler and
+    # linker, the debug runtime, every debugger file, PowerShell, the Windows build, the settings that change the fixture
+    # build or its symbols, and whether a desktop session is present. Returns $null, so that nothing is reused or recorded,
+    # if any of them cannot be read.
+    function Get-SelfCheckRecordPath([string] $Debugger, [string] $VCVars)
     {
-        $windows = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-        $parts = @("windows=$($windows.CurrentBuild).$($windows.UBR)", "powershell=$($PSVersionTable.PSVersion)")
-        $files = @($PSCommandPath, (Join-Path $script:Repo 'Source\Core\Headers\SmokeRuntimeDialogs.h'), $Compiler,
-                   (Join-Path ([Environment]::SystemDirectory) 'ucrtbased.dll'),
-                   (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'))
-        if ($Debugger) { $files += @(Get-DebuggerRuntimeFiles $Debugger | ForEach-Object { $_.FullName }) }
-        foreach ($file in $files)
+        try
         {
-            if (-not $file -or -not [IO.File]::Exists($file)) { return $null }
-            $parts += "$file=$((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash)"
+            $compiler = if ($env:VSCMD_VER) { (Get-Command cl.exe -CommandType Application | Select-Object -First 1).Source }
+                        else
+                        {
+                            $toolset = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $VCVars) 'Microsoft.VCToolsVersion.default.txt')).Trim()
+                            Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $VCVars))) "Tools\MSVC\$toolset\bin\Hostx64\x64\cl.exe"
+                        }
+            $windows = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+            $parts = @("windows=$($windows.CurrentBuild).$($windows.UBR)", "powershell=$($PSVersionTable.PSVersion)",
+                       "interactive=$([Environment]::UserInteractive)", "supervisor=$script:SupervisorHash")
+            $parts += @('CL', '_CL_', 'LINK', '_LINK_', 'INCLUDE', 'LIB', '_NT_SYMBOL_PATH', '_NT_ALT_SYMBOL_PATH' |
+                        ForEach-Object { "$_=" + [Environment]::GetEnvironmentVariable($_) })
+            $files = @((Join-Path $script:Repo 'Source\Core\Headers\SmokeRuntimeDialogs.h'), $compiler,
+                       (Join-Path (Split-Path -Parent $compiler) 'link.exe'),
+                       (Join-Path ([Environment]::SystemDirectory) 'ucrtbased.dll'),
+                       (Join-Path ([Environment]::SystemDirectory) 'vcruntime140d.dll'),
+                       (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'))
+            if ($Debugger) { $files += @(Get-DebuggerRuntimeFiles $Debugger | ForEach-Object { $_.FullName }) }
+            foreach ($file in $files) { $parts += "$file=$((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash)" }
+            $algorithm = [Security.Cryptography.SHA256]::Create()
+            try { $hash = $algorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes(($parts -join "`n").ToLowerInvariant())) }
+            finally { $algorithm.Dispose() }
+            $directory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Divide\SmokeSelfChecks'
+            return Join-Path $directory ([BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant() + '.pass')
         }
-        $algorithm = [Security.Cryptography.SHA256]::Create()
-        try { $hash = $algorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes(($parts -join "`n").ToLowerInvariant())) }
-        finally { $algorithm.Dispose() }
-        $directory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Divide\SmokeSelfChecks'
-        return Join-Path $directory ([BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant() + '.pass')
+        catch
+        {
+            Write-Timeline ('The self-checks cannot be reused or recorded: ' + $_.Exception.Message)
+            return $null
+        }
     }
 
-    # Returns the time of a pass that is still usable, or $null. An unreadable, future or old record does not count.
-    function Get-SelfCheckPass([string] $RecordPath)
+    # Returns the time of a usable pass, or $null, and removes the record. It exists only between successful runs: however
+    # this run ends, only its success puts the record back. A record that cannot be removed is not used.
+    function Get-SelfCheckPass([string] $RecordPath, [bool] $AllowReuse)
     {
-        if (-not $RecordPath -or -not [IO.File]::Exists($RecordPath)) { return $null }
-        try { $text = [IO.File]::ReadAllText($RecordPath).Trim() }
-        catch [IO.IOException], [UnauthorizedAccessException] { return $null }
+        try
+        {
+            if (-not $RecordPath -or -not [IO.File]::Exists($RecordPath)) { return $null }
+            $text = [IO.File]::ReadAllText($RecordPath).Trim()
+            [IO.File]::Delete($RecordPath)
+        }
+        catch
+        {
+            Write-Timeline ('Ignoring the recorded self-check pass: ' + $_.Exception.Message)
+            return $null
+        }
+        if (-not $AllowReuse) { return $null }
         $time = [DateTime]::MinValue
         $style = [Globalization.DateTimeStyles]::RoundtripKind
         if (-not [DateTime]::TryParseExact($text, 'o', [Globalization.CultureInfo]::InvariantCulture, $style, [ref] $time)) { return $null }
@@ -863,7 +892,7 @@ exit $LASTEXITCODE
                 }
             }
         }
-        catch [IO.IOException], [UnauthorizedAccessException]
+        catch
         {
             Write-Timeline ('Could not record the self-check pass: ' + $_.Exception.Message)
         }
@@ -2412,13 +2441,6 @@ exit $LASTEXITCODE
 
     $vcvars = Get-VisualStudioEnvironment
     $reuseVisualStudioEnvironment = $false
-    $toolsetVersion = Join-Path (Split-Path -Parent $vcvars) 'Microsoft.VCToolsVersion.default.txt'
-    $compilerPath = if ([IO.File]::Exists($toolsetVersion))
-                    {
-                        Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $vcvars))) `
-                            ('Tools\MSVC\' + [IO.File]::ReadAllText($toolsetVersion).Trim() + '\bin\Hostx64\x64\cl.exe')
-                    }
-                    else { '' }
     if ($env:VSCMD_VER)
     {
         $expectedInstallation = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $vcvars)))
@@ -2434,7 +2456,6 @@ exit $LASTEXITCODE
             throw 'The active Visual Studio environment does not match the selected x64 toolchain; start from a clean shell or its x64 developer shell.'
         }
         $reuseVisualStudioEnvironment = $true
-        $compilerPath = $compiler.Source
         Write-Timeline 'Reusing the active matching x64 Visual Studio developer environment.'
     }
     if (-not $env:VULKAN_SDK -or -not [IO.File]::Exists((Join-Path $env:VULKAN_SDK 'Lib\vulkan-1.lib')) -or
@@ -2776,10 +2797,8 @@ int main(int argc, char** argv)
     [IO.File]::WriteAllText($fixtureSource, $fixtureText, [Text.Encoding]::ASCII)
 
     # Preflight and acceptance always check supervision. Other runs may rely on a recent pass with identical inputs.
-    $selfCheckRecord = Get-SelfCheckRecordPath $debuggerSource $compilerPath
-    $selfCheckPass = if ($PreflightOnly -or $DiagnosticPresents -eq 0) { $null } else { Get-SelfCheckPass $selfCheckRecord }
-    # The record exists only between successful runs. However this run ends, only its success puts the record back.
-    if ($selfCheckRecord -and [IO.File]::Exists($selfCheckRecord)) { [IO.File]::Delete($selfCheckRecord) }
+    $selfCheckRecord = Get-SelfCheckRecordPath $debuggerSource $vcvars
+    $selfCheckPass = Get-SelfCheckPass $selfCheckRecord (-not $PreflightOnly -and $DiagnosticPresents -gt 0)
 
     $buildScript = Join-Path $attempt 'build.cmd'
     $probeSource = Join-Path $script:Repo 'Tools\Diagnostics\VulkanRecoveryProbe.cpp'
