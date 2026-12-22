@@ -94,7 +94,10 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     PROPERTY_R(U16,  rayCount, 128u);
     PROPERTY_R(FColour4, moonColour, DefaultColours::WHITE);
     PROPERTY_R(FColour4, nightSkyColour, DefaultColours::BLACK);
+    /// Tints the visible sky below the horizon
     PROPERTY_R(FColour4, groundColour, DefaultColours::WHITE);
+    /// Average share of light the scene's ground reflects. Only the sky light uses it.
+    PROPERTY_R(FColour4, groundAlbedo, FColour4( 0.14f, 0.13f, 0.1f, 1.f ));
     PROPERTY_R(SamplerDescriptor, skyboxSampler);
 
     void setAtmosphere(const Atmosphere& atmosphere);

@@ -39,6 +39,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
 class SceneGraphNode;
 struct RenderPassParams;
+struct RenderStagePass;
 
 namespace GFX {
     class CommandBuffer;
@@ -156,6 +157,8 @@ public:
                   static void SkyLightNeedsRefresh(bool state) noexcept;
 
     [[nodiscard]] static U16  SkyProbeLayerIndex() noexcept;
+    /// True for the pass that renders the sky light's own cube map
+    [[nodiscard]] static bool IsSkyLightCapture(RenderStagePass stagePass) noexcept;
     /// The prefiltered mip that holds full roughness. Shaders scale roughness by it to pick a mip.
     [[nodiscard]] static U32  RoughnessMipCount(U16 probeResolution) noexcept;
 
