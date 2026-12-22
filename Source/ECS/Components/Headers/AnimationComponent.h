@@ -95,6 +95,8 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     void setSkinBounds( const Animation::SkinBounds* bounds ) noexcept;
     /// Writes the local-space bounds of the rendered frame. Returns false if they have not changed since the last call.
     [[nodiscard]] bool takePoseBounds( BoundingBox& boundsOut ) noexcept;
+    /// Makes the next takePoseBounds call write the bounds even if the frame has not changed
+    void resetPoseBounds() noexcept;
     /// True if ray queries can test the rendered pose instead of this node's bounds
     [[nodiscard]] bool hasHitVolumes() const noexcept;
     /// Tests a world-space ray against the hit volumes of the rendered pose. Fills everything but the node's identity.
