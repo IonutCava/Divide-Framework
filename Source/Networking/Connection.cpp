@@ -8,6 +8,21 @@
 
 namespace Divide::Networking
 {
+    namespace
+    {
+        /// Only a server sends files, so a client cannot make it allocate more than an ordinary packet needs
+        [[nodiscard]] constexpr size_t MaxBodyBytes( const OPCodes opCode, const Connection::Owner sender ) noexcept
+        {
+            return opCode == OPCodes::SMSG_SEND_FILE && sender == Connection::Owner::SERVER ? Config::Networking::MAX_FILE_PACKET_BODY_BYTES
+                                                                                           : Config::Networking::MAX_PACKET_BODY_BYTES;
+        }
+
+        [[nodiscard]] constexpr bool IsValidHeader( const NetworkPacket::Header& header, const Connection::Owner sender ) noexcept
+        {
+            return to_base( header._opCode ) < to_base( OPCodes::COUNT ) && header._byteLength <= MaxBodyBytes( header._opCode, sender );
+        }
+    }
+
     Connection::Connection(Owner parent, boost::asio::io_context& asioContext, boost::asio::ip::tcp::socket socket, OwnedPacketQueue& qIn)
         : _socket(MOV(socket))
         , _asioContext(asioContext)
@@ -185,6 +200,13 @@ namespace Divide::Networking
 
     void Connection::send(NetworkPacket p)
     {
+        if ( !IsValidHeader( p.header(), _ownerType ) )
+        {
+            // The peer would close the connection
+            Console::errorfn( LOCALE_STR( "NETWORK_INVALID_PACKET_SEND" ), to_base( p.header()._opCode ), p.header()._byteLength );
+            return;
+        }
+
         boost::asio::post
         (
             _asioContext,
@@ -317,6 +339,19 @@ namespace Divide::Networking
             {
                 if (!ec)
                 {
+                    // Checked before the header's length sizes anything
+                    const Owner sender = _ownerType == Owner::SERVER ? Owner::CLIENT : Owner::SERVER;
+                    if ( !IsValidHeader( _msgTemporaryIn._header, sender ) )
+                    {
+                        Console::errorfn( LOCALE_STR( "NETWORK_INVALID_PACKET_RECEIVE" ),
+                                          to_base( _msgTemporaryIn._header._opCode ),
+                                          _msgTemporaryIn._header._byteLength );
+                        // The stream has no marker to continue from after a header that cannot be trusted
+                        _reading = false;
+                        closeSocket();
+                        return;
+                    }
+
                     // A complete message header has been read, check if this message has a body to follow...
                     if (_msgTemporaryIn._header._byteLength > 0u)
                     {
@@ -327,7 +362,9 @@ namespace Divide::Networking
                     }
                     else
                     {
-                        // it doesn't, so add this bodyless message to the connections incoming message queue
+                        // it doesn't, so add this bodyless message to the connections incoming message queue.
+                        // The previous message's body must not stand in for the missing one
+                        _msgTemporaryIn._body.clear();
                         addToIncomingMessageQueue();
                     }
                 }

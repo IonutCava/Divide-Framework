@@ -1064,4 +1064,202 @@ namespace Divide::Networking
         const RawPeer replacement( port );
         CHECK( server.waitForConnections( limit + 1u, timeout ) );
     }
+
+    TEST_CASE( "A connection closes on a packet header it cannot trust", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+        using boost::asio::ip::tcp;
+
+        struct Case
+        {
+            Connection::Owner _receiver;
+            U16 _opCode;
+            size_t _bodyBytes;
+            bool _isAccepted;
+        };
+
+        constexpr size_t maxBody = Config::Networking::MAX_PACKET_BODY_BYTES;
+        constexpr size_t maxFile = Config::Networking::MAX_FILE_PACKET_BODY_BYTES;
+        constexpr auto server    = Connection::Owner::SERVER;
+        constexpr auto client    = Connection::Owner::CLIENT;
+        const auto [receiver, opCode, bodyBytes, isAccepted] = GENERATE_COPY( values<Case>( {
+            { server, to_base( OPCodes::MSG_NOP ), maxBody, true },
+            { client, to_base( OPCodes::MSG_NOP ), maxBody, true },
+            { client, to_base( OPCodes::SMSG_SEND_FILE ), maxFile, true },
+            { server, to_base( OPCodes::MSG_NOP ), maxBody + 1u, false },
+            { client, to_base( OPCodes::MSG_NOP ), maxBody + 1u, false },
+            { client, to_base( OPCodes::MSG_NOP ), SIZE_MAX, false },
+            { client, to_base( OPCodes::SMSG_SEND_FILE ), maxFile + 1u, false },
+            { server, to_base( OPCodes::SMSG_SEND_FILE ), maxBody + 1u, false },
+            { server, to_base( OPCodes::COUNT ), 0u, false },
+            { client, to_base( OPCodes::COUNT ), 0u, false },
+            { client, U16_MAX, 0u, false } } ) );
+        CAPTURE( to_base( receiver ), opCode, bodyBytes );
+
+        boost::asio::io_context context;
+        tcp::acceptor acceptor( context, tcp::endpoint( boost::asio::ip::address_v4::loopback(), 0 ) );
+        tcp::socket peer( context );
+        tcp::socket socket( context );
+        OwnedPacketQueue incoming;
+        const tcp::endpoint endpoint = acceptor.local_endpoint();
+
+        std::shared_ptr<Connection> connection;
+        if ( receiver == server )
+        {
+            peer.connect( endpoint );
+            acceptor.accept( socket );
+            connection = std::make_shared<Connection>( receiver, context, MOV( socket ), incoming );
+            connection->connectToClient();
+        }
+        else
+        {
+            connection = std::make_shared<Connection>( receiver, context, MOV( socket ), incoming );
+            connection->connectToServer( tcp::resolver( context ).resolve( endpoint.address().to_string(), std::to_string( endpoint.port() ) ) );
+            acceptor.accept( peer );
+        }
+
+        const NetworkPacket::Header header{ ._byteLength = bodyBytes, ._opCode = static_cast<OPCodes>( opCode ) };
+        boost::asio::write( peer, boost::asio::buffer( &header, sizeof( header ) ) );
+        const std::string body( isAccepted ? bodyBytes : 0u, 'x' );
+        bool isWritten = false;
+        boost::asio::async_write( peer, boost::asio::buffer( body ), [&isWritten]( const boost::system::error_code ec, const size_t )
+        {
+            isWritten = !ec;
+        } );
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+        while ( incoming.empty() && !connection->waitUntilClosed( std::chrono::milliseconds{ 0 } ) && context.run_one_until( deadline ) != 0u )
+        {
+        }
+
+        CHECK( incoming.empty() != isAccepted );
+        CHECK( connection->waitUntilClosed( std::chrono::milliseconds{ 0 } ) != isAccepted );
+        CHECK( connection->isConnected() == isAccepted );
+        if ( isAccepted && !incoming.empty() )
+        {
+            CHECK( isWritten );
+            CHECK( incoming.pop_front()._msg.body().bufferSize() == bodyBytes );
+        }
+        connection->closeNow();
+    }
+
+    TEST_CASE( "Truncated packets are dropped and later ones still work", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-truncated-packets" );
+        WriteBinary( directory._path, "scene.xml", "scene" );
+        FileServer server;
+        server.sceneFolder( directory._path );
+        REQUIRE( server.start() );
+
+        using boost::asio::ip::tcp;
+        boost::asio::io_context context;
+        tcp::socket peer( context );
+        peer.connect( tcp::endpoint( boost::asio::ip::address_v4::loopback(), server.port() ) );
+
+        const auto sendRaw = [&peer]( const OPCodes opCode, const std::string_view body )
+        {
+            const NetworkPacket::Header header{ ._byteLength = body.size(), ._opCode = opCode };
+            boost::asio::write( peer, boost::asio::buffer( &header, sizeof( header ) ) );
+            boost::asio::write( peer, boost::asio::buffer( body.data(), body.size() ) );
+        };
+
+        // None of these may be answered. The full ping before the empty one checks that a body is not used twice
+        sendRaw( OPCodes::CMSG_PING, "1234567" );
+        sendRaw( OPCodes::CMSG_REQUEST_FILE, "" );
+        sendRaw( OPCodes::CMSG_REQUEST_FILE, "nodes" );
+        sendRaw( OPCodes::CMSG_REQUEST_FILE, std::string_view{ "\0scene.xml", 10u } );
+        sendRaw( OPCodes::CMSG_ENTITY_UPDATE, "12345678901" );
+        sendRaw( OPCodes::CMSG_HEARTBEAT, "" );
+        sendRaw( OPCodes::CMSG_PING, "12345678" );
+        sendRaw( OPCodes::CMSG_PING, "" );
+        sendRaw( OPCodes::CMSG_REQUEST_FILE, std::string_view{ "\0scene.xml\0", 11u } );
+
+        vector<OPCodes> replies;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+        while ( ( replies.empty() || replies.back() != OPCodes::SMSG_SEND_FILE ) && std::chrono::steady_clock::now() < deadline )
+        {
+            server.update();
+            if ( peer.available() < sizeof( NetworkPacket::Header ) )
+            {
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+                continue;
+            }
+            NetworkPacket::Header header;
+            boost::asio::read( peer, boost::asio::buffer( &header, sizeof( header ) ) );
+            std::string body( header._byteLength, '\0' );
+            boost::asio::read( peer, boost::asio::buffer( body ) );
+            replies.push_back( header._opCode );
+        }
+        CHECK( replies == vector<OPCodes>{ OPCodes::SMSG_ACCEPT, OPCodes::SMSG_PONG, OPCodes::SMSG_SEND_FILE } );
+
+        boost::system::error_code ignored;
+        peer.shutdown( tcp::socket::shutdown_send, ignored );
+        server.stop();
+    }
+
+    TEST_CASE( "A client drops a file packet that promises more data than it holds", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-truncated-file" );
+        const ResourcePath received = directory._path / Config::Networking::RECEIVED_FOLDER_NAME;
+        WriteBinary( directory._path, "scene.xml", "scene" );
+
+        FileServer server;
+        server.sceneFolder( directory._path );
+        REQUIRE( server.start() );
+        FileClient client;
+        client.sceneFolder( directory._path );
+        REQUIRE( client.connect( LocalHostAddress, server.port() ) );
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+        while ( client.pendingPackets() == 0u && std::chrono::steady_clock::now() < deadline )
+        {
+            std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+        }
+        REQUIRE( client.pendingPackets() == 1u );
+
+        NetworkPacket packet{ OPCodes::SMSG_SEND_FILE };
+        packet << true;
+        packet << string{};
+        packet << string{ "broken.xml" };
+        packet << U32_MAX;
+        packet << U32{ 1u };
+
+        REQUIRE( client.requestFile( ResourcePath{}, "broken.xml" ) );
+        server._injected.push_back( packet );
+        REQUIRE( UpdateUntil( server, client, [&]() { return server._injected.empty(); } ) );
+
+        REQUIRE( client.requestFile( ResourcePath{}, "scene.xml" ) );
+        REQUIRE( UpdateUntil( server, client, [&]() { return fileExists( received, "scene.xml" ); } ) );
+        CHECK( ReadBinary( received, "scene.xml" ) == "scene" );
+        CHECK_FALSE( entryExists( received / "broken.xml" ) );
+
+        // The broken reply ended its request
+        CHECK( client.requestFile( ResourcePath{}, "broken.xml" ) );
+        client.disconnect();
+        server.stop();
+    }
+
+    TEST_CASE( "A server accepts only local connections unless told otherwise", "[networking_tests][packet_limits]" )
+    {
+        struct ScopedServer final : Server
+        {
+            using Server::Server;
+
+            [[nodiscard]] boost::asio::ip::address address() const
+            {
+                return _asioAcceptor.local_endpoint().address();
+            }
+        };
+
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+        CHECK( ScopedServer( 0u ).address().is_loopback() );
+        CHECK( ScopedServer( 0u, ListenScope::ALL_INTERFACES ).address().is_unspecified() );
+    }
 }

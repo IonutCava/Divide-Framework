@@ -79,6 +79,11 @@ void ByteBuffer::readSkipToMarker(const T( &pattern )[N])
             found = true;
             for (size_t i = 1u; i < N; ++i)
             {
+                if (bufferSize() < sizeof(T))
+                {
+                    found = false;
+                    break;
+                }
                 read<T>( tempMarker );
                 if (tempMarker != pattern[i])
                 {
@@ -130,41 +135,25 @@ inline ByteBuffer& ByteBuffer::operator>>(bool& value)
     return *this;
 }
 
+template <typename StringType>
+void ByteBuffer::readText(StringType& value)
+{
+    const std::string_view text = peekText();
+    value.assign(text.data(), text.size());
+    _rpos = _readFailed ? storageSize() : _rpos + text.size() + 1u;
+}
+
 template<>
 inline ByteBuffer& ByteBuffer::operator>>(string& value)
 {
-    value.clear();
-
-    char c;
-    while (rpos() < storageSize())
-    {
-        read<char>(c);
-        if (c == U8_ZERO )
-        {
-            break;
-        }
-        value += c;
-    }
-
+    readText(value);
     return *this;
 }
 
 template<>
 inline ByteBuffer& ByteBuffer::operator>>(std::string& value)
 {
-    value.clear();
-
-    char c;
-    while (rpos() < storageSize())
-    {
-        read<char>(c);
-        if (c == U8_ZERO )
-        {
-            break;
-        }
-        value += c;
-    }
-
+    readText(value);
     return *this;
 }
 
@@ -184,45 +173,13 @@ inline void ByteBuffer::readNoSkip(bool& value) {
 template <>
 inline void ByteBuffer::readNoSkip(string& value)
 {
-    value.clear();
-    size_t inc = 0;
-
-    char c;
-    // prevent crash at wrong string format in packet
-    while (rpos() < storageSize())
-    {
-        read<char>(c);
-        ++inc;
-        if (c == U8_ZERO )
-        {
-            break;
-        }
-        value += c;
-    }
-
-    _rpos -= inc;
+    value = peekText();
 }
 
 template <>
 inline void ByteBuffer::readNoSkip(std::string& value)
 {
-    value.clear();
-    size_t inc = 0;
-
-    char c;
-    // prevent crash at wrong string format in packet
-    while (rpos() < storageSize())
-    {
-        read<char>(c);
-        ++inc;
-        if (c == U8_ZERO )
-        {
-            break;
-        }
-        value += c;
-    }
-
-    _rpos -= inc;
+    value = peekText();
 }
 
 template <>
@@ -267,7 +224,12 @@ inline void ByteBuffer::readSkip<string>()
 
 inline void ByteBuffer::readSkip(const size_t skip) noexcept
 {
-    DIVIDE_EXPECTED_CALL(_rpos + skip <= storageSize());
+    if (!holdsBytes(_rpos, skip)) [[unlikely]]
+    {
+        onReadPastEnd(_rpos, skip);
+        _rpos = storageSize();
+        return;
+    }
 
     _rpos += skip;
 }
@@ -275,6 +237,7 @@ inline void ByteBuffer::readSkip(const size_t skip) noexcept
 template <typename T>
 void ByteBuffer::read(T& out)
 {
+    // A failed read also moves the head past the end, so every later read fails
     readNoSkipFrom<T>(_rpos, out);
     _rpos += sizeof(T);
 }
@@ -282,18 +245,62 @@ void ByteBuffer::read(T& out)
 template <typename T>
 void ByteBuffer::readNoSkipFrom(const size_t pos, T& out) const
 {
-    DIVIDE_EXPECTED_CALL( pos + sizeof(T) <= storageSize() );
+    if (!holdsBytes(pos, sizeof(T))) [[unlikely]]
+    {
+        onReadPastEnd(pos, sizeof(T));
+        std::memset(static_cast<void*>(&out), 0, sizeof(T));
+        return;
+    }
 
-
-    std::memcpy(&out, &_storage[pos], sizeof(T));
+    std::memcpy(static_cast<void*>(&out), &_storage[pos], sizeof(T));
 }
 
 inline void ByteBuffer::read(Byte *dest, const size_t len)
 {
-    DIVIDE_EXPECTED_CALL( _rpos + len <= storageSize() );
+    if (len == 0u)
+    {
+        return;
+    }
+
+    if (!holdsBytes(_rpos, len)) [[unlikely]]
+    {
+        onReadPastEnd(_rpos, len);
+        std::memset(dest, 0, len);
+        _rpos = storageSize();
+        return;
+    }
 
     memcpy(dest, &_storage[_rpos], len);
     _rpos += len;
+}
+
+inline bool ByteBuffer::holdsBytes(const size_t pos, const size_t len) const noexcept
+{
+    // Written so that no position or length can overflow
+    return pos <= _storage.size() && len <= _storage.size() - pos;
+}
+
+inline bool ByteBuffer::readFailed() const noexcept
+{
+    return _readFailed;
+}
+
+inline void ByteBuffer::failRead()
+{
+    onReadPastEnd(_rpos, 0u);
+    _rpos = storageSize();
+}
+
+inline bool ByteBuffer::canReadElements(const size_t count, const size_t minElementSizeBytes)
+{
+    const size_t available = _rpos < storageSize() ? storageSize() - _rpos : 0u;
+    if (!_readFailed && count <= available / minElementSizeBytes)
+    {
+        return true;
+    }
+
+    failRead();
+    return false;
 }
 
 inline void ByteBuffer::readPackXYZ(F32& x, F32& y, F32& z)
@@ -398,6 +405,7 @@ inline void ByteBuffer::resize(const size_t newsize) {
     _storage.resize(newsize);
     _rpos = 0;
     _wpos = storageSize();
+    _readFailed = false;
 }
 
 inline void ByteBuffer::reserve(const size_t resize) {
@@ -587,9 +595,13 @@ inline ByteBuffer &operator<<(ByteBuffer &b, const std::array<T, N>& v) {
 
 template <typename T, size_t N>
 inline ByteBuffer &operator>>(ByteBuffer &b, std::array<T, N>& a) {
-    U64 size;
+    U64 size = 0u;
     b >> size;
-    DIVIDE_ASSERT(size == static_cast<U64>(N));
+    if (size != static_cast<U64>(N))
+    {
+        b.failRead();
+        return b;
+    }
     b.read((Byte*)a.data(), N * sizeof(T));
 
     return b;
@@ -607,9 +619,13 @@ inline ByteBuffer &operator<<(ByteBuffer &b, const std::array<string, N>& a) {
 
 template <size_t N>
 inline ByteBuffer &operator>>(ByteBuffer &b, std::array<string, N>& a) {
-    U64 size;
+    U64 size = 0u;
     b >> size;
-    DIVIDE_ASSERT(size == static_cast<U64>(N));
+    if (size != static_cast<U64>(N))
+    {
+        b.failRead();
+        return b;
+    }
     for (string& str : a) {
         b >> str;
     }
@@ -629,9 +645,13 @@ inline ByteBuffer &operator<<(ByteBuffer &b, const std::array<std::string, N>& a
 
 template <size_t N>
 inline ByteBuffer &operator>>(ByteBuffer &b, std::array<std::string, N>& a) {
-    U64 size;
+    U64 size = 0u;
     b >> size;
-    DIVIDE_ASSERT(size == static_cast<U64>(N));
+    if (size != static_cast<U64>(N))
+    {
+        b.failRead();
+        return b;
+    }
     for (std::string& str : a) {
         b >> str;
     }
@@ -649,8 +669,13 @@ inline ByteBuffer &operator<<(ByteBuffer &b, const vector<T>& v) {
 
 template <typename T>
 inline ByteBuffer &operator>>(ByteBuffer &b, vector<T>& v) {
-    U32 vsize;
+    U32 vsize = 0u;
     b >> vsize;
+    if (!b.canReadElements(vsize, sizeof(T)))
+    {
+        v.clear();
+        return b;
+    }
     v.resize(vsize);
     b.read((Byte*)v.data(), vsize * sizeof(T));
     return b;
@@ -668,8 +693,13 @@ inline ByteBuffer &operator<<(ByteBuffer &b, const vector<string>& v) {
 
 template <>
 inline ByteBuffer &operator>>(ByteBuffer &b, vector<string>& v) {
-    U32 vsize;
+    U32 vsize = 0u;
     b >> vsize;
+    if (!b.canReadElements(vsize, 1u))
+    {
+        v.clear();
+        return b;
+    }
     v.resize(vsize);
     for (string& str : v) {
         b >> str;
@@ -689,8 +719,13 @@ inline ByteBuffer &operator<<(ByteBuffer &b, const vector<std::string>& v) {
 
 template <>
 inline ByteBuffer &operator>>(ByteBuffer &b, vector<std::string>& v) {
-    U32 vsize;
+    U32 vsize = 0u;
     b >> vsize;
+    if (!b.canReadElements(vsize, 1u))
+    {
+        v.clear();
+        return b;
+    }
     v.resize(vsize);
     for (std::string& str : v) {
         b >> str;
@@ -710,10 +745,13 @@ inline ByteBuffer &operator<<(ByteBuffer &b, const std::list<T>& v) {
 template <typename T>
 inline ByteBuffer &operator>>(ByteBuffer &b, std::list<T> &v) {
     T t;
-    U32 vsize;
+    U32 vsize = 0u;
     b >> vsize;
     v.clear();
-    v.reverse(vsize);
+    if (!b.canReadElements(vsize, 1u))
+    {
+        return b;
+    }
     while (vsize--) {
         b >> t;
         v.push_back(t);
@@ -735,9 +773,13 @@ template <typename K, typename V>
 inline ByteBuffer &operator>>(ByteBuffer &b, eastl::map<K, V>& m) {
     K k;
     V v;
-    U32 msize;
+    U32 msize = 0u;
     b >> msize;
     m.clear();
+    if (!b.canReadElements(msize, 1u))
+    {
+        return b;
+    }
     while (msize--) {
         b >> k >> v;
         m.insert(eastl::make_pair(k, v));

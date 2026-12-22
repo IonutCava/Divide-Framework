@@ -214,12 +214,20 @@ namespace Divide::Networking
                 D64 timeClient = 0., timeServer = 0.;
                 msg >> timeClient;
                 msg >> timeServer;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_PONG"), timeClient, timeServer);
             } break;
             case OPCodes::SMSG_MSG:
             {
                 U32 srcID{0u};
                 msg >> srcID;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_MSG"), srcID);
             } break;
             case OPCodes::SMSG_ENTITY_UPDATE:
@@ -230,6 +238,10 @@ namespace Divide::Networking
                 msg >> srcID;
                 msg >> targetGUID;
                 msg >> frameCount;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_ENTITY_UPDATE"), targetGUID, srcID, frameCount);
                 NetworkingComponent* comp = NetworkingComponent::GetReceiver(targetGUID);
                 if ( comp != nullptr )
@@ -253,6 +265,10 @@ namespace Divide::Networking
         msg >> flag;
         msg >> folder;
         msg >> fileName;
+        if ( msg.isMalformed() )
+        {
+            return;
+        }
 
         // Everything in the packet is up to the server, so nothing below logs its text: only names that this client asked for
         TransferPath path;
@@ -280,7 +296,7 @@ namespace Divide::Networking
         {
             vector<Byte> fileData;
             msg >> fileData;
-            storeError = _fileReceiver.store( path, fileData );
+            storeError = msg.isMalformed() ? FileTransferError::FILE_UNAVAILABLE : _fileReceiver.store( path, fileData );
         }
 
         if ( storeError == FileTransferError::SESSION_LIMIT_REACHED || storeError == FileTransferError::RECEIVED_FOLDER_FULL )

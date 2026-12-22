@@ -739,6 +739,10 @@ namespace Networking {
     /// Folder and file name together, relative to the scene folder
     constexpr size_t MAX_FILE_PATH_LENGTH = 200u;
     constexpr size_t MAX_FILE_BYTES = 16u * 1024u * 1024u;
+    /// Largest packet body a peer may announce. The connection closes on a larger one, before any memory is reserved for it
+    constexpr size_t MAX_PACKET_BODY_BYTES = 64u * 1024u;
+    /// The same for a packet that carries a file: room for the file, its names and the length prefixes
+    constexpr size_t MAX_FILE_PACKET_BODY_BYTES = MAX_FILE_BYTES + MAX_PACKET_BODY_BYTES;
     /// Total a client accepts over one connection, a scene's received files may take on its disk, and a server sends to one client
     /// network for as long as it runs. A client network is one IPv4 address or one IPv6 /64 prefix, which a single machine can own
     constexpr U64 MAX_SESSION_FILE_BYTES = 128u * 1024u * 1024u;

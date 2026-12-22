@@ -90,6 +90,12 @@ struct NetworkPacket
         return msg;
     }
 
+    /// True once a handler read more than the packet holds. Handlers drop such a packet before using any value from it
+    [[nodiscard]] bool isMalformed() const noexcept
+    {
+        return _body.readFailed();
+    }
+
     friend std::ostream& operator << (std::ostream& os, const NetworkPacket& msg)
     {
         os << "ID:" << to_base(msg._header._opCode) << " Size:" << msg._header._byteLength;
