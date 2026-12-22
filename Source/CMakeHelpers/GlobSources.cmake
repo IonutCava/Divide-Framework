@@ -1035,6 +1035,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MeshImportTests.cpp
                         UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
+                        UnitTests/Test-Engine/NoneRendererTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
                         UnitTests/Test-Engine/ParallaxMathTests.cpp

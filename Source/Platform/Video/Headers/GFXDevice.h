@@ -477,6 +477,10 @@ public:  // Accessors and Mutators
 
     static void FrameInterpolationFactor(const D64 interpolation) noexcept { s_interpolationFactor = interpolation; }
     [[nodiscard]] static D64 FrameInterpolationFactor() noexcept { return s_interpolationFactor; }
+    /// False on a host without pictures: the simulation runs, but nothing is drawn. Ask this instead of comparing renderAPI().
+    /// True until a backend has started
+    [[nodiscard]] bool canRender() const noexcept { return _api == nullptr || _api->canRender(); }
+
     [[nodiscard]] static U64 FrameCount() noexcept { return s_frameCount.load(std::memory_order_relaxed); }
 
     static const DeviceInformation& GetDeviceInformation() noexcept;

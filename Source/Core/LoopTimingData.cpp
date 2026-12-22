@@ -25,4 +25,14 @@ namespace Divide
         _accumulator += _appTimeDeltaUS;
     }
 
+    U64 LoopTimingData::waitForNextTickUS( const U64 elapsedUS ) const noexcept
+    {
+        U64 waitUS = Time::SecondsToMicroseconds<U64>( 1 ) / Config::TARGET_FRAME_RATE;
+        if ( !_freezeGameTime )
+        {
+            waitUS = _accumulator < FIXED_UPDATE_RATE_US ? std::min( waitUS, FIXED_UPDATE_RATE_US - _accumulator ) : 0u;
+        }
+        return waitUS > elapsedUS ? waitUS - elapsedUS : 0u;
+    }
+
 } //namespace Divide
