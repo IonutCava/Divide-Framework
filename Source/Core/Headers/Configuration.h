@@ -208,7 +208,8 @@ struct Configuration final : XML::IXMLSerializable {
             {
                 bool adaptive = true;
                 F32 manualExposureFactor = 1.f;
-                F32 minLogLuminance = -4.f;
+                /// The light meter's range, in log2 luminance. The minimum also limits how far adaptive exposure can brighten a dark scene.
+                F32 minLogLuminance = -5.f;
                 F32 maxLogLuminance = 3.f;
                 F32 tau = 1.1f;
                 string mappingFunction = "UNCHARTED_2";

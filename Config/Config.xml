@@ -145,7 +145,7 @@
 			<toneMap>
 				<adaptive>true</adaptive>
 				<manualExposureFactor>3.273</manualExposureFactor>
-				<minLogLuminance>-4</minLogLuminance>
+				<minLogLuminance>-5</minLogLuminance>
 				<maxLogLuminance>3</maxLogLuminance>
 				<tau>1.10000002</tau>
 				<!-- REINHARD, REINHARD_MODIFIED, GT, ACES, UNREAL_ACES, AMD_ACES, GT_DIFF_PARAMETERS, UNCHARTED_2, NONE -->
