@@ -42,7 +42,13 @@ namespace Divide {
 
 class ShaderBuffer;
 class AnimEvaluator;
+class BoundingBox;
 class SceneGraphNode;
+
+namespace Animation
+{
+    struct SkinBounds;
+}
 
 FWD_DECLARE_MANAGED_CLASS(SceneAnimator);
 namespace Attorney
@@ -82,6 +88,11 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] I32 frameCount() const { return frameCount( animationIndex() ); }
 
     [[nodiscard]] AnimEvaluator& getCurrentAnimation() const { return getAnimationByIndex(animationIndex()); }
+
+    /// The boxes that bound this node's geometry in any pose. Owned by the scene node; null leaves the node's bounds alone.
+    void setSkinBounds( const Animation::SkinBounds* bounds ) noexcept;
+    /// Writes the local-space bounds of the rendered frame. Returns false if they have not changed since the last call.
+    [[nodiscard]] bool takePoseBounds( BoundingBox& boundsOut ) noexcept;
 
     /// Seconds added to the clip time, so that copies of one character need not move in step.
     /// Must be finite and non-negative.
@@ -164,7 +175,11 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     }
 
     AnimEvaluator::FrameIndex _frameIndex = {};
+    const Animation::SkinBounds* _skinBounds = nullptr;
     U32 _lastObservedFrameIndex = 0u;
+    /// Clip and frame of the last pose bounds
+    U32 _boundsClipIndex  = U32_MAX;
+    U32 _boundsFrameIndex = U32_MAX;
     /// Current animation timestamp for the current SGN
     D64 _currentTimeStamp = -1.0;
     /// Parent time stamp (e.g. Mesh). 
