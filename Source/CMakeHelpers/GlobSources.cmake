@@ -1026,6 +1026,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ImageToolsTests.cpp
                         UnitTests/Test-Engine/InputBindingCacheTests.cpp
                         UnitTests/Test-Engine/InputConsumerLockTests.cpp
+                        UnitTests/Test-Engine/KernelShutdownTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
                         UnitTests/Test-Engine/NavMeshTests.cpp

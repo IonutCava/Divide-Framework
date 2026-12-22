@@ -581,18 +581,16 @@ namespace Divide
             s_shadowCameras[t].clear();
         }
 
-        for ( RenderTargetHandle& handle : s_shadowMaps )
+        // A start that failed before the shadow maps were created may not have a render target pool either
+        for ( auto* handles : { &s_shadowMaps, &s_shadowMapCaches } )
         {
-            DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
-
-            handle._rt = nullptr;
-        }
-
-        for ( RenderTargetHandle& handle : s_shadowMapCaches )
-        {
-            DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
-
-            handle._rt = nullptr;
+            for ( RenderTargetHandle& handle : *handles )
+            {
+                if ( handle._rt != nullptr )
+                {
+                    DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
+                }
+            }
         }
 
         for ( auto& generator : s_shadowMapGenerators )

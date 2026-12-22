@@ -41,7 +41,7 @@ namespace Divide
     SamplerDescriptor Texture::s_defaultSampler;
     Handle<Texture> Texture::s_defaultTexture2D = INVALID_HANDLE<Texture>;
     Handle<Texture> Texture::s_defaultTexture2DArray = INVALID_HANDLE<Texture>;
-    std::array<Handle<Texture>, to_base( TextureType::COUNT ) * 4u> Texture::s_defaultTextures;
+    std::array<Handle<Texture>, to_base( TextureType::COUNT ) * 4u> Texture::s_defaultTextures = create_array<to_base( TextureType::COUNT ) * 4u>( INVALID_HANDLE<Texture> );
     bool Texture::s_useDDSCache = true;
 
     void Texture::OnStartup()
