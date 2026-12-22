@@ -461,7 +461,14 @@ namespace Divide
 
     bool Gizmo::onMouseButtonPressed( Input::MouseButtonEvent& argInOut ) noexcept
     {
-        return argInOut.button() == Input::MouseButton::MB_Left && isHovered();
+        if ( argInOut.button() != Input::MouseButton::MB_Left )
+        {
+            return false;
+        }
+
+        // A drag still open here lost its release, so close it before the next one starts
+        finishManipulation();
+        return isHovered();
     }
 
     bool Gizmo::onMouseButtonReleased( Input::MouseButtonEvent& argInOut ) noexcept

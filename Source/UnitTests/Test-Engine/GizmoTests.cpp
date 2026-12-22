@@ -187,6 +187,14 @@ namespace Divide
                 CHECK_FALSE( _gizmo->isUsing() );
             }
 
+            /// A press that follows a release nobody delivered, so ImGui still holds the button and the gizmo still drags
+            void pressAfterLostRelease()
+            {
+                Input::MouseButtonEvent event = buttonEvent( Input::InputState::PRESSED );
+                CHECK( _gizmo->onMouseButtonPressed( event ) );
+                frame();
+            }
+
             void undo()
             {
                 CHECK( _editor.Undo() );
@@ -351,6 +359,28 @@ namespace Divide
             session.release();
 
             REQUIRE( editor.UndoStackSize() == 1u );
+            session.undo();
+            CheckNear( first.transform().getLocalValues(), before );
+        }
+
+        SECTION( "A press after a lost release starts a new entry" )
+        {
+            const std::array<const TransformOnlyNode*, 1> nodes{ &first };
+            session.select( nodes );
+            const TransformValues before = first.transform().getLocalValues();
+
+            session.press();
+            session.dragBy( 60.f, 0.f );
+            const TransformValues interrupted = first.transform().getLocalValues();
+
+            session.pressAfterLostRelease();
+            session.dragBy( 60.f, 0.f );
+            session.release();
+            REQUIRE( Differs( first.transform().getLocalValues(), interrupted ) );
+
+            REQUIRE( editor.UndoStackSize() == 2u );
+            session.undo();
+            CheckNear( first.transform().getLocalValues(), interrupted );
             session.undo();
             CheckNear( first.transform().getLocalValues(), before );
         }
