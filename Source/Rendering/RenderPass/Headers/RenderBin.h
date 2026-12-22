@@ -90,12 +90,46 @@ struct RenderBinItem {
     return false;
 }
 
+/// Groups items that can share a draw call: by shader, then render state, albedo texture and geometry buffers. Nearer items come first within a group.
+[[nodiscard]] inline bool RenderBinItemStateLess( const RenderBinItem& lhs, const RenderBinItem& rhs ) noexcept
+{
+    if ( lhs._shaderKey != rhs._shaderKey )
+    {
+        return lhs._shaderKey < rhs._shaderKey;
+    }
+    if ( lhs._stateHash != rhs._stateHash )
+    {
+        return lhs._stateHash < rhs._stateHash;
+    }
+    if ( lhs._textureKey != rhs._textureKey )
+    {
+        return lhs._textureKey < rhs._textureKey;
+    }
+    if ( lhs._geometrySortKey != rhs._geometrySortKey )
+    {
+        return RenderBinGeometrySortKeyLess( lhs._geometrySortKey, rhs._geometrySortKey );
+    }
+
+    return lhs._distanceToCameraSq < rhs._distanceToCameraSq;
+}
+
+/// Same grouping, but every item without transparency comes before the first one with it
+[[nodiscard]] inline bool RenderBinItemStateAlphaLastLess( const RenderBinItem& lhs, const RenderBinItem& rhs ) noexcept
+{
+    if ( lhs._hasTransparency != rhs._hasTransparency )
+    {
+        return rhs._hasTransparency;
+    }
+
+    return RenderBinItemStateLess( lhs, rhs );
+}
+
 enum class RenderingOrder : U8 {
     NONE = 0,
     FRONT_TO_BACK,
-    FRONT_TO_BACK_ALPHA_LAST,
     BACK_TO_FRONT,
     BY_STATE,
+    BY_STATE_ALPHA_LAST,
     COUNT
 };
 

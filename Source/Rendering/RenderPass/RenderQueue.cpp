@@ -29,8 +29,9 @@ namespace Divide
         {
             case RenderBinType::OPAQUE:
             {
-                // Opaque items should be rendered front to back in depth passes for early-Z reasons
-                sortOrder = IsDepthPass( stagePass ) ? RenderingOrder::FRONT_TO_BACK_ALPHA_LAST
+                // Models with different shaders alternate when sorted by distance alone, so hardly any of their draws can merge.
+                // Depth passes draw items with transparency last because their shaders may discard fragments, which weakens early-Z.
+                sortOrder = IsDepthPass( stagePass ) ? RenderingOrder::BY_STATE_ALPHA_LAST
                                                      : RenderingOrder::BY_STATE;
             } break;
             case RenderBinType::SKY:
@@ -48,7 +49,7 @@ namespace Divide
             {
                 // Alpha-tested items have no pre-pass depth to reject hidden fragments. Grouping by state keeps draws batched
                 // while still drawing near items first within each group.
-                sortOrder = IsDepthPass( stagePass ) ? RenderingOrder::FRONT_TO_BACK : RenderingOrder::BY_STATE;
+                sortOrder = RenderingOrder::BY_STATE;
             } break;
             case RenderBinType::TRANSLUCENT:
             {

@@ -1366,6 +1366,41 @@ namespace Divide
         CHECK_FALSE(RenderBinGeometrySortKeyLess(laterVertex, first));
     }
 
+    TEST_CASE( "Render bin state order groups shaders and keeps transparency last on request", "[renderer][render-bin]" )
+    {
+        const auto makeItem = []( const I64 shaderKey, const F32 distanceSq, const bool hasTransparency )
+        {
+            RenderBinItem item{};
+            item._shaderKey          = shaderKey;
+            item._distanceToCameraSq = distanceSq;
+            item._hasTransparency    = hasTransparency;
+            return item;
+        };
+
+        // Two shaders alternate by distance. The lower shader key also has a transparent item.
+        const std::array<RenderBinItem, 5u> items
+        {
+            makeItem( 2, 1.f, false ),
+            makeItem( 1, 2.f, false ),
+            makeItem( 1, 0.f, true ),
+            makeItem( 2, 3.f, false ),
+            makeItem( 1, 4.f, false )
+        };
+
+        const auto distancesInOrder = [&items]( const auto& isLess )
+        {
+            std::array<RenderBinItem, 5u> sorted = items;
+            std::stable_sort( sorted.begin(), sorted.end(), isLess );
+
+            std::array<F32, 5u> distances{};
+            std::ranges::transform( sorted, distances.begin(), &RenderBinItem::_distanceToCameraSq );
+            return distances;
+        };
+
+        CHECK( distancesInOrder( RenderBinItemStateLess )          == std::array<F32, 5u>{ 0.f, 2.f, 4.f, 1.f, 3.f } );
+        CHECK( distancesInOrder( RenderBinItemStateAlphaLastLess ) == std::array<F32, 5u>{ 2.f, 4.f, 1.f, 3.f, 0.f } );
+    }
+
     TEST_CASE("Shadow invalidation selects layers without hiding full cache changes", "[renderer][shadow]")
     {
         CHECK(ShadowLayerUpdateMask(4u, 1u, true, false) == 1u);
