@@ -9,6 +9,9 @@
 #include "Utility/Headers/SourceIndex.h"
 #include "Utility/Headers/TextureCompression.h"
 
+#include <random>
+#include <stb_image.h>
+
 namespace Divide::Attorney
 {
     class TextureCacheTestAccess
@@ -1337,6 +1340,68 @@ namespace Divide
         CHECK( average.b == Catch::Approx( 0.75f ) );
 
         CHECK_FALSE( ImageTools::AverageColour( directory, "missing_texture.png", average ) );
+    }
+
+    TEST_CASE( "Encoded PNG files decode to the source pixels, top row first", "[image_data][render_smoke][frame_capture]" )
+    {
+        struct Case
+        {
+            U16  _width;
+            U16  _height;
+            U8   _components;
+            bool _isBGR;
+        };
+        const Case test = GENERATE( Case{ 1u, 1u, 3u, false },
+                                    Case{ 1u, 7u, 4u, true },
+                                    Case{ 61u, 1u, 4u, false },
+                                    Case{ 64u, 64u, 4u, true },
+                                    Case{ 157u, 43u, 3u, true },
+                                    Case{ 257u, 129u, 4u, false } );
+        // Flat colour, a gradient and noise take different paths through a compressor
+        const U32 pattern = GENERATE( 0u, 1u, 2u );
+        CAPTURE( test._width, test._height, test._components, test._isBGR, pattern );
+
+        std::mt19937 random( 1234u );
+        const size_t rowSize = to_size( test._width ) * test._components;
+        vector<Byte> pixels( rowSize * test._height );
+        for ( size_t i = 0u; i < pixels.size(); ++i )
+        {
+            pixels[i] = pattern == 0u ? Byte{ 77u } : pattern == 1u ? static_cast<Byte>( ( i / test._components + i / rowSize ) & 0xFFu ) : static_cast<Byte>( random() & 0xFFu );
+        }
+
+        vector<Byte> png{};
+        REQUIRE( ImageTools::EncodePNG( test._width,      //width
+                                        test._height,     //height
+                                        test._components, //numberOfComponents
+                                        test._components, //bytesPerPixel
+                                        test._isBGR,      //sourceIsBGR
+                                        pixels.data(),    //imageData
+                                        png ) );          //pngOut
+
+        I32 width = 0, height = 0, components = 0;
+        U8* decoded = stbi_load_from_memory( reinterpret_cast<const U8*>( png.data() ), to_I32( png.size() ), &width, &height, &components, 0 );
+        REQUIRE( decoded != nullptr );
+        SCOPE_EXIT
+        {
+            stbi_image_free( decoded );
+        };
+        REQUIRE( width == test._width );
+        REQUIRE( height == test._height );
+        REQUIRE( components == 3 );
+
+        size_t mismatches = 0u;
+        for ( size_t y = 0u; y < test._height; ++y )
+        {
+            const Byte* source = pixels.data() + rowSize * ( test._height - 1u - y );
+            const U8*   target = decoded + y * test._width * 3u;
+            for ( size_t x = 0u; x < test._width; ++x, source += test._components, target += 3 )
+            {
+                mismatches += std::to_integer<U8>( source[test._isBGR ? 2 : 0] ) != target[0] ||
+                              std::to_integer<U8>( source[1] ) != target[1] ||
+                              std::to_integer<U8>( source[test._isBGR ? 0 : 2] ) != target[2] ? 1u : 0u;
+            }
+        }
+        CHECK( mismatches == 0u );
     }
 
     TEST_CASE( "Image layers require compatible, complete mip chains", "[image_data][render_smoke]" )

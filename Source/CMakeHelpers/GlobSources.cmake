@@ -61,6 +61,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/Console.h
                          Core/Headers/Console.inl
                          Core/Headers/ErrorCodes.h
+                         Core/Headers/FrameCaptureWriter.h
                          Core/Headers/FrameListener.h
                          Core/Headers/GUIDWrapper.h
                          Core/Headers/Hashable.h
@@ -149,6 +150,7 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/Configuration.cpp
                  Core/Console.cpp
                  Core/ErrorCodes.cpp
+                 Core/FrameCaptureWriter.cpp
                  Core/FrameListener.cpp
                  Core/GUIDWrapper.cpp
                  Core/Hashable.cpp
@@ -1015,6 +1017,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/EditorTests.cpp
                         UnitTests/Test-Engine/EasingTests.cpp
                         UnitTests/Test-Engine/FrameArenaTests.cpp
+                        UnitTests/Test-Engine/FrameCaptureWriterTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
                         UnitTests/Test-Engine/GOAPPlannerTests.cpp

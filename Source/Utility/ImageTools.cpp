@@ -2521,27 +2521,64 @@ namespace
     }
 }
 
-bool SaveImage(const ResourcePath& filename, const U16 width, const U16 height, const U8 numberOfComponents, const U8 bytesPerPixel, const bool sourceIsBGR, const Byte* imageData, const SaveImageFormat format) {
-    // Flip data upside-down and convert to RGB8
-    if ( width == 0u || height == 0 || numberOfComponents == 0 )
+namespace
+{
+    // Flips the rows to top-down and converts to RGB8
+    [[nodiscard]] bool ConvertToRGB8( const U16 width, const U16 height, const U8 numberOfComponents, const U8 bytesPerPixel, const bool sourceIsBGR, const Byte* imageData, vector<Byte>& pixelsOut )
+    {
+        if ( width == 0u || height == 0u || numberOfComponents == 0u || imageData == nullptr )
+        {
+            return false;
+        }
+
+        pixelsOut.resize( to_size( width ) * height * 3u );
+        Byte* dest = pixelsOut.data();
+
+        switch ( numberOfComponents )
+        {
+            //Granted, this is not pretty, but we have:
+            //    A) a limited number of components to handle (R/RG/RGB/RGBA)
+            //    B) way faster&cleaner to use the template than an if-check or switch and copy-pasting the loop a few times.
+
+            case 1: sourceIsBGR ? flipAndConvertToRGB8<1, true>( imageData, dest, width, height, bytesPerPixel ) : flipAndConvertToRGB8<1, false>( imageData, dest, width, height, bytesPerPixel ); break;
+            case 2: sourceIsBGR ? flipAndConvertToRGB8<2, true>( imageData, dest, width, height, bytesPerPixel ) : flipAndConvertToRGB8<2, false>( imageData, dest, width, height, bytesPerPixel ); break;
+            case 3: sourceIsBGR ? flipAndConvertToRGB8<3, true>( imageData, dest, width, height, bytesPerPixel ) : flipAndConvertToRGB8<3, false>( imageData, dest, width, height, bytesPerPixel ); break;
+            case 4: sourceIsBGR ? flipAndConvertToRGB8<4, true>( imageData, dest, width, height, bytesPerPixel ) : flipAndConvertToRGB8<4, false>( imageData, dest, width, height, bytesPerPixel ); break;
+            default: DIVIDE_ASSERT( false ); return false;
+        }
+        return true;
+    }
+}
+
+bool EncodePNG( const U16 width, const U16 height, const U8 numberOfComponents, const U8 bytesPerPixel, const bool sourceIsBGR, const Byte* imageData, vector<Byte>& pngOut )
+{
+    vector<Byte> pixels{};
+    if ( !ConvertToRGB8( width, height, numberOfComponents, bytesPerPixel, sourceIsBGR, imageData, pixels ) )
     {
         return false;
     }
 
-    vector<Byte> pix( width * height * 3 );
-    Byte* dest = pix.data();
-
-    switch (numberOfComponents )
+    I32 length = 0;
+    U8* encoded = stbi_write_png_to_mem( reinterpret_cast<const U8*>( pixels.data() ), width * 3, width, height, 3, &length );
+    if ( encoded == nullptr )
     {
-        //Granted, this is not pretty, but we have:
-        //    A) a limited number of components to handle (R/RG/RGB/RGBA)
-        //    B) way faster&cleaner to use the template than an if-check or switch and copy-pasting the loop a few times.
+        return false;
+    }
+    SCOPE_EXIT
+    {
+        STBIW_FREE( encoded );
+    };
 
-        case 1: sourceIsBGR ? flipAndConvertToRGB8<1, true>( imageData, dest, width, height, bytesPerPixel ) : flipAndConvertToRGB8<1, false>( imageData, dest, width, height, bytesPerPixel ); break;
-        case 2: sourceIsBGR ? flipAndConvertToRGB8<2, true>( imageData, dest, width, height, bytesPerPixel ) : flipAndConvertToRGB8<2, false>( imageData, dest, width, height, bytesPerPixel ); break;
-        case 3: sourceIsBGR ? flipAndConvertToRGB8<3, true>( imageData, dest, width, height, bytesPerPixel ) : flipAndConvertToRGB8<3, false>( imageData, dest, width, height, bytesPerPixel ); break;
-        case 4: sourceIsBGR ? flipAndConvertToRGB8<4, true>( imageData, dest, width, height, bytesPerPixel ) : flipAndConvertToRGB8<4, false>( imageData, dest, width, height, bytesPerPixel ); break;
-        default: DIVIDE_ASSERT(false); return false;
+    const Byte* begin = reinterpret_cast<const Byte*>( encoded );
+    pngOut.assign( begin, begin + length );
+    return true;
+}
+
+bool SaveImage(const ResourcePath& filename, const U16 width, const U16 height, const U8 numberOfComponents, const U8 bytesPerPixel, const bool sourceIsBGR, const Byte* imageData, const SaveImageFormat format) {
+    vector<Byte> pix{};
+    if ( !ConvertToRGB8( width, height, numberOfComponents, bytesPerPixel, sourceIsBGR, imageData, pix ) )
+    {
+        return false;
     }
 
     switch (format)
