@@ -31,8 +31,9 @@ namespace Divide
             } );
         }
 
-        /// Writes the texels 'area' (x, y, width, height) of 'target' with the bound pipeline, reading 'source'
+        /// Writes the texels 'area' (x, y, width, height) of 'target' with the bound pipeline, reading 'source' and, if set, 'depth'
         void Dispatch( const RTAttachment& source,
+                       const RTAttachment* depth,
                        const ImageView& target,
                        const Rect<I32>& area,
                        const PushConstantsStruct& pushConstants,
@@ -43,6 +44,10 @@ namespace Divide
                 auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
                 cmd->_usage = DescriptorSetUsage::PER_DRAW;
                 Set( AddBinding( cmd->_set, PerDrawSlot::TEX_0, ShaderStageVisibility::COMPUTE )._data, source.texture(), source._descriptor._sampler );
+                if ( depth != nullptr )
+                {
+                    Set( AddBinding( cmd->_set, PerDrawSlot::TEX_1, ShaderStageVisibility::COMPUTE )._data, depth->texture(), depth->_descriptor._sampler );
+                }
                 Set( AddBinding( cmd->_set, PerDrawSlot::IMAGE_0, ShaderStageVisibility::COMPUTE )._data, target, ImageUsage::SHADER_WRITE );
             }
             GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData = pushConstants;
@@ -68,10 +73,12 @@ namespace Divide
             computeModule._defines.emplace_back( Util::StringFormat( "LOCAL_SIZE {}", GROUP_SIZE ) );
             computeModule._defines.emplace_back( Util::StringFormat( "NUM_SAMPLES {}u", Config::PlanarFilter::SAMPLE_COUNT ) );
             computeModule._defines.emplace_back( "texelOffset ivec2(PushData0[0].xy)" );
+            computeModule._defines.emplace_back( "planeDistance PushData0[0].z" );
             computeModule._defines.emplace_back( "coveredArea PushData0[1]" );
             computeModule._defines.emplace_back( "planeNormalV PushData0[2].xyz" );
             computeModule._defines.emplace_back( "filterLevel PushData0[2].w" );
             computeModule._defines.emplace_back( "tanHalfFoV PushData0[3].xy" );
+            computeModule._defines.emplace_back( "zPlanes PushData0[3].zw" );
 
             ShaderProgramDescriptor shaderDescriptor = {};
             shaderDescriptor._modules.push_back( computeModule );
@@ -185,31 +192,19 @@ namespace Divide
         }
     }
 
-    void PlanarReflectionFilter::resample( const Params& params, const RenderTarget& target, GFX::CommandBuffer& bufferInOut ) const
+    void PlanarReflectionFilter::resample( const Params& params,
+                                           const RenderTarget& target,
+                                           const PushConstantsStruct& pushConstants,
+                                           GFX::CommandBuffer& bufferInOut ) const
     {
-        const I32 captureWidth = to_I32( params._capture->getWidth() );
-        const I32 captureHeight = to_I32( params._capture->getHeight() );
-        const Rect<I32>& area = params._renderArea;
-
-        // The screen's own edges have nothing outside them to mix in: the sampler clamps there
-        const I32 left   = area.x == 0 ? 0 : area.x + params._borderTexels;
-        const I32 bottom = area.y == 0 ? 0 : area.y + params._borderTexels;
-        const I32 right  = area.x + area.z == captureWidth ? captureWidth : area.x + area.z - params._borderTexels;
-        const I32 top    = area.y + area.w == captureHeight ? captureHeight : area.y + area.w - params._borderTexels;
-
-        PushConstantsStruct pushConstants{};
-        pushConstants.data[0]._vec[1].set( to_F32( left ) / captureWidth,
-                                           to_F32( bottom ) / captureHeight,
-                                           to_F32( right ) / captureWidth,
-                                           to_F32( top ) / captureHeight );
-
-        // The whole target: texels outside the area must read as empty, not as an older reflection
+        // The whole target: texels outside the area must repeat this reflection, not keep an older one
         const RTAttachment* destination = target.getAttachment( RTAttachmentType::COLOUR );
-        Dispatch( *params._capture->getAttachment( RTAttachmentType::COLOUR ),
-                  Get( destination->texture() )->getView( { 0u, 1u } ),
-                  { 0, 0, to_I32( target.getWidth() ), to_I32( target.getHeight() ) },
-                  pushConstants,
-                  bufferInOut );
+        Dispatch( *params._capture->getAttachment( RTAttachmentType::COLOUR ),         //source
+                  params._capture->getAttachment( RTAttachmentType::DEPTH ),           //depth
+                  Get( destination->texture() )->getView( { 0u, 1u } ),                //target
+                  { 0, 0, to_I32( target.getWidth() ), to_I32( target.getHeight() ) }, //area
+                  pushConstants,                                                       //pushConstants
+                  bufferInOut );                                                       //bufferInOut
     }
 
     void PlanarReflectionFilter::apply( const Params& params, GFX::CommandBuffer& bufferInOut )
@@ -225,9 +220,36 @@ namespace Divide
 
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Planar reflection filter";
 
+        const I32 captureWidth = to_I32( params._capture->getWidth() );
+        const I32 captureHeight = to_I32( params._capture->getHeight() );
+        const Rect<I32>& area = params._renderArea;
+
+        // The screen's own edges have nothing outside them to mix in: the sampler clamps there
+        const I32 left   = area.x == 0 ? 0 : area.x + params._borderTexels;
+        const I32 bottom = area.y == 0 ? 0 : area.y + params._borderTexels;
+        const I32 right  = area.x + area.z == captureWidth ? captureWidth : area.x + area.z - params._borderTexels;
+        const I32 top    = area.y + area.w == captureHeight ? captureHeight : area.y + area.w - params._borderTexels;
+
+        // Rays of an orthographic view are parallel, which leaves no angles to blur over: treat it as a narrow perspective view of
+        // distant objects
+        const CameraSnapshot& snapshot = *params._snapshot;
+        const float2 tanHalfFoV = snapshot._isOrthoCamera
+                                      ? float2{ Config::PlanarFilter::ORTHO_TAN_HALF_FOV, Config::PlanarFilter::ORTHO_TAN_HALF_FOV }
+                                      : float2{ 1.f / snapshot._projectionMatrix.m[0][0], 1.f / snapshot._projectionMatrix.m[1][1] };
+
+        PushConstantsStruct pushConstants{};
+        pushConstants.data[0]._vec[0].z = snapshot._isOrthoCamera ? 0.f : params._mirrorPlane.signedDistanceToPoint( snapshot._eye );
+        pushConstants.data[0]._vec[1].set( to_F32( left ) / captureWidth,
+                                           to_F32( bottom ) / captureHeight,
+                                           to_F32( right ) / captureWidth,
+                                           to_F32( top ) / captureHeight );
+        pushConstants.data[0]._vec[2].xyz = Normalized( (snapshot._viewMatrix * float4( params._mirrorPlane._normal, 0.f )).xyz );
+        pushConstants.data[0]._vec[3].xy = tanHalfFoV;
+        pushConstants.data[0]._vec[3].zw = snapshot._zPlanes;
+
         GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _resamplePipeline;
-        resample( params, *filtered, bufferInOut );
-        resample( params, *_source._rt, bufferInOut );
+        resample( params, *filtered, pushConstants, bufferInOut );
+        resample( params, *_source._rt, pushConstants, bufferInOut );
 
         const RTAttachment* sourceAtt = _source._rt->getAttachment( RTAttachmentType::COLOUR );
         GFX::ComputeMipMapsCommand mipMapsCommand = {};
@@ -235,16 +257,6 @@ namespace Divide
         mipMapsCommand._layerRange = { 0u, 1u };
         mipMapsCommand._usage = ImageUsage::SHADER_READ;
         GFX::EnqueueCommand( bufferInOut, mipMapsCommand );
-
-        // Rays of an orthographic view are parallel, which leaves no angles to blur over: treat it as a narrow perspective view
-        const CameraSnapshot& snapshot = *params._snapshot;
-        const float2 tanHalfFoV = snapshot._isOrthoCamera
-                                      ? float2{ Config::PlanarFilter::ORTHO_TAN_HALF_FOV, Config::PlanarFilter::ORTHO_TAN_HALF_FOV }
-                                      : float2{ 1.f / snapshot._projectionMatrix.m[0][0], 1.f / snapshot._projectionMatrix.m[1][1] };
-
-        PushConstantsStruct pushConstants{};
-        pushConstants.data[0]._vec[2].xyz = Normalized( (snapshot._viewMatrix * float4( params._planeNormal, 0.f )).xyz );
-        pushConstants.data[0]._vec[3].xy = tanHalfFoV;
 
         GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _filterPipeline;
 
@@ -258,7 +270,6 @@ namespace Divide
             const F32 scaleY = to_F32( levelHeight ) / filtered->getHeight();
 
             // One texel more on each side, for bilinear reads next to the edge
-            const Rect<I32>& area = params._renderArea;
             const I32 x0 = std::max( to_I32( std::floor( area.x * scaleX ) ) - 1, 0 );
             const I32 y0 = std::max( to_I32( std::floor( area.y * scaleY ) ) - 1, 0 );
             const I32 x1 = std::min( to_I32( std::ceil( (area.x + area.z) * scaleX ) ) + 1, levelWidth );
@@ -266,11 +277,12 @@ namespace Divide
 
             pushConstants.data[0]._vec[0].xy.set( to_F32( x0 ), to_F32( y0 ) );
             pushConstants.data[0]._vec[2].w = to_F32( level );
-            Dispatch( *sourceAtt,
-                      filteredTex->getView( { level, 1u } ),
-                      { x0, y0, x1 - x0, y1 - y0 },
-                      pushConstants,
-                      bufferInOut );
+            Dispatch( *sourceAtt,                              //source
+                      nullptr,                                 //depth
+                      filteredTex->getView( { level, 1u } ),   //target
+                      { x0, y0, x1 - x0, y1 - y0 },            //area
+                      pushConstants,                           //pushConstants
+                      bufferInOut );                           //bufferInOut
         }
 
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );

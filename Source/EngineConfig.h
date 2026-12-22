@@ -616,6 +616,8 @@ namespace PlanarFilter {
     constexpr F32 MAX_ROUGHNESS = 0.8f;
     /// The filtered reflection starts to give way to the probes here
     constexpr F32 FADE_START = 0.5f;
+    /// How much sharper an object that touches the surface reflects than a distant one: its roughness is divided by this
+    constexpr F32 MAX_CONTACT_SHARPNESS = 10.f;
     /// Screen fraction by which a unit of normal tilt shifts the lookup, before the limit below bends it
     constexpr F32 SHIFT_SCALE = 0.085f;
     /// The shift approaches this screen fraction and never exceeds it

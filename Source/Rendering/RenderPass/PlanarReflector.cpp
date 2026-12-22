@@ -194,7 +194,7 @@ namespace Divide
             const PlanarReflectionFilter::Params filterParams
             {
                 ._renderArea   = renderArea,
-                ._planeNormal  = mirrorPlane._normal,
+                ._mirrorPlane  = mirrorPlane,
                 ._capture      = reflectTarget,
                 ._snapshot     = &params._camera->snapshot(),
                 ._borderTexels = to_I32( settings._blurKernelSize ),

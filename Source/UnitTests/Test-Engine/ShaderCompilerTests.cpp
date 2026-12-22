@@ -295,6 +295,7 @@ namespace
         constexpr F32 PLANAR_FILTER_MIN_ROUGHNESS = Config::PlanarFilter::MIN_ROUGHNESS;
         constexpr F32 PLANAR_FILTER_MAX_ROUGHNESS = Config::PlanarFilter::MAX_ROUGHNESS;
         constexpr F32 PLANAR_FILTER_FADE_START = Config::PlanarFilter::FADE_START;
+        constexpr F32 PLANAR_FILTER_MAX_SHARPNESS = Config::PlanarFilter::MAX_CONTACT_SHARPNESS;
         constexpr F32 PLANAR_REFLECTION_SHIFT_SCALE = Config::PlanarFilter::SHIFT_SCALE;
         constexpr F32 PLANAR_REFLECTION_MAX_SHIFT = Config::PlanarFilter::MAX_SHIFT;
 
@@ -549,6 +550,25 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
         for ( U8 level = 0u; level <= Config::PlanarFilter::LEVEL_COUNT; ++level )
         {
             CHECK( getPlanarReflectionLevel( getPlanarReflectionLevelRoughness( to_F32( level ) ) ) == Catch::Approx( to_F32( level ) ).margin( 0.001 ) );
+        }
+    }
+    SECTION( "Objects that touch a rough mirror reflect sharply and distant ones keep the full blur" )
+    {
+        CHECK( getPlanarContactSharpness( 4.f, 4.f ) == PLANAR_FILTER_MAX_SHARPNESS );
+        // Depth precision can place a touching object just in front of the mirror
+        CHECK( getPlanarContactSharpness( 4.f, 3.99f ) == PLANAR_FILTER_MAX_SHARPNESS );
+        CHECK( getPlanarContactSharpness( 4.f, 1.e6f ) == Catch::Approx( 1.f ).margin( 0.001 ) );
+        // Half of the ray lies beyond the mirror, so the lobe looks half as wide: that is the roughness squared, halved
+        CHECK( getPlanarContactSharpness( 4.f, 8.f ) == Catch::Approx( sqrt( 2.f ) ) );
+
+        CHECK( getPlanarContactRoughness( 0.5f, 1.f ) == 0.5f );
+        CHECK( getPlanarContactRoughness( 0.5f, PLANAR_FILTER_MAX_SHARPNESS ) == Catch::Approx( 0.05f ) );
+        F32 previous = 0.5f;
+        for ( const F32 imageDistance : { 40.f, 8.f, 5.f, 4.1f } )
+        {
+            const F32 roughness = getPlanarContactRoughness( 0.5f, getPlanarContactSharpness( 4.f, imageDistance ) );
+            CHECK( roughness < previous );
+            previous = roughness;
         }
     }
     SECTION( "Rough planar reflections outlast the sharp ones and end where their filter does" )
