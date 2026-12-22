@@ -22,7 +22,7 @@
         </reflectionPlane>
         <frustumLocked>false</frustumLocked>
         <euler x="-35.2640" y="45" z="0" />
-        <eye x="-13.168" y="12.446" z="3.968" />
+        <eye x="-23.794" y="23.094" z="8.094" />
         <orientation x="0.279845" y="0.364706" z="0.115916" w="0.880477" />
         <aspectRatio>1.76999998</aspectRatio>
         <zPlanes min="0.100000001" max="1000" />
