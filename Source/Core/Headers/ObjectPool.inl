@@ -38,9 +38,7 @@ namespace Divide {
 template<typename T, size_t N, bool allowResize>
 ObjectPool<T, N, allowResize>::ObjectPool()
 {
-    _ids.resize(N, PoolHandle{});
-    _pool.resize(N, nullptr);
-    appendFreeSlotsUnlocked(0u, N);
+    appendFreeSlotsUnlocked(0u, _slots.size());
 }
 
 template<typename T, size_t N, bool allowResize>
@@ -49,43 +47,37 @@ void ObjectPool<T, N, allowResize>::appendFreeSlotsUnlocked(const size_t first, 
     for (size_t i = first; i < last; ++i)
     {
         const U16 idx = to_U16(i);
-        _ids[idx]._id = NO_FREE_SLOT;
+        _slots.find(idx)->_nextFree = NO_FREE_SLOT;
         if (_freeTail == NO_FREE_SLOT)
         {
             _freeHead = idx;
         }
         else
         {
-            _ids[_freeTail]._id = idx;
+            _slots.find(_freeTail)->_nextFree = idx;
         }
         _freeTail = idx;
     }
 }
 
 template<typename T, size_t N, bool allowResize>
-T* ObjectPool<T, N, allowResize>::find(PoolHandle handle) const
+T* ObjectPool<T, N, allowResize>::find(const PoolHandle handle) const noexcept
 {
-    SharedLock<SharedMutex> r_lock(_poolLock);
-    return findUnlocked(handle);
-}
-
-template<typename T, size_t N, bool allowResize>
-T* ObjectPool<T, N, allowResize>::findUnlocked(PoolHandle handle) const
-{
-    const U32 id = handle._id;
-    if (id == 0u || id > _ids.size())
+    if (handle._id == 0u)
     {
         return nullptr;
     }
 
-    const U32 idx = id - 1u;
-    const auto& slot = _ids[idx];
-    if (slot._generation != handle._generation)
+    const Slot* slot = _slots.find(handle._id - 1u);
+    if (slot == nullptr)
     {
         return nullptr;
     }
 
-    return _pool[idx];
+    // The order matters: if another thread has reused the slot and this reads the new object, the acquire load also
+    // makes the slot's new generation visible, so the old handle cannot match.
+    T* object = slot->_object.load(std::memory_order_acquire);
+    return slot->_generation.load(std::memory_order_relaxed) == handle._generation ? object : nullptr;
 }
 
 template<typename T, size_t N, bool allowResize>
@@ -98,18 +90,6 @@ template<typename T, size_t N, bool allowResize>
 void ObjectPool<T, N, allowResize>::unlock()
 {
     _poolLock.unlock();
-}
-
-template<typename T, size_t N, bool allowResize>
-void ObjectPool<T, N, allowResize>::lockShared() const
-{
-    _poolLock.lock_shared();
-}
-
-template<typename T, size_t N, bool allowResize>
-void ObjectPool<T, N, allowResize>::unlockShared() const
-{
-    _poolLock.unlock_shared();
 }
 
 template<typename T, size_t N, bool allowResize>
@@ -134,7 +114,7 @@ void ObjectPool<T, N, allowResize>::deallocate(const PoolHandle handle)
 {
     T* obj = nullptr;
     {
-        LockGuard<SharedMutex> w_lock(_poolLock);
+        LockGuard<Mutex> w_lock(_poolLock);
         obj = unregisterExistingUnlocked(handle);
     }
 
@@ -151,7 +131,7 @@ void ObjectPool<T, N, allowResize>::deallocateUnlocked(const PoolHandle handle)
 template<typename T, size_t N, bool allowResize>
 FORCE_INLINE PoolHandle ObjectPool<T, N, allowResize>::registerExisting( T& object )
 {
-    LockGuard<SharedMutex> w_lock( _poolLock );
+    LockGuard<Mutex> w_lock( _poolLock );
     return registerExistingUnlocked(object);
 }
 
@@ -160,42 +140,34 @@ PoolHandle ObjectPool<T, N, allowResize>::registerExistingUnlocked( T& object )
 {
     if (_freeHead == NO_FREE_SLOT)
     {
-        if constexpr (!allowResize)
+        const size_t oldSize = _slots.size();
+        if (!_slots.grow())
         {
             DIVIDE_UNEXPECTED_CALL();
         }
-        else
-        {
-            const size_t oldSize = _ids.size();
-            const size_t newSize = std::min(oldSize * 2u, MAX_SLOTS);
-            if (newSize == oldSize)
-            {
-                DIVIDE_UNEXPECTED_CALL();
-            }
-
-            _ids.resize(newSize, PoolHandle{});
-            _pool.resize(newSize, nullptr);
-            appendFreeSlotsUnlocked(oldSize, newSize);
-        }
+        appendFreeSlotsUnlocked(oldSize, _slots.size());
     }
 
     const U16 idx = _freeHead;
-    PoolHandle& handle = _ids[idx];
-    _freeHead = handle._id;
+    Slot* slot = _slots.find(idx);
+    _freeHead = slot->_nextFree;
     if (_freeHead == NO_FREE_SLOT)
     {
         _freeTail = NO_FREE_SLOT;
     }
 
-    _pool[idx] = &object;
-    handle._id = to_U16(idx + 1u);
+    slot->_object.store(&object, std::memory_order_release);
+
+    PoolHandle handle{};
+    handle._id         = to_U16(idx + 1u);
+    handle._generation = slot->_generation.load(std::memory_order_relaxed);
     return handle;
 }
 
 template<typename T, size_t N, bool allowResize>
 void ObjectPool<T, N, allowResize>::unregisterExisting(const PoolHandle handle)
 {
-    LockGuard<SharedMutex> w_lock(_poolLock);
+    LockGuard<Mutex> w_lock(_poolLock);
     auto ret = unregisterExistingUnlocked(handle);
     DIVIDE_UNUSED(ret);
 }
@@ -203,22 +175,16 @@ void ObjectPool<T, N, allowResize>::unregisterExisting(const PoolHandle handle)
 template<typename T, size_t N, bool allowResize>
 T* ObjectPool<T, N, allowResize>::unregisterExistingUnlocked(const PoolHandle handle)
 {
-    const U32 id = handle._id;
-    if (id == 0u || id > _ids.size())
+    T* obj = find(handle);
+    if (obj == nullptr)
     {
         DIVIDE_UNEXPECTED_CALL();
     }
 
-    const U32 idx = id - 1u;
-    PoolHandle& it = _ids[idx];
-    T* obj = _pool[idx];
-    if (it._generation != handle._generation || obj == nullptr)
-    {
-        DIVIDE_UNEXPECTED_CALL();
-    }
-
-    _pool[idx] = nullptr;
-    ++it._generation;
+    const U32 idx = handle._id - 1u;
+    Slot* slot = _slots.find(idx);
+    slot->_object.store(nullptr, std::memory_order_relaxed);
+    slot->_generation.fetch_add(1u, std::memory_order_relaxed);
     appendFreeSlotsUnlocked(idx, idx + 1u);
     return obj;
 }
