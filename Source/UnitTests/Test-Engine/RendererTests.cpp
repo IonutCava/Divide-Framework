@@ -4048,7 +4048,7 @@ namespace Divide
 
             const auto& list = finish();
             REQUIRE( list.size() == 6u );
-            for ( const auto [index, offset] : { std::pair{ 2u, 1u }, std::pair{ 4u, 3u } } )
+            for ( const auto& [index, offset] : { std::pair{ 2u, 1u }, std::pair{ 4u, 3u } } )
             {
                 REQUIRE( list[index]->type() == GFX::CommandType::DRAW_COMMANDS );
                 const auto& draws = list[index]->As<GFX::DrawCommand>()->_drawCommands;
