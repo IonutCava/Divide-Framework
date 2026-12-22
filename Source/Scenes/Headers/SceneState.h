@@ -94,6 +94,26 @@ namespace XML
 [[nodiscard]] FogDetails LoadSceneFog( const XML::Node& sceneTree, const FogDetails& defaults );
 void SaveSceneFog( const XML::Node& sceneTree, const FogDetails& fog );
 
+/// A scene's overrides of the global planar reflection settings (Configuration::rendering.reflection). An empty field inherits
+/// the global value.
+struct SceneReflectionSettings
+{
+    std::optional<bool> _includeDynamicObjects;
+
+    /// Cube captures always use the global value. They are cached, so a moving object could stay in one after it has left.
+    [[nodiscard]] bool includeDynamicObjects( const bool globalValue, const ReflectorType reflector ) const noexcept
+    {
+        return reflector == ReflectorType::PLANAR ? _includeDynamicObjects.value_or( globalValue ) : globalValue;
+    }
+
+    bool operator==( const SceneReflectionSettings& ) const = default;
+};
+
+/// Reads a scene's `<reflection>`. Invalid fields are left empty, so they inherit the global value.
+[[nodiscard]] SceneReflectionSettings LoadSceneReflectionSettings( const XML::Node& sceneTree );
+/// Writes only the fields the scene sets, and removes `<reflection>` when it sets none.
+void SaveSceneReflectionSettings( const XML::Node& sceneTree, const SceneReflectionSettings& settings );
+
 class Scene;
 class LightPool;
 class RenderPass;
@@ -137,6 +157,7 @@ class SceneRenderState : public SceneComponent {
     PROPERTY_RW(U8, renderPass, 0u);
     PROPERTY_RW(FogDetails, fogDetails);
     PROPERTY_RW(SceneToneMapSettings, toneMapSettings);
+    PROPERTY_RW(SceneReflectionSettings, reflectionSettings);
     PROPERTY_RW(I64, singleNodeRenderGUID, -1);
     [[nodiscard]] vec4<U16>& lodThresholds() noexcept { return _lodThresholds; }
     [[nodiscard]] vec4<U16> lodThresholds(RenderStage stage = RenderStage::DISPLAY) const noexcept;
