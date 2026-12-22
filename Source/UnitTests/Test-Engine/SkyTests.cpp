@@ -4,6 +4,7 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/EditorComponent.h"
+#include "Environment/Sky/Headers/CloudShadowMap.h"
 #include "Environment/Sky/Headers/Sky.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
@@ -89,6 +90,71 @@ namespace Divide
             CHECK( AdvanceCloudShape( 100.f, 15.f, 0.f ) == 100.f );
             CHECK( AdvanceCloudShape( period - 1.f, 3.f, 1.f ) == Catch::Approx( 2.f ).margin( 0.01f ) );
         }
+    }
+
+    TEST_CASE( "The cloud shadow map redraws every row after a change and then rests", "[sky]" )
+    {
+        constexpr U32 ROWS = Config::Sky::CLOUD_SHADOW_RESOLUTION;
+        constexpr U32 STRIP = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
+
+        CloudShadowSchedule schedule;
+        CloudShadowKey key{ ._coverage = 0.5f };
+        REQUIRE( schedule.next( key ) == CloudShadowRows{ ._first = 0u, ._count = ROWS } );
+        CHECK( schedule.next( key )._count == 0u );
+
+        vector<U32> draws( ROWS, 0u );
+        const auto run = [&]( const U32 frames )
+        {
+            for ( U32 frame = 0u; frame < frames; ++frame )
+            {
+                const CloudShadowRows rows = schedule.next( key );
+                REQUIRE( rows._first + rows._count <= ROWS );
+                for ( U32 row = 0u; row < rows._count; ++row )
+                {
+                    ++draws[rows._first + row];
+                }
+            }
+        };
+
+        SECTION( "One change redraws each row once" )
+        {
+            key._coverage = 0.6f;
+            run( ROWS / STRIP + 5u );
+            CHECK( std::all_of( draws.cbegin(), draws.cend(), []( const U32 count ) { return count == 1u; } ) );
+        }
+        SECTION( "A change halfway through still reaches every row" )
+        {
+            key._coverage = 0.6f;
+            run( ROWS / STRIP / 2u );
+            std::fill( draws.begin(), draws.end(), 0u );
+            key._coverage = 0.7f;
+            run( ROWS / STRIP + 5u );
+            CHECK( std::all_of( draws.cbegin(), draws.cend(), []( const U32 count ) { return count == 1u; } ) );
+        }
+        SECTION( "Clouds that never stop changing do not starve any row" )
+        {
+            for ( U32 frame = 0u; frame < ROWS / STRIP; ++frame )
+            {
+                key._shapeOffset += 1.f;
+                run( 1u );
+            }
+            CHECK( std::all_of( draws.cbegin(), draws.cend(), []( const U32 count ) { return count == 1u; } ) );
+        }
+    }
+
+    TEST_CASE( "Cloud shadows fade out with a low sun", "[sky]" )
+    {
+        CHECK( CloudShadowStrength( 0.8f, 1.f ) == Catch::Approx( 0.8f ) );
+        CHECK( CloudShadowStrength( 0.8f, 0.f ) == 0.f );
+        CHECK( CloudShadowStrength( 0.8f, -0.5f ) == 0.f );
+        CHECK( CloudShadowStrength( 0.f, 1.f ) == 0.f );
+        CHECK( CloudShadowStrength( 0.8f, Config::Sky::CLOUD_HORIZON_FADE_HEIGHT ) == Catch::Approx( 0.8f ) );
+
+        const F32 low = CloudShadowStrength( 0.8f, 0.1f );
+        const F32 higher = CloudShadowStrength( 0.8f, 0.3f );
+        CHECK( low > 0.f );
+        CHECK( higher > low );
+        CHECK( higher < 0.8f );
     }
 
     TEST_CASE( "Sky settings in scene XML apply when loaded before the node's post-load", "[sky][scene_loading]" )

@@ -1,0 +1,31 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _CLOUD_SHADOW_FRAG_
+#define _CLOUD_SHADOW_FRAG_
+
+#include "shadowStrength.cmn"
+
+#if !defined(DISABLE_SHADOW_MAPPING)
+DESCRIPTOR_SET_RESOURCE( PER_FRAME, CLOUD_SHADOW ) uniform sampler2D cloudShadowMap;
+#endif //!DISABLE_SHADOW_MAPPING
+
+// Share of the light the clouds shade that gets through them to a point of the world. toLightWV is the direction to that
+// light, the one the sky controls.
+float getCloudShadow( in vec3 positionW, in vec3 toLightWV )
+{
+#if !defined(DISABLE_SHADOW_MAPPING)
+    const float aboveClouds = max( positionW.y - dvd_cloudShadowHeight, 0.f );
+    const float strength = dvd_cloudShadowStrength * Saturate( 1.f - aboveClouds / CLOUD_SHADOW_FADE_METRES );
+    if ( strength > 0.f )
+    {
+        // Follow the ray towards the light up to the underside of the clouds
+        const vec3 toLight = mat3( dvd_InverseViewMatrix ) * toLightWV;
+        const vec2 entry = positionW.xz + toLight.xz * (max( dvd_cloudShadowHeight - positionW.y, 0.f ) / toLight.y);
+        const float light = textureLod( cloudShadowMap, (entry - dvd_cloudShadowOffset) / CLOUD_PATTERN_PERIOD, 0.f ).r;
+        return SHADOW_VISIBILITY_WITH_STRENGTH( light, strength );
+    }
+#endif //!DISABLE_SHADOW_MAPPING
+    return 1.f;
+}
+
+#endif //_CLOUD_SHADOW_FRAG_

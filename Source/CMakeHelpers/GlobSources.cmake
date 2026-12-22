@@ -354,7 +354,8 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/Widgets/DockedWindows/SolutionExplorerWindow.cpp
 )
 
-set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
+set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudShadowMap.h
+                                Environment/Sky/Headers/Sky.h
                                 Environment/Sky/Headers/Sun.h
                                 Environment/Terrain/Headers/InfinitePlane.h
                                 Environment/Terrain/Headers/Terrain.h
@@ -370,7 +371,8 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
                                 Environment/Water/Headers/Water.h
 )
 
-set( ENVIRONMENT_SOURCE Environment/Sky/Sky.cpp
+set( ENVIRONMENT_SOURCE Environment/Sky/CloudShadowMap.cpp
+                        Environment/Sky/Sky.cpp
                         Environment/Sky/Sun.cpp
                         Environment/Terrain/InfinitePlane.cpp
                         Environment/Terrain/Terrain.cpp
