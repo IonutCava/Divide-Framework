@@ -70,6 +70,23 @@ namespace Divide
         CHECK( declination( SimpleDate{ 20u, 3u }, noon ) == Catch::Approx( 0.f ).margin( 0.5f ) );
     }
 
+    TEST_CASE( "Darkness follows the height of the sun", "[sun][sky]" )
+    {
+        const auto darkness = []( const F32 degrees )
+        {
+            return Sun::Darkness( Angle::to_RADIANS( Angle::DEGREES_F{ degrees } ) );
+        };
+        CHECK( darkness( 90.f ) == 0.f );
+        CHECK( darkness( 9.f ) == 0.f );
+        CHECK( darkness( 0.f ) == Catch::Approx( 0.4425f ) );
+        CHECK( darkness( -12.f ) == 1.f );
+        CHECK( darkness( -90.f ) == 1.f );
+        for ( I32 degrees = 90; degrees > -90; --degrees )
+        {
+            CHECK( darkness( to_F32( degrees - 1 ) ) >= darkness( to_F32( degrees ) ) );
+        }
+    }
+
     TEST_CASE( "Sunrise, noon and sunset are clock times at every longitude and latitude", "[sun][determinism]" )
     {
         const SimpleTime noon{ 12u, 0u };

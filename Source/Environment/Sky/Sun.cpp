@@ -277,6 +277,12 @@ F32 Sun::LightVisibility( const Angle::RADIANS_F altitude, const float3& travelD
     return std::clamp( std::min( std::sin( altitude.value ), -travelDirection.y ) / fadeHeight, 0.f, 1.f );
 }
 
+F32 Sun::Darkness( const Angle::RADIANS_F altitude ) noexcept
+{
+    // Keep in step with the night blend in sky.glsl
+    return CLAMPED_01( 2.95f * ( 0.15f - std::sin( altitude.value ) ) );
+}
+
 SimpleTime Sun::GetTimeOfDay() const noexcept
 {
     return SimpleTime
