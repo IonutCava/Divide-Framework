@@ -38,22 +38,30 @@ TerrainLayerRelief ReadTerrainLayerRelief( const XML::Node& layerData, const flo
 {
     TerrainLayerRelief relief{};
 
-    const F32 depth = layerData.attribute( "reliefDepth", -1.f );
-    if ( std::isfinite( depth ) && depth >= 0.f )
+    if ( const std::optional<std::string_view> text = layerData.attribute( "reliefDepth" ) )
     {
-        relief._depth = std::min( depth, Config::Terrain::MAX_RELIEF_DEPTH ) / std::max( tileFactors.s, tileFactors.t );
+        F32 depth = 0.f;
+        if ( XML::ParseValue( *text, depth ) && std::isfinite( depth ) && depth >= 0.f )
+        {
+            relief._depth = std::min( depth, Config::Terrain::MAX_RELIEF_DEPTH ) / std::max( tileFactors.s, tileFactors.t );
+        }
+        else
+        {
+            Console::warnfn( "Terrain descriptor {} has an unusable relief depth '{}'. Using the default depth.", descriptorPath, *text );
+        }
     }
 
     const F32 bottom = layerData.attribute( "reliefBottom", relief._bottom );
     const F32 top = layerData.attribute( "reliefTop", relief._top );
-    if ( bottom >= 0.f && top <= 1.f && top - bottom >= Config::Terrain::MIN_RELIEF_HEIGHT_RANGE )
+    if ( bottom >= 0.f && top <= 1.f && top - bottom >= Config::Terrain::MIN_RELIEF_HEIGHT_RANGE - EPSILON_F32 )
     {
         relief._bottom = bottom;
         relief._top = top;
     }
     else
     {
-        Console::warnfn( "Terrain descriptor {} has an unusable relief height range [{}, {}]. Using the full range.", descriptorPath, bottom, top );
+        Console::warnfn( "Terrain descriptor {} has an unusable relief height range [{}, {}]. It must span at least {} within [0, 1]. Using the full range.",
+                         descriptorPath, bottom, top, Config::Terrain::MIN_RELIEF_HEIGHT_RANGE );
     }
 
     return relief;
