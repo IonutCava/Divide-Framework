@@ -55,16 +55,38 @@ namespace Divide {
     /// into Config::DayNight::SUN_YEAR, so a cycle that crosses the year boundary never leaves the sun year.
     time_t NormalizeSunDateTime( std::tm& dateTime ) noexcept;
 
+    /// The date and time of a scene's day/night cycle
+    class SunClock
+    {
+    public:
+        void set( SimpleDate date, SimpleTime time ) noexcept;
+        /// Runs on by this many seconds, or back if negative. True if the sun has to move to the new time. That is the case before it
+        /// falls behind by more than Config::DayNight::SUN_STEP_DEGREES, or on every call if the clock runs even faster.
+        [[nodiscard]] bool advance( D64 seconds ) noexcept;
+
+        /// As of the last move of the sun
+        [[nodiscard]] const std::tm& dateTime() const noexcept { return _dateTime; }
+        /// What is left after the whole seconds in dateTime(), 0 up to 1
+        [[nodiscard]] D64 secondFraction() const noexcept { return _secondFraction; }
+
+    private:
+        std::tm _dateTime{};
+        D64 _secondFraction = 0.0;
+        /// Seconds since the last move of the sun
+        D64 _pending = 0.0;
+    };
+
     struct SunPosition
     {
-        [[nodiscard]] static SunInfo CalculateSunPosition(const struct tm &dateTime, Angle::DEGREES_F latitude, Angle::DEGREES_F longitude);
+        /// The seconds after the date and time can have fractions
+        [[nodiscard]] static SunInfo CalculateSunPosition(const struct tm &dateTime, Angle::DEGREES_F latitude, Angle::DEGREES_F longitude, D64 secondsAfter = 0.0);
     };
 
     struct Sun
     {
         [[nodiscard]] static F32 LightVisibility(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
         void SetLocation(Angle::DEGREES_F longitude, Angle::DEGREES_F latitude) noexcept;
-        void SetDate(struct tm &dateTime) noexcept;
+        void SetDate(struct tm &dateTime, D64 secondsAfter = 0.0) noexcept;
         SimpleTime GetTimeOfDay() const noexcept;
         SimpleLocation GetGeographicLocation() const noexcept;
 
@@ -72,10 +94,11 @@ namespace Divide {
 
         [[nodiscard]] float3 GetSunPosition(F32 radius = 1.f) const;
     private:
+        struct tm _dateTime {};
         mutable SunInfo _cachedDetails;
+        D64 _secondsAfterDateTime = 0.0;
         Angle::DEGREES_F _longitude = 0.f;
         Angle::DEGREES_F _latitude = 0.f;
-        struct tm _dateTime {};
         mutable bool _dirty = true;
     };
 
