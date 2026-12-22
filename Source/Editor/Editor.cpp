@@ -81,6 +81,12 @@ namespace Divide
             return descriptor._packing == GFXImagePacking::NORMALIZED && !IsRenderTargetAttachment( descriptor );
         }
 
+        /// The UI shader reads array textures and cube faces through its array sampler
+        [[nodiscard]] bool IsLayeredTexture( const TextureType type ) noexcept
+        {
+            return IsArrayTexture( type ) || IsCubeTexture( type );
+        }
+
         [[nodiscard]] F32 SRGBToLinear( const F32 value ) noexcept
         {
             return value <= 0.04045f ? value / 12.92f : std::pow( (value + 0.055f) / 1.055f, 2.4f );
@@ -1856,16 +1862,25 @@ namespace Divide
                     if ( imguiTexID != crtImguiTexID )
                     {
                         const Handle<Texture> tex = from_TexID( imguiTexID );
+                        const Texture* texPtr = tex != INVALID_HANDLE<Texture> ? Get( tex ) : nullptr;
+                        const bool isLayered = texPtr != nullptr && IsLayeredTexture( texPtr->descriptor()._texType );
 
                         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
 
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-                            Set(binding._data, (tex == INVALID_HANDLE<Texture> ? Texture::DefaultTexture2D() : tex), _editorSampler );
+                            Set(binding._data, (texPtr == nullptr || isLayered ? Texture::DefaultTexture2D() : tex), _editorSampler );
                         }
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
-                            Set(binding._data, Texture::DefaultTexture2DArray(), Texture::DefaultSampler());
+                            if ( isLayered )
+                            {
+                                Set(binding._data, IsCubeTexture( texPtr->descriptor()._texType ) ? texPtr->getView( TextureType::TEXTURE_2D_ARRAY ) : texPtr->getView(), _editorSampler);
+                            }
+                            else
+                            {
+                                Set(binding._data, Texture::DefaultTexture2DArray(), Texture::DefaultSampler());
+                            }
                         }
                         crtImguiTexID = imguiTexID;
                         newCommand = true;
@@ -2621,52 +2636,14 @@ namespace Divide
 
         const ImDrawCallback toggleColours =  []( [[maybe_unused]] const ImDrawList* parent_list, const ImDrawCmd* imCmd ) -> void
         {
-            static SamplerDescriptor defaultSampler {};
-
             IMGUICallbackData* data = static_cast<IMGUICallbackData*>(imCmd->UserCallbackData);
 
             DIVIDE_ASSERT( data->_cmdBuffer != nullptr );
             GFX::CommandBuffer& buffer = *(data->_cmdBuffer);
 
-            bool isArrayTexture = false;
-            if ( data->_texture != INVALID_HANDLE<Texture> )
-            {
-                Texture* tex = Get(data->_texture);
-
-                const TextureType texType = tex->descriptor()._texType;
-                const bool isTextureArray = IsArrayTexture( texType );
-                const bool isTextureCube = IsCubeTexture( texType );
-
-                if ( isTextureArray || isTextureCube )
-                {
-                    isArrayTexture = true;
-
-                    auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( buffer );
-                    {
-                        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-                        const ImageView texView = Get(Texture::DefaultTexture2D())->getView(TextureType::TEXTURE_2D,
-                                                                                            { 0u, 1u },
-                                                                                            { 0u, 1u });
-                        Set( binding._data, texView, Texture::DefaultSampler() );
-                    }
-                    {
-                        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
-
-                        if ( isTextureCube )
-                        {
-                            const ImageView texView = tex->getView( TextureType::TEXTURE_2D_ARRAY,
-                                                                                    { 0u, tex->mipCount() },
-                                                                                    { 0u, ALL_LAYERS });
-
-                            Set( binding._data, texView, defaultSampler );
-                        }
-                        else
-                        {
-                            Set( binding._data, tex->getView(), defaultSampler );
-                        }
-                    }
-                }
-            }
+            // The draw loop binds the texture. Only pick the sampler that reads it.
+            const Texture* tex = data->_texture != INVALID_HANDLE<Texture> ? Get( data->_texture ) : nullptr;
+            const bool isArrayTexture = tex != nullptr && IsLayeredTexture( tex->descriptor()._texType );
 
             GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_fastData = IMGUICallbackToPushConstants( *data, isArrayTexture );
         };
@@ -2754,10 +2731,10 @@ namespace Divide
             ImGui::Text( "Flip: " );
             ImGui::SameLine();
             ImGui::ToggleButton( "Flip", &g_modalTextureData._flip );
-            if ( IsArrayTexture( texPtr->descriptor()._texType ) )
+            if ( IsLayeredTexture( texPtr->descriptor()._texType ) )
             {
                 isArray = true;
-                U32 maxLayers = texPtr->depth();
+                U32 maxLayers = texPtr->layerCount();
                 if ( IsCubeTexture( texPtr->descriptor()._texType ) )
                 {
                     maxLayers *= 6u;
@@ -2791,7 +2768,8 @@ namespace Divide
 
             if ( nonDefaultColours )
             {
-                ImGui::GetWindowDrawList()->AddCallback( toggleColours, &g_modalTextureData );
+                // Copied into the draw list: another preview window can change the shared state before the callback runs
+                ImGui::GetWindowDrawList()->AddCallback( toggleColours, &g_modalTextureData, sizeof( g_modalTextureData ) );
             }
 
             F32 aspect = 1.0f;
