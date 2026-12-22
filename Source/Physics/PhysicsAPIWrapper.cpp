@@ -24,6 +24,11 @@ namespace Divide
         _perfSync.addTick(syncUS);
     }
 
+    void PhysicsAPIWrapper::noteStepUS(const U64 stepUS) noexcept
+    {
+        _perfStep.addTick(stepUS);
+    }
+
     PhysicsCharacter* PhysicsAPIWrapper::createCharacter([[maybe_unused]] SceneGraphNode* node, [[maybe_unused]] CharacterControllerComponent& parentComp)
     {
         return nullptr;

@@ -7,6 +7,7 @@
 #include "Physics/Headers/PXDevice.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderSmokeTest.h"
 
 // Disable common warnings triggered by Jolt, you can use JPH_SUPPRESS_WARNING_PUSH / JPH_SUPPRESS_WARNING_POP to store and restore the warning state
 JPH_SUPPRESS_WARNING_PUSH
@@ -33,6 +34,7 @@ JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollidePointResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/StateRecorder.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/ConfigurationString.h>
 JPH_SUPPRESS_WARNING_POP
@@ -2308,6 +2310,109 @@ namespace Divide
             return (userData & CHARACTER_USER_DATA_TAG) == 0u ? reinterpret_cast<PhysicsAssetJolt*>(userData) : nullptr;
         }
 
+        /// The scene node a body in the world belongs to, or null when it has none
+        [[nodiscard]] const SceneGraphNode* NodeFromUserData(JPH::uint64 userData);
+
+        /// Lets a character pass through the nodes its component ignores
+        class CharacterBodyFilter final : public JPH::BodyFilter
+        {
+        public:
+            explicit CharacterBodyFilter(const CharacterControllerComponent& controller) noexcept
+                : _controller(controller)
+            {
+            }
+
+            [[nodiscard]] bool ShouldCollideLocked(const JPH::Body& body) const override
+            {
+                const std::span<const I64> ignored = _controller.ignoredNodes();
+                if (ignored.empty())
+                {
+                    return true;
+                }
+
+                const SceneGraphNode* node = NodeFromUserData(body.GetUserData());
+                return node == nullptr || std::find(ignored.begin(), ignored.end(), node->getGUID()) == ignored.end();
+            }
+
+        private:
+            const CharacterControllerComponent& _controller;
+        };
+
+        /// Writes Jolt state into fixed storage. Fails, instead of growing, when it does not fit; nothing reads it back while saving.
+        class CharacterStateWriter final : public JPH::StateRecorder
+        {
+        public:
+            explicit CharacterStateWriter(const std::span<Byte> storage) noexcept
+                : _storage(storage)
+            {
+            }
+
+            void WriteBytes(const void* data, const size_t byteCount) override
+            {
+                if (_failed || byteCount > _storage.size() - _size)
+                {
+                    _failed = true;
+                    return;
+                }
+                std::memcpy(_storage.data() + _size, data, byteCount);
+                _size += byteCount;
+            }
+
+            void ReadBytes([[maybe_unused]] void* dataOut, [[maybe_unused]] const size_t byteCount) override { _failed = true; }
+            [[nodiscard]] bool IsEOF() const override { return false; }
+            [[nodiscard]] bool IsFailed() const override { return _failed; }
+            [[nodiscard]] size_t size() const noexcept { return _size; }
+
+        private:
+            std::span<Byte> _storage;
+            size_t _size = 0u;
+            bool _failed = false;
+        };
+
+        /// Reads back what CharacterStateWriter wrote. Reads past the end give zeros.
+        class CharacterStateReader final : public JPH::StateRecorder
+        {
+        public:
+            explicit CharacterStateReader(const std::span<const Byte> storage) noexcept
+                : _storage(storage)
+            {
+            }
+
+            void ReadBytes(void* dataOut, const size_t byteCount) override
+            {
+                if (_failed || byteCount > _storage.size() - _offset)
+                {
+                    _failed = true;
+                    std::memset(dataOut, 0, byteCount);
+                    return;
+                }
+                std::memcpy(dataOut, _storage.data() + _offset, byteCount);
+                _offset += byteCount;
+            }
+
+            void WriteBytes([[maybe_unused]] const void* data, [[maybe_unused]] const size_t byteCount) override { _failed = true; }
+            [[nodiscard]] bool IsEOF() const override { return _failed; }
+            [[nodiscard]] bool IsFailed() const override { return _failed; }
+
+        private:
+            std::span<const Byte> _storage;
+            size_t _offset = 0u;
+            bool _failed = false;
+        };
+
+        /// Lets a restore put back a ground state that a new contact search would judge differently, such as mid-way up a stair step
+        class RestorableCharacter final : public JPH::CharacterVirtual
+        {
+        public:
+            using JPH::CharacterVirtual::CharacterVirtual;
+
+            void ground(const EGroundState state, const JPH::Vec3Arg normal) noexcept
+            {
+                mGroundState  = state;
+                mGroundNormal = normal;
+            }
+        };
+
         /// Upright shape with its bottom at the origin, so the character's position is its feet. fraction scales it about its centre.
         [[nodiscard]] JPH::ShapeRefC CreateCharacterShape(const PhysicsCharacterSettings& settings, const F32 fraction)
         {
@@ -2375,10 +2480,24 @@ namespace Divide
                 default: return CharacterGroundState::IN_AIR;
             }
         }
+
+        [[nodiscard]] JPH::CharacterBase::EGroundState ToJoltGroundState(const CharacterGroundState state) noexcept
+        {
+            switch (state)
+            {
+                case CharacterGroundState::ON_GROUND: return JPH::CharacterBase::EGroundState::OnGround;
+                case CharacterGroundState::ON_STEEP_GROUND: return JPH::CharacterBase::EGroundState::OnSteepGround;
+                case CharacterGroundState::NOT_SUPPORTED: return JPH::CharacterBase::EGroundState::NotSupported;
+                case CharacterGroundState::IN_AIR:
+                case CharacterGroundState::COUNT:
+                default: return JPH::CharacterBase::EGroundState::InAir;
+            }
+        }
     }
 
-    /// Kinematic character: a JPH::CharacterVirtual moved by sweeps, plus a kinematic inner body on the MOVING layer that gives
-    /// it presence for ray queries and other bodies. The backend updates it before each PhysicsSystem::Update.
+    /// Kinematic character: a JPH::CharacterVirtual moved by sweeps, plus an optional kinematic inner body on the MOVING layer that
+    /// gives it presence for ray queries and other bodies. The backend updates it before each PhysicsSystem::Update, unless the
+    /// game steps it.
     class PhysicsCharacterJolt final : public PhysicsCharacter
     {
     public:
@@ -2387,9 +2506,11 @@ namespace Divide
                              const bool settingsCorrected, const float3& feet, const quatf& nodeOrientation)
             : PhysicsCharacter(parent)
             , _backend(backend)
+            , _bodyFilter(parent)
             , _settings(settings)
             , _requestedSettings(settings)
             , _lastPosition(feet)
+            , _hasInnerBody(parent.innerBody())
             , _settingsWarned(settingsCorrected)
         {
             // The last accepted shape survives deactivation; the requested one is fit-checked after creation
@@ -2403,8 +2524,9 @@ namespace Divide
             }
 
             JPH::CharacterVirtualSettings characterSettings;
-            characterSettings.mShape = CreateCharacterShape(_settings, 1.f);
-            characterSettings.mInnerBodyShape = CreateCharacterShape(_settings, Config::Physics::CHARACTER_INNER_BODY_FRACTION);
+            const PreparedShape& shape = preparedShape(_settings);
+            characterSettings.mShape = shape._outer;
+            characterSettings.mInnerBodyShape = shape._inner;
             characterSettings.mInnerBodyLayer = Layers::MOVING;
             characterSettings.mUp = JPH::Vec3::sAxisY();
             characterSettings.mMaxSlopeAngle = JPH::DegreesToRadians(settings._maxSlopeDegrees);
@@ -2412,8 +2534,8 @@ namespace Divide
             characterSettings.mMass = settings._mass;
             characterSettings.mMaxStrength = settings._pushStrength;
 
-            _character = new JPH::CharacterVirtual(&characterSettings, toJoltVec3(feet), CharacterRotation(_settings, nodeOrientation),
-                                                   CharacterUserData(this), _backend._physicsSystem.get());
+            _character = new RestorableCharacter(&characterSettings, toJoltVec3(feet), CharacterRotation(_settings, nodeOrientation),
+                                                 CharacterUserData(this), _backend._physicsSystem.get());
             _backend._characters.push_back(this);
             _backend._broadPhaseDirty = true;
             refreshContacts();
@@ -2489,6 +2611,94 @@ namespace Divide
             DIVIDE_UNUSED(teleported);
         }
 
+        /// The physics tick's sequence for this character alone, with the settings sync that otherwise runs at frame start
+        void step(const U64 simulatedStepUS) override
+        {
+            PROFILE_SCOPE_AUTO(Profiler::Category::Physics);
+
+            const bool measure = RenderSmokeTest::PerfModeRequested();
+            const auto stepStart = measure ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+
+            syncSettings();
+            syncPoseFromSceneNode();
+            update(Time::MicrosecondsToSeconds<F32>(simulatedStepUS), _backend._physicsSystem->GetGravity());
+            writeBack();
+
+            if (measure) [[unlikely]]
+            {
+                _backend.noteStepUS(to_U64(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - stepStart).count()));
+            }
+        }
+
+        void saveState(PhysicsCharacterState& stateOut) const override
+        {
+            stateOut._position        = _lastPosition;
+            stateOut._velocity        = requestedVelocity();
+            stateOut._groundNormal    = getParent().groundNormal();
+            stateOut._settings        = getParent().settings();
+            stateOut._appliedSettings = _settings;
+
+            CharacterStateWriter writer(stateOut._contactBytes);
+            _character->SaveState(writer);
+            writer.Write(_movedByNode);
+            stateOut._contactByteCount = writer.IsFailed() ? 0u : to_U32(writer.size());
+            stateOut._groundState      = getParent().groundState();
+        }
+
+        bool restoreState(const PhysicsCharacterState& state) override
+        {
+            if (!IsFinite(state._position) || !IsFinite(state._velocity) || !IsFinite(state._groundNormal) || state._groundState >= CharacterGroundState::COUNT)
+            {
+                return false;
+            }
+
+            PhysicsCharacterSettings requested = state._settings;
+            PhysicsCharacterSettings applied = state._appliedSettings;
+            const bool requestCorrected = SanitizePhysicsCharacterSettings(requested);
+            const bool appliedCorrected = SanitizePhysicsCharacterSettings(applied);
+            DIVIDE_UNUSED(requestCorrected);
+            DIVIDE_UNUSED(appliedCorrected);
+
+            // The character already stood there with this shape, so no fit check
+            const bool installed = installShape(preparedShape(applied), FLT_MAX);
+            DIVIDE_UNUSED(installed);
+            _settings = applied;
+            // The next sync sees any other request as new
+            _requestedSettings = applied;
+            applyTuning();
+
+            const bool hasContacts = state._contactByteCount > 0u && state._contactByteCount <= state._contactBytes.size();
+            if (hasContacts)
+            {
+                CharacterStateReader reader(std::span<const Byte>(state._contactBytes.data(), state._contactByteCount));
+                _character->RestoreState(reader);
+                reader.Read(_movedByNode);
+            }
+            else
+            {
+                _character->SetLinearVelocity(JPH::Vec3(state._velocity.x, state._velocity.y, state._velocity.z));
+                _movedByNode = false;
+            }
+
+            // Moves the inner body too, which RestoreState leaves behind
+            _character->SetPosition(toJoltVec3(state._position));
+            _lastPosition = state._position;
+            if (!hasContacts)
+            {
+                refreshContacts();
+                _character->ground(ToJoltGroundState(state._groundState), JPH::Vec3(state._groundNormal.x, state._groundNormal.y, state._groundNormal.z));
+            }
+
+            restoreRequest(state._velocity, requested);
+            publishShapeChangeRejected(!SameCharacterShape(requested, _settings));
+            publishAcceptedShape(_settings);
+            publishCurrentState(state._velocity);
+            writeBack();
+            return true;
+        }
+
+        [[nodiscard]] bool hasInnerBody() const noexcept override { return _hasInnerBody; }
+
         /// Applies sanitized settings. A shape the world has no room for is rejected and tried again at every later sync
         /// until it fits or the request changes, so a blocked stand-up completes once the way is clear.
         void applySettings(const PhysicsCharacterSettings& requested)
@@ -2523,10 +2733,7 @@ namespace Divide
 
             _settings = next;
             publishAcceptedShape(_settings);
-            _character->SetMaxSlopeAngle(JPH::DegreesToRadians(_settings._maxSlopeDegrees));
-            _character->SetSupportingVolume(CharacterSupportingVolume(_settings));
-            _character->SetMass(_settings._mass);
-            _character->SetMaxStrength(_settings._pushStrength);
+            applyTuning();
         }
 
         /// The node's pending world orientation, so a candidate shape is checked at the yaw it will have
@@ -2559,27 +2766,12 @@ namespace Divide
                 _character->SetRotation(CharacterRotation(requested, *nodeOrientation));
             }
 
-            // A blocked stand-up retries every frame start: build the candidates once per requested shape
-            if (_candidateShape == nullptr || !SameCharacterShape(requested, _candidateSettings))
-            {
-                _candidateShape = CreateCharacterShape(requested, 1.f);
-                _candidateInnerShape = CreateCharacterShape(requested, Config::Physics::CHARACTER_INNER_BODY_FRACTION);
-                _candidateSettings = requested;
-            }
-
             const F32 maxPenetration = 1.5f * _backend._physicsSystem->GetPhysicsSettings().mPenetrationSlop;
-            if (!_character->SetShape(_candidateShape.GetPtr(), maxPenetration,
-                                      _backend._physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
-                                      _backend._physicsSystem->GetDefaultLayerFilter(Layers::MOVING),
-                                      {}, {}, *_backend._allocator))
+            if (!installShape(preparedShape(requested), maxPenetration))
             {
                 _character->SetRotation(previousRotation);
                 return false;
             }
-
-            _character->SetInnerBodyShape(_candidateInnerShape.GetPtr());
-            _candidateShape = nullptr;
-            _candidateInnerShape = nullptr;
             return true;
         }
 
@@ -2651,10 +2843,14 @@ namespace Divide
             JPH::CharacterVirtual::ExtendedUpdateSettings updateSettings;
             updateSettings.mStickToFloorStepDown = JPH::Vec3(0.f, -_settings._floorStickDistance, 0.f);
             updateSettings.mWalkStairsStepUp = JPH::Vec3(0.f, _settings._stepHeight, 0.f);
-            _character->ExtendedUpdate(deltaTimeSec, gravity, updateSettings,
-                                       _backend._physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
-                                       _backend._physicsSystem->GetDefaultLayerFilter(Layers::MOVING),
-                                       {}, {}, *_backend._allocator);
+            _character->ExtendedUpdate(deltaTimeSec,                                                             //inDeltaTime
+                                       gravity,                                                                  //inGravity
+                                       updateSettings,                                                           //inSettings
+                                       _backend._physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::MOVING), //inBroadPhaseLayerFilter
+                                       _backend._physicsSystem->GetDefaultLayerFilter(Layers::MOVING),           //inObjectLayerFilter
+                                       _bodyFilter,                                                              //inBodyFilter
+                                       {},                                                                       //inShapeFilter
+                                       *_backend._allocator);                                                    //inAllocator
 
             _lastPosition = fromJoltVec3(_character->GetPosition());
 
@@ -2788,6 +2984,66 @@ namespace Divide
         [[nodiscard]] const float3& position() const noexcept { return _lastPosition; }
 
     private:
+        /// Collision shapes built for one shape and size
+        struct PreparedShape
+        {
+            JPH::ShapeRefC _outer;
+            /// Null without an inner body
+            JPH::ShapeRefC _inner;
+            /// Only the shape fields matter
+            PhysicsCharacterSettings _settings{};
+        };
+
+        /// Builds each recently used shape once, so changing height during a step, or retrying a blocked one, does not allocate.
+        /// The result is valid until the next call.
+        [[nodiscard]] const PreparedShape& preparedShape(const PhysicsCharacterSettings& settings)
+        {
+            for (const PreparedShape& shape : _preparedShapes)
+            {
+                if (shape._outer != nullptr && SameCharacterShape(shape._settings, settings))
+                {
+                    return shape;
+                }
+            }
+
+            PreparedShape& shape = _preparedShapes[_nextPreparedShape];
+            _nextPreparedShape = to_U8((_nextPreparedShape + 1u) % _preparedShapes.size());
+            shape._outer    = CreateCharacterShape(settings, 1.f);
+            shape._inner    = _hasInnerBody ? CreateCharacterShape(settings, Config::Physics::CHARACTER_INNER_BODY_FRACTION) : JPH::ShapeRefC{};
+            shape._settings = settings;
+            return shape;
+        }
+
+        /// False, changing nothing, when the shape would overlap the world by more than maxPenetration. FLT_MAX skips the check.
+        [[nodiscard]] bool installShape(const PreparedShape& shape, const F32 maxPenetration)
+        {
+            if (!_character->SetShape(shape._outer.GetPtr(),                                                    //inShape
+                                      maxPenetration,                                                           //inMaxPenetrationDepth
+                                      _backend._physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::MOVING), //inBroadPhaseLayerFilter
+                                      _backend._physicsSystem->GetDefaultLayerFilter(Layers::MOVING),           //inObjectLayerFilter
+                                      _bodyFilter,                                                              //inBodyFilter
+                                      {},                                                                       //inShapeFilter
+                                      *_backend._allocator))                                                    //inAllocator
+            {
+                return false;
+            }
+
+            if (_hasInnerBody)
+            {
+                _character->SetInnerBodyShape(shape._inner.GetPtr());
+            }
+            return true;
+        }
+
+        /// Hands the settings in effect to Jolt, apart from the shape itself
+        void applyTuning()
+        {
+            _character->SetMaxSlopeAngle(JPH::DegreesToRadians(_settings._maxSlopeDegrees));
+            _character->SetSupportingVolume(CharacterSupportingVolume(_settings));
+            _character->SetMass(_settings._mass);
+            _character->SetMaxStrength(_settings._pushStrength);
+        }
+
         /// Nothing to write: the node already holds what was last written and still sits at the character's feet
         [[nodiscard]] bool writtenAndInSync(const float3& nodeWorldPosition) const noexcept
         {
@@ -2804,7 +3060,7 @@ namespace Divide
         {
             _character->RefreshContacts(_backend._physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
                                         _backend._physicsSystem->GetDefaultLayerFilter(Layers::MOVING),
-                                        {}, {}, *_backend._allocator);
+                                        _bodyFilter, {}, *_backend._allocator);
         }
 
         void publishCurrentState(const float3& velocity) const
@@ -2820,24 +3076,38 @@ namespace Divide
         }
 
         PhysicsJolt& _backend;
-        JPH::Ref<JPH::CharacterVirtual> _character;
-        /// Candidate shapes of a rejected request, kept so each retry reuses them instead of allocating
-        JPH::ShapeRefC _candidateShape;
-        JPH::ShapeRefC _candidateInnerShape;
+        std::array<PreparedShape, Config::Physics::CHARACTER_SHAPE_CACHE_SIZE> _preparedShapes{};
+        CharacterBodyFilter _bodyFilter;
+        JPH::Ref<RestorableCharacter> _character;
         /// Settings in effect; the shape fields lag the request while a shape change is rejected
         PhysicsCharacterSettings _settings;
         /// Last sanitized request; its shape differs from _settings only while the shape is rejected
         PhysicsCharacterSettings _requestedSettings;
-        /// The shape fields _candidateShape was built from
-        PhysicsCharacterSettings _candidateSettings;
         /// Where the controller last left the character, in world space
         float3 _lastPosition;
         /// The position last written into the node
         float3 _writtenPosition{ F32_MAX, F32_MAX, F32_MAX };
+        /// The prepared shape replaced next
+        U8 _nextPreparedShape = 0u;
+        bool _hasInnerBody = true;
         bool _settingsWarned = false;
         /// The node teleported the character since the last update
         bool _movedByNode = false;
     };
+
+    namespace
+    {
+        const SceneGraphNode* NodeFromUserData(const JPH::uint64 userData)
+        {
+            if (const PhysicsCharacterJolt* character = CharacterFromUserData(userData))
+            {
+                return character->getParent().parentSGN();
+            }
+
+            const PhysicsAssetJolt* asset = AssetFromUserData(userData);
+            return asset != nullptr && asset->isInWorld() ? asset->getParent().parentSGN() : nullptr;
+        }
+    }
 
     PhysicsJolt::PhysicsJolt( PlatformContext& context )
         : PhysicsAPIWrapper(context)
@@ -2950,7 +3220,10 @@ namespace Divide
         const JPH::Vec3 gravity = _physicsSystem->GetGravity();
         for (PhysicsCharacterJolt* character : _characters)
         {
-            character->update(deltaTimeSec, gravity);
+            if (!character->isSteppedOnDemand())
+            {
+                character->update(deltaTimeSec, gravity);
+            }
         }
 
         applyDrags(deltaTimeSec, gravity);
@@ -3548,7 +3821,7 @@ namespace Divide
         }
 
         const TransformValues world = PendingWorldTransform(*tComp);
-        if (!IsFinite(world._translation) || !hasBodyCapacity(node->name().c_str()))
+        if (!IsFinite(world._translation) || (parentComp.innerBody() && !hasBodyCapacity(node->name().c_str())))
         {
             return nullptr;
         }
@@ -3581,21 +3854,7 @@ namespace Divide
             {
                 return;
             }
-            const JPH::uint64 userData = lock.GetBody().GetUserData();
-            const SceneGraphNode* node = nullptr;
-            if (const PhysicsCharacterJolt* character = CharacterFromUserData(userData))
-            {
-                node = character->getParent().parentSGN();
-            }
-            else
-            {
-                const PhysicsAssetJolt* asset = AssetFromUserData(userData);
-                if (asset == nullptr || !asset->isInWorld())
-                {
-                    return;
-                }
-                node = asset->getParent().parentSGN();
-            }
+            const SceneGraphNode* node = NodeFromUserData(lock.GetBody().GetUserData());
             if (node != nullptr)
             {
                 intersectionsOut.push_back({ node->getGUID(), hit.dist, hit.inside, true, node->name().c_str() });
@@ -5371,6 +5630,166 @@ namespace Divide
         result._childNodeTeleports = child->_testNode._teleports;
         result._valid = true;
         return result;
+    }
+
+    struct PhysicsJoltRayTestAccess::CharacterRig::Impl
+    {
+        explicit Impl(PhysicsJolt& backend)
+            : _backend(backend)
+        {
+        }
+
+        PhysicsJolt& _backend;
+        ECS::ECSEngine _engine;
+        std::unique_ptr<SceneNode> _sceneNode;
+        vector<JPH::BodyID> _boxes;
+        vector<ECS::EntityId> _entities;
+        vector<CharacterControllerComponent*> _controllers;
+
+        [[nodiscard]] PhysicsCharacterJolt& character(const size_t index) const
+        {
+            return *static_cast<PhysicsCharacterJolt*>(CharacterControllerComponent::Attorney::character(*_controllers[index]));
+        }
+    };
+
+    PhysicsJoltRayTestAccess::CharacterRig::CharacterRig(PhysicsJolt& backend, const vector<CharacterProbeBox>& boxes, const vector<CharacterRigSetup>& characters)
+        : _impl(std::make_unique<Impl>(backend))
+    {
+        JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
+        for (const CharacterProbeBox& box : boxes)
+        {
+            const JPH::BodyCreationSettings settings(new JPH::BoxShape(JPH::Vec3(box._halfExtents.x, box._halfExtents.y, box._halfExtents.z)),
+                                                     JPH::RVec3(box._center.x, box._center.y, box._center.z),
+                                                     JPH::Quat::sRotation(JPH::Vec3::sAxisX(), -JPH::DegreesToRadians(box._pitchDegrees)),
+                                                     box._dynamic ? JPH::EMotionType::Dynamic : JPH::EMotionType::Static,
+                                                     box._dynamic ? Layers::MOVING : Layers::NON_MOVING);
+            _impl->_boxes.push_back(bodies.CreateAndAddBody(settings, box._dynamic ? JPH::EActivation::Activate : JPH::EActivation::DontActivate));
+        }
+        backend._physicsSystem->OptimizeBroadPhase();
+
+        ResourceDescriptorBase sceneNodeDescriptor{ "CharacterRigSceneNode" };
+        _impl->_sceneNode = std::make_unique<SceneNode>(sceneNodeDescriptor, SceneNodeType::TYPE_TRANSFORM, 0u);
+        for (const CharacterRigSetup& setup : characters)
+        {
+            SceneGraphNodeDescriptor nodeDescriptor{};
+            nodeDescriptor._name = Util::StringFormat("CharacterRigNode_{}", _impl->_entities.size()).c_str();
+            nodeDescriptor._nodeHandle._handle = Handle<SceneNode>{ ._generation = 0u, ._index = 0u };
+            nodeDescriptor._nodeHandle._nodePtr = _impl->_sceneNode.get();
+            nodeDescriptor._nodeHandle._type = SceneNodeType::TYPE_TRANSFORM;
+            nodeDescriptor._nodeHandle._deleter = [] {};
+            nodeDescriptor._serialize = false;
+
+            const ECS::EntityId entity = _impl->_engine.GetEntityManager()->CreateEntity<SceneGraphNode>(backend.context(), nullptr, nodeDescriptor);
+            _impl->_entities.push_back(entity);
+            auto* node = static_cast<SceneGraphNode*>(_impl->_engine.GetEntityManager()->GetEntity(entity));
+            auto* controller = _impl->_engine.GetComponentManager()->AddComponent<CharacterControllerComponent>(entity, node, backend.context());
+            controller->settings(setup._settings);
+            controller->stepMode(setup._stepMode);
+            controller->innerBody(setup._innerBody);
+
+            auto* character = new PhysicsCharacterJolt(*controller,     //parent
+                                                       backend,         //backend
+                                                       setup._settings, //settings
+                                                       false,           //settingsCorrected
+                                                       setup._start,    //feet
+                                                       quatf{});        //nodeOrientation
+            character->_testNode._active = true;
+            character->_testNode._local._translation = setup._start;
+            CharacterControllerComponent::Attorney::character(*controller, character);
+            _impl->_controllers.push_back(controller);
+        }
+    }
+
+    PhysicsJoltRayTestAccess::CharacterRig::~CharacterRig()
+    {
+        for (CharacterControllerComponent* controller : _impl->_controllers)
+        {
+            CharacterControllerComponent::Attorney::character(*controller, nullptr);
+        }
+        for (const ECS::EntityId entity : _impl->_entities)
+        {
+            _impl->_engine.GetEntityManager()->DestroyAndRemoveEntity(entity);
+        }
+        JPH::BodyInterface& bodies = _impl->_backend._physicsSystem->GetBodyInterface();
+        for (const JPH::BodyID bodyID : _impl->_boxes)
+        {
+            bodies.RemoveBody(bodyID);
+            bodies.DestroyBody(bodyID);
+        }
+    }
+
+    CharacterControllerComponent& PhysicsJoltRayTestAccess::CharacterRig::controller(const size_t index)
+    {
+        return *_impl->_controllers[index];
+    }
+
+    I64 PhysicsJoltRayTestAccess::CharacterRig::nodeGUID(const size_t index) const
+    {
+        return _impl->_controllers[index]->parentSGN()->getGUID();
+    }
+
+    float3 PhysicsJoltRayTestAccess::CharacterRig::nodePosition(const size_t index) const
+    {
+        return _impl->character(index)._testNode._local._translation;
+    }
+
+    void PhysicsJoltRayTestAccess::CharacterRig::nodePosition(const size_t index, const float3& position)
+    {
+        _impl->character(index)._testNode._local._translation = position;
+    }
+
+    U32 PhysicsJoltRayTestAccess::CharacterRig::bodyCount() const
+    {
+        return _impl->_backend.bodyCounts()._bodies;
+    }
+
+    void PhysicsJoltRayTestAccess::CharacterRig::frameStart()
+    {
+        for (size_t i = 0u; i < _impl->_controllers.size(); ++i)
+        {
+            _impl->character(i).onFrameStart();
+        }
+    }
+
+    void PhysicsJoltRayTestAccess::CharacterRig::physicsTick(const U64 simulatedStepUS)
+    {
+        for (size_t i = 0u; i < _impl->_controllers.size(); ++i)
+        {
+            _impl->character(i).syncPoseFromSceneNode();
+        }
+        _impl->_backend.frameStartedInternal(simulatedStepUS);
+        _impl->_backend.frameEndedInternal(simulatedStepUS);
+    }
+
+    namespace
+    {
+        std::atomic<U64> g_joltAllocations = 0u;
+        JPH::AllocateFunction g_joltAllocate = nullptr;
+        JPH::ReallocateFunction g_joltReallocate = nullptr;
+        JPH::AlignedAllocateFunction g_joltAlignedAllocate = nullptr;
+    }
+
+    PhysicsJoltRayTestAccess::JoltAllocationCounter::JoltAllocationCounter()
+    {
+        g_joltAllocations = 0u;
+        g_joltAllocate = JPH::Allocate;
+        g_joltReallocate = JPH::Reallocate;
+        g_joltAlignedAllocate = JPH::AlignedAllocate;
+        JPH::Allocate = [](const size_t size) { ++g_joltAllocations; return g_joltAllocate(size); };
+        JPH::Reallocate = [](void* block, const size_t oldSize, const size_t newSize) { ++g_joltAllocations; return g_joltReallocate(block, oldSize, newSize); };
+        JPH::AlignedAllocate = [](const size_t size, const size_t alignment) { ++g_joltAllocations; return g_joltAlignedAllocate(size, alignment); };
+    }
+
+    PhysicsJoltRayTestAccess::JoltAllocationCounter::~JoltAllocationCounter()
+    {
+        JPH::Allocate = g_joltAllocate;
+        JPH::Reallocate = g_joltReallocate;
+        JPH::AlignedAllocate = g_joltAlignedAllocate;
+    }
+
+    U64 PhysicsJoltRayTestAccess::JoltAllocationCounter::count() const noexcept
+    {
+        return g_joltAllocations;
     }
 #endif
 

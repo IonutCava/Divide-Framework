@@ -247,6 +247,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     void noteWriteBackReparentFail() noexcept { ++_perfWriteBackReparentFail; }
     void noteBuoyantBodies(const U32 count) noexcept { _perfBuoyantBodies += count; }
     void noteSyncUS(const U64 syncUS) noexcept;
+    /// Simulation work done outside fixedUpdate, counted into the same step time
+    void noteStepUS(U64 stepUS) noexcept;
 
    protected:
     friend class PXDevice;

@@ -5,12 +5,13 @@
 #include "Physics/Headers/PhysicsRayQueryScratch.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
 #include "Physics/Headers/PhysicsFluidSettings.h"
-#include "Physics/Headers/PhysicsCharacterSettings.h"
+#include "Physics/Headers/PhysicsCharacterState.h"
 
 namespace Divide
 {
     class PhysicsJolt;
     class BoundingBox;
+    class CharacterControllerComponent;
     struct Ray;
     struct RayResult;
     struct SGNRayResult;
@@ -323,6 +324,51 @@ namespace Divide
         /// Two characters on flat ground whose stand-in nodes form a parent and child; the child is created first, so it is
         /// updated first. The parent walks along +X and the child stands still under it.
         [[nodiscard]] static CharacterHierarchyProbe probeCharacterHierarchy(PhysicsJolt& backend, U32 ticks);
+
+        struct CharacterRigSetup
+        {
+            PhysicsCharacterSettings _settings{};
+            float3 _start{};
+            CharacterStepMode _stepMode = CharacterStepMode::ON_DEMAND;
+            bool _innerBody = true;
+        };
+
+        /// Live characters among boxes, for tests that drive the components themselves. Each has a scene node for its GUID and
+        /// a stand-in pose. Kinematic boxes are not supported.
+        class CharacterRig
+        {
+        public:
+            CharacterRig(PhysicsJolt& backend, const vector<CharacterProbeBox>& boxes, const vector<CharacterRigSetup>& characters);
+            ~CharacterRig();
+            CharacterRig(const CharacterRig&) = delete;
+            CharacterRig& operator=(const CharacterRig&) = delete;
+
+            [[nodiscard]] CharacterControllerComponent& controller(size_t index = 0u);
+            [[nodiscard]] I64 nodeGUID(size_t index = 0u) const;
+            [[nodiscard]] float3 nodePosition(size_t index = 0u) const;
+            void nodePosition(size_t index, const float3& position);
+            [[nodiscard]] U32 bodyCount() const;
+            /// What CharacterControllerSystem does with existing characters at a frame start
+            void frameStart();
+            /// What the scene graph does for one physics tick
+            void physicsTick(U64 simulatedStepUS);
+
+        private:
+            struct Impl;
+            std::unique_ptr<Impl> _impl;
+        };
+
+        /// Counts Jolt's own allocations on every thread while alive. One at a time, with no physics step running elsewhere.
+        class JoltAllocationCounter
+        {
+        public:
+            JoltAllocationCounter();
+            ~JoltAllocationCounter();
+            JoltAllocationCounter(const JoltAllocationCounter&) = delete;
+            JoltAllocationCounter& operator=(const JoltAllocationCounter&) = delete;
+
+            [[nodiscard]] U64 count() const noexcept;
+        };
 
     private:
         [[nodiscard]] static bool driveTerrainTickPose(PhysicsJolt& backend,
