@@ -51,8 +51,8 @@ vec4 Underwater()
     const vec2 uvNormal0 = (VAR._texCoord * _noiseTile) + vec2( time2, time2 );
     const vec2 uvNormal1 = (VAR._texCoord * _noiseTile) + vec2( -time2, time2 );
 
-    const vec3 normal0 = 2.f * texture(texWaterNoiseNM, uvNormal0).rgb - 1.f;
-    const vec3 normal1 = 2.f * texture(texWaterNoiseNM, uvNormal1).rgb - 1.f;
+    const vec3 normal0 = decodeNormalMap(texture(texWaterNoiseNM, uvNormal0).rg);
+    const vec3 normal1 = decodeNormalMap(texture(texWaterNoiseNM, uvNormal1).rg);
     const vec3 normal = normalize( (normal0 + normal1) * 0.5f );
 
     const vec2 coords = VAR._texCoord + (normal.xy * _noiseFactor);

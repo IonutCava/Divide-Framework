@@ -77,6 +77,12 @@ vec2 packNormal(in vec3 n) {
     return n.xy;
 }
 
+// Tangent-space normal from the red and green of a normal map. BC5 stores no blue, so every normal map rebuilds Z
+vec3 decodeNormalMap(in vec2 enc) {
+    const vec2 xy = 2.f * enc - 1.f;
+    return vec3(xy, sqrt(max(1.f - dot(xy, xy), 0.f)));
+}
+
 vec3 unpackNormal(in vec2 enc) {
     vec2 f = 2.f * enc - 1.f;
 

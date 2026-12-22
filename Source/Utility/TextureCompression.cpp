@@ -314,6 +314,16 @@ namespace Divide::ImageTools
         return BlockFormat::BC7;
     }
 
+    BlockFormat ResolveBlockFormat( const ImportOptions& options, bool& fellBackOut ) noexcept
+    {
+        if ( options._isNormalMap && options._outputFormat == ImageOutputFormat::AUTO )
+        {
+            fellBackOut = false;
+            return BlockFormat::BC5;
+        }
+        return ResolveBlockFormat( options._outputFormat, fellBackOut );
+    }
+
     U8 FullMipCount( const U16 width, const U16 height ) noexcept
     {
         U8 count = 1u;
