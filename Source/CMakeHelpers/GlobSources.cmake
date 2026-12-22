@@ -595,6 +595,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Headers/SDLEventListener.h
                              Platform/Headers/SDLEventManager.h
                              Platform/Input/Headers/AutoKeyRepeat.h
+                             Platform/Input/Headers/GamepadSlots.h
                              Platform/Input/Headers/Input.h
                              Platform/Input/Headers/InputAggregatorInterface.h
                              Platform/Input/Headers/InputHandler.h
@@ -671,6 +672,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glFramebuffer.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glGenericVertexData.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glMemoryManager.h
+                             Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glRetiredBlocks.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glShaderBuffer.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glHardwareQuery.h
@@ -1017,7 +1019,9 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
                         UnitTests/Test-Engine/GOAPPlannerTests.cpp
+                        UnitTests/Test-Engine/GamepadSlotsTests.cpp
                         UnitTests/Test-Engine/GeometryShapeTests.cpp
+                        UnitTests/Test-Engine/GizmoTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
                         UnitTests/Test-Engine/ImageToolsTests.cpp
                         UnitTests/Test-Engine/InputBindingCacheTests.cpp
@@ -1054,6 +1058,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/TaskPoolTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
                         UnitTests/Test-Engine/TransformComponentTests.cpp
+                        UnitTests/Test-Engine/TransformTestHelpers.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp

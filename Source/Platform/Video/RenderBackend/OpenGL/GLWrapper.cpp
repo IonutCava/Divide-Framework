@@ -1045,6 +1045,11 @@ namespace Divide
                  ( waitRet == gl46core::GL_TIMEOUT_EXPIRED && mustWait && WaitForUniformFence( sync.first ) ) )
             {
                 s_stateTracker._lastSyncedFrameNumber.store( sync.second, std::memory_order_relaxed );
+                ++s_stateTracker._endFrameFencesCompleted;
+                for ( GLUtil::GLMemory::DeviceAllocator& allocator : s_memoryAllocators )
+                {
+                    allocator.releaseRetired( s_stateTracker._endFrameFencesCompleted );
+                }
                 DestroyFenceSync( sync.first );
                 s_stateTracker._endFrameFences.pop();
             }
@@ -1079,8 +1084,6 @@ namespace Divide
         {
             return false;
         }
-
-        GLUtil::GLMemory::OnFrameEnd( GFXDevice::FrameCount() );
 
         for ( U32 i = 0u; i < GL_API::s_LockFrameLifetime - 1; ++i )
         {
@@ -1137,6 +1140,7 @@ namespace Divide
             return false;
         }
         s_stateTracker._endFrameFences.push( std::make_pair( frameFence, GFXDevice::FrameCount() ) );
+        s_stateTracker._endFrameFencesCreated.fetch_add( 1u, std::memory_order_relaxed );
         _context.getPerformanceMetrics()._queuedGPUFrames = s_stateTracker._endFrameFences.size();
 
         const gl46core::GLenum resetStatus = gl46core::glGetGraphicsResetStatus();
@@ -1210,6 +1214,7 @@ namespace Divide
         {
             DestroyFenceSync( s_stateTracker._endFrameFences.front().first );
             s_stateTracker._endFrameFences.pop();
+            ++s_stateTracker._endFrameFencesCompleted;
         }
         return success;
     }
@@ -1443,19 +1448,22 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        auto [handle, cacheHit] = s_textureViewCache.allocate( srcViewHash );
+        const glTexture* srcTexture = static_cast<const glTexture*>(srcView._srcTexture);
+        const gl46core::GLuint srcHandle = srcTexture->textureHandle();
+        if ( srcHandle == GL_NULL_HANDLE )
+        {
+            // No storage yet. Taking a cache slot now would leave it without a view.
+            return srcHandle;
+        }
+
+        // A view keeps deleted storage alive, so one in use every frame would show the old image forever after a resize.
+        size_t viewHash = srcViewHash;
+        Util::Hash_combine( viewHash, srcTexture->storageRevision() );
+
+        auto [handle, cacheHit] = s_textureViewCache.allocate( viewHash );
 
         if ( !cacheHit )
         {
-            const glTexture* srcTexture = static_cast<const glTexture*>(srcView._srcTexture);
-
-            const gl46core::GLuint srcHandle = srcTexture->textureHandle();
-            
-            if ( srcHandle == GL_NULL_HANDLE )
-            {
-                return srcHandle;
-            }
-
             const gl46core::GLenum glInternalFormat = GLUtil::InternalFormatAndDataType( srcView._descriptor._baseFormat,
                                                                                          srcView._descriptor._dataType,
                                                                                          srcView._descriptor._packing )._format;
@@ -2019,6 +2027,7 @@ namespace Divide
             case GFX::CommandType::SET_CAMERA:
             case GFX::CommandType::PUSH_CAMERA:
             case GFX::CommandType::POP_CAMERA:
+            case GFX::CommandType::SET_PREVIOUS_VIEW_PROJECTION:
             case GFX::CommandType::SET_CLIP_PLANES:
             case GFX::CommandType::BIND_SHADER_RESOURCES:
             case GFX::CommandType::READ_BUFFER_DATA:
