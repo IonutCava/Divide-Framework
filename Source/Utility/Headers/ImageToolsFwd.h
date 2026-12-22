@@ -92,6 +92,8 @@ namespace Divide
             COUNT
         };
 
+        /// Encodes 8 bits per component RGB/RGBA pixels, bottom row first, as an RGB PNG file in memory. Safe to call from several threads.
+        [[nodiscard]] bool EncodePNG( U16 width, U16 height, U8 numberOfComponents, U8 bytesPerPixel, bool sourceIsBGR, const Byte* imageData, vector<Byte>& pngOut );
         /// Save an image to file of the desired format. Only R/RG/RGB/RGBA 8 bits per pixel data is supported as input data.
         bool SaveImage(const ResourcePath& filename, U16 width, U16 height, U8 numberOfComponents, U8 bytesPerPixel, const bool sourceIsBGR, const Byte* imageData, SaveImageFormat format);
         /// Save an HDR image to file of the desired format.

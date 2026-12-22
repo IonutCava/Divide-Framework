@@ -539,9 +539,10 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] bool FrameCaptureDue( U32 present ) noexcept;
     /// Writes "frames/frame-KKKKKK.png" (relative to the output directory) into buffer
     void FrameCaptureRelativePath( U32 present, std::span<char> buffer ) noexcept;
-    void RecordFrameCapture( U32 present, U64 bytes ) noexcept;
-    /// Saves the scene image of a counted present under frames/ and records it. Ends the run if the image cannot be saved.
-    void SaveFrameCapture( U32 present, const ImageReadbackData& image );
+    /// Queues the scene image of a counted present for the writer threads, which save it under frames/ and record it in present
+    /// order. Waits while too many frames are pending. Takes the pixels and may leave an earlier frame's storage for reuse.
+    /// The run ends if a frame cannot be saved.
+    void SaveFrameCapture( U32 present, ImageReadbackData& imageInOut );
     void RecordAppStop( bool normalStop ) noexcept;
     [[nodiscard]] bool Complete( bool engineClean ) noexcept;
 
