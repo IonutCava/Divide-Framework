@@ -1583,12 +1583,19 @@ namespace Divide::Networking
         const ListenScope firstScope = GENERATE( ListenScope::LOOPBACK, ListenScope::ALL_INTERFACES );
         const ListenScope secondScope = GENERATE( ListenScope::LOOPBACK, ListenScope::ALL_INTERFACES );
         CAPTURE( firstScope, secondScope );
+#if defined(IS_MACOS_BUILD)
+        // With address reuse, macOS lets one program listen on all addresses and another on a single one
+        const bool refused = firstScope == secondScope;
+#else //IS_MACOS_BUILD
+        constexpr bool refused = true;
+#endif //IS_MACOS_BUILD
 
         PortServer first( 0u, firstScope );
         const U16 port = first.port();
         REQUIRE( first.start() );
         CHECK( first.startError().empty() );
 
+        if ( refused )
         {
             Server second( port, secondScope );
             CHECK_FALSE( second.start() );
@@ -1613,5 +1620,48 @@ namespace Divide::Networking
         Server restarted( port, secondScope );
         CHECK( restarted.start() );
         CHECK( restarted.startError().empty() );
+    }
+
+    TEST_CASE( "A server restarts on its port after it closed the connections itself", "[networking_tests][server_port]" )
+    {
+        struct PortServer final : Server
+        {
+            using Server::Server;
+
+            [[nodiscard]] U16 port() const
+            {
+                return _asioAcceptor.local_endpoint().port();
+            }
+        };
+
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const ListenScope scope = GENERATE( ListenScope::LOOPBACK, ListenScope::ALL_INTERFACES );
+        CAPTURE( scope );
+
+        auto server = std::make_unique<PortServer>( 0u, scope );
+        const U16 port = server->port();
+        REQUIRE( server->start() );
+
+        // Whoever closes first keeps the connection's port in use for a while. Here that is the server
+        for ( U8 i = 0u; i < 3u; ++i )
+        {
+            CAPTURE( i );
+            Client client;
+            REQUIRE( client.connect( LocalHostAddress, port ) );
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+            while ( !client.isConnected() && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+            }
+            REQUIRE( client.isConnected() );
+
+            server->stop();
+            server = std::make_unique<PortServer>( port, scope );
+            INFO( server->startError().c_str() );
+            REQUIRE( server->start() );
+        }
+        server->stop();
     }
 }
