@@ -768,12 +768,11 @@ namespace Networking {
     constexpr size_t MAX_DATAGRAM_BYTES = 1200u;
     /// Machines that a UdpHost lets in at once. More than play together, so the game can tell the others why they cannot
     constexpr size_t MAX_UDP_LINKS = 8u;
-    /// Asked of the operating system for each direction of a UDP socket. It may give less. Holds what several players send in 5 seconds
+    /// Asked of the operating system for each direction of a UDP socket. It may give much less. Holds what two players send in 5 seconds
+    /// if every datagram is full. A side that stalls loses the rest, and channels send again what matters
     constexpr I32 UDP_BUFFER_BYTES = 1024 * 1024;
     /// Datagrams a UDP socket reads per tick. Limits what a flood costs
     constexpr U32 MAX_UDP_READS_PER_TICK = 512u;
-    /// Answers a UdpHost gives per 60 ticks to addresses that have proved nothing
-    constexpr U32 MAX_UDP_CHALLENGES = 64u;
     /// Datagrams that wait in one direction of a link before it drops more
     constexpr size_t MAX_QUEUED_DATAGRAMS = 64u;
     /// Packed size of a message that a channel keeps until the peer confirms it

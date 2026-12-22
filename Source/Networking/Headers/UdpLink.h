@@ -69,7 +69,7 @@ namespace Divide::Networking
     public:
         /// An IPv4 or IPv6 address in numbers, such as "192.168.1.20" or "::1". The link is closed at once if it is none.
         UdpLink( const std::string& address, U16 port );
-        /// Tells the host
+        /// Tells the host, also if it has not let this link in yet
         ~UdpLink() override;
 
         [[nodiscard]] bool send( std::span<const Byte> datagram ) noexcept override;
@@ -86,9 +86,9 @@ namespace Divide::Networking
         void handle( std::span<const Byte> datagram ) noexcept;
         void knock( U32 tick ) noexcept;
 
+        DatagramQueue _incoming{};
         UdpSocket _socket{};
         UdpSocket::Endpoint _host{};
-        DatagramQueue _incoming{};
         /// Comes back with the host's answers, which shows that they belong to this link
         U64 _salt         = 0u;
         /// 0 until the host has sent one
@@ -104,7 +104,7 @@ namespace Divide::Networking
     ///     host.update( tick );
     ///     while ( NetLink* const link = host.accept() ) { ... }
     ///
-    /// Too large for the stack. Allocates nothing after construction, except for one log message.
+    /// Too large for the stack. Allocates nothing after construction, except for one log message per socket.
     class UdpHost final
     {
     public:
@@ -152,7 +152,10 @@ namespace Divide::Networking
             UdpSocket::Endpoint _remote{};
             /// The one the other end reaches
             UdpSocket* _socket = nullptr;
+            /// Of the first knock that proved the address. Later ones can bring a newer token.
             U64 _token         = 0u;
+            /// Tells the connections of one address apart
+            U64 _salt          = 0u;
             State _state       = State::FREE;
         };
 
@@ -161,17 +164,15 @@ namespace Divide::Networking
         void handleKnock( UdpSocket& socket, const UdpSocket::Endpoint& from, U64 salt, U64 token ) noexcept;
         /// What proves an address for this period or the one before it
         [[nodiscard]] U64 tokenOf( const UdpSocket::Endpoint& from, U64 salt, U32 period ) const noexcept;
-        [[nodiscard]] Link* find( const UdpSocket::Endpoint& from, U64 token ) noexcept;
+        /// The open link of that address with this value in one of its members
+        [[nodiscard]] Link* find( const UdpSocket::Endpoint& from, U64 Link::*member, U64 value ) noexcept;
         static void Release( Link& link ) noexcept;
 
         std::array<UdpSocket, 2> _sockets;
         std::array<std::unique_ptr<Link>, Config::Networking::MAX_UDP_LINKS> _links;
         /// Never leaves this machine
         HashKey _secret;
-        U32 _tick           = 0u;
-        U32 _challengeTick  = 0u;
-        /// Since _challengeTick
-        U32 _challengeCount = 0u;
+        U32 _tick = 0u;
     };
 } // namespace Divide::Networking
 

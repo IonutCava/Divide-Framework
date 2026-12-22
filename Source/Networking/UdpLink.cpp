@@ -7,8 +7,6 @@
 
 #include <boost/asio/ip/v6_only.hpp>
 
-#include <random>
-
 namespace Divide::Networking
 {
     namespace
@@ -42,8 +40,6 @@ namespace Divide::Networking
         constexpr U32 KNOCK_TICKS = 15u;
         /// A token proves an address for one to two of these
         constexpr U32 TOKEN_TICKS = 600u;
-        /// How long challenges are counted together
-        constexpr U32 CHALLENGE_TICKS = 60u;
         /// A goodbye can get lost, and nobody confirms it
         constexpr U8 GOODBYES = 3u;
         /// To find a port that is free for IPv4 and IPv6
@@ -312,7 +308,8 @@ namespace Divide::Networking
 
     UdpLink::~UdpLink()
     {
-        if ( _isOpen && _isConnected )
+        // The host may have let this link in while its answer is still on the way
+        if ( _isOpen && _token != 0u )
         {
             SendGoodbye( _socket, _host, _token );
         }
@@ -360,7 +357,7 @@ namespace Divide::Networking
             else if ( !_isConnected )
             {
                 // Only the first token hurries. A host that never accepts one would otherwise get a knock for each answer.
-                _mustKnock   = kind == Kind::CHALLENGE && _token == 0u;
+                _mustKnock   = _mustKnock || _token == 0u;
                 _token       = token;
                 _isConnected = kind == Kind::WELCOME;
             }
@@ -472,7 +469,7 @@ namespace Divide::Networking
             return;
         }
 
-        Link* const link = kind == Kind::DATA || kind == Kind::GOODBYE ? find( from, Take<U64>( datagram, 1u ) ) : nullptr;
+        Link* const link = kind == Kind::DATA || kind == Kind::GOODBYE ? find( from, &Link::_token, Take<U64>( datagram, 1u ) ) : nullptr;
         if ( kind == Kind::GOODBYE )
         {
             // The second and third one find nobody
@@ -498,35 +495,32 @@ namespace Divide::Networking
         const bool isProved = token != 0u && ( token == expected || token == tokenOf( from, salt, period - 1u ) );
         if ( !isProved )
         {
-            if ( _tick - _challengeTick >= CHALLENGE_TICKS )
-            {
-                _challengeTick  = _tick;
-                _challengeCount = 0u;
-            }
-            if ( _challengeCount < Config::Networking::MAX_UDP_CHALLENGES )
-            {
-                ++_challengeCount;
-                SendAnswer( socket, from, Kind::CHALLENGE, salt, expected );
-            }
+            SendAnswer( socket, from, Kind::CHALLENGE, salt, expected );
             return;
         }
 
-        if ( find( from, token ) == nullptr )
+        // The token of a machine can change while it joins, its salt never does
+        Link* link = find( from, &Link::_salt, salt );
+        if ( link == nullptr )
         {
-            const auto free = std::ranges::find_if( _links, []( const auto& link ) { return link->_state == Link::State::FREE; } );
+            const auto free = std::ranges::find_if( _links, []( const auto& own )
+            {
+                return own->_state == Link::State::FREE;
+            } );
             if ( free == _links.end() )
             {
                 return;
             }
-            Link& link     = **free;
-            link._incoming.clear();
-            link._remote   = from;
-            link._socket   = &socket;
-            link._token    = token;
-            link._state    = Link::State::WAITING;
+            link = free->get();
+            link->_incoming.clear();
+            link->_remote = from;
+            link->_socket = &socket;
+            link->_token  = token;
+            link->_salt   = salt;
+            link->_state  = Link::State::WAITING;
         }
         // Again for each knock, because the first one can get lost
-        SendAnswer( socket, from, Kind::WELCOME, salt, token );
+        SendAnswer( socket, from, Kind::WELCOME, salt, link->_token );
     }
 
     U64 UdpHost::tokenOf( const Endpoint& from, const U64 salt, const U32 period ) const noexcept
@@ -536,7 +530,10 @@ namespace Divide::Networking
 
         constexpr size_t ADDRESS_BYTES = std::tuple_size_v<boost::asio::ip::address_v6::bytes_type>;
         std::array<Byte, ADDRESS_BYTES + sizeof( U16 ) + sizeof( salt ) + sizeof( period )> bytes;
-        std::ranges::transform( addressBytes, bytes.begin(), []( const auto byte ) { return static_cast<Byte>( byte ); } );
+        std::ranges::transform( addressBytes, bytes.begin(), []( const auto byte )
+        {
+            return static_cast<Byte>( byte );
+        } );
         Put( bytes, ADDRESS_BYTES, from.port() );
         Put( bytes, ADDRESS_BYTES + sizeof( U16 ), salt );
         Put( bytes, ADDRESS_BYTES + sizeof( U16 ) + sizeof( salt ), period );
@@ -544,15 +541,21 @@ namespace Divide::Networking
         return std::max<U64>( KeyedHash( _secret, bytes ), 1u );
     }
 
-    UdpHost::Link* UdpHost::find( const Endpoint& from, const U64 token ) noexcept
+    UdpHost::Link* UdpHost::find( const Endpoint& from, U64 Link::* const member, const U64 value ) noexcept
     {
-        const auto found = std::ranges::find_if( _links, [&]( const auto& link ) { return link->isOpen() && link->_token == token && link->_remote == from; } );
+        const auto found = std::ranges::find_if( _links, [&]( const auto& link )
+        {
+            return link->isOpen() && link.get()->*member == value && link->_remote == from;
+        } );
         return found == _links.end() ? nullptr : found->get();
     }
 
     NetLink* UdpHost::accept() noexcept
     {
-        const auto found = std::ranges::find_if( _links, []( const auto& link ) { return link->_state == Link::State::WAITING; } );
+        const auto found = std::ranges::find_if( _links, []( const auto& link )
+        {
+            return link->_state == Link::State::WAITING;
+        } );
         if ( found == _links.end() )
         {
             return nullptr;
@@ -563,7 +566,10 @@ namespace Divide::Networking
 
     void UdpHost::close( const NetLink& link ) noexcept
     {
-        const auto found = std::ranges::find_if( _links, [&link]( const auto& own ) { return own.get() == &link; } );
+        const auto found = std::ranges::find_if( _links, [&link]( const auto& own )
+        {
+            return own.get() == &link;
+        } );
         DIVIDE_ASSERT( found != _links.end() );
         Release( **found );
     }

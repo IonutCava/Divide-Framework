@@ -67,6 +67,14 @@ namespace Divide
             return bytes;
         }
 
+        [[nodiscard]] vector<Byte> WithSalt( const U8 kind, const U64 salt, const U64 token )
+        {
+            vector<Byte> bytes{ static_cast<Byte>( kind ) };
+            Append( bytes, salt );
+            Append( bytes, token );
+            return bytes;
+        }
+
         struct Answer
         {
             U64 _token = 0u;
@@ -103,6 +111,75 @@ namespace Divide
             Endpoint _host;
         };
 
+        /// For the message about foreign datagrams
+        struct Language
+        {
+            Language() { platformInitRunListener::PlatformInit(); _scope.emplace(); }
+
+            std::optional<platformInitRunListener::LocalizationScope> _scope{};
+        };
+
+        /// Speaks to a joining machine byte by byte
+        struct FalseHost
+        {
+            FalseHost()
+            {
+                REQUIRE_FALSE( _socket.listen( Endpoint( boost::asio::ip::make_address( THIS_MACHINE ), 0u ) ) );
+                _client = std::make_unique<UdpLink>( THIS_MACHINE, _socket.port() );
+            }
+
+            void step()
+            {
+                _client->advance( ++_tick );
+                PassTick();
+            }
+
+            /// Waits for the next datagram of the client, with a knock's salt and token in it if it is one
+            [[nodiscard]] U8 next()
+            {
+                for ( U32 i = 0u; i < MAX_TICKS; ++i )
+                {
+                    U32 readsLeft = 8u;
+                    const std::span<const Byte> bytes = _socket.receive( _from, readsLeft );
+                    if ( !bytes.empty() )
+                    {
+                        if ( bytes.size() == KNOCK_BYTES )
+                        {
+                            std::memcpy( &_salt, bytes.data() + 5u, sizeof( _salt ) );
+                            std::memcpy( &_token, bytes.data() + 13u, sizeof( _token ) );
+                        }
+                        return to_U8( bytes[0] );
+                    }
+                    if ( _client != nullptr )
+                    {
+                        _client->advance( ++_tick );
+                    }
+                    PassTick();
+                }
+                return 0u;
+            }
+
+            void send( const std::span<const Byte> bytes ) { REQUIRE( _socket.send( _from, bytes ) ); }
+
+            /// Steps until the client has counted that many foreign datagrams
+            [[nodiscard]] bool hasForeign( const U32 count )
+            {
+                for ( U32 i = 0u; i < MAX_TICKS && _client->foreignDatagrams() < count; ++i )
+                {
+                    step();
+                }
+                return _client->foreignDatagrams() == count;
+            }
+
+            Language _language{};
+            UdpSocket _socket{};
+            Endpoint _from{};
+            std::unique_ptr<UdpLink> _client;
+            U64 _salt  = 0u;
+            U64 _token = 0u;
+            U32 _tick  = 0u;
+        };
+
         [[nodiscard]] bool SendNumber( NetLink& link, const U32 number )
         {
             return link.send( std::as_bytes( std::span( &number, 1u ) ) );
@@ -120,14 +197,6 @@ namespace Divide
                 numbersOut.push_back( number );
             }
         }
-
-        /// For the message about foreign datagrams
-        struct Language
-        {
-            Language() { platformInitRunListener::PlatformInit(); _scope.emplace(); }
-
-            std::optional<platformInitRunListener::LocalizationScope> _scope{};
-        };
 
         struct Network
         {
@@ -344,54 +413,38 @@ namespace Divide
         CHECK( network._host->accept() == nullptr );
     }
 
-    TEST_CASE( "A flood of knocks gets few answers and keeps nobody with a token out", "[udp-link]" )
+    TEST_CASE( "A flood of knocks keeps nobody out", "[udp-link]" )
     {
+        // What the operating system is sure to keep between two ticks
+        constexpr U32 KNOCKS = 256u;
+        const char* const address = GENERATE( "127.0.0.1", "::1" );
         Network network;
-        Stranger known( network._host->port() );
-        std::optional<Answer> answer;
-        known.send( Knock( 1u, 0u ) );
-        REQUIRE( network.until( {}, [&]() { answer = known.read(); return answer.has_value(); } ) );
-
-        // The next 60 ticks count on their own
-        network.settle( {}, 61u );
-        const U32 floodTick = ++network._tick;
-        Stranger flood( network._host->port() );
-        constexpr U32 KNOCKS = 4u * Config::Networking::MAX_UDP_CHALLENGES;
-        U32 answers = 0u;
-        for ( U32 i = 0u; i < KNOCKS; ++i )
+        if ( address != std::string_view( THIS_MACHINE ) && !network._host->hasIPv6() )
         {
-            flood.send( Knock( i, 0u ) );
+            SKIP( "This machine has no IPv6" );
         }
-        const auto readAnswers = [&]()
+        Stranger flood( network._host->port() );
+        const auto client = network.join( address );
+        const NetLink* link = nullptr;
+        // Long enough for several knocks. Each of them comes behind the flood of its tick.
+        for ( U32 i = 0u; i < 60u; ++i )
         {
-            for ( U32 i = 0u; i < 50u; ++i )
+            ++network._tick;
+            for ( U32 salt = 0u; salt < KNOCKS; ++salt )
             {
-                network._host->update( floodTick );
-                while ( flood.read() )
-                {
-                    ++answers;
-                }
-                PassTick();
+                flood.send( Knock( salt, 0u ) );
             }
-        };
-        readAnswers();
-        CHECK( answers > 0u );
-        CHECK( answers <= Config::Networking::MAX_UDP_CHALLENGES );
-
-        known.send( Knock( 1u, answer->_token ) );
-        NetLink* link = nullptr;
-        for ( U32 i = 0u; i < MAX_TICKS && link == nullptr; ++i )
-        {
-            network._host->update( floodTick );
-            link = network._host->accept();
+            client->advance( network._tick );
             PassTick();
+            network._host->update( network._tick );
+            link = link == nullptr ? network._host->accept() : link;
+            while ( flood.read() )
+            {
+            }
         }
         CHECK( link != nullptr );
-
-        // Later it answers strangers again
-        const auto client = network.join();
-        const NetLink& late = network.connect( *client );
-        CHECK( late.isOpen() );
+        CHECK( client->isConnected() );
+        CHECK( network._host->accept() == nullptr );
     }
 
     TEST_CASE( "A token stops working after a while", "[udp-link]" )
@@ -403,12 +456,163 @@ namespace Divide
         REQUIRE( network.until( {}, [&]() { answer = stranger.read(); return answer.has_value(); } ) );
         const U64 token = answer->_token;
 
+        SECTION( "But not when the next period begins" )
+        {
+            network._tick += 600u;
+            stranger.send( Knock( 1u, token ) );
+            REQUIRE( network.until( {}, [&]() { answer = stranger.read(); return answer.has_value(); } ) );
+            CHECK( answer->_kind == WELCOME );
+            CHECK( answer->_token == token );
+            CHECK( network._host->accept() != nullptr );
+            return;
+        }
+
         network._tick += 1'200u;
         stranger.send( Knock( 1u, token ) );
         REQUIRE( network.until( {}, [&]() { answer = stranger.read(); return answer.has_value(); } ) );
         CHECK( answer->_kind == CHALLENGE );
         CHECK( answer->_token != token );
         CHECK( network._host->accept() == nullptr );
+    }
+
+    TEST_CASE( "A machine whose token changes while it joins gets one link", "[udp-link]" )
+    {
+        Network network;
+        Stranger stranger( network._host->port() );
+        const auto ask = [&]( const U64 token )
+        {
+            std::optional<Answer> answer;
+            stranger.send( Knock( 1u, token ) );
+            REQUIRE( network.until( {}, [&]() { answer = stranger.read(); return answer.has_value(); } ) );
+            return *answer;
+        };
+        const U64 first = ask( 0u )._token;
+        network._tick += 600u;
+        const U64 second = ask( 0u )._token;
+        REQUIRE( first != second );
+
+        // Both are good, and the link keeps the one it began with
+        CHECK( ask( first )._kind == WELCOME );
+        const Answer answer = ask( second );
+        CHECK( answer._kind == WELCOME );
+        CHECK( answer._token == first );
+        NetLink* const link = network._host->accept();
+        REQUIRE( link != nullptr );
+        CHECK( network._host->accept() == nullptr );
+
+        stranger.send( WithToken( DATA, first, 4u ) );
+        Buffer buffer{};
+        CHECK( network.until( {}, [&]() { return link->receive( buffer ) == 4u; } ) );
+        // Another salt is another connection
+        const U64 other = [&]()
+        {
+            std::optional<Answer> challenge;
+            stranger.send( Knock( 2u, 0u ) );
+            REQUIRE( network.until( {}, [&]() { challenge = stranger.read(); return challenge.has_value(); } ) );
+            return challenge->_token;
+        }();
+        stranger.send( Knock( 2u, other ) );
+        CHECK( network.until( {}, [&]() { return network._host->accept() != nullptr; } ) );
+    }
+
+    TEST_CASE( "A joining machine listens only to the host it asked", "[udp-link]" )
+    {
+        constexpr U64 TOKEN = 77u;
+        FalseHost host;
+        REQUIRE( host.next() == KNOCK );
+        CHECK( host._token == 0u );
+
+        // An answer to somebody else
+        host.send( WithSalt( CHALLENGE, host._salt + 1u, TOKEN ) );
+        CHECK( host.hasForeign( 1u ) );
+        host.send( WithSalt( WELCOME, host._salt + 1u, TOKEN ) );
+        CHECK( host.hasForeign( 2u ) );
+        // Before there is a token, nothing has the right one
+        host.send( WithToken( GOODBYE, 0u, 0u ) );
+        CHECK( host.hasForeign( 3u ) );
+        CHECK_FALSE( host._client->isConnected() );
+        while ( host._token == 0u )
+        {
+            host.send( WithSalt( CHALLENGE, host._salt, TOKEN ) );
+            REQUIRE( host.next() == KNOCK );
+        }
+        CHECK( host._token == TOKEN );
+
+        host.send( WithToken( DATA, TOKEN + 1u, 4u ) );
+        CHECK( host.hasForeign( 4u ) );
+        CHECK_FALSE( host._client->isConnected() );
+        host.send( WithSalt( WELCOME, host._salt, TOKEN ) );
+        for ( U32 i = 0u; i < MAX_TICKS && !host._client->isConnected(); ++i )
+        {
+            host.step();
+        }
+        REQUIRE( host._client->isConnected() );
+
+        Buffer buffer{};
+        host.send( WithToken( DATA, TOKEN + 1u, 4u ) );
+        CHECK( host.hasForeign( 5u ) );
+        CHECK( host._client->receive( buffer ) == 0u );
+        host.send( WithToken( GOODBYE, TOKEN + 1u, 0u ) );
+        CHECK( host.hasForeign( 6u ) );
+        CHECK( host._client->isOpen() );
+        host.send( WithToken( GOODBYE, TOKEN, 0u ) );
+        for ( U32 i = 0u; i < MAX_TICKS && host._client->isOpen(); ++i )
+        {
+            host.step();
+        }
+        CHECK_FALSE( host._client->isOpen() );
+    }
+
+    TEST_CASE( "A joining machine knocks at once with its first token, however often that comes", "[udp-link]" )
+    {
+        FalseHost host;
+        REQUIRE( host.next() == KNOCK );
+        for ( U32 i = 0u; i < 3u; ++i )
+        {
+            host.send( WithSalt( CHALLENGE, host._salt, 77u ) );
+        }
+        // Long enough for all of them to arrive before one single tick
+        std::this_thread::sleep_for( std::chrono::milliseconds( 20 ) );
+        const U32 tick = host._tick;
+        host._client->advance( ++host._tick );
+        PassTick();
+        REQUIRE( host.next() == KNOCK );
+        CHECK( host._token == 77u );
+        // The next one by itself comes 15 ticks after the first
+        CHECK( host._tick < tick + 15u );
+    }
+
+    TEST_CASE( "A machine that gives up joining frees its place", "[udp-link]" )
+    {
+        SECTION( "It says goodbye before it is welcome" )
+        {
+            FalseHost host;
+            REQUIRE( host.next() == KNOCK );
+            host.send( WithSalt( CHALLENGE, host._salt, 77u ) );
+            while ( host._token == 0u )
+            {
+                REQUIRE( host.next() == KNOCK );
+            }
+            host._client.reset();
+            U8 kind = host.next();
+            while ( kind == KNOCK )
+            {
+                kind = host.next();
+            }
+            CHECK( kind == GOODBYE );
+        }
+        SECTION( "The host forgets a link that nobody has accepted" )
+        {
+            Network network;
+            Stranger stranger( network._host->port() );
+            std::optional<Answer> answer;
+            stranger.send( Knock( 1u, 0u ) );
+            REQUIRE( network.until( {}, [&]() { answer = stranger.read(); return answer.has_value(); } ) );
+            stranger.send( Knock( 1u, answer->_token ) );
+            stranger.send( WithToken( GOODBYE, answer->_token, 0u ) );
+            network.settle();
+            CHECK( network._host->accept() == nullptr );
+        }
     }
 
     TEST_CASE( "Foreign datagrams are dropped, counted and harm no connection", "[udp-link]" )
@@ -435,14 +639,13 @@ namespace Divide
             {
                 vector<Byte> bytes( size, static_cast<Byte>( 0xA5u ) );
                 bytes[0] = static_cast<Byte>( kind );
-                const bool isQuiet = ( kind == GOODBYE && size == 9u ) || ( ( kind == CHALLENGE || kind == WELCOME ) && size == ANSWER_BYTES );
-                if ( !isQuiet )
+                // A goodbye that nobody knows also happens after a normal one
+                if ( kind != GOODBYE || size != 9u )
                 {
                     expectForeign( bytes );
                 }
             }
         }
-        // A goodbye that nobody knows, which also happens after a normal one
         stranger.send( WithToken( GOODBYE, 1u, 0u ) );
         expectForeign( WithToken( DATA, 1u, 4u ) );
         CHECK( network._host->foreignDatagrams() == foreign );
