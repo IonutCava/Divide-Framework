@@ -14,7 +14,18 @@ void ParticleBoxGenerator::generate(const ParticleSpawnSampler& sampler,
     for (U32 i = startIndex; i < endIndex; ++i)
     {
         auto random = sampler.random(i);
-        data._position[i].xyz = random.range(_posMin, _posMax);
+        float3 position = random.range(_posMin, _posMax);
+        for (U8 axis = 0u; axis < 3u; ++axis)
+        {
+            if (_spacing[axis] > EPSILON_F32)
+            {
+                // Tolerance keeps the outermost point when the extent is a multiple of the spacing
+                const F32 lastPoint = std::floor(_halfExtent[axis] / _spacing[axis] + 1e-3f);
+                const F32 point = std::round((position[axis] - _pos[axis]) / _spacing[axis]);
+                position[axis] = _pos[axis] + std::clamp(point, -lastPoint, lastPoint) * _spacing[axis];
+            }
+        }
+        data._position[i].xyz = position;
     }
 }
 
