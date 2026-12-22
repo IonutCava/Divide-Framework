@@ -8,6 +8,8 @@
 #include "Scenes/Headers/SceneInput.h"
 #include "Utility/Headers/Localization.h"
 
+#include <SDL3/SDL_gamepad.h>
+
 namespace Divide::XML {
 
 bool loadFromXML(IXMLSerializable& object, const ResourcePath& filePath, const char* fileName )
@@ -221,7 +223,12 @@ void loadDefaultKeyBindings(const ResourcePath& file, const Scene* scene) {
 
             const auto[element, index] = Input::joystickElementByName(Util::Trim(std::string{ button.text() }).c_str());
 
-            scene->input()->addJoystickMapping(joystick, element, index, entry);
+            // AXIS stands for every axis. The bound action tells them apart.
+            const U32 axisCount = element == Input::JoystickElementType::AXIS_MOVE ? to_U32(SDL_GAMEPAD_AXIS_COUNT) : 1u;
+            for (U32 axis = 0u; axis < axisCount; ++axis)
+            {
+                scene->input()->addJoystickMapping(joystick, element, index + axis, entry);
+            }
         }
     }
 }
