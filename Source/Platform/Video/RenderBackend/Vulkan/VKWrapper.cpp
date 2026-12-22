@@ -4967,6 +4967,7 @@ namespace Divide
             case GFX::CommandType::SET_CAMERA:
             case GFX::CommandType::PUSH_CAMERA:
             case GFX::CommandType::POP_CAMERA:
+            case GFX::CommandType::SET_PREVIOUS_VIEW_PROJECTION:
             case GFX::CommandType::SET_CLIP_PLANES:
             case GFX::CommandType::BIND_SHADER_RESOURCES:
             case GFX::CommandType::READ_BUFFER_DATA:
