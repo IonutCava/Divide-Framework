@@ -285,6 +285,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] float3  getSunPosition() const;
         [[nodiscard]] float3  getSunDirection() const;
         [[nodiscard]] SunInfo    getCurrentSunDetails() const noexcept;
+        /// The sun light's intensity as the light pool resolves it: 0 without a sun, with the light off or after sunset
+        [[nodiscard]] F32 sunIntensity() const noexcept;
         [[nodiscard]] Atmosphere getCurrentAtmosphere() const noexcept;
                       void       setCurrentAtmosphere(const Atmosphere& atmosphere) const noexcept;
 #pragma endregion

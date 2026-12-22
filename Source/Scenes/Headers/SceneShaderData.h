@@ -62,7 +62,7 @@ class SceneShaderData
         FColour4 _sunColour = DefaultColours::WHITE;
         // x,y,z - direction, w - speed
         float4 _windDetails = VECTOR4_ZERO;
-        // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - unused
+        // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - sun intensity
         float4 _appData = {0.f, 0.f, to_F32(MaterialDebugFlag::COUNT), 0.f};
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
@@ -110,6 +110,19 @@ class SceneShaderData
             _sceneBufferData._sunColour.set(colour, azimuth);
             _sceneDataDirty = true;
         }
+    }
+
+    /// Returns true if the intensity changed
+    bool sunIntensity(const F32 intensity) noexcept
+    {
+        if (COMPARE(_sceneBufferData._appData.w, intensity))
+        {
+            return false;
+        }
+
+        _sceneBufferData._appData.w = intensity;
+        _sceneDataDirty = true;
+        return true;
     }
 
     void fogDetails(const FogDetails& details) noexcept

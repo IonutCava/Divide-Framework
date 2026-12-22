@@ -2849,6 +2849,12 @@ namespace Divide
         return frame;
     }
 
+    F32 Scene::sunIntensity() const noexcept
+    {
+        const Light* sun = _dayNightData._sunLight;
+        return sun != nullptr && sun->enabled() ? lightingFrame().resolve( sun->getGUID(), sun->intensity() )._intensity : 0.f;
+    }
+
     void Scene::initDayNightCycle( Sky& skyInstance, DirectionalLightComponent& sunLight ) noexcept
     {
         _dayNightData._skyInstance = &skyInstance;

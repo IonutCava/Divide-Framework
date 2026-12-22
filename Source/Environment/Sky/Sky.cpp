@@ -482,7 +482,8 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "dvd_RaySteps PushData0[0].w" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MoonColour PushData0[1].xyz" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MoonScale PushData0[1].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_UseDaySkybox (int(PushData0[2].x) == 1)" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_UseDaySkybox ((int(PushData0[2].x) & 1) != 0)" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_IsSkyLightCapture ((int(PushData0[2].x) & 4) != 0)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_UseNightSkybox (int(PushData0[2].y) == 1)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_CloudLayerMinMaxHeight PushData0[2].zw" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_SunDiskSize PushData0[3].x" );
@@ -498,6 +499,8 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "dvd_MieColour PushData1[2].xyz" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Mie PushData1[2].w" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_GroundColour PushData1[3].xyz" );
+        // The sky light capture never needs both
+        shaderDescriptor._globalDefines.emplace_back( "dvd_GroundAlbedo PushData1[3].xyz" );
 
         return shaderDescriptor;
     });
@@ -531,12 +534,15 @@ void Sky::setSkyShaderData( const RenderStagePass renderStagePass, PushConstants
 
     constantsInOut.data[0]._vec[0].set( nightSkyColour().rgb, to_F32( targetRayCount ) );
     constantsInOut.data[0]._vec[1].set( moonColour().rgb, moonScale() );
-    constantsInOut.data[0]._vec[2].set( useDaySkybox() ? 1.f : 0.f, useNightSkybox() ? 1.f : 0.f, _atmosphere._cloudLayerMinMaxHeight.min, _atmosphere._cloudLayerMinMaxHeight.max );
+    const bool skyLight = SceneEnvironmentProbePool::IsSkyLightCapture( renderStagePass );
+    const F32 flags = (useDaySkybox() ? 1.f : 0.f) + (skyLight ? 4.f : 0.f);
+    constantsInOut.data[0]._vec[2].set( flags, useNightSkybox() ? 1.f : 0.f, _atmosphere._cloudLayerMinMaxHeight.min, _atmosphere._cloudLayerMinMaxHeight.max );
     constantsInOut.data[0]._vec[3].set( _atmosphere._sunDiskSize, _atmosphere._planetRadius, _atmosphere._cloudDensity, _atmosphere._cloudCoverage );
     constantsInOut.data[1]._vec[0].set( enableProceduralClouds() ? 1.f : 0.f, exposure(), _atmosphere._mieEccentricity, _atmosphere._turbidity );
     constantsInOut.data[1]._vec[1].set( _atmosphere._rayleighColour.r, _atmosphere._rayleighColour.g, _atmosphere._rayleighColour.b, _atmosphere._rayleigh );
     constantsInOut.data[1]._vec[2].set( _atmosphere._mieColour.r, _atmosphere._mieColour.g, _atmosphere._mieColour.b, _atmosphere._mie );
-    constantsInOut.data[1]._vec[3].set( _groundColour.r, _groundColour.g, _groundColour.b, 0.f );
+    const FColour4& ground = skyLight ? _groundAlbedo : _groundColour;
+    constantsInOut.data[1]._vec[3].set( ground.r, ground.g, ground.b, 0.f );
 }
 
 void Sky::postLoad( SceneGraphNode* sgn )
@@ -596,7 +602,7 @@ void Sky::registerEditorFields( PlatformContext& context )
                                            {
                                                rebuildDrawCommands( true );
                                            }
-                                           else if ( field == "Update Sky Light" )
+                                           else if ( field == "Update Sky Light" || field == "Ground Albedo" )
                                            {
                                                SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
                                            }
@@ -784,11 +790,21 @@ void Sky::registerEditorFields( PlatformContext& context )
 
         EditorComponentField groundColourField = {};
         groundColourField._name = "Ground Colour";
+        groundColourField._tooltip = "Tints the visible sky below the horizon.";
         groundColourField._data = &_groundColour;
         groundColourField._type = EditorComponentFieldType::PUSH_TYPE;
         groundColourField._readOnly = false;
         groundColourField._basicType = PushConstantType::FCOLOUR4;
         _editorComponent->registerField( MOV( groundColourField ) );
+
+        EditorComponentField groundAlbedoField = {};
+        groundAlbedoField._name = "Ground Albedo";
+        groundAlbedoField._tooltip = "Average share of light the scene's ground reflects. The sky light shows this ground below the horizon.";
+        groundAlbedoField._data = &_groundAlbedo;
+        groundAlbedoField._type = EditorComponentFieldType::PUSH_TYPE;
+        groundAlbedoField._readOnly = false;
+        groundAlbedoField._basicType = PushConstantType::FCOLOUR4;
+        _editorComponent->registerField( MOV( groundAlbedoField ) );
 
         EditorComponentField nightColourField = {};
         nightColourField._name = "Night Colour";
