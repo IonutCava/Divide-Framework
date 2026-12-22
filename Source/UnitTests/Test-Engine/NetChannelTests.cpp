@@ -58,7 +58,31 @@ namespace Divide
         };
 
         constexpr size_t IDLE_BITS = 38u;
+        constexpr size_t FULL_BITS = IDLE_BITS + 5u + 3u * 32u;
         constexpr U32 WRONG_VALUE  = 0xBAD0BAD0u;
+
+        /// A header with all numbers in full, as only a test may write it
+        struct FullHeader
+        {
+            U32 _sequence     = 0u;
+            U32 _confirmed    = 0u;
+            U32 _confirmedOld = 0u;
+            U32 _tick         = 0u;
+            /// Of the sequence, the confirmed one and the tick, if they are not those of the full numbers
+            std::optional<std::array<U32, 3>> _lowBits{};
+        };
+        void WriteFullHeader( BitWriter& writer, const FullHeader& header )
+        {
+            const auto low = header._lowBits.value_or( std::array{ header._sequence, header._confirmed, header._tick } );
+            writer.write( low[0] & 1023u, 10u );
+            writer.write( low[1] & 1023u, 10u );
+            writer.write( header._confirmedOld, 8u );
+            writer.write( low[2] & 1023u, 10u );
+            writer.write( 31u, 5u );
+            writer.write( header._tick, 32u );
+            writer.write( header._sequence, 32u );
+            writer.write( header._confirmed, 32u );
+        }
 
         struct Heard
         {
@@ -426,7 +450,7 @@ namespace Divide
     TEST_CASE( "A silence longer than the sequence numbers never delivers anything twice", "[net-channel]" )
     {
         // A game ends the connection long before, but only by looking at silentTicks
-        for ( const U32 lost : { 500u, 512u, 513u, 700u, 1023u, 1024u, 1025u, 1500u } )
+        for ( const U32 lost : { 255u, 256u, 257u, 511u, 512u, 513u, 700u, 1023u, 1024u, 1025u, 1500u } )
         {
             INFO( "Lost " << lost );
             const auto session = std::make_unique<Session>();
@@ -464,48 +488,151 @@ namespace Divide
             const vector<Heard> states = host._listener.of( STATE );
             CHECK( states.back()._value == tick - 1u );
             CHECK( std::ranges::all_of( states, []( const Heard& heard ) { return heard._message._tick == heard._value; } ) );
+
+            // And the headers are short again
+            CHECK( tick % 20u != 0u );
+            const U64 before = client._channel.counters()._sentBits;
+            step( false );
+            CHECK( client._channel.counters()._sentBits - before == IDLE_BITS + 5u + MaxBits<Number>() );
         }
     }
 
-    TEST_CASE( "A peer that confirms everything only fools itself", "[net-channel]" )
+    TEST_CASE( "A side that stands still for long and then answers the oldest datagrams confirms only those", "[net-channel]" )
     {
-        // The liar hears nothing of what this side sends but claims all of it
+        // As a machine that loads: the link kept the first datagrams and dropped the rest, and the simulation tick did not move
+        for ( const bool isHostStill : { true, false } )
+        {
+            for ( const U32 ticks : { 60u, 255u, 256u, 257u, 511u, 512u, 700u, 1023u, 1024u, 1025u, 1100u, 1500u, 5000u } )
+            {
+                INFO( ( isHostStill ? "Host" : "Client" ) << " still for " << ticks );
+                const auto session = std::make_unique<Session>( LinkConditions{}, 60'000u );
+                End& still         = isHostStill ? session->_host : session->_client;
+                End& busy          = isHostStill ? session->_client : session->_host;
+                U32 busyTick       = 0u;
+                U32 stillTick      = 0u;
+                U32 queued         = 0u;
+                const auto step    = [&]( const bool isStill )
+                {
+                    ++session->_now;
+                    ++busyTick;
+                    if ( busyTick % 20u == 0u && busy._channel.queue( NOTE, 0u, Number{ queued } ) )
+                    {
+                        ++queued;
+                    }
+                    busy._channel.advance( session->_now );
+                    busy._channel.receive( busy._listener );
+                    // The rest of the queue refuses what comes while nobody reads it
+                    busy._channel.begin( busyTick );
+                    const bool isSent = busy._channel.write( STATE, [busyTick]( BitWriter& packet ) { packet << Number{ busyTick }; } ) && busy._channel.send();
+                    session->expect( isSent || isStill );
+                    if ( !isStill )
+                    {
+                        session->step( still, ++stillTick );
+                    }
+                };
+                const auto run = [&]( const U32 count, const bool isStill )
+                {
+                    for ( U32 i = 0u; i < count; ++i )
+                    {
+                        step( isStill );
+                    }
+                };
+                run( 50u, false );
+                run( ticks, true );
+                run( 1500u, false );
+
+                CHECK( session->_failures == 0u );
+                const vector<Heard> notes = still._listener.of( NOTE );
+                CHECK( IsComplete( notes, notes.size() ) );
+                CHECK( notes.size() + 1u >= queued );
+                CHECK( still._listener.of( STATE ).back()._value == busyTick );
+                CHECK( busy._channel.confirmedTick( STATE ).value_or( 0u ) + 3u >= busyTick );
+            }
+        }
+    }
+
+    TEST_CASE( "A peer is believed about what it received, but not about datagrams nobody sent", "[net-channel]" )
+    {
+        // The liar hears nothing of what this side sends but claims all of it, and every second time also the next one
         const auto connection = std::make_unique<LoopbackConnection>();
         const auto channel    = std::make_unique<NetChannel>( connection->host(), FORMATS, FORMATS );
         Listener listener( 10u );
         std::array<Byte, Config::Networking::MAX_DATAGRAM_BYTES> buffer{};
-        U32 refused = 0u;
-        U32 wrong   = 0u;
-        for ( U32 tick = 1u; tick <= 3000u; ++tick )
+        constexpr U32 TICKS = 3000u;
+        U32 failures = 0u;
+        U32 wrong    = 0u;
+        for ( U32 tick = 1u; tick <= TICKS; ++tick )
         {
             channel->advance( tick );
-            BitWriter lie{ buffer };
-            // Sequence, newest confirmed, the eight before it and the tick, then the same in full
-            lie.write( tick & 1023u, 10u );
-            lie.write( ( tick - 1u ) & 1023u, 10u );
-            lie.write( 255u, 8u );
-            lie.write( tick & 1023u, 10u );
-            lie.write( 31u, 5u );
-            lie.write( tick, 32u );
-            lie.write( tick, 32u );
-            lie.write( tick - 1u, 32u );
-            refused += connection->client().send( lie.bytes() ) ? 0u : 1u;
+            for ( const U32 confirmed : { tick, tick - 1u } )
+            {
+                BitWriter lie{ buffer };
+                WriteFullHeader( lie, { ._sequence = tick, ._confirmed = confirmed, ._confirmedOld = 255u, ._tick = tick } );
+                failures += connection->client().send( lie.bytes() ) ? 0u : 1u;
+            }
             channel->receive( listener );
-            const std::optional<U32> confirmed = channel->confirmedTick( STATE );
-            wrong += confirmed.value_or( 0u ) == tick - 1u ? 0u : 1u;
+            wrong += channel->confirmedTick( STATE ).value_or( 0u ) == tick - 1u ? 0u : 1u;
 
-            refused += channel->queue( NOTE, 0u, Number{ tick } ) ? 0u : 1u;
+            failures += channel->queue( NOTE, 0u, Number{ tick } ) ? 0u : 1u;
             channel->begin( tick );
-            refused += channel->write( STATE, [tick]( BitWriter& packet ) { packet << Number{ tick }; } ) ? 0u : 1u;
-            refused += channel->send() ? 0u : 1u;
+            failures += channel->write( STATE, [tick]( BitWriter& packet ) { packet << Number{ tick }; } ) ? 0u : 1u;
+            failures += channel->send() ? 0u : 1u;
             while ( connection->client().receive( buffer ) != 0u )
             {
             }
         }
-        CHECK( refused == 0u );
+        CHECK( failures == 0u );
         CHECK( wrong == 0u );
-        CHECK( channel->counters()._brokenDatagrams == 0u );
+        CHECK( channel->counters()._receivedDatagrams == TICKS );
+        CHECK( channel->counters()._brokenDatagrams == TICKS );
+        CHECK_FALSE( channel->isBroken() );
         CHECK( channel->counters()._resentMessages == 0u );
+    }
+
+    TEST_CASE( "A full header that contradicts itself is dropped", "[net-channel]" )
+    {
+        const auto session = std::make_unique<Session>();
+        End& host          = session->_host;
+        for ( U32 tick = 1u; tick <= 20u; ++tick )
+        {
+            session->step( tick, tick );
+        }
+        const std::optional<U32> confirmed = host._channel.confirmedTick( STATE );
+        const size_t heard                 = host._listener._heard.size();
+        const auto receive                 = [&]( const FullHeader& header, const size_t cutBytes = 0u )
+        {
+            std::array<Byte, Config::Networking::MAX_DATAGRAM_BYTES> buffer{};
+            BitWriter writer{ buffer };
+            WriteFullHeader( writer, header );
+            REQUIRE( session->_connection.client().send( writer.bytes().first( writer.bytes().size() - cutBytes ) ) );
+            const U32 before = host._channel.counters()._brokenDatagrams;
+            host._channel.receive( host._listener );
+            return host._channel.counters()._brokenDatagrams - before == 1u;
+        };
+        const FullHeader good{ ._sequence = 21u, ._confirmed = 20u, ._tick = 21u };
+
+        FullHeader bad = good;
+        bad._sequence  = 0u;
+        CHECK( receive( bad ) );
+        bad            = good;
+        bad._confirmed = 21u;
+        CHECK( receive( bad ) );
+        bad._confirmed = U32_MAX;
+        CHECK( receive( bad ) );
+        for ( const U32 field : { 0u, 1u, 2u } )
+        {
+            bad           = good;
+            bad._lowBits  = { good._sequence, good._confirmed, good._tick };
+            ( *bad._lowBits )[field] ^= 1u;
+            CHECK( receive( bad ) );
+        }
+        CHECK( receive( good, 1u ) );
+        CHECK( host._channel.confirmedTick( STATE ) == confirmed );
+        CHECK( host._listener._heard.size() == heard );
+
+        // All that was wrong with them was what they said
+        CHECK_FALSE( receive( good ) );
+        CHECK_FALSE( host._channel.isBroken() );
     }
 
     TEST_CASE( "More datagrams per tick empty a long queue at once", "[net-channel]" )
@@ -671,7 +798,7 @@ namespace Divide
             BitWriter writer{ buffer };
             constexpr size_t STATE_BITS = 5u + MaxBits<Number>();
             // The first datagram has the full numbers behind the header
-            const size_t stateStart = IDLE_BITS + 5u + 3u * 32u;
+            const size_t stateStart = FULL_BITS;
             for ( size_t i = 0u; i < stateStart; ++i )
             {
                 writer.write( reader.read( 1u ), 1u );

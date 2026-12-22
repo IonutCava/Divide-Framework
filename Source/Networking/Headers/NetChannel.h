@@ -23,10 +23,10 @@ namespace Divide::Networking
 
     struct ReceivedMessage
     {
-        /// Of the event if the format has one, otherwise the datagram's
+        /// Of the event if the format has one, otherwise the datagram's. The peer chooses it and the next one, and they can be any
+        /// number: compare them with the own tick before anything lasting depends on them.
         U32 _tick = 0u;
-        /// The tick the sender gave to the datagram that brought it. Any number at all: compare it with the own tick before
-        /// anything lasting depends on it.
+        /// The tick the sender gave to the datagram that brought it
         U32 _datagramTick = 0u;
         U8 _type          = 0u;
         /// No later datagram arrived before. Always true for reliable messages.
@@ -130,7 +130,7 @@ namespace Divide::Networking
             U32 _receivedDatagrams = 0u;
             /// Dropped whole because something in them was wrong
             U32 _brokenDatagrams   = 0u;
-            /// Second copies, and ones that came too late to be confirmed
+            /// Second copies, and ones that came too late to be confirmed or understood
             U32 _staleDatagrams    = 0u;
             /// Reliable messages sent again
             U32 _resentMessages    = 0u;
@@ -171,6 +171,8 @@ namespace Divide::Networking
         {
             /// 0 is an unused record
             U32 _sequence      = 0u;
+            /// The sequence it confirmed
+            U32 _received      = 0u;
             U32 _tick          = 0u;
             U32 _sentAt        = 0u;
             U32 _firstReliable = 0u;
@@ -186,6 +188,7 @@ namespace Divide::Networking
             U32 _confirmed    = 0u;
             U32 _confirmedOld = 0u;
             U32 _tick         = 0u;
+            bool _isFull      = false;
         };
 
         /// A message that was checked but not used yet
@@ -244,8 +247,9 @@ namespace Divide::Networking
         /// The first datagram after the tick jumped. Until the peer confirms it or a later one, every datagram has the full header.
         U32 _jumpSequence      = 1u;
         U32 _tick              = 0u;
-        /// Of the newest datagram the peer confirmed
+        /// In the newest datagram the peer confirmed: its tick, and the sequence it confirmed itself
         U32 _tickPeerHas       = 0u;
+        U32 _receivedPeerHas   = 0u;
         U32 _typesInDatagram   = 0u;
 
         /// Reliable messages from _oldestUnconfirmed up to but not including _nextNumber are kept

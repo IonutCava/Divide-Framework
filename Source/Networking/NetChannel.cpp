@@ -39,11 +39,12 @@ namespace Divide::Networking
         /// A larger step of the tick counts as a jump. The peer reads the low bits as the nearest tick to the last one, so this
         /// leaves room for several seconds of loss.
         constexpr U32 MAX_TICK_STEP = 60u;
-        /// Low bits only mean something to a peer that knows roughly where this side is. After this many datagrams or ticks without a
-        /// confirmation the header is sent in full. A quarter of the range leaves room for the ones under way and for a peer that
-        /// sends several times as often.
+        /// Low bits only mean something to a peer that knows roughly where this side is. The header is sent in full when the sequence,
+        /// the tick or the sequence it confirms is further than this from the last one the peer is known to have.
         constexpr U32 MAX_UNCONFIRMED = 1u << ( std::min( SEQUENCE_BITS, TICK_BITS ) - 2u );
         static_assert( MAX_UNCONFIRMED + MAX_TICK_STEP < 1u << ( TICK_BITS - 1u ) );
+        /// With more datagrams than this unconfirmed, a short header could mean an old one or a new one
+        constexpr U32 MAX_SHORT_CONFIRMATION = ( 1u << SEQUENCE_BITS ) - MAX_UNCONFIRMED;
 
         [[nodiscard]] constexpr U32 LowBits( const U32 value, const U8 bits ) noexcept
         {
@@ -129,7 +130,10 @@ namespace Divide::Networking
         _datagram.write( LowBits( _receivedSequence, SEQUENCE_BITS ), SEQUENCE_BITS );
         _datagram.write( LowBits( _receivedOld, CONFIRMED_OLD_BITS ), CONFIRMED_OLD_BITS );
         _datagram.write( LowBits( tick, TICK_BITS ), TICK_BITS );
-        if ( _confirmedSequence < _jumpSequence || _sequence - _confirmedSequence > MAX_UNCONFIRMED || tick - _tickPeerHas > MAX_UNCONFIRMED )
+        const bool isFarAhead = _sequence - _confirmedSequence > MAX_UNCONFIRMED ||
+                                _receivedSequence - _receivedPeerHas > MAX_UNCONFIRMED ||
+                                tick - _tickPeerHas > MAX_UNCONFIRMED;
+        if ( _confirmedSequence < _jumpSequence || isFarAhead )
         {
             _datagram.write( FULL_HEADER, TYPE_BITS );
             _datagram.write( tick, 32u );
@@ -238,7 +242,7 @@ namespace Divide::Networking
         _hasBegun = false;
 
         SentDatagram& record = _records[_sequence % MAX_RECORDS];
-        record = { ._sequence = _sequence, ._tick = _tick, ._sentAt = _now, ._types = _typesInDatagram };
+        record = { ._sequence = _sequence, ._received = _receivedSequence, ._tick = _tick, ._sentAt = _now, ._types = _typesInDatagram };
         writeReliable( record );
 
         ++_counters._sentDatagrams;
@@ -294,6 +298,7 @@ namespace Divide::Networking
             headerOut._tick      = next.read( 32u );
             headerOut._sequence  = next.read( 32u );
             headerOut._confirmed = next.read( 32u );
+            headerOut._isFull    = true;
             packet               = next;
             const bool isSame    = LowBits( headerOut._tick, TICK_BITS ) == tick &&
                                    LowBits( headerOut._sequence, SEQUENCE_BITS ) == sequence &&
@@ -331,7 +336,9 @@ namespace Divide::Networking
         {
             return Arrival::BROKEN;
         }
-        if ( isStale( header ) )
+        // The peer sends a full header as soon as it received one of the datagrams that made the distance so large
+        const bool isAmbiguous = !header._isFull && _sequence - _confirmedSequence > MAX_SHORT_CONFIRMATION;
+        if ( isStale( header ) || isAmbiguous )
         {
             return Arrival::STALE;
         }
@@ -506,6 +513,7 @@ namespace Divide::Networking
         if ( sequence > _confirmedSequence )
         {
             _confirmedSequence = sequence;
+            _receivedPeerHas   = record._received;
             _tickPeerHas       = record._tick;
         }
 
