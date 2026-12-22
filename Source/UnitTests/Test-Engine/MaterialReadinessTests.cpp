@@ -1230,6 +1230,20 @@ namespace Divide
             CHECK_FALSE( material.setTexture( slot, descriptor, {}, TextureOperation::REPLACE ) );
             CHECK( material.getTexture( slot ) == bound );
         }
+
+        // A texture that only the scene file names keeps the operation saved beside it
+        XML::Document tree;
+        const XML::Node xmlMaterial = tree.root().appendChild( "Material" );
+        xmlMaterial.appendChild( "version" ).setValue( size_t{ 1u } );
+        const XML::Node xmlTexture = xmlMaterial.ensureChild( "texture" ).ensureChild( "ROUGHNESS" );
+        xmlTexture.ensureChild( "name" ).setText( "large.pgm" );
+        xmlTexture.ensureChild( "path" ).setText( directory.string() );
+        xmlTexture.ensureChild( "usage" ).setText( "REPLACE" );
+        Material loaded{ ResourceDescriptor<Material>{ "xml-texture-material" } };
+        loaded.loadFromXML( xmlMaterial );
+        SCOPE_EXIT { loaded.setTexture( TextureSlot::ROUGHNESS, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ); };
+        CHECK( loaded.getTexture( TextureSlot::ROUGHNESS ) != INVALID_HANDLE<Texture> );
+        CHECK( loaded.getTextureInfo( TextureSlot::ROUGHNESS )._operation == TextureOperation::REPLACE );
     }
 
     TEST_CASE( "A retained reference keeps a cached resource loaded", "[resources][shader]" )
