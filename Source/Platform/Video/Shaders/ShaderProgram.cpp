@@ -992,6 +992,7 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_FILTER_MIN_ROUGHNESS " + Util::to_string( Config::PlanarFilter::MIN_ROUGHNESS ) + "f" );
         AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_FILTER_MAX_ROUGHNESS " + Util::to_string( Config::PlanarFilter::MAX_ROUGHNESS ) + "f" );
         AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_FILTER_FADE_START " + Util::to_string( Config::PlanarFilter::FADE_START ) + "f" );
+        AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define PLANAR_FILTER_MAX_SHARPNESS {:.3f}f", Config::PlanarFilter::MAX_CONTACT_SHARPNESS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_REFLECTION_SHIFT_SCALE " + Util::to_string( Config::PlanarFilter::SHIFT_SCALE ) + "f" );
         AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_REFLECTION_MAX_SHIFT " + Util::to_string( Config::PlanarFilter::MAX_SHIFT ) + "f" );
         AppendToShaderHeader( ShaderType::COUNT, "#define WORLD_AO_LEVEL_COUNT " + Util::to_string( Config::Lighting::WORLD_AO_LEVEL_COUNT ) );

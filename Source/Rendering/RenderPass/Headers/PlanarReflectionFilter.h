@@ -17,8 +17,9 @@ namespace Divide
 
     /// Turns the sharp image of a planar reflection pass into one that rough surfaces can sample: level 0 holds the image itself,
     /// and each further level holds the image filtered with the GGX lobe of a higher roughness
-    /// (getPlanarReflectionLevelRoughness in iblComposition.cmn). Each reflection slot has its own filtered target, allocated
-    /// when a rough reflector first uses the slot.
+    /// (getPlanarReflectionLevelRoughness in iblComposition.cmn). Alpha tells how close the reflected objects are to the surface,
+    /// so that surfaces can blur near ones less (getPlanarContactSharpness). Each reflection slot has its own filtered target,
+    /// allocated when a rough reflector first uses the slot.
     class PlanarReflectionFilter final : private NonCopyable, private NonMovable
     {
       public:
@@ -26,8 +27,8 @@ namespace Divide
         {
             /// Texels of the capture that hold the reflection (x, y, width, height)
             Rect<I32> _renderArea{ 0, 0, 0, 0 };
-            /// World-space normal of the mirror plane, facing the camera
-            float3 _planeNormal{ 0.f, 1.f, 0.f };
+            /// The mirror plane in world space. Its normal faces the camera.
+            Plane<F32> _mirrorPlane{};
             const RenderTarget* _capture{ nullptr };
             /// The camera that looks at the mirror, not the mirrored one
             const CameraSnapshot* _snapshot{ nullptr };
@@ -53,11 +54,13 @@ namespace Divide
       private:
         void resample( const Params& params,
                        const RenderTarget& target,
+                       const PushConstantsStruct& pushConstants,
                        GFX::CommandBuffer& bufferInOut ) const;
 
       private:
         std::array<RenderTargetHandle, Config::MAX_REFLECTIVE_PLANAR_NODES_IN_VIEW> _filteredTargets{};
-        /// The capture at half resolution with its mip chain, shared by all slots: the filter reads it and nothing else does
+        /// The capture at half resolution, with contact sharpness in alpha and a mip chain. Shared by all slots: the filter reads it
+        /// and nothing else does.
         RenderTargetHandle _source{};
         GFXDevice& _context;
         Pipeline* _resamplePipeline{ nullptr };

@@ -63,6 +63,23 @@ float getPlanarReflectionLevelRoughness(in float level)
     return PLANAR_FILTER_MIN_ROUGHNESS + (PLANAR_FILTER_MAX_ROUGHNESS - PLANAR_FILTER_MIN_ROUGHNESS) * position * position;
 }
 
+// Near objects blur less in a rough planar reflection: from the eye, a lobe that starts at the mirror looks as wide as the share
+// of the view ray that lies beyond the mirror. That share is 0 where an object touches the surface and close to 1 far away, and
+// a lobe's width grows with the roughness squared. Returns 1 / the factor that scales the roughness to match, because averages
+// of the inverse let a near object set the blur next to a distant background. Both distances run along the same view ray, the
+// second to where the object appears behind the mirror.
+float getPlanarContactSharpness(in float surfaceDistance, in float imageDistance)
+{
+    const float share = Saturate(1.f - surfaceDistance / imageDistance);
+    return min(1.f / sqrt(max(share, 0.000001f)), PLANAR_FILTER_MAX_SHARPNESS);
+}
+
+// The roughness whose filtered level shows the blur of objects with the given (average) sharpness
+float getPlanarContactRoughness(in float roughness, in float sharpness)
+{
+    return roughness / max(sharpness, 1.f);
+}
+
 // How far a bent normal shifts the lookup into a rough planar reflection, as a fraction of the screen. tilt is the difference
 // between the shading and the face normal in view space. The shift stays below PLANAR_REFLECTION_MAX_SHIFT, which the
 // reflection pass renders beyond the face.
