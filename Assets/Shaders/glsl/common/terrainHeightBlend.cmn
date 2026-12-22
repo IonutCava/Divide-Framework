@@ -11,4 +11,11 @@ float terrainHeightCoverage( const float painted, const float heightDelta )
     return clamp( painted + bias * 4.f * painted * ( 1.f - painted ), 0.f, 1.f );
 }
 
+// Depth carved at a height. relief holds the layer's full depth and the
+// heights that map to that depth and to the surface.
+float terrainCarvedDepth( const float height, const vec3 relief )
+{
+    return relief.x * clamp( ( relief.z - height ) / ( relief.z - relief.y ), 0.f, 1.f );
+}
+
 #endif //_TERRAIN_HEIGHT_BLEND_CMN_

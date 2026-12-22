@@ -453,6 +453,38 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Terrain layer relief follows the layer's tile and rejects unusable height ranges", "[terrain][parallax]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const auto read = []( const std::initializer_list<std::pair<const char*, const char*>> attributes, const float2 tileFactors )
+        {
+            XML::Document tree;
+            for ( const auto& [name, value] : attributes )
+            {
+                UnitTests::PutXML( tree.root(), Util::StringFormat( "tileFactor@{}", name ).c_str(), value );
+            }
+            return ReadTerrainLayerRelief( tree.root().child( "tileFactor" ), tileFactors, "relief" );
+        };
+
+        const TerrainLayerRelief defaults{};
+        CHECK( read( {}, { 4.f, 4.f } ) == defaults );
+
+        const TerrainLayerRelief authored = read( { { "reliefDepth", "0.08" }, { "reliefBottom", "0.25" }, { "reliefTop", "0.75" } }, { 2.f, 4.f } );
+        CHECK( authored._depth == Catch::Approx( 0.02f ) );
+        CHECK( authored._bottom == 0.25f );
+        CHECK( authored._top == 0.75f );
+
+        CHECK( read( { { "reliefDepth", "0" } }, { 1.f, 1.f } )._depth == 0.f );
+        CHECK( read( { { "reliefDepth", "100" } }, { 1.f, 1.f } )._depth == Config::Terrain::MAX_RELIEF_DEPTH );
+        CHECK( read( { { "reliefDepth", "-1" } }, { 1.f, 1.f } ) == defaults );
+        CHECK( read( { { "reliefBottom", "0.6" }, { "reliefTop", "0.6" } }, { 1.f, 1.f } ) == defaults );
+        CHECK( read( { { "reliefBottom", "0.8" }, { "reliefTop", "0.2" } }, { 1.f, 1.f } ) == defaults );
+        CHECK( read( { { "reliefBottom", "-0.5" } }, { 1.f, 1.f } ) == defaults );
+        CHECK( read( { { "reliefTop", "nan" } }, { 1.f, 1.f } ) == defaults );
+    }
+
     TEST_CASE( "Terrain RAW load keeps a complete sample prefix when trailing bytes are present", "[terrain]" )
     {
         constexpr I64 expectedBytes = 16;

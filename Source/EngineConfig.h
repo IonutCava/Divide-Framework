@@ -361,6 +361,12 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    /// Relief depth of a layer that sets none, as a share of the base detail tile
+    constexpr F32 DEFAULT_RELIEF_DEPTH = 0.025f;
+    /// Deepest relief a layer can ask for, as a share of its own tile
+    constexpr F32 MAX_RELIEF_DEPTH = 0.25f;
+    /// Narrowest height range a layer can stretch over its relief. Tighter ranges amplify the steps of 8-bit height maps
+    constexpr F32 MIN_RELIEF_HEIGHT_RANGE = 0.05f;
 } // namespace Terrain
 
 namespace Animation
