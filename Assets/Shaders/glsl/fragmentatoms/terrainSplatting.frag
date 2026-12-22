@@ -4,12 +4,19 @@
 #define _TERRAIN_SPLATTING_FRAG_
 
 #include "waterData.cmn"
+#include "groundVariation.cmn"
 
 #define UNDERWATER_ROUGNESS 0.3f
 
 uniform float dvd_underwaterShorelineWidth;
 uniform float dvd_underwaterShallowFade;
 uniform float dvd_underwaterTileScale;
+// How much of the ground variation's dry and lush colour, and of its brightness, each layer takes
+uniform vec4 dvd_groundLayerDryness[MAX_TEXTURE_LAYERS];
+uniform vec4 dvd_groundLayerBrightness[MAX_TEXTURE_LAYERS];
+
+// The painted layers' shares of the ground variation, set where the layers are blended (see groundVariationTint)
+vec2 _groundVariationShare = vec2(0.f);
 
 vec4 textureNoTileInternal(in sampler2DArray tex, in vec3 texUV, in bool isNormalMap)
 {
@@ -123,8 +130,10 @@ mat3 GetTerrainTBNWV()
 vec4 getBlendedAlbedo() {
     vec4 albedo = vec4(0.f);
     float totalWeight = 0.f;
+    _groundVariationShare = vec2(0.f);
     for (int i = 0; i < MAX_TEXTURE_LAYERS; ++i) {
         const vec4 blendAmnt = GetBlend(vec3(VAR._texCoord, i));
+        _groundVariationShare += vec2(dot(blendAmnt, dvd_groundLayerDryness[i]), dot(blendAmnt, dvd_groundLayerBrightness[i]));
         const vec2 uv = getScaledCoords(VAR._texCoord, blendAmnt);
         // Albedo & Roughness
         for (int j = 0; j < 4; ++j) {
@@ -134,15 +143,22 @@ vec4 getBlendedAlbedo() {
         }
     }
 
-    return totalWeight > 0.f ? albedo / totalWeight : albedo;
+    if (totalWeight > 0.f)
+    {
+        albedo /= totalWeight;
+        _groundVariationShare /= totalWeight;
+    }
+    return albedo;
 }
 
 void BuildBlendedSurface(out vec4 albedo, out vec3 normal) {
     albedo = vec4(0.f);
     normal = vec3(0.f);
     float totalWeight = 0.f;
+    _groundVariationShare = vec2(0.f);
     for (int i = 0; i < MAX_TEXTURE_LAYERS; ++i) {
         const vec4 blendAmnt = GetBlend(vec3(VAR._texCoord, i));
+        _groundVariationShare += vec2(dot(blendAmnt, dvd_groundLayerDryness[i]), dot(blendAmnt, dvd_groundLayerBrightness[i]));
         const vec2 uv = getScaledCoords(VAR._texCoord, blendAmnt);
 
         for (int j = 0; j < 4; ++j) {
@@ -158,6 +174,7 @@ void BuildBlendedSurface(out vec4 albedo, out vec3 normal) {
     if (totalWeight > 0.f)
     {
         albedo /= totalWeight;
+        _groundVariationShare /= totalWeight;
         normal = 2.f * normal / totalWeight - 1.f;
     }
     else
@@ -203,14 +220,16 @@ uniform vec4 dvd_coverageTint;
 // Viewer distances, across the ground, at which the tint starts and at which it is complete
 uniform vec2 dvd_coverageTintFade;
 
-vec3 applyCoverageTint(in vec3 albedo) {
+// patches: the ground variation at this pixel, all of which the grass this stands in for takes
+vec3 applyCoverageTint(in vec3 albedo, in vec2 patches) {
     const float fade = smoothstep(dvd_coverageTintFade.x, dvd_coverageTintFade.y, distance(VAR._vertexW.xz, dvd_CameraPosition.xz));
     if (fade <= 0.f) {
         return albedo;
     }
     // The mask lies over the terrain like the blend maps
     const float coverage = texture(texOcclusion, vec3(VAR._texCoord, 0)).r;
-    return mix(albedo, dvd_coverageTint.rgb, coverage * dvd_coverageTint.a * fade);
+    const vec3 grass = dvd_coverageTint.rgb * groundVariationTint(patches, vec2(1.f));
+    return mix(albedo, grass, coverage * dvd_coverageTint.a * fade);
 }
 #endif //HAS_COVERAGE_TINT && !PRE_PASS
 
@@ -228,8 +247,10 @@ vec4 BuildTerrainData(out vec3 normalWV) {
     normalWV = normalize(GetTerrainTBNWV() * normalMap);
 #endif //MAIN_DISPLAY_PASS && !PRE_PASS
 
+    const vec2 patches = groundPatches(VAR._vertexW.xz);
+    terrainAlbedo.rgb *= groundVariationTint(patches, _groundVariationShare);
 #if defined(HAS_COVERAGE_TINT) && !defined(PRE_PASS)
-    terrainAlbedo.rgb = applyCoverageTint(terrainAlbedo.rgb);
+    terrainAlbedo.rgb = applyCoverageTint(terrainAlbedo.rgb, patches);
 #endif //HAS_COVERAGE_TINT && !PRE_PASS
 
     const vec4 ret = mix(terrainAlbedo, getUnderwaterAlbedo(VAR._texCoord * dvd_underwaterTileScale, waterData.y), waterData.x);

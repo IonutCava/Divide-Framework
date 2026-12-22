@@ -29,12 +29,23 @@ levelled to a plane and the road's cross-slope is levelled in the heightfield. R
 buildings and road surfaces.
 -->
 <alphaMaps file="alpha_maps.xml">
-	<!--<tileFactor material="0...8" channel="0...3" s="1.0 ... 255.0" t="1.0f ... 255.0f"/> -->
+	<!--<tileFactor material="0...8" channel="0...3" s="1.0 ... 255.0" t="1.0f ... 255.0f" dryness="0.0 ... 1.0" brightness="0.0 ... 1.0"/> -->
 	<tileFactor material="0" channel="0" s="1.5" t="1.5"/>
-	<tileFactor material="0" channel="2" s="2" t="2"/> 
-	<tileFactor material="0" channel="3" s="1.5" t="1.5"/> 
-	<tileFactor material="1" channel="1" s="1.5" t="1.5"/> 
+	<tileFactor material="0" channel="2" s="2" t="2" dryness="0.1" brightness="0.7"/>
+	<tileFactor material="0" channel="3" s="1.5" t="1.5" dryness="0" brightness="0"/>
+	<tileFactor material="1" channel="0" s="1" t="1" dryness="0.1"/>
+	<tileFactor material="1" channel="1" s="1.5" t="1.5" dryness="0.1" brightness="0.7"/>
+	<tileFactor material="1" channel="2" s="1" t="1" dryness="0.1"/>
 </alphaMaps>
+
+<!--
+Large patches of drier, lusher, darker and lighter ground, so distant ground does not read as one flat colour. patchSize is
+the size of the largest patches in metres, dryness (0 to 1) how far they turn dry or lush and brightness (0 to 1) how much
+lighter or darker they get. The grass follows the same patches. A tileFactor's own dryness and brightness (0 to 1, 1 when
+absent) are the shares its layer takes. Layers that grow grass take all of it, as the grass does, so the two stay matched.
+Rock, pebbles and sand get lighter and darker but keep their hue, and paving stays as it is.
+-->
+<groundVariation patchSize="60" dryness="0.8" brightness="0.3"/>
 
 <!-- cameraPush bends nearby grass away from the active camera and lets it spring back (bend angle in degrees, spring frequency in Hz). All values are editable per vegetation node in the editor. -->
 <vegetation cameraPush="true" cameraPushRadius="1.75" cameraPushBendAngle="70" cameraPushHeight="4" cameraPushSpringFrequency="2" cameraPushSpringDamping="0.35">

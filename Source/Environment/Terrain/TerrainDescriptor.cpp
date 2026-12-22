@@ -201,6 +201,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             AddVariableF( descriptor, Util::StringFormat( "treeRotationZ{}", j ), treeMesh.attribute( "rotate_z", 0.0f ) );
         }
 
+        descriptor._groundVariation = ReadGroundVariation( descTree, terrainDescriptorPath.string() );
+
         const XML::Node alphaMaps = descTree.child( "alphaMaps" );
         alphaMapDescriptor = ResourcePath{ alphaMaps.attribute( "file" ).value_or( "" ) };
         for ( const XML::Node layerData : alphaMaps.children() )
@@ -258,6 +260,38 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
     }
 
     return true;
+}
+
+GroundVariationSettings ReadGroundVariation( const XML::Node& descTree, const std::string_view source )
+{
+    const auto read = [source]( const XML::Node& node, const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( node.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name,     //name
+                                      value,    //value
+                                      fallback, //fallback
+                                      minValue, //minValue
+                                      maxValue, //maxValue
+                                      source ); //source
+    };
+
+    GroundVariationSettings settings{};
+    const XML::Node variation = descTree.child( "groundVariation" );
+    settings._patchSize  = read( variation, "patchSize", settings._patchSize, Config::Terrain::GROUND_VARIATION_MIN_PATCH_SIZE, F32_MAX );
+    settings._dryness    = read( variation, "dryness", settings._dryness, 0.f, 1.f );
+    settings._brightness = read( variation, "brightness", settings._brightness, 0.f, 1.f );
+
+    for ( const XML::Node layer : descTree.child( "alphaMaps" ).children( "tileFactor" ) )
+    {
+        const U8 material = layer.attribute<U8>( "material", 0u );
+        const U8 channel  = layer.attribute<U8>( "channel", 0u );
+        if ( material < settings._layerDryness.size() && channel < 4u )
+        {
+            settings._layerDryness[material][channel]    = read( layer, "dryness", 1.f, 0.f, 1.f );
+            settings._layerBrightness[material][channel] = read( layer, "brightness", 1.f, 0.f, 1.f );
+        }
+    }
+    return settings;
 }
 
 bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, const std::string_view terrainDescriptorName )

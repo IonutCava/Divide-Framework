@@ -1,0 +1,43 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#ifndef DVD_GROUND_VARIATION_CMN_
+#define DVD_GROUND_VARIATION_CMN_
+
+#include "valueNoise.cmn"
+
+// Large patches of drier, lusher, darker and lighter ground. The terrain and its grass read the same patches, so a dry
+// patch stays dry where the grass thins out with distance.
+
+// x: patches per metre. y: how far patches turn dry or lush. z: how much lighter or darker they get.
+uniform vec4 dvd_groundVariation;
+
+// What fully dry and fully lush ground multiplies its colour by. Dry ground ends up a little lighter and lush ground a
+// little darker.
+#define GROUND_DRY_TINT vec3(1.55f, 1.08f, 0.6f)
+#define GROUND_LUSH_TINT vec3(0.65f, 0.95f, 0.65f)
+// Noise around its middle value blends dry into lush, and the rest of the range is fully one or the other
+#define GROUND_PATCH_EDGE vec2(0.28f, 0.72f)
+
+// The patches at a world position. x: 0 where the ground is dry, 1 where it is lush. y: -1 where it is darkest, 1 where it is
+// lightest. Both are 0 while the variation is off, when no tint reads them.
+vec2 groundPatches(in vec2 worldXZ) {
+    if (dvd_groundVariation.y + dvd_groundVariation.z <= 0.f) {
+        return vec2(0.f);
+    }
+
+    // The second set of coordinates is turned, so the noise cells of the octaves do not line up into a grid
+    const vec2 p = worldXZ * dvd_groundVariation.x;
+    const vec2 q = vec2(0.8f * p.x - 0.6f * p.y, 0.6f * p.x + 0.8f * p.y);
+    const float moisture = 0.65f * valueNoise(p) + 0.35f * valueNoise(3.1f * q + 17.f);
+    const float light = 0.6f * valueNoise(q - 31.f) + 0.4f * valueNoise(4.3f * p + 53.f);
+    return vec2(smoothstep(GROUND_PATCH_EDGE.x, GROUND_PATCH_EDGE.y, moisture),
+                2.f * smoothstep(GROUND_PATCH_EDGE.x, GROUND_PATCH_EDGE.y, light) - 1.f);
+}
+
+// The colour to multiply the ground, or a plant on it, by. share.x is how much of the patches' dry and lush colour the
+// surface takes and share.y how much of their brightness.
+vec3 groundVariationTint(in vec2 patches, in vec2 share) {
+    const vec2 strength = dvd_groundVariation.yz * share;
+    return mix(vec3(1.f), mix(GROUND_DRY_TINT, GROUND_LUSH_TINT, patches.x), strength.x) * (1.f + strength.y * patches.y);
+}
+
+#endif //DVD_GROUND_VARIATION_CMN_
