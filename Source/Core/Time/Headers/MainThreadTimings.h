@@ -53,7 +53,7 @@ class MainThreadTimings final : NonCopyable
         Summary _frame{};
         Summary _inputAge{};
         U32 _frameCount{ 0u };
-        /// Zero when the render API cannot place GPU timestamps on the CPU clock
+        /// Zero unless performance statistics are on and the render API can place GPU timestamps on the CPU clock
         U32 _inputAgeCount{ 0u };
     };
 

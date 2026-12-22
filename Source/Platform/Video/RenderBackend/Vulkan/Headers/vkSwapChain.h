@@ -267,6 +267,7 @@ namespace Divide {
         bool _currentImageRenderedThisFrame{ false };
         vector<VkSemaphore> _renderSemaphores;
         U32 _swapchainImageIndex{ 0u };
+        static_assert( Config::Profile::INPUT_AGE_TRACKED_FRAMES > Config::MAX_FRAMES_IN_FLIGHT );
         GPUClock _gpuClock{};
         /// End timestamp of _lastPassTimestampFrame. Valid while _lastFrameEndResolved is set.
         U64 _lastFrameEndTicks{ 0u };

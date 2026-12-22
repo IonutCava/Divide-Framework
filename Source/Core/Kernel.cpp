@@ -667,8 +667,9 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 #endif
         idle(false, 0u, evt._time._app._deltaTimeUS );
         // Nothing is drawn while minimised: wait for the next window event instead of spinning the loop
-        _mainThreadTimings.inputRead( SDL_GetTicksNS() );
         SDLEventManager::waitForEvents( Config::Window::MINIMIZED_EVENT_WAIT_MS );
+        // The events arrived while waiting
+        _mainThreadTimings.inputRead( SDL_GetTicksNS() );
         return true;
     }
 
@@ -761,6 +762,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
             }
         }
 
+        // Not while frozen: the age would only show how long the freeze lasts
         _mainThreadTimings.frameDrawn( GFXDevice::FrameCount() );
     }
 
