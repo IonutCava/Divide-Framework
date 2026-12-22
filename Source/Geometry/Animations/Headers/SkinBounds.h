@@ -5,6 +5,7 @@
 #define DVD_ANIMATION_SKIN_BOUNDS_H_
 
 #include "JointBounds.h"
+#include "Core/Math/Headers/Ray.h"
 
 namespace Divide
 {
@@ -22,10 +23,14 @@ namespace Divide::Animation
             mat4<F32> _bind;
             /// In joint space, around every vertex the palette entry influences
             BoundingBox _box{};
+            /// In joint space, around the vertices the palette entry influences most. Empty when there are none.
+            BoundingBox _hitBox{};
+            U64 _hitTag{ 0u };
             U32 _paletteIndex{ 0u };
         };
 
         [[nodiscard]] bool empty() const noexcept { return _entries.empty(); }
+        [[nodiscard]] bool hasHitVolumes() const noexcept;
 
         vector<Entry> _entries;
         /// Vertices without an influence, where the skinning shader leaves them. Empty when every vertex has one.
@@ -41,7 +46,8 @@ namespace Divide::Animation
         SkinBoundsBuilder( std::span<const mat4<F32>> inverseBind, bool useDualQuaternions );
 
         void add( const float3& position, const vec4<U8>& boneIndices, const vec4<U8>& packedWeights ) noexcept;
-        void finish( F32 padding, SkinBounds& boundsOut );
+        /// hitTags holds one tag per palette entry, or nothing to leave every hit volume untagged
+        void finish( F32 padding, std::span<const U64> hitTags, SkinBounds& boundsOut );
 
     private:
         /// A bind transform without an inverse is replaced by identity, which keeps that entry's box in mesh space
@@ -54,6 +60,23 @@ namespace Divide::Animation
 
     /// Mesh-space bounds of the pose in a skin palette, padding included
     [[nodiscard]] BoundingBox PoseSkinBounds( const SkinBounds& bounds, std::span<const mat4<F32>> palette ) noexcept;
+
+    struct HitVolumeHit
+    {
+        RayResult _ray{};
+        U64 _tag{ 0u };
+        U32 _paletteIndex{ 0u };
+    };
+
+    /// The nearest posed hit volume along a mesh-space ray. Distances are in units of the ray direction's length.
+    [[nodiscard]] std::optional<HitVolumeHit> IntersectHitVolumes( const SkinBounds& bounds,
+                                                                   std::span<const mat4<F32>> palette,
+                                                                   const IntersectionRay& ray,
+                                                                   float2 range ) noexcept;
+
+    /// Moves a ray into the space that a matrix maps from. Distances along it do not change, whatever the matrix scale.
+    /// Returns false if the matrix has no inverse.
+    [[nodiscard]] bool ToLocalRay( const IntersectionRay& ray, const mat4<F32>& toWorld, IntersectionRay& localOut ) noexcept;
 
     /// CPU reference of the vertex shader's dual-quaternion path (boneTransforms.vert)
     [[nodiscard]] float3 SkinPosition( const float3& position,

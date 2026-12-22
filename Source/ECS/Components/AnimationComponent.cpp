@@ -555,27 +555,62 @@ void AnimationComponent::setSkinBounds( const Animation::SkinBounds* const bound
 
 bool AnimationComponent::takePoseBounds( BoundingBox& boundsOut ) noexcept
 {
-    if ( _skinBounds == nullptr || _skinBounds->empty() || _animator == nullptr || _animationIndex >= _animator->animations().size() )
-    {
-        return false;
-    }
-
     const U32 frameIndex = renderedFrameIndex();
     if ( _boundsClipIndex == _animationIndex && _boundsFrameIndex == frameIndex )
     {
         return false;
     }
 
-    if ( frameIndex >= _animator->frameCount( _animationIndex ) )
+    const std::span<const mat4<F32>> palette = renderedPalette();
+    if ( _skinBounds == nullptr || _skinBounds->empty() || palette.empty() )
     {
         return false;
     }
 
-    const BoneMatrices& palette = _animator->transformMatrices( _animationIndex, frameIndex );
-
-    boundsOut         = Animation::PoseSkinBounds( *_skinBounds, { palette.data(), palette.size() } );
+    boundsOut         = Animation::PoseSkinBounds( *_skinBounds, palette );
     _boundsClipIndex  = _animationIndex;
     _boundsFrameIndex = frameIndex;
+    return true;
+}
+
+std::span<const mat4<F32>> AnimationComponent::renderedPalette() const noexcept
+{
+    const U32 frameIndex = renderedFrameIndex();
+    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() || frameIndex >= _animator->frameCount( _animationIndex ) )
+    {
+        return {};
+    }
+
+    const BoneMatrices& palette = _animator->transformMatrices( _animationIndex, frameIndex );
+    return { palette.data(), palette.size() };
+}
+
+bool AnimationComponent::hasHitVolumes() const noexcept
+{
+    return _skinBounds != nullptr && _skinBounds->hasHitVolumes() && !renderedPalette().empty();
+}
+
+bool AnimationComponent::intersectHitVolumes( const IntersectionRay& ray,
+                                              const mat4<F32>& worldMatrix,
+                                              const float2 range,
+                                              SGNRayResult& hitOut ) const noexcept
+{
+    IntersectionRay meshRay{};
+    if ( !hasHitVolumes() || !Animation::ToLocalRay( ray, worldMatrix, meshRay ) )
+    {
+        return false;
+    }
+
+    const std::optional<Animation::HitVolumeHit> hit = Animation::IntersectHitVolumes( *_skinBounds, renderedPalette(), meshRay, range );
+    if ( !hit.has_value() )
+    {
+        return false;
+    }
+
+    hitOut.dist   = hit->_ray.dist;
+    hitOut.inside = hit->_ray.inside;
+    hitOut.hitTag = hit->_tag;
+    hitOut.joint  = _animator->skeleton().paletteJoints()[hit->_paletteIndex];
     return true;
 }
 

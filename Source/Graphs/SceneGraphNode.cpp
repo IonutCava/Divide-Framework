@@ -802,10 +802,25 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, c
             const RigidBodyComponent* body = includeActiveColliders ? nullptr : get<RigidBodyComponent>();
             if (body == nullptr || !body->hasActiveCollider())
             {
-                const RayResult result = bounds->getOBB().intersect(ray, range.min, range.max);
-                if (result.hit)
+                const AnimationComponent* const animation = get<AnimationComponent>();
+                if ( animation != nullptr && animation->hasHitVolumes() )
                 {
-                    intersections.push_back({ getGUID(), result.dist, result.inside, false, name().c_str() });
+                    SGNRayResult hit{ .sgnGUID = getGUID(), .name = name().c_str() };
+                    if ( animation->intersectHitVolumes( ray, get<TransformComponent>()->getWorldMatrix(), range, hit ) )
+                    {
+                        intersections.push_back( hit );
+                    }
+                }
+                else
+                {
+                    const RayResult result = bounds->getOBB().intersect( ray, range.min, range.max );
+                    if ( result.hit )
+                    {
+                        intersections.push_back( { .sgnGUID = getGUID(),
+                                                   .dist    = result.dist,
+                                                   .inside  = result.inside,
+                                                   .name    = name().c_str() } );
+                    }
                 }
             }
         }

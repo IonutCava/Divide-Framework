@@ -10,6 +10,7 @@
 #include "Geometry/Animations/Headers/JointBounds.h"
 #include "Geometry/Animations/Headers/PoseEvaluation.h"
 #include "Geometry/Animations/Headers/SkinBounds.h"
+#include "Graphs/Headers/SceneNodeFwd.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "UnitTests/Test-Engine/AnimationTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
@@ -738,7 +739,7 @@ namespace Divide
         }
 
         SkinBounds bounds;
-        builder.finish( padding, bounds );
+        builder.finish( padding, {}, bounds );
         REQUIRE_FALSE( bounds.empty() );
         CHECK( (padding > 0.f) == useDualQuaternions );
 
@@ -781,7 +782,7 @@ namespace Divide
         builder.add( float3{ 5.f, 5.f, 5.f }, noInfluence, fullWeight );
         builder.add( float3{ -3.f, 0.f, 0.f }, noInfluence, noInfluence );
         SkinBounds bounds;
-        builder.finish( 0.f, bounds );
+        builder.finish( 0.f, {}, bounds );
 
         const float3 expected = useDualQuaternions ? float3{ -3.f, 0.f, 0.f } : VECTOR3_ZERO;
         const BoundingBox posed = PoseSkinBounds( bounds, inverseBind );
@@ -809,7 +810,7 @@ namespace Divide
             builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
         }
         SkinBounds bounds;
-        builder.finish( 0.f, bounds );
+        builder.finish( 0.f, {}, bounds );
 
         const auto expected = [&animator, &bounds]( const U32 clip, const U32 frame )
         {
@@ -844,6 +845,97 @@ namespace Divide
         REQUIRE( second.playAnimation( 0u ) );
         REQUIRE( second.takePoseBounds( secondBounds ) );
         CHECK( secondBounds == expected( 0u, 0u ) );
+    }
+
+    TEST_CASE( "Rays hit the volumes of the rendered pose and report joint and tag", "[animation][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        GreyboxCharacter character = BuildGreyboxCharacter( {} );
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        const Skeleton& skeleton = animator.skeleton();
+        vector<U64> tags( skeleton.paletteSize() );
+        for ( size_t p = 0u; p < tags.size(); ++p )
+        {
+            tags[p] = p + 1u;
+        }
+
+        SkinBoundsBuilder builder( skeleton.inverseBind(), false );
+        for ( size_t v = 0u; v < character._positions.size(); ++v )
+        {
+            builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
+        }
+        SkinBounds bounds;
+        builder.finish( 0.f, { tags.data(), tags.size() }, bounds );
+        REQUIRE( bounds.hasHitVolumes() );
+
+        AnimationComponent component{ nullptr, context };
+        component.setAnimator( &animator );
+        CHECK_FALSE( component.hasHitVolumes() );
+        component.setSkinBounds( &bounds );
+        REQUIRE( component.hasHitVolumes() );
+
+        // A scaled, turned and moved character: distances must still come back in world units
+        JointTransform placement{};
+        placement._rotation    = NormalizedRotation( quatf( 0.f, 0.6f, 0.f, 0.8f ) );
+        placement._translation = { 10.f, 1.f, -4.f };
+        placement._scale       = float3{ 0.01f };
+        const mat4<F32> world  = ToMatrix( placement );
+
+        for ( const U32 frame : { 0u, 5u } )
+        {
+            Attorney::AnimationSystemTestAccess::SetFrame( component, { ._curr = to_I32( frame ), ._prev = 0, ._next = 0 } );
+            const BoneMatrices& palette = animator.transformMatrices( 0u, frame );
+            for ( const SkinBounds::Entry& entry : bounds._entries )
+            {
+                // Start inside the volume, so that this joint is hit whatever overlaps it
+                const mat4<F32> toWorld = entry._bind * palette[entry._paletteIndex] * world;
+                Ray ray{};
+                ray._origin    = float4{ toWorld * entry._hitBox.getCenter(), 1.f };
+                ray._direction = float4{ 0.f, 1.f, 0.f, 0.f };
+
+                SGNRayResult hit{};
+                INFO( "frame " << frame << " palette " << entry._paletteIndex );
+                REQUIRE( component.intersectHitVolumes( GetIntersectionRay( ray ), world, { 0.f, 100.f }, hit ) );
+                CHECK( hit.inside );
+                CHECK( hit.dist == Catch::Approx( 0.f ).margin( 1e-4f ) );
+                REQUIRE( hit.hitTag != 0u );
+                CHECK( hit.joint == skeleton.paletteJoints()[hit.hitTag - 1u] );
+            }
+
+            const BoundingBox posed = PoseSkinBounds( bounds, { palette.data(), palette.size() } );
+            const float3 top{ posed.getCenter().x, posed._max.y, posed.getCenter().z };
+
+            // The topmost volume, seen from two world units above the character
+            const JointIndex head = skeleton.findJoint( _ID( "head" ) );
+            size_t headEntry = 0u;
+            while ( skeleton.paletteJoints()[bounds._entries[headEntry]._paletteIndex] != head )
+            {
+                ++headEntry;
+            }
+            const SkinBounds::Entry& entry = bounds._entries[headEntry];
+            Ray down{};
+            down._origin    = float4{ (entry._bind * palette[entry._paletteIndex] * world) * entry._hitBox.getCenter(), 1.f };
+            down._origin.y  = (world * top).y + 2.f;
+            down._direction = float4{ 0.f, -1.f, 0.f, 0.f };
+            SGNRayResult hit{};
+            REQUIRE( component.intersectHitVolumes( GetIntersectionRay( down ), world, { 0.f, 100.f }, hit ) );
+            CHECK( hit.joint == head );
+            CHECK_FALSE( hit.inside );
+            CHECK( hit.dist >= 2.f - 1e-3f );
+            CHECK( hit.dist < (down._origin.y - (world * posed._min).y) );
+            CHECK_FALSE( component.intersectHitVolumes( GetIntersectionRay( down ), world, { 0.f, 1.f }, hit ) );
+
+            down._origin.x += 50.f;
+            CHECK_FALSE( component.intersectHitVolumes( GetIntersectionRay( down ), world, { 0.f, 100.f }, hit ) );
+        }
     }
 
     TEST_CASE( "Hit volume tags resolve through the bone table", "[animation]" )
