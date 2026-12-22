@@ -125,6 +125,12 @@ namespace Divide
 
     void SceneInput::onSetActive()
     {
+        // Removals that happen while a scene is inactive never reach it
+        if ( _deviceBindings.unbindClosedGamepads( _parentScene.context().input().gamepads() ) )
+        {
+            releaseHeldMovement();
+        }
+
         processInput(true);
     }
 

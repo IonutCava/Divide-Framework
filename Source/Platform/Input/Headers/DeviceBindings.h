@@ -33,6 +33,7 @@
 #ifndef DVD_INPUT_DEVICE_BINDINGS_H_
 #define DVD_INPUT_DEVICE_BINDINGS_H_
 
+#include "GamepadSlots.h"
 #include "Input.h"
 
 #include <bit>
@@ -95,6 +96,22 @@ namespace Divide::Input
                     entry = {};
                 }
             }
+        }
+
+        /// Drops the bindings of gamepads that are not open. True if there were any.
+        bool unbindClosedGamepads( const GamepadSlots& gamepads ) noexcept
+        {
+            bool dropped = false;
+            for ( Entry& entry : _entries )
+            {
+                if ( entry._player != NO_PLAYER && entry._type == InputDeviceType::GAMEPAD && gamepads.find( entry._device ) == Joystick::COUNT )
+                {
+                    entry = {};
+                    dropped = true;
+                }
+            }
+
+            return dropped;
         }
 
         void addPlayer( const PlayerIndex player ) noexcept
