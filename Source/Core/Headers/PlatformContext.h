@@ -110,6 +110,9 @@ class PlatformContext final : private NonCopyable, private NonMovable
 
         [[nodiscard]] ErrorCode init(const std::string_view serverIPAddress);
 
+        /// Limits file transfers to the folder of the scene that is now active
+        void onChangeScene(const ResourcePath& sceneFolder);
+
         void close();
         void update();
     };

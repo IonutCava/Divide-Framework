@@ -54,7 +54,9 @@ namespace Networking
 
         // Force server to respond to incoming messages
         void update(size_t nMaxMessages = -1, bool bWait = false);
-        
+
+        /// The active scene's folder, the only place clients may request files from. Every request is refused while it is empty
+        void sceneFolder(const ResourcePath& folder);
 
     protected:
         // This server class should override thse functions to implement
@@ -91,7 +93,9 @@ namespace Networking
 
     private:
         void waitForClientConnection();
+        void sendFile(const Connection_ptr& client, NetworkPacket& msg) const;
 
+        ResourcePath _sceneFolder;
         std::mutex _shutdownMutex;
         std::condition_variable _shutdownCv;
         bool _shutdownStarted{ false };

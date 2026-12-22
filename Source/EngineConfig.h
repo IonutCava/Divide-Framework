@@ -728,6 +728,19 @@ namespace Networking {
 
     /// How many times should we try to send an update to the server before giving up?
     constexpr U16 NETWORK_SEND_RETRY_COUNT = 3;
+
+    /// File types that clients and servers exchange. Data only: never add programs, libraries or scripts, Luau included.
+    inline constexpr std::string_view FILE_EXTENSIONS[] = { "csv", "dds", "hdr", "jpeg", "jpg", "json", "ogg", "png", "raw", "tga", "txt", "wav", "xml" };
+    /// Where a client keeps received files, inside the scene folder and apart from the project's own files
+    inline constexpr std::string_view RECEIVED_FOLDER_NAME = "Received";
+    constexpr size_t MAX_FILE_NAME_LENGTH = 128u;
+    /// Folder and file name together, relative to the scene folder
+    constexpr size_t MAX_FILE_PATH_LENGTH = 200u;
+    constexpr size_t MAX_FILE_BYTES = 16u * 1024u * 1024u;
+    /// Total over one connection, in each direction
+    constexpr U64 MAX_SESSION_FILE_BYTES = 128u * 1024u * 1024u;
+    /// Files a client may be waiting for at once
+    constexpr size_t MAX_OPEN_FILE_REQUESTS = 64u;
 } // namespace Networking
 
 namespace Scripting {

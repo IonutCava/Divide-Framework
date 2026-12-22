@@ -1,5 +1,5 @@
 // Copyright (c) 2026 DIVIDE-Studio
-#include "UnitTests/unitTestCommon.h"
+#include "TemporaryDirectory.h"
 
 #include "Networking/Headers/Client.h"
 #include "Networking/Headers/Connection.h"
@@ -266,6 +266,79 @@ namespace Divide::Networking
             boost::asio::ip::tcp::socket _peer;
             std::optional<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> _work;
         };
+
+        /// Answers file requests like the engine's server. Answers any other packet with the packets of `_injected`
+        class FileServer final : public Server
+        {
+        public:
+            FileServer()
+                : Server( 0u )
+            {
+            }
+
+            [[nodiscard]] U16 port() const
+            {
+                return _asioAcceptor.local_endpoint().port();
+            }
+
+            vector<NetworkPacket> _injected;
+
+        protected:
+            void receiveMessage( Connection_ptr client, NetworkPacket& msg ) override
+            {
+                if ( msg.header()._opCode == OPCodes::CMSG_REQUEST_FILE )
+                {
+                    Server::receiveMessage( client, msg );
+                    return;
+                }
+                for ( const NetworkPacket& packet : _injected )
+                {
+                    client->send( packet );
+                }
+                _injected.clear();
+            }
+        };
+
+        class FileClient final : public Client
+        {
+        public:
+            /// Counts the packets received so far, processed or not
+            [[nodiscard]] size_t pendingPackets()
+            {
+                return _messagesIn.count();
+            }
+        };
+
+        /// Updates both sides on this thread, like the engine does, until the condition holds
+        template<typename Condition>
+        [[nodiscard]] bool UpdateUntil( Server& server, Client& client, Condition&& condition )
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+            while ( !condition() )
+            {
+                if ( std::chrono::steady_clock::now() > deadline )
+                {
+                    return false;
+                }
+                server.update();
+                client.update();
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+            }
+            return true;
+        }
+
+        [[nodiscard]] NetworkPacket MakeFilePacket( const std::string_view folder, const std::string_view fileName, const std::string_view contents )
+        {
+            vector<Byte> data( contents.size() );
+            std::memcpy( data.data(), contents.data(), contents.size() );
+
+            NetworkPacket packet{ OPCodes::SMSG_SEND_FILE };
+            packet << true;
+            packet << string{ folder };
+            packet << string{ fileName };
+            packet << data;
+            return packet;
+        }
     }
 
     TEST_CASE("Heartbeat reset cancels the previous wait", "[networking_tests]")
@@ -632,5 +705,142 @@ namespace Divide::Networking
         CHECK(codes[1] == OPCodes::CMSG_HEARTBEAT);
         CHECK(codes[2] == OPCodes::CMSG_HEARTBEAT);
         CHECK(codes.back() == OPCodes::CMSG_PING);
+    }
+
+    TEST_CASE( "A client receives the files it asks for and nothing else", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-transfer-loopback" );
+        const ResourcePath serverScene = directory._path / "server";
+        const ResourcePath clientScene = directory._path / "client";
+        const ResourcePath received    = clientScene / Config::Networking::RECEIVED_FOLDER_NAME;
+
+        // Every byte value, so that text conversion or a terminator would show
+        std::string contents( 100'000u, '\0' );
+        for ( size_t i = 0u; i < contents.size(); ++i )
+        {
+            contents[i] = static_cast<char>( i % 256u );
+        }
+        WriteBinary( serverScene / "nodes", "tree.dds", contents );
+        WriteBinary( serverScene, "last.txt", "last" );
+        WriteBinary( serverScene, "script.luau", "script" );
+        WriteBinary( clientScene, "own.xml", "own" );
+
+        FileServer server;
+        server.sceneFolder( serverScene );
+        server._injected.push_back( MakeFilePacket( "", "own.xml", "attack" ) );
+        server._injected.push_back( MakeFilePacket( "..", "escaped.xml", "attack" ) );
+        server._injected.push_back( MakeFilePacket( directory._path.string(), "escaped.xml", "attack" ) );
+        server._injected.push_back( MakeFilePacket( "", "program.exe", "attack" ) );
+        REQUIRE( server.start() );
+
+        FileClient client;
+        client.sceneFolder( clientScene );
+        CHECK_FALSE( client.requestFile( ResourcePath{ "nodes" }, "tree.dds" ) );
+        REQUIRE( client.connect( LocalHostAddress, server.port() ) );
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+        while ( client.pendingPackets() == 0u && std::chrono::steady_clock::now() < deadline )
+        {
+            std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+        }
+        REQUIRE( client.pendingPackets() == 1u );
+
+        // The first heartbeat makes the server send its unrequested files
+        REQUIRE( UpdateUntil( server, client, [&]() { return server._injected.empty(); } ) );
+
+        CHECK_FALSE( client.requestFile( ResourcePath{ ".." }, "server.xml" ) );
+        CHECK_FALSE( client.requestFile( ResourcePath{}, "script.luau" ) );
+        REQUIRE( client.requestFile( ResourcePath{ "nodes" }, "tree.dds" ) );
+        CHECK_FALSE( client.requestFile( ResourcePath{ "nodes" }, "tree.dds" ) );
+        REQUIRE( UpdateUntil( server, client, [&]() { return fileExists( received / "nodes", "tree.dds" ); } ) );
+        CHECK( ReadBinary( received / "nodes", "tree.dds" ) == contents );
+
+        // The server refuses a missing file, which ends that request. Packets arrive in order, so by the time the
+        // last file is here, everything before it was processed
+        REQUIRE( client.requestFile( ResourcePath{}, "missing.xml" ) );
+        REQUIRE( client.requestFile( ResourcePath{}, "last.txt" ) );
+        REQUIRE( UpdateUntil( server, client, [&]() { return fileExists( received, "last.txt" ); } ) );
+        CHECK( ReadBinary( received, "last.txt" ) == "last" );
+        CHECK( client.requestFile( ResourcePath{}, "missing.xml" ) );
+
+        vector<DirectoryEntry> entries;
+        REQUIRE( listDirectory( received, true, entries ) == FileError::NONE );
+        CHECK( entries.size() == 3u );
+        CHECK( ReadBinary( clientScene, "own.xml" ) == "own" );
+        CHECK_FALSE( entryExists( directory._path / "escaped.xml" ) );
+        CHECK_FALSE( entryExists( clientScene / "escaped.xml" ) );
+
+        client.disconnect();
+        server.stop();
+    }
+
+    TEST_CASE( "The server refuses paths outside its scene folder over the network", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-transfer-refusal" );
+        WriteBinary( directory._path / "scene", "scene.xml", "scene" );
+        WriteBinary( directory._path, "secret.xml", "secret" );
+
+        FileServer server;
+        server.sceneFolder( directory._path / "scene" );
+        REQUIRE( server.start() );
+
+        using boost::asio::ip::tcp;
+        boost::asio::io_context context;
+        tcp::socket peer( context );
+        peer.connect( tcp::endpoint( boost::asio::ip::address_v4::loopback(), server.port() ) );
+
+        const auto exchange = [&]( const std::string_view folder, const std::string_view fileName )
+        {
+            NetworkPacket request{ OPCodes::CMSG_REQUEST_FILE };
+            request << string{ folder };
+            request << string{ fileName };
+            const NetworkPacket::Header requestHeader = request.header();
+            boost::asio::write( peer, boost::asio::buffer( &requestHeader, sizeof( requestHeader ) ) );
+            boost::asio::write( peer, boost::asio::buffer( request.body().contents(), request.body().bufferSize() ) );
+
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+            while ( std::chrono::steady_clock::now() < deadline )
+            {
+                server.update();
+                if ( peer.available() < sizeof( NetworkPacket::Header ) )
+                {
+                    std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+                    continue;
+                }
+                NetworkPacket::Header header;
+                boost::asio::read( peer, boost::asio::buffer( &header, sizeof( header ) ) );
+                std::string body( header._byteLength, '\0' );
+                boost::asio::read( peer, boost::asio::buffer( body ) );
+                if ( header._opCode == OPCodes::SMSG_SEND_FILE )
+                {
+                    return body;
+                }
+            }
+            return std::string{};
+        };
+
+        const std::string refused = exchange( "..", "secret.xml" );
+        REQUIRE_FALSE( refused.empty() );
+        CHECK( refused.front() == '\0' );
+        // The refusal flag and the two names, and no file data
+        CHECK( refused == std::string_view{ "\0..\0secret.xml\0", 15u } );
+
+        const std::string absolute = exchange( directory._path.string(), "secret.xml" );
+        REQUIRE_FALSE( absolute.empty() );
+        CHECK( absolute.front() == '\0' );
+
+        const std::string served = exchange( "", "scene.xml" );
+        REQUIRE_FALSE( served.empty() );
+        CHECK( served.front() == '\1' );
+        CHECK( served.ends_with( "scene" ) );
+
+        boost::system::error_code ignored;
+        peer.shutdown( tcp::socket::shutdown_send, ignored );
+        server.stop();
     }
 }

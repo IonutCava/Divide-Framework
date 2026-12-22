@@ -35,6 +35,7 @@
 #define DVD_NETWORKING_CLIENT_H_	
 
 #include "Common.h"
+#include "FileTransfer.h"
 #include <boost/asio/steady_timer.hpp>
 
 namespace Divide
@@ -61,10 +62,17 @@ namespace Networking
         // This is the thread safe queue of incoming messages from server
         PROPERTY_R(OwnedPacketQueue, messagesIn);
 
-        void requestFile(const ResourcePath& path, const string& name);
+        /// Asks the server for a file of the active scene; `path` is relative to the scene folder. The reply is stored in the scene's
+        /// Config::Networking::RECEIVED_FOLDER_NAME folder. False if the request breaks the transfer rules,
+        /// repeats an open request or there is no connection.
+        [[nodiscard]] bool requestFile(const ResourcePath& path, const string& name);
+
+        /// The active scene's folder, the only place received files may go. No files are accepted while it is empty
+        void sceneFolder(const ResourcePath& folder);
 
     protected:
         void receiveMessage(NetworkPacket& msg);
+        void receiveFile(NetworkPacket& msg);
         void sendMessage(const NetworkPacket& msg);
 
         void heartbeatWait();
@@ -82,6 +90,8 @@ namespace Networking
         std::atomic_bool _stopping{false};
         bool _disconnectTimedOut{ false };
         bool _heartbeatStarted = false;
+        bool _isUnrequestedFileLogged = false;
+        FileReceiver _fileReceiver;
 
         // The client has a single instance of a "connection" object, which handles data transfer
         Connection_uptr _connection;

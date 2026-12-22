@@ -1,0 +1,96 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#pragma once
+#ifndef DVD_NETWORKING_FILE_TRANSFER_H_
+#define DVD_NETWORKING_FILE_TRANSFER_H_
+
+#include "EngineConfig.h"
+
+#include "Platform/File/Headers/ResourcePath.h"
+
+namespace Divide::Networking
+{
+    enum class FileTransferError : U8
+    {
+        NONE = 0,
+        /// No scene is active, so there is no folder to transfer from or to
+        NO_SCENE_FOLDER,
+        INVALID_PATH,
+        FILE_TYPE_NOT_ALLOWED,
+        /// A link or junction leads out of the folder
+        OUTSIDE_SCENE_FOLDER,
+        NOT_REQUESTED,
+        ALREADY_REQUESTED,
+        TOO_MANY_REQUESTS,
+        FILE_UNAVAILABLE,
+        FILE_TOO_LARGE,
+        SESSION_LIMIT_REACHED,
+        WRITE_FAILED,
+        COUNT
+    };
+
+    namespace Names
+    {
+        static constexpr const char* fileTransferError[] = {
+            "NONE", "NO_SCENE_FOLDER", "INVALID_PATH", "FILE_TYPE_NOT_ALLOWED", "OUTSIDE_SCENE_FOLDER", "NOT_REQUESTED", "ALREADY_REQUESTED", "TOO_MANY_REQUESTS", "FILE_UNAVAILABLE", "FILE_TOO_LARGE", "SESSION_LIMIT_REACHED", "WRITE_FAILED", "UNKNOWN"
+        };
+    }
+
+    static_assert( std::size( Names::fileTransferError ) == to_base( FileTransferError::COUNT ) + 1u, "File transfer error name array out of sync!" );
+
+    /// A folder and file name that passed ResolveTransferPath
+    struct TransferPath
+    {
+        /// Below the root
+        ResourcePath _filePath;
+        /// Relative to the root, without the file name. Always uses '/', empty for the root itself
+        string _folder;
+        string _fileName;
+
+        [[nodiscard]] bool operator==( const TransferPath& other ) const = default;
+    };
+
+    /// Checks an untrusted folder and file name and joins them below the root. Never reads the disk and gives the same answer on
+    /// every platform. A folder may use either slash; a file name may use neither. Only plain ASCII names pass, because how other
+    /// bytes map to a file name depends on the platform and its locale.
+    [[nodiscard]] FileTransferError ResolveTransferPath( const ResourcePath& root,
+                                                         std::string_view folder,
+                                                         std::string_view fileName,
+                                                         TransferPath& pathOut );
+
+    /// Server side: reads a file a client named, if it lies inside the scene folder after following every link.
+    /// Adds the file's size to `sessionBytesInOut`, the total sent over this connection.
+    [[nodiscard]] FileTransferError ReadTransferFile( const ResourcePath& sceneFolder,
+                                                      std::string_view folder,
+                                                      std::string_view fileName,
+                                                      U64& sessionBytesInOut,
+                                                      vector<Byte>& dataOut );
+
+    /// Client side: remembers which files were asked for and stores only those, below RECEIVED_FOLDER_NAME in the scene folder.
+    /// Owner thread only.
+    class FileReceiver
+    {
+    public:
+        /// Forgets open requests when the folder changes: their files belong to the previous scene
+        void sceneFolder( const ResourcePath& folder );
+
+        /// Registers a request. `pathOut` holds the folder and name to send to the server
+        [[nodiscard]] FileTransferError request( std::string_view folder, std::string_view fileName, TransferPath& pathOut );
+
+        /// Ends the open request for exactly this file. NOT_REQUESTED if there is none, so a server cannot answer twice
+        [[nodiscard]] FileTransferError takeRequest( std::string_view folder, std::string_view fileName, TransferPath& pathOut );
+
+        /// Writes the file for a request that takeRequest returned. Replaces only a file received earlier
+        [[nodiscard]] FileTransferError store( const TransferPath& path, std::span<const Byte> data );
+
+        /// Starts a new session with no open requests
+        void reset();
+
+    private:
+        ResourcePath         _sceneFolder;
+        vector<TransferPath> _requests;
+        U64                  _sessionBytes = 0u;
+    };
+} // namespace Divide::Networking
+
+#endif // DVD_NETWORKING_FILE_TRANSFER_H_

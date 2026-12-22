@@ -61,6 +61,11 @@ namespace Networking
 
             PROPERTY_R(U32, id, 0u);
 
+            /// Files sent over this connection so far. Used by the thread that updates the server
+            PROPERTY_RW(U64, fileBytesSent, 0u);
+            /// Set after the first refused file request, so a peer cannot fill the log with them
+            PROPERTY_RW(bool, isFileRefusalLogged, false);
+
             void connectToClient(U32 uid = 0u);
 
             void connectToServer(const boost::asio::ip::tcp::resolver::results_type& endpoints);

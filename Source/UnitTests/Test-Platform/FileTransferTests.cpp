@@ -1,0 +1,329 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#include "TemporaryDirectory.h"
+
+#include "Networking/Headers/FileTransfer.h"
+
+#include <cstdlib>
+
+namespace Divide::Networking
+{
+    namespace
+    {
+        [[nodiscard]] FileTransferError Resolve( const std::string_view folder, const std::string_view fileName )
+        {
+            TransferPath path;
+            return ResolveTransferPath( ResourcePath{ "root" }, folder, fileName, path );
+        }
+
+        [[nodiscard]] std::span<const Byte> AsBytes( const std::string_view text )
+        {
+            return { reinterpret_cast<const Byte*>( text.data() ), text.size() };
+        }
+
+        [[nodiscard]] FileTransferError Receive( FileReceiver& receiver, const std::string_view folder, const std::string_view fileName, const std::string_view contents )
+        {
+            TransferPath path;
+            const FileTransferError error = receiver.takeRequest( folder, fileName, path );
+            return error == FileTransferError::NONE ? receiver.store( path, AsBytes( contents ) ) : error;
+        }
+
+        enum class LinkType : U8
+        {
+            SYMLINK,
+            JUNCTION
+        };
+
+        /// False if this machine cannot create that kind of link
+        [[nodiscard]] bool LinkDirectory( const LinkType type, const ResourcePath& target, const ResourcePath& link )
+        {
+            if ( type == LinkType::SYMLINK )
+            {
+                return createSymlink( target, link ) == FileError::NONE;
+            }
+
+#if defined(IS_WINDOWS_BUILD)
+            const std::string command = "mklink /J \"" + link.fileSystemPath().string() + "\" \"" + target.fileSystemPath().string() + "\" >nul";
+            return std::system( command.c_str() ) == 0;
+#else
+            return false;
+#endif
+        }
+    }
+
+    TEST_CASE( "File transfer paths stay below the root", "[networking_tests][file_transfer]" )
+    {
+        TransferPath path;
+        const ResourcePath root{ "root" };
+
+        REQUIRE( ResolveTransferPath( root, "", "scene.xml", path ) == FileTransferError::NONE );
+        CHECK( path._filePath == root / "scene.xml" );
+        CHECK( path._folder.empty() );
+
+        // Both slash styles separate folders on every platform and leave in one form
+        REQUIRE( ResolveTransferPath( root, "nodes\\props/oak", "Leaf 01.PNG", path ) == FileTransferError::NONE );
+        CHECK( path._filePath == root / "nodes" / "props" / "oak" / "Leaf 01.PNG" );
+        CHECK( path._folder == "nodes/props/oak" );
+        CHECK( path._fileName == "Leaf 01.PNG" );
+
+        CHECK( ResolveTransferPath( ResourcePath{}, "", "scene.xml", path ) == FileTransferError::NO_SCENE_FOLDER );
+    }
+
+    TEST_CASE( "File transfer refuses paths that could leave the root or mean different things per platform", "[networking_tests][file_transfer]" )
+    {
+        const std::string longName = std::string( Config::Networking::MAX_FILE_NAME_LENGTH, 'a' ) + ".xml";
+
+        // Each entry is tried as a folder and as a file name
+        const std::string_view components[] = {
+            ".", "..", "...", "a.", "a ", " ", "a:b", "C:", "a.xml:stream", "a*", "a?", "a\"", "a<", "a>", "a|", "LONGNA~1",
+            "con", "CON", "nul", "Aux.xml", "prn.a.xml", "nul .xml", "com1", "COM0.xml", "lpt9.xml", "conin$", "CONOUT$.xml", "clock$",
+            "a\nb", "a\tb", "a\x7f", "caf\xc3\xa9", "\xff\xfe", longName
+        };
+        for ( const std::string_view component : components )
+        {
+            CAPTURE( component );
+            CHECK( Resolve( component, "a.xml" ) == FileTransferError::INVALID_PATH );
+            CHECK( Resolve( "", component ) == FileTransferError::INVALID_PATH );
+            CHECK( Resolve( "ok/" + std::string{ component } + "/ok", "a.xml" ) == FileTransferError::INVALID_PATH );
+        }
+
+        const std::string_view folders[] = {
+            "/", "\\", "/etc", "\\Windows", "//server/share", "\\\\server\\share", "\\\\?\\C:\\a", "\\\\.\\pipe\\a", "C:/a", "C:a", "C:\\a",
+            "../a", "..\\a", "a/..", "a\\..\\..\\b", "a/../b", "./a", "a/./b", "a//b", "a\\/b", "a/", "a\\"
+        };
+        for ( const std::string_view folder : folders )
+        {
+            CAPTURE( folder );
+            CHECK( Resolve( folder, "a.xml" ) == FileTransferError::INVALID_PATH );
+        }
+
+        for ( const std::string_view fileName : { "", "a/b.xml", "a\\b.xml", "/a.xml", "\\a.xml", "../a.xml", "..\\a.xml" } )
+        {
+            CAPTURE( fileName );
+            CHECK( Resolve( "", fileName ) == FileTransferError::INVALID_PATH );
+        }
+
+        // An embedded terminator would cut the name short for the operating system
+        CHECK( Resolve( "", std::string_view{ "a.exe\0.xml", 10u } ) == FileTransferError::INVALID_PATH );
+
+        std::string deepFolder = "a";
+        while ( deepFolder.size() <= Config::Networking::MAX_FILE_PATH_LENGTH )
+        {
+            deepFolder += "/a";
+        }
+        CHECK( Resolve( deepFolder, "a.xml" ) == FileTransferError::INVALID_PATH );
+
+        // Names that only look like the refused ones
+        for ( const std::string_view fileName : { "console.xml", "com10.xml", "comx.xml", "a..b.xml", ".hidden.xml", "nul_.xml" } )
+        {
+            CAPTURE( fileName );
+            CHECK( Resolve( "", fileName ) == FileTransferError::NONE );
+        }
+    }
+
+    TEST_CASE( "File transfer carries only data files", "[networking_tests][file_transfer]" )
+    {
+        for ( const std::string_view extension : Config::Networking::FILE_EXTENSIONS )
+        {
+            CAPTURE( extension );
+            CHECK( Resolve( "", "file." + std::string{ extension } ) == FileTransferError::NONE );
+        }
+
+        for ( const std::string_view fileName : { "a.exe", "a.dll", "a.so", "a.dylib", "a.bat", "a.cmd", "a.ps1", "a.sh", "a.py", "a.vbs", "a.js", "a.lnk",
+                                                  "a.url", "a.scr", "a.com", "a.msi", "a.luau", "a.lua", "a.LUAU", "a.chai", "a.xml.exe", "a", ".xml", "xml" } )
+        {
+            CAPTURE( fileName );
+            CHECK( Resolve( "", fileName ) == FileTransferError::FILE_TYPE_NOT_ALLOWED );
+        }
+    }
+
+    TEST_CASE( "The server reads only allowed files inside the scene folder", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const TemporaryDirectory directory( "divide-transfer-read" );
+        const ResourcePath scene = directory._path / "scene";
+        WriteBinary( scene / "nodes", "tree.xml", "contents" );
+        WriteBinary( scene, "script.luau", "script" );
+        WriteBinary( directory._path, "secret.xml", "secret" );
+
+        U64 sessionBytes = 0u;
+        vector<Byte> data;
+        REQUIRE( ReadTransferFile( scene, "nodes", "tree.xml", sessionBytes, data ) == FileTransferError::NONE );
+        CHECK( std::ranges::equal( std::span<const Byte>{ data }, AsBytes( "contents" ) ) );
+        CHECK( sessionBytes == 8u );
+
+        data.clear();
+        CHECK( ReadTransferFile( scene, "..", "secret.xml", sessionBytes, data ) == FileTransferError::INVALID_PATH );
+        CHECK( ReadTransferFile( scene, directory._path.string(), "secret.xml", sessionBytes, data ) == FileTransferError::INVALID_PATH );
+        CHECK( ReadTransferFile( scene, "", "script.luau", sessionBytes, data ) == FileTransferError::FILE_TYPE_NOT_ALLOWED );
+        CHECK( ReadTransferFile( scene, "", "missing.xml", sessionBytes, data ) == FileTransferError::FILE_UNAVAILABLE );
+        CHECK( ReadTransferFile( ResourcePath{}, "nodes", "tree.xml", sessionBytes, data ) == FileTransferError::NO_SCENE_FOLDER );
+        REQUIRE( createDirectory( scene / "folder.xml" ) == FileError::NONE );
+        CHECK( ReadTransferFile( scene, "", "folder.xml", sessionBytes, data ) == FileTransferError::FILE_UNAVAILABLE );
+
+        const std::string large( Config::Networking::MAX_FILE_BYTES + 1u, 'x' );
+        WriteBinary( scene, "large.txt", large );
+        WriteBinary( scene, "largest.txt", std::string_view{ large }.substr( 1u ) );
+        CHECK( ReadTransferFile( scene, "", "large.txt", sessionBytes, data ) == FileTransferError::FILE_TOO_LARGE );
+        CHECK( data.empty() );
+        CHECK( sessionBytes == 8u );
+        CHECK( ReadTransferFile( scene, "", "largest.txt", sessionBytes, data ) == FileTransferError::NONE );
+
+        data.clear();
+        sessionBytes = Config::Networking::MAX_SESSION_FILE_BYTES - 7u;
+        CHECK( ReadTransferFile( scene, "nodes", "tree.xml", sessionBytes, data ) == FileTransferError::SESSION_LIMIT_REACHED );
+        CHECK( data.empty() );
+        CHECK( sessionBytes == Config::Networking::MAX_SESSION_FILE_BYTES - 7u );
+    }
+
+    TEST_CASE( "Links and junctions cannot lead a file transfer out of the scene folder", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const TemporaryDirectory directory( "divide-transfer-links" );
+        const ResourcePath scene   = directory._path / "scene";
+        const ResourcePath outside = directory._path / "outside";
+        WriteBinary( scene, "own.xml", "own" );
+        WriteBinary( outside, "secret.xml", "secret" );
+
+        const LinkType type = GENERATE( LinkType::SYMLINK, LinkType::JUNCTION );
+        CAPTURE( to_base( type ) );
+        const ResourcePath received = scene / Config::Networking::RECEIVED_FOLDER_NAME;
+
+        SECTION( "Reading through a link" )
+        {
+            if ( !LinkDirectory( type, outside, scene / "link" ) )
+            {
+                SKIP( "This machine cannot create that kind of link" );
+            }
+            REQUIRE( fileExists( scene / "link" / "secret.xml" ) );
+            U64 sessionBytes = 0u;
+            vector<Byte> data;
+            CHECK( ReadTransferFile( scene, "link", "secret.xml", sessionBytes, data ) == FileTransferError::OUTSIDE_SCENE_FOLDER );
+            CHECK( data.empty() );
+        }
+
+        SECTION( "Writing through a link" )
+        {
+            // The link to the scene itself stays inside it but would let a received file replace one of the project's own
+            const auto [target, link, folder] = GENERATE( table<std::string_view, std::string_view, std::string_view>( {
+                { "outside", "", "" },
+                { "outside", "", "new/deep" },
+                { "scene", "", "" },
+                { "outside", "nodes", "nodes" },
+                { "outside", "nodes", "nodes/new" } } ) );
+            CAPTURE( target, link, folder );
+
+            if ( !link.empty() )
+            {
+                REQUIRE( createDirectory( received ) == FileError::NONE );
+            }
+            if ( !LinkDirectory( type, directory._path / target, link.empty() ? received : received / link ) )
+            {
+                SKIP( "This machine cannot create that kind of link" );
+            }
+
+            FileReceiver receiver;
+            receiver.sceneFolder( scene );
+            TransferPath path;
+            REQUIRE( receiver.request( folder, "own.xml", path ) == FileTransferError::NONE );
+            CHECK( Receive( receiver, folder, "own.xml", "attack" ) == FileTransferError::OUTSIDE_SCENE_FOLDER );
+            CHECK( ReadBinary( scene, "own.xml" ) == "own" );
+            CHECK( numberOfFilesInDirectory( outside ) == 1u );
+            CHECK_FALSE( pathExists( outside / "new" ) );
+        }
+    }
+
+    TEST_CASE( "A link cannot give a script an allowed file type", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const TemporaryDirectory directory( "divide-transfer-file-link" );
+        WriteBinary( directory._path, "script.luau", "script" );
+        WriteBinary( directory._path, "data.txt", "data" );
+        if ( createSymlink( directory._path / "script.luau", directory._path / "script.xml" ) != FileError::NONE )
+        {
+            SKIP( "This machine cannot create symbolic links" );
+        }
+        REQUIRE( createSymlink( directory._path / "data.txt", directory._path / "alias.xml" ) == FileError::NONE );
+
+        U64 sessionBytes = 0u;
+        vector<Byte> data;
+        CHECK( ReadTransferFile( directory._path, "", "script.xml", sessionBytes, data ) == FileTransferError::FILE_TYPE_NOT_ALLOWED );
+        CHECK( ReadTransferFile( directory._path, "", "alias.xml", sessionBytes, data ) == FileTransferError::NONE );
+        CHECK( std::ranges::equal( std::span<const Byte>{ data }, AsBytes( "data" ) ) );
+    }
+
+    TEST_CASE( "A client stores each requested file once and apart from the project's files", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const TemporaryDirectory directory( "divide-transfer-store" );
+        const ResourcePath scene    = directory._path / "scene";
+        const ResourcePath received = scene / Config::Networking::RECEIVED_FOLDER_NAME;
+        WriteBinary( scene, "own.xml", "own" );
+
+        FileReceiver receiver;
+        TransferPath path;
+        CHECK( receiver.request( "", "own.xml", path ) == FileTransferError::NO_SCENE_FOLDER );
+        receiver.sceneFolder( scene );
+
+        CHECK( Receive( receiver, "", "own.xml", "early" ) == FileTransferError::NOT_REQUESTED );
+        REQUIRE( receiver.request( "", "own.xml", path ) == FileTransferError::NONE );
+        CHECK( receiver.request( "", "own.xml", path ) == FileTransferError::ALREADY_REQUESTED );
+
+        // A different file does not use up the request
+        CHECK( Receive( receiver, "", "other.xml", "x" ) == FileTransferError::NOT_REQUESTED );
+        CHECK( Receive( receiver, "nodes", "own.xml", "x" ) == FileTransferError::NOT_REQUESTED );
+        CHECK( Receive( receiver, "", "OWN.xml", "x" ) == FileTransferError::NOT_REQUESTED );
+        CHECK( Receive( receiver, "..", "own.xml", "x" ) == FileTransferError::INVALID_PATH );
+        CHECK_FALSE( entryExists( received ) );
+
+        CHECK( Receive( receiver, "", "own.xml", "first" ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, "", "own.xml", "second" ) == FileTransferError::NOT_REQUESTED );
+        CHECK( ReadBinary( received, "own.xml" ) == "first" );
+        CHECK( ReadBinary( scene, "own.xml" ) == "own" );
+
+        // Asking again replaces the received copy and leaves no temporary file
+        REQUIRE( receiver.request( "", "own.xml", path ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, "", "own.xml", "third" ) == FileTransferError::NONE );
+        CHECK( ReadBinary( received, "own.xml" ) == "third" );
+        CHECK( numberOfFilesInDirectory( received ) == 1u );
+
+        // The request belongs to the scene that made it
+        REQUIRE( receiver.request( "", "late.xml", path ) == FileTransferError::NONE );
+        receiver.sceneFolder( directory._path / "next" );
+        CHECK( Receive( receiver, "", "late.xml", "late" ) == FileTransferError::NOT_REQUESTED );
+    }
+
+    TEST_CASE( "A client limits the size and number of received files", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const TemporaryDirectory directory( "divide-transfer-limits" );
+
+        FileReceiver receiver;
+        receiver.sceneFolder( directory._path );
+        TransferPath path;
+
+        for ( size_t i = 0u; i < Config::Networking::MAX_OPEN_FILE_REQUESTS; ++i )
+        {
+            REQUIRE( receiver.request( "", std::to_string( i ) + ".txt", path ) == FileTransferError::NONE );
+        }
+        CHECK( receiver.request( "", "more.txt", path ) == FileTransferError::TOO_MANY_REQUESTS );
+        CHECK( Receive( receiver, "", "0.txt", "" ) == FileTransferError::FILE_UNAVAILABLE );
+        CHECK( receiver.request( "", "more.txt", path ) == FileTransferError::NONE );
+
+        const std::string large( Config::Networking::MAX_FILE_BYTES + 1u, 'x' );
+        CHECK( Receive( receiver, "", "1.txt", large ) == FileTransferError::FILE_TOO_LARGE );
+
+        const std::string_view largest = std::string_view{ large }.substr( 1u );
+        const size_t fileCount         = to_size( Config::Networking::MAX_SESSION_FILE_BYTES / largest.size() );
+        for ( size_t i = 2u; i < fileCount + 2u; ++i )
+        {
+            REQUIRE( Receive( receiver, "", std::to_string( i ) + ".txt", largest ) == FileTransferError::NONE );
+        }
+        CHECK( Receive( receiver, "", "20.txt", "x" ) == FileTransferError::SESSION_LIMIT_REACHED );
+        CHECK_FALSE( fileExists( directory._path / Config::Networking::RECEIVED_FOLDER_NAME / "20.txt" ) );
+
+        receiver.reset();
+        CHECK( Receive( receiver, "", "21.txt", "x" ) == FileTransferError::NOT_REQUESTED );
+        REQUIRE( receiver.request( "", "21.txt", path ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, "", "21.txt", "x" ) == FileTransferError::NONE );
+    }
+}

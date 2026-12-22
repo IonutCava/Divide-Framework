@@ -516,12 +516,14 @@ set( MANAGERS_SOURCE Managers/FrameListenerManager.cpp
 set( NETWORKING_SOURCE_HEADERS Networking/Headers/Client.h
                                Networking/Headers/Common.h
                                Networking/Headers/Connection.h
+                               Networking/Headers/FileTransfer.h
                                Networking/Headers/NetworkPacket.h
                                Networking/Headers/Server.h
 )
 
 set( NETWORKING_SOURCE Networking/Client.cpp
                        Networking/Connection.cpp
+                       Networking/FileTransfer.cpp
                        Networking/NetworkPacket.cpp
                        Networking/Server.cpp
 )
@@ -1079,6 +1081,7 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/AssertTests.cpp
                           UnitTests/Test-Platform/FileManagement.cpp
                           UnitTests/Test-Platform/FactoryTests.cpp
+                          UnitTests/Test-Platform/FileTransferTests.cpp
                           UnitTests/Test-Platform/NetworkingTests.cpp
                           UnitTests/Test-Platform/ProfilerTests.cpp
                           UnitTests/Test-Platform/ConversionTests.cpp

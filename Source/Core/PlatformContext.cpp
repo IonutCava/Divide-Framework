@@ -209,6 +209,18 @@ ErrorCode PlatformContext::Network::init(const std::string_view serverIPAddress)
     return ErrorCode::NO_ERR;
 }
 
+void PlatformContext::Network::onChangeScene(const ResourcePath& sceneFolder)
+{
+    if (_client != nullptr)
+    {
+        _client->sceneFolder(sceneFolder);
+    }
+    if (_server != nullptr)
+    {
+        _server->sceneFolder(sceneFolder);
+    }
+}
+
 void PlatformContext::Network::close()
 {
     //Should also disconnect

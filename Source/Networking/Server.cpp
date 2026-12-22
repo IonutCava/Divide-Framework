@@ -1,7 +1,7 @@
 #include "Headers/Server.h"
+#include "Headers/FileTransfer.h"
 
 #include "Utility/Headers/Localization.h"
-#include "Platform/File/Headers/FileManagement.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 
 namespace Divide::Networking
@@ -308,34 +308,49 @@ namespace Divide::Networking
             } break;
             case OPCodes::CMSG_REQUEST_FILE:
             {
-                ResourcePath filePath;
-                string fileName;
-                vector<Byte> fileData;
-
-                msg >> filePath;
-                msg >> fileName;
-
-
-                bool flag = true;
-                std::ifstream data;
-                const FileError ret = readFile(filePath, fileName, FileType::BINARY, data);
-                if (ret != FileError::NONE)
-                {
-                    Console::errorfn(LOCALE_STR("SERVER_FAIL_OPEN_FILE"), fileName);
-                    flag = false;
-                }
-
-                NetworkPacket msgOut{ OPCodes::SMSG_SEND_FILE };
-                msgOut << flag;
-                msgOut << filePath;
-                msgOut << fileName;
-                if ( flag )
-                {
-                    msgOut << fileData;
-                }
-                client->send(msgOut);
+                sendFile(client, msg);
             } break;
             default: break;
         }
+    }
+
+    void Server::sendFile(const Connection_ptr& client, NetworkPacket& msg) const
+    {
+        string folder;
+        string fileName;
+        msg >> folder;
+        msg >> fileName;
+
+        U64 sessionBytes = client->fileBytesSent();
+        vector<Byte> fileData;
+        const FileTransferError error = ReadTransferFile( _sceneFolder,
+                                                          folder,
+                                                          fileName,
+                                                          sessionBytes,
+                                                          fileData );
+        client->fileBytesSent( sessionBytes );
+
+        const bool flag = error == FileTransferError::NONE;
+        if ( !flag && !client->isFileRefusalLogged() )
+        {
+            // The client chose the name, so it stays out of the log
+            client->isFileRefusalLogged( true );
+            Console::errorfn( LOCALE_STR( "SERVER_REFUSED_FILE" ), client->id(), Names::fileTransferError[to_base( error )] );
+        }
+
+        NetworkPacket msgOut{ OPCodes::SMSG_SEND_FILE };
+        msgOut << flag;
+        msgOut << folder;
+        msgOut << fileName;
+        if ( flag )
+        {
+            msgOut << fileData;
+        }
+        client->send( msgOut );
+    }
+
+    void Server::sceneFolder( const ResourcePath& folder )
+    {
+        _sceneFolder = folder;
     }
 } //namespace Divide::Networking

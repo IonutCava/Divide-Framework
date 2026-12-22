@@ -5,7 +5,6 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "ECS/Components/Headers/NetworkingComponent.h"
 
-#include "Platform/File/Headers/FileManagement.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 
 #include <boost/asio/post.hpp>
@@ -94,6 +93,8 @@ namespace Divide::Networking
         }
 
         _connection.reset();
+        _fileReceiver.reset();
+        _isUnrequestedFileLogged = false;
     }
 
 
@@ -238,30 +239,60 @@ namespace Divide::Networking
             } break;
             case OPCodes::SMSG_SEND_FILE:
             {
-                ResourcePath filePath;
-                string fileName;
-                vector<Byte> fileData;
-                bool flag{false};
-
-                msg >> flag;
-                msg >> filePath;
-                msg >> fileName;
-                if ( flag )
-                {
-                    msg >> fileData;
-                    Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_FILE_DATA"), filePath.string(), fileName, fileData.size() );
-                    if (writeFile(filePath, fileName, fileData.data(), fileData.size(), FileType::BINARY) != FileError::NONE)
-                    {
-                        Console::errorfn(LOCALE_STR("CLIENT_FAIL_SAVE_FILE"), filePath.string(), fileName, fileData.size());
-                    }
-                }
-                else
-                {
-                    Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_FILE_DATA_ERROR"), filePath.string(), fileName);
-                }
-
+                receiveFile(msg);
             } break;
         };
+    }
+
+    void Client::receiveFile(NetworkPacket& msg)
+    {
+        bool flag{ false };
+        string folder;
+        string fileName;
+        msg >> flag;
+        msg >> folder;
+        msg >> fileName;
+
+        // Everything in the packet is up to the server, so nothing below logs its text: only names that this client asked for
+        TransferPath path;
+        const FileTransferError requestError = _fileReceiver.takeRequest( folder, fileName, path );
+        if ( requestError != FileTransferError::NONE )
+        {
+            if ( !_isUnrequestedFileLogged )
+            {
+                _isUnrequestedFileLogged = true;
+                Console::errorfn( LOCALE_STR( "CLIENT_UNREQUESTED_FILE" ), Names::fileTransferError[to_base( requestError )] );
+            }
+            return;
+        }
+
+        if ( !flag )
+        {
+            Console::printfn( LOCALE_STR( "CLIENT_ON_RECEIVE_FILE_DATA_ERROR" ), path._folder, path._fileName );
+            return;
+        }
+
+        // Checked before copying the data out of the packet
+        FileTransferError storeError = FileTransferError::FILE_TOO_LARGE;
+        const size_t payloadBytes    = msg.body().bufferSize();
+        if ( payloadBytes <= Config::Networking::MAX_FILE_BYTES + sizeof( U32 ) )
+        {
+            vector<Byte> fileData;
+            msg >> fileData;
+            storeError = _fileReceiver.store( path, fileData );
+        }
+
+        if ( storeError != FileTransferError::NONE )
+        {
+            Console::errorfn( LOCALE_STR( "CLIENT_FAIL_SAVE_FILE" ),
+                              path._folder,
+                              path._fileName,
+                              payloadBytes,
+                              Names::fileTransferError[to_base( storeError )] );
+            return;
+        }
+
+        Console::printfn( LOCALE_STR( "CLIENT_ON_RECEIVE_FILE_DATA" ), path._folder, path._fileName, payloadBytes );
     }
 
     void Client::sendMessage(const NetworkPacket& msg)
@@ -270,11 +301,35 @@ namespace Divide::Networking
         _connection->send(msg);
     }
 
-    void Client::requestFile(const ResourcePath& path, const string& name)
+    bool Client::requestFile(const ResourcePath& path, const string& name)
     {
+        if ( !isConnected() )
+        {
+            return false;
+        }
+
+        // Names the narrow encoding cannot represent are refused, not converted
+        const std::u8string folder = path.fileSystemPath().generic_u8string();
+
+        TransferPath checkedPath;
+        const FileTransferError error = _fileReceiver.request( std::string_view{ reinterpret_cast<const char*>( folder.data() ), folder.size() },
+                                                               name,
+                                                               checkedPath );
+        if ( error != FileTransferError::NONE )
+        {
+            Console::errorfn( LOCALE_STR( "CLIENT_FAIL_REQUEST_FILE" ), Names::fileTransferError[to_base( error )] );
+            return false;
+        }
+
         NetworkPacket msg{OPCodes::CMSG_REQUEST_FILE};
-        msg << path;
-        msg << name;
+        msg << checkedPath._folder;
+        msg << checkedPath._fileName;
         send(msg);
+        return true;
+    }
+
+    void Client::sceneFolder( const ResourcePath& folder )
+    {
+        _fileReceiver.sceneFolder( folder );
     }
 } //namespace Divide::Networking

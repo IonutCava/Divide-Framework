@@ -439,6 +439,7 @@ namespace Divide
             DIVIDE_UNUSED( LoadSave::loadScene( scene ) );
         }
 
+        parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ) );
         parent().platformContext().gui().onChangeScene( scene );
         parent().platformContext().editor().onChangeScene( scene );
     }
