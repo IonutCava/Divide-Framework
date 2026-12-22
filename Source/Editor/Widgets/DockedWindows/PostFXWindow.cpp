@@ -425,12 +425,12 @@ namespace
         {
             checkBox(FilterType::FILTER_VOLUMETRIC_SCATTERING);
             ImGui::TextDisabled("Directional Light or Spot Light > Volumetric Scattering");
+            ImGui::TextDisabled("Medium: the scene fog's density and scatter (Fog Settings)");
 
             auto& params = context().config().rendering.postFX.volumetricScattering;
 
             ImGui::PushID("VolumetricScattering");
             bool dirty = false;
-            dirty = ImGui::SliderFloat("Density", &params.density, 0.f, 0.2f, "%.4f") || dirty;
             dirty = ImGui::SliderFloat("Anisotropy (g)", &params.anisotropy, -VolumetricScattering::MAX_ANISOTROPY, VolumetricScattering::MAX_ANISOTROPY) || dirty;
             dirty = ImGui::SliderFloat("Intensity", &params.intensity, 0.f, 10.f) || dirty;
             dirty = ImGui::SliderFloat("Max Distance", &params.maxDistance, VolumetricScattering::MIN_MAX_DISTANCE, 2000.f) || dirty;
@@ -445,7 +445,6 @@ namespace
             }
 
             dirty = ImGui::Checkbox("Temporal accumulation", &params.temporal) || dirty;
-            dirty = ImGui::Checkbox("Use scene fog density", &params.useSceneFog) || dirty;
             ImGui::PopID();
 
             if (dirty)
