@@ -1401,6 +1401,21 @@ namespace Divide
         CHECK( distancesInOrder( RenderBinItemStateAlphaLastLess ) == std::array<F32, 5u>{ 2.f, 4.f, 1.f, 3.f, 0.f } );
     }
 
+    TEST_CASE( "Depth passes group opaque and alpha-tested draws by state", "[renderer][render-bin]" )
+    {
+        const std::array<RenderStagePass, 2u> depthPasses
+        {
+            RenderStagePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS },
+            RenderStagePass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS }
+        };
+
+        for ( const RenderStagePass& stagePass : depthPasses )
+        {
+            CHECK( RenderQueue::GetSortOrder( stagePass, RenderBinType::OPAQUE )       == RenderingOrder::BY_STATE_ALPHA_LAST );
+            CHECK( RenderQueue::GetSortOrder( stagePass, RenderBinType::ALPHA_TESTED ) == RenderingOrder::BY_STATE );
+        }
+    }
+
     TEST_CASE("Shadow invalidation selects layers without hiding full cache changes", "[renderer][shadow]")
     {
         CHECK(ShadowLayerUpdateMask(4u, 1u, true, false) == 1u);

@@ -22,7 +22,7 @@ namespace Divide
     {
     }
 
-    RenderingOrder RenderQueue::getSortOrder( const RenderStagePass stagePass, const RenderBinType rbType ) const
+    RenderingOrder RenderQueue::GetSortOrder( const RenderStagePass stagePass, const RenderBinType rbType )
     {
         RenderingOrder sortOrder = RenderingOrder::COUNT;
         switch ( rbType )
@@ -195,7 +195,7 @@ namespace Divide
         TaskPool& pool = parent().platformContext().taskPool( TaskPoolType::RENDERER );
         if ( targetBinType != RenderBinType::COUNT )
         {
-            const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? getSortOrder( stagePass, targetBinType ) : renderOrder;
+            const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? GetSortOrder( stagePass, targetBinType ) : renderOrder;
             _renderBins[to_base( targetBinType )].sort( pool, targetBinType, sortOrder );
         }
         else
@@ -208,7 +208,7 @@ namespace Divide
 
                 if ( renderBin.getBinSize() > k_threadBias )
                 {
-                    const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? getSortOrder( stagePass, rbType ) : renderOrder;
+                    const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? GetSortOrder( stagePass, rbType ) : renderOrder;
                     sortTasks.enqueue( [&pool, &renderBin, rbType, sortOrder]( const Task& )
                     {
                         renderBin.sort( pool, rbType, sortOrder );
@@ -222,7 +222,7 @@ namespace Divide
                 if ( renderBin.getBinSize() <= k_threadBias )
                 {
                     const RenderBinType rbType = static_cast<RenderBinType>(i);
-                    const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? getSortOrder( stagePass, rbType ) : renderOrder;
+                    const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? GetSortOrder( stagePass, rbType ) : renderOrder;
                     renderBin.sort( pool, rbType, sortOrder );
                 }
             }
