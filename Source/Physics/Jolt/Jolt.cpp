@@ -2897,7 +2897,7 @@ namespace Divide
         _maxContactConstraints = ClampCapacity("maxContactConstraints", physicsConfig.maxContactConstraints);
         const size_t scratchBytes = StepScratchBytes( _maxBodies, _maxContactConstraints );
         _tempAllocatorMiB = to_U32( scratchBytes / Bytes::Mega<size_t>( 1u ) );
-        // Joints and soft bodies have no configured limit. If they outgrow the block, the heap takes over instead of
+        // Joints and characters have no configured limit. If they outgrow the block, the heap takes over instead of
         // Jolt aborting.
         _allocator = std::make_unique<JPH::TempAllocatorImplWithMallocFallback>( to_U32( scratchBytes ) );
 
