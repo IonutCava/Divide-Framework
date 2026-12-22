@@ -1,4 +1,4 @@
-# XXXX · Sessions without rendering
+# 0064 · Sessions without rendering
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
@@ -12,7 +12,9 @@ simulation as every player, at a steady rate, and leave the processor to that wo
 The None backend runs complete sessions. It answers one question, `canRender()`, with no. Shared code asks that
 question instead of comparing backend names, and only where it would otherwise do work that feeds pictures: the
 render passes, the splash, the final copy to the window and the editor's start in edit mode. Everything else is
-skipped inside the backend's own placeholder objects. They read no shader source and no image files.
+skipped inside the backend's own placeholder objects. They read no shader source and no image files, so a texture loaded
+from a file reports a size of 1x1 and no transparency. Game code must not derive state from the size or content of a
+texture. Data it needs, such as a height map, is loaded as data through ImageTools.
 
 The simulation, physics, navigation, animation, scripts, audio and network do not know which backend runs. State they
 need must never come from a picture or from GPU memory.

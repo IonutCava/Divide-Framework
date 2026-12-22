@@ -39,7 +39,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0035 · Vulkan uploads on the transfer queue](0035-vulkan-transfer-queue-uploads.md)
 - [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
-- [XXXX · Sessions without rendering](XXXX-sessions-without-rendering.md)
+- [0064 · Sessions without rendering](0064-sessions-without-rendering.md)
 
 ## Recording a decision
 

@@ -1176,14 +1176,18 @@ bool Kernel::presentLoadingFrame()
 
     bool presented = false;
     DisplayWindow& window = _platformContext.mainWindow();
-    if ( _splashScreen != nullptr && !window.minimized() )
+    GFXDevice& gfx = _platformContext.gfx();
+    // Without pictures there is no splash, but a long load still needs frames to delete resources and to free frame memory
+    if ( !gfx.canRender() || (_splashScreen != nullptr && !window.minimized()) )
     {
         ResourceCache::OnFrameStart();
         const FrameEvent evt{};
-        GFXDevice& gfx = _platformContext.gfx();
         if ( gfx.frameStarted( evt ) )
         {
-            renderSplash( window.getDrawableSize() );
+            if ( _splashScreen != nullptr )
+            {
+                renderSplash( window.getDrawableSize() );
+            }
             presented = gfx.frameEnded( evt ) && gfx.lastFramePresented();
         }
         ResourceCache::OnFrameEnd();

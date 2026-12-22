@@ -60,7 +60,11 @@ namespace Divide
         }
         else
         {
-            const SDL_FRect target{ Random( 0.f, windowW - logoW ), Random( 0.f, windowH - logoH ), logoW, logoH };
+            // Steps that scatter well without repeating. Random() would take numbers from a stream the simulation may use
+            const D64 move = to_D64( _logoMoves++ );
+            const F32 x = to_F32( std::fmod( move * 0.7548776662466927, 1.0 ) );
+            const F32 y = to_F32( std::fmod( move * 0.5698402909980532, 1.0 ) );
+            const SDL_FRect target{ x * (windowW - logoW), y * (windowH - logoH), logoW, logoH };
             SDL_RenderTexture( _renderer, _texture, nullptr, &target );
         }
         SDL_RenderPresent( _renderer );

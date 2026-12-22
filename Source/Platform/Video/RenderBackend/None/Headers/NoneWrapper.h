@@ -78,6 +78,7 @@ private:
     SDL_Surface* _background{ nullptr };
     SDL_Texture* _texture{ nullptr };
     U64 _lastLogoMoveNS{ 0u };
+    U32 _logoMoves{ 0u };
 };
 
 };  // namespace Divide
