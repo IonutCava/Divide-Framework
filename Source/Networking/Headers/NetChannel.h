@@ -186,7 +186,6 @@ namespace Divide::Networking
             U32 _confirmed    = 0u;
             U32 _confirmedOld = 0u;
             U32 _tick         = 0u;
-            bool _hasFullTick = false;
         };
 
         /// A message that was checked but not used yet
@@ -242,9 +241,11 @@ namespace Divide::Networking
         /// Sequences start at 1. They and the message numbers count on in 32 bits here and travel with their low bits only.
         U32 _sequence          = 0u;
         U32 _confirmedSequence = 0u;
-        /// The first datagram after the tick jumped. Until the peer confirms it or a later one, every datagram has the full tick.
+        /// The first datagram after the tick jumped. Until the peer confirms it or a later one, every datagram has the full header.
         U32 _jumpSequence      = 1u;
         U32 _tick              = 0u;
+        /// Of the newest datagram the peer confirmed
+        U32 _tickPeerHas       = 0u;
         U32 _typesInDatagram   = 0u;
 
         /// Reliable messages from _oldestUnconfirmed up to but not including _nextNumber are kept

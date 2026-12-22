@@ -12,10 +12,11 @@ namespace Divide::Networking
         constexpr U8 TICK_BITS          = 10u;
 
         // Each message starts with its type plus 1. The end needs no mark, because a last byte is filled with zeros.
-        constexpr U8 TYPE_BITS  = 5u;
-        constexpr U32 END       = 0u;
-        constexpr U32 FULL_TICK = ( 1u << TYPE_BITS ) - 1u;
-        static_assert( NetChannel::MAX_TYPES == FULL_TICK - 1u );
+        constexpr U8 TYPE_BITS = 5u;
+        constexpr U32 END      = 0u;
+        /// Directly behind the header: its tick, its sequence and the newest one received follow in 32 bits each
+        constexpr U32 FULL_HEADER = ( 1u << TYPE_BITS ) - 1u;
+        static_assert( NetChannel::MAX_TYPES == FULL_HEADER - 1u );
 
         // Messages with their own tick say how long before the datagram's tick it was
         constexpr U8 AGE_BITS       = 6u;
@@ -38,6 +39,11 @@ namespace Divide::Networking
         /// A larger step of the tick counts as a jump. The peer reads the low bits as the nearest tick to the last one, so this
         /// leaves room for several seconds of loss.
         constexpr U32 MAX_TICK_STEP = 60u;
+        /// Low bits only mean something to a peer that knows roughly where this side is. After this many datagrams or ticks without a
+        /// confirmation the header is sent in full. A quarter of the range leaves room for the ones under way and for a peer that
+        /// sends several times as often.
+        constexpr U32 MAX_UNCONFIRMED = 1u << ( std::min( SEQUENCE_BITS, TICK_BITS ) - 2u );
+        static_assert( MAX_UNCONFIRMED + MAX_TICK_STEP < 1u << ( TICK_BITS - 1u ) );
 
         [[nodiscard]] constexpr U32 LowBits( const U32 value, const U8 bits ) noexcept
         {
@@ -123,10 +129,12 @@ namespace Divide::Networking
         _datagram.write( LowBits( _receivedSequence, SEQUENCE_BITS ), SEQUENCE_BITS );
         _datagram.write( LowBits( _receivedOld, CONFIRMED_OLD_BITS ), CONFIRMED_OLD_BITS );
         _datagram.write( LowBits( tick, TICK_BITS ), TICK_BITS );
-        if ( _confirmedSequence < _jumpSequence )
+        if ( _confirmedSequence < _jumpSequence || _sequence - _confirmedSequence > MAX_UNCONFIRMED || tick - _tickPeerHas > MAX_UNCONFIRMED )
         {
-            _datagram.write( FULL_TICK, TYPE_BITS );
+            _datagram.write( FULL_HEADER, TYPE_BITS );
             _datagram.write( tick, 32u );
+            _datagram.write( _sequence, 32u );
+            _datagram.write( _receivedSequence, 32u );
         }
     }
 
@@ -275,30 +283,34 @@ namespace Divide::Networking
 
     bool NetChannel::readHeader( BitReader& packet, Header& headerOut ) const noexcept
     {
-        headerOut._sequence     = Nearest( packet.read( SEQUENCE_BITS ), _receivedSequence, SEQUENCE_BITS );
-        // The newest datagram with these low bits that was ever sent
-        headerOut._confirmed    = _sequence - LowBits( _sequence - packet.read( SEQUENCE_BITS ), SEQUENCE_BITS );
+        const U32 sequence      = packet.read( SEQUENCE_BITS );
+        const U32 confirmed     = packet.read( SEQUENCE_BITS );
         headerOut._confirmedOld = packet.read( CONFIRMED_OLD_BITS );
         const U32 tick          = packet.read( TICK_BITS );
-        headerOut._tick         = Nearest( tick, _peerTick, TICK_BITS );
 
         BitReader next = packet;
-        if ( packet.bitsLeft() >= TYPE_BITS && next.read( TYPE_BITS ) == FULL_TICK )
+        if ( packet.bitsLeft() >= TYPE_BITS && next.read( TYPE_BITS ) == FULL_HEADER )
         {
-            headerOut._tick        = next.read( 32u );
-            headerOut._hasFullTick = true;
-            packet                 = next;
-            if ( LowBits( headerOut._tick, TICK_BITS ) != tick )
-            {
-                return false;
-            }
+            headerOut._tick      = next.read( 32u );
+            headerOut._sequence  = next.read( 32u );
+            headerOut._confirmed = next.read( 32u );
+            packet               = next;
+            const bool isSame    = LowBits( headerOut._tick, TICK_BITS ) == tick &&
+                                   LowBits( headerOut._sequence, SEQUENCE_BITS ) == sequence &&
+                                   LowBits( headerOut._confirmed, SEQUENCE_BITS ) == confirmed;
+            return !packet.hasFailed() && isSame && headerOut._sequence != 0u && headerOut._confirmed <= _sequence;
         }
+
+        headerOut._tick     = Nearest( tick, _peerTick, TICK_BITS );
+        headerOut._sequence = Nearest( sequence, _receivedSequence, SEQUENCE_BITS );
+        // The newest datagram with these low bits that was ever sent
+        headerOut._confirmed = _sequence - LowBits( _sequence - confirmed, SEQUENCE_BITS );
 
         // Both wrap to huge numbers if the peer names a datagram from before the first
         const bool isSequenceValid  = headerOut._sequence != 0u && headerOut._sequence <= _receivedSequence + ( 1u << SEQUENCE_BITS );
         const bool isConfirmedValid = headerOut._confirmed <= _sequence;
-        const bool isTickKnown      = headerOut._hasFullTick || _receivedSequence != 0u;
-        return !packet.hasFailed() && isSequenceValid && isConfirmedValid && isTickKnown;
+        // The first ones are always in full
+        return !packet.hasFailed() && isSequenceValid && isConfirmedValid && _receivedSequence != 0u;
     }
 
     bool NetChannel::isStale( const Header& header ) const noexcept
@@ -491,7 +503,11 @@ namespace Divide::Networking
             const F32 ticks = to_F32( _now - record._sentAt );
             _roundTripTicks = _confirmedSequence == 0u ? ticks : std::lerp( _roundTripTicks, ticks, ROUND_TRIP_WEIGHT );
         }
-        _confirmedSequence = std::max( _confirmedSequence, sequence );
+        if ( sequence > _confirmedSequence )
+        {
+            _confirmedSequence = sequence;
+            _tickPeerHas       = record._tick;
+        }
 
         for ( U32 number = record._firstReliable; number != record._firstReliable + record._reliableCount; ++number )
         {
