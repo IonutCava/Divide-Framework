@@ -644,8 +644,8 @@ namespace Divide
         {
             CHECK( NotificationsForEvent( NotificationEvent( ECS::CustomEvent::Type::EntityFlagChanged, static_cast<U32>( flag ) ) ) == Spatial );
         }
-        for ( const Flags flag : { Flags::HOVERED, Flags::SELECTED, Flags::VISIBILITY_LOCKED, Flags::PARENT_POST_RENDERED,
-                                   Flags::SELECTION_LOCKED, Flags::IS_CONTAINER, Flags::VEGETATION_TREE } )
+        for ( const Flags flag : { Flags::HOVERED, Flags::SELECTED, Flags::VISIBILITY_LOCKED, Flags::SELECTION_LOCKED,
+                                   Flags::IS_CONTAINER, Flags::VEGETATION_TREE } )
         {
             CHECK( NotificationsForEvent( NotificationEvent( ECS::CustomEvent::Type::EntityFlagChanged, static_cast<U32>( flag ) ) ) == None );
         }

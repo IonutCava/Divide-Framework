@@ -186,7 +186,7 @@ namespace Divide
         {
             bounds.add( vertices->getPosition( i ) );
         }
-        bounds._max.z += 0.0025f;
+        bounds._max.z += BOUNDS_DEPTH_MARGIN;
         setBounds( bounds );
     }
 
