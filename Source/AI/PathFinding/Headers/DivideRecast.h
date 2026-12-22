@@ -153,14 +153,16 @@ class DivideRecast {
   protected:
     /// Query helper bound to a snapshot that the caller keeps alive for the whole operation
     bool findNearestPoly(const NavMeshSnapshot& snapshot,
+                         const dtQueryFilter& filter,
                          const float3& position,
                          const float3& extents, float3& resultPt,
                          dtPolyRef& resultPoly) const;
     /// Stores all created paths
     std::array<PATHDATA, MAX_PATHSLOT> _pathStore;
-    /// The poly filter that will be used for all (random) point and nearest poly searches.
+    /// The poly filter for paths and nearest point searches.
     std::unique_ptr<dtQueryFilter> _filter;
-
+    /// The poly filter for random point searches: everything but blocked ground.
+    std::unique_ptr<dtQueryFilter> _randomPointFilter;
 };
 
 }  // namespace Navigation

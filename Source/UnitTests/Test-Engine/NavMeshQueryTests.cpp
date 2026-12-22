@@ -21,6 +21,13 @@ namespace Divide::AI::Navigation
         {
             return column < CELLS / 2u;
         }
+        /// The same random points every time, so a failure can be repeated
+        constexpr U32 SEED = 20261222u;
+
+        [[nodiscard]] bool IsEverywhere( const U16, const U16 ) noexcept
+        {
+            return true;
+        }
         [[nodiscard]] bool IsOnLeftHalf( const float3& point ) noexcept
         {
             return point.x >= ORIGIN.x && point.x <= ORIGIN.x + SIDE_METRES * 0.5f &&
@@ -32,6 +39,7 @@ namespace Divide::AI::Navigation
     {
         const NavMeshSnapshotPtr snapshot = UnitTests::MakeGridNavMesh( ORIGIN, CELL_METRES, CELLS, IsLeftHalf );
         const DivideRecast recast{};
+        SeedRandom( SEED );
 
         constexpr U32 SEARCHES = 400u;
         std::array<U32, 4> quarters{};
@@ -57,6 +65,7 @@ namespace Divide::AI::Navigation
     {
         const NavMeshSnapshotPtr snapshot = UnitTests::MakeGridNavMesh( ORIGIN, CELL_METRES, CELLS, IsLeftHalf );
         const DivideRecast recast{};
+        SeedRandom( SEED );
         const float3 extents{ 1.f, 2.f, 1.f };
         constexpr F32 RADIUS = 8.f;
         constexpr U8 TRIES   = 30u;
@@ -80,9 +89,33 @@ namespace Divide::AI::Navigation
     {
         const NavMeshSnapshotPtr snapshot = UnitTests::MakeGridNavMesh( ORIGIN, CELL_METRES, CELLS, IsLeftHalf );
         const DivideRecast recast{};
+        SeedRandom( SEED );
 
         float3 point{ 0.f };
         CHECK_FALSE( recast.getRandomPointAroundCircle( *snapshot, float3{ 0.f }, 8.f, float3{ 1.f }, point, 30u ) );
+    }
+
+    TEST_CASE( "Random navigation points leave out blocked ground", "[ai][navmesh]" )
+    {
+        const NavMeshSnapshotPtr snapshot = UnitTests::MakeGridNavMesh( ORIGIN, CELL_METRES, CELLS, IsEverywhere );
+        UnitTests::SetGridFlags( *snapshot, SamplePolyFlags::SAMPLE_POLYFLAGS_DISABLED, []( const float2 centre ) { return centre.x > ORIGIN.x + SIDE_METRES * 0.5f; } );
+        const DivideRecast recast{};
+        SeedRandom( SEED );
+
+        // The second centre is on blocked ground, next to the open half
+        const float3 extents{ 3.f, 2.f, 3.f };
+        const float3 open{ ORIGIN.x + SIDE_METRES * 0.5f - 1.f, 0.f, ORIGIN.y + SIDE_METRES * 0.5f };
+        const float3 blocked{ open.x + 2.f, open.y, open.z };
+        for ( U32 i = 0u; i < 100u; ++i )
+        {
+            float3 point{ 0.f };
+            REQUIRE( recast.getRandomNavMeshPoint( *snapshot, point ) );
+            CHECK( IsOnLeftHalf( point ) );
+            REQUIRE( recast.getRandomPointAroundCircle( *snapshot, open, 8.f, extents, point, 30u ) );
+            CHECK( IsOnLeftHalf( point ) );
+            REQUIRE( recast.getRandomPointAroundCircle( *snapshot, blocked, 8.f, extents, point, 30u ) );
+            CHECK( IsOnLeftHalf( point ) );
+        }
     }
 
     TEST_CASE( "A crowd counts only the agents it holds", "[ai][navmesh]" )
@@ -102,6 +135,11 @@ namespace Divide::AI::Navigation
         CHECK( crowd->getNbAgents() == capacity );
 
         crowd->removeAgent( 3 );
+        CHECK( crowd->getNbAgents() == capacity - 1 );
+        // An agent that is already gone, the result of a failed add, and one past the end
+        crowd->removeAgent( 3 );
+        crowd->removeAgent( -1 );
+        crowd->removeAgent( capacity );
         CHECK( crowd->getNbAgents() == capacity - 1 );
         CHECK( crowd->addAgent( position, 2.f, 8.f ) == 3 );
         CHECK( crowd->getNbAgents() == capacity );

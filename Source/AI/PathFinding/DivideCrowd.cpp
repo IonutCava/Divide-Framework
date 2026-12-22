@@ -160,8 +160,12 @@ vector<I32> DivideDtCrowd::getActiveAgentIDs() const
 }
 
 void DivideDtCrowd::removeAgent(const I32 idx) {
-    _crowd->removeAgent(idx);
-    _activeAgents--;
+    // Null when the index is out of range
+    const dtCrowdAgent* agent = _crowd->getAgent(idx);
+    if (agent != nullptr && agent->active) {
+        _crowd->removeAgent(idx);
+        --_activeAgents;
+    }
 }
 
 float3 DivideDtCrowd::calcVel(const float3& position,

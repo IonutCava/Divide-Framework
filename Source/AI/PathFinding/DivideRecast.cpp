@@ -15,6 +15,7 @@ namespace {
 
 DivideRecast::DivideRecast()
     : _filter(std::make_unique<dtQueryFilter>())
+    , _randomPointFilter(std::make_unique<dtQueryFilter>())
 {
     _filter->setIncludeFlags(0xFFFF);  // Include all
     _filter->setExcludeFlags(0);       // Exclude none
@@ -22,6 +23,9 @@ DivideRecast::DivideRecast()
     // TODO have a way of configuring the filter
     _filter->setAreaCost(to_I32(SamplePolyAreas::SAMPLE_POLYAREA_GROUND), 1.0f);
     _filter->setAreaCost(DT_TILECACHE_WALKABLE_AREA, 1.0f);
+
+    // Nobody can walk to a random point on blocked ground: the crowd leaves it out too
+    _randomPointFilter->setExcludeFlags(to_U16(SamplePolyFlags::SAMPLE_POLYFLAGS_DISABLED));
 
     // Init path store. MaxVertex 0 means empty path slot
     for (I32 i = 0; i < MAX_PATHSLOT; i++) {
@@ -156,8 +160,8 @@ bool DivideRecast::getRandomNavMeshPoint(const NavigationMesh& navMesh, float3& 
 bool DivideRecast::getRandomNavMeshPoint(const NavMeshSnapshot& snapshot, float3& resultPt) const
 {
     if (snapshot._navQuery->getAttachedNavMesh() != nullptr) {
-        dtPolyRef resultPoly;
-        const dtStatus status = snapshot._navQuery->findRandomPoint(_filter.get(),
+        dtPolyRef resultPoly = 0;
+        const dtStatus status = snapshot._navQuery->findRandomPoint(_randomPointFilter.get(),
                                                                     RandomUnit,
                                                                     &resultPoly,
                                                                     resultPt._v);
@@ -196,18 +200,20 @@ bool DivideRecast::getRandomPointAroundCircle(const NavMeshSnapshot& snapshot,
     if (query.getAttachedNavMesh() != nullptr) {
         const F32 radiusSq = radius * radius;
 
-        dtPolyRef resultPoly;
+        dtPolyRef resultPoly = 0;
         const bool pointOnPolyMesh = findNearestPoly(snapshot,
+                                                     *_randomPointFilter,
                                                      centerPosition,
                                                      extents,
                                                      resultPt,
                                                      resultPoly);
-        if (pointOnPolyMesh) {
+        // The search succeeds without a polygon when there is none in reach
+        if (pointOnPolyMesh && resultPoly != 0) {
             for (U8 i = 0; i < maxIters; ++i) {
                 const dtStatus status = query.findRandomPointAroundCircle(resultPoly,
                                                                           centerPosition._v,
                                                                           radius,
-                                                                          _filter.get(),
+                                                                          _randomPointFilter.get(),
                                                                           RandomUnit,
                                                                           &resultPoly,
                                                                           resultPt._v);
@@ -235,6 +241,7 @@ bool DivideRecast::findNearestPointOnNavmesh(const NavigationMesh& navMesh,
     const F32 distanceSq = delta * delta;
 
     bool pointOnPolyMesh = findNearestPoly(*snapshot,
+                                           *_filter,
                                            position,
                                            extents,
                                            resultPt,
@@ -246,6 +253,7 @@ bool DivideRecast::findNearestPointOnNavmesh(const NavigationMesh& navMesh,
 
         if (!pointIsInRange) {
             pointOnPolyMesh = findNearestPoly(*snapshot,
+                                              *_filter,
                                               position,
                                               snapshot->_extents,
                                               resultPt,
@@ -270,10 +278,11 @@ bool DivideRecast::findNearestPolyOnNavmesh(const NavigationMesh& navMesh,
     resultPt.reset();
 
     const NavMeshSnapshotPtr snapshot = navMesh.getSnapshot();
-    return snapshot != nullptr && findNearestPoly(*snapshot, position, extents, resultPt, resultPoly);
+    return snapshot != nullptr && findNearestPoly(*snapshot, *_filter, position, extents, resultPt, resultPoly);
 }
 
 bool DivideRecast::findNearestPoly(const NavMeshSnapshot& snapshot,
+                                   const dtQueryFilter& filter,
                                    const float3& position,
                                    const float3& extents,
                                    float3& resultPt,
@@ -284,7 +293,7 @@ bool DivideRecast::findNearestPoly(const NavMeshSnapshot& snapshot,
     if (snapshot._navQuery->getAttachedNavMesh() != nullptr) {
         const dtStatus status = snapshot._navQuery->findNearestPoly(position._v,
                                                                     extents._v,
-                                                                    _filter.get(),
+                                                                    &filter,
                                                                     &resultPoly,
                                                                     resultPt._v);
 

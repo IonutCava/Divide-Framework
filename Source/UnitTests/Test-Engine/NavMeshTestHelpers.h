@@ -107,6 +107,28 @@ namespace Divide::UnitTests
         snapshot->_extents.set( 2.f, 4.f, 2.f );
         return snapshot;
     }
+
+    /// Gives these flags to the squares of a grid mesh whose centre ( x, z ) is in the area
+    template<typename IsInArea>
+    void SetGridFlags( const AI::Navigation::NavMeshSnapshot& snapshot, const AI::Navigation::SamplePolyFlags flags, IsInArea&& isInArea )
+    {
+        const dtNavMesh& mesh  = *snapshot._navMesh;
+        const dtMeshTile& tile = *mesh.getTile( 0 );
+        for ( I32 i = 0; i < tile.header->polyCount; ++i )
+        {
+            const dtPoly& poly = tile.polys[i];
+            float2 centre{ 0.f };
+            for ( U8 corner = 0u; corner < poly.vertCount; ++corner )
+            {
+                const F32* vertex = &tile.verts[poly.verts[corner] * 3u];
+                centre += float2{ vertex[0], vertex[2] } / to_F32( poly.vertCount );
+            }
+            if ( isInArea( centre ) )
+            {
+                REQUIRE( dtStatusSucceed( snapshot._navMesh->setPolyFlags( mesh.getPolyRefBase( &tile ) | to_U32( i ), to_U16( flags ) ) ) );
+            }
+        }
+    }
 } // namespace Divide::UnitTests
 
 #endif // DVD_UNIT_TESTS_NAV_MESH_TEST_HELPERS_H_
