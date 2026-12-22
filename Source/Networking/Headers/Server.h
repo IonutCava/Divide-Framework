@@ -66,8 +66,9 @@ namespace Networking
         // Force server to respond to incoming messages
         void update(size_t nMaxMessages = -1, bool bWait = false);
 
-        /// The active scene's folder, the only place clients may request files from. Every request is refused while it is empty
-        void sceneFolder(const ResourcePath& folder);
+        /// The active scene's folder, the only place clients may request files from. Every request is refused while it is empty,
+        /// and so is one from a client in a scene with another ID; see Scene::GetNetworkID
+        void sceneFolder(const ResourcePath& folder, U64 sceneID);
 
     protected:
         // This server class should override thse functions to implement
@@ -121,7 +122,11 @@ namespace Networking
         void answerFileRequest();
         void sendFile(const Connection_ptr& client, U32 requestID, const string& folder, const string& fileName, FileTransferError error, const vector<Byte>& fileData);
 
+        /// Logs only the first refusal of each client
+        void logRefusedFile(const Connection_ptr& client, FileTransferError error);
+
         ResourcePath _sceneFolder;
+        U64 _sceneID{ 0u };
         /// The thread that updates the server owns these two. The byte counts outlive connections, so that reconnecting does not reset them
         std::deque<FileRequestQueue> _fileRequests;
         SentFileBytes _sentFileBytes;
