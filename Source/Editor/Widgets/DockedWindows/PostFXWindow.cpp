@@ -392,7 +392,10 @@ namespace
             auto& params = context().config().rendering.postFX.screenSpaceShadows;
             constexpr U8 minSamples = ScreenSpaceShadows::MIN_SAMPLE_COUNT;
             constexpr U8 maxSamples = ScreenSpaceShadows::MAX_SAMPLE_COUNT;
-            bool dirty = ImGui::SliderScalar("Samples", ImGuiDataType_U8, &params.sampleCount, &minSamples, &maxSamples);
+            constexpr U8 minRays = ScreenSpaceShadows::MIN_RAY_COUNT;
+            constexpr U8 maxRays = ScreenSpaceShadows::MAX_RAY_COUNT;
+            bool dirty = ImGui::SliderScalar("Rays", ImGuiDataType_U8, &params.rayCount, &minRays, &maxRays);
+            dirty |= ImGui::SliderScalar("Samples per ray", ImGuiDataType_U8, &params.sampleCount, &minSamples, &maxSamples);
             dirty |= ImGui::SliderFloat("Strength", &params.strength, 0.f, 1.f);
             dirty |= ImGui::SliderFloat("Reach (m)", &params.reach, 0.01f, 5.f);
             dirty |= ImGui::SliderFloat("Thickness (m)", &params.thickness, 0.005f, 1.f, "%.3f");

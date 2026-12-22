@@ -250,6 +250,7 @@ void Configuration::readValues()
     GET_PARAM(rendering.postFX.ssao.HalfRes.FadeDistance);
     GET_PARAM(rendering.postFX.screenSpaceShadows.enabled);
     GET_PARAM(rendering.postFX.screenSpaceShadows.sampleCount);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.rayCount);
     GET_PARAM(rendering.postFX.screenSpaceShadows.strength);
     GET_PARAM(rendering.postFX.screenSpaceShadows.reach);
     GET_PARAM(rendering.postFX.screenSpaceShadows.thickness);
@@ -462,6 +463,7 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.postFX.ssao.HalfRes.FadeDistance);
     PUT_PARAM(rendering.postFX.screenSpaceShadows.enabled);
     PUT_PARAM(rendering.postFX.screenSpaceShadows.sampleCount);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.rayCount);
     PUT_PARAM(rendering.postFX.screenSpaceShadows.strength);
     PUT_PARAM(rendering.postFX.screenSpaceShadows.reach);
     PUT_PARAM(rendering.postFX.screenSpaceShadows.thickness);

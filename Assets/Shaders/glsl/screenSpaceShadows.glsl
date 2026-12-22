@@ -2,7 +2,8 @@
 
 // Copyright (c) 2026 DIVIDE-Studio
 
-// Marches a short ray from every visible surface towards the sun and looks for closer surfaces in the depth buffer.
+// Marches short rays from every visible surface towards the sun and looks for closer surfaces in the depth buffer. The rays
+// spread over a small cone, so a shadow is crisp where it touches its caster and softens away from it.
 // The pixel-space traversal follows McGuire and Mara, Efficient GPU Screen-Space Ray Tracing, JCGT 2014
 // (http://jcgt.org/published/0003/04/04/). The jitter is interleaved gradient noise (Jimenez 2014).
 
@@ -16,6 +17,7 @@
 #define shadowStrength PushData1[1].z
 #define maxSampleCount PushData1[1].w
 #define nearPlane PushData1[2].x
+#define rayCount PushData1[2].y
 
 // Depth difference taken for the same surface: a fixed part in metres plus a share of the view distance
 #define SURFACE_BIAS_BASE 0.002f
@@ -24,6 +26,11 @@
 #define REACH_FADE_START 0.5f
 #define DISTANCE_FADE_START 0.6f
 #define SCREEN_EDGE_FADE 0.04f
+// Radius of the cone of rays, as a share of the distance travelled. Wider than the sun's disc, because the cards that stand in
+// for grass and leaves have harder outlines than the plants do.
+#define RAY_SPREAD 0.15f
+#define GOLDEN_ANGLE 2.3999632f
+#define GOLDEN_RATIO_FRACTION 0.6180340f
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 
@@ -35,13 +42,19 @@ float sceneDistance(in vec2 uv, in vec2 resolution)
     return ViewDistanceFromDepth(texelFetch(texDepth, ivec2(uv * resolution), 0).r, projectionMatrix);
 }
 
-float marchToSun(in vec2 uv, in float viewDistance, in vec2 resolution)
+float InterleavedGradientNoise(in vec2 pixel)
+{
+    return fract(52.9829189f * fract(dot(pixel, vec2(0.06711056f, 0.00583715f))));
+}
+
+// How much of the light along one ray is blocked
+float marchRay(in vec3 direction, in float jitter, in vec2 uv, in float viewDistance, in vec2 resolution)
 {
     const vec2 focal = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
     const vec3 origin = vec3((2.f * uv - 1.f + projectionMatrix[2].xy) * viewDistance / focal, -viewDistance);
     // Stop short of the near plane when the sun is behind the camera
-    const float reach = directionToSun.z > 0.f ? min(shadowReach, 0.95f * (viewDistance - nearPlane) / directionToSun.z) : shadowReach;
-    const vec3 end = origin + directionToSun * reach;
+    const float reach = direction.z > 0.f ? min(shadowReach, 0.95f * (viewDistance - nearPlane) / direction.z) : shadowReach;
+    const vec3 end = origin + direction * reach;
 
     // Reciprocal view distance is linear on the screen
     const float invStart = 1.f / viewDistance;
@@ -59,7 +72,6 @@ float marchToSun(in vec2 uv, in float viewDistance, in vec2 resolution)
     }
 
     const float samples = min(maxSampleCount, ceil(pixels));
-    const float jitter = fract(52.9829189f * fract(dot(gl_FragCoord.xy, vec2(0.06711056f, 0.00583715f))));
     const float bias = SURFACE_BIAS_BASE + SURFACE_BIAS_SLOPE * viewDistance;
 
     // A surface that faces away from the sun starts its ray behind itself. Only a ray that has been in front of the
@@ -85,6 +97,29 @@ float marchToSun(in vec2 uv, in float viewDistance, in vec2 resolution)
         previousDistance = rayDistance;
     }
     return 0.f;
+}
+
+float marchToSun(in vec2 uv, in float viewDistance, in vec2 resolution)
+{
+    const float jitter = InterleavedGradientNoise(gl_FragCoord.xy);
+    if (rayCount < 2.f)
+    {
+        return marchRay(directionToSun, jitter, uv, viewDistance, resolution);
+    }
+
+    // Rays sit on a golden angle spiral that every pixel turns differently
+    const float turn = TWO_M_PI * InterleavedGradientNoise(gl_FragCoord.yx + 47.f);
+    const vec3 side = normalize(cross(directionToSun, abs(directionToSun.y) < 0.9f ? vec3(0.f, 1.f, 0.f) : vec3(1.f, 0.f, 0.f)));
+    const vec3 up = cross(side, directionToSun);
+    float blocked = 0.f;
+    for (float ray = 0.f; ray < rayCount; ++ray)
+    {
+        const float radius = RAY_SPREAD * sqrt((ray + 0.5f) / rayCount);
+        const float angle = turn + ray * GOLDEN_ANGLE;
+        const vec3 direction = normalize(directionToSun + radius * (cos(angle) * side + sin(angle) * up));
+        blocked += marchRay(direction, fract(jitter + ray * GOLDEN_RATIO_FRACTION), uv, viewDistance, resolution);
+    }
+    return blocked / rayCount;
 }
 
 void main()

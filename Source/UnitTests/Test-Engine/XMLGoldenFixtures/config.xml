@@ -236,6 +236,7 @@
 			<screenSpaceShadows>
 				<enabled>true</enabled>
 				<sampleCount>24</sampleCount>
+				<rayCount>6</rayCount>
 				<strength>0.75</strength>
 				<reach>0.349999994</reach>
 				<thickness>0.0500000007</thickness>
