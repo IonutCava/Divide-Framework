@@ -46,6 +46,25 @@ namespace Divide
         CHECK( FitRenderViewport( { 1920, 1080 }, { 1280, 720 } ) == Rect<I32>{ 0, 0, 1920, 1080 } );
     }
 
+    TEST_CASE( "Mouse positions reach the interface in rendering resolution pixels", "[window][resolution][input]" )
+    {
+        // Same size: nothing to do
+        CHECK( WindowToRenderPosition( { 700, 300 }, { 1920, 1080 }, { 1920, 1080 }, { 1920, 1080 } ) == int2{ 700, 300 } );
+        // Rendering at half the window size
+        CHECK( WindowToRenderPosition( { 700, 300 }, { 1920, 1080 }, { 1920, 1080 }, { 960, 540 } ) == int2{ 350, 150 } );
+        // A window with two drawable pixels per unit
+        CHECK( WindowToRenderPosition( { 700, 300 }, { 960, 540 }, { 1920, 1080 }, { 1920, 1080 } ) == int2{ 1400, 600 } );
+
+        // 4:3 in a 16:9 window leaves a bar of 240 pixels on each side
+        CHECK( WindowToRenderPosition( { 960, 540 }, { 1920, 1080 }, { 1920, 1080 }, { 800, 600 } ) == int2{ 400, 300 } );
+        CHECK( WindowToRenderPosition( { 240, 0 }, { 1920, 1080 }, { 1920, 1080 }, { 800, 600 } ) == int2{ 0, 0 } );
+        CHECK( WindowToRenderPosition( { 10, 0 }, { 1920, 1080 }, { 1920, 1080 }, { 800, 600 } ) == int2{ 0, 0 } );
+        CHECK( WindowToRenderPosition( { 1919, 1079 }, { 1920, 1080 }, { 1920, 1080 }, { 800, 600 } ) == int2{ 799, 599 } );
+
+        // A minimised window has no size to convert with
+        CHECK( WindowToRenderPosition( { 5, 6 }, { 0, 0 }, { 0, 0 }, { 800, 600 } ) == int2{ 5, 6 } );
+    }
+
     TEST_CASE( "Resolution round trips preserve camera framing without a simulation tick", "[camera][resolution]" )
     {
         Camera camera{ "resolution-test", Camera::Mode::FREE_FLY };
