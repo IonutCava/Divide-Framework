@@ -163,6 +163,34 @@ TEST_CASE( "ByteBuffer reads past the end return empty values and mark the buffe
         CHECK( test.readFailed() );
     }
 
+    SECTION( "Containers stop at the first element they cannot read" )
+    {
+        // The count passes the check against the remaining bytes, which hold only one whole element
+        constexpr U32 count = 6u;
+        test << count;
+        test << U32{ 1u };
+        test << U16{ 2u };
+        SECTION( "List" )
+        {
+            std::list<U32> values{ 5u };
+            test >> values;
+            CHECK( values.empty() );
+        }
+        SECTION( "Map" )
+        {
+            eastl::map<U32, U32> values{ { 5u, 5u } };
+            test >> values;
+            CHECK( values.empty() );
+        }
+        SECTION( "Text" )
+        {
+            vector<string> values( 1u );
+            test >> values;
+            CHECK( values.empty() );
+        }
+        CHECK( test.readFailed() );
+    }
+
     SECTION( "An array of another size" )
     {
         test << std::array<U32, 2>{ { 1u, 2u } };

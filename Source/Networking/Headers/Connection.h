@@ -88,6 +88,9 @@ namespace Networking
             // ASYNC - Send a message, connections are one-to-one so no need to specifiy the target, for a client, the target is the server and vice versa
             void send(NetworkPacket p);
 
+            /// Client side: lets one more SMSG_SEND_FILE packet carry a whole file. Call it before sending the request
+            void expectFile();
+
         private:
             // ASYNC - Prime context to write a message header
             void writeHeader();
@@ -97,6 +100,9 @@ namespace Networking
 
             // ASYNC - Prime context ready to read a message header
             void readHeader();
+
+            /// Context thread: checks a received header before its length reserves any memory
+            [[nodiscard]] bool acceptsHeader(const NetworkPacket::Header& header);
 
             // ASYNC - Prime context ready to read a message body
             void readBody();
@@ -127,6 +133,9 @@ namespace Networking
         // Incoming messages are constructed asynchronously, so we will
         // store the part assembled message here, until it is ready
         NetworkPacket _msgTemporaryIn;
+
+        // Replies to file requests that are still to come
+        std::atomic<U32> _expectedFiles{ 0u };
 
         // The "owner" decides how some of the connection behaves
         Owner _ownerType{ Owner::SERVER };

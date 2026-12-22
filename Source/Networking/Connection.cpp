@@ -8,21 +8,6 @@
 
 namespace Divide::Networking
 {
-    namespace
-    {
-        /// Only a server sends files, so a client cannot make it allocate more than an ordinary packet needs
-        [[nodiscard]] constexpr size_t MaxBodyBytes( const OPCodes opCode, const Connection::Owner sender ) noexcept
-        {
-            return opCode == OPCodes::SMSG_SEND_FILE && sender == Connection::Owner::SERVER ? Config::Networking::MAX_FILE_PACKET_BODY_BYTES
-                                                                                           : Config::Networking::MAX_PACKET_BODY_BYTES;
-        }
-
-        [[nodiscard]] constexpr bool IsValidHeader( const NetworkPacket::Header& header, const Connection::Owner sender ) noexcept
-        {
-            return to_base( header._opCode ) < to_base( OPCodes::COUNT ) && header._byteLength <= MaxBodyBytes( header._opCode, sender );
-        }
-    }
-
     Connection::Connection(Owner parent, boost::asio::io_context& asioContext, boost::asio::ip::tcp::socket socket, OwnedPacketQueue& qIn)
         : _socket(MOV(socket))
         , _asioContext(asioContext)
@@ -200,7 +185,8 @@ namespace Divide::Networking
 
     void Connection::send(NetworkPacket p)
     {
-        if ( !IsValidHeader( p.header(), _ownerType ) )
+        const std::optional<size_t> maxBodyBytes = MaxPacketBodyBytes( p.header()._opCode, _ownerType == Owner::SERVER ? PacketSender::SERVER : PacketSender::CLIENT );
+        if ( !maxBodyBytes.has_value() || p.header()._byteLength > *maxBodyBytes )
         {
             // The peer would close the connection
             Console::errorfn( LOCALE_STR( "NETWORK_INVALID_PACKET_SEND" ), to_base( p.header()._opCode ), p.header()._byteLength );
@@ -322,6 +308,32 @@ namespace Divide::Networking
         );
     }
 
+    void Connection::expectFile()
+    {
+        _expectedFiles.fetch_add( 1u );
+    }
+
+    bool Connection::acceptsHeader( const NetworkPacket::Header& header )
+    {
+        const std::optional<size_t> maxBodyBytes = MaxPacketBodyBytes( header._opCode, _ownerType == Owner::SERVER ? PacketSender::CLIENT : PacketSender::SERVER );
+        if ( !maxBodyBytes.has_value() )
+        {
+            return false;
+        }
+
+        if ( header._opCode == OPCodes::SMSG_SEND_FILE )
+        {
+            // Every reply uses up a request, refusals too. Nothing else lowers the count, so it cannot drop below zero here
+            if ( _expectedFiles.load() == 0u )
+            {
+                return header._byteLength <= Config::Networking::MAX_PACKET_BODY_BYTES;
+            }
+            _expectedFiles.fetch_sub( 1u );
+        }
+
+        return header._byteLength <= *maxBodyBytes;
+    }
+
     // ASYNC - Prime context ready to read a message header
     void Connection::readHeader()
     {
@@ -340,8 +352,7 @@ namespace Divide::Networking
                 if (!ec)
                 {
                     // Checked before the header's length sizes anything
-                    const Owner sender = _ownerType == Owner::SERVER ? Owner::CLIENT : Owner::SERVER;
-                    if ( !IsValidHeader( _msgTemporaryIn._header, sender ) )
+                    if ( !acceptsHeader( _msgTemporaryIn._header ) )
                     {
                         Console::errorfn( LOCALE_STR( "NETWORK_INVALID_PACKET_RECEIVE" ),
                                           to_base( _msgTemporaryIn._header._opCode ),
@@ -414,11 +425,11 @@ namespace Divide::Networking
         // with a shared pointer from this connection object
         if (_ownerType == Owner::SERVER)
         {
-            _messagesIn.push_back({ shared_from_this(), _msgTemporaryIn });
+            _messagesIn.push_back({ shared_from_this(), MOV(_msgTemporaryIn) });
         }
         else
         {
-            _messagesIn.push_back({ nullptr, _msgTemporaryIn });
+            _messagesIn.push_back({ nullptr, MOV(_msgTemporaryIn) });
         }
 
         // We must now prime the asio context to receive the next message. It 

@@ -351,6 +351,7 @@ namespace Divide::Networking
         NetworkPacket msg{OPCodes::CMSG_REQUEST_FILE};
         msg << checkedPath._folder;
         msg << checkedPath._fileName;
+        _connection->expectFile();
         send(msg);
         return true;
     }

@@ -703,6 +703,11 @@ inline ByteBuffer &operator>>(ByteBuffer &b, vector<string>& v) {
     v.resize(vsize);
     for (string& str : v) {
         b >> str;
+        if (b.readFailed())
+        {
+            v.clear();
+            break;
+        }
     }
     return b;
 }
@@ -729,6 +734,11 @@ inline ByteBuffer &operator>>(ByteBuffer &b, vector<std::string>& v) {
     v.resize(vsize);
     for (std::string& str : v) {
         b >> str;
+        if (b.readFailed())
+        {
+            v.clear();
+            break;
+        }
     }
     return b;
 }
@@ -754,6 +764,11 @@ inline ByteBuffer &operator>>(ByteBuffer &b, std::list<T> &v) {
     }
     while (vsize--) {
         b >> t;
+        if (b.readFailed())
+        {
+            v.clear();
+            break;
+        }
         v.push_back(t);
     }
     return b;
@@ -782,6 +797,11 @@ inline ByteBuffer &operator>>(ByteBuffer &b, eastl::map<K, V>& m) {
     }
     while (msize--) {
         b >> k >> v;
+        if (b.readFailed())
+        {
+            m.clear();
+            break;
+        }
         m.insert(eastl::make_pair(k, v));
     }
     return b;
