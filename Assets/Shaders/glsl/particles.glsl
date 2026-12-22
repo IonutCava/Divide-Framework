@@ -3,6 +3,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "nodeBufferedInput.cmn"
+#include "flameBounds.cmn"
 
 layout(location = ATTRIB_POSITION) in vec3 quadPosition;
 layout(location = ATTRIB_NORMAL) in vec4 particlePositionSize;
@@ -17,6 +18,45 @@ layout(location = ATTRIB_FREE_START + 1) flat out vec4 flameBase;
 #define dvd_FlameHeight PushData0[1].w
 #define dvd_ColourStart PushData0[2]
 #define dvd_ColourEnd PushData0[3]
+
+// A quad that covers the bounding sphere of a flame. In the main view it sits on the near side of the sphere, because the ray
+// march finds what the scene hides. Other views have no scene depth, so it stays in the middle and the depth test decides.
+vec3 flameQuadWV(in vec3 centreWV, in float reach)
+{
+    if (dvd_ProjectionMatrix[2][3] == 0.f)
+    {
+#if defined(MAIN_DISPLAY_PASS)
+        const float quadZ = centreWV.z + reach;
+#else //MAIN_DISPLAY_PASS
+        const float quadZ = centreWV.z;
+#endif //MAIN_DISPLAY_PASS
+        return vec3(centreWV.xy + quadPosition.xy * 2.f * reach, min(quadZ, -2.f * dvd_ZPlanes.x));
+    }
+
+    const float centreDistance = length(centreWV);
+    if (centreDistance < 1.5f * reach + 2.f * dvd_ZPlanes.x)
+    {
+        // Inside the flame or close to it: cover the whole view
+#if defined(MAIN_DISPLAY_PASS)
+        const float planeDistance = 2.f * dvd_ZPlanes.x;
+#else //MAIN_DISPLAY_PASS
+        const float planeDistance = max(-centreWV.z, 2.f * dvd_ZPlanes.x);
+#endif //MAIN_DISPLAY_PASS
+        return vec3(quadPosition.xy * 2.f * planeDistance / vec2(dvd_ProjectionMatrix[0][0], dvd_ProjectionMatrix[1][1]), -planeDistance);
+    }
+
+#if defined(MAIN_DISPLAY_PASS)
+    const float planeDistance = centreDistance - reach;
+#else //MAIN_DISPLAY_PASS
+    const float planeDistance = centreDistance;
+#endif //MAIN_DISPLAY_PASS
+    const vec3 towards = centreWV / centreDistance;
+    const vec3 side = normalize(cross(towards, vec3(0.f, 1.f, 0.f)));
+    const vec3 up = cross(side, towards);
+    // Where the cone from the eye around the sphere meets the plane
+    const float halfSize = planeDistance * reach / sqrt(centreDistance * centreDistance - reach * reach);
+    return towards * planeDistance + (quadPosition.x * side + quadPosition.y * up) * 2.f * halfSize;
+}
 
 void main()
 {
@@ -38,17 +78,8 @@ void main()
     flameBase = vec4(particlePositionSize.xyz, 0.5f * particlePositionSize.w);
     if (dvd_FlameHeight > 0.f)
     {
-        // A quad around the volume's bounding sphere, pulled to its near side so that the ray march decides what the
-        // scene hides. The extra radius covers the sway of the tips.
-        const float halfHeight = 0.5f * dvd_FlameHeight;
-        const float reach = length(vec2(halfHeight, 1.6f * flameBase.w));
-        const vec3 centreWV = (dvd_ViewMatrix * vec4(particlePositionSize.xyz + vec3(0.f, halfHeight, 0.f), 1.f)).xyz;
-        const float centreDistance = max(length(centreWV), 1e-4f);
-        const vec3 towards = centreWV / centreDistance;
-        const vec3 side = normalize(cross(towards, vec3(0.f, 1.f, 0.f)));
-        const vec3 up = cross(side, towards);
-        VAR._vertexWV = vec4(centreWV - towards * min(reach, 0.7f * centreDistance)
-                             + (quadPosition.x * side + quadPosition.y * up) * 2.f * reach, 1.f);
+        const vec3 centreWV = (dvd_ViewMatrix * vec4(FLAME_CENTRE(flameBase, dvd_FlameHeight), 1.f)).xyz;
+        VAR._vertexWV = vec4(flameQuadWV(centreWV, FLAME_REACH(flameBase, dvd_FlameHeight)), 1.f);
     }
     VAR._vertexW = dvd_InverseViewMatrix * VAR._vertexWV;
     VAR._normalWV = vec3(0.f, 0.f, 1.f);
@@ -70,14 +101,15 @@ layout(location = ATTRIB_FREE_START + 1) flat in vec4 flameBase;
 #define dvd_EmissionGain PushData0[0].z
 #define dvd_NearFade PushData0[1].yz
 #define dvd_FlameHeight PushData0[1].w
+#define dvd_FlameSeed PushData0[2].x
+// Matches Config::Particles::MAX_GAIN
+#define MAX_PARTICLE_GAIN 128.f
 
 #if defined(MAIN_DISPLAY_PASS)
 #include "lightInput.cmn"
 #include "spotAttenuation.cmn"
 #include "worldAO.frag"
 
-// Matches Config::Particles::MAX_GAIN
-#define MAX_PARTICLE_GAIN 128.f
 #define dvd_SkyMask (PushData0[0].y > 0.f)
 #define dvd_LocalLightGain PushData0[0].w
 
@@ -116,24 +148,35 @@ DESCRIPTOR_SET_RESOURCE(PER_PASS, DEPTH) uniform sampler2D texDepth;
 #define dvd_SoftDistance PushData0[0].x
 #endif //MAIN_DISPLAY_PASS
 
-float nearFade()
+float nearFade(in float eyeDistance)
 {
-    return dvd_NearFade.y > 0.f ? smoothstep(dvd_NearFade.x, max(dvd_NearFade.y, dvd_NearFade.x + 1e-4f), length(VAR._vertexWV.xyz)) : 1.f;
+    return dvd_NearFade.y > 0.f ? smoothstep(dvd_NearFade.x, max(dvd_NearFade.y, dvd_NearFade.x + 1e-4f), eyeDistance) : 1.f;
 }
 
 void main()
 {
     if (dvd_FlameHeight > 0.f)
     {
-        float sceneReach = 1e6f;
+        const bool ortho = dvd_ProjectionMatrix[2][3] == 0.f;
+        // An orthographic view has parallel rays. Start them in front of the volume, but never behind the camera.
+        const float setBack = ortho ? min(2.f * FLAME_REACH(flameBase, dvd_FlameHeight), -VAR._vertexWV.z) : 0.f;
+        const vec3 direction = ortho ? -dvd_InverseViewMatrix[2].xyz : normalize(VAR._vertexW.xyz - dvd_CameraPosition);
+        const vec3 eye = ortho ? VAR._vertexW.xyz - direction * setBack : dvd_CameraPosition;
 #if defined(MAIN_DISPLAY_PASS)
         const ivec2 sceneTexel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(texDepth, 0) - 1);
         const float sceneDepth = ViewDistanceFromDepth(texelFetch(texDepth, sceneTexel, 0).r, dvd_ProjectionMatrix);
         // View depth to distance along the ray
-        sceneReach = sceneDepth * length(VAR._vertexWV.xyz) / max(-VAR._vertexWV.z, 1e-4f);
+        const float sceneReach = ortho ? sceneDepth + VAR._vertexWV.z + setBack
+                                       : sceneDepth * length(VAR._vertexWV.xyz) / max(-VAR._vertexWV.z, 1e-4f);
+#else //MAIN_DISPLAY_PASS
+        const float sceneReach = 1e6f;
 #endif //MAIN_DISPLAY_PASS
-        const vec4 flame = marchFlame(dvd_CameraPosition, normalize(VAR._vertexW.xyz - dvd_CameraPosition), sceneReach, flameBase, dvd_FlameHeight);
-        writeScreenColour(vec4(flame.rgb * dvd_EmissionGain, flame.a * nearFade()), vec3(0.f), vec3(0.f, 0.f, 1.f));
+        const vec4 flame = marchFlame(eye, direction, sceneReach, flameBase, dvd_FlameHeight, dvd_FlameSeed);
+        // Capped as a whole to keep the hue, within what one layer can add to an FP16 target
+        const float peak = max(max(flame.r, flame.g), flame.b);
+        const vec3 light = flame.rgb * min(dvd_EmissionGain, MAX_PARTICLE_GAIN / max(peak, 1e-6f));
+        const float eyeDistance = distance(FLAME_CENTRE(flameBase, dvd_FlameHeight), dvd_CameraPosition);
+        writeScreenColour(vec4(light, flame.a * nearFade(eyeDistance)), vec3(0.f), vec3(0.f, 0.f, 1.f));
         return;
     }
 
@@ -165,7 +208,7 @@ void main()
         lighting += min(dvd_LocalLightGain, (MAX_PARTICLE_GAIN - dvd_EmissionGain) / max(peak, 1e-6f)) * scatter;
     }
 #endif //MAIN_DISPLAY_PASS
-    colour.a *= nearFade();
+    colour.a *= nearFade(length(VAR._vertexWV.xyz));
     colour.rgb *= lighting;
     writeScreenColour(colour, vec3(0.f), vec3(0.f, 0.f, 1.f));
 }
