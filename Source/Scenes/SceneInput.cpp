@@ -5,6 +5,7 @@
 #include "Headers/PhysicsPlayTools.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Platform/Input/Headers/InputHandler.h"
 
 namespace Divide
 {
@@ -128,6 +129,17 @@ namespace Divide
 
     void SceneInput::onSetActive()
     {
+        // Removals that happen while a scene is inactive never reach it
+        PlayerIdMap& idMap = _playerDeviceMap[to_base( Input::InputDeviceType::GAMEPAD )];
+        const U32 released = ReleaseClosedGamepads( idMap, _parentScene.context().input().gamepads() );
+        for ( U8 player = 0u; player < Config::MAX_LOCAL_PLAYER_COUNT; ++player )
+        {
+            if ( (released & toBit( player )) != 0u )
+            {
+                _parentScene.state()->playerState( player ).resetMoveDirections();
+            }
+        }
+
         processInput(true);
     }
 
@@ -322,7 +334,7 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ),
                                 InputParams( argInOut._deviceType, argInOut._deviceIndex, argInOut._elementIndex ),
@@ -333,7 +345,7 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
@@ -349,7 +361,7 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
@@ -363,7 +375,7 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
@@ -404,6 +416,40 @@ namespace Divide
         return false;
     }
 
+    bool SceneInput::AssignDeviceToPlayer( PlayerIdMap& idMap, const U32 deviceIndex ) noexcept
+    {
+        // Every input event asks for an entry, so a device that already has one must not take another player's
+        if ( std::ranges::find( idMap, deviceIndex ) != std::end( idMap ) )
+        {
+            return false;
+        }
+
+        const auto freeEntry = std::ranges::find( idMap, Input::InputEvent::INVALID_DEVICE_INDEX );
+        if ( freeEntry == std::end( idMap ) )
+        {
+            return false;
+        }
+
+        *freeEntry = deviceIndex;
+        return true;
+    }
+
+    U32 SceneInput::ReleaseClosedGamepads( PlayerIdMap& idMap, const Input::GamepadSlots& gamepads ) noexcept
+    {
+        U32 released = 0u;
+        for ( U8 player = 0u; player < Config::MAX_LOCAL_PLAYER_COUNT; ++player )
+        {
+            U32& device = idMap[player];
+            if ( device != Input::InputEvent::INVALID_DEVICE_INDEX && gamepads.find( device ) == Input::Joystick::COUNT )
+            {
+                device = Input::InputEvent::INVALID_DEVICE_INDEX;
+                released |= toBit( player );
+            }
+        }
+
+        return released;
+    }
+
     bool SceneInput::onDeviceAddOrRemoveInternal(Input::InputEvent& argInOut)
     {
         return onDeviceAddOrRemoveInternal(argInOut, false);
@@ -415,14 +461,7 @@ namespace Divide
 
         if ( force || argInOut._eventType == Input::InputEventType::DEVICE_ADDED)
         {
-            for (U8 playerIdx = 0u; playerIdx < Config::MAX_LOCAL_PLAYER_COUNT; ++playerIdx)
-            {
-                if (idMap[playerIdx] == Input::InputEvent::INVALID_DEVICE_INDEX)
-                {
-                    idMap[playerIdx] = argInOut._deviceIndex;
-                    return true;
-                }
-            }
+            return AssignDeviceToPlayer( idMap, argInOut._deviceIndex );
         }
         else if (argInOut._eventType == Input::InputEventType::DEVICE_REMOVED)
         {
@@ -431,6 +470,8 @@ namespace Divide
                 if (idMap[playerIdx] == argInOut._deviceIndex )
                 {
                     idMap[playerIdx] = Input::InputEvent::INVALID_DEVICE_INDEX;
+                    // Its sticks can no longer report that they were let go
+                    _parentScene.state()->playerState( playerIdx ).resetMoveDirections();
                     return true;
                 }
             }
