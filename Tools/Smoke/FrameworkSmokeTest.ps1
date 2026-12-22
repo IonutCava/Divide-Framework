@@ -150,9 +150,9 @@ if ($CameraScript -and $MidFrameAllocations -eq 'Gate')
 {
     throw '-CameraScript cannot be combined with -MidFrameAllocations Gate.'
 }
-if ($captureFrames -and ($Backend -ne 'Vulkan' -or $PerfMode -or $MidFrameAllocations -ne 'Off'))
+if ($captureFrames -and ($PerfMode -or $MidFrameAllocations -ne 'Off'))
 {
-    throw '-CaptureEvery and -CaptureRange require Vulkan and cannot be combined with -PerfMode or -MidFrameAllocations.'
+    throw '-CaptureEvery and -CaptureRange cannot be combined with -PerfMode or -MidFrameAllocations.'
 }
 $validationOverrides = @('BestPractices', 'SyncValidation', 'SyncDebugOutput') | Where-Object { $PSBoundParameters.ContainsKey($_) }
 if ($PerfMode -and $validationOverrides)
