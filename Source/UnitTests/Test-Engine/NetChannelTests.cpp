@@ -578,6 +578,38 @@ namespace Divide
             CHECK( receiver->counters()._brokenDatagrams == 1u );
         }
 
+        SECTION( "With two states" )
+        {
+            // The body of the state again behind a second type, as no channel writes it
+            BitReader reader{ good };
+            std::array<Byte, Config::Networking::MAX_DATAGRAM_BYTES> buffer{};
+            BitWriter writer{ buffer };
+            constexpr size_t STATE_BITS = 5u + MaxBits<Number>();
+            // The first datagram has a full tick behind the header
+            const size_t stateStart = IDLE_BITS + 5u + 32u;
+            for ( size_t i = 0u; i < stateStart; ++i )
+            {
+                writer.write( reader.read( 1u ), 1u );
+            }
+            std::array<U32, STATE_BITS> state{};
+            std::ranges::generate( state, [&reader]() { return reader.read( 1u ); } );
+            const size_t once = writer.bitCount() + STATE_BITS;
+            for ( U32 copy = 0u; copy < 2u; ++copy )
+            {
+                std::ranges::for_each( state, [&writer]( const U32 bit ) { writer.write( bit, 1u ); } );
+            }
+
+            const auto twice = std::make_unique<Target>();
+            twice->receive( writer.bytes() );
+            CHECK( twice->_listener._heard.empty() );
+            CHECK( twice->_channel.counters()._brokenDatagrams == 1u );
+
+            writer.rewind( once );
+            const auto single = std::make_unique<Target>();
+            single->receive( writer.bytes() );
+            CHECK( single->_listener._heard.size() == 1u );
+        }
+
         // The good one still works afterwards
         const auto target = std::make_unique<Target>();
         target->receive( std::span<const Byte>( good ).first( good.size() - 1u ) );

@@ -25,7 +25,8 @@ namespace Divide::Networking
     {
         /// Of the event if the format has one, otherwise the datagram's
         U32 _tick = 0u;
-        /// The tick the sender gave to the datagram that brought it
+        /// The tick the sender gave to the datagram that brought it. Any number at all: compare it with the own tick before
+        /// anything lasting depends on it.
         U32 _datagramTick = 0u;
         U8 _type          = 0u;
         /// No later datagram arrived before. Always true for reliable messages.
@@ -42,7 +43,8 @@ namespace Divide::Networking
         /// not change anything: other messages of the datagram may still be wrong. Judge only the form. A message that comes at
         /// the wrong moment must pass here and be ignored in handle, or a reliable one would be sent again and again.
         virtual void check( const ReceivedMessage& message, BitReader& body ) noexcept = 0;
-        /// Reads a body that check accepted once more and uses it
+        /// Reads a body that check accepted once more and uses it. The peer now takes a message for known, whatever happens to it
+        /// here. If later ones build on it, as states sent as differences do, keep it even at a moment when nothing else needs it.
         virtual void handle( const ReceivedMessage& message, BitReader& body ) noexcept = 0;
     };
 

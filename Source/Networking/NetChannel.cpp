@@ -366,6 +366,7 @@ namespace Divide::Networking
     bool NetChannel::parse( BitReader& packet, const Header& header, MessageHandler& handler, const std::span<Parsed> parsedOut, size_t& countOut ) const noexcept
     {
         U32 number     = 0u;
+        U32 seenTypes  = 0u;
         bool hasNumber = false;
         while ( packet.bitsLeft() >= TYPE_BITS )
         {
@@ -392,8 +393,14 @@ namespace Divide::Networking
                 number    = hasNumber ? number + 1u : Nearest( packet.read( NUMBER_BITS ), _expectedNumber, NUMBER_BITS );
                 hasNumber = true;
             }
+            else if ( ( seenTypes >> message._type & 1u ) != 0u )
+            {
+                // No writer sends two, and reading many would cost a hostile peer far less than this side
+                return false;
+            }
             else
             {
+                seenTypes        |= 1u << message._type;
                 message._isNewest = header._sequence > _receivedSequence;
             }
             if ( format._hasTick )
