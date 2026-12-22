@@ -60,9 +60,14 @@ void MainThreadTimings::inputRead( const U64 nowNS ) noexcept
     _lastInputReadNS = nowNS;
 }
 
-void MainThreadTimings::inputUsed( const U64 frameNumber ) noexcept
+void MainThreadTimings::inputUsed() noexcept
 {
-    _frameInputs[frameNumber % _frameInputs.size()] = { ._frameNumber = frameNumber, ._readNS = _lastInputReadNS };
+    _usedInputReadNS = _lastInputReadNS;
+}
+
+void MainThreadTimings::frameDrawn( const U64 frameNumber ) noexcept
+{
+    _frameInputs[frameNumber % _frameInputs.size()] = { ._frameNumber = frameNumber, ._readNS = _usedInputReadNS };
 }
 
 void MainThreadTimings::gpuFinished( const U64 frameNumber, const U64 finishedNS ) noexcept

@@ -1066,7 +1066,11 @@ namespace Divide
 
         LockManager::CleanExpiredSyncObjects( RenderAPI::OpenGL, s_stateTracker._lastSyncedFrameNumber.load( std::memory_order_relaxed ) );
 
-        glShader::SubmitEarlyCompiles( _context.context().config(), Config::OpenGL::EARLY_COMPILE_BUDGET_US );
+        {
+            // Shader compilation is CPU work, not a wait for the GPU
+            const Time::ScopedMainThreadPhase compilePhase{ _context.context().kernel().mainThreadTimings(), Time::MainThreadPhase::OTHER };
+            glShader::SubmitEarlyCompiles( _context.context().config(), Config::OpenGL::EARLY_COMPILE_BUDGET_US );
+        }
 
         return true;
     }

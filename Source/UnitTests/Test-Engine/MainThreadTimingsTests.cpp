@@ -83,9 +83,11 @@ namespace Divide
         SECTION( "a later read belongs to the next frame" )
         {
             timings.inputRead( 10u * MS );
-            timings.inputUsed( 5u );
+            timings.inputUsed();
             timings.inputRead( 20u * MS );
-            timings.inputUsed( 6u );
+            timings.frameDrawn( 5u );
+            timings.inputUsed();
+            timings.frameDrawn( 6u );
 
             timings.gpuFinished( 5u, 45u * MS );
             MainThreadTimings::Report report = timings.report();
@@ -102,16 +104,34 @@ namespace Divide
             CHECK( report._inputAge._p99MS == Catch::Approx( 40.f ) );
         }
 
-        SECTION( "frames without input or no longer tracked are ignored" )
+        SECTION( "a frame without a simulation tick still shows the input of the last tick" )
         {
-            timings.inputUsed( 1u );
+            timings.inputRead( 10u * MS );
+            timings.inputUsed();
+            timings.frameDrawn( 5u );
+            timings.inputRead( 20u * MS );
+            timings.frameDrawn( 6u );
+
+            timings.gpuFinished( 6u, 60u * MS );
+            const MainThreadTimings::Report report = timings.report();
+            REQUIRE( report._inputAgeCount == 1u );
+            CHECK( report._inputAge._medianMS == Catch::Approx( 50.f ) );
+        }
+
+        SECTION( "frames without input, no longer tracked or with an impossible finish time are ignored" )
+        {
+            timings.frameDrawn( 1u );
             timings.gpuFinished( 1u, 50u * MS );
             timings.gpuFinished( 2u, 50u * MS );
 
             timings.inputRead( 10u * MS );
-            timings.inputUsed( 3u );
-            timings.inputUsed( 3u + Config::Profile::INPUT_AGE_TRACKED_FRAMES );
+            timings.inputUsed();
+            timings.frameDrawn( 3u );
+            timings.frameDrawn( 3u + Config::Profile::INPUT_AGE_TRACKED_FRAMES );
             timings.gpuFinished( 3u, 50u * MS );
+
+            timings.frameDrawn( 4u );
+            timings.gpuFinished( 4u, 9u * MS );
             CHECK( timings.report()._inputAgeCount == 0u );
         }
     }
@@ -146,7 +166,11 @@ namespace Divide
         CHECK( reads == 0u );
         CHECK( clock.toCPUTimeNS( 1'000u ) == 0u );
 
+        // A failed reading leaves the clock unknown, and the next frame tries again
         clock.setup( 64u, 1.f );
+        clock.refresh( 9u, []( U64& ) noexcept { return false; } );
+        CHECK( clock.toCPUTimeNS( 1'000u ) == 0u );
+
         clock.refresh( 10u, readTicks );
         const U32 readsPerRefresh = reads;
         CHECK( readsPerRefresh > 0u );

@@ -652,8 +652,8 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
     }
 
     Time::ScopedTimer timer(_appScenePass);
-    const Time::ScopedMainThreadPhase simulationPhase{ _mainThreadTimings, Time::MainThreadPhase::SIMULATION };
     {
+        const Time::ScopedMainThreadPhase cameraPhase{ _mainThreadTimings, Time::MainThreadPhase::SIMULATION };
         Time::ScopedTimer timer2(_cameraMgrTimer);
         // Update cameras. Always use app timing as pausing time would freeze the cameras in place
         // ToDo: add a speed slider in the editor -Ionut
@@ -667,12 +667,12 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 #endif
         idle(false, 0u, evt._time._app._deltaTimeUS );
         // Nothing is drawn while minimised: wait for the next window event instead of spinning the loop
+        _mainThreadTimings.inputRead( SDL_GetTicksNS() );
         SDLEventManager::waitForEvents( Config::Window::MINIMIZED_EVENT_WAIT_MS );
         return true;
     }
 
-    _mainThreadTimings.inputUsed( GFXDevice::FrameCount() );
-
+    const Time::ScopedMainThreadPhase simulationPhase{ _mainThreadTimings, Time::MainThreadPhase::SIMULATION };
     const bool fixedCaptureStep = RenderSmokeTest::FixedCaptureStepRequested();
     bool editorStepPresent = false;
     // Frame-local so freezeRendering (which skips the reset below) cannot reuse last frame's tick count for camera tracks
@@ -725,6 +725,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
                 {
                     PROFILE_SCOPE("Process input", Profiler::Category::IO );
+                    _mainThreadTimings.inputUsed();
                     for (U8 i = 0u; i < playerCount; ++i) {
                         PROFILE_TAG("Player index", i);
                         _projectManager->activeProject()->getActiveScene()->processInput(i, evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
@@ -759,6 +760,8 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 }
             }
         }
+
+        _mainThreadTimings.frameDrawn( GFXDevice::FrameCount() );
     }
 
     if ( fixedCaptureStep && !_timingData.freezeGameTime() ) [[unlikely]]

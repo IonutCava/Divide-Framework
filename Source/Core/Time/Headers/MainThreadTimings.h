@@ -35,6 +35,7 @@ namespace Names
 }
 
 /// Splits each frame of the main thread into phases and measures how old the input is when the GPU finishes the frame.
+/// The input age leaves out the delay from drawing between two simulation ticks.
 /// Keeps the last frames only. Times are in the SDL_GetTicksNS() clock. Main thread only.
 class MainThreadTimings final : NonCopyable
 {
@@ -63,9 +64,11 @@ class MainThreadTimings final : NonCopyable
 
     /// Call just before the input events are read.
     void inputRead( U64 nowNS ) noexcept;
-    /// The simulation of this frame is about to run with the input read last.
-    void inputUsed( U64 frameNumber ) noexcept;
-    /// Ignores frames that were already reported, are too old or never used any input.
+    /// Call when a simulation tick is about to use the input read last.
+    void inputUsed() noexcept;
+    /// This frame draws the simulation as it is now. Without a new tick it still shows the input of the last one.
+    void frameDrawn( U64 frameNumber ) noexcept;
+    /// Ignores frames that were already reported, are too old or came before any input was used.
     void gpuFinished( U64 frameNumber, U64 finishedNS ) noexcept;
 
     [[nodiscard]] Report report() const noexcept;
@@ -96,6 +99,7 @@ class MainThreadTimings final : NonCopyable
     U64 _frameStartNS{ 0u };
     U64 _phaseStartNS{ 0u };
     U64 _lastInputReadNS{ 0u };
+    U64 _usedInputReadNS{ 0u };
     MainThreadPhase _phase{ MainThreadPhase::OTHER };
 };
 

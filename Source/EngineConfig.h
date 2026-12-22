@@ -95,7 +95,7 @@ namespace Profile
     constexpr unsigned short MAX_PROFILE_TIMERS = 1 << 10;
     /// Frames the main thread timing summaries cover
     constexpr U32 MAIN_THREAD_HISTORY_FRAMES = 256u;
-    /// Frames whose input time is remembered until the GPU finishes them. Must exceed the number of frames in flight.
+    /// Frames whose input time is remembered until their GPU timestamps are read. Must exceed the frames that takes on every render API.
     constexpr U32 INPUT_AGE_TRACKED_FRAMES = 8u;
 } // namespace Profile
 
