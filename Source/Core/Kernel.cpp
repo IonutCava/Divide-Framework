@@ -1432,7 +1432,8 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     // Add our needed app-wide render passes. RenderPassManager is responsible for deleting these!
     // Shadow maps only need to be submitted first: stages record in parallel with SHADOW and LightPool patches shadow indices afterwards.
-    // DISPLAY/NODE_PREVIEW still wait for reflection/refraction recording, which assigns the reflector/refractor textures they sample.
+    // DISPLAY/NODE_PREVIEW only wait until REFLECTION/REFRACTION have assigned the reflector/refractor textures they sample.
+    // The reflection and refraction views themselves record in parallel with them.
     _renderPassManager->setRenderPass(RenderStage::SHADOW,       {   });
     _renderPassManager->setRenderPass(RenderStage::REFLECTION,   { RenderStage::SHADOW });
     _renderPassManager->setRenderPass(RenderStage::REFRACTION,   { RenderStage::SHADOW });
