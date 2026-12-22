@@ -81,7 +81,9 @@ namespace Divide {
 
         void onCollision(const RigidBodyComponent& collider);
 
-        void onCollisionCbk(const DELEGATE<void, const RigidBodyComponent&>& cbk) { _collisionCbk = cbk; }
+        /// The scene graph only searches for collisions that involve a node with a callback. Pass an empty delegate to stop listening.
+        void onCollisionCbk(const DELEGATE<void, const RigidBodyComponent&>& cbk);
+        [[nodiscard]] bool hasCollisionCbk() const noexcept { return static_cast<bool>(_collisionCbk); }
 
         PROPERTY_R(PhysicsGroup, physicsCollisionGroup, PhysicsGroup::GROUP_COUNT);
         PROPERTY_R(bool, isKinematic, false);

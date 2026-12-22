@@ -688,6 +688,7 @@ namespace Divide
             bool _hasRigidBody = false;
             bool _collisionsEnabled = true;
             bool _isStatic = false;
+            bool _hasListener = true;
 
             BroadphaseTestBounds( const I64 guid, const float3& minPt, const float3& maxPt,
                                   const bool hasRigidBody = true, const bool collisionsEnabled = true, const bool isStatic = false )
@@ -708,7 +709,7 @@ namespace Divide
         {
             if ( node._hasRigidBody && node._collisionsEnabled )
             {
-                broadphase.registerOrUpdate( node._guid, &node, node._isStatic );
+                broadphase.registerOrUpdate( node._guid, &node, node._isStatic, node._hasListener );
             }
             else
             {
@@ -734,7 +735,7 @@ namespace Divide
         SyncBroadphaseNode( broadphase, staticOther );
 
         fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
-        const U32 visitedDynamic = broadphase.query( dynamicA._guid, dynamicA.getBoundingSphere(), dynamicA.getBoundingBox(), false, hits );
+        const U32 visitedDynamic = broadphase.query( dynamicA._guid, dynamicA.getBoundingSphere(), dynamicA.getBoundingBox(), false, dynamicA._hasListener, hits );
         CHECK( visitedDynamic == 4u );
         REQUIRE( hits.size() == 2u );
         CHECK( std::find( hits.begin(), hits.end(), &dynamicOverlapping ) != hits.end() );
@@ -744,7 +745,7 @@ namespace Divide
 
         // Static query skips static candidates (staticOther) and only visits dynamic candidates.
         hits.clear();
-        const U32 visitedStatic = broadphase.query( staticOverlapping._guid, staticOverlapping.getBoundingSphere(), staticOverlapping.getBoundingBox(), true, hits );
+        const U32 visitedStatic = broadphase.query( staticOverlapping._guid, staticOverlapping.getBoundingSphere(), staticOverlapping.getBoundingBox(), true, staticOverlapping._hasListener, hits );
         CHECK( visitedStatic == 3u );
         REQUIRE( hits.size() == 1u );
         CHECK( hits[0] == &dynamicA );
@@ -753,7 +754,7 @@ namespace Divide
         staticOther._isStatic = false;
         broadphase.updateStaticState( staticOther._guid, false );
         hits.clear();
-        const U32 visitedAfterUsageChange = broadphase.query( staticOverlapping._guid, staticOverlapping.getBoundingSphere(), staticOverlapping.getBoundingBox(), true, hits );
+        const U32 visitedAfterUsageChange = broadphase.query( staticOverlapping._guid, staticOverlapping.getBoundingSphere(), staticOverlapping.getBoundingBox(), true, staticOverlapping._hasListener, hits );
         CHECK( visitedAfterUsageChange == 4u );
         REQUIRE( hits.size() == 2u );
         CHECK( std::find( hits.begin(), hits.end(), &staticOther ) != hits.end() );
@@ -787,7 +788,7 @@ namespace Divide
         CHECK( broadphase.size() == 3u );
 
         fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 2u );
+        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, bodyA._hasListener, hits ) == 2u );
         CHECK( hits.size() == 2u );
 
         // Disable collisions on bodyB (middle entry: exercises swap-and-pop index maintenance).
@@ -798,7 +799,7 @@ namespace Divide
         CHECK( broadphase.contains( bodyC._guid ) );
 
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 1u );
+        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, bodyA._hasListener, hits ) == 1u );
         REQUIRE( hits.size() == 1u );
         CHECK( hits[0] == &bodyC );
 
@@ -808,7 +809,7 @@ namespace Divide
         CHECK( broadphase.size() == 3u );
 
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 2u );
+        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, bodyA._hasListener, hits ) == 2u );
         CHECK( hits.size() == 2u );
 
         // Remove bodyC (destruction / RigidBodyComponent removal).
@@ -817,15 +818,76 @@ namespace Divide
         CHECK_FALSE( broadphase.contains( bodyC._guid ) );
 
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 1u );
+        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, bodyA._hasListener, hits ) == 1u );
         REQUIRE( hits.size() == 1u );
         CHECK( hits[0] == &bodyB );
 
         broadphase.clear();
         CHECK( broadphase.size() == 0u );
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 0u );
+        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, bodyA._hasListener, hits ) == 0u );
         CHECK( hits.empty() );
+    }
+
+    TEST_CASE( "Collision broadphase only reports pairs in which one side has a listener", "[scene_graph][collision]" )
+    {
+        SceneGraphCollisionBroadphase<BroadphaseTestBounds> broadphase;
+
+        BroadphaseTestBounds bodyA{ 1, float3{ 0.f, 0.f, 0.f }, float3{ 2.f, 2.f, 2.f } };
+        BroadphaseTestBounds bodyB{ 2, float3{ 1.f, 0.f, 0.f }, float3{ 3.f, 2.f, 2.f } };
+        BroadphaseTestBounds bodyC{ 3, float3{ 1.5f, 0.f, 0.f }, float3{ 3.5f, 2.f, 2.f } };
+        for ( BroadphaseTestBounds* body : { &bodyA, &bodyB, &bodyC } )
+        {
+            body->_hasListener = false;
+            SyncBroadphaseNode( broadphase, *body );
+        }
+
+        fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
+        const auto queryHits = [&]( const BroadphaseTestBounds& body )
+        {
+            hits.clear();
+            const U32 visited = broadphase.query( body._guid, body.getBoundingSphere(), body.getBoundingBox(), false, body._hasListener, hits );
+            DIVIDE_UNUSED( visited );
+            return hits.size();
+        };
+
+        CHECK_FALSE( broadphase.hasListeners() );
+        CHECK( queryHits( bodyA ) == 0u );
+
+        // A listener that starts after registration hears about its own moves and about others moving into it.
+        bodyB._hasListener = true;
+        broadphase.updateListener( bodyB._guid, true );
+        CHECK( broadphase.hasListeners() );
+        CHECK( queryHits( bodyB ) == 2u );
+        REQUIRE( queryHits( bodyA ) == 1u );
+        CHECK( hits[0] == &bodyB );
+
+        // Registering again or repeating the state must not count the same listener twice.
+        SyncBroadphaseNode( broadphase, bodyB );
+        broadphase.updateListener( bodyB._guid, true );
+        bodyB._hasListener = false;
+        broadphase.updateListener( bodyB._guid, false );
+        CHECK_FALSE( broadphase.hasListeners() );
+        CHECK( queryHits( bodyA ) == 0u );
+
+        // Removing a listener keeps the others, including the entry that is moved into its place.
+        bodyA._hasListener = true;
+        bodyC._hasListener = true;
+        SyncBroadphaseNode( broadphase, bodyA );
+        SyncBroadphaseNode( broadphase, bodyC );
+        broadphase.unregister( bodyA._guid );
+        CHECK( broadphase.hasListeners() );
+        REQUIRE( queryHits( bodyB ) == 1u );
+        CHECK( hits[0] == &bodyC );
+
+        broadphase.unregister( bodyC._guid );
+        CHECK_FALSE( broadphase.hasListeners() );
+
+        bodyB._hasListener = true;
+        SyncBroadphaseNode( broadphase, bodyB );
+        CHECK( broadphase.hasListeners() );
+        broadphase.clear();
+        CHECK_FALSE( broadphase.hasListeners() );
     }
 
     TEST_CASE( "Collision broadphase supports concurrent read queries across worker threads", "[scene_graph][collision][threading]" )
@@ -852,7 +914,7 @@ namespace Divide
                 {
                     const BroadphaseTestBounds& body = bodies[(t + iter) % bodyCount];
                     hits.clear();
-                    const U32 visited = broadphase.query( body._guid, body.getBoundingSphere(), body.getBoundingBox(), false, hits );
+                    const U32 visited = broadphase.query( body._guid, body.getBoundingSphere(), body.getBoundingBox(), false, body._hasListener, hits );
                     if ( visited != to_U32( bodyCount - 1u ) || hits.empty() )
                     {
                         mismatch.store( true, std::memory_order_relaxed );

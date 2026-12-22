@@ -342,10 +342,11 @@ namespace Divide
                 pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC, poseInterpolates );
             }
 
-            // Intersection records only matter for pairs of rigid bodies (see HandleIntersection).
+            // Intersection records only matter for pairs of rigid bodies with a collision callback on either side (see HandleIntersection).
             // Static nodes never initiate queries, so simultaneous
             // static/dynamic SPATIAL_CHANGED drains do not emit duplicate onCollision callbacks.
-            if ( node.usageContext() != NodeUsageContext::NODE_STATIC &&
+            if ( _collisionBroadphase.hasListeners() &&
+                 node.usageContext() != NodeUsageContext::NODE_STATIC &&
                  bComp->collisionsEnabled() &&
                  node.get<RigidBodyComponent>() != nullptr )
             {
@@ -363,12 +364,15 @@ namespace Divide
 
     U32 SceneGraph::updateCollisions( const SceneGraphNode& node, BoundsComponent& boundsA )
     {
+        const RigidBodyComponent* rigidBody = node.get<RigidBodyComponent>();
+
         fixed_vector<BoundsComponent*, 16u, true> hits;
         const U32 visited = _collisionBroadphase.query(
             node.getGUID(),
             boundsA.getBoundingSphere(),
             boundsA.getBoundingBox(),
             node.usageContext() == NodeUsageContext::NODE_STATIC,
+            rigidBody != nullptr && rigidBody->hasCollisionCbk(),
             hits );
 
         if ( !hits.empty() )
@@ -432,9 +436,13 @@ namespace Divide
     {
         const bool pathEnabled = IsCollisionPathEnabled( node );
         BoundsComponent* bComp = node.get<BoundsComponent>();
-        if ( pathEnabled && bComp != nullptr && node.get<RigidBodyComponent>() != nullptr )
+        const RigidBodyComponent* rigidBody = node.get<RigidBodyComponent>();
+        if ( pathEnabled && bComp != nullptr && rigidBody != nullptr )
         {
-            _collisionBroadphase.registerOrUpdate( node.getGUID(), bComp, node.usageContext() == NodeUsageContext::NODE_STATIC );
+            _collisionBroadphase.registerOrUpdate( node.getGUID(),
+                                                   bComp,
+                                                   node.usageContext() == NodeUsageContext::NODE_STATIC,
+                                                   rigidBody->hasCollisionCbk() );
         }
         else
         {
@@ -470,6 +478,11 @@ namespace Divide
                 unregisterCollisionSubtree( *child );
             }
         }
+    }
+
+    void SceneGraph::updateCollisionListener( const I64 guid, const bool hasListener )
+    {
+        _collisionBroadphase.updateListener( guid, hasListener );
     }
 
     void SceneGraph::updateCollisionUsageContext( const I64 guid, const bool isStatic )
