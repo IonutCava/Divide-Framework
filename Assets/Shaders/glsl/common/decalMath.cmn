@@ -202,6 +202,19 @@ vec3 DecalBlendNormal(const DecalTangentFrame frame, const vec3 tangentNormal, c
     return normalize(mix(frame._normal, decalNormal, weight));
 }
 
+// Normal of a flat sheet pasted over the receiver, such as a poster across mortar joints. It bends around the decal's own
+// Z axis, turned to the receiver's side, and replaces the detail in currentNormal instead of following it. Older decals may
+// already have bent currentNormal, so the side comes from the receiver itself.
+vec3 DecalProjectedNormal(const vec3 receiverNormal, const vec3 currentNormal, const vec3 decalAxisX, const vec3 decalAxisY,
+                          const vec3 decalAxisZ, const vec3 tangentNormal, const float weight)
+{
+    const vec3 sheetNormal = decalAxisZ * (dot(decalAxisZ, receiverNormal) < 0.f ? -1.f : 1.f);
+    const DecalTangentFrame frame = DecalBuildTangentFrame(sheetNormal, decalAxisX, decalAxisY);
+    const vec3 blended = mix(currentNormal, DecalBlendNormal(frame, tangentNormal, 1.f), weight);
+    // Opposite normals cancel out halfway
+    return dot(blended, blended) > 1e-8f ? normalize(blended) : currentNormal;
+}
+
 DecalChannel1 DecalChannel1Identity()
 {
     DecalChannel1 channel;
