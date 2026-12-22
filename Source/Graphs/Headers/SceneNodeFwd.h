@@ -77,6 +77,10 @@ namespace Divide {
         /// The hit came from a collision shape rather than a bounds fallback; only collision shapes occlude picks
         bool collider = false;
         const char* name = nullptr;
+        /// For a hit on a posed hit volume: its tag from the model's import settings, or 0 if it has none
+        U64 hitTag = 0u;
+        /// For a hit on a posed hit volume: its joint in the character's Animation::Skeleton
+        U16 joint = U16_MAX;
     };
 
     struct SGNIntersectionParams

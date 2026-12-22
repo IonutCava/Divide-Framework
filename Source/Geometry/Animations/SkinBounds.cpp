@@ -2,6 +2,7 @@
 
 #include "Headers/SkinBounds.h"
 #include "Headers/AnimationEvaluator.h"
+#include "Core/Math/BoundingVolumes/Headers/OBB.h"
 
 namespace Divide::Animation
 {
@@ -13,7 +14,7 @@ namespace Divide::Animation
             ret.reserve( matrices.size() );
             for ( const mat4<F32>& matrix : matrices )
             {
-                ret.push_back( IS_ZERO( matrix.det() ) ? MAT4_IDENTITY : matrix );
+                ret.push_back( std::isnormal( matrix.det() ) ? matrix : MAT4_IDENTITY );
             }
             return ret;
         }
@@ -29,6 +30,14 @@ namespace Divide::Animation
             return ret;
         }
     } // namespace
+
+    bool SkinBounds::hasHitVolumes() const noexcept
+    {
+        return std::any_of( _entries.begin(), _entries.end(), []( const Entry& entry )
+        {
+            return !IsEmpty( entry._hitBox );
+        } );
+    }
 
     SkinBoundsBuilder::SkinBoundsBuilder( const std::span<const mat4<F32>> inverseBind, const bool useDualQuaternions )
         : _inverseBind( InvertibleOrIdentity( inverseBind ) )
@@ -57,8 +66,10 @@ namespace Divide::Animation
         _unskinned.add( _useDualQuaternions ? position : VECTOR3_ZERO );
     }
 
-    void SkinBoundsBuilder::finish( const F32 padding, SkinBounds& boundsOut )
+    void SkinBoundsBuilder::finish( const F32 padding, const std::span<const U64> hitTags, SkinBounds& boundsOut )
     {
+        DIVIDE_ASSERT( hitTags.empty() || hitTags.size() == _inverseBind.size() );
+
         JointBounds joints;
         _joints.finish( joints );
 
@@ -69,6 +80,8 @@ namespace Divide::Animation
             {
                 boundsOut._entries.push_back( { ._bind         = _bind[p],
                                                 ._box          = joints._cull[p],
+                                                ._hitBox       = joints._hit[p],
+                                                ._hitTag       = hitTags.empty() ? 0u : hitTags[p],
                                                 ._paletteIndex = to_U32( p ) } );
             }
         }
@@ -93,6 +106,51 @@ namespace Divide::Animation
 
         ret._min -= bounds._padding;
         ret._max += bounds._padding;
+        return ret;
+    }
+
+    bool ToLocalRay( const IntersectionRay& ray, const mat4<F32>& toWorld, IntersectionRay& localOut ) noexcept
+    {
+        // Small models have tiny determinants, so only a zero or invalid one counts as singular
+        const F32 determinant = toWorld.det();
+        if ( !std::isnormal( determinant ) )
+        {
+            return false;
+        }
+
+        const mat4<F32> toLocal = toWorld.getInverse();
+
+        Ray local{};
+        local._origin    = float4{ toLocal * ray._origin.xyz, 1.f };
+        local._direction = float4{ (toLocal * float4{ ray._direction.xyz, 0.f }).xyz, 0.f };
+        localOut = GetIntersectionRay( local );
+        return true;
+    }
+
+    std::optional<HitVolumeHit> IntersectHitVolumes( const SkinBounds& bounds,
+                                                     const std::span<const mat4<F32>> palette,
+                                                     const IntersectionRay& ray,
+                                                     const float2 range ) noexcept
+    {
+        std::optional<HitVolumeHit> ret{};
+        for ( const SkinBounds::Entry& entry : bounds._entries )
+        {
+            DIVIDE_ASSERT( entry._paletteIndex < palette.size() );
+
+            IntersectionRay jointRay{};
+            if ( IsEmpty( entry._hitBox ) || !ToLocalRay( ray, entry._bind * palette[entry._paletteIndex], jointRay ) )
+            {
+                continue;
+            }
+
+            const RayResult result = OBB{ entry._hitBox }.intersect( jointRay, range.min, range.max );
+            if ( result.hit && (!ret.has_value() || result.dist < ret->_ray.dist) )
+            {
+                ret = HitVolumeHit{ ._ray          = result,
+                                    ._tag          = entry._hitTag,
+                                    ._paletteIndex = entry._paletteIndex };
+            }
+        }
         return ret;
     }
 

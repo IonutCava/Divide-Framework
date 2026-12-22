@@ -893,7 +893,8 @@ namespace Import
         }
 
         Animation::SkinBounds bounds;
-        builder.finish( animator.skinBoundsPadding(), bounds );
+        const vector<U64>& hitTags = animator.jointBounds()._hitTags;
+        builder.finish( animator.skinBoundsPadding(), { hitTags.data(), hitTags.size() }, bounds );
         Attorney::SubMeshMeshImporter::setSkinBounds( subMeshInOut, MOV( bounds ) );
     }
 
