@@ -97,6 +97,26 @@ struct GrassClutterEntry
     bool _liesFlat{ false };
 };
 
+/// Large patches of drier, lusher, darker and lighter ground, which the grass on it follows. Off by default.
+struct GroundVariationSettings
+{
+    using LayerShares = std::array<float4, 8>;
+
+    /// Per blend map, the share of the dry and lush colours each of its four channels' layers takes, in [0, 1]
+    LayerShares _layerDryness = create_array<8>( float4{ 1.f, 1.f, 1.f, 1.f } );
+    /// Per blend map, the share of the brightness changes each of its four channels' layers takes, in [0, 1]
+    LayerShares _layerBrightness = create_array<8>( float4{ 1.f, 1.f, 1.f, 1.f } );
+    /// Size in metres of the largest patches
+    F32 _patchSize{ 60.f };
+    /// How far patches turn towards dry or lush colours, in [0, 1]
+    F32 _dryness{ 0.f };
+    /// How much lighter or darker patches get, as a share of the ground's brightness, in [0, 1]
+    F32 _brightness{ 0.f };
+
+    /// The value of dvd_groundVariation (groundVariation.cmn)
+    [[nodiscard]] float4 shaderValue() const noexcept { return float4{ 1.f / _patchSize, _dryness, _brightness, 0.f }; }
+};
+
 template<>
 struct PropertyDescriptor<Terrain>
 {
@@ -115,6 +135,7 @@ struct PropertyDescriptor<Terrain>
     GrassWindSettings    _grassWind{};
     TreeWindSettings     _treeWind{};
     LayerData            _layerDataEntries{};
+    GroundVariationSettings _groundVariation{};
     /// The sheen of grassBillboard1 to grassBillboard4, whether or not the descriptor names them
     GrassBillboardSheen  _grassSheen{};
     std::array<U8, 16>   _ringTileCount = {};
@@ -175,6 +196,10 @@ struct GrassBillboardLists
 [[nodiscard]] F32 ReadGrassHeightScale( const XML::Node& layerNode, std::string_view source );
 /// Grass billboards always stand upright (decision 0054): warns that a `flat` attribute on one is ignored
 void WarnIfGrassBillboardLiesFlat( const XML::Node& billboardNode, std::string_view terrainDescriptorName );
+/// Reads a terrain descriptor's `<groundVariation>` element and the `dryness` and `brightness` shares of its `<tileFactor>`
+/// elements.
+/// Absent values keep their defaults and values out of range are clamped and logged against source.
+[[nodiscard]] GroundVariationSettings ReadGroundVariation( const XML::Node& descTree, std::string_view source );
 /// Logs once for a surface map that only some billboards or cards name
 [[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
 

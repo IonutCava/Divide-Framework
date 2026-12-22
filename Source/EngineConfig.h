@@ -360,6 +360,8 @@ namespace Terrain
     /// Texels per side of a terrain's environment fields (F32, 1 MiB each at 512). They exist only while vegetation
     /// placement reads them.
     constexpr U16 ENVIRONMENT_FIELD_SIZE = 512u;
+    /// Smallest patch of a terrain's ground variation, in metres
+    constexpr F32 GROUND_VARIATION_MIN_PATCH_SIZE = 1.f;
 } // namespace Terrain
 
 namespace Vegetation

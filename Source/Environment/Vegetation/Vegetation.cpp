@@ -1593,6 +1593,7 @@ namespace Divide
                            float4{ groundBlend._rootHeight, groundBlend._rootStrength, groundBlend._rootOcclusion, 0.f } );
             uniforms->set( _ID( "dvd_grassRootFade" ), PushConstantType::VEC2, float2{ rootFadeStart, rootFadeEnd } );
             uniforms->set( _ID( "dvd_grassSlope" ), PushConstantType::VEC2, float2{ _descriptor.grassPlacement._upright, _descriptor.grassPlacement._tuft } );
+            uniforms->set( _ID( "dvd_groundVariation" ), PushConstantType::VEC4, _descriptor.parentTerrain->descriptor()._groundVariation.shaderValue() );
             uniforms->set( _ID( "dvd_grassLayerBend" ), PushConstantType::VEC4, _grassLayerBend );
             uniforms->set( _ID( "dvd_grassLayerHeight" ), PushConstantType::VEC4, _grassLayerHeight );
             if ( _grassSheenEnabled )

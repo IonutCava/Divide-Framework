@@ -2122,6 +2122,33 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Ground variation is off by default, clamps its values and reads each layer's shares", "[terrain][serialization]" )
+    {
+        XML::Document plain;
+        const GroundVariationSettings off = ReadGroundVariation( plain.root(), "test" );
+        CHECK( off._dryness == Catch::Approx( 0.f ) );
+        CHECK( off._brightness == Catch::Approx( 0.f ) );
+        CHECK( off._layerDryness[0].x == Catch::Approx( 1.f ) );
+        CHECK( off._layerBrightness[0].x == Catch::Approx( 1.f ) );
+
+        XML::Document node;
+        UnitTests::PutXML( node.root(), "groundVariation@patchSize", 0.f );
+        UnitTests::PutXML( node.root(), "groundVariation@dryness", 0.5f );
+        UnitTests::PutXML( node.root(), "groundVariation@brightness", 3.f );
+        UnitTests::PutXML( node.root(), "alphaMaps.tileFactor@material", 1 );
+        UnitTests::PutXML( node.root(), "alphaMaps.tileFactor@channel", 2 );
+        UnitTests::PutXML( node.root(), "alphaMaps.tileFactor@dryness", 0.25f );
+        UnitTests::PutXML( node.root(), "alphaMaps.tileFactor@brightness", 0.5f );
+        const GroundVariationSettings settings = ReadGroundVariation( node.root(), "test" );
+        CHECK( settings._patchSize == Catch::Approx( Config::Terrain::GROUND_VARIATION_MIN_PATCH_SIZE ) );
+        CHECK( settings._dryness == Catch::Approx( 0.5f ) );
+        CHECK( settings._brightness == Catch::Approx( 1.f ) );
+        CHECK( settings._layerDryness[1].z == Catch::Approx( 0.25f ) );
+        CHECK( settings._layerBrightness[1].z == Catch::Approx( 0.5f ) );
+        CHECK( settings._layerDryness[1].y == Catch::Approx( 1.f ) );
+        CHECK( settings._layerDryness[0].z == Catch::Approx( 1.f ) );
+    }
+
     TEST_CASE( "Grass coverage counts only the channels a layer's mask selects", "[vegetation]" )
     {
         std::array<GrassPlacementSample, 2> samples{};

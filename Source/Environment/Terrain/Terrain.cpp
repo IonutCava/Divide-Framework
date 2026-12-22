@@ -1812,6 +1812,10 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
     uniforms->set(_ID("dvd_underwaterShorelineWidth"), PushConstantType::FLOAT, GetVariableF( _descriptor, "underwaterShorelineWidth" ));
     uniforms->set(_ID("dvd_underwaterShallowFade"), PushConstantType::FLOAT, GetVariableF( _descriptor, "underwaterShallowFade" ));
     uniforms->set(_ID("dvd_underwaterTileScale"), PushConstantType::FLOAT, GetVariableF( _descriptor, "underwaterTileScale" ));
+    const GroundVariationSettings& groundVariation = _descriptor._groundVariation;
+    uniforms->set(_ID("dvd_groundVariation"), PushConstantType::VEC4, groundVariation.shaderValue());
+    uniforms->set(_ID("dvd_groundLayerDryness"), PushConstantType::VEC4, groundVariation._layerDryness.data(), _descriptor._textureLayers);
+    uniforms->set(_ID("dvd_groundLayerBrightness"), PushConstantType::VEC4, groundVariation._layerBrightness.data(), _descriptor._textureLayers);
     if ( _coverageTint.a > 0.f )
     {
         // Past any distance a scene draws, so an unset fade leaves the ground untinted without overflowing in the shader
