@@ -144,7 +144,10 @@ void main()
 #else
     const vec3 refractColour = vec3(0.f);
 #endif
-    const vec3 refractionColour = overlayVec( refractColour, _refractionTint);
+    const vec3 sunDirection = -GetSunFWDDirection();
+    const float nightWeight = SKY_NIGHT_WEIGHT( sunDirection.y );
+    // The overlay doubles dark colours, which would make water glow at night. There the tint only absorbs.
+    const vec3 refractionColour = mix(overlayVec( refractColour, _refractionTint), refractColour * _refractionTint, nightWeight);
 
 #if defined(MATERIAL_DEBUG_VIEWS)
     switch (dvd_MaterialDebugFlag) {
@@ -235,8 +238,6 @@ void main()
     }
 #endif
 
-    const vec3 sunDirection = -GetSunFWDDirection();
-    const float nightWeight = SKY_NIGHT_WEIGHT( sunDirection.y );
     const float daylight = WATER_DAYLIGHT(nightWeight);
     const float moonlight = WATER_MOONLIGHT(nightWeight);
 
