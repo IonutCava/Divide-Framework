@@ -4,6 +4,8 @@
 
 // A small open fire, ray-marched through rising noise. It stands upright in the world, whatever the emitter's rotation.
 
+#include "flameBounds.cmn"
+
 #define FLAME_STEPS 32
 
 float flameHash(in ivec3 cell)
@@ -27,18 +29,20 @@ float flameNoise(in vec3 p)
     return mix(y.x, y.y, u.z);
 }
 
-// p is relative to the base of the fire, in metres. Positive inside the flame.
-float flameField(in vec3 p, in float radius, in float height, in float time)
+// p is relative to the base of the fire, in metres. Positive inside the flame. The noise stays put in the world, so flames in
+// different places differ and a moving flame does not jump.
+float flameField(in vec3 p, in vec2 baseXZ, in float radius, in float height, in float time)
 {
     const float h = p.y / height;
-    if (h <= 0.f || h >= 1.1f)
+    if (p.y <= 0.f || p.y >= FLAME_BOUND_HEIGHT(height))
     {
         return -1.f;
     }
 
     // Sway that grows with height
-    const vec3 slow = vec3(p.x, p.y - time, p.z) * 3.1f;
-    const vec3 quick = vec3(p.x, p.y - time * 0.93f, p.z) * vec3(8.f, 6.f, 8.f);
+    const vec2 air = p.xz + baseXZ;
+    const vec3 slow = vec3(air.x, p.y - time, air.y) * 3.1f;
+    const vec3 quick = vec3(air.x, p.y - time * 0.93f, air.y) * vec3(8.f, 6.f, 8.f);
     const vec2 swayed = vec2(flameNoise(slow), flameNoise(slow + vec3(17.f, 0.f, 9.f))) * 0.22f
                       + vec2(flameNoise(quick), flameNoise(quick + vec3(5.f, 31.f, 11.f))) * 0.07f - 0.145f;
     const vec2 q = p.xz + swayed * (0.1f + 0.62f * h) + vec2(0.05f * h * h, 0.f);
@@ -52,19 +56,20 @@ float flameField(in vec3 p, in float radius, in float height, in float time)
         return -1.f;
     }
 
-    const float erosion = flameNoise(vec3(q.x, p.y - time * 1.43f, q.y) * vec3(11.f, 4.6f, 11.f)) * 0.58f
-                        + flameNoise(vec3(q.x, p.y - time * 1.05f, q.y) * vec3(27.f, 11.f, 27.f) + vec3(5.f, 0.f, 0.f)) * 0.42f;
+    const vec2 airQ = q + baseXZ;
+    const float erosion = flameNoise(vec3(airQ.x, p.y - time * 1.43f, airQ.y) * vec3(11.f, 4.6f, 11.f)) * 0.58f
+                        + flameNoise(vec3(airQ.x, p.y - time * 1.05f, airQ.y) * vec3(27.f, 11.f, 27.f) + vec3(5.f, 0.f, 0.f)) * 0.42f;
     // Separate roots between the logs
-    const float gaps = flameNoise(vec3(q.x, p.y - time * 1.4f, q.y) * vec3(13.f, 2.2f, 13.f) + vec3(7.f, 0.f, 0.f));
+    const float gaps = flameNoise(vec3(airQ.x, p.y - time * 1.4f, airQ.y) * vec3(13.f, 2.2f, 13.f) + vec3(7.f, 0.f, 0.f));
     return (body - (erosion - 0.34f) * tear - (gaps - 0.38f) * roots) * smoothstep(0.f, 0.1f, h);
 }
 
 // eye and direction are in world space and sceneReach is the distance along the ray to the nearest opaque surface.
 // Returns the light the flame adds and the coverage it is blended with. base.w is the radius of the fire.
-vec4 marchFlame(in vec3 eye, in vec3 direction, in float sceneReach, in vec4 base, in float height)
+vec4 marchFlame(in vec3 eye, in vec3 direction, in float sceneReach, in vec4 base, in float height, in float seed)
 {
     // Slab and cylinder around the flame
-    const float bound = 1.6f * base.w;
+    const float bound = FLAME_BOUND_RADIUS(base);
     const vec3 origin = eye - base.xyz;
     const float a = max(dot(direction.xz, direction.xz), 1e-6f);
     const float b = dot(origin.xz, direction.xz);
@@ -75,7 +80,7 @@ vec4 marchFlame(in vec3 eye, in vec3 direction, in float sceneReach, in vec4 bas
     }
     const float root = sqrt(discriminant);
     const float slope = abs(direction.y) > 1e-5f ? direction.y : 1e-5f;
-    const vec2 slab = vec2(-origin.y, height * 1.1f - origin.y) / slope;
+    const vec2 slab = vec2(-origin.y, FLAME_BOUND_HEIGHT(height) - origin.y) / slope;
     const float near = max(max((-b - root) / a, min(slab.x, slab.y)), 0.f);
     const float far = min(min((-b + root) / a, max(slab.x, slab.y)), sceneReach);
     if (far <= near)
@@ -83,7 +88,9 @@ vec4 marchFlame(in vec3 eye, in vec3 direction, in float sceneReach, in vec4 bas
         return vec4(0.f);
     }
 
-    const float time = float(dvd_GameTimeMS) * 0.00068f;
+    // Emitters with their own seed, and particles with their own size, flicker on their own
+    const float phase = flameHash(ivec3(int(seed), int(floatBitsToUint(base.w) >> 8u), 0)) * 97.f;
+    const float time = float(dvd_GameTimeMS) * 0.00068f + phase;
     const float stepLength = (far - near) / float(FLAME_STEPS);
     // Offset the samples per pixel so that thin tongues do not band
     const float jitter = fract(52.9829189f * fract(dot(gl_FragCoord.xy, vec2(0.06711056f, 0.00583715f))));
@@ -92,7 +99,7 @@ vec4 marchFlame(in vec3 eye, in vec3 direction, in float sceneReach, in vec4 bas
     for (int i = 0; i < FLAME_STEPS; ++i)
     {
         const vec3 p = origin + direction * (near + (float(i) + jitter) * stepLength);
-        const float f = flameField(p, base.w, height, time);
+        const float f = flameField(p, base.xz, base.w, height, time);
         if (f > 0.f)
         {
             const float h = p.y / height;

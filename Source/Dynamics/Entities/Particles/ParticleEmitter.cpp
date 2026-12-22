@@ -422,7 +422,15 @@ void ParticleEmitter::prepareRender(SceneGraphNode* sgn,
     const bool streaks = _appliedSettings._velocityShutter > 0.f && _particles && !_particles->_velocity.empty();
     const F32 travelPerStep = streaks ? _appliedSettings._velocityShutter * std::max(_velocityRange, EPSILON_F32) / g_velocityByteRange : 0.f;
     fastData.data[0]._vec[1].set(travelPerStep, _appliedSettings._nearFade.x, _appliedSettings._nearFade.y, _appliedSettings._flameHeight);
-    fastData.data[0]._vec[2] = _appliedSettings._colourStart;
+    if (_appliedSettings._flameHeight > 0.f)
+    {
+        // Flames have their own colours. The seed stays small enough for a float to hold it exactly.
+        fastData.data[0]._vec[2].set(to_F32(_appliedSettings._seed & 0xFFFFu), 0.f, 0.f, 0.f);
+    }
+    else
+    {
+        fastData.data[0]._vec[2] = _appliedSettings._colourStart;
+    }
     fastData.data[0]._vec[3] = _appliedSettings._colourEnd;
     SceneNode::prepareRender(sgn, rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData);
 }
