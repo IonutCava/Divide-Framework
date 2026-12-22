@@ -225,6 +225,24 @@ namespace
                 sceneChanged = Util::colourInput3(_parent, tempField) || sceneChanged;
                 Util::PopNarrowLabelWidth();
             }
+            {
+                SceneRenderState& renderState = activeSceneState->renderState();
+                bool hasNightColour = renderState.nightFogColour().has_value();
+                if (ImGui::Checkbox("Own colour at night", &hasNightColour))
+                {
+                    renderState.nightFogColour(hasNightColour ? std::optional<FColour3>{ renderState.fogDetails()._colourAndDensity.rgb } : std::nullopt);
+                    sceneChanged = true;
+                }
+                if (hasNightColour)
+                {
+                    FColour3 nightColour = *renderState.nightFogColour();
+                    if (ImGui::ColorEdit3("[Night Fog Colour]", nightColour._v, ImGuiColorEditFlags_Float))
+                    {
+                        renderState.nightFogColour(nightColour);
+                        sceneChanged = true;
+                    }
+                }
+            }
 
             if (sceneChanged)
             {
