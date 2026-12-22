@@ -761,6 +761,11 @@ namespace Networking {
     constexpr size_t MAX_OPEN_FILE_REQUESTS = 64u;
     /// A server refuses further connections until one closes
     constexpr size_t MAX_SERVER_CONNECTIONS = 16u;
+
+    /// Largest datagram of a NetLink. Stays below the size at which common internet paths split or drop UDP packets
+    constexpr size_t MAX_DATAGRAM_BYTES = 1200u;
+    /// Datagrams that wait in one direction of a link before it drops more
+    constexpr size_t MAX_QUEUED_DATAGRAMS = 64u;
 } // namespace Networking
 
 namespace Scripting {
