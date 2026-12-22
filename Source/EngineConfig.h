@@ -151,6 +151,8 @@ namespace OpenGL
     constexpr U64 EARLY_COMPILE_BUDGET_US = 2'000u;
     /// Fixed queue capacity for loaded programs waiting for early shader submission
     constexpr size_t EARLY_COMPILE_QUEUE_CAPACITY = 2048u;
+    /// Freed buffer blocks each OpenGL allocator can hold for the GPU before the list that tracks them has to grow
+    constexpr size_t RETIRED_BLOCK_RESERVE = 256u;
 } // namespace OpenGL
 
 namespace Shaders
