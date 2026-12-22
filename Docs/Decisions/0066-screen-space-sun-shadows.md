@@ -10,12 +10,13 @@ A cascade texel covers several centimetres of ground at best, and the cascades' 
 
 ## Decision
 
-- **March the depth buffer before lighting.** A [full-screen pass](../../Assets/Shaders/glsl/screenSpaceShadows.glsl) walks a short ray from each visible surface towards the sun and stores the light that arrives. Lighting takes the darker of this mask and the cascades, so an occluder both of them see counts once. The mask dims only the sun's direct light, never the finished colour.
+- **March the depth buffer before lighting.** A [full-screen pass](../../Assets/Shaders/glsl/screenSpaceShadows.glsl) walks short rays from each visible surface towards the sun and stores the light that arrives. Lighting takes the darker of this mask and the cascades, so an occluder both of them see counts once. The mask dims only the sun's direct light, never the finished colour.
+- **Several rays per pixel.** They spread over a cone wider than the sun's disc. A shadow is then crisp at its caster and softens away from it, which hides the hard outline of foliage cards. The ray count is the main cost control.
 - **March after the [alpha-tested depth pass](0065-alpha-tested-depth-pass.md).** The depth buffer then holds foliage, which both casts and receives. Ambient occlusion and reflections run earlier and keep reading opaque depth alone.
 - **Cutout surfaces receive only a share.** Foliage cards stand in for finer, light-passing geometry, so cards that cross would otherwise shade each other in hard-edged patches. They still cast in full on the ground and on solid objects. A shader can raise its share where its surface stands in for the ground, such as the foot of a grass card.
 - **Reuse the ambient occlusion target.** The mask is its second channel. That adds no descriptor slot, because the last per-frame slot belongs to cloud shadows. Either effect can run without the other, and each leaves the other's channel lit.
 - **One light, main view only.** The mask belongs to the first visible directional light that casts shadows. Without one, as at night, the pass does not run. Every split-screen view marches its own depth. Reflections, blended surfaces and previews use the cascades alone, because the mask describes a different view or a different surface.
-- **Scenes choose the look and the engine settings choose the cost.** A scene may override the strength and the reach. Sample count, thickness and fade distance stay [engine-wide](../../Source/Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h).
+- **Scenes choose the look and the engine settings choose the cost.** A scene may override the strength and the reach. Ray and sample counts, thickness and fade distance stay [engine-wide](../../Source/Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h).
 
 ## Consequences
 

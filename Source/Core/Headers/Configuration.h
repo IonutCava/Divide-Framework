@@ -300,8 +300,8 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 thickness = 0.1f;
                 /// View distance at which the effect has faded out, in metres
                 F32 fadeDistance = 40.f;
-                /// Most depth samples per ray
-                U8 sampleCount = 16u;
+                /// Most depth samples per ray. Every ray starts its samples elsewhere, so more rays need fewer samples each.
+                U8 sampleCount = 8u;
                 /// Rays per pixel. The main quality and cost control: several rays soften a shadow away from its caster.
                 U8 rayCount = 4u;
                 bool enabled = true;
