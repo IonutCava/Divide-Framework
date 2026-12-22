@@ -31,6 +31,7 @@ below.
 | `concurrentqueue` | https://github.com/cameron314/concurrentqueue | `9afb99746f0f5fc94ac8aef737053ae0481ba8d1` (`v1.0.5`) | BSD-2-Clause or BSL-1.0 (`LICENSE.md`) | `moodycamel/{concurrentqueue,blockingconcurrentqueue,lightweightsemaphore}.h` and internal debug header |
 | CTRE (`.`) | https://github.com/hanickadot/compile-time-regular-expressions | `4ab18abfd88ccfc867734bf5d31b13285854577e` (`v3.11.0`) | Apache-2.0 (`CTRE-LICENSE`) | Complete upstream `include/` tree |
 | `ImGuizmo` | https://github.com/CedricGuillemet/ImGuizmo | `b796ac3b861afc6e91ca74e4611effd9c9527367` (`1.10`) | MIT (`LICENSE`) | `ImGuizmo.cpp`, `ImGuizmo.h` |
+| `fpng` | https://github.com/richgel999/fpng | `925796543b9d26b8edfcdcecd94c1dac280f29fc` (`v1.0.6`) | Unlicense (end of `fpng.cpp`) | `src/fpng.cpp`, `src/fpng.h` |
 | `sse2neon` | https://github.com/DLTcollab/sse2neon | `92f6de174717aef09033ad21568d5bb9e5470404` (`v1.9.1`) | MIT (`LICENSE`) | `sse2neon.h` |
 | `imgui-node-editor` | https://github.com/thedmd/imgui-node-editor | `c24a8a80484568ce85bd92cfcb5c24646b951ac4` (`v0.9.3`) | MIT (`LICENSE`) | Four implementation files and their headers |
 
