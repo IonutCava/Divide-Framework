@@ -744,6 +744,20 @@ namespace Sky {
     constexpr F32 DEFAULT_CLOUD_WIND_SPEED = 30.f;
     /// Metres per second the cloud noise rises through the clouds, which changes their shape
     constexpr F32 DEFAULT_CLOUD_SHAPE_SPEED = 15.f;
+    /// Share of the sun's light thick clouds take from the ground below them
+    constexpr F32 DEFAULT_CLOUD_SHADOW_STRENGTH = 0.85f;
+    /// Height of a direction (y of its unit vector) below which the sky fades its clouds out towards the horizon
+    constexpr F32 CLOUD_HORIZON_FADE_HEIGHT = 0.4f;
+    /// Metres above the underside of the clouds over which their shadows fade out: a peak that rises through them stands in the sun
+    constexpr F32 CLOUD_SHADOW_FADE_METRES = 1000.f;
+    /// The cloud shadow map covers one repeat of the cloud pattern: 2048 texels of about 24 m, one byte each
+    constexpr U32 CLOUD_SHADOW_RESOLUTION = 2048u;
+    /// Rows redrawn per frame while the clouds or the sun change, so a full redraw takes 64 frames
+    constexpr U32 CLOUD_SHADOW_ROWS_PER_FRAME = 32u;
+    /// Samples along each ray through the cloud layer
+    constexpr U32 CLOUD_SHADOW_STEPS = 32u;
+    /// Workgroup width and height of cloudShadow.glsl
+    constexpr U32 CLOUD_SHADOW_GROUP_SIZE = 8u;
 } // namespace Sky
 
 namespace DayNight {
