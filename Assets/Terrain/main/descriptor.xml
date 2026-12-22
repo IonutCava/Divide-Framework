@@ -25,6 +25,7 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
 	<tileFactor material="0" channel="0" s="1.5" t="1.5"/>
 	<tileFactor material="0" channel="2" s="2" t="2"/> 
 	<tileFactor material="0" channel="3" s="1.5" t="1.5"/> 
+	<tileFactor material="1" channel="0" s="2" t="2"/>
 	<tileFactor material="1" channel="1" s="1.5" t="1.5"/> 
 </alphaMaps>
 

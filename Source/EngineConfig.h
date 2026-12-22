@@ -145,6 +145,14 @@ namespace Vulkan
     constexpr size_t SMALL_BAR_MAX_ALLOCATION_DIVISOR = 8u;
 } // namespace Vulkan
 
+namespace OpenGL
+{
+    /// Render thread time per frame spent handing loaded programs to the driver's parallel compiler threads
+    constexpr U64 EARLY_COMPILE_BUDGET_US = 2'000u;
+    /// Fixed queue capacity for loaded programs waiting for early shader submission
+    constexpr size_t EARLY_COMPILE_QUEUE_CAPACITY = 2048u;
+} // namespace OpenGL
+
 namespace Shaders
 {
     /// Shader cache variant folders kept per build type and backend: the one in use plus the most recently used others
@@ -442,7 +450,9 @@ namespace Startup
 
     /// Consecutive scene frames with no skipped draw, no pipeline build in flight and no material waiting for its
     /// shader program before the splash is dropped. They also give content cached across frames time to draw again.
-    constexpr U32 SPLASH_REVEAL_SETTLE_FRAMES = 4u;
+    /// When no other capture waits to be filtered, the sky light is captured on the second, filtered on the third while
+    /// the first probe is captured, and that probe is filtered on the fifth.
+    constexpr U32 SPLASH_REVEAL_SETTLE_FRAMES = 5u;
 
     /// The reveal stops waiting for shader and pipeline work this long after the splash appeared.
     /// Whatever is still missing is then built on the render thread.

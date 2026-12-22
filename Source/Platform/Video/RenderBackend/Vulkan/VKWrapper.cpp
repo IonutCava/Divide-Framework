@@ -2764,6 +2764,7 @@ namespace Divide
                 stateTracker._pipeline = {};
                 stateTracker._logicalPipeline = nullptr;
                 stateTracker._deferredProgram = nullptr;
+                _context.noteBindFailed();
                 return false;
             }
         }
@@ -4503,6 +4504,7 @@ namespace Divide
                     stateTracker._pipeline = {};
                     stateTracker._logicalPipeline = nullptr;
                     stateTracker._deferredProgram = nullptr;
+                    _context.noteBindFailed( cmd->As<GFX::BindPipelineCommand>()->_bindFailure );
                 }
             } break;
             case GFX::CommandType::SEND_PUSH_CONSTANTS:
@@ -4648,6 +4650,7 @@ namespace Divide
                         case PrimitiveTopology::COMPUTE:
                         {
                             VK_PROFILE( vkCmdDispatch, cmdBuffer, crtCmd->_workGroupSize.x, crtCmd->_workGroupSize.y, crtCmd->_workGroupSize.z );
+                            crtCmd->noteIssued();
                         } break;
                         case PrimitiveTopology::MESHLET:
                         {
@@ -4971,6 +4974,7 @@ namespace Divide
             case GFX::CommandType::SET_CAMERA:
             case GFX::CommandType::PUSH_CAMERA:
             case GFX::CommandType::POP_CAMERA:
+            case GFX::CommandType::SET_PREVIOUS_VIEW_PROJECTION:
             case GFX::CommandType::SET_CLIP_PLANES:
             case GFX::CommandType::BIND_SHADER_RESOURCES:
             case GFX::CommandType::READ_BUFFER_DATA:
