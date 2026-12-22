@@ -72,7 +72,7 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     // Returns the sun position and intensity details for the specified date-time
     const SunInfo& setDateTime(struct tm *dateTime) noexcept;
     const SunInfo& setGeographicLocation(SimpleLocation location) noexcept;
-    const SunInfo& setDateTimeAndLocation(struct tm *dateTime, SimpleLocation location) noexcept;
+    const SunInfo& setDateTimeAndLocation(struct tm *dateTime, SimpleLocation location, D64 secondsAfter = 0.0) noexcept;
 
     [[nodiscard]] SimpleTime GetTimeOfDay() const noexcept;
     [[nodiscard]] SimpleLocation GetGeographicLocation() const noexcept;

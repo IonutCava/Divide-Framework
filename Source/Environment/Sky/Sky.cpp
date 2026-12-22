@@ -865,10 +865,10 @@ const SunInfo& Sky::setGeographicLocation( const SimpleLocation location ) noexc
     return getCurrentDetails();
 }
 
-const SunInfo& Sky::setDateTimeAndLocation( struct tm* dateTime, SimpleLocation location ) noexcept
+const SunInfo& Sky::setDateTimeAndLocation( struct tm* dateTime, SimpleLocation location, const D64 secondsAfter ) noexcept
 {
     _sun.SetLocation( location._longitude, location._latitude );
-    _sun.SetDate( *dateTime );
+    _sun.SetDate( *dateTime, secondsAfter );
     return getCurrentDetails();
 }
 
