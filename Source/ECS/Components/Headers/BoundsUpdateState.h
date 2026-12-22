@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
+#include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
 #include "Core/Math/BoundingVolumes/Headers/OBB.h"
 
 #include <atomic>
@@ -66,6 +67,35 @@ namespace Divide
         Mutex _lock;
         std::atomic_bool _dirty{true};
         OBB _obb{};
+    };
+
+    /// Holds the sphere a node had before its bounds changed, until someone reports the change
+    class PreviousBounds
+    {
+    public:
+        /// Keeps the oldest sphere if the bounds change again before take(), because that is where the node was last reported
+        void record( const BoundingSphere& previous ) noexcept
+        {
+            if ( !_isPending )
+            {
+                _sphere    = previous;
+                _isPending = true;
+            }
+        }
+
+        [[nodiscard]] std::optional<BoundingSphere> take() noexcept
+        {
+            if ( !std::exchange( _isPending, false ) )
+            {
+                return std::nullopt;
+            }
+
+            return _sphere;
+        }
+
+    private:
+        BoundingSphere _sphere{};
+        bool           _isPending = false;
     };
 
     class BoundsChangeCounter

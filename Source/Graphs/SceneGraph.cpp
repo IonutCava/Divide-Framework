@@ -336,12 +336,15 @@ namespace Divide
         {
             PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
+            // Taken even if nothing casts a shadow, so a node that starts to cast one later does not report an old place
+            const std::optional<BoundingSphere> previousVolume = bComp->_previousBounds.take();
             if ( IsShadowCaster(node) )
             {
                 // Only the event drain gets here, at most once per node, and it made room for every node
                 _movedShadowCasters.add(
                 {
                     ._volume           = bComp->getBoundingSphere(),
+                    ._previousVolume   = previousVolume,
                     ._isStatic         = node.usageContext() == NodeUsageContext::NODE_STATIC,
                     ._poseInterpolates = poseInterpolates
                 } );

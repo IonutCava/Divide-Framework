@@ -12,6 +12,7 @@ namespace Divide
     struct MovedShadowCaster
     {
         BoundingSphere _volume;
+        std::optional<BoundingSphere> _previousVolume{}; ///< Set if the bounds changed: shadows also have to leave the old place
         bool _isStatic         = false;
         bool _poseInterpolates = false; ///< The rendered pose changes on every frame until the next simulation tick
     };
@@ -49,6 +50,24 @@ namespace Divide
         vector<MovedShadowCaster> _casters;
         std::atomic<size_t>       _count{ 0u };
     };
+
+    /// Queues every volume whose shadows are out of date and remembers the casters that are still interpolating
+    template<typename Pending, typename InterpolatingCasters>
+    void AppendMovedShadowCasters( Pending& pending, InterpolatingCasters& interpolating, const std::span<const MovedShadowCaster> casters )
+    {
+        for ( const MovedShadowCaster& caster : casters )
+        {
+            if ( caster._previousVolume.has_value() )
+            {
+                pending.push_back( { *caster._previousVolume, caster._isStatic } );
+            }
+            pending.push_back( { caster._volume, caster._isStatic } );
+            if ( caster._poseInterpolates )
+            {
+                interpolating.casterMoved( { caster._volume, caster._isStatic } );
+            }
+        }
+    }
 
 } //namespace Divide
 
