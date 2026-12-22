@@ -61,10 +61,19 @@ struct PlacementExclusionMap
     bool _grass = true;
 };
 
+/// A rock map of a terrain's placement rules with its image read
+struct PlacementRockImage
+{
+    std::shared_ptr<ImageTools::ImageData> _image;
+    U8 _channelMask = 7u;
+};
+
 /// The images a terrain's placement rules name, read for the vegetation to place by
 struct VegetationPlacementMaps
 {
     vector<PlacementExclusionMap> _exclusions;
+    /// Empty when no rule answers to rock
+    vector<PlacementRockImage> _rocks;
     /// The forest mask, or null for a terrain without a forest or whose mask could not be read
     std::shared_ptr<ImageTools::ImageData> _forestMask;
 };
@@ -335,6 +344,12 @@ struct GrassPlacementSettings
     F32 _leanDegrees = 0.f;
     /// How many pattern points the grass gets for each one of the default pattern, over the same ground
     F32 _density = 1.f;
+    /// How far blades on steep ground turn from the ground's normal towards straight up, in [0, 1]. Their feet stay on
+    /// the ground. Only drawing reads it, so it moves no clump and names no placement cache.
+    F32 _upright = 0.f;
+    /// How far clumps on steep ground draw together into narrow tufts that fan out from their feet, in [0, 1]. Wide
+    /// cards bridge the bends of a slope and show their edges there. Only drawing reads it.
+    F32 _tuft = 0.f;
 };
 
 /// Reads the `<grassPlacement>` child of a terrain descriptor's `<vegetation>` node. Absent values keep their defaults

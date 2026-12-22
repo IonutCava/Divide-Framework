@@ -156,6 +156,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "grassPlacementClumpVariation", grassPlacement._clumpVariation );
         AddVariableF( descriptor, "grassPlacementLean", grassPlacement._leanDegrees );
         AddVariableF( descriptor, "grassPlacementDensity", grassPlacement._density );
+        AddVariableF( descriptor, "grassPlacementUpright", grassPlacement._upright );
+        AddVariableF( descriptor, "grassPlacementTuft", grassPlacement._tuft );
         AddVariableF( descriptor, "vegetationPlacementSeed", to_F32( ReadVegetationPlacementSeed( vegetation, terrainDescriptorPath.string() ) ) );
         descriptor._grassWind = ReadGrassWind( vegetation, terrainDescriptorPath.string() );
         descriptor._treeWind = ReadTreeWind( vegetation, terrainDescriptorPath.string() );
