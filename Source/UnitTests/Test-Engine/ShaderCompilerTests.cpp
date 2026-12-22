@@ -9,6 +9,7 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Core/Headers/Configuration.h"
+#include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -2089,6 +2090,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                                                   to_U32( to_base( slot ) ) );
                 }
                 source += features;
+                source += BuildTerrainLayerReliefArray( TerrainDescriptor::LayerReliefs{}, 2u );
                 source += HOST;
                 eastl::vector_set<U64> atoms;
                 Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );

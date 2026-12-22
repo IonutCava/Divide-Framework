@@ -22,6 +22,7 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
 <altitudeRange min="-39.02" max="75.13"/>
 <alphaMaps file="alpha_maps.xml" heightBlend="true" parallaxSelfShadow="true">
 	<!--<tileFactor material="0...8" channel="0...3" s="1.0 ... 255.0" t="1.0f ... 255.0f"/> -->
+	<!-- Optional parallax relief: reliefDepth="0.0 ... 0.25" is a share of the layer's tile, reliefBottom and reliefTop are the heights (0 ... 1) that map to that depth and to the surface -->
 	<tileFactor material="0" channel="0" s="1.5" t="1.5"/>
 	<tileFactor material="0" channel="2" s="2" t="2"/> 
 	<tileFactor material="0" channel="3" s="1.5" t="1.5"/> 

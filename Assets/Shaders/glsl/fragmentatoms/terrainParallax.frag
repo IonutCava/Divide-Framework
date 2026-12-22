@@ -63,14 +63,18 @@ float climateHeight( int layer, vec2 uv, vec2 uvDx, vec2 uvDy )
 #endif
 }
 
+// The deepest point the selected pair can reach. Mixing the depths keeps it continuous across splat boundaries.
+float g_terrainReliefDepth;
+
 float terrainHeight( vec2 uv, vec2 uvDx, vec2 uvDy )
 {
-    const float first = climateHeight( g_heightLayers.x, uv, uvDx, uvDy );
+    float depth = terrainCarvedDepth( climateHeight( g_heightLayers.x, uv, uvDx, uvDy ), TERRAIN_LAYER_RELIEF[g_heightLayers.x] );
     if ( g_secondHeightWeight > 0.f )
     {
-        return mix( first, climateHeight( g_heightLayers.y, uv, uvDx, uvDy ), g_secondHeightWeight );
+        const float second = terrainCarvedDepth( climateHeight( g_heightLayers.y, uv, uvDx, uvDy ), TERRAIN_LAYER_RELIEF[g_heightLayers.y] );
+        depth = mix( depth, second, g_secondHeightWeight );
     }
-    return first;
+    return 1.f - depth / g_terrainReliefDepth;
 }
 
 #define PARALLAX_MARCH_NAME terrainMarch
@@ -106,7 +110,7 @@ vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade 
 {
     const int  MIN_STEPS = 2;
     const int  MAX_STEPS = dvd_ParallaxQuality == 2 ? 5 : 3;
-    const float relief = 0.025f * fade * smoothstep( 0.f, 0.3f, viewTS.z );
+    const float relief = g_terrainReliefDepth * fade * smoothstep( 0.f, 0.3f, viewTS.z );
     ParallaxRay ray;
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = baseUV;
@@ -213,7 +217,10 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
 
     vec2 uv = baseUV;
 #if defined( TERRAIN_POM )
-    if ( fade > 0.f )
+    g_terrainReliefDepth = mix( TERRAIN_LAYER_RELIEF[g_heightLayers.x].x,
+                                TERRAIN_LAYER_RELIEF[g_heightLayers.y].x,
+                                g_secondHeightWeight );
+    if ( fade > 0.f && g_terrainReliefDepth > 0.f )
     {
         uv = marchTerrainUV( baseUV, uvDx, uvDy, normalize( eyeTS ), fade );
     }

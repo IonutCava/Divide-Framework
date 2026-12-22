@@ -156,6 +156,18 @@ TEST_CASE( "Terrain raises the higher material without painting new coverage", "
     CHECK( terrainHeightCoverage( 0.65f, -0.1f ) < 0.5f );
 }
 
+TEST_CASE( "Terrain relief stretches a layer's height range over its depth", "[terrain][parallax]" )
+{
+    using ParallaxMathFixture::terrainCarvedDepth;
+    const float3 relief{ 0.04f, 0.25f, 0.75f };
+    CHECK( terrainCarvedDepth( 1.f, relief ) == 0.f );
+    CHECK( terrainCarvedDepth( 0.75f, relief ) == 0.f );
+    CHECK( terrainCarvedDepth( 0.5f, relief ) == 0.02f );
+    CHECK( terrainCarvedDepth( 0.25f, relief ) == 0.04f );
+    CHECK( terrainCarvedDepth( 0.f, relief ) == 0.04f );
+    CHECK( terrainCarvedDepth( 0.f, { 0.f, 0.f, 1.f } ) == 0.f );
+}
+
 using ParallaxMathFixture::ParallaxRay;
 using ParallaxMathFixture::ParallaxHit;
 using ParallaxMathFixture::HeightFunction;
