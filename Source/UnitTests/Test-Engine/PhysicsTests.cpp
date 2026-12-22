@@ -1780,39 +1780,58 @@ namespace Divide
                 }
                 REQUIRE(exact != rebuilt);
 
+                // Neither good contacts nor none at all count as rejected
+                CHECK(rig.contactRejects() == 0u);
+
                 const PhysicsCharacterState& good = states[start];
-                const auto isRebuilt = [&](const auto& damage)
+                const auto isRejected = [&](const auto& damage)
                 {
                     PhysicsCharacterState state = good;
                     damage(state._contacts);
-                    return replay(state, start) == rebuilt;
+                    const U32 rejects = rig.contactRejects();
+                    return replay(state, start) == rebuilt && rig.contactRejects() == rejects + 1u;
                 };
 
                 const U32 byteCount = good._contacts._byteCount;
-                CHECK(isRebuilt([](PhysicsCharacterContacts& contacts) { contacts._byteCount = 0u; }));
                 for (const U32 truncated : { 1u, byteCount / 2u, byteCount - 1u })
                 {
                     CAPTURE(truncated);
-                    CHECK(isRebuilt([truncated](PhysicsCharacterContacts& contacts) { contacts._byteCount = truncated; }));
+                    CHECK(isRejected([truncated](PhysicsCharacterContacts& contacts) { contacts._byteCount = truncated; }));
                 }
                 for (const U32 tooMany : { byteCount + 1u, to_U32(good._contacts._bytes.size()) + 1u, std::numeric_limits<U32>::max() })
                 {
                     CAPTURE(tooMany);
-                    CHECK(isRebuilt([tooMany](PhysicsCharacterContacts& contacts) { contacts._byteCount = tooMany; }));
+                    CHECK(isRejected([tooMany](PhysicsCharacterContacts& contacts) { contacts._byteCount = tooMany; }));
                 }
-                CHECK(isRebuilt([](PhysicsCharacterContacts& contacts) { contacts._bytes.fill(Byte{ 0xFFu }); }));
-                CHECK(isRebuilt([](PhysicsCharacterContacts& contacts) { contacts._bytes.fill(Byte{ 0u }); }));
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { contacts._bytes.fill(Byte{ 0xFFu }); }));
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { contacts._bytes.fill(Byte{ 0u }); }));
                 U32 acceptedFlips = 0u;
                 for (U32 i = 0u; i < byteCount; ++i)
                 {
-                    acceptedFlips += isRebuilt([i](PhysicsCharacterContacts& contacts) { contacts._bytes[i] ^= Byte{ 0x10u }; }) ? 0u : 1u;
+                    acceptedFlips += isRejected([i](PhysicsCharacterContacts& contacts) { contacts._bytes[i] ^= Byte{ 0x10u }; }) ? 0u : 1u;
                 }
                 CHECK(acceptedFlips == 0u);
-                CHECK(isRebuilt([](PhysicsCharacterContacts& contacts) { ++contacts._layout; }));
-                CHECK(isRebuilt([](PhysicsCharacterContacts& contacts) { ++contacts._worldID; }));
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { ++contacts._layout; }));
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { ++contacts._worldID; }));
 
                 // None of it wore off on the character
+                const U32 rejects = rig.contactRejects();
                 CHECK(replay(good, start) == exact);
+                CHECK(rig.contactRejects() == rejects);
+            }
+            SECTION("Saving over a longer state leaves nothing of it behind")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                StepCourse(rig, 0u);
+                PhysicsCharacterState fresh{};
+                REQUIRE(rig.controller().saveState(fresh));
+                REQUIRE(fresh.isExact());
+                REQUIRE(fresh._contacts._byteCount < fresh._contacts._bytes.size());
+                PhysicsCharacterState reused{};
+                reused._contacts._bytes.fill(Byte{ 0xFFu });
+                REQUIRE(rig.controller().saveState(reused));
+                CHECK(reused._contacts._byteCount == fresh._contacts._byteCount);
+                CHECK(reused._contacts._bytes == fresh._contacts._bytes);
             }
             SECTION("A state saved on a body that is gone falls to the ground below")
             {
@@ -1826,6 +1845,9 @@ namespace Divide
 
                 rig.removeBox(1u);
                 REQUIRE(rig.controller().restoreState(state));
+                rig.controller().velocity(VECTOR3_ZERO);
+                REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                CHECK(rig.controller().groundState() == CharacterGroundState::IN_AIR);
                 for (U32 tick = 0u; tick < 90u; ++tick)
                 {
                     rig.controller().velocity({ 0.f, rig.controller().velocity().y, 0.f });
@@ -1855,8 +1877,10 @@ namespace Divide
                 }
                 REQUIRE(rig.controller().isOnGround());
                 PhysicsCharacterState state{};
+                const U32 overflows = rig.contactOverflows();
                 REQUIRE(rig.controller().saveState(state));
                 CHECK_FALSE(state.isExact());
+                CHECK(rig.contactOverflows() == overflows + 1u);
                 REQUIRE(rig.controller().restoreState(state));
                 REQUIRE(rig.controller().step(CHARACTER_TICK_US));
                 CHECK(rig.controller().isOnGround());

@@ -2670,6 +2670,8 @@ namespace Divide
                 return;
             }
 
+            // Equal characters give equal states, whatever stateOut held before
+            std::fill(contacts._bytes.begin() + writer.size(), contacts._bytes.end(), Byte{ 0u });
             contacts._byteCount = to_U32(writer.size());
             contacts._worldID   = _backend._worldID;
             contacts._layout    = CharacterContactLayout();
@@ -5870,6 +5872,16 @@ namespace Divide
         bodies.RemoveBody(_impl->_boxes[index]);
         bodies.DestroyBody(_impl->_boxes[index]);
         _impl->_boxes.erase(_impl->_boxes.begin() + index);
+    }
+
+    U32 PhysicsJoltRayTestAccess::CharacterRig::contactRejects() const
+    {
+        return _impl->_backend._perfCharacterContactReject;
+    }
+
+    U32 PhysicsJoltRayTestAccess::CharacterRig::contactOverflows() const
+    {
+        return _impl->_backend._perfCharacterContactOverflow;
     }
 
     U32 PhysicsJoltRayTestAccess::CharacterRig::bodyCount() const

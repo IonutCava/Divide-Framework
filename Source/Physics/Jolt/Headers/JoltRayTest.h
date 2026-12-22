@@ -349,6 +349,9 @@ namespace Divide
             void nodePosition(size_t index, const float3& position);
             void removeBox(size_t index);
             [[nodiscard]] U32 bodyCount() const;
+            /// Saved contacts the backend refused to restore, and states whose contacts did not fit, since it started
+            [[nodiscard]] U32 contactRejects() const;
+            [[nodiscard]] U32 contactOverflows() const;
             /// What CharacterControllerSystem does with existing characters at a frame start
             void frameStart();
             /// What the scene graph does for one physics tick
