@@ -22,7 +22,7 @@ Give the map its own slot in the per-frame descriptor set. It changes with the f
 
 ## Consequences
 
-Memory and the cost of a lookup do not depend on the size of the world. The first draw costs as much as all strips together, once per scene, in the first frame that needs the map. The map's texels are tens of metres wide. That suits the soft edge of a cloud's shadow, but fine wisps cast none. Neighbouring strips can be a fraction of a second apart, which the slow change of the clouds hides.
+Memory and the cost of a lookup do not depend on the size of the world. The first draw costs as much as all strips together, once per scene, in the first frame that needs the map. After that, clouds that keep changing shape cost at least one strip in every frame. The map's texels are tens of metres wide. That suits the soft edge of a cloud's shadow, but fine wisps cast none. Neighbouring strips can be a fraction of a second apart, which the slow change of the clouds hides.
 
 The lookup knows where the clouds begin, not where they end. Shadows therefore fade out over a fixed height above the underside, so a peak inside the layer gets too little shade.
 

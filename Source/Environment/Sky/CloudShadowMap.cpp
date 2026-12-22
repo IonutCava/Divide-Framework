@@ -26,7 +26,7 @@ namespace
         // Metres sideways per metre up
         const auto slope = []( const float3& toLight )
         {
-            // The shadows have all but faded out for a light lower than this
+            // The shadows are faint for a light lower than this, so their shift matters less
             constexpr F32 LOWEST_LIGHT = 0.1f;
             return toLight.xz() / std::max( toLight.y, LOWEST_LIGHT );
         };

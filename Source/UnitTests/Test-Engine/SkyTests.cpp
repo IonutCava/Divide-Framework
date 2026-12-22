@@ -140,21 +140,23 @@ namespace Divide
             }
             CHECK( std::all_of( draws.cbegin(), draws.cend(), []( const U32 count ) { return count == 1u; } ) );
         }
-        SECTION( "A light that races across the sky never leaves a row far behind" )
+        SECTION( "A low light that races across the sky never leaves a row far behind" )
         {
+            // About 27 degrees above the horizon, where a small turn moves the shadows far
+            F32 turned = 1.1f;
+            key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
             key._layerHeights = { 1500.f, 4000.f };
             run( ROWS / STRIP );
 
             // The light turns ever faster and then slows down again. Each row remembers the light's slope from when it was drawn.
             constexpr U32 FRAMES = 480u;
             constexpr F32 METRES_ABOVE_TEXELS = 2500.f - Config::Sky::CLOUD_SHADOW_REFERENCE_METRES;
-            vector<F32> drawnAt( ROWS, 0.f );
-            F32 turned = 0.f;
+            vector<F32> drawnAt( ROWS, std::tan( turned ) );
             F32 worst = 0.f;
             U32 mostRows = 0u;
             for ( U32 frame = 0u; frame < FRAMES; ++frame )
             {
-                turned += 0.003f * std::sin( M_PI_f * to_F32( frame ) / to_F32( FRAMES ) );
+                turned += 0.0006f * std::sin( M_PI_f * to_F32( frame ) / to_F32( FRAMES ) );
                 key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
                 const CloudShadowRows rows = schedule.next( key );
                 REQUIRE( rows._first + rows._count <= ROWS );
@@ -173,12 +175,13 @@ namespace Divide
         }
         SECTION( "An ordinary sun and slow clouds never take more than one strip per frame" )
         {
+            F32 turned = 0.5f;
+            key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
             key._layerHeights = { 1500.f, 4000.f };
             key._shapeOffset = Config::Sky::CLOUD_PATTERN_PERIOD_METRES - 50.f;
             run( ROWS / STRIP );
 
             // The sun moves once per game minute, here every 2.5 seconds, and the offset of the noise wraps on the way
-            F32 turned = 0.5f;
             U32 mostRows = 0u;
             for ( U32 frame = 0u; frame < 1200u; ++frame )
             {
