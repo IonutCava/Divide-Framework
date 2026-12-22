@@ -176,6 +176,10 @@ namespace Physics
     constexpr U32 DEFAULT_CAPACITY = 4096u;
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
+    /// Smallest scratch memory for a physics step; larger capacities raise it
+    constexpr U32 MIN_STEP_SCRATCH_MIB = 10u;
+    /// Added on top of what the configured capacities need, for joints, queries and characters
+    constexpr U32 STEP_SCRATCH_HEADROOM_MIB = 4u;
 
     /// Per-scene simulation settings (scene XML `<physics>`); the Kernel fixed tick is not affected
     constexpr U32 DEFAULT_COLLISION_STEPS_PER_SECOND = 60u;

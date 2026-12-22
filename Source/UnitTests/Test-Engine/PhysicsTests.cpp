@@ -855,6 +855,28 @@ namespace Divide
             CHECK( context.config().physics.maxBodies == 1u );
             CHECK( context.config().physics.maxBodyPairs == Config::Physics::MAX_CAPACITY );
         }
+
+        SECTION( "a raised contact limit can be stepped" )
+        {
+            // Every step reserves scratch memory for the whole contact limit, however few contacts there are
+            context.config().physics.maxContactConstraints = 32768u;
+
+            PhysicsJolt jolt{ context };
+            const ErrorCode initResult = jolt.initPhysicsAPI( 1.f );
+            SCOPE_EXIT
+            {
+                if ( initResult == ErrorCode::NO_ERR )
+                {
+                    CHECK( jolt.closePhysicsAPI() );
+                }
+            };
+            REQUIRE( initResult == ErrorCode::NO_ERR );
+            CHECK( jolt.bodyCounts()._contactCap == 32768u );
+
+            PhysicsJoltRayTestAccess::WaterProbeSetup setup{};
+            setup._ticks = 2u;
+            CHECK( PhysicsJoltRayTestAccess::probeWaterVolume( jolt, setup )._valid );
+        }
     }
     namespace
     {
