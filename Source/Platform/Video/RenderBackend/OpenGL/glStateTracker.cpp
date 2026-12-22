@@ -82,6 +82,7 @@ namespace Divide
 
         _vaoBufferData = {};
         _endFrameFences = {};
+        _endFrameFencesCompleted = _endFrameFencesCreated.load( std::memory_order_relaxed );
         _lastSyncedFrameNumber.store( 0u, std::memory_order_relaxed );
 
         _blendPropertiesGlobal.blendSrc( BlendProperty::ONE );

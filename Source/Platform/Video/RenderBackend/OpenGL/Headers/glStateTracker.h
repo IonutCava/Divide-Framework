@@ -214,6 +214,10 @@ namespace Divide {
         VAOBindings _vaoBufferData;
         eastl::queue<std::pair<gl46core::GLsync, U64>> _endFrameFences;
         std::atomic<U64> _lastSyncedFrameNumber{ 0u };
+        /// How many end-frame fences were created and how many of those have signalled. Unlike frame numbers, which a failed frame
+        /// leaves unchanged for its retry, each count belongs to one fence.
+        std::atomic<U64> _endFrameFencesCreated{ 0u };
+        U64 _endFrameFencesCompleted = 0u;
 
         size_t _attributeHash{ 0u };
 

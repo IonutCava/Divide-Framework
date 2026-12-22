@@ -1045,6 +1045,11 @@ namespace Divide
                  ( waitRet == gl46core::GL_TIMEOUT_EXPIRED && mustWait && WaitForUniformFence( sync.first ) ) )
             {
                 s_stateTracker._lastSyncedFrameNumber.store( sync.second, std::memory_order_relaxed );
+                ++s_stateTracker._endFrameFencesCompleted;
+                for ( GLUtil::GLMemory::DeviceAllocator& allocator : s_memoryAllocators )
+                {
+                    allocator.releaseRetired( s_stateTracker._endFrameFencesCompleted );
+                }
                 DestroyFenceSync( sync.first );
                 s_stateTracker._endFrameFences.pop();
             }
@@ -1079,8 +1084,6 @@ namespace Divide
         {
             return false;
         }
-
-        GLUtil::GLMemory::OnFrameEnd( GFXDevice::FrameCount() );
 
         for ( U32 i = 0u; i < GL_API::s_LockFrameLifetime - 1; ++i )
         {
@@ -1137,6 +1140,7 @@ namespace Divide
             return false;
         }
         s_stateTracker._endFrameFences.push( std::make_pair( frameFence, GFXDevice::FrameCount() ) );
+        s_stateTracker._endFrameFencesCreated.fetch_add( 1u, std::memory_order_relaxed );
         _context.getPerformanceMetrics()._queuedGPUFrames = s_stateTracker._endFrameFences.size();
 
         const gl46core::GLenum resetStatus = gl46core::glGetGraphicsResetStatus();
@@ -1210,6 +1214,7 @@ namespace Divide
         {
             DestroyFenceSync( s_stateTracker._endFrameFences.front().first );
             s_stateTracker._endFrameFences.pop();
+            ++s_stateTracker._endFrameFencesCompleted;
         }
         return success;
     }
