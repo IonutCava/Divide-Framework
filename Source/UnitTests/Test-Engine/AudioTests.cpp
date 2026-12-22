@@ -445,13 +445,10 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const AudioDriverScope previousDriver( nullptr );
 
-        // The disk driver starts, but its only device cannot open a file in a folder that does not exist
-        SDL_SetHint( SDL_HINT_AUDIO_DISK_OUTPUT_FILE, "divide-no-such-folder/sound.raw" );
-        SDL_SetHint( SDL_HINT_AUDIO_DRIVER, "disk" );
-        REQUIRE( SDL_InitSubSystem( SDL_INIT_AUDIO ) );
-        SDL_ResetHint( SDL_HINT_AUDIO_DRIVER );
+        // SDL reads the driver hint only when nobody holds its audio subsystem. An earlier test that kept it would spoil this one
+        REQUIRE( SDL_WasInit( SDL_INIT_AUDIO ) == 0u );
 
-        // Keep that driver until the fallback asks for another one, which is when a real driver would stop
+        // Keep the failing driver until the fallback asks for another one, which is when a real driver would stop
         bool fellBack = false;
         const auto onDriverHint = []( void* userData, const char*, const char*, const char* newValue )
         {
@@ -462,7 +459,6 @@ namespace Divide
                 SDL_QuitSubSystem( SDL_INIT_AUDIO );
             }
         };
-        REQUIRE( SDL_AddHintCallback( SDL_HINT_AUDIO_DRIVER, onDriverHint, &fellBack ) );
         SCOPE_EXIT
         {
             SDL_RemoveHintCallback( SDL_HINT_AUDIO_DRIVER, onDriverHint, &fellBack );
@@ -472,6 +468,13 @@ namespace Divide
                 SDL_QuitSubSystem( SDL_INIT_AUDIO );
             }
         };
+
+        // The disk driver starts, but its only device cannot open a file in a folder that does not exist
+        SDL_SetHint( SDL_HINT_AUDIO_DISK_OUTPUT_FILE, "divide-no-such-folder/sound.raw" );
+        SDL_SetHint( SDL_HINT_AUDIO_DRIVER, "disk" );
+        REQUIRE( SDL_InitSubSystem( SDL_INIT_AUDIO ) );
+        SDL_ResetHint( SDL_HINT_AUDIO_DRIVER );
+        REQUIRE( SDL_AddHintCallback( SDL_HINT_AUDIO_DRIVER, onDriverHint, &fellBack ) );
 
         RunTeardown( nullptr, "divide-audio-silent.wav", true, TeardownMode::Playing );
         CHECK( fellBack );
