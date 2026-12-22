@@ -64,6 +64,7 @@ namespace Divide
         {
             _beforeBoundsUpdate(_beforeBoundsContext);
         }
+        _staleRefComponents.clear();
         // This is fast and does not need to run in parallel
         for (BoundsComponent* bComp : _componentCache)
         {
@@ -89,9 +90,18 @@ namespace Divide
             if (bComp->_boundsOverride.pending())
             {
                 bComp->flagBoundingBoxDirty(to_U32(TransformType::ALL), true);
-                MarkAncestorBoundsChanged(node->parent(),
-                    [](SceneGraphNode& parent) { return parent.parent(); },
-                    [](SceneGraphNode& parent) { Attorney::SceneNodeBoundsSystem::setBoundsChanged(parent.getNode()); });
+                // Only this instance changed. Marking the scene nodes would also rebuild every other instance that shares them.
+                MarkAncestorBoundsChanged( node,
+                    []( SceneGraphNode& current ) { return current.parent(); },
+                    [this]( SceneGraphNode& current )
+                    {
+                        BoundsComponent* const bounds = current.get<BoundsComponent>();
+                        if ( bounds != nullptr && !bounds->_refBoundsStale )
+                        {
+                            bounds->_refBoundsStale = true;
+                            _staleRefComponents.push_back( bounds );
+                        }
+                    } );
             }
         }
 
@@ -100,11 +110,16 @@ namespace Divide
         {
             const SceneNode& sceneNode = bComp->parentSGN()->getNode();
             bComp->_boundsChanges.capture(Attorney::SceneNodeBoundsSystem::boundsChangeRevision(sceneNode));
-            if (bComp->_boundsChanges.capturedChanged() || bComp->_boundsOverride.pending())
+            if (bComp->_boundsChanges.capturedChanged())
             {
                 bComp->setRefBoundingBox(sceneNode.getBounds());
                 _refChangedComponents.push_back(bComp);
             }
+        }
+
+        for ( BoundsComponent* bComp : _staleRefComponents )
+        {
+            bComp->refreshStaleRefBB();
         }
 
         // Every changed reference box must be set before any parent aggregates its children.

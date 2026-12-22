@@ -778,6 +778,44 @@ SceneGraphNode* SceneGraphNode::findChildByGraphNodeGUID(const I64 GUID, const b
 }
 
 
+namespace
+{
+    /// Tests the hit volumes of a mesh's submeshes, including those under intermediate transform nodes.
+    /// Returns true if it has any, and keeps the nearest hit in hitOut.
+    bool IntersectSubMeshHitVolumes( const SceneGraphNode& node, const IntersectionRay& ray, const float2 range, SGNRayResult& hitOut )
+    {
+        bool hasHitVolumes = false;
+
+        const SceneGraphNode::ChildContainer& children = node.getChildren();
+        SharedLock<SharedMutex> r_lock( children._lock );
+        for ( U32 i = 0u; i < children._count; ++i )
+        {
+            const SceneGraphNode& child = *children._data[i];
+            const SceneNodeType type = child.getNode().type();
+            if ( type == SceneNodeType::TYPE_TRANSFORM )
+            {
+                hasHitVolumes = IntersectSubMeshHitVolumes( child, ray, range, hitOut ) || hasHitVolumes;
+                continue;
+            }
+
+            const AnimationComponent* const animation = type == SceneNodeType::TYPE_SUBMESH ? child.get<AnimationComponent>() : nullptr;
+            if ( animation == nullptr || !animation->hasHitVolumes() )
+            {
+                continue;
+            }
+
+            hasHitVolumes = true;
+            SGNRayResult hit = hitOut;
+            if ( animation->intersectHitVolumes( ray, child.get<TransformComponent>()->getWorldMatrix(), range, hit ) && hit.dist < hitOut.dist )
+            {
+                hitOut = hit;
+            }
+        }
+
+        return hasHitVolumes;
+    }
+} // namespace
+
 bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, const bool includeActiveColliders, vector<SGNRayResult>& intersections) const
 {
     // Root has its own intersection routine, so we ignore it
@@ -802,25 +840,28 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, c
             const RigidBodyComponent* body = includeActiveColliders ? nullptr : get<RigidBodyComponent>();
             if (body == nullptr || !body->hasActiveCollider())
             {
+                SGNRayResult hit{ .sgnGUID = getGUID(), .dist = F32_MAX, .name = name().c_str() };
+
                 const AnimationComponent* const animation = get<AnimationComponent>();
-                if ( animation != nullptr && animation->hasHitVolumes() )
+                const bool isPosed = animation != nullptr && animation->hasHitVolumes();
+                if ( isPosed )
                 {
-                    SGNRayResult hit{ .sgnGUID = getGUID(), .name = name().c_str() };
-                    if ( animation->intersectHitVolumes( ray, get<TransformComponent>()->getWorldMatrix(), range, hit ) )
-                    {
-                        intersections.push_back( hit );
-                    }
+                    DIVIDE_UNUSED( animation->intersectHitVolumes( ray, get<TransformComponent>()->getWorldMatrix(), range, hit ) );
                 }
-                else
+                // A character's mesh answers for its submeshes. Its own bounds would hide the hit volumes inside them.
+                else if ( getNode().type() != SceneNodeType::TYPE_MESH || !IntersectSubMeshHitVolumes( *this, ray, range, hit ) )
                 {
                     const RayResult result = bounds->getOBB().intersect( ray, range.min, range.max );
                     if ( result.hit )
                     {
-                        intersections.push_back( { .sgnGUID = getGUID(),
-                                                   .dist    = result.dist,
-                                                   .inside  = result.inside,
-                                                   .name    = name().c_str() } );
+                        hit.dist   = result.dist;
+                        hit.inside = result.inside;
                     }
+                }
+
+                if ( hit.dist < F32_MAX )
+                {
+                    intersections.push_back( hit );
                 }
             }
         }

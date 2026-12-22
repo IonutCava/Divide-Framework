@@ -180,14 +180,50 @@ void BoundsComponent::appendChildRefBBs()
         {
             BoundsComponent* const bComp = children._data[i]->get<BoundsComponent>();
             bComp->appendChildRefBBs();
-            _containsWorldSpaceBounds |= bComp->_containsWorldSpaceBounds;
-            if (!boundsInWorldSpace() && !bComp->boundsInWorldSpace())
-            {
-                _refBoundingBox.add(bComp->_refBoundingBox);
-            }
+            addChildRefBB( *bComp );
         }
     }
     _obbCache.invalidate();
+}
+
+void BoundsComponent::addChildRefBB( const BoundsComponent& child ) noexcept
+{
+    _containsWorldSpaceBounds |= child._containsWorldSpaceBounds;
+    if ( !boundsInWorldSpace() && !child.boundsInWorldSpace() )
+    {
+        _refBoundingBox.add( child._refBoundingBox );
+    }
+}
+
+void BoundsComponent::refreshStaleRefBB()
+{
+    PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+    RefreshStaleBounds( *this,
+        []( BoundsComponent& comp )
+        {
+            return std::exchange( comp._refBoundsStale, false );
+        },
+        []( BoundsComponent& comp )
+        {
+            comp.setRefBoundingBox( comp._parentSGN->getNode().getBounds() );
+        },
+        []( BoundsComponent& comp, const auto& visit )
+        {
+            const SceneGraphNode::ChildContainer& children = comp._parentSGN->getChildren();
+            SharedLock<SharedMutex> r_lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                if ( children._data[i]->HasComponents( ComponentType::BOUNDS ) )
+                {
+                    visit( *children._data[i]->get<BoundsComponent>() );
+                }
+            }
+        },
+        []( BoundsComponent& comp, const BoundsComponent& child )
+        {
+            comp.addChildRefBB( child );
+        } );
 }
 
 void BoundsComponent::appendChildBBs()
