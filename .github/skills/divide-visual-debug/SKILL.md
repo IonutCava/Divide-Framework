@@ -17,7 +17,7 @@ On Windows, use the smoke skill's `$run` settings for a diagnostic on either bac
 .\Tools\Smoke\FrameworkSmokeTest.ps1 @run -DiagnosticPresents 120 -CameraScript orbit -CameraStepUS 16667 -FreezeSimulation -CaptureRange 61-120 -CaptureEvery 5
 ```
 
-For GIFs and videos, use a Release build. On Windows, add `-Configuration Release` to a diagnostic with `-CaptureRange` or `-CaptureEvery`. Leave `-PerfMode` off and record after the scene has warmed up. Run acceptance separately in Debug.
+For GIFs and videos, use a Release build. On Windows, add `-Configuration Release` to a diagnostic with `-CaptureRange` or `-CaptureEvery`. Add `-CaptureOnly` so the run skips the slow API validation features. Leave `-PerfMode` off and record after the scene has warmed up. Run acceptance separately in Debug.
 
 For offline animation, add `-FixedCaptureStep` (direct mode `--smokeFixedCaptureStep`). For example, with `$run` set to `Rendering Experiments / LightEngine`:
 
