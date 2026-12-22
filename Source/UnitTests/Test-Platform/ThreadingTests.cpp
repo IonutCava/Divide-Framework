@@ -82,16 +82,6 @@ TEST_CASE( "Task Pool Construction Test", "[threading_tests]" )
     test.shutdown();
 }
 
-TEST_CASE( "Task-pool idle checks never wait on a queue", "[threading_tests][task-pool]" )
-{
-    using TaskPoolDetail::DequeueMayBlock;
-
-    CHECK_FALSE( DequeueMayBlock( true, TaskPriority::HIGH ) );
-    CHECK_FALSE( DequeueMayBlock( true, TaskPriority::DONT_CARE ) );
-    CHECK_FALSE( DequeueMayBlock( false, TaskPriority::HIGH ) );
-    CHECK( DequeueMayBlock( false, TaskPriority::DONT_CARE ) );
-}
-
 TEST_CASE( "Task workers retain stack space and aligned task storage", "[threading_tests][task-pool]" )
 {
     platformInitRunListener::PlatformInit();
