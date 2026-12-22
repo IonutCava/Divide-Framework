@@ -108,7 +108,7 @@ vec3 surfaceLightTS( vec3 lightWV )
 
 vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade )
 {
-    // The step counts suit this depth. Deeper layers take more steps, up to twice as many, to keep the spacing between samples.
+    // The step counts suit this depth, which is also Config::Terrain::DEFAULT_RELIEF_DEPTH. Deeper layers take more steps, up to twice as many, to keep the spacing between samples.
     const float TUNED_DEPTH = 0.025f;
     const float stepScale   = clamp( g_terrainReliefDepth / TUNED_DEPTH, 1.f, 2.f );
     const int   MIN_STEPS   = 2;
@@ -139,9 +139,10 @@ vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade 
     }
 #endif
 #if defined( SURFACE_RELIEF_SHADOW )
-    g_surfaceRay  = ray;
-    g_surfaceHit  = hit;
-    g_reliefScale = relief;
+    g_surfaceRay      = ray;
+    g_surfaceHit      = hit;
+    g_reliefScale     = relief;
+    g_shadowStepScale = stepScale;
 #endif
     return hit._uv;
 }
