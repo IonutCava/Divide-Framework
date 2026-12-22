@@ -509,6 +509,25 @@ namespace Divide
         }
     }
 
+    TEST_CASE("Scene rain round-trips through scene XML, clamps and rejects bad values", "[scene][weather][xml]")
+    {
+        platformInitRunListener::PlatformInit();
+
+        XML::Document scene;
+        CHECK(LoadSceneRain(scene.root()) == 0.f);
+        SaveSceneRain(scene.root(), 0.35f);
+        CHECK(LoadSceneRain(scene.root()) == 0.35f);
+        SaveSceneRain(scene.root(), 0.f);
+        CHECK_FALSE(scene.root().child("weather").child("rain").valid());
+
+        for (const auto& [text, expected] : { std::pair{ "2", 1.f }, std::pair{ "-1", 0.f }, std::pair{ "nan", 0.f }, std::pair{ "heavy", 0.f } })
+        {
+            CAPTURE(text);
+            scene.root().ensureChild("weather").ensureChild("rain").setText(text);
+            CHECK(LoadSceneRain(scene.root()) == expected);
+        }
+    }
+
     TEST_CASE("World AO reuses coverage until content or its retained footprint changes", "[lighting][shadows][worldAO]")
     {
         WorldAOCacheKey key

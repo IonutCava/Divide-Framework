@@ -177,11 +177,12 @@ layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
 
 void main() {
     const float normalDerivativesSq = vertexNormalDerivativesSq();
+    const mat2 pixelXZ = rainPixelXZ();
     if (texture(texDiffuse0, vec3(VAR._texCoord, _layer)).a * _alphaFactor < ALPHA_DISCARD_THRESHOLD) {
         discard;
     }
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
-    writeGBuffer(data, normalDerivativesSq);
+    writeGBuffer(data, normalDerivativesSq, pixelXZ);
 }
 
 --Fragment.Shadow.VSM
