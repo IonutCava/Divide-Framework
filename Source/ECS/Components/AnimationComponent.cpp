@@ -548,13 +548,23 @@ const vector<Line>& AnimationComponent::skeletonLines() const
 
 void AnimationComponent::setSkinBounds( const Animation::SkinBounds* const bounds ) noexcept
 {
-    _skinBounds       = bounds;
+    _skinBounds = bounds;
+    resetPoseBounds();
+}
+
+void AnimationComponent::resetPoseBounds() noexcept
+{
     _boundsClipIndex  = U32_MAX;
     _boundsFrameIndex = U32_MAX;
 }
 
 bool AnimationComponent::takePoseBounds( BoundingBox& boundsOut ) noexcept
 {
+    if ( _skinBounds == nullptr || _skinBounds->empty() )
+    {
+        return false;
+    }
+
     const U32 frameIndex = renderedFrameIndex();
     if ( _boundsClipIndex == _animationIndex && _boundsFrameIndex == frameIndex )
     {
@@ -562,7 +572,7 @@ bool AnimationComponent::takePoseBounds( BoundingBox& boundsOut ) noexcept
     }
 
     const std::span<const mat4<F32>> palette = renderedPalette();
-    if ( _skinBounds == nullptr || _skinBounds->empty() || palette.empty() )
+    if ( palette.empty() )
     {
         return false;
     }

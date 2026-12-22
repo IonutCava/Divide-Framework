@@ -840,6 +840,8 @@ namespace Divide
         CHECK( firstBounds == expected( 0u, 3u ) );
         CHECK_FALSE( first.takePoseBounds( firstBounds ) );
         CHECK_FALSE( second.takePoseBounds( secondBounds ) );
+        first.resetPoseBounds();
+        CHECK( first.takePoseBounds( firstBounds ) );
 
         // Frame 0 of another clip is a different pose, even though the frame index does not change
         REQUIRE( second.playAnimation( 0u ) );
