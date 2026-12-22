@@ -35,40 +35,59 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "CommandBuffer.h"
 
+#include "Core/Headers/BlockArray.h"
+#include "Platform/Threading/Headers/SharedMutex.h"
+
 namespace Divide {
 namespace GFX {
 
+/// Hands out command buffers and keeps them, with their storage, for reuse once they are returned.
 class CommandBufferPool
 {
  public:
-    CommandBufferPool(size_t poolSizeFactor);
+    /// poolSizeFactor is the initial number of slots and must be a power of two. The pool grows when it runs out.
+    explicit CommandBufferPool(size_t poolSizeFactor);
     ~CommandBufferPool();
 
-    Handle<CommandBuffer> allocateBuffer( const char* name, size_t reservedCmdCount );
+    [[nodiscard]] Handle<CommandBuffer> allocateBuffer( const char* name, size_t reservedCmdCount );
     void deallocateBuffer(Handle<CommandBuffer>& handle );
-    CommandBuffer* get( Handle<CommandBuffer> handle );
+    /// Returns nullptr if the handle is stale or invalid. Never blocks.
+    [[nodiscard]] CommandBuffer* get( Handle<CommandBuffer> handle ) const noexcept;
 
     void reset() noexcept;
 
  private:
-    Handle<CommandBuffer> allocateBufferLocked( const char* name, size_t reservedCmdCount, bool retry = false );
+    static constexpr U32 NO_FREE_SLOT = U32_MAX;
+    /// Every index a handle can hold, except for the last one, which is the invalid index
+    static constexpr size_t MAX_SLOTS = INVALID_HANDLE<CommandBuffer>._index;
+
+    /// get() reads the buffer and the generation without the lock. Every write needs the lock.
+    struct Slot
+    {
+        /// Created when the slot is first used and kept until the pool is destroyed
+        std::atomic<CommandBuffer*> _buffer{ nullptr };
+        /// The next slot in the free list. Only used while the slot is free.
+        U32                         _nextFree{ NO_FREE_SLOT };
+        /// The generation of the slot's current handle, or of its next one while the slot is free
+        std::atomic<U8>             _generation{ 0u };
+    };
+
+    /// Puts slots [first, last) at the front of the free list, lowest index first
+    void prependFreeSlotsLocked( size_t first, size_t last ) noexcept;
+
  private:
-
-    const size_t _poolSizeFactor;
-
-    SharedMutex _mutex;
-    vector<CommandBuffer*> _pool;
-    vector<std::pair<bool, U8>> _freeList;
-
+    BlockArray<Slot, MAX_SLOTS> _slots;
     MemoryPool<CommandBuffer, prevPOW2( sizeof( CommandBuffer ) ) * (1u << 3u)> _memPool;
+    Mutex _mutex;
+    U32 _freeHead{ NO_FREE_SLOT };
 };
 
 void InitPools(const size_t poolSizeFactor);
 void DestroyPools() noexcept;
 
-Handle<CommandBuffer> AllocateCommandBuffer(const char* name, size_t reservedCmdCount = CommandBuffer::COMMAND_BUFFER_INIT_SIZE );
+[[nodiscard]] Handle<CommandBuffer> AllocateCommandBuffer(const char* name, size_t reservedCmdCount = CommandBuffer::COMMAND_BUFFER_INIT_SIZE );
 void DeallocateCommandBuffer(Handle<CommandBuffer>& buffer);
-CommandBuffer* Get(Handle<CommandBuffer> handle);
+[[nodiscard]] CommandBuffer* Get(Handle<CommandBuffer> handle) noexcept;
 
 }; //namespace GFX
 }; //namespace Divide
