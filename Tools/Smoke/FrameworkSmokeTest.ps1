@@ -837,7 +837,7 @@ exit $LASTEXITCODE
     {
         if (-not $RecordPath -or -not [IO.File]::Exists($RecordPath)) { return $null }
         try { $text = [IO.File]::ReadAllText($RecordPath).Trim() }
-        catch [IO.IOException] { return $null }
+        catch [IO.IOException], [UnauthorizedAccessException] { return $null }
         $time = [DateTime]::MinValue
         $style = [Globalization.DateTimeStyles]::RoundtripKind
         if (-not [DateTime]::TryParseExact($text, 'o', [Globalization.CultureInfo]::InvariantCulture, $style, [ref] $time)) { return $null }
@@ -846,14 +846,15 @@ exit $LASTEXITCODE
         return $time
     }
 
-    function Save-SelfCheckPass([string] $RecordPath)
+    # Keeps the time of the checks themselves, so reusing a pass does not extend it.
+    function Save-SelfCheckPass([string] $RecordPath, [DateTime] $Time)
     {
         if (-not $RecordPath) { return }
         $directory = [IO.Path]::GetDirectoryName($RecordPath)
-        [IO.Directory]::CreateDirectory($directory) | Out-Null
         try
         {
-            [IO.File]::WriteAllText($RecordPath, [DateTime]::UtcNow.ToString('o', [Globalization.CultureInfo]::InvariantCulture))
+            [IO.Directory]::CreateDirectory($directory) | Out-Null
+            [IO.File]::WriteAllText($RecordPath, $Time.ToString('o', [Globalization.CultureInfo]::InvariantCulture))
             foreach ($record in [IO.Directory]::GetFiles($directory, '*.pass'))
             {
                 if (([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($record)).TotalHours -ge $script:SelfCheckReuseHours)
@@ -862,12 +863,10 @@ exit $LASTEXITCODE
                 }
             }
         }
-        catch [IO.IOException] { Write-Timeline ('Could not record the self-check pass: ' + $_.Exception.Message) }
-    }
-
-    function Clear-SelfCheckPass([string] $RecordPath)
-    {
-        if ($RecordPath -and [IO.File]::Exists($RecordPath)) { [IO.File]::Delete($RecordPath) }
+        catch [IO.IOException], [UnauthorizedAccessException]
+        {
+            Write-Timeline ('Could not record the self-check pass: ' + $_.Exception.Message)
+        }
     }
 
     function Copy-DebuggerRuntime([string] $Debugger, [string] $Attempt)
@@ -2779,6 +2778,8 @@ int main(int argc, char** argv)
     # Preflight and acceptance always check supervision. Other runs may rely on a recent pass with identical inputs.
     $selfCheckRecord = Get-SelfCheckRecordPath $debuggerSource $compilerPath
     $selfCheckPass = if ($PreflightOnly -or $DiagnosticPresents -eq 0) { $null } else { Get-SelfCheckPass $selfCheckRecord }
+    # The record exists only between successful runs. However this run ends, only its success puts the record back.
+    if ($selfCheckRecord -and [IO.File]::Exists($selfCheckRecord)) { [IO.File]::Delete($selfCheckRecord) }
 
     $buildScript = Join-Path $attempt 'build.cmd'
     $probeSource = Join-Path $script:Repo 'Tools\Diagnostics\VulkanRecoveryProbe.cpp'
@@ -2870,23 +2871,24 @@ int main(int argc, char** argv)
     $debugger = Copy-DebuggerRuntime $debuggerSource $attempt
     if ($null -eq $selfCheckPass)
     {
-        Clear-SelfCheckPass $selfCheckRecord
         Test-NonInteractiveAbort $fixture $attempt
         Test-Debugger $debugger $fixture $attempt
         $hung = Start-OwnedProcess (Join-Path $attempt 'timeout-check') $fixture @('hang') $script:Repo
         $hungResult = Wait-OwnedProcess $hung 2
         if (-not $hungResult.TimedOut) { throw 'The owned-process timeout check failed.' }
         Write-Timeline 'The owned-process timeout check terminated its isolated helper.'
-        Save-SelfCheckPass $selfCheckRecord
+        $selfCheckTime = [DateTime]::UtcNow
     }
     else
     {
+        $selfCheckTime = $selfCheckPass
         Write-Timeline ("Reusing the abort, debugger and timeout checks that passed at $($selfCheckPass.ToString('o')) with the " +
                         "same script, debugger, toolset and Windows build.")
     }
 
     if ($PreflightOnly)
     {
+        Save-SelfCheckPass $selfCheckRecord $selfCheckTime
         Write-Timeline 'Preflight completed without launching the renderer.'
         exit 0
     }
@@ -3055,6 +3057,7 @@ int main(int argc, char** argv)
             $script:State.deviceRepeatCount = 0
         }
         Save-State
+        Save-SelfCheckPass $selfCheckRecord $selfCheckTime
         if ($DiagnosticPresents -gt 0)
         {
             Write-Timeline "The $Backend diagnostic completed after $script:TargetPresents presents and clean shutdown; the 300-present contract remains outstanding."
@@ -3066,8 +3069,6 @@ int main(int argc, char** argv)
         exit 0
     }
 
-    # Supervision may have contributed to a failed attempt, so the next one checks it again.
-    Clear-SelfCheckPass $selfCheckRecord
     $fallbackKind = if ($failure.ContainsKey('kind')) { $failure['kind'] }
                     elseif ($processResult.Reason) { $processResult.Reason }
                     else { 'unexpected_exit' }
