@@ -141,6 +141,22 @@ namespace Divide::Networking
         }
     }
 
+    void Connection::onWriteFailed(const std::error_code& ec)
+    {
+        Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
+        closeSocket();
+
+        // The owner may keep a dead connection for a while, so its files must not stay in memory with it.
+        // Closing the socket from elsewhere ends the pending write here too.
+        while (!_messagesOut.empty())
+        {
+            if (_messagesOut.pop_front().header()._opCode == OPCodes::SMSG_SEND_FILE)
+            {
+                _unsentFiles.fetch_sub(1u, std::memory_order_relaxed);
+            }
+        }
+    }
+
     void Connection::shutdownSend()
     {
         boost::system::error_code ec;
@@ -228,6 +244,10 @@ namespace Divide::Networking
             {
                 if (_closeRequested || !_socket.is_open())
                 {
+                    if (p.header()._opCode == OPCodes::SMSG_SEND_FILE)
+                    {
+                        _unsentFiles.fetch_sub(1u, std::memory_order_relaxed);
+                    }
                     return;
                 }
 
@@ -280,8 +300,7 @@ namespace Divide::Networking
                     // for now simply assume the connection has died by closing the
                     // socket. When a future attempt to write to this client fails due
                     // to the closed socket, it will be tidied up.
-                    Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
-                    closeSocket();
+                    onWriteFailed(ec);
                 }
             }
         );
@@ -307,8 +326,7 @@ namespace Divide::Networking
                 else
                 {
                     // Sending failed, see WriteHeader() equivalent for description
-                    Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
-                    closeSocket();
+                    onWriteFailed(ec);
                 }
             }
         );

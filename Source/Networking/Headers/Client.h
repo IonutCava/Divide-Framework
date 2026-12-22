@@ -67,8 +67,9 @@ namespace Networking
         /// repeats an open request or there is no connection.
         [[nodiscard]] bool requestFile(const ResourcePath& path, const string& name);
 
-        /// The active scene's folder, the only place received files may go. No files are accepted while it is empty
-        void sceneFolder(const ResourcePath& folder);
+        /// The active scene's folder, the only place received files may go. No files are accepted while it is empty.
+        /// `sceneID` goes out with every request; see Scene::GetNetworkID
+        void sceneFolder(const ResourcePath& folder, U64 sceneID);
 
     protected:
         void receiveMessage(NetworkPacket& msg);
@@ -87,6 +88,7 @@ namespace Networking
         U8 _heartbeatCounter = 0u;
         boost::asio::steady_timer _heartbeatTimer;
         U64 _heartbeatGeneration = 0u;
+        U64 _sceneID = 0u;
         std::atomic_bool _stopping{false};
         bool _disconnectTimedOut{ false };
         bool _heartbeatStarted = false;
