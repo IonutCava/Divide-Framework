@@ -219,9 +219,9 @@ namespace Divide
             return Material::AlphaTestedFromContent( source, inputs );
         }
 
-        [[nodiscard]] static bool AlphaToCoverageTarget( const RenderStagePass pass, const Configuration& config )
+        [[nodiscard]] static bool AlphaToCoverageTarget( const RenderStagePass pass, const bool depthFirst, const Configuration& config )
         {
-            return Material::AlphaToCoverageTarget( pass, config );
+            return Material::AlphaToCoverageTarget( pass, depthFirst, config );
         }
 
         [[nodiscard]] static bool ComputesRoughness( const RenderStagePass pass, const bool alphaTested )
@@ -1426,7 +1426,7 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Alpha-tested materials need transparency and write their own depth in the colour pass", "[materials][transparency][alpha_test]" )
+    TEST_CASE( "Alpha-tested materials need transparency and write their own depth once", "[materials][transparency][alpha_test]" )
     {
         Material material{ ResourceDescriptor<Material>{ "alpha-tested-state-test" } };
         auto ret = material.update( 0u );
@@ -1447,12 +1447,25 @@ namespace Divide
         const RenderStagePass shadowPass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u, static_cast<RenderStagePass::VariantType>( ShadowType::CSM ) };
 
         material.clearRenderStates();
+        for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
         {
-            const RenderStateBlock& colour = material.getOrCreateRenderStateBlock( colourPass );
-            CHECK( colour._depthWriteEnabled );
-            CHECK( colour._zFunc == ComparisonFunction::LEQUAL );
+            CAPTURE( stage );
+            // A stage with an alpha-tested depth pass shades exactly what that pass left visible
+            const bool depthFirst = material.hasAlphaTestedDepthPass( stage );
+            CHECK( depthFirst == HasAlphaTestedDepthPass( stage ) );
+            const RenderStateBlock colour = material.getOrCreateRenderStateBlock( { stage, RenderPassType::MAIN_PASS } );
+            CHECK( colour._depthWriteEnabled == !depthFirst );
+            CHECK( colour._zFunc == ( depthFirst ? ComparisonFunction::EQUAL : ComparisonFunction::LEQUAL ) );
             CHECK( colour._cullMode == CullMode::NONE );
-
+            if ( depthFirst )
+            {
+                const RenderStateBlock depth = material.getOrCreateRenderStateBlock( { stage, RenderPassType::PRE_PASS } );
+                CHECK( depth._depthWriteEnabled );
+                CHECK( depth._zFunc == ComparisonFunction::LEQUAL );
+                CHECK( depth._cullMode == colour._cullMode );
+            }
+        }
+        {
             const RenderStateBlock& shadow = material.getOrCreateRenderStateBlock( shadowPass );
             CHECK( shadow._depthWriteEnabled );
             CHECK( shadow._cullMode == CullMode::BACK );
@@ -1868,7 +1881,7 @@ namespace Divide
                 CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::SHADOW, pass }, alphaTested ) );
             }
         }
-        // The opaque display pass reads the roughness its pre-pass wrote. Alpha-tested geometry has no pre-pass.
+        // The opaque display pass reads the roughness its pre-pass wrote. The alpha-tested depth pass writes none.
         CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, false ) );
         CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, true ) );
     }
@@ -1911,21 +1924,25 @@ namespace Divide
         config.rendering.shadowMapping.csm.MSAASamples = 2u;
         config.rendering.shadowMapping.spot.MSAASamples = 0u;
 
-        const auto usesCoverage = [&config]( const RenderStagePass pass )
+        const auto usesCoverage = [&config]( const RenderStagePass pass, const bool depthFirst = true )
         {
-            return MaterialTestAccess::AlphaToCoverageTarget( pass, config );
+            return MaterialTestAccess::AlphaToCoverageTarget( pass, depthFirst, config );
         };
         const auto shadowPass = []( const ShadowType type )
         {
             return RenderStagePass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u, static_cast<RenderStagePass::VariantType>( type ) };
         };
 
-        CHECK( usesCoverage( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) );
-        for ( const RenderPassType pass : { RenderPassType::PRE_PASS, RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
+        // The depth pass picks the samples. The colour pass tests against them and must not thin them again.
+        CHECK( usesCoverage( { RenderStage::DISPLAY, RenderPassType::PRE_PASS } ) );
+        for ( const RenderPassType pass : { RenderPassType::MAIN_PASS, RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
         {
             CAPTURE( pass );
             CHECK_FALSE( usesCoverage( { RenderStage::DISPLAY, pass } ) );
         }
+        // A material without a depth pass of its own picks them while it writes colour
+        CHECK( usesCoverage( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, false ) );
+        CHECK_FALSE( usesCoverage( { RenderStage::DISPLAY, RenderPassType::PRE_PASS }, false ) );
         for ( const RenderStage stage : { RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
         {
             CAPTURE( stage );
@@ -1940,7 +1957,8 @@ namespace Divide
         config.rendering.MSAASamples = 0u;
         config.rendering.shadowMapping.csm.MSAASamples = 0u;
         config.rendering.shadowMapping.spot.MSAASamples = 2u;
-        CHECK_FALSE( usesCoverage( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) );
+        CHECK_FALSE( usesCoverage( { RenderStage::DISPLAY, RenderPassType::PRE_PASS } ) );
+        CHECK_FALSE( usesCoverage( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, false ) );
         CHECK_FALSE( usesCoverage( shadowPass( ShadowType::CSM ) ) );
         CHECK( usesCoverage( shadowPass( ShadowType::SINGLE ) ) );
     }
