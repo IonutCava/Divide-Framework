@@ -18,7 +18,7 @@ namespace Divide::UnitTests
     template<typename IsOpen>
     [[nodiscard]] AI::Navigation::NavMeshSnapshotPtr MakeGridNavMesh( const float2 origin, const F32 cellMetres, const U16 cells, IsOpen&& isOpen )
     {
-        constexpr U16 NONE = 0xFFFFu;
+        static constexpr U16 NONE = 0xFFFFu;
         constexpr I32 CORNERS = 4;
         // Vertices are stored in whole steps
         constexpr U16 STEPS_PER_CELL = 4u;
