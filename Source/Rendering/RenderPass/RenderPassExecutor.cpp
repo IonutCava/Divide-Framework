@@ -767,7 +767,8 @@ namespace Divide
         transformOut._data.z = rComp->displayLoDLevel();
 
         // An outline shows through occluders, so its node has to survive occlusion culling
-        const bool highlighted = SelectionComponent::ActiveHighlightChannel( *node ) != Config::Stencil::NO_HIGHLIGHT_CHANNEL;
+        const bool highlighted = SupportsOutline( *node ) &&
+                                 SelectionComponent::ActiveHighlightChannel( *node ) != Config::Stencil::NO_HIGHLIGHT_CHANNEL;
 
         // One prepass channel is shared by all local lights. Respect variant and per-light/face exclusions.
         const bool castsLocalShadows = rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
@@ -1840,6 +1841,7 @@ namespace Divide
         const SceneRenderState& sceneRenderState = _parent.parent().projectManager()->activeProject()->getActiveScene()->state()->renderState();
 
         std::array<bool, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> channelUsed{};
+        std::array<bool, 2> packageUsed{};
         _highlightDraws.clear();
         for ( size_t i = 0u; i < _visibleNodesCache.size(); ++i )
         {
@@ -1860,6 +1862,7 @@ namespace Divide
             }
 
             // The pre-pass shader is the cheapest one, but only the opaque bins prepare it. Every visible node prepares its main pass.
+            // Blended materials test the stencil before they discard, so their outline follows the geometry and not the cut-outs.
             const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
             const bool isOpaque = binType != RenderBinType::ALPHA_TESTED && binType != RenderBinType::TRANSLUCENT;
             RenderStagePass stagePass = params._stagePass;
@@ -1869,9 +1872,15 @@ namespace Divide
                 stagePass._passType = RenderPassType::MAIN_PASS;
             }
             if ( rComp->drawState( stagePass ) &&
-                 Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp, cameraSnapshot, sceneRenderState, stagePass, memCmdInOut, false ) )
+                 Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp,           //renderable
+                                                                        cameraSnapshot,   //cameraSnapshot
+                                                                        sceneRenderState, //sceneRenderState
+                                                                        stagePass,        //renderStagePass
+                                                                        memCmdInOut,      //postDrawMemCmd
+                                                                        false ) )         //refreshData
             {
                 HighlightDraw& draw = _highlightDraws.emplace_back();
+                draw._usesMainPass = stagePass._passType == RenderPassType::MAIN_PASS;
                 draw._rComp = rComp;
                 draw._pkg   = &Attorney::RenderingCompRenderPassExecutor::getDrawPackage( rComp, stagePass );
 
@@ -1887,6 +1896,7 @@ namespace Divide
                 ConfigureHighlightOutline( descriptor._stateBlock, channel );
                 draw._outlinePipeline = _context.newPipeline( descriptor );
                 channelUsed[channel] = true;
+                packageUsed[draw._usesMainPass ? 1u : 0u] = true;
             }
         }
 
@@ -1897,38 +1907,60 @@ namespace Divide
 
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Highlight Outlines";
 
-        GFX::BeginRenderPassCommand* beginRenderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
-        beginRenderPassCmd->_name = "HIGHLIGHT_PASS";
-        beginRenderPassCmd->_target = params._target;
-        beginRenderPassCmd->_descriptor = params._targetDescriptorMainPass;
-        // Colour writes are off, but Vulkan still wants an attachment for every output of the reused shaders
-        beginRenderPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::VELOCITY )] = true;
-        beginRenderPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::NORMALS )] = true;
-
         // OIT composition leaves its own camera bound
         GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut )->_cameraSnapshot = cameraSnapshot;
 
-        for ( const HighlightDraw& draw : _highlightDraws )
-        {
-            Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, bufferInOut, draw._markPipeline );
-        }
-
         const Rect<I32> viewport{ 0, 0, to_I32( target.getWidth() ), to_I32( target.getHeight() ) };
-        GFX::EnqueueCommand<GFX::PushViewportCommand>( bufferInOut )->_viewport = viewport;
-        // Every viewport change uploads the camera block again, so draw all nodes per shift
-        for ( const int2& offset : OUTLINE_OFFSETS )
+        for ( const bool usesMainPass : { false, true } )
         {
-            Rect<I32> shifted = viewport;
-            shifted.offsetX += offset.x;
-            shifted.offsetY += offset.y;
-            GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = shifted;
+            if ( !packageUsed[usesMainPass ? 1u : 0u] )
+            {
+                continue;
+            }
+
+            // Colour writes are off. Attach the targets the reused shaders were built for, because Vulkan wants one for every output,
+            // and main pass shaders sample the normals.
+            GFX::BeginRenderPassCommand* maskPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
+            maskPassCmd->_name = usesMainPass ? "HIGHLIGHT_MASK_MAIN" : "HIGHLIGHT_MASK_PRE_PASS";
+            maskPassCmd->_target = params._target;
+            maskPassCmd->_descriptor = params._targetDescriptorMainPass;
+            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::ALBEDO )] = usesMainPass;
+            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::VELOCITY )] = true;
+            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::NORMALS )] = !usesMainPass;
+
             for ( const HighlightDraw& draw : _highlightDraws )
             {
-                Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, bufferInOut, draw._outlinePipeline );
+                if ( draw._usesMainPass == usesMainPass )
+                {
+                    Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, bufferInOut, draw._markPipeline );
+                }
             }
-        }
-        GFX::EnqueueCommand<GFX::PopViewportCommand>( bufferInOut );
 
+            GFX::EnqueueCommand<GFX::PushViewportCommand>( bufferInOut )->_viewport = viewport;
+            // Every viewport change uploads the camera block again, so draw all nodes per shift
+            for ( const int2& offset : OUTLINE_OFFSETS )
+            {
+                Rect<I32> shifted = viewport;
+                shifted.offsetX += offset.x;
+                shifted.offsetY += offset.y;
+                GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = shifted;
+                for ( const HighlightDraw& draw : _highlightDraws )
+                {
+                    if ( draw._usesMainPass == usesMainPass )
+                    {
+                        Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, bufferInOut, draw._outlinePipeline );
+                    }
+                }
+            }
+            GFX::EnqueueCommand<GFX::PopViewportCommand>( bufferInOut );
+            GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+        }
+
+        // The fill writes colour only. Any other attached target would receive undefined values.
+        GFX::BeginRenderPassCommand* fillPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
+        fillPassCmd->_name = "HIGHLIGHT_FILL";
+        fillPassCmd->_target = params._target;
+        fillPassCmd->_descriptor = params._targetDescriptorMainPass;
         for ( U8 channel = 0u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
         {
             if ( channelUsed[channel] )

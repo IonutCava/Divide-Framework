@@ -38,16 +38,6 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
 BEGIN_COMPONENT(Selection, ComponentType::SELECTION)
     public:
-       enum class SelectionType : U8
-       {
-           NONE = 0,
-           HOVERED,
-           PARENT_HOVERED,
-           SELECTED,
-           PARENT_SELECTED,
-           COUNT
-       };
-    public:
         SelectionComponent(SceneGraphNode* parentSGN, PlatformContext& context);
         ~SelectionComponent() override;
 
@@ -64,8 +54,6 @@ BEGIN_COMPONENT(Selection, ComponentType::SELECTION)
                  : hovered  ? Config::Stencil::HOVER_HIGHLIGHT_CHANNEL
                             : gameChannel;
         }
-
-        PROPERTY_R_IW( SelectionType, selectionType, SelectionType::NONE);
 
         PROPERTY_R_IW( bool, hoverHighlightEnabled, true);
         PROPERTY_R_IW( bool, selectionHighlightEnabled, true);

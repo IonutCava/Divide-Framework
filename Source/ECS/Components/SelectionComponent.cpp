@@ -98,11 +98,20 @@ namespace Divide
     {
         bool selected = node.hasFlag(SceneGraphNode::Flags::SELECTED);
         bool hovered  = node.hasFlag(SceneGraphNode::Flags::HOVERED);
-        if ((selected || hovered) && node.HasComponents(ComponentType::SELECTION))
+        if (selected || hovered)
         {
-            const SelectionComponent* comp = node.get<SelectionComponent>();
-            selected = selected && comp->selectionHighlightEnabled();
-            hovered  = hovered && comp->hoverHighlightEnabled();
+            // Child nodes without a component follow the switches of the node above them
+            const SceneGraphNode* owner = &node;
+            while (owner != nullptr && !owner->HasComponents(ComponentType::SELECTION))
+            {
+                owner = owner->parent();
+            }
+            if (owner != nullptr)
+            {
+                const SelectionComponent* comp = owner->get<SelectionComponent>();
+                selected = selected && comp->selectionHighlightEnabled();
+                hovered  = hovered && comp->hoverHighlightEnabled();
+            }
         }
 
         U8 gameChannel = Config::Stencil::NO_HIGHLIGHT_CHANNEL;

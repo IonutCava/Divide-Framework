@@ -2477,7 +2477,9 @@ namespace Divide
             REQUIRE( state._stencilEnabled );
             const U32 ref = state._stencilRef & state._stencilMask;
             const U32 current = stencil & state._stencilMask;
-            const bool pass = state._stencilFunc == ComparisonFunction::GREATER ? ref > current : ref == current;
+            const bool pass = state._stencilFunc == ComparisonFunction::GREATER ? ref > current
+                            : state._stencilFunc == ComparisonFunction::GEQUAL  ? ref >= current
+                                                                                : ref == current;
             if ( pass && state._stencilPassOp == StencilOperation::REPLACE )
             {
                 stencil = (stencil & ~state._stencilWriteMask) | (state._stencilRef & state._stencilWriteMask);
@@ -2541,7 +2543,21 @@ namespace Divide
                         draw( outlines[second], higherInside );
                         CHECK( filled( higherInside ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
 
-                        for ( const U32 result : { inside, edges, higherInside } )
+                        // Inside both nodes, with each node finished before the next: no outline
+                        U32 interleaved = initial;
+                        draw( marks[first], interleaved );
+                        draw( outlines[first], interleaved );
+                        draw( marks[second], interleaved );
+                        draw( outlines[second], interleaved );
+                        CHECK( filled( interleaved ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        // Inside the second node, over an edge the first one already drew: only a higher channel stays visible
+                        U32 lateMark = initial;
+                        draw( outlines[first], lateMark );
+                        draw( marks[second], lateMark );
+                        CHECK( filled( lateMark ) == ((first == 1u && high > low) ? high : Config::Stencil::NO_HIGHLIGHT_CHANNEL) );
+
+                        for ( const U32 result : { inside, edges, higherInside, interleaved, lateMark } )
                         {
                             CHECK( (result & Config::Stencil::GAME_BITS_MASK) == (initial & Config::Stencil::GAME_BITS_MASK) );
                         }

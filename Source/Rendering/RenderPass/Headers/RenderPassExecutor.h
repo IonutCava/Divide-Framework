@@ -316,14 +316,15 @@ public:
         return to_U32( channel ) << Config::Stencil::HIGHLIGHT_CHANNEL_SHIFT;
     }
 
-    /// Highlighted nodes mark every sample they cover, hidden ones included. Only a lower channel can be replaced, so draw order does not matter.
+    /// Highlighted nodes mark every sample they cover, hidden ones included. This removes outlines of the same or a lower channel,
+    /// so nodes and their outlines can draw in any order.
     static constexpr void ConfigureHighlightMark( RenderStateBlock& state, const U8 channel ) noexcept
     {
         state._colourWrite = P32_FLAGS_FALSE;
         state._depthTestEnabled = false;
         state._depthWriteEnabled = false;
         state._stencilEnabled = true;
-        state._stencilFunc = ComparisonFunction::GREATER;
+        state._stencilFunc = ComparisonFunction::GEQUAL;
         state._stencilRef = HighlightChannelBits( channel );
         state._stencilMask = Config::Stencil::HIGHLIGHT_CHANNEL_MASK;
         // Also clears the OIT bit, which the outline reuses
@@ -333,10 +334,11 @@ public:
         state._stencilPassOp = StencilOperation::REPLACE;
     }
 
-    /// Drawn with shifted viewports once every node is marked: sets the outline bit around the node. It fails on the node's own channel.
+    /// Drawn with shifted viewports: sets the outline bit around the node. It fails on the node's own channel.
     static constexpr void ConfigureHighlightOutline( RenderStateBlock& state, const U8 channel ) noexcept
     {
         ConfigureHighlightMark( state, channel );
+        state._stencilFunc = ComparisonFunction::GREATER;
         state._stencilRef = HighlightChannelBits( channel ) | Config::Stencil::OIT_COVERAGE_BIT;
     }
 
@@ -552,6 +554,7 @@ private:
         RenderPackage* _pkg{ nullptr };
         const Pipeline* _markPipeline{ nullptr };
         const Pipeline* _outlinePipeline{ nullptr };
+        bool _usesMainPass{ false };
     };
     vector<HighlightDraw> _highlightDraws{};
 
