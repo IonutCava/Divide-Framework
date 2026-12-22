@@ -882,6 +882,8 @@ namespace Divide
         if ( _ceguiRenderer != nullptr )
         {
             const CEGUI::Sizef windowSize( params.width, params.height );
+            // The GUI context draws into this target, not into the renderer's default one
+            _renderTextureTarget->declareRenderSize( windowSize );
             CEGUI::System::getSingleton().notifyDisplaySizeChanged( windowSize );
             if ( _rootSheet )
             {
