@@ -56,7 +56,11 @@ BEGIN_COMPONENT_EXT1(Bounds, ComponentType::BOUNDS, GUIDWrapper)
 
         /// Replaces this node's scene-node bounds with a world-space box that its transform does not move.
         /// Call it from the node's scene update or the main thread; the bounds system applies it at its next update.
-        void setWorldBoundsOverride(const BoundingBox& worldBounds) noexcept { _worldBoundsOverride.set(worldBounds); }
+        void setWorldBoundsOverride( const BoundingBox& worldBounds ) noexcept { _boundsOverride.set( worldBounds, BoundsSpace::WORLD ); }
+
+        /// Replaces this node's scene-node bounds with a box that its transform still moves, for a shape that differs between
+        /// instances of one scene node. The same calling rules apply.
+        void setLocalBoundsOverride( const BoundingBox& localBounds ) noexcept { _boundsOverride.set( localBounds, BoundsSpace::LOCAL ); }
 
         void collisionsEnabled(bool enabled);
 
@@ -83,7 +87,7 @@ BEGIN_COMPONENT_EXT1(Bounds, ComponentType::BOUNDS, GUIDWrapper)
         BoundsUpdateState _boundsUpdate;
         BoundsChangeTracker _boundsChanges;
         mutable BoundsOBBCache _obbCache;
-        WorldBoundsOverride _worldBoundsOverride;
+        BoundsOverride _boundsOverride;
         BoundingBox _boundingBox{};
         BoundingBox _refBoundingBox{};
         BoundingSphere _boundingSphere{};

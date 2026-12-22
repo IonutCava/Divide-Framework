@@ -103,6 +103,7 @@ namespace Divide {
             { 29u, "#328: give tangent-less submeshes the default tangent (master)" },
             { 30u, "#187: merge of master's #328 (default tangent)" },
             { 31u, "#191: glTF KHR_materials_transmission factor and blend fallback" },
+            { 35u, "Dual-quaternion padding for posed skin bounds (32 and 34 are POM, 33 is the skin bind-pose fix)" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
@@ -391,8 +392,14 @@ namespace Divide {
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut, bool forceCold = false);
             /// Apply animations from a fresh import or from the .DVDAnim bytes a warm geometry hit validated into
-            /// data._animationCache. Does not reopen the .DVDAnim file.
-            [[nodiscard]] static bool loadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data );
+            /// data._animationCache. Does not reopen the .DVDAnim file. A fresh import reads the vertices to size its skin bounds.
+            [[nodiscard]] static bool loadAnimations( PlatformContext& context,
+                                                      SceneAnimator& animator,
+                                                      Import::ImportData& data,
+                                                      std::span<const VertexBuffer::Vertex> vertices );
+            /// The padding that dual-quaternion skinning needs around posed joint boxes in any baked frame. The animation cache keeps it.
+            [[nodiscard]] static F32 measureSkinBoundsPadding( PlatformContext& context, const SceneAnimator& animator, std::span<const VertexBuffer::Vertex> vertices );
+            static void buildSkinBounds( const SceneAnimator& animator, std::span<const VertexBuffer::Vertex> vertices, const Import::SubMeshData& subMeshData, SubMesh& subMeshInOut );
             static void buildJointBounds(SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData);
             static Handle<Material> loadSubMeshMaterial(const Mesh& mesh, const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };
@@ -402,9 +409,12 @@ namespace Divide {
         class MeshImporterTestAccess
         {
           public:
-            [[nodiscard]] static bool LoadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data )
+            [[nodiscard]] static bool LoadAnimations( PlatformContext& context,
+                                                      SceneAnimator& animator,
+                                                      Import::ImportData& data,
+                                                      const std::span<const VertexBuffer::Vertex> vertices = {} )
             {
-                return Divide::MeshImporter::loadAnimations( context, animator, data );
+                return Divide::MeshImporter::loadAnimations( context, animator, data, vertices );
             }
         };
     }

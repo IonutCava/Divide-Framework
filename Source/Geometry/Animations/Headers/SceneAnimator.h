@@ -138,6 +138,9 @@ class SceneAnimator
     [[nodiscard]] const Animation::JointBounds& jointBounds() const noexcept { return _jointBounds; }
     [[nodiscard]] size_t skeletonSourceNodeCount() const noexcept { return _skeletonBuildStats._sourceNodeCount; }
 
+    /// Mesh-space distance by which dual-quaternion skinning can move a vertex outside the posed joint boxes in any baked
+    /// frame. Zero for matrix skinning.
+    PROPERTY_R_IW( F32, skinBoundsPadding, 0.f );
     PROPERTY_R(bool, useDualQuaternion, true);
 
    private:
@@ -194,6 +197,11 @@ namespace Attorney
         static void jointBounds(Divide::SceneAnimator& animator, Animation::JointBounds&& bounds)
         {
             animator._jointBounds = MOV(bounds);
+        }
+
+        static void skinBoundsPadding( Divide::SceneAnimator& animatorInOut, const F32 padding ) noexcept
+        {
+            animatorInOut.skinBoundsPadding( padding );
         }
 
         friend class Divide::Mesh;

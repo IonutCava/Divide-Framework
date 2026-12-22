@@ -5,6 +5,7 @@
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Animations/Headers/SkinBounds.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -543,6 +544,39 @@ const vector<Line>& AnimationComponent::skeletonLines() const
     }
 
     return _animator->skeletonLines( _animationIndex, renderedFrameIndex() );
+}
+
+void AnimationComponent::setSkinBounds( const Animation::SkinBounds* const bounds ) noexcept
+{
+    _skinBounds       = bounds;
+    _boundsClipIndex  = U32_MAX;
+    _boundsFrameIndex = U32_MAX;
+}
+
+bool AnimationComponent::takePoseBounds( BoundingBox& boundsOut ) noexcept
+{
+    if ( _skinBounds == nullptr || _skinBounds->empty() || _animator == nullptr || _animationIndex >= _animator->animations().size() )
+    {
+        return false;
+    }
+
+    const U32 frameIndex = renderedFrameIndex();
+    if ( _boundsClipIndex == _animationIndex && _boundsFrameIndex == frameIndex )
+    {
+        return false;
+    }
+
+    if ( frameIndex >= _animator->frameCount( _animationIndex ) )
+    {
+        return false;
+    }
+
+    const BoneMatrices& palette = _animator->transformMatrices( _animationIndex, frameIndex );
+
+    boundsOut         = Animation::PoseSkinBounds( *_skinBounds, { palette.data(), palette.size() } );
+    _boundsClipIndex  = _animationIndex;
+    _boundsFrameIndex = frameIndex;
+    return true;
 }
 
 ShaderBuffer* AnimationComponent::getBoneBuffer() const

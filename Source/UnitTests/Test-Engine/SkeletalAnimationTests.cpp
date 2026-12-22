@@ -9,6 +9,7 @@
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/JointBounds.h"
 #include "Geometry/Animations/Headers/PoseEvaluation.h"
+#include "Geometry/Animations/Headers/SkinBounds.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "UnitTests/Test-Engine/AnimationTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
@@ -647,6 +648,202 @@ namespace Divide
                 }
             }
         }
+    }
+
+    TEST_CASE( "Dual-quaternion skinning blends rotations and translations like the shader", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+
+        const auto toPalette = []( const std::array<mat4<F32>, 2>& matrices )
+        {
+            std::array<DualQuaternion, 2> ret{};
+            for ( size_t i = 0u; i < ret.size(); ++i )
+            {
+                REQUIRE( Util::ToDualQuaternion( matrices[i], ret[i].a, ret[i].b ) );
+            }
+            return ret;
+        };
+
+        const float3 position{ 1.f, 0.f, 0.f };
+        const vec4<U8> indices{ to_U8( 0u ), to_U8( 1u ), U8_ZERO, U8_ZERO };
+        const vec4<U8> evenWeights{ to_U8( 128u ), to_U8( 127u ), U8_ZERO, U8_ZERO };
+        const vec4<U8> secondOnly{ U8_ZERO, to_U8( 255u ), U8_ZERO, U8_ZERO };
+
+        JointTransform turned{};
+        turned._rotation = quatf( 0.f, 0.f, std::sqrt( 0.5f ), std::sqrt( 0.5f ) );
+        const std::array<mat4<F32>, 2> turn{ MAT4_IDENTITY, ToMatrix( turned ) };
+        std::array<DualQuaternion, 2> palette = toPalette( turn );
+
+        // Half of a quarter turn stays on the circle, where a blended matrix would cut the corner
+        const float3 halfTurn = SkinPosition( position, indices, evenWeights, palette );
+        CHECK( halfTurn.length() == Catch::Approx( 1.f ).margin( 1e-3f ) );
+        CHECK( halfTurn.x == Catch::Approx( std::sqrt( 0.5f ) ).margin( 5e-3f ) );
+        CHECK( std::abs( halfTurn.y ) == Catch::Approx( std::sqrt( 0.5f ) ).margin( 5e-3f ) );
+        CHECK( SkinPosition( position, indices, secondOnly, palette ).compare( turn[1] * position, 1e-3f ) );
+        CHECK( DualQuaternionOvershoot( position, indices, secondOnly, turn, palette ) < 1e-3f );
+
+        // Both signs of a quaternion are the same rotation
+        palette[1].a = palette[1].a * -1.f;
+        palette[1].b = palette[1].b * -1.f;
+        CHECK( SkinPosition( position, indices, evenWeights, palette ).compare( halfTurn, 1e-3f ) );
+
+        JointTransform moved{};
+        moved._translation = { 2.f, 4.f, 6.f };
+        const std::array<mat4<F32>, 2> move{ MAT4_IDENTITY, ToMatrix( moved ) };
+        const float3 halfMove = SkinPosition( position, indices, evenWeights, toPalette( move ) );
+        CHECK( halfMove.x == Catch::Approx( 2.f ).margin( 2e-2f ) );
+        CHECK( halfMove.y == Catch::Approx( 2.f ).margin( 2e-2f ) );
+        CHECK( halfMove.z == Catch::Approx( 3.f ).margin( 2e-2f ) );
+    }
+
+    TEST_CASE( "Posed skin bounds hold every vertex in every baked frame", "[animation][bounds]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const bool useDualQuaternions = GENERATE( false, true );
+        CAPTURE( useDualQuaternions );
+
+        Application app;
+        PlatformContext context{ app };
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._animateScale = true;
+        GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+
+        SceneAnimator animator{ useDualQuaternions };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        const size_t vertexCount = character._positions.size();
+        F32 padding = 0.f;
+        SkinBoundsBuilder builder( animator.skeleton().inverseBind(), useDualQuaternions );
+        for ( size_t v = 0u; v < vertexCount; ++v )
+        {
+            builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
+            for ( size_t clip = 0u; useDualQuaternions && clip < animator.animations().size(); ++clip )
+            {
+                const AnimEvaluator& evaluator = animator.animationByIndex( to_U32( clip ) );
+                for ( U32 frame = 0u; frame < evaluator.frameCount(); ++frame )
+                {
+                    const BoneMatrices& matrices       = evaluator.transformMatrices( frame );
+                    const BoneQuaternions& quaternions = evaluator.transQuaternions()[frame];
+                    padding = std::max( padding, DualQuaternionOvershoot( character._positions[v],
+                                                                          character._boneIndices[v],
+                                                                          character._boneWeights[v],
+                                                                          { matrices.data(), matrices.size() },
+                                                                          { quaternions.data(), quaternions.size() } ) );
+                }
+            }
+        }
+
+        SkinBounds bounds;
+        builder.finish( padding, bounds );
+        REQUIRE_FALSE( bounds.empty() );
+        CHECK( (padding > 0.f) == useDualQuaternions );
+
+        size_t escaped = 0u;
+        for ( size_t clip = 0u; clip < animator.animations().size(); ++clip )
+        {
+            const AnimEvaluator& evaluator = animator.animationByIndex( to_U32( clip ) );
+            for ( U32 frame = 0u; frame < evaluator.frameCount(); ++frame )
+            {
+                const BoneMatrices& matrices = evaluator.transformMatrices( frame );
+                const BoundingBox posed = PoseSkinBounds( bounds, { matrices.data(), matrices.size() } );
+                for ( size_t v = 0u; v < vertexCount; ++v )
+                {
+                    float3 skinned = SkinVertex( character, v, matrices );
+                    if ( useDualQuaternions )
+                    {
+                        const BoneQuaternions& quaternions = evaluator.transQuaternions()[frame];
+                        skinned = SkinPosition( character._positions[v],
+                                                character._boneIndices[v],
+                                                character._boneWeights[v],
+                                                { quaternions.data(), quaternions.size() } );
+                    }
+                    escaped += ContainsWithTolerance( posed, skinned ) ? 0u : 1u;
+                }
+            }
+        }
+        CHECK( escaped == 0u );
+    }
+
+    TEST_CASE( "Skin bounds keep vertices that no joint moves", "[animation][bounds]" )
+    {
+        platformInitRunListener::PlatformInit();
+
+        const bool useDualQuaternions = GENERATE( false, true );
+        const std::array<mat4<F32>, 1> inverseBind{ MAT4_IDENTITY };
+        const vec4<U8> noInfluence{ U8_ZERO };
+        const vec4<U8> fullWeight{ to_U8( 255u ), U8_ZERO, U8_ZERO, U8_ZERO };
+
+        SkinBoundsBuilder builder( inverseBind, useDualQuaternions );
+        builder.add( float3{ 5.f, 5.f, 5.f }, noInfluence, fullWeight );
+        builder.add( float3{ -3.f, 0.f, 0.f }, noInfluence, noInfluence );
+        SkinBounds bounds;
+        builder.finish( 0.f, bounds );
+
+        const float3 expected = useDualQuaternions ? float3{ -3.f, 0.f, 0.f } : VECTOR3_ZERO;
+        const BoundingBox posed = PoseSkinBounds( bounds, inverseBind );
+        CHECK( posed._min == expected );
+        CHECK( posed._max == float3{ 5.f, 5.f, 5.f } );
+    }
+
+    TEST_CASE( "Instances of one submesh keep the bounds of their own clip and frame", "[animation][bounds]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        GreyboxCharacter character = BuildGreyboxCharacter( {} );
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+        REQUIRE( animator.animations().size() == 2u );
+
+        SkinBoundsBuilder builder( animator.skeleton().inverseBind(), false );
+        for ( size_t v = 0u; v < character._positions.size(); ++v )
+        {
+            builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
+        }
+        SkinBounds bounds;
+        builder.finish( 0.f, bounds );
+
+        const auto expected = [&animator, &bounds]( const U32 clip, const U32 frame )
+        {
+            const BoneMatrices& palette = animator.transformMatrices( clip, frame );
+            return PoseSkinBounds( bounds, { palette.data(), palette.size() } );
+        };
+
+        AnimationComponent first{ nullptr, context };
+        AnimationComponent second{ nullptr, context };
+        first.setAnimator( &animator );
+        second.setAnimator( &animator );
+        BoundingBox firstBounds, secondBounds;
+        CHECK_FALSE( first.takePoseBounds( firstBounds ) );
+
+        first.setSkinBounds( &bounds );
+        second.setSkinBounds( &bounds );
+        REQUIRE( second.playAnimation( 1u ) );
+        REQUIRE( first.takePoseBounds( firstBounds ) );
+        REQUIRE( second.takePoseBounds( secondBounds ) );
+        CHECK( firstBounds == expected( 0u, 0u ) );
+        CHECK( secondBounds == expected( 1u, 0u ) );
+        CHECK_FALSE( firstBounds == secondBounds );
+
+        // A held frame needs no new bounds; a new frame of one instance leaves the other alone
+        Attorney::AnimationSystemTestAccess::SetFrame( first, { ._curr = 3, ._prev = 2, ._next = 4 } );
+        REQUIRE( first.takePoseBounds( firstBounds ) );
+        CHECK( firstBounds == expected( 0u, 3u ) );
+        CHECK_FALSE( first.takePoseBounds( firstBounds ) );
+        CHECK_FALSE( second.takePoseBounds( secondBounds ) );
+
+        // Frame 0 of another clip is a different pose, even though the frame index does not change
+        REQUIRE( second.playAnimation( 0u ) );
+        REQUIRE( second.takePoseBounds( secondBounds ) );
+        CHECK( secondBounds == expected( 0u, 0u ) );
     }
 
     TEST_CASE( "Hit volume tags resolve through the bone table", "[animation]" )

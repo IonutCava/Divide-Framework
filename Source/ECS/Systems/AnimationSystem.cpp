@@ -2,6 +2,7 @@
 
 #include "Headers/AnimationSystem.h"
 
+#include "ECS/Components/Headers/BoundsComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 
@@ -69,6 +70,16 @@ namespace Divide {
             const U32 currentFrame = comp->renderedFrameIndex();
             comp->_frameTicked = currentFrame != comp->_lastObservedFrameIndex;
             comp->_lastObservedFrameIndex = currentFrame;
+
+            // The bounds system runs after this one, so the box and the drawn frame change in the same update
+            BoundingBox poseBounds;
+            if ( comp->takePoseBounds( poseBounds ) && comp->parentSGN() != nullptr )
+            {
+                if ( BoundsComponent* const bounds = comp->parentSGN()->get<BoundsComponent>() )
+                {
+                    bounds->setLocalBoundsOverride( poseBounds );
+                }
+            }
         }
     }
 
