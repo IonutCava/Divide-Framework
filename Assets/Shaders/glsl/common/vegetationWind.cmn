@@ -3,74 +3,23 @@
 #ifndef _VEGETATION_WIND_CMN_
 #define _VEGETATION_WIND_CMN_
 
-// Wind sway per unit of wind, as fractions of the tree or blade height: a steady downwind lean, a gust that rocks
-// along the wind with a cross-wind wobble, and a faster flutter. Gusts roll downwind (GUST_WAVE, radians per world
-// unit along the wind). Rates are radians per second at unit wind speed.
-#define TREE_WIND_LEAN 0.03f
-#define TREE_WIND_GUST 0.06f
-#define TREE_WIND_CROSS 0.015f
-#define TREE_WIND_FLUTTER 0.02f
-#define TREE_WIND_GUST_RATE 0.5f
-#define TREE_WIND_FLUTTER_RATE 4.f
-#define TREE_WIND_GUST_WAVE 0.15f
-// Radians per tree height across the canopy, so the flutter pattern scales with the tree.
-#define TREE_WIND_FLUTTER_WAVE 24.f
-
-// Over the vertex height as a fraction of the tree height: the root stays put, the trunk barely moves and the
-// canopy sways most at the top.
-#define TREE_WIND_BEND(HEIGHT_RATIO) ((HEIGHT_RATIO) * (HEIGHT_RATIO) * (HEIGHT_RATIO))
-#define TREE_WIND_ALONG(GUST_PHASE, FLUTTER_PHASE) (TREE_WIND_LEAN + TREE_WIND_GUST * sin(GUST_PHASE) + TREE_WIND_FLUTTER * sin(FLUTTER_PHASE))
-#define TREE_WIND_ACROSS(GUST_PHASE) (TREE_WIND_CROSS * sin(1.7f * (GUST_PHASE)))
-#define TREE_WIND_PADDING(RADIUS, WIND_LENGTH) ((RADIUS) * 0.125f * (WIND_LENGTH))
 // SWAY_BAND is the cull shader's draw data z: 1 within a third of the tree visibility distance, 2 beyond it.
 #define TREE_WIND_ANIMATED(SWAY_BAND, HEIGHT) ((SWAY_BAND) < 2u && (HEIGHT) > 0.f)
 // The vegetation cull stores the per-pass wind flag in the draw data's x component.
 #define TREE_WIND_ENABLED(DRAW_FLAG) ((DRAW_FLAG) > 0.5f)
 
-// Grass sways as a bend that grass.glsl traces up the blade one row at a time. GRASS_WIND_ALONG_AT and
-// GRASS_WIND_ACROSS_AT give the turn of the blade's surface at a height, in units of GRASS_WIND_TURN radians.
-#define GRASS_WIND_SCALE 0.075f
-#define GRASS_WIND_LEAN 0.6f
-#define GRASS_WIND_GUST 0.5f
-#define GRASS_WIND_CROSS 0.15f
-#define GRASS_WIND_FLUTTER 0.6f
-#define GRASS_WIND_GUST_RATE 0.75f
-#define GRASS_WIND_FLUTTER_RATE 7.f
-#define GRASS_WIND_GUST_WAVE 0.3f
-#define GRASS_WIND_FLUTTER_WAVE 2.65f
-// Radians the flutter's phase falls behind from the root to the tip, so it runs up the blade as an S-shaped ripple
-#define GRASS_WIND_FLUTTER_TRAVEL 3.5f
-// Radians the gust's phase falls behind from the root to the tip, so the tip follows the stem
-#define GRASS_WIND_GUST_LAG 0.6f
-// Share of the lean, gust and cross-wind turn the blade's surface has reached at FRACTION of its height. The stem
-// bends a third as sharply as the tip, so the base stays stiff and the tip gives. At most 1 at the tip.
-#define GRASS_WIND_STEADY_PROFILE(FRACTION) ((FRACTION) * (0.5f + 0.5f * (FRACTION)))
-// Share of the flutter's turn at FRACTION of the height: it grows evenly towards the tip
-#define GRASS_WIND_FLUTTER_PROFILE(FRACTION) (FRACTION)
-// The cards of a clump sway on their own: up to this many radians apart in the gust, a whole cycle apart in the flutter,
-// and at GRASS_WIND_CARD_MIN_STRENGTH to full strength
-#define GRASS_WIND_CARD_GUST_SPREAD 1.2f
-#define GRASS_WIND_CARD_MIN_STRENGTH 0.7f
-// Radians the flutter's phase differs between a card's two edges, so the card twists instead of moving as one sheet
-#define GRASS_WIND_EDGE_PHASE 1.5f
-// Radians of tip turn per unit of GRASS_WIND_ALONG or GRASS_WIND_ACROSS
-#define GRASS_WIND_TURN 2.f
+// How grass and trees answer the wind is tuned in the terrain descriptor: see grassWind.cmn and tree.glsl. The cull
+// shader pads for the largest motion with dvd_grassWindMaxTurn and dvd_treeWindPadding.
+
 // Largest tip turn of nearby clumps leaning away from the camera, so close cards do not show their edges
 #define GRASS_VIEW_LEAN_TURN 1.f
 // Past this camera distance the view lean fades out over half as far again
 #define GRASS_VIEW_LEAN_DISTANCE 50.f
 // The view lean's tip turn for a clump this far from the camera
 #define GRASS_VIEW_LEAN(DISTANCE) (GRASS_VIEW_LEAN_TURN * (1.f - smoothstep(GRASS_VIEW_LEAN_DISTANCE, GRASS_VIEW_LEAN_DISTANCE * 1.5f, (DISTANCE))))
-// Only clumps at the cull shader's LoD 0 and 1 bend. Farther ones skip the wind, the camera push and the view lean.
+// Only clumps at the cull shader's LoD 0 and 1 sway, flutter, take the camera push and lean away from the view.
+// Farther ones just bow with the gusts.
 #define GRASS_LOD_BENDS(LOD) ((LOD) < 2u)
-// STEADY and FLUTTER are the two profiles at the height. Both are 1 at the tip.
-#define GRASS_WIND_ALONG_AT(GUST_PHASE, FLUTTER_PHASE, STEADY, FLUTTER) (GRASS_WIND_SCALE * ((STEADY) * (GRASS_WIND_LEAN + GRASS_WIND_GUST * sin(GUST_PHASE)) + (FLUTTER) * GRASS_WIND_FLUTTER * sin(FLUTTER_PHASE)))
-#define GRASS_WIND_ACROSS_AT(GUST_PHASE, STEADY) ((STEADY) * GRASS_WIND_SCALE * GRASS_WIND_CROSS * sin(1.7f * (GUST_PHASE)))
-#define GRASS_WIND_ALONG(GUST_PHASE, FLUTTER_PHASE) GRASS_WIND_ALONG_AT(GUST_PHASE, FLUTTER_PHASE, 1.f, 1.f)
-#define GRASS_WIND_ACROSS(GUST_PHASE) GRASS_WIND_ACROSS_AT(GUST_PHASE, 1.f)
-// Largest turn the wind gives a blade's surface anywhere along it, and that turn with the strongest view lean added
-#define GRASS_WIND_MAX_TURN(WIND_LENGTH) (GRASS_WIND_TURN * GRASS_WIND_SCALE * (GRASS_WIND_LEAN + GRASS_WIND_GUST + GRASS_WIND_FLUTTER + GRASS_WIND_CROSS) * (WIND_LENGTH))
-#define GRASS_SWAY_MAX_TURN(WIND_LENGTH) (GRASS_WIND_MAX_TURN(WIND_LENGTH) + GRASS_VIEW_LEAN_TURN)
 // A blade whose surface turns by no more than TURN anywhere along it moves no vertex further than this fraction of its
 // distance from the root: each piece of the centreline and the sideways offset move at most 2 * sin(turn / 2) of their
 // length, and together at most sqrt(2) times that distance. Concave in TURN, so separate turns can be padded for one at a time.

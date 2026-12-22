@@ -49,6 +49,14 @@ namespace Divide
         constexpr U16 TREE_CACHE_VERSION = 10u;
         /// Rows from root to tip of each grass card. grass.glsl traces the bent blade one row at a time (GRASS_CARD_SEGMENTS).
         constexpr U8 g_grassCardSegments = 6u;
+        /// Columns across each grass card in the nearest LoD. grass.glsl sways the inner columns as blade groups of their own
+        /// (GRASS_CARD_COLUMNS); the other LoDs draw the two edges only. Every column past the second costs the colour pass
+        /// as much again as the whole wind does, so the card only parts down its middle.
+        constexpr U8 g_grassCardColumns = 2u;
+        /// Shares of the grass draw distance between which the blade groups inside a card settle into the card's own motion.
+        /// The fade ends where the cull shader hands the clump to the LoD without inner columns (instanceCullVegetation.glsl).
+        constexpr F32 g_grassBladeFadeStart = 0.09f;
+        constexpr F32 g_grassBladeFadeEnd = 0.15f;
 
         U8 TreeLoDCounterGroup()
         {
@@ -564,14 +572,18 @@ namespace Divide
             }
         };
 
-        // Each card is a strip of rows, left then right vertex, so the wind can bend it from a still root.
-        // The texture's V is the row's fraction up the card, which grass.glsl bends by.
+        // Each card is a grid of rows and columns, so the wind can bend it from a still root and move the blades across it
+        // apart. The texture's V is the row's fraction up the card, which grass.glsl bends by.
         constexpr U8 cardSegments = g_grassCardSegments;
+        constexpr U8 cardColumns = g_grassCardColumns;
+        constexpr U8 rowVertices = cardColumns + 1u;
         // Rows each LoD partition steps over. The nearest chunks draw every row so the wind and the camera push curve the cards
         // smoothly. The last partition is drawn past the range where grass sways, so it keeps only the root and the tip.
         constexpr std::array<U8, 3> partitionRowSteps{ 1u, 2u, cardSegments };
+        // Columns each LoD partition steps over. Only the nearest chunks draw the inner columns.
+        constexpr std::array<U8, 3> partitionColumnSteps{ 1u, cardColumns, cardColumns };
         static_assert( cardSegments % partitionRowSteps[1] == 0u, "Every partition must end on the card's top row" );
-        constexpr U8 cardVertices = (cardSegments + 1u) * 2u;
+        constexpr U16 cardVertices = (cardSegments + 1u) * rowVertices;
         constexpr U8 billboardsPlaneCount = to_U8( std::size( transform ) );
 
         vector<float3> vertices{};
@@ -586,13 +598,14 @@ namespace Divide
             const float3 cardTangent = Normalized( float3( transform[i] * float4( 1.f, 0.f, 0.f, 0.f ) ) );
             for ( U8 row = 0u; row <= cardSegments; ++row )
             {
-                tangents.push_back( cardTangent );
-                tangents.push_back( cardTangent );
                 const F32 cardFraction = to_F32( row ) / cardSegments;
-                vertices.push_back( transform[i] * float4( -1.f, cardFraction, 0.f, 1.f ) );
-                vertices.push_back( transform[i] * float4( 1.f, cardFraction, 0.f, 1.f ) );
-                texCoords.emplace_back( 0.f, cardFraction );
-                texCoords.emplace_back( 1.f, cardFraction );
+                for ( U8 column = 0u; column <= cardColumns; ++column )
+                {
+                    const F32 across = to_F32( column ) / cardColumns;
+                    tangents.push_back( cardTangent );
+                    vertices.push_back( transform[i] * float4( 2.f * across - 1.f, cardFraction, 0.f, 1.f ) );
+                    texCoords.emplace_back( across, cardFraction );
+                }
             }
         }
         for ( const float3& vertex : vertices )
@@ -607,7 +620,7 @@ namespace Divide
 
         _buffer = context.gfx().newVB(VertexBuffer::Descriptor{ ._name = "Vegetation" });
         _buffer->setVertexCount( vertices.size() );
-        for ( U8 i = 0u; i < to_U8( vertices.size() ); ++i )
+        for ( U32 i = 0u; i < to_U32( vertices.size() ); ++i )
         {
             _buffer->modifyPositionValue( i, vertices[i] );
             _buffer->modifyNormalValue( i, WORLD_Y_AXIS );
@@ -615,19 +628,25 @@ namespace Divide
             _buffer->modifyTexCoordValue( i, texCoords[i].s, texCoords[i].t );
         }
 
-        const auto addPlanes = [&]( const U8 count, const U8 rowStep )
+        // One strip from root to tip for every column drawn
+        const auto addPlanes = [&]( const U8 count, const U8 rowStep, const U8 columnStep )
         {
+            bool firstStrip = true;
             for ( U8 i = 0u; i < count; ++i )
             {
-                if ( i > 0 )
+                for ( U8 column = 0u; column < cardColumns; column += columnStep )
                 {
-                    _buffer->addRestartIndex();
-                }
-                for ( U8 row = 0u; row <= cardSegments; row += rowStep )
-                {
-                    const U32 rowStart = to_U32( i ) * cardVertices + to_U32( row ) * 2u;
-                    _buffer->addIndex( rowStart );
-                    _buffer->addIndex( rowStart + 1u );
+                    if ( !firstStrip )
+                    {
+                        _buffer->addRestartIndex();
+                    }
+                    firstStrip = false;
+                    for ( U8 row = 0u; row <= cardSegments; row += rowStep )
+                    {
+                        const U32 rowStart = to_U32( i ) * cardVertices + to_U32( row ) * rowVertices + column;
+                        _buffer->addIndex( rowStart );
+                        _buffer->addIndex( rowStart + columnStep );
+                    }
                 }
             }
         };
@@ -635,7 +654,7 @@ namespace Divide
         static_assert( partitionRowSteps.size() == std::tuple_size_v<decltype( _lodPartitions )> );
         for ( U8 i = 0; i < _lodPartitions.size(); ++i )
         {
-            addPlanes( to_U8( billboardsPlaneCount / (i + 1) ), partitionRowSteps[i] );
+            addPlanes( to_U8( billboardsPlaneCount / (i + 1) ), partitionRowSteps[i], partitionColumnSteps[i] );
             _lodPartitions[i] = _buffer->partitionBuffer();
         }
 
@@ -892,6 +911,7 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( "ENABLE_TBN" );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "MAX_GRASS_INSTANCES {}", grassInstances ) );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_CARD_SEGMENTS {}", g_grassCardSegments ) );
+            shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_CARD_COLUMNS {}", g_grassCardColumns ) );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_LAYER_BEND_VECTORS {}", MAX_GRASS_BILLBOARD_LAYERS / 4u ) );
             if ( grassSheen )
             {
@@ -1157,6 +1177,16 @@ namespace Divide
         material->baseShaderData( shaderData );
         material->addShaderDefine( ShaderType::VERTEX, "SHARE_NORMAL_MAP_SLOT" );
         material->addShaderDefine( Util::StringFormat( "MAX_TREE_INSTANCES {}", _maxTreeInstances ) );
+        {
+            const TreeWindSettings& wind = _descriptor.treeWind;
+            material->addShaderDefine( ShaderType::VERTEX,
+                                       Util::StringFormat( "TREE_WIND_TRUNK vec4({:.6f}, {:.6f}, {:.6f}, {:.6f})",
+                                                           wind._lean, wind._calm, wind._sway, wind._swayFrequency ) );
+            material->addShaderDefine( ShaderType::VERTEX,
+                                       Util::StringFormat( "TREE_WIND_CANOPY vec4({:.6f}, {:.6f}, {:.6f}, {:.6f})",
+                                                           wind._branch, wind._branchFrequency, wind._flutter, wind._flutterFrequency ) );
+            material->addShaderDefine( ShaderType::VERTEX, Util::StringFormat( "TREE_WIND_VARIETY {:.6f}", wind._variety ) );
+        }
         // Wind-animated leaf cards would swim through world-space decal boxes
         material->addShaderDefine( "NO_DECALS" );
         material->properties().decalLayerMask( 0u );
@@ -1310,7 +1340,12 @@ namespace Divide
 
         if ( !instance._grassBounds.empty() )
         {
-            addInstanceBounds( instance._grassBounds.padded( VegetationGrassReach( _grassExtents, instance._grassBounds._maxScale, wind.x, wind.y, instance._boundsCameraPushFactor ) ) );
+            addInstanceBounds( instance._grassBounds.padded( VegetationGrassReach( _grassExtents,
+                                                                                  instance._grassBounds._maxScale,
+                                                                                  wind.x,
+                                                                                  wind.y,
+                                                                                  GrassWindMaxTurn( _descriptor.grassWind ),
+                                                                                  instance._boundsCameraPushFactor ) ) );
         }
 
         for ( const VegetationTreeRange& range : instance._treeRanges )
@@ -1320,7 +1355,11 @@ namespace Divide
                 continue;
             }
 
-            const BoundingBox treeBounds = range._bounds.padded( VegetationTreeReach( range._cullRadius, range._bounds._maxScale, wind.x, wind.y ) );
+            const BoundingBox treeBounds = range._bounds.padded( VegetationTreeReach( range._cullRadius,
+                                                                                     range._bounds._maxScale,
+                                                                                     wind.x,
+                                                                                     wind.y,
+                                                                                     TreeWindPadding( _descriptor.treeWind ) ) );
             ForEachTreeNode( *range._parentNode, [&treeBounds]( SceneGraphNode& node )
             {
                 if ( BoundsComponent* bounds = node.get<BoundsComponent>() )
@@ -1407,6 +1446,8 @@ namespace Divide
                 // Grass without sheen compiles the uniform out
                 uniforms->set( _ID( "dvd_grassLayerSheen" ), PushConstantType::VEC4, _grassLayerSheen );
             }
+            uniforms->set( _ID( "dvd_grassWind" ), PushConstantType::VEC4,
+                           PackGrassWind( _descriptor.grassWind, g_grassBladeFadeStart * _grassDistance, g_grassBladeFadeEnd * _grassDistance ) );
         }
 
         if ( IsZPrePass( renderStagePass ) )
@@ -1483,6 +1524,8 @@ namespace Divide
                 uniforms->set( _ID( "dvd_grassVisibilityDistance" ), PushConstantType::FLOAT, effectiveGrassDistance );
                 uniforms->set( _ID( "dvd_treeVisibilityDistance" ), PushConstantType::FLOAT, effectiveTreeDistance );
                 uniforms->set( _ID( "dvd_grassExtents" ), PushConstantType::VEC4, _grassExtents );
+                uniforms->set( _ID( "dvd_grassWindMaxTurn" ), PushConstantType::FLOAT, GrassWindMaxTurn( _descriptor.grassWind ) );
+                uniforms->set( _ID( "dvd_treeWindPadding" ), PushConstantType::FLOAT, TreeWindPadding( _descriptor.treeWind ) );
                 uniforms->set( _ID( "dvd_terrainChunkOffset" ), PushConstantType::UINT, sgn->dataFlag() );
                 uniforms->set( _ID( "dvd_grassInstanceCount" ), PushConstantType::UINT, instance->_drawState._grassInstanceCount );
                 uniforms->set( _ID( "dvd_treeInstanceCount" ), PushConstantType::UINT, instance->_drawState._treeInstanceCount );
@@ -1620,7 +1663,7 @@ namespace Divide
 
             LockGuard<Mutex> w_lock( _sceneUpdateLock );
             const F32 windPadding = _instanceBoundsPadding * (1.f + cameraPushFactor) *
-                (1.f + VegetationGrassSwayFactor( windX, windZ )) + 0.75f;
+                (1.f + VegetationGrassSwayFactor( windX, windZ, GrassWindMaxTurn( _descriptor.grassWind ) )) + 0.75f;
             if (windPadding > _windBoundsPadding)
             {
                 _windBoundsPadding = windPadding;
@@ -1631,7 +1674,7 @@ namespace Divide
             }
             // Runs while wind animation is off too, so switching it off redraws the swaying cascades in the rest pose.
             if (instance->_drawState._treeInstanceCount > 0u &&
-                _windShadowState.update(GFXDevice::FrameCount(), deltaTimeUS, float3{windX, windZ, sceneState.windSpeed()},
+                _windShadowState.update(GFXDevice::FrameCount(), deltaTimeUS, float3{windX, windZ, ValidWindSpeed( sceneState.windSpeed() )},
                                         _appliedWindAnimation.load(std::memory_order_relaxed)))
             {
                 BoundingSphere bounds;

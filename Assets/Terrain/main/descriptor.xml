@@ -58,6 +58,23 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     (0 to 1) takes it from the sun's colour towards the blade's own.
     -->
     <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="1"/>
+    <!--
+    How the grass answers the scene's wind and its gusts (scene XML <wind>). The length of the scene's wind direction is
+    the wind's strength: it scales every bend below, and a zero direction is still air. The scene's windSpeed sets how
+    fast gusts cross the scene and how fast water drifts, and does not change how far vegetation bends. lean, sway and flutter are degrees of tip turn
+    per unit of wind strength in a full gust: the clump bows by lean (calm is the share left in a lull), swings about that
+    by sway (lullSway is the share left in a lull) and trembles at the tip by flutter, which dies away in a lull.
+    swayFrequency and flutterFrequency are in Hz for an average blade and variety spreads stiffness, rhythm and strength
+    between blades. stiffness keeps the bend in the upper blade (0 bends evenly) and gustHighlight
+    brightens the blades of bowed clumps. It scales the blade colour only: a billboard's sheen is added on top, unchanged.
+    -->
+    <grassWind lean="22" calm="0.15" sway="3.5" swayFrequency="0.8" flutter="1.5" flutterFrequency="1.9" lullSway="0.35" variety="0.3" stiffness="0.7" gustHighlight="0.7"/>
+    <!--
+    How trees answer the same wind, as shares of the tree's height per unit of wind strength: the top leans by lean in a
+    full gust (calm is the share left in a lull) and swings about that by sway, outer branches bob by branch and leaves
+    tremble by flutter. Frequencies are in Hz for a ten-metre tree; taller trees swing slower.
+    -->
+    <treeWind lean="0.012" calm="0.25" sway="0.006" swayFrequency="0.3" branch="0.008" branchFrequency="0.45" flutter="0.0016" flutterFrequency="2.6" variety="0.3"/>
     <grassBillboard1 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="0.85" heightScale="0.588" lean="0" normal="grass_knee_dense_normal.png" orm="grass_knee_dense_orm.png">grass_knee_dense.png</grassBillboard1>
     <grassBillboard2 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="1" heightScale="0.6" normal="grass_knee_tall_normal.png" orm="grass_knee_tall_orm.png">grass_knee_tall.png</grassBillboard2>
     <grassBillboard3 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="0.75" heightScale="0.667" normal="grass_knee_short_normal.png" orm="grass_knee_short_orm.png">grass_knee_short.png</grassBillboard3>
