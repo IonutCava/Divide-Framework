@@ -1411,7 +1411,9 @@ bool SceneGraphNode::saveCache(ByteBuffer& outputBuffer) const
     const bool nodeSaved = getNode().saveCache(outputBuffer);
     outputBuffer.endBlock(block);
 
-    return nodeSaved && _sceneGraph->GetECSManager().saveCache(this, outputBuffer);
+    // loadCache always reads both parts
+    const bool componentsSaved = _sceneGraph->GetECSManager().saveCache(this, outputBuffer);
+    return nodeSaved && componentsSaved;
 }
 
 bool SceneGraphNode::loadCache(ByteBuffer& inputBuffer)

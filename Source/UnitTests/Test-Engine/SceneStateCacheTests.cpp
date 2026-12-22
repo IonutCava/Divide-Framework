@@ -168,7 +168,7 @@ namespace Divide
             body( context, *manager.activeProject() );
         }
 
-        /// Keeps the files of the test project in a temporary folder and saves scenes on a worker thread
+        /// Keeps the files and the saved states of the test project in a temporary folder and saves scenes on a worker thread
         class SceneFiles
         {
           public:
@@ -178,9 +178,11 @@ namespace Divide
                 : _manager( project.parent() )
                 , _pool( context.taskPool( TaskPoolType::LOW_PRIORITY ) )
                 , _projectsLocation( Paths::g_projectsLocation )
+                , _saveLocation( Paths::g_saveLocation )
                 , _folder( getTemporaryDirectory() / ( "divide-scene-files-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) ) )
             {
-                Paths::g_projectsLocation = _folder;
+                Paths::g_projectsLocation = _folder / "Projects";
+                Paths::g_saveLocation     = _folder / "Saves";
                 Attorney::KernelTestAccess::EnableUserData( context.kernel() );
                 DIVIDE_UNUSED( _pool.init( 1u ) );
             }
@@ -190,6 +192,7 @@ namespace Divide
                 ManagerAccess::WaitForSave( _manager );
                 _pool.shutdown();
                 Paths::g_projectsLocation = _projectsLocation;
+                Paths::g_saveLocation     = _saveLocation;
                 const FileError removeError = removeDirectory( _folder );
                 DIVIDE_UNUSED( removeError );
             }
@@ -197,12 +200,12 @@ namespace Divide
             SceneFiles( const SceneFiles& ) = delete;
             SceneFiles& operator=( const SceneFiles& ) = delete;
 
-            /// Saves the scene and returns whether every file was written
-            [[nodiscard]] bool save( TestScene& scene )
+            /// Saves the scene, or its state like an autosave, and returns whether every file was written
+            [[nodiscard]] bool save( TestScene& scene, const bool toCache = false )
             {
                 bool written = false;
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
-                REQUIRE( _manager.saveActiveScene( false, true, {}, [&written]( const bool result ) { written = result; } ) );
+                REQUIRE( _manager.saveActiveScene( toCache, true, {}, [&written]( const bool result ) { written = result; } ) );
                 ManagerAccess::WaitForSave( _manager );
                 return written;
             }
@@ -250,6 +253,7 @@ namespace Divide
             ProjectManager& _manager;
             TaskPool&       _pool;
             ResourcePath    _projectsLocation;
+            ResourcePath    _saveLocation;
             ResourcePath    _folder;
         };
 
@@ -425,6 +429,47 @@ namespace Divide
                 scene.edit( lamp, 7 );
                 checkNextSession( 7, 6 );
             }
+        } );
+    }
+
+    TEST_CASE( "A scene takes its state from the backup when the last save cannot be used", "[scene_graph][scene_save]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp = { 0u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            scene.edit( lamp, 5 );
+            REQUIRE( files.save( scene, true ) );
+            scene.edit( lamp, 6 );
+            REQUIRE( files.save( scene, true ) );
+
+            const ResourcePath folder = Scene::GetSceneDataPath( scene.scene(), Paths::g_saveLocation );
+            constexpr const char* FILE_NAME = "current_save.sav";
+            ByteBuffer lastSave;
+            REQUIRE( lastSave.loadFromFile( folder, FILE_NAME, 0u ) );
+
+            I32 expectedState = 5;
+            SECTION( "The last save is intact" )
+            {
+                expectedState = 6;
+            }
+            SECTION( "The last save is damaged" )
+            {
+                const size_t position = lastSave.wpos() / 2u;
+                lastSave.put( position, static_cast<Byte>( to_U8( lastSave[position] ) ^ 0x10u ) );
+            }
+            SECTION( "The last save has another version" )
+            {
+                lastSave.put( 0u, U16{ 1u } );
+            }
+            REQUIRE( lastSave.dumpToFile( folder, FILE_NAME ) );
+
+            TestScene nextScene{ context, project, description };
+            CHECK( LoadSave::loadScene( &nextScene.scene() ) );
+            CHECK( nextScene.state( lamp ) == expectedState );
         } );
     }
 
