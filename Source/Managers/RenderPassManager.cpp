@@ -285,6 +285,11 @@ void RenderPassManager::render(const RenderParams& params)
     GFX::CommandBuffer* postFXCmdBuffer = GFX::Get( postFXCmdBufferHandle );
     GFX::CommandBuffer* postRenderBuffer = GFX::Get( postRenderBufferHandle );
 
+    // This buffer runs before the view's other buffers. All views are recorded before any of them runs, so setting the
+    // matrix directly would leave every view with the last player's.
+    GFX::EnqueueCommand<GFX::SetPreviousViewProjectionCommand>( *skyLightRenderBuffer )->_viewProjectionMatrix =
+        _context.previousFrameData( params._playerPass )._previousViewProjectionMatrix;
+
     {
         PROFILE_SCOPE("RenderPassManager::build post-render buffers", Profiler::Category::Scene);
 
