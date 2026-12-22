@@ -483,6 +483,36 @@ namespace Divide
         CHECK( read( { { "reliefBottom", "0.8" }, { "reliefTop", "0.2" } }, { 1.f, 1.f } ) == defaults );
         CHECK( read( { { "reliefBottom", "-0.5" } }, { 1.f, 1.f } ) == defaults );
         CHECK( read( { { "reliefTop", "nan" } }, { 1.f, 1.f } ) == defaults );
+        CHECK( read( { { "reliefDepth", "0,08" } }, { 1.f, 1.f } ) == defaults );
+
+        // The narrowest valid range must not depend on how its ends round.
+        for ( const auto& [bottom, top] : { std::pair{ "0.2", "0.25" }, std::pair{ "0.4", "0.45" }, std::pair{ "0.45", "0.5" } } )
+        {
+            CAPTURE( bottom, top );
+            CHECK_FALSE( read( { { "reliefBottom", bottom }, { "reliefTop", top } }, { 1.f, 1.f } ) == defaults );
+        }
+    }
+
+    TEST_CASE( "Terrain layer reliefs reach the shader in material and channel order", "[terrain][parallax]" )
+    {
+        TerrainDescriptor::LayerReliefs reliefs{};
+        reliefs[0][1] = TerrainLayerRelief{ ._depth = 0.5f, ._bottom = 0.25f, ._top = 0.75f };
+        reliefs[1][0] = TerrainLayerRelief{ ._depth = 0.125f, ._bottom = 0.f, ._top = 0.5f };
+
+        const string source = BuildTerrainLayerReliefArray( reliefs, 2u );
+        CHECK( source.find( "TERRAIN_LAYER_RELIEF[8]" ) != string::npos );
+
+        const auto entry = [&source]( const size_t index )
+        {
+            size_t position = source.find( "vec3(" );
+            for ( size_t i = 0u; i < index; ++i )
+            {
+                position = source.find( "vec3(", position + 1u );
+            }
+            return source.substr( position, source.find( ')', position ) - position + 1u );
+        };
+        CHECK( entry( 1u ) == "vec3(0.500000, 0.250000, 0.750000)" );
+        CHECK( entry( 4u ) == "vec3(0.125000, 0.000000, 0.500000)" );
     }
 
     TEST_CASE( "Terrain RAW load keeps a complete sample prefix when trailing bytes are present", "[terrain]" )
