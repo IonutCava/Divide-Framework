@@ -315,6 +315,11 @@ namespace Divide
 
     void RenderingComponent::updateReflectRefractDescriptors(const bool reflectState, const bool refractState )
     {
+        if ( _updateReflection == reflectState && _updateRefraction == refractState )
+        {
+            return;
+        }
+
         LockGuard<SharedMutex> w_lock( _renderPackagesLock );
         _updateReflection = reflectState;
         _updateRefraction = refractState;
@@ -409,10 +414,9 @@ namespace Divide
         }
     }
 
-    bool RenderingComponent::hasDrawCommands() noexcept
+    bool RenderingComponent::hasDrawCommands() const noexcept
     {
-        SharedLock<SharedMutex> r_lock( _drawCommands._dataLock );
-        return !_drawCommands._data.empty();
+        return !_drawCommands.commands().empty();
     }
 
     float3 RenderingComponent::getEmissive() const
@@ -682,51 +686,29 @@ namespace Divide
                                       sceneRenderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_GEOMETRY );
             const bool drawWireframe = renderOptionEnabled( RenderOptions::RENDER_WIREFRAME ) &&
                                        sceneRenderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_WIREFRAME );
+            _drawCommands.setRenderOptions( drawGeometry, drawWireframe );
+            hasCommands = _drawCommands.buildOnce( [this]( GenericDrawCommandContainer& commandsOut )
             {
-                LockGuard<SharedMutex> w_lock( _drawCommands._dataLock );
-                if ( _drawCommands._data.empty() )
+                _parentSGN->getNode().buildDrawCommands( _parentSGN, commandsOut );
+                for ( const GenericDrawCommand& cmd : commandsOut )
                 {
-                    CmdRenderOptions drawCmdOptions{};
-                    if ( drawGeometry )
-                    {
-                        drawCmdOptions |= CmdRenderOptions::RENDER_GEOMETRY;
-                    }
-                    if ( drawWireframe )
-                    {
-                        drawCmdOptions |= CmdRenderOptions::RENDER_WIREFRAME;
-                    }
-
-                    _parentSGN->getNode().buildDrawCommands( _parentSGN, _drawCommands._data );
-                    for ( GenericDrawCommand& cmd : _drawCommands._data )
-                    {
-                        enableOptions( cmd, drawCmdOptions );
-                        isInstanced( RequiresInstancedIndirection( isInstanced(), false, cmd._cmd.instanceCount ) );
-                    }
+                    isInstanced( RequiresInstancedIndirection( isInstanced(), false, cmd._cmd.instanceCount ) );
                 }
-                else
+            } );
+
+            if ( hasCommands && _materialInstance != INVALID_HANDLE<Material> )
+            {
+                material = Get( _materialInstance );
+                if ( material == nullptr )
                 {
-                    for ( GenericDrawCommand& cmd : _drawCommands._data )
-                    {
-                        setOption( cmd, CmdRenderOptions::RENDER_GEOMETRY, drawGeometry );
-                        setOption( cmd, CmdRenderOptions::RENDER_WIREFRAME, drawWireframe );
-                    }
+                    return false;
                 }
-                hasCommands = !_drawCommands._data.empty();
 
-                if ( hasCommands && _materialInstance != INVALID_HANDLE<Material> )
+                if ( isInstanced() )
                 {
-                    material = Get( _materialInstance );
-                    if ( material == nullptr )
-                    {
-                        return false;
-                    }
-
-                    if ( isInstanced() )
-                    {
-                        material->properties().isInstanced( true );
-                    }
-                    needsNewShader = material->properties().needsNewShader();
+                    material->properties().isInstanced( true );
                 }
+                needsNewShader = material->properties().needsNewShader();
             }
 
             if ( needsNewShader )
@@ -756,8 +738,7 @@ namespace Divide
         }
         else
         {
-            SharedLock<SharedMutex> r_lock( _drawCommands._dataLock );
-            hasCommands = !_drawCommands._data.empty();
+            hasCommands = hasDrawCommands();
             if ( hasCommands && _materialInstance != INVALID_HANDLE<Material> )
             {
                 material = Get( _materialInstance );
@@ -888,7 +869,7 @@ namespace Divide
                 }
             }
 
-            if ( !IsDepthPass( renderStagePass ) )
+            if ( !IsDepthPass( renderStagePass ) && ( _updateReflection || _updateRefraction ) )
             {
                 SharedLock<SharedMutex> r_lock( _renderPackagesLock );
                 const auto updateBinding = [](DescriptorSet& targetSet, const PerDrawSlot slot, DescriptorSetBindingData& data )
@@ -1005,9 +986,10 @@ namespace Divide
         const auto& [offset, count] = _lodIndexOffsets[std::min( pkg.lodLevel(), to_U8( _lodIndexOffsets.size() - 1 ) )];
         const bool autoIndex = offset != 0u || count != 0u;
 
-        SharedLock<SharedMutex> r_lock2( _drawCommands._dataLock );
-        const GenericDrawCommandContainer& commands = pkg.drawCommandsOverride() != nullptr
-            ? *pkg.drawCommandsOverride() : _drawCommands._data;
+        const GenericDrawCommandContainer* const commandsOverride = pkg.drawCommandsOverride();
+        const std::span<const GenericDrawCommand> commands = commandsOverride != nullptr
+                                                                 ? std::span<const GenericDrawCommand>{ commandsOverride->data(), commandsOverride->size() }
+                                                                 : _drawCommands.commands();
         for ( const GenericDrawCommand& gCmd : commands )
         {
             IndirectIndexedDrawCommand& iCmd = cmdsInOut.emplace_back(gCmd._cmd);
@@ -1035,11 +1017,13 @@ namespace Divide
 
         GFX::DrawCommand* drawCmd = bufferInOut.add<GFX::DrawCommand>();
 
+        if ( pkg->drawCommandsOverride() != nullptr )
         {
-            SharedLock<SharedMutex> r_lock( _drawCommands._dataLock );
-            drawCmd->_drawCommands = pkg->drawCommandsOverride() != nullptr
-                                                                  ? *pkg->drawCommandsOverride()
-                                                                  : _drawCommands._data;
+            drawCmd->_drawCommands = *pkg->drawCommandsOverride();
+        }
+        else
+        {
+            _drawCommands.copyTo( drawCmd->_drawCommands );
         }
 
         U32 startOffset = pkg->drawCmdOffset();
