@@ -36,6 +36,7 @@
 #include "Light.h"
 #include "LightingFrame.h"
 #include "LightUploadState.h"
+#include "MovedShadowCasters.h"
 #include "ShadowPassState.h"
 
 #include "Core/Headers/PlatformContextComponent.h"
@@ -182,8 +183,9 @@ class LightPool final : public FrameListener, public PlatformContextComponent
 
     void preRenderAllPasses(const Camera* playerCamera, const LightingFrame& lightingFrame);
 
-    /// poseInterpolates: the caster's rendered pose changes on every frame until the next simulation tick
-    void onVolumeMoved(const BoundingSphere& volume, bool staticSource, bool poseInterpolates = false);
+    void onVolumeMoved(const BoundingSphere& volume, bool staticSource);
+    /// Takes the lock once for the whole list, so prefer this when many casters move
+    void onVolumesMoved( std::span<const MovedShadowCaster> casters );
     /// Start of every simulation tick, before nodes report this tick's movement.
     void onSimulationTick();
     void invalidateShadowLayers(const BoundingSphere& volume, U32 layerMask, LightType lightType,

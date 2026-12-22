@@ -39,6 +39,7 @@
 #include "IntersectionRecord.h"
 #include "Scenes/Headers/SceneComponent.h"
 #include "Core/Headers/FrameListener.h"
+#include "Rendering/Lighting/Headers/MovedShadowCasters.h"
 
 namespace ECS {
     class ECSEngine;
@@ -239,6 +240,8 @@ class SceneGraph final : NonCopyable,
     mutable Mutex _nodeEventLock;
     fixed_vector<SceneGraphNode*, 1024, true> _nodeEventQueue;
     fixed_vector<SceneGraphNode*, 1024, true> _processingNodeEvents;
+    /// Filled by the workers that drain node events, then handed to the light pool
+    MovedShadowCasters _movedShadowCasters;
     bool _processingNodeEventsActive = false;
     /// Set once per update before the event drain; workers only read it
     bool _measureUpdateStats = false;

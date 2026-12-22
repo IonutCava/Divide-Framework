@@ -14,6 +14,7 @@
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/Lighting/Headers/LightUploadState.h"
+#include "Rendering/Lighting/Headers/MovedShadowCasters.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 #include "Rendering/Lighting/Headers/ShadowPassState.h"
 #include "Rendering/Lighting/Headers/SpotLightGeometry.h"
@@ -1490,6 +1491,58 @@ namespace Divide
         CHECK_FALSE(inside(0.f, 0.f, 0.f, -1.f));
         CHECK_FALSE(inside(nan, 0.5f, 0.5f, 1.f));
         CHECK_FALSE(inside(0.5f, 0.5f, 0.5f, nan));
+    }
+
+    TEST_CASE( "Moved shadow casters added by many threads all arrive once", "[lighting][shadows][threading]" )
+    {
+        constexpr U32 THREAD_COUNT       = 8u;
+        constexpr U32 CASTERS_PER_THREAD = 500u;
+        constexpr U32 CASTER_COUNT       = THREAD_COUNT * CASTERS_PER_THREAD;
+
+        MovedShadowCasters moved{};
+
+        // The second fill reuses the storage of the first one
+        for ( U32 fill = 0u; fill < 2u; ++fill )
+        {
+            moved.beginFill( CASTER_COUNT );
+            CHECK( moved.casters().empty() );
+            {
+                std::array<std::jthread, THREAD_COUNT> threads;
+                for ( U32 thread = 0u; thread < THREAD_COUNT; ++thread )
+                {
+                    threads[thread] = std::jthread( [&moved, thread]()
+                    {
+                        for ( U32 i = 0u; i < CASTERS_PER_THREAD; ++i )
+                        {
+                            const U32 id = thread * CASTERS_PER_THREAD + i;
+                            moved.add(
+                            {
+                                ._volume           = BoundingSphere{ float3{ to_F32( id ), 0.f, 0.f }, 1.f },
+                                ._isStatic         = id % 2u == 0u,
+                                ._poseInterpolates = id % 3u == 0u
+                            } );
+                        }
+                    } );
+                }
+            }
+
+            REQUIRE( moved.casters().size() == CASTER_COUNT );
+
+            vector<U32> arrivals( CASTER_COUNT, 0u );
+            for ( const MovedShadowCaster& caster : moved.casters() )
+            {
+                const U32 id = to_U32( caster._volume._sphere.center.x );
+                REQUIRE( id < CASTER_COUNT );
+                ++arrivals[id];
+                CHECK( caster._isStatic == ( id % 2u == 0u ) );
+                CHECK( caster._poseInterpolates == ( id % 3u == 0u ) );
+            }
+            CHECK( std::ranges::all_of( arrivals, []( const U32 count ) { return count == 1u; } ) );
+        }
+
+        // Fewer casters than before must not bring back old ones
+        moved.beginFill( 1u );
+        CHECK( moved.casters().empty() );
     }
 
     TEST_CASE("Cluster light budgets always resolve to a valid limit", "[lighting][clusters]")

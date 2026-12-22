@@ -238,15 +238,31 @@ namespace Divide
         return true;
     }
 
-    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource, const bool poseInterpolates )
+    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
         _movedSceneVolumes.push_back( { volume , staticSource } );
-        if ( poseInterpolates )
+    }
+
+    void LightPool::onVolumesMoved( const std::span<const MovedShadowCaster> casters )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        if ( casters.empty() )
         {
-            _interpolatingCasters.casterMoved( { volume, staticSource } );
+            return;
+        }
+
+        LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
+        for ( const MovedShadowCaster& caster : casters )
+        {
+            _movedSceneVolumes.push_back( { caster._volume, caster._isStatic } );
+            if ( caster._poseInterpolates )
+            {
+                _interpolatingCasters.casterMoved( { caster._volume, caster._isStatic } );
+            }
         }
     }
 
