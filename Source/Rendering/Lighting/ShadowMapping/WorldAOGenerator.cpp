@@ -93,14 +93,14 @@ namespace Divide
         state._pendingCasters = false;
 
         const std::array<F32, 2>& center = state._cache._key._center;
-        const F32 top = key._height[1] + g_verticalMargin;
-        const F32 bottom = key._height[0] - g_verticalMargin;
-        const float3 eye{ center[0], top, center[1] };
-        const float3 target{ center[0], top - 1.f, center[1] };
+        const auto [bottom, top] = WorldAOVerticalSpan( key, g_verticalMargin );
+        // The near plane sits exactly at the top of the span, so it clips everything above a ceiling.
+        const float2 zPlanes = { 1.f, 1.f + top - bottom };
+        const float3 eye{ center[0], top + zPlanes.x, center[1] };
+        const float3 target{ center[0], top, center[1] };
 
         const I32 extent = to_I32( Config::Lighting::WORLD_AO_LEVEL_EXTENTS[level] );
         const Rect<I32> orthoRect = { -extent, extent, -extent, extent };
-        const float2 zPlanes = { 1.f, top - bottom };
 
         const mat4<F32> viewMatrix = _camera->lookAt( eye, target, WORLD_Z_NEG_AXIS );
         const mat4<F32> projMatrix = _camera->setProjection( orthoRect, zPlanes );

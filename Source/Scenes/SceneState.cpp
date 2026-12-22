@@ -3,6 +3,7 @@
 #include "Headers/SceneState.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Utility/Headers/XMLNode.h"
+#include "Core/Headers/Console.h"
 
 namespace Divide
 {
@@ -32,6 +33,35 @@ namespace Divide
         fogNode.ensureChild( "fogColour" ).setAttribute( "r", fog._colourAndDensity.r );
         fogNode.ensureChild( "fogColour" ).setAttribute( "g", fog._colourAndDensity.g );
         fogNode.ensureChild( "fogColour" ).setAttribute( "b", fog._colourAndDensity.b );
+    }
+
+    F32 LoadSceneWorldAOCeiling( const XML::Node& sceneTree )
+    {
+        const XML::Node node = sceneTree.child( "options" ).child( "worldAOCeiling" );
+        if ( !node )
+        {
+            return F32_MAX;
+        }
+
+        const std::optional<F32> ceiling = node.tryValue<F32>();
+        if ( !ceiling || !std::isfinite( *ceiling ) )
+        {
+            Console::warnfn( "Invalid worldAOCeiling. The scene uses no world AO ceiling." );
+            return F32_MAX;
+        }
+        return *ceiling;
+    }
+
+    void SaveSceneWorldAOCeiling( const XML::Node& sceneTree, const F32 ceiling )
+    {
+        if ( ceiling < F32_MAX )
+        {
+            sceneTree.ensureChild( "options" ).ensureChild( "worldAOCeiling" ).setValue( ceiling );
+        }
+        else if ( const XML::Node previous = sceneTree.child( "options" ).child( "worldAOCeiling" ) )
+        {
+            sceneTree.child( "options" ).removeChild( previous );
+        }
     }
 
     void SceneStatePerPlayer::resetMoveDirections() noexcept
