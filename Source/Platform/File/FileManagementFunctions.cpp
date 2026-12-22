@@ -378,14 +378,21 @@ FileError createSymlink(const ResourcePath& target, const ResourcePath& link)
         return FileError::FILE_NOT_FOUND;
     }
 
+    // A link resolves a relative target from its own folder, not from the working directory the check above used
     std::error_code ec;
+    const std::filesystem::path absoluteTarget = std::filesystem::absolute(target.fileSystemPath(), ec);
+    if (ec)
+    {
+        return FileError::FILE_CREATE_ERROR;
+    }
+
     if (pathExists(target))
     {
-        std::filesystem::create_directory_symlink(target.fileSystemPath(), link.fileSystemPath(), ec);
+        std::filesystem::create_directory_symlink(absoluteTarget, link.fileSystemPath(), ec);
     }
     else
     {
-        std::filesystem::create_symlink(target.fileSystemPath(), link.fileSystemPath(), ec);
+        std::filesystem::create_symlink(absoluteTarget, link.fileSystemPath(), ec);
     }
     return ec ? FileError::FILE_CREATE_ERROR : FileError::NONE;
 }
