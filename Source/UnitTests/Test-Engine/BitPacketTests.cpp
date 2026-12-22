@@ -46,7 +46,8 @@ namespace Divide
             std::array<Basket, 3> _baskets{};
             Basket _spare{};
             F32 _height = 0.f;
-            U8 _count   = 0u;
+            U8 _count      = 0u;
+            U8 _label      = 0u;
             bool _hasSpare = false;
         };
 
@@ -58,11 +59,12 @@ namespace Divide
             visit.either( [&message]() { return message._hasSpare; },
                           [&]() { visit( message._spare ); },
                           [&]() { visit( As<Wire::Unit<4>>( message._height ) ); } );
+            visit.optional( [&message]() { return message._label != 0u; }, [&]() { visit( As<Wire::Raw<8>>( message._label ) ); } );
         }
 
         constexpr size_t BASKET_BITS = 16u + 23u + 7u + 2u + 1u;
         static_assert( MaxBits<Basket>() == BASKET_BITS );
-        static_assert( MaxBits<Shelf>() == 2u + 1u + 4u * BASKET_BITS );
+        static_assert( MaxBits<Shelf>() == 2u + 1u + 4u * BASKET_BITS + 1u + 8u );
         static_assert( FIELD_BITS<Basket> == std::array<U8, 5>{ 16u, 23u, 7u, 2u, 1u } );
 
         template<typename Value>
@@ -336,7 +338,7 @@ namespace Divide
         std::array<Byte, 32> storage{};
         BitWriter writer( storage );
         writer << shelf;
-        CHECK( writer.bitCount() == 3u + 3u * BASKET_BITS );
+        CHECK( writer.bitCount() == 3u + 3u * BASKET_BITS + 1u );
         CHECK( writer.clampedValues() == 0u );
 
         Shelf read{};
@@ -355,6 +357,15 @@ namespace Divide
             CHECK( read._baskets[i]._isFull == shelf._baskets[i]._isFull );
         }
         CHECK( read._spare._count == 100u );
+        CHECK( read._label == 0u );
+
+        writer.rewind( 0u );
+        writer << Shelf{ ._label = 200u };
+        CHECK( writer.bitCount() == 3u + 4u + 1u + 8u );
+        reader = BitReader( writer.bytes() );
+        reader >> read;
+        REQUIRE( reader.isComplete() );
+        CHECK( read._label == 200u );
 
         const Shelf once = shelf;
         RoundToWire( shelf );

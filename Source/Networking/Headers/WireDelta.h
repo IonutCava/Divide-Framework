@@ -14,7 +14,8 @@ namespace Divide::Networking
     template<Packable Message>
     inline constexpr size_t FIELD_COUNT = Detail::CountFields<Message>()._fields;
 
-    /// One code per listed field, in the order of the list. The list must not depend on values: no when, either or repeat.
+    /// One code per listed field, in the order of the list. The list must not depend on values: no when, either, optional
+    /// or repeat.
     template<Packable Message>
     using WireCodes = std::array<U32, FIELD_COUNT<Message>>;
 

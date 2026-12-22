@@ -195,8 +195,8 @@ namespace Divide::Networking
             ( part( parts ), ... );
         }
 
-        /// The condition may only use fields that were visited before. when, either and repeat make the number of fields depend on
-        /// values, so WireDelta cannot send such a message as a difference.
+        /// The condition may only use fields that were visited before. when, either, optional and repeat make the number of fields
+        /// depend on values, so WireDelta cannot send such a message as a difference.
         template<typename Condition, typename Body>
         constexpr void when( const Condition& condition, const Body& body ) noexcept
         {
@@ -230,6 +230,20 @@ namespace Divide::Networking
             {
                 otherBody();
             }
+        }
+
+        /// Sends one bit that says whether the body follows. A reader without the body leaves its members alone, so read into a
+        /// fresh message.
+        template<typename Condition, typename Body>
+        constexpr void optional( const Condition& condition, const Body& body ) noexcept
+        {
+            bool isPresent = false;
+            if constexpr ( !Operation::IS_COUNTING )
+            {
+                isPresent = condition();
+            }
+            _operation.template field<Wire::Flag>( isPresent );
+            when( [&isPresent]() { return isPresent; }, body );
         }
 
         /// Runs the body with 0 to count() - 1. The count must already be limited to maxCount, as a Ranged field is.
