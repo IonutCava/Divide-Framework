@@ -459,7 +459,7 @@ namespace Divide
         /// True while the preview window has a supported node to draw this frame.
         PROPERTY_R_IW( bool, nodePreviewHasNode, false );
         PROPERTY_INTERNAL( bool, lockSolutionExplorer, false );
-        PROPERTY_INTERNAL( bool, sceneGizmoEnabled, false );
+        PROPERTY_INTERNAL( bool, sceneGizmoEnabled, true );
 
     protected:
         void renderDrawList( ImDrawData* pDrawData, I64 bufferGUID, const Rect<I32>& targetViewport, bool editorPass, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
