@@ -2188,6 +2188,28 @@ namespace Divide
         CHECK_FALSE( justFinished );
     }
 
+    TEST_CASE( "Material XML saves wet puddles, a patch keeps them and a restore clears them", "[materials][weather]" )
+    {
+        Material wet{ ResourceDescriptor<Material>{ "wet-puddles-source-test" } };
+        Material dry{ ResourceDescriptor<Material>{ "wet-puddles-dry-test" } };
+        wet.wetPuddles( true );
+        CHECK( wet.wetPuddles() );
+        XML::Document tree;
+        const XML::Node wetState = tree.root().appendChild( "Material" );
+        const XML::Node dryState = tree.root().appendChild( "Material" );
+        wet.saveToXML( wetState );
+        dry.saveToXML( dryState );
+        CHECK_FALSE( dryState.child( "wetPuddles" ).valid() );
+
+        Material target{ ResourceDescriptor<Material>{ "wet-puddles-target-test" } };
+        target.loadFromXML( wetState );
+        CHECK( target.wetPuddles() );
+        target.loadFromXML( dryState );
+        CHECK( target.wetPuddles() );
+        target.restoreFromXML( dryState );
+        CHECK_FALSE( target.wetPuddles() );
+    }
+
     TEST_CASE( "Material debug views draw with a dedicated program once it is ready", "[materials][startup]" )
     {
         Material material{ ResourceDescriptor<Material>{ "debug-view-test" } };

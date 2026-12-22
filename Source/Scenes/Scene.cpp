@@ -307,6 +307,7 @@ namespace Divide
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
             SaveSceneWorldAOCeiling( pt, state()->renderState().worldAOCeiling() );
+            SaveSceneRain( pt, state()->renderState().rainIntensity() );
 
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
@@ -389,6 +390,7 @@ namespace Divide
             state()->physicsSettings( PhysicsSceneSettings{} );
             state()->renderState().toneMapSettings( SceneToneMapSettings{} );
             state()->renderState().worldAOCeiling( F32_MAX );
+            state()->renderState().rainIntensity( 0.f );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -410,6 +412,7 @@ namespace Divide
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
         state()->renderState().worldAOCeiling( LoadSceneWorldAOCeiling( pt ) );
+        state()->renderState().rainIntensity( LoadSceneRain( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 

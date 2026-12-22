@@ -14,6 +14,7 @@
 #define NO_OCCLUSION_TEX
 #define NO_METALNESS_TEX
 #include "materialData.frag"
+#include "rain.frag"
 
 #if defined(MAIN_DISPLAY_PASS)
 layout(location = TARGET_VELOCITY) out vec2 _velocityOut;
@@ -30,18 +31,19 @@ void writeGBuffer(in vec3 normalWV, in float roughness) {
 #endif //MAIN_DISPLAY_PASS
 }
 
-void writeGBuffer(in NodeMaterialData data, in float normalDerivativesSq) {
+void writeGBuffer(in NodeMaterialData data, in float normalDerivativesSq, in mat2 pixelXZ) {
 #if defined(MAIN_DISPLAY_PASS)
     float normalVariation = 0.f;
-    const vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0), normalVariation);
-    const float roughness = getRoughness(data, VAR._texCoord, normalVariation, normalDerivativesSq);
+    vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0), normalVariation);
+    float roughness = getRoughness(data, VAR._texCoord, normalVariation, normalDerivativesSq);
+    applyRainGBuffer(data, normalWV, roughness, pixelXZ, normalDerivativesSq);
 
     writeGBuffer(normalWV, roughness);
 #endif //MAIN_DISPLAY_PASS
 }
 
 void writeGBuffer(in NodeMaterialData data) {
-    writeGBuffer(data, vertexNormalDerivativesSq());
+    writeGBuffer(data, vertexNormalDerivativesSq(), rainPixelXZ());
 }
 
 #endif //_PRE_PASS_FRAG_

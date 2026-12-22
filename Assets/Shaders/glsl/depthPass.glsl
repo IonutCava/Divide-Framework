@@ -9,13 +9,14 @@
 
 void main() {
     const float normalDerivativesSq = vertexNormalDerivativesSq();
+    const mat2 pixelXZ = rainPixelXZ();
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
 #if defined(USE_ALPHA_DISCARD)
     if (getAlpha(data, vec3(VAR._texCoord, 0)) < dvd_AlphaCutoff(data)) {
         discard;
     }
 #endif //USE_ALPHA_DISCARD
-    writeGBuffer(data, normalDerivativesSq);
+    writeGBuffer(data, normalDerivativesSq, pixelXZ);
 }
 
 -- Fragment.Shadow

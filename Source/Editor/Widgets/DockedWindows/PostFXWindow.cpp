@@ -225,6 +225,15 @@ namespace
                 sceneChanged = Util::colourInput3(_parent, tempField) || sceneChanged;
                 Util::PopNarrowLabelWidth();
             }
+            {
+                F32 rain = activeSceneState->renderState().rainIntensity();
+                // Ctrl+click text entry accepts "nan", which AlwaysClamp passes through unchanged.
+                if ( ImGui::SliderFloat( "Rain", &rain, 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp ) && std::isfinite( rain ) )
+                {
+                    activeSceneState->renderState().rainIntensity( rain );
+                    sceneChanged = true;
+                }
+            }
 
             if (sceneChanged)
             {

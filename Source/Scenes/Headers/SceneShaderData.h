@@ -67,7 +67,9 @@ class SceneShaderData
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[16];
+        // x - rain intensity
+        float4 _weatherData = VECTOR4_ZERO;
+        float4 _padding[15];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -117,6 +119,15 @@ class SceneShaderData
         if (_sceneBufferData._fogDetails != details)
         {
             _sceneBufferData._fogDetails = details;
+            _sceneDataDirty = true;
+        }
+    }
+
+    void rainIntensity(const F32 intensity) noexcept
+    {
+        if (!COMPARE(_sceneBufferData._weatherData.x, intensity))
+        {
+            _sceneBufferData._weatherData.x = intensity;
             _sceneDataDirty = true;
         }
     }
