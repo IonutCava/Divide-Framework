@@ -134,6 +134,9 @@ namespace DVDConverter {
         [[nodiscard]] BoneBindingStatus RegisterBoneBinding( Bone& bone, const mat4<F32>& offset,
                                                              U16& nextBoneIndex ) noexcept;
 
+        /// True when any bound bone scales, shears or mirrors its vertices in the bind pose. Dual quaternions hold only a rotation and a translation.
+        [[nodiscard]] bool BindPoseNeedsMatrixSkinning( const Bone& bone, const mat4<F32>& parentTransform = MAT4_IDENTITY ) noexcept;
+
         /// Points a texture at the first UV set when the mesh lacks the set it samples or the engine does not support it
         void ResolveUVSets(const aiMesh* source, Import::MaterialData& material);
 
