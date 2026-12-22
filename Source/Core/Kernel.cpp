@@ -334,6 +334,8 @@ void Kernel::onLoop()
 
             if ( userDataEnabled() )
             {
+                // An earlier autosave may be queued behind conversions that take minutes
+                ImageTools::DDSCache::CancelWrites();
                 DIVIDE_EXPECTED_CALL( projectManager()->saveActiveScene( true, false ) );
             }
 
