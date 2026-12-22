@@ -1025,11 +1025,15 @@ namespace Divide
         }
     }
 
-    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut )
+    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut, const Pipeline* const pipeline )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_COMMANDS };
         bufferInOut.add( GetCommandBuffer( *pkg ) );
-        bufferInOut.add( pkg->pipelineCmd() );
+        GFX::BindPipelineCommand* pipelineCmd = bufferInOut.add( pkg->pipelineCmd() );
+        if ( pipeline != nullptr )
+        {
+            pipelineCmd->_pipeline = pipeline;
+        }
         bufferInOut.add( pkg->descriptorSetCmd() );
         bufferInOut.add( pkg->pushConstantsCmd() );
 

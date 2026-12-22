@@ -636,12 +636,23 @@ namespace Stencil {
     /// Bits 4-6 hold the highlight channel: 0 = none, 1-7 = channel.
     constexpr U8 HIGHLIGHT_CHANNEL_SHIFT = 4u;
     constexpr U8 HIGHLIGHT_CHANNEL_MASK = 0x70u;
-    /// Bit 7 marks samples covered by the OIT pass.
+    /// Bit 7 marks samples covered by the OIT pass, and outline samples once a highlight channel is set.
     constexpr U8 OIT_COVERAGE_BIT = 0x80u;
+
+    /// Channels 1 to TEAM_HIGHLIGHT_CHANNEL_COUNT belong to game projects. Where outlines meet, the higher channel wins.
+    constexpr U8 NO_HIGHLIGHT_CHANNEL = 0u;
+    constexpr U8 TEAM_HIGHLIGHT_CHANNEL_COUNT = 5u;
+    constexpr U8 HOVER_HIGHLIGHT_CHANNEL = 6u;
+    constexpr U8 SELECTION_HIGHLIGHT_CHANNEL = 7u;
+    constexpr U8 HIGHLIGHT_CHANNEL_COUNT = SELECTION_HIGHLIGHT_CHANNEL + 1u;
+
+    /// Outline width in pixels
+    constexpr U8 HIGHLIGHT_OUTLINE_WIDTH = 2u;
 
     static_assert((GAME_BITS_MASK & HIGHLIGHT_CHANNEL_MASK) == 0u && (GAME_BITS_MASK & OIT_COVERAGE_BIT) == 0u && (HIGHLIGHT_CHANNEL_MASK & OIT_COVERAGE_BIT) == 0u);
     static_assert((GAME_BITS_MASK | HIGHLIGHT_CHANNEL_MASK | OIT_COVERAGE_BIT) == 0xFFu);
-    static_assert((HIGHLIGHT_CHANNEL_MASK >> HIGHLIGHT_CHANNEL_SHIFT) == 0x07u);
+    static_assert((HIGHLIGHT_CHANNEL_MASK >> HIGHLIGHT_CHANNEL_SHIFT) == SELECTION_HIGHLIGHT_CHANNEL);
+    static_assert(TEAM_HIGHLIGHT_CHANNEL_COUNT < HOVER_HIGHLIGHT_CHANNEL);
 } // namespace Stencil
 
 namespace Lighting {

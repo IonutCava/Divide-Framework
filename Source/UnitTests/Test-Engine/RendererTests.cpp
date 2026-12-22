@@ -9,6 +9,7 @@
 #include "Core/Headers/RingBuffer.h"
 #include "GUI/Headers/FontVertexFormat.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
+#include "ECS/Components/Headers/SelectionComponent.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glResources.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glStateTracker.h"
@@ -2466,6 +2467,97 @@ namespace Divide
         CHECK( composite._stencilMask == Config::Stencil::OIT_COVERAGE_BIT );
         CHECK( composite._stencilWriteMask == 0u );
         CHECK( composite._stencilPassOp == StencilOperation::KEEP );
+    }
+
+    TEST_CASE( "Highlight outlines surround marked nodes in any draw order", "[renderer][highlight][stencil]" )
+    {
+        // The stencil test and write as both backends define them
+        const auto draw = []( const RenderStateBlock& state, U32& stencil )
+        {
+            REQUIRE( state._stencilEnabled );
+            const U32 ref = state._stencilRef & state._stencilMask;
+            const U32 current = stencil & state._stencilMask;
+            const bool pass = state._stencilFunc == ComparisonFunction::GREATER ? ref > current : ref == current;
+            if ( pass && state._stencilPassOp == StencilOperation::REPLACE )
+            {
+                stencil = (stencil & ~state._stencilWriteMask) | (state._stencilRef & state._stencilWriteMask);
+            }
+            return pass;
+        };
+        const auto filled = [&draw]( U32 stencil )
+        {
+            U8 result = Config::Stencil::NO_HIGHLIGHT_CHANNEL;
+            for ( U8 channel = 1u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
+            {
+                RenderStateBlock fill{};
+                RenderPassExecutor::ConfigureHighlightFill( fill, channel );
+                if ( draw( fill, stencil ) )
+                {
+                    CHECK( result == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+                    result = channel;
+                }
+            }
+            return result;
+        };
+
+        // Game bits and transparent coverage are already there when the outlines draw
+        for ( const U32 initial : { 0x00u, 0x05u, 0x80u, 0x8Fu } )
+        {
+            CHECK( filled( initial ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+            for ( U8 low = 1u; low < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++low )
+            {
+                for ( U8 high = low; high < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++high )
+                {
+                    std::array<RenderStateBlock, 2> marks{};
+                    std::array<RenderStateBlock, 2> outlines{};
+                    RenderPassExecutor::ConfigureHighlightMark( marks[0], low );
+                    RenderPassExecutor::ConfigureHighlightMark( marks[1], high );
+                    RenderPassExecutor::ConfigureHighlightOutline( outlines[0], low );
+                    RenderPassExecutor::ConfigureHighlightOutline( outlines[1], high );
+
+                    for ( const size_t first : { 0u, 1u } )
+                    {
+                        const size_t second = 1u - first;
+
+                        // Inside both nodes: no outline
+                        U32 inside = initial;
+                        draw( marks[first], inside );
+                        draw( marks[second], inside );
+                        draw( outlines[first], inside );
+                        draw( outlines[second], inside );
+                        CHECK( filled( inside ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        // Outside both nodes, where their outlines meet: the higher channel
+                        U32 edges = initial;
+                        draw( outlines[first], edges );
+                        draw( outlines[second], edges );
+                        CHECK( filled( edges ) == high );
+
+                        // Inside the higher node, on the lower one's edge: no outline
+                        U32 higherInside = initial;
+                        draw( marks[1], higherInside );
+                        draw( outlines[first], higherInside );
+                        draw( outlines[second], higherInside );
+                        CHECK( filled( higherInside ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        for ( const U32 result : { inside, edges, higherInside } )
+                        {
+                            CHECK( (result & Config::Stencil::GAME_BITS_MASK) == (initial & Config::Stencil::GAME_BITS_MASK) );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Selection outranks hover and hover outranks team outlines", "[renderer][highlight]" )
+    {
+        constexpr U8 TEAM = Config::Stencil::TEAM_HIGHLIGHT_CHANNEL_COUNT;
+        CHECK( SelectionComponent::PickHighlightChannel( false, false, Config::Stencil::NO_HIGHLIGHT_CHANNEL ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+        CHECK( SelectionComponent::PickHighlightChannel( false, false, TEAM ) == TEAM );
+        CHECK( SelectionComponent::PickHighlightChannel( false, true, TEAM ) == Config::Stencil::HOVER_HIGHLIGHT_CHANNEL );
+        CHECK( SelectionComponent::PickHighlightChannel( true, true, TEAM ) == Config::Stencil::SELECTION_HIGHLIGHT_CHANNEL );
     }
 
     TEST_CASE( "Vulkan MSAA state defaults to per-pixel shading", "[render_smoke][pipeline][msaa]" )

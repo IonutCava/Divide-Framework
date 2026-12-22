@@ -73,3 +73,13 @@ void main() {
         _normalDataOut = vec4(0.f);
     }
 }
+
+-- Fragment.HighlightFill
+
+// The stencil test limits this to the samples of one highlight channel
+layout(location = TARGET_ALBEDO) out vec4 _colourOut;
+
+void main()
+{
+    _colourOut = PushData0[0];
+}

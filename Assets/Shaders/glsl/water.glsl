@@ -224,14 +224,6 @@ void main()
         }
     }
 #endif //MATERIAL_DEBUG_VIEWS
-    if (VAR._SelectionFlag != SELECTION_FLAG_NONE)
-    {
-        const vec3 selectionColours[4] = vec3[](
-            vec3(1.f, 0.f, 0.f), vec3(0.75f, 0.25f, 0.f),
-            vec3(0.f, 1.f, 0.f), vec3(0.f, 0.75f, 0.25f)
-        );
-        surfaceColour = mix(selectionColours[VAR._SelectionFlag - 1u], surfaceColour, smoothstep(0.25f, 0.45f, NdotV));
-    }
 #endif
 
     const vec3 sunDirection = -GetSunFWDDirection();

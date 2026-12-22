@@ -50,6 +50,42 @@ namespace Divide
         constexpr U32 g_nodesPerPrepareDrawPartition = 16u;
         U64 g_nodePreparationEpoch = 0u;
 
+        /// Linear outline colours by highlight channel. The team colours stay distinct with common colour vision deficiencies.
+        const std::array<float4, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> HIGHLIGHT_COLOURS
+        {
+            float4{ 0.f,   0.f,   0.f,   0.f }, // None
+            float4{ 0.f,   0.17f, 1.f,   1.f }, // Team 1: blue
+            float4{ 1.f,   0.06f, 0.f,   1.f }, // Team 2: vermilion
+            float4{ 1.f,   0.65f, 0.f,   1.f }, // Team 3: yellow
+            float4{ 0.75f, 0.1f,  0.6f,  1.f }, // Team 4: purple
+            float4{ 0.f,   0.7f,  1.f,   1.f }, // Team 5: cyan
+            float4{ 1.f,   1.f,   1.f,   1.f }, // Hovered: white
+            float4{ 0.f,   1.f,   0.f,   1.f }  // Selected: green
+        };
+
+        /// Viewport shifts, in pixels, that grow a node's silhouette into its outline
+        constexpr I32 OUTLINE_WIDTH = Config::Stencil::HIGHLIGHT_OUTLINE_WIDTH;
+        constexpr I32 OUTLINE_DIAGONAL = (OUTLINE_WIDTH + 1) / 2;
+        const std::array<int2, 8> OUTLINE_OFFSETS
+        {
+            int2{  OUTLINE_WIDTH,     0 },
+            int2{ -OUTLINE_WIDTH,     0 },
+            int2{  0,                 OUTLINE_WIDTH },
+            int2{  0,                -OUTLINE_WIDTH },
+            int2{  OUTLINE_DIAGONAL,  OUTLINE_DIAGONAL },
+            int2{ -OUTLINE_DIAGONAL,  OUTLINE_DIAGONAL },
+            int2{  OUTLINE_DIAGONAL, -OUTLINE_DIAGONAL },
+            int2{ -OUTLINE_DIAGONAL, -OUTLINE_DIAGONAL }
+        };
+
+        /// One node draws a whole chunk of vegetation, and terrain or sky have no useful silhouette
+        [[nodiscard]] bool SupportsOutline( const SceneGraphNode& node )
+        {
+            const SceneNodeType type = node.getNode().type();
+            return (IsPrimitive( type ) || type == SceneNodeType::TYPE_SUBMESH || type == SceneNodeType::TYPE_WATER) &&
+                   !node.hasFlag( SceneGraphNode::Flags::VEGETATION_TREE );
+        }
+
         template<typename DataContainer>
         using ExecutorBuffer = RenderPassExecutor::ExecutorBuffer<DataContainer>;
 
@@ -221,6 +257,7 @@ namespace Divide
     
     std::array<Pipeline*, to_base( RenderPassExecutor::OITCompositionVariant::COUNT )> RenderPassExecutor::s_OITCompositionPipelines{};
     Pipeline* RenderPassExecutor::s_ResolveGBufferPipeline = nullptr;
+    std::array<Pipeline*, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> RenderPassExecutor::s_HighlightFillPipelines{};
 
 
     [[nodiscard]] U32 RenderPassExecutor::BufferUpdateRange::range() const noexcept
@@ -380,6 +417,7 @@ namespace Divide
         s_globalDataInit = false;
         s_OITCompositionPipelines.fill( nullptr );
         s_ResolveGBufferPipeline = nullptr;
+        s_HighlightFillPipelines.fill( nullptr );
         s_materialUsedSlotBound.store( 0u, std::memory_order_release );
         Reset(s_materialBuffer);
         Reset(s_transformBuffer);
@@ -591,7 +629,8 @@ namespace Divide
 
     void RenderPassExecutor::PostInit( GFXDevice& context,
                                        const OITCompositionShaders& OITShaders,
-                                       const Handle<ShaderProgram> ResolveGBufferShaderMS )
+                                       const Handle<ShaderProgram> ResolveGBufferShaderMS,
+                                       const Handle<ShaderProgram> HighlightFillShader )
     {
         if ( !s_globalDataInit )
         {
@@ -604,6 +643,14 @@ namespace Divide
             pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
             pipelineDescriptor._shaderProgramHandle = ResolveGBufferShaderMS;
             s_ResolveGBufferPipeline = context.newPipeline( pipelineDescriptor );
+
+            for ( U8 channel = Config::Stencil::NO_HIGHLIGHT_CHANNEL + 1u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
+            {
+                PipelineDescriptor fillDescriptor = pipelineDescriptor;
+                fillDescriptor._shaderProgramHandle = HighlightFillShader;
+                ConfigureHighlightFill( fillDescriptor._stateBlock, channel );
+                s_HighlightFillPipelines[channel] = context.newPipeline( fillDescriptor );
+            }
 
             ConfigureOITCompositeStencilTest( pipelineDescriptor._stateBlock );
 
@@ -719,28 +766,8 @@ namespace Divide
 
         transformOut._data.z = rComp->displayLoDLevel();
 
-        U8 selectionFlag = 0u;
-        if ( node->HasComponents( ComponentType::SELECTION ) )
-        {
-            auto selComp = node->get<SelectionComponent>();
-            selectionFlag = to_U8(selComp->selectionType() );
-
-            if (selectionFlag != 0u)
-            {
-                if (!selComp->hoverHighlightEnabled() &&
-                    (selectionFlag == to_U8(SelectionComponent::SelectionType::HOVERED) ||
-                     selectionFlag == to_U8(SelectionComponent::SelectionType::PARENT_HOVERED)))
-                {
-                    selectionFlag = 0u;
-                }
-                if (!selComp->selectionHighlightEnabled() &&
-                    (selectionFlag == to_U8(SelectionComponent::SelectionType::SELECTED) ||
-                     selectionFlag == to_U8(SelectionComponent::SelectionType::PARENT_SELECTED)))
-                {
-                    selectionFlag = 0u;
-                }
-            }
-        }
+        // An outline shows through occluders, so its node has to survive occlusion culling
+        const bool highlighted = SelectionComponent::ActiveHighlightChannel( *node ) != Config::Stencil::NO_HIGHLIGHT_CHANNEL;
 
         // One prepass channel is shared by all local lights. Respect variant and per-light/face exclusions.
         const bool castsLocalShadows = rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
@@ -749,8 +776,8 @@ namespace Divide
         (
             Util::PACK_UNORM4x8
             (
-                rComp->occlusionCull() ? 1u : 0u,
-                selectionFlag,
+                to_U8( rComp->occlusionCull() && !highlighted ? 1u : 0u ),
+                0u,
                 castsLocalShadows ? 1u : 0u,
                 0u
             )
@@ -1802,6 +1829,120 @@ namespace Divide
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
     }
 
+    void RenderPassExecutor::highlightPass( const RenderPassParams& params,
+                                            const CameraSnapshot& cameraSnapshot,
+                                            const RenderTarget& target,
+                                            GFX::CommandBuffer& bufferInOut,
+                                            GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        const SceneRenderState& sceneRenderState = _parent.parent().projectManager()->activeProject()->getActiveScene()->state()->renderState();
+
+        std::array<bool, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> channelUsed{};
+        _highlightDraws.clear();
+        for ( size_t i = 0u; i < _visibleNodesCache.size(); ++i )
+        {
+            const SceneGraphNode* sgn = _visibleNodesCache.node( i )._node;
+            if ( !SupportsOutline( *sgn ) )
+            {
+                continue;
+            }
+            const U8 channel = SelectionComponent::ActiveHighlightChannel( *sgn );
+            if ( channel == Config::Stencil::NO_HIGHLIGHT_CHANNEL )
+            {
+                continue;
+            }
+            RenderingComponent* rComp = sgn->get<RenderingComponent>();
+            if ( !HasBackedPerNodeSlots( rComp ) )
+            {
+                continue;
+            }
+
+            // The pre-pass shader is the cheapest one, but only the opaque bins prepare it. Every visible node prepares its main pass.
+            const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
+            const bool isOpaque = binType != RenderBinType::ALPHA_TESTED && binType != RenderBinType::TRANSLUCENT;
+            RenderStagePass stagePass = params._stagePass;
+            stagePass._passType = RenderPassType::PRE_PASS;
+            if ( !isOpaque || !rComp->drawState( stagePass ) )
+            {
+                stagePass._passType = RenderPassType::MAIN_PASS;
+            }
+            if ( rComp->drawState( stagePass ) &&
+                 Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp, cameraSnapshot, sceneRenderState, stagePass, memCmdInOut, false ) )
+            {
+                HighlightDraw& draw = _highlightDraws.emplace_back();
+                draw._rComp = rComp;
+                draw._pkg   = &Attorney::RenderingCompRenderPassExecutor::getDrawPackage( rComp, stagePass );
+
+                PipelineDescriptor descriptor = draw._pkg->pipelineCmd()._pipeline->descriptor();
+                descriptor._blendStates = {};
+                if ( !isOpaque )
+                {
+                    // Alpha-tested and blended surfaces show both sides
+                    descriptor._stateBlock._cullMode = CullMode::NONE;
+                }
+                ConfigureHighlightMark( descriptor._stateBlock, channel );
+                draw._markPipeline = _context.newPipeline( descriptor );
+                ConfigureHighlightOutline( descriptor._stateBlock, channel );
+                draw._outlinePipeline = _context.newPipeline( descriptor );
+                channelUsed[channel] = true;
+            }
+        }
+
+        if ( _highlightDraws.empty() )
+        {
+            return;
+        }
+
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Highlight Outlines";
+
+        GFX::BeginRenderPassCommand* beginRenderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
+        beginRenderPassCmd->_name = "HIGHLIGHT_PASS";
+        beginRenderPassCmd->_target = params._target;
+        beginRenderPassCmd->_descriptor = params._targetDescriptorMainPass;
+        // Colour writes are off, but Vulkan still wants an attachment for every output of the reused shaders
+        beginRenderPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::VELOCITY )] = true;
+        beginRenderPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::NORMALS )] = true;
+
+        // OIT composition leaves its own camera bound
+        GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut )->_cameraSnapshot = cameraSnapshot;
+
+        for ( const HighlightDraw& draw : _highlightDraws )
+        {
+            Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, bufferInOut, draw._markPipeline );
+        }
+
+        const Rect<I32> viewport{ 0, 0, to_I32( target.getWidth() ), to_I32( target.getHeight() ) };
+        GFX::EnqueueCommand<GFX::PushViewportCommand>( bufferInOut )->_viewport = viewport;
+        // Every viewport change uploads the camera block again, so draw all nodes per shift
+        for ( const int2& offset : OUTLINE_OFFSETS )
+        {
+            Rect<I32> shifted = viewport;
+            shifted.offsetX += offset.x;
+            shifted.offsetY += offset.y;
+            GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = shifted;
+            for ( const HighlightDraw& draw : _highlightDraws )
+            {
+                Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, bufferInOut, draw._outlinePipeline );
+            }
+        }
+        GFX::EnqueueCommand<GFX::PopViewportCommand>( bufferInOut );
+
+        for ( U8 channel = 0u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
+        {
+            if ( channelUsed[channel] )
+            {
+                GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = s_HighlightFillPipelines[channel];
+                GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData.data[0]._vec[0] = HIGHLIGHT_COLOURS[channel];
+                GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
+            }
+        }
+
+        GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+
     void RenderPassExecutor::resolveMainScreenTarget( const RenderPassParams& params, GFX::CommandBuffer& bufferInOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -2136,6 +2277,13 @@ namespace Divide
                 params._stagePass._passType = RenderPassType::TRANSPARENCY_PASS;
                 transparencyPass( params, camSnapshot, bufferInOut, memCmdInOut );
             }
+        }
+#   pragma endregion
+
+#   pragma region HIGHLIGHT_PASS
+        if ( _stage == RenderStage::DISPLAY && doPrePass )
+        {
+            highlightPass( params, camSnapshot, *target, bufferInOut, memCmdInOut );
         }
 #   pragma endregion
 
