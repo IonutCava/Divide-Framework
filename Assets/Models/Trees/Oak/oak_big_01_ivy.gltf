@@ -1,0 +1,452 @@
+{
+  "asset": {
+    "version": "2.0",
+    "generator": "Divide ivy grower",
+    "copyright": "LOLIPOP (https://sketchfab.com/lolipop_1707), CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "extras": {
+      "author": "LOLIPOP (https://sketchfab.com/lolipop_1707)",
+      "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/oak-trees-pack-17var-lods-seasons-gameready-a5e4e64f9f1d4089bdcc6170a9333393",
+      "title": "Oak trees pack (17var, LODs, seasons, gameready)",
+      "changes": "Single tree 'Big_oak_tree__001' (Big_oak_tree__001_LOD1) extracted from the pack; node transforms baked into the vertices, second UV set dropped, leaf cards alpha-tested, textures downscaled; bark textures replaced by CC0 photo-based maps (see Docs/Dependencies.md), bark UVs rescaled, bark tangents rebuilt, trunk base given a root flare that runs under the ground; ivy grown over the bark added, which is not part of the pack: its geometry is made for Divide and its maps from CC0 ambientCG leaf scans (see Docs/Dependencies.md)."
+    }
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "oak_big_01_ivy",
+      "mesh": 0
+    }
+  ],
+  "meshes": [
+    {
+      "name": "oak_big_01_ivy",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 1,
+            "NORMAL": 2,
+            "TANGENT": 3,
+            "TEXCOORD_0": 4
+          },
+          "indices": 0,
+          "material": 0,
+          "mode": 4
+        },
+        {
+          "attributes": {
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TANGENT": 8,
+            "TEXCOORD_0": 9
+          },
+          "indices": 5,
+          "material": 1,
+          "mode": 4
+        },
+        {
+          "attributes": {
+            "POSITION": 10,
+            "NORMAL": 11,
+            "TANGENT": 12,
+            "TEXCOORD_0": 13
+          },
+          "indices": 14,
+          "material": 2
+        }
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "oak_bark",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0.0,
+        "metallicRoughnessTexture": {
+          "index": 1
+        }
+      },
+      "occlusionTexture": {
+        "index": 1
+      },
+      "normalTexture": {
+        "index": 2
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0.3
+        }
+      }
+    },
+    {
+      "name": "oak_leaves",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 3
+        },
+        "metallicFactor": 0.0,
+        "metallicRoughnessTexture": {
+          "index": 4
+        }
+      },
+      "occlusionTexture": {
+        "index": 4
+      },
+      "normalTexture": {
+        "index": 5
+      },
+      "alphaMode": "MASK",
+      "alphaCutoff": 0.5,
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularColorFactor": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "specularFactor": 0.016028723472462654
+        }
+      }
+    },
+    {
+      "name": "ivy",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 6
+        },
+        "metallicFactor": 0.0,
+        "metallicRoughnessTexture": {
+          "index": 7
+        }
+      },
+      "occlusionTexture": {
+        "index": 7
+      },
+      "normalTexture": {
+        "index": 8
+      },
+      "alphaMode": "MASK",
+      "alphaCutoff": 0.5,
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0.08
+        }
+      }
+    }
+  ],
+  "textures": [
+    {
+      "sampler": 0,
+      "source": 0
+    },
+    {
+      "sampler": 0,
+      "source": 1
+    },
+    {
+      "sampler": 0,
+      "source": 2
+    },
+    {
+      "sampler": 0,
+      "source": 3
+    },
+    {
+      "sampler": 0,
+      "source": 4
+    },
+    {
+      "sampler": 0,
+      "source": 5
+    },
+    {
+      "source": 6,
+      "sampler": 0
+    },
+    {
+      "source": 7,
+      "sampler": 0
+    },
+    {
+      "source": 8,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "uri": "oak_bark_baseColor.jpg"
+    },
+    {
+      "uri": "oak_bark_occlusionRoughnessMetallic.jpg"
+    },
+    {
+      "uri": "oak_bark_normal.jpg"
+    },
+    {
+      "uri": "oak_leaves_baseColor.png"
+    },
+    {
+      "uri": "oak_leaves_occlusionRoughnessMetallic.jpg"
+    },
+    {
+      "uri": "oak_leaves_normal.jpg"
+    },
+    {
+      "uri": "ivy_baseColor.png"
+    },
+    {
+      "uri": "ivy_occlusionRoughnessMetallic.jpg"
+    },
+    {
+      "uri": "ivy_normal.jpg"
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5123,
+      "count": 3930,
+      "type": "SCALAR"
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 948,
+      "type": "VEC3",
+      "min": [
+        -5.865856170654297,
+        -0.550000011920929,
+        -5.109624862670898
+      ],
+      "max": [
+        6.852067947387695,
+        16.415266036987305,
+        6.656349182128906
+      ]
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "count": 948,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5126,
+      "count": 948,
+      "type": "VEC4"
+    },
+    {
+      "bufferView": 4,
+      "componentType": 5126,
+      "count": 948,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 5,
+      "componentType": 5123,
+      "count": 11556,
+      "type": "SCALAR"
+    },
+    {
+      "bufferView": 6,
+      "componentType": 5126,
+      "count": 4494,
+      "type": "VEC3",
+      "min": [
+        -10.176445960998535,
+        2.1539299488067627,
+        -6.633695602416992
+      ],
+      "max": [
+        10.332280158996582,
+        19.448530197143555,
+        9.01423168182373
+      ]
+    },
+    {
+      "bufferView": 7,
+      "componentType": 5126,
+      "count": 4494,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 8,
+      "componentType": 5126,
+      "count": 4494,
+      "type": "VEC4"
+    },
+    {
+      "bufferView": 9,
+      "componentType": 5126,
+      "count": 4494,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 10,
+      "componentType": 5126,
+      "count": 4284,
+      "type": "VEC3",
+      "min": [
+        -1.110145926475525,
+        -0.5280312299728394,
+        -1.1477818489074707
+      ],
+      "max": [
+        1.2506462335586548,
+        6.4755377769470215,
+        1.0576748847961426
+      ]
+    },
+    {
+      "bufferView": 11,
+      "componentType": 5126,
+      "count": 4284,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 12,
+      "componentType": 5126,
+      "count": 4284,
+      "type": "VEC4"
+    },
+    {
+      "bufferView": 13,
+      "componentType": 5126,
+      "count": 4284,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 14,
+      "componentType": 5123,
+      "count": 12708,
+      "type": "SCALAR"
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 7860,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 7860,
+      "byteLength": 11376,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 19236,
+      "byteLength": 11376,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 30612,
+      "byteLength": 15168,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 45780,
+      "byteLength": 7584,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 53364,
+      "byteLength": 23112,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 76476,
+      "byteLength": 53928,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 130404,
+      "byteLength": 53928,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 184332,
+      "byteLength": 71904,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 256236,
+      "byteLength": 35952,
+      "target": 34962
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 0,
+      "byteLength": 51408,
+      "target": 34962
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 51408,
+      "byteLength": 51408,
+      "target": 34962
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 102816,
+      "byteLength": 68544,
+      "target": 34962
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 171360,
+      "byteLength": 34272,
+      "target": 34962
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 205632,
+      "byteLength": 25416,
+      "target": 34963
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 292188,
+      "uri": "oak_big_01.bin"
+    },
+    {
+      "uri": "oak_big_01_ivy.bin",
+      "byteLength": 231048
+    }
+  ],
+  "extensionsUsed": [
+    "KHR_materials_specular"
+  ]
+}

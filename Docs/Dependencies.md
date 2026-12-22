@@ -117,6 +117,11 @@ stand upright, and the bark tangents are rebuilt for OpenGL normals. The trunks 
 root flare that runs on under the ground. The birch's two lowest trunk sections moved from
 the leaf material to one of their own.
 
+The oaks with ivy (`*_ivy.gltf`) share the bare oaks' geometry and add ivy of our own, grown over the bark. Its `ivy_*`
+maps are composed from two [CC0](https://creativecommons.org/publicdomain/zero/1.0/) ambientCG leaf scans,
+[Leaf Set 017](https://ambientcg.com/a/LeafSet017) and [Leaf Set 029](https://ambientcg.com/a/LeafSet029): the leaves are
+darkened and layered into seven clusters. The stems beside them are generated.
+
 ## Grass card textures
 
 - `Assets/MiscImages/grass_knee_{dense,tall,short,mixed}.png` are composed from the
