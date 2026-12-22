@@ -195,7 +195,17 @@ ErrorCode DisplayWindow::init(const WindowDescriptor& descriptor)
     _hitTestInstalled = SDL_SetWindowHitTest( _sdlWindow, CustomChromeHitTest, &_chrome );
     if ( !_hitTestInstalled )
     {
-        Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+        // SDL's drivers without a desktop have no hit tests, and no user who could need them
+        const char* videoDriver = SDL_GetCurrentVideoDriver();
+        const std::string_view driverName = videoDriver != nullptr ? videoDriver : "";
+        if ( driverName == "offscreen" || driverName == "dummy" )
+        {
+            Console::warnfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+        }
+        else
+        {
+            Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+        }
     }
 
     if (winType == WindowType::FULLSCREEN)

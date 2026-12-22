@@ -742,6 +742,10 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
                 // Update the scene state based on current time (e.g. animation matrices)
                 _projectManager->updateSceneState( evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
+                if ( RenderSmokeTest::Enabled() ) [[unlikely]]
+                {
+                    RenderSmokeTest::RecordTick( _timingData.freezeGameTime() );
+                }
                 if ( !fixedCaptureStep )
                 {
                     Attorney::GFXDeviceKernel::update( _platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
@@ -1064,7 +1068,8 @@ void Kernel::warmup()
     }
 
     Attorney::ProjectManagerKernel::initPostLoadState( _projectManager.get(), _openEditorAtStartup );
-    if ( RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() && _splashScenePresented )
+    if ( RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() &&
+         ( _splashScenePresented || !_platformContext.gfx().canRender() ) )
     {
         _platformContext.gfx().queueMaterialDebugFlag( RenderSmokeTest::MaterialView() );
         RenderSmokeTest::MarkSceneReady();
@@ -1320,7 +1325,9 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     if ( RenderSmokeTest::Enabled() )
     {
-        const bool vulkan = RenderSmokeTest::SelectedBackend() == RenderSmokeTest::Backend::VULKAN;
+        const RenderSmokeTest::Backend backend = RenderSmokeTest::SelectedBackend();
+        const bool vulkan = backend == RenderSmokeTest::Backend::VULKAN;
+        const bool pictures = backend != RenderSmokeTest::Backend::NONE;
         const bool perfMode = RenderSmokeTest::PerfModeRequested();
         if ( !Config::Build::IS_EDITOR_BUILD || ( vulkan && !perfMode && !Config::ENABLE_GPU_VALIDATION ) ||
              startup._editor == StartupLaunch::EditorOverride::DISABLE ||
@@ -1331,10 +1338,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         }
 
         // Apply the smoke backend override in memory only.
-        config.runtime.targetRenderingAPI = to_U8( vulkan ? RenderAPI::Vulkan : RenderAPI::OpenGL );
+        config.runtime.targetRenderingAPI = to_U8( vulkan ? RenderAPI::Vulkan : pictures ? RenderAPI::OpenGL : RenderAPI::None );
         // Perf mode measures renderer cost without validation layers / GL debug output; the smoke options pin each
         // validation feature independently of Config/Config.xml.
-        config.debug.renderer.enableRenderAPIDebugging = !perfMode;
+        config.debug.renderer.enableRenderAPIDebugging = pictures && !perfMode;
         config.debug.renderer.enableRenderAPIBestPractices = RenderSmokeTest::APIBestPracticesRequested();
         config.debug.renderer.enableRenderAPISyncValidation = RenderSmokeTest::APISyncValidationRequested();
         config.debug.renderer.enableSynchronousRenderAPIDebugging = RenderSmokeTest::APISyncDebugOutputRequested();
