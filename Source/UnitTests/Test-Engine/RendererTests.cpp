@@ -2352,6 +2352,59 @@ namespace Divide
         CHECK_FALSE( all.includes( RenderBinType::COUNT ) );
     }
 
+    TEST_CASE( "Every pass has draw commands for exactly the bins it draws", "[renderer][render_queue]" )
+    {
+        using Params = RenderQueue::PopulateQueueParams;
+
+        // What each pass selects when it draws. Together that has to match the bins that get draw commands.
+        for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW, RenderStage::SHADOW } )
+        {
+            CAPTURE( stage );
+            const auto selectedBins = [stage]( const RenderPassType pass, const RenderBinContent content )
+            {
+                return Params::ForPass( { stage, pass }, content )._binMask;
+            };
+            const U16 mainPassBins = selectedBins( RenderPassType::MAIN_PASS, RenderBinContent::OPAQUE ) |
+                                     selectedBins( RenderPassType::MAIN_PASS, RenderBinContent::ALPHA_TESTED );
+            CHECK( Params::DrawnBins( { stage, RenderPassType::MAIN_PASS } )._binMask == mainPassBins );
+            if ( stage != RenderStage::SHADOW )
+            {
+                CHECK( Params::DrawnBins( { stage, RenderPassType::PRE_PASS } )._binMask ==
+                       selectedBins( RenderPassType::PRE_PASS, RenderBinContent::OPAQUE ) );
+                for ( const RenderPassType pass : { RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
+                {
+                    CHECK( Params::DrawnBins( { stage, pass } )._binMask == selectedBins( pass, RenderBinContent::TRANSLUCENT ) );
+                }
+            }
+        }
+
+        constexpr std::array<RenderPassType, 4u> passes{{
+            RenderPassType::PRE_PASS, RenderPassType::MAIN_PASS, RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS
+        }};
+        static_assert( passes.size() == to_base( RenderPassType::COUNT ) );
+
+        for ( U8 i = 0u; i < to_base( RenderBinType::COUNT ); ++i )
+        {
+            const RenderBinType bin = static_cast<RenderBinType>( i );
+            const bool isTranslucent = bin == RenderBinType::TRANSLUCENT;
+            const bool isAlphaTested = bin == RenderBinType::ALPHA_TESTED;
+            for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
+            {
+                CAPTURE( stage, bin );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::PRE_PASS } ).includes( bin ) == ( !isTranslucent && !isAlphaTested ) );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::MAIN_PASS } ).includes( bin ) == !isTranslucent );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::OIT_PASS } ).includes( bin ) == isTranslucent );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::TRANSPARENCY_PASS } ).includes( bin ) == isTranslucent );
+            }
+
+            // Shadow stages draw everything in the main pass and have no transparency pass.
+            CAPTURE( bin );
+            CHECK( Params::DrawnBins( { RenderStage::SHADOW, RenderPassType::MAIN_PASS } ).includes( bin ) );
+            CHECK_FALSE( Params::DrawnBins( { RenderStage::SHADOW, RenderPassType::OIT_PASS } ).includes( bin ) );
+            CHECK_FALSE( Params::DrawnBins( { RenderStage::SHADOW, RenderPassType::TRANSPARENCY_PASS } ).includes( bin ) );
+        }
+    }
+
     TEST_CASE( "Material readiness polls every required render pass", "[renderer][render_queue][startup]" )
     {
         VisibleNode node{};

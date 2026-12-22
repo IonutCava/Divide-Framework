@@ -438,6 +438,7 @@ private:
                                        const RenderPassParams& params,
                                        bool doPrePass,
                                        bool doOITPass,
+                                       bool drawTranslucents,
                                        GFX::CommandBuffer& bufferInOut,
                                        GFX::MemoryBarrierCommand& memCmdInOut);
 
@@ -447,6 +448,7 @@ private:
                                      bool hasInvalidNodes,
                                      const bool doPrePass,
                                      const bool doOITPass,
+                                     const bool drawTranslucents,
                                      GFX::CommandBuffer& bufferInOut,
                                      GFX::MemoryBarrierCommand& memCmdInOut);
 
