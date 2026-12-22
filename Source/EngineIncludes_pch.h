@@ -134,6 +134,7 @@ DISABLE_GCC_WARNING_POP()
 #include <map>
 #include <memory>
 #include <ostream>
+#include <random>
 #include <set>
 #include <shared_mutex>
 #include <sstream>

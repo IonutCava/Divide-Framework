@@ -336,15 +336,16 @@ namespace Divide::ImageTools
 
             const basisu::image source( rgba8.data(), width, height, 4u );
             const bool filterSrgb = settings._srgb && !settings._normalMap;
+            const U8 levelCount = settings._generateMips ? FullMipCount( width, height ) : 1u;
             basisu::imagef premultiplied;
-            if ( settings._alphaIsOpacity )
+            // Only the levels below the first are filtered
+            if ( settings._alphaIsOpacity && levelCount > 1u )
             {
                 premultiplied = PremultipliedLinear( source, filterSrgb );
             }
 
             const U32 coverageThreshold = AlphaTestThreshold( settings._alphaCutoff );
             const F32 targetCoverage = settings._preserveAlphaCoverage ? AlphaCoverage( source, 1.f, coverageThreshold ) : 0.f;
-            const U8 levelCount = settings._generateMips ? FullMipCount( width, height ) : 1u;
 
             basisu::image level;
             basisu::imagef filtered;
