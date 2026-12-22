@@ -213,7 +213,18 @@ struct PlacementRockMap
 using PlacementRockMaps = fixed_vector<PlacementRockMap, MAX_PLACEMENT_ROCK_MAPS, false>;
 
 /// Tree mesh rules one terrain can list
-constexpr U8 MAX_PLACEMENT_TREE_RULES = 8u;
+constexpr U8 MAX_PLACEMENT_TREE_RULES = 16u;
+
+/// What a tree mesh is to its terrain. Each layer stands on a lattice of its own. See Docs/Decisions/0040.
+enum class TreeLayer : U8
+{
+    /// The forest: it reads the painted tree map and the forest's share, and its crowns shade the ground
+    TREES = 0u,
+    /// Whatever lies or grows between the trees: saplings, bushes, rocks and fallen wood. Its habitat alone decides
+    /// where it stands, and it keeps clear of the trunks.
+    UNDERGROWTH,
+    COUNT
+};
 
 /// A `<treeRule>`: where one tree mesh does well, how large it grows there and how much room it needs. Responses of
 /// one list multiply. No response can name the canopy, which the placed trees make.
@@ -223,14 +234,16 @@ struct TreePlacementRule
     static constexpr F32 MIN_SIZE = 0.1f;
     static constexpr F32 MIN_CLUMP_SIZE = 4.f;
     static constexpr F32 MAX_CLUMP_SIZE = 4096.f;
+    static constexpr F32 MAX_SINK = 8.f;
 
     /// Where the mesh grows. Until a rule lists one, the fixed slope limit decides.
     PlacementResponses _habitat;
     /// How large a tree grows, from _sizeMin to _sizeMax. Until a rule lists one, the painted tree map decides.
+    /// Undergrowth draws any size between the two, and its responses only cap it.
     PlacementResponses _size;
     /// Radius in metres of the crown of a tree at its mesh's scale. A smaller tree's crown shrinks with it. At zero the
     /// mesh has no crown: its trees shade nothing and are spaced by their neighbours' crowns and the least distance
-    /// between trunks alone.
+    /// between trunks alone. Undergrowth has a footprint instead: it spaces its layer in the same way and shades nothing.
     F32 _crownRadius = 0.f;
     /// The bounds of a tree's size, as multiples of its mesh's scale
     F32 _sizeMin = 0.75f;
@@ -239,14 +252,19 @@ struct TreePlacementRule
     F32 _clump = 0.f;
     /// Metres from one stand of the mesh to the next
     F32 _clumpSize = 60.f;
+    /// How far undergrowth turns from upright towards the ground's normal, in [0, 1]
+    F32 _align = 0.f;
+    /// Metres undergrowth at its mesh's scale sinks into the ground. A smaller one sinks less.
+    F32 _sink = 0.f;
     /// The tree mesh, counted from zero in the order the descriptor's slots name them
     U8 _mesh = 0u;
+    TreeLayer _layer = TreeLayer::TREES;
 
     [[nodiscard]] bool operator==( const TreePlacementRule& ) const = default;
 };
 using TreePlacementRules = fixed_vector<TreePlacementRule, MAX_PLACEMENT_TREE_RULES, false>;
 
-/// The `<trees>` of a terrain's `<placement>`: how close its trees can stand
+/// The `<trees>` or `<undergrowth>` of a terrain's `<placement>`: how close that layer can stand
 struct TreeLayoutSettings
 {
     static constexpr F32 MIN_CELL_SIZE = 3.f;
@@ -289,7 +307,13 @@ struct VegetationPlacementRules
     [[nodiscard]] bool readsRock() const noexcept;
     /// True when the tree rules decide what the grass rules read: the canopy, or a forest whose edge they move
     [[nodiscard]] bool grassFollowsTrees() const noexcept;
-    /// The crown radius the rules give a tree mesh, counted from zero, or zero for a mesh without one
+    /// True when a rule gives a tree mesh to the undergrowth
+    [[nodiscard]] bool growsUndergrowth() const noexcept;
+    /// The same rules without the undergrowth's, which decides nothing about the trees or the grass
+    [[nodiscard]] VegetationPlacementRules withoutUndergrowth() const;
+    /// The layer the rules give a tree mesh, counted from zero. A mesh without a rule is a tree.
+    [[nodiscard]] TreeLayer layer( U32 mesh ) const noexcept;
+    /// The crown radius the rules give a tree mesh, counted from zero, or zero for undergrowth and a mesh without one
     [[nodiscard]] F32 crownRadius( U32 mesh ) const noexcept;
 
     GrassPlacementRules _grass{};
@@ -299,6 +323,7 @@ struct VegetationPlacementRules
     TerrainFieldSettings _fields{};
     TreePlacementRules _trees{};
     TreeLayoutSettings _treeLayout{};
+    TreeLayoutSettings _undergrowthLayout{ ._cellSize = 4.f, ._spacing = 1.f };
     bool _enabled = false;
 
     [[nodiscard]] bool operator==( const VegetationPlacementRules& ) const = default;
@@ -312,9 +337,13 @@ struct VegetationPlacementRules
 ///         <rock channelMask="4">blend.png</rock>
 ///         <forest channelMask="7" blur="12" wobble="8" wobbleSize="60" clearings="0.3" clearingSize="140" habitatPush="6">forest.png</forest>
 ///         <trees cellSize="6" spacing="0.6"/>
+///         <undergrowth cellSize="4" spacing="1"/>
 ///         <treeRule mesh="1" crownRadius="6" clump="0.8" clumpSize="60" sizeMin="0.6" sizeMax="1.1">
 ///             <habitat field="slope" fullTo="14" zeroAbove="30"/>
 ///             <size field="edge" zeroBelow="-4" fullFrom="14"/>
+///         </treeRule>
+///         <treeRule mesh="2" layer="undergrowth" crownRadius="1" align="0.8" sink="0.2">
+///             <habitat field="rock" zeroBelow="0.1" fullFrom="0.5"/>
 ///         </treeRule>
 ///         <grass sizeMin="0.5">
 ///             <density field="slope" fullTo="24" zeroAbove="38"/>
@@ -330,15 +359,16 @@ struct VegetationPlacementRules
 /// file, with a mask that selects no channel or that names neither trees nor grass is dropped. Each `<rock>` names an
 /// image whose channels paint rock, up to MAX_PLACEMENT_ROCK_MAPS of them, and `<forest>` names the forest mask. Either
 /// is dropped without a file or with such a mask. A `<treeRule>` names the Nth tree mesh the
-/// descriptor names and a `<grassRule>` its Nth grass billboard or clutter card, all counted from one. A rule
+/// descriptor names and a `<grassRule>` its Nth grass billboard or clutter card, all counted from one. A layer is
+/// trees, the default, or undergrowth, the only one that reads align and sink. A rule
 /// for no slot, for a slot that already has one, or a `<grassRule>` left without a response is dropped.
 /// A response names a field (height, slope, hollow, wetness, water, forest, edge, canopy or rock) and the bounds of
-/// PlacementResponse. forest and edge need a `<forest>`, rock a `<rock>` and canopy a `<treeRule>` with a crown radius:
+/// PlacementResponse. forest and edge need a `<forest>`, rock a `<rock>` and canopy a `<treeRule>` of a tree with a crown radius:
 /// a response to a field the terrain does not have is dropped, as is one from a tree, which cannot answer to canopy.
 /// A side with one bound makes a step at it. Values out of range are clamped, bounds out of order are pulled into order, and a
 /// response naming no known field, giving no bound or past MAX_PLACEMENT_RESPONSES is dropped. Attributes and
 /// children nothing reads, such as misspelt ones, are ignored, as is every `<placement>`, `<water>`, `<forest>`,
-/// `<trees>` or `<grass>` after the first. Each of these is logged against source, so a typing mistake never changes
+/// `<trees>`, `<undergrowth>` or `<grass>` after the first. Each of these is logged against source, so a typing mistake never changes
 /// the rules silently.
 [[nodiscard]] VegetationPlacementRules ReadVegetationPlacementRules( const XML::Node& vegetationNode, std::string_view source );
 

@@ -72,17 +72,40 @@ struct TreeSite
                                                   const TreeCandidate& candidate,
                                                   const TreeSite& site ) noexcept;
 
+/// Decides what undergrowth a candidate of the undergrowth lattice grows at uv, a position as fractions of the
+/// terrain's width and length. A mesh's density is the share of cells it takes on its best ground, which its habitat
+/// thins and its clumping gathers. The shares of a cell add up, and past one they mix. Takes the same rules, maps and
+/// densities as GrowTree, with a density of zero for every mesh of the other layer.
+[[nodiscard]] std::optional<TreeGrowth> GrowUndergrowth( const TreePlacementRules& rules,
+                                                         const TreeSuitability& suitability,
+                                                         std::span<const F32> densities,
+                                                         const TreeCandidate& candidate,
+                                                         float2 uv ) noexcept;
+
 /// The distance in metres two trees keep: the layout's share of the sum of their crown radii, and never less than
 /// Config::Vegetation::TREE_MIN_TRUNK_SPACING, so meshes without a crown radius do not grow into each other
 [[nodiscard]] F32 TreeSpacing( const TreeLayoutSettings& layout, F32 crownRadiusA, F32 crownRadiusB ) noexcept;
-/// The furthest apart, in metres, that two trees of a terrain can be and still not both stand
-[[nodiscard]] F32 TreeSpacingReach( const TreePlacementRules& rules, const TreeLayoutSettings& layout ) noexcept;
+/// Radius in metres of the largest crown, or footprint, a layer's rules allow
+[[nodiscard]] F32 LargestCrownRadius( const TreePlacementRules& rules, TreeLayer layer ) noexcept;
+/// The furthest apart, in metres, that two trees of one layer of a terrain can be and still not both stand
+[[nodiscard]] F32 TreeSpacingReach( const TreePlacementRules& rules, const TreeLayoutSettings& layout, TreeLayer layer = TreeLayer::TREES ) noexcept;
 
 struct PlacedTree
 {
     TreeCandidate _candidate;
     TreeGrowth _growth;
 };
+
+/// What each of a terrain's tree meshes counts for in one layer: its density, or zero for a mesh of another layer. rules
+/// and densities hold one entry for each mesh, in mesh order.
+[[nodiscard]] std::array<F32, MAX_PLACEMENT_TREE_RULES> LayerDensities( const TreePlacementRules& rules, std::span<const F32> densities, TreeLayer layer ) noexcept;
+
+/// True when undergrowth with a footprint of footprintRadius metres at position would touch one of trees' trunks
+[[nodiscard]] bool UndergrowthMeetsTrunk( std::span<const PlacedTree> trees, float2 position, F32 footprintRadius ) noexcept;
+
+/// The turn from upright that lays undergrowth against ground of this normal: none of it at an align of zero, all of
+/// it at one
+[[nodiscard]] quatf UndergrowthTilt( const float3& groundNormal, F32 align ) noexcept;
 
 /// Places the trees of the region from regionMin up to, but not including, regionMax. growAt( candidate ) gives the
 /// tree that would grow at a candidate, if any, whatever stands around it. It must answer from the candidate alone and
@@ -172,6 +195,58 @@ template<typename GrowAt>
             trees.push_back( cell._tree );
         }
     }
+    return trees;
+}
+
+/// Places every layer of the region from regionMin up to, but not including, regionMax: its trees, then the undergrowth
+/// between them. growTreeAt and growUndergrowthAt answer for a candidate of their layer's lattice as PlaceTrees asks.
+/// Undergrowth that would touch a trunk does not grow, whichever side of the region's border the trunk stands on, so
+/// regions that share a border agree about it too. rules holds one entry for each mesh.
+template<typename GrowTreeAt, typename GrowUndergrowthAt>
+[[nodiscard]] vector<PlacedTree> PlaceTreeLayers( const TreePlacementRules& rules,
+                                                  const TreeLayoutSettings& treeLayout,
+                                                  const TreeLayoutSettings& undergrowthLayout,
+                                                  const U32 terrainSeed,
+                                                  const float2 regionMin,
+                                                  const float2 regionMax,
+                                                  GrowTreeAt&& growTreeAt,
+                                                  GrowUndergrowthAt&& growUndergrowthAt )
+{
+    const bool undergrowth = std::ranges::any_of( rules, []( const TreePlacementRule& rule ) { return rule._layer == TreeLayer::UNDERGROWTH; } );
+    const F32 undergrowthReach = undergrowth ? TreeSpacingReach( rules, undergrowthLayout, TreeLayer::UNDERGROWTH ) : 0.f;
+    // The furthest trunk a candidate of the undergrowth asked about can touch
+    const F32 trunkHalo = undergrowth ? undergrowthReach + LargestCrownRadius( rules, TreeLayer::UNDERGROWTH ) + Config::Vegetation::UNDERGROWTH_TRUNK_CLEARANCE : 0.f;
+    const float2 halo{ trunkHalo, trunkHalo };
+
+    vector<PlacedTree> trees = PlaceTrees( treeLayout,                            //layout
+                                           terrainSeed,                           //terrainSeed
+                                           TreeSpacingReach( rules, treeLayout ), //reach
+                                           regionMin - halo,                      //regionMin
+                                           regionMax + halo,                      //regionMax
+                                           growTreeAt );                          //growAt
+    if ( !undergrowth )
+    {
+        return trees;
+    }
+
+    const auto growBetween = [&trees, &growUndergrowthAt]( const TreeCandidate& candidate ) -> std::optional<TreeGrowth>
+    {
+        const std::optional<TreeGrowth> growth = growUndergrowthAt( candidate );
+        return growth && !UndergrowthMeetsTrunk( trees, candidate._position, growth->_crownRadius ) ? growth : std::nullopt;
+    };
+    const vector<PlacedTree> between = PlaceTrees( undergrowthLayout,                                          //layout
+                                                   terrainSeed ^ Config::Vegetation::UNDERGROWTH_LATTICE_SALT, //terrainSeed
+                                                   undergrowthReach,                                           //reach
+                                                   regionMin,                                                  //regionMin
+                                                   regionMax,                                                  //regionMax
+                                                   growBetween );                                              //growAt
+    // Trees of the halo belong to the regions around this one
+    erase_if( trees, [regionMin, regionMax]( const PlacedTree& tree )
+    {
+        const float2 position = tree._candidate._position;
+        return position.x < regionMin.x || position.x >= regionMax.x || position.y < regionMin.y || position.y >= regionMax.y;
+    } );
+    trees.insert( trees.end(), between.begin(), between.end() );
     return trees;
 }
 

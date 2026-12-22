@@ -22,13 +22,15 @@ namespace Divide
             "rock"
         };
 
+        constexpr std::array<std::string_view, to_base( TreeLayer::COUNT )> LAYER_NAMES{ "trees", "undergrowth" };
+
         /// What each element of `<placement>` may hold. A reader that looks names up one by one cannot see a
         /// misspelt one, so each element is checked against these.
         constexpr std::array<std::string_view, 1u> PLACEMENT_ATTRIBUTES{ "smoothing" };
-        constexpr std::array<std::string_view, 8u> PLACEMENT_CHILDREN{ "water", "exclusion", "rock", "forest", "trees", "treeRule", "grass", "grassRule" };
+        constexpr std::array<std::string_view, 9u> PLACEMENT_CHILDREN{ "water", "exclusion", "rock", "forest", "trees", "undergrowth", "treeRule", "grass", "grassRule" };
         constexpr std::array<std::string_view, 7u> FOREST_ATTRIBUTES{ "channelMask", "blur", "wobble", "wobbleSize", "clearings", "clearingSize", "habitatPush" };
         constexpr std::array<std::string_view, 2u> TREES_ATTRIBUTES{ "cellSize", "spacing" };
-        constexpr std::array<std::string_view, 6u> TREE_RULE_ATTRIBUTES{ "mesh", "crownRadius", "clump", "clumpSize", "sizeMin", "sizeMax" };
+        constexpr std::array<std::string_view, 9u> TREE_RULE_ATTRIBUTES{ "mesh", "layer", "crownRadius", "clump", "clumpSize", "sizeMin", "sizeMax", "align", "sink" };
         constexpr std::array<std::string_view, 2u> TREE_RULE_CHILDREN{ "habitat", "size" };
         constexpr std::array<std::string_view, 2u> GRASS_RULE_ATTRIBUTES{ "billboard", "clutter" };
         constexpr std::array<std::string_view, 1u> GRASS_RULE_CHILDREN{ "habitat" };
@@ -89,7 +91,7 @@ namespace Divide
             }
             if ( (available & PlacementFieldBit( response._field )) == 0u )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], a field this rule cannot read: forest and edge need a <forest> with a mask, rock needs a <rock> with an image, canopy needs a <treeRule> with a crownRadius, and trees, which make the canopy, never read it. Ignoring the response.", source, node.name(), fieldName );
+                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], a field this rule cannot read: forest and edge need a <forest> with a mask, rock needs a <rock> with an image, canopy needs a <treeRule> with a crownRadius for a tree, not for undergrowth, and trees, which make the canopy, never read it. Ignoring the response.", source, node.name(), fieldName );
                 return std::nullopt;
             }
 
@@ -225,6 +227,42 @@ namespace Divide
             forestOut = MOV( forest );
         }
 
+        /// The layer a `<treeRule>` names, or the trees for one that names none it can read
+        [[nodiscard]] TreeLayer ReadTreeLayer( const XML::Node& node, const std::string_view source )
+        {
+            const std::string_view name = node.attribute( "layer" ).value_or( LAYER_NAMES[to_base( TreeLayer::TREES )] );
+            for ( U8 i = 0u; i < to_base( TreeLayer::COUNT ); ++i )
+            {
+                if ( LAYER_NAMES[i] == name )
+                {
+                    return static_cast<TreeLayer>( i );
+                }
+            }
+            Console::warnfn( "Vegetation placement in {} has a <treeRule> with a layer [ {} ] that is neither trees nor undergrowth. Reading it as trees.", source, name );
+            return TreeLayer::TREES;
+        }
+
+        void ReadTreeLayout( const XML::Node& placement, const char* name, TreeLayoutSettings& layoutInOut, const std::string_view source )
+        {
+            const XML::Node node = ReadOnlyChild( placement, name, source );
+            if ( !node )
+            {
+                return;
+            }
+            WarnAboutUnknownNames( node, TREES_ATTRIBUTES, {}, source );
+            const auto read = [&node, &source]( const char* attribute, const F32 fallback, const F32 minValue, const F32 maxValue )
+            {
+                return ClampVegetationTuning( attribute,                                                                //name
+                                              ReadVegetationTuning( node.attribute( attribute ), attribute, fallback ), //value
+                                              fallback,                                                                 //fallback
+                                              minValue,                                                                 //minValue
+                                              maxValue,                                                                 //maxValue
+                                              source );                                                                 //source
+            };
+            layoutInOut._cellSize = read( "cellSize", layoutInOut._cellSize, TreeLayoutSettings::MIN_CELL_SIZE, TreeLayoutSettings::MAX_CELL_SIZE );
+            layoutInOut._spacing  = read( "spacing", layoutInOut._spacing, 0.f, TreeLayoutSettings::MAX_SPACING );
+        }
+
         /// available holds the fields the terrain has before any tree stands
         void ReadTreeRules( const XML::Node& placement, TreePlacementRules& rulesOut, const PlacementFieldMask available, const std::string_view source )
         {
@@ -263,6 +301,16 @@ namespace Divide
                 rule._clumpSize   = read( "clumpSize", rule._clumpSize, TreePlacementRule::MIN_CLUMP_SIZE, TreePlacementRule::MAX_CLUMP_SIZE );
                 rule._sizeMin     = read( "sizeMin", rule._sizeMin, TreePlacementRule::MIN_SIZE, Config::Vegetation::TREE_MAX_SIZE );
                 rule._sizeMax     = read( "sizeMax", rule._sizeMax, rule._sizeMin, Config::Vegetation::TREE_MAX_SIZE );
+                rule._layer       = ReadTreeLayer( node, source );
+                if ( rule._layer == TreeLayer::UNDERGROWTH )
+                {
+                    rule._align = read( "align", rule._align, 0.f, 1.f );
+                    rule._sink  = read( "sink", rule._sink, 0.f, TreePlacementRule::MAX_SINK );
+                }
+                else if ( node.attribute( "align" ).has_value() || node.attribute( "sink" ).has_value() )
+                {
+                    Console::warnfn( "Vegetation placement in {} aligns or sinks mesh {}, which is no undergrowth. Trees stand upright on the ground. Ignoring it.", source, *mesh + 1u );
+                }
                 ReadResponses( node, "habitat", rule._habitat, available, source );
                 ReadResponses( node, "size", rule._size, available, source );
                 rulesOut.push_back( MOV( rule ) );
@@ -501,13 +549,37 @@ namespace Divide
                ((fields & FOREST_PLACEMENT_FIELDS) != 0u && _forest._enabled && _forest._habitatPush > 0.f);
     }
 
+    bool VegetationPlacementRules::growsUndergrowth() const noexcept
+    {
+        return _enabled && std::ranges::any_of( _trees, []( const TreePlacementRule& rule ) { return rule._layer == TreeLayer::UNDERGROWTH; } );
+    }
+
+    VegetationPlacementRules VegetationPlacementRules::withoutUndergrowth() const
+    {
+        VegetationPlacementRules rules = *this;
+        erase_if( rules._trees, []( const TreePlacementRule& rule ) { return rule._layer == TreeLayer::UNDERGROWTH; } );
+        return rules;
+    }
+
+    TreeLayer VegetationPlacementRules::layer( const U32 mesh ) const noexcept
+    {
+        for ( const TreePlacementRule& rule : _trees )
+        {
+            if ( rule._mesh == mesh )
+            {
+                return rule._layer;
+            }
+        }
+        return TreeLayer::TREES;
+    }
+
     F32 VegetationPlacementRules::crownRadius( const U32 mesh ) const noexcept
     {
         for ( const TreePlacementRule& rule : _trees )
         {
             if ( rule._mesh == mesh )
             {
-                return rule._crownRadius;
+                return rule._layer == TreeLayer::TREES ? rule._crownRadius : 0.f;
             }
         }
         return 0.f;
@@ -580,13 +652,8 @@ namespace Divide
         ReadExclusions( placement, rules._exclusions, source );
         ReadRockMaps( placement, rules._rocks, source );
         ReadForest( placement, rules._forest, source );
-        if ( const XML::Node trees = ReadOnlyChild( placement, "trees", source ) )
-        {
-            WarnAboutUnknownNames( trees, TREES_ATTRIBUTES, {}, source );
-            TreeLayoutSettings& layout = rules._treeLayout;
-            layout._cellSize = read( trees, "cellSize", layout._cellSize, TreeLayoutSettings::MIN_CELL_SIZE, TreeLayoutSettings::MAX_CELL_SIZE );
-            layout._spacing  = read( trees, "spacing", layout._spacing, 0.f, TreeLayoutSettings::MAX_SPACING );
-        }
+        ReadTreeLayout( placement, "trees", rules._treeLayout, source );
+        ReadTreeLayout( placement, "undergrowth", rules._undergrowthLayout, source );
 
         // Rules answer to what the elements above give the terrain, wherever they stand in the file
         PlacementFieldMask available = TERRAIN_PLACEMENT_FIELDS;
@@ -599,7 +666,7 @@ namespace Divide
             available |= PlacementFieldBit( PlacementField::ROCK );
         }
         ReadTreeRules( placement, rules._trees, available, source );
-        if ( std::ranges::any_of( rules._trees, []( const TreePlacementRule& rule ) { return rule._crownRadius > 0.f; } ) )
+        if ( std::ranges::any_of( rules._trees, []( const TreePlacementRule& rule ) { return rule._layer == TreeLayer::TREES && rule._crownRadius > 0.f; } ) )
         {
             available |= PlacementFieldBit( PlacementField::CANOPY );
         }
@@ -666,7 +733,7 @@ namespace Divide
         if ( rules.grassFollowsTrees() )
         {
             // Whatever moves a tree, or the forest's edge, moves the grass that answers to it
-            hash = HashTreePlacementRules( rules, hash );
+            hash = HashTreePlacementRules( rules.withoutUndergrowth(), hash );
         }
         else if ( (rules.grassFields() & FOREST_PLACEMENT_FIELDS) != 0u && rules._forest._enabled )
         {
@@ -717,6 +784,21 @@ namespace Divide
             HashValue( hash, rule._clump );
             // Only a mesh that gathers in stands reads how far apart they are
             HashValue( hash, rule._clump > 0.f ? rule._clumpSize : defaults._clumpSize );
+            // Terrains without undergrowth keep the hash they had before it existed
+            if ( rule._layer == TreeLayer::UNDERGROWTH )
+            {
+                hash = _ID( "undergrowth", hash );
+                HashValue( hash, rule._align );
+                HashValue( hash, rule._sink );
+            }
+        }
+        if ( rules.growsUndergrowth() )
+        {
+            HashValue( hash, rules._undergrowthLayout._cellSize );
+            HashValue( hash, rules._undergrowthLayout._spacing );
+            HashValue( hash, Config::Vegetation::UNDERGROWTH_TRUNK_CLEARANCE );
+            hash = (hash ^ Config::Vegetation::UNDERGROWTH_RULE_SALT) * prime_64_const;
+            hash = (hash ^ Config::Vegetation::UNDERGROWTH_LATTICE_SALT) * prime_64_const;
         }
         hash = (hash ^ (rules._fields._hasWater ? 1u : 0u)) * prime_64_const;
         if ( rules._fields._hasWater )

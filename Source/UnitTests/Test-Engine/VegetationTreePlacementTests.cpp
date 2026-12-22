@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Environment/Vegetation/Headers/VegetationTreePlacement.h"
 
 namespace Divide
@@ -468,6 +469,198 @@ namespace Divide
         CHECK( std::ranges::equal( BuildBestHabitat( byMesh, std::array{ 1.f, 0.f }, grids, 3u, 1u ).texels(), std::array{ 1.f, 0.f, 0.f } ) );
     }
 
+    TEST_CASE( "Undergrowth stands on its own lattice, by its habitat and density alone", "[vegetation][placement][trees][undergrowth]" )
+    {
+        // Two kinds of undergrowth and a tree, which none of this may grow
+        TreePlacementRules rules;
+        rules.push_back( TreePlacementRule{ ._crownRadius = 1.f, ._sizeMin = 0.4f, ._sizeMax = 1.2f, ._mesh = 0u, ._layer = TreeLayer::UNDERGROWTH } );
+        rules.push_back( TreePlacementRule{ ._crownRadius = 2.f, ._sizeMin = 0.6f, ._sizeMax = 1.f, ._mesh = 1u, ._layer = TreeLayer::UNDERGROWTH } );
+        rules.push_back( TreePlacementRule{ ._crownRadius = 9.f, ._mesh = 2u } );
+        TreeSuitability suitability( rules.size(), TreeMeshSuitability{ ._habitat = ScalarField( GRID_SIZE, GRID_SIZE, 1.f ), ._size = ScalarField( GRID_SIZE, GRID_SIZE, 1.f ) } );
+        std::array<F32, 3> densities{ 0.2f, 0.1f, 0.f };
+        const TreeLayoutSettings layout{ ._cellSize = 4.f, ._spacing = 1.f };
+
+        const F32 reach = TreeSpacingReach( rules, layout, TreeLayer::UNDERGROWTH );
+        const auto place = [&]( const float2 min, const float2 max, const std::span<const PlacedTree> trunks = {} )
+        {
+            const auto growAt = [&]( const TreeCandidate& candidate ) -> std::optional<TreeGrowth>
+            {
+                const std::optional<TreeGrowth> growth = GrowUndergrowth( rules, suitability, densities, candidate, GroundUV( candidate._position ) );
+                return growth && !UndergrowthMeetsTrunk( trunks, candidate._position, growth->_crownRadius ) ? growth : std::nullopt;
+            };
+            return PlaceTrees( layout,   //layout
+                               SEED,     //terrainSeed
+                               reach,    //reach
+                               min,      //regionMin
+                               max,      //regionMax
+                               growAt ); //growAt
+        };
+        // What the rules grow before anything yields to its neighbours
+        const auto share = [&]( const U32 mesh )
+        {
+            constexpr I32 CELLS = 200;
+            size_t grown = 0u;
+            for ( I32 cell = 0; cell < CELLS * CELLS; ++cell )
+            {
+                const std::optional<TreeGrowth> growth = GrowUndergrowth( rules, suitability, densities, TreeLatticeCandidate( SEED, cell % CELLS, cell / CELLS, 4.f ), float2{ 0.5f, 0.5f } );
+                grown += growth && growth->_mesh == mesh ? 1u : 0u;
+            }
+            return to_F32( grown ) / to_F32( CELLS * CELLS );
+        };
+
+        SECTION( "Only the crowns of its own layer decide how far it reaches" )
+        {
+            CHECK( LargestCrownRadius( rules, TreeLayer::UNDERGROWTH ) == 2.f );
+            CHECK( LargestCrownRadius( rules, TreeLayer::TREES ) == 9.f * Config::Vegetation::TREE_MAX_SIZE );
+            CHECK( reach == 4.f );
+        }
+
+        SECTION( "A mesh takes its density's share of the cells, less where its habitat is poor" )
+        {
+            CHECK( share( 0u ) == Catch::Approx( 0.2f ).margin( 0.01f ) );
+            CHECK( share( 1u ) == Catch::Approx( 0.1f ).margin( 0.01f ) );
+            CHECK( share( 2u ) == 0.f );
+            // One mesh's ground says nothing about the other's
+            suitability[0]._habitat = ScalarField( GRID_SIZE, GRID_SIZE, 0.5f );
+            CHECK( share( 0u ) == Catch::Approx( 0.1f ).margin( 0.01f ) );
+            CHECK( share( 1u ) == Catch::Approx( 0.1f ).margin( 0.01f ) );
+            densities = { 4.f, 0.f, 0.f };
+            suitability[0]._habitat = ScalarField( GRID_SIZE, GRID_SIZE, 1.f );
+            CHECK( share( 0u ) == 1.f );
+        }
+
+        SECTION( "Sizes cover the rule's range and never leave it" )
+        {
+            F32 smallest = F32_MAX;
+            F32 largest = 0.f;
+            for ( const PlacedTree& stone : place( WHOLE_MIN, WHOLE_MAX ) )
+            {
+                const TreePlacementRule& rule = rules[stone._growth._mesh];
+                CHECK( stone._growth._size >= rule._sizeMin );
+                CHECK( stone._growth._size <= rule._sizeMax );
+                CHECK( stone._growth._crownRadius == rule._crownRadius * stone._growth._size );
+                if ( stone._growth._mesh == 0u )
+                {
+                    smallest = std::min( smallest, stone._growth._size );
+                    largest  = std::max( largest, stone._growth._size );
+                }
+            }
+            CHECK( smallest < 0.5f );
+            CHECK( largest > 1.1f );
+        }
+
+        SECTION( "It keeps clear of the trunks" )
+        {
+            const Forest forest{};
+            const vector<PlacedTree> trunks = forest.place( WHOLE_MIN, WHOLE_MAX );
+            const vector<PlacedTree> between = place( WHOLE_MIN, WHOLE_MAX, trunks );
+            REQUIRE( between.size() > 50u );
+            CHECK( between.size() < place( WHOLE_MIN, WHOLE_MAX ).size() );
+            for ( const PlacedTree& stone : between )
+            {
+                for ( const PlacedTree& trunk : trunks )
+                {
+                    const float2 offset = stone._candidate._position - trunk._candidate._position;
+                    CHECK( std::hypot( offset.x, offset.y ) >= (stone._growth._crownRadius + Config::Vegetation::UNDERGROWTH_TRUNK_CLEARANCE) * 0.9999f );
+                }
+            }
+
+        }
+    }
+
+    TEST_CASE( "The layers of a terrain are placed together, chunk by chunk", "[vegetation][placement][trees][undergrowth]" )
+    {
+        // The forest's three trees and two kinds of undergrowth on the same ground
+        Forest forest{};
+        forest._rules.push_back( TreePlacementRule{ ._crownRadius = 1.f, ._sizeMin = 0.4f, ._sizeMax = 1.2f, ._mesh = 3u, ._layer = TreeLayer::UNDERGROWTH } );
+        forest._rules.push_back( TreePlacementRule{ ._crownRadius = 3.f, ._sizeMin = 0.6f, ._sizeMax = 1.f, ._mesh = 4u, ._layer = TreeLayer::UNDERGROWTH } );
+        // Copied first: EASTL moves the elements to their new storage before it copies the value they are filled with
+        const TreeMeshSuitability everywhere = forest._suitability.front();
+        forest._suitability.resize( forest._rules.size(), everywhere );
+        constexpr std::array<F32, 5> DENSITIES{ 3.f, 2.f, 1.f, 0.4f, 0.3f };
+        const TreeLayoutSettings undergrowthLayout{ ._cellSize = 4.f, ._spacing = 0.5f };
+
+        const std::array<F32, MAX_PLACEMENT_TREE_RULES> treeDensities = LayerDensities( forest._rules, DENSITIES, TreeLayer::TREES );
+        const std::array<F32, MAX_PLACEMENT_TREE_RULES> undergrowthDensities = LayerDensities( forest._rules, DENSITIES, TreeLayer::UNDERGROWTH );
+        const auto place = [&]( const float2 min, const float2 max )
+        {
+            const auto growTreeAt = [&]( const TreeCandidate& candidate )
+            {
+                return GrowTree( forest._rules, forest._suitability, treeDensities, candidate, TreeSite{ ._uv = GroundUV( candidate._position ) } );
+            };
+            const auto growUndergrowthAt = [&]( const TreeCandidate& candidate )
+            {
+                return GrowUndergrowth( forest._rules, forest._suitability, undergrowthDensities, candidate, GroundUV( candidate._position ) );
+            };
+            return PlaceTreeLayers( forest._rules,       //rules
+                                    forest._layout,      //treeLayout
+                                    undergrowthLayout,   //undergrowthLayout
+                                    SEED,                //terrainSeed
+                                    min,                 //regionMin
+                                    max,                 //regionMax
+                                    growTreeAt,          //growTreeAt
+                                    growUndergrowthAt ); //growUndergrowthAt
+        };
+        const vector<PlacedTree> whole = place( WHOLE_MIN, WHOLE_MAX );
+        const auto ofLayer = [&forest]( vector<PlacedTree> placed, const TreeLayer layer )
+        {
+            erase_if( placed, [&forest, layer]( const PlacedTree& tree ) { return forest._rules[tree._growth._mesh]._layer != layer; } );
+            return placed;
+        };
+        const vector<PlacedTree> trees = ofLayer( whole, TreeLayer::TREES );
+        const vector<PlacedTree> between = ofLayer( whole, TreeLayer::UNDERGROWTH );
+        REQUIRE( trees.size() > 100u );
+        REQUIRE( between.size() > 100u );
+
+        // The trees are the ones the terrain grows without any undergrowth
+        CHECK( Keys( trees ) == Keys( Forest{}.place( WHOLE_MIN, WHOLE_MAX ) ) );
+
+        size_t touching = 0u;
+        for ( const PlacedTree& stone : between )
+        {
+            touching += UndergrowthMeetsTrunk( trees, stone._candidate._position, stone._growth._crownRadius ) ? 1u : 0u;
+        }
+        CHECK( touching == 0u );
+
+        // Chunks lose nothing at a border, place nothing twice and see the trunks on its other side
+        const F32 chunkSize = GENERATE( 128.f, 32.f );
+        vector<PlacedTree> chunked;
+        for ( F32 z = GROUND_MIN; z < GROUND_MIN + GROUND_SIZE; z += chunkSize )
+        {
+            for ( F32 x = GROUND_MIN; x < GROUND_MIN + GROUND_SIZE; x += chunkSize )
+            {
+                const vector<PlacedTree> chunk = place( float2{ x, z }, float2{ x + chunkSize, z + chunkSize } );
+                CHECK( chunk.size() <= TreeLatticeCapacity( chunkSize, forest._layout._cellSize ) + TreeLatticeCapacity( chunkSize, undergrowthLayout._cellSize ) );
+                chunked.insert( chunked.end(), chunk.begin(), chunk.end() );
+            }
+        }
+        CHECK( Keys( chunked ) == Keys( whole ) );
+    }
+
+    TEST_CASE( "Undergrowth turns towards the ground's normal by its align", "[vegetation][placement][trees][undergrowth]" )
+    {
+        // Quaternions are normalised with the fast reciprocal square root
+        constexpr F32 TOLERANCE = 1e-3f;
+        const float3 normal = Normalized( float3{ 0.5f, 1.f, -0.25f } );
+        const auto upOf = []( const quatf& tilt ) { return tilt * WORLD_Y_AXIS; };
+        CHECK( upOf( UndergrowthTilt( normal, 0.f ) ).compare( WORLD_Y_AXIS, TOLERANCE ) );
+        CHECK( upOf( UndergrowthTilt( normal, 1.f ) ).compare( normal, TOLERANCE ) );
+        const float3 half = upOf( UndergrowthTilt( normal, 0.5f ) );
+        CHECK( Dot( half, normal ) > Dot( WORLD_Y_AXIS, normal ) );
+        CHECK( Dot( half, WORLD_Y_AXIS ) > Dot( normal, WORLD_Y_AXIS ) );
+        CHECK( upOf( UndergrowthTilt( WORLD_Y_AXIS, 1.f ) ).compare( WORLD_Y_AXIS, TOLERANCE ) );
+    }
+
+    TEST_CASE( "A tree mesh is drawn no further than its own distance, except into the world AO bake", "[vegetation][trees][undergrowth]" )
+    {
+        const RenderStagePass display{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        CHECK( VegetationTreeMeshDistance( display, 500.f, 0.f ) == 500.f );
+        CHECK( VegetationTreeMeshDistance( display, 500.f, 120.f ) == 120.f );
+        CHECK( VegetationTreeMeshDistance( display, 90.f, 120.f ) == 90.f );
+        CHECK( VegetationTreeMeshDistance( display, 0.f, 120.f ) == 0.f );
+        CHECK( VegetationTreeMeshDistance( ShadowMap::WorldAOStagePass(), 500.f, 120.f ) == 500.f );
+    }
+
     TEST_CASE( "Tree rules read their settings and drop what they cannot use", "[terrain][vegetation][placement][trees][serialization]" )
     {
         const auto readRules = []( const char* placement )
@@ -520,6 +713,32 @@ namespace Divide
             CHECK( rules._trees[1]._sizeMax == Config::Vegetation::TREE_MAX_SIZE );
         }
 
+        SECTION( "Undergrowth has a layout, an align and a sink of its own and shades nothing" )
+        {
+            const VegetationPlacementRules rules = readRules( R"(<vegetation><placement>
+    <undergrowth cellSize="5" spacing="0.8"/>
+    <treeRule mesh="1" align="1" sink="1"/>
+    <treeRule mesh="2" layer="undergrowth" crownRadius="2" align="0.6" sink="0.3"/>
+    <treeRule mesh="3" layer="rocks"/>
+    <grass><density field="canopy" zeroAbove="0.5"/></grass>
+</placement></vegetation>)" );
+            CHECK( rules._undergrowthLayout == TreeLayoutSettings{ ._cellSize = 5.f, ._spacing = 0.8f } );
+            CHECK( rules._treeLayout == TreeLayoutSettings{} );
+            CHECK( rules.growsUndergrowth() );
+            REQUIRE( rules._trees.size() == 3u );
+            // Trees stand upright on the ground
+            CHECK( rules._trees[0]._align == 0.f );
+            CHECK( rules._trees[0]._sink == 0.f );
+            CHECK( rules.layer( 1u ) == TreeLayer::UNDERGROWTH );
+            CHECK( rules._trees[1]._align == 0.6f );
+            CHECK( rules._trees[1]._sink == 0.3f );
+            // An unknown layer and a mesh without a rule are trees
+            CHECK( rules.layer( 2u ) == TreeLayer::TREES );
+            CHECK( rules.layer( 7u ) == TreeLayer::TREES );
+            CHECK( rules.crownRadius( 1u ) == 0.f );
+            CHECK( rules._grass._density.empty() );
+        }
+
         SECTION( "A tree cannot answer to the canopy, nor to a forest the terrain does not have" )
         {
             const VegetationPlacementRules rules = readRules( R"(<vegetation><placement>
@@ -563,10 +782,35 @@ namespace Divide
         CHECK( renames( []( VegetationPlacementRules& rules ) { rules._trees[0]._clumpSize = 20.f; } ) );
         CHECK( renames( []( VegetationPlacementRules& rules ) { rules._trees[0]._habitat[0]._zeroAbove = 20.f; } ) );
         CHECK( renames( []( VegetationPlacementRules& rules ) { std::swap( rules._trees[0]._habitat, rules._trees[0]._size ); } ) );
+        // Only undergrowth reads its layout, how it lies and how deep
+        CHECK_FALSE( renames( []( VegetationPlacementRules& rules ) { rules._undergrowthLayout._cellSize = 9.f; } ) );
+        CHECK( renames( []( VegetationPlacementRules& rules ) { rules._trees[0]._layer = TreeLayer::UNDERGROWTH; } ) );
+        base._trees.push_back( TreePlacementRule{ ._mesh = 1u, ._layer = TreeLayer::UNDERGROWTH } );
+        CHECK( renames( []( VegetationPlacementRules& rules ) { rules._undergrowthLayout._cellSize = 9.f; } ) );
+        CHECK( renames( []( VegetationPlacementRules& rules ) { rules._undergrowthLayout._spacing = 0.3f; } ) );
+        CHECK( renames( []( VegetationPlacementRules& rules ) { rules._trees[1]._align = 0.5f; } ) );
+        CHECK( renames( []( VegetationPlacementRules& rules ) { rules._trees[1]._sink = 0.5f; } ) );
+        base._trees.pop_back();
         // Only wetness reads how far the water wets the ground
         CHECK_FALSE( renames( []( VegetationPlacementRules& rules ) { rules._fields._waterReach = 9.f; } ) );
         base._trees[0]._habitat[0]._field = PlacementField::WETNESS;
         CHECK( renames( []( VegetationPlacementRules& rules ) { rules._fields._waterReach = 9.f; } ) );
+
+        SECTION( "Grass under the trees' canopy keeps its caches when only the undergrowth changes" )
+        {
+            base._grass._density.push_back( PlacementResponse{ ._zeroAbove = 0.5f, ._field = PlacementField::CANOPY } );
+            const U64 bare = HashGrassPlacementRules( base, 0u );
+            base._trees.push_back( TreePlacementRule{ ._crownRadius = 1.f, ._sink = 0.2f, ._mesh = 1u, ._layer = TreeLayer::UNDERGROWTH } );
+            base._trees[1]._habitat.push_back( PlacementResponse{ ._zeroBelow = 0.1f, ._field = PlacementField::ROCK } );
+            CHECK( HashGrassPlacementRules( base, 0u ) == bare );
+            base._trees[1]._crownRadius = 3.f;
+            base._trees[1]._sink = 0.4f;
+            base._trees[1]._align = 0.5f;
+            base._undergrowthLayout._cellSize = 9.f;
+            CHECK( HashGrassPlacementRules( base, 0u ) == bare );
+            base._trees[0]._crownRadius = 7.f;
+            CHECK( HashGrassPlacementRules( base, 0u ) != bare );
+        }
 
         SECTION( "Grass that answers to the forest's edge follows the tree rules once they move it" )
         {

@@ -244,7 +244,9 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                             descriptor.treeRotations[i].y,
                             descriptor.treeRotations[i].z,
                             descriptor.treeScales[i],
-                            descriptor.treeDensities[i]
+                            descriptor.treeDensities[i],
+                            descriptor.treeDrawDistances[i],
+                            descriptor.treeSways[i]
         );
     }
 

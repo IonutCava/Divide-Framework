@@ -82,18 +82,96 @@ std::optional<TreeGrowth> GrowTree( const TreePlacementRules& rules,
     return growth;
 }
 
+std::optional<TreeGrowth> GrowUndergrowth( const TreePlacementRules& rules,
+                                           const TreeSuitability& suitability,
+                                           const std::span<const F32> densities,
+                                           const TreeCandidate& candidate,
+                                           const float2 uv ) noexcept
+{
+    DIVIDE_ASSERT( suitability.size() == rules.size() && densities.size() >= rules.size(), "Every tree mesh needs its rule, its maps and its density" );
+
+    std::array<F32, MAX_PLACEMENT_TREE_RULES> weights{};
+    F32 share = 0.f;
+    for ( size_t mesh = 0u; mesh < rules.size(); ++mesh )
+    {
+        if ( densities[mesh] <= 0.f )
+        {
+            continue;
+        }
+        const F32 habitat = std::clamp( suitability[mesh]._habitat.sample( uv ), 0.f, 1.f );
+        weights[mesh] = habitat * std::min( densities[mesh] * TreeClumpWeight( rules[mesh], candidate._position ), 1.f );
+        share += weights[mesh];
+    }
+    if ( candidate.random( Config::Vegetation::UNDERGROWTH_RULE_SALT ).unit() >= share )
+    {
+        return std::nullopt;
+    }
+
+    const size_t mesh = candidate.random( Config::Vegetation::TREE_SPECIES_RULE_SALT ).pick( { weights.data(), rules.size() } );
+    if ( mesh == rules.size() )
+    {
+        return std::nullopt;
+    }
+
+    // Rocks and young plants come in every size the rule allows. The ground only caps it.
+    const TreePlacementRule& rule = rules[mesh];
+    const F32 allowed = std::clamp( suitability[mesh]._size.sample( uv ), 0.f, 1.f );
+    TreeGrowth growth{};
+    growth._mesh        = to_U32( mesh );
+    growth._size        = Lerp( rule._sizeMin, rule._sizeMax, allowed * candidate.random( Config::Vegetation::TREE_SIZE_RULE_SALT ).unit() );
+    growth._crownRadius = rule._crownRadius * growth._size;
+    return growth;
+}
+
+std::array<F32, MAX_PLACEMENT_TREE_RULES> LayerDensities( const TreePlacementRules& rules, const std::span<const F32> densities, const TreeLayer layer ) noexcept
+{
+    DIVIDE_ASSERT( densities.size() >= rules.size(), "Every tree mesh needs its density" );
+
+    std::array<F32, MAX_PLACEMENT_TREE_RULES> ofLayer{};
+    for ( size_t mesh = 0u; mesh < rules.size(); ++mesh )
+    {
+        ofLayer[mesh] = rules[mesh]._layer == layer ? densities[mesh] : 0.f;
+    }
+    return ofLayer;
+}
+
+bool UndergrowthMeetsTrunk( const std::span<const PlacedTree> trees, const float2 position, const F32 footprintRadius ) noexcept
+{
+    const F32 clearance = footprintRadius + Config::Vegetation::UNDERGROWTH_TRUNK_CLEARANCE;
+    return std::ranges::any_of( trees, [position, clearance]( const PlacedTree& tree )
+    {
+        const float2 offset = tree._candidate._position - position;
+        return offset.x * offset.x + offset.y * offset.y < clearance * clearance;
+    } );
+}
+
+quatf UndergrowthTilt( const float3& groundNormal, const F32 align ) noexcept
+{
+    const float3 up = Normalized( Lerp( WORLD_Y_AXIS, groundNormal, align ) );
+    return RotationFromVToU( WORLD_Y_AXIS, up, WORLD_Z_NEG_AXIS );
+}
+
 F32 TreeSpacing( const TreeLayoutSettings& layout, const F32 crownRadiusA, const F32 crownRadiusB ) noexcept
 {
     return std::max( layout._spacing * (crownRadiusA + crownRadiusB), Config::Vegetation::TREE_MIN_TRUNK_SPACING );
 }
 
-F32 TreeSpacingReach( const TreePlacementRules& rules, const TreeLayoutSettings& layout ) noexcept
+F32 LargestCrownRadius( const TreePlacementRules& rules, const TreeLayer layer ) noexcept
 {
     F32 largestCrown = 0.f;
     for ( const TreePlacementRule& rule : rules )
     {
-        largestCrown = std::max( largestCrown, rule._crownRadius * rule._sizeMax );
+        if ( rule._layer == layer )
+        {
+            largestCrown = std::max( largestCrown, rule._crownRadius * rule._sizeMax );
+        }
     }
+    return largestCrown;
+}
+
+F32 TreeSpacingReach( const TreePlacementRules& rules, const TreeLayoutSettings& layout, const TreeLayer layer ) noexcept
+{
+    const F32 largestCrown = LargestCrownRadius( rules, layer );
     return TreeSpacing( layout, largestCrown, largestCrown );
 }
 
