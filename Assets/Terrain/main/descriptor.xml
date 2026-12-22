@@ -90,6 +90,10 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
     The grass thins on steep ground, on rock, at the waterline and under crowns, and stays full size on gentle slopes. Each
     grassRule says where the Nth billboard or clutter card below does well: tall and mixed grass in the open, flowers in
     clearings, weeds along the forest's edge, and the last two cards, the understory and the litter, under the trees.
+    A treeRule on layer="undergrowth" is for what lies or grows between the trees. undergrowth sets its own lattice, and a
+    mesh's density is then the share of those cells it takes on its best ground, all of them when absent. It reads neither
+    the tree map nor the forest's thinning, only its habitat, and keeps clear of the trunks. crownRadius is its footprint,
+    align (0 to 1) turns it towards the ground's normal and sink lowers it by metres at its full size.
     -->
     <placement smoothing="12">
         <water level="0" reach="40" rise="6"/>
@@ -101,6 +105,7 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
         <rock channelMask="3">alpha_maps_Alpha2.png</rock>
         <forest blur="16" wobble="10" wobbleSize="70" clearings="0.9" clearingSize="110" habitatPush="14">forest_mask.png</forest>
         <trees cellSize="6" spacing="0.49"/>
+        <undergrowth cellSize="4" spacing="0.9"/>
         <treeRule mesh="1" crownRadius="8" clump="0.25" clumpSize="110" sizeMin="0.55" sizeMax="1.05">
             <habitat field="slope" fullTo="7" zeroAbove="13"/>
             <habitat field="height" zeroBelow="0.6" fullFrom="2.5"/>
@@ -138,6 +143,45 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
             <habitat field="height" zeroBelow="0.6" fullFrom="2.5"/>
             <habitat field="edge" zeroBelow="-10" fullFrom="8" weight="0.7"/>
             <size field="edge" zeroBelow="-8" fullFrom="16"/>
+        </treeRule>
+        <!-- Rocks lie where they would come to rest: boulders at the foot of banks, and none on a crest or on
+             ground they would roll down. Small stones hold on steeper ground, but not on cliffs or their edges. -->
+        <treeRule mesh="7" layer="undergrowth" crownRadius="1.5" align="0.85" sink="0.85" clump="0.15" clumpSize="30" sizeMin="0.35" sizeMax="1.2">
+            <habitat field="hollow" zeroBelow="0.01" fullFrom="0.1"/>
+            <habitat field="slope" fullTo="13" zeroAbove="23"/>
+        </treeRule>
+        <treeRule mesh="8" layer="undergrowth" crownRadius="1.5" align="0.85" sink="0.75" clump="0.15" clumpSize="30" sizeMin="0.35" sizeMax="1.2">
+            <habitat field="rock" zeroBelow="0.02" fullFrom="0.25" weight="0.9"/>
+            <habitat field="hollow" zeroBelow="0.01" fullFrom="0.08"/>
+            <habitat field="slope" fullTo="13" zeroAbove="23"/>
+        </treeRule>
+        <treeRule mesh="9" layer="undergrowth" crownRadius="1" align="1" sink="0.08" clump="0.15" clumpSize="24" sizeMin="0.5" sizeMax="1.25">
+            <habitat field="hollow" zeroBelow="-0.03" fullFrom="0.05"/>
+            <habitat field="slope" fullTo="24" zeroAbove="34"/>
+            <habitat field="slope" zeroBelow="2" fullFrom="12" weight="0.8"/>
+        </treeRule>
+        <!-- Fallen wood lies in the forest, on ground flat enough to hold it -->
+        <treeRule mesh="10" layer="undergrowth" crownRadius="2.2" align="1" sink="0.12" sizeMin="0.6" sizeMax="1.15">
+            <habitat field="forest" zeroBelow="0.4" fullFrom="0.8"/>
+            <habitat field="slope" fullTo="10" zeroAbove="18"/>
+            <habitat field="height" zeroBelow="0.5" fullFrom="1.5"/>
+        </treeRule>
+        <!-- Young maples come up under the trees, young oaks and bushes in the light along the forest's edge -->
+        <treeRule mesh="11" layer="undergrowth" crownRadius="1.3" clump="0.15" clumpSize="35" sizeMin="0.3" sizeMax="1.1">
+            <habitat field="forest" zeroBelow="0.2" fullFrom="0.6"/>
+            <habitat field="slope" fullTo="13" zeroAbove="24"/>
+            <habitat field="height" zeroBelow="0.4" fullFrom="1.5"/>
+        </treeRule>
+        <treeRule mesh="12" layer="undergrowth" crownRadius="1.5" clump="0.15" clumpSize="45" sizeMin="0.35" sizeMax="1.1">
+            <habitat field="edge" zeroBelow="-14" fullFrom="-4" fullTo="8" zeroAbove="24"/>
+            <habitat field="slope" fullTo="13" zeroAbove="24"/>
+            <habitat field="height" zeroBelow="0.6" fullFrom="2"/>
+        </treeRule>
+        <treeRule mesh="13" layer="undergrowth" crownRadius="1.2" clump="0.2" clumpSize="30" sizeMin="0.45" sizeMax="1.2">
+            <habitat field="edge" zeroBelow="-10" fullFrom="-3" fullTo="5" zeroAbove="16"/>
+            <habitat field="slope" fullTo="18" zeroAbove="30"/>
+            <habitat field="height" zeroBelow="0.4" fullFrom="1.5"/>
+            <habitat field="rock" fullTo="0.3" zeroAbove="0.7"/>
         </treeRule>
         <grass sizeMin="0.55">
             <density field="slope" fullTo="26" zeroAbove="44"/>
@@ -205,4 +249,13 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
     <!-- The same two oaks with ivy up their trunks. Across the terrain a little over a third of the oaks have it. -->
     <treeMesh5 scale="0.72" density="1" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_large_02_ivy.gltf</treeMesh5>
     <treeMesh6 scale="0.95" density="1.2" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_big_01_ivy.gltf</treeMesh6>
+    <!-- Undergrowth: rocks, fallen wood, young trees and bushes. drawDistance is metres from the viewer, for a mesh too
+         small to draw as far as the trees, and wind="false" keeps the wind from moving it. -->
+    <treeMesh7 scale="1.5" density="0.13" drawDistance="220" wind="false">Undergrowth/Rock/rock_boulder_01.gltf</treeMesh7>
+    <treeMesh8 scale="1.25" density="0.13" drawDistance="220" wind="false">Undergrowth/Rock/rock_boulder_02.gltf</treeMesh8>
+    <treeMesh9 scale="1" density="0.16" drawDistance="70" wind="false">Undergrowth/Rock/rock_stones_01.gltf</treeMesh9>
+    <treeMesh10 scale="1.3" density="0.06" drawDistance="120" wind="false">Undergrowth/Wood/fallen_log_01.gltf</treeMesh10>
+    <treeMesh11 scale="0.95" density="0.07" drawDistance="160">Trees/Maple/maple_sapling_01.gltf</treeMesh11>
+    <treeMesh12 scale="0.85" density="0.05" drawDistance="160">Trees/Oak/oak_young_01.gltf</treeMesh12>
+    <treeMesh13 scale="0.95" density="0.26" drawDistance="160">Trees/Oak/oak_bush_01.gltf</treeMesh13>
 </vegetation>

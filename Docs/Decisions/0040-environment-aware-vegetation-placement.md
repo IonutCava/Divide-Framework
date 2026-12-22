@@ -86,6 +86,19 @@ and the wandering together stay inside the fade, so rules cannot plant a forest 
 paint. The push reads the best habitat of any mesh without its responses to the forest or its edge, which do not exist
 until the edge is found. With no tree mesh in the mix the edge stays where the paint and the wandering put it.
 
+**Undergrowth.** Saplings, bushes, rocks and fallen wood are tree meshes on a second lattice with cells of its own,
+which a mesh's rule asks for by its layer. They share the trees' buffers, culling and draws, so a new kind needs data
+and no code. The two layers do not compete for cells, because one candidate per cell would let every stone cost a tree.
+Undergrowth reads exclusions, water and its habitat. It skips the painted tree map and the forest's share, which speak
+for trees alone: rocks belong on ground that grows none. A mesh's density is the share of cells it asks for on its best
+ground, before spacing and trunks take some back, so a rock near a cliff and a bush at the forest's edge are each set
+by one number. Where the meshes together ask for more than every cell, they share the cells in proportion. It yields to
+trunks, which each chunk works out for the ground just past its border as well, and never moves one. Its size is drawn
+at random from the whole range its rule gives, and size responses only cap it. It gives no canopy, because its shade is
+narrower than a field texel, so changing it regrows no grass. Each mesh can lie along the ground, sink into it and
+stand still in the wind. Each can also have a draw distance shorter than the trees', and shrinks into the ground as the
+viewer nears that distance instead of vanishing at it. Like the trees it has no collision.
+
 **Determinism.** Every pattern point of a chunk and every cell of the tree lattice owns its random draws, and each
 rule draws from a stream of its own for that point. No choice depends on chunk order, thread count or how many
 candidates were rejected before it, and tuning one rule never moves what another rule or another point drew.
@@ -147,6 +160,8 @@ Rejected alternatives:
 - Reading scene water nodes: they are unknown at terrain load, movable at runtime and absent from cache identity.
 - Exact minimum-distance sampling per chunk: it needs neighbours' results, which serialises chunks or leaves seams.
 - Spacing against placed trees only: whether a tree stands would depend on a chain of neighbours of any length.
+- Undergrowth on the tree lattice: every stone would take a tree's cell, and thinning one would move the other.
+- Undergrowth as grass clutter cards: a card has no volume, so a rock or a log reads as flat from close by.
 - Larger trees outranking smaller ones: forests would lose their undergrowth species wherever crowns are mixed.
 - Species by the best habitat alone: borders between species would follow field texels, with no mixing across them.
 - One sequential random stream per chunk: a rule change that rejects one candidate reshuffles every later one.

@@ -43,7 +43,7 @@ class Terrain;
 class Vegetation;
 
 /// Tree meshes one terrain can grow
-constexpr size_t MAX_VEGETATION_TREE_MESHES = 8u;
+constexpr size_t MAX_VEGETATION_TREE_MESHES = 16u;
 /// Vectors the tree culling shader reads the meshes' ranges from, four meshes to a vector
 constexpr size_t TREE_RANGE_VECTORS = ( MAX_VEGETATION_TREE_MESHES + 3u ) / 4u;
 static_assert( MAX_VEGETATION_TREE_MESHES <= MAX_PLACEMENT_TREE_RULES, "Every tree mesh can have a placement rule" );
@@ -395,6 +395,10 @@ struct PropertyDescriptor<Vegetation>
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeScales = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDensities = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
+    /// Metres from the viewer past which a mesh is not drawn. Zero draws it as far as the scene draws trees.
+    std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDrawDistances{};
+    /// False for a mesh the wind does not move
+    std::array<bool, MAX_VEGETATION_TREE_MESHES> treeSways = create_array<MAX_VEGETATION_TREE_MESHES>( true );
     /// Scale of the grass billboard each of the first billboard layers draws, by layer
     float4 grassScales = VECTOR4_UNIT;
     /// Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer

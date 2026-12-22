@@ -199,6 +199,21 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             AddVariableF( descriptor, Util::StringFormat( "treeRotationX{}", j ), treeMesh.attribute( "rotate_x", 0.0f ) );
             AddVariableF( descriptor, Util::StringFormat( "treeRotationY{}", j ), treeMesh.attribute( "rotate_y", 0.0f ) );
             AddVariableF( descriptor, Util::StringFormat( "treeRotationZ{}", j ), treeMesh.attribute( "rotate_z", 0.0f ) );
+            const F32 drawDistance = ReadVegetationTuning( treeMesh.attribute( "drawDistance" ), "drawDistance", 0.f );
+            AddVariableF( descriptor,
+                          Util::StringFormat( "treeDrawDistance{}", j ),
+                          ClampVegetationTuning( "drawDistance",                    //name
+                                                 drawDistance,                      //value
+                                                 0.f,                               //fallback
+                                                 0.f,                               //minValue
+                                                 F32_MAX,                           //maxValue
+                                                 terrainDescriptorPath.string() ) ); //source
+            const std::optional<bool> sways = treeMesh.tryAttribute<bool>( "wind" );
+            if ( !sways && treeMesh.attribute( "wind" ).has_value() )
+            {
+                Console::warnfn( "Terrain descriptor {} gives treeMesh{} a wind that is neither true nor false. The wind moves it.", terrainDescriptorPath.string().c_str(), j );
+            }
+            AddVariableF( descriptor, Util::StringFormat( "treeSways{}", j ), sways.value_or( true ) ? 1.f : 0.f );
         }
 
         descriptor._groundVariation = ReadGroundVariation( descTree, terrainDescriptorPath.string() );

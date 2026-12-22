@@ -6,8 +6,10 @@
 #if defined(CULL_TREES)
 uniform float dvd_treeVisibilityDistance;
 uniform uint dvd_treeInstanceCount;
-// 1 when trees sway in this pass. Written into each visible draw entry's data.x.
-uniform uint dvd_treeWindAnimated;
+// 1 for each species that sways in this pass, four to a vector. Written into each visible draw entry's data.x.
+uniform uvec4 dvd_treeWindAnimated[TREE_RANGE_VECTORS];
+// The distance each species is drawn to, four to a vector: dvd_treeVisibilityDistance or a nearer one of its own
+uniform vec4 dvd_treeMeshDistances[TREE_RANGE_VECTORS];
 // Furthest the wind moves any part of a tree, as a share of its cull radius per unit of wind strength
 uniform float dvd_treeWindPadding;
 
@@ -100,6 +102,7 @@ void main(void) {
     const uint rangeOffset = dvd_treeRangeOffsets[species / 4u][species % 4u];
     const uint countIndex = (dvd_terrainChunkOffset * MAX_VEGETATION_TREE_MESHES) + species;
     const uint rangeCount = dvd_treeRangeCounts[species / 4u][species % 4u];
+    const float speciesDistance = dvd_treeMeshDistances[species / 4u][species % 4u];
     // Every chunk owns MAX_TREE_INSTANCES entries
     const uint drawBase = (dvd_terrainChunkOffset * MAX_TREE_INSTANCES) + rangeOffset;
     const uint capacity = uint(MAX_TREE_INSTANCES) - min(rangeOffset, uint(MAX_TREE_INSTANCES));
@@ -143,14 +146,23 @@ void main(void) {
             }
 #else
             instance = Data[drawBase + idx];
-            if (!IsUnderWater(instance.positionAndScale.xyz)) {
+#if defined(CULL_TREES)
+            const vec3 waterTestPos = instance.positionAndScale.xyz + vec3(0.f, instance.data.z * instance.positionAndScale.w, 0.f);
+#else
+            const vec3 waterTestPos = instance.positionAndScale.xyz;
+#endif
+            if (!IsUnderWater(waterTestPos)) {
 #if defined(CULL_TREES)
                 const float treeRadius = instance.data.y * abs(instance.positionAndScale.w);
                 const float radius = treeRadius * (1.f + dvd_treeWindPadding * length(dvd_windDetails.xz));
                 const vec3 positionW = instance.positionAndScale.xyz;
                 const float dist = distance(positionW.xz, dvd_cameraPosition.xz);
-                if (dvd_visibilityDistance > 0.f && dist <= dvd_visibilityDistance && SphereInFrustum(positionW, radius)) {
-                    instance.data.x = float(dvd_treeWindAnimated);
+                if (speciesDistance > 0.f && dist <= speciesDistance && SphereInFrustum(positionW, radius)) {
+                    instance.data.x = float(dvd_treeWindAnimated[species / 4u][species % 4u]);
+                    // A species that ends before the others do grows out of the ground there instead of popping up
+                    if (speciesDistance < dvd_visibilityDistance) {
+                        instance.positionAndScale.w *= 1.f - smoothstep(speciesDistance * 0.8f, speciesDistance, dist);
+                    }
                     instance.data.z = dist > (dvd_visibilityDistance * 0.33f) ? 2.0f : 1.0f;
                     visible = true;
                 }

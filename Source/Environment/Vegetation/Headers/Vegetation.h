@@ -83,7 +83,7 @@ struct VegetationData
     float4 _orientationQuat;
     // x - grass layer/tree species (source) or tree wind flag (draw),
     // y - grass chunk ID (source) or packed LoD/tint (draw)/tree cull radius,
-    // z - visibility/fade, w - grass camera distance (draw)/tree height
+    // z - tree water test height (source)/visibility/fade, w - grass camera distance (draw)/tree height
     float4 _data = { 1.0f, 1.0f, 1.0f, 0.0f };
 };
 
@@ -128,7 +128,7 @@ struct VegetationData
 }
 
 /// Orientation of a placed tree: the mesh's authored rotation, then a spin about world up. Trees stand upright whatever
-/// the slope under them, so no placed vertex rises above VegetationTreeHeight().
+/// the slope under them, so none of their vertices rises above VegetationTreeHeight(). Undergrowth can tilt on top of this.
 [[nodiscard]] inline quatf VegetationTreeOrientation( const quatf& modelRotation, const Angle::RADIANS_F spin ) noexcept
 {
     return quatf( WORLD_Y_AXIS, spin ) * modelRotation;
@@ -386,6 +386,18 @@ struct VegetationWindState
     }
 
     return sceneTreeDistance;
+}
+
+/// The distance one tree mesh is drawn to where trees are drawn to treeDistance: its own, if it has one that is nearer
+[[nodiscard]] constexpr F32 VegetationTreeMeshDistance( const F32 treeDistance, const F32 meshDistance ) noexcept
+{
+    return meshDistance > 0.f ? std::min( treeDistance, meshDistance ) : treeDistance;
+}
+/// The same in a render stage pass. World AO keeps what it drew after the viewer has moved, so there every mesh reaches
+/// as far as the trees.
+[[nodiscard]] constexpr F32 VegetationTreeMeshDistance( const RenderStagePass& stagePass, const F32 treeDistance, const F32 meshDistance ) noexcept
+{
+    return ShadowMap::IsWorldAOPass( stagePass ) ? treeDistance : VegetationTreeMeshDistance( treeDistance, meshDistance );
 }
 
 /// Effective viewer-relative grass visibility distance for a render stage pass.

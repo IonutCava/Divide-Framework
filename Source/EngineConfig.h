@@ -409,6 +409,12 @@ namespace Vegetation
     constexpr U64 TREE_SPECIES_RULE_SALT = 0xA54FF53A5F1D36F1ull;
     constexpr U64 TREE_SIZE_RULE_SALT = 0x510E527FADE682D1ull;
     constexpr U64 TREE_SPIN_SALT = 0x9B05688C2B3E6C1Full;
+    /// Sets the draws that decide whether a lattice cell grows any undergrowth apart from its other draws
+    constexpr U64 UNDERGROWTH_RULE_SALT = 0x1F83D9ABFB41BD6Bull;
+    /// Sets a terrain's undergrowth lattice apart from its tree lattice
+    constexpr U32 UNDERGROWTH_LATTICE_SALT = 0x5BE0CD19u;
+    /// Metres of ground undergrowth leaves free between itself and the middle of a trunk
+    constexpr F32 UNDERGROWTH_TRUNK_CLEARANCE = 1.f;
     /// Noise salt of the first tree mesh's clumps. The meshes after it take the salts that follow.
     constexpr U32 TREE_CLUMP_SALT = 301u;
     /// Noise salts of a forest's wandering edge and of its clearings. No clutter card's patches use them.
