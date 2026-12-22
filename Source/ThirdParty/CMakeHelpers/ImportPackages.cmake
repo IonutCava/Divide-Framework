@@ -50,6 +50,7 @@ set(fcpp_SOURCE_DIR                  "${DIVIDE_VENDORED_DIR}/fcpp")
 set(imgui_club_SOURCE_DIR            "${DIVIDE_VENDORED_DIR}/imgui_club")
 set(icon_font_cpp_headers_SOURCE_DIR "${DIVIDE_VENDORED_DIR}/IconFontCppHeaders")
 set(imguizmo_SOURCE_DIR              "${DIVIDE_VENDORED_DIR}/ImGuizmo")
+set(fpng_SOURCE_DIR                  "${DIVIDE_VENDORED_DIR}/fpng")
 set(imgui_node_editor_SOURCE_DIR     "${DIVIDE_VENDORED_DIR}/imgui-node-editor")
 
 add_library(divide_imgui_node_editor STATIC
@@ -84,6 +85,7 @@ include_directories(
     ${imgui_club_SOURCE_DIR}
     ${icon_font_cpp_headers_SOURCE_DIR}
     ${imguizmo_SOURCE_DIR}
+    ${fpng_SOURCE_DIR}
     #${SDL3_mixer_SOURCE_DIR}/include
     ${nri_SOURCE_DIR}/include
 )
@@ -115,6 +117,16 @@ set( FCPP_SRC_FILES ${fcpp_SOURCE_DIR}/cpp1.c
 
 set( IMGUIZMO_SRC_FILES ${imguizmo_SOURCE_DIR}/ImGuizmo.cpp )
 
+set( FPNG_SRC_FILES ${fpng_SOURCE_DIR}/fpng.cpp )
+
+# The portable code path needs no instruction set or aliasing flags and is the same on every platform
+set_source_files_properties( ${FPNG_SRC_FILES} PROPERTIES COMPILE_DEFINITIONS "FPNG_NO_SSE=1;FPNG_USE_UNALIGNED_LOADS=0;FPNG_NO_STDIO=1" )
+if(MSVC_COMPILER)
+    set_source_files_properties( ${FPNG_SRC_FILES} PROPERTIES COMPILE_FLAGS "/wd4296" )
+else()
+    set_source_files_properties( ${FPNG_SRC_FILES} PROPERTIES COMPILE_FLAGS "-Wno-switch-default -Wno-tautological-constant-out-of-range-compare" )
+endif()
+
 if (NOT MSVC_COMPILER)
     set_source_files_properties( ${FCPP_SRC_FILES} PROPERTIES COMPILE_FLAGS "-Wno-switch-default -Wno-date-time -Wno-pedantic -Wno-format -Wno-implicit-void-ptr-cast -Wno-c++-keyword" )
 endif()
@@ -124,4 +136,5 @@ set( THIRD_PARTY_FETCH_SRC_FILES ${TILEABLE_VOLUME_NOISE_SRC_FILES}
                                  ${SIMPLE_FILE_WATCHER_SRC_FILES}
                                  ${FCPP_SRC_FILES}
                                  ${IMGUIZMO_SRC_FILES}
+                                 ${FPNG_SRC_FILES}
 )

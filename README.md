@@ -267,6 +267,7 @@ Vendored library revisions, licenses, overlay port patches, and legacy asset pro
 * **Assimp (Open Asset Import Library):** https://github.com/assimp/assimp
 * **Draco** (glTF mesh decompression in Assimp): https://github.com/google/draco
 * **STB:** https://github.com/nothings/stb
+* **fpng:** https://github.com/richgel999/fpng
 * **meshoptimizer:** https://github.com/zeux/meshoptimizer
 * **Basis Universal** (block compression & DDS reading): https://github.com/BinomialLLC/basis_universal
 * **zlib:** https://zlib.net
