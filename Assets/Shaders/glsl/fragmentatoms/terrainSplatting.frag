@@ -150,7 +150,7 @@ void BuildBlendedSurface(out vec4 albedo, out vec3 normal) {
             const vec3 crtUV = vec3(uv * CURRENT_TILE_FACTORS[offset], offset);
             const vec4 albedoAndRoughness = SampleTextureNoTile(texDiffuse0, crtUV);
             albedo += albedoAndRoughness * blendAmnt[j];
-            normal += SampleNormalTextureNoTile(texNormalMap, crtUV).rgb * blendAmnt[j];
+            normal += decodeNormalMap(SampleNormalTextureNoTile(texNormalMap, crtUV).rg) * blendAmnt[j];
             totalWeight += blendAmnt[j];
         }
     }
@@ -158,7 +158,7 @@ void BuildBlendedSurface(out vec4 albedo, out vec3 normal) {
     if (totalWeight > 0.f)
     {
         albedo /= totalWeight;
-        normal = 2.f * normal / totalWeight - 1.f;
+        normal /= totalWeight;
     }
     else
     {

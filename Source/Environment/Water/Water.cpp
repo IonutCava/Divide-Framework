@@ -95,6 +95,7 @@ namespace Divide
         TextureDescriptor& texDescriptor = waterTexture._propertyDescriptor;
         texDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
         texDescriptor._textureOptions._alphaChannelTransparency = false;
+        texDescriptor._textureOptions._isNormalMap = true;
 
         Handle<Texture> waterNM = CreateResource( waterTexture, loadTasks );
 

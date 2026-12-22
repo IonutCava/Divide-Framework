@@ -65,6 +65,8 @@ namespace Divide::ImageTools
     [[nodiscard]] GFXImageFormat ToImageFormat( BlockFormat format ) noexcept;
     /// The encoder used for an ImageOutputFormat, and whether it had to fall back to another format
     [[nodiscard]] BlockFormat ResolveBlockFormat( ImageOutputFormat format, bool& fellBackOut ) noexcept;
+    /// As above, except that AUTO keeps only X and Y of a normal map, as BC5. Shaders rebuild Z with decodeNormalMap
+    [[nodiscard]] BlockFormat ResolveBlockFormat( const ImportOptions& options, bool& fellBackOut ) noexcept;
     /// The smallest alpha byte an alpha test at cutoff keeps (alpha / 255 >= cutoff). 255 when no byte reaches it
     [[nodiscard]] U8 AlphaTestThreshold( F32 cutoff = Config::ALPHA_DISCARD_THRESHOLD ) noexcept;
     /// Mip levels down to 1 x 1

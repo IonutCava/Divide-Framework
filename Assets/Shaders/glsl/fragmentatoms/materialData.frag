@@ -385,33 +385,9 @@ vec4 getAlbedo(in NodeMaterialData data, in vec3 uv)
 #define getAlbedo getTextureColour
 #endif //HAS_TRANSPARENCY
 
-#if defined(MAIN_DISPLAY_PASS)
 vec3 getNormalMap(in sampler2DArray tex, in vec3 uv) {
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
+    return normalize(decodeNormalMap(texture(tex, uv).rg));
 }
-
-vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) {
-    const vec3 normalMap = 2.f * texture(tex, uv).rgb - 1.f;
-    const float normalMap_Mip = textureQueryLod(tex, uv.xy).x;
-    const float normalMap_Length = length(normalMap);
-
-    // Try to reduce specular aliasing by increasing roughness when minified normal maps have high variation.
-    const float variation = 1.f - pow(normalMap_Length, 8.f);
-    const float minification = Saturate(normalMap_Mip - 2.f);
-
-    normalVariation = Saturate(variation * minification);
-
-    return normalMap / normalMap_Length;
-}
-#else //MAIN_DISPLAY_PASS
-vec3 getNormalMap(in sampler2DArray tex, in vec3 uv) {
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
-}
-vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) {
-    normalVariation = 0.f;
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
-}
-#endif //MAIN_DISPLAY_PASS
 
 vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation) {
     normalVariation = 0.f;
@@ -423,7 +399,7 @@ vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation
     if (dvd_BumpMethod(MATERIAL_IDX) != BUMP_NONE) {
         // glTF normalTexture.scale multiplies the tangent-space X and Y
         const float normalScale = dvd_NormalScale(data);
-        const vec3 normalData = normalize(getNormalMap(texNormalMap, SLOT_UV(uv, TEXTURE_SLOT_NORMALMAP), normalVariation) * vec3(normalScale, normalScale, 1.f));
+        const vec3 normalData = normalize(getNormalMap(texNormalMap, SLOT_UV(uv, TEXTURE_SLOT_NORMALMAP)) * vec3(normalScale, normalScale, 1.f));
         normalWV = getTBNWV() * normalData;
     }
 #endif //COMPUTE_TBN

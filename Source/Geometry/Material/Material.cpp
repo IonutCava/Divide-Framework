@@ -2545,6 +2545,7 @@ namespace Divide
 
                     TextureDescriptor& texDesc = texture._propertyDescriptor;
                     texDesc._texType = TextureType::TEXTURE_2D_ARRAY;
+                    texDesc._textureOptions._isNormalMap = usage == TextureSlot::NORMALMAP;
                     if ( srgb )
                     {
                         texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;

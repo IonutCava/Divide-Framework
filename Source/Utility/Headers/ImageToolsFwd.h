@@ -61,7 +61,7 @@ namespace Divide
             BC6,
             BC7,
             BC3_RGBM, //Not supported
-            AUTO,  // BC7
+            AUTO,  // BC5 for normal maps, BC7 otherwise
             UNCOMPRESSED, // As authored, at the source's precision. No block compression
             COUNT
         };
