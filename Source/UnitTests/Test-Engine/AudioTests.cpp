@@ -64,6 +64,7 @@ namespace Divide
     {
         struct AudioDriverScope
         {
+            /// Without a name, SDL picks the driver
             explicit AudioDriverScope( const char* driver )
             {
                 const char* previous = SDL_GetHint( SDL_HINT_AUDIO_DRIVER );
@@ -72,7 +73,14 @@ namespace Divide
                 {
                     _previous = previous;
                 }
-                SDL_SetHint( SDL_HINT_AUDIO_DRIVER, driver );
+                if ( driver != nullptr )
+                {
+                    SDL_SetHint( SDL_HINT_AUDIO_DRIVER, driver );
+                }
+                else
+                {
+                    SDL_ResetHint( SDL_HINT_AUDIO_DRIVER );
+                }
             }
 
             ~AudioDriverScope()
@@ -424,6 +432,12 @@ namespace Divide
     TEST_CASE( "One-shot sound requests are processed only while simulation playback is active", "[audio]" )
     {
         RunTeardown( "dummy", "divide-audio-simulation-paused.wav", true, TeardownMode::SimulationPaused );
+    }
+
+    TEST_CASE( "Audio starts and plays with or without a sound device", "[audio]" )
+    {
+        // Machines without a sound device, such as most build agents and hosts, play in silence
+        RunTeardown( nullptr, "divide-audio-any-device.wav", true, TeardownMode::Playing );
     }
 
     TEST_CASE( "Destroying a device whose audio initialisation failed is safe", "[audio]" )
