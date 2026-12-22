@@ -418,6 +418,7 @@ public:  // GPU interface
     bool setScissor(const Rect<I32>& scissor);
     bool setScissor( I32 x, I32 y, I32 width, I32 height );
     void setDepthRange(float2 depthRange);
+    /// Updates previousFrameData. Shaders get the matrix through GFX::SetPreviousViewProjectionCommand.
     void setPreviousViewProjectionMatrix( PlayerIndex player, const mat4<F32>& prevViewMatrix, const mat4<F32> prevProjectionMatrix );
 
     void setCameraSnapshot(PlayerIndex index, const CameraSnapshot& snapshot) noexcept;

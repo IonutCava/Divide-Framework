@@ -340,6 +340,7 @@ namespace
                 case CommandType::SET_CAMERA:
                 case CommandType::PUSH_CAMERA:
                 case CommandType::POP_CAMERA:
+                case CommandType::SET_PREVIOUS_VIEW_PROJECTION:
                 case CommandType::SET_CLIP_PLANES:
                 case CommandType::SET_SCISSOR:
                 case CommandType::SET_VIEWPORT:
