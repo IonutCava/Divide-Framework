@@ -6,6 +6,8 @@
 
 #include "GenericDrawCommand.h"
 
+#include "Platform/Threading/Headers/SharedMutex.h"
+
 namespace Divide
 {
 
@@ -17,14 +19,14 @@ class NodeDrawCommands
     /// Empty until the commands are built
     [[nodiscard]] std::span<const GenericDrawCommand> commands() const noexcept
     {
-        return _built.load( std::memory_order_acquire ) ? std::span<const GenericDrawCommand>{ _commands.data(), _commands.size() }
-                                                        : std::span<const GenericDrawCommand>{};
+        return _isBuilt.load( std::memory_order_acquire ) ? std::span<const GenericDrawCommand>{ _commands.data(), _commands.size() }
+                                                          : std::span<const GenericDrawCommand>{};
     }
 
     /// Calls build( commands ) unless an earlier call has already added commands. Returns whether there are any commands now.
     /// Thread safe: a call that arrives during a build waits for its result.
     template<typename Func>
-    bool buildOnce( Func&& build );
+    [[nodiscard]] bool buildOnce( Func&& build );
 
     void setRenderOptions( bool geometry, bool wireframe ) noexcept;
 
@@ -36,7 +38,7 @@ class NodeDrawCommands
     Mutex                       _buildLock;
     std::atomic<bool>           _renderGeometry{ true };
     std::atomic<bool>           _renderWireframe{ false };
-    std::atomic<bool>           _built{ false };
+    std::atomic<bool>           _isBuilt{ false };
 };
 
 } //namespace Divide

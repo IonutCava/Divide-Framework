@@ -10,19 +10,19 @@ namespace Divide
 template<typename Func>
 bool NodeDrawCommands::buildOnce( Func&& build )
 {
-    if ( _built.load( std::memory_order_acquire ) ) [[likely]]
+    if ( _isBuilt.load( std::memory_order_acquire ) ) [[likely]]
     {
         return true;
     }
 
     LockGuard<Mutex> lock( _buildLock );
-    if ( !_built.load( std::memory_order_relaxed ) )
+    if ( !_isBuilt.load( std::memory_order_relaxed ) )
     {
         build( _commands );
-        _built.store( !_commands.empty(), std::memory_order_release );
+        _isBuilt.store( !_commands.empty(), std::memory_order_release );
     }
 
-    return _built.load( std::memory_order_relaxed );
+    return _isBuilt.load( std::memory_order_relaxed );
 }
 
 } //namespace Divide
