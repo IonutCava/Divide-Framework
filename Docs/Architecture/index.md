@@ -74,6 +74,6 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Looking for | Start here |
 |---|---|
 | Catch2 | [Engine tests](../../Source/UnitTests/Test-Engine/) · [Platform tests](../../Source/UnitTests/Test-Platform/) · [Test entry](../../Source/UnitTests/main.cpp) |
-| Smoke runs and captures | [Supervisor](../../Tools/Smoke/FrameworkSmokeTest.ps1) · [RenderSmokeTest](../../Source/Core/RenderSmokeTest.cpp) · [Camera script](../../Source/Core/SmokeCameraScript.cpp) · [Frame comparison](../../Tools/Smoke/SmokeFrameDiff.ps1) |
+| Smoke runs and captures | [Supervisor](../../Tools/Smoke/FrameworkSmokeTest.ps1) · [RenderSmokeTest](../../Source/Core/RenderSmokeTest.cpp) · [Frame capture writer](../../Source/Core/FrameCaptureWriter.cpp) · [Camera script](../../Source/Core/SmokeCameraScript.cpp) · [Frame comparison](../../Tools/Smoke/SmokeFrameDiff.ps1) |
 | Test scenes | [Feature Tests](../../Projects/Feature%20Tests/Scenes/) · [Rendering Experiments](../../Projects/Rendering%20Experiments/Scenes/) · [WarScene](../../Projects/Games/Scenes/WarScene/) |
 | Profiling and CI | [Profiler](../../Source/Core/Profiler.cpp) · [Optick tools](../../Tools/Profiling/) · [Workflows](../../.github/workflows/) |
