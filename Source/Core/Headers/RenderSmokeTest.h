@@ -95,6 +95,9 @@ namespace Divide::RenderSmokeTest
         return samples == 0u || samples == 2u || samples == 4u || samples == 8u || samples == 16u;
     }
 
+    /// Options::_parallaxQuality value when the run keeps rendering.parallax.quality from Config/Config.xml
+    inline constexpr U8 PARALLAX_QUALITY_FROM_CONFIG = U8_MAX;
+
     struct Options
     {
         std::string _outputDirectory{};
@@ -110,6 +113,7 @@ namespace Divide::RenderSmokeTest
         U32 _targetPresents{ 300u };
         Backend _backend{ Backend::VULKAN };
         U8 _msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
+        U8 _parallaxQuality{ PARALLAX_QUALITY_FROM_CONFIG };
         bool _debugger{ false };
         bool _windowCapture{ false };
         bool _supervisorGate{ false };
@@ -341,6 +345,8 @@ namespace Divide::RenderSmokeTest
         extern std::atomic<U32> g_options;
         // Written once by Configure() with g_options; MSAA_SAMPLES_FROM_CONFIG unless the run overrides it.
         extern std::atomic<U8> g_msaaSamples;
+        // As g_msaaSamples; PARALLAX_QUALITY_FROM_CONFIG unless the run overrides it.
+        extern std::atomic<U8> g_parallaxQuality;
 
         [[nodiscard]] inline bool HasOption( const OptionBit option ) noexcept
         {
@@ -369,6 +375,7 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] inline bool APISyncValidationRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::API_SYNC_VALIDATION ); }
     [[nodiscard]] inline bool APISyncDebugOutputRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::API_SYNC_DEBUG_OUTPUT ); }
     [[nodiscard]] inline U8 RequestedMSAASamples() noexcept { return RuntimeOptions::g_msaaSamples.load( std::memory_order_relaxed ); }
+    [[nodiscard]] inline U8 RequestedParallaxQuality() noexcept { return RuntimeOptions::g_parallaxQuality.load( std::memory_order_relaxed ); }
     [[nodiscard]] inline bool MidFrameAllocsActive() noexcept
     {
 #if DVD_ALLOCATION_TRACKING

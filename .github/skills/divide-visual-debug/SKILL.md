@@ -51,6 +51,8 @@ Set `rendering.parallax.quality` to High and use a frozen camera in `Rendering E
 - `PARALLAX_SHADOW` shows the lowest combined relief visibility across directional lights. White means no attenuation. Enable self-shadowing globally and on the surface under test.
 - `PARALLAX_OVERDRAW` sums decal iterations on the receiver, including clipped marches. Turbo saturates at 64 steps. Black means no decal marched.
 
+Parallax is off in the committed `Config.xml`. Pass `-ParallaxQuality 1` or `2` (direct mode `--smokeParallaxQuality=`) to turn it on for one run.
+
 For counters, use matching diagnostic captures at native resolution with `-MSAASamples 0` and no UI. Search the smoke output for `[ParallaxMetrics]`. The following views encode data, so their colours have no visual meaning.
 
 - `PARALLAX_SOURCES` counts distinct visible material slots, terrain layer indices and decal records. The newest contributing relief decal hides its receiver in this count. Layer indices are local to a terrain, so isolate one terrain per run.

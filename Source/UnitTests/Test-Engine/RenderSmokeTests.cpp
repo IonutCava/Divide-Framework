@@ -429,6 +429,35 @@ namespace Divide
                                         std::string_view{ "--smokeMSAASamples=4" },
                                         std::string_view{ "--smokeMSAASamples=4" } };
         CHECK( ParseOptions( duplicateMsaa, options, error ) == ParseResult::ERROR );
+        REQUIRE( ParseOptions( serialViews, options, error ) == ParseResult::ENABLED );
+        CHECK( options._parallaxQuality == RenderSmokeTest::PARALLAX_QUALITY_FROM_CONFIG );
+        for ( const std::string_view quality : { std::string_view{ "0" }, std::string_view{ "1" }, std::string_view{ "2" } } )
+        {
+            CAPTURE( quality );
+            const std::string argument = "--smokeParallaxQuality=" + std::string{ quality };
+            const std::array parallax{ std::string_view{ "--vulkanSmokeTest" },
+                                       std::string_view{ "--smokeOutput=C:\\smoke" },
+                                       std::string_view{ "--smokeRun=attempt-01" },
+                                       std::string_view{ argument } };
+            REQUIRE( ParseOptions( parallax, options, error ) == ParseResult::ENABLED );
+            CHECK( to_U32( options._parallaxQuality ) == std::stoul( std::string{ quality } ) );
+            const std::array duplicateParallax{ std::string_view{ "--vulkanSmokeTest" },
+                                                std::string_view{ "--smokeOutput=C:\\smoke" },
+                                                std::string_view{ "--smokeRun=attempt-01" },
+                                                std::string_view{ argument },
+                                                std::string_view{ argument } };
+            CHECK( ParseOptions( duplicateParallax, options, error ) == ParseResult::ERROR );
+        }
+        for ( const std::string_view quality : { std::string_view{ "--smokeParallaxQuality=3" }, std::string_view{ "--smokeParallaxQuality=" },
+                                                 std::string_view{ "--smokeParallaxQuality=x" } } )
+        {
+            CAPTURE( quality );
+            const std::array badParallax{ std::string_view{ "--vulkanSmokeTest" },
+                                          std::string_view{ "--smokeOutput=C:\\smoke" },
+                                          std::string_view{ "--smokeRun=attempt-01" },
+                                          quality };
+            CHECK( ParseOptions( badParallax, options, error ) == ParseResult::ERROR );
+        }
         const std::array perfWithoutMode{ std::string_view{ "--smokePerfMode" } };
         CHECK( ParseOptions( perfWithoutMode, options, error ) == ParseResult::ERROR );
         const std::array duplicatePerf{ std::string_view{ "--vulkanSmokeTest" },
@@ -942,6 +971,7 @@ namespace Divide
         CHECK_FALSE( RenderSmokeTest::FixedCaptureStepRequested() );
         CHECK_FALSE( RenderSmokeTest::MusicRequested() );
         CHECK( RenderSmokeTest::RequestedMSAASamples() == RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG );
+        CHECK( RenderSmokeTest::RequestedParallaxQuality() == RenderSmokeTest::PARALLAX_QUALITY_FROM_CONFIG );
         CHECK_FALSE( RenderSmokeTest::MidFrameAllocsActive() );
         CHECK_FALSE( RenderSmokeTest::MidFrameAllocsGateRequested() );
         CHECK_FALSE( RenderSmokeTest::InMidFrameAllocMeasurementWindow( Config::AllocationTracking::SMOKE_WARMUP_PRESENTS ) );
