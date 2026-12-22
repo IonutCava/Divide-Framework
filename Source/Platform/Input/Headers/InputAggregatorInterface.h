@@ -140,6 +140,8 @@ struct JoystickEvent final : InputEvent
 
     JoystickElementType _type{ JoystickElementType::COUNT };
     InputState _state{ InputState::COUNT };
+    /// The pad's binding slot (joystick1..N); COUNT for a device without one.
+    Joystick _joystick{ Joystick::COUNT };
     U8 _elementIndex{ 0u };
     I32 _max{ 0 };
     union
