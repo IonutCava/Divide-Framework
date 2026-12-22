@@ -82,9 +82,14 @@ namespace Divide::Networking
         template<typename Enum>
         using OneOf = Ranged<0, static_cast<I64>( Enum::COUNT ) - 1>;
 
-        /// From Min up to but not including Max, with a fixed step. A power of two as StepsPerUnit makes every decoded value exact.
+        /// Whether every multiple of 1 / StepsPerUnit from Min to Max is a value an F32 can hold
         template<I32 Min, I32 Max, U32 StepsPerUnit>
-            requires( Min < Max && std::has_single_bit( StepsPerUnit ) )
+        concept ExactSteps = std::has_single_bit( StepsPerUnit ) &&
+                             std::max( -I64{ Min }, I64{ Max } ) * StepsPerUnit <= I64{ 1 } << std::numeric_limits<F32>::digits;
+
+        /// From Min up to but not including Max, with a fixed step. Every decoded value is exact.
+        template<I32 Min, I32 Max, U32 StepsPerUnit>
+            requires( Min < Max && ExactSteps<Min, Max, StepsPerUnit> )
         struct Fixed
         {
             static constexpr U32 MAX_CODE = static_cast<U32>( ( I64{ Max } - Min ) * StepsPerUnit - 1 );
