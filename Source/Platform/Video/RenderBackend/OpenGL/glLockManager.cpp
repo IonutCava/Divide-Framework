@@ -35,12 +35,6 @@ namespace Divide
         SyncObject::reset();
     }
 
-    glLockManager::~glLockManager()
-    {
-        waitForLockedRange( 0u, SIZE_MAX );
-    }
-
-
     bool glLockManager::InitLockPoolEntry( BufferLockPoolEntry& entry, const U8 flag, const U64 frameIdx )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -68,9 +62,18 @@ namespace Divide
         return ret;
     }
 
-    static bool Wait( gl46core::GLsync sync, U8& retryCount )
+    bool glLockManager::waitForSyncObject( SyncObject& sync, const BufferRange<>& testRange, const bool failedBefore )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        const glSyncObject& glSync = static_cast<const glSyncObject&>(sync);
+
+        if ( glSync._syncObject == nullptr ||
+             glSync._frameNumber + Config::MAX_FRAMES_IN_FLIGHT < GL_API::GetStateTracker()._lastSyncedFrameNumber.load( std::memory_order_relaxed ) )
+        {
+            // Lock expired from underneath us
+            return true;
+        }
 
         if ( SDL_GL_GetCurrentContext() == nullptr )
         {
@@ -80,66 +83,40 @@ namespace Divide
 
         gl46core::GLuint64 waitTimeout = 0u;
         gl46core::SyncObjectMask waitFlags = gl46core::SyncObjectMask::GL_NONE_BIT;
-        while ( true )
+        for ( U8 retryCount = 0u; ; ++retryCount )
         {
             PROFILE_SCOPE( "Wait - OnLoop", Profiler::Category::Graphics );
             PROFILE_TAG( "RetryCount", retryCount );
 
-            const gl46core::GLenum waitRet = gl46core::glClientWaitSync( sync, waitFlags, waitTimeout );
+            const gl46core::GLenum waitRet = gl46core::glClientWaitSync( glSync._syncObject, waitFlags, waitTimeout );
             if ( waitRet == gl46core::GL_ALREADY_SIGNALED || waitRet == gl46core::GL_CONDITION_SATISFIED )
             {
                 return true;
+            }
+            if ( failedBefore )
+            {
+                // Reported by the wait that reached the limit
+                return false;
             }
             if ( waitRet != gl46core::GL_TIMEOUT_EXPIRED )
             {
                 Console::errorfn( "OpenGL: buffer fence wait failed (status {})", to_U32( waitRet ) );
                 return false;
             }
-
-            if ( retryCount == 1 )
+            if ( retryCount == g_MaxLockWaitRetries )
             {
-                //ToDo: Do I need this here? -Ionut
-                GL_API::QueueFlush();
+                Console::errorfn( LOCALE_STR( "ERROR_GL_LOCK_WAIT_TIMEOUT" ), testRange._startOffset, testRange._length );
+                return false;
+            }
+            if ( retryCount == g_LockWaitWarnRetries )
+            {
+                Console::warnfn( LOCALE_STR( "WARN_GL_LOCK_WAIT_SLOW" ), g_LockWaitWarnRetries, testRange._startOffset, testRange._length );
             }
 
-            // After the first time, need to start flushing, and wait for a looong time.
+            // The flush only reaches this thread's context. A fence of the main context is flushed by the swap that follows the
+            // frame's commands. The main thread must not wait for this thread in between.
             waitFlags = gl46core::SyncObjectMask::GL_SYNC_FLUSH_COMMANDS_BIT;
             waitTimeout = kOneSecondInNanoSeconds;
-
-            if ( ++retryCount > g_MaxLockWaitRetries )
-            {
-                Console::errorfn( LOCALE_STR( "ERROR_GL_LOCK_WAIT_TIMEOUT" ) );
-                break;
-            }
         }
-
-        return false;
-    }
-
-    bool glLockManager::waitForLockedRangeLocked( const SyncObject_uptr& sync, const BufferRange<>& testRange, const BufferLockInstance& lock )
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
-
-        glSyncObject* glSync = static_cast<glSyncObject*>(sync.get());
-
-        if ( glSync->_syncObject == nullptr ||
-             glSync->_frameNumber + Config::MAX_FRAMES_IN_FLIGHT < GL_API::GetStateTracker()._lastSyncedFrameNumber.load( std::memory_order_relaxed ) )
-        {
-            // Lock expired from underneath us
-            return true;
-        }
-
-        U8 retryCount = 0u;
-        if ( Wait( glSync->_syncObject, retryCount ) ) [[likely]]
-        {
-            if ( retryCount > g_MaxLockWaitRetries - 1 )
-            {
-                Console::errorfn(LOCALE_STR("ERROR_GL_LOCK_WAIT_RETRY"), testRange._startOffset, testRange._length, retryCount);
-            }
-
-            return LockManager::waitForLockedRangeLocked(sync, testRange, lock);
-        }
-
-        return false;
     }
 };//namespace Divide

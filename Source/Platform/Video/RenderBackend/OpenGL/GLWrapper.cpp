@@ -44,7 +44,6 @@ namespace Divide
 {
 
     NO_DESTROY GLStateTracker GL_API::s_stateTracker;
-    std::atomic_bool GL_API::s_glFlushQueued{false};
     NO_DESTROY GLUtil::glTextureViewCache GL_API::s_textureViewCache{};
     std::atomic_uint GL_API::s_fenceSyncCounter[GL_API::s_LockFrameLifetime]{};
     SharedMutex GL_API::s_samplerMapLock;
@@ -102,6 +101,10 @@ namespace Divide
                 {
                     Console::errorfn( "OpenGL: uniform upload completion fence failed (status {})", to_U32( result ) );
                     return false;
+                }
+                if ( attempt + 1u == g_LockWaitWarnRetries )
+                {
+                    Console::warnfn( "OpenGL: still waiting for uniform upload completion after {} s", g_LockWaitWarnRetries );
                 }
             }
 
@@ -1093,7 +1096,6 @@ namespace Divide
         PROFILE_SCOPE( "GL_API: Post-Swap cleanup", Profiler::Category::Graphics );
         ProcessPendingTextureDeletions();
         s_textureViewCache.onFrameEnd();
-        s_glFlushQueued.store( false );
         s_stateTracker.onFrameEnd();
 
         if ( _performanceQueriesEnded )
@@ -2045,12 +2047,6 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        bool expected = true;
-        if ( s_glFlushQueued.compare_exchange_strong( expected, false ) )
-        {
-            PROFILE_SCOPE( "GL_FLUSH", Profiler::Category::Graphics );
-            gl46core::glFlush();
-        }
         GetStateTracker()._activeRenderTargetID = INVALID_RENDER_TARGET_ID;
         GetStateTracker()._activeRenderTargetDimensions = _context.context().mainWindow().getDrawableSize();
     }
@@ -2623,18 +2619,6 @@ namespace Divide
     GLUtil::GLMemory::DeviceAllocator& GL_API::GetMemoryAllocator( const GLUtil::GLMemory::GLMemoryType memoryType ) noexcept
     {
         return s_memoryAllocators[to_base( memoryType )];
-    }
-
-    void GL_API::QueueFlush() noexcept
-    {
-        if ( Runtime::isMainThread() )
-        {
-            gl46core::glFlush();
-        }
-        else
-        {
-            s_glFlushQueued.store( true );
-        }
     }
 
     void GL_API::AddDebugMessage( const Configuration& config, const char* message, const U32 id )

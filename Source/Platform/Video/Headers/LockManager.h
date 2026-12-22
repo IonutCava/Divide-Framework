@@ -41,7 +41,11 @@ namespace Divide {
 
     enum class RenderAPI : U8;
 
-    constexpr U8 g_MaxLockWaitRetries = 5u;
+    /// Fence waits last one second each. A driver that compiles shaders at their first draw can keep a frame busy for
+    /// several seconds, so only a wait far beyond that counts as a failure.
+    constexpr U8 g_MaxLockWaitRetries = 60u;
+    /// A wait that reaches this many retries is logged once and goes on.
+    constexpr U8 g_LockWaitWarnRetries = 5u;
 
     struct SyncObject
     {
@@ -63,6 +67,8 @@ namespace Divide {
 
         size_t _id{ INVALID_SYNC_ID };
         size_t _generation{ 0u };
+
+        bool operator==( const SyncObjectHandle& ) const = default;
     };
 
     struct BufferLockInstance
@@ -90,6 +96,12 @@ namespace Divide {
         {
             SyncObject_uptr _ptr{ nullptr };
             size_t _generation{ 0u };
+            /// Threads waiting on `_ptr` without holding the pool lock. The sync object is not reset while there are any.
+            U32 _waiters{ 0u };
+            /// A wait on `_ptr` ran into the time limit. Later waits only check it once.
+            bool _waitFailed{ false };
+
+            void reset();
         };
 
         using BufferLockPool = fixed_vector<BufferLockPoolEntry, 1024, true>;
@@ -100,7 +112,8 @@ namespace Divide {
     public:
         virtual ~LockManager() override = default;
 
-        /// Returns false if we encountered an error
+        /// Holds no lock during the wait, so other threads can use this buffer and the sync object pool.
+        /// Returns false if we encountered an error. The range then stays locked for a later attempt.
         bool waitForLockedRange(size_t lockBeginBytes, size_t lockLength);
         /// Returns false if we encountered an error
         bool lockRange(size_t lockBeginBytes, size_t lockLength, SyncObjectHandle syncObj);
@@ -110,12 +123,13 @@ namespace Divide {
     protected:
         [[nodiscard]] static bool InitLockPoolEntry( RenderAPI api, BufferLockPoolEntry& entry, U8 flag, U64 frameIdx );
 
-        virtual bool waitForLockedRangeLocked(const SyncObject_uptr& sync, const BufferRange<>& testRange, const BufferLockInstance& lock);
+        /// Called without any lock. `failedBefore`: check the object once instead of waiting for it again.
+        /// Returns false if the wait failed.
+        virtual bool waitForSyncObject( SyncObject& sync, const BufferRange<>& testRange, bool failedBefore );
 
     protected:
         mutable Mutex _bufferLockslock;
         fixed_vector<BufferLockInstance, 64, true> _bufferLocks;
-        fixed_vector<BufferLockInstance, 64, true> _swapLocks;
 
         static Mutex s_bufferLockLock;
         static BufferLockPool s_bufferLockPool;

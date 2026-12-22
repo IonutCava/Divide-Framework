@@ -33,7 +33,7 @@ namespace Divide
         LockGuard<Mutex> r_lock( s_bufferLockLock );
         for ( BufferLockPoolEntry& syncObject : s_bufferLockPool )
         {
-            if ( syncObject._ptr->_frameNumber == SyncObject::INVALID_FRAME_NUMBER )
+            if ( syncObject._ptr->_frameNumber == SyncObject::INVALID_FRAME_NUMBER || syncObject._waiters > 0u )
             {
                 continue;
             }
@@ -61,7 +61,7 @@ namespace Divide
 
             if (reset)
             {
-                syncObject._ptr->reset();
+                syncObject.reset();
             }
         }
     }
@@ -69,6 +69,10 @@ namespace Divide
     void LockManager::Clear()
     {
         LockGuard<Mutex> r_lock( s_bufferLockLock );
+        for ( [[maybe_unused]] const BufferLockPoolEntry& entry : s_bufferLockPool )
+        {
+            DIVIDE_GPU_ASSERT( entry._waiters == 0u );
+        }
         s_bufferLockPool.clear();
     }
 
@@ -108,49 +112,84 @@ namespace Divide
         }
     }
 
+    void LockManager::BufferLockPoolEntry::reset()
+    {
+        DIVIDE_GPU_ASSERT( _waiters == 0u );
+        _ptr->reset();
+        _waitFailed = false;
+    }
+
     bool LockManager::waitForLockedRange( const size_t lockBeginBytes, const size_t lockLength )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         const BufferRange<> testRange{ lockBeginBytes, lockLength };
 
-        bool error = false;
-
-        LockGuard<Mutex> w_lock_global( _bufferLockslock );
-        _swapLocks.clear();
-
-        for ( const BufferLockInstance& lock : _bufferLocks )
+        while ( true )
         {
-            DIVIDE_GPU_ASSERT( lock._syncObjHandle._id != SyncObjectHandle::INVALID_SYNC_ID );
+            SyncObjectHandle handle{};
+            SyncObject* sync = nullptr;
+            bool failedBefore = false;
+            {
+                LockGuard<Mutex> w_lock( _bufferLockslock );
+                if ( _bufferLocks.empty() )
+                {
+                    return true;
+                }
 
+                LockGuard<Mutex> r_lock( s_bufferLockLock );
+                erase_if( _bufferLocks, []( const BufferLockInstance& lock )
+                {
+                    DIVIDE_GPU_ASSERT( lock._syncObjHandle._id != SyncObjectHandle::INVALID_SYNC_ID );
+                    const BufferLockPoolEntry& entry = s_bufferLockPool[lock._syncObjHandle._id];
+                    DIVIDE_GPU_ASSERT( entry._generation >= lock._syncObjHandle._generation );
+                    // A free entry keeps its generation until it is handed out again.
+                    return entry._generation != lock._syncObjHandle._generation ||
+                           entry._ptr->_frameNumber == SyncObject::INVALID_FRAME_NUMBER;
+                } );
+
+                for ( const BufferLockInstance& lock : _bufferLocks )
+                {
+                    if ( Overlaps( testRange, lock._range ) )
+                    {
+                        handle = lock._syncObjHandle;
+                        BufferLockPoolEntry& entry = s_bufferLockPool[handle._id];
+                        ++entry._waiters;
+                        failedBefore = entry._waitFailed;
+                        sync = entry._ptr.get();
+                        break;
+                    }
+                }
+            }
+
+            if ( sync == nullptr )
+            {
+                return true;
+            }
+
+            const bool completed = waitForSyncObject( *sync, testRange, failedBefore );
+
+            LockGuard<Mutex> w_lock( _bufferLockslock );
             LockGuard<Mutex> r_lock( s_bufferLockLock );
-            const BufferLockPoolEntry& syncLockInstance = s_bufferLockPool[lock._syncObjHandle._id];
-            if ( syncLockInstance._generation != lock._syncObjHandle._generation )
+            BufferLockPoolEntry& entry = s_bufferLockPool[handle._id];
+            DIVIDE_GPU_ASSERT( entry._generation == handle._generation && entry._waiters > 0u );
+            --entry._waiters;
+            if ( !completed )
             {
-                error |= !(syncLockInstance._generation > lock._syncObjHandle._generation);
-                DIVIDE_GPU_ASSERT( !error );
-                continue;
+                entry._waitFailed = true;
+                return false;
             }
 
-            if ( !Overlaps( testRange, lock._range ) )
+            erase_if( _bufferLocks, [&handle]( const BufferLockInstance& lock ) { return lock._syncObjHandle == handle; } );
+            if ( entry._waiters == 0u )
             {
-                _swapLocks.push_back( lock );
-            }
-            else if ( !waitForLockedRangeLocked( syncLockInstance._ptr, testRange, lock ) )
-            {
-                error = true;
-                _swapLocks.push_back( lock );
+                entry.reset();
             }
         }
-
-        _bufferLocks.swap( _swapLocks );
-
-        return !error;
     }
 
-    bool LockManager::waitForLockedRangeLocked( const SyncObject_uptr& sync, [[maybe_unused]] const BufferRange<>& testRange, [[maybe_unused]] const BufferLockInstance& lock )
+    bool LockManager::waitForSyncObject( [[maybe_unused]] SyncObject& sync, [[maybe_unused]] const BufferRange<>& testRange, [[maybe_unused]] const bool failedBefore )
     {
-        sync->reset();
         return true;
     }
 

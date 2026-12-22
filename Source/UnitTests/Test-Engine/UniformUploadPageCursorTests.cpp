@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/BufferLocks.h"
 #include "Platform/Video/Headers/GPUCompletionGuard.h"
+#include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/DescriptorSets.h"
 #include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glRetiredBlocks.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glFenceUtils.h"
@@ -109,19 +110,51 @@ namespace Divide
 
     namespace
     {
+        // Runs `_onWait` in the middle of a wait, in place of what other threads may do then.
         class TestRangeLockManager final : public LockManager
         {
         public:
             bool _failWait{ true };
+            bool _failedBefore{ false };
             U32 _waitCount{ 0u };
+            std::function<void()> _onWait{};
+
+            [[nodiscard]] static bool IsFree( const SyncObjectHandle& handle )
+            {
+                LockGuard<Mutex> r_lock( s_bufferLockLock );
+                return s_bufferLockPool[handle._id]._ptr->_frameNumber == SyncObject::INVALID_FRAME_NUMBER;
+            }
+
+            [[nodiscard]] static U32 Waiters( const SyncObjectHandle& handle )
+            {
+                LockGuard<Mutex> r_lock( s_bufferLockLock );
+                return s_bufferLockPool[handle._id]._waiters;
+            }
 
         protected:
-            bool waitForLockedRangeLocked( const SyncObject_uptr& sync, const BufferRange<>& range,
-                                           const BufferLockInstance& lock ) override
+            bool waitForSyncObject( SyncObject& sync, const BufferRange<>& range, const bool failedBefore ) override
             {
                 ++_waitCount;
-                return !_failWait && LockManager::waitForLockedRangeLocked( sync, range, lock );
+                _failedBefore = failedBefore;
+                if ( _onWait )
+                {
+                    _onWait();
+                }
+                return !_failWait && LockManager::waitForSyncObject( sync, range, failedBefore );
             }
+        };
+
+        struct TestLockedBuffer final : LockableBuffer
+        {
+            TestLockedBuffer()
+            {
+                auto manager = std::make_unique<TestRangeLockManager>();
+                _manager = manager.get();
+                _manager->_failWait = false;
+                _lockManager = MOV( manager );
+            }
+
+            TestRangeLockManager* _manager{ nullptr };
         };
     }
 
@@ -458,6 +491,97 @@ namespace Divide
         CHECK(managerPtr->_waitCount == 2u);
         CHECK(buffer.waitForLockedRange({0u, 64u}));
         CHECK(managerPtr->_waitCount == 2u);
+    }
+
+    TEST_CASE("Sync objects and buffers stay usable during a buffer range wait", "[renderer][lock-manager]")
+    {
+        TestLockedBuffer buffer;
+        SyncObjectHandle sync = LockManager::CreateSyncObject(RenderAPI::None);
+        REQUIRE(buffer.lockRange({0u, 128u}, sync));
+
+        SyncObjectHandle created{};
+        buffer._manager->_onWait = [&]
+        {
+            // Every call here would deadlock with a lock held across the wait.
+            created = LockManager::CreateSyncObject(RenderAPI::None);
+            CHECK(buffer.lockRange({256u, 128u}, created));
+            LockManager::CleanExpiredSyncObjects(RenderAPI::None, GFXDevice::FrameCount() + Config::MAX_FRAMES_IN_FLIGHT);
+            CHECK(created._id != sync._id);
+            CHECK_FALSE(TestRangeLockManager::IsFree(sync));
+            CHECK(TestRangeLockManager::Waiters(sync) == 1u);
+        };
+        CHECK(buffer.waitForLockedRange({0u, 128u}));
+        CHECK(buffer._manager->_waitCount == 1u);
+        CHECK(TestRangeLockManager::IsFree(sync));
+        CHECK(TestRangeLockManager::Waiters(sync) == 0u);
+    }
+
+    TEST_CASE("A range wait leaves a finished sync object to its next user", "[renderer][lock-manager]")
+    {
+        TestLockedBuffer first;
+        TestLockedBuffer second;
+        SyncObjectHandle sync = LockManager::CreateSyncObject(RenderAPI::None);
+        REQUIRE(first.lockRange({0u, 128u}, sync));
+        REQUIRE(second.lockRange({0u, 128u}, sync));
+        REQUIRE(first.waitForLockedRange({0u, 128u}));
+        REQUIRE(TestRangeLockManager::IsFree(sync));
+
+        // The freed entry still has the generation the second buffer knows. Another thread takes it during the wait.
+        SyncObjectHandle reused{};
+        second._manager->_onWait = [&reused] { reused = LockManager::CreateSyncObject(RenderAPI::None); };
+        CHECK(second.waitForLockedRange({0u, 128u}));
+        CHECK(second._manager->_waitCount == 0u);
+        if (reused._id != SyncObjectHandle::INVALID_SYNC_ID)
+        {
+            CHECK_FALSE(TestRangeLockManager::IsFree(reused));
+        }
+    }
+
+    TEST_CASE("The last of several range waits releases their sync object", "[renderer][lock-manager]")
+    {
+        TestLockedBuffer first;
+        TestLockedBuffer second;
+        SyncObjectHandle sync = LockManager::CreateSyncObject(RenderAPI::None);
+        REQUIRE(first.lockRange({0u, 128u}, sync));
+        REQUIRE(second.lockRange({0u, 128u}, sync));
+
+        first._manager->_onWait = [&]
+        {
+            CHECK(second.waitForLockedRange({0u, 128u}));
+            CHECK_FALSE(TestRangeLockManager::IsFree(sync));
+            CHECK(TestRangeLockManager::Waiters(sync) == 1u);
+        };
+        CHECK(first.waitForLockedRange({0u, 128u}));
+        CHECK(TestRangeLockManager::IsFree(sync));
+    }
+
+    TEST_CASE("A failed range wait releases its waiter and is not repeated in full", "[renderer][lock-manager]")
+    {
+        TestLockedBuffer buffer;
+        SyncObjectHandle sync = LockManager::CreateSyncObject(RenderAPI::None);
+        REQUIRE(buffer.lockRange({0u, 128u}, sync));
+
+        buffer._manager->_failWait = true;
+        CHECK_FALSE(buffer.waitForLockedRange({0u, 128u}));
+        CHECK_FALSE(buffer._manager->_failedBefore);
+        CHECK(TestRangeLockManager::Waiters(sync) == 0u);
+        CHECK_FALSE(TestRangeLockManager::IsFree(sync));
+        CHECK_FALSE(buffer.waitForLockedRange({0u, 128u}));
+        CHECK(buffer._manager->_failedBefore);
+
+        buffer._manager->_failWait = false;
+        CHECK(buffer.waitForLockedRange({0u, 128u}));
+        REQUIRE(TestRangeLockManager::IsFree(sync));
+
+        // The next user of the entry starts without the failure.
+        SyncObjectHandle next = LockManager::CreateSyncObject(RenderAPI::None);
+        while (next._id != sync._id)
+        {
+            next = LockManager::CreateSyncObject(RenderAPI::None);
+        }
+        REQUIRE(buffer.lockRange({0u, 128u}, next));
+        CHECK(buffer.waitForLockedRange({0u, 128u}));
+        CHECK_FALSE(buffer._manager->_failedBefore);
     }
 
     TEST_CASE("GPU resources are destroyed only after required completion succeeds", "[renderer][uniform-upload]")

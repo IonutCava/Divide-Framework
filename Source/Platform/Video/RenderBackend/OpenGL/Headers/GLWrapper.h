@@ -141,8 +141,6 @@ public:
     [[nodiscard]] static GLUtil::GLMemory::GLMemoryType GetMemoryTypeForUsage( gl46core::GLenum usage) noexcept;
     [[nodiscard]] static GLUtil::GLMemory::DeviceAllocator& GetMemoryAllocator(GLUtil::GLMemory::GLMemoryType memoryType) noexcept;
 
-    static void QueueFlush() noexcept;
-
     static void AddDebugMessage( const Configuration& config, const char* message, U32 id = U32_MAX );
     static void PushDebugMessage( const Configuration& config, const char* message, U32 id = U32_MAX );
     static void PopDebugMessage( const Configuration& config );
@@ -266,8 +264,6 @@ private:
     vector<PendingBufferReadback> _pendingBufferReadbacks;
 
 private:
-
-    static std::atomic_bool s_glFlushQueued;
 
     static SharedMutex s_samplerMapLock;
     static SamplerObjectMap s_samplerMap;
