@@ -95,7 +95,7 @@ namespace Networking
             void onPacketTaken();
             [[nodiscard]] bool hasWaitingPackets() const;
 
-            /// True from sending a SMSG_SEND_FILE packet until its last byte is on its way. Meaningless once disconnected
+            /// True from sending a SMSG_SEND_FILE packet until its last byte is on its way or the connection fails
             [[nodiscard]] bool hasUnsentFile() const noexcept;
 
         private:
@@ -122,6 +122,8 @@ namespace Networking
             void onWriteQueueDrained();
             /// Removes the packet that was just sent and starts on the next one
             void onPacketSent();
+            /// Closes the socket and drops everything still queued
+            void onWriteFailed(const std::error_code& ec);
             void shutdownSend();
             void handleReadError(const boost::system::error_code& ec, bool atPacketBoundary);
             void closeSocket();
