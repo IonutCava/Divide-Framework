@@ -80,6 +80,28 @@ U32 TerrainDecodedRawSampleIndex( const U32 width, const U32 height, const U32 t
     return to_U32( TER_COORD( width, coordY, terrainWidth ) );
 }
 
+void TerrainComputeNormalRows( const std::span<VertexBuffer::Vertex> vertices,
+                               const U32 terrainWidth,
+                               const U32 terrainHeight,
+                               const U32 firstRow,
+                               const U32 lastRow ) noexcept
+{
+    constexpr U32 reach = TERRAIN_NORMAL_SAMPLE_REACH;
+    const U32 rowEnd = std::min( lastRow, terrainHeight > reach ? terrainHeight - reach : 0u );
+    for ( U32 j = std::max( firstRow, reach ); j < rowEnd; ++j )
+    {
+        for ( U32 i = reach; i + reach < terrainWidth; ++i )
+        {
+            const float3 vU = vertices[TER_COORD( i + reach, j, terrainWidth )]._position - vertices[TER_COORD( i - reach, j, terrainWidth )]._position;
+            const float3 vV = vertices[TER_COORD( i, j + reach, terrainWidth )]._position - vertices[TER_COORD( i, j - reach, terrainWidth )]._position;
+
+            VertexBuffer::Vertex& vert = vertices[TER_COORD( i, j, terrainWidth )];
+            vert._normal  = Util::PACK_VEC3( Normalized( Cross( vV, vU ) ) );
+            vert._tangent = Util::PACK_VEC3( Normalized( -vU ) );
+        }
+    }
+}
+
 TerrainRawSampleLoad ReadTerrainRawSamples( std::istream& stream, const I64 expectedBytes )
 {
     TerrainRawSampleLoad result{};
@@ -134,7 +156,7 @@ TerrainCollisionRawUpdate LoadTerrainCollisionRaw( std::istream* const openedStr
 
 namespace
 {
-    constexpr U16 BYTE_BUFFER_VERSION = 3u;
+    constexpr U16 BYTE_BUFFER_VERSION = 4u;
 
     ResourcePath ClimatesLocation( U8 textureQuality )
     {
@@ -822,33 +844,10 @@ bool Terrain::loadResources( PlatformContext& context )
             }
         });
 
-        constexpr U32 offset = 2;
-        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [&](const U32 start, const U32 end)
+        constexpr U32 offset = TERRAIN_NORMAL_SAMPLE_REACH;
+        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [this, terrainWidth, terrainHeight](const U32 start, const U32 end)
         {
-            for ( U32 j = start; j > offset && j < end && j < terrainHeight - offset; ++j )
-            {
-                for ( U32 i = offset; i < terrainWidth - offset; ++i )
-                {
-                    float3 vU, vV, vUV;
-
-                    vU.set( _physicsVerts[TER_COORD( i + offset, j + 0, terrainWidth )]._position -
-                            _physicsVerts[TER_COORD( i - offset, j + 0, terrainWidth )]._position );
-                    vV.set( _physicsVerts[TER_COORD( i + 0, j + offset, terrainWidth )]._position -
-                            _physicsVerts[TER_COORD( i + 0, j - offset, terrainWidth )]._position );
-
-                    vUV.cross( vV, vU );
-                    vUV.normalize();
-                    vU = -vU;
-                    vU.normalize();
-
-                    {
-                        const I32 idx = TER_COORD( i, j, terrainWidth );
-                        VertexBuffer::Vertex& vert = _physicsVerts[idx];
-                        vert._normal = Util::PACK_VEC3( vUV );
-                        vert._tangent = Util::PACK_VEC3( vU );
-                    }
-                }
-            }
+            TerrainComputeNormalRows( _physicsVerts, terrainWidth, terrainHeight, start, end );
         });
 
         for ( U32 j = 0u; j < offset; ++j )

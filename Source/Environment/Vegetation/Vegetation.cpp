@@ -42,10 +42,10 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 GRASS_CACHE_VERSION = 7u;
+        constexpr U16 GRASS_CACHE_VERSION = 8u;
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
-        constexpr U16 TREE_CACHE_VERSION = 9u;
+        constexpr U16 TREE_CACHE_VERSION = 10u;
 
         U8 TreeLoDCounterGroup()
         {
