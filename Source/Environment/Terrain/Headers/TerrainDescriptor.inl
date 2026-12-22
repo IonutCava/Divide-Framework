@@ -56,6 +56,18 @@ namespace Divide
             Util::Hash_combine( hash, grassMap._file, grassMap._channelMask );
         }
 
+        for ( const GrassClutterEntry& clutter : descriptor._grassClutter )
+        {
+            Util::Hash_combine( hash,
+                                clutter._albedo,
+                                clutter._normal,
+                                clutter._orm,
+                                clutter._share,
+                                clutter._scale,
+                                clutter._bend,
+                                clutter._patchSize );
+        }
+
         Util::Hash_combine( hash,
                             descriptor._active,
                             descriptor._textureLayers,

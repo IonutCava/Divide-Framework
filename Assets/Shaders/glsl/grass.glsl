@@ -30,6 +30,9 @@ uniform vec4 dvd_grassRootBlend;
 // Camera distances between which the foot's fade lets go, because the ground there takes the grass's colour instead
 uniform vec2 dvd_grassRootFade;
 
+// How much of the wind and the view lean each billboard layer follows, four layers per vector. Stiff plants follow less.
+uniform vec4 dvd_grassLayerBend[GRASS_LAYER_BEND_VECTORS];
+
 // Feature sizes in metres of the two noise octaves that pick lush and dry patches
 #define GRASS_PATCH_SIZE_LARGE 23.f
 #define GRASS_PATCH_SIZE_SMALL 7.f
@@ -192,6 +195,10 @@ void main() {
         const float cardSeed = hashCell(clumpCell + ivec2(round(dvd_Tangent.xz * 64.f)));
         grassWind(rootW, cardSeed, cardSide, bend);
 #endif //!VEGETATION_WIND_DISABLED
+        // Stiff plants follow the wind and the view lean less. The camera push bends every layer alike.
+        const float layerBend = dvd_grassLayerBend[_layer >> 2u][_layer & 3u];
+        bend.evenTurn *= layerBend;
+        bend.wind *= layerBend;
 #if !defined(SHADOW_PASS)
         bend.evenTurn += grassCameraPushTurn(rootW);
 #endif //!SHADOW_PASS

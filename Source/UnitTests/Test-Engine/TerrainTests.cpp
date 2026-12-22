@@ -685,6 +685,288 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Grass clutter parsing keeps its order, clamps tuning and enforces the card cap", "[terrain][vegetation]" )
+    {
+        const auto addClutter = []( const XML::Node& node, const std::string& file )
+        {
+            const XML::Node child = node.appendChild( "grassClutter" );
+            child.setText( file );
+            return child;
+        };
+
+        TerrainDescriptor::GrassClutter clutter;
+        SECTION( "A descriptor without clutter parses to an empty list" )
+        {
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "treeMap", "trees.png" );
+            clutter.emplace_back();
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            CHECK( clutter.empty() );
+        }
+
+        SECTION( "A card without attributes takes no placements and bends like grass" )
+        {
+            XML::Document node;
+            addClutter( node.root(), "flowers.png" );
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 1u );
+            CHECK( clutter[0]._albedo == "flowers.png" );
+            CHECK( clutter[0]._normal.empty() );
+            CHECK( clutter[0]._orm.empty() );
+            CHECK( clutter[0]._share == 0.f );
+            CHECK( clutter[0]._scale == 1.f );
+            CHECK( clutter[0]._bend == 1.f );
+            CHECK( clutter[0]._patchSize == 0.f );
+        }
+
+        SECTION( "Cards up to the cap load in document order with their attributes" )
+        {
+            XML::Document node;
+            for ( U8 i = 0u; i < MAX_GRASS_CLUTTER_CARDS; ++i )
+            {
+                const XML::Node child = addClutter( node.root(), Util::StringFormat( "card{}.png", i ).c_str() );
+                child.setAttribute( "share", 0.01f * to_F32( i + 1u ) );
+                child.setAttribute( "scale", 0.5f );
+                child.setAttribute( "bend", 0.25f );
+                child.setAttribute( "patchSize", 12.f );
+                child.setAttribute( "normal", "n.png" );
+                child.setAttribute( "orm", "orm.png" );
+            }
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == MAX_GRASS_CLUTTER_CARDS );
+            for ( U8 i = 0u; i < MAX_GRASS_CLUTTER_CARDS; ++i )
+            {
+                CHECK( clutter[i]._albedo == Util::StringFormat( "card{}.png", i ).c_str() );
+                CHECK( clutter[i]._normal == "n.png" );
+                CHECK( clutter[i]._orm == "orm.png" );
+                CHECK( clutter[i]._share == Catch::Approx( 0.01f * to_F32( i + 1u ) ) );
+                CHECK( clutter[i]._scale == Catch::Approx( 0.5f ) );
+                CHECK( clutter[i]._bend == Catch::Approx( 0.25f ) );
+                CHECK( clutter[i]._patchSize == Catch::Approx( 12.f ) );
+            }
+        }
+
+        SECTION( "One card over the cap and a card without an image are rejected" )
+        {
+            XML::Document tooMany;
+            for ( U8 i = 0u; i <= MAX_GRASS_CLUTTER_CARDS; ++i )
+            {
+                addClutter( tooMany.root(), "card.png" );
+            }
+            CHECK_FALSE( ParseGrassClutter( tooMany.root(), clutter, "test" ) );
+
+            XML::Document emptyFile;
+            addClutter( emptyFile.root(), "" );
+            CHECK_FALSE( ParseGrassClutter( emptyFile.root(), clutter, "test" ) );
+        }
+
+        SECTION( "Out-of-range tuning is clamped instead of failing the load" )
+        {
+            XML::Document node;
+            const XML::Node child = addClutter( node.root(), "card.png" );
+            child.setAttribute( "share", -0.5f );
+            child.setAttribute( "scale", 0.f );
+            child.setAttribute( "bend", 3.f );
+            child.setAttribute( "patchSize", -4.f );
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 1u );
+            CHECK( clutter[0]._share == 0.f );
+            CHECK( clutter[0]._scale == Catch::Approx( GrassClutterEntry::MIN_SCALE ) );
+            CHECK( clutter[0]._bend == 1.f );
+            CHECK( clutter[0]._patchSize == 0.f );
+        }
+
+        SECTION( "Shares that add up to more than every placement are scaled down together" )
+        {
+            XML::Document node;
+            addClutter( node.root(), "a.png" ).setAttribute( "share", 0.9f );
+            addClutter( node.root(), "b.png" ).setAttribute( "share", 0.3f );
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 2u );
+            CHECK( clutter[0]._share == Catch::Approx( 0.75f ) );
+            CHECK( clutter[1]._share == Catch::Approx( 0.25f ) );
+        }
+    }
+
+    TEST_CASE( "Grass billboard lists place the clutter cards after the grass billboards", "[terrain][vegetation]" )
+    {
+        TerrainDescriptor descriptor;
+        Init( descriptor, "GrassClutterLists" );
+        AddVariable( descriptor, "grassBillboard1", "a.png" );
+        AddVariable( descriptor, "grassBillboard4", "d.png" );
+        AddVariable( descriptor, "grassNormal1", "a_n.png" );
+        AddVariable( descriptor, "grassNormal4", "d_n.png" );
+        AddVariable( descriptor, "grassORM1", "a_orm.png" );
+        AddVariable( descriptor, "grassORM4", "d_orm.png" );
+
+        SECTION( "Without clutter the first clutter layer is the number of grass billboards" )
+        {
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._albedo == "a.png,d.png" );
+            CHECK( lists._clutterFirstLayer == 2u );
+        }
+
+        SECTION( "Cards follow the billboards in every list" )
+        {
+            descriptor._grassClutter.push_back( GrassClutterEntry{ ._albedo = "f.png", ._normal = "f_n.png", ._orm = "f_orm.png" } );
+            descriptor._grassClutter.push_back( GrassClutterEntry{ ._albedo = "w.png", ._normal = "w_n.png", ._orm = "w_orm.png" } );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._albedo == "a.png,d.png,f.png,w.png" );
+            CHECK( lists._normals == "a_n.png,d_n.png,f_n.png,w_n.png" );
+            CHECK( lists._orm == "a_orm.png,d_orm.png,f_orm.png,w_orm.png" );
+            CHECK( lists._clutterFirstLayer == 2u );
+            CHECK( lists._clutterCount == 2u );
+        }
+
+        SECTION( "A map that one card lacks is dropped for every billboard and card" )
+        {
+            descriptor._grassClutter.push_back( GrassClutterEntry{ ._albedo = "f.png", ._normal = "f_n.png" } );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._albedo == "a.png,d.png,f.png" );
+            CHECK( lists._normals == "a_n.png,d_n.png,f_n.png" );
+            CHECK( lists._orm.empty() );
+        }
+
+        SECTION( "Clutter without a grass billboard is left out" )
+        {
+            TerrainDescriptor clutterOnly;
+            Init( clutterOnly, "GrassClutterOnly" );
+            clutterOnly._grassClutter.push_back( GrassClutterEntry{ ._albedo = "f.png" } );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( clutterOnly );
+            CHECK( lists._albedo.empty() );
+            CHECK( lists._clutterCount == 0u );
+        }
+
+        SECTION( "A full set of billboards and cards fills every layer of the arrays" )
+        {
+            AddVariable( descriptor, "grassBillboard2", "b.png" );
+            AddVariable( descriptor, "grassBillboard3", "c.png" );
+            for ( U8 i = 0u; i < MAX_GRASS_CLUTTER_CARDS; ++i )
+            {
+                descriptor._grassClutter.push_back( GrassClutterEntry{ ._albedo = "card.png" } );
+            }
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._clutterFirstLayer == MAX_GRASS_BILLBOARDS );
+            CHECK( std::count( lists._albedo.begin(), lists._albedo.end(), ',' ) + 1 == MAX_GRASS_BILLBOARD_LAYERS );
+        }
+    }
+
+    TEST_CASE( "Grass clutter takes its share of the placements and leaves the rest to the grass", "[vegetation]" )
+    {
+        const std::array<F32, 3u> shares{ 0.1f, 0.f, 0.2f };
+
+        SECTION( "Each card takes a slice of the roll as wide as its share, in order" )
+        {
+            CHECK( GrassClutterPick( shares, 0.f ) == 0u );
+            CHECK( GrassClutterPick( shares, 0.099f ) == 0u );
+            CHECK( GrassClutterPick( shares, 0.1f ) == 2u );
+            CHECK( GrassClutterPick( shares, 0.299f ) == 2u );
+        }
+
+        SECTION( "Rolls past every share stay grass" )
+        {
+            CHECK( GrassClutterPick( shares, 0.31f ) == shares.size() );
+            CHECK( GrassClutterPick( shares, 0.999f ) == shares.size() );
+            CHECK( GrassClutterPick( {}, 0.f ) == 0u );
+        }
+
+        SECTION( "A card without a share or with a negative one is never picked" )
+        {
+            const std::array<F32, 2u> none{ 0.f, -1.f };
+            for ( U32 i = 0u; i < 100u; ++i )
+            {
+                CHECK( GrassClutterPick( none, to_F32( i ) / 100.f ) == none.size() );
+            }
+        }
+
+        SECTION( "The picks match the shares over an even spread of rolls" )
+        {
+            std::array<U32, 4u> counts{};
+            constexpr U32 ROLL_COUNT = 10000u;
+            for ( U32 i = 0u; i < ROLL_COUNT; ++i )
+            {
+                ++counts[GrassClutterPick( shares, (to_F32( i ) + 0.5f) / ROLL_COUNT )];
+            }
+            CHECK( counts[0] == 1000u );
+            CHECK( counts[1] == 0u );
+            CHECK( counts[2] == 2000u );
+            CHECK( counts[3] == 7000u );
+        }
+    }
+
+    TEST_CASE( "Grass clutter patches thin a card out between them without ever raising its share", "[vegetation]" )
+    {
+        SECTION( "Without a patch size the card keeps its whole share everywhere" )
+        {
+            CHECK( GrassClutterPatchDensity( float2{ 12.5f, -340.f }, 0.f, 0u ) == 1.f );
+            CHECK( GrassClutterPatchDensity( float2{ 0.f, 0.f }, -1.f, 3u ) == 1.f );
+        }
+
+        SECTION( "Patches leave both full and empty ground, on either side of the origin" )
+        {
+            bool hasPatch = false;
+            bool hasGap = false;
+            bool differsByCard = false;
+            for ( I32 x = -64; x < 64; ++x )
+            {
+                for ( I32 z = -64; z < 64; ++z )
+                {
+                    const float2 position{ to_F32( x ) * 2.5f, to_F32( z ) * 2.5f };
+                    const F32 density = GrassClutterPatchDensity( position, 10.f, 0u );
+                    REQUIRE( density >= 0.f );
+                    REQUIRE( density <= 1.f );
+                    CHECK( density == GrassClutterPatchDensity( position, 10.f, 0u ) );
+                    hasPatch = hasPatch || density == 1.f;
+                    hasGap = hasGap || density == 0.f;
+                    differsByCard = differsByCard || density != GrassClutterPatchDensity( position, 10.f, 1u );
+                }
+            }
+            CHECK( hasPatch );
+            CHECK( hasGap );
+            CHECK( differsByCard );
+        }
+    }
+
+    TEST_CASE( "Grass clumps stay on the grass billboards when clutter cards follow them", "[vegetation]" )
+    {
+        SECTION( "Without clutter a clump keeps the layer it rolled" )
+        {
+            CHECK( GrassBillboardLayer( 3u, {} ) == 3u );
+        }
+
+        SECTION( "A clump never lands on a clutter card's layer" )
+        {
+            const std::array<GrassClutterCard, 2u> cards{ GrassClutterCard{ ._layer = 2u }, GrassClutterCard{ ._layer = 3u } };
+            CHECK( GrassBillboardLayer( 0u, cards ) == 0u );
+            CHECK( GrassBillboardLayer( 1u, cards ) == 1u );
+            CHECK( GrassBillboardLayer( 2u, cards ) == 1u );
+            CHECK( GrassBillboardLayer( 3u, cards ) == 1u );
+        }
+
+        SECTION( "Four grass billboards keep every layer a clump can roll" )
+        {
+            const std::array<GrassClutterCard, 1u> cards{ GrassClutterCard{ ._layer = 4u } };
+            for ( U8 layer = 0u; layer < MAX_GRASS_BILLBOARDS; ++layer )
+            {
+                CHECK( GrassBillboardLayer( layer, cards ) == layer );
+            }
+        }
+    }
+
+    TEST_CASE( "Each billboard layer follows the bend of the card that owns it", "[vegetation]" )
+    {
+        const std::array<GrassClutterCard, 3u> cards{ GrassClutterCard{ ._bend = 0.5f, ._layer = 3u },
+                                                      GrassClutterCard{ ._bend = 0.25f, ._layer = 4u },
+                                                      GrassClutterCard{ ._bend = 0.f, ._layer = 7u } };
+        const GrassLayerBends bends = BuildGrassLayerBends( cards );
+        CHECK( bends[0] == float4{ 1.f, 1.f, 1.f, 0.5f } );
+        CHECK( bends[1] == float4{ 0.25f, 1.f, 1.f, 0.f } );
+
+        const GrassLayerBends grassOnly = BuildGrassLayerBends( {} );
+        CHECK( grassOnly[0] == float4{ 1.f } );
+        CHECK( grassOnly[1] == float4{ 1.f } );
+    }
+
     TEST_CASE( "Vegetation draw readiness and range belong to each chunk", "[vegetation][render_smoke]" )
     {
         std::array<VegetationChunkDrawState, 4> chunks{};

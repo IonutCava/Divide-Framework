@@ -85,3 +85,17 @@ threads changed them.
 - `Assets/MiscImages/grass_meadow_*_normal.png` and `grass_meadow_*_orm.png` place the same blades from that
   atlas's 1k OpenGL normal, roughness and ambient occlusion maps. The normals follow each blade's mirror and
   lean. The packed maps hold occlusion in red, roughness in green and no metalness in blue.
+- `Assets/MiscImages/meadow_clutter_{yellow,pale,weeds,dry}.png` and their `_normal.png` and `_orm.png` maps are
+  composed the same way from the 1k diffuse, alpha or opacity, OpenGL normal, roughness and ambient occlusion maps
+  of these Poly Haven atlases, all [CC0](https://polyhaven.com/license). Shrub Sorrel 01 ships no occlusion map, so
+  its pieces use full occlusion. Flower heads were desaturated and lightened, leaves tinted, the dead leaves and
+  blades browned, and the stalks drawn in.
+
+  | Card | Atlas | Authors | Pieces used |
+  |---|---|---|---|
+  | `yellow` | [Dandelion 01](https://polyhaven.com/a/dandelion_01) | Rob Tuytel, Rico Cilliers | Flower heads, leaves |
+  | `yellow` | [Celandine 01](https://polyhaven.com/a/celandine_01) | Rob Tuytel, Rico Cilliers | Flower heads, leaves |
+  | `pale`, `dry` | [Periwinkle Plant](https://polyhaven.com/a/periwinkle_plant) | Amal Kumar | Flower heads, yellowed leaves |
+  | `pale`, `weeds` | [Shrub Sorrel 01](https://polyhaven.com/a/shrub_sorrel_01) | Rico Cilliers | Petals, trefoil leaves |
+  | `weeds`, `dry` | [Weed Plant 02](https://polyhaven.com/a/weed_plant_02) | Rob Tuytel, Rico Cilliers | Broad leaves, dead leaf |
+  | all | [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) | Rico Cilliers | Green and dry blades |

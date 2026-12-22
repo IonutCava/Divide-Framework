@@ -149,7 +149,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "grassTintStrength", groundBlend._tintStrength );
         AddVariableF( descriptor, "grassTintStart", groundBlend._tintStart );
         AddVariableF( descriptor, "grassTintEnd", groundBlend._tintEnd );
-        if ( !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) )
+        if ( !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) ||
+             !ParseGrassClutter( vegetation, descriptor._grassClutter, terrainDescriptorPath.string() ) )
         {
             return false;
         }
@@ -273,6 +274,56 @@ bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMa
     return true;
 }
 
+bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::GrassClutter& clutterOut, const std::string_view terrainDescriptorName )
+{
+    clutterOut.clear();
+
+    const GrassClutterEntry defaults{};
+    F32 totalShare = 0.f;
+    for ( const XML::Node clutter : vegetationNode.children( "grassClutter" ) )
+    {
+        if ( clutterOut.size() == MAX_GRASS_CLUTTER_CARDS )
+        {
+            Console::errorfn( "Terrain descriptor {} defines more than {} grassClutter cards.", terrainDescriptorName, MAX_GRASS_CLUTTER_CARDS );
+            return false;
+        }
+
+        string file{ clutter.text() };
+        if ( file.empty() )
+        {
+            Console::errorfn( "A grassClutter card in terrain descriptor {} has no image file.", terrainDescriptorName );
+            return false;
+        }
+
+        const auto readTuning = [&clutter, terrainDescriptorName]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+        {
+            const F32 value = ReadVegetationTuning( clutter.attribute( name ), name, fallback );
+            return ClampVegetationTuning( name, value, fallback, minValue, maxValue, terrainDescriptorName );
+        };
+
+        GrassClutterEntry& entry = clutterOut.emplace_back();
+        entry._albedo    = MOV( file );
+        entry._normal    = clutter.attribute( "normal" ).value_or( "" );
+        entry._orm       = clutter.attribute( "orm" ).value_or( "" );
+        entry._share     = readTuning( "share", defaults._share, 0.f, 1.f );
+        entry._scale     = readTuning( "scale", defaults._scale, GrassClutterEntry::MIN_SCALE, GrassClutterEntry::MAX_SCALE );
+        entry._bend      = readTuning( "bend", defaults._bend, 0.f, 1.f );
+        entry._patchSize = readTuning( "patchSize", defaults._patchSize, 0.f, F32_MAX );
+        totalShare += entry._share;
+    }
+
+    if ( totalShare > 1.f )
+    {
+        Console::warnfn( "The grassClutter shares in terrain descriptor {} add up to {}. Scaling them down to one.", terrainDescriptorName, totalShare );
+        for ( GrassClutterEntry& entry : clutterOut )
+        {
+            entry._share /= totalShare;
+        }
+    }
+
+    return true;
+}
+
 GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor )
 {
     GrassBillboardLists lists{};
@@ -280,16 +331,8 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
     bool everyBillboardHasORM = true;
     bool anyBillboardHasNormals = false;
     bool anyBillboardHasORM = false;
-    for ( I32 i = 1; i < 5; ++i )
+    const auto addLayer = [&]( const string& image, const string& normalMap, const string& ormMap )
     {
-        const string image = GetVariable( descriptor, Util::StringFormat( "grassBillboard{}", i ) );
-        if ( image.empty() )
-        {
-            continue;
-        }
-
-        const string normalMap = GetVariable( descriptor, Util::StringFormat( "grassNormal{}", i ) );
-        const string ormMap = GetVariable( descriptor, Util::StringFormat( "grassORM{}", i ) );
         everyBillboardHasNormals = everyBillboardHasNormals && !normalMap.empty();
         everyBillboardHasORM = everyBillboardHasORM && !ormMap.empty();
         anyBillboardHasNormals = anyBillboardHasNormals || !normalMap.empty();
@@ -299,6 +342,33 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
         lists._albedo.append( separator ).append( image );
         lists._normals.append( separator ).append( normalMap );
         lists._orm.append( separator ).append( ormMap );
+    };
+
+    for ( U8 i = 1u; i <= MAX_GRASS_BILLBOARDS; ++i )
+    {
+        const string image = GetVariable( descriptor, Util::StringFormat( "grassBillboard{}", i ) );
+        if ( image.empty() )
+        {
+            continue;
+        }
+
+        addLayer( image,
+                  GetVariable( descriptor, Util::StringFormat( "grassNormal{}", i ) ),
+                  GetVariable( descriptor, Util::StringFormat( "grassORM{}", i ) ) );
+        ++lists._clutterFirstLayer;
+    }
+    if ( lists._clutterFirstLayer == 0u && !descriptor._grassClutter.empty() )
+    {
+        // Clutter stands in for grass clumps, so without a grass billboard there is nothing for it to replace
+        Console::warnfn( "Terrain descriptor {} names grass clutter without a grass billboard. The clutter is ignored.", descriptor._name.c_str() );
+    }
+    else
+    {
+        for ( const GrassClutterEntry& clutter : descriptor._grassClutter )
+        {
+            addLayer( clutter._albedo, clutter._normal, clutter._orm );
+            ++lists._clutterCount;
+        }
     }
 
     const auto dropPartialList = [&descriptor]( string& list, const bool complete, const bool named, const char* attribute )
