@@ -129,9 +129,9 @@ public:
     void init(U32 poolSize);
     void destroy();
 
-    std::pair<gl46core::GLuint, bool> allocate(size_t hash, bool retry = false);
-    // no-hash version
-    gl46core::GLuint allocate(bool retry = false);
+    /// Returns a texture name for the hash and whether it already holds that view. The pool grows when every slot is taken: views of
+    /// several storage revisions can be alive at once during a resize, and none may be freed early while a draw can still use it.
+    std::pair<gl46core::GLuint, bool> allocate(size_t hash);
     void deallocate( gl46core::GLuint handle, U32 frameDelay = 1);
 
 private:
