@@ -989,6 +989,21 @@ namespace Divide
         return false;
     }
 
+    bool GLStateTracker::setColourWrite( const P32 mask )
+    {
+        if ( _activeState._colourWrite.i != mask.i )
+        {
+            gl46core::glColorMask( mask.b[0] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // R
+                                   mask.b[1] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // G
+                                   mask.b[2] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // B
+                                   mask.b[3] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE ); // A
+            _activeState._colourWrite = mask;
+            return true;
+        }
+
+        return false;
+    }
+
     void GLStateTracker::applyDefaultRenderState()
     {
         const RenderStateBlock& state = _activeState;
@@ -1154,14 +1169,8 @@ namespace Divide
             ret = true;
         }
 
-        if ( _activeState._colourWrite.i != newBlock._colourWrite.i )
+        if ( setColourWrite( newBlock._colourWrite ) )
         {
-            const P32 cWrite = newBlock._colourWrite;
-            gl46core::glColorMask( cWrite.b[0] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // R
-                                   cWrite.b[1] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // G
-                                   cWrite.b[2] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // B
-                                   cWrite.b[3] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE ); // A
-
             ret = true;
         }
 

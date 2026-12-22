@@ -1546,6 +1546,8 @@ namespace Divide
 
                         s_stateTracker.setClearColour( crtCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )]._colour );
                         const bool previousDepthWrite = s_stateTracker.getActiveState()._depthWriteEnabled;
+                        const P32 previousColourWrite = s_stateTracker.getActiveState()._colourWrite;
+                        s_stateTracker.setColourWrite( P32_FLAGS_TRUE );
                         if ( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._enabled )
                         {
                             s_stateTracker.setClearDepth( ToDeviceDepth( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._colour.r ) );
@@ -1554,6 +1556,7 @@ namespace Divide
                         }
                         gl46core::glClear( mask );
                         s_stateTracker.setDepthWrite( previousDepthWrite );
+                        s_stateTracker.setColourWrite( previousColourWrite );
                     }
                     PushDebugMessage( _context.context().config(), crtCmd->_name.c_str(), SCREEN_TARGET_ID );
                 }
