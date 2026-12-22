@@ -39,51 +39,8 @@ class NodeDrawCommands
     std::atomic<bool>           _built{ false };
 };
 
-template<typename Func>
-bool NodeDrawCommands::buildOnce( Func&& build )
-{
-    if ( _built.load( std::memory_order_acquire ) ) [[likely]]
-    {
-        return true;
-    }
-
-    LockGuard<Mutex> lock( _buildLock );
-    if ( !_built.load( std::memory_order_relaxed ) )
-    {
-        build( _commands );
-        _built.store( !_commands.empty(), std::memory_order_release );
-    }
-
-    return _built.load( std::memory_order_relaxed );
-}
-
-inline void NodeDrawCommands::setRenderOptions( const bool geometry, const bool wireframe ) noexcept
-{
-    // Every pass sets the same options. Writing only changes keeps the passes from invalidating each other's caches.
-    if ( _renderGeometry.load( std::memory_order_relaxed ) != geometry )
-    {
-        _renderGeometry.store( geometry, std::memory_order_relaxed );
-    }
-    if ( _renderWireframe.load( std::memory_order_relaxed ) != wireframe )
-    {
-        _renderWireframe.store( wireframe, std::memory_order_relaxed );
-    }
-}
-
-inline void NodeDrawCommands::copyTo( GenericDrawCommandContainer& commandsOut ) const
-{
-    const std::span<const GenericDrawCommand> source = commands();
-    commandsOut.assign( source.data(), source.data() + source.size() );
-
-    const bool geometry  = _renderGeometry.load( std::memory_order_relaxed );
-    const bool wireframe = _renderWireframe.load( std::memory_order_relaxed );
-    for ( GenericDrawCommand& command : commandsOut )
-    {
-        setOption( command, CmdRenderOptions::RENDER_GEOMETRY, geometry );
-        setOption( command, CmdRenderOptions::RENDER_WIREFRAME, wireframe );
-    }
-}
-
 } //namespace Divide
+
+#include "NodeDrawCommands.inl"
 
 #endif //DVD_NODE_DRAW_COMMANDS_H_

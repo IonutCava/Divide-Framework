@@ -66,11 +66,11 @@ namespace Divide
 
     TEST_CASE( "Threads that build the same node draw commands all see one finished build", "[renderer][node_draw_commands]" )
     {
-        constexpr U32 roundCount   = 500u;
-        constexpr U32 commandCount = 32u;
-        constexpr U32 threadCount  = 4u;
+        constexpr U32 ROUND_COUNT   = 500u;
+        constexpr U32 COMMAND_COUNT = 32u;
+        constexpr U32 THREAD_COUNT  = 4u;
 
-        vector<std::unique_ptr<NodeDrawCommands>> rounds( roundCount );
+        vector<std::unique_ptr<NodeDrawCommands>> rounds( ROUND_COUNT );
         for ( std::unique_ptr<NodeDrawCommands>& drawCommands : rounds )
         {
             drawCommands = std::make_unique<NodeDrawCommands>();
@@ -79,7 +79,7 @@ namespace Divide
         std::atomic<U32> buildCount{ 0u };
         std::atomic<U32> incompleteReads{ 0u };
         std::atomic<U32> arrivals{ 0u };
-        std::array<std::thread, threadCount> threads;
+        std::array<std::thread, THREAD_COUNT> threads;
         for ( std::thread& thread : threads )
         {
             thread = std::thread( [&rounds, &buildCount, &incompleteReads, &arrivals]()
@@ -88,7 +88,7 @@ namespace Divide
                 for ( const std::unique_ptr<NodeDrawCommands>& drawCommands : rounds )
                 {
                     // Start each round together, so that the threads really compete for the build
-                    expectedArrivals += threadCount;
+                    expectedArrivals += THREAD_COUNT;
                     arrivals.fetch_add( 1u );
                     while ( arrivals.load() < expectedArrivals )
                     {
@@ -100,12 +100,12 @@ namespace Divide
                     const bool hasCommands = drawCommands->buildOnce( [&buildCount]( GenericDrawCommandContainer& commandsOut )
                     {
                         buildCount.fetch_add( 1u );
-                        AddCommands( commandsOut, commandCount );
+                        AddCommands( commandsOut, COMMAND_COUNT );
                     } );
 
                     const std::span<const GenericDrawCommand> commands = drawCommands->commands();
-                    if ( ( earlyCount != 0u && earlyCount != commandCount ) || !hasCommands ||
-                         commands.size() != commandCount || commands.back()._cmd.indexCount != commandCount )
+                    if ( ( earlyCount != 0u && earlyCount != COMMAND_COUNT ) || !hasCommands ||
+                         commands.size() != COMMAND_COUNT || commands.back()._cmd.indexCount != COMMAND_COUNT )
                     {
                         incompleteReads.fetch_add( 1u );
                     }
@@ -117,7 +117,7 @@ namespace Divide
             thread.join();
         }
 
-        CHECK( buildCount.load() == roundCount );
+        CHECK( buildCount.load() == ROUND_COUNT );
         CHECK( incompleteReads.load() == 0u );
     }
 }

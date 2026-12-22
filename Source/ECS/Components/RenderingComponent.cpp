@@ -694,6 +694,16 @@ namespace Divide
                 {
                     isInstanced( RequiresInstancedIndirection( isInstanced(), false, cmd._cmd.instanceCount ) );
                 }
+
+                // Part of the build, so that no pass sees the commands before the material asks for its instanced shader
+                if ( isInstanced() && _materialInstance != INVALID_HANDLE<Material> )
+                {
+                    ResourcePtr<Material> materialInstance = Get( _materialInstance );
+                    if ( materialInstance != nullptr )
+                    {
+                        materialInstance->properties().isInstanced( true );
+                    }
+                }
             } );
 
             if ( hasCommands && _materialInstance != INVALID_HANDLE<Material> )
@@ -704,10 +714,6 @@ namespace Divide
                     return false;
                 }
 
-                if ( isInstanced() )
-                {
-                    material->properties().isInstanced( true );
-                }
                 needsNewShader = material->properties().needsNewShader();
             }
 

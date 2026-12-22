@@ -661,6 +661,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/RenderAPIWrapper.h
                              Platform/Video/Headers/RenderPackage.h
                              Platform/Video/Headers/NodeDrawCommands.h
+                             Platform/Video/Headers/NodeDrawCommands.inl
                              Platform/Video/Headers/RenderPackageTable.h
                              Platform/Video/Headers/RenderStagePass.h
                              Platform/Video/Headers/RenderStateBlock.h
@@ -762,6 +763,7 @@ set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/Video/GraphicsResource.cpp
                      Platform/Video/IMPrimitive.cpp
                      Platform/Video/LockManager.cpp
+                     Platform/Video/NodeDrawCommands.cpp
                      Platform/Video/Pipeline.cpp
                      Platform/Video/PushConstants.cpp
                      Platform/Video/RenderPackage.cpp
