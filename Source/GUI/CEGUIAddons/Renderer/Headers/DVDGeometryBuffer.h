@@ -33,6 +33,7 @@
 #include "CEGUI/Quaternion.h"
 
 #include <glm/mat4x4.hpp>
+#include "GeometryUploadState.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
 namespace Divide
@@ -68,12 +69,12 @@ private:
     using BatchList = Divide::vector<BatchInfo>;
     using VertexList = Divide::vector<DVDVertex>;
 
+    static constexpr Divide::U32 INITIAL_VERTEX_CAPACITY = 256u;
+
 public:
     DVDGeometryBuffer( CEGUIRenderer& owner );
 
     [[nodiscard]] const glm::mat4& getMatrix() const;
-
-    void updateBuffers();
 
 #pragma region GeometryBuffer Interface
     void draw() const override;
@@ -100,8 +101,10 @@ protected:
     //! perform batch management operations prior to adding new geometry.
     void performBatchManagement();
     void updateMatrix() const;
-    //! recreates the Divide specific geometry buffer. Usually called if "initialDataSize" is larger than the current buffer size
-    void recreateBuffer(Divide::Byte* initialData, size_t intialDataSize);
+    //! makes an empty Divide specific geometry buffer with room for the capacity of the upload state
+    void createBuffer() const;
+    //! sends the vertices to the GPU if they changed since the last upload. Draws are the only callers.
+    void uploadVertices() const;
 
 protected:
     //! CEGUIRenderer that owns the GeometryBuffer.
@@ -115,9 +118,11 @@ protected:
     Quaternion _rotation{Quaternion::IDENTITY};
     Vector3f _pivot{0.f, 0.f, 0.f};
     RenderEffect* _effect{nullptr};
-    uint _bufferSize{0u};
+    mutable Divide::GeometryUploadState _uploadState{INITIAL_VERTEX_CAPACITY};
     Divide::SamplerDescriptor _sampler{};
-    Divide::GPUBuffer_uptr _gvd;
+    mutable Divide::GPUBuffer_uptr _gvd;
+    //! outgrown buffers that the current frame may still draw from
+    mutable Divide::vector<Divide::GPUBuffer_uptr> _replacedBuffers;
     mutable glm::mat4 _matrix;
     mutable bool _matrixValid{false};
 };

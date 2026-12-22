@@ -54,13 +54,8 @@ namespace CEGUI
 //----------------------------------------------------------------------------//
 DVDGeometryBuffer::DVDGeometryBuffer( CEGUIRenderer& owner)
     : _owner( &owner )
-    , _bufferSize(1 << 8u)
 {
-    thread_local size_t BUFFER_IDX = 0u;
-
-    _gvd = owner.context().newGPUBuffer(Divide::Config::MAX_FRAMES_IN_FLIGHT + 1u, Divide::Util::StringFormat("CEGUI_VB_{}", BUFFER_IDX++).c_str());
-
-    recreateBuffer(nullptr, 0u);
+    createBuffer();
 
     _sampler._wrapU = Divide::TextureWrap::CLAMP_TO_EDGE;
     _sampler._wrapV = Divide::TextureWrap::CLAMP_TO_EDGE;
@@ -71,6 +66,8 @@ DVDGeometryBuffer::DVDGeometryBuffer( CEGUIRenderer& owner)
 void DVDGeometryBuffer::draw() const
 {
     using namespace Divide;
+
+    uploadVertices();
 
     const CEGUI::Rectf viewPort = _owner->getActiveViewPort();
 
@@ -158,7 +155,7 @@ void DVDGeometryBuffer::appendGeometry(const Vertex* const vbuff, uint vertex_co
         _vertices.push_back( vd );
     }
 
-    updateBuffers();
+    _uploadState.markChanged();
 }
 
 void DVDGeometryBuffer::reset()
@@ -167,53 +164,64 @@ void DVDGeometryBuffer::reset()
     _vertices.clear();
     _activeTexture = nullptr;
 
-    updateBuffers();
+    _uploadState.markChanged();
 }
 
-void DVDGeometryBuffer::recreateBuffer( Divide::Byte* initialData, const size_t intialDataSize )
+void DVDGeometryBuffer::createBuffer() const
 {
     using namespace Divide;
 
-    GPUBuffer::SetBufferParams params = {};
-    params._initialData = { initialData, intialDataSize };
+    thread_local size_t BUFFER_IDX = 0u;
 
-    params._elementCount = _bufferSize;
+    _gvd = _owner->context().newGPUBuffer( Config::MAX_FRAMES_IN_FLIGHT + 1u, Util::StringFormat( "CEGUI_VB_{}", BUFFER_IDX++ ).c_str() );
+
+    // No initial data: the backends would copy a whole slot of it, which is more than the vertices that exist
+    GPUBuffer::SetBufferParams params = {};
+    params._elementCount = _uploadState.capacity();
     params._elementSize = sizeof( DVDVertex );
     params._updateFrequency = BufferUpdateFrequency::OFTEN;
     params._usageType = BufferUsageType::VERTEX_BUFFER;
     params._bindIdx = 0u;
 
+    // Draws only read slots written by uploadVertices, which locks what it writes
     const BufferLock lock = _gvd->setBuffer( params );
-
-    if ( _owner->memCmd() )
-    {
-        _owner->memCmd()->_bufferLocks.push_back( lock );
-    }
+    DIVIDE_UNUSED( lock );
 }
 
-void DVDGeometryBuffer::updateBuffers()
+void DVDGeometryBuffer::uploadVertices() const
 {
-    const Divide::U32 vertexCount = Divide::to_U32(_vertices.size());
-    if ( vertexCount > 0u )
-    {
-        bool needNewBuffer = false;
-        if(_bufferSize < vertexCount)
-        {
-            needNewBuffer = true;
-            _bufferSize = vertexCount;
-        }
+    using namespace Divide;
 
-        Divide::Byte* data = (Divide::Byte*)_vertices.data();
-        if( needNewBuffer )
-        {
-            recreateBuffer(data, vertexCount * sizeof( DVDVertex ) );
-        }
-        else
-        {
-            _gvd->incQueue();
-            _owner->memCmd()->_bufferLocks.push_back(_gvd->updateBuffer(0u, vertexCount, data));
-        }
+    const U32 vertexCount = to_U32( _vertices.size() );
+    const GeometryUploadState::Upload upload = _uploadState.next( vertexCount, GFXDevice::FrameCount() );
+    if ( !upload._isNeeded )
+    {
+        return;
     }
+
+    if ( upload._advancesRing )
+    {
+        // Every draw and lock that points at these has been submitted. The GPU may still be reading them, but both
+        // backends hold on to the memory of a destroyed buffer until it is done.
+        _replacedBuffers.clear();
+    }
+    if ( upload._needsNewBuffer )
+    {
+        if ( !upload._advancesRing )
+        {
+            // An earlier view of this frame recorded a draw and a lock that point at the buffer
+            _replacedBuffers.push_back( MOV( _gvd ) );
+        }
+        createBuffer();
+    }
+    if ( upload._advancesRing )
+    {
+        _gvd->incQueue();
+    }
+
+    // updateBuffer only reads from the pointer
+    const bufferPtr data = const_cast<DVDVertex*>( _vertices.data() );
+    _owner->memCmd()->_bufferLocks.push_back( _gvd->updateBuffer( 0u, vertexCount, data ) );
 }
 
 void DVDGeometryBuffer::performBatchManagement()
