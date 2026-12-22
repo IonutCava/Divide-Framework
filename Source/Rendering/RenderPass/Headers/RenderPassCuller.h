@@ -89,7 +89,8 @@ struct NodeCullParams {
     F32 _cullMaxDistance = F32_MAX;
     I32 _maxLoD = -1;
     RenderStagePass _stagePass{};
-    /// The player whose own camera this pass renders, or ViewAttachment::NO_PLAYER. Nodes attached to that view draw only then.
+    /// The player whose own camera this pass renders, or ViewAttachment::NO_PLAYER. Nodes attached to that view draw only
+    /// then, and nodes hidden from that player do not.
     PlayerIndex _viewPlayer = ViewAttachment::NO_PLAYER;
 };
 

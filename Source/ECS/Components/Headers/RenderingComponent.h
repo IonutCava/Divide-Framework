@@ -259,6 +259,11 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void setViewAttachment( const ViewAttachment& attachment, bool recursive = true );
     [[nodiscard]] const ViewAttachment& viewAttachment() const noexcept { return _viewAttachment; }
 
+    /// Leaves the node out of this player's own view, or out of none with ViewAttachment::NO_PLAYER. Other players, shadows and
+    /// reflections still show it. Recursive like setViewAttachment.
+    void setHiddenFromPlayer( PlayerIndex player, bool recursive = true );
+    [[nodiscard]] PlayerIndex hiddenFromPlayer() const noexcept { return _hiddenFromPlayer; }
+
     void drawDebugAxis();
     void drawSelectionGizmo();
     void drawSkeleton();
@@ -339,6 +344,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     ShaderBuffer* _instanceCountSource{ nullptr };
     U32 _instanceCountElement{ 0u };
     ViewAttachment _viewAttachment{};
+    PlayerIndex _hiddenFromPlayer = ViewAttachment::NO_PLAYER;
     RenderCallback _reflectionCallback{};
     RenderCallback _refractionCallback{};
 

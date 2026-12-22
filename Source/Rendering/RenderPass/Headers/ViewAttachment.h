@@ -59,6 +59,14 @@ namespace Divide
         bool operator==( const ViewAttachment& ) const = default;
     };
 
+    /// Whether a node draws in a pass. `viewPlayer` is the player whose own camera renders it, or ViewAttachment::NO_PLAYER for
+    /// everything else, such as shadows, reflections and probes. A node hidden from a player is missing from that player's own view only.
+    [[nodiscard]] constexpr bool DrawsInView( const PlayerIndex attachedTo, const PlayerIndex hiddenFrom, const PlayerIndex viewPlayer ) noexcept
+    {
+        const bool attachedElsewhere = attachedTo != ViewAttachment::NO_PLAYER && attachedTo != viewPlayer;
+        return !attachedElsewhere && ( viewPlayer == ViewAttachment::NO_PLAYER || hiddenFrom != viewPlayer );
+    }
+
     /// Places a view-space transform in the world in front of the camera: posed first, then scaled about the eye
     [[nodiscard]] inline TransformValues PlaceInView( const TransformValues& viewSpace, const CameraSnapshot& camera, const ViewAttachment& attachment ) noexcept
     {

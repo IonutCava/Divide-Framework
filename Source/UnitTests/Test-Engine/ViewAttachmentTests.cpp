@@ -64,6 +64,25 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "A node draws only in the views it belongs to", "[view_attachment]" )
+    {
+        constexpr PlayerIndex NONE = ViewAttachment::NO_PLAYER;
+
+        // Attached to the second player: in no other view, shadow or reflection
+        STATIC_CHECK( DrawsInView( 1u, NONE, 1u ) );
+        STATIC_CHECK_FALSE( DrawsInView( 1u, NONE, 0u ) );
+        STATIC_CHECK_FALSE( DrawsInView( 1u, NONE, NONE ) );
+
+        // Hidden from the second player: missing from that view and nowhere else
+        STATIC_CHECK_FALSE( DrawsInView( NONE, 1u, 1u ) );
+        STATIC_CHECK( DrawsInView( NONE, 1u, 0u ) );
+        STATIC_CHECK( DrawsInView( NONE, 1u, NONE ) );
+
+        // An ordinary node draws everywhere
+        STATIC_CHECK( DrawsInView( NONE, NONE, 0u ) );
+        STATIC_CHECK( DrawsInView( NONE, NONE, NONE ) );
+    }
+
     TEST_CASE( "A view-attached pose turns the node about the eye in view space", "[camera][view_attachment]" )
     {
         Camera camera{ "view-attachment-pose-test", Camera::Mode::FREE_FLY };

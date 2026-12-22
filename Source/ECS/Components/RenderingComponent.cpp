@@ -1180,6 +1180,16 @@ namespace Divide
         }
     }
 
+    void RenderingComponent::setHiddenFromPlayer( const PlayerIndex player, const bool recursive )
+    {
+        _hiddenFromPlayer = player;
+
+        if ( recursive )
+        {
+            ForEachChildRenderable( *_parentSGN, [player]( RenderingComponent& child ) { child.setHiddenFromPlayer( player, true ); } );
+        }
+    }
+
     void RenderingComponent::updateNearestProbes( const float3& position )
     {
         _reflectionProbePosition = position;
