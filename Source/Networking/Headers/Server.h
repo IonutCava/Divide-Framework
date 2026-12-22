@@ -37,8 +37,6 @@
 #include "Connection.h"
 #include "FileTransfer.h"
 
-#include <map>
-
 namespace Divide
 {
 namespace Networking
@@ -107,17 +105,18 @@ namespace Networking
         void queueFileRequest(const Connection_ptr& client, NetworkPacket& msg);
         /// Reading a file blocks the caller, so this answers a single request and takes the clients in turns
         void answerFileRequest();
-        void sendFile(const Connection_ptr& client, const string& folder, const string& fileName, FileTransferError error, const vector<Byte>& fileData) const;
+        void sendFile(const Connection_ptr& client, const string& folder, const string& fileName, FileTransferError error, const vector<Byte>& fileData);
 
         ResourcePath _sceneFolder;
         /// The thread that updates the server owns these two. The byte counts outlive connections, so that reconnecting does not reset them
         std::deque<FileRequestQueue> _fileRequests;
-        std::map<boost::asio::ip::address, U64> _fileBytesSent;
+        SentFileBytes _sentFileBytes;
         /// Context thread only
         vector<std::weak_ptr<Connection>> _openConnections;
         std::mutex _shutdownMutex;
         std::condition_variable _shutdownCv;
         bool _shutdownStarted{ false };
+        bool _isServerFileLimitLogged{ false };
     };
 
 } //namespace Networking

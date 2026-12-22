@@ -101,6 +101,58 @@ namespace Divide::Networking
             ResourcePath canonicalPath;
             return getCanonicalPath( path, canonicalPath ) == FileError::NONE && IsInside( canonicalFolder, canonicalPath );
         }
+
+        /// One machine can pick any address below its IPv6 prefix, so those count as one client
+        [[nodiscard]] boost::asio::ip::address ClientNetwork( const boost::asio::ip::address& client )
+        {
+            if ( !client.is_v6() )
+            {
+                return client;
+            }
+
+            const boost::asio::ip::address_v6 address = client.to_v6();
+            if ( address.is_v4_mapped() )
+            {
+                return boost::asio::ip::make_address_v4( boost::asio::ip::v4_mapped, address );
+            }
+
+            constexpr size_t PREFIX_BYTES = 8u;
+            boost::asio::ip::address_v6::bytes_type bytes = address.to_bytes();
+            std::fill( bytes.begin() + PREFIX_BYTES, bytes.end(), to_U8( 0u ) );
+            return boost::asio::ip::address_v6{ bytes };
+        }
+
+        /// Zero for a folder that does not exist. Nothing if part of it cannot be read
+        [[nodiscard]] std::optional<U64> FolderSizeBytes( const ResourcePath& folder )
+        {
+            if ( !entryExists( folder ) )
+            {
+                return 0u;
+            }
+
+            vector<DirectoryEntry> entries;
+            if ( listDirectory( folder, true, entries ) != FileError::NONE )
+            {
+                return std::nullopt;
+            }
+
+            U64 totalBytes = 0u;
+            for ( const DirectoryEntry& entry : entries )
+            {
+                if ( entry._type != FileSystemEntryType::FILE )
+                {
+                    continue;
+                }
+
+                U64 sizeBytes = 0u;
+                if ( fileSize( folder / entry._path, sizeBytes ) != FileError::NONE )
+                {
+                    return std::nullopt;
+                }
+                totalBytes += sizeBytes;
+            }
+            return totalBytes;
+        }
     }
 
     FileTransferError ResolveTransferPath( const ResourcePath& root,
@@ -151,10 +203,30 @@ namespace Divide::Networking
         return FileTransferError::NONE;
     }
 
+    FileTransferError SentFileBytes::check( const boost::asio::ip::address& client, const U64 bytes ) const
+    {
+        const auto network = _perNetwork.find( ClientNetwork( client ) );
+        if ( _total + bytes > Config::Networking::MAX_SERVER_FILE_BYTES ||
+             ( network == _perNetwork.end() && _perNetwork.size() >= Config::Networking::MAX_FILE_CLIENT_NETWORKS ) )
+        {
+            return FileTransferError::SERVER_LIMIT_REACHED;
+        }
+
+        const U64 sentBytes = network == _perNetwork.end() ? 0u : network->second;
+        return sentBytes + bytes > Config::Networking::MAX_SESSION_FILE_BYTES ? FileTransferError::SESSION_LIMIT_REACHED : FileTransferError::NONE;
+    }
+
+    void SentFileBytes::add( const boost::asio::ip::address& client, const U64 bytes )
+    {
+        _perNetwork[ClientNetwork( client )] += bytes;
+        _total += bytes;
+    }
+
     FileTransferError ReadTransferFile( const ResourcePath& sceneFolder,
                                         const std::string_view folder,
                                         const std::string_view fileName,
-                                        U64& sessionBytesInOut,
+                                        const boost::asio::ip::address& client,
+                                        SentFileBytes& sentInOut,
                                         vector<Byte>& dataOut )
     {
         TransferPath path;
@@ -201,9 +273,10 @@ namespace Divide::Networking
             return FileTransferError::FILE_TOO_LARGE;
         }
 
-        if ( sessionBytesInOut + sizeBytes > Config::Networking::MAX_SESSION_FILE_BYTES )
+        const FileTransferError limitError = sentInOut.check( client, sizeBytes );
+        if ( limitError != FileTransferError::NONE )
         {
-            return FileTransferError::SESSION_LIMIT_REACHED;
+            return limitError;
         }
 
         vector<Byte> data( to_size( sizeBytes ) );
@@ -215,8 +288,8 @@ namespace Divide::Networking
         }
         data.resize( readBytes );
 
-        sessionBytesInOut += readBytes;
-        dataOut            = MOV( data );
+        sentInOut.add( client, readBytes );
+        dataOut = MOV( data );
         return FileTransferError::NONE;
     }
 
@@ -226,6 +299,7 @@ namespace Divide::Networking
         {
             _sceneFolder = folder;
             _requests.clear();
+            _folderBytes.reset();
         }
     }
 
@@ -315,6 +389,27 @@ namespace Divide::Networking
             return FileTransferError::OUTSIDE_SCENE_FOLDER;
         }
 
+        if ( !_folderBytes.has_value() )
+        {
+            _folderBytes = FolderSizeBytes( canonicalFolder );
+            if ( !_folderBytes.has_value() )
+            {
+                return FileTransferError::WRITE_FAILED;
+            }
+        }
+
+        // The new file takes the place of one received earlier
+        U64 replacedBytes = 0u;
+        if ( fileExists( target ) && fileSize( target, replacedBytes ) != FileError::NONE )
+        {
+            return FileTransferError::WRITE_FAILED;
+        }
+        const U64 folderBytes = *_folderBytes - std::min( *_folderBytes, replacedBytes ) + data.size();
+        if ( folderBytes > Config::Networking::MAX_SESSION_FILE_BYTES )
+        {
+            return FileTransferError::RECEIVED_FOLDER_FULL;
+        }
+
         const string temporaryName = Util::StringFormat( "{}.{:x}.part", path._fileName, std::chrono::steady_clock::now().time_since_epoch().count() );
         if ( writeNewFile( targetFolder, temporaryName, data ) != FileError::NONE )
         {
@@ -329,6 +424,7 @@ namespace Divide::Networking
             return FileTransferError::WRITE_FAILED;
         }
 
+        _folderBytes = folderBytes;
         _sessionBytes += data.size();
         return FileTransferError::NONE;
     }
@@ -336,6 +432,7 @@ namespace Divide::Networking
     void FileReceiver::reset()
     {
         _requests.clear();
+        _folderBytes.reset();
         _sessionBytes = 0u;
     }
 } // namespace Divide::Networking

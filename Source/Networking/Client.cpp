@@ -95,6 +95,7 @@ namespace Divide::Networking
         _connection.reset();
         _fileReceiver.reset();
         _isUnrequestedFileLogged = false;
+        _isReceiveLimitLogged = false;
     }
 
 
@@ -280,6 +281,16 @@ namespace Divide::Networking
             vector<Byte> fileData;
             msg >> fileData;
             storeError = _fileReceiver.store( path, fileData );
+        }
+
+        if ( storeError == FileTransferError::SESSION_LIMIT_REACHED || storeError == FileTransferError::RECEIVED_FOLDER_FULL )
+        {
+            if ( !_isReceiveLimitLogged )
+            {
+                _isReceiveLimitLogged = true;
+                Console::errorfn( LOCALE_STR( "CLIENT_RECEIVE_LIMIT_REACHED" ), Names::fileTransferError[to_base( storeError )] );
+            }
+            return;
         }
 
         if ( storeError != FileTransferError::NONE )

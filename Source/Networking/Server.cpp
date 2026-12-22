@@ -386,21 +386,14 @@ namespace Divide::Networking
         const TransferPath request = MOV( queue._requests.front() );
         queue._requests.pop_front();
 
-        const boost::asio::ip::address address = queue._client->remoteAddress();
-        const auto sentBefore                  = _fileBytesSent.find( address );
-        U64 bytesSent                          = sentBefore == _fileBytesSent.end() ? 0u : sentBefore->second;
-
         // The scene may have changed since the request, so the path is resolved again
         vector<Byte> fileData;
         const FileTransferError error = ReadTransferFile( _sceneFolder,
                                                           request._folder,
                                                           request._fileName,
-                                                          bytesSent,
+                                                          queue._client->remoteAddress(),
+                                                          _sentFileBytes,
                                                           fileData );
-        if ( error == FileTransferError::NONE )
-        {
-            _fileBytesSent[address] = bytesSent;
-        }
         sendFile( queue._client, request._folder, request._fileName, error, fileData );
 
         if ( !queue._requests.empty() )
@@ -413,10 +406,18 @@ namespace Divide::Networking
                            const string& folder,
                            const string& fileName,
                            const FileTransferError error,
-                           const vector<Byte>& fileData ) const
+                           const vector<Byte>& fileData )
     {
         const bool flag = error == FileTransferError::NONE;
-        if ( !flag && !client->isFileRefusalLogged() )
+        if ( error == FileTransferError::SERVER_LIMIT_REACHED )
+        {
+            if ( !_isServerFileLimitLogged )
+            {
+                _isServerFileLimitLogged = true;
+                Console::errorfn( LOCALE_STR( "SERVER_FILE_LIMIT_REACHED" ) );
+            }
+        }
+        else if ( !flag && !client->isFileRefusalLogged() )
         {
             // The client chose the name, so it stays out of the log
             client->isFileRefusalLogged( true );

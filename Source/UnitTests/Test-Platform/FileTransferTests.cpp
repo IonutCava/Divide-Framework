@@ -27,6 +27,8 @@ namespace Divide::Networking
             return error == FileTransferError::NONE ? receiver.store( path, AsBytes( contents ) ) : error;
         }
 
+        const boost::asio::ip::address CLIENT = boost::asio::ip::address_v4::loopback();
+
         enum class LinkType : U8
         {
             SYMLINK,
@@ -145,34 +147,73 @@ namespace Divide::Networking
         WriteBinary( scene, "script.luau", "script" );
         WriteBinary( directory._path, "secret.xml", "secret" );
 
-        U64 sessionBytes = 0u;
+        SentFileBytes sent;
         vector<Byte> data;
-        REQUIRE( ReadTransferFile( scene, "props", "tree.xml", sessionBytes, data ) == FileTransferError::NONE );
+        REQUIRE( ReadTransferFile( scene, "props", "tree.xml", CLIENT, sent, data ) == FileTransferError::NONE );
         CHECK( std::ranges::equal( std::span<const Byte>{ data }, AsBytes( "contents" ) ) );
-        CHECK( sessionBytes == 8u );
 
         data.clear();
-        CHECK( ReadTransferFile( scene, "..", "secret.xml", sessionBytes, data ) == FileTransferError::INVALID_PATH );
-        CHECK( ReadTransferFile( scene, directory._path.string(), "secret.xml", sessionBytes, data ) == FileTransferError::INVALID_PATH );
-        CHECK( ReadTransferFile( scene, "", "script.luau", sessionBytes, data ) == FileTransferError::FILE_TYPE_NOT_ALLOWED );
-        CHECK( ReadTransferFile( scene, "", "missing.xml", sessionBytes, data ) == FileTransferError::FILE_UNAVAILABLE );
-        CHECK( ReadTransferFile( ResourcePath{}, "props", "tree.xml", sessionBytes, data ) == FileTransferError::NO_SCENE_FOLDER );
+        CHECK( ReadTransferFile( scene, "..", "secret.xml", CLIENT, sent, data ) == FileTransferError::INVALID_PATH );
+        CHECK( ReadTransferFile( scene, directory._path.string(), "secret.xml", CLIENT, sent, data ) == FileTransferError::INVALID_PATH );
+        CHECK( ReadTransferFile( scene, "", "script.luau", CLIENT, sent, data ) == FileTransferError::FILE_TYPE_NOT_ALLOWED );
+        CHECK( ReadTransferFile( scene, "", "missing.xml", CLIENT, sent, data ) == FileTransferError::FILE_UNAVAILABLE );
+        CHECK( ReadTransferFile( ResourcePath{}, "props", "tree.xml", CLIENT, sent, data ) == FileTransferError::NO_SCENE_FOLDER );
         REQUIRE( createDirectory( scene / "folder.xml" ) == FileError::NONE );
-        CHECK( ReadTransferFile( scene, "", "folder.xml", sessionBytes, data ) == FileTransferError::FILE_UNAVAILABLE );
+        CHECK( ReadTransferFile( scene, "", "folder.xml", CLIENT, sent, data ) == FileTransferError::FILE_UNAVAILABLE );
 
         const std::string large( Config::Networking::MAX_FILE_BYTES + 1u, 'x' );
         WriteBinary( scene, "large.txt", large );
         WriteBinary( scene, "largest.txt", std::string_view{ large }.substr( 1u ) );
-        CHECK( ReadTransferFile( scene, "", "large.txt", sessionBytes, data ) == FileTransferError::FILE_TOO_LARGE );
+        CHECK( ReadTransferFile( scene, "", "large.txt", CLIENT, sent, data ) == FileTransferError::FILE_TOO_LARGE );
         CHECK( data.empty() );
-        CHECK( sessionBytes == 8u );
-        CHECK( ReadTransferFile( scene, "", "largest.txt", sessionBytes, data ) == FileTransferError::NONE );
+        CHECK( ReadTransferFile( scene, "", "largest.txt", CLIENT, sent, data ) == FileTransferError::NONE );
+
+        // Only sent files count
+        CHECK( sent.check( CLIENT, Config::Networking::MAX_SESSION_FILE_BYTES - 8u - Config::Networking::MAX_FILE_BYTES ) == FileTransferError::NONE );
 
         data.clear();
-        sessionBytes = Config::Networking::MAX_SESSION_FILE_BYTES - 7u;
-        CHECK( ReadTransferFile( scene, "props", "tree.xml", sessionBytes, data ) == FileTransferError::SESSION_LIMIT_REACHED );
+        sent.add( CLIENT, Config::Networking::MAX_SESSION_FILE_BYTES - 8u - Config::Networking::MAX_FILE_BYTES - 7u );
+        CHECK( ReadTransferFile( scene, "props", "tree.xml", CLIENT, sent, data ) == FileTransferError::SESSION_LIMIT_REACHED );
         CHECK( data.empty() );
-        CHECK( sessionBytes == Config::Networking::MAX_SESSION_FILE_BYTES - 7u );
+        CHECK( sent.check( CLIENT, 7u ) == FileTransferError::NONE );
+    }
+
+    TEST_CASE( "The server counts sent files per client network and in total", "[networking_tests][file_transfer]" )
+    {
+        constexpr U64 clientLimit = Config::Networking::MAX_SESSION_FILE_BYTES;
+        constexpr U64 serverLimit = Config::Networking::MAX_SERVER_FILE_BYTES;
+        const auto address        = []( const std::string_view text ) { return boost::asio::ip::make_address( text ); };
+
+        SentFileBytes sent;
+        CHECK( sent.check( address( "192.0.2.1" ), clientLimit ) == FileTransferError::NONE );
+        CHECK( sent.check( address( "192.0.2.1" ), clientLimit + 1u ) == FileTransferError::SESSION_LIMIT_REACHED );
+        sent.add( address( "192.0.2.1" ), clientLimit );
+        CHECK( sent.check( address( "192.0.2.1" ), 1u ) == FileTransferError::SESSION_LIMIT_REACHED );
+        CHECK( sent.check( address( "::ffff:192.0.2.1" ), 1u ) == FileTransferError::SESSION_LIMIT_REACHED );
+        CHECK( sent.check( address( "192.0.2.2" ), clientLimit ) == FileTransferError::NONE );
+
+        // A new address below the same prefix is the same client
+        sent.add( address( "2001:db8:0:1::1" ), clientLimit );
+        CHECK( sent.check( address( "2001:db8:0:1:ffff:ffff:ffff:ffff" ), 1u ) == FileTransferError::SESSION_LIMIT_REACHED );
+        CHECK( sent.check( address( "2001:db8:0:2::1" ), clientLimit ) == FileTransferError::NONE );
+
+        for ( U32 i = 0u; i < serverLimit / clientLimit - 2u; ++i )
+        {
+            const boost::asio::ip::address_v4 client{ 0x0A000000u + i };
+            REQUIRE( sent.check( client, clientLimit ) == FileTransferError::NONE );
+            sent.add( client, clientLimit );
+        }
+        CHECK( sent.check( address( "192.0.2.2" ), 1u ) == FileTransferError::SERVER_LIMIT_REACHED );
+
+        SentFileBytes manyClients;
+        for ( U32 i = 0u; i < Config::Networking::MAX_FILE_CLIENT_NETWORKS; ++i )
+        {
+            const boost::asio::ip::address_v4 client{ 0x0A000000u + i };
+            REQUIRE( manyClients.check( client, 1u ) == FileTransferError::NONE );
+            manyClients.add( client, 1u );
+        }
+        CHECK( manyClients.check( address( "192.0.2.1" ), 1u ) == FileTransferError::SERVER_LIMIT_REACHED );
+        CHECK( manyClients.check( address( "10.0.0.0" ), 1u ) == FileTransferError::NONE );
     }
 
     TEST_CASE( "The server keeps node saves and received files to itself", "[networking_tests][file_transfer]" )
@@ -186,11 +227,11 @@ namespace Divide::Networking
         WriteBinary( scene / "props" / "nodes", "shared.xml", "shared" );
         WriteBinary( scene, "nodes.xml", "shared" );
 
-        U64 sessionBytes = 0u;
+        SentFileBytes sent;
         vector<Byte> data;
         const auto read = [&]( const std::string_view folder, const std::string_view fileName )
         {
-            return ReadTransferFile( scene, folder, fileName, sessionBytes, data );
+            return ReadTransferFile( scene, folder, fileName, CLIENT, sent, data );
         };
         CHECK( read( "nodes", "save.xml" ) == FileTransferError::PRIVATE_FOLDER );
         CHECK( read( "nodes/deep", "save.xml" ) == FileTransferError::PRIVATE_FOLDER );
@@ -231,9 +272,9 @@ namespace Divide::Networking
                 SKIP( "This machine cannot create that kind of link" );
             }
             REQUIRE( fileExists( scene / "link" / "secret.xml" ) );
-            U64 sessionBytes = 0u;
+            SentFileBytes sent;
             vector<Byte> data;
-            CHECK( ReadTransferFile( scene, "link", "secret.xml", sessionBytes, data ) == FileTransferError::OUTSIDE_SCENE_FOLDER );
+            CHECK( ReadTransferFile( scene, "link", "secret.xml", CLIENT, sent, data ) == FileTransferError::OUTSIDE_SCENE_FOLDER );
             CHECK( data.empty() );
         }
 
@@ -280,10 +321,10 @@ namespace Divide::Networking
         }
         REQUIRE( createSymlink( directory._path / "data.txt", directory._path / "alias.xml" ) == FileError::NONE );
 
-        U64 sessionBytes = 0u;
+        SentFileBytes sent;
         vector<Byte> data;
-        CHECK( ReadTransferFile( directory._path, "", "script.xml", sessionBytes, data ) == FileTransferError::FILE_TYPE_NOT_ALLOWED );
-        CHECK( ReadTransferFile( directory._path, "", "alias.xml", sessionBytes, data ) == FileTransferError::NONE );
+        CHECK( ReadTransferFile( directory._path, "", "script.xml", CLIENT, sent, data ) == FileTransferError::FILE_TYPE_NOT_ALLOWED );
+        CHECK( ReadTransferFile( directory._path, "", "alias.xml", CLIENT, sent, data ) == FileTransferError::NONE );
         CHECK( std::ranges::equal( std::span<const Byte>{ data }, AsBytes( "data" ) ) );
     }
 
@@ -359,7 +400,21 @@ namespace Divide::Networking
 
         receiver.reset();
         CHECK( Receive( receiver, "", "21.txt", "x" ) == FileTransferError::NOT_REQUESTED );
+        // Joining again allows new transfers, but no more disk space
+        const ResourcePath received = directory._path / Config::Networking::RECEIVED_FOLDER_NAME;
         REQUIRE( receiver.request( "", "21.txt", path ) == FileTransferError::NONE );
-        CHECK( Receive( receiver, "", "21.txt", "x" ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, "", "21.txt", "x" ) == FileTransferError::RECEIVED_FOLDER_FULL );
+        CHECK_FALSE( fileExists( received / "21.txt" ) );
+        REQUIRE( receiver.request( "", "2.txt", path ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, "", "2.txt", largest ) == FileTransferError::NONE );
+
+        // A shorter replacement frees the difference, files in subfolders count too
+        REQUIRE( receiver.request( "", "2.txt", path ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, "", "2.txt", largest.substr( 2u ) ) == FileTransferError::NONE );
+        REQUIRE( receiver.request( "props", "21.txt", path ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, "props", "21.txt", "xy" ) == FileTransferError::NONE );
+        receiver.reset();
+        REQUIRE( receiver.request( "", "22.txt", path ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, "", "22.txt", "x" ) == FileTransferError::RECEIVED_FOLDER_FULL );
     }
 }

@@ -91,6 +91,7 @@ namespace Networking
         bool _disconnectTimedOut{ false };
         bool _heartbeatStarted = false;
         bool _isUnrequestedFileLogged = false;
+        bool _isReceiveLimitLogged = false;
         FileReceiver _fileReceiver;
 
         // The client has a single instance of a "connection" object, which handles data transfer

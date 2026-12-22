@@ -8,6 +8,10 @@
 
 #include "Platform/File/Headers/ResourcePath.h"
 
+#include <boost/asio/ip/address.hpp>
+
+#include <map>
+
 namespace Divide::Networking
 {
     enum class FileTransferError : U8
@@ -27,6 +31,10 @@ namespace Divide::Networking
         FILE_UNAVAILABLE,
         FILE_TOO_LARGE,
         SESSION_LIMIT_REACHED,
+        /// The server sent all it may to all clients together, or has no room to count for another client network
+        SERVER_LIMIT_REACHED,
+        /// The files received for this scene already take all the disk space they may
+        RECEIVED_FOLDER_FULL,
         WRITE_FAILED,
         COUNT
     };
@@ -34,7 +42,7 @@ namespace Divide::Networking
     namespace Names
     {
         static constexpr const char* fileTransferError[] = {
-            "NONE", "NO_SCENE_FOLDER", "INVALID_PATH", "FILE_TYPE_NOT_ALLOWED", "OUTSIDE_SCENE_FOLDER", "PRIVATE_FOLDER", "NOT_REQUESTED", "ALREADY_REQUESTED", "TOO_MANY_REQUESTS", "FILE_UNAVAILABLE", "FILE_TOO_LARGE", "SESSION_LIMIT_REACHED", "WRITE_FAILED", "UNKNOWN"
+            "NONE", "NO_SCENE_FOLDER", "INVALID_PATH", "FILE_TYPE_NOT_ALLOWED", "OUTSIDE_SCENE_FOLDER", "PRIVATE_FOLDER", "NOT_REQUESTED", "ALREADY_REQUESTED", "TOO_MANY_REQUESTS", "FILE_UNAVAILABLE", "FILE_TOO_LARGE", "SESSION_LIMIT_REACHED", "SERVER_LIMIT_REACHED", "RECEIVED_FOLDER_FULL", "WRITE_FAILED", "UNKNOWN"
         };
     }
 
@@ -60,12 +68,26 @@ namespace Divide::Networking
                                                          std::string_view fileName,
                                                          TransferPath& pathOut );
 
+    /// Server side: counts the file bytes sent, per client network and in total. Lives as long as the server, so reconnecting resets nothing.
+    class SentFileBytes
+    {
+    public:
+        /// NONE if this client may receive that many more bytes
+        [[nodiscard]] FileTransferError check( const boost::asio::ip::address& client, U64 bytes ) const;
+        void add( const boost::asio::ip::address& client, U64 bytes );
+
+    private:
+        std::map<boost::asio::ip::address, U64> _perNetwork;
+        U64 _total = 0u;
+    };
+
     /// Server side: reads a file a client named, if it lies inside the scene folder and outside its private folders after following
-    /// every link. Adds the file's size to `sessionBytesInOut`, the total sent to this client's address.
+    /// every link. Adds the file's size to `sentInOut`.
     [[nodiscard]] FileTransferError ReadTransferFile( const ResourcePath& sceneFolder,
                                                       std::string_view folder,
                                                       std::string_view fileName,
-                                                      U64& sessionBytesInOut,
+                                                      const boost::asio::ip::address& client,
+                                                      SentFileBytes& sentInOut,
                                                       vector<Byte>& dataOut );
 
     /// Client side: remembers which files were asked for and stores only those, below RECEIVED_FOLDER_NAME in the scene folder.
@@ -91,6 +113,8 @@ namespace Divide::Networking
     private:
         ResourcePath         _sceneFolder;
         vector<TransferPath> _requests;
+        /// What the received files take on disk. Measured before the first file of a session or scene is stored
+        std::optional<U64>   _folderBytes;
         U64                  _sessionBytes = 0u;
     };
 } // namespace Divide::Networking
