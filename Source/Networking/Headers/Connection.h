@@ -94,6 +94,9 @@ namespace Networking
             /// Call it after taking one of this connection's packets out of the incoming queue
             void onPacketTaken();
 
+            /// True from sending a SMSG_SEND_FILE packet until its last byte is on its way. Meaningless once disconnected
+            [[nodiscard]] bool hasUnsentFile() const noexcept;
+
         private:
             // ASYNC - Prime context to write a message header
             void writeHeader();
@@ -116,6 +119,8 @@ namespace Networking
             // Context thread: start a graceful shutdown
             void beginDisconnect();
             void onWriteQueueDrained();
+            /// Removes the packet that was just sent and starts on the next one
+            void onPacketSent();
             void shutdownSend();
             void handleReadError(const boost::system::error_code& ec, bool atPacketBoundary);
             void closeSocket();
@@ -129,6 +134,9 @@ namespace Networking
 
         // This queue holds all messages to be sent to the remote side of this connection
         PacketQueue _messagesOut;
+
+        // SMSG_SEND_FILE packets on their way through the queue above
+        std::atomic<U32> _unsentFiles{ 0u };
 
         // This references the incoming queue of the parent object
         OwnedPacketQueue& _messagesIn;
