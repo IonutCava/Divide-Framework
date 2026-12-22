@@ -262,7 +262,7 @@
 				<enabled>true</enabled>
 				<!-- between 4 and 64 -->
 				<sampleCount>16</sampleCount>
-				<strength>1</strength>
+				<strength>0.600000024</strength>
 				<!-- metres -->
 				<reach>0.5</reach>
 				<thickness>0.100000001</thickness>
