@@ -247,16 +247,18 @@ namespace Divide::Networking
 
     void Client::receiveFile(NetworkPacket& msg)
     {
+        U32 requestID{ 0u };
         bool flag{ false };
         string folder;
         string fileName;
+        msg >> requestID;
         msg >> flag;
         msg >> folder;
         msg >> fileName;
 
         // Everything in the packet is up to the server, so nothing below logs its text: only names that this client asked for
         TransferPath path;
-        const FileTransferError requestError = _fileReceiver.takeRequest( folder, fileName, path );
+        const FileTransferError requestError = _fileReceiver.takeRequest( requestID, folder, fileName, path );
         if ( requestError != FileTransferError::NONE )
         {
             if ( !_isUnrequestedFileLogged )
@@ -273,14 +275,17 @@ namespace Divide::Networking
             return;
         }
 
-        // Checked before copying the data out of the packet
-        FileTransferError storeError = FileTransferError::FILE_TOO_LARGE;
-        const size_t payloadBytes    = msg.body().bufferSize();
-        if ( payloadBytes <= Config::Networking::MAX_FILE_BYTES + sizeof( U32 ) )
+        // The data is stored straight from the packet, so a wrong size from the server never reserves memory or reads past the end
+        FileTransferError storeError = FileTransferError::MALFORMED_REPLY;
+        U32 fileBytes{ 0u };
+        if ( msg.body().bufferSize() >= sizeof( fileBytes ) )
         {
-            vector<Byte> fileData;
-            msg >> fileData;
-            storeError = _fileReceiver.store( path, fileData );
+            msg >> fileBytes;
+            const ByteBuffer& body = msg.body();
+            if ( body.bufferSize() == fileBytes )
+            {
+                storeError = _fileReceiver.store( path, { body.contents() + body.rpos(), fileBytes } );
+            }
         }
 
         if ( storeError == FileTransferError::SESSION_LIMIT_REACHED || storeError == FileTransferError::RECEIVED_FOLDER_FULL )
@@ -298,12 +303,12 @@ namespace Divide::Networking
             Console::errorfn( LOCALE_STR( "CLIENT_FAIL_SAVE_FILE" ),
                               path._folder,
                               path._fileName,
-                              payloadBytes,
+                              fileBytes,
                               Names::fileTransferError[to_base( storeError )] );
             return;
         }
 
-        Console::printfn( LOCALE_STR( "CLIENT_ON_RECEIVE_FILE_DATA" ), path._folder, path._fileName, payloadBytes );
+        Console::printfn( LOCALE_STR( "CLIENT_ON_RECEIVE_FILE_DATA" ), path._folder, path._fileName, fileBytes );
     }
 
     void Client::sendMessage(const NetworkPacket& msg)
@@ -322,10 +327,10 @@ namespace Divide::Networking
         // Names the narrow encoding cannot represent are refused, not converted
         const std::u8string folder = path.fileSystemPath().generic_u8string();
 
-        TransferPath checkedPath;
+        FileRequest request;
         const FileTransferError error = _fileReceiver.request( std::string_view{ reinterpret_cast<const char*>( folder.data() ), folder.size() },
                                                                name,
-                                                               checkedPath );
+                                                               request );
         if ( error != FileTransferError::NONE )
         {
             Console::errorfn( LOCALE_STR( "CLIENT_FAIL_REQUEST_FILE" ), Names::fileTransferError[to_base( error )] );
@@ -333,8 +338,9 @@ namespace Divide::Networking
         }
 
         NetworkPacket msg{OPCodes::CMSG_REQUEST_FILE};
-        msg << checkedPath._folder;
-        msg << checkedPath._fileName;
+        msg << request._id;
+        msg << request._path._folder;
+        msg << request._path._fileName;
         send(msg);
         return true;
     }

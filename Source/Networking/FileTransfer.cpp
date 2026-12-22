@@ -165,7 +165,8 @@ namespace Divide::Networking
             return FileTransferError::NO_SCENE_FOLDER;
         }
 
-        if ( folder.size() + fileName.size() > Config::Networking::MAX_FILE_PATH_LENGTH || !IsSafeComponent( fileName ) )
+        const size_t separatorLength = folder.empty() ? 0u : 1u;
+        if ( folder.size() + separatorLength + fileName.size() > Config::Networking::MAX_FILE_PATH_LENGTH || !IsSafeComponent( fileName ) )
         {
             return FileTransferError::INVALID_PATH;
         }
@@ -303,9 +304,10 @@ namespace Divide::Networking
         }
     }
 
-    FileTransferError FileReceiver::request( const std::string_view folder, const std::string_view fileName, TransferPath& pathOut )
+    FileTransferError FileReceiver::request( const std::string_view folder, const std::string_view fileName, FileRequest& requestOut )
     {
-        const FileTransferError pathError = ResolveTransferPath( _sceneFolder, folder, fileName, pathOut );
+        TransferPath path;
+        const FileTransferError pathError = ResolveTransferPath( _sceneFolder, folder, fileName, path );
         if ( pathError != FileTransferError::NONE )
         {
             return pathError;
@@ -316,16 +318,17 @@ namespace Divide::Networking
             return FileTransferError::TOO_MANY_REQUESTS;
         }
 
-        if ( eastl::find( _requests.cbegin(), _requests.cend(), pathOut ) != _requests.cend() )
+        if ( std::ranges::any_of( _requests, [&path]( const FileRequest& request ) { return request._path == path; } ) )
         {
             return FileTransferError::ALREADY_REQUESTED;
         }
 
-        _requests.push_back( pathOut );
+        requestOut = { ._path = MOV( path ), ._id = ++_lastRequestID };
+        _requests.push_back( requestOut );
         return FileTransferError::NONE;
     }
 
-    FileTransferError FileReceiver::takeRequest( const std::string_view folder, const std::string_view fileName, TransferPath& pathOut )
+    FileTransferError FileReceiver::takeRequest( const U32 requestID, const std::string_view folder, const std::string_view fileName, TransferPath& pathOut )
     {
         TransferPath path;
         const FileTransferError pathError = ResolveTransferPath( _sceneFolder, folder, fileName, path );
@@ -334,7 +337,7 @@ namespace Divide::Networking
             return pathError;
         }
 
-        const auto request = eastl::find( _requests.begin(), _requests.end(), path );
+        const auto request = std::ranges::find_if( _requests, [&path, requestID]( const FileRequest& open ) { return open._id == requestID && open._path == path; } );
         if ( request == _requests.end() )
         {
             return FileTransferError::NOT_REQUESTED;
@@ -419,8 +422,11 @@ namespace Divide::Networking
         // The rename replaces the name itself, so it never writes through a link
         if ( moveFile( targetFolder, temporaryName, targetFolder, path._fileName ) != FileError::NONE )
         {
-            const FileError removeError = deleteFile( targetFolder, temporaryName );
-            DIVIDE_UNUSED( removeError );
+            if ( deleteFile( targetFolder, temporaryName ) != FileError::NONE )
+            {
+                // The temporary file stays and takes space too, so measure the folder again before the next file
+                _folderBytes.reset();
+            }
             return FileTransferError::WRITE_FAILED;
         }
 

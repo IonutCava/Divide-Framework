@@ -343,8 +343,10 @@ namespace Divide::Networking
 
     void Server::queueFileRequest(const Connection_ptr& client, NetworkPacket& msg)
     {
+        U32 requestID{ 0u };
         string folder;
         string fileName;
+        msg >> requestID;
         msg >> folder;
         msg >> fileName;
 
@@ -359,42 +361,45 @@ namespace Divide::Networking
             }
             if ( queue->_requests.size() < Config::Networking::MAX_OPEN_FILE_REQUESTS )
             {
-                queue->_requests.push_back( MOV( path ) );
+                queue->_requests.push_back( { ._path = MOV( path ), ._id = requestID } );
                 return;
             }
             error = FileTransferError::TOO_MANY_REQUESTS;
         }
 
         // Refused without touching the disk, so there is no need to wait for a turn
-        sendFile( client, folder, fileName, error, {} );
+        sendFile( client, requestID, folder, fileName, error, {} );
     }
 
     void Server::answerFileRequest()
     {
-        // A client that left does not use up the turn
-        while ( !_fileRequests.empty() && !_fileRequests.front()._client->isConnected() )
-        {
-            _fileRequests.pop_front();
-        }
-        if ( _fileRequests.empty() )
+        // Clients that left or still receive a file do not use up the turn
+        std::erase_if( _fileRequests, []( const FileRequestQueue& queue ) { return !queue._client->isConnected(); } );
+        const auto next = std::ranges::find_if( _fileRequests, []( const FileRequestQueue& queue ) { return !queue._client->hasUnsentFile(); } );
+        if ( next == _fileRequests.end() )
         {
             return;
         }
 
-        FileRequestQueue queue = MOV( _fileRequests.front() );
-        _fileRequests.pop_front();
-        const TransferPath request = MOV( queue._requests.front() );
+        FileRequestQueue queue = MOV( *next );
+        _fileRequests.erase( next );
+        const FileRequest request = MOV( queue._requests.front() );
         queue._requests.pop_front();
 
-        // The scene may have changed since the request, so the path is resolved again
+        TransferPath currentPath;
         vector<Byte> fileData;
-        const FileTransferError error = ReadTransferFile( _sceneFolder,
-                                                          request._folder,
-                                                          request._fileName,
-                                                          queue._client->remoteAddress(),
-                                                          _sentFileBytes,
-                                                          fileData );
-        sendFile( queue._client, request._folder, request._fileName, error, fileData );
+        FileTransferError error = ResolveTransferPath( _sceneFolder, request._path._folder, request._path._fileName, currentPath );
+        if ( error == FileTransferError::NONE )
+        {
+            error = currentPath == request._path ? ReadTransferFile( _sceneFolder,
+                                                                     request._path._folder,
+                                                                     request._path._fileName,
+                                                                     queue._client->remoteAddress(),
+                                                                     _sentFileBytes,
+                                                                     fileData )
+                                                 : FileTransferError::SCENE_CHANGED;
+        }
+        sendFile( queue._client, request._id, request._path._folder, request._path._fileName, error, fileData );
 
         if ( !queue._requests.empty() )
         {
@@ -403,6 +408,7 @@ namespace Divide::Networking
     }
 
     void Server::sendFile( const Connection_ptr& client,
+                           const U32 requestID,
                            const string& folder,
                            const string& fileName,
                            const FileTransferError error,
@@ -425,6 +431,7 @@ namespace Divide::Networking
         }
 
         NetworkPacket msgOut{ OPCodes::SMSG_SEND_FILE };
+        msgOut << requestID;
         msgOut << flag;
         msgOut << folder;
         msgOut << fileName;
