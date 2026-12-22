@@ -157,6 +157,16 @@ TEST_CASE( "writeNewFile never replaces a file or writes through a link", "[file
         SKIP( "This machine cannot create symbolic links" );
     }
     CHECK( pathsAreEquivalent( directory / "target.txt", directory / "link.txt" ) );
+
+    // A relative target means the same file wherever the link lies. No relative path leads to another drive.
+    const std::filesystem::path relative = ( directory / "target.txt" ).fileSystemPath().lexically_relative( getWorkingDirectory().fileSystemPath() );
+    if ( !relative.empty() )
+    {
+        REQUIRE( createDirectory( directory / "sub" ) == FileError::NONE );
+        REQUIRE( createSymlink( ResourcePath{ relative }, directory / "sub" / "relative.txt" ) == FileError::NONE );
+        CHECK( pathsAreEquivalent( directory / "target.txt", directory / "sub" / "relative.txt" ) );
+    }
+
     CHECK( writeNewFile( directory, "link.txt", content ) == FileError::FILE_CREATE_ERROR );
 
     // A link to nothing must not create its target either
