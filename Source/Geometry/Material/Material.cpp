@@ -1333,10 +1333,20 @@ namespace Divide
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "OPAQUE_ALPHA", true );
             }
 
+            const bool alphaTestedDepthPass = hasAlphaTestedDepthPass( renderStagePass._stage );
             if ( isAlphaTested() && !isDepthPass && renderStagePass._passType == RenderPassType::MAIN_PASS )
             {
-                // The alpha-tested colour pass applies its own cutoff, so it can feed alpha-to-coverage.
+                // The alpha-tested colour pass applies its own cutoff, unless its depth pass already cut the geometry out.
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "ALPHA_TEST_PASS", true );
+                if ( alphaTestedDepthPass )
+                {
+                    moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "ALPHA_TEST_DEPTH_READY", true );
+                }
+            }
+            else if ( isPrePass && alphaTestedDepthPass )
+            {
+                // Depth only: the pre-pass normals and velocity describe opaque surfaces
+                moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "ALPHA_TEST_DEPTH_PASS", true );
             }
             else if ( ( properties().overrides().useAlphaDiscard() || isAlphaTested() ) &&
                       renderStagePass._passType != RenderPassType::OIT_PASS )
@@ -1815,7 +1825,11 @@ namespace Divide
                 }
                 else if ( IsZPrePass( renderStagePass ) ) //Z-PRE_PASS
                 {
-                    NOP();
+                    if ( hasAlphaTestedDepthPass( renderStagePass._stage ) )
+                    {
+                        // Its colour pass tests for equal depth without back-face culling
+                        ret._cullMode = CullMode::NONE;
+                    }
                 }
                 else //DEPTH
                 {
@@ -1826,10 +1840,11 @@ namespace Divide
             {
                 if ( isAlphaTested() )
                 {
-                    // Alpha-tested geometry skips the depth pre-pass, so it writes its own depth.
+                    // Alpha-tested geometry skips the depth pre-pass. It writes its own depth, here or in its depth pass.
                     // Like blended transparency, it is drawn without back-face culling.
-                    ret._zFunc = ComparisonFunction::LEQUAL;
-                    ret._depthWriteEnabled = true;
+                    const bool depthReady = hasAlphaTestedDepthPass( renderStagePass._stage );
+                    ret._zFunc = depthReady ? ComparisonFunction::EQUAL : ComparisonFunction::LEQUAL;
+                    ret._depthWriteEnabled = !depthReady;
                     ret._cullMode = CullMode::NONE;
                 }
                 else
@@ -1859,7 +1874,7 @@ namespace Divide
 
     bool Material::usesAlphaToCoverage( const RenderStagePass renderStagePass ) const noexcept
     {
-        return isAlphaTested() && AlphaToCoverageTarget( renderStagePass, _context->context().config() );
+        return isAlphaTested() && AlphaToCoverageTarget( renderStagePass, hasAlphaTestedDepthPass( renderStagePass._stage ), _context->context().config() );
     }
 
     bool Material::ComputesRoughness( const RenderStagePass renderStagePass, const bool alphaTested ) noexcept
@@ -1869,14 +1884,14 @@ namespace Divide
             return IsZPrePass( renderStagePass );
         }
 
-        // Alpha-tested geometry is not in the pre-pass, so its colour pass has no G-buffer roughness to read.
+        // Alpha-tested geometry writes no normals or roughness before its colour pass, so that pass has none to read.
         const bool readsGBuffer = renderStagePass._stage == RenderStage::DISPLAY &&
                                   renderStagePass._passType == RenderPassType::MAIN_PASS &&
                                   !alphaTested;
         return !readsGBuffer;
     }
 
-    bool Material::AlphaToCoverageTarget( const RenderStagePass renderStagePass, const Configuration& config ) noexcept
+    bool Material::AlphaToCoverageTarget( const RenderStagePass renderStagePass, const bool depthFirst, const Configuration& config ) noexcept
     {
         if ( IsShadowPass( renderStagePass ) )
         {
@@ -1897,8 +1912,9 @@ namespace Divide
         }
 
         // The display stage is the only colour stage that renders into a multisampled target.
+        // Whichever pass writes the depth picks the samples.
         return renderStagePass._stage == RenderStage::DISPLAY &&
-               renderStagePass._passType == RenderPassType::MAIN_PASS &&
+               renderStagePass._passType == ( depthFirst ? RenderPassType::PRE_PASS : RenderPassType::MAIN_PASS ) &&
                config.rendering.MSAASamples > 0u;
     }
 

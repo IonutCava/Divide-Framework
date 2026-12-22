@@ -101,6 +101,11 @@ class RenderQueue final : public KernelComponent {
                 return true;
             }
 
+            if ( binType == RenderBinType::ALPHA_TESTED && HasAlphaTestedDepthPass( stagePass._stage ) && stagePass._passType == RenderPassType::PRE_PASS )
+            {
+                return drawState;
+            }
+
             const bool transparencyPass = stagePass._passType == RenderPassType::OIT_PASS ||
                                           stagePass._passType == RenderPassType::TRANSPARENCY_PASS;
             return drawState && ForPass( stagePass, transparencyPass ? RenderBinContent::TRANSLUCENT : RenderBinContent::OPAQUE ).includes( binType );

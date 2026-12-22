@@ -2386,7 +2386,8 @@ namespace Divide
             {
                 CAPTURE( stage, bin );
                 const bool translucent = bin == RenderBinType::TRANSLUCENT;
-                const bool inPrePass = !translucent && bin != RenderBinType::ALPHA_TESTED;
+                // Alpha-tested geometry joins the depth buffer in its own pass, where the stage has one.
+                const bool inPrePass = !translucent && ( bin != RenderBinType::ALPHA_TESTED || HasAlphaTestedDepthPass( stage ) );
                 // The alpha-tested pass draws main pass packages, so every bin needs its main pass material.
                 CHECK( Params::RequiresMaterialForPreparation( { stage, RenderPassType::MAIN_PASS }, bin, false ) );
                 CHECK( Params::RequiresMaterialForPreparation( { stage, RenderPassType::PRE_PASS }, bin, true ) == inPrePass );

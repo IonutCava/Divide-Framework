@@ -95,10 +95,10 @@ void main() {
 
 -- Fragment.Colour
 
-#if !defined(PRE_PASS) && !defined(ALPHA_TEST_PASS)
+#if !defined(PRE_PASS) && (!defined(ALPHA_TEST_PASS) || defined(ALPHA_TEST_DEPTH_READY))
 // Forced early tests would write depth before an alpha test could discard the fragment
 layout(early_fragment_tests) in;
-#endif //!PRE_PASS && !ALPHA_TEST_PASS
+#endif //!PRE_PASS && (!ALPHA_TEST_PASS || ALPHA_TEST_DEPTH_READY)
 
 #define NO_REFLECTIONS
 //#define DEBUG_LODS
@@ -122,7 +122,10 @@ void main (void){
     NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
 
     vec4 albedo = texture(texDiffuse0, vec3(VAR._texCoord, _layer));
-#if defined(ALPHA_TEST_PASS)
+#if defined(ALPHA_TEST_DEPTH_READY)
+    // Its depth pass already cut the blades out
+    albedo.a = 1.f;
+#elif defined(ALPHA_TEST_PASS)
     // The distance fade thins coverage instead of moving the cutoff, which would shrink the blades.
     albedo.a = alphaTestFade(alphaTestCoverage(albedo.a), _alphaFactor);
     if (albedo.a <= 0.f)
@@ -168,13 +171,23 @@ void main (void){
 
 --Fragment.PrePass
 
+#if defined(ALPHA_TEST_DEPTH_PASS)
+#include "alphaTestDepth.frag"
+#else //ALPHA_TEST_DEPTH_PASS
 #include "prePass.frag"
+#endif //ALPHA_TEST_DEPTH_PASS
 #include "texturing.frag"
 
 layout(location = ATTRIB_FREE_START + 0) flat in uint  _layer;
 layout(location = ATTRIB_FREE_START + 1) flat in uint  _instanceID;
 layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
 
+#if defined(ALPHA_TEST_DEPTH_PASS)
+void main() {
+    // The distance fade thins coverage instead of moving the cutoff, which would shrink the blades.
+    writeAlphaTestedDepth(alphaTestFade(alphaTestCoverage(texture(texDiffuse0, vec3(VAR._texCoord, _layer)).a), _alphaFactor));
+}
+#else //ALPHA_TEST_DEPTH_PASS
 void main() {
     const float normalDerivativesSq = vertexNormalDerivativesSq();
     if (texture(texDiffuse0, vec3(VAR._texCoord, _layer)).a * _alphaFactor < ALPHA_DISCARD_THRESHOLD) {
@@ -183,6 +196,7 @@ void main() {
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
     writeGBuffer(data, normalDerivativesSq);
 }
+#endif //ALPHA_TEST_DEPTH_PASS
 
 --Fragment.Shadow.VSM
 
