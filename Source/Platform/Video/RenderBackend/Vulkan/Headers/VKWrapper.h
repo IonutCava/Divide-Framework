@@ -151,7 +151,7 @@ private:
     /// Builds the bound pipeline's wireframe variant the first time a wireframe draw needs it. Returns VK_NULL_HANDLE if it has none.
     [[nodiscard]] VkPipeline ensureWireframePipeline( VKStateTracker& stateTracker );
     void notePipelineCacheMisses( U32 misses );
-    void bindDynamicState(const RenderStateBlock& currentState, const RTBlendStates& blendStates, VkCommandBuffer cmdBuffer) noexcept;
+    void bindDynamicState(const RenderStateBlock& currentState, VkCommandBuffer cmdBuffer) noexcept;
     [[nodiscard]] bool bindShaderResources( const DescriptorSetEntries& descriptorSetEntries ) override;
 
 
@@ -262,7 +262,6 @@ public:
 
     static bool s_hasDebugMarkerSupport;
     static bool s_hasDescriptorBufferSupport;
-    static bool s_hasDynamicBlendStateSupport;
     static U32  s_maxDescriptorSetStorageBuffersDynamic;
     static U32  s_maxDescriptorSetUniformBuffersDynamic;
     static U32  s_maxPushDescriptors;
