@@ -429,6 +429,8 @@ namespace SmokeCapture
     constexpr size_t MAX_PENDING_FRAMES = 8u;
     /// Threads that encode captured frames, limited to half of the logical processors
     constexpr size_t MAX_WRITER_THREADS = 8u;
+    /// How long a capture waits for the GPU to finish a readback before the run fails as hung
+    constexpr U64 READBACK_TIMEOUT_NS = 10'000'000'000ull;
     /// A failing run waits this long for frames captured before the failure. Must stay below the supervisor's 10 s limit
     /// for collecting failure evidence, which also covers the debugger's dump.
     constexpr U32 FAILURE_DRAIN_TIMEOUT_MS = 4000u;

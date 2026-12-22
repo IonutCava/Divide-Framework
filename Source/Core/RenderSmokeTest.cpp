@@ -2104,7 +2104,18 @@ namespace Divide::RenderSmokeTest
         }
     }
 
-    void SaveFrameCapture( const U32 present, ImageReadbackData& imageInOut )
+    FrameCaptureInfo DescribeFrameCapture( const U32 present ) noexcept
+    {
+        const Runtime& state = State();
+        FrameCaptureInfo info{};
+        info._sceneTimeUS  = state._sceneRuntimeUS;
+        info._trackTimeUS  = std::min( CameraScriptTimeUS( present - 1u, state._options._cameraStepUS ), state._cameraTrackDurationUS );
+        info._present      = present;
+        info._hasTrackTime = state._cameraScriptStarted;
+        return info;
+    }
+
+    void SaveFrameCapture( const FrameCaptureInfo& info, ImageReadbackData& imageInOut )
     {
         if ( !FrameCaptureRequested() )
         {
@@ -2121,12 +2132,6 @@ namespace Divide::RenderSmokeTest
             StartFrameWriter();
             state._frameWriterStarted = true;
         }
-
-        FrameCaptureInfo info{};
-        info._sceneTimeUS  = state._sceneRuntimeUS;
-        info._trackTimeUS  = std::min( CameraScriptTimeUS( present - 1u, state._options._cameraStepUS ), state._cameraTrackDurationUS );
-        info._present      = present;
-        info._hasTrackTime = state._cameraScriptStarted;
         state._frameWriter.submit( info, imageInOut );
     }
 
@@ -2271,7 +2276,9 @@ namespace Divide::RenderSmokeTest
             FailOutput();
         }
 
-        // Frames captured before the failure are evidence, so give them a bounded time to reach the disk
+        // Frames that reached the writer before the failure are evidence, so give them a bounded time to reach the disk.
+        // Up to MAX_FRAMES_IN_FLIGHT newer ones may still be in the backend's readback ring. They are lost, because a failure can
+        // be raised inside a validation callback or on a lost device, where waiting for the GPU is not allowed or never ends.
         const bool framesSaved = State()._frameWriter.drain( std::chrono::milliseconds( Config::SmokeCapture::FAILURE_DRAIN_TIMEOUT_MS ) );
         DIVIDE_UNUSED( framesSaved );
 

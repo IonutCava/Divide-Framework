@@ -29,7 +29,7 @@ The first counted present samples scene time zero. Each following present advanc
 
 Check `FIXED_CAPTURE_STEP`, `CAPTURE_TIMING` and `FRAME_CAPTURE` in `events.log` for tick duration, scene time and track time. Application-time effects and load-time variation can still differ between runs. Keep offline captures separate from performance, allocation and acceptance runs.
 
-Check the current attempt's `events.log` for the camera and capture times. Check `frame_capture_truncated` in `result.txt`. Freezing game time cannot remove variation introduced at load. Check animated lights, wind, particles and overlays in the actual scene.
+Check the current attempt's `events.log` for the camera and capture times. Check `frame_capture_truncated` in `result.txt`. A failed run can lack its last three captured frames, which the GPU had not handed over yet. Freezing game time cannot remove variation introduced at load. Check animated lights, wind, particles and overlays in the actual scene.
 
 After a successful run, compare consecutive captures with [SmokeFrameDiff](../../../Tools/Smoke/SmokeFrameDiff.ps1). For a before/after comparison, save the first attempt's frames path and pass it as `-ReferenceDirectory` on the second run.
 

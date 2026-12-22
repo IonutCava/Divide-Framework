@@ -50,17 +50,22 @@ namespace Divide
     FWD_DECLARE_MANAGED_STRUCT( AllocatedImage );
     FWD_DECLARE_MANAGED_STRUCT( VMABuffer );
 
-    /// Vulkan objects reused by repeated smoke frame captures, so a capture does not recreate them or reallocate pixels
+    /// Vulkan objects of one smoke readback, reused by later captures while the image size is unchanged
     struct VKSmokeReadback : private NonCopyable
     {
         ~VKSmokeReadback();
         void destroy( VkDevice device ) noexcept;
+        /// Copies the pixels to dataInOut once the fence has signalled. Without wait it returns false while the GPU is still copying.
+        [[nodiscard]] bool read( VkDevice device, bool wait, ImageReadbackData& dataInOut ) noexcept;
 
         VMABuffer_uptr _staging;
         size_t _byteCount{ 0u };
         VkCommandPool _pool{ VK_NULL_HANDLE };
         VkCommandBuffer _commandBuffer{ VK_NULL_HANDLE };
         VkFence _fence{ VK_NULL_HANDLE };
+        U16 _width{ 0u };
+        U16 _height{ 0u };
+        bool _sourceIsBGR{ false };
     };
 
     class vkTexture final : public Texture
@@ -224,8 +229,8 @@ namespace Divide
         [[nodiscard]] ImageReadbackData readData(U16 mipLevel, const PixelAlignment& pixelPackAlignment) const noexcept override;
         [[nodiscard]] ImageReadbackData readData( VkCommandBuffer cmdBuffer, U16 mipLevel, const PixelAlignment& pixelPackAlignment) const noexcept;
         [[nodiscard]] ImageReadbackData readDataForSmoke() const noexcept;
-        /// Reads the colour image into dataInOut, creating readback's objects on first use and reusing them while the size is unchanged
-        void readDataForSmoke( VKSmokeReadback& readback, ImageReadbackData& dataInOut ) const noexcept;
+        /// Submits a copy of the colour image. Keep the image alive until readback.read() has returned the pixels.
+        void beginReadbackForSmoke( VKSmokeReadback& readback ) const noexcept;
         [[nodiscard]] VkImageView getImageView( const CachedImageView::Descriptor& descriptor ) const;
 
         [[nodiscard]] static VkImageAspectFlags GetAspectFlags( const TextureDescriptor& descriptor ) noexcept;

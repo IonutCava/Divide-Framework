@@ -1232,6 +1232,29 @@ namespace Divide
         FlushPipelineBarrier(cmdBuffer, TransitionType::BLIT_WRITE_TO_SHADER_READ, range, namedImage );
     }
 
+    namespace
+    {
+        void CheckSmokeReadback( const char* stage, const VkResult result )
+        {
+            if ( result == VK_SUCCESS )
+            {
+                return;
+            }
+
+            char detail[192]{};
+            std::snprintf( detail, sizeof( detail ), "%s returned %d", stage, to_I32( result ) );
+            if ( result == VK_ERROR_DEVICE_LOST )
+            {
+                ReportVulkanDeviceLost( detail );
+            }
+            if ( result == VK_TIMEOUT )
+            {
+                RenderSmokeTest::Fail( "gpu_hang", detail, RenderSmokeTest::DEVICE_LOST_EXIT );
+            }
+            RenderSmokeTest::Fail( "capture", detail, RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+        }
+    }
+
     VKSmokeReadback::~VKSmokeReadback() = default;
 
     void VKSmokeReadback::destroy( const VkDevice device ) noexcept
@@ -1251,16 +1274,47 @@ namespace Divide
         _byteCount = 0u;
     }
 
+    bool VKSmokeReadback::read( const VkDevice device, const bool wait, ImageReadbackData& dataInOut ) noexcept
+    {
+        const VkResult status = wait ? vkWaitForFences( device, 1u, &_fence, VK_TRUE, Config::SmokeCapture::READBACK_TIMEOUT_NS )
+                                     : vkGetFenceStatus( device, _fence );
+        if ( status == VK_NOT_READY )
+        {
+            return false;
+        }
+        CheckSmokeReadback( wait ? "vkWaitForFences" : "vkGetFenceStatus", status );
+
+        dataInOut._width = _width;
+        dataInOut._height = _height;
+        dataInOut._depth = 1u;
+        dataInOut._bpp = 4u;
+        dataInOut._numComponents = 4u;
+        dataInOut._sourceIsBGR = _sourceIsBGR;
+        dataInOut._sourceIsCompressed = false;
+        dataInOut._data.resize( _byteCount );
+        {
+            LockGuard<Mutex> lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
+            CheckSmokeReadback( "vmaInvalidateAllocation",
+                                vmaInvalidateAllocation( *VK_API::GetStateTracker()._allocatorInstance._allocator,
+                                                         _staging->_allocation, 0u, _byteCount ) );
+        }
+        std::memcpy( dataInOut._data.data(), _staging->_allocInfo.pMappedData, _byteCount );
+        return true;
+    }
+
     ImageReadbackData vkTexture::readDataForSmoke() const noexcept
     {
         VKSmokeReadback readback{};
         ImageReadbackData data{};
-        readDataForSmoke( readback, data );
-        readback.destroy( VK_API::GetStateTracker()._device->getVKDevice() );
+        beginReadbackForSmoke( readback );
+        const VkDevice device = VK_API::GetStateTracker()._device->getVKDevice();
+        const bool isComplete = readback.read( device, true, data );
+        DIVIDE_UNUSED( isComplete );
+        readback.destroy( device );
         return data;
     }
 
-    void vkTexture::readDataForSmoke( VKSmokeReadback& readback, ImageReadbackData& dataInOut ) const noexcept
+    void vkTexture::beginReadbackForSmoke( VKSmokeReadback& readback ) const noexcept
     {
         if ( _image == nullptr || _image->_image == VK_NULL_HANDLE || _width == 0u || _height == 0u ||
              !SupportsSmokeReadback( vkFormat(), sampleFlagBits(), _descriptor._layerCount, _depth ) )
@@ -1273,26 +1327,6 @@ namespace Divide
         {
             RenderSmokeTest::Fail( "capture", "Vulkan device unavailable for scene readback", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
         }
-
-        const auto checkResult = []( const char* stage, const VkResult result )
-        {
-            if ( result == VK_SUCCESS )
-            {
-                return;
-            }
-
-            char detail[192]{};
-            std::snprintf( detail, sizeof( detail ), "%s returned %d", stage, to_I32( result ) );
-            if ( result == VK_ERROR_DEVICE_LOST )
-            {
-                ReportVulkanDeviceLost( detail );
-            }
-            if ( result == VK_TIMEOUT )
-            {
-                RenderSmokeTest::Fail( "gpu_hang", detail, RenderSmokeTest::DEVICE_LOST_EXIT );
-            }
-            RenderSmokeTest::Fail( "capture", detail, RenderSmokeTest::CAPTURE_FAILURE_EXIT );
-        };
 
         const VkDevice vkDevice = device->getVKDevice();
         const size_t byteCount = to_size( _width ) * to_size( _height ) * 4u;
@@ -1307,29 +1341,32 @@ namespace Divide
             }
             readback._byteCount = byteCount;
         }
+        readback._width = _width;
+        readback._height = _height;
+        readback._sourceIsBGR = vkFormat() == VK_FORMAT_B8G8R8A8_UNORM || vkFormat() == VK_FORMAT_B8G8R8A8_SRGB;
 
         if ( readback._pool == VK_NULL_HANDLE )
         {
             VkCommandPoolCreateInfo poolInfo = vk::commandPoolCreateInfo();
             poolInfo.queueFamilyIndex = device->getQueue( QueueType::GRAPHICS )._index;
-            checkResult( "vkCreateCommandPool", vkCreateCommandPool( vkDevice, &poolInfo, nullptr, &readback._pool ) );
+            CheckSmokeReadback( "vkCreateCommandPool", vkCreateCommandPool( vkDevice, &poolInfo, nullptr, &readback._pool ) );
 
             const VkCommandBufferAllocateInfo allocationInfo = vk::commandBufferAllocateInfo( readback._pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1u );
-            checkResult( "vkAllocateCommandBuffers", vkAllocateCommandBuffers( vkDevice, &allocationInfo, &readback._commandBuffer ) );
+            CheckSmokeReadback( "vkAllocateCommandBuffers", vkAllocateCommandBuffers( vkDevice, &allocationInfo, &readback._commandBuffer ) );
 
             const VkFenceCreateInfo fenceInfo = vk::fenceCreateInfo();
-            checkResult( "vkCreateFence", vkCreateFence( vkDevice, &fenceInfo, nullptr, &readback._fence ) );
+            CheckSmokeReadback( "vkCreateFence", vkCreateFence( vkDevice, &fenceInfo, nullptr, &readback._fence ) );
         }
         else
         {
-            checkResult( "vkResetCommandPool", vkResetCommandPool( vkDevice, readback._pool, 0u ) );
-            checkResult( "vkResetFences", vkResetFences( vkDevice, 1u, &readback._fence ) );
+            CheckSmokeReadback( "vkResetCommandPool", vkResetCommandPool( vkDevice, readback._pool, 0u ) );
+            CheckSmokeReadback( "vkResetFences", vkResetFences( vkDevice, 1u, &readback._fence ) );
         }
 
         const VkCommandBuffer commandBuffer = readback._commandBuffer;
         const VMABuffer& staging = *readback._staging;
         const VkCommandBufferBeginInfo beginInfo = vk::commandBufferBeginInfo( VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT );
-        checkResult( "vkBeginCommandBuffer", vkBeginCommandBuffer( commandBuffer, &beginInfo ) );
+        CheckSmokeReadback( "vkBeginCommandBuffer", vkBeginCommandBuffer( commandBuffer, &beginInfo ) );
 
         VkImageMemoryBarrier2 imageBarrier = vk::imageMemoryBarrier2();
         imageBarrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
@@ -1355,7 +1392,8 @@ namespace Divide
 
         imageBarrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
         imageBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-        imageBarrier.dstStageMask = VK_API::AllShaderStages();
+        // The next frame is recorded while this copy may still run, so whatever it does first with the image has to wait for it
+        imageBarrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
         imageBarrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
         imageBarrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         imageBarrier.newLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
@@ -1372,28 +1410,11 @@ namespace Divide
         dependency.pBufferMemoryBarriers = &bufferBarrier;
         VK_PROFILE( vkCmdPipelineBarrier2, commandBuffer, &dependency );
 
-        checkResult( "vkEndCommandBuffer", vkEndCommandBuffer( commandBuffer ) );
+        CheckSmokeReadback( "vkEndCommandBuffer", vkEndCommandBuffer( commandBuffer ) );
         VkSubmitInfo submit = vk::submitInfo();
         submit.commandBufferCount = 1u;
         submit.pCommandBuffers = &commandBuffer;
-        checkResult( "vkQueueSubmit", device->submitToQueue( QueueType::GRAPHICS, submit, readback._fence ) );
-        checkResult( "vkWaitForFences", vkWaitForFences( vkDevice, 1u, &readback._fence, VK_TRUE, 10'000'000'000ull ) );
-
-        dataInOut._width = _width;
-        dataInOut._height = _height;
-        dataInOut._depth = 1u;
-        dataInOut._bpp = 4u;
-        dataInOut._numComponents = 4u;
-        dataInOut._sourceIsBGR = vkFormat() == VK_FORMAT_B8G8R8A8_UNORM || vkFormat() == VK_FORMAT_B8G8R8A8_SRGB;
-        dataInOut._sourceIsCompressed = false;
-        dataInOut._data.resize( byteCount );
-        {
-            LockGuard<Mutex> lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
-            checkResult( "vmaInvalidateAllocation",
-                         vmaInvalidateAllocation( *VK_API::GetStateTracker()._allocatorInstance._allocator,
-                                                  staging._allocation, 0u, byteCount ) );
-            std::memcpy( dataInOut._data.data(), staging._allocInfo.pMappedData, byteCount );
-        }
+        CheckSmokeReadback( "vkQueueSubmit", device->submitToQueue( QueueType::GRAPHICS, submit, readback._fence ) );
     }
 
     ImageReadbackData vkTexture::readData( const U16 mipLevel, const PixelAlignment& pixelPackAlignment ) const noexcept

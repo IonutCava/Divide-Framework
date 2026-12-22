@@ -15,6 +15,7 @@
 #include "Core/Headers/DisplayManager.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/FrameReadbackRing.h"
 #include "Core/Time/Headers/ProfileTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
@@ -232,7 +233,7 @@ namespace Divide
                                    RenderSmokeTest::CAPTURE_FAILURE_EXIT );
         }
 
-        [[nodiscard]] ImageReadbackData CaptureSmokeScene( GFXDevice& context )
+        [[nodiscard]] const glTexture& SmokeSceneTexture( GFXDevice& context )
         {
             const RenderTarget* target = context.renderTargetPool().getRenderTarget( RenderTargetNames::BACK_BUFFER );
             const RTAttachment* attachment = target != nullptr
@@ -243,18 +244,139 @@ namespace Divide
             {
                 RenderSmokeTest::Fail( "capture", "Scene colour attachment unavailable", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
+            return *static_cast<const glTexture*>( texture );
+        }
 
+        [[nodiscard]] ImageReadbackData CaptureSmokeScene( GFXDevice& context )
+        {
+            const glTexture& texture = SmokeSceneTexture( context );
             CheckSmokeGLError( "before scene readback" );
             gl46core::GLint previousPackBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
             GLStateTracker& stateTracker = GL_API::GetStateTracker();
             const PixelAlignment previousPackAlignment = stateTracker._packAlignment;
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
-            const ImageReadbackData data = texture->readData( 0u, {} );
+            const ImageReadbackData data = texture.readData( 0u, {} );
             stateTracker.setPixelPackAlignment( previousPackAlignment );
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, to_U32( previousPackBuffer ) );
             CheckSmokeGLError( "scene readback" );
             return data;
+        }
+
+        /// Pixel pack buffer of one frame capture, reused while the image size is unchanged
+        struct GLSmokeReadback
+        {
+            size_t _byteCount{ 0u };
+            gl46core::GLsync _fence{ nullptr };
+            gl46core::GLuint _buffer{ GL_NULL_HANDLE };
+            U16 _width{ 0u };
+            U16 _height{ 0u };
+            bool _sourceIsBGR{ false };
+        };
+
+        // Reused by every smoke frame capture; released in closeRenderingAPI
+        FrameReadbackRing<GLSmokeReadback> g_smokeReadbacks{};
+        ImageReadbackData g_smokeFrameData{};
+
+        [[nodiscard]] bool SaveSmokeReadback( GLSmokeReadback& readback, const FrameCaptureInfo& info, const bool wait )
+        {
+            const gl46core::GLenum status = gl46core::glClientWaitSync( readback._fence,
+                                                                        gl46core::SyncObjectMask::GL_SYNC_FLUSH_COMMANDS_BIT,
+                                                                        wait ? Config::SmokeCapture::READBACK_TIMEOUT_NS : 0u );
+            if ( status == gl46core::GL_TIMEOUT_EXPIRED )
+            {
+                if ( wait )
+                {
+                    RenderSmokeTest::Fail( "gpu_hang", "Timed out waiting for a frame readback", RenderSmokeTest::DEVICE_LOST_EXIT );
+                }
+                return false;
+            }
+            if ( status != gl46core::GL_ALREADY_SIGNALED && status != gl46core::GL_CONDITION_SATISFIED )
+            {
+                RenderSmokeTest::Fail( "frame_capture", "The frame readback fence failed", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+            GL_API::DestroyFenceSync( readback._fence );
+
+            const auto size = static_cast<gl46core::GLsizeiptr>( readback._byteCount );
+            const void* pixels = gl46core::glMapNamedBufferRange( readback._buffer, 0, size, gl46core::GL_MAP_READ_BIT );
+            if ( pixels == nullptr )
+            {
+                RenderSmokeTest::Fail( "frame_capture", "Unable to map the frame readback buffer", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+            g_smokeFrameData._width = readback._width;
+            g_smokeFrameData._height = readback._height;
+            g_smokeFrameData._depth = 1u;
+            g_smokeFrameData._bpp = 4u;
+            g_smokeFrameData._numComponents = 4u;
+            g_smokeFrameData._sourceIsBGR = readback._sourceIsBGR;
+            g_smokeFrameData._sourceIsCompressed = false;
+            g_smokeFrameData._data.resize( readback._byteCount );
+            std::memcpy( g_smokeFrameData._data.data(), pixels, readback._byteCount );
+            if ( gl46core::glUnmapNamedBuffer( readback._buffer ) != gl46core::GL_TRUE )
+            {
+                RenderSmokeTest::Fail( "frame_capture", "The frame readback buffer was lost", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+            CheckSmokeGLError( "frame readback" );
+
+            RenderSmokeTest::SaveFrameCapture( info, g_smokeFrameData );
+            return true;
+        }
+
+        void CaptureSmokeFrame( GFXDevice& context, const U32 present )
+        {
+            const glTexture& texture = SmokeSceneTexture( context );
+            const TextureDescriptor& descriptor = texture.descriptor();
+            const GLUtil::FormatAndDataType format = GLUtil::InternalFormatAndDataType( descriptor._baseFormat, descriptor._dataType, descriptor._packing );
+            if ( texture.numChannels() != 4u || format._dataType != gl46core::GL_UNSIGNED_BYTE || descriptor._layerCount != 1u || texture.depth() != 1u )
+            {
+                RenderSmokeTest::Fail( "frame_capture", "Unsupported scene image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+
+            CheckSmokeGLError( "before frame readback" );
+            GLSmokeReadback& readback = g_smokeReadbacks.acquire( SaveSmokeReadback );
+            readback._width = texture.width();
+            readback._height = texture.height();
+            readback._sourceIsBGR = IsBGRTexture( descriptor._baseFormat );
+
+            const size_t byteCount = to_size( readback._width ) * readback._height * 4u;
+            if ( readback._byteCount != byteCount )
+            {
+                gl46core::glDeleteBuffers( 1, &readback._buffer );
+                gl46core::glCreateBuffers( 1, &readback._buffer );
+                gl46core::glNamedBufferStorage( readback._buffer,
+                                                static_cast<gl46core::GLsizeiptr>( byteCount ),
+                                                nullptr,
+                                                gl46core::GL_MAP_READ_BIT | gl46core::GL_CLIENT_STORAGE_BIT );
+                readback._byteCount = byteCount;
+            }
+
+            gl46core::GLint previousPackBuffer = 0;
+            gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
+            GLStateTracker& stateTracker = GL_API::GetStateTracker();
+            const PixelAlignment previousPackAlignment = stateTracker._packAlignment;
+            stateTracker.setPixelPackAlignment( {} );
+            gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, readback._buffer );
+            gl46core::glGetTextureImage( texture.textureHandle(), 0, format._internalFormat, format._dataType, to_I32( byteCount ), nullptr );
+            gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, to_U32( previousPackBuffer ) );
+            stateTracker.setPixelPackAlignment( previousPackAlignment );
+            readback._fence = GL_API::CreateFenceSync();
+            CheckSmokeGLError( "frame readback request" );
+            if ( readback._fence == nullptr )
+            {
+                RenderSmokeTest::Fail( "frame_capture", "Unable to create the frame readback fence", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+            g_smokeReadbacks.submit( RenderSmokeTest::DescribeFrameCapture( present ), GFXDevice::FrameCount() );
+        }
+
+        void ReleaseSmokeReadbacks()
+        {
+            g_smokeReadbacks.drain( SaveSmokeReadback );
+            g_smokeReadbacks.forEachSlot( []( GLSmokeReadback& readback )
+            {
+                gl46core::glDeleteBuffers( 1, &readback._buffer );
+                readback = {};
+            } );
+            g_smokeFrameData = {};
         }
 
         [[nodiscard]] vector<Byte> CaptureSmokeEditor( const DisplayWindow& window )
@@ -799,6 +921,7 @@ namespace Divide
     void GL_API::closeRenderingAPI()
     {
         discardBufferReadbacks();
+        ReleaseSmokeReadbacks();
         glShader::EnableEarlyCompiles( false );
         glShaderProgram::DestroyStaticData();
         _stableSampledBindingCache.Clear();
@@ -956,12 +1079,12 @@ namespace Divide
         }
         if ( smokeEnabled && mainWindow && RenderSmokeTest::FrameCaptureRequested() ) [[unlikely]]
         {
+            g_smokeReadbacks.poll( GFXDevice::FrameCount(), SaveSmokeReadback );
             // The scene colour target keeps its contents after the swap.
             const U32 presentCount = RenderSmokeTest::PresentCount();
             if ( presentCount > presentsBeforeCapture && RenderSmokeTest::FrameCaptureDue( presentCount ) )
             {
-                ImageReadbackData frameData = CaptureSmokeScene( _context );
-                RenderSmokeTest::SaveFrameCapture( presentCount, frameData );
+                CaptureSmokeFrame( _context, presentCount );
             }
         }
 

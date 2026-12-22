@@ -11,6 +11,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/FrameReadbackRing.h"
 #include "Core/Headers/TaskPool.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
@@ -271,8 +272,18 @@ namespace Divide
         }
 
         // Reused by every smoke frame capture; released in closeRenderingAPI
-        VKSmokeReadback g_smokeFrameReadback{};
+        FrameReadbackRing<VKSmokeReadback> g_smokeReadbacks{};
         ImageReadbackData g_smokeFrameData{};
+
+        [[nodiscard]] bool SaveSmokeReadback( VKSmokeReadback& readback, const FrameCaptureInfo& info, const bool wait )
+        {
+            if ( !readback.read( VK_API::GetStateTracker()._device->getVKDevice(), wait, g_smokeFrameData ) )
+            {
+                return false;
+            }
+            RenderSmokeTest::SaveFrameCapture( info, g_smokeFrameData );
+            return true;
+        }
 
         void CaptureSmokeFrame( GFXDevice& context, const U32 present )
         {
@@ -286,8 +297,8 @@ namespace Divide
                 RenderSmokeTest::Fail( "frame_capture", "Scene colour attachment unavailable", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
 
-            static_cast<const vkTexture*>( texture )->readDataForSmoke( g_smokeFrameReadback, g_smokeFrameData );
-            RenderSmokeTest::SaveFrameCapture( present, g_smokeFrameData );
+            static_cast<const vkTexture*>( texture )->beginReadbackForSmoke( g_smokeReadbacks.acquire( SaveSmokeReadback ) );
+            g_smokeReadbacks.submit( RenderSmokeTest::DescribeFrameCapture( present ), GFXDevice::FrameCount() );
         }
 
         FORCE_INLINE ResourcePath PipelineCacheLocation()
@@ -1705,6 +1716,9 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+        // Runs before deferred deletions age, so a captured image is never destroyed while its copy is in flight
+        g_smokeReadbacks.poll( GFXDevice::FrameCount(), SaveSmokeReadback );
+
         // Frames can pass faster than the GPU finishes immediate uploads (loading frames), so a transient resource,
         // such as an upload staging buffer, ages only once the immediate submissions it may be used by have completed.
         const VKImmediateSerials completedSerials = s_stateTracker.pollImmediateCompletedSerials();
@@ -2511,7 +2525,8 @@ namespace Divide
                 {
                     discardBufferReadbacks();
                 }
-                g_smokeFrameReadback.destroy( _device->getVKDevice() );
+                g_smokeReadbacks.drain( SaveSmokeReadback );
+                g_smokeReadbacks.forEachSlot( [this]( VKSmokeReadback& readback ) { readback.destroy( _device->getVKDevice() ); } );
                 g_smokeFrameData = {};
                 {
                     LockGuard<Mutex> w_lock( s_submitSemaphores._lock );

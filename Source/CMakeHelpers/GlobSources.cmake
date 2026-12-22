@@ -63,6 +63,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/ErrorCodes.h
                          Core/Headers/FrameCaptureWriter.h
                          Core/Headers/FrameListener.h
+                         Core/Headers/FrameReadbackRing.h
                          Core/Headers/GUIDWrapper.h
                          Core/Headers/Hashable.h
                          Core/Headers/ImGUICustomConfig.h
@@ -1019,6 +1020,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/FrameArenaTests.cpp
                         UnitTests/Test-Engine/FrameCaptureWriterTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
+                        UnitTests/Test-Engine/FrameReadbackRingTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
                         UnitTests/Test-Engine/GOAPPlannerTests.cpp
                         UnitTests/Test-Engine/GamepadSlotsTests.cpp
