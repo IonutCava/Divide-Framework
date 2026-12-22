@@ -111,7 +111,7 @@ namespace Networking
         struct FileRequestQueue
         {
             Connection_ptr _client;
-            std::deque<TransferPath> _requests;
+            std::deque<FileRequest> _requests;
         };
 
         void waitForClientConnection();
@@ -119,9 +119,10 @@ namespace Networking
         void addAcceptedConnections();
         void removeClosedConnections();
         void queueFileRequest(const Connection_ptr& client, NetworkPacket& msg);
-        /// Reading a file blocks the caller, so this answers a single request and takes the clients in turns
+        /// Reading a file blocks the caller, so this answers a single request and takes the clients in turns. A client gets its next
+        /// file once the last one has left, so a slow connection keeps at most one file in memory
         void answerFileRequest();
-        void sendFile(const Connection_ptr& client, const string& folder, const string& fileName, FileTransferError error, const vector<Byte>& fileData);
+        void sendFile(const Connection_ptr& client, U32 requestID, const string& folder, const string& fileName, FileTransferError error, const vector<Byte>& fileData);
 
         string _startError;
         ResourcePath _sceneFolder;
