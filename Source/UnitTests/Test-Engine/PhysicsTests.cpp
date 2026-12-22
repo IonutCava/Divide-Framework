@@ -1726,7 +1726,7 @@ namespace Divide
                 for (U32 start = 0u; start + REPLAYED_TICKS < TICKS; ++start)
                 {
                     PhysicsCharacterState received = states[start];
-                    received._contactByteCount = 0u;
+                    received.makePortable();
                     CHECK_FALSE(received.isExact());
                     REQUIRE(rig.controller().restoreState(received));
                     for (U32 tick = start; tick < start + REPLAYED_TICKS; ++tick)
@@ -1740,6 +1740,126 @@ namespace Divide
                 }
                 CHECK(inexactAwayFromSteepGround == 0u);
                 CHECK(largestError < 0.1f);
+            }
+            SECTION("Contacts that cannot be trusted are searched for again")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                vector<PhysicsCharacterState> states(TICKS);
+                for (U32 tick = 0u; tick < TICKS; ++tick)
+                {
+                    REQUIRE(rig.controller().saveState(states[tick]));
+                    StepCourse(rig, tick);
+                }
+
+                const auto replay = [&](const PhysicsCharacterState& state, const U32 start)
+                {
+                    REQUIRE(rig.controller().restoreState(state));
+                    vector<CharacterTick> trace;
+                    for (U32 tick = start; tick < start + REPLAYED_TICKS; ++tick)
+                    {
+                        StepCourse(rig, tick);
+                        trace.push_back(ObserveTick(rig));
+                    }
+                    return trace;
+                };
+
+                // A start where the contacts matter, so that using them and searching for them again can be told apart
+                U32 start = 0u;
+                vector<CharacterTick> exact;
+                vector<CharacterTick> rebuilt;
+                for (; start + REPLAYED_TICKS <= TICKS; ++start)
+                {
+                    PhysicsCharacterState portable = states[start];
+                    portable.makePortable();
+                    exact   = replay(states[start], start);
+                    rebuilt = replay(portable, start);
+                    if (exact != rebuilt)
+                    {
+                        break;
+                    }
+                }
+                REQUIRE(exact != rebuilt);
+
+                const PhysicsCharacterState& good = states[start];
+                const auto isRebuilt = [&](const auto& damage)
+                {
+                    PhysicsCharacterState state = good;
+                    damage(state._contacts);
+                    return replay(state, start) == rebuilt;
+                };
+
+                const U32 byteCount = good._contacts._byteCount;
+                CHECK(isRebuilt([](PhysicsCharacterContacts& contacts) { contacts._byteCount = 0u; }));
+                for (const U32 truncated : { 1u, byteCount / 2u, byteCount - 1u })
+                {
+                    CAPTURE(truncated);
+                    CHECK(isRebuilt([truncated](PhysicsCharacterContacts& contacts) { contacts._byteCount = truncated; }));
+                }
+                for (const U32 tooMany : { byteCount + 1u, to_U32(good._contacts._bytes.size()) + 1u, std::numeric_limits<U32>::max() })
+                {
+                    CAPTURE(tooMany);
+                    CHECK(isRebuilt([tooMany](PhysicsCharacterContacts& contacts) { contacts._byteCount = tooMany; }));
+                }
+                CHECK(isRebuilt([](PhysicsCharacterContacts& contacts) { contacts._bytes.fill(Byte{ 0xFFu }); }));
+                CHECK(isRebuilt([](PhysicsCharacterContacts& contacts) { contacts._bytes.fill(Byte{ 0u }); }));
+                U32 acceptedFlips = 0u;
+                for (U32 i = 0u; i < byteCount; ++i)
+                {
+                    acceptedFlips += isRebuilt([i](PhysicsCharacterContacts& contacts) { contacts._bytes[i] ^= Byte{ 0x10u }; }) ? 0u : 1u;
+                }
+                CHECK(acceptedFlips == 0u);
+                CHECK(isRebuilt([](PhysicsCharacterContacts& contacts) { ++contacts._layout; }));
+                CHECK(isRebuilt([](PhysicsCharacterContacts& contacts) { ++contacts._worldID; }));
+
+                // None of it wore off on the character
+                CHECK(replay(good, start) == exact);
+            }
+            SECTION("A state saved on a body that is gone falls to the ground below")
+            {
+                const CharacterBox platform{ ._center = { 0.f, 1.f, 0.f }, ._halfExtents = { 1.f, 1.f, 1.f } };
+                CharacterRig rig(jolt, { CharacterGround(), platform }, { CharacterRigSetup{ ._start = { 0.f, 2.f, 0.f } } });
+                StepCourse(rig, 0u);
+                REQUIRE(rig.controller().isOnGround());
+                PhysicsCharacterState state{};
+                REQUIRE(rig.controller().saveState(state));
+                REQUIRE(state.isExact());
+
+                rig.removeBox(1u);
+                REQUIRE(rig.controller().restoreState(state));
+                for (U32 tick = 0u; tick < 90u; ++tick)
+                {
+                    rig.controller().velocity({ 0.f, rig.controller().velocity().y, 0.f });
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                CHECK(rig.controller().isOnGround());
+                CHECK(rig.nodePosition().y == Catch::Approx(0.f).margin(0.05f));
+            }
+            SECTION("A state with more contacts than fit is saved without them")
+            {
+                vector<CharacterBox> tiles;
+                for (I32 x = -5; x <= 5; ++x)
+                {
+                    for (I32 z = -5; z <= 5; ++z)
+                    {
+                        tiles.push_back(CharacterBox{ ._center = { x * 0.15f, -0.5f, z * 0.15f }, ._halfExtents = { 0.07f, 0.5f, 0.07f } });
+                    }
+                }
+                PhysicsCharacterSettings settings{};
+                settings._shape = CharacterShape::BOX;
+                settings._radius = 0.6f;
+                CharacterRig rig(jolt, tiles, { CharacterRigSetup{ ._settings = settings } });
+                for (U32 tick = 0u; tick < 5u; ++tick)
+                {
+                    rig.controller().velocity(VECTOR3_ZERO);
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                REQUIRE(rig.controller().isOnGround());
+                PhysicsCharacterState state{};
+                REQUIRE(rig.controller().saveState(state));
+                CHECK_FALSE(state.isExact());
+                REQUIRE(rig.controller().restoreState(state));
+                REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                CHECK(rig.controller().isOnGround());
             }
             SECTION("The node, the component and the ray target follow the restored state")
             {

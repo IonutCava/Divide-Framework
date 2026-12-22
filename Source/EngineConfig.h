@@ -223,7 +223,7 @@ namespace Physics
     constexpr U8 MAX_CHARACTER_IGNORED_NODES = 8u;
     /// Collision shapes a character keeps ready, so switching between a few heights does not allocate
     constexpr U8 CHARACTER_SHAPE_CACHE_SIZE = 4u;
-    /// Room for contacts in a saved character state: about nine touching surfaces
+    /// Room for contacts in a saved character state: about nine touching surfaces. More are counted and logged, not saved.
     constexpr size_t CHARACTER_STATE_CONTACT_BYTES = 768u;
 
     /// Play-mode physics tools (editor builds): one drag slot per local player

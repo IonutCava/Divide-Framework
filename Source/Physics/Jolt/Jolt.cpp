@@ -8,6 +8,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Platform/Headers/PlatformRuntime.h"
 
 // Disable common warnings triggered by Jolt, you can use JPH_SUPPRESS_WARNING_PUSH / JPH_SUPPRESS_WARNING_POP to store and restore the warning state
 JPH_SUPPRESS_WARNING_PUSH
@@ -2369,6 +2370,21 @@ namespace Divide
             bool _failed = false;
         };
 
+        /// Bump when the bytes PhysicsCharacterJolt::saveState writes change meaning or order
+        constexpr U64 CHARACTER_CONTACT_REVISION = 1u;
+
+        /// Jolt decides the layout of its own part, so its version belongs to it
+        [[nodiscard]] U64 CharacterContactLayout() noexcept
+        {
+            using namespace JPH;
+            return static_cast<U64>(JPH_VERSION_ID) ^ (CHARACTER_CONTACT_REVISION << 56u);
+        }
+
+        [[nodiscard]] U64 CharacterContactChecksum(const PhysicsCharacterContacts& contacts) noexcept
+        {
+            return JPH::HashBytes(contacts._bytes.data(), contacts._byteCount);
+        }
+
         /// Reads back what CharacterStateWriter wrote. Reads past the end give zeros.
         class CharacterStateReader final : public JPH::StateRecorder
         {
@@ -2393,6 +2409,7 @@ namespace Divide
             void WriteBytes([[maybe_unused]] const void* data, [[maybe_unused]] const size_t byteCount) override { _failed = true; }
             [[nodiscard]] bool IsEOF() const override { return _failed; }
             [[nodiscard]] bool IsFailed() const override { return _failed; }
+            [[nodiscard]] bool isComplete() const noexcept { return !_failed && _offset == _storage.size(); }
 
         private:
             std::span<const Byte> _storage;
@@ -2573,13 +2590,13 @@ namespace Divide
 
         void syncSettings() override
         {
+            assertOutsideStep();
+
             PhysicsCharacterSettings requested = getParent().settings();
             const bool corrected = SanitizePhysicsCharacterSettings(requested);
             if (corrected && !_settingsWarned)
             {
-                const SceneGraphNode* node = getParent().parentSGN();
-                Console::warnfn("PhysicsJolt: character [ {} ] has out-of-range controller settings; using corrected values",
-                                node != nullptr ? node->name().c_str() : "unnamed");
+                Console::warnfn("PhysicsJolt: character [ {} ] has out-of-range controller settings; using corrected values", nodeName());
             }
             _settingsWarned = corrected;
             applySettings(requested);
@@ -2632,21 +2649,37 @@ namespace Divide
 
         void saveState(PhysicsCharacterState& stateOut) const override
         {
+            assertOutsideStep();
+
             stateOut._position        = _lastPosition;
             stateOut._velocity        = requestedVelocity();
             stateOut._groundNormal    = getParent().groundNormal();
             stateOut._settings        = getParent().settings();
             stateOut._appliedSettings = _settings;
 
-            CharacterStateWriter writer(stateOut._contactBytes);
+            stateOut._groundState     = getParent().groundState();
+
+            PhysicsCharacterContacts& contacts = stateOut._contacts;
+            CharacterStateWriter writer(contacts._bytes);
             _character->SaveState(writer);
             writer.Write(_movedByNode);
-            stateOut._contactByteCount = writer.IsFailed() ? 0u : to_U32(writer.size());
-            stateOut._groundState      = getParent().groundState();
+            if (writer.IsFailed())
+            {
+                contacts = {};
+                _backend.reportContactOverflow(nodeName());
+                return;
+            }
+
+            contacts._byteCount = to_U32(writer.size());
+            contacts._worldID   = _backend._worldID;
+            contacts._layout    = CharacterContactLayout();
+            contacts._checksum  = CharacterContactChecksum(contacts);
         }
 
         bool restoreState(const PhysicsCharacterState& state) override
         {
+            assertOutsideStep();
+
             if (!IsFinite(state._position) || !IsFinite(state._velocity) || !IsFinite(state._groundNormal) || state._groundState >= CharacterGroundState::COUNT)
             {
                 return false;
@@ -2667,14 +2700,8 @@ namespace Divide
             _requestedSettings = applied;
             applyTuning();
 
-            const bool hasContacts = state._contactByteCount > 0u && state._contactByteCount <= state._contactBytes.size();
-            if (hasContacts)
-            {
-                CharacterStateReader reader(std::span<const Byte>(state._contactBytes.data(), state._contactByteCount));
-                _character->RestoreState(reader);
-                reader.Read(_movedByNode);
-            }
-            else
+            const bool hasContacts = restoreContacts(state._contacts);
+            if (!hasContacts)
             {
                 _character->SetLinearVelocity(JPH::Vec3(state._velocity.x, state._velocity.y, state._velocity.z));
                 _movedByNode = false;
@@ -2984,6 +3011,63 @@ namespace Divide
         [[nodiscard]] const float3& position() const noexcept { return _lastPosition; }
 
     private:
+        /// A physics step moves the bodies a character sweeps against, and other threads take part in it
+        void assertOutsideStep() const
+        {
+            DIVIDE_ASSERT(Runtime::isMainThread(), "PhysicsCharacterJolt: characters belong to the game thread");
+            DIVIDE_ASSERT(!_backend.isStepping(), "PhysicsCharacterJolt: a character cannot be changed inside the physics step");
+        }
+
+        [[nodiscard]] const char* nodeName() const noexcept
+        {
+            const SceneGraphNode* node = getParent().parentSGN();
+            return node != nullptr ? node->name().c_str() : "unnamed";
+        }
+
+        /// False when the contacts have to be searched for again. Jolt trusts what it reads, down to the number of contacts it
+        /// makes room for, so nothing reaches it unless this very world wrote it and it is unchanged.
+        [[nodiscard]] bool restoreContacts(const PhysicsCharacterContacts& contacts)
+        {
+            if (contacts._byteCount == 0u)
+            {
+                return false;
+            }
+
+            if (contacts._byteCount > contacts._bytes.size() ||
+                contacts._worldID != _backend._worldID ||
+                contacts._layout != CharacterContactLayout() ||
+                contacts._checksum != CharacterContactChecksum(contacts))
+            {
+                _backend.reportContactReject(nodeName());
+                return false;
+            }
+
+            CharacterStateReader reader(std::span<const Byte>(contacts._bytes.data(), contacts._byteCount));
+            _character->RestoreState(reader);
+            reader.Read(_movedByNode);
+            if (!reader.isComplete())
+            {
+                _backend.reportContactReject(nodeName());
+                return false;
+            }
+
+            // A body may have left the world since. Its contact would hold the character to something that is gone.
+            const JPH::BodyLockInterfaceNoLock& bodies = _backend._physicsSystem->GetBodyLockInterfaceNoLock();
+            const auto isGone = [&bodies](const JPH::BodyID& bodyID) { return !bodyID.IsInvalid() && bodies.TryGetBody(bodyID) == nullptr; };
+            if (isGone(_character->GetGroundBodyID()))
+            {
+                return false;
+            }
+            for (const JPH::CharacterContact& contact : _character->GetActiveContacts())
+            {
+                if (isGone(contact.mBodyB))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         /// Collision shapes built for one shape and size
         struct PreparedShape
         {
@@ -3150,6 +3234,10 @@ namespace Divide
 
         _physicsSystem->Init(_maxBodies, cNumBodyMutexes, _maxBodyPairs, _maxContactConstraints, broad_phase_layer_interface, object_vs_broadphase_layer_filter, object_vs_object_layer_filter);
 
+        // Not from the engine's generator, which a game may seed alike in two processes. Nothing simulated reads it.
+        std::random_device entropy;
+        _worldID = (to_U64(entropy()) << 32u) | entropy();
+
         // Per-scene settings replace this default as each scene becomes active
         applySceneSettings(PhysicsSceneSettings{});
 
@@ -3188,6 +3276,8 @@ namespace Divide
             _factory.reset();
         }
         _capacityWarned = false;
+        _contactOverflowWarned = false;
+        _contactRejectWarned = false;
         _shapeCacheReleasePending = false;
 
         return true;
@@ -3805,6 +3895,26 @@ namespace Divide
         // Re-armed once there is room again, so the next time the capacity is reached is logged too
         _capacityWarned = false;
         return true;
+    }
+
+    void PhysicsJolt::reportContactOverflow(const char* nodeName)
+    {
+        noteCharacterContactOverflow();
+        if (!_contactOverflowWarned)
+        {
+            Console::warnfn("PhysicsJolt: character [ {} ] touches more surfaces than a saved state can hold; restoring it may differ slightly", nodeName);
+            _contactOverflowWarned = true;
+        }
+    }
+
+    void PhysicsJolt::reportContactReject(const char* nodeName)
+    {
+        noteCharacterContactReject();
+        if (!_contactRejectWarned)
+        {
+            Console::warnfn("PhysicsJolt: the saved contacts of character [ {} ] are damaged or from another physics world; searching for them again", nodeName);
+            _contactRejectWarned = true;
+        }
     }
 
     PhysicsCharacter* PhysicsJolt::createCharacter(SceneGraphNode* node, CharacterControllerComponent& parentComp)
@@ -5632,6 +5742,22 @@ namespace Divide
         return result;
     }
 
+    namespace Attorney
+    {
+        class CharacterControllerTestAccess
+        {
+            [[nodiscard]] static PhysicsCharacter* character(const CharacterControllerComponent& comp) noexcept
+            {
+                return CharacterControllerComponent::Attorney::character(comp);
+            }
+            static void character(CharacterControllerComponent& comp, PhysicsCharacter* character)
+            {
+                CharacterControllerComponent::Attorney::character(comp, character);
+            }
+            friend class Divide::PhysicsJoltRayTestAccess;
+        };
+    }
+
     struct PhysicsJoltRayTestAccess::CharacterRig::Impl
     {
         explicit Impl(PhysicsJolt& backend)
@@ -5648,7 +5774,7 @@ namespace Divide
 
         [[nodiscard]] PhysicsCharacterJolt& character(const size_t index) const
         {
-            return *static_cast<PhysicsCharacterJolt*>(CharacterControllerComponent::Attorney::character(*_controllers[index]));
+            return *static_cast<PhysicsCharacterJolt*>(Attorney::CharacterControllerTestAccess::character(*_controllers[index]));
         }
     };
 
@@ -5695,7 +5821,7 @@ namespace Divide
                                                        quatf{});        //nodeOrientation
             character->_testNode._active = true;
             character->_testNode._local._translation = setup._start;
-            CharacterControllerComponent::Attorney::character(*controller, character);
+            Attorney::CharacterControllerTestAccess::character(*controller, character);
             _impl->_controllers.push_back(controller);
         }
     }
@@ -5704,7 +5830,7 @@ namespace Divide
     {
         for (CharacterControllerComponent* controller : _impl->_controllers)
         {
-            CharacterControllerComponent::Attorney::character(*controller, nullptr);
+            Attorney::CharacterControllerTestAccess::character(*controller, nullptr);
         }
         for (const ECS::EntityId entity : _impl->_entities)
         {
@@ -5738,6 +5864,14 @@ namespace Divide
         _impl->character(index)._testNode._local._translation = position;
     }
 
+    void PhysicsJoltRayTestAccess::CharacterRig::removeBox(const size_t index)
+    {
+        JPH::BodyInterface& bodies = _impl->_backend._physicsSystem->GetBodyInterface();
+        bodies.RemoveBody(_impl->_boxes[index]);
+        bodies.DestroyBody(_impl->_boxes[index]);
+        _impl->_boxes.erase(_impl->_boxes.begin() + index);
+    }
+
     U32 PhysicsJoltRayTestAccess::CharacterRig::bodyCount() const
     {
         return _impl->_backend.bodyCounts()._bodies;
@@ -5757,8 +5891,7 @@ namespace Divide
         {
             _impl->character(i).syncPoseFromSceneNode();
         }
-        _impl->_backend.frameStartedInternal(simulatedStepUS);
-        _impl->_backend.frameEndedInternal(simulatedStepUS);
+        _impl->_backend.fixedUpdate(simulatedStepUS);
     }
 
     namespace

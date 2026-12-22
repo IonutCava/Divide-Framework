@@ -95,6 +95,9 @@ public:
 private:
     /// False, logging once until there is room again, when the world holds its maximum body count
     [[nodiscard]] bool hasBodyCapacity(const char* nodeName);
+    /// Each counts every call and logs the first
+    void reportContactOverflow(const char* nodeName);
+    void reportContactReject(const char* nodeName);
     [[nodiscard]] bool beginDrag(U8 slot, JPH::BodyID bodyID, const float3& worldPoint);
     [[nodiscard]] bool applyImpulse(JPH::BodyID bodyID, const float3& impulse, const float3& worldPoint);
     /// Applies every active drag for one tick, before the world steps
@@ -151,8 +154,12 @@ private:
     U32 _maxContactConstraints = 0u;
     U32 _tempAllocatorMiB = 0u;
     PhysicsSceneSettings _sceneSettings;
+    /// Tells this physics world from every other, in this process or another
+    U64 _worldID = 0u;
     bool _broadPhaseDirty = false;
     bool _capacityWarned = false;
+    bool _contactOverflowWarned = false;
+    bool _contactRejectWarned = false;
     bool _shapeCacheReleasePending = false;
 };
 

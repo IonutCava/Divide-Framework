@@ -14,6 +14,8 @@ Let a game choose, per [character](../../Source/ECS/Components/Headers/Character
 
 Save a character as a plain value of fixed size. Next to position, velocity, ground and settings it holds the backend's contacts, because rebuilding contacts can change the next step on steep ground. The contacts name bodies of one physics world, so another process must rebuild them and accept a small difference there.
 
+Use saved contacts only in the physics world that wrote them. The backend checks that they are its own and undamaged, and rebuilds them otherwise. The check finds mistakes, not forgery, so a state from another machine is never trusted with contacts: a game drops them before it sends a state and again when it receives one.
+
 Changing a character's shape is not a structural change: it happens on the game thread between physics steps. Adding or removing its inner body is, and waits for a frame start.
 
 ## Consequences

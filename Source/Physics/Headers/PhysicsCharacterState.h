@@ -18,10 +18,27 @@ enum class CharacterStepMode : U8
     COUNT
 };
 
+/// The backend's own record of the contacts of a character. It names bodies of one physics world, so it is only ever used by
+/// the world that wrote it.
+struct PhysicsCharacterContacts
+{
+    std::array<Byte, Config::Physics::CHARACTER_STATE_CONTACT_BYTES> _bytes{};
+    /// The physics world that wrote the bytes: a random number, so another process never shares it
+    U64 _worldID = 0u;
+    /// How the backend arranged the bytes
+    U64 _layout = 0u;
+    /// Over the used bytes
+    U64 _checksum = 0u;
+    U32 _byteCount = 0u;
+};
+
 /// Everything the next step of a character depends on, besides the world around it, its node's rotation and its ignored nodes.
 /// A plain value: copy it freely.
 struct PhysicsCharacterState
 {
+    /// Without them, or when they are damaged or from another physics world, a restore searches for the contacts again. The next
+    /// step may then differ slightly against steep ground.
+    PhysicsCharacterContacts _contacts{};
     /// World position of the feet
     float3 _position = VECTOR3_ZERO;
     /// See CharacterControllerComponent::velocity
@@ -31,15 +48,14 @@ struct PhysicsCharacterState
     PhysicsCharacterSettings _settings{};
     /// See CharacterControllerComponent::appliedSettings. Its shape differs from _settings while a resize is blocked.
     PhysicsCharacterSettings _appliedSettings{};
-    /// The backend's own record of the ground and contacts. It names bodies of this process's physics world, so it means
-    /// nothing in another process: send the other fields instead and leave _contactByteCount at zero.
-    std::array<Byte, Config::Physics::CHARACTER_STATE_CONTACT_BYTES> _contactBytes{};
-    /// Zero makes a restore search for the contacts again, which may differ slightly against steep ground
-    U32 _contactByteCount = 0u;
     CharacterGroundState _groundState = CharacterGroundState::IN_AIR;
 
-    /// Restoring this state continues exactly as the saved character would have
-    [[nodiscard]] bool isExact() const noexcept { return _contactByteCount > 0u; }
+    /// Whether it carries contacts. Restoring it in the physics world that saved it then continues exactly as the character
+    /// would have.
+    [[nodiscard]] bool isExact() const noexcept { return _contacts._byteCount > 0u; }
+    /// Drops what only this process can use. Call it before a state leaves the process, and on every state that arrives from
+    /// outside: contacts from another machine must never be restored.
+    void makePortable() noexcept { _contacts = {}; }
 };
 
 static_assert(std::is_trivially_copyable_v<PhysicsCharacterState>);

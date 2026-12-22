@@ -76,6 +76,9 @@ namespace Divide
             return;
         }
 
+        _isStepping = true;
+        SCOPE_EXIT { _isStepping = false; };
+
         const bool measure = RenderSmokeTest::PerfModeRequested();
         const auto stepStart = measure ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
 
@@ -114,7 +117,7 @@ namespace Divide
         }
 
         const PhysicsBodyCounts counts = bodyCounts();
-        Console::printfn("[PerfMetrics] physics frames={} steps={} stepMS mean={:.3f} max={:.3f} syncMS mean={:.3f} max={:.3f} writeBackMS mean={:.3f} max={:.3f} bodies={} activeBodies={} bodyCap={} pairCap={} contactCap={} tempAllocatorMiB={} syncMatch={} syncTeleport={} syncRebase={} writeBack={} writeSkipEdit={} writeSkipLocal={} writeSkipParent={} writeReparentFail={} waterVolumes={} buoyant={} characters={} grounded={}",
+        Console::printfn("[PerfMetrics] physics frames={} steps={} stepMS mean={:.3f} max={:.3f} syncMS mean={:.3f} max={:.3f} writeBackMS mean={:.3f} max={:.3f} bodies={} activeBodies={} bodyCap={} pairCap={} contactCap={} tempAllocatorMiB={} syncMatch={} syncTeleport={} syncRebase={} writeBack={} writeSkipEdit={} writeSkipLocal={} writeSkipParent={} writeReparentFail={} waterVolumes={} buoyant={} characters={} grounded={} charContactOverflow={} charContactReject={}",
                          _perfFrames,
                          _perfSteps,
                          Time::MicrosecondsToMilliseconds<D64>(_perfStep._totalUS) / to_D64(_perfFrames),
@@ -140,7 +143,9 @@ namespace Divide
                          counts._waterVolumes,
                          _perfBuoyantBodies,
                          counts._characters,
-                         counts._groundedCharacters);
+                         counts._groundedCharacters,
+                         _perfCharacterContactOverflow,
+                         _perfCharacterContactReject);
 
         _perfStep.resetWindow();
         _perfSync.resetWindow();
@@ -156,6 +161,8 @@ namespace Divide
         _perfWriteBackSkippedParent = 0u;
         _perfWriteBackReparentFail = 0u;
         _perfBuoyantBodies = 0u;
+        _perfCharacterContactOverflow = 0u;
+        _perfCharacterContactReject = 0u;
     }
 
     TransformValues PhysicsAPIWrapper::PendingLocalTransform(const TransformComponent& transform)

@@ -9,13 +9,16 @@
 namespace Divide
 {
 class CharacterControllerSystem;
-#if defined(ENABLE_UNIT_TESTING)
-class PhysicsJoltRayTestAccess;
-#endif
+
+namespace Attorney
+{
+    class CharacterControllerTestAccess;
+}
 
 /// Moves its node by collision sweeps. The engine moves and collides; game code owns movement policy and writes velocity()
 /// from the fixed simulation step. By default the physics step moves the character. A game that needs the result at once,
 /// or that replays ticks, sets stepMode to ON_DEMAND and calls step itself. Everything here belongs to the game thread.
+/// step, applySettings, saveState and restoreState must not run inside the physics step.
 BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
     public:
         CharacterControllerComponent(SceneGraphNode* parentSGN, PlatformContext& context);
@@ -58,13 +61,16 @@ BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
         /// room for the requested shape.
         bool applySettings();
 
-        /// Returns false, leaving stateOut alone, without a character
+        /// Returns false, leaving stateOut alone, without a character. A character touching too many surfaces at once is saved
+        /// without its contacts, see PhysicsCharacterState::isExact.
         [[nodiscard]] bool saveState(PhysicsCharacterState& stateOut) const;
-        /// Puts the character and its node back without checking for room. The node keeps its own rotation. Returns false,
-        /// changing nothing, without a character, for a non-finite vector or for an unknown ground state.
+        /// Puts the character and its node back without checking for room. The node keeps its own rotation. Contacts it cannot
+        /// trust are searched for again. Returns false, changing nothing, without a character, for a non-finite vector or for an
+        /// unknown ground state. Call PhysicsCharacterState::makePortable on a state that came from another machine.
         [[nodiscard]] bool restoreState(const PhysicsCharacterState& state);
 
-        /// Whether ray queries and other bodies can hit the character. A change takes effect at the next frame start.
+        /// Whether ray queries and other bodies can hit the character. A change takes effect at the next frame start, where it
+        /// creates the character again without its ground state and contacts, so do not change it between saving and replaying.
         [[nodiscard]] bool innerBody() const noexcept { return _innerBody; }
         void innerBody(const bool value) noexcept { _innerBody = value; }
 
@@ -107,9 +113,7 @@ BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
             }
             friend class Divide::PhysicsCharacter;
             friend class Divide::CharacterControllerSystem;
-#if defined(ENABLE_UNIT_TESTING)
-            friend class Divide::PhysicsJoltRayTestAccess;
-#endif
+            friend class Divide::Attorney::CharacterControllerTestAccess;
         };
 
     private:

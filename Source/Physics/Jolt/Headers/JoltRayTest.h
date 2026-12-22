@@ -347,6 +347,7 @@ namespace Divide
             [[nodiscard]] I64 nodeGUID(size_t index = 0u) const;
             [[nodiscard]] float3 nodePosition(size_t index = 0u) const;
             void nodePosition(size_t index, const float3& position);
+            void removeBox(size_t index);
             [[nodiscard]] U32 bodyCount() const;
             /// What CharacterControllerSystem does with existing characters at a frame start
             void frameStart();
