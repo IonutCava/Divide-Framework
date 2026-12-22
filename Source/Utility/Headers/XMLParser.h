@@ -189,6 +189,8 @@ namespace XML
         string _fileName;
         string _backupSource;
         string _progressMessage;
+        /// The scene graph node in the file, or -1
+        I64 _nodeGUID{ -1 };
         Backup _backup{ Backup::NONE };
     };
 
@@ -196,8 +198,9 @@ namespace XML
     {
         vector<ResourcePath> _directories;
         vector<FileSnapshot> _files;
-        /// True once writeSnapshot has written every file. Outlives the snapshot for whoever collected it
-        std::shared_ptr<std::atomic_bool> _written = std::make_shared<std::atomic_bool>( false );
+        /// Sorted GUIDs of the nodes whose files writeSnapshot has written. A skipped file does not count. Outlives the
+        /// snapshot for whoever collected it. Read it only after the write ended
+        std::shared_ptr<vector<I64>> _writtenNodes = std::make_shared<vector<I64>>();
     };
 
     // File I/O only; safe on any thread. Creates the directories, then writes the files in order, reporting each

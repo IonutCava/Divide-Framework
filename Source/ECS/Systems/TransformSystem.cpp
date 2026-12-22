@@ -197,12 +197,12 @@ namespace Divide {
         return false;
     }
 
-    void TransformSystem::onSceneFileWriteEnd(const bool written)
+    void TransformSystem::onSceneFileWriteEnd(const std::span<const I64> writtenNodes)
     {
         refreshComponentCache();
         for (TransformComponent* comp : _componentCache)
         {
-            comp->_edit.onFileWriteEnd(written);
+            comp->_edit.onFileWriteEnd(std::ranges::binary_search(writtenNodes, comp->parentSGN()->getGUID()));
         }
     }
 } //namespace Divide

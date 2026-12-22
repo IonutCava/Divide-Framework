@@ -1042,13 +1042,15 @@ namespace Divide
 
     bool ProjectManager::saveNode( const SceneGraphNode* targetNode )
     {
-        // It can still be writing the same file
+        // A scene save can still be writing the same file
         waitForSaveTask();
         return LoadSave::saveNodeToXML( activeProject()->getActiveScene(), targetNode );
     }
 
-    bool ProjectManager::loadNode( SceneGraphNode* targetNode ) const
+    bool ProjectManager::loadNode( SceneGraphNode* targetNode )
     {
+        // A scene save can still be writing the same file
+        waitForSaveTask();
         return LoadSave::loadNodeFromXML( activeProject()->getActiveScene(), targetNode );
     }
 

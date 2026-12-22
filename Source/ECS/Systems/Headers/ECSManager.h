@@ -42,8 +42,9 @@ namespace Divide {
         public:
             ECSManager(PlatformContext& context, ECS::ECSEngine& engine);
 
-            /// The write of the last collected scene file ended. If it failed, edits stay in the saved scene state
-            void onSceneFileWriteEnd(bool written);
+            /// The write of the last collected node files ended. Nodes outside writtenNodes (sorted GUIDs) keep their edits in
+            /// the saved scene state
+            void onSceneFileWriteEnd(std::span<const I64> writtenNodes);
 
             [[nodiscard]] bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) const;
             [[nodiscard]] bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) const;

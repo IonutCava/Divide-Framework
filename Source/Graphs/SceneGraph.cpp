@@ -1101,10 +1101,10 @@ namespace Divide
 
     void SceneGraph::finishSceneFileWrite()
     {
-        if ( _sceneFileWritten != nullptr )
+        if ( _writtenNodes != nullptr )
         {
-            GetECSManager().onSceneFileWriteEnd( _sceneFileWritten->load() );
-            _sceneFileWritten.reset();
+            GetECSManager().onSceneFileWriteEnd( *_writtenNodes );
+            _writtenNodes.reset();
         }
     }
 
@@ -1244,7 +1244,7 @@ namespace Divide
         }
 
         Attorney::SceneGraphNodeSceneGraph::saveChildSnapshots( _root, sceneLocation, snapshotOut );
-        _sceneFileWritten = snapshotOut._written;
+        _writtenNodes = snapshotOut._writtenNodes;
     }
 
     void SceneGraph::loadFromXML( const ResourcePath& assetsFile )
@@ -1297,7 +1297,7 @@ namespace Divide
         XML::SaveSnapshot snapshot{};
         node->saveToXML( Scene::GetSceneFullPath( parentScene() ), snapshot );
         const bool ret = XML::writeSnapshot( snapshot, {} );
-        GetECSManager().onSceneFileWriteEnd( ret );
+        GetECSManager().onSceneFileWriteEnd( *snapshot._writtenNodes );
         return ret;
     }
 

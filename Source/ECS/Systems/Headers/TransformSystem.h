@@ -54,8 +54,8 @@ namespace Divide {
         bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) override;
         bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) override;
 
-        /// See TransformEdit::onFileWriteEnd
-        void onSceneFileWriteEnd(bool written);
+        /// See TransformEdit::onFileWriteEnd. writtenNodes holds the sorted GUIDs of the nodes whose files were written
+        void onSceneFileWriteEnd(std::span<const I64> writtenNodes);
 
 
        protected:

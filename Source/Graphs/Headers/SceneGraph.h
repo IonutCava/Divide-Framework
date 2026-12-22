@@ -252,9 +252,10 @@ class SceneGraph final : NonCopyable,
 
     void logUpdateStats();
 
-    /// Tells the nodes whether the last snapshot from saveToXML reached the scene file
+    /// Tells every node whether its file from the last saveToXML snapshot was written
     void finishSceneFileWrite();
-    std::shared_ptr<const std::atomic_bool> _sceneFileWritten;
+    /// See XML::SaveSnapshot::_writtenNodes. Null if no write is left to finish
+    std::shared_ptr<const vector<I64>> _writtenNodes;
 
     mutable Mutex _nodeParentChangeLock;
     fixed_vector<SceneGraphNode*, 256, true> _nodeParentChangeQueue;

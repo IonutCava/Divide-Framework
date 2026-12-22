@@ -143,11 +143,11 @@ bool ECSManager::loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) const
     return false;
 }
 
-void ECSManager::onSceneFileWriteEnd(const bool written)
+void ECSManager::onSceneFileWriteEnd(const std::span<const I64> writtenNodes)
 {
     if (TransformSystem* transforms = _ecsEngine.GetSystemManager()->GetSystem<TransformSystem>())
     {
-        transforms->onSceneFileWriteEnd(written);
+        transforms->onSceneFileWriteEnd(writtenNodes);
     }
 }
 

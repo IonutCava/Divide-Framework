@@ -273,6 +273,9 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
         }
     }
 
+    vector<I64>& writtenNodes = *snapshot._writtenNodes;
+    writtenNodes.clear();
+
     bool ret = true;
     for ( const FileSnapshot& file : snapshot._files )
     {
@@ -303,9 +306,13 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
         {
             ret = false;
         }
+        else if ( file._nodeGUID != -1 )
+        {
+            writtenNodes.push_back( file._nodeGUID );
+        }
     }
 
-    snapshot._written->store( ret );
+    std::ranges::sort( writtenNodes );
     return ret;
 }
 
