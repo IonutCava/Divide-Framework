@@ -2350,7 +2350,9 @@ bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const bool 
                 CompressionSettings settings{};
                 settings._format = BlockFormat::BC7;
                 settings._srgb = srgb;
+                settings._alphaIsOpacity = alphaIsOpacity;
                 settings._generateMips = false;
+                // This result is not cached, so every load pays for it
                 settings._fast = true;
                 vector<vector<Byte>> encoded;
                 if ( !CompressMipChain( decoded, width, height, settings, encoded ) ||
