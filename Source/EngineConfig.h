@@ -450,7 +450,9 @@ namespace Startup
 
     /// Consecutive scene frames with no skipped draw, no pipeline build in flight and no material waiting for its
     /// shader program before the splash is dropped. They also give content cached across frames time to draw again.
-    constexpr U32 SPLASH_REVEAL_SETTLE_FRAMES = 4u;
+    /// When no other capture waits to be filtered, the sky light is captured on the second, filtered on the third while
+    /// the first probe is captured, and that probe is filtered on the fifth.
+    constexpr U32 SPLASH_REVEAL_SETTLE_FRAMES = 5u;
 
     /// The reveal stops waiting for shader and pipeline work this long after the splash appeared.
     /// Whatever is still missing is then built on the render thread.
