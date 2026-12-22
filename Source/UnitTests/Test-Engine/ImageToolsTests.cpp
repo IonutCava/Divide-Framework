@@ -1378,6 +1378,8 @@ namespace Divide
                                         pixels.data(),    //imageData
                                         png ) );          //pngOut
 
+        // Image loads in other tests leave this thread's flip setting behind
+        stbi_set_flip_vertically_on_load_thread( 0 );
         I32 width = 0, height = 0, components = 0;
         U8* decoded = stbi_load_from_memory( reinterpret_cast<const U8*>( png.data() ), to_I32( png.size() ), &width, &height, &components, 0 );
         REQUIRE( decoded != nullptr );
