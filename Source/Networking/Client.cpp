@@ -249,16 +249,21 @@ namespace Divide::Networking
     {
         U32 requestID{ 0u };
         bool flag{ false };
-        string folder;
-        string fileName;
-        msg >> requestID;
-        msg >> flag;
-        msg >> folder;
-        msg >> fileName;
+        TransferPath path;
+        FileTransferError requestError = FileTransferError::MALFORMED_REPLY;
+        // The flag takes one byte
+        if ( msg.body().bufferSize() > sizeof( requestID ) )
+        {
+            string folder;
+            string fileName;
+            msg >> requestID;
+            msg >> flag;
+            msg >> folder;
+            msg >> fileName;
+            requestError = _fileReceiver.takeRequest( requestID, folder, fileName, path );
+        }
 
         // Everything in the packet is up to the server, so nothing below logs its text: only names that this client asked for
-        TransferPath path;
-        const FileTransferError requestError = _fileReceiver.takeRequest( requestID, folder, fileName, path );
         if ( requestError != FileTransferError::NONE )
         {
             if ( !_isUnrequestedFileLogged )
@@ -339,14 +344,16 @@ namespace Divide::Networking
 
         NetworkPacket msg{OPCodes::CMSG_REQUEST_FILE};
         msg << request._id;
+        msg << _sceneID;
         msg << request._path._folder;
         msg << request._path._fileName;
         send(msg);
         return true;
     }
 
-    void Client::sceneFolder( const ResourcePath& folder )
+    void Client::sceneFolder( const ResourcePath& folder, const U64 sceneID )
     {
+        _sceneID = sceneID;
         _fileReceiver.sceneFolder( folder );
     }
 } //namespace Divide::Networking

@@ -159,6 +159,11 @@ namespace Divide
         return Paths::g_projectsLocation / project.id()._name / Paths::g_scenesLocation;
     }
 
+    U64 Scene::GetNetworkID( const Scene& scene )
+    {
+        return _ID( scene.resourceName().c_str(), _ID( "/", _ID( scene.parent().id()._name.c_str() ) ) );
+    }
+
     bool Scene::frameStarted()
     {
         if constexpr ( Config::Build::ENABLE_EDITOR )

@@ -344,14 +344,27 @@ namespace Divide::Networking
     void Server::queueFileRequest(const Connection_ptr& client, NetworkPacket& msg)
     {
         U32 requestID{ 0u };
+        U64 sceneID{ 0u };
+        if ( msg.body().bufferSize() < sizeof( requestID ) + sizeof( sceneID ) )
+        {
+            logRefusedFile( client, FileTransferError::MALFORMED_REQUEST );
+            return;
+        }
+
         string folder;
         string fileName;
         msg >> requestID;
+        msg >> sceneID;
         msg >> folder;
         msg >> fileName;
 
         TransferPath path;
         FileTransferError error = ResolveTransferPath( _sceneFolder, folder, fileName, path );
+        if ( error == FileTransferError::NONE && sceneID != _sceneID )
+        {
+            error = FileTransferError::OTHER_SCENE;
+        }
+
         if ( error == FileTransferError::NONE )
         {
             auto queue = std::ranges::find( _fileRequests, client, &FileRequestQueue::_client );
@@ -423,11 +436,9 @@ namespace Divide::Networking
                 Console::errorfn( LOCALE_STR( "SERVER_FILE_LIMIT_REACHED" ) );
             }
         }
-        else if ( !flag && !client->isFileRefusalLogged() )
+        else if ( !flag )
         {
-            // The client chose the name, so it stays out of the log
-            client->isFileRefusalLogged( true );
-            Console::errorfn( LOCALE_STR( "SERVER_REFUSED_FILE" ), client->id(), Names::fileTransferError[to_base( error )] );
+            logRefusedFile( client, error );
         }
 
         NetworkPacket msgOut{ OPCodes::SMSG_SEND_FILE };
@@ -442,8 +453,19 @@ namespace Divide::Networking
         client->send( MOV( msgOut ) );
     }
 
-    void Server::sceneFolder( const ResourcePath& folder )
+    void Server::logRefusedFile( const Connection_ptr& client, const FileTransferError error )
+    {
+        if ( !client->isFileRefusalLogged() )
+        {
+            // The client chose the name, so it stays out of the log
+            client->isFileRefusalLogged( true );
+            Console::errorfn( LOCALE_STR( "SERVER_REFUSED_FILE" ), client->id(), Names::fileTransferError[to_base( error )] );
+        }
+    }
+
+    void Server::sceneFolder( const ResourcePath& folder, const U64 sceneID )
     {
         _sceneFolder = folder;
+        _sceneID = sceneID;
     }
 } //namespace Divide::Networking

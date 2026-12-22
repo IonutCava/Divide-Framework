@@ -267,6 +267,9 @@ namespace Divide::Networking
             std::optional<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> _work;
         };
 
+        /// The scene that both sides of a test run
+        constexpr U64 SCENE_ID = 0x8877665544332211u;
+
         /// Answers packets like the engine's server, except while `_injected` holds packets: then it sends those instead, once
         class FileServer final : public Server
         {
@@ -288,10 +291,13 @@ namespace Divide::Networking
             }
 
             vector<NetworkPacket> _injected;
+            /// Whoever sent the last processed packet
+            Connection_ptr _lastClient;
 
         protected:
             void receiveMessage( Connection_ptr client, NetworkPacket& msg ) override
             {
+                _lastClient = client;
                 if ( _injected.empty() )
                 {
                     Server::receiveMessage( client, msg );
@@ -369,6 +375,7 @@ namespace Divide::Networking
             {
                 NetworkPacket request{ OPCodes::CMSG_REQUEST_FILE };
                 request << REQUEST_ID;
+                request << SCENE_ID;
                 request << string{ folder };
                 request << string{ fileName };
                 send( request );
@@ -863,7 +870,7 @@ namespace Divide::Networking
         WriteBinary( clientScene, "own.xml", "own" );
 
         FileServer server;
-        server.sceneFolder( serverScene );
+        server.sceneFolder( serverScene, SCENE_ID );
         server._injected.push_back( MakeFilePacket( "", "own.xml", "attack" ) );
         server._injected.push_back( MakeFilePacket( "..", "escaped.xml", "attack" ) );
         server._injected.push_back( MakeFilePacket( directory._path.string(), "escaped.xml", "attack" ) );
@@ -871,7 +878,7 @@ namespace Divide::Networking
         REQUIRE( server.start() );
 
         FileClient client;
-        client.sceneFolder( clientScene );
+        client.sceneFolder( clientScene, SCENE_ID );
         CHECK_FALSE( client.requestFile( ResourcePath{ "props" }, "tree.dds" ) );
         REQUIRE( client.connect( LocalHostAddress, server.port() ) );
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
@@ -931,12 +938,12 @@ namespace Divide::Networking
         forged << U32{ 0x64636261u };
 
         FileServer server;
-        server.sceneFolder( directory._path / "server" );
+        server.sceneFolder( directory._path / "server", SCENE_ID );
         server._injected.push_back( forged );
         REQUIRE( server.start() );
 
         FileClient client;
-        client.sceneFolder( directory._path / "client" );
+        client.sceneFolder( directory._path / "client", SCENE_ID );
         REQUIRE( client.connect( LocalHostAddress, server.port() ) );
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
         while ( client.pendingPackets() == 0u && std::chrono::steady_clock::now() < deadline )
@@ -963,7 +970,7 @@ namespace Divide::Networking
         WriteBinary( directory._path / "old", "file.txt", "old" );
         WriteBinary( directory._path / "new", "file.txt", "new" );
         FileServer server;
-        server.sceneFolder( directory._path / "old" );
+        server.sceneFolder( directory._path / "old", SCENE_ID );
         REQUIRE( server.start() );
 
         RawPeer peer( server.port() );
@@ -971,13 +978,135 @@ namespace Divide::Networking
         peer.requestFile( "", "file.txt" );
         REQUIRE( WaitForPackets( server, 2u ) );
         server.update();
-        server.sceneFolder( directory._path / "new" );
+        server.sceneFolder( directory._path / "new", SCENE_ID );
 
         CHECK( peer.receiveFile( server ).ends_with( "old" ) );
         const std::string refused = peer.receiveFile( server );
         CHECK( refused == std::string_view{ "\0\0file.txt\0", 11u } );
         peer.requestFile( "", "file.txt" );
         CHECK( peer.receiveFile( server ).ends_with( "new" ) );
+    }
+
+    TEST_CASE( "A client in another scene gets no files", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-transfer-other-scene" );
+        const ResourcePath received = directory._path / "client" / Config::Networking::RECEIVED_FOLDER_NAME;
+        WriteBinary( directory._path / "server", "file.txt", "file" );
+        FileServer server;
+        server.sceneFolder( directory._path / "server", SCENE_ID );
+        REQUIRE( server.start() );
+
+        FileClient client;
+        client.sceneFolder( directory._path / "client", SCENE_ID + 1u );
+        REQUIRE( client.connect( LocalHostAddress, server.port() ) );
+        REQUIRE( UpdateUntil( server, client, [&]() { return client.requestFile( ResourcePath{}, "file.txt" ); } ) );
+        // The refusal ends the request, which allows the next one
+        REQUIRE( UpdateUntil( server, client, [&]() { return client.requestFile( ResourcePath{}, "file.txt" ); } ) );
+        CHECK_FALSE( entryExists( received ) );
+
+        client.sceneFolder( directory._path / "client", SCENE_ID );
+        REQUIRE( UpdateUntil( server, client, [&]() { return client.requestFile( ResourcePath{}, "file.txt" ); } ) );
+        REQUIRE( UpdateUntil( server, client, [&]() { return fileExists( received, "file.txt" ); } ) );
+
+        client.disconnect();
+        server.stop();
+    }
+
+    TEST_CASE( "The server drops a file request that is too short", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-transfer-short-request" );
+        WriteBinary( directory._path, "file.txt", "file" );
+        FileServer server;
+        server.sceneFolder( directory._path, SCENE_ID );
+        REQUIRE( server.start() );
+
+        RawPeer peer( server.port() );
+        for ( const size_t bytes : { 1u, 2u, 4u, 11u } )
+        {
+            NetworkPacket request{ OPCodes::CMSG_REQUEST_FILE };
+            for ( size_t i = 0u; i < bytes; ++i )
+            {
+                request << U8_ZERO;
+            }
+            peer.send( request );
+        }
+        peer.requestFile( "", "file.txt" );
+        // The only reply is the one to the whole request
+        CHECK( peer.receiveFile( server ).ends_with( "file" ) );
+    }
+
+    TEST_CASE( "A client drops a file reply that is too short", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-transfer-short-reply" );
+        const ResourcePath received = directory._path / "client" / Config::Networking::RECEIVED_FOLDER_NAME;
+        WriteBinary( directory._path / "server", "file.txt", "file" );
+        FileServer server;
+        server.sceneFolder( directory._path / "server", SCENE_ID );
+        for ( const size_t bytes : { 1u, 3u, 4u } )
+        {
+            NetworkPacket& reply = server._injected.emplace_back( OPCodes::SMSG_SEND_FILE );
+            for ( size_t i = 0u; i < bytes; ++i )
+            {
+                reply << U8_ZERO;
+            }
+        }
+        REQUIRE( server.start() );
+
+        FileClient client;
+        client.sceneFolder( directory._path / "client", SCENE_ID );
+        REQUIRE( client.connect( LocalHostAddress, server.port() ) );
+        REQUIRE( UpdateUntil( server, client, [&]() { return server._injected.empty(); } ) );
+        // Packets arrive in order, so the short ones were processed before this file is here
+        REQUIRE( client.requestFile( ResourcePath{}, "file.txt" ) );
+        REQUIRE( UpdateUntil( server, client, [&]() { return fileExists( received, "file.txt" ); } ) );
+
+        client.disconnect();
+        server.stop();
+    }
+
+    TEST_CASE( "A dead connection keeps no unsent files", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-transfer-dead" );
+        WriteBinary( directory._path, "large.txt", std::string( Config::Networking::MAX_FILE_BYTES, 'x' ) );
+        FileServer server;
+        server.sceneFolder( directory._path, SCENE_ID );
+        REQUIRE( server.start() );
+
+        const auto dropsFiles = []( const Connection& connection )
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+            while ( connection.hasUnsentFile() && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+            }
+            return !connection.hasUnsentFile();
+        };
+
+        {
+            // Far more than the sockets buffer, so the write is still pending when this peer leaves
+            RawPeer peer( server.port() );
+            peer.requestFile( "", "large.txt" );
+            REQUIRE( WaitForPackets( server, 1u ) );
+            server.update();
+            REQUIRE( server._lastClient->hasUnsentFile() );
+        }
+        CHECK( dropsFiles( *server._lastClient ) );
+        CHECK_FALSE( server._lastClient->isConnected() );
+
+        server._lastClient->send( MakeFilePacket( "", "late.txt", "late" ) );
+        CHECK( dropsFiles( *server._lastClient ) );
     }
 
     TEST_CASE( "A slow client keeps one file in the server's memory and holds up nobody else", "[networking_tests][file_transfer]" )
@@ -990,7 +1119,7 @@ namespace Divide::Networking
         WriteBinary( directory._path, "second.txt", "second" );
         WriteBinary( directory._path, "other.txt", "other" );
         FileServer server;
-        server.sceneFolder( directory._path );
+        server.sceneFolder( directory._path, SCENE_ID );
         REQUIRE( server.start() );
 
         // Far more than the sockets buffer, so it stays unsent until this peer reads
@@ -1023,7 +1152,7 @@ namespace Divide::Networking
         WriteBinary( directory._path, "secret.xml", "secret" );
 
         FileServer server;
-        server.sceneFolder( directory._path / "scene" );
+        server.sceneFolder( directory._path / "scene", SCENE_ID );
         REQUIRE( server.start() );
 
         RawPeer peer( server.port() );
@@ -1060,7 +1189,7 @@ namespace Divide::Networking
             WriteBinary( directory._path, fileName, fileName );
         }
         FileServer server;
-        server.sceneFolder( directory._path );
+        server.sceneFolder( directory._path, SCENE_ID );
         REQUIRE( server.start() );
 
         RawPeer first( server.port() );
@@ -1101,7 +1230,7 @@ namespace Divide::Networking
         WriteBinary( directory._path, "queued.txt", "queued" );
         WriteBinary( directory._path, "refused.txt", "refused" );
         FileServer server;
-        server.sceneFolder( directory._path );
+        server.sceneFolder( directory._path, SCENE_ID );
         REQUIRE( server.start() );
 
         constexpr size_t queued = Config::Networking::MAX_OPEN_FILE_REQUESTS;
@@ -1130,7 +1259,7 @@ namespace Divide::Networking
         WriteBinary( directory._path, "large.txt", std::string( Config::Networking::MAX_FILE_BYTES, 'x' ) );
         WriteBinary( directory._path, "small.txt", "x" );
         FileServer server;
-        server.sceneFolder( directory._path );
+        server.sceneFolder( directory._path, SCENE_ID );
         REQUIRE( server.start() );
 
         constexpr size_t fileCount = to_size( Config::Networking::MAX_SESSION_FILE_BYTES / Config::Networking::MAX_FILE_BYTES );

@@ -112,6 +112,8 @@ namespace Networking
             void onWriteQueueDrained();
             /// Removes the packet that was just sent and starts on the next one
             void onPacketSent();
+            /// Drops everything still queued and closes the socket
+            void onWriteFailed(const std::error_code& ec);
             void shutdownSend();
             void handleReadError(const boost::system::error_code& ec, bool atPacketBoundary);
             void closeSocket();
