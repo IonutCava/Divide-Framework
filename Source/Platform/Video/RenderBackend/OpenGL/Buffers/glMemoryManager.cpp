@@ -157,6 +157,9 @@ void DeviceAllocator::init(const size_t size)
 {
     deallocate();
     _chunkAllocator = std::make_unique<ChunkAllocator>(size);
+
+    LockGuard<Mutex> w_lock(_chunkAllocatorLock);
+    _retiredBlocks.reserve(Config::OpenGL::RETIRED_BLOCK_RESERVE);
 }
 
 Block DeviceAllocator::allocate(const bool poolAllocations,

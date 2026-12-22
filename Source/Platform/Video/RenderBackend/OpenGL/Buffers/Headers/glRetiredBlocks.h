@@ -29,6 +29,8 @@ namespace Divide::GLUtil::GLMemory
             _entries.erase( _entries.begin(), _entries.begin() + count );
         }
 
+        /// Room for `count` waiting blocks, so freeing one mid-frame does not allocate
+        void reserve( const size_t count ) { _entries.reserve( count ); }
         void clear() noexcept { _entries.clear(); }
 
     private:
