@@ -60,6 +60,8 @@ param(
     [int] $CaptureEvery = 0,
     [ValidatePattern('^$|^[1-9][0-9]{0,6}-[1-9][0-9]{0,6}$')]
     [string] $CaptureRange = '',
+    # For runs whose only purpose is their pictures: turns best practices and synchronization validation off.
+    [switch] $CaptureOnly,
     [ValidateSet('Debug', 'Release')]
     [string] $Configuration = 'Debug',
     [ValidateRange(0, 2147483647)]
@@ -154,6 +156,19 @@ if ($captureFrames -and ($PerfMode -or $MidFrameAllocations -ne 'Off'))
 {
     throw '-CaptureEvery and -CaptureRange cannot be combined with -PerfMode or -MidFrameAllocations.'
 }
+if ($CaptureOnly)
+{
+    if (-not $captureFrames -or $DiagnosticPresents -eq 0)
+    {
+        throw '-CaptureOnly requires -DiagnosticPresents and frame capture (-CaptureEvery or -CaptureRange).'
+    }
+    if ($PSBoundParameters.ContainsKey('BestPractices') -or $PSBoundParameters.ContainsKey('SyncValidation'))
+    {
+        throw '-CaptureOnly sets -BestPractices and -SyncValidation to Off; pass either -CaptureOnly or the separate switches.'
+    }
+    $BestPractices = 'Off'
+    $SyncValidation = 'Off'
+}
 $validationOverrides = @('BestPractices', 'SyncValidation', 'SyncDebugOutput') | Where-Object { $PSBoundParameters.ContainsKey($_) }
 if ($PerfMode -and $validationOverrides)
 {
@@ -172,8 +187,8 @@ if ($PSBoundParameters.ContainsKey('SyncDebugOutput') -and $Backend -ne 'OpenGL'
     throw '-SyncDebugOutput requires -Backend OpenGL.'
 }
 $script:ValidationArguments = @()
-if ($PSBoundParameters.ContainsKey('BestPractices')) { $script:ValidationArguments += "--smokeBestPractices=$($BestPractices.ToLowerInvariant())" }
-if ($PSBoundParameters.ContainsKey('SyncValidation')) { $script:ValidationArguments += "--smokeSyncValidation=$($SyncValidation.ToLowerInvariant())" }
+if ($CaptureOnly -or $PSBoundParameters.ContainsKey('BestPractices')) { $script:ValidationArguments += "--smokeBestPractices=$($BestPractices.ToLowerInvariant())" }
+if (($CaptureOnly -and $Backend -eq 'Vulkan') -or $PSBoundParameters.ContainsKey('SyncValidation')) { $script:ValidationArguments += "--smokeSyncValidation=$($SyncValidation.ToLowerInvariant())" }
 if ($PSBoundParameters.ContainsKey('SyncDebugOutput')) { $script:ValidationArguments += "--smokeSyncDebugOutput=$($SyncDebugOutput.ToLowerInvariant())" }
 $script:EffectiveBestPractices = -not $PerfMode -and $BestPractices -eq 'On'
 $script:EffectiveSyncValidation = -not $PerfMode -and $Backend -eq 'Vulkan' -and $SyncValidation -eq 'On'
@@ -2825,6 +2840,7 @@ int main(int argc, char** argv)
         fixedCaptureStep = [bool]$FixedCaptureStep
         captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
+        captureOnly = [bool]$CaptureOnly
         music = [bool]$Music
         msaaSamples = if ($MSAASamples -ge 0) { $MSAASamples } else { $null }
         bestPractices = $script:EffectiveBestPractices
@@ -2927,6 +2943,10 @@ int main(int argc, char** argv)
         $script:State.phase = 'running'
         Save-State
         Set-SmokeGpuOwner
+        if ($CaptureOnly)
+        {
+            Write-Timeline 'Capture-only run: best practices and synchronization validation are off. It does not count as a smoke check.'
+        }
         Write-Timeline "Launching protected $Backend renderer $runID."
         $renderer = Start-OwnedProcess (Join-Path $attempt 'renderer') $program $arguments $engine.WorkingDirectory
         $processResult = Wait-Renderer $renderer $attempt $debugger $amdCapture $engine.Executable
@@ -2962,7 +2982,9 @@ int main(int argc, char** argv)
         Save-State
         if ($DiagnosticPresents -gt 0)
         {
-            Write-Timeline "The $Backend diagnostic completed after $script:TargetPresents presents and clean shutdown; the 300-present contract remains outstanding."
+            $validationNote = if ($CaptureOnly) { ' Capture-only: this run does not count as a smoke check.' } else { '' }
+            Write-Timeline ("The $Backend diagnostic completed after $script:TargetPresents presents and clean shutdown; " +
+                            "the 300-present contract remains outstanding.$validationNote")
         }
         else
         {
