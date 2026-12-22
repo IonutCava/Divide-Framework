@@ -3,8 +3,9 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #if defined( POM_DEPTH_OFFSET )
-// Display depth is zero to one with LEQUAL. Relief only recedes.
-layout( depth_greater ) out float gl_FragDepth;
+#include "depthConvention.cmn"
+// Relief only recedes.
+layout( DEPTH_RECEDING_LAYOUT ) out float gl_FragDepth;
 #elif !defined(ALPHA_TEST_PASS)
 // Forced early tests would write depth before an alpha test could discard the fragment
 layout(early_fragment_tests) in;
@@ -87,7 +88,7 @@ void main (void) {
     if ( g_meshDepthOffset > 0.f )
     {
         const vec3 hitWV = VAR._vertexWV.xyz - viewVec * g_meshDepthOffset;
-        gl_FragDepth = max( gl_FragCoord.z, computeDepth( vec4( hitWV, 1.f ), dvd_ProjectionMatrix, DEPTH_RANGE ) );
+        gl_FragDepth = DEPTH_FARTHEST( gl_FragCoord.z, computeDepth( vec4( hitWV, 1.f ), dvd_ProjectionMatrix, DEPTH_RANGE ) );
     }
 #endif
 #if defined( MESH_POM ) && defined( ALPHA_TEST_PASS ) && defined( HAS_TRANSPARENCY )
