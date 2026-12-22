@@ -67,6 +67,9 @@ enum class RebuildCommandsState : U8
 /// precision in long sessions and a change of wind never makes the clouds jump.
 [[nodiscard]] float2 AdvanceCloudOffset( float2 offset, float2 windDirectionXZ, F32 windSpeed, F32 cloudWindSpeed, F32 deltaSeconds ) noexcept;
 
+/// Moves the cloud noise up through the clouds, which changes their shape without moving them. Wraps like the wind offset.
+[[nodiscard]] F32 AdvanceCloudShape( F32 offset, F32 shapeSpeed, F32 deltaSeconds ) noexcept;
+
 DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
 {
    public:
@@ -101,6 +104,7 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     PROPERTY_R(FColour4, groundColour, DefaultColours::WHITE);
     PROPERTY_R(SamplerDescriptor, skyboxSampler);
     PROPERTY_R(float2, cloudOffset, VECTOR2_ZERO);
+    PROPERTY_R(F32, cloudShapeOffset, 0.f);
 
     void setAtmosphere(const Atmosphere& atmosphere);
     void enableProceduralClouds(bool val);
