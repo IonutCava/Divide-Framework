@@ -140,6 +140,37 @@ namespace Divide
             }
             CHECK( std::all_of( draws.cbegin(), draws.cend(), []( const U32 count ) { return count == 1u; } ) );
         }
+        SECTION( "A light that races across the sky never leaves a row far behind" )
+        {
+            key._layerHeights = { 1500.f, 4000.f };
+            run( ROWS / STRIP );
+
+            // The light turns ever faster and then slows down again. Each row remembers how far the light had turned when it was drawn.
+            constexpr U32 FRAMES = 480u;
+            vector<F32> drawnAt( ROWS, 0.f );
+            F32 turned = 0.f;
+            F32 worst = 0.f;
+            U32 mostRows = 0u;
+            for ( U32 frame = 0u; frame < FRAMES; ++frame )
+            {
+                turned += 0.004f * std::sin( M_PI_f * to_F32( frame ) / to_F32( FRAMES ) );
+                key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
+                const CloudShadowRows rows = schedule.next( key );
+                REQUIRE( rows._first + rows._count <= ROWS );
+                mostRows = std::max( mostRows, rows._count );
+                std::fill_n( drawnAt.begin() + rows._first, rows._count, turned );
+                worst = std::max( worst, turned - *std::min_element( drawnAt.cbegin(), drawnAt.cend() ) );
+            }
+            CHECK( mostRows > STRIP );
+            CHECK( mostRows <= Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
+            // Some slack: the light speeds up during a redraw
+            CHECK( worst * 2500.f < 2.f * Config::Sky::CLOUD_SHADOW_MAX_SHIFT );
+
+            // Once it stands still, the rows that are behind follow and the map rests
+            std::fill( draws.begin(), draws.end(), 0u );
+            run( ROWS / STRIP );
+            CHECK( schedule.next( key )._count == 0u );
+        }
     }
 
     TEST_CASE( "Cloud shadows fade out with a low sun", "[sky]" )

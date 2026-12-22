@@ -45,11 +45,16 @@ struct CloudShadowRows
     bool operator==( const CloudShadowRows& ) const noexcept = default;
 };
 
-/// Spreads the redraw of the map over frames, because the clouds of most scenes never stop changing.
+/// Roughly how far the shadows shift within the map from one key to the next, in metres: a light that turns slides the top of
+/// the clouds over their underside, and the noise moves through them.
+[[nodiscard]] F32 CloudShadowShift( const CloudShadowKey& from, const CloudShadowKey& to ) noexcept;
+
+/// Spreads the redraw of the map over frames, because the clouds of most scenes never stop changing. The faster the shadows
+/// shift, the more rows a frame redraws: otherwise a whole landscape would jump each time the strips come round to it.
 class CloudShadowSchedule
 {
   public:
-    /// The rows to redraw this frame: all of them the first time, then a strip per frame until every row was drawn since
+    /// The rows to redraw this frame: all of them the first time, then one or more strips per frame until every row was drawn since
     /// the key last changed, then none.
     [[nodiscard]] CloudShadowRows next( const CloudShadowKey& key ) noexcept;
 
@@ -57,6 +62,7 @@ class CloudShadowSchedule
     CloudShadowKey _key{};
     U32 _nextRow = 0u;
     U32 _staleRows = 0u;
+    U32 _rowsPerFrame = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
     bool _drawn = false;
 };
 
