@@ -46,15 +46,17 @@ namespace Divide
 {
     namespace
     {
-        /// Alpha-tested geometry whose material writes its depth in the colour pass
+        [[nodiscard]] bool DrawsDepthFirst( const RenderingComponent& rComp, const RenderStage stage )
+        {
+            const Handle<Material> material = rComp.getMaterialInstance();
+            return material != INVALID_HANDLE<Material> && Get( material )->hasAlphaTestedDepthPass( stage );
+        }
+
         [[nodiscard]] bool SkipsPrePass( const RenderingComponent& rComp, const RenderBinType binType, const RenderStagePass stagePass )
         {
-            if ( binType != RenderBinType::ALPHA_TESTED || stagePass._passType != RenderPassType::PRE_PASS )
-            {
-                return false;
-            }
-            const Handle<Material> material = rComp.getMaterialInstance();
-            return material == INVALID_HANDLE<Material> || !Get( material )->hasAlphaTestedDepthPass( stagePass._stage );
+            // Only the bin it applies to needs its material
+            return binType == RenderBinType::ALPHA_TESTED &&
+                   RenderQueue::PopulateQueueParams::SkipsPrePass( stagePass, binType, DrawsDepthFirst( rComp, stagePass._stage ) );
         }
 
         // Use to partition parallel jobs

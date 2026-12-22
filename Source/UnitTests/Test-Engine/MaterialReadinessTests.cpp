@@ -501,6 +501,44 @@ namespace Divide
         };
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
 
+        SECTION( "Alpha-tested programs cut out once, in the pass that writes their depth" )
+        {
+            material->properties().alphaTested( true );
+            material->properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+            auto updated = material->update( 0u );
+            DIVIDE_UNUSED( updated );
+            REQUIRE( material->isAlphaTested() );
+
+            const auto checkDefines = [material, &hasGlobalDefine]( const RenderStage stage, const bool depthPass )
+            {
+                CAPTURE( stage, depthPass );
+                ShaderProgramDescriptor colour = MaterialProgram( "baseVertexShaders.glsl", "material.glsl" );
+                MaterialTestAccess::ComputeShaderDefines( *material, colour, { stage, RenderPassType::MAIN_PASS } );
+                CHECK( hasGlobalDefine( colour, "ALPHA_TEST_PASS" ) );
+                CHECK( hasGlobalDefine( colour, "ALPHA_TEST_DEPTH_READY" ) == depthPass );
+                CHECK_FALSE( hasGlobalDefine( colour, "ALPHA_TEST_DEPTH_PASS" ) );
+                CHECK_FALSE( hasGlobalDefine( colour, "USE_ALPHA_DISCARD" ) );
+
+                ShaderProgramDescriptor depth = MaterialProgram( "baseVertexShaders.glsl", "depthPass.glsl", "PrePass" );
+                MaterialTestAccess::ComputeShaderDefines( *material, depth, { stage, RenderPassType::PRE_PASS } );
+                CHECK( hasGlobalDefine( depth, "ALPHA_TEST_DEPTH_PASS" ) == depthPass );
+                CHECK_FALSE( hasGlobalDefine( depth, "ALPHA_TEST_DEPTH_READY" ) );
+                CHECK_FALSE( hasGlobalDefine( depth, "ALPHA_TEST_PASS" ) );
+            };
+            checkDefines( RenderStage::DISPLAY, true );
+            for ( const RenderStage stage : { RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
+            {
+                checkDefines( stage, false );
+            }
+
+            ShaderProgramDescriptor shadow = MaterialProgram( "baseVertexShaders.glsl", "depthPass.glsl", "Shadow.VSM" );
+            MaterialTestAccess::ComputeShaderDefines( *material, shadow, { RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u, static_cast<RenderStagePass::VariantType>( ShadowType::CSM ) } );
+            CHECK( hasGlobalDefine( shadow, "USE_ALPHA_DISCARD" ) );
+            CHECK_FALSE( hasGlobalDefine( shadow, "ALPHA_TEST_DEPTH_PASS" ) );
+            CHECK_FALSE( hasGlobalDefine( shadow, "ALPHA_TEST_DEPTH_READY" ) );
+            return;
+        }
+
         material->addShaderDefine( ShaderType::VERTEX, "SHARE_NORMAL_MAP_SLOT" );
         ShaderProgramDescriptor sharedProgram = MaterialProgram( "customVertex.glsl", "material.glsl" );
         MaterialTestAccess::ComputeShaderDefines( *material, sharedProgram, colourPass );
