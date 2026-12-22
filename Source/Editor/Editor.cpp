@@ -2295,6 +2295,16 @@ namespace Divide
     {
         if ( WindowManager::IsRelativeMouseMode(_mainWindow) )
         {
+            // Camera look can start during a gizmo drag. The scene owns the mouse then, but the drag still has to end
+            if ( argInOut.button() == Input::MouseButton::MB_Left && argInOut.pressedState() == Input::InputState::RELEASED )
+            {
+                for ( ImGuiContext* ctx : _imguiContexts )
+                {
+                    ctx->IO.AddMouseButtonEvent( ImGuiMouseButton_Left, false );
+                }
+                const bool dragFinished = _gizmo->onMouseButtonReleased( argInOut );
+                DIVIDE_UNUSED( dragFinished );
+            }
             return false;
         }
         const bool isPressed = argInOut.pressedState() == Input::InputState::PRESSED;

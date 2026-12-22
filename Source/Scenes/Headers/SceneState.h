@@ -84,6 +84,16 @@ struct FogDetails
     bool operator==(const FogDetails& other) const = default;
 };
 
+namespace XML
+{
+    class Node;
+}
+
+/// Reads a scene's `<fog>` (the height fog the shaders apply and volumetric scattering marches through).
+/// Fields the XML lacks keep the values in defaults.
+[[nodiscard]] FogDetails LoadSceneFog( const XML::Node& sceneTree, const FogDetails& defaults );
+void SaveSceneFog( const XML::Node& sceneTree, const FogDetails& fog );
+
 class Scene;
 class LightPool;
 class RenderPass;
@@ -154,6 +164,24 @@ struct MoveDirectionRequest
     U8 _speedPercentage = 0u; ///< 0...255 maps to 0...100%
     MoveDirection _direction = MoveDirection::NONE;
 };
+
+/// The request for an analogue axis. Movement starts outside the dead zone, and an axis at either end is full speed.
+[[nodiscard]] constexpr MoveDirectionRequest AxisMoveRequest( const I16 value, const I16 deadZone, const MoveDirection positiveDirection ) noexcept
+{
+    // The lowest value has no positive counterpart, so measure in 32 bits
+    const I32 magnitude = std::min<I32>( value < 0 ? -static_cast<I32>(value) : value, I16_MAX );
+    if ( magnitude <= deadZone )
+    {
+        return { ._speedPercentage = 255u, ._direction = MoveDirection::NONE };
+    }
+
+    const bool positive = (value > 0) == (positiveDirection == MoveDirection::POSITIVE);
+    return
+    {
+        ._speedPercentage = static_cast<U8>(magnitude * 255 / I16_MAX),
+        ._direction = positive ? MoveDirection::POSITIVE : MoveDirection::NEGATIVE
+    };
+}
 
 struct MovementStack
 {

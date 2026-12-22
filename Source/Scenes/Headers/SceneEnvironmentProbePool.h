@@ -38,6 +38,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide {
 class SceneGraphNode;
+struct RenderPassParams;
 
 namespace GFX {
     class CommandBuffer;
@@ -62,11 +63,19 @@ public:
         COUNT
     };
 
+    struct FilterResult
+    {
+        U32              _expected{ 0u };
+        std::atomic_uint _issued{ 0u };
+    };
+
     /// Each queued capture owns its source layer until its final read has been recorded.
     class FilterQueue
     {
     public:
         [[nodiscard]] bool pending( U16 layer ) const noexcept;
+        /// The layer's filter is the next step, so draws recorded after that step read its new result
+        [[nodiscard]] bool filtering( U16 layer ) const noexcept;
         void enqueue( U16 layer, I64 owner = 0 );
         [[nodiscard]] U16 ownedLayer( I64 owner ) const noexcept;
         [[nodiscard]] U16 sampleLayer( I64 owner ) const noexcept;
@@ -74,9 +83,12 @@ public:
         [[nodiscard]] U16 front() const noexcept { return _layers.front(); }
         [[nodiscard]] ComputationStages stage() const noexcept { return _stage; }
         void advance();
+        void finishFilter( U16 layer, FilterResult& resultInOut );
 
         [[nodiscard]] bool fitsOnDemand( size_t count ) const noexcept;
         void forgetLayer( U16 layer ) noexcept;
+        /// Every capture taken so far stops being sampled until its layer is captured and filtered again
+        void retireFiltered() noexcept;
         void beginPass() noexcept;
         [[nodiscard]] U16 allocateSlice( bool lock, U16 preferred, I64 owner ) noexcept;
         void unlockSlice( U16 slice ) noexcept;
@@ -86,8 +98,12 @@ public:
         {
             I64 _owner{ 0 };
             bool _filtered{ false };
+            bool _hadFilteredPair{ false };
+            bool _needsRepair{ false };
             bool _available{ true };
             bool _locked{ false };
+            /// Queued before retireFiltered(): its result is not published
+            bool _retired{ false };
         };
 
         std::array<ProbeSlice, Config::MAX_REFLECTIVE_PROBES_PER_PASS> _slices{};
@@ -98,7 +114,7 @@ public:
     SceneEnvironmentProbePool(Scene& parentScene) noexcept;
     ~SceneEnvironmentProbePool();
 
-    static void Prepare(GFX::CommandBuffer& bufferInOut);
+    static void Prepare();
     static void UpdateSkyLight(GFXDevice& context, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut);
     static void OnStartup(GFXDevice& context);
     static void OnShutdown(GFXDevice& context);
@@ -126,11 +142,11 @@ public:
     [[nodiscard]] static U16 SampleLayer( const float3& position ) noexcept;
     static void UnlockSlice(U16 slice) noexcept;
 
-    static bool ProbesDirty()                 noexcept { return s_probesDirty; }
-    static void ProbesDirty(const bool state) noexcept { s_probesDirty = state; }
-
     static void OnTimeOfDayChange(const SceneEnvironmentProbePool& probePool) noexcept;
-    /// Probes and the sky light captured while the reveal gate let draws be skipped are captured again (decision 0036)
+    static void TrackCapture( RenderPassParams& paramsInOut, I64 owner ) noexcept;
+    /// Recapture provisional content and retry interrupted probe work (decision 0036). After a content revision the
+    /// sky light goes first: probe captures are lit by its filtered result. Until a probe's new capture is filtered,
+    /// nodes inside it are lit by the sky light. Every probe is drawn again, whatever its update type.
     void redrawIfContentRevised() noexcept;
 
     [[nodiscard]] static bool DebuggingSkyLight() noexcept;
@@ -158,11 +174,18 @@ protected:
     mutable SharedMutex _probeLock;
     EnvironmentProbeList _envProbes;
     U32 _contentRevision{ 0u };
+    /// The revised sky light's filter is not recorded yet, so the probes still wait for their own redraw
+    bool _redrawAfterSkyLight{ false };
+    /// The probes were drawn again in the frame the sky light's filter was recorded
+    bool _redrawnWithSkyFilter{ false };
+    /// That filter has to run again, so the probes are drawn again once it succeeds
+    bool _redrawWhenSkyFiltered{ false };
 
     static vector<DebugView_ptr> s_debugViews;
-    static bool s_probesDirty;
     static bool s_debuggingSkyLight;
     static bool s_skyLightNeedsRefresh;
+    /// A content revision is waiting for the sky light to be captured again
+    static bool s_skyLightStale;
 
 private:
     static RenderTargetHandle s_reflection;
