@@ -650,10 +650,16 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         }
 
 
+        // A view that was not drawn last frame, such as a player who just joined, has nothing to adapt from. It starts adapted.
+        const U64 frame = GFXDevice::FrameCount();
+        const bool continuous = _luminanceFrame[idx] != U64_MAX && frame - _luminanceFrame[idx] <= 1u;
+        _luminanceFrame[idx] = frame;
+        const F32 adaptation = continuous ? CLAMPED_01( 1.0f - std::exp( -Time::MicrosecondsToSeconds<F32>( _lastDeltaTimeUS ) * global.tau ) ) : 1.f;
+
         PushConstantsStruct& params = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
         params.data[0]._vec[0].set(global.minLogLuminance,
                                     logLumRange,
-                                    CLAMPED_01( 1.0f - std::exp( -Time::MicrosecondsToSeconds<F32>( _lastDeltaTimeUS ) * global.tau ) ),
+                                    adaptation,
                                     to_F32( width ) * height );
 
 

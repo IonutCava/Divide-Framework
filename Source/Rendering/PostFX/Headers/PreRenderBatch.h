@@ -171,6 +171,8 @@ class PreRenderBatch {
     Pipeline* _pipelineLumCalcAverage{ nullptr };
     Pipeline* _pipelineToneMap{ nullptr };
     U64 _lastDeltaTimeUS{ 0u };
+    /// The frame that last measured each player's luminance
+    std::array<U64, Config::MAX_LOCAL_PLAYER_COUNT> _luminanceFrame = create_array<Config::MAX_LOCAL_PLAYER_COUNT, U64>( U64_MAX );
 
     RenderTargetHandle _sceneEdges{};
     RenderTargetHandle _linearDepthRT{};
