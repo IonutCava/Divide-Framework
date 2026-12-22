@@ -198,22 +198,19 @@ void VolumetricScatterPreRenderOperator::refreshDebugView()
     _context.addDebugView(_marchDebugView);
 }
 
-float2 VolumetricScatterPreRenderOperator::sceneFogParameters() const
+float2 VolumetricScatterPreRenderOperator::sceneFog() const
 {
     PlatformContext& platformContext = _context.context();
-    if (!_settings.useSceneFog || !platformContext.config().rendering.enableFog)
+    const auto&      projectManager  = platformContext.kernel().projectManager();
+    if ( !platformContext.config().rendering.enableFog ||
+         projectManager == nullptr ||
+         projectManager->activeProject() == nullptr )
     {
         return VECTOR2_ZERO;
     }
 
-    const auto& projectManager = platformContext.kernel().projectManager();
-    if (projectManager == nullptr || projectManager->activeProject() == nullptr)
-    {
-        return VECTOR2_ZERO;
-    }
-
-    Scene* scene = projectManager->activeProject()->getActiveScene();
-    if (scene == nullptr)
+    const Scene* scene = projectManager->activeProject()->getActiveScene();
+    if ( scene == nullptr )
     {
         return VECTOR2_ZERO;
     }
@@ -225,9 +222,12 @@ float2 VolumetricScatterPreRenderOperator::sceneFogParameters() const
 bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut)
 {
     const auto& shadowConfig = _context.context().config().rendering.shadowMapping;
-    // Without a shadow pass this frame the shadow block is stale, and there is nothing to march through.
+    // Without a shadow pass this frame the shadow block is stale, and without scene fog there is nothing to march through.
     VolumetricScattering::Counters& counters = VolumetricScattering::GetCounters();
-    if (!shadowConfig.enabled || !LightPool::HasVolumetricScatterCandidate())
+    const float2 fog = sceneFog();
+    if ( !shadowConfig.enabled ||
+         !LightPool::HasVolumetricScatterCandidate() ||
+         !VolumetricScattering::FogIsMedium( fog ) )
     {
         _historyValid = false;
         counters.skippedFrames.fetch_add(1u, std::memory_order_relaxed);
@@ -267,13 +267,10 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     { // March
         ShadowMap::bindShadowMaps(bufferInOut);
 
-        const float2 fog = sceneFogParameters();
-        // Scene fog mode never falls back to the standalone density: no scene fog means no medium.
-        const F32 standaloneDensity = _settings.useSceneFog ? 0.f : _settings.density;
         _marchUniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
         _marchUniforms.set(_ID("invViewMatrix"), PushConstantType::MAT4, cameraSnapshot._invViewMatrix);
-        _marchUniforms.set(_ID("mediumParams"), PushConstantType::VEC4, float4(standaloneDensity, _settings.anisotropy, _settings.maxDistance, _settings.intensity));
-        _marchUniforms.set(_ID("marchParams"), PushConstantType::VEC4, float4(to_F32(_settings.sampleCount), to_F32(GFXDevice::FrameCount() % NOISE_FRAME_PERIOD), fog.x, fog.y));
+        _marchUniforms.set(_ID("mediumParams"), PushConstantType::VEC4, float4(fog.x, _settings.anisotropy, _settings.maxDistance, _settings.intensity));
+        _marchUniforms.set(_ID("marchParams"), PushConstantType::VEC4, float4(to_F32(_settings.sampleCount), to_F32(GFXDevice::FrameCount() % NOISE_FRAME_PERIOD), fog.y, 0.f));
 
         GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
         renderPassCmd->_target = _march._targetID;

@@ -2571,7 +2571,10 @@ namespace Divide
                         texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;
                     }
 
-                    setTextureLocked( usage, texture, sampler, op, useInGeometryPasses );
+                    if ( !setTextureLocked( usage, texture, sampler, op, useInGeometryPasses ) && crtTex == INVALID_HANDLE<Texture> )
+                    {
+                        op = TextureOperation::NONE;
+                    }
                 }
             }
         }
