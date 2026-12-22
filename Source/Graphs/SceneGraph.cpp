@@ -368,12 +368,12 @@ namespace Divide
 
         fixed_vector<BoundsComponent*, 16u, true> hits;
         const U32 visited = _collisionBroadphase.query(
-            node.getGUID(),
-            boundsA.getBoundingSphere(),
-            boundsA.getBoundingBox(),
-            node.usageContext() == NodeUsageContext::NODE_STATIC,
-            rigidBody != nullptr && rigidBody->hasCollisionCbk(),
-            hits );
+            node.getGUID(),                                       //queryGuid
+            boundsA.getBoundingSphere(),                          //querySphere
+            boundsA.getBoundingBox(),                             //queryBox
+            node.usageContext() == NodeUsageContext::NODE_STATIC, //queryIsStatic
+            rigidBody != nullptr && rigidBody->hasCollisionCbk(), //queryHasListener
+            hits );                                               //hitsOut
 
         if ( !hits.empty() )
         {

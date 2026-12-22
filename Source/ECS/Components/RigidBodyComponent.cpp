@@ -137,12 +137,12 @@ namespace Divide {
         _physicsCollisionGroup = group;
     }
 
-    void RigidBodyComponent::onCollisionCbk(const DELEGATE<void, const RigidBodyComponent&>& cbk)
+    void RigidBodyComponent::onCollisionCbk( const DELEGATE<void, const RigidBodyComponent&>& cbk )
     {
         _collisionCbk = cbk;
-        if (_parentSGN != nullptr && _parentSGN->sceneGraph() != nullptr)
+        if ( _parentSGN != nullptr && _parentSGN->sceneGraph() != nullptr )
         {
-            Divide::Attorney::SceneGraphRigidBodyComponent::onNodeCollisionListenerChanged(_parentSGN->sceneGraph(), _parentSGN->getGUID(), hasCollisionCbk());
+            Divide::Attorney::SceneGraphRigidBodyComponent::onNodeCollisionListenerChanged( _parentSGN->sceneGraph(), _parentSGN->getGUID(), hasCollisionCbk() );
         }
     }
 
