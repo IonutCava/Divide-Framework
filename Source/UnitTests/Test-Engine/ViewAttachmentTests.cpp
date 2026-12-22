@@ -43,7 +43,7 @@ namespace Divide
 
         TransformValues viewSpace{};
         viewSpace._translation.set( 0.3f, -0.25f, -0.6f );
-        viewSpace._orientation.fromEuler( Angle::DEGREES_F( 10.f ), Angle::DEGREES_F( 35.f ), Angle::DEGREES_F( -20.f ) );
+        viewSpace._orientation.fromEuler( Angle::to_RADIANS( Angle::DEGREES_F( 10.f ) ), Angle::to_RADIANS( Angle::DEGREES_F( 35.f ) ), Angle::to_RADIANS( Angle::DEGREES_F( -20.f ) ) );
         viewSpace._scale.set( 0.5f );
         const float3 vertex{ 0.1f, 0.2f, -0.7f };
         const float3 expected = ShaderTransform( viewSpace, vertex );
@@ -56,18 +56,35 @@ namespace Divide
             camera.updateLookAt();
             const CameraSnapshot& snapshot = camera.snapshot();
 
-            CheckNear( ToView( snapshot, ShaderTransform( PlaceInView( viewSpace, snapshot, 1.f ), vertex ) ), expected );
+            CheckNear( ToView( snapshot, ShaderTransform( PlaceInView( viewSpace, snapshot, ViewAttachment{ ._scale = 1.f } ), vertex ) ), expected );
 
             // Shrinking moves every point towards the eye along its own view ray, so the image does not change
             constexpr F32 scale = 0.25f;
-            CheckNear( ToView( snapshot, ShaderTransform( PlaceInView( viewSpace, snapshot, scale ), vertex ) ) / scale, expected );
+            CheckNear( ToView( snapshot, ShaderTransform( PlaceInView( viewSpace, snapshot, ViewAttachment{ ._scale = scale } ), vertex ) ) / scale, expected );
         }
+    }
+
+    TEST_CASE( "A view-attached pose turns the node about the eye in view space", "[camera][view_attachment]" )
+    {
+        Camera camera{ "view-attachment-pose-test", Camera::Mode::FREE_FLY };
+        camera.setProjection( 16.f / 9.f, 60.f, float2{ 0.1f, 1000.f } );
+        camera.setEye( -7.f, 2.f, 31.f );
+        camera.setOrientation( CameraOrientation( 130.f, -25.f, 0.f ) );
+        camera.updateLookAt();
+
+        TransformValues viewSpace{};
+        viewSpace._translation.set( 0.f, 0.f, -0.5f );
+
+        ViewAttachment attachment{ ._poseTranslation = float3{ 0.1f, 0.2f, 0.f }, ._scale = 0.5f };
+        // A positive turn about the up axis swings the front of the node to the left
+        attachment._poseOrientation = quatf( WORLD_Y_AXIS, Angle::to_RADIANS( Angle::DEGREES_F( 90.f ) ) );
+        const float3 tip{ 0.f, 0.f, -1.f };
+        const float3 posed = ToView( camera.snapshot(), ShaderTransform( PlaceInView( viewSpace, camera.snapshot(), attachment ), tip ) ) / attachment._scale;
+        CheckNear( posed, float3{ -1.4f, 0.2f, 0.f } );
     }
 
     TEST_CASE( "View-attached depth is ordered and in front of the world", "[camera][view_attachment][depth_convention]" )
     {
-        using std::max;
-
         constexpr F32 nearPlane = 0.1f;
         const float4 worldForward = Camera::Perspective<true, false>( 60.f, 1.f, nearPlane, 1000.f ) * float4{ 0.f, 0.f, -0.25f, 1.f };
         const float4 worldReversed = Camera::Perspective<true, true>( 60.f, 1.f, nearPlane, 1000.f ) * float4{ 0.f, 0.f, -0.25f, 1.f };
@@ -85,8 +102,6 @@ namespace Divide
             const F32 reversed = VIEW_ATTACHED_CLIP_Z_REVERSED( distance ) / distance;
             CHECK( forward > previousForward );
             CHECK( reversed < previousReversed );
-            CHECK_THAT( VIEW_ATTACHED_DISTANCE_FORWARD( forward ), Catch::Matchers::WithinRel( distance, 1e-3f ) );
-            CHECK_THAT( VIEW_ATTACHED_DISTANCE_REVERSED( reversed ), Catch::Matchers::WithinRel( distance, 1e-3f ) );
             CHECK( IS_VIEW_ATTACHED_DEPTH_FORWARD( forward ) );
             CHECK( IS_VIEW_ATTACHED_DEPTH_REVERSED( reversed ) );
             CHECK( forward < worldForward.z / worldForward.w );

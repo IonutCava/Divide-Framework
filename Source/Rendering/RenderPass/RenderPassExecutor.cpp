@@ -719,9 +719,9 @@ namespace Divide
                 ._translation = transformOut._transform._position.xyz,
                 ._scale = transformOut._transform._scale.xyz
             };
-            const TransformValues placed = PlaceInView( viewSpace, *_viewCamera, attachment._scale );
+            const TransformValues placed = PlaceInView( viewSpace, *_viewCamera, attachment );
             transformOut._transform._position.xyz = placed._translation;
-            transformOut._transform._position.w   = attachment._projectionScale;
+            transformOut._transform._position.w   = ProjectionScale( *_viewCamera, attachment );
             transformOut._transform._scale.xyz    = placed._scale;
             transformOut._transform._rotation     = placed._orientation._elements;
             transformOut._boundingSphere.xyz      = _viewCamera->_eye;

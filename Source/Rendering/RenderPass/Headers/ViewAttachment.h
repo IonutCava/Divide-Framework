@@ -44,10 +44,14 @@ namespace Divide
     {
         static constexpr PlayerIndex NO_PLAYER = U8_MAX;
 
+        /// A pose in the view, applied on top of the node's transform. Animate a held object with it rather than with the
+        /// transform: it takes effect in the next rendered frame and touches no bounds, shadows or spatial data.
+        quatf _poseOrientation{};
+        float3 _poseTranslation{ 0.f };
         /// Shrinks the node about the eye. The image stays the same, but the node stays clear of nearby geometry.
         F32 _scale = 0.25f;
-        /// Multiplies the node's size on screen: tan( view FoV / 2 ) / tan( node FoV / 2 )
-        F32 _projectionScale = 1.f;
+        /// The node's own vertical field of view in degrees, or 0 for the view's
+        F32 _verticalFoV = 0.f;
         PlayerIndex _player = NO_PLAYER;
 
         [[nodiscard]] bool attached() const noexcept { return _player != NO_PLAYER; }
@@ -55,16 +59,24 @@ namespace Divide
         bool operator==( const ViewAttachment& ) const = default;
     };
 
-    /// Places a view-space transform in the world in front of the camera, scaled about the eye
-    [[nodiscard]] inline TransformValues PlaceInView( const TransformValues& viewSpace, const CameraSnapshot& camera, const F32 scale ) noexcept
+    /// Places a view-space transform in the world in front of the camera: posed first, then scaled about the eye
+    [[nodiscard]] inline TransformValues PlaceInView( const TransformValues& viewSpace, const CameraSnapshot& camera, const ViewAttachment& attachment ) noexcept
     {
         TransformValues ret{};
         // The camera's orientation rotates from the world into the view
         const quatf viewToWorld = camera._orientation.inverse();
-        ret._translation = camera._eye + viewToWorld * ( viewSpace._translation * scale );
-        ret._orientation = viewToWorld * viewSpace._orientation;
-        ret._scale = viewSpace._scale * scale;
+        ret._translation = camera._eye + viewToWorld * ( ( attachment._poseOrientation * viewSpace._translation + attachment._poseTranslation ) * attachment._scale );
+        ret._orientation = viewToWorld * attachment._poseOrientation * viewSpace._orientation;
+        ret._scale = viewSpace._scale * attachment._scale;
         return ret;
+    }
+
+    /// How much larger the node's own field of view makes it on screen. Taken from the camera that draws it, because a view can
+    /// change shape between the scene update and the frame.
+    [[nodiscard]] inline F32 ProjectionScale( const CameraSnapshot& camera, const ViewAttachment& attachment ) noexcept
+    {
+        const auto halfTangent = []( const Angle::DEGREES_F fov ) { return std::tan( Angle::to_RADIANS( fov ).value * 0.5f ); };
+        return attachment._verticalFoV > 0.f ? halfTangent( camera._fov ) / halfTangent( Angle::DEGREES_F{ attachment._verticalFoV } ) : 1.f;
     }
 } // namespace Divide
 
