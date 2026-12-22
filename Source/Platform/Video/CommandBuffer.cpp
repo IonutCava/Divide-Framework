@@ -88,6 +88,36 @@ namespace
         } );
     }
 
+    /// Sorts draws by offset and joins each one that continues the range of the draw before it
+    void JoinDrawsByOffset( GenericDrawCommandContainer& draws )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        const auto byOffset = []( const GenericDrawCommand& a, const GenericDrawCommand& b ) noexcept -> bool
+        {
+            return a._commandOffset < b._commandOffset;
+        };
+
+        // The sort is not stable. Direct draws all share offset zero, so skipping it keeps their submission order.
+        if ( !eastl::is_sorted( cbegin( draws ), cend( draws ), byOffset ) )
+        {
+            eastl::sort( begin( draws ), end( draws ), byOffset );
+        }
+
+        do
+        {
+            const size_t drawCount = draws.size();
+            for ( size_t previousIndex = 0u, currentIndex = 1u; currentIndex < drawCount; ++currentIndex )
+            {
+                if ( !BatchDrawCommands( draws[previousIndex], draws[currentIndex] ) )
+                {
+                    previousIndex = currentIndex;
+                }
+            }
+        }
+        while ( RemoveEmptyDrawCommands( draws ) );
+    }
+
     [[nodiscard]] inline bool EraseEmptyCommands( CommandBuffer::CommandList& commands )
     {
         return dvd_erase_if( commands, []( const CommandBase* entry ) noexcept {  return entry == nullptr; } );
@@ -290,6 +320,18 @@ namespace
                 tryMerge = false;
                 prevCommand = nullptr;
                 CommandType prevType = CommandType::COUNT;
+
+                // Joining after every merge would sort the growing list once per command
+                bool hasUnjoinedDraws = false;
+                const auto joinGatheredDraws = [&prevCommand, &hasUnjoinedDraws]()
+                {
+                    if ( hasUnjoinedDraws )
+                    {
+                        JoinDrawsByOffset( prevCommand->As<DrawCommand>()->_drawCommands );
+                        hasUnjoinedDraws = false;
+                    }
+                };
+
                 for ( CommandBase*& cmd : _commands )
                 {
                     if ( cmd == nullptr || ShouldSkipBatch( cmd->type() ) )
@@ -305,13 +347,16 @@ namespace
                     {
                         DestroyCommand( cmd );
                         tryMerge = true;
+                        hasUnjoinedDraws = hasUnjoinedDraws || prevType == CommandType::DRAW_COMMANDS;
                     }
                     else
                     {
+                        joinGatheredDraws();
                         prevType = cmd->type();
                         prevCommand = cmd;
                     }
                 }
+                joinGatheredDraws();
             }
         }
         while ( EraseEmptyCommands( _commands ) );
@@ -1054,31 +1099,6 @@ namespace
                             eastl::make_move_iterator( begin( crtCommand->_drawCommands ) ),
                             eastl::make_move_iterator( end( crtCommand->_drawCommands ) ) );
         crtCommand->_drawCommands.clear();
-
-        {
-            PROFILE_SCOPE( "Merge by offset", Profiler::Category::Graphics );
-            eastl::sort( begin( commands ),
-                            end( commands ),
-                            []( const GenericDrawCommand& a, const GenericDrawCommand& b ) noexcept -> bool
-                            {
-                                return a._commandOffset < b._commandOffset;
-                            } );
-
-            do
-            {
-                const size_t commandCount = commands.size();
-                for ( size_t previousCommandIndex = 0, currentCommandIndex = 1;
-                        currentCommandIndex < commandCount;
-                        ++currentCommandIndex )
-                {
-                    if ( !BatchDrawCommands( commands[previousCommandIndex], commands[currentCommandIndex] ) )
-                    {
-                        previousCommandIndex = currentCommandIndex;
-                    }
-                }
-            }
-            while ( RemoveEmptyDrawCommands( commands ) );
-        }
 
         return true;
     }
