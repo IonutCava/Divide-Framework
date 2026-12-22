@@ -132,9 +132,12 @@ namespace Divide::Networking
             return;
         }
 
-        while (!_messagesIn.empty())
+        // Packets that arrive from now on wait for the next update, so a server that keeps sending cannot hold this one up
+        const size_t messageCount = _messagesIn.count();
+        for (size_t i = 0u; i < messageCount; ++i)
         {
             NetworkPacket msg = _messagesIn.pop_front()._msg;
+            _connection->onPacketTaken();
             receiveMessage(msg);
         }
 

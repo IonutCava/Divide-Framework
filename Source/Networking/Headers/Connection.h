@@ -91,6 +91,9 @@ namespace Networking
             /// Client side: lets one more SMSG_SEND_FILE packet carry a whole file. Call it before sending the request
             void expectFile();
 
+            /// Call it after taking one of this connection's packets out of the incoming queue
+            void onPacketTaken();
+
         private:
             // ASYNC - Prime context to write a message header
             void writeHeader();
@@ -136,6 +139,9 @@ namespace Networking
 
         // Replies to file requests that are still to come
         std::atomic<U32> _expectedFiles{ 0u };
+
+        // Packets in the incoming queue that came from this connection
+        std::atomic<U32> _waitingPackets{ 0u };
 
         // The "owner" decides how some of the connection behaves
         Owner _ownerType{ Owner::SERVER };

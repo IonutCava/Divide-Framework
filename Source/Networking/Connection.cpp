@@ -313,6 +313,11 @@ namespace Divide::Networking
         _expectedFiles.fetch_add( 1u );
     }
 
+    void Connection::onPacketTaken()
+    {
+        _waitingPackets.fetch_sub( 1u );
+    }
+
     bool Connection::acceptsHeader( const NetworkPacket::Header& header )
     {
         const std::optional<size_t> maxBodyBytes = MaxPacketBodyBytes( header._opCode, _ownerType == Owner::SERVER ? PacketSender::CLIENT : PacketSender::SERVER );
@@ -421,6 +426,17 @@ namespace Divide::Networking
     // Once a full message is received, add it to the incoming queue
     void Connection::addToIncomingMessageQueue()
     {
+        // Counted before the packet is visible to the thread that takes it
+        if ( _waitingPackets.fetch_add( 1u ) >= Config::Networking::MAX_WAITING_PACKETS )
+        {
+            // This one never enters the queue, so nothing takes it out again
+            _waitingPackets.fetch_sub( 1u );
+            Console::errorfn( LOCALE_STR( "NETWORK_TOO_MANY_PACKETS" ), Config::Networking::MAX_WAITING_PACKETS );
+            _reading = false;
+            closeSocket();
+            return;
+        }
+
         // Shove it in queue, converting it to an "owned message", by initialising
         // with a shared pointer from this connection object
         if (_ownerType == Owner::SERVER)

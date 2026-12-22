@@ -743,6 +743,9 @@ namespace Networking {
     constexpr size_t MAX_PACKET_BODY_BYTES = 64u * 1024u;
     /// The same for a packet that carries a file the client asked for: room for the file, its names and the length prefixes
     constexpr size_t MAX_FILE_PACKET_BODY_BYTES = MAX_FILE_BYTES + MAX_PACKET_BODY_BYTES;
+    /// Packets of one connection that may wait for the thread that handles them. The connection closes on the next one. A peer that
+    /// sends 60 packets a second reaches this after a stall of 17 seconds
+    constexpr U32 MAX_WAITING_PACKETS = 1024u;
     /// Opcodes below this one belong to the engine
     constexpr U16 FIRST_GAME_OPCODE = 0x1000u;
     /// How many opcodes a game may register, counted from FIRST_GAME_OPCODE

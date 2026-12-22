@@ -262,15 +262,15 @@ namespace Divide::Networking
         }
 
         // Process as many messages as you can up to the value
-        // specified
-        size_t nMessageCount = 0;
-        while (nMessageCount < nMaxMessages && !_messagesIn.empty())
+        // specified. Later ones wait for the next update, so a client
+        // that keeps sending cannot hold this one up
+        const size_t messageCount = std::min(nMaxMessages, _messagesIn.count());
+        for (size_t i = 0u; i < messageCount; ++i)
         {
             auto msg = _messagesIn.pop_front();
+            msg._remote->onPacketTaken();
 
             receiveMessage(msg._remote, msg._msg);
-
-            nMessageCount++;
         }
 
         answerFileRequest();

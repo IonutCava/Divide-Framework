@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "TemporaryDirectory.h"
 
+#include "Core/Headers/Configuration.h"
 #include "Networking/Headers/Client.h"
 #include "Networking/Headers/Connection.h"
 #include "Networking/Headers/Server.h"
@@ -1245,6 +1246,90 @@ namespace Divide::Networking
         CHECK( pair.isClosed() );
     }
 
+    TEST_CASE( "A connection closes when too many of its packets wait", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        constexpr U32 limit = Config::Networking::MAX_WAITING_PACKETS;
+        for ( const Connection::Owner owner : { Connection::Owner::SERVER, Connection::Owner::CLIENT } )
+        {
+            CAPTURE( to_base( owner ) );
+            ConnectionPair pair( owner );
+            const NetworkPacket::Header header{ ._byteLength = 0u, ._opCode = OPCodes::MSG_NOP };
+            const vector<NetworkPacket::Header> headers( limit, header );
+            const auto runUntil = [&pair]( const auto& condition )
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                while ( !condition() && pair._context.run_one_until( deadline ) != 0u )
+                {
+                }
+            };
+            boost::asio::async_write( pair._peer, boost::asio::buffer( headers.data(), headers.size() * sizeof( header ) ), []( const boost::system::error_code, const size_t ) {} );
+            runUntil( [&pair]() { return pair._incoming.count() == limit || pair.isClosed(); } );
+            CHECK( pair._incoming.count() == limit );
+            CHECK_FALSE( pair.isClosed() );
+
+            // Taking one packet makes room for one
+            pair._incoming.pop_front();
+            pair._connection->onPacketTaken();
+            boost::asio::write( pair._peer, boost::asio::buffer( headers.data(), 2u * sizeof( header ) ) );
+            runUntil( [&pair]() { return pair.isClosed(); } );
+            CHECK( pair.isClosed() );
+            CHECK( pair._incoming.count() == limit );
+        }
+    }
+
+    TEST_CASE( "Handled packets no longer count as waiting", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-waiting-packets" );
+        FileServer server;
+        REQUIRE( server.start() );
+        const NetworkPacket packet{ OPCodes::MSG_NOP };
+        constexpr size_t perRound = Config::Networking::MAX_WAITING_PACKETS / 2u;
+
+        // More than the limit in total, but never at once
+        RawPeer peer( server.port() );
+        for ( U32 round = 0u; round < 3u; ++round )
+        {
+            for ( size_t i = 0u; i < perRound; ++i )
+            {
+                peer.send( packet );
+            }
+            REQUIRE( WaitForPackets( server, perRound ) );
+            server.update();
+        }
+        NetworkPacket ping{ OPCodes::CMSG_PING };
+        ping << D64{ 1. };
+        peer.send( ping );
+        CHECK( peer.receive( server )._opCode == OPCodes::SMSG_ACCEPT );
+        CHECK( peer.receive( server )._opCode == OPCodes::SMSG_PONG );
+
+        FileClient client;
+        client.sceneFolder( directory._path );
+        REQUIRE( client.connect( LocalHostAddress, server.port() ) );
+        REQUIRE( UpdateUntil( server, client, [&]() { return client.isConnected(); } ) );
+        for ( U32 round = 0u; round < 3u; ++round )
+        {
+            server._injected.assign( perRound, packet );
+            REQUIRE( client.requestFile( ResourcePath{}, Util::StringFormat( "{}.txt", round ) ) );
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+            while ( client.pendingPackets() < perRound && std::chrono::steady_clock::now() < deadline )
+            {
+                server.update();
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+            }
+            REQUIRE( client.pendingPackets() >= perRound );
+            client.update();
+        }
+        CHECK( client.isConnected() );
+        client.disconnect();
+        server.stop();
+    }
+
     TEST_CASE( "Games register their packets once and only in their own range", "[networking_tests][packet_limits]" )
     {
         constexpr U16 first      = Config::Networking::FIRST_GAME_OPCODE;
@@ -1368,6 +1453,7 @@ namespace Divide::Networking
         platformInitRunListener::PlatformInit();
         platformInitRunListener::LocalizationScope localization;
         const boost::asio::ip::address loopback = boost::asio::ip::address_v4::loopback();
+        CHECK_FALSE( Configuration{}.allowRemoteConnections );
 
         // The operating system completes connections while the acceptor is open, so neither server has to start
         const ScopedServer local( 0u );
