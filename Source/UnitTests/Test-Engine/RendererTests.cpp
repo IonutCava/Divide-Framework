@@ -3984,17 +3984,17 @@ namespace Divide
         GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( commands );
         GFX::EnqueueCommand<GFX::BindPipelineCommand>( commands )->_pipeline = &pipeline;
 
-        const auto addDraw = [&]( const U32 offset, const U32 firstIndex ) -> GenericDrawCommand&
+        const auto addDraw = [&commands, &buffers]( const U32 offset, const U32 firstIndex ) -> GenericDrawCommand&
         {
             GenericDrawCommand& draw = GFX::EnqueueCommand<GFX::DrawCommand>( commands )->_drawCommands.emplace_back();
-            draw._sourceBuffers = buffers.data();
+            draw._sourceBuffers      = buffers.data();
             draw._sourceBuffersCount = to_U16( buffers.size() );
-            draw._commandOffset = offset;
-            draw._cmd.indexCount = 3u;
-            draw._cmd.firstIndex = firstIndex;
+            draw._commandOffset      = offset;
+            draw._cmd.indexCount     = 3u;
+            draw._cmd.firstIndex     = firstIndex;
             return draw;
         };
-        const auto finish = [&]() -> const GFX::CommandBuffer::CommandList&
+        const auto finish = [&commands]() -> const GFX::CommandBuffer::CommandList&
         {
             GFX::EnqueueCommand<GFX::EndRenderPassCommand>( commands );
             commands.batch();

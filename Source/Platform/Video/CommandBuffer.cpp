@@ -346,7 +346,7 @@ namespace
                          TryMergeCommands( cmd->type(), prevCommand, cmd ) )
                     {
                         DestroyCommand( cmd );
-                        tryMerge = true;
+                        tryMerge         = true;
                         hasUnjoinedDraws = hasUnjoinedDraws || prevType == CommandType::DRAW_COMMANDS;
                     }
                     else
