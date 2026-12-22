@@ -517,7 +517,8 @@ public:
     [[nodiscard]] Pipeline*             newPipeline(const PipelineDescriptor& descriptor);
 
     // Render the texture using a custom viewport
-    /// drawBlend expects colour already multiplied by alpha, as rendering into a cleared, transparent target leaves it
+    /// drawBlend lays a user interface over the target: sRGB colours already multiplied by alpha, as rendering into a cleared,
+    /// transparent target leaves them. The result is linear, so it needs a target that stores or later converts to sRGB.
     void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool drawBlend, GFX::CommandBuffer& bufferInOut);
 
     /// The destination may be the source render target.

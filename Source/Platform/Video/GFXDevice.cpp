@@ -1434,6 +1434,7 @@ namespace Divide
             fragModule._moduleType = ShaderType::FRAGMENT;
             fragModule._sourceFile = "display.glsl";
             fragModule._defines.emplace_back( "convertToSRGB uint(PushData0[0].x)" );
+            fragModule._defines.emplace_back( "isUserInterface uint(PushData0[0].y)" );
 
             ShaderProgramDescriptor shaderDescriptor = {};
             shaderDescriptor._modules.push_back( vertModule );
@@ -3256,7 +3257,9 @@ namespace Divide
 
         if ( !drawToDepthOnly )
         {
-            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut)->_fastData.data[0]._vec[0].x = convertToSrgb ? 1.f : 0.f;
+            auto& settings = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut)->_fastData.data[0]._vec[0];
+            settings.x = convertToSrgb ? 1.f : 0.f;
+            settings.y = drawBlend ? 1.f : 0.f;
         }
 
         GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
