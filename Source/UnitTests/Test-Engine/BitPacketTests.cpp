@@ -199,6 +199,11 @@ namespace Divide
         CHECK( BitReader( {} ).isComplete() );
     }
 
+    static_assert( Wire::ExactSteps<-1024, 1024, 16384u> );
+    static_assert( !Wire::ExactSteps<-1024, 1025, 16384u> );
+    static_assert( !Wire::ExactSteps<-2048, 0, 16384u> );
+    static_assert( !Wire::ExactSteps<0, 1, 3u> );
+
     TEST_CASE( "Decoded wire values encode to themselves", "[bit-packet]" )
     {
         CheckCodes<Wire::Ranged<0, 100>, U8>( 100u );
@@ -209,6 +214,8 @@ namespace Divide
         CheckCodes<Metres, F32>( Metres::MAX_CODE );
         CheckCodes<Wire::Fixed<-128, 128, 256>, F32>( U16_MAX );
         CheckCodes<Wire::Fixed<0, 5, 128>, F32>( 639u );
+        // As many steps on each side of 0 as an F32 can tell apart
+        CheckCodes<Wire::Fixed<-1024, 1024, 16384>, F32>( ( 1u << 25u ) - 1u );
         CheckCodes<Wire::Unit<4>, F32>( 15u );
         CheckCodes<Wire::Unit<20, 1000>, F32>( ( 1u << 20u ) - 1u );
         CheckCodes<Wire::Signed<7>, F32>( 126u );
