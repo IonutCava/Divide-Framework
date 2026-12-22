@@ -52,6 +52,9 @@ class InputHandler final : public SDLEventListener
     explicit InputHandler(InputAggregatorInterface& eventListener, Application& app) noexcept;
     ~InputHandler() override;
 
+    /// Open gamepads by slot
+    [[nodiscard]] const GamepadSlots& gamepads() const noexcept { return _gamepadSlots; }
+
   protected:
     bool onSDLEvent(SDL_Event event) override;
 
