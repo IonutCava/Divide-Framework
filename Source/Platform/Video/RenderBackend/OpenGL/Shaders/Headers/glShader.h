@@ -100,12 +100,34 @@ class glShader final : public ShaderModule
     /// One answer for all the stages of a program: GL cannot link SPIR-V and GLSL shaders together
     [[nodiscard]] static bool UsesSPIRVInput( GLSPIRVSupport support, bool requested, const ShaderProgram::ShaderLoadData& stages ) noexcept;
 
+    /// Render thread, at start-up: with a driver that compiles in parallel, loaded programs are compiled before their first bind
+    static void EnableEarlyCompiles( bool state ) noexcept;
+    /// Render thread, with the context current: hands loaded programs to the driver's compiler threads until the budget is spent
+    static void SubmitEarlyCompiles( const Configuration& config, U64 budgetUS );
+
+    struct StageCoverage
+    {
+        gl46core::UseProgramStageMask _linked{ gl46core::UseProgramStageMask::GL_NONE_BIT };
+        gl46core::UseProgramStageMask _missing{ gl46core::UseProgramStageMask::GL_NONE_BIT };
+
+        Reflection::PushConstantsState _pushConstants{ Reflection::PushConstantsState::NOT_CHECKED };
+
+        [[nodiscard]] bool complete() const noexcept { return _missing == gl46core::UseProgramStageMask::GL_NONE_BIT; }
+    };
+
+    [[nodiscard]] static StageCoverage LinkedStages( const ShaderProgram::ShaderLoadData& stages ) noexcept;
+    [[nodiscard]] static U64 ProgramBinaryKey( U64 driverInputKey ) noexcept;
+
     PROPERTY_R_IW( gl46core::UseProgramStageMask, stageMask, gl46core::UseProgramStageMask::GL_NONE_BIT);
     PROPERTY_R_IW( gl46core::GLuint, handle, GL_NULL_HANDLE);
 
    private:
     friend class glShaderProgram;
     [[nodiscard]] ShaderResult uploadToGPU(const Configuration& config);
+    /// Compiles, attaches and links every stage without asking for a status, so the driver works on them while the render
+    /// thread continues. uploadToGPU collects the result. False if there is nothing to submit.
+    bool submitCompile( const Configuration& config );
+    void reportCompileFailure( gl46core::GLuint shader, ShaderType type ) const;
 
     void onParentValidation();
 
@@ -119,13 +141,20 @@ class glShader final : public ShaderModule
 
     /// The stages to compile, released once the program has linked
     ShaderProgram::ShaderLoadData _loadData;
-    vector<gl46core::GLuint> _shaderIDs;
+    /// The stages attached to the program. A submitted program holds one per stage, in _loadData order.
+    fixed_vector<gl46core::GLuint, to_base( ShaderType::COUNT ), false> _shaderIDs;
     /// The cached program binary file, released by the first upload
     vector<Byte> _programBinary;
-    /// ShaderProgram::DriverInputKey of the linked stages. Zero: the program is not cacheable.
+    /// Versioned OpenGL binary key. Zero disables caching.
     U64 _binaryKey{ 0u };
+    /// Time submitCompile spent handing the stages to the driver
+    D64 _submitDurationUS{ 0.0 };
+    StageCoverage _coverage{};
     bool _linked = false;
-    Reflection::PushConstantsState _pushConstantsState{ Reflection::PushConstantsState::NOT_CHECKED };
+    /// submitCompile ran: uploadToGPU only collects the result
+    bool _compileSubmitted = false;
+    /// Compile or link failed for this generation. Later binds return Failed without compiling again.
+    bool _uploadFailed = false;
 };
 
 };  // namespace Divide
