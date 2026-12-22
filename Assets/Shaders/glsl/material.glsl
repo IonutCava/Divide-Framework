@@ -10,6 +10,7 @@ layout(early_fragment_tests) in;
 #include "output.frag"
 #include "BRDF.frag"
 #include "decals.frag"
+#include "rain.frag"
 #include "transparentCoverage.cmn"
 #if defined(ALPHA_TEST_PASS)
 #include "alphaTest.frag"
@@ -50,6 +51,9 @@ void main (void) {
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
     PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq,
                                                   decals._roughness, decals._metalness, decals._occlusion, decals._emissive);
+#if !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
+    material._diffuseColour *= rainDiffuseScale(data);
+#endif //!OIT_PASS && !TRANSPARENCY_PASS && !ALPHA_TEST_PASS
 #if defined(USE_TRANSMISSION)
     // KHR_materials_transmission: the transmitted share of a dielectric does not scatter diffusely, and the background
     // shows through it tinted by the base colour. Specular reflection is unchanged

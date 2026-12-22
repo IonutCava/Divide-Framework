@@ -410,6 +410,9 @@ class Material final : public CachedResource {
     void addShaderDefine(const string& define, bool addPrefix = true);
     /// Adds or removes an extra define (ShaderType::COUNT = all stages). Requests new shaders only if the set changed.
     bool setShaderDefine(ShaderType type, const string& define, bool enabled, bool addPrefix = true);
+    /// True when smooth areas of the material stand under water in the rain and get an uneven, natural edge
+    [[nodiscard]] bool wetPuddles() const noexcept;
+    void wetPuddles( bool state );
     void saveToXML( const XML::Node& node ) const;
     /// Applies the node as a patch: absent elements keep their current values
     void loadFromXML( const XML::Node& node );

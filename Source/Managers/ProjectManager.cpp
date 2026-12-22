@@ -858,6 +858,7 @@ namespace Divide
         sceneData->fogDetails( fog );
 
         const auto& activeSceneState = activeScene->state();
+        sceneData->rainIntensity( activeSceneState->renderState().rainIntensity() );
         sceneData->windDetails( activeSceneState->windDirX(),
                                0.0f,
                                activeSceneState->windDirZ(),
