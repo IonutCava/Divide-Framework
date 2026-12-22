@@ -2068,6 +2068,9 @@ namespace Divide
             {
                 gl46core::glGenQueries( to_I32( queries.size() ), queries.data() );
             }
+            gl46core::GLint timestampBits = 0;
+            gl46core::glGetQueryiv( gl46core::GL_TIMESTAMP, gl46core::GL_QUERY_COUNTER_BITS, &timestampBits );
+            _gpuClock.setup( to_U32( timestampBits ), 1.f );
             _passTimestampQueriesCreated = true;
         }
 
@@ -2085,6 +2088,7 @@ namespace Divide
         _passTimestampCounts[slot] = 0u;
         frameNumberOut = _passTimestampFrames[slot];
         _passTimestampFrames[slot] = frameNumber;
+        _lastFrameEndResolved = false;
         if ( count == 0u )
         {
             return 0u;
@@ -2102,13 +2106,34 @@ namespace Divide
         gl46core::GLuint64 first = 0u;
         gl46core::glGetQueryObjectui64v( queries[0], gl46core::GL_QUERY_RESULT, &first );
         outMS[0] = 0.f;
+        gl46core::GLuint64 value = first;
         for ( U32 i = 1u; i < count; ++i )
         {
-            gl46core::GLuint64 value = 0u;
             gl46core::glGetQueryObjectui64v( queries[i], gl46core::GL_QUERY_RESULT, &value );
             outMS[i] = value >= first ? to_F32( to_D64( value - first ) * 1e-6 ) : 0.f;
         }
+        _lastFrameEndTicks    = value;
+        _lastFrameEndNumber   = frameNumberOut;
+        _lastFrameEndResolved = true;
         return count;
+    }
+
+    U64 GL_API::readFrameFinishedNS( U64& frameNumberOut )
+    {
+        if ( !_lastFrameEndResolved )
+        {
+            return 0u;
+        }
+
+        _gpuClock.refresh( GFXDevice::FrameCount(), []( U64& ticksOut )
+        {
+            gl46core::GLint64 ticks = 0;
+            gl46core::glGetInteger64v( gl46core::GL_TIMESTAMP, &ticks );
+            ticksOut = to_U64( ticks );
+            return ticks > 0;
+        } );
+        frameNumberOut = _lastFrameEndNumber;
+        return _gpuClock.toCPUTimeNS( _lastFrameEndTicks );
     }
 
     void GL_API::initDescriptorSets()

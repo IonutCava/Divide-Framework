@@ -622,6 +622,37 @@ namespace Divide {
             ImGui::NewLine();
             ImGui::Text("GPU Frame Time: %.2f ms", perfMetrics._gpuTimeInMS);
             ImGui::NewLine();
+
+            static Time::MainThreadTimings::Report mainThread{};
+            constexpr U32 mainThreadRefreshFrames = 16u;
+            if (_frameTimeIndex % mainThreadRefreshFrames == 0u)
+            {
+                mainThread = context().kernel().mainThreadTimings().report();
+            }
+            ImGui::Text("Main Thread: %.2f ms (99%%: %.2f ms)", mainThread._frame._medianMS, mainThread._frame._p99MS);
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Median over the last %u frames, then the time 99%% of them stay under.", mainThread._frameCount);
+            }
+            ImGui::Indent();
+            for (size_t i = 0u; i < mainThread._phases.size(); ++i)
+            {
+                ImGui::Text("%s: %.2f ms (99%%: %.2f ms)", Time::Names::mainThreadPhase[i], mainThread._phases[i]._medianMS, mainThread._phases[i]._p99MS);
+            }
+            ImGui::Unindent();
+            if (mainThread._inputAgeCount > 0u)
+            {
+                ImGui::Text("Input Age: %.2f ms (99%%: %.2f ms)", mainThread._inputAge._medianMS, mainThread._inputAge._p99MS);
+            }
+            else
+            {
+                ImGui::TextUnformatted("Input Age: not available");
+            }
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Time from reading the input a frame uses until the GPU finishes that frame.");
+            }
+            ImGui::NewLine();
             bool pipelineStats = context().gfx().queryPipelineStatistics();
             if (!pipelineStats)
             {

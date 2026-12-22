@@ -54,6 +54,26 @@ namespace Divide
             return info;
         }
 
+        /// True if the device's own timestamps can be read together with the CPU clock
+        [[nodiscard]] bool SupportsDeviceTimeDomain( const VkInstance instance, const VkPhysicalDevice device )
+        {
+            const auto getTimeDomains = reinterpret_cast<PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR>(
+                vkGetInstanceProcAddr( instance, "vkGetPhysicalDeviceCalibrateableTimeDomainsKHR" ) );
+            if ( getTimeDomains == nullptr )
+            {
+                return false;
+            }
+
+            U32 domainCount = 0u;
+            if ( getTimeDomains( device, &domainCount, nullptr ) != VK_SUCCESS )
+            {
+                return false;
+            }
+            vector<VkTimeDomainKHR> domains( domainCount );
+            return getTimeDomains( device, &domainCount, domains.data() ) == VK_SUCCESS &&
+                   std::ranges::find( domains, VK_TIME_DOMAIN_DEVICE_KHR ) != domains.end();
+        }
+
         /// Names the first requirement an adapter rejected by vk-bootstrap fails. Display only: support itself comes from vk-bootstrap.
         void DescribeUnsupportedAdapter( const VkPhysicalDevice device, const VkSurfaceKHR surface, const RequiredFeatures& required, GPUAdapterInfo& info )
         {
@@ -428,6 +448,7 @@ namespace Divide
             VK_KHR_MAINTENANCE_9_EXTENSION_NAME,
             VK_EXT_MESH_SHADER_EXTENSION_NAME,
             VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
+            VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME,
         } )
         {
             _physicalDevice.enable_extension_if_present( extension );
@@ -454,6 +475,7 @@ namespace Divide
         VkPhysicalDeviceCustomBorderColorFeaturesEXT customBorderColourFeatures{};
         customBorderColourFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT;
 
+        bool calibratedTimestampsEnabled = false;
         for ( const auto& extension : _physicalDevice.get_extensions() )
         {
             if ( extension == VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME )
@@ -526,6 +548,10 @@ namespace Divide
             {
                 supportsMemoryBudget(true);
             }
+            else if ( extension == VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME )
+            {
+                calibratedTimestampsEnabled = SupportsDeviceTimeDomain( instance.instance, _physicalDevice.physical_device );
+            }
             else if ( extension == VK_EXT_DEVICE_FAULT_EXTENSION_NAME && RenderSmokeTest::Enabled() )
             {
                 VkPhysicalDeviceFeatures2 features{};
@@ -550,6 +576,11 @@ namespace Divide
 
         _device = vkbDevice.value();
         RenderSmokeTest::ReportDeviceFaultSupport( _deviceFaultEnabled, _deviceFaultVendorBinary );
+        if ( calibratedTimestampsEnabled )
+        {
+            _getCalibratedTimestamps = reinterpret_cast<PFN_vkGetCalibratedTimestampsKHR>(
+                vkGetDeviceProcAddr( getVKDevice(), "vkGetCalibratedTimestampsKHR" ) );
+        }
 
         const auto presentIndex = _device.get_queue_index(vkb::QueueType::present);
         if (presentIndex )
@@ -823,6 +854,20 @@ namespace Divide
             ReportVulkanDeviceLost( "vkDeviceWaitIdle", this );
         }
         return result;
+    }
+
+    bool VKDevice::readGPUClock( U64& ticksOut ) const noexcept
+    {
+        if ( _getCalibratedTimestamps == nullptr )
+        {
+            return false;
+        }
+
+        VkCalibratedTimestampInfoKHR info{};
+        info.sType      = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR;
+        info.timeDomain = VK_TIME_DOMAIN_DEVICE_KHR;
+        U64 maxDeviationNS = 0u;
+        return _getCalibratedTimestamps( getVKDevice(), 1u, &info, &ticksOut, &maxDeviationNS ) == VK_SUCCESS;
     }
 
     void VKDevice::writeDeviceFaultInfo( std::FILE* output ) const noexcept

@@ -37,6 +37,7 @@
 #include "glHardwareQuery.h"
 
 #include "Platform/Video/Headers/Commands.h"
+#include "Platform/Video/Headers/GPUClock.h"
 #include "Platform/Video/Headers/RenderAPIWrapper.h"
 #include "Platform/Video/Headers/ResolvedBindingCache.h"
 #include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glMemoryManager.h"
@@ -112,6 +113,7 @@ private:
 
     void writePassTimestamp( U32 index ) override;
     [[nodiscard]] U32 readPassTimestamps( std::span<F32> outMS, U64& frameNumberOut ) override;
+    [[nodiscard]] U64 readFrameFinishedNS( U64& frameNumberOut ) override;
 
     void onThreadCreated( const size_t threadIndex, const std::thread::id& threadID ) override;
 
@@ -253,6 +255,11 @@ private:
     std::array<std::array<gl46core::GLuint, GPU_PASS_TIMESTAMP_CAPACITY>, GL_PASS_TIMESTAMP_FRAMES> _passTimestampQueries{};
     std::array<U32, GL_PASS_TIMESTAMP_FRAMES> _passTimestampCounts{};
     std::array<U64, GL_PASS_TIMESTAMP_FRAMES> _passTimestampFrames{};
+    GPUClock _gpuClock{};
+    /// Last pass timestamp of _lastFrameEndNumber. Valid while _lastFrameEndResolved is set.
+    U64 _lastFrameEndTicks{0u};
+    U64 _lastFrameEndNumber{0u};
+    bool _lastFrameEndResolved{false};
     bool _passTimestampQueriesCreated{false};
     bool _screenPassRecorded{false};
     bool _deviceInitialized{false};

@@ -314,6 +314,7 @@ void Kernel::updateLoopTiming()
 void Kernel::onLoop()
 {
     const U64 frameStartNS = SDL_GetTicksNS();
+    _mainThreadTimings.beginFrame( frameStartNS );
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
     Warmup::GetCounters().frameStarted( to_U64( Time::App::ElapsedMicroseconds() ) );
@@ -635,6 +636,7 @@ void Kernel::onLoop()
         const U64 elapsedNS = SDL_GetTicksNS() - frameStartNS;
         if ( elapsedNS < targetNS )
         {
+            const Time::ScopedMainThreadPhase phase{ _mainThreadTimings, Time::MainThreadPhase::FRAME_LIMIT };
             SDL_DelayPrecise( targetNS - elapsedNS );
         }
     }
@@ -650,6 +652,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
     }
 
     Time::ScopedTimer timer(_appScenePass);
+    const Time::ScopedMainThreadPhase simulationPhase{ _mainThreadTimings, Time::MainThreadPhase::SIMULATION };
     {
         Time::ScopedTimer timer2(_cameraMgrTimer);
         // Update cameras. Always use app timing as pausing time would freeze the cameras in place
@@ -667,6 +670,8 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         SDLEventManager::waitForEvents( Config::Window::MINIMIZED_EVENT_WAIT_MS );
         return true;
     }
+
+    _mainThreadTimings.inputUsed( GFXDevice::FrameCount() );
 
     const bool fixedCaptureStep = RenderSmokeTest::FixedCaptureStepRequested();
     bool editorStepPresent = false;
@@ -779,6 +784,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
     GFXDevice::FrameInterpolationFactor( editorStepPresent || fixedCaptureStep ? 1.f : _timingData.alpha() );
     
     // Update windows and get input events
+    _mainThreadTimings.inputRead( SDL_GetTicksNS() );
     SDLEventManager::pollEvents();
 
     _platformContext.gui().update( evt._time._game._deltaTimeUS );
@@ -910,6 +916,7 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
     Time::ScopedTimer time(_flushToScreenTimer);
+    const Time::ScopedMainThreadPhase recordingPhase{ _mainThreadTimings, Time::MainThreadPhase::RECORDING };
 
     {
         Time::ScopedTimer time1(_preRenderTimer);

@@ -71,6 +71,8 @@ class VKDevice final : NonCopyable, NonMovable
         [[nodiscard]] VkResult        queuePresent(QueueType queue, const VkPresentInfoKHR& presentInfo) const;
         [[nodiscard]] VkResult        waitIdle() const;
         void writeDeviceFaultInfo( std::FILE* output ) const noexcept;
+        /// Reads the current GPU time in timestamp ticks. Returns false when the device cannot report it.
+        [[nodiscard]] bool            readGPUClock( U64& ticksOut ) const noexcept;
 
         struct ScopedSmokeTimelineOp final : NonCopyable, NonMovable
         {
@@ -120,6 +122,7 @@ class VKDevice final : NonCopyable, NonMovable
         vkb::Device _device{}; // Vulkan device for commands
         vkb::PhysicalDevice _physicalDevice{}; // GPU chosen as the default device
         GPUSelectionState _gpuSelection{};
+        PFN_vkGetCalibratedTimestampsKHR _getCalibratedTimestamps{ nullptr };
         U32 _presentQueueIndex{ INVALID_VK_QUEUE_INDEX };
         bool _deviceFaultEnabled{ false };
         bool _deviceFaultVendorBinary{ false };

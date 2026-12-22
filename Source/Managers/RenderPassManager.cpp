@@ -535,6 +535,18 @@ void RenderPassManager::logPerfMetrics()
     Console::printfn( "[PerfMetrics] lodLevels frames={} display: {}renderPackages={} packageBytes={} nodeBytes={}", recordedFrames, displayLoDs,
                       RenderingComponent::RenderPackageCount(), RenderingComponent::RenderPackageBytes(), renderedNodeBytes );
 
+    // Median / 99th percentile over the last frames. Each phase is summarised on its own, so the medians don't add up exactly.
+    const Time::MainThreadTimings::Report mainThread = _context.context().kernel().mainThreadTimings().report();
+    string mainThreadPhases;
+    for ( size_t i = 0u; i < mainThread._phases.size(); ++i )
+    {
+        const Time::MainThreadTimings::Summary& phase = mainThread._phases[i];
+        mainThreadPhases.append( Util::StringFormat( " {}={:.2f}/{:.2f}", Time::Names::mainThreadPhase[i], phase._medianMS, phase._p99MS ) );
+    }
+    Console::printfn( "[PerfMetrics] mainThreadMS median/p99 frames={} frame={:.2f}/{:.2f}{} inputAge={:.2f}/{:.2f} inputAgeFrames={}",
+                      mainThread._frameCount, mainThread._frame._medianMS, mainThread._frame._p99MS, mainThreadPhases,
+                      mainThread._inputAge._medianMS, mainThread._inputAge._p99MS, mainThread._inputAgeCount );
+
     FrameSlotIdleStats& slotIdles = _context.frameSlotIdleStats();
     const U64 pacingFrame = GFXDevice::FrameCount();
     Console::printfn( "[FramePacing] frames={} slotBusyIdles={} idleSumMS={:.2f} idleMaxMS={:.2f}", slotIdles.windowFrames( pacingFrame ),
