@@ -82,8 +82,7 @@ void GUIConsole::RegisterHandlers() {
     _editBox->subscribeEvent(
         CEGUI::Editbox::EventTextAccepted,
         CEGUI::Event::Subscriber(&GUIConsole::Handle_TextSubmitted, this));
-    // we also monitor any key presses to make sure we do not accidentally hide
-    // the console in the middle of a sentence
+    // we also monitor any key presses to keep track of the command and to step through the history
     _editBox->subscribeEvent(
         CEGUI::Editbox::EventKeyUp,
         CEGUI::Event::Subscriber(&GUIConsole::Handle_TextInput, this));
@@ -136,11 +135,6 @@ bool GUIConsole::Handle_TextSubmitted(const CEGUI::EventArgs& /*e*/) {
 
 void GUIConsole::setVisible(const bool visible) {
     if (_init) {
-        // if it's not the first key (e.g., if the toggle key is "~", then
-        // "lorem~ipsum" should not close the Window)
-        if (!_inputBuffer.empty()) {
-            return;
-        }
         DIVIDE_ASSERT(_editBox != nullptr);
         _consoleWindow->setVisible(visible);
 
@@ -149,6 +143,7 @@ void GUIConsole::setVisible(const bool visible) {
         } else {
             _editBox->deactivate();
             _editBox->setText("");
+            _inputBuffer.clear();
         }
 
         printText(
@@ -163,6 +158,15 @@ void GUIConsole::setVisible(const bool visible) {
             _outputWindow->ensureItemIsVisible(count - 1);
         }
     }
+}
+
+void GUIConsole::toggle(const Input::KeyCode key) {
+    _toggleKey = key;
+    setVisible(!isVisible());
+}
+
+bool GUIConsole::closesWith(const Input::KeyCode key) const {
+    return key != Input::KeyCode::KC_UNASSIGNED && key == _toggleKey && isVisible();
 }
 
 bool GUIConsole::isVisible() const {

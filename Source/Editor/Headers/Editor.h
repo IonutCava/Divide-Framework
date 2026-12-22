@@ -37,6 +37,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "UndoManager.h"
 
 #include "Core/Headers/FrameListener.h"
+#include "Core/Headers/KeyRouting.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Core/Time/Headers/ProfileTimer.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
@@ -132,67 +133,6 @@ namespace Divide
             return playerPass < activePlayerCount ? to_I32( playerPass ) : NO_PLAYER;
         }
     }
-
-    class EditorKeyRouting
-    {
-    public:
-        [[nodiscard]] bool route(const U8 key, const bool pressed, const bool consume) noexcept
-        {
-            if (pressed)
-            {
-                if (!_down[key])
-                {
-                    _down[key] = true;
-                    _consumed[key] = consume;
-                }
-                return _consumed[key];
-            }
-            const bool result = _down[key] ? _consumed[key] : consume;
-            _down[key] = false;
-            _consumed[key] = false;
-            _forwarded[key] = false;
-            return result;
-        }
-
-        void markForwarded(const U8 key) noexcept
-        {
-            _forwarded[key] = true;
-        }
-
-        [[nodiscard]] bool consumedPress(const U8 key) const noexcept
-        {
-            return _down[key] && _consumed[key];
-        }
-
-        [[nodiscard]] bool forwardedPress(const U8 key) const noexcept
-        {
-            return _down[key] && _forwarded[key];
-        }
-
-        /// Closing: every held key keeps its owner, but ImGui, whose keys are cleared, no longer holds any
-        void suspend() noexcept
-        {
-            _forwarded = {};
-        }
-
-        /// While closed: swallows the repeats and the release of a press the editor kept. A new press is the
-        /// game's and stays so once the editor reopens, so its release reaches the game whatever has focus.
-        [[nodiscard]] bool routeWhileClosed( const U8 key, const bool pressed ) noexcept
-        {
-            const bool owned = _down[key] && _consumed[key];
-            _down[key] = pressed;
-            if ( !pressed )
-            {
-                _consumed[key] = false;
-            }
-            return owned;
-        }
-
-    private:
-        std::array<bool, 256> _down{};
-        std::array<bool, 256> _consumed{};
-        std::array<bool, 256> _forwarded{};
-    };
 
     namespace Attorney
     {
@@ -546,7 +486,7 @@ namespace Divide
         F32            _monitorDPIScale = 1.f;
         F32            _appliedEffectiveScale = -1.f;
         I32            _uiScalePercent = EditorUIScale::DEFAULT_PERCENT;
-        EditorKeyRouting _keyRouting{};
+        KeyRouting     _keyRouting{};
         bool           _simulationPaused = true;
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;

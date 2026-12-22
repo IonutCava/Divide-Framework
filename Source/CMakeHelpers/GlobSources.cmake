@@ -66,6 +66,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/Hashable.h
                          Core/Headers/ImGUICustomConfig.h
                          Core/Headers/InputConsumerLock.h
+                         Core/Headers/KeyRouting.h
                          Core/Headers/Kernel.h
                          Core/Headers/KernelComponent.h
                          Core/Headers/LoopTimingData.h

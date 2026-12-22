@@ -33,8 +33,14 @@
 #ifndef DVD_CEGUI_INPUT_H_
 #define DVD_CEGUI_INPUT_H_
 
+#include "Core/Headers/KeyRouting.h"
 #include "Platform/Input/Headers/AutoKeyRepeat.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
+
+namespace CEGUI
+{
+    class Window;
+}
 
 namespace Divide {
 
@@ -65,7 +71,12 @@ class CEGUIInput final : public Input::InputAggregatorInterface,
 
    protected:
     GUI& _parent;
+    KeyRouting _keyRouting{};
     bool _enabled{ false };
+    /// The last key pressed is not for the edit box, and neither is the character it types
+    bool _ignoreText{ false };
+    /// The visible edit box that typed characters would go to, or nullptr
+    [[nodiscard]] CEGUI::Window* focusedEditBox() const;
     /// Called on key events: return true if the input was consumed
     bool injectKey(bool pressed, const Input::KeyEvent& evt);
     void repeatKey(const Input::KeyEvent& evt) override;

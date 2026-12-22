@@ -846,6 +846,8 @@ namespace Divide
 
             if ( _ceguiRenderer != nullptr )
             {
+                parent().platformContext().app().windowManager().requestTextInput( InputConsumerType::GUI, false );
+
                 try
                 {
                     CEGUI::System::destroy();

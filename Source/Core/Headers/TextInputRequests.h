@@ -5,6 +5,9 @@
 #define DVD_CORE_TEXT_INPUT_REQUESTS_H_
 
 #include "InputConsumerLock.h"
+#include "Platform/Headers/PlatformDataTypes.h"
+
+#include <array>
 
 namespace Divide
 {

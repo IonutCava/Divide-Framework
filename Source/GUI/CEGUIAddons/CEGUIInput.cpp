@@ -4,6 +4,7 @@
 
 #include "Core/Headers/Configuration.h"
 #include "GUI/Headers/GUI.h"
+#include "GUI/Headers/GUIConsole.h"
 #include "Utility/Headers/Localization.h"
 
 namespace Divide
@@ -181,27 +182,32 @@ void CEGUIInput::init(const Configuration& config) noexcept
 
 bool CEGUIInput::isEditBoxFocused() const
 {
-    const CEGUI::GUIContext* const context = _enabled ? _parent.getCEGUIContext() : nullptr;
+    return focusedEditBox() != nullptr;
+}
+
+CEGUI::Window* CEGUIInput::focusedEditBox() const
+{
+    CEGUI::GUIContext* const context = _enabled ? _parent.getCEGUIContext() : nullptr;
     if (context == nullptr || context->getRootWindow() == nullptr)
     {
-        return false;
+        return nullptr;
     }
 
     // CEGUI sends characters to the innermost active window, below the modal window if there is one
-    const CEGUI::Window* const modalWindow = context->getModalWindow();
-    const CEGUI::Window* const target = (modalWindow != nullptr ? modalWindow : context->getRootWindow())->getActiveChild();
+    CEGUI::Window* const modalWindow = context->getModalWindow();
+    CEGUI::Window* const target = (modalWindow != nullptr ? modalWindow : context->getRootWindow())->getActiveChild();
     if (target == nullptr || !target->isEffectiveVisible() || target->isEffectiveDisabled())
     {
-        return false;
+        return nullptr;
     }
 
     if (const CEGUI::Editbox* const editBox = dynamic_cast<const CEGUI::Editbox*>(target))
     {
-        return !editBox->isReadOnly();
+        return editBox->isReadOnly() ? nullptr : target;
     }
 
     const CEGUI::MultiLineEditbox* const multiLineEditBox = dynamic_cast<const CEGUI::MultiLineEditbox*>(target);
-    return multiLineEditBox != nullptr && !multiLineEditBox->isReadOnly();
+    return multiLineEditBox != nullptr && !multiLineEditBox->isReadOnly() ? target : nullptr;
 }
 
 // return true if the input was consumed
@@ -225,11 +231,9 @@ bool CEGUIInput::injectKey(const bool pressed, const Input::KeyEvent& evt)
     }
     else
     {
-        if (_parent.getCEGUIContext()->injectKeyUp(CEGUIKey))
-        {
-            end(evt);
-            consumed = true;
-        }
+        // Edit boxes act on key presses but ignore releases, so a repeat has to stop whether or not CEGUI wants this one
+        end(evt);
+        consumed = _parent.getCEGUIContext()->injectKeyUp(CEGUIKey);
     }
 
     return consumed;
@@ -249,7 +253,25 @@ void CEGUIInput::repeatKey(const Input::KeyEvent& evt)
 
 bool CEGUIInput::onKeyInternal(Input::KeyEvent& argInOut)
 {
-    return injectKey(argInOut._state == Input::InputState::PRESSED, argInOut);
+    const bool pressed = argInOut._state == Input::InputState::PRESSED;
+    const U8 key = to_U8(argInOut._key);
+
+    CEGUI::Window* const editBox = focusedEditBox();
+    _ignoreText = pressed && editBox != nullptr && _parent.getConsole().closesWith(argInOut._key);
+    if (_ignoreText)
+    {
+        return _keyRouting.route(key, pressed, false);
+    }
+
+    if (pressed && editBox != nullptr && argInOut._key == Input::KeyCode::KC_ESCAPE)
+    {
+        editBox->deactivate();
+        return _keyRouting.route(key, pressed, true);
+    }
+
+    // What is typed must not also move a player. Only the keyboard is held back: gamepads keep working.
+    const bool handled = injectKey(pressed, argInOut);
+    return _keyRouting.route(key, pressed, handled || (pressed && editBox != nullptr));
 }
 
 // Return true if input was consumed
@@ -344,6 +366,11 @@ bool CEGUIInput::onTextInputInternal(Input::TextInputEvent& argInOut)
     if (!_enabled)
     {
         return false;
+    }
+
+    if (_ignoreText)
+    {
+        return true;
     }
 
     // An edit box keeps what is typed into it, even characters it rejects

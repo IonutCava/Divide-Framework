@@ -602,7 +602,7 @@ namespace Divide
 
     TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )
     {
-        EditorKeyRouting routing;
+        KeyRouting routing;
         constexpr U8 key = 17u;
         CHECK_FALSE( routing.route(key, true, false) );
         CHECK_FALSE( routing.route(key, true, true) );
@@ -625,7 +625,7 @@ namespace Divide
 
     TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )
     {
-        EditorKeyRouting routing;
+        KeyRouting routing;
         constexpr U8 owned = 17u;
         constexpr U8 forwarded = 18u;
         constexpr U8 game = 19u;
