@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>Bob.md5mesh</model>
+<MESH />
+<ANIMATION>
+    <Time__Offset>5.660</Time__Offset>
+</ANIMATION>
+<TRANSFORM>
+    <Transform>
+        <position x="0.966" y="0" z="-33.764" />
+        <orientation x="0" y="178.73" z="0" />
+        <scale x="0.831874" y="0.831874" z="0.831874" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<RENDERING />
+<NETWORKING />
+<SELECTION />

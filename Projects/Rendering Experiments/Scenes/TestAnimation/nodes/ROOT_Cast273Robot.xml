@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/BrainStem/glTF-Draco/BrainStem.gltf</model>
+<MESH />
+<ANIMATION>
+    <Time__Offset>0.320</Time__Offset>
+</ANIMATION>
+<TRANSFORM>
+    <Transform>
+        <position x="-10.338" y="0" z="-36.266" />
+        <orientation x="0" y="15.03" z="0" />
+        <scale x="1.059698" y="1.059698" z="1.059698" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
