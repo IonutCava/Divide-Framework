@@ -1565,18 +1565,67 @@ namespace Divide::Networking
         CHECK( CanConnect( *address, remote.endpoint().port() ) );
     }
 
-    TEST_CASE( "A server does not start on a port that is taken", "[networking_tests][server_port]" )
+    namespace
     {
-        struct PortServer final : Server
+        class PortServer final : public Server
         {
+        public:
             using Server::Server;
 
             [[nodiscard]] U16 port() const
             {
                 return _asioAcceptor.local_endpoint().port();
             }
+
+            /// The server accepts on its own thread, so a client can be connected before the server knows it
+            [[nodiscard]] bool acceptsFrom( Client& client )
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                while ( ( !client.isConnected() || !_hasClient.load() ) && std::chrono::steady_clock::now() < deadline )
+                {
+                    std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+                }
+                return client.isConnected() && _hasClient.load();
+            }
+
+        protected:
+            bool onClientConnect( [[maybe_unused]] Connection_ptr client ) override
+            {
+                _hasClient = true;
+                return true;
+            }
+
+        private:
+            std::atomic_bool _hasClient{ false };
         };
 
+        /// Lets a server serve and stop, then starts another one on its port. Another program can take the freed port first,
+        /// so this tries a few ports.
+        template<typename ServeAndStop>
+        [[nodiscard]] bool RestartsOnItsPort( const ListenScope firstScope, const ListenScope secondScope, ServeAndStop&& serveAndStop )
+        {
+            for ( U8 i = 0u; i < 3u; ++i )
+            {
+                PortServer first( 0u, firstScope );
+                const U16 port = first.port();
+                REQUIRE( first.start() );
+                CHECK( first.startError().empty() );
+                serveAndStop( first, port );
+
+                Server restarted( port, secondScope );
+                if ( restarted.start() )
+                {
+                    CHECK( restarted.startError().empty() );
+                    return true;
+                }
+                UNSCOPED_INFO( "Port " << port << ": " << restarted.startError().c_str() );
+            }
+            return false;
+        }
+    }
+
+    TEST_CASE( "A server does not start on a port that is taken", "[networking_tests][server_port]" )
+    {
         platformInitRunListener::PlatformInit();
         platformInitRunListener::LocalizationScope localization;
 
@@ -1590,78 +1639,43 @@ namespace Divide::Networking
         constexpr bool refused = true;
 #endif //IS_MACOS_BUILD
 
-        PortServer first( 0u, firstScope );
-        const U16 port = first.port();
-        REQUIRE( first.start() );
-        CHECK( first.startError().empty() );
-
-        if ( refused )
+        // The restarted server gets the port back at once, even though a client was connected to it
+        CHECK( RestartsOnItsPort( firstScope, secondScope, [&]( PortServer& first, const U16 port )
         {
-            Server second( port, secondScope );
-            CHECK_FALSE( second.start() );
-            CHECK_FALSE( second.startError().empty() );
-            second.stop();
-        }
-
-        // The refused server left the first one alone
-        {
-            Client client;
-            REQUIRE( client.connect( LocalHostAddress, port ) );
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
-            while ( !client.isConnected() && std::chrono::steady_clock::now() < deadline )
+            if ( refused )
             {
-                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+                Server second( port, secondScope );
+                CHECK_FALSE( second.start() );
+                CHECK_FALSE( second.startError().empty() );
+                second.stop();
             }
-            CHECK( client.isConnected() );
-        }
-        first.stop();
 
-        // A restarted server gets the port back at once, even though clients were connected to it
-        Server restarted( port, secondScope );
-        CHECK( restarted.start() );
-        CHECK( restarted.startError().empty() );
+            // The refused server left the first one alone
+            {
+                Client client;
+                REQUIRE( client.connect( LocalHostAddress, port ) );
+                CHECK( first.acceptsFrom( client ) );
+            }
+            first.stop();
+        } ) );
     }
 
     TEST_CASE( "A server restarts on its port after it closed the connections itself", "[networking_tests][server_port]" )
     {
-        struct PortServer final : Server
-        {
-            using Server::Server;
-
-            [[nodiscard]] U16 port() const
-            {
-                return _asioAcceptor.local_endpoint().port();
-            }
-        };
-
         platformInitRunListener::PlatformInit();
         platformInitRunListener::LocalizationScope localization;
 
         const ListenScope scope = GENERATE( ListenScope::LOOPBACK, ListenScope::ALL_INTERFACES );
         CAPTURE( scope );
 
-        auto server = std::make_unique<PortServer>( 0u, scope );
-        const U16 port = server->port();
-        REQUIRE( server->start() );
-
-        // Whoever closes first keeps the connection's port in use for a while. Here that is the server
-        for ( U8 i = 0u; i < 3u; ++i )
+        CHECK( RestartsOnItsPort( scope, scope, []( PortServer& server, const U16 port )
         {
-            CAPTURE( i );
             Client client;
             REQUIRE( client.connect( LocalHostAddress, port ) );
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
-            while ( !client.isConnected() && std::chrono::steady_clock::now() < deadline )
-            {
-                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
-            }
-            REQUIRE( client.isConnected() );
+            REQUIRE( server.acceptsFrom( client ) );
 
-            server->stop();
-            server = std::make_unique<PortServer>( port, scope );
-            INFO( server->startError().c_str() );
-            REQUIRE( server->start() );
-        }
-        server->stop();
+            // Whoever closes first keeps the connection's port in use for a while. Here that is the server
+            server.stop();
+        } ) );
     }
 }

@@ -26,6 +26,8 @@ namespace Divide::Networking
             }
 #else //IS_WINDOWS_BUILD
             // Elsewhere it only skips the wait for closed connections, so a server can restart at once
+            // Known limit of macOS: it also lets a loopback server and an all-interfaces server of two programs share a port.
+            // Clients on the same machine then reach the loopback one.
             if (acceptor.set_option(boost::asio::ip::tcp::acceptor::reuse_address(true), error))
             {
                 return error;
