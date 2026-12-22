@@ -222,7 +222,7 @@ struct DirectoryEntry
 [[nodiscard]] FileError createSymlink(const ResourcePath& target, const ResourcePath& link);
 
 [[nodiscard]] bool createFile(const ResourcePath& filePathAndName, bool overwriteExisting);
-/// Creates a new empty file only when nothing exists at the path (`noreplace`). False if the path already exists or creation fails.
+/// Creates a new empty file only when nothing exists at the path, not even a link to a missing file. False if the path already exists or creation fails.
 [[nodiscard]] bool createNewFile(const ResourcePath& filePathAndName);
 
 [[nodiscard]] bool deleteAllFiles(const ResourcePath& filePath, const char* extensionNoDot = nullptr, const char* extensionToSkip = nullptr);

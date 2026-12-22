@@ -162,6 +162,7 @@ TEST_CASE( "writeNewFile never replaces a file or writes through a link", "[file
     // A link to nothing must not create its target either
     REQUIRE( deleteFile( directory, "target.txt" ) == FileError::NONE );
     CHECK( writeNewFile( directory, "link.txt", content ) == FileError::FILE_CREATE_ERROR );
+    CHECK_FALSE( createNewFile( directory / "link.txt" ) );
     CHECK_FALSE( entryExists( directory / "target.txt" ) );
 }
 
