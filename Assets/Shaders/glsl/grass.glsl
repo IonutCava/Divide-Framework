@@ -32,6 +32,9 @@ uniform vec2 dvd_grassRootFade;
 
 // How much of the wind and the view lean each billboard layer follows, four layers per vector. Stiff plants follow less.
 uniform vec4 dvd_grassLayerBend[GRASS_LAYER_BEND_VECTORS];
+// Height of each billboard layer's cards as a multiple of what the clump's scale gives them, packed like the bends.
+// The clump's scale still sets the width.
+uniform vec4 dvd_grassLayerHeight[GRASS_LAYER_BEND_VECTORS];
 
 // Feature sizes in metres of the two noise octaves that pick lush and dry patches
 #define GRASS_PATCH_SIZE_LARGE 23.f
@@ -175,7 +178,7 @@ void main() {
     const float cardFraction = VAR._texCoord.t;
     const bool animate = GRASS_LOD_BENDS(VAR._LoDLevel) && cardFraction > 0.f;
 
-    dvd_Vertex.y *= heightStretch;
+    dvd_Vertex.y *= heightStretch * dvd_grassLayerHeight[_layer >> 2u][_layer & 3u];
     dvd_Vertex.xyz *= scale;
     // Small clumps sink a little. Large ones stay rooted instead of rising off the ground.
     dvd_Vertex.y -= max(1.f - scale, 0.f) * scale * 0.25f;

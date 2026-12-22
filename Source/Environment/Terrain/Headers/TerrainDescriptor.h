@@ -71,6 +71,8 @@ struct GrassClutterEntry
     F32 _scale{ 1.f };
     /// How much of the wind sway and the view lean the card follows, in [0, 1]. Stiff plants use less than grass.
     F32 _bend{ 1.f };
+    /// The card's height as a multiple of what its scale gives it. Its width follows the scale alone.
+    F32 _heightScale{ 1.f };
     /// Size in metres of the patches the card gathers in. Zero spreads it evenly.
     F32 _patchSize{ 0.f };
 };
@@ -128,11 +130,16 @@ struct GrassBillboardLists
     float4 _scales{ 1.f };
     /// Share of the placement's lean each layer's grass billboard takes, gathered like the scales
     float4 _leans{ 1.f };
+    /// Height scale of each layer's grass billboard, gathered like the scales
+    float4 _heightScales{ 1.f };
     /// Layer of the first clutter card: the number of grass billboards the descriptor names
     U8 _clutterFirstLayer{ 0u };
     /// How many of the descriptor's clutter cards the lists hold: none when it names no grass billboard
     U8 _clutterCount{ 0u };
 };
+/// Reads the `heightScale` attribute of a `<grassBillboardN>` or `<grassClutter>` node: its cards' height as a multiple of
+/// what the clump's scale gives them. One when absent or unreadable, and clamped to Config::Vegetation's bounds.
+[[nodiscard]] F32 ReadGrassHeightScale( const XML::Node& layerNode, std::string_view source );
 /// Logs once for a surface map that only some billboards or cards name
 [[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
 

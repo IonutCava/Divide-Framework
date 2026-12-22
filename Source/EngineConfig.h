@@ -391,6 +391,10 @@ namespace Vegetation
     constexpr U32 GRASS_PATCH_DETAIL_SALT = 102u;
     /// Size of the patches' finer detail as a share of the patch size
     constexpr F32 GRASS_PATCH_DETAIL_SIZE = 0.37f;
+    /// Bounds of a grass billboard's or clutter card's height scale: its cards' height as a multiple of what the
+    /// clump's scale gives them
+    constexpr F32 GRASS_MIN_HEIGHT_SCALE = 0.25f;
+    constexpr F32 GRASS_MAX_HEIGHT_SCALE = 2.f;
     /// The largest whole number an F32 terrain variable holds exactly, which bounds a terrain's placement seed
     constexpr U32 MAX_PLACEMENT_SEED = (1u << 24u) - 1u;
 } // namespace Vegetation

@@ -65,6 +65,7 @@ namespace Divide
                                 clutter._share,
                                 clutter._scale,
                                 clutter._bend,
+                                clutter._heightScale,
                                 clutter._patchSize );
         }
 

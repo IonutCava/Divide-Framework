@@ -63,6 +63,8 @@ struct GrassClutterCard
     F32 _scale = 1.f;
     /// How much of the wind sway and the view lean the card follows, in [0, 1]
     F32 _bend = 1.f;
+    /// The card's height as a multiple of what its scale gives it. Its width follows the scale alone.
+    F32 _heightScale = 1.f;
     /// Size in metres of the patches the card gathers in. Zero spreads it evenly.
     F32 _patchSize = 0.f;
     /// The card's layer in the billboard texture arrays
@@ -158,6 +160,38 @@ using GrassLayerBends = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
         bends[card._layer / 4u][card._layer % 4u] = card._bend;
     }
     return bends;
+}
+
+/// The height of each billboard layer's cards as a multiple of what the clump's scale gives them, packed like
+/// GrassLayerBends. The clump's scale still sets the width, so a height scale below one draws lower, wider grass.
+/// Grass billboards hold the first layers, with their height scales given by layer, and each clutter card brings its own.
+using GrassLayerHeights = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
+[[nodiscard]] inline GrassLayerHeights BuildGrassLayerHeights( const float4& billboardHeightScales, const std::span<const GrassClutterCard> cards ) noexcept
+{
+    GrassLayerHeights heights{};
+    for ( float4& layerHeight : heights )
+    {
+        layerHeight.set( 1.f );
+    }
+    heights[0] = billboardHeightScales;
+    for ( const GrassClutterCard& card : cards )
+    {
+        DIVIDE_ASSERT( card._layer < MAX_GRASS_BILLBOARD_LAYERS );
+        heights[card._layer / 4u][card._layer % 4u] = card._heightScale;
+    }
+    return heights;
+}
+
+/// The tallest any layer's cards stand as a multiple of their clump's scale, and never less than one: what the
+/// grass's bounds must grow by to hold cards drawn taller than their scale.
+[[nodiscard]] inline F32 GrassLayerHeightReach( const GrassLayerHeights& heights ) noexcept
+{
+    F32 reach = 1.f;
+    for ( const float4& layerHeight : heights )
+    {
+        reach = std::max( { reach, layerHeight.x, layerHeight.y, layerHeight.z, layerHeight.w } );
+    }
+    return reach;
 }
 
 struct GrassCameraPushSettings
@@ -258,6 +292,8 @@ struct PropertyDescriptor<Vegetation>
     float4 grassScales = VECTOR4_UNIT;
     /// Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer
     float4 grassLeans = VECTOR4_UNIT;
+    /// Height of each layer's grass billboard cards as a multiple of what its scale gives them, by layer
+    float4 grassHeightScales = VECTOR4_UNIT;
     fixed_vector<GrassClutterCard, MAX_GRASS_CLUTTER_CARDS, false> grassClutter;
     GrassCameraPushSettings grassCameraPush{};
     GrassGroundBlendSettings grassGroundBlend{};
