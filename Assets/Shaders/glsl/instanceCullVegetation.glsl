@@ -79,8 +79,9 @@ float getLoD(in float dist) {
 layout(local_size_x = WORK_GROUP_SIZE) in;
 
 #if defined(CULL_TREES)
-uniform uvec4 dvd_treeRangeOffsets;
-uniform uvec4 dvd_treeRangeCounts;
+// Each species' first entry in its chunk's tree buffers and its number of trees, four species to a vector
+uniform uvec4 dvd_treeRangeOffsets[TREE_RANGE_VECTORS];
+uniform uvec4 dvd_treeRangeCounts[TREE_RANGE_VECTORS];
 #define DrawData treeDrawData
 #define VisibleCounts treeVisibleCounts
 #else
@@ -96,9 +97,9 @@ void main(void) {
     const uint localIndex = gl_LocalInvocationIndex;
 #if defined(CULL_TREES)
     const uint species = gl_WorkGroupID.x;
-    const uint rangeOffset = dvd_treeRangeOffsets[species];
+    const uint rangeOffset = dvd_treeRangeOffsets[species / 4u][species % 4u];
     const uint countIndex = (dvd_terrainChunkOffset * MAX_VEGETATION_TREE_MESHES) + species;
-    const uint rangeCount = dvd_treeRangeCounts[species];
+    const uint rangeCount = dvd_treeRangeCounts[species / 4u][species % 4u];
     // Every chunk owns MAX_TREE_INSTANCES entries
     const uint drawBase = (dvd_terrainChunkOffset * MAX_TREE_INSTANCES) + rangeOffset;
     const uint capacity = uint(MAX_TREE_INSTANCES) - min(rangeOffset, uint(MAX_TREE_INSTANCES));

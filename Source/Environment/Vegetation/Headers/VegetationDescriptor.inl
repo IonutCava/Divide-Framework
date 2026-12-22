@@ -237,12 +237,14 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
         Util::Hash_combine( hash, descriptor.treeMap->fullPath());
     }
 
-    for ( U8 i = 0; i < descriptor.treeRotations.size(); ++i )
+    for ( size_t i = 0u; i < MAX_VEGETATION_TREE_MESHES; ++i )
     {
         Util::Hash_combine( hash,
                             descriptor.treeRotations[i].x,
                             descriptor.treeRotations[i].y,
-                            descriptor.treeRotations[i].z
+                            descriptor.treeRotations[i].z,
+                            descriptor.treeScales[i],
+                            descriptor.treeDensities[i]
         );
     }
 
@@ -277,14 +279,6 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.billboardTextureArray,
                         descriptor.billboardNormalArray,
                         descriptor.billboardORMArray,
-                        descriptor.treeScales.x,
-                        descriptor.treeScales.y,
-                        descriptor.treeScales.z,
-                        descriptor.treeScales.w,
-                        descriptor.treeDensities.x,
-                        descriptor.treeDensities.y,
-                        descriptor.treeDensities.z,
-                        descriptor.treeDensities.w,
                         descriptor.grassScales.x,
                         descriptor.grassScales.y,
                         descriptor.grassScales.z,

@@ -1276,7 +1276,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.chunkSize = getQuadtree().targetChunkDimension();
     DIVIDE_ASSERT( vegDetails.chunkSize > 0u );
 
-    for ( I32 i = 1; i < 5; ++i )
+    for ( size_t i = 1u; i <= MAX_VEGETATION_TREE_MESHES; ++i )
     {
         string currentMesh = GetVariable( _descriptor, Util::StringFormat( "treeMesh{}", i ) );
         if ( !currentMesh.empty() )
