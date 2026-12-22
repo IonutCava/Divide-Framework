@@ -254,7 +254,7 @@ namespace Divide
     void GFXDevice::RegisterDescriptorSetLayouts()
     {
         // Registration order sets the OpenGL binding points: keep it stable. Material textures use TEX_0 to TEX_9
-        // (see TextureSlot); SSBO_0 holds bone or histogram buffers; UBO_0 and UBO_1 hold per-program uniforms.
+        // (see TextureSlot); SSBO_0 holds instance or histogram buffers; UBO_0 and UBO_1 hold per-program uniforms.
         ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_0,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
         ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_1,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
         ShaderProgram::RegisterSetLayoutBinding( PerDrawSlot::TEX_2,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::ALL );
@@ -312,6 +312,9 @@ namespace Divide
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_COLOUR_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_NORMAL_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_SURFACE_ARRAY,    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+
+        // Static, because the dynamic storage buffers above already use all eight that some devices allow
+        ShaderProgram::RegisterSetLayoutBinding( PerBatchSlot::SKIN_PALETTES,           DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::VERTEX );
     }
 
     ErrorCode GFXDevice::initDescriptorSets()

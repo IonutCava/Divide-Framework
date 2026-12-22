@@ -145,7 +145,6 @@ class SceneAnimator
 
    private:
     bool init(PlatformContext& context);
-    void buildBuffers(GFXDevice& gfxDevice);
 
     /// I/O operations
     void  saveSkeleton(ByteBuffer& dataOut, const Bone& parentIn) const;
@@ -187,11 +186,6 @@ namespace Attorney
                 insert(animator._animationNameToID, _ID(animator._animations[i]->name().c_str()), to_U32(i));
             }
             animations.clear();
-        }
-
-        static void buildBuffers(Divide::SceneAnimator& animator, GFXDevice& gfxDevice)
-        {
-            animator.buildBuffers(gfxDevice);
         }
 
         static void jointBounds(Divide::SceneAnimator& animator, Animation::JointBounds&& bounds)

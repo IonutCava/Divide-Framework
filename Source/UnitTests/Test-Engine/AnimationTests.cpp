@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
 #include "UnitTests/Test-Engine/AnimationTestAccess.h"
 
 namespace Divide
@@ -63,7 +64,14 @@ namespace Divide
         REQUIRE(component.animationIndex() == U32_MAX);
         system.Update(16.f);
         CHECK(component.frameIndex()._curr == 0);
-        CHECK(component.getBoneBuffer() == nullptr);
+
+        // The skinning shader still reads a palette, so the character stays in its bind pose
+        Animation::SkinPaletteTable table;
+        component.writeSkinPalettes(table);
+        CHECK(component.skinPaletteOffset() == 0u);
+        CHECK(component.previousSkinPaletteOffset() == 0u);
+        REQUIRE(table.data().size() == 4u);
+        CHECK(table.data()[0] == float4(1.f, 0.f, 0.f, 0.f));
     }
 
     TEST_CASE("Animation updates report changes to the rendered frame", "[animation][render_smoke]")
