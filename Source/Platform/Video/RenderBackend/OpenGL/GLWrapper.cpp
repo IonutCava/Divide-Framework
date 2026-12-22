@@ -1443,19 +1443,22 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        auto [handle, cacheHit] = s_textureViewCache.allocate( srcViewHash );
+        const glTexture* srcTexture = static_cast<const glTexture*>(srcView._srcTexture);
+        const gl46core::GLuint srcHandle = srcTexture->textureHandle();
+        if ( srcHandle == GL_NULL_HANDLE )
+        {
+            // No storage yet. Taking a cache slot now would leave it without a view.
+            return srcHandle;
+        }
+
+        // A view keeps deleted storage alive, so one in use every frame would show the old image forever after a resize.
+        size_t viewHash = srcViewHash;
+        Util::Hash_combine( viewHash, srcTexture->storageRevision() );
+
+        auto [handle, cacheHit] = s_textureViewCache.allocate( viewHash );
 
         if ( !cacheHit )
         {
-            const glTexture* srcTexture = static_cast<const glTexture*>(srcView._srcTexture);
-
-            const gl46core::GLuint srcHandle = srcTexture->textureHandle();
-            
-            if ( srcHandle == GL_NULL_HANDLE )
-            {
-                return srcHandle;
-            }
-
             const gl46core::GLenum glInternalFormat = GLUtil::InternalFormatAndDataType( srcView._descriptor._baseFormat,
                                                                                          srcView._descriptor._dataType,
                                                                                          srcView._descriptor._packing )._format;
@@ -2019,6 +2022,7 @@ namespace Divide
             case GFX::CommandType::SET_CAMERA:
             case GFX::CommandType::PUSH_CAMERA:
             case GFX::CommandType::POP_CAMERA:
+            case GFX::CommandType::SET_PREVIOUS_VIEW_PROJECTION:
             case GFX::CommandType::SET_CLIP_PLANES:
             case GFX::CommandType::BIND_SHADER_RESOURCES:
             case GFX::CommandType::READ_BUFFER_DATA:
