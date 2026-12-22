@@ -156,6 +156,16 @@ TEST_CASE( "Terrain raises the higher material without painting new coverage", "
     CHECK( terrainHeightCoverage( 0.65f, -0.1f ) < 0.5f );
 }
 
+TEST_CASE( "Terrain relief reaches further as the eye rises, within its limits", "[terrain][parallax]" )
+{
+    using ParallaxMathFixture::terrainReliefReach;
+    CHECK( terrainReliefReach( 0.f, 12.f, 30.f ) == 12.f );
+    CHECK( terrainReliefReach( 0.5f, 12.f, 30.f ) == 12.f );
+    CHECK( terrainReliefReach( 1.f, 12.f, 30.f ) == 15.f );
+    CHECK( terrainReliefReach( 1.7f, 12.f, 30.f ) > terrainReliefReach( 1.f, 12.f, 30.f ) );
+    CHECK( terrainReliefReach( 40.f, 12.f, 30.f ) == 30.f );
+}
+
 TEST_CASE( "Terrain relief stretches a layer's height range over its depth", "[terrain][parallax]" )
 {
     using ParallaxMathFixture::terrainCarvedDepth;

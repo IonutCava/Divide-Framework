@@ -82,14 +82,15 @@ float terrainHeight( vec2 uv, vec2 uvDx, vec2 uvDy )
 #define PARALLAX_SAMPLE_HEIGHT(UV, DX, DY) terrainHeight( UV, DX, DY )
 #include "parallaxMarch.cmn"
 
-float terrainParallaxEnd()
+// The shortest and longest distances at which relief can end.
+vec2 terrainReachLimits()
 {
-    return min( dvd_ParallaxQuality == 2 ? 12.f : 8.f, TERRAIN_FINE_RADIUS );
+    return min( dvd_ParallaxQuality == 2 ? vec2( 12.f, 30.f ) : vec2( 8.f, 20.f ), vec2( TERRAIN_FINE_RADIUS ) );
 }
 
 bool terrainNeedsRay( vec3 eyeWV, float submerged, uint ring )
 {
-    const float endDistance = terrainParallaxEnd();
+    const float endDistance = terrainReachLimits().y;
     return dvd_ParallaxQuality > 0 && ring == 0u && submerged < 1.f && dot( eyeWV, eyeWV ) < endDistance * endDistance;
 }
 
@@ -112,8 +113,8 @@ vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade 
     const float TUNED_DEPTH = 0.025f;
     const float stepScale   = clamp( g_terrainReliefDepth / TUNED_DEPTH, 1.f, 2.f );
     const int   MIN_STEPS   = 2;
-    const int   MAX_STEPS   = int( ( dvd_ParallaxQuality == 2 ? 5.f : 3.f ) * stepScale + 0.5f );
-    const float relief = g_terrainReliefDepth * fade * smoothstep( 0.f, 0.3f, viewTS.z );
+    const int   MAX_STEPS   = int( ( dvd_ParallaxQuality == 2 ? 8.f : 3.f ) * stepScale + 0.5f );
+    const float relief = g_terrainReliefDepth * fade * smoothstep( 0.f, 0.2f, viewTS.z );
     ParallaxRay ray;
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = baseUV;
@@ -171,7 +172,9 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
 #if defined( TERRAIN_POM )
     if ( eyeTS.z > 0.f )
     {
-        const float endDistance = terrainParallaxEnd();
+        // eyeTS is in metres, so z is the height of the eye above the ground at this point.
+        const vec2 limits       = terrainReachLimits();
+        const float endDistance = terrainReliefReach( eyeTS.z, limits.x, limits.y );
         fade = ParallaxDistanceFade( distanceToEye, endDistance / 3.f, endDistance ) * ( 1.f - submerged );
     }
 #endif
