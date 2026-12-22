@@ -123,6 +123,24 @@ namespace Divide::Networking
         }
     }
 
+    void Connection::onPacketSent()
+    {
+        if (_messagesOut.front().header()._opCode == OPCodes::SMSG_SEND_FILE)
+        {
+            _unsentFiles.fetch_sub(1u, std::memory_order_relaxed);
+        }
+        _messagesOut.pop_front();
+
+        if (!_messagesOut.empty())
+        {
+            writeHeader();
+        }
+        else
+        {
+            onWriteQueueDrained();
+        }
+    }
+
     void Connection::shutdownSend()
     {
         boost::system::error_code ec;
@@ -183,6 +201,11 @@ namespace Divide::Networking
         return _socket.is_open() && !_closeRequested;
     }
 
+    bool Connection::hasUnsentFile() const noexcept
+    {
+        return _unsentFiles.load(std::memory_order_relaxed) > 0u;
+    }
+
     void Connection::send(NetworkPacket p)
     {
         const std::optional<size_t> maxBodyBytes = MaxPacketBodyBytes( p.header()._opCode, _ownerType == Owner::SERVER ? PacketSender::SERVER : PacketSender::CLIENT );
@@ -191,6 +214,11 @@ namespace Divide::Networking
             // The peer would close the connection
             Console::errorfn( LOCALE_STR( "NETWORK_INVALID_PACKET_SEND" ), to_base( p.header()._opCode ), p.header()._byteLength );
             return;
+        }
+
+        if (p.header()._opCode == OPCodes::SMSG_SEND_FILE)
+        {
+            _unsentFiles.fetch_add(1u, std::memory_order_relaxed);
         }
 
         boost::asio::post
@@ -242,18 +270,8 @@ namespace Divide::Networking
                     }
                     else
                     {
-                        // ...it didn't, so we are done with this message. Remove it from the outgoing message queue
-                        _messagesOut.pop_front();
-
-                        // If the queue is not empty, there are more messages to send, so make this happen by issuing the task to send the next header.
-                        if (!_messagesOut.empty())
-                        {
-                            writeHeader();
-                        }
-                        else
-                        {
-                            onWriteQueueDrained();
-                        }
+                        // ...it didn't, so we are done with this message
+                        onPacketSent();
                     }
                 }
                 else
@@ -284,19 +302,7 @@ namespace Divide::Networking
                 if (!ec)
                 {
                     // Sending was successful, so we are done with the message
-                    // and remove it from the queue
-                    _messagesOut.pop_front();
-
-                    // If the queue still has messages in it, then issue the task to 
-                    // send the next messages' header.
-                    if (!_messagesOut.empty())
-                    {
-                        writeHeader();
-                    }
-                    else
-                    {
-                        onWriteQueueDrained();
-                    }
+                    onPacketSent();
                 }
                 else
                 {

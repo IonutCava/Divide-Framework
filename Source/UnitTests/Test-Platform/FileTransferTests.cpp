@@ -20,10 +20,10 @@ namespace Divide::Networking
             return { reinterpret_cast<const Byte*>( text.data() ), text.size() };
         }
 
-        [[nodiscard]] FileTransferError Receive( FileReceiver& receiver, const std::string_view folder, const std::string_view fileName, const std::string_view contents )
+        [[nodiscard]] FileTransferError Receive( FileReceiver& receiver, const U32 requestID, const std::string_view folder, const std::string_view fileName, const std::string_view contents )
         {
             TransferPath path;
-            const FileTransferError error = receiver.takeRequest( folder, fileName, path );
+            const FileTransferError error = receiver.takeRequest( requestID, folder, fileName, path );
             return error == FileTransferError::NONE ? receiver.store( path, AsBytes( contents ) ) : error;
         }
 
@@ -113,6 +113,12 @@ namespace Divide::Networking
             deepFolder += "/a";
         }
         CHECK( Resolve( deepFolder, "a.xml" ) == FileTransferError::INVALID_PATH );
+
+        // The slash between the folder and the file name counts too
+        const std::string halfFolder( 99u, 'a' );
+        const std::string halfName = std::string( Config::Networking::MAX_FILE_PATH_LENGTH - halfFolder.size() - 5u, 'b' ) + ".xml";
+        CHECK( Resolve( halfFolder, halfName ) == FileTransferError::NONE );
+        CHECK( Resolve( halfFolder + "a", halfName ) == FileTransferError::INVALID_PATH );
 
         // Names that only look like the refused ones
         for ( const std::string_view fileName : { "console.xml", "com10.xml", "comx.xml", "a..b.xml", ".hidden.xml", "nul_.xml" } )
@@ -300,9 +306,9 @@ namespace Divide::Networking
 
             FileReceiver receiver;
             receiver.sceneFolder( scene );
-            TransferPath path;
-            REQUIRE( receiver.request( folder, "own.xml", path ) == FileTransferError::NONE );
-            CHECK( Receive( receiver, folder, "own.xml", "attack" ) == FileTransferError::OUTSIDE_SCENE_FOLDER );
+            FileRequest request;
+            REQUIRE( receiver.request( folder, "own.xml", request ) == FileTransferError::NONE );
+            CHECK( Receive( receiver, request._id, folder, "own.xml", "attack" ) == FileTransferError::OUTSIDE_SCENE_FOLDER );
             CHECK( ReadBinary( scene, "own.xml" ) == "own" );
             CHECK( numberOfFilesInDirectory( outside ) == 1u );
             CHECK_FALSE( pathExists( outside / "new" ) );
@@ -337,36 +343,49 @@ namespace Divide::Networking
         WriteBinary( scene, "own.xml", "own" );
 
         FileReceiver receiver;
-        TransferPath path;
-        CHECK( receiver.request( "", "own.xml", path ) == FileTransferError::NO_SCENE_FOLDER );
+        FileRequest request;
+        CHECK( receiver.request( "", "own.xml", request ) == FileTransferError::NO_SCENE_FOLDER );
         receiver.sceneFolder( scene );
 
-        CHECK( Receive( receiver, "", "own.xml", "early" ) == FileTransferError::NOT_REQUESTED );
-        REQUIRE( receiver.request( "", "own.xml", path ) == FileTransferError::NONE );
-        CHECK( receiver.request( "", "own.xml", path ) == FileTransferError::ALREADY_REQUESTED );
+        CHECK( Receive( receiver, request._id, "", "own.xml", "early" ) == FileTransferError::NOT_REQUESTED );
+        REQUIRE( receiver.request( "", "own.xml", request ) == FileTransferError::NONE );
+        CHECK( receiver.request( "", "own.xml", request ) == FileTransferError::ALREADY_REQUESTED );
 
         // A different file does not use up the request
-        CHECK( Receive( receiver, "", "other.xml", "x" ) == FileTransferError::NOT_REQUESTED );
-        CHECK( Receive( receiver, "nodes", "own.xml", "x" ) == FileTransferError::NOT_REQUESTED );
-        CHECK( Receive( receiver, "", "OWN.xml", "x" ) == FileTransferError::NOT_REQUESTED );
-        CHECK( Receive( receiver, "..", "own.xml", "x" ) == FileTransferError::INVALID_PATH );
+        CHECK( Receive( receiver, request._id, "", "other.xml", "x" ) == FileTransferError::NOT_REQUESTED );
+        CHECK( Receive( receiver, request._id, "nodes", "own.xml", "x" ) == FileTransferError::NOT_REQUESTED );
+        CHECK( Receive( receiver, request._id, "", "OWN.xml", "x" ) == FileTransferError::NOT_REQUESTED );
+        CHECK( Receive( receiver, request._id, "..", "own.xml", "x" ) == FileTransferError::INVALID_PATH );
         CHECK_FALSE( entryExists( received ) );
 
-        CHECK( Receive( receiver, "", "own.xml", "first" ) == FileTransferError::NONE );
-        CHECK( Receive( receiver, "", "own.xml", "second" ) == FileTransferError::NOT_REQUESTED );
+        CHECK( Receive( receiver, request._id, "", "own.xml", "first" ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, request._id, "", "own.xml", "second" ) == FileTransferError::NOT_REQUESTED );
         CHECK( ReadBinary( received, "own.xml" ) == "first" );
         CHECK( ReadBinary( scene, "own.xml" ) == "own" );
 
         // Asking again replaces the received copy and leaves no temporary file
-        REQUIRE( receiver.request( "", "own.xml", path ) == FileTransferError::NONE );
-        CHECK( Receive( receiver, "", "own.xml", "third" ) == FileTransferError::NONE );
+        REQUIRE( receiver.request( "", "own.xml", request ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, request._id, "", "own.xml", "third" ) == FileTransferError::NONE );
         CHECK( ReadBinary( received, "own.xml" ) == "third" );
         CHECK( numberOfFilesInDirectory( received ) == 1u );
 
         // The request belongs to the scene that made it
-        REQUIRE( receiver.request( "", "late.xml", path ) == FileTransferError::NONE );
+        REQUIRE( receiver.request( "", "late.xml", request ) == FileTransferError::NONE );
         receiver.sceneFolder( directory._path / "next" );
-        CHECK( Receive( receiver, "", "late.xml", "late" ) == FileTransferError::NOT_REQUESTED );
+        const U32 lateID = request._id;
+        CHECK( Receive( receiver, lateID, "", "late.xml", "late" ) == FileTransferError::NOT_REQUESTED );
+
+        // A late reply cannot answer a newer request for the same name either, not even after joining again
+        const bool joinsAgain = GENERATE( false, true );
+        CAPTURE( joinsAgain );
+        if ( joinsAgain )
+        {
+            receiver.reset();
+        }
+        REQUIRE( receiver.request( "", "late.xml", request ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, lateID, "", "late.xml", "late" ) == FileTransferError::NOT_REQUESTED );
+        CHECK( Receive( receiver, request._id, "", "late.xml", "new" ) == FileTransferError::NONE );
+        CHECK( ReadBinary( directory._path / "next" / Config::Networking::RECEIVED_FOLDER_NAME, "late.xml" ) == "new" );
     }
 
     TEST_CASE( "A client limits the size and number of received files", "[networking_tests][file_transfer]" )
@@ -376,45 +395,47 @@ namespace Divide::Networking
 
         FileReceiver receiver;
         receiver.sceneFolder( directory._path );
-        TransferPath path;
+        FileRequest request;
 
-        for ( size_t i = 0u; i < Config::Networking::MAX_OPEN_FILE_REQUESTS; ++i )
+        std::array<U32, Config::Networking::MAX_OPEN_FILE_REQUESTS> requestIDs{};
+        for ( size_t i = 0u; i < requestIDs.size(); ++i )
         {
-            REQUIRE( receiver.request( "", std::to_string( i ) + ".txt", path ) == FileTransferError::NONE );
+            REQUIRE( receiver.request( "", std::to_string( i ) + ".txt", request ) == FileTransferError::NONE );
+            requestIDs[i] = request._id;
         }
-        CHECK( receiver.request( "", "more.txt", path ) == FileTransferError::TOO_MANY_REQUESTS );
-        CHECK( Receive( receiver, "", "0.txt", "" ) == FileTransferError::FILE_UNAVAILABLE );
-        CHECK( receiver.request( "", "more.txt", path ) == FileTransferError::NONE );
+        CHECK( receiver.request( "", "more.txt", request ) == FileTransferError::TOO_MANY_REQUESTS );
+        CHECK( Receive( receiver, requestIDs[0], "", "0.txt", "" ) == FileTransferError::FILE_UNAVAILABLE );
+        CHECK( receiver.request( "", "more.txt", request ) == FileTransferError::NONE );
 
         const std::string large( Config::Networking::MAX_FILE_BYTES + 1u, 'x' );
-        CHECK( Receive( receiver, "", "1.txt", large ) == FileTransferError::FILE_TOO_LARGE );
+        CHECK( Receive( receiver, requestIDs[1], "", "1.txt", large ) == FileTransferError::FILE_TOO_LARGE );
 
         const std::string_view largest = std::string_view{ large }.substr( 1u );
         const size_t fileCount         = to_size( Config::Networking::MAX_SESSION_FILE_BYTES / largest.size() );
         for ( size_t i = 2u; i < fileCount + 2u; ++i )
         {
-            REQUIRE( Receive( receiver, "", std::to_string( i ) + ".txt", largest ) == FileTransferError::NONE );
+            REQUIRE( Receive( receiver, requestIDs[i], "", std::to_string( i ) + ".txt", largest ) == FileTransferError::NONE );
         }
-        CHECK( Receive( receiver, "", "20.txt", "x" ) == FileTransferError::SESSION_LIMIT_REACHED );
+        CHECK( Receive( receiver, requestIDs[20], "", "20.txt", "x" ) == FileTransferError::SESSION_LIMIT_REACHED );
         CHECK_FALSE( fileExists( directory._path / Config::Networking::RECEIVED_FOLDER_NAME / "20.txt" ) );
 
         receiver.reset();
-        CHECK( Receive( receiver, "", "21.txt", "x" ) == FileTransferError::NOT_REQUESTED );
+        CHECK( Receive( receiver, requestIDs[21], "", "21.txt", "x" ) == FileTransferError::NOT_REQUESTED );
         // Joining again allows new transfers, but no more disk space
         const ResourcePath received = directory._path / Config::Networking::RECEIVED_FOLDER_NAME;
-        REQUIRE( receiver.request( "", "21.txt", path ) == FileTransferError::NONE );
-        CHECK( Receive( receiver, "", "21.txt", "x" ) == FileTransferError::RECEIVED_FOLDER_FULL );
+        REQUIRE( receiver.request( "", "21.txt", request ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, request._id, "", "21.txt", "x" ) == FileTransferError::RECEIVED_FOLDER_FULL );
         CHECK_FALSE( fileExists( received / "21.txt" ) );
-        REQUIRE( receiver.request( "", "2.txt", path ) == FileTransferError::NONE );
-        CHECK( Receive( receiver, "", "2.txt", largest ) == FileTransferError::NONE );
+        REQUIRE( receiver.request( "", "2.txt", request ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, request._id, "", "2.txt", largest ) == FileTransferError::NONE );
 
         // A shorter replacement frees the difference, files in subfolders count too
-        REQUIRE( receiver.request( "", "2.txt", path ) == FileTransferError::NONE );
-        CHECK( Receive( receiver, "", "2.txt", largest.substr( 2u ) ) == FileTransferError::NONE );
-        REQUIRE( receiver.request( "props", "21.txt", path ) == FileTransferError::NONE );
-        CHECK( Receive( receiver, "props", "21.txt", "xy" ) == FileTransferError::NONE );
+        REQUIRE( receiver.request( "", "2.txt", request ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, request._id, "", "2.txt", largest.substr( 2u ) ) == FileTransferError::NONE );
+        REQUIRE( receiver.request( "props", "21.txt", request ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, request._id, "props", "21.txt", "xy" ) == FileTransferError::NONE );
         receiver.reset();
-        REQUIRE( receiver.request( "", "22.txt", path ) == FileTransferError::NONE );
-        CHECK( Receive( receiver, "", "22.txt", "x" ) == FileTransferError::RECEIVED_FOLDER_FULL );
+        REQUIRE( receiver.request( "", "22.txt", request ) == FileTransferError::NONE );
+        CHECK( Receive( receiver, request._id, "", "22.txt", "x" ) == FileTransferError::RECEIVED_FOLDER_FULL );
     }
 }
