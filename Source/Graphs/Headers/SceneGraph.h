@@ -157,11 +157,12 @@ class SceneGraph final : NonCopyable,
 
     void postLoad();
 
-    bool saveNodeToXML(const SceneGraphNode* node) const;
+    bool saveNodeToXML(const SceneGraphNode* node);
     bool loadNodeFromXML( const ResourcePath& assetsFile, SceneGraphNode* node) const;
 
     // Adds the hierarchy file and every node's file to snapshotOut.
-    void saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut ) const;
+    // A later save of any kind reads the result of the write, so let the write end first.
+    void saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut );
     void loadFromXML( const ResourcePath& assetsFile);
 
     ECSManager& GetECSManager() { return *_ecsManager; }
@@ -172,7 +173,7 @@ class SceneGraph final : NonCopyable,
     ECS::ComponentManager* GetComponentManager();
     ECS::ComponentManager* GetComponentManager() const;
 
-    bool saveCache(ByteBuffer& outputBuffer) const;
+    bool saveCache(ByteBuffer& outputBuffer);
     bool loadCache(ByteBuffer& inputBuffer);
 
     ECS::ECSEngine& GetECSEngine() noexcept { return _ecsEngine; }
@@ -250,6 +251,10 @@ class SceneGraph final : NonCopyable,
     U32 _statsPresents = 0u;
 
     void logUpdateStats();
+
+    /// Tells the nodes whether the last snapshot from saveToXML reached the scene file
+    void finishSceneFileWrite();
+    std::shared_ptr<const std::atomic_bool> _sceneFileWritten;
 
     mutable Mutex _nodeParentChangeLock;
     fixed_vector<SceneGraphNode*, 256, true> _nodeParentChangeQueue;

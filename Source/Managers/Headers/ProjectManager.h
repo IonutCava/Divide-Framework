@@ -355,7 +355,7 @@ namespace Divide
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
         void currentPlayerPass( PlayerIndex idx );
         BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
-        bool saveNode( const SceneGraphNode* targetNode ) const;
+        bool saveNode( const SceneGraphNode* targetNode );
         bool loadNode( SceneGraphNode* targetNode ) const;
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
         /// With asyncSceneLoad the startup scene loads on a loader thread: the caller keeps the main thread
@@ -495,7 +495,7 @@ namespace Divide
                 return manager->getEnvProbes();
             }
 
-            static bool saveNode( const Divide::ProjectManager* mgr, const SceneGraphNode* targetNode )
+            static bool saveNode( Divide::ProjectManager* mgr, const SceneGraphNode* targetNode )
             {
                 return mgr->saveNode( targetNode );
             }

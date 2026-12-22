@@ -186,6 +186,14 @@ namespace Divide
                     CHECK( scene.state( { robot, 2u } ) == base + 5 );
                 }
                 CHECK( scene.state( { 2u } ) == 30 );
+
+                // Saving twice without a new edit
+                DIVIDE_UNUSED( scene.save() );
+                const ByteBuffer secondSave = scene.save();
+                TestScene nextScene{ context, project, description };
+                nextScene.load( secondSave );
+                CHECK( nextScene.state( { 0u, 1u, 0u } ) == 14 );
+                CHECK( nextScene.state( { 2u } ) == 30 );
             }
 
             SECTION( "Siblings with different names can change places" )

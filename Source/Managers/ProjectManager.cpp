@@ -1040,8 +1040,10 @@ namespace Divide
         return bSphere;
     }
 
-    bool ProjectManager::saveNode( const SceneGraphNode* targetNode ) const
+    bool ProjectManager::saveNode( const SceneGraphNode* targetNode )
     {
+        // It can still be writing the same file
+        waitForSaveTask();
         return LoadSave::saveNodeToXML( activeProject()->getActiveScene(), targetNode );
     }
 

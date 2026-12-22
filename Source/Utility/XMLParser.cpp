@@ -305,6 +305,7 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
         }
     }
 
+    snapshot._written->store( ret );
     return ret;
 }
 

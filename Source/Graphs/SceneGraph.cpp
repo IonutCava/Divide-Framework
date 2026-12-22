@@ -1099,8 +1099,19 @@ namespace Divide
         }
     }
 
-    bool SceneGraph::saveCache( ByteBuffer& outputBuffer ) const
+    void SceneGraph::finishSceneFileWrite()
     {
+        if ( _sceneFileWritten != nullptr )
+        {
+            GetECSManager().onSceneFileWriteEnd( _sceneFileWritten->load() );
+            _sceneFileWritten.reset();
+        }
+    }
+
+    bool SceneGraph::saveCache( ByteBuffer& outputBuffer )
+    {
+        finishSceneFileWrite();
+
         outputBuffer << BYTE_BUFFER_VERSION;
         const size_t countPosition = outputBuffer.wpos();
         U32 nodeCount = 0u;
@@ -1214,8 +1225,10 @@ namespace Divide
         }
     };
 
-    void SceneGraph::saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut ) const
+    void SceneGraph::saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut )
     {
+        finishSceneFileWrite();
+
         const ResourcePath sceneLocation = Scene::GetSceneFullPath(parentScene());
 
         {
@@ -1231,6 +1244,7 @@ namespace Divide
         }
 
         Attorney::SceneGraphNodeSceneGraph::saveChildSnapshots( _root, sceneLocation, snapshotOut );
+        _sceneFileWritten = snapshotOut._written;
     }
 
     void SceneGraph::loadFromXML( const ResourcePath& assetsFile )
@@ -1276,11 +1290,15 @@ namespace Divide
         Attorney::SceneGraph::addSceneGraphToLoad( &parentScene(), MOV( rootNode ) );
     }
 
-    bool SceneGraph::saveNodeToXML( const SceneGraphNode* node ) const
+    bool SceneGraph::saveNodeToXML( const SceneGraphNode* node )
     {
+        finishSceneFileWrite();
+
         XML::SaveSnapshot snapshot{};
         node->saveToXML( Scene::GetSceneFullPath( parentScene() ), snapshot );
-        return XML::writeSnapshot( snapshot, {} );
+        const bool ret = XML::writeSnapshot( snapshot, {} );
+        GetECSManager().onSceneFileWriteEnd( ret );
+        return ret;
     }
 
     bool SceneGraph::loadNodeFromXML( [[maybe_unused]] const ResourcePath& assetsFile, SceneGraphNode* node ) const

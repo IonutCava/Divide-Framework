@@ -196,6 +196,8 @@ namespace XML
     {
         vector<ResourcePath> _directories;
         vector<FileSnapshot> _files;
+        /// True once writeSnapshot has written every file. Outlives the snapshot for whoever collected it
+        std::shared_ptr<std::atomic_bool> _written = std::make_shared<std::atomic_bool>( false );
     };
 
     // File I/O only; safe on any thread. Creates the directories, then writes the files in order, reporting each

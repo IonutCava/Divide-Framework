@@ -54,6 +54,9 @@ namespace Divide {
         bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) override;
         bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) override;
 
+        /// See TransformEdit::onFileWriteEnd
+        void onSceneFileWriteEnd(bool written);
+
 
        protected:
          void computeWorldMatrix(TransformComponent* comp) const;

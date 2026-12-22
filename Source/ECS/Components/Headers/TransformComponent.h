@@ -34,6 +34,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_TRANSFORM_COMPONENT_H_
 
 #include "SGNComponent.h"
+#include "TransformEdit.h"
 #include "Core/Math/Headers/Transform.h"
 
 namespace Divide 
@@ -47,6 +48,7 @@ namespace Attorney {
     class TransformComponentSGN;
     class TransformComponentPhysics;
     class TransformComponentScript;
+    class TransformComponentEditor;
     class TransformComponentTestAccess;
 }
 
@@ -63,6 +65,7 @@ enum class TransformType : U8 {
 DIVIDE_ENUM_FLAGS(TransformType);
 
 BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
+    friend class Attorney::TransformComponentEditor;
     friend class Attorney::TransformComponentSGN;
     friend class Attorney::TransformComponentPhysics;
     friend class Attorney::TransformComponentScript;
@@ -217,6 +220,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     std::atomic_uint _transformUpdatedMask{};
     TransformStack   _transformStack{};
     Transform        _transformInterface;
+    TransformEdit    _edit{};
 
     NodeUsageContext _parentUsageContext;
 
@@ -231,6 +235,20 @@ END_COMPONENT(Transform);
 
 namespace Attorney
 {
+    class TransformComponentEditor
+    {
+        /// The values are the exact numbers in the scene file
+        static void onFileRead(TransformComponent& comp, const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale) noexcept
+        {
+            comp._edit.onFileRead(TransformEdit::FileID(position, orientation, scale));
+        }
+        static void onFileWriteStart(TransformComponent& comp, const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale) noexcept
+        {
+            comp._edit.onFileWriteStart(TransformEdit::FileID(position, orientation, scale));
+        }
+        friend class Divide::EditorComponent;
+    };
+
     class TransformComponentSGN
     {
         static void onParentUsageChanged(TransformComponent& comp, const NodeUsageContext context) noexcept

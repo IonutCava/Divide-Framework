@@ -1,0 +1,57 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#pragma once
+#ifndef DVD_TRANSFORM_EDIT_H_
+#define DVD_TRANSFORM_EDIT_H_
+
+#include "Core/Math/Headers/TransformInterface.h"
+
+namespace Divide
+{
+    class ByteBuffer;
+
+    /// Whether a node's transform was edited since the scene file was last written, and how the saved scene state keeps that
+    /// edit until then. Movement that is not an edit, such as physics, never counts.
+    /// Not thread safe: a node is loaded, edited and saved by one thread at a time.
+    class TransformEdit
+    {
+      public:
+        enum class LoadResult : U8
+        {
+            /// The state holds no edit
+            NONE = 0u,
+            RESTORED,
+            /// The scene file has another transform than the one that was edited, so the edit was dropped
+            OUTDATED
+        };
+
+        /// Identifies a transform by the exact numbers in the scene file. Never compare it with a node that has none (0)
+        [[nodiscard]] static U64 FileID( const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale ) noexcept;
+
+        void onEdited() noexcept;
+
+        /// The node now has the transform from the scene file
+        void onFileRead( U64 fileID ) noexcept;
+        /// The transform was collected for the scene file. The edit stays until onFileWriteEnd tells that the file has it
+        void onFileWriteStart( U64 fileID ) noexcept;
+        /// Does nothing if the transform was not part of the write
+        void onFileWriteEnd( bool written ) noexcept;
+
+        /// Saving changes nothing: every later save writes the edit again
+        void save( const TransformValues& values, ByteBuffer& outputBuffer ) const;
+        /// Changes valuesInOut only if it returns RESTORED. The next save then writes the edit again
+        [[nodiscard]] LoadResult load( ByteBuffer& inputBuffer, TransformValues& valuesInOut );
+
+        [[nodiscard]] bool edited() const noexcept { return _edited; }
+
+      private:
+        /// The transform in the scene file, or 0 if the file has none for this node
+        U64  _fileID = 0u;
+        /// The transform in a write that has not ended yet, or 0
+        U64  _pendingFileID = 0u;
+        bool _edited = false;
+        bool _editedSinceWriteStart = false;
+    };
+} //namespace Divide
+
+#endif //DVD_TRANSFORM_EDIT_H_

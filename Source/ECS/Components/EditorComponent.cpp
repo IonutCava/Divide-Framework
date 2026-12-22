@@ -154,7 +154,7 @@ namespace Divide {
                 } break;
                 case EditorComponentFieldType::TRANSFORM:
                 {
-                    const TransformComponent* transform = field.getPtr<TransformComponent>();
+                    TransformComponent* transform = field.getPtr<TransformComponent>();
 
                     const float3 scale = transform->getLocalScale();
                     const float3 position = transform->getLocalPosition();
@@ -174,6 +174,8 @@ namespace Divide {
                     entry.ensureChild("scale").setAttribute("x", scale.x);
                     entry.ensureChild("scale").setAttribute("y", scale.y);
                     entry.ensureChild("scale").setAttribute("z", scale.z);
+
+                    Attorney::TransformComponentEditor::onFileWriteStart(*transform, position, orientationEuler, scale);
                 }break;
                 case EditorComponentFieldType::MATERIAL:
                 {
@@ -281,6 +283,7 @@ namespace Divide {
                         transform->setScale(scale);
                         transform->setRotation(rotation);
                         transform->setPosition(position);
+                        Attorney::TransformComponentEditor::onFileRead(*transform, position, orientationEuler, scale);
                     } break;
                     case EditorComponentFieldType::MATERIAL:
                     {
