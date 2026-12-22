@@ -422,7 +422,10 @@ bool Sky::load( PlatformContext& context )
     {
         const bool planarReflection = stagePass._stage == RenderStage::REFLECTION && stagePass._variant == static_cast<RenderStagePass::VariantType>(ReflectorType::PLANAR);
         blockInOut._cullMode = planarReflection ? CullMode::BACK : CullMode::FRONT;
-        blockInOut._zFunc = IsDepthPass( stagePass ) ? ComparisonFunction::LEQUAL : ComparisonFunction::EQUAL;
+        // The sky sits just in front of the far plane and writes depth only in its pre-pass, so its colour pass only needs
+        // nothing nearer at the pixel. With EQUAL, part of the sky in Vulkan probe captures failed the test against its own
+        // pre-pass depth and showed the probe clear colour. Why the depths differ there is not known.
+        blockInOut._zFunc = ComparisonFunction::LEQUAL;
     });
 
     // Its shaders handle or ignore the material debug views themselves

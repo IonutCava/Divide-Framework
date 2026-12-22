@@ -306,14 +306,15 @@ namespace Divide
                 DIVIDE_UNEXPECTED_CALL();
         }
 
-        VkImageSubresourceRange subResourceRange = {
+        const VkImageSubresourceRange layerRange = {
             .aspectMask = GetAspectFlags( _descriptor ),
             .baseMipLevel = baseLevel,
             .levelCount = 1u,
             .baseArrayLayer = baseLayer,
             .layerCount = layerCount == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerCount
         };
-        subResourceRange.levelCount = 1u;
+        // prepareTextureData creates every 3D image 2D-array compatible
+        const bool barriersNameDepthSlices = vkType() == VK_IMAGE_TYPE_3D && VK_API::GetStateTracker().supportsMaintenance9();
 
         VkImageBlit image_blit{};
         image_blit.srcSubresource.aspectMask = GetAspectFlags( _descriptor );
@@ -345,7 +346,7 @@ namespace Divide
             image_blit.dstOffsets[1].y = mipHeightDst > 1 ? mipHeightDst : 1;
             image_blit.dstOffsets[1].z = std::max( 1, to_I32( _depth ) >> m );
 
-            subResourceRange.baseMipLevel = m;
+            const VkImageSubresourceRange subResourceRange = MipBarrierRange( layerRange, m, barriersNameDepthSlices, _depth );
 
             // Prepare current mip level as image blit destination
             FlushPipelineBarrier(cmdBuffer, TransitionType::COPY_READ_TO_COPY_WRITE, subResourceRange, namedImage );
