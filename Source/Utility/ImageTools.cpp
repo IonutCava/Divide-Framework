@@ -57,6 +57,15 @@ namespace
 
     static fixed_vector<U64, 16, true> s_fileLoadingHashes;
 
+    /// Loads images bottom row first while it lives, if asked to. The setting belongs to the thread and other code, such as
+    /// CEGUI's image loader, links the same decoder, so it must not outlive the load.
+    class ScopedRowFlip final : private NonCopyable
+    {
+    public:
+        explicit ScopedRowFlip( const bool flip ) noexcept { stbi_set_flip_vertically_on_load_thread( flip ? 1 : 0 ); }
+        ~ScopedRowFlip() { stbi_set_flip_vertically_on_load_thread( 0 ); }
+    };
+
     template<typename T>
     void LowercaseASCII( T& value )
     {
@@ -1566,7 +1575,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 *writeResult = DDSCache::Write( cachePath, cacheFileName, [&]( const ResourcePath& cacheFilePathTemp )
                 {
                     // Decoded in upload row order, so the cache is stored the way it is uploaded and never flipped on load
-                    stbi_set_flip_vertically_on_load_thread( flip ? 1 : 0 );
+                    const ScopedRowFlip rowFlip( flip );
                     I32 width = 0, height = 0, components = 0;
                     stbi_uc* texels = stbi_load_from_memory( sourceBytes->data(), to_I32( sourceBytes->size() ), &width, &height, &components, STBI_rgb_alpha );
                     if ( texels == nullptr )
@@ -1723,7 +1732,7 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
         _sourceDataType = SourceDataType::SHORT;
     }
 
-    stbi_set_flip_vertically_on_load_thread(flipRows ? 1 : 0); //< If TRUE: flip the image vertically, so the first pixel in the output array is the bottom left
+    const ScopedRowFlip rowFlip( flipRows );
 
     _hasDummyAlphaChannel = false;
     bool expandGreyAlpha = false;
@@ -2617,8 +2626,6 @@ bool LoadRGBA8( const ResourcePath& path, const std::string_view name, vector<U8
     }
 
     I32 width = 0, height = 0, components = 0;
-    // The flip flag is per thread and other loaders leave it set
-    stbi_set_flip_vertically_on_load_thread( 0 );
     stbi_uc* pixels = stbi_load_from_memory( reinterpret_cast<const stbi_uc*>(content.data()), to_I32( content.size() ), &width, &height, &components, STBI_rgb_alpha );
     if ( pixels == nullptr )
     {
