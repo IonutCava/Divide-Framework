@@ -118,11 +118,10 @@ namespace Divide
             Input::GamepadSlots open;
             CHECK( open.acquire( 9u ) == Input::Joystick::JOYSTICK_1 );
 
-            CHECK( bindings.unbindClosedGamepads( open ) );
+            bindings.unbindClosedGamepads( open );
             CHECK( bindings.boundPlayer( InputDeviceType::GAMEPAD, 7u ) == DeviceBindings::NO_PLAYER );
             CHECK( bindings.boundPlayer( InputDeviceType::GAMEPAD, 9u ) == 1u );
             CHECK( bindings.boundPlayer( InputDeviceType::KEYBOARD, 0u ) == 2u );
-            CHECK_FALSE( bindings.unbindClosedGamepads( open ) );
         }
 
         SECTION( "Players beyond the local limit cannot take devices" )

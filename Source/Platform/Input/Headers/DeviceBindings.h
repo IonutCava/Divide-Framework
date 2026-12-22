@@ -98,20 +98,16 @@ namespace Divide::Input
             }
         }
 
-        /// Drops the bindings of gamepads that are not open. True if there were any.
-        bool unbindClosedGamepads( const GamepadSlots& gamepads ) noexcept
+        /// Drops the bindings of gamepads that are not open
+        void unbindClosedGamepads( const GamepadSlots& gamepads ) noexcept
         {
-            bool dropped = false;
             for ( Entry& entry : _entries )
             {
                 if ( entry._player != NO_PLAYER && entry._type == InputDeviceType::GAMEPAD && gamepads.find( entry._device ) == Joystick::COUNT )
                 {
                     entry = {};
-                    dropped = true;
                 }
             }
-
-            return dropped;
         }
 
         void addPlayer( const PlayerIndex player ) noexcept

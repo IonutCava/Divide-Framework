@@ -125,11 +125,9 @@ namespace Divide
 
     void SceneInput::onSetActive()
     {
-        // Removals that happen while a scene is inactive never reach it
-        if ( _deviceBindings.unbindClosedGamepads( _parentScene.context().input().gamepads() ) )
-        {
-            releaseHeldMovement();
-        }
+        // Neither removed devices nor released keys and sticks reach a scene while it is inactive
+        _deviceBindings.unbindClosedGamepads( _parentScene.context().input().gamepads() );
+        releaseHeldMovement();
 
         processInput(true);
     }
@@ -436,24 +434,37 @@ namespace Divide
 
     bool SceneInput::bindDevice( const PlayerIndex player, const Input::InputDeviceType deviceType, const U32 deviceIndex )
     {
+        const PlayerIndex previous = _deviceBindings.playerForDevice( deviceType, deviceIndex );
         if ( !_deviceBindings.bind( deviceType, deviceIndex, player ) )
         {
             return false;
         }
 
-        releaseHeldMovement();
+        if ( previous != player )
+        {
+            releaseHeldMovement( previous );
+        }
         return true;
     }
 
     void SceneInput::unbindDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex )
     {
+        const PlayerIndex previous = _deviceBindings.playerForDevice( deviceType, deviceIndex );
         _deviceBindings.unbindDevice( deviceType, deviceIndex );
-        releaseHeldMovement();
+        releaseHeldMovement( previous );
     }
 
     void SceneInput::releaseHeldMovement() noexcept
     {
         for ( U8 player = 0u; player < Config::MAX_LOCAL_PLAYER_COUNT; ++player )
+        {
+            releaseHeldMovement( player );
+        }
+    }
+
+    void SceneInput::releaseHeldMovement( const PlayerIndex player ) noexcept
+    {
+        if ( player < Config::MAX_LOCAL_PLAYER_COUNT )
         {
             _parentScene.state()->playerState( player ).resetMoveDirections();
         }
