@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Platform/Input/Headers/GamepadSlots.h"
 #include "Scenes/Headers/SceneInput.h"
+#include "Scenes/Headers/SceneState.h"
 
 namespace Divide
 {
@@ -78,5 +79,47 @@ namespace Divide
         CHECK_FALSE( SceneInput::AssignDeviceToPlayer( players, 12u ) );
         CHECK( SceneInput::AssignDeviceToPlayer( players, 19u ) );
         CHECK( players[0] == 19u );
+    }
+
+    TEST_CASE( "Gamepads that closed while a scene was inactive free their player entries", "[input]" )
+    {
+        GamepadSlots open;
+        CHECK( open.acquire( 12u ) == Joystick::JOYSTICK_1 );
+
+        SceneInput::PlayerIdMap players;
+        players.fill( Input::InputEvent::INVALID_DEVICE_INDEX );
+        players[0] = 7u;
+        players[1] = 12u;
+
+        CHECK( SceneInput::ReleaseClosedGamepads( players, open ) == 1u );
+        CHECK( players[0] == Input::InputEvent::INVALID_DEVICE_INDEX );
+        CHECK( players[1] == 12u );
+        CHECK( SceneInput::ReleaseClosedGamepads( players, open ) == 0u );
+    }
+
+    TEST_CASE( "Stick values turn into bounded movement requests", "[input]" )
+    {
+        constexpr I16 deadZone = 8000;
+        const auto check = []( const I16 value, const MoveDirection positive, const U8 speed, const MoveDirection direction )
+        {
+            CAPTURE( value );
+            const MoveDirectionRequest request = AxisMoveRequest( value, deadZone, positive );
+            CHECK( request._speedPercentage == speed );
+            CHECK( request._direction == direction );
+        };
+
+        check( I16_MAX, MoveDirection::POSITIVE, 255u, MoveDirection::POSITIVE );
+        check( std::numeric_limits<I16>::min(), MoveDirection::POSITIVE, 255u, MoveDirection::NEGATIVE );
+        check( std::numeric_limits<I16>::min(), MoveDirection::NEGATIVE, 255u, MoveDirection::POSITIVE );
+        check( I16_MAX, MoveDirection::NEGATIVE, 255u, MoveDirection::NEGATIVE );
+        check( -16384, MoveDirection::POSITIVE, 127u, MoveDirection::NEGATIVE );
+        check( 16384, MoveDirection::POSITIVE, 127u, MoveDirection::POSITIVE );
+
+        // Drift inside the dead zone stops movement, whichever way it leans
+        for ( const I16 value : { I16{ 0 }, I16{ -1 }, I16{ -300 }, I16{ 300 }, I16{ -deadZone }, deadZone } )
+        {
+            check( value, MoveDirection::POSITIVE, 255u, MoveDirection::NONE );
+            check( value, MoveDirection::NEGATIVE, 255u, MoveDirection::NONE );
+        }
     }
 }
