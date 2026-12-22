@@ -204,12 +204,13 @@ namespace Divide
 #endif //IS_MACOS_BUILD
     }
 
-    bool LimitToLogicalCores([[maybe_unused]] const U32 logicalCores) noexcept
+    bool SetLogicalCoreLimit([[maybe_unused]] const U32 logicalCores) noexcept
     {
 #if defined(IS_MACOS_BUILD)
         return false;
 #else //IS_MACOS_BUILD
-        if (logicalCores == 0u || logicalCores > std::min(std::thread::hardware_concurrency(), to_U32(CPU_SETSIZE)))
+        cpu_set_t allowedSet;
+        if (logicalCores == 0u || logicalCores > to_U32(CPU_SETSIZE) || sched_getaffinity(0, sizeof(allowedSet), &allowedSet) != 0)
         {
             return false;
         }
@@ -218,6 +219,11 @@ namespace Divide
         CPU_ZERO(&limitSet);
         for (U32 i = 0u; i < logicalCores; ++i)
         {
+            // Setting a CPU this process may not use succeeds and is then ignored
+            if (!CPU_ISSET(i, &allowedSet))
+            {
+                return false;
+            }
             CPU_SET(i, &limitSet);
         }
         return sched_setaffinity(0, sizeof(limitSet), &limitSet) == 0;

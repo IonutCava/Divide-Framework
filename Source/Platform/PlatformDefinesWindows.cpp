@@ -171,7 +171,7 @@ namespace Divide {
         SetThreadName(GetCurrentThreadId(), threadName);
     }
 
-    bool LimitToLogicalCores(const U32 logicalCores) noexcept
+    bool SetLogicalCoreLimit(const U32 logicalCores) noexcept
     {
         constexpr U32 maskBits = sizeof(DWORD_PTR) * CHAR_BIT;
         if (logicalCores == 0u || logicalCores > maskBits)

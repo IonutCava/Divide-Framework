@@ -1319,15 +1319,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         {
             config.rendering.MSAASamples = msaaSamples;
         }
-        if ( const U8 logicalCores = RenderSmokeTest::RequestedLogicalCores(); logicalCores != 0u )
+        if ( const U8 logicalCores = RenderSmokeTest::RequestedLogicalCores(); logicalCores != 0u && !Runtime::limitLogicalCores( logicalCores ) )
         {
-            if ( !LimitToLogicalCores( logicalCores ) )
-            {
-                Console::errorfn( "The render smoke test could not limit itself to {} CPU threads.", logicalCores );
-                return ErrorCode::RENDER_SMOKE_TEST_FAILED;
-            }
-            // The hardware thread count ignores the limit
-            config.runtime.maxWorkerThreads = logicalCores;
+            Console::errorfn( "The render smoke test could not limit itself to {} CPU threads.", logicalCores );
+            return ErrorCode::RENDER_SMOKE_TEST_FAILED;
         }
     }
 
@@ -1342,7 +1337,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     const U32 totalWorkerCount = config.runtime.maxWorkerThreads > 0
         ? to_U32( config.runtime.maxWorkerThreads )
-        : std::thread::hardware_concurrency();
+        : Runtime::logicalCoreCount();
     const I16 requestedAssetWorkers = config.runtime.assetLoaderThreads;
     const U32 assetWorkerCount = requestedAssetWorkers > 0 ? to_U32( requestedAssetWorkers ) : 0u;
     // Debug builds keep the runtime count during loads: the Debug CRT heap serialises the extra workers and loads get slower

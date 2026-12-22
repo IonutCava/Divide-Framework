@@ -37,7 +37,7 @@ param(
     [switch] $GpuScopeTimings,
     [switch] $SerialViewRecording,
     [switch] $DisableBindingCache,
-    # Performance runs only: runs on the first CPU threads and sizes the task pools for that many. 0 uses all of them.
+    # Performance runs only: runs on the first CPU threads and sizes the task and physics pools for that many. 0 uses all of them.
     [ValidateRange(0, 64)]
     [int] $LogicalCores = 0,
     [switch] $Music,

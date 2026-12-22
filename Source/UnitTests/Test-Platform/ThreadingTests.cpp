@@ -62,8 +62,11 @@ namespace
 TEST_CASE( "A CPU thread limit the machine cannot meet is refused", "[threading_tests]" )
 {
     // A limit that works would slow down the rest of this process, so smoke runs cover that case
-    CHECK_FALSE( LimitToLogicalCores( 0u ) );
-    CHECK_FALSE( LimitToLogicalCores( std::thread::hardware_concurrency() + 1u ) );
+    const U32 machineCores = Runtime::logicalCoreCount();
+    CHECK( machineCores > 0u );
+    CHECK_FALSE( Runtime::limitLogicalCores( 0u ) );
+    CHECK_FALSE( Runtime::limitLogicalCores( machineCores + 1u ) );
+    CHECK( Runtime::logicalCoreCount() == machineCores );
 }
 
 TEST_CASE( "Task Pool Construction Test", "[threading_tests]" )
