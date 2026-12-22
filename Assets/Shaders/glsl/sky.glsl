@@ -253,6 +253,8 @@ float density( vec3 pip, vec3 weather, float mip, in bool fast )
     // Sampling against the wind offset carries the clouds with the wind
     vec3 p = pip;
     p.xz -= dvd_CloudOffset;
+    // The noise rises through the weather pattern, so clouds change shape as they travel
+    p.y -= dvd_CloudShapeOffset;
     vec4 n = textureLod( perlworlnoise, p.xyz * 0.00008, mip - 2.0 );
     float fbm = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
     float g = densityHeightGradient( height_fraction, weather.r );

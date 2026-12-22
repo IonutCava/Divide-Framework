@@ -81,6 +81,14 @@ namespace Divide
             CHECK( offset.x == Catch::Approx( 2.f ).margin( 0.01f ) );
             CHECK( offset.y == Catch::Approx( -2.f ).margin( 0.01f ) );
         }
+        SECTION( "Their shape changes with time, whatever the wind, and wraps with the pattern" )
+        {
+            constexpr F32 period = Config::Sky::CLOUD_PATTERN_PERIOD_METRES;
+            CHECK( AdvanceCloudShape( 100.f, 15.f, 2.f ) == Catch::Approx( 130.f ) );
+            CHECK( AdvanceCloudShape( 100.f, 0.f, 2.f ) == 100.f );
+            CHECK( AdvanceCloudShape( 100.f, 15.f, 0.f ) == 100.f );
+            CHECK( AdvanceCloudShape( period - 1.f, 3.f, 1.f ) == Catch::Approx( 2.f ).margin( 0.01f ) );
+        }
     }
 
     TEST_CASE( "Sky settings in scene XML apply when loaded before the node's post-load", "[sky][scene_loading]" )
