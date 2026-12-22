@@ -5900,6 +5900,40 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Debug views are only listed while available", "[render_smoke][debug_views]" )
+    {
+        const auto listed = []( const DebugViewRegistry& registry )
+        {
+            vector<std::tuple<string, I16, I16, bool>> names;
+            registry.getNames( names );
+            return names;
+        };
+
+        DebugViewRegistry registry;
+        bool playing = false;
+
+        const DebugView_ptr conditional = std::make_shared<DebugView>();
+        conditional->_name = "conditional";
+        conditional->_availability = [&playing]() { return playing; };
+        registry.add( conditional );
+        conditional->_enabled = true;
+
+        const DebugView_ptr always = std::make_shared<DebugView>();
+        always->_name = "always";
+        registry.add( always );
+
+        REQUIRE( listed( registry ).size() == 1u );
+        CHECK( std::get<0>( listed( registry ).front() ) == "always" );
+
+        playing = true;
+        REQUIRE( listed( registry ).size() == 2u );
+        CHECK( std::get<0>( listed( registry ).front() ) == "conditional" );
+        CHECK( std::get<3>( listed( registry ).front() ) );
+
+        playing = false;
+        CHECK( listed( registry ).size() == 1u );
+    }
+
     TEST_CASE( "Removed debug views retain queued uniform data until frame flush", "[render_smoke][debug_views]" )
     {
         DebugViewRegistry registry;

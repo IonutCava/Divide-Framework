@@ -3398,18 +3398,6 @@ namespace Divide
             lumaSampler._mipSampling = TextureMipSampling::NONE;
             lumaSampler._anisotropyLevel = 0u;
 
-            DebugView_ptr Luminance = std::make_shared<DebugView>();
-            Luminance->_shader = _renderTargetDraw;
-            Luminance->_texture = getRenderer().postFX().getFilterBatch().luminanceTex();
-            Luminance->_sampler = lumaSampler;
-            Luminance->_name = "Luminance";
-            Luminance->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
-            Luminance->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
-            Luminance->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 0u );
-            Luminance->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
-            Luminance->_shaderData.set( _ID( "multiplier" ), PushConstantType::FLOAT, 1.0f );
-            Luminance->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
-
             const RenderTargetHandle& edgeRTHandle = getRenderer().postFX().getFilterBatch().edgesRT();
 
             DebugView_ptr Edges = std::make_shared<DebugView>();
@@ -3432,7 +3420,22 @@ namespace Divide
             addDebugView( BloomPreview );
             addDebugView( AlphaAccumulationHigh );
             addDebugView( AlphaRevealageHigh );
-            addDebugView( Luminance );
+            for ( PlayerIndex player = 0u; player < Config::MAX_LOCAL_PLAYER_COUNT; ++player )
+            {
+                DebugView_ptr Luminance = std::make_shared<DebugView>();
+                Luminance->_shader = _renderTargetDraw;
+                Luminance->_texture = getRenderer().postFX().getFilterBatch().luminanceTex( player );
+                Luminance->_sampler = lumaSampler;
+                Luminance->_name = Util::StringFormat( "Luminance (player {})", player + 1u );
+                Luminance->_availability = [this, player]() { return getRenderer().postFX().getFilterBatch().viewActive( player ); };
+                Luminance->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
+                Luminance->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
+                Luminance->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 0u );
+                Luminance->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
+                Luminance->_shaderData.set( _ID( "multiplier" ), PushConstantType::FLOAT, 1.0f );
+                Luminance->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
+                addDebugView( Luminance );
+            }
             addDebugView( Edges );
         }
     }
@@ -3451,7 +3454,7 @@ namespace Divide
         I32 viewCount = to_I32( views.size() );
         for ( const auto& view : views )
         {
-            if ( !view->_enabled )
+            if ( !view->_enabled || !view->available() )
             {
                 --viewCount;
             }
@@ -3486,7 +3489,7 @@ namespace Divide
         const I32 mipTimer = to_I32( std::ceil( Time::App::ElapsedMilliseconds() / 750.0f ) );
         for ( U16 i = 0; i < to_U16( views.size() ); ++i )
         {
-            if ( !views[i]->_enabled )
+            if ( !views[i]->_enabled || !views[i]->available() )
             {
                 continue;
             }
@@ -3635,7 +3638,10 @@ namespace Divide
         namesOut.clear();
         for ( const auto& view : _active )
         {
-            namesOut.emplace_back( view->_name, view->_groupID, view->_sortIndex, view->_enabled.load( std::memory_order_relaxed ) );
+            if ( view->available() )
+            {
+                namesOut.emplace_back( view->_name, view->_groupID, view->_sortIndex, view->_enabled.load( std::memory_order_relaxed ) );
+            }
         }
     }
 

@@ -128,6 +128,7 @@ namespace TypeUtil
 struct DebugView final : GUIDWrapper
 {
     using AttachmentSource = eastl::fixed_function<16, const RTAttachment*()>;
+    using Availability = eastl::fixed_function<16, bool()>;
 
     DebugView()
         : DebugView(-1)
@@ -148,10 +149,14 @@ struct DebugView final : GUIDWrapper
         _shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 0u );
     }
 
+    [[nodiscard]] bool available() const { return !_availability || _availability(); }
+
     UniformData _shaderData;
     string _name;
     // Render targets recreate their textures on resize and MSAA changes; a view with a source re-reads texture and sampler every frame.
     AttachmentSource _attachmentSource;
+    // While this returns false, the view is neither listed nor drawn, but it stays registered and keeps its enabled state.
+    Availability _availability;
     Handle<ShaderProgram> _shader = INVALID_HANDLE<ShaderProgram>;
     Handle<Texture> _texture = INVALID_HANDLE<Texture>;
     SamplerDescriptor _sampler{};
