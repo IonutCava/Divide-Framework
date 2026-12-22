@@ -309,6 +309,7 @@ namespace Divide
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
 
+            SaveSavedStateEnabled( pt, !state()->saveLoadDisabled() );
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
             for ( U8 i = 0u; i < playerCount(); ++i )
@@ -407,6 +408,7 @@ namespace Divide
         state()->windDirZ( pt.child("wind").child("windDirZ").value(state()->windDirZ()) );
         state()->windSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) );
 
+        state()->saveLoadDisabled( !LoadSavedStateEnabled( pt ) );
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );

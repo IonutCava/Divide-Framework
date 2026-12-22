@@ -882,13 +882,10 @@ namespace Divide
         {
             sceneData->waterDetails( index, WaterBodyData{} );
         }
-        _saveTimer += deltaGameTimeUS;
-
-        if ( parent().userDataEnabled() && _saveTimer >= Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 ) )
+        if ( LoadSave::AutoSaveDue( _saveTimer, deltaGameTimeUS, parent().userDataEnabled() && !activeSceneState->saveLoadDisabled() ) )
         {
             // Serialized at frame end: the scene must not be read while the update loop is still changing it.
             _autoSaveQueued = true;
-            _saveTimer = 0ULL;
         }
         if ( dayNightData._skyInstance != nullptr )
         {
@@ -1460,6 +1457,20 @@ namespace Divide
         }
 
         return data.dumpToFile( path, g_saveFile );
+    }
+
+    bool LoadSave::AutoSaveDue( U64& timerUSInOut, const U64 deltaTimeUS, const bool savesState ) noexcept
+    {
+        constexpr U64 INTERVAL_US = Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 );
+
+        timerUSInOut += deltaTimeUS;
+        if ( savesState && timerUSInOut < INTERVAL_US )
+        {
+            return false;
+        }
+
+        timerUSInOut = 0u;
+        return savesState;
     }
 
     bool LoadSave::snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut )
