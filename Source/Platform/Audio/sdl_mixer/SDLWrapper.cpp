@@ -117,6 +117,8 @@ ErrorCode SDL_API::initAudioAPI()
 
         // A machine without a sound device plays in silence. SDL's dummy driver takes as long as a real device, so sounds
         // still end when they should. A driver that was asked for by name must work, and is not replaced.
+        // SDL reads the hint when its audio subsystem starts. MIX_Init() does not start it, but MIX_CreateMixerDevice() does,
+        // and stops it again on failure. So the second call sees the new hint, unless other code keeps the subsystem running.
         const char* requestedDriver = SDL_GetHint(SDL_HINT_AUDIO_DRIVER);
         const bool silent = _soundMixer == nullptr && (requestedDriver == nullptr || requestedDriver[0] == '\0');
         SCOPE_EXIT

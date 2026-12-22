@@ -440,6 +440,43 @@ namespace Divide
         RunTeardown( nullptr, "divide-audio-any-device.wav", true, TeardownMode::Playing );
     }
 
+    TEST_CASE( "Audio plays in silence if the sound driver has no working device", "[audio]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const AudioDriverScope previousDriver( nullptr );
+
+        // The disk driver starts, but its only device cannot open a file in a folder that does not exist
+        SDL_SetHint( SDL_HINT_AUDIO_DISK_OUTPUT_FILE, "divide-no-such-folder/sound.raw" );
+        SDL_SetHint( SDL_HINT_AUDIO_DRIVER, "disk" );
+        REQUIRE( SDL_InitSubSystem( SDL_INIT_AUDIO ) );
+        SDL_ResetHint( SDL_HINT_AUDIO_DRIVER );
+
+        // Keep that driver until the fallback asks for another one, which is when a real driver would stop
+        bool fellBack = false;
+        const auto onDriverHint = []( void* userData, const char*, const char*, const char* newValue )
+        {
+            bool& fellBackInOut = *static_cast<bool*>( userData );
+            if ( !fellBackInOut && newValue != nullptr && std::string_view{ newValue } == "dummy" )
+            {
+                fellBackInOut = true;
+                SDL_QuitSubSystem( SDL_INIT_AUDIO );
+            }
+        };
+        REQUIRE( SDL_AddHintCallback( SDL_HINT_AUDIO_DRIVER, onDriverHint, &fellBack ) );
+        SCOPE_EXIT
+        {
+            SDL_RemoveHintCallback( SDL_HINT_AUDIO_DRIVER, onDriverHint, &fellBack );
+            SDL_ResetHint( SDL_HINT_AUDIO_DISK_OUTPUT_FILE );
+            if ( !fellBack )
+            {
+                SDL_QuitSubSystem( SDL_INIT_AUDIO );
+            }
+        };
+
+        RunTeardown( nullptr, "divide-audio-silent.wav", true, TeardownMode::Playing );
+        CHECK( fellBack );
+    }
+
     TEST_CASE( "Destroying a device whose audio initialisation failed is safe", "[audio]" )
     {
         RunTeardown( "divide-no-such-audio-driver", "divide-audio-teardown-failed.wav", false, TeardownMode::Playing );
