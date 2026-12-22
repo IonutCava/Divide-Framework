@@ -511,6 +511,44 @@ namespace Divide
         CHECK( ParseOptions( conflictingAlias, options, error ) == ParseResult::ERROR );
     }
 
+    TEST_CASE( "None smoke mode refuses options that need pictures or a graphics card", "[render_smoke][options]" )
+    {
+        using namespace RenderSmokeTest;
+
+        Options options;
+        std::string error;
+        const std::array session{ std::string_view{ "--frameworkSmokeTest=None" },
+                                  std::string_view{ "--smokeOutput=C:\\smoke" },
+                                  std::string_view{ "--smokeRun=attempt" },
+                                  std::string_view{ "--smokeFrames=90" },
+                                  std::string_view{ "--smokeProject=Games" },
+                                  std::string_view{ "--smokeScene=WarScene" },
+                                  std::string_view{ "--smokeDebugger" },
+                                  std::string_view{ "--smokeSupervisorGate" } };
+        REQUIRE( ParseOptions( session, options, error ) == ParseResult::ENABLED );
+        CHECK( options._backend == Backend::NONE );
+        CHECK( options._targetPresents == 90u );
+        CHECK_FALSE( options._apiBestPractices );
+        CHECK_FALSE( options._apiSyncValidation );
+        CHECK_FALSE( options._apiSyncDebugOutput );
+
+        for ( const std::string_view refused : { "--smokeWindowCapture", "--smokeRenderDocCapture", "--smokePipelineTrace", "--smokePerfMode",
+                                                 "--smokeGpuScopeTimings", "--smokeSerialViewRecording", "--smokeDisableBindingCache",
+                                                 "--smokeEditorPaused", "--smokeFreezeSimulation", "--smokeFixedCaptureStep",
+                                                 "--smokeMSAASamples=4", "--smokeMidFrameAllocs=report",
+                                                 "--smokeExpectedGPU=00000000030000000000000000000000", "--smokeMaterialView=ALBEDO",
+                                                 "--smokeCameraScript=orbit", "--smokeCaptureEvery=5", "--smokeCaptureRange=1-10",
+                                                 "--smokeBestPractices=on", "--smokeSyncValidation=on", "--smokeSyncDebugOutput=off" } )
+        {
+            CAPTURE( refused );
+            const std::array arguments{ session[0], session[1], session[2], session[3], session[6], session[7], refused };
+            CHECK( ParseOptions( arguments, options, error ) == ParseResult::ERROR );
+            // The refusal names the option, so it does not come from an unrelated rule
+            CHECK( error.starts_with( refused.substr( 0u, refused.find( '=' ) ) ) );
+            CHECK( error.contains( "None backend" ) );
+        }
+    }
+
     TEST_CASE( "Render smoke options validate the requested material debug view", "[render_smoke][options]" )
     {
         using namespace RenderSmokeTest;
@@ -756,6 +794,33 @@ namespace Divide
         REQUIRE( progress.recordPresent( true, true, false ) );
         REQUIRE( progress.tryBeginCapture() );
         progress.finishCapture( false );
+        CHECK_FALSE( progress.readyToStop() );
+    }
+
+    TEST_CASE( "A session without pictures completes after its simulation ticks", "[render_smoke][progress]" )
+    {
+        RenderSmokeTest::Progress progress{ 1u };
+        progress.markSceneReady();
+        CHECK_FALSE( progress.recordTick() ); // A run with pictures never counts ticks
+
+        progress.resetForTicks( 2u );
+        CHECK_FALSE( progress.recordTick() ); // The scene is still loading
+        progress.markSceneReady();
+        CHECK_FALSE( progress.readyToStop() );
+        REQUIRE( progress.recordTick() );
+        CHECK_FALSE( progress.readyToStop() );
+        REQUIRE( progress.recordTick() );
+        CHECK( progress.tickCount() == 2u );
+        CHECK( progress.presentCount() == 0u );
+        CHECK( progress.readyToStop() );
+        progress.fail();
+        CHECK_FALSE( progress.recordTick() );
+        CHECK_FALSE( progress.readyToStop() );
+
+        // The next run needs its pictures again
+        progress.reset( 1u );
+        progress.markSceneReady();
+        CHECK_FALSE( progress.recordTick() );
         CHECK_FALSE( progress.readyToStop() );
     }
 

@@ -195,7 +195,8 @@ ErrorCode DisplayWindow::init(const WindowDescriptor& descriptor)
     _hitTestInstalled = SDL_SetWindowHitTest( _sdlWindow, CustomChromeHitTest, &_chrome );
     if ( !_hitTestInstalled )
     {
-        Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+        // Off-screen video drivers have no hit tests. Turning the custom chrome on tries again and reports a failure as an error.
+        Console::warnfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
     }
 
     if (winType == WindowType::FULLSCREEN)

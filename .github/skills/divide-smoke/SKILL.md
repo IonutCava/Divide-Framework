@@ -60,6 +60,18 @@ $run = @{
 Smoke runs use shared settings and layout from `Config/`. They skip personal overrides, saves and layout writes.
 Vulkan validates the GPU preference in the shared configuration. Keep supervised evidence outside the checkout.
 
+## Session check without a graphics card
+
+The None backend [runs a session without pictures](../../../Docs/Decisions/0064-sessions-without-rendering.md). Its smoke checks that the scene loads, the simulation runs the requested ticks, the exit is clean and the error log is empty. It compiles no shaders and records no commands, so **it never counts as a render smoke, the pre-PR quick smoke or an acceptance run**.
+
+```powershell
+.\Tools\Smoke\FrameworkSmokeTest.ps1 -OutputRoot $root -Backend None -Project Games -Scene WarScene -DiagnosticPresents 300
+```
+
+- `-DiagnosticPresents` counts simulation ticks here. The runner refuses options for pictures, graphics cards or acceptance.
+- It takes no place in the GPU queue and no other supervisor waits for it, so it can run at any time. It still loads the processor, so keep it away from performance runs. Use a separate output root.
+- Require exit 0 and the `session check completed` entry in `timeline.log`.
+
 ## API validation
 
 Smoke runs pin three [render API validation](../../../Docs/Decisions/0024-render-api-validation.md) features instead of reading them from `Config/Config.xml`. Change them for one run:
@@ -95,3 +107,5 @@ output=$(mktemp -d /tmp/divide-smoke.XXXXXXXX)
 ```
 
 Require a clean exit and `RESULT status=success` in `events.log` with at least the requested presents. Use at least 300 for acceptance. [Direct mode](../../../Source/Core/RenderSmokeTest.cpp) lacks Windows supervision, debugger capture and recovery.
+
+For the [session check](#session-check-without-a-graphics-card), use `--frameworkSmokeTest=None`, where `--smokeFrames` counts simulation ticks. It needs no GPU. On a machine without a screen, set `SDL_VIDEO_DRIVER=offscreen`. Direct mode does not read the log, so also require an empty `Output/Logs/errors.log`.
