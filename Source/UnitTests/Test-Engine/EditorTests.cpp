@@ -662,4 +662,25 @@ namespace Divide
         CHECK_FALSE( routing.route(owned, true, true) );
         CHECK_FALSE( routing.route(owned, false, true) );
     }
+
+    TEST_CASE( "A key released while its consumer is locked out does not swallow the next press", "[gui][input]" )
+    {
+        KeyRouting routing;
+        constexpr U8 typed = 17u;
+        constexpr U8 game = 18u;
+
+        // Typed into an edit box and still held when a drag selection takes the input
+        CHECK( routing.route(typed, true, true) );
+        CHECK( routing.routeWhileClosed(typed, true) );
+        CHECK( routing.routeWhileClosed(typed, false) );
+
+        // After the drag, and with the box no longer focused, the next press and its release are the game's
+        CHECK_FALSE( routing.route(typed, true, false) );
+        CHECK_FALSE( routing.route(typed, false, true) );
+
+        // Pressed during the drag: still the game's if an edit box gains focus before the release
+        CHECK_FALSE( routing.routeWhileClosed(game, true) );
+        CHECK_FALSE( routing.route(game, true, true) );
+        CHECK_FALSE( routing.route(game, false, true) );
+    }
 }

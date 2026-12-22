@@ -56,8 +56,10 @@ class CEGUIInput final : public Input::InputAggregatorInterface,
     void init(const Configuration& config) noexcept;
     /// True while typed characters would go to a visible edit box that accepts them
     [[nodiscard]] bool isEditBoxFocused() const;
+    void releaseEditBoxFocus();
 
     [[nodiscard]] bool onKeyInternal(Input::KeyEvent& argInOut) override;
+    [[nodiscard]] bool onLockedOutKey(Input::KeyEvent& argInOut) override;
     [[nodiscard]] bool onMouseMovedInternal(Input::MouseMoveEvent& argInOut) override;
     [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
     [[nodiscard]] bool onJoystickButtonInternal(Input::JoystickEvent& argInOut) override;

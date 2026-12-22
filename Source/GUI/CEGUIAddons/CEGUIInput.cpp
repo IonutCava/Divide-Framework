@@ -185,6 +185,14 @@ bool CEGUIInput::isEditBoxFocused() const
     return focusedEditBox() != nullptr;
 }
 
+void CEGUIInput::releaseEditBoxFocus()
+{
+    if (CEGUI::Window* const editBox = focusedEditBox())
+    {
+        editBox->deactivate();
+    }
+}
+
 CEGUI::Window* CEGUIInput::focusedEditBox() const
 {
     CEGUI::GUIContext* const context = _enabled ? _parent.getCEGUIContext() : nullptr;
@@ -272,6 +280,19 @@ bool CEGUIInput::onKeyInternal(Input::KeyEvent& argInOut)
     // What is typed must not also move a player. Only the keyboard is held back: gamepads keep working.
     const bool handled = injectKey(pressed, argInOut);
     return _keyRouting.route(key, pressed, handled || (pressed && editBox != nullptr));
+}
+
+bool CEGUIInput::onLockedOutKey(Input::KeyEvent& argInOut)
+{
+    const bool pressed = argInOut._state == Input::InputState::PRESSED;
+    if (!pressed)
+    {
+        // CEGUI saw the press before the lock started; without the release the key keeps repeating and modifiers stay held
+        auto ret = injectKey(false, argInOut);
+        DIVIDE_UNUSED(ret);
+    }
+
+    return _keyRouting.routeWhileClosed(to_U8(argInOut._key), pressed);
 }
 
 // Return true if input was consumed

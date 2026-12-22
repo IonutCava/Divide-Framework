@@ -906,6 +906,11 @@ namespace Divide
         }
     }
 
+    void GUI::releaseEditBoxFocus()
+    {
+        _ceguiInput.releaseEditBoxFocus();
+    }
+
     bool GUI::onKeyInternal( Input::KeyEvent& argInOut)
     {
         return _ceguiInput.onKey(argInOut);
@@ -929,6 +934,11 @@ namespace Divide
             auto ret = _ceguiInput.onMouseButton( argInOut );
             DIVIDE_UNUSED( ret );
         }
+    }
+
+    bool GUI::onLockedOutKey( Input::KeyEvent& argInOut )
+    {
+        return _ceguiInput.onLockedOutKey( argInOut );
     }
 
     bool GUI::onJoystickButtonInternal( Input::JoystickEvent& argInOut)

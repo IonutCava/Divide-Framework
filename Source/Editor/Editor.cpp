@@ -23,6 +23,7 @@
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "Editor/Widgets/Headers/StatusBar.h"
+#include "GUI/Headers/GUI.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
@@ -2320,6 +2321,12 @@ namespace Divide
             if (SetFocus(_windowFocusState))
             {
                 updateEditorFocus();
+            }
+
+            // The game's interface does not see clicks on the editor's windows, so its edit box would keep the keyboard
+            if ( !_windowFocusState._focusedScenePreview )
+            {
+                _context.gui().releaseEditBoxFocus();
             }
         }
 

@@ -54,8 +54,8 @@ namespace Divide
             _forwarded = {};
         }
 
-        /// While closed: swallows the repeats and the release of a press the editor kept. A new press is the
-        /// game's and stays so once the editor reopens, so its release reaches the game whatever has focus.
+        /// While closed or locked out: swallows the repeats and the release of a press this consumer kept. A new press
+        /// is the game's and stays so afterwards, so its release reaches the game whatever has focus.
         [[nodiscard]] bool routeWhileClosed( const U8 key, const bool pressed ) noexcept
         {
             const bool owned = _down[key] && _consumed[key];
