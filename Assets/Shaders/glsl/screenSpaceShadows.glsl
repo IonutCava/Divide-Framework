@@ -1,0 +1,150 @@
+--Fragment.March
+
+// Copyright (c) 2026 DIVIDE-Studio
+
+// Marches a short ray from every visible surface towards the sun and looks for closer surfaces in the depth buffer.
+// The pixel-space traversal follows McGuire and Mara, Efficient GPU Screen-Space Ray Tracing, JCGT 2014
+// (http://jcgt.org/published/0003/04/04/). The jitter is interleaved gradient noise (Jimenez 2014).
+
+#include "utility.frag"
+
+#define projectionMatrix PushData0
+#define directionToSun PushData1[0].xyz
+#define shadowReach PushData1[0].w
+#define occluderThickness PushData1[1].x
+#define fadeDistance PushData1[1].y
+#define shadowStrength PushData1[1].z
+#define maxSampleCount PushData1[1].w
+#define nearPlane PushData1[2].x
+
+// Depth difference taken for the same surface: a fixed part in metres plus a share of the view distance
+#define SURFACE_BIAS_BASE 0.002f
+#define SURFACE_BIAS_SLOPE 0.0008f
+// Share of the reach, of the fade distance and of the screen's size over which shadows fade
+#define REACH_FADE_START 0.5f
+#define DISTANCE_FADE_START 0.6f
+#define SCREEN_EDGE_FADE 0.04f
+
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
+
+// Share of the sun's light that arrives
+layout(location = 0) out float _sunVisibility;
+
+float sceneDistance(in vec2 uv, in vec2 resolution)
+{
+    return ViewDistanceFromDepth(texelFetch(texDepth, ivec2(uv * resolution), 0).r, projectionMatrix);
+}
+
+float marchToSun(in vec2 uv, in float viewDistance, in vec2 resolution)
+{
+    const vec2 focal = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+    const vec3 origin = vec3((2.f * uv - 1.f + projectionMatrix[2].xy) * viewDistance / focal, -viewDistance);
+    // Stop short of the near plane when the sun is behind the camera
+    const float reach = directionToSun.z > 0.f ? min(shadowReach, 0.95f * (viewDistance - nearPlane) / directionToSun.z) : shadowReach;
+    const vec3 end = origin + directionToSun * reach;
+
+    // Reciprocal view distance is linear on the screen
+    const float invStart = 1.f / viewDistance;
+    const float invEnd = -1.f / end.z;
+    const vec2 uvStep = 0.5f * ((focal * end.xy + projectionMatrix[2].xy * end.z) * invEnd + 1.f) - uv;
+    // Nothing is known past the edge of the screen
+    const vec2 edge = vec2(uvStep.x > 0.f ? 1.f : 0.f, uvStep.y > 0.f ? 1.f : 0.f);
+    const vec2 toEdge = abs(edge - uv) / max(abs(uvStep), vec2(1e-6f));
+    const float limit = min(1.f, min(toEdge.x, toEdge.y));
+
+    const float pixels = limit * length(uvStep * resolution);
+    if (pixels < 1.f)
+    {
+        return 0.f;
+    }
+
+    const float samples = min(maxSampleCount, ceil(pixels));
+    const float jitter = fract(52.9829189f * fract(dot(gl_FragCoord.xy, vec2(0.06711056f, 0.00583715f))));
+    const float bias = SURFACE_BIAS_BASE + SURFACE_BIAS_SLOPE * viewDistance;
+
+    // A surface that faces away from the sun starts its ray behind itself. Only a ray that has been in front of the
+    // scene can pass behind an occluder, so thin cards lit from behind do not shadow themselves.
+    bool wasInFront = false;
+    float previousDistance = viewDistance;
+    for (float i = 0.f; i < samples; ++i)
+    {
+        const float s = limit * (i + jitter) / samples;
+        const vec2 sampleUV = uv + uvStep * s;
+        const float rayDistance = 1.f / mix(invStart, invEnd, s);
+        const float behind = rayDistance - sceneDistance(sampleUV, resolution);
+        if (behind <= bias)
+        {
+            wasInFront = wasInFront || behind < -bias;
+        }
+        else if (wasInFront && behind < occluderThickness + abs(rayDistance - previousDistance))
+        {
+            const float travelled = s * invEnd * rayDistance;
+            const vec2 fromEdge = min(sampleUV, 1.f - sampleUV);
+            return (1.f - smoothstep(REACH_FADE_START, 1.f, travelled)) * Saturate(min(fromEdge.x, fromEdge.y) / SCREEN_EDGE_FADE);
+        }
+        previousDistance = rayDistance;
+    }
+    return 0.f;
+}
+
+void main()
+{
+    _sunVisibility = 1.f;
+
+    const vec2 resolution = vec2(textureSize(texDepth, 0));
+    const float depth = texelFetch(texDepth, ivec2(gl_FragCoord.xy), 0).r;
+    if (IS_SKY_DEPTH(depth))
+    {
+        return;
+    }
+    const float viewDistance = ViewDistanceFromDepth(depth, projectionMatrix);
+    if (viewDistance >= fadeDistance)
+    {
+        return;
+    }
+
+    const float fade = 1.f - smoothstep(DISTANCE_FADE_START * fadeDistance, fadeDistance, viewDistance);
+    _sunVisibility = 1.f - shadowStrength * fade * marchToSun(VAR._texCoord, viewDistance, resolution);
+}
+
+--Fragment.Filter
+
+// The march's jitter covers its whole range within any 3x3 pixels, so averaging that many turns the noise into a soft edge
+
+#include "utility.frag"
+
+#define projectionMatrix PushData0
+
+// Depth difference at which a neighbour no longer counts as the same surface: a fixed part in metres plus a share of the view distance
+#define SAME_SURFACE_BASE 0.03f
+#define SAME_SURFACE_SLOPE 0.02f
+
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texMarch;
+
+// Green: share of the sun's light that arrives. Red belongs to SSAO and is masked out.
+layout(location = 0) out vec2 _sunVisibility;
+
+void main()
+{
+    const ivec2 centre = ivec2(gl_FragCoord.xy);
+    const ivec2 last = textureSize(texDepth, 0) - 1;
+    const float viewDistance = ViewDistanceFromDepth(texelFetch(texDepth, centre, 0).r, projectionMatrix);
+    const float invTolerance = 1.f / (SAME_SURFACE_BASE + SAME_SURFACE_SLOPE * viewDistance);
+
+    float sum = 0.f;
+    float weights = 0.f;
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            const ivec2 texel = clamp(centre + ivec2(x, y), ivec2(0), last);
+            const float difference = ViewDistanceFromDepth(texelFetch(texDepth, texel, 0).r, projectionMatrix) - viewDistance;
+            const float weight = max(1.f - abs(difference) * invTolerance, 0.f);
+            sum += weight * texelFetch(texMarch, texel, 0).r;
+            weights += weight;
+        }
+    }
+    // The centre always counts in full
+    _sunVisibility = vec2(1.f, sum / weights);
+}

@@ -584,6 +584,39 @@ namespace Divide
         return views[usedCount++];
     }
 
+    const Light* LightPool::screenSpaceShadowLight() const
+    {
+        if ( !lightTypeEnabled( LightType::DIRECTIONAL ) )
+        {
+            return nullptr;
+        }
+
+        const Light* ret = nullptr;
+        forEachLight( LightType::DIRECTIONAL, [&]( const Light* light )
+        {
+            if ( ret == nullptr && light->enabled() && light->castsShadows() && light->range() > 0.f )
+            {
+                const LightContribution output = contribution( *light );
+                if ( output._visible && output._intensity > EPSILON_F32 )
+                {
+                    ret = light;
+                }
+            }
+        } );
+        return ret;
+    }
+
+    bool LightPool::screenSpaceShadowDirection( float3& directionToLightOut ) const
+    {
+        const Light* light = screenSpaceShadowLight();
+        if ( light == nullptr )
+        {
+            return false;
+        }
+        directionToLightOut = Normalized( light->directionCache() * -1.f );
+        return true;
+    }
+
     U32 LightPool::LightBufferCapacity( const size_t lightCount ) noexcept
     {
         const U32 required = to_U32( std::min( lightCount, size_t{ Config::Lighting::MAX_ACTIVE_LIGHTS_PER_FRAME } ) );
@@ -603,6 +636,7 @@ namespace Divide
         view._lights.reserve( capacity );
 
         SpotLightComponent* spot = nullptr;
+        const Light* const screenSpaceShadowSource = screenSpaceShadowLight();
 
         lightCount.fill( 0 );
         float3 tempColour;
@@ -643,7 +677,11 @@ namespace Divide
                 temp._options.xyz = { typeIndex, -1,
                                       isSpot ? std::bit_cast<I32>( spot->coneSlantHeight() ) : 0 };
 
-                if ( isOmni )
+                if ( isDir )
+                {
+                    temp._options.w = light == screenSpaceShadowSource ? 1 : 0;
+                }
+                else if ( isOmni )
                 {
                     const auto& point = static_cast<const PointLightComponent&>(*light);
                     if ( point.rectangle().active() )

@@ -935,7 +935,8 @@ namespace Divide
         {
             TextureDescriptor ssaoDescriptor{};
             ssaoDescriptor._dataType = GFXDataFormat::FLOAT_16;
-            ssaoDescriptor._baseFormat = GFXImageFormat::RED;
+            // Green holds the sun's screen-space visibility
+            ssaoDescriptor._baseFormat = GFXImageFormat::RG;
             ssaoDescriptor._packing = GFXImagePacking::UNNORMALIZED;
             ssaoDescriptor._mipMappingState = MipMappingState::OFF;
 

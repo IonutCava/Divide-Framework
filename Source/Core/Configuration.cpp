@@ -248,6 +248,12 @@ void Configuration::readValues()
     GET_PARAM(rendering.postFX.ssao.HalfRes.BlurKernelSize);
     GET_PARAM(rendering.postFX.ssao.HalfRes.MaxRange);
     GET_PARAM(rendering.postFX.ssao.HalfRes.FadeDistance);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.enabled);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.sampleCount);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.strength);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.reach);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.thickness);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.fadeDistance);
     GET_PARAM(rendering.shadowMapping.enabled);
     GET_PARAM(rendering.shadowMapping.csm.enabled);
     GET_PARAM(rendering.shadowMapping.csm.shadowMapResolution);
@@ -454,6 +460,12 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.postFX.ssao.HalfRes.BlurKernelSize);
     PUT_PARAM(rendering.postFX.ssao.HalfRes.MaxRange);
     PUT_PARAM(rendering.postFX.ssao.HalfRes.FadeDistance);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.enabled);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.sampleCount);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.strength);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.reach);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.thickness);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.fadeDistance);
     PUT_PARAM(rendering.reflectionProbeResolution);
     PUT_PARAM(rendering.shadowMapping.enabled);
     PUT_PARAM(rendering.shadowMapping.csm.enabled);
