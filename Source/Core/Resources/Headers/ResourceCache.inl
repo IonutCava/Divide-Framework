@@ -61,24 +61,37 @@ namespace Divide
     template<typename T>
     struct ResourcePool final : public ResourcePoolBase
     {
-        struct Entry
+        /// Slots never move, so get() reads them without the lock. Every write needs the lock held exclusively.
+        struct Slot
         {
-            ResourcePtr<T> _ptr{ nullptr };
-            size_t _descriptorHash{ 0u };
-            U32    _refCount{ 0u };
+            std::atomic<ResourcePtr<T>> _ptr{ nullptr };
+            size_t                      _descriptorHash{ 0u };
+            U32                         _refCount{ 0u };
+            /// The generation of the slot's current or next handle. LIVE_BIT is set while a handle is in use.
+            std::atomic<U32>            _state{ 0u };
         };
 
+        /// Slots in the first block. Every further block is twice as large as the one before it.
         constexpr static size_t ResourcePoolSize = 512u;
+        /// Covers every index a handle can hold, except for the last ones, which include the invalid index.
+        constexpr static size_t MAX_BLOCKS = 15u;
+        constexpr static U32 LIVE_BIT = 1u << 8u;
 
         explicit ResourcePool( RenderAPI api );
-
-        void resize( size_t size);
 
         void queueDeletion(Handle<T>& handle);
         void processDeletionQueue() override;
 
-        [[nodiscard]] ResourcePtr<T> get( Handle<T> handle );
-        
+        /// Returns nullptr if the handle is stale or its resource is not committed yet. Never blocks.
+        [[nodiscard]] ResourcePtr<T> get( Handle<T> handle ) const noexcept;
+
+        /// The slot the handle refers to, or nullptr if the handle is stale. Needs the lock.
+        [[nodiscard]] Slot* findLiveSlotLocked( Handle<T> handle ) noexcept;
+
+        /// Calls predicate( index, slot ) for each slot until one returns true. Returns whether one did. Needs the lock.
+        template<typename Predicate>
+        bool findSlotLocked( Predicate&& predicate );
+
         Handle<T> retrieveHandleLocked( const size_t descriptorHash );
 
         void deallocate( Handle<T>& handle );
@@ -90,16 +103,27 @@ namespace Divide
         void printResources( bool error ) final;
 
         SharedMutex _lock;
-        std::atomic<U64> _mutationVersion{ 1u };
         std::atomic<size_t> _liveCount{ 0u };
-        fixed_vector<std::pair<bool, U8>, ResourcePoolSize, true> _freeList;
-        fixed_vector<Entry, ResourcePoolSize, true> _resPool;
 
         void deallocateInternal( ResourcePtr<T> ptr );
         [[nodiscard]] Handle<T> allocateLocked( size_t descriptorHash );
 
     private:
-        moodycamel::ConcurrentQueue<Handle<T>> _deletionQueue;
+        [[nodiscard]] static constexpr size_t BlockSize( const size_t block ) noexcept
+        {
+            return ResourcePoolSize << block;
+        }
+
+        [[nodiscard]] Slot* findSlot( U32 index ) const noexcept;
+        void addBlockLocked();
+
+    private:
+        std::array<std::unique_ptr<Slot[]>, MAX_BLOCKS> _blockStorage{};
+        /// Published for get() once the block's slots are built
+        std::array<std::atomic<Slot*>, MAX_BLOCKS>      _blocks{};
+        size_t                                          _blockCount{ 0u };
+        std::atomic<size_t>                             _slotCount{ 0u };
+        moodycamel::ConcurrentQueue<Handle<T>>          _deletionQueue;
     };
 
     template <typename T> requires std::is_base_of_v<CachedResource, T>
@@ -150,7 +174,7 @@ namespace Divide
         if ( _liveCount.load( std::memory_order_acquire ) == 0u )
         {
             Console::printfn( "Shutdown: leak-scan skipped (live=0, capacity={})",
-                              to_U32( _freeList.size() ) );
+                              to_U32( _slotCount.load( std::memory_order_relaxed ) ) );
             return;
         }
 
@@ -163,20 +187,22 @@ namespace Divide
             const D64 lockStartMs = Time::App::ElapsedMilliseconds();
             SharedLock<SharedMutex> r_lock( _lock );
             lockMs = Time::App::ElapsedMilliseconds() - lockStartMs;
-            poolSize = _freeList.size();
+            poolSize = _slotCount.load( std::memory_order_relaxed );
             const D64 iterStartMs = Time::App::ElapsedMilliseconds();
-            for ( size_t i = 0u; i < poolSize; ++i )
+            findSlotLocked( [&live, &typeName]( [[maybe_unused]] const U32 index, const Slot& slot )
             {
-                if ( !_freeList[i].first )
+                if ( ( slot._state.load( std::memory_order_relaxed ) & LIVE_BIT ) != 0u )
                 {
-                    DIVIDE_ASSERT( _resPool[i]._ptr != nullptr );
+                    const ResourcePtr<T> ptr = slot._ptr.load( std::memory_order_relaxed );
+                    DIVIDE_ASSERT( ptr != nullptr );
                     ++live;
                     if ( live == 1u )
                     {
-                        typeName = _resPool[i]._ptr->typeName();
+                        typeName = ptr->typeName();
                     }
                 }
-            }
+                return false;
+            } );
             iterMs = Time::App::ElapsedMilliseconds() - iterStartMs;
         }
 
@@ -212,58 +238,113 @@ namespace Divide
     }
 
     template<typename T>
-    ResourcePtr<T> ResourcePool<T>::get( const Handle<T> handle )
+    typename ResourcePool<T>::Slot* ResourcePool<T>::findSlot( const U32 index ) const noexcept
     {
-        DIVIDE_ASSERT(handle != INVALID_HANDLE<T>);
+        const size_t block = std::bit_width( index / ResourcePoolSize + 1u ) - 1u;
+        if ( block >= MAX_BLOCKS ) [[unlikely]]
+        {
+            return nullptr;
+        }
 
-        SharedLock<SharedMutex> r_lock( _lock );
-        DIVIDE_ASSERT( _freeList[handle._index].second == handle._generation );
-        
-        return _resPool[handle._index]._ptr;
+        Slot* slots = _blocks[block].load( std::memory_order_acquire );
+        // The blocks before this one hold BlockSize( block ) - ResourcePoolSize slots
+        return slots == nullptr ? nullptr : &slots[index - ( BlockSize( block ) - ResourcePoolSize )];
+    }
+
+    template<typename T>
+    ResourcePtr<T> ResourcePool<T>::get( const Handle<T> handle ) const noexcept
+    {
+        const Slot* slot = findSlot( handle._index );
+        const U32 liveState = handle._generation | LIVE_BIT;
+        if ( slot == nullptr || slot->_state.load( std::memory_order_acquire ) != liveState )
+        {
+            return nullptr;
+        }
+
+        const ResourcePtr<T> ptr = slot->_ptr.load( std::memory_order_acquire );
+        // Another thread may have freed and reused the slot since the first check. The pointer can then belong to the
+        // slot's next handle, but its acquire load also makes the changed state visible here.
+        return slot->_state.load( std::memory_order_relaxed ) == liveState ? ptr : nullptr;
+    }
+
+    template<typename T>
+    typename ResourcePool<T>::Slot* ResourcePool<T>::findLiveSlotLocked( const Handle<T> handle ) noexcept
+    {
+        Slot* slot = findSlot( handle._index );
+        const bool isLive = slot != nullptr && slot->_state.load( std::memory_order_relaxed ) == ( handle._generation | LIVE_BIT );
+        return isLive ? slot : nullptr;
+    }
+
+    template<typename T>
+    template<typename Predicate>
+    bool ResourcePool<T>::findSlotLocked( Predicate&& predicate )
+    {
+        U32 index = 0u;
+        for ( size_t block = 0u; block < _blockCount; ++block )
+        {
+            Slot* slots = _blockStorage[block].get();
+            for ( size_t i = 0u; i < BlockSize( block ); ++i, ++index )
+            {
+                if ( predicate( index, slots[i] ) )
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     template<typename T>
     ResourcePool<T>::ResourcePool(const RenderAPI api)
         : ResourcePoolBase(api)
     {
-        resize( ResourcePoolSize );
+        addBlockLocked();
         // Publish only a fully constructed pool: the main thread walks the registry in OnFrameStart while loader threads create pools
         ResourceCache::RegisterPool( this );
     }
 
     template<typename T>
-    void ResourcePool<T>::resize( const size_t size )
+    void ResourcePool<T>::addBlockLocked()
     {
-        _freeList.resize( size, std::make_pair( true, 0u ) );
-        _resPool.resize( size, {} );
-        _mutationVersion.fetch_add( 1u, std::memory_order_release );
+        if ( _blockCount == MAX_BLOCKS ) [[unlikely]]
+        {
+            DIVIDE_UNEXPECTED_CALL_MSG( "ResourcePool: no handle indices left!" );
+        }
+
+        _blockStorage[_blockCount] = std::make_unique<Slot[]>( BlockSize( _blockCount ) );
+        _blocks[_blockCount].store( _blockStorage[_blockCount].get(), std::memory_order_release );
+        _slotCount.fetch_add( BlockSize( _blockCount ), std::memory_order_relaxed );
+        ++_blockCount;
     }
 
     template<typename T>
     Handle<T> ResourcePool<T>::allocateLocked( const size_t descriptorHash )
     {
-        Handle<T> handleOut = {};
-        for ( auto& it : _freeList )
+        Handle<T> handleOut = INVALID_HANDLE<T>;
+        const auto claimFreeSlot = [&handleOut, descriptorHash]( const U32 index, Slot& slot )
         {
-            if ( it.first )
+            // A free slot's state is just the generation of its next handle
+            const U32 generation = slot._state.load( std::memory_order_relaxed );
+            if ( ( generation & LIVE_BIT ) != 0u )
             {
-                it.first = false;
-                handleOut._generation = it.second;
-                Entry& entry = _resPool[handleOut._index];
-                entry._descriptorHash = descriptorHash;
-                entry._refCount = 1u;
-                _liveCount.fetch_add( 1u, std::memory_order_relaxed );
-                _mutationVersion.fetch_add( 1u, std::memory_order_release );
-
-                return MOV(handleOut);
+                return false;
             }
 
-            ++handleOut._index;
+            slot._descriptorHash = descriptorHash;
+            slot._refCount       = 1u;
+            slot._state.store( generation | LIVE_BIT, std::memory_order_release );
+            handleOut = from_U32<T>( ( generation << 24u ) | index );
+            return true;
+        };
+
+        while ( !findSlotLocked( claimFreeSlot ) )
+        {
+            addBlockLocked();
         }
 
-        resize( _freeList.size() + ResourcePoolSize );
-
-        return allocateLocked(descriptorHash);
+        _liveCount.fetch_add( 1u, std::memory_order_relaxed );
+        return handleOut;
     }
 
     template<typename T>
@@ -328,30 +409,30 @@ namespace Divide
 
         {
             LockGuard<SharedMutex> w_lock( _lock );
-            if ( _freeList[handle._index].second != handle._generation )
+            Slot* slot = findLiveSlotLocked( handle );
+            if ( slot == nullptr )
             {
                 // Already free
                 return;
             }
 
-            Entry& entry = _resPool[handle._index];
-            if ( --entry._refCount == 0u)
+            if ( --slot->_refCount == 0u )
             {
-                ptr = entry._ptr;
-                descriptorHash = entry._descriptorHash;
+                ptr            = slot->_ptr.load( std::memory_order_relaxed );
+                descriptorHash = slot->_descriptorHash;
 
-                entry = {};
-                ++_freeList[handle._index].second;
-                _freeList[handle._index].first = true;
+                // Retire the handle before the pointer goes, so get() can't pair this generation with a later resource
+                slot->_state.store( ( handle._generation + 1u ) & 0xFFu, std::memory_order_release );
+                slot->_ptr.store( nullptr, std::memory_order_release );
+                slot->_descriptorHash = 0u;
                 _liveCount.fetch_sub( 1u, std::memory_order_relaxed );
-                _mutationVersion.fetch_add( 1u, std::memory_order_release );
             }
             else if constexpr ( Config::Build::IS_DEBUG_BUILD )
             {
                 // Intermediate decrements flood console I/O during mass scene
                 // unload (10k+ lines on WarScene) and were logged under the pool
                 // write lock, stalling Release smoke past the 60s shutdown window.
-                Console::printfn( LOCALE_STR( "RESOURCE_CACHE_REM_RES_DEC" ), entry._ptr->resourceName().c_str(), entry._refCount );
+                Console::printfn( LOCALE_STR( "RESOURCE_CACHE_REM_RES_DEC" ), slot->_ptr.load( std::memory_order_relaxed )->resourceName().c_str(), slot->_refCount );
             }
         }
         handle = INVALID_HANDLE<T>;
@@ -384,36 +465,36 @@ namespace Divide
     template<typename T>
     Handle<T> ResourcePool<T>::retrieveHandleLocked( const size_t descriptorHash )
     {
-        Handle<T> ret{};
-        for ( const auto&[free, generation] : _freeList )
+        Handle<T> ret = INVALID_HANDLE<T>;
+        findSlotLocked( [&ret, descriptorHash]( const U32 index, Slot& slot )
         {
-            if ( !free )
+            const U32 state = slot._state.load( std::memory_order_relaxed );
+            if ( ( state & LIVE_BIT ) == 0u || slot._descriptorHash != descriptorHash )
             {
-                Entry& entry = _resPool[ret._index];
-
-                if ( entry._descriptorHash == descriptorHash )
-                {
-                    ret._generation = generation;
-                    ++entry._refCount;
-
-                    if constexpr ( Config::Build::IS_DEBUG_BUILD )
-                    {
-                        Console::printfn( LOCALE_STR( "RESOURCE_CACHE_GET_RES_INC" ), entry._ptr->resourceName(), entry._refCount );
-                    }
-                    return MOV(ret);
-                }
+                return false;
             }
-            ++ret._index;
-        }
 
-        return INVALID_HANDLE<T>;
+            ++slot._refCount;
+            ret = from_U32<T>( ( ( state & 0xFFu ) << 24u ) | index );
+
+            if constexpr ( Config::Build::IS_DEBUG_BUILD )
+            {
+                Console::printfn( LOCALE_STR( "RESOURCE_CACHE_GET_RES_INC" ), slot._ptr.load( std::memory_order_relaxed )->resourceName(), slot._refCount );
+            }
+            return true;
+        } );
+
+        return ret;
     }
 
     template <typename T>
     void ResourcePool<T>::commitLocked( const Handle<T> handle, ResourcePtr<T> ptr )
     {
-        _resPool[handle._index]._ptr = ptr;
-        _mutationVersion.fetch_add( 1u, std::memory_order_release );
+        Slot* slot = findLiveSlotLocked( handle );
+        if ( DIVIDE_ASSERT( slot != nullptr ) )
+        {
+            slot->_ptr.store( ptr, std::memory_order_release );
+        }
     }
 
     template <typename T> requires std::is_base_of_v<CachedResource, T>
@@ -423,13 +504,12 @@ namespace Divide
         {
             ResourcePool<T>& pool = GetPool<T>( s_renderAPI );
             LockGuard<SharedMutex> w_lock( pool._lock );
-            if ( pool._freeList[handle._index].second == handle._generation )
+            if ( typename ResourcePool<T>::Slot* slot = pool.findLiveSlotLocked( handle ); slot != nullptr )
             {
-                auto& entry = pool._resPool[handle._index];
-                ++entry._refCount;
+                ++slot->_refCount;
                 if constexpr ( Config::Build::IS_DEBUG_BUILD )
                 {
-                    Console::printfn( LOCALE_STR( "RESOURCE_CACHE_GET_RES_INC" ), entry._ptr->resourceName(), entry._refCount );
+                    Console::printfn( LOCALE_STR( "RESOURCE_CACHE_GET_RES_INC" ), slot->_ptr.load( std::memory_order_relaxed )->resourceName(), slot->_refCount );
                 }
             }
         }
@@ -447,19 +527,20 @@ namespace Divide
 
         ResourcePool<T>& pool = GetPool<T>( s_renderAPI );
         LockGuard<SharedMutex> w_lock( pool._lock );
-        Handle<T> handle{};
-        for ( const auto& [free, generation] : pool._freeList )
+        Handle<T> handle = INVALID_HANDLE<T>;
+        pool.findSlotLocked( [&handle, resource]( const U32 index, typename ResourcePool<T>::Slot& slot )
         {
-            if ( !free && pool._resPool[handle._index]._ptr == resource )
+            const U32 state = slot._state.load( std::memory_order_relaxed );
+            if ( ( state & ResourcePool<T>::LIVE_BIT ) == 0u || slot._ptr.load( std::memory_order_relaxed ) != resource )
             {
-                handle._generation = generation;
-                ++pool._resPool[handle._index]._refCount;
-                return handle;
+                return false;
             }
-            ++handle._index;
-        }
 
-        handle = INVALID_HANDLE<T>;
+            ++slot._refCount;
+            handle = from_U32<T>( ( ( state & 0xFFu ) << 24u ) | index );
+            return true;
+        } );
+
         return handle;
     }
 
@@ -488,39 +569,7 @@ namespace Divide
             return nullptr;
         }
 
-        ResourcePool<T>& pool = GetPool<T>( s_renderAPI );
-
-        struct GetCacheEntry
-        {
-            Handle<T> _handle = INVALID_HANDLE<T>;
-            T* _ptr = nullptr;
-            U64 _mutationVersion = U64_MAX;
-        };
-
-        thread_local GetCacheEntry s_cache;
-
-        const U64 currentMutationVersion = pool._mutationVersion.load( std::memory_order_acquire );
-        if ( s_cache._handle == handle && s_cache._mutationVersion == currentMutationVersion ) [[likely]]
-        {
-            return s_cache._ptr;
-        }
-
-        T* ptr = nullptr;
-        {
-            SharedLock<SharedMutex> r_lock( pool._lock );
-            if ( handle._index < pool._freeList.size() &&
-                 !pool._freeList[handle._index].first &&
-                  pool._freeList[handle._index].second == handle._generation )
-            {
-                ptr = pool._resPool[handle._index]._ptr;
-            }
-        }
-
-        s_cache._handle = handle;
-        s_cache._ptr = ptr;
-        s_cache._mutationVersion = pool._mutationVersion.load( std::memory_order_relaxed );
-
-        return ptr;
+        return GetPool<T>( s_renderAPI ).get( handle );
     }
 
     template <typename T> requires std::is_base_of_v<CachedResource, T>
@@ -530,15 +579,11 @@ namespace Divide
         {
             ResourcePool<T>& pool = GetPool<T>( s_renderAPI );
             SharedLock<SharedMutex> r_lock( pool._lock );
-            if ( handle._index < pool._freeList.size() &&
-                 !pool._freeList[handle._index].first &&
-                 pool._freeList[handle._index].second == handle._generation )
+            // Holding the lock keeps the resource alive while it is read
+            const T* resource = pool.get( handle );
+            if ( resource != nullptr )
             {
-                const T* resource = pool._resPool[handle._index]._ptr;
-                if ( resource != nullptr )
-                {
-                    return { resource->getState(), resource->getGUID() };
-                }
+                return { resource->getState(), resource->getGUID() };
             }
         }
 
