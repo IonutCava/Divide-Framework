@@ -130,7 +130,7 @@ namespace Divide::Networking
         };
 
         /// A unit vector, spread evenly over the sphere with BitsPerAxis twice. The axes are exact. A zero vector counts as clamped
-        /// and becomes +Y.
+        /// and becomes +Y. Some directions have a second code. Encode never makes it, but Decode accepts it.
         template<U8 BitsPerAxis>
             requires( BitsPerAxis >= 2u && BitsPerAxis <= 16u )
         struct Direction
