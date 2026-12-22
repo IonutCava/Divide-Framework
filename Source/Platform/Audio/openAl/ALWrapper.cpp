@@ -42,9 +42,9 @@ ErrorCode OpenAL_API::initAudioAPI() noexcept {
 
 void OpenAL_API::closeAudioAPI() noexcept {}
 
-void OpenAL_API::playSound([[maybe_unused]] const Handle<AudioDescriptor> sound) noexcept {}
+bool OpenAL_API::playSound([[maybe_unused]] const Handle<AudioDescriptor> sound) noexcept { return false; }
 
-void OpenAL_API::preloadSound([[maybe_unused]] const Handle<AudioDescriptor> sound) noexcept {}
+bool OpenAL_API::preloadSound([[maybe_unused]] const Handle<AudioDescriptor> sound) noexcept { return false; }
 
 void OpenAL_API::playMusic([[maybe_unused]] const Handle<AudioDescriptor> music) noexcept {}
 

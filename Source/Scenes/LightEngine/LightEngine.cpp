@@ -358,6 +358,11 @@ void LightEngine::updateSceneStateInternal(const U64 deltaTimeUS)
 {
     if (_lightAnimationScript != nullptr)
     {
+        // Game time stands still while the editor is paused, and so do sounds
+        if (deltaTimeUS > 0u)
+        {
+            _scriptBindings->onTick();
+        }
         // Errors are logged once by the script; a broken step leaves the lights where they are
         _lightAnimationScript->call(_animateLights, Time::MicrosecondsToSeconds<D64>(deltaTimeUS));
     }

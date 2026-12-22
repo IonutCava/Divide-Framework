@@ -10,6 +10,7 @@ class Light;
 struct RectangleEmitter;
 class Script;
 class SceneGraph;
+class SceneSounds;
 class SceneGraphNode;
 class TransformComponent;
 
@@ -36,6 +37,20 @@ class TransformComponent;
 ///   fadeToBlack(seconds)                  -> true if started, holds black until reversed
 ///   fadeFromBlack(seconds)                -> true if reversing this scene's fade
 ///
+///   getCameraPosition()                   -> the first player camera's world position, zero while the script body runs
+///   preloadSound(name)                    loads assets/sounds/<name> for playSound and playSoundAt ahead of use
+///   playSound(name, volume)               -> true if a one-shot without a position started; volume in [0, 1]
+///   playSoundAt(name, position, volume)   -> true if a one-shot at a world position started
+///   loopSound(name, volume)               starts or updates a loop without a position
+///   loopSoundAt(name, position, volume)   starts or updates a loop at a world position
+///   stopLoop(name)                        stops and unloads it; set the volume to 0 to keep it ready
+///
+/// A name has one voice as a one-shot and one as a loop, so replaying a one-shot restarts it. One-shots
+/// return false while the script body runs. Loops requested there start on the scene's first tick. A hot
+/// reload keeps loops that the new body does not mention. Unknown files log one error and stay silent.
+/// A body that fails to reload has still started or stopped its loops. Non-finite volumes and positions are
+/// ignored. Positional sounds are heard from the first player's camera.
+///
 /// Fades take positive finite seconds of simulation time. Inactive scenes, calls
 /// during a project transition and calls while the script body runs (at load or
 /// hot reload) return false. Invalid durations raise a Luau error.
@@ -50,6 +65,10 @@ class SceneScriptBindings
 public:
     /// With no scene graph, findNode finds nothing and every handle is invalid
     explicit SceneScriptBindings( SceneGraph* sceneGraph );
+    ~SceneScriptBindings();
+
+    /// Call once per simulation tick of the active scene, before the script's own update
+    void onTick();
 
     /// The bindings must outlive the script they are registered with.
     bool registerWith( Script& script );
@@ -77,6 +96,8 @@ public:
 private:
     [[nodiscard]] bool fade( const Script& script, bool toBlack, D64 seconds ) const;
 
+    [[nodiscard]] vec3<F32> getCameraPosition( const Script& script ) const;
+
     struct NodeEntry
     {
         I64 _guid{ -1 };
@@ -94,7 +115,11 @@ private:
 
 private:
     vector<NodeEntry> _nodes;
+    /// Null without a scene graph
+    std::unique_ptr<SceneSounds> _sounds;
     SceneGraph* _sceneGraph{ nullptr };
+    /// False until the first tick: the script body runs while the scene loads, before it has players or a camera
+    bool _ticked{ false };
 };
 
 } //namespace Divide

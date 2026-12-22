@@ -450,13 +450,80 @@ SDL_API::SoundEntry* SDL_API::acquireSoundEntry(const Handle<AudioDescriptor> so
     return loaded ? &soundEntry : nullptr;
 }
 
-void SDL_API::preloadSound(const Handle<AudioDescriptor> sound)
+bool SDL_API::preloadSound(const Handle<AudioDescriptor> sound)
 {
-    auto ret = acquireSoundEntry( sound );
-    DIVIDE_UNUSED( ret );
+    return acquireSoundEntry( sound ) != nullptr;
 }
 
-void SDL_API::playSound(const Handle<AudioDescriptor> sound)
+MIX_Point3D SDL_API::listenerSpace(const float3& worldPosition) const noexcept
+{
+    // Scaling by the reference distance keeps directions, and so the panning, unchanged
+    const float3 position = _listenerView.transform( worldPosition ) / Config::Audio::REFERENCE_DISTANCE_M;
+    // The mixer turns the direction into an index, which a non-finite value would send out of range
+    if ( !std::isfinite( position.x ) || !std::isfinite( position.y ) || !std::isfinite( position.z ) )
+    {
+        return {};
+    }
+    return { position.x, position.y, position.z };
+}
+
+void SDL_API::updateSound(const Handle<AudioDescriptor> sound)
+{
+    const SoundMap::iterator it = _soundMap.find( to_U32( sound ) );
+    if ( it == std::end( _soundMap ) || !(MIX_TrackPlaying( it->second._track ) || MIX_TrackPaused( it->second._track )) )
+    {
+        return;
+    }
+
+    SoundEntry& entry = it->second;
+    ResourcePtr<AudioDescriptor> soundPtr = Get( sound );
+    SDL_CHECKED( MIX_SetTrackGain, entry._track, soundPtr->volume() / 100.f );
+    if ( entry._positional )
+    {
+        entry._worldPosition = soundPtr->position();
+        const MIX_Point3D position = listenerSpace( entry._worldPosition );
+        SDL_CHECKED( MIX_SetTrack3DPosition, entry._track, &position );
+    }
+}
+
+void SDL_API::releaseSound(const Handle<AudioDescriptor> sound)
+{
+    const SoundMap::iterator it = _soundMap.find( to_U32( sound ) );
+    if ( it == std::end( _soundMap ) )
+    {
+        return;
+    }
+
+    SoundEntry& entry = it->second;
+    std::replace( std::begin( _activeSoundChannels ), std::end( _activeSoundChannels ), &entry, static_cast<SoundEntry*>( nullptr ) );
+    MIX_DestroyTrack( entry._track );
+    if ( entry._audio != nullptr )
+    {
+        MIX_DestroyAudio( entry._audio );
+    }
+    SDL_DestroyProperties( entry._properties );
+    _soundMap.erase( it );
+}
+
+void SDL_API::setListener(const mat4<F32>& viewMatrix)
+{
+    if ( _listenerView == viewMatrix )
+    {
+        return;
+    }
+
+    _listenerView = viewMatrix;
+    for ( const SoundEntry* entry : _activeSoundChannels )
+    {
+        if ( entry != nullptr && entry->_positional && (MIX_TrackPlaying( entry->_track ) || MIX_TrackPaused( entry->_track )) )
+        {
+            const MIX_Point3D position = listenerSpace( entry->_worldPosition );
+            SDL_CHECKED( MIX_SetTrack3DPosition, entry->_track, &position );
+        }
+    }
+}
+
+bool SDL_API::playSound(const Handle<AudioDescriptor> sound)
 {
     if (sound == INVALID_HANDLE<AudioDescriptor> )
     {
@@ -466,7 +533,7 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
     SoundEntry* soundEntryPtr = acquireSoundEntry( sound );
     if ( soundEntryPtr == nullptr )
     {
-        return;
+        return false;
     }
 
     // Restart in place: each entry has one track, so reuse its channel slot.
@@ -493,7 +560,7 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
     if ( channel < 0 )
     {
         Console::warnfn(LOCALE_STR("WARNING_SDL_MAX_SOUND_CHANNELS"));
-        return;
+        return false;
     }
 
     SoundEntry& soundEntry = *soundEntryPtr;
@@ -508,11 +575,7 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
         ._mixer = _soundMixer,
         ._audio = soundEntry._audio,
         ._track = soundEntry._track,
-        ._position = {
-            soundPtr->position().x,
-            soundPtr->position().y,
-            soundPtr->position().z
-        },
+        ._position = listenerSpace( soundPtr->position() ),
         ._stereoGains = {
             .left = left,
             .right = right
@@ -520,14 +583,19 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
         ._properties = soundEntry._properties,
         ._volume = soundPtr->volume() / 100.f,
         ._loop = soundPtr->isLooping(),
-        ._is3D = !soundPtr->position().compare( VECTOR3_ZERO )
+        ._is3D = soundPtr->is3D()
     };
 
-    if ( playAudio( playbackProps ) )
+    if ( !playAudio( playbackProps ) )
     {
-        _activeSoundChannels[to_U32( channel )] = &soundEntry;
-        soundEntry._looping = soundPtr->isLooping();
+        return false;
     }
+
+    _activeSoundChannels[to_U32( channel )] = &soundEntry;
+    soundEntry._looping = soundPtr->isLooping();
+    soundEntry._positional = soundPtr->is3D();
+    soundEntry._worldPosition = soundPtr->position();
+    return true;
 }
 
 void SDL_API::pauseMusic() noexcept

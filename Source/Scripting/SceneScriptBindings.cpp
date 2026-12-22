@@ -3,9 +3,12 @@
 #include "Headers/SceneScriptBindings.h"
 
 #include "Headers/Script.h"
+#include "Headers/SceneSounds.h"
 
 #include "Core/Headers/Console.h"
+#include "Core/Headers/PlatformContext.h"
 #include "Graphs/Headers/SceneGraph.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
@@ -60,12 +63,20 @@ namespace
         "getRectangleRadiance",
         "setRectangleRadiance",
         "fadeToBlack",
-        "fadeFromBlack"
+        "fadeFromBlack",
+        "getCameraPosition",
+        "preloadSound",
+        "playSound",
+        "playSoundAt",
+        "loopSound",
+        "loopSoundAt",
+        "stopLoop"
     };
 }
 
 SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph )
-    : _sceneGraph( sceneGraph )
+    : _sounds( sceneGraph != nullptr ? std::make_unique<SceneSounds>( sceneGraph->parentScene().context().sfx() ) : nullptr )
+    , _sceneGraph( sceneGraph )
 {
 }
 
@@ -92,7 +103,63 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setRectangleRadiance", [this]( const I32 handle, const D64 radiance ) { setRectangleRadiance( handle, radiance ); } ) && ret;
     ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
     ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
+    ret = script.registerFunction( "getCameraPosition", [this, &script]() { return getCameraPosition( script ); } ) && ret;
+    ret = script.registerFunction( "preloadSound", [this]( const std::string_view name )
+    {
+        if ( _sounds != nullptr )
+        {
+            _sounds->preload( name );
+        }
+    } ) && ret;
+    ret = script.registerFunction( "playSound", [this, &script]( const std::string_view name, const F32 volume )
+    {
+        return _sounds != nullptr && !script.runningBody() && _sounds->play( name, nullptr, volume );
+    } ) && ret;
+    ret = script.registerFunction( "playSoundAt", [this, &script]( const std::string_view name, const vec3<F32> position, const F32 volume )
+    {
+        const float3 worldPosition{ position };
+        return _sounds != nullptr && !script.runningBody() && _sounds->play( name, &worldPosition, volume );
+    } ) && ret;
+    ret = script.registerFunction( "loopSound", [this]( const std::string_view name, const F32 volume )
+    {
+        if ( _sounds != nullptr )
+        {
+            _sounds->loop( name, nullptr, volume );
+        }
+    } ) && ret;
+    ret = script.registerFunction( "loopSoundAt", [this]( const std::string_view name, const vec3<F32> position, const F32 volume )
+    {
+        if ( _sounds != nullptr )
+        {
+            const float3 worldPosition{ position };
+            _sounds->loop( name, &worldPosition, volume );
+        }
+    } ) && ret;
+    ret = script.registerFunction( "stopLoop", [this]( const std::string_view name )
+    {
+        if ( _sounds != nullptr )
+        {
+            _sounds->stopLoop( name );
+        }
+    } ) && ret;
     return ret;
+}
+
+SceneScriptBindings::~SceneScriptBindings() = default;
+
+void SceneScriptBindings::onTick()
+{
+    _ticked = true;
+    if ( _sounds != nullptr )
+    {
+        _sounds->onTick();
+    }
+}
+
+vec3<F32> SceneScriptBindings::getCameraPosition( const Script& script ) const
+{
+    const Camera* camera = _ticked && _sceneGraph != nullptr && !script.runningBody() ? _sceneGraph->parentScene().playerCamera( to_U8( 0u ) ) : nullptr;
+    return camera != nullptr ? camera->snapshot()._eye : VECTOR3_ZERO;
 }
 
 bool SceneScriptBindings::fade( const Script& script, const bool toBlack, const D64 seconds ) const
