@@ -41,6 +41,9 @@ param(
     # Overrides rendering.MSAASamples for this run only; -1 keeps the value from Config/Config.xml.
     [ValidateSet(-1, 0, 2, 4, 8, 16)]
     [int] $MSAASamples = -1,
+    # Overrides rendering.parallax.quality for this run only (0 off, 1 low, 2 high); -1 keeps the value from Config/Config.xml.
+    [ValidateSet(-1, 0, 1, 2)]
+    [int] $ParallaxQuality = -1,
     # Render API validation features for this run. Smoke pins them instead of reading Config/Config.xml; acceptance keeps
     # best practices and Vulkan synchronization validation on. Synchronous debug output is OpenGL-only.
     [ValidateSet('On', 'Off')]
@@ -2827,6 +2830,7 @@ int main(int argc, char** argv)
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
         music = [bool]$Music
         msaaSamples = if ($MSAASamples -ge 0) { $MSAASamples } else { $null }
+        parallaxQuality = if ($ParallaxQuality -ge 0) { $ParallaxQuality } else { $null }
         bestPractices = $script:EffectiveBestPractices
         syncValidation = $script:EffectiveSyncValidation
         syncDebugOutput = $script:EffectiveSyncDebugOutput
@@ -2884,6 +2888,7 @@ int main(int argc, char** argv)
     if ($DisableBindingCache) { $arguments += '--smokeDisableBindingCache' }
     if ($Music) { $arguments += '--smokeMusic' }
     if ($MSAASamples -ge 0) { $arguments += "--smokeMSAASamples=$MSAASamples" }
+    if ($ParallaxQuality -ge 0) { $arguments += "--smokeParallaxQuality=$ParallaxQuality" }
     $arguments += $script:ValidationArguments
     if ($MidFrameAllocations -ne 'Off') { $arguments += "--smokeMidFrameAllocs=$script:MidFrameAllocationsLower" }
     if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }

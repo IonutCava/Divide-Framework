@@ -27,6 +27,7 @@ namespace Divide::RenderSmokeTest
 {
     std::atomic<U32> RuntimeOptions::g_options{ 0u };
     std::atomic<U8> RuntimeOptions::g_msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
+    std::atomic<U8> RuntimeOptions::g_parallaxQuality{ PARALLAX_QUALITY_FROM_CONFIG };
 
     void UpdateCaptureTiming( LoopTimingData& timing, const U64 elapsedTimeUSApp, const U32 presentsBefore ) noexcept
     {
@@ -517,6 +518,18 @@ namespace Divide::RenderSmokeTest
                     return ParseResult::ERROR;
                 }
                 options._msaaSamples = to_U8( samples );
+            }
+            else if ( argument.starts_with( "--smokeParallaxQuality=" ) )
+            {
+                sawOption = true;
+                const std::string_view quality = argument.substr( std::string_view{ "--smokeParallaxQuality=" }.size() );
+                if ( options._parallaxQuality != PARALLAX_QUALITY_FROM_CONFIG ||
+                     ( quality != "0" && quality != "1" && quality != "2" ) )
+                {
+                    errorOut = "Invalid or duplicate --smokeParallaxQuality option (expected 0, 1 or 2)";
+                    return ParseResult::ERROR;
+                }
+                options._parallaxQuality = to_U8( quality.front() - '0' );
             }
             else if ( argument == "--smokeMusic" )
             {
@@ -1554,19 +1567,26 @@ namespace Divide::RenderSmokeTest
                                      bit( options._frameCapture._every != 0u, OptionBit::FRAME_CAPTURE ),
                                      std::memory_order_relaxed );
             RuntimeOptions::g_msaaSamples.store( options._msaaSamples, std::memory_order_relaxed );
+            RuntimeOptions::g_parallaxQuality.store( options._parallaxQuality, std::memory_order_relaxed );
         }
         char msaaText[8]{ "config" };
         if ( state._options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG )
         {
             std::snprintf( msaaText, sizeof( msaaText ), "%u", to_U32( state._options._msaaSamples ) );
         }
-        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s bestPractices=%u syncValidation=%u syncDebugOutput=%u",
+        char parallaxText[8]{ "config" };
+        if ( state._options._parallaxQuality != PARALLAX_QUALITY_FROM_CONFIG )
+        {
+            std::snprintf( parallaxText, sizeof( parallaxText ), "%u", to_U32( state._options._parallaxQuality ) );
+        }
+        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s parallax=%s bestPractices=%u syncValidation=%u syncDebugOutput=%u",
               state._options._runID.c_str(), state._options._targetPresents,
               state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
               state._options._project.empty() ? "<default>" : state._options._project.c_str(),
               state._options._scene.empty() ? "<first>" : state._options._scene.c_str(),
               state._options._music ? 1u : 0u,
               msaaText,
+              parallaxText,
               state._options._apiBestPractices ? 1u : 0u,
               state._options._apiSyncValidation ? 1u : 0u,
               state._options._apiSyncDebugOutput ? 1u : 0u );
