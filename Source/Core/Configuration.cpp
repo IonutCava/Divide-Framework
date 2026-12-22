@@ -104,6 +104,7 @@ void Configuration::readValues()
     GET_PARAM(debug.renderFilter.decals);
     GET_PARAM(debug.renderFilter.treeInstances);
     GET_PARAM(debug.renderFilter.grassInstances);
+    GET_PARAM(serverAddress);
     GET_PARAM(language);
     GET_PARAM(startupProject);
     GET_PARAM(runtime.title);
@@ -311,6 +312,7 @@ void Configuration::writeValues() const
     PUT_PARAM(debug.renderFilter.decals);
     PUT_PARAM(debug.renderFilter.treeInstances);
     PUT_PARAM(debug.renderFilter.grassInstances);
+    PUT_PARAM(serverAddress);
     PUT_PARAM(language);
     PUT_PARAM(startupProject);
     PUT_PARAM(runtime.title);
