@@ -395,6 +395,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Animations/Headers/SceneAnimator.h
                              Geometry/Animations/Headers/SceneAnimator.inl
                              Geometry/Animations/Headers/Skeleton.h
+                             Geometry/Animations/Headers/SkinBounds.h
                              Geometry/Importer/Headers/DVDConverter.h
                              Geometry/Importer/Headers/MeshImporter.h
                              Geometry/Material/Headers/Material.h
@@ -423,6 +424,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Animations/PoseEvaluation.cpp
                      Geometry/Animations/SceneAnimator.cpp
                      Geometry/Animations/Skeleton.cpp
+                     Geometry/Animations/SkinBounds.cpp
                      Geometry/Importer/DVDConverter.cpp
                      Geometry/Importer/MeshImporter.cpp
                      Geometry/Material/Material.cpp

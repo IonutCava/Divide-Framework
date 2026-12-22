@@ -139,13 +139,14 @@ void BoundsComponent::flagBoundingBoxDirty(const U32 transformMask, const bool r
 
 bool BoundsComponent::boundsInWorldSpace() const noexcept
 {
-    return _worldBoundsOverride.active() || _parentSGN->getNode().boundsInWorldSpace();
+    return _boundsOverride.active() ? _boundsOverride.space() == BoundsSpace::WORLD
+                                    : _parentSGN->getNode().boundsInWorldSpace();
 }
 
 void BoundsComponent::setRefBoundingBox(const BoundingBox& nodeBounds) noexcept
 {
     // All the parents should already be dirty thanks to the bounds system
-    _refBoundingBox.set(_worldBoundsOverride.apply(nodeBounds));
+    _refBoundingBox.set(_boundsOverride.apply(nodeBounds));
     _containsWorldSpaceBounds = boundsInWorldSpace();
     _boundsUpdate.markDirty(to_base(TransformType::ALL));
     _obbCache.invalidate();

@@ -47,6 +47,7 @@ the parent mesh position.
 */
 
 #include "Mesh.h"
+#include "Geometry/Animations/Headers/SkinBounds.h"
 
 namespace Divide {
 
@@ -59,22 +60,11 @@ namespace Attorney
 
 class MeshImporter;
 
-class AnimationComponent;
-
 DEFINE_3D_OBJECT_TYPE(SubMesh, SceneNodeType::TYPE_SUBMESH)
 {
     friend class Attorney::SubMeshMesh;
     friend class Attorney::SubMeshMeshImporter;
     friend class Attorney::SubMeshMeshSceneGraphNode;
-
-    enum class BoundingBoxState : U8 {
-        Computing = 0,
-        Computed,
-        COUNT
-    };
-
-    using BoundingBoxPerAnimation = vector<BoundingBox>;
-    using BoundingBoxPerAnimationStatus = vector<BoundingBoxState>;
 
    public:
     explicit SubMesh( const ResourceDescriptor<SubMesh>& descriptor );
@@ -86,12 +76,6 @@ DEFINE_3D_OBJECT_TYPE(SubMesh, SceneNodeType::TYPE_SUBMESH)
     PROPERTY_R(U32, id, 0u);
     PROPERTY_R(U8, boneCount, 0u);
 
-private:
-    void computeBBForAnimation(SceneGraphNode* sgn, U32 animIndex);
-    void buildBoundingBoxesForAnim(const Task& parentTask, U32 animationIndex, const AnimationComponent* const animComp);
-
-    void updateBB(U32 animIndex);
-
 protected:
     void onAnimationChange(SceneGraphNode* sgn, U32 newIndex, bool applyToAllSiblings, bool playInReverse);
     void onAnimationSync(SceneGraphNode* sgn, U32 animIndex, bool playInReverse);
@@ -99,13 +83,8 @@ protected:
     [[nodiscard]] bool hasGeometryBuffer() const noexcept override;
 
 private:
-    /// Build status of bounding boxes for each animation
-    mutable SharedMutex _bbStateLock;
-    BoundingBoxPerAnimationStatus _boundingBoxesState;
-
-    /// store a map of bounding boxes for every animation. This should be large enough to fit all frames
-    mutable SharedMutex _bbLock;
-    BoundingBoxPerAnimation _boundingBoxes;
+    /// Written once by the importer. Each instance poses it with the frame it draws.
+    Animation::SkinBounds _skinBounds;
 };
 
 TYPEDEF_SMART_POINTERS_FOR_TYPE(SubMesh);
@@ -131,6 +110,11 @@ class SubMeshMeshImporter
                                const float3& max) noexcept
     {
         subMesh._boundingBox.set(min, max);
+    }
+
+    static void setSkinBounds( SubMesh& subMeshInOut, Animation::SkinBounds&& bounds ) noexcept
+    {
+        subMeshInOut._skinBounds = MOV( bounds );
     }
 
     friend class Divide::MeshImporter;

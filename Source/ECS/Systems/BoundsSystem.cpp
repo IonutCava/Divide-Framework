@@ -86,7 +86,7 @@ namespace Divide
                     node->sceneGraph()->invalidateStaticGeometryBounds(*node);
                 }
             }
-            if (bComp->_worldBoundsOverride.pending())
+            if (bComp->_boundsOverride.pending())
             {
                 bComp->flagBoundingBoxDirty(to_U32(TransformType::ALL), true);
                 MarkAncestorBoundsChanged(node->parent(),
@@ -100,7 +100,7 @@ namespace Divide
         {
             const SceneNode& sceneNode = bComp->parentSGN()->getNode();
             bComp->_boundsChanges.capture(Attorney::SceneNodeBoundsSystem::boundsChangeRevision(sceneNode));
-            if (bComp->_boundsChanges.capturedChanged() || bComp->_worldBoundsOverride.pending())
+            if (bComp->_boundsChanges.capturedChanged() || bComp->_boundsOverride.pending())
             {
                 bComp->setRefBoundingBox(sceneNode.getBounds());
                 _refChangedComponents.push_back(bComp);

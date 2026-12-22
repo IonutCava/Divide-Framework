@@ -325,13 +325,13 @@ namespace Divide
         const BoundingBox nodeBounds{ -1.f, -1.f, -1.f, 1.f, 1.f, 1.f };
         const BoundingBox chunkBounds{ 100.f, -5.f, 200.f, 356.f, 40.f, 456.f };
 
-        WorldBoundsOverride worldBounds;
+        BoundsOverride worldBounds;
         CHECK_FALSE(worldBounds.pending());
         CHECK_FALSE(worldBounds.active());
         CHECK(worldBounds.apply(nodeBounds) == nodeBounds);
         CHECK_FALSE(worldBounds.active());
 
-        worldBounds.set(chunkBounds);
+        worldBounds.set( chunkBounds, BoundsSpace::WORLD );
         CHECK(worldBounds.pending());
         CHECK_FALSE(worldBounds.active());
 
@@ -345,11 +345,27 @@ namespace Divide
 
         BoundingBox paddedChunkBounds = chunkBounds;
         paddedChunkBounds.add(float3{ 360.f, 45.f, 460.f });
-        worldBounds.set(paddedChunkBounds);
+        worldBounds.set( paddedChunkBounds, BoundsSpace::WORLD );
         CHECK(worldBounds.pending());
         CHECK(worldBounds.active());
         CHECK(worldBounds.apply(grownNodeBounds) == paddedChunkBounds);
         CHECK_FALSE(worldBounds.pending());
+    }
+
+    TEST_CASE( "A bounds override changes space only once applied", "[bounds][scene_graph]" )
+    {
+        const BoundingBox nodeBounds{ -1.f, -1.f, -1.f, 1.f, 1.f, 1.f };
+        const BoundingBox poseBounds{ -2.f, 0.f, -2.f, 2.f, 3.f, 2.f };
+
+        BoundsOverride bounds;
+        bounds.set( nodeBounds, BoundsSpace::WORLD );
+        CHECK( bounds.apply( nodeBounds ) == nodeBounds );
+        CHECK( bounds.space() == BoundsSpace::WORLD );
+
+        bounds.set( poseBounds, BoundsSpace::LOCAL );
+        CHECK( bounds.space() == BoundsSpace::WORLD );
+        CHECK( bounds.apply( nodeBounds ) == poseBounds );
+        CHECK( bounds.space() == BoundsSpace::LOCAL );
     }
 
     TEST_CASE( "New hierarchy transforms interpolate from their initial world pose", "[transform][scene_graph][render_smoke]" )
