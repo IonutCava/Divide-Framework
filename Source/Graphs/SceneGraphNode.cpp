@@ -902,8 +902,6 @@ void SceneGraphNode::sceneUpdate(const U64 deltaTimeUS, SceneState& sceneState)
             clearFlag( Flags::LOADING );
         }
     }
-
-    clearFlag(Flags::PARENT_POST_RENDERED);
 }
 
 void SceneGraphNode::processEvents()

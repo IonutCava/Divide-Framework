@@ -573,6 +573,7 @@ string ToString(const CommandBase& cmd, const CommandType type, U16 indent) {
             ret.append(ToString(static_cast<const PushCameraCommand&>(cmd), indent));
         }break;
         case CommandType::POP_CAMERA: break;
+        case CommandType::SET_PREVIOUS_VIEW_PROJECTION: break;
         case CommandType::SET_CLIP_PLANES:
         {
             ret.append(ToString(static_cast<const SetClipPlanesCommand&>(cmd), indent));
