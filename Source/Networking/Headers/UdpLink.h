@@ -40,7 +40,8 @@ namespace Divide::Networking
         /// False if the operating system has no room for it. True does not mean that it arrives.
         [[nodiscard]] bool send( const Endpoint& remote, std::span<const Byte> datagram ) noexcept;
 
-        /// Counts a datagram that is not from a peer. Only the first one is logged.
+        /// Counts a datagram that belongs to no connection, neither an open one nor one that has just ended. Only the first one is
+        /// logged.
         void reportForeign() noexcept;
         [[nodiscard]] U32 foreignDatagrams() const noexcept { return _foreignDatagrams; }
 
@@ -154,9 +155,16 @@ namespace Divide::Networking
             UdpSocket* _socket = nullptr;
             /// Of the first knock that proved the address. Later ones can bring a newer token.
             U64 _token         = 0u;
-            /// Tells the connections of one address apart
+            /// Tells the connections of one address apart, and both ends know it from the first knock on
             U64 _salt          = 0u;
             State _state       = State::FREE;
+        };
+
+        struct Departure
+        {
+            U64 _salt = 0u;
+            /// 0 for none
+            U32 _tick = 0u;
         };
 
         [[nodiscard]] boost::system::error_code listen( U16 port, ListenScope scope ) noexcept;
@@ -166,13 +174,19 @@ namespace Divide::Networking
         [[nodiscard]] U64 tokenOf( const UdpSocket::Endpoint& from, U64 salt, U32 period ) const noexcept;
         /// The open link of that address with this value in one of its members
         [[nodiscard]] Link* find( const UdpSocket::Endpoint& from, U64 Link::*member, U64 value ) noexcept;
-        static void Release( Link& link ) noexcept;
+        void release( Link& link ) noexcept;
+        void remember( U64 salt ) noexcept;
+        /// The connection with that salt ended so recently that a knock for it can still come
+        [[nodiscard]] bool hasLeft( U64 salt ) const noexcept;
 
         std::array<UdpSocket, 2> _sockets;
         std::array<std::unique_ptr<Link>, Config::Networking::MAX_UDP_LINKS> _links;
+        /// The last ones, oldest first from _nextDeparture
+        std::array<Departure, Config::Networking::MAX_UDP_DEPARTURES> _departures{};
         /// Never leaves this machine
         HashKey _secret;
-        U32 _tick = 0u;
+        size_t _nextDeparture = 0u;
+        U32 _tick             = 0u;
     };
 } // namespace Divide::Networking
 

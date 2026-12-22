@@ -38,7 +38,7 @@ namespace Divide
         constexpr U8 DATA      = 4u;
         constexpr U8 GOODBYE   = 5u;
         constexpr U32 PROTOCOL = 0x44565501u;
-        constexpr size_t KNOCK_BYTES  = 21u;
+        constexpr size_t KNOCK_BYTES  = Config::Networking::MAX_DATAGRAM_BYTES;
         constexpr size_t ANSWER_BYTES = 17u;
 
         template<typename T>
@@ -56,6 +56,14 @@ namespace Divide
             Append( bytes, PROTOCOL );
             Append( bytes, salt );
             Append( bytes, token );
+            bytes.resize( KNOCK_BYTES );
+            return bytes;
+        }
+
+        [[nodiscard]] vector<Byte> Goodbye( const U64 salt )
+        {
+            vector<Byte> bytes{ static_cast<Byte>( GOODBYE ) };
+            Append( bytes, salt );
             return bytes;
         }
 
@@ -143,6 +151,7 @@ namespace Divide
                     const std::span<const Byte> bytes = _socket.receive( _from, readsLeft );
                     if ( !bytes.empty() )
                     {
+                        _last.assign( bytes.data(), bytes.data() + bytes.size() );
                         if ( bytes.size() == KNOCK_BYTES )
                         {
                             std::memcpy( &_salt, bytes.data() + 5u, sizeof( _salt ) );
@@ -175,6 +184,8 @@ namespace Divide
             UdpSocket _socket{};
             Endpoint _from{};
             std::unique_ptr<UdpLink> _client;
+            /// What next has found, as it came
+            vector<Byte> _last{};
             U64 _salt  = 0u;
             U64 _token = 0u;
             U32 _tick  = 0u;
@@ -370,9 +381,15 @@ namespace Divide
 
     TEST_CASE( "A UDP host gives nothing to an address that has proved nothing", "[udp-link]" )
     {
-        STATIC_REQUIRE( ANSWER_BYTES <= KNOCK_BYTES );
+        // Whoever forges an address spends far more than the victim gets
+        STATIC_REQUIRE( ANSWER_BYTES * 50u <= KNOCK_BYTES );
         Network network;
         Stranger stranger( network._host->port() );
+        const vector<Byte> knock = Knock( 1u, 0u );
+        stranger.send( std::span( knock ).first( KNOCK_BYTES - 1u ) );
+        REQUIRE( network.until( {}, [&]() { return network._host->foreignDatagrams() == 1u; } ) );
+        network.settle();
+        CHECK_FALSE( stranger.read().has_value() );
 
         const auto ask = [&]( const U64 salt, const U64 token )
         {
@@ -415,8 +432,8 @@ namespace Divide
 
     TEST_CASE( "A flood of knocks keeps nobody out", "[udp-link]" )
     {
-        // What the operating system is sure to keep between two ticks
-        constexpr U32 KNOCKS = 256u;
+        // Few enough for the operating system to keep them all between two ticks, whatever its limit
+        constexpr U32 KNOCKS = 96u;
         const char* const address = GENERATE( "127.0.0.1", "::1" );
         Network network;
         if ( address != std::string_view( THIS_MACHINE ) && !network._host->hasIPv6() )
@@ -424,26 +441,21 @@ namespace Divide
             SKIP( "This machine has no IPv6" );
         }
         Stranger flood( network._host->port() );
-        const auto client = network.join( address );
+        const auto client   = network.join( address );
         const NetLink* link = nullptr;
-        // Long enough for several knocks. Each of them comes behind the flood of its tick.
-        for ( U32 i = 0u; i < 60u; ++i )
+        // The client's knocks always come behind the flood of their tick
+        CHECK( network.until( { client.get() }, [&]()
         {
-            ++network._tick;
+            while ( flood.read() )
+            {
+            }
             for ( U32 salt = 0u; salt < KNOCKS; ++salt )
             {
                 flood.send( Knock( salt, 0u ) );
             }
-            client->advance( network._tick );
-            PassTick();
-            network._host->update( network._tick );
             link = link == nullptr ? network._host->accept() : link;
-            while ( flood.read() )
-            {
-            }
-        }
-        CHECK( link != nullptr );
-        CHECK( client->isConnected() );
+            return link != nullptr && client->isConnected();
+        } ) );
         CHECK( network._host->accept() == nullptr );
     }
 
@@ -456,7 +468,7 @@ namespace Divide
         REQUIRE( network.until( {}, [&]() { answer = stranger.read(); return answer.has_value(); } ) );
         const U64 token = answer->_token;
 
-        SECTION( "But not when the next period begins" )
+        SECTION( "It still works in the period after its own" )
         {
             network._tick += 600u;
             stranger.send( Knock( 1u, token ) );
@@ -528,7 +540,7 @@ namespace Divide
         host.send( WithSalt( WELCOME, host._salt + 1u, TOKEN ) );
         CHECK( host.hasForeign( 2u ) );
         // Before there is a token, nothing has the right one
-        host.send( WithToken( GOODBYE, 0u, 0u ) );
+        host.send( WithToken( DATA, 0u, 4u ) );
         CHECK( host.hasForeign( 3u ) );
         CHECK_FALSE( host._client->isConnected() );
         while ( host._token == 0u )
@@ -552,10 +564,10 @@ namespace Divide
         host.send( WithToken( DATA, TOKEN + 1u, 4u ) );
         CHECK( host.hasForeign( 5u ) );
         CHECK( host._client->receive( buffer ) == 0u );
-        host.send( WithToken( GOODBYE, TOKEN + 1u, 0u ) );
+        host.send( Goodbye( host._salt + 1u ) );
         CHECK( host.hasForeign( 6u ) );
         CHECK( host._client->isOpen() );
-        host.send( WithToken( GOODBYE, TOKEN, 0u ) );
+        host.send( Goodbye( host._salt ) );
         for ( U32 i = 0u; i < MAX_TICKS && host._client->isOpen(); ++i )
         {
             host.step();
@@ -600,6 +612,45 @@ namespace Divide
                 kind = host.next();
             }
             CHECK( kind == GOODBYE );
+            CHECK( host._last == Goodbye( host._salt ) );
+        }
+        SECTION( "Also if its token has changed and the host still knows the first one" )
+        {
+            // Between the two, and loses every welcome
+            FalseHost road;
+            Network network;
+            Stranger client( network._host->port() );
+            const auto pass = [&]( const U8 expectedAnswer )
+            {
+                std::optional<Answer> answer;
+                REQUIRE( road.next() == KNOCK );
+                client.send( road._last );
+                REQUIRE( network.until( {}, [&]() { answer = client.read(); return answer.has_value(); } ) );
+                REQUIRE( answer->_kind == expectedAnswer );
+                if ( answer->_kind == CHALLENGE )
+                {
+                    road.send( WithSalt( CHALLENGE, road._salt, answer->_token ) );
+                    const U64 before = road._token;
+                    while ( road._token == before )
+                    {
+                        REQUIRE( road.next() == KNOCK );
+                    }
+                    client.send( road._last );
+                    REQUIRE( network.until( {}, [&]() { answer = client.read(); return answer.has_value(); } ) );
+                    REQUIRE( answer->_kind == WELCOME );
+                }
+            };
+            pass( CHALLENGE );
+            network._tick += 1'200u;
+            pass( CHALLENGE );
+
+            road._client.reset();
+            while ( road.next() != GOODBYE )
+            {
+            }
+            client.send( road._last );
+            network.settle();
+            CHECK( network._host->accept() == nullptr );
         }
         SECTION( "The host forgets a link that nobody has accepted" )
         {
@@ -609,10 +660,58 @@ namespace Divide
             stranger.send( Knock( 1u, 0u ) );
             REQUIRE( network.until( {}, [&]() { answer = stranger.read(); return answer.has_value(); } ) );
             stranger.send( Knock( 1u, answer->_token ) );
-            stranger.send( WithToken( GOODBYE, answer->_token, 0u ) );
+            stranger.send( Goodbye( 1u ) );
             network.settle();
             CHECK( network._host->accept() == nullptr );
         }
+    }
+
+    TEST_CASE( "A knock that comes after its machine has left brings nobody back", "[udp-link]" )
+    {
+        Network network;
+        Stranger stranger( network._host->port() );
+        const auto ask = [&]( const U64 salt, const U64 token )
+        {
+            std::optional<Answer> answer;
+            stranger.send( Knock( salt, token ) );
+            REQUIRE( network.until( {}, [&]() { answer = stranger.read(); return answer.has_value(); } ) );
+            return *answer;
+        };
+        const U64 token = ask( 1u, 0u )._token;
+        REQUIRE( ask( 1u, token )._kind == WELCOME );
+        const NetLink* const link = network._host->accept();
+        REQUIRE( link != nullptr );
+
+        const bool isMachineFirst = GENERATE( true, false );
+        if ( isMachineFirst )
+        {
+            for ( U32 i = 0u; i < 3u; ++i )
+            {
+                stranger.send( Goodbye( 1u ) );
+            }
+            REQUIRE( network.until( {}, [&]() { return !link->isOpen(); } ) );
+        }
+        const auto isIgnored = [&]()
+        {
+            stranger.send( Knock( 1u, token ) );
+            network.settle();
+            return network._host->accept() == nullptr;
+        };
+        CHECK( ( !isMachineFirst || isIgnored() ) );
+        network._host->close( *link );
+        CHECK( isIgnored() );
+        // For as long as the token would be good
+        network._tick += 500u;
+        CHECK( isIgnored() );
+        // The other goodbyes are nothing strange
+        CHECK( network._host->foreignDatagrams() == 0u );
+
+        // The same machine can come again, which gives it another salt
+        while ( stranger.read() )
+        {
+        }
+        CHECK( ask( 2u, ask( 2u, 0u )._token )._kind == WELCOME );
+        CHECK( network._host->accept() != nullptr );
     }
 
     TEST_CASE( "Foreign datagrams are dropped, counted and harm no connection", "[udp-link]" )
@@ -635,18 +734,14 @@ namespace Divide
         // Every kind, sizes around its own and far beyond what is allowed
         for ( U32 kind = 0u; kind <= 6u; ++kind )
         {
-            for ( const size_t size : { 1u, 2u, 8u, 9u, 10u, 16u, 17u, 18u, 20u, 21u, 22u, 1'209u, 1'210u, 1'211u, 4'000u } )
+            for ( const size_t size : { 1u, 2u, 8u, 9u, 10u, 16u, 17u, 18u, 20u, 21u, 22u, 1'200u, 1'209u, 1'210u, 1'211u, 4'000u } )
             {
                 vector<Byte> bytes( size, static_cast<Byte>( 0xA5u ) );
                 bytes[0] = static_cast<Byte>( kind );
-                // A goodbye that nobody knows also happens after a normal one
-                if ( kind != GOODBYE || size != 9u )
-                {
-                    expectForeign( bytes );
-                }
+                expectForeign( bytes );
             }
         }
-        stranger.send( WithToken( GOODBYE, 1u, 0u ) );
+        expectForeign( Goodbye( 1u ) );
         expectForeign( WithToken( DATA, 1u, 4u ) );
         CHECK( network._host->foreignDatagrams() == foreign );
 
@@ -671,11 +766,11 @@ namespace Divide
         NetLink* link = nullptr;
         REQUIRE( network.until( {}, [&]() { link = network._host->accept(); return link != nullptr; } ) );
 
-        // Even with the right token
+        // Even with the right token and salt
         Stranger thief( network._host->port() );
         thief.send( WithToken( DATA, token, 4u ) );
-        thief.send( WithToken( GOODBYE, token, 0u ) );
-        REQUIRE( network.until( {}, [&]() { return network._host->foreignDatagrams() == 1u; } ) );
+        thief.send( Goodbye( 3u ) );
+        REQUIRE( network.until( {}, [&]() { return network._host->foreignDatagrams() == 2u; } ) );
         network.settle();
         Buffer buffer{};
         CHECK( link->isOpen() );
@@ -683,11 +778,11 @@ namespace Divide
 
         // And the owner's address is not enough without it
         owner.send( WithToken( DATA, token + 1u, 4u ) );
-        REQUIRE( network.until( {}, [&]() { return network._host->foreignDatagrams() == 2u; } ) );
+        REQUIRE( network.until( {}, [&]() { return network._host->foreignDatagrams() == 3u; } ) );
         CHECK( link->receive( buffer ) == 0u );
         owner.send( WithToken( DATA, token, 4u ) );
         CHECK( network.until( {}, [&]() { return link->receive( buffer ) == 4u; } ) );
-        owner.send( WithToken( GOODBYE, token, 0u ) );
+        owner.send( Goodbye( 3u ) );
         CHECK( network.until( {}, [&]() { return !link->isOpen(); } ) );
         CHECK_FALSE( SendNumber( *link, 1u ) );
     }

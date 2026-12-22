@@ -15,7 +15,7 @@ namespace Divide::Networking
 
         enum class Kind : U8
         {
-            /// Protocol, salt and token, or 0 for the token before the host has sent one
+            /// Protocol, salt and token, or 0 for the token before the host has sent one. Zeros fill the rest of the datagram.
             KNOCK = 1u,
             /// Salt and token: knock again with it
             CHALLENGE,
@@ -23,23 +23,26 @@ namespace Divide::Networking
             WELCOME,
             /// Token, then the datagram
             DATA,
-            /// Token
+            /// Salt, which stays the same while a token can change
             GOODBYE
         };
 
         /// "DVU" and the version of this layout. A host answers nothing else.
         constexpr U32 PROTOCOL = 0x44565501u;
 
-        constexpr size_t KNOCK_BYTES   = 1u + sizeof( PROTOCOL ) + 2u * sizeof( U64 );
+        constexpr size_t KNOCK_BYTES   = Config::Networking::MAX_DATAGRAM_BYTES;
         constexpr size_t ANSWER_BYTES  = 1u + 2u * sizeof( U64 );
-        constexpr size_t GOODBYE_BYTES = UDP_HEADER_BYTES;
-        // Otherwise a knock with a forged address would send its victim more than the sender spent
-        static_assert( ANSWER_BYTES <= KNOCK_BYTES );
+        constexpr size_t GOODBYE_BYTES = 1u + sizeof( U64 );
+        // A knock with a forged address costs its sender far more than it brings the victim
+        static_assert( ANSWER_BYTES * 50u <= KNOCK_BYTES );
+        static_assert( 1u + sizeof( PROTOCOL ) + 2u * sizeof( U64 ) <= KNOCK_BYTES );
 
         /// Between two knocks
         constexpr U32 KNOCK_TICKS = 15u;
         /// A token proves an address for one to two of these
         constexpr U32 TOKEN_TICKS = 600u;
+        /// So long can a late knock still have a good token
+        constexpr U32 MAX_TOKEN_TICKS = 2u * TOKEN_TICKS;
         /// A goodbye can get lost, and nobody confirms it
         constexpr U8 GOODBYES = 3u;
         /// To find a port that is free for IPv4 and IPv6
@@ -98,10 +101,10 @@ namespace Divide::Networking
             Send( socket, remote, bytes );
         }
 
-        void SendGoodbye( UdpSocket& socket, const Endpoint& remote, const U64 token ) noexcept
+        void SendGoodbye( UdpSocket& socket, const Endpoint& remote, const U64 salt ) noexcept
         {
             std::array<Byte, GOODBYE_BYTES> bytes{ static_cast<Byte>( Kind::GOODBYE ) };
-            Put( bytes, 1u, token );
+            Put( bytes, 1u, salt );
             for ( U8 i = 0u; i < GOODBYES; ++i )
             {
                 Send( socket, remote, bytes );
@@ -311,7 +314,7 @@ namespace Divide::Networking
         // The host may have let this link in while its answer is still on the way
         if ( _isOpen && _token != 0u )
         {
-            SendGoodbye( _socket, _host, _token );
+            SendGoodbye( _socket, _host, _salt );
         }
     }
 
@@ -364,14 +367,15 @@ namespace Divide::Networking
             return;
         }
 
-        const bool isForThisLink = ( kind == Kind::DATA || kind == Kind::GOODBYE ) && _token != 0u && Take<U64>( datagram, 1u ) == _token;
+        if ( kind == Kind::GOODBYE && Take<U64>( datagram, 1u ) == _salt )
+        {
+            _isOpen = false;
+            return;
+        }
+        const bool isForThisLink = kind == Kind::DATA && _token != 0u && Take<U64>( datagram, 1u ) == _token;
         if ( !isForThisLink )
         {
             _socket.reportForeign();
-        }
-        else if ( kind == Kind::GOODBYE )
-        {
-            _isOpen = false;
         }
         else
         {
@@ -416,7 +420,7 @@ namespace Divide::Networking
     {
         for ( const auto& link : _links )
         {
-            Release( *link );
+            release( *link );
         }
     }
 
@@ -469,16 +473,23 @@ namespace Divide::Networking
             return;
         }
 
-        Link* const link = kind == Kind::DATA || kind == Kind::GOODBYE ? find( from, &Link::_token, Take<U64>( datagram, 1u ) ) : nullptr;
         if ( kind == Kind::GOODBYE )
         {
-            // The second and third one find nobody
-            if ( link != nullptr )
+            const U64 salt = Take<U64>( datagram, 1u );
+            if ( Link* const leaving = find( from, &Link::_salt, salt ) )
             {
-                link->_state = link->_state == Link::State::ACCEPTED ? Link::State::LEFT : Link::State::FREE;
+                leaving->_state = leaving->_state == Link::State::ACCEPTED ? Link::State::LEFT : Link::State::FREE;
+                remember( salt );
             }
+            else if ( !hasLeft( salt ) )
+            {
+                socket.reportForeign();
+            }
+            return;
         }
-        else if ( link != nullptr )
+
+        Link* const link = kind == Kind::DATA ? find( from, &Link::_token, Take<U64>( datagram, 1u ) ) : nullptr;
+        if ( link != nullptr )
         {
             Keep( link->_incoming, datagram );
         }
@@ -507,7 +518,8 @@ namespace Divide::Networking
             {
                 return own->_state == Link::State::FREE;
             } );
-            if ( free == _links.end() )
+            // A knock can come late, or somebody can repeat it, after its machine has left
+            if ( free == _links.end() || hasLeft( salt ) )
             {
                 return;
             }
@@ -550,6 +562,20 @@ namespace Divide::Networking
         return found == _links.end() ? nullptr : found->get();
     }
 
+    void UdpHost::remember( const U64 salt ) noexcept
+    {
+        _departures[_nextDeparture] = { ._salt = salt, ._tick = _tick };
+        _nextDeparture = ( _nextDeparture + 1u ) % _departures.size();
+    }
+
+    bool UdpHost::hasLeft( const U64 salt ) const noexcept
+    {
+        return std::ranges::any_of( _departures, [&]( const Departure& departure )
+        {
+            return departure._salt == salt && departure._tick != 0u && _tick - departure._tick <= MAX_TOKEN_TICKS;
+        } );
+    }
+
     NetLink* UdpHost::accept() noexcept
     {
         const auto found = std::ranges::find_if( _links, []( const auto& link )
@@ -571,14 +597,15 @@ namespace Divide::Networking
             return own.get() == &link;
         } );
         DIVIDE_ASSERT( found != _links.end() );
-        Release( **found );
+        release( **found );
     }
 
-    void UdpHost::Release( Link& link ) noexcept
+    void UdpHost::release( Link& link ) noexcept
     {
         if ( link.isOpen() )
         {
-            SendGoodbye( *link._socket, link._remote, link._token );
+            SendGoodbye( *link._socket, link._remote, link._salt );
+            remember( link._salt );
         }
         link._state = Link::State::FREE;
     }
