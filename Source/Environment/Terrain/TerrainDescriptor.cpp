@@ -177,6 +177,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             AddVariableF( descriptor, Util::StringFormat( "grassHeightScale{}", j ), ReadGrassHeightScale( grassBillboard, terrainDescriptorPath.string() ) );
             AddVariable( descriptor, Util::StringFormat( "grassNormal{}", j ), grassBillboard.attribute( "normal" ).value_or( "" ) );
             AddVariable( descriptor, Util::StringFormat( "grassORM{}", j ), grassBillboard.attribute( "orm" ).value_or( "" ) );
+            descriptor._grassSheen[j - 1] = ReadGrassLayerSheen( grassBillboard, terrainDescriptorPath.string() );
             AddVariableF( descriptor, Util::StringFormat( "treeScale{}", j ), treeMesh.attribute( "scale", 1.0f ) );
             const F32 density = treeMesh.attribute( "density", 1.0f );
             if ( !std::isfinite( density ) || density < 0.f )
@@ -286,6 +287,22 @@ bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMa
     return true;
 }
 
+GrassLayerSheen ReadGrassLayerSheen( const XML::Node& layerNode, const std::string_view terrainDescriptorName )
+{
+    const GrassLayerSheen defaults{};
+    const auto readTuning = [&layerNode, terrainDescriptorName]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( layerNode.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name, value, fallback, minValue, maxValue, terrainDescriptorName );
+    };
+
+    GrassLayerSheen sheen{};
+    sheen._strength  = readTuning( "sheen", defaults._strength, 0.f, 1.f );
+    sheen._roughness = readTuning( "sheenRoughness", defaults._roughness, GrassLayerSheen::MIN_ROUGHNESS, 1.f );
+    sheen._tint      = readTuning( "sheenTint", defaults._tint, 0.f, 1.f );
+    return sheen;
+}
+
 bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::GrassClutter& clutterOut, const std::string_view terrainDescriptorName )
 {
     clutterOut.clear();
@@ -322,6 +339,7 @@ bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::Gras
         entry._bend      = readTuning( "bend", defaults._bend, 0.f, 1.f );
         entry._heightScale = ReadGrassHeightScale( clutter, terrainDescriptorName );
         entry._patchSize = readTuning( "patchSize", defaults._patchSize, 0.f, F32_MAX );
+        entry._sheen     = ReadGrassLayerSheen( clutter, terrainDescriptorName );
         totalShare += entry._share;
     }
 
@@ -355,8 +373,10 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
     bool everyBillboardHasORM = true;
     bool anyBillboardHasNormals = false;
     bool anyBillboardHasORM = false;
-    const auto addLayer = [&]( const string& image, const string& normalMap, const string& ormMap )
+    U8 layerCount = 0u;
+    const auto addLayer = [&]( const string& image, const string& normalMap, const string& ormMap, const GrassLayerSheen& sheen )
     {
+        lists._sheen[layerCount++] = sheen;
         everyBillboardHasNormals = everyBillboardHasNormals && !normalMap.empty();
         everyBillboardHasORM = everyBillboardHasORM && !ormMap.empty();
         anyBillboardHasNormals = anyBillboardHasNormals || !normalMap.empty();
@@ -378,7 +398,8 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
 
         addLayer( image,
                   GetVariable( descriptor, Util::StringFormat( "grassNormal{}", i ) ),
-                  GetVariable( descriptor, Util::StringFormat( "grassORM{}", i ) ) );
+                  GetVariable( descriptor, Util::StringFormat( "grassORM{}", i ) ),
+                  descriptor._grassSheen[i - 1u] );
         // This billboard's settings hold for its layer and for every later one, until a later billboard takes its own
         const F32 scale = GetVariableF( descriptor, Util::StringFormat( "grassScale{}", i ) );
         const F32 lean = GetVariableF( descriptor, Util::StringFormat( "grassLean{}", i ) );
@@ -400,8 +421,16 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
     {
         for ( const GrassClutterEntry& clutter : descriptor._grassClutter )
         {
-            addLayer( clutter._albedo, clutter._normal, clutter._orm );
+            addLayer( clutter._albedo, clutter._normal, clutter._orm, clutter._sheen );
             ++lists._clutterCount;
+        }
+    }
+    if ( lists._clutterCount == 0u && lists._clutterFirstLayer > 0u )
+    {
+        // Without clutter a clump can roll past the last billboard and still draw it, so those layers take its sheen
+        for ( U8 layer = lists._clutterFirstLayer; layer < MAX_GRASS_BILLBOARDS; ++layer )
+        {
+            lists._sheen[layer] = lists._sheen[lists._clutterFirstLayer - 1u];
         }
     }
 

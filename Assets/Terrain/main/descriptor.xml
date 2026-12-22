@@ -53,17 +53,20 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     the clump's width to the scale, for lower grass that still hides the ground.
     A placementSeed attribute on the vegetation element (a whole number, 0 when absent) picks another
     layout of grass and trees. The same seed always gives the same layout.
+    Each grass billboard and clutter card can add a sheen: a soft highlight where the sun grazes its blades. sheen is the
+    share of that light it returns (0 to 1, none when absent), sheenRoughness (0.3 to 1) widens the highlight and sheenTint
+    (0 to 1) takes it from the sun's colour towards the blade's own.
     -->
     <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="1"/>
-    <grassBillboard1 scale="0.85" heightScale="0.588" lean="0" normal="grass_meadow_dense_normal.png" orm="grass_meadow_dense_orm.png">grass_meadow_dense.png</grassBillboard1>
-    <grassBillboard2 scale="1" heightScale="0.6" normal="grass_meadow_tall_normal.png" orm="grass_meadow_tall_orm.png">grass_meadow_tall.png</grassBillboard2>
-    <grassBillboard3 scale="0.75" heightScale="0.667" normal="grass_meadow_short_normal.png" orm="grass_meadow_short_orm.png">grass_meadow_short.png</grassBillboard3>
-    <grassBillboard4 scale="0.9" heightScale="0.611" normal="grass_meadow_mixed_normal.png" orm="grass_meadow_mixed_orm.png">grass_meadow_mixed.png</grassBillboard4>
+    <grassBillboard1 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="0.85" heightScale="0.588" lean="0" normal="grass_meadow_dense_normal.png" orm="grass_meadow_dense_orm.png">grass_meadow_dense.png</grassBillboard1>
+    <grassBillboard2 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="1" heightScale="0.6" normal="grass_meadow_tall_normal.png" orm="grass_meadow_tall_orm.png">grass_meadow_tall.png</grassBillboard2>
+    <grassBillboard3 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="0.75" heightScale="0.667" normal="grass_meadow_short_normal.png" orm="grass_meadow_short_orm.png">grass_meadow_short.png</grassBillboard3>
+    <grassBillboard4 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="0.9" heightScale="0.611" normal="grass_meadow_mixed_normal.png" orm="grass_meadow_mixed_orm.png">grass_meadow_mixed.png</grassBillboard4>
     <!-- Sparse clutter cards (up to 4). Each stands in for a share of the grass clumps, so clutter adds no instances. With a patchSize (metres) the card gathers in patches and its share applies at their heart. bend scales the wind sway and the view lean (1 = like grass). -->
     <grassClutter share="0.18" patchSize="12" scale="0.8" heightScale="0.562" bend="0.6" normal="meadow_clutter_yellow_normal.png" orm="meadow_clutter_yellow_orm.png">meadow_clutter_yellow.png</grassClutter>
     <grassClutter share="0.18" patchSize="14" scale="0.8" heightScale="0.562" bend="0.6" normal="meadow_clutter_pale_normal.png" orm="meadow_clutter_pale_orm.png">meadow_clutter_pale.png</grassClutter>
     <grassClutter share="0.22" patchSize="9" scale="0.6" heightScale="0.833" bend="0.5" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
-    <grassClutter share="0.26" patchSize="11" scale="0.75" heightScale="0.733" bend="1.0" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
+    <grassClutter sheen="0.15" sheenRoughness="0.7" sheenTint="0.5" share="0.26" patchSize="11" scale="0.75" heightScale="0.733" bend="1.0" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
     <treeMap>alpha_maps_Alpha1.png</treeMap>
     <!-- Mango FBX units are converted on import; scale the converted meshes to match the birch. -->
 	<treeMesh1 scale = "1.5" density = "3" rotate_x = "-90" rotate_y = "0" rotate_z = "0">tree_mango_01.fbx</treeMesh1>
