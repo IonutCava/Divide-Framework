@@ -46,6 +46,8 @@ namespace Divide
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
         constexpr U16 TREE_CACHE_VERSION = 9u;
+        /// Rows from root to tip of each grass card. grass.glsl traces the bent blade one row at a time (GRASS_CARD_SEGMENTS).
+        constexpr U8 g_grassCardSegments = 6u;
 
         U8 TreeLoDCounterGroup()
         {
@@ -399,7 +401,11 @@ namespace Divide
 
         // Each card is a strip of rows, left then right vertex, so the wind can bend it from a still root.
         // The texture's V is the row's fraction up the card, which grass.glsl bends by.
-        constexpr U8 cardSegments = 3u;
+        constexpr U8 cardSegments = g_grassCardSegments;
+        // Rows each LoD partition steps over. The nearest chunks draw every row so the wind and the camera push curve the cards
+        // smoothly. The last partition is drawn past the range where grass sways, so it keeps only the root and the tip.
+        constexpr std::array<U8, 3> partitionRowSteps{ 1u, 2u, cardSegments };
+        static_assert( cardSegments % partitionRowSteps[1] == 0u, "Every partition must end on the card's top row" );
         constexpr U8 cardVertices = (cardSegments + 1u) * 2u;
         constexpr U8 billboardsPlaneCount = to_U8( std::size( transform ) );
 
@@ -439,7 +445,6 @@ namespace Divide
             _buffer->modifyTexCoordValue( i, texCoords[i].s, texCoords[i].t );
         }
 
-        // The last partition is drawn past the range where grass sways, so it skips the inner rows.
         const auto addPlanes = [&]( const U8 count, const U8 rowStep )
         {
             for ( U8 i = 0u; i < count; ++i )
@@ -457,10 +462,10 @@ namespace Divide
             }
         };
 
+        static_assert( partitionRowSteps.size() == std::tuple_size_v<decltype( _lodPartitions )> );
         for ( U8 i = 0; i < _lodPartitions.size(); ++i )
         {
-            const bool lastPartition = i + 1u == _lodPartitions.size();
-            addPlanes( to_U8( billboardsPlaneCount / (i + 1) ), lastPartition ? cardSegments : U8{ 1u } );
+            addPlanes( to_U8( billboardsPlaneCount / (i + 1) ), partitionRowSteps[i] );
             _lodPartitions[i] = _buffer->partitionBuffer();
         }
 
@@ -725,6 +730,7 @@ namespace Divide
             shaderDescriptor._modules.emplace_back( ShaderType::VERTEX, "grass.glsl" );
             shaderDescriptor._globalDefines.emplace_back( "ENABLE_TBN" );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "MAX_GRASS_INSTANCES {}", grassInstances ) );
+            shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_CARD_SEGMENTS {}", g_grassCardSegments ) );
 
             ShaderModuleDescriptor fragModule{ ShaderType::FRAGMENT, "grass.glsl" };
             if ( IsDepthPass( stagePass ) )
@@ -1423,7 +1429,7 @@ namespace Divide
 
             LockGuard<Mutex> w_lock( _sceneUpdateLock );
             const F32 windPadding = _instanceBoundsPadding * (1.f + cameraPushFactor) *
-                (1.f + 0.075f * (3.f * std::abs(windX) + 1.5f * std::abs(windZ) + 0.128f)) + 0.75f;
+                (1.f + VegetationGrassSwayFactor( windX, windZ )) + 0.75f;
             if (windPadding > _windBoundsPadding)
             {
                 _windBoundsPadding = windPadding;

@@ -71,26 +71,47 @@ namespace Divide
         }
     }
 
-    TEST_CASE("Grass wind keeps roots still and bends blade tips inside the culling reach", "[vegetation][wind]")
+    TEST_CASE("Grass sway turns blade tips no further than the culling reach allows", "[vegetation][wind]")
     {
         using std::sin;
-        // Card vertices sit at their fraction of the blade height, so the bend grows quadratically up the card.
-        CHECK(GRASS_WIND_BEND(0.f, 0.f) == 0.f);
-        CHECK(GRASS_WIND_BEND(0.5f, 0.5f) == Catch::Approx(0.25f * GRASS_WIND_BEND(1.f, 1.f)));
-        CHECK(GRASS_WIND_BEND(0.9f, 0.9f) - GRASS_WIND_BEND(0.5f, 0.5f) > GRASS_WIND_BEND(0.5f, 0.5f) - GRASS_WIND_BEND(0.1f, 0.1f));
+        using std::min;
+        // Separate bends are padded for one at a time, which holds because the reach is concave in the turn
+        CHECK(GRASS_BEND_REACH(0.f) == 0.f);
+        for (const F32 a : {0.1f, 0.5f, 1.f, 1.5f})
+        {
+            for (const F32 b : {0.2f, 0.7f, 1.4f})
+            {
+                CHECK(GRASS_BEND_REACH(a + b) <= GRASS_BEND_REACH(a) + GRASS_BEND_REACH(b) + 1e-5f);
+                CHECK(GRASS_BEND_REACH(a + b) >= GRASS_BEND_REACH(a));
+            }
+        }
+
+        // Each card sways at GRASS_WIND_CARD_MIN_STRENGTH to full strength, never past the turn sampled below
+        STATIC_REQUIRE(GRASS_WIND_CARD_MIN_STRENGTH > 0.f && GRASS_WIND_CARD_MIN_STRENGTH <= 1.f);
+        // Up the blade, the wind's share of the turn never passes the full share it reaches at the tip
+        for (U8 step = 0u; step <= 16u; ++step)
+        {
+            const F32 fraction = to_F32(step) / 16.f;
+            CHECK(GRASS_WIND_STEADY_PROFILE(fraction) >= 0.f);
+            CHECK(GRASS_WIND_STEADY_PROFILE(fraction) <= 1.f + 1e-6f);
+            CHECK(GRASS_WIND_FLUTTER_PROFILE(fraction) >= 0.f);
+            CHECK(GRASS_WIND_FLUTTER_PROFILE(fraction) <= 1.f + 1e-6f);
+        }
 
         const float4 grassExtents{1.f, 1.f, 1.f, 1.6f};
-        for (const float2 wind : {float2{0.1f, 0.7f}, float2{1.f, -1.f}, float2{0.f, 1.f}})
+        for (const float2 wind : {float2{0.1f, 0.7f}, float2{1.f, -1.f}, float2{0.f, 1.f}, float2{0.f, 0.f}})
         {
-            const F32 sway = MaxWindSway(wind, [](const float2& w, const float2& crossWind, const F32 gustPhase, const F32 flutterPhase)
+            const F32 windTurn = MaxWindSway(wind, [](const float2& w, const float2& crossWind, const F32 gustPhase, const F32 flutterPhase)
             {
-                return w * GRASS_WIND_ALONG(gustPhase, flutterPhase) + crossWind * GRASS_WIND_ACROSS(gustPhase);
+                return (w * GRASS_WIND_ALONG(gustPhase, flutterPhase) + crossWind * GRASS_WIND_ACROSS(gustPhase)) * GRASS_WIND_TURN;
             });
-            CHECK(sway > 0.f);
+            CHECK(windTurn + GRASS_VIEW_LEAN_TURN <= GRASS_SWAY_MAX_TURN(wind.length()) + 1e-5f);
+
+            const F32 swayFactor = VegetationGrassSwayFactor(wind.x, wind.y);
+            CHECK(swayFactor == Catch::Approx(GRASS_BEND_REACH(GRASS_SWAY_MAX_TURN(wind.length()))));
             for (const F32 scale : {0.25f, 1.f, 3.f})
             {
-                const F32 windReach = VegetationGrassReach(grassExtents, scale, wind.x, wind.y) - VegetationGrassReach(grassExtents, scale, 0.f, 0.f);
-                CHECK(GRASS_WIND_BEND(grassExtents.w * scale, 1.f) * sway <= windReach);
+                CHECK(VegetationGrassReach(grassExtents, scale, wind.x, wind.y) >= grassExtents.w * scale * (1.f + swayFactor));
             }
         }
     }
@@ -785,10 +806,11 @@ namespace Divide
             // The cull sphere sits half a blade from the root in the instance's orientation. Its centre reaches
             // furthest along a world axis, so the six axis offsets cover every orientation.
             const F32 centreOffset = grassExtents.y * scale * 0.5f;
-            // Its radius is the blade reach plus the push, which moves no point further than the factor times its
-            // distance from the root.
+            // Its radius is the blade reach plus the sway and push bends, which move no point further than their
+            // factors times its distance from the root.
             const F32 furthestFromRoot = centreOffset + grassExtents.w * scale;
-            const F32 grassRadius = grassExtents.w * scale + furthestFromRoot * cameraPushFactor;
+            const F32 bendReach = (1.f + VegetationGrassSwayFactor( wind.x, wind.y )) * (1.f + cameraPushFactor) - 1.f;
+            const F32 grassRadius = grassExtents.w * scale + furthestFromRoot * bendReach;
             for ( const float3& direction : { WORLD_X_AXIS, WORLD_Y_AXIS, WORLD_Z_AXIS, WORLD_X_NEG_AXIS, WORLD_Y_NEG_AXIS, WORLD_Z_NEG_AXIS } )
             {
                 CHECK( holds( grassBox, origin + direction * centreOffset, grassRadius ) );

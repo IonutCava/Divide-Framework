@@ -180,14 +180,22 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
     return float4{ (minEye + maxEye) * 0.5f, (maxEye - minEye).length() * 0.5f + std::max( pushRadius, 0.f ) };
 }
 
-/// Reach of a grass instance from its origin: the blades with their wind sway, camera push and view displacement
+/// How far the wind and the view lean move a grass vertex, as a fraction of its distance from the root:
+/// GRASS_BEND_REACH( GRASS_SWAY_MAX_TURN( wind length ) ) in common/vegetationWind.cmn. Keep in sync with that file.
+[[nodiscard]] inline F32 VegetationGrassSwayFactor( const F32 windX, const F32 windZ ) noexcept
+{
+    const F32 turn = 2.f * 0.075f * (0.6f + 0.5f + 0.6f + 0.15f) * std::hypot( windX, windZ ) + 1.f;
+    return 2.f * std::numbers::sqrt2_v<F32> * std::sin( 0.5f * std::min( turn, std::numbers::pi_v<F32> ) );
+}
+
+/// Reach of a grass instance from its origin: the blades bent by the wind, the view lean and the camera push
 /// (grass.glsl), and the sphere the cull shader tests half a blade above the origin.
 [[nodiscard]] inline F32 VegetationGrassReach( const float4& grassExtents, const F32 scale, const F32 windX, const F32 windZ, const F32 cameraPushFactor = 0.f ) noexcept
 {
     const F32 absScale = std::abs( scale );
     const F32 blade = grassExtents.w * absScale + 0.25f * std::max( 1.f, std::abs( absScale - 1.f ) );
-    const F32 sway = 0.075f * (3.f * std::abs( windX ) + 1.5f * std::abs( windZ ) + 0.128f);
-    return (blade * (1.f + sway) + 0.5f * grassExtents.y * absScale + 0.5f) * (1.f + std::max( cameraPushFactor, 0.f ));
+    // The bends' reach is concave in their turn, so padding for the sway and the push one after the other covers both together
+    return ((blade + 0.5f * grassExtents.y * absScale) * (1.f + VegetationGrassSwayFactor( windX, windZ )) + 0.5f) * (1.f + std::max( cameraPushFactor, 0.f ));
 }
 
 /// Reach of a tree instance from its origin, as the cull shader tests it: the mesh plus TREE_WIND_PADDING.
