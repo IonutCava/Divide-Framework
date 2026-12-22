@@ -204,6 +204,31 @@ FileError writeFileReplacing(const ResourcePath& filePath, const std::string_vie
     return moveError;
 }
 
+FileError writeNewFile(const ResourcePath& filePath, const std::string_view fileName, const std::span<const Byte> content)
+{
+    if (filePath.empty() || fileName.empty() || content.empty() || !pathExists(filePath))
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    std::ofstream outputFile((filePath / fileName).fileSystemPath(), std::ios::out | std::ios::binary | std::ios::noreplace);
+    if (!outputFile)
+    {
+        return FileError::FILE_CREATE_ERROR;
+    }
+
+    outputFile.write(reinterpret_cast<const char*>(content.data()), to_I64(content.size()));
+    outputFile.close();
+    if (!outputFile)
+    {
+        const FileError removeError = deleteFile(filePath, fileName);
+        DIVIDE_UNUSED(removeError);
+        return FileError::FILE_WRITE_ERROR;
+    }
+
+    return FileError::NONE;
+}
+
 string stripQuotes( const std::string_view input)
 {
 
@@ -300,6 +325,25 @@ FileError removeDirectory(const ResourcePath& path)
     } while (ret == FileError::FILE_DELETE_ERROR && ++retryCount < s_maxIORetries);
 
     return ret;
+}
+
+FileError createSymlink(const ResourcePath& target, const ResourcePath& link)
+{
+    if (!entryExists(target))
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    std::error_code ec;
+    if (pathExists(target))
+    {
+        std::filesystem::create_directory_symlink(target.fileSystemPath(), link.fileSystemPath(), ec);
+    }
+    else
+    {
+        std::filesystem::create_symlink(target.fileSystemPath(), link.fileSystemPath(), ec);
+    }
+    return ec ? FileError::FILE_CREATE_ERROR : FileError::NONE;
 }
 
 bool fileExists(const ResourcePath& filePathAndName)
