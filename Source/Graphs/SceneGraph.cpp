@@ -2,6 +2,7 @@
 
 #include "Headers/SceneGraph.h"
 #include "Headers/SceneGraphIntersection.h"
+#include "Headers/SceneStateCache.h"
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/RenderSmokeTest.h"
@@ -37,8 +38,7 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 BYTE_BUFFER_VERSION = 1u;
-        constexpr U32 g_cacheMarkerByteValue[2]{ 0xDEADBEEF, 0xBADDCAFE };
+        constexpr U16 BYTE_BUFFER_VERSION = 2u;
         constexpr U32 g_nodesPerPartition = 32u;
         thread_local const SceneGraph* g_processingEventGraph = nullptr;
 
@@ -1036,113 +1036,141 @@ namespace Divide
         return _root->findChild( guid, false, true );
     }
 
-    bool SceneGraph::saveCache( ByteBuffer& outputBuffer ) const
+    namespace
     {
-        const std::function<bool( SceneGraphNode*, ByteBuffer& )> saveNodes = [&]( SceneGraphNode* sgn, ByteBuffer& outputBuffer )
+        /// Calls visit( node, id ) for every node, parents first, with the ID that identifies it in the scene state
+        template<typename Visitor>
+        void ForEachNodeID( SceneGraphNode* root, Visitor&& visit )
         {
-            // Because loading is async, nodes will not be necessarily in the same order. We need a way to find
-            // the node using some sort of ID. Name based ID is bad, but is the only system available at the time of writing -Ionut
-            outputBuffer << _ID( sgn->name().c_str() );
-            if ( !Attorney::SceneGraphNodeSceneGraph::saveCache( sgn, outputBuffer ) )
+            struct Entry
             {
-                NOP();
-            }
+                SceneGraphNode* _node = nullptr;
+                U64             _id   = 0u;
+            };
 
-            // Data may be bad, so add markers to be able to just jump over the entire node data instead of attempting partial loads
-            outputBuffer.addMarker( g_cacheMarkerByteValue );
+            vector<Entry> entries{ Entry{ root, root->nameHash() } };
+            vector<SceneStateCache::ChildKey> childKeys;
+            vector<U64> childIDs;
 
+            for ( size_t i = 0u; i < entries.size(); ++i )
             {
-                const SceneGraphNode::ChildContainer& children = sgn->getChildren();
-                SharedLock<SharedMutex> r_lock( children._lock );
-                const U32 childCount = children._count;
-                for ( U32 i = 0u; i < childCount; ++i )
+                const Entry entry = entries[i];
+                visit( entry._node, entry._id );
+
+                childKeys.clear();
                 {
-                    if ( !saveNodes( children._data[i], outputBuffer ) )
+                    const SceneGraphNode::ChildContainer& children = entry._node->getChildren();
+                    SharedLock<SharedMutex> r_lock( children._lock );
+                    const U32 childCount = children._count;
+                    for ( U32 j = 0u; j < childCount; ++j )
                     {
-                        NOP();
+                        SceneGraphNode* child = children._data[j];
+                        entries.push_back( Entry{ child, 0u } );
+                        childKeys.push_back(
+                        {
+                            ._nameHash  = child->nameHash(),
+                            ._type      = child->getNode().type(),
+                            ._generated = child->generated()
+                        } );
+                    }
+                }
+
+                if ( !childKeys.empty() )
+                {
+                    childIDs.resize( childKeys.size() );
+                    SceneStateCache::ComputeChildIDs( entry._id, childKeys, childIDs );
+                    const size_t firstChild = entries.size() - childIDs.size();
+                    for ( size_t j = 0u; j < childIDs.size(); ++j )
+                    {
+                        entries[firstChild + j]._id = childIDs[j];
                     }
                 }
             }
-
-            return true;
-        };
-
-        outputBuffer << BYTE_BUFFER_VERSION;
-
-        if ( saveNodes( _root, outputBuffer ) )
-        {
-            outputBuffer << _ID( _root->name().c_str() );
-            return true;
         }
+    }
 
-        return false;
+    bool SceneGraph::saveCache( ByteBuffer& outputBuffer ) const
+    {
+        outputBuffer << BYTE_BUFFER_VERSION;
+        const size_t countPosition = outputBuffer.wpos();
+        U32 nodeCount = 0u;
+        outputBuffer << nodeCount;
+
+        ForEachNodeID( _root, [&outputBuffer, &nodeCount]( const SceneGraphNode* node, const U64 nodeID )
+        {
+            outputBuffer << nodeID;
+            const size_t block = outputBuffer.beginBlock();
+            if ( !Attorney::SceneGraphNodeSceneGraph::saveCache( node, outputBuffer ) )
+            {
+                NOP();
+            }
+            outputBuffer.endBlock( block );
+            ++nodeCount;
+        } );
+
+        outputBuffer.put( countPosition, nodeCount );
+        return true;
     }
 
     bool SceneGraph::loadCache( ByteBuffer& inputBuffer )
     {
-        // Reject a torn save before applying any node state. The final root ID can be followed
-        // by a format byte, unless its last byte already matched the ByteBuffer version.
-        const U64 rootID = _ID( _root->name().c_str() );
-        if ( inputBuffer.bufferSize() < sizeof( BYTE_BUFFER_VERSION ) + 2u * sizeof( rootID ) + sizeof( g_cacheMarkerByteValue ) )
+        auto version = decltype( BYTE_BUFFER_VERSION ){ 0 };
+        U32 nodeCount = 0u;
+        if ( inputBuffer.bufferSize() < sizeof( version ) + sizeof( nodeCount ) )
         {
             return false;
         }
-        U64 terminator = 0u;
-        const size_t lastID = inputBuffer.wpos() - sizeof( rootID );
-        inputBuffer.readNoSkipFrom( lastID, terminator );
-        if ( terminator != rootID )
+
+        inputBuffer >> version;
+        if ( version != BYTE_BUFFER_VERSION )
         {
-            inputBuffer.readNoSkipFrom( lastID - sizeof( ByteBuffer::BUFFER_FORMAT_VERSION ), terminator );
-            if ( terminator != rootID )
+            return false;
+        }
+        inputBuffer >> nodeCount;
+
+        hashMap<U64, SceneGraphNode*> nodes;
+        ForEachNodeID( _root, [&nodes]( SceneGraphNode* node, const U64 nodeID )
+        {
+            nodes[nodeID] = node;
+        } );
+
+        U32 missingCount = 0u;
+        U32 changedCount = 0u;
+        for ( U32 i = 0u; i < nodeCount; ++i )
+        {
+            U64 nodeID = 0u;
+            if ( inputBuffer.bufferSize() < sizeof( nodeID ) )
             {
                 return false;
             }
-        }
+            inputBuffer >> nodeID;
 
-        auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
-        inputBuffer >> tempVer;
-        if ( tempVer == BYTE_BUFFER_VERSION )
-        {
-            U64 nodeID = 0u;
-
-            bool skipRoot = true;
-            bool missingData = false;
-            do
+            size_t blockEnd = 0u;
+            if ( !inputBuffer.readBlock( blockEnd ) )
             {
-                if ( inputBuffer.bufferSize() >= sizeof( nodeID ) )
-                {
-                    inputBuffer >> nodeID;
-                    if ( nodeID == rootID && !skipRoot )
-                    {
-                        break;
-                    }
-
-                    SceneGraphNode* node = findNode( nodeID, false );
-
-                    if ( node == nullptr || !Attorney::SceneGraphNodeSceneGraph::loadCache( node, inputBuffer ) )
-                    {
-                        missingData = true;
-                    }
-
-                    inputBuffer.readSkipToMarker( g_cacheMarkerByteValue );
-                }
-                else
-                {
-                    missingData = true;
-                    break;
-                }
-                if ( nodeID == rootID && skipRoot )
-                {
-                    skipRoot = false;
-                    nodeID = 0u;
-                }
+                return false;
             }
-            while ( nodeID != rootID );
 
-            return !missingData;
+            const auto it = nodes.find( nodeID );
+            if ( it == nodes.end() )
+            {
+                ++missingCount;
+            }
+            else if ( !Attorney::SceneGraphNodeSceneGraph::loadCache( it->second, inputBuffer ) )
+            {
+                ++changedCount;
+            }
+            DIVIDE_UNUSED( inputBuffer.rpos( blockEnd ) );
         }
 
-        return false;
+        if ( missingCount > 0u || changedCount > 0u )
+        {
+            // Not always an edited scene: trees, submeshes and spawned nodes can join the graph after its state is restored
+            Console::printfn( "Restored the saved state of scene '{}'. Skipped {} of {} nodes: {} are not in the scene now and {} no longer fit their state.",
+                              parentScene().resourceName().c_str(), missingCount + changedCount, nodeCount, missingCount, changedCount );
+        }
+
+        return true;
     }
 
     namespace
