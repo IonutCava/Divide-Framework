@@ -222,7 +222,7 @@ float applySpecularAA(in float roughness, in float normalDerivativesSq)
 #define applySpecularAA(roughness, normalDerivativesSq) roughness
 #endif //USE_SPECULAR_AA
 
-float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVariation, in float normalDerivativesSq) {
+float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalDerivativesSq) {
     float roughness = 0.f;
 
 #if defined(SHADING_MODE_PBR_SG)
@@ -232,7 +232,6 @@ float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVaria
     getTextureOMR(dvd_UsePackedOMR(matData), vec3(uv, 0), dvd_TexOperationsB(matData).xyz, OMR.rgb);
     roughness = OMR.b;
 #endif //SHADING_MODE_PBR_SG
-    roughness = mix(roughness, 1.f, normalVariation);
 
     return applySpecularAA(roughness, normalDerivativesSq);
 }
@@ -389,8 +388,7 @@ vec3 getNormalMap(in sampler2DArray tex, in vec3 uv) {
     return normalize(decodeNormalMap(texture(tex, uv).rg));
 }
 
-vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation) {
-    normalVariation = 0.f;
+vec3 getNormalWV(in NodeMaterialData data, in vec3 uv) {
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
     return normalize(unpackNormal(sampleTexSceneNormals().rg));
 #else
@@ -409,10 +407,5 @@ vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation
     return normalize(normalWV) * (dvd_IsDoubleSided(data) ? (2.f * float(gl_FrontFacing) - 1.f) : 1.f);
 #endif
 #endif
-}
-
-vec3 getNormalWV(in NodeMaterialData data, in vec3 uv) {
-    float variation = 0.f;
-    return getNormalWV(data, uv, variation);
 }
 #endif //_MATERIAL_DATA_FRAG_

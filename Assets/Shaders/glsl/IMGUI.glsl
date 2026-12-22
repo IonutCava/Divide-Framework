@@ -68,6 +68,9 @@ void main()
     if (depthTexture != 0u) {
         texColor.rgb = vec3((ToLinearDepth(texColor.r, zPlanes) / zPlanes.y) * toggleChannel[0]);
     } else {
+        if (rebuildNormalZ) {
+            texColor.b = 0.5f * decodeNormalMap(texColor.rg).z + 0.5f;
+        }
         texColor.rgb = DecodeTexture(texColor.rgb);
         Out_Color.rgb *= toggleChannel.rgb;
         if (toggleChannel.w == 0)
