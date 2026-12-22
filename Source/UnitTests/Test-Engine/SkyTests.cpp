@@ -145,31 +145,52 @@ namespace Divide
             key._layerHeights = { 1500.f, 4000.f };
             run( ROWS / STRIP );
 
-            // The light turns ever faster and then slows down again. Each row remembers how far the light had turned when it was drawn.
+            // The light turns ever faster and then slows down again. Each row remembers the light's slope from when it was drawn.
             constexpr U32 FRAMES = 480u;
+            constexpr F32 METRES_ABOVE_TEXELS = 2500.f - Config::Sky::CLOUD_SHADOW_REFERENCE_METRES;
             vector<F32> drawnAt( ROWS, 0.f );
             F32 turned = 0.f;
             F32 worst = 0.f;
             U32 mostRows = 0u;
             for ( U32 frame = 0u; frame < FRAMES; ++frame )
             {
-                turned += 0.004f * std::sin( M_PI_f * to_F32( frame ) / to_F32( FRAMES ) );
+                turned += 0.003f * std::sin( M_PI_f * to_F32( frame ) / to_F32( FRAMES ) );
                 key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
                 const CloudShadowRows rows = schedule.next( key );
                 REQUIRE( rows._first + rows._count <= ROWS );
                 mostRows = std::max( mostRows, rows._count );
-                std::fill_n( drawnAt.begin() + rows._first, rows._count, turned );
-                worst = std::max( worst, turned - *std::min_element( drawnAt.cbegin(), drawnAt.cend() ) );
+                std::fill_n( drawnAt.begin() + rows._first, rows._count, std::tan( turned ) );
+                worst = std::max( worst, std::tan( turned ) - *std::min_element( drawnAt.cbegin(), drawnAt.cend() ) );
             }
             CHECK( mostRows > STRIP );
             CHECK( mostRows <= Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
-            // Some slack: the light speeds up during a redraw
-            CHECK( worst * 2500.f < 2.f * Config::Sky::CLOUD_SHADOW_MAX_SHIFT );
+            // Some slack: the light keeps turning while the rows that are behind are redrawn
+            CHECK( worst * METRES_ABOVE_TEXELS < 2.f * Config::Sky::CLOUD_SHADOW_MAX_SHIFT );
 
             // Once it stands still, the rows that are behind follow and the map rests
-            std::fill( draws.begin(), draws.end(), 0u );
             run( ROWS / STRIP );
             CHECK( schedule.next( key )._count == 0u );
+        }
+        SECTION( "An ordinary sun and slow clouds never take more than one strip per frame" )
+        {
+            key._layerHeights = { 1500.f, 4000.f };
+            key._shapeOffset = Config::Sky::CLOUD_PATTERN_PERIOD_METRES - 50.f;
+            run( ROWS / STRIP );
+
+            // The sun moves once per game minute, here every 2.5 seconds, and the offset of the noise wraps on the way
+            F32 turned = 0.5f;
+            U32 mostRows = 0u;
+            for ( U32 frame = 0u; frame < 1200u; ++frame )
+            {
+                if ( frame % 150u == 0u )
+                {
+                    turned += 0.0044f;
+                }
+                key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
+                key._shapeOffset = AdvanceCloudShape( key._shapeOffset, Config::Sky::DEFAULT_CLOUD_SHAPE_SPEED, 1.f / 60.f );
+                mostRows = std::max( mostRows, schedule.next( key )._count );
+            }
+            CHECK( mostRows == STRIP );
         }
     }
 

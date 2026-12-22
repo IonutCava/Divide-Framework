@@ -17,42 +17,65 @@ static_assert( Config::Sky::CLOUD_SHADOW_RESOLUTION % Config::Sky::CLOUD_SHADOW_
 static_assert( Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME % Config::Sky::CLOUD_SHADOW_GROUP_SIZE == 0u, "Strips are made of whole workgroups" );
 static_assert( Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME % Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME == 0u, "The largest redraw is made of whole strips" );
 
-F32 CloudShadowShift( const CloudShadowKey& from, const CloudShadowKey& to ) noexcept
+namespace
 {
-    const F32 thickness = std::max( to._layerHeights.y - to._layerHeights.x, 0.f );
-    return (to._directionToLight - from._directionToLight).length() * thickness + std::abs( to._shapeOffset - from._shapeOffset );
+    /// Roughly how far the shadows shift within the map from one key to the next, in metres: a light that turns slides the clouds
+    /// above and below the height of the texels over it, and the noise moves through them.
+    [[nodiscard]] F32 ShadowShift( const CloudShadowKey& from, const CloudShadowKey& to ) noexcept
+    {
+        // Metres sideways per metre up
+        const auto slope = []( const float3& toLight )
+        {
+            // The shadows have all but faded out for a light lower than this
+            constexpr F32 LOWEST_LIGHT = 0.1f;
+            return toLight.xz() / std::max( toLight.y, LOWEST_LIGHT );
+        };
+
+        const F32 above = to._layerHeights.y - to._layerHeights.x - Config::Sky::CLOUD_SHADOW_REFERENCE_METRES;
+        const F32 reach = std::max( above, Config::Sky::CLOUD_SHADOW_REFERENCE_METRES );
+        // The noise is the same where its offset wraps
+        const F32 shape = std::abs( to._shapeOffset - from._shapeOffset );
+        return (slope( to._directionToLight ) - slope( from._directionToLight )).length() * reach
+             + std::min( shape, Config::Sky::CLOUD_PATTERN_PERIOD_METRES - shape );
+    }
 }
 
 CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key ) noexcept
 {
+    constexpr U32 STRIP_ROWS = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
+    constexpr U32 MAX_STRIPS = Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME / STRIP_ROWS;
+
     if ( !_drawn )
     {
         _drawn = true;
         _key = key;
+        _drawnWith.fill( key );
         return { ._first = 0u, ._count = Config::Sky::CLOUD_SHADOW_RESOLUTION };
     }
 
     if ( _key != key )
     {
-        constexpr U32 STRIP = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
-        constexpr U32 MAX_STRIPS = Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME / STRIP;
-        constexpr F32 STRIPS_PER_METRE = to_F32( Config::Sky::CLOUD_SHADOW_RESOLUTION / STRIP ) / Config::Sky::CLOUD_SHADOW_MAX_SHIFT;
-
-        const F32 strips = std::ceil( CloudShadowShift( _key, key ) * STRIPS_PER_METRE );
-        _rowsPerFrame = STRIP * to_U32( std::clamp( strips, 1.f, to_F32( MAX_STRIPS ) ) );
         _key = key;
-        _staleRows = Config::Sky::CLOUD_SHADOW_RESOLUTION;
+        _staleStrips = STRIPS;
     }
-    if ( _staleRows == 0u )
+    if ( _staleStrips == 0u )
     {
         return {};
     }
 
-    const U32 rowsLeft = std::min( _staleRows, Config::Sky::CLOUD_SHADOW_RESOLUTION - _nextRow );
-    const CloudShadowRows rows{ ._first = _nextRow, ._count = std::min( _rowsPerFrame, rowsLeft ) };
-    _nextRow = (_nextRow + rows._count) % Config::Sky::CLOUD_SHADOW_RESOLUTION;
-    _staleRows -= rows._count;
-    return rows;
+    const U32 first = _nextStrip;
+    const U32 end = first + std::min( { MAX_STRIPS, _staleStrips, STRIPS - first } );
+    U32 strip = first;
+    do
+    {
+        _drawnWith[strip++] = key;
+    }
+    while ( strip < end && ShadowShift( _drawnWith[strip], key ) > Config::Sky::CLOUD_SHADOW_MAX_SHIFT );
+
+    const U32 count = strip - first;
+    _nextStrip = strip % STRIPS;
+    _staleStrips -= count;
+    return { ._first = first * STRIP_ROWS, ._count = count * STRIP_ROWS };
 }
 
 F32 CloudShadowStrength( const F32 sceneStrength, const F32 lightHeight ) noexcept
