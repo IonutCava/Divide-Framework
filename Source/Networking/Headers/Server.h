@@ -53,10 +53,13 @@ namespace Networking
     class Server
     {
     public:
+        /// Takes the port at once. If that fails, start() returns false
         explicit Server(U16 port, ListenScope scope = ListenScope::LOOPBACK);
         virtual ~Server();
 
+        /// On failure startError() has the reason. The caller decides whether to go on without a server, so this logs nothing
         [[nodiscard]] bool start();
+        [[nodiscard]] const string& startError() const noexcept { return _startError; }
         void stop();
 
         /// These two skip clients that left. Call them only from the thread that updates the server
@@ -120,6 +123,7 @@ namespace Networking
         void answerFileRequest();
         void sendFile(const Connection_ptr& client, const string& folder, const string& fileName, FileTransferError error, const vector<Byte>& fileData);
 
+        string _startError;
         ResourcePath _sceneFolder;
         /// The thread that updates the server owns these two. The byte counts outlive connections, so that reconnecting does not reset them
         std::deque<FileRequestQueue> _fileRequests;

@@ -196,8 +196,19 @@ ErrorCode PlatformContext::Network::init(const std::string_view serverIPAddress,
                                                                               : Networking::ListenScope::LOOPBACK);
         if (!_server->start())
         {
-            _client.reset();
-            return ErrorCode::NETWORK_SERVER_START_ERROR;
+            const string reason = _server->startError();
+            _server.reset();
+
+            if (allowRemoteConnections)
+            {
+                Console::errorfn(LOCALE_STR("SERVER_CANNOT_HOST"), Networking::NetworkingPort, reason);
+                _client.reset();
+                return ErrorCode::NETWORK_SERVER_START_ERROR;
+            }
+
+            // Nobody else was going to join. The client stays unconnected, because whatever has the port is not this game
+            Console::warnfn(LOCALE_STR("SERVER_NOT_STARTED"), Networking::NetworkingPort, reason);
+            return ErrorCode::NO_ERR;
         }
 
         if (!client().connect(Networking::LocalHostAddress, Networking::NetworkingPort))

@@ -1564,4 +1564,54 @@ namespace Divide::Networking
         CHECK_FALSE( CanConnect( *address, local.endpoint().port() ) );
         CHECK( CanConnect( *address, remote.endpoint().port() ) );
     }
+
+    TEST_CASE( "A server does not start on a port that is taken", "[networking_tests][server_port]" )
+    {
+        struct PortServer final : Server
+        {
+            using Server::Server;
+
+            [[nodiscard]] U16 port() const
+            {
+                return _asioAcceptor.local_endpoint().port();
+            }
+        };
+
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const ListenScope firstScope = GENERATE( ListenScope::LOOPBACK, ListenScope::ALL_INTERFACES );
+        const ListenScope secondScope = GENERATE( ListenScope::LOOPBACK, ListenScope::ALL_INTERFACES );
+        CAPTURE( firstScope, secondScope );
+
+        PortServer first( 0u, firstScope );
+        const U16 port = first.port();
+        REQUIRE( first.start() );
+        CHECK( first.startError().empty() );
+
+        {
+            Server second( port, secondScope );
+            CHECK_FALSE( second.start() );
+            CHECK_FALSE( second.startError().empty() );
+            second.stop();
+        }
+
+        // The refused server left the first one alone
+        {
+            Client client;
+            REQUIRE( client.connect( LocalHostAddress, port ) );
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+            while ( !client.isConnected() && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+            }
+            CHECK( client.isConnected() );
+        }
+        first.stop();
+
+        // A restarted server gets the port back at once, even though clients were connected to it
+        Server restarted( port, secondScope );
+        CHECK( restarted.start() );
+        CHECK( restarted.startError().empty() );
+    }
 }

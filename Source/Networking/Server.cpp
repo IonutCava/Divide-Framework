@@ -6,12 +6,49 @@
 
 namespace Divide::Networking
 {
-    Server::Server(const U16 port, const ListenScope scope)
-        : _asioAcceptor(_asioContext,
-                        boost::asio::ip::tcp::endpoint(scope == ListenScope::ALL_INTERFACES ? boost::asio::ip::address_v4::any()
-                                                                                            : boost::asio::ip::address_v4::loopback(),
-                                                       port))
+    namespace
     {
+        /// Fails if another program already listens on the port
+        [[nodiscard]] boost::system::error_code Listen(boost::asio::ip::tcp::acceptor& acceptor, const boost::asio::ip::tcp::endpoint& endpoint)
+        {
+            boost::system::error_code error;
+            if (acceptor.open(endpoint.protocol(), error))
+            {
+                return error;
+            }
+
+#if defined(IS_WINDOWS_BUILD)
+            // Address reuse on Windows would let two programs listen on the same port, each getting some of the clients
+            const BOOL exclusive = TRUE;
+            if (::setsockopt(acceptor.native_handle(), SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) != 0)
+            {
+                return { ::WSAGetLastError(), boost::system::system_category() };
+            }
+#else //IS_WINDOWS_BUILD
+            // Elsewhere it only skips the wait for closed connections, so a server can restart at once
+            if (acceptor.set_option(boost::asio::ip::tcp::acceptor::reuse_address(true), error))
+            {
+                return error;
+            }
+#endif //IS_WINDOWS_BUILD
+
+            if (!acceptor.bind(endpoint, error))
+            {
+                acceptor.listen(boost::asio::socket_base::max_listen_connections, error);
+            }
+            return error;
+        }
+    }
+
+    Server::Server(const U16 port, const ListenScope scope)
+        : _asioAcceptor(_asioContext)
+    {
+        const boost::asio::ip::address_v4 address = scope == ListenScope::ALL_INTERFACES ? boost::asio::ip::address_v4::any()
+                                                                                         : boost::asio::ip::address_v4::loopback();
+        if (const boost::system::error_code error = Listen(_asioAcceptor, { address, port }))
+        {
+            _startError = error.message();
+        }
     }
 
     Server::~Server()
@@ -22,6 +59,11 @@ namespace Divide::Networking
 
     bool Server::start()
     {
+        if (!_startError.empty())
+        {
+            return false;
+        }
+
         try
         {
             // Issue a task to the asio context - This is important
@@ -44,7 +86,7 @@ namespace Divide::Networking
         catch (std::exception& e)
         {
             // Something prohibited the server from listening
-            Console::errorfn(LOCALE_STR("SERVER_EXCEPTION"), e.what());
+            _startError = e.what();
             return false;
         }
 
@@ -56,7 +98,8 @@ namespace Divide::Networking
     {
         _shutdownTimedOut.store(false, std::memory_order_release);
 
-        if (_threadContext.joinable())
+        const bool wasRunning = _threadContext.joinable();
+        if (wasRunning)
         {
             const auto deadline = std::chrono::steady_clock::now() + _disconnectTimeout;
             boost::asio::post(_asioContext, [this]()
@@ -127,7 +170,10 @@ namespace Divide::Networking
         _openConnections.clear();
         _deqConnections.clear();
 
-        Console::printfn(LOCALE_STR("SERVER_STOPPED"));
+        if (wasRunning)
+        {
+            Console::printfn(LOCALE_STR("SERVER_STOPPED"));
+        }
     }
 
     // ASYNC - Instruct asio to wait for connection
