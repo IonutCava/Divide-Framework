@@ -39,7 +39,6 @@
 
 #include "Bone.h"
 #include <assimp/anim.h>
-#include "Platform/Video/Buffers/ShaderBuffer/Headers/ShaderBuffer.h"
 
 namespace Divide
 {
@@ -70,7 +69,6 @@ struct DualQuaternion
 using BoneQuaternions = vector<DualQuaternion>;
 using BoneMatrices   = vector<mat4<F32>>;
 
-class GFXDevice;
 class ByteBuffer;
 class SceneAnimator;
 class AnimEvaluator
@@ -108,8 +106,6 @@ class AnimEvaluator
     [[nodiscard]] const BoneMatrices& transformMatrices(const D64 elapsedTime, const bool forward) const;
     [[nodiscard]] const BoneMatrices& transformMatrices(const D64 elapsedTime, const bool forward, I32& resultingFrameIndex) const;
 
-    [[nodiscard]] bool initBuffers(GFXDevice& context, bool useDualQuaternions);
-
     static void save(const AnimEvaluator& evaluator, ByteBuffer& dataOut);
     static void load(AnimEvaluator& evaluator, ByteBuffer& dataIn);
 
@@ -119,7 +115,6 @@ class AnimEvaluator
     PROPERTY_R(bool, hasScaling, false);
     PROPERTY_R(U32, frameCount, 0u);
 
-    [[nodiscard]] inline ShaderBuffer* boneBuffer() const { return _boneBuffer.get(); }
     [[nodiscard]] inline const vector<AnimationChannel>& channels() const noexcept { return _channels; }
 
    protected:
@@ -128,7 +123,6 @@ class AnimEvaluator
 
     vector<uint3> _lastPositions;
     vector<AnimationChannel> _channels;
-    ShaderBuffer_uptr _boneBuffer = nullptr;
     D64 _lastTime = 0.0;
 };
 

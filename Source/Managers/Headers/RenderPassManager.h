@@ -180,6 +180,8 @@ namespace Divide
         std::array<RenderPassData, to_base(RenderStage::COUNT)> _renderPassData{};
         RenderStageSchedule _stageSchedule;
         std::array<U8, to_base( RenderStage::COUNT )> _submissionOrder{};
+        /// The frame whose skin palettes were written last
+        U64 _skinPaletteFrame = U64_MAX;
         std::array<I64, Config::MAX_LOCAL_PLAYER_COUNT> _previousCameraGUID = create_array<Config::MAX_LOCAL_PLAYER_COUNT, I64>( -1 );
 
         std::array<RenderPassExecutor_uptr, to_base( RenderStage::COUNT )> _executors;

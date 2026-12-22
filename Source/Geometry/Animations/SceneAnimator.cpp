@@ -244,15 +244,6 @@ void SceneAnimator::buildFlatAnimationData()
     }
 }
 
-void SceneAnimator::buildBuffers(GFXDevice& gfxDevice)
-{
-    // pay the cost upfront
-    for (AnimEvaluator_uptr& crtAnimation : _animations)
-    {
-        DIVIDE_EXPECTED_CALL( crtAnimation->initBuffers(gfxDevice, useDualQuaternion()) );
-    }
-}
-
 /// This will build the skeleton based on the scene passed to it and CLEAR EVERYTHING
 bool SceneAnimator::init( PlatformContext& context, Bone_uptr&& skeleton)
 {
