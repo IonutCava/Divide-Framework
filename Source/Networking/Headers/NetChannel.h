@@ -115,7 +115,7 @@ namespace Divide::Networking
         /// both sides know it and later ones can be sent as differences from it. Forgotten when the tick jumps.
         [[nodiscard]] std::optional<U32> confirmedTick( U8 type ) const noexcept;
 
-        /// Since the last good datagram
+        /// Since the last good datagram, or since the first advance if none has come
         [[nodiscard]] U32 silentTicks() const noexcept { return _now - _heardAt; }
         /// From sending a datagram to hearing that it arrived, smoothed
         [[nodiscard]] F32 roundTripTicks() const noexcept { return _roundTripTicks; }
@@ -266,6 +266,8 @@ namespace Divide::Networking
 
         U8 _brokenInARow = 0u;
         bool _hasBegun   = false;
+        /// The clock has been set
+        bool _hasStarted = false;
     };
 } // namespace Divide::Networking
 

@@ -85,6 +85,12 @@ namespace Divide::Networking
 
     void NetChannel::advance( const U32 now ) noexcept
     {
+        if ( !_hasStarted )
+        {
+            // The other side cannot have been silent before there was a channel
+            _heardAt    = now;
+            _hasStarted = true;
+        }
         _now = now;
         _link.advance( now );
     }

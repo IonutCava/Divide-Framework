@@ -447,6 +447,16 @@ namespace Divide
         CHECK( client._channel.silentTicks() == 0u );
     }
 
+    TEST_CASE( "A channel that is opened late has not been silent before", "[net-channel]" )
+    {
+        LoopbackConnection connection;
+        NetChannel channel( connection.host(), {}, {} );
+        channel.advance( 700u );
+        CHECK( channel.silentTicks() == 0u );
+        channel.advance( 705u );
+        CHECK( channel.silentTicks() == 5u );
+    }
+
     TEST_CASE( "A silence longer than the sequence numbers never delivers anything twice", "[net-channel]" )
     {
         // A game ends the connection long before, but only by looking at silentTicks
