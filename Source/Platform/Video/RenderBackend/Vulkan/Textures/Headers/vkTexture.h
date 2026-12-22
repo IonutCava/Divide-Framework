@@ -222,7 +222,10 @@ namespace Divide
         }
 
         [[nodiscard]] ImageReadbackData readData(U16 mipLevel, const PixelAlignment& pixelPackAlignment) const noexcept override;
-        [[nodiscard]] ImageReadbackData readData( VkCommandBuffer cmdBuffer, U16 mipLevel, const PixelAlignment& pixelPackAlignment) const noexcept;
+        /// Records a copy of one mip level into a host-visible buffer and describes it in layoutOut. Pass both to ResolveReadback
+        /// once the command buffer has completed on the GPU.
+        [[nodiscard]] VMABuffer_uptr recordReadback( VkCommandBuffer cmdBuffer, U16 mipLevel, ImageReadbackData& layoutOut ) const;
+        static void ResolveReadback( const VMABuffer& staging, ImageReadbackData& dataInOut );
         [[nodiscard]] ImageReadbackData readDataForSmoke() const noexcept;
         /// Reads the colour image into dataInOut, creating readback's objects on first use and reusing them while the size is unchanged
         void readDataForSmoke( VKSmokeReadback& readback, ImageReadbackData& dataInOut ) const noexcept;
