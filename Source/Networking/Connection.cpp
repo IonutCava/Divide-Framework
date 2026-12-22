@@ -144,6 +144,7 @@ namespace Divide::Networking
     void Connection::onWriteFailed(const std::error_code& ec)
     {
         Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
+        closeSocket();
 
         // The owner may keep a dead connection for a while, so its files must not stay in memory with it.
         // Closing the socket from elsewhere ends the pending write here too.
@@ -154,8 +155,6 @@ namespace Divide::Networking
                 _unsentFiles.fetch_sub(1u, std::memory_order_relaxed);
             }
         }
-
-        closeSocket();
     }
 
     void Connection::shutdownSend()

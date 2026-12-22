@@ -88,7 +88,7 @@ namespace Networking
             // ASYNC - Send a message, connections are one-to-one so no need to specifiy the target, for a client, the target is the server and vice versa
             void send(NetworkPacket p);
 
-            /// True from sending a SMSG_SEND_FILE packet until its last byte is on its way. Meaningless once disconnected
+            /// True from sending a SMSG_SEND_FILE packet until its last byte is on its way or the connection fails
             [[nodiscard]] bool hasUnsentFile() const noexcept;
 
         private:
@@ -112,7 +112,7 @@ namespace Networking
             void onWriteQueueDrained();
             /// Removes the packet that was just sent and starts on the next one
             void onPacketSent();
-            /// Drops everything still queued and closes the socket
+            /// Closes the socket and drops everything still queued
             void onWriteFailed(const std::error_code& ec);
             void shutdownSend();
             void handleReadError(const boost::system::error_code& ec, bool atPacketBoundary);
