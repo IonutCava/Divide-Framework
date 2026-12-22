@@ -19,6 +19,24 @@ namespace Divide
         }
     }
 
+    /// Rebuilds a stale node from its own bounds and its direct children, stale descendants first. Current subtrees are
+    /// read but not walked. Every ancestor of a stale node must be stale too.
+    template<typename Node, typename TakeStale, typename Reset, typename ForEachChild, typename Add>
+    void RefreshStaleBounds( Node& node, const TakeStale& takeStale, const Reset& reset, const ForEachChild& forEachChild, const Add& add )
+    {
+        if ( !takeStale( node ) )
+        {
+            return;
+        }
+
+        reset( node );
+        forEachChild( node, [&]( Node& child )
+        {
+            RefreshStaleBounds( child, takeStale, reset, forEachChild, add );
+            add( node, child );
+        } );
+    }
+
     template<typename Sphere>
     [[nodiscard]] bool BoundingSphereChanged(const Sphere& previous, const Sphere& current) noexcept
     {
