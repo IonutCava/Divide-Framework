@@ -2537,9 +2537,8 @@ namespace Divide
                     op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
                     srgb = textureNode.child("srgb").value<bool>(srgb);
 
-                    Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
-                    if ( crtTex != INVALID_HANDLE<Texture> &&
-                         ( Get( crtTex )->assetLocation() / Get( crtTex )->assetName() ) == ( texPath / texName ) )
+                    const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
+                    if ( crtTex != INVALID_HANDLE<Texture> && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
                     {
                         continue;
                     }
@@ -2558,7 +2557,10 @@ namespace Divide
                         texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;
                     }
 
-                    setTextureLocked( usage, texture, sampler, op, useInGeometryPasses );
+                    if ( !setTextureLocked( usage, texture, sampler, op, useInGeometryPasses ) && crtTex == INVALID_HANDLE<Texture> )
+                    {
+                        op = TextureOperation::NONE;
+                    }
                 }
             }
         }

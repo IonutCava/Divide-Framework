@@ -2528,6 +2528,33 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         CHECK( Reflection::SamplesNon2DTexture( stage ) );
     }
 
+    TEST_CASE( "A separable fallback exposes only linked stages until a complete reload", "[shader][warmup]" )
+    {
+        using Mask = gl46core::UseProgramStageMask;
+        ShaderProgram::ShaderLoadData stages{};
+        auto& vertex    = stages[to_base( ShaderType::VERTEX )];
+        auto& fragment  = stages[to_base( ShaderType::FRAGMENT )];
+        vertex._type    = ShaderType::VERTEX;
+        fragment._type  = ShaderType::FRAGMENT;
+        vertex._compiled = true;
+        using Usage = Reflection::PushConstantsState;
+        vertex._reflectionData._pushConstantsState   = Usage::USED_SLOT_1;
+        fragment._reflectionData._pushConstantsState = Usage::USED_SLOT_2;
+
+        const auto partial = glShader::LinkedStages( stages );
+        CHECK_FALSE( partial.complete() );
+        CHECK( partial._pushConstants == Usage::USED_SLOT_1 );
+        CHECK( partial._linked == Mask::GL_VERTEX_SHADER_BIT );
+        CHECK( partial._missing == Mask::GL_FRAGMENT_SHADER_BIT );
+
+        fragment._compiled = true;
+        const auto full = glShader::LinkedStages( stages );
+        CHECK( full.complete() );
+        CHECK( full._pushConstants == Usage::USED_BOTH );
+        CHECK( full._linked == ( Mask::GL_VERTEX_SHADER_BIT | Mask::GL_FRAGMENT_SHADER_BIT ) );
+        CHECK( full._missing == Mask::GL_NONE_BIT );
+    }
+
     TEST_CASE( "OpenGL programs hand all their stages to the driver as SPIR-V or none of them", "[shader][opengl_spirv]" )
     {
         const auto addSampler = []( ShaderProgram::LoadData& stage, const TextureType type )
@@ -2629,6 +2656,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             return ShaderCache::ValidateBinary( candidate, driverHash, contentKey, ignoredFormat ).empty();
         };
 
+        // Legacy OpenGL binaries may contain a subset of the stages under the original content key.
+        CHECK( glShader::ProgramBinaryKey( 0u ) == 0u );
+        CHECK( rejected( file, driver, glShader::ProgramBinaryKey( content ) ) );
         CHECK( rejected( file, driver + 1u, content ) );
         CHECK( rejected( file, driver, content + 1u ) );
         CHECK( rejected( {}, driver, content ) );
