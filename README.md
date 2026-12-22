@@ -38,7 +38,7 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 
 | Neon Alley · Real-time lighting *(showcase)* | Canopy · Forest flyover |
 | :---: | :---: |
-| ![Neon Alley power failure](https://divide-studio.co.uk/images/divide_framework/showcase-neon-circuit.gif) | ![Canopy flyover](https://divide-studio.co.uk/images/divide_framework/showcase-canopy-flight.gif) |
+| ![Neon Alley power failure](https://divide-studio.co.uk/images/divide_framework/showcase-neon-circuit-v2b.gif) | ![Canopy flyover](https://divide-studio.co.uk/images/divide_framework/showcase-canopy-flight.gif) |
 | **Jolt rigid bodies & per-object motion blur** | **Clustered normal-mapped decals** |
 | ![Rigid bodies with per-object motion blur](https://divide-studio.co.uk/images/divide_framework/loop-physics-blur.gif) | ![Normal-mapped decals](https://divide-studio.co.uk/images/divide_framework/loop-decals-normals.gif) |
 | **Emissive materials, bloom & SSR** | **Editor · Node preview** |
@@ -48,7 +48,7 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 
 | Neon Alley · Real-time lighting *(showcase)* | Canopy · Terrain & instanced vegetation |
 | :---: | :---: |
-| ![Neon Alley](https://divide-studio.co.uk/images/divide_framework/showcase-neon-alley.webp) | ![Canopy vegetation](https://divide-studio.co.uk/images/divide_framework/showcase-canopy.webp) |
+| ![Neon Alley](https://divide-studio.co.uk/images/divide_framework/showcase-neon-alley-v2b.webp) | ![Canopy vegetation](https://divide-studio.co.uk/images/divide_framework/showcase-canopy.webp) |
 | **Rectangular area light & contact-hardening shadows** | **Global illumination · Sealed room** *(experimental)* |
 | ![Rectangular area light](https://divide-studio.co.uk/images/divide_framework/showcase-light-rectangle.webp) | ![Global illumination sealed room](https://divide-studio.co.uk/images/divide_framework/showcase-gi-sealed-room.webp) |
 | **glTF 2.0 PBR ("A Beautiful Game")** | **TestPBR · Metallic & roughness chart** |
