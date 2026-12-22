@@ -37,9 +37,9 @@
     </Player_Cam_0>
 </camera>
 <fog>
-    <fogDensity>0.03</fogDensity>
-    <fogScatter>0.03</fogScatter>
-    <fogColour r="0.699999988" g="0.699999988" b="0.800000012" />
+    <fogDensity>0.02</fogDensity>
+    <fogScatter>0.06</fogScatter>
+    <fogColour r="0.62" g="0.66" b="0.7" />
 </fog>
 <lod>
     <lodThresholds x="15" y="45" z="85" w="165" />
