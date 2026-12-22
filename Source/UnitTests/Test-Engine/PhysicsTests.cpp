@@ -872,6 +872,8 @@ namespace Divide
             };
             REQUIRE( initResult == ErrorCode::NO_ERR );
             CHECK( jolt.bodyCounts()._contactCap == 32768u );
+            // The contacts alone take 15 MiB. Check the size here because the heap fallback would hide a smaller block.
+            CHECK( jolt.bodyCounts()._tempAllocatorMiB > 15u );
 
             PhysicsJoltRayTestAccess::WaterProbeSetup setup{};
             setup._ticks = 2u;
