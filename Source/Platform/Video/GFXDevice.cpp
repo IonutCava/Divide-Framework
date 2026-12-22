@@ -1452,7 +1452,8 @@ namespace Divide
 
                 BlendingSettings& blendState = pipelineDescriptor._blendStates._settings[0];
                 blendState.enabled( true );
-                blendState.blendSrc( BlendProperty::SRC_ALPHA );
+                // For render targets that start out transparent: blending into one leaves its colour multiplied by its alpha
+                blendState.blendSrc( BlendProperty::ONE );
                 blendState.blendDest( BlendProperty::INV_SRC_ALPHA );
                 blendState.blendOp( BlendOperation::ADD );
                 _drawFSTexturePipelineBlendCmd._pipeline = newPipeline( pipelineDescriptor );
