@@ -73,6 +73,20 @@ vec3 rectangleContribution(in Light light, in vec3 toCentre, in vec3 halfU, in v
     }
     return result;
 }
+
+// The mask holds what the main view's camera sees. Reflections, blended surfaces and previews keep the cascades alone.
+#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(NO_SSAO)
+#define GetScreenSpaceShadow(LIGHT) (HasScreenSpaceShadow(LIGHT) ? SampleScreenTexture(texSSAO).g : 1.f)
+#else //MAIN_DISPLAY_PASS...
+#define GetScreenSpaceShadow(LIGHT) 1.f
+#endif //MAIN_DISPLAY_PASS...
+
+// Cascades and contact shadows often see the same occluder, so the darker one wins instead of both adding up
+float directionalVisibility(in Light light, in float tanAcosNdL, in vec4 positionDx, in vec4 positionDy)
+{
+    return min(getShadowMultiplierDirectional(light._options.y, tanAcosNdL, positionDx, positionDy), GetScreenSpaceShadow(light));
+}
+
 float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
 {
     float ret = 1.f;
@@ -82,8 +96,7 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
         const Light light = dvd_LightSource[lightIdx];
 
         const vec3 lightVec = normalize(-light._directionWV.xyz);
-        const int shadowIndex = dvd_LightSource[lightIdx]._options.y;
-        ret *= (shadowIndex >= 0 ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), positionDx, positionDy) : 1.f);
+        ret *= (light._options.y >= 0 ? directionalVisibility(light, TanAcosNdL(GetNdotL(normalWV, lightVec)), positionDx, positionDy) : 1.f);
     }
 
     const uint cluster = GetClusterIndex(gl_FragCoord);
@@ -136,8 +149,7 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const Light light = dvd_LightSource[lightIdx];
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const float ndl = GetNdotL(N, lightVec);
-        const int shadowIndex = light._options.y;
-        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
+        const float shadowMultiplier = light._options.y >= 0 && receivesShadows ? directionalVisibility(light, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, shadowMultiplier, ndl, ndv, material);
     }
 

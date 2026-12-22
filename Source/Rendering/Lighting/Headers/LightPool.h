@@ -151,6 +151,10 @@ class LightPool final : public FrameListener, public PlatformContextComponent
         return _lightingFrame.resolve(light.getGUID(), light.intensity());
     }
 
+    /// The one directional light whose contact shadows are traced in screen space: the first that lights the scene and casts
+    /// shadows. Returns false if there is none, for example at night.
+    [[nodiscard]] bool screenSpaceShadowDirection(float3& directionToLightOut) const;
+
     [[nodiscard]] bool addLight(Light& light);
     [[nodiscard]] bool removeLight(const Light& light);
     void toggleLightType(const LightType type)                   noexcept { toggleLightType(type, !lightTypeEnabled(type)); }
@@ -272,6 +276,8 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     std::array<bool,              to_base(LightType::COUNT)>   _lightTypeState{};
     ShadowProperties _shadowBufferData;
     ShadowCameraState<mat4<F32>> _directionalShadowCamera;
+    [[nodiscard]] const Light* screenSpaceShadowLight() const;
+
     LightingFrame _lightingFrame{};
     std::array<F32, Config::MAX_LOCAL_PLAYER_COUNT> _shadowTessPixelScales{};
     std::array<F32, 3> _shadowRangeCameraEye{};

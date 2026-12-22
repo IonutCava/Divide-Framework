@@ -2142,6 +2142,10 @@ namespace Divide
             depthParams._stagePass._passType = RenderPassType::PRE_PASS;
             alphaTestedDepthPass( depthParams, camSnapshot, bufferInOut, memCmdInOut );
         }
+        if ( _stage == RenderStage::DISPLAY && doPrePass )
+        {
+            _context.getRenderer().postFX().lightingPass( playerIdx, camSnapshot, bufferInOut );
+        }
         if ( doMainPass ) [[likely]]
         {
             // Shadow main passes already draw every bin, alpha-tested casters included.
