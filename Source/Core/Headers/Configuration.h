@@ -291,8 +291,9 @@ struct Configuration final : XML::IXMLSerializable {
             /// Contact shadows from the sun, traced through the depth buffer. Scenes can override strength and reach.
             struct ScreenSpaceShadows
             {
-                /// Share of the sun's direct light a full shadow removes
-                F32 strength = 1.f;
+                /// Share of the sun's direct light a full shadow removes. Below 1 because the blades and leaves that cast most of
+                /// these shadows let some light through.
+                F32 strength = 0.6f;
                 /// Longest shadow ray, in metres
                 F32 reach = 0.5f;
                 /// Assumed depth of an occluder, in metres. Thicker finds more shadows and adds halos behind thin geometry.
