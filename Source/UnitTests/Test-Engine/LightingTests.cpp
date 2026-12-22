@@ -22,6 +22,8 @@
 #include "Graphs/Headers/SceneNodeRenderState.h"
 #include "Platform/Video/Headers/CubeFaces.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
+#include "Scenes/Headers/SceneState.h"
+#include "Utility/Headers/XMLNode.h"
 #include "Platform/Video/Headers/Commands.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
@@ -469,6 +471,44 @@ namespace Divide
         CHECK(SceneEnvironmentProbePool::RoughnessMipCount(0u) == 1u);
     }
 
+    TEST_CASE("A world AO ceiling clips the rendered span, including the margin above static geometry", "[lighting][shadows][worldAO]")
+    {
+        using Span = std::array<F32, 2>;
+        WorldAOCacheKey key{ ._height = { -10.f, 80.f } };
+        CHECK(WorldAOVerticalSpan(key, 50.f) == Span{ -60.f, 130.f });
+        key._ceiling = 500.f;
+        CHECK(WorldAOVerticalSpan(key, 50.f) == Span{ -60.f, 130.f });
+        // A moving roof can sit above everything static
+        key._ceiling = 90.f;
+        CHECK(WorldAOVerticalSpan(key, 50.f) == Span{ -60.f, 90.f });
+        key._ceiling = 12.f;
+        CHECK(WorldAOVerticalSpan(key, 50.f) == Span{ -60.f, 12.f });
+        // The span never turns over
+        key._ceiling = -500.f;
+        CHECK(WorldAOVerticalSpan(key, 50.f) == Span{ -60.f, -10.f });
+    }
+
+    TEST_CASE("The world AO ceiling round-trips through scene XML and rejects bad values", "[scene][worldAO][xml]")
+    {
+        platformInitRunListener::PlatformInit();
+
+        XML::Document scene;
+        CHECK(LoadSceneWorldAOCeiling(scene.root()) == F32_MAX);
+        SaveSceneWorldAOCeiling(scene.root(), F32_MAX);
+        CHECK_FALSE(scene.root().child("options").child("worldAOCeiling").valid());
+        SaveSceneWorldAOCeiling(scene.root(), 12.5f);
+        CHECK(LoadSceneWorldAOCeiling(scene.root()) == 12.5f);
+        SaveSceneWorldAOCeiling(scene.root(), F32_MAX);
+        CHECK_FALSE(scene.root().child("options").child("worldAOCeiling").valid());
+
+        for (const std::string_view value : { "inf", "nan", "high" })
+        {
+            CAPTURE(value);
+            scene.root().ensureChild("options").ensureChild("worldAOCeiling").setText(value);
+            CHECK(LoadSceneWorldAOCeiling(scene.root()) == F32_MAX);
+        }
+    }
+
     TEST_CASE("World AO reuses coverage until content or its retained footprint changes", "[lighting][shadows][worldAO]")
     {
         WorldAOCacheKey key
@@ -488,6 +528,13 @@ namespace Divide
         CHECK_FALSE(cache.needsRefresh(key, false, recenterDistance));
         CHECK(cache.needsRefresh(key, true, recenterDistance));
 
+        SECTION("A new ceiling changes what a level contains")
+        {
+            key._ceiling = 12.f;
+            CHECK(cache.needsRefresh(key, false, recenterDistance));
+            cache._key = key;
+            CHECK_FALSE(cache.needsRefresh(key, false, recenterDistance));
+        }
         SECTION("Small camera movements preserve the original footprint and matrix")
         {
             key._center[0] += recenterDistance - 1.f;

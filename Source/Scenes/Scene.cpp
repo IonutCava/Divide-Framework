@@ -306,6 +306,7 @@ namespace Divide
             pt.ensureChild("wind").ensureChild("windSpeed").setValue(state()->windSpeed());
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
+            SaveSceneWorldAOCeiling( pt, state()->renderState().worldAOCeiling() );
 
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
@@ -387,6 +388,7 @@ namespace Divide
         {
             state()->physicsSettings( PhysicsSceneSettings{} );
             state()->renderState().toneMapSettings( SceneToneMapSettings{} );
+            state()->renderState().worldAOCeiling( F32_MAX );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -407,6 +409,7 @@ namespace Divide
 
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
+        state()->renderState().worldAOCeiling( LoadSceneWorldAOCeiling( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 
@@ -2831,6 +2834,7 @@ namespace Divide
         LightingFrame frame{};
         frame._sceneGUID = getGUID();
         frame._worldAORevision = _sceneGraph->worldAORevision();
+        frame._worldAOCeiling = renderState.worldAOCeiling();
         frame._visibilityDistances = { renderState.generalVisibility(), renderState.treeVisibility() };
         frame._renderGeometry = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_GEOMETRY );
         frame._renderWireframe = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_WIREFRAME );

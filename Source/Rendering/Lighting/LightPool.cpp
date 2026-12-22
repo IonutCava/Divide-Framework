@@ -489,6 +489,7 @@ namespace Divide
             ._revision = _lightingFrame._worldAORevision,
             ._center = {camera._eye.x, camera._eye.z},
             ._height = _lightingFrame._staticHeightRange,
+            ._ceiling = _lightingFrame._worldAOCeiling,
             ._renderMask = renderMask
         };
         _shadowBufferData._worldAO = ShadowMap::generateWorldAO( worldAOKey, bufferInOut, memCmdInOut );
