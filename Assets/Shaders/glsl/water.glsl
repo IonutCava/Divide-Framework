@@ -121,7 +121,7 @@ void main()
     const IBLGradients gradients = IBL_GRADIENTS(vec3(0.f), vec2(0.f));
 #if defined(MAIN_DISPLAY_PASS)
 #if defined(OIT_PASS) || defined(TRANSPARENCY_PASS)
-    const float waterRoughness = getRoughness(data, VAR._texCoord, 0.f, vertexNormalDerivativesSq());
+    const float waterRoughness = getRoughness(data, VAR._texCoord, vertexNormalDerivativesSq());
 #else
     const float waterRoughness = sampleTexSceneNormals().b;
 #endif

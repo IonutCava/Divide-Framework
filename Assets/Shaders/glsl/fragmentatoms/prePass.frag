@@ -32,9 +32,8 @@ void writeGBuffer(in vec3 normalWV, in float roughness) {
 
 void writeGBuffer(in NodeMaterialData data, in float normalDerivativesSq) {
 #if defined(MAIN_DISPLAY_PASS)
-    float normalVariation = 0.f;
-    const vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0), normalVariation);
-    const float roughness = getRoughness(data, VAR._texCoord, normalVariation, normalDerivativesSq);
+    const vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0));
+    const float roughness = getRoughness(data, VAR._texCoord, normalDerivativesSq);
 
     writeGBuffer(normalWV, roughness);
 #endif //MAIN_DISPLAY_PASS

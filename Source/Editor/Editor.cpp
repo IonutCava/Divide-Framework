@@ -81,6 +81,13 @@ namespace Divide
             return descriptor._packing == GFXImagePacking::NORMALIZED && !IsRenderTargetAttachment( descriptor );
         }
 
+        /// BC5 normal maps store only X and Y. The shader rebuilds Z, so that they keep their usual colours.
+        [[nodiscard]] bool ImguiTextureNeedsNormalZ( const Handle<Texture> texture )
+        {
+            const Texture* tex = texture != INVALID_HANDLE<Texture> ? Get( texture ) : nullptr;
+            return tex != nullptr && tex->descriptor()._baseFormat == GFXImageFormat::BC5u;
+        }
+
         [[nodiscard]] F32 SRGBToLinear( const F32 value ) noexcept
         {
             return value <= 0.04045f ? value / 12.92f : std::pow( (value + 0.055f) / 1.055f, 2.4f );
@@ -181,10 +188,13 @@ namespace Divide
         pushConstants.data[0]._vec[2].y  = data._isDepthTexture ? 1.f : 0.f;
         pushConstants.data[0]._vec[2].z  = data._flip ? 1.f : 0.f;
         pushConstants.data[0]._vec[2].w  = g_imguiTargetIsLinearScreen ? 1.f : 0.f;
-        // If the callback doesn't specify a texture, keep the flag of the currently bound one. The draw loop updates it on texture changes.
+        // If the callback doesn't specify a texture, keep the flags of the currently bound one. The draw loop updates them on texture changes.
         pushConstants.data[0]._vec[3].x  = data._texture != INVALID_HANDLE<Texture>
                                                           ? (ImguiTextureNeedsLinearisation( data._texture ) ? 1.f : 0.f)
                                                           : g_lastImguiPushConstants.data[0]._vec[3].x;
+        pushConstants.data[0]._vec[3].y  = data._texture != INVALID_HANDLE<Texture>
+                                                          ? (ImguiTextureNeedsNormalZ( data._texture ) ? 1.f : 0.f)
+                                                          : g_lastImguiPushConstants.data[0]._vec[3].y;
         g_lastImguiPushConstants = pushConstants;
         return pushConstants;
     }
@@ -394,6 +404,7 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back("flip uint(PushData0[2].z)");
             shaderDescriptor._globalDefines.emplace_back("convertToSRGB (uint(PushData0[2].w) == 1)");
             shaderDescriptor._globalDefines.emplace_back("lineariseTexture (uint(PushData0[3].x) == 1)");
+            shaderDescriptor._globalDefines.emplace_back("rebuildNormalZ (uint(PushData0[3].y) == 1)");
 
             _imguiProgram = CreateResource( shaderResDescriptor );
 
@@ -1853,10 +1864,10 @@ namespace Divide
 
                     ImTextureID imguiTexID = pcmd.GetTexID();
 
+                    const Handle<Texture> tex = from_TexID( imguiTexID );
+
                     if ( imguiTexID != crtImguiTexID )
                     {
-                        const Handle<Texture> tex = from_TexID( imguiTexID );
-
                         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
 
                         {
@@ -1869,13 +1880,17 @@ namespace Divide
                         }
                         crtImguiTexID = imguiTexID;
                         newCommand = true;
+                    }
 
-                        const F32 linearise = ImguiTextureNeedsLinearisation( tex ) ? 1.f : 0.f;
-                        if ( g_lastImguiPushConstants.data[0]._vec[3].x != linearise )
-                        {
-                            g_lastImguiPushConstants.data[0]._vec[3].x = linearise;
-                            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData = g_lastImguiPushConstants;
-                        }
+                    // Checked for every draw: a preview callback may have set the flags for an image that was then clipped away
+                    const F32 linearise = ImguiTextureNeedsLinearisation( tex ) ? 1.f : 0.f;
+                    const F32 rebuildNormalZ = ImguiTextureNeedsNormalZ( tex ) ? 1.f : 0.f;
+                    if ( g_lastImguiPushConstants.data[0]._vec[3].x != linearise || g_lastImguiPushConstants.data[0]._vec[3].y != rebuildNormalZ )
+                    {
+                        g_lastImguiPushConstants.data[0]._vec[3].x = linearise;
+                        g_lastImguiPushConstants.data[0]._vec[3].y = rebuildNormalZ;
+                        GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData = g_lastImguiPushConstants;
+                        newCommand = true;
                     }
 
                     if ( newCommand )
