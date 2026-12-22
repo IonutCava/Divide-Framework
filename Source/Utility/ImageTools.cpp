@@ -252,7 +252,8 @@ ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
     const ResourcePath working = getWorkingDirectory();
     if ( !working.empty() && source.is_absolute() )
     {
-        const std::filesystem::path relative = source.lexically_relative( working.fileSystemPath() );
+        // The working directory can itself be a symlink or junction, so both sides must be resolved to compare them
+        const std::filesystem::path relative = ResourcePath{ source }.getRelative( working ).fileSystemPath();
         if ( !relative.empty() && *relative.begin() != ".." )
         {
             source = relative;
