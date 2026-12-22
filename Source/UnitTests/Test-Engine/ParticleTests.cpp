@@ -287,6 +287,34 @@ namespace Divide
         }
     }
 
+    TEST_CASE("Particle box spawns snap to grid points inside the box", "[particles]")
+    {
+        ParticleData data(256u, kPosition);
+        ParticleSource source;
+        source.setBurst(256u, 0u);
+        auto box = std::make_shared<ParticleBoxGenerator>();
+        box->pos(float3{10.f, 1.f, -2.f});
+        box->halfExtent(float3{1.2f, 0.f, 1.f});
+        box->spacing(float3{0.4f, 0.5f, 0.6f});
+        source.addGenerator(box);
+        source.emit(FIXED_UPDATE_RATE_US, data);
+        REQUIRE(data.aliveCount() == 256u);
+
+        // 1.2 m holds three steps of 0.4 m to each side. 1 m holds one of 0.6 m: the second would land outside.
+        F32 maxX = 0.f, maxZ = 0.f;
+        for (U32 i = 0u; i < data.aliveCount(); ++i)
+        {
+            const float3 offset = data._position[i].xyz - float3{10.f, 1.f, -2.f};
+            CHECK(std::abs(offset.x / 0.4f - std::round(offset.x / 0.4f)) < 1e-3f);
+            CHECK(std::abs(offset.z / 0.6f - std::round(offset.z / 0.6f)) < 1e-3f);
+            CHECK(offset.y == 0.f);
+            maxX = std::max(maxX, std::abs(offset.x));
+            maxZ = std::max(maxZ, std::abs(offset.z));
+        }
+        CHECK(maxX == Catch::Approx(1.2f).margin(1e-3f));
+        CHECK(maxZ == Catch::Approx(0.6f).margin(1e-3f));
+    }
+
     TEST_CASE("Particle gravity integrates once per fixed step and floor bounces inward motion", "[particles]")
     {
         ParticleData data(1u, kPosition | kVelocity | kAcceleration);

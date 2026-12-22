@@ -99,6 +99,7 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
     struct ParticleInstance
     {
         std::array<F32, 4u> _positionSize;
+        /// Holds the encoded velocity and age instead for emitters with a velocity shutter
         UColour4 _colour;
     };
     static_assert(sizeof(ParticleInstance) == 4u * sizeof(F32) + sizeof(UColour4));
@@ -140,6 +141,8 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
     bool _settingsDirty = false;
     U32 _geometryIndexCount = 0u;
     F32 _geometryRadius = 0.f;
+    /// Largest velocity component of the live particles, so the encoded velocities use their whole range
+    F32 _velocityRange = 0.f;
 
     vector<std::shared_ptr<ParticleSource>> _sources;
     vector<std::shared_ptr<ParticleUpdater>> _updaters;
