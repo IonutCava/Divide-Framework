@@ -1023,6 +1023,7 @@ namespace Divide
 
         compModule._defines.emplace_back( "CULL_TREES" );
         compModule._defines.emplace_back( Util::StringFormat( "MAX_VEGETATION_TREE_MESHES {}", MAX_VEGETATION_TREE_MESHES ) );
+        compModule._defines.emplace_back( Util::StringFormat( "TREE_RANGE_VECTORS {}", TREE_RANGE_VECTORS ) );
         ResourceDescriptor<ShaderProgram> instanceCullShaderTrees( "instanceCullVegetation_Trees" );
         instanceCullShaderTrees.waitForReady( false );
         ShaderProgramDescriptor& shaderCompDescriptorTrees = instanceCullShaderTrees._propertyDescriptor;
@@ -1689,10 +1690,13 @@ namespace Divide
                                (_appliedWindAnimation.load( std::memory_order_relaxed ) &&
                                 TreeWindAnimatedInPass( renderStagePass, renderingConfig.shadowMapping.csm.treeWindMaxCascade )) ? 1u : 0u );
                 {
-                    static_assert(MAX_VEGETATION_TREE_MESHES == 4u, "Tree range uniforms are packed in a uvec4");
-                    const auto& ranges = instance->_treeRanges;
-                    const uint4 treeRangeOffsets{ ranges[0]._offset, ranges[1]._offset, ranges[2]._offset, ranges[3]._offset };
-                    const uint4 treeRangeCounts{ ranges[0]._count, ranges[1]._count, ranges[2]._count, ranges[3]._count };
+                    std::array<uint4, TREE_RANGE_VECTORS> treeRangeOffsets{};
+                    std::array<uint4, TREE_RANGE_VECTORS> treeRangeCounts{};
+                    for ( size_t mesh = 0u; mesh < MAX_VEGETATION_TREE_MESHES; ++mesh )
+                    {
+                        treeRangeOffsets[mesh / 4u][mesh % 4u] = instance->_treeRanges[mesh]._offset;
+                        treeRangeCounts[mesh / 4u][mesh % 4u]  = instance->_treeRanges[mesh]._count;
+                    }
                     uniforms->set( _ID( "dvd_treeRangeOffsets" ), PushConstantType::UVEC4, treeRangeOffsets );
                     uniforms->set( _ID( "dvd_treeRangeCounts" ), PushConstantType::UVEC4, treeRangeCounts );
                 }
@@ -1773,7 +1777,7 @@ namespace Divide
                     {
                         bindVegetationData( commands );
                         // One workgroup per species: each compacts its own range into the draw buffer.
-                        computeCmd._workGroupSize.set( to_U32( MAX_VEGETATION_TREE_MESHES ), 1, 1 );
+                        computeCmd._workGroupSize.set( to_U32( _treeMeshNames.size() ), 1, 1 );
                         GFX::EnqueueCommand<GFX::BindPipelineCommand>( commands )->_pipeline = occlusion ? _occlusionPipelineTrees : _cullPipelineTrees;
                         GFX::EnqueueCommand( commands, cullConstantsCmd );
                         GFX::EnqueueCommand( commands, computeCmd );

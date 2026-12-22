@@ -172,9 +172,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         for ( I32 j = 1; j < 5; ++j )
         {
             const XML::Node grassBillboard = vegetation.child( Util::StringFormat( "grassBillboard{}", j ) );
-            const XML::Node treeMesh = vegetation.child( Util::StringFormat( "treeMesh{}", j ) );
             AddVariable( descriptor, Util::StringFormat( "grassBillboard{}", j ), grassBillboard.text() );
-            AddVariable( descriptor, Util::StringFormat( "treeMesh{}", j ), treeMesh.text() );
             AddVariableF( descriptor, Util::StringFormat( "grassScale{}", j ), grassBillboard.attribute( "scale", 1.0f ) );
             AddVariableF( descriptor,
                           Util::StringFormat( "grassLean{}", j ),
@@ -184,6 +182,12 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             AddVariable( descriptor, Util::StringFormat( "grassORM{}", j ), grassBillboard.attribute( "orm" ).value_or( "" ) );
             descriptor._grassSheen[j - 1] = ReadGrassLayerSheen( grassBillboard, terrainDescriptorPath.string() );
             WarnIfGrassBillboardLiesFlat( grassBillboard, terrainDescriptorPath.string() );
+        }
+
+        for ( size_t j = 1u; j <= MAX_VEGETATION_TREE_MESHES; ++j )
+        {
+            const XML::Node treeMesh = vegetation.child( Util::StringFormat( "treeMesh{}", j ) );
+            AddVariable( descriptor, Util::StringFormat( "treeMesh{}", j ), treeMesh.text() );
             AddVariableF( descriptor, Util::StringFormat( "treeScale{}", j ), treeMesh.attribute( "scale", 1.0f ) );
             const F32 density = treeMesh.attribute( "density", 1.0f );
             if ( !std::isfinite( density ) || density < 0.f )

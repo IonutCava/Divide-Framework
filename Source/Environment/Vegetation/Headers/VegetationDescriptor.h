@@ -42,7 +42,11 @@ namespace Divide
 class Terrain;
 class Vegetation;
 
-constexpr size_t MAX_VEGETATION_TREE_MESHES = 4u;
+/// Tree meshes one terrain can grow
+constexpr size_t MAX_VEGETATION_TREE_MESHES = 8u;
+/// Vectors the tree culling shader reads the meshes' ranges from, four meshes to a vector
+constexpr size_t TREE_RANGE_VECTORS = ( MAX_VEGETATION_TREE_MESHES + 3u ) / 4u;
+static_assert( MAX_VEGETATION_TREE_MESHES <= MAX_PLACEMENT_TREE_RULES, "Every tree mesh can have a placement rule" );
 
 struct GrassMapLayer
 {
@@ -389,6 +393,8 @@ struct PropertyDescriptor<Vegetation>
     /// Per-layer packed occlusion (R), roughness (G) and metalness (B) maps for the billboard cards, or empty
     string billboardORMArray = "";
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
+    std::array<F32, MAX_VEGETATION_TREE_MESHES> treeScales = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
+    std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDensities = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
     /// Scale of the grass billboard each of the first billboard layers draws, by layer
     float4 grassScales = VECTOR4_UNIT;
     /// Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer
@@ -402,8 +408,6 @@ struct PropertyDescriptor<Vegetation>
     GrassPlacementSettings grassPlacement{};
     GrassWindSettings grassWind{};
     TreeWindSettings treeWind{};
-    float4 treeScales = VECTOR4_UNIT;
-    float4 treeDensities = VECTOR4_UNIT;
     Terrain* parentTerrain = nullptr;
     U32 chunkSize = 0u;
     /// Picks the layout of grass and trees. The same seed lays a terrain out the same way on every run.
