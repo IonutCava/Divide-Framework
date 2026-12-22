@@ -750,6 +750,9 @@ namespace Sky {
     constexpr F32 CLOUD_HORIZON_FADE_HEIGHT = 0.4f;
     /// Metres above the underside of the clouds over which their shadows fade out: a peak that rises through them stands in the sun
     constexpr F32 CLOUD_SHADOW_FADE_METRES = 1000.f;
+    /// Metres above the underside of the clouds at which the map's texels lie, roughly the middle of the clouds' mass. A light that
+    /// turns between two redraws then shifts the upper and the lower parts of a shadow in opposite ways, not the whole shadow.
+    constexpr F32 CLOUD_SHADOW_REFERENCE_METRES = 750.f;
     /// The cloud shadow map covers one repeat of the cloud pattern: 2048 texels of about 24 m, one byte each
     constexpr U32 CLOUD_SHADOW_RESOLUTION = 2048u;
     /// Rows redrawn per frame while the clouds or the sun change, so a full redraw takes 64 frames
