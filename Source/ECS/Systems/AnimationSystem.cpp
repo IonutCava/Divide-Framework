@@ -12,12 +12,16 @@ namespace Divide {
     {
         void UpdatePoseBounds( AnimationComponent& comp )
         {
-            BoundingBox poseBounds;
-            if ( comp.parentSGN() == nullptr || !comp.takePoseBounds( poseBounds ) )
+            BoundsComponent* const bounds = comp.parentSGN() != nullptr ? comp.parentSGN()->get<BoundsComponent>() : nullptr;
+            if ( bounds == nullptr )
             {
+                // A component added later starts without the box, even if the pose is paused
+                comp.resetPoseBounds();
                 return;
             }
-            if ( BoundsComponent* const bounds = comp.parentSGN()->get<BoundsComponent>() )
+
+            BoundingBox poseBounds;
+            if ( comp.takePoseBounds( poseBounds ) )
             {
                 bounds->setLocalBoundsOverride( poseBounds );
             }
@@ -91,10 +95,10 @@ namespace Divide {
 
         // Each component only reads its own clip and writes its own node's bounds, so crowds can be spread across workers.
         // The bounds system runs after this one, so the box and the drawn frame change in the same update.
-        constexpr U32 g_parallelPoseThreshold = 128u;
-        constexpr U32 g_componentsPerPartition = 64u;
+        constexpr U32 PARALLEL_POSE_THRESHOLD = 128u;
+        constexpr U32 COMPONENTS_PER_PARTITION = 64u;
         const U32 componentCount = to_U32( _componentCache.size() );
-        if ( componentCount >= g_parallelPoseThreshold )
+        if ( componentCount >= PARALLEL_POSE_THRESHOLD )
         {
             Parallel_For
             (
@@ -102,7 +106,7 @@ namespace Divide {
                 ParallelForDescriptor
                 {
                     ._iterCount = componentCount,
-                    ._partitionSize = g_componentsPerPartition
+                    ._partitionSize = COMPONENTS_PER_PARTITION
                 },
                 [this]( const U32 start, const U32 end )
                 {
