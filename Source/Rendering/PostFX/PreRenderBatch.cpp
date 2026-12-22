@@ -681,7 +681,8 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
             });
         }
 
-        if ( _adaptiveExposureValueNeedsUpdate )
+        // The editor shows this value next to luminanceTex(), which is the first player's
+        if ( _adaptiveExposureValueNeedsUpdate && idx == 0u )
         {
             _adaptiveExposureValueNeedsUpdate = false;
 
