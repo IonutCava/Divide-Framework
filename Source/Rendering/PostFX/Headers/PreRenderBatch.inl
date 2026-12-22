@@ -64,7 +64,7 @@ namespace Divide {
     }
 
     [[nodiscard]] inline Handle<Texture> PreRenderBatch::luminanceTex() const noexcept {
-        return _currentLuminance;
+        return _currentLuminance[0u];
     }
 
 }; //namespace Divide
