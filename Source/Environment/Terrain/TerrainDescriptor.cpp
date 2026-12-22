@@ -149,6 +149,14 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "grassTintStrength", groundBlend._tintStrength );
         AddVariableF( descriptor, "grassTintStart", groundBlend._tintStart );
         AddVariableF( descriptor, "grassTintEnd", groundBlend._tintEnd );
+        const GrassPlacementSettings grassPlacement = ReadGrassPlacement( vegetation, terrainDescriptorPath.string() );
+        AddVariableF( descriptor, "grassPlacementJitter", grassPlacement._jitter );
+        AddVariableF( descriptor, "grassPlacementPatchSize", grassPlacement._patchSize );
+        AddVariableF( descriptor, "grassPlacementPatchVariation", grassPlacement._patchVariation );
+        AddVariableF( descriptor, "grassPlacementClumpVariation", grassPlacement._clumpVariation );
+        AddVariableF( descriptor, "grassPlacementLean", grassPlacement._leanDegrees );
+        AddVariableF( descriptor, "grassPlacementDensity", grassPlacement._density );
+        AddVariableF( descriptor, "vegetationPlacementSeed", to_F32( ReadVegetationPlacementSeed( vegetation, terrainDescriptorPath.string() ) ) );
         if ( !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) ||
              !ParseGrassClutter( vegetation, descriptor._grassClutter, terrainDescriptorPath.string() ) )
         {
@@ -163,6 +171,9 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             AddVariable( descriptor, Util::StringFormat( "grassBillboard{}", j ), grassBillboard.text() );
             AddVariable( descriptor, Util::StringFormat( "treeMesh{}", j ), treeMesh.text() );
             AddVariableF( descriptor, Util::StringFormat( "grassScale{}", j ), grassBillboard.attribute( "scale", 1.0f ) );
+            AddVariableF( descriptor,
+                          Util::StringFormat( "grassLean{}", j ),
+                          ClampVegetationTuning( "lean", ReadVegetationTuning( grassBillboard.attribute( "lean" ), "lean", 1.f ), 1.f, 0.f, 1.f, terrainDescriptorPath.string() ) );
             AddVariable( descriptor, Util::StringFormat( "grassNormal{}", j ), grassBillboard.attribute( "normal" ).value_or( "" ) );
             AddVariable( descriptor, Util::StringFormat( "grassORM{}", j ), grassBillboard.attribute( "orm" ).value_or( "" ) );
             AddVariableF( descriptor, Util::StringFormat( "treeScale{}", j ), treeMesh.attribute( "scale", 1.0f ) );
@@ -355,6 +366,14 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
         addLayer( image,
                   GetVariable( descriptor, Util::StringFormat( "grassNormal{}", i ) ),
                   GetVariable( descriptor, Util::StringFormat( "grassORM{}", i ) ) );
+        // This billboard's settings hold for its layer and for every later one, until a later billboard takes its own
+        const F32 scale = GetVariableF( descriptor, Util::StringFormat( "grassScale{}", i ) );
+        const F32 lean = GetVariableF( descriptor, Util::StringFormat( "grassLean{}", i ) );
+        for ( U8 layer = lists._clutterFirstLayer; layer < MAX_GRASS_BILLBOARDS; ++layer )
+        {
+            lists._scales[layer] = scale;
+            lists._leans[layer] = lean;
+        }
         ++lists._clutterFirstLayer;
     }
     if ( lists._clutterFirstLayer == 0u && !descriptor._grassClutter.empty() )

@@ -367,6 +367,34 @@ namespace Terrain
     constexpr U16 COVERAGE_TINT_MAP_SIZE = 512u;
 } // namespace Terrain
 
+namespace Vegetation
+{
+    /// Furthest a terrain's grass placement may move a clump from its pattern point along each ground axis, in metres
+    constexpr F32 GRASS_MAX_JITTER = 4.f;
+    /// Smallest size in metres of the patches of taller grass
+    constexpr F32 GRASS_MIN_PATCH_SIZE = 0.5f;
+    /// Most a patch may grow above its billboard's scale, as a share of that scale
+    constexpr F32 GRASS_MAX_PATCH_VARIATION = 0.6f;
+    /// Most a clump may differ from its patch, as a share of its scale
+    constexpr F32 GRASS_MAX_CLUMP_VARIATION = 0.3f;
+    /// Furthest a clump may lean off the ground's normal, in degrees
+    constexpr F32 GRASS_MAX_LEAN_DEGREES = 30.f;
+    /// Bounds of a terrain's grass density: clumps for each point of the default placement pattern. Instance buffers
+    /// and placement caches grow with it (48 bytes a clump).
+    constexpr F32 GRASS_MIN_DENSITY = 0.25f;
+    constexpr F32 GRASS_MAX_DENSITY = 4.f;
+    /// The scale a density map alone gives a clump or a tree, as a multiple of its billboard's, card's or mesh's scale
+    constexpr F32 GRASS_MIN_DENSITY_SCALE = 0.75f;
+    constexpr F32 GRASS_MAX_DENSITY_SCALE = 1.25f;
+    /// Noise salts of the taller-grass patches and their finer detail. No clutter card's patches use them.
+    constexpr U32 GRASS_PATCH_SALT = 101u;
+    constexpr U32 GRASS_PATCH_DETAIL_SALT = 102u;
+    /// Size of the patches' finer detail as a share of the patch size
+    constexpr F32 GRASS_PATCH_DETAIL_SIZE = 0.37f;
+    /// The largest whole number an F32 terrain variable holds exactly, which bounds a terrain's placement seed
+    constexpr U32 MAX_PLACEMENT_SEED = (1u << 24u) - 1u;
+} // namespace Vegetation
+
 namespace Animation
 {
     /// Lowest clip sample rate, and the rate used when a clip's keys lie on no regular grid

@@ -481,8 +481,9 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     vector<Handle<Mesh>> _treeMeshes;
     vector<std::pair<Handle<Material>, Handle<Material>>> _treeMaterials;
 
-    eastl::unordered_set<float2> _grassPositions;
-    eastl::unordered_set<float2> _treePositions;
+    /// The placement pattern every chunk shares, in a fixed order: a point's index picks its random draws
+    vector<float2> _grassPositions;
+    vector<float2> _treePositions;
 
     Handle<ShaderProgram> _cullShaderGrass = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _cullShaderTrees = INVALID_HANDLE<ShaderProgram>;
