@@ -628,7 +628,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
-        // The count reserves one queued task for this thread, but a queue can miss it briefly while others dequeue
+        // The count reserves one queued task for this thread, but a queue can look empty for a moment while other threads use it
         do
         {
             if ( _highPriorityqueue.try_dequeue( taskOut ) )

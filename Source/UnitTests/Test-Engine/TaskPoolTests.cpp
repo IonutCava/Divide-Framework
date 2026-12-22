@@ -804,7 +804,7 @@ namespace Divide
             }
             CHECK( visits.load() == descriptor._iterCount * loopCount );
 
-            // One worker cannot drain all the helpers before the pool stops
+            // Leave one worker running, so most helpers are still queued when the pool stops
             pool.activeWorkerLimit( 1u );
             release.store( true );
             pool.shutdown();
