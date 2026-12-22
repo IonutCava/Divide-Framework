@@ -318,6 +318,11 @@ namespace Divide::Networking
         _waitingPackets.fetch_sub( 1u );
     }
 
+    bool Connection::hasWaitingPackets() const
+    {
+        return _waitingPackets.load() > 0u;
+    }
+
     bool Connection::acceptsHeader( const NetworkPacket::Header& header )
     {
         const std::optional<size_t> maxBodyBytes = MaxPacketBodyBytes( header._opCode, _ownerType == Owner::SERVER ? PacketSender::CLIENT : PacketSender::SERVER );

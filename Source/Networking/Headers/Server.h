@@ -59,6 +59,7 @@ namespace Networking
         [[nodiscard]] bool start();
         void stop();
 
+        /// These two skip clients that left. Call them only from the thread that updates the server
         void messageClient(Connection_ptr client, const NetworkPacket& msg);
         void messageAllClients(const NetworkPacket& msg, Connection_ptr ignoreClient = nullptr);
 
@@ -72,10 +73,11 @@ namespace Networking
         // This server class should override thse functions to implement
         // customised functionality
 
-        // Called when a client connects, you can veto the connection by returning false
+        // Called when a client connects, you can veto the connection by returning false.
+        // Runs on the context thread, before the client joins the list of connections
         virtual bool onClientConnect(Connection_ptr client);
 
-        // Called when a client appears to have disconnected
+        // Called once by update() for each client that left, after its removal from the list of connections
         virtual void onClientDisconnect(Connection_ptr client);
 
         // Called when a message arrives
@@ -86,7 +88,7 @@ namespace Networking
         // Thread Safe Queue for incoming message packets
         OwnedPacketQueue _messagesIn;
 
-        // Container of active validated connections
+        // Container of active validated connections. Only the thread that updates the server may use it: update() adds and removes them
         std::deque<Connection_ptr> _deqConnections;
 
         // Order of declaration is important - it is also the order of initialisation
@@ -111,6 +113,8 @@ namespace Networking
 
         void waitForClientConnection();
         void acceptClient(boost::asio::ip::tcp::socket socket);
+        void addAcceptedConnections();
+        void removeClosedConnections();
         void queueFileRequest(const Connection_ptr& client, NetworkPacket& msg);
         /// Reading a file blocks the caller, so this answers a single request and takes the clients in turns
         void answerFileRequest();
@@ -120,6 +124,8 @@ namespace Networking
         /// The thread that updates the server owns these two. The byte counts outlive connections, so that reconnecting does not reset them
         std::deque<FileRequestQueue> _fileRequests;
         SentFileBytes _sentFileBytes;
+        /// Accepted by the context thread, on their way to _deqConnections
+        tsqueue<Connection_ptr> _acceptedConnections;
         /// Context thread only
         vector<std::weak_ptr<Connection>> _openConnections;
         std::mutex _shutdownMutex;

@@ -93,6 +93,7 @@ namespace Networking
 
             /// Call it after taking one of this connection's packets out of the incoming queue
             void onPacketTaken();
+            [[nodiscard]] bool hasWaitingPackets() const;
 
         private:
             // ASYNC - Prime context to write a message header
