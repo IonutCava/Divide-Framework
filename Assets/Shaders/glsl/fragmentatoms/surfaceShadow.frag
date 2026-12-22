@@ -8,6 +8,8 @@
 ParallaxRay g_surfaceRay;
 ParallaxHit g_surfaceHit;
 float g_reliefScale = 0.f;
+// Raise this with the relief depth to keep the spacing between shadow samples.
+float g_shadowStepScale = 1.f;
 
 float surfaceShadow( vec3 lightWV )
 {
@@ -23,7 +25,7 @@ float surfaceShadow( vec3 lightWV )
     }
 
     const vec2 shift = ParallaxShiftUV( lightTS, vec2( 1.f ), g_reliefScale );
-    const int  steps = dvd_ParallaxQuality == 2 ? 6 : 3;
+    const int  steps = int( ( dvd_ParallaxQuality == 2 ? 6.f : 3.f ) * g_shadowStepScale + 0.5f );
     return SURFACE_SHADOW_MARCH( g_surfaceRay, g_surfaceHit, shift, steps );
 }
 
