@@ -27,6 +27,10 @@ namespace Divide::Networking
         PRIVATE_FOLDER,
         NOT_REQUESTED,
         ALREADY_REQUESTED,
+        /// The server changed scenes while the request waited, so the same name now means another file
+        SCENE_CHANGED,
+        /// The reply does not hold as many bytes as it says
+        MALFORMED_REPLY,
         TOO_MANY_REQUESTS,
         FILE_UNAVAILABLE,
         FILE_TOO_LARGE,
@@ -42,7 +46,7 @@ namespace Divide::Networking
     namespace Names
     {
         static constexpr const char* fileTransferError[] = {
-            "NONE", "NO_SCENE_FOLDER", "INVALID_PATH", "FILE_TYPE_NOT_ALLOWED", "OUTSIDE_SCENE_FOLDER", "PRIVATE_FOLDER", "NOT_REQUESTED", "ALREADY_REQUESTED", "TOO_MANY_REQUESTS", "FILE_UNAVAILABLE", "FILE_TOO_LARGE", "SESSION_LIMIT_REACHED", "SERVER_LIMIT_REACHED", "RECEIVED_FOLDER_FULL", "WRITE_FAILED", "UNKNOWN"
+            "NONE", "NO_SCENE_FOLDER", "INVALID_PATH", "FILE_TYPE_NOT_ALLOWED", "OUTSIDE_SCENE_FOLDER", "PRIVATE_FOLDER", "NOT_REQUESTED", "ALREADY_REQUESTED", "SCENE_CHANGED", "MALFORMED_REPLY", "TOO_MANY_REQUESTS", "FILE_UNAVAILABLE", "FILE_TOO_LARGE", "SESSION_LIMIT_REACHED", "SERVER_LIMIT_REACHED", "RECEIVED_FOLDER_FULL", "WRITE_FAILED", "UNKNOWN"
         };
     }
 
@@ -58,6 +62,14 @@ namespace Divide::Networking
         string _fileName;
 
         [[nodiscard]] bool operator==( const TransferPath& other ) const = default;
+    };
+
+    struct FileRequest
+    {
+        TransferPath _path;
+        /// Chosen by the client and repeated in the reply. A client never uses a number twice, so a late reply cannot pass for the
+        /// answer to a newer request for the same name
+        U32 _id = 0u;
     };
 
     /// Checks an untrusted folder and file name and joins them below the root. Never reads the disk and gives the same answer on
@@ -98,11 +110,11 @@ namespace Divide::Networking
         /// Forgets open requests when the folder changes: their files belong to the previous scene
         void sceneFolder( const ResourcePath& folder );
 
-        /// Registers a request. `pathOut` holds the folder and name to send to the server
-        [[nodiscard]] FileTransferError request( std::string_view folder, std::string_view fileName, TransferPath& pathOut );
+        /// Registers a request. `requestOut` holds the number, folder and name to send to the server
+        [[nodiscard]] FileTransferError request( std::string_view folder, std::string_view fileName, FileRequest& requestOut );
 
-        /// Ends the open request for exactly this file. NOT_REQUESTED if there is none, so a server cannot answer twice
-        [[nodiscard]] FileTransferError takeRequest( std::string_view folder, std::string_view fileName, TransferPath& pathOut );
+        /// Ends the open request with this number for exactly this file. NOT_REQUESTED if there is none, so a server cannot answer twice
+        [[nodiscard]] FileTransferError takeRequest( U32 requestID, std::string_view folder, std::string_view fileName, TransferPath& pathOut );
 
         /// Writes the file for a request that takeRequest returned. Replaces only a file received earlier
         [[nodiscard]] FileTransferError store( const TransferPath& path, std::span<const Byte> data );
@@ -111,11 +123,13 @@ namespace Divide::Networking
         void reset();
 
     private:
-        ResourcePath         _sceneFolder;
-        vector<TransferPath> _requests;
+        ResourcePath        _sceneFolder;
+        vector<FileRequest> _requests;
         /// What the received files take on disk. Measured before the first file of a session or scene is stored
-        std::optional<U64>   _folderBytes;
-        U64                  _sessionBytes = 0u;
+        std::optional<U64>  _folderBytes;
+        U64                 _sessionBytes = 0u;
+        /// Survives reset, because a reply from an earlier session may still wait to be processed
+        U32                 _lastRequestID = 0u;
     };
 } // namespace Divide::Networking
 
