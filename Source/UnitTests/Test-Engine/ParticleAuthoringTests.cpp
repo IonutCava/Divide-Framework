@@ -48,6 +48,7 @@ TEST_CASE("Particle authoring accepts empty XML and round-trips versioned settin
                 settings._skyMask = true;
                 settings._emissionGain = 6.f;
                 settings._localLightGain = 1.75f;
+                settings._flameHeight = 1.5f;
                 settings._texture = "particle.dds";
                 XML::Document saved;
                 SaveParticleEmitterSettings(settings, saved.root());
@@ -73,7 +74,7 @@ TEST_CASE("Particle XML covers every supported authoring field", "[particles][au
         "capacity", "enabled", "seed", "rate", "burstCount", "burstPeriodUS", "burstDelayUS", "shape", "position",
         "halfExtent", "radius", "velocityMode", "velocityMin", "velocityMax", "speed", "lifetime", "size",
         "colourStart", "colourEnd", "gravityScale", "acceleration", "collision", "floorHeight", "restitution", "softDistance",
-        "spawnSpacing", "velocityShutter", "nearFade", "skyMask", "emissionGain", "localLightGain", "texture"
+        "spawnSpacing", "velocityShutter", "nearFade", "skyMask", "emissionGain", "localLightGain", "flameHeight", "texture"
     };
     XML::Document saved;
     SaveParticleEmitterSettings({}, saved.root());
@@ -174,6 +175,8 @@ TEST_CASE("Particle XML rejects malformed settings without changing the descript
     checkRejected("particles.emissionGain", "inf");
     checkRejected("particles.localLightGain", "129");
     checkRejected("particles.localLightGain", "nan");
+    checkRejected("particles.flameHeight", "-1");
+    checkRejected("particles.flameHeight", "101");
     checkRejected("particles.texture", std::string(256u, 'x').c_str());
     checkRejected("particles.operations.operation", "velocity");
 

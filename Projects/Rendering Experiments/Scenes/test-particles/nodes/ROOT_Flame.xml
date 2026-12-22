@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<TRANSFORM>
+    <Transform>
+        <position x="-1.5" y="0" z="2.5" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<particles version="1">
+    <capacity>1</capacity>
+    <enabled>true</enabled>
+    <seed>44</seed>
+    <rate>0</rate>
+    <burstCount>1</burstCount>
+    <shape>0</shape>
+    <halfExtent x="0" y="0" z="0" />
+    <velocityMode>0</velocityMode>
+    <velocityMin x="0" y="0" z="0" />
+    <velocityMax x="0" y="0" z="0" />
+    <lifetime x="1000000" y="1000000" />
+    <size x="1.4" y="1.4" />
+    <gravityScale>0</gravityScale>
+    <emissionGain>1.8</emissionGain>
+    <flameHeight>2</flameHeight>
+</particles>
