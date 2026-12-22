@@ -27,6 +27,20 @@ namespace Divide::Warmup
         _state.store( State::ARMED, std::memory_order_release );
     }
 
+    void RevealGate::reopen() noexcept
+    {
+        if ( armed() )
+        {
+            return;
+        }
+
+        _quietFrames  = 0u;
+        _staleContent = true;
+        _waived       = false;
+        _unsettled.store( true, std::memory_order_relaxed );
+        _state.store( State::ARMED, std::memory_order_release );
+    }
+
     bool RevealGate::endFrame( const bool sceneDrawn,
                                const bool workPending,
                                const U64 nowUS,
