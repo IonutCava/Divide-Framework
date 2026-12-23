@@ -39,6 +39,7 @@
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
@@ -282,7 +283,7 @@ namespace Divide
 
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SCENE_NORMALS,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::DEPTH,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
-        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::TRANSMITTANCE,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SCENE_NORMALS_MS,         DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SSR_SAMPLE,               DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SSAO_SAMPLE,              DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::TREE_DATA,                DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
@@ -1650,7 +1651,29 @@ namespace Divide
         }
     }
 
-    bool GFXDevice::flushWindow( DisplayWindow& window )
+    void GFXDevice::noteIncompleteFrame() noexcept
+    {
+        _incompleteFrame = true;
+        if ( Warmup::GetRevealGate().armed() )
+        {
+            Warmup::GetRevealGate().noteUnsettled();
+        }
+    }
+
+    void GFXDevice::noteBindFailed( std::atomic_bool* const failure ) noexcept
+    {
+        noteIncompleteFrame();
+        if ( _passBindFailure != nullptr )
+        {
+            _passBindFailure->store( true, std::memory_order_relaxed );
+        }
+        if ( failure != nullptr )
+        {
+            failure->store( true, std::memory_order_relaxed );
+        }
+    }
+
+    bool GFXDevice::executeQueuedCommandBuffers( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -1670,7 +1693,8 @@ namespace Divide
                 const bool isMainWindow = window.getGUID() == context().mainWindow().getGUID();
                 const bool timePasses = isMainWindow && queryPerformanceStats();
                 GPUPassNameFrame& passNames = _gpuPassNames[FrameCount() % GPU_PASS_NAME_HISTORY];
-                if ( timePasses )
+                // A second batch before presentation appends to the same timestamp sequence.
+                if ( timePasses && passNames._frameNumber != FrameCount() )
                 {
                     U64 resolvedFrame = U64_MAX;
                     const U32 timestampCount = _api->readPassTimestamps( _gpuPassTimestampScratch, resolvedFrame );
@@ -1681,9 +1705,6 @@ namespace Divide
                                                   { resolvedNames._names.data(), resolvedNames._count },
                                                   _gpuPassTimings );
                     }
-                }
-                if ( isMainWindow )
-                {
                     passNames._frameNumber = FrameCount();
                     passNames._count = 0u;
                 }
@@ -1720,16 +1741,27 @@ namespace Divide
                     flushCommandBufferInternal( entry._buffer );
                 }
 
-                if ( timePasses && passNames._count > 0u )
-                {
-                    _api->writePassTimestamp( passNames._count );
-                }
                 _gpuScopeNames = nullptr;
                 _gpuScopeTimingActive = false;
             }
             ResetCommandBufferQueue(queue);
         }
-        return canFlush && _api->flushWindow( window );
+        return canFlush;
+    }
+
+    bool GFXDevice::flushWindow( DisplayWindow& window )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+        const bool executed = executeQueuedCommandBuffers( window );
+        if ( executed && window.getGUID() == context().mainWindow().getGUID() && queryPerformanceStats() )
+        {
+            GPUPassNameFrame& passNames = _gpuPassNames[FrameCount() % GPU_PASS_NAME_HISTORY];
+            if ( passNames._count > 0u )
+            {
+                _api->writePassTimestamp( passNames._count );
+            }
+        }
+        return executed && _api->flushWindow( window );
     }
 
     void GFXDevice::queueMaterialDebugFlag( const MaterialDebugFlag flag ) noexcept
@@ -1833,6 +1865,7 @@ namespace Divide
         bool splashScenePresented = false;
         bool presentSucceeded = false;
         lastFramePresented( false );
+        _incompleteFrame = false;
         {
             Attorney::AllocationTrackerGFX::ScopedPresentationResume allocPresentResume{};
             const Memory::ScopedAllocationTag presentTag{ Memory::AllocationPhase::PRESENTATION };
@@ -1864,6 +1897,17 @@ namespace Divide
 
                 GFX::EnqueueCommand<GFX::EndRenderPassCommand>( *buffer );
                 flushCommandBuffer( MOV(bufferHandle) );
+            }
+
+            // Include the final blit in the selected frame. A failed bind queues the splash over it,
+            // unless the reveal wait was waived.
+            if ( splashScenePresented )
+            {
+                const bool executed = executeQueuedCommandBuffers( context().mainWindow() );
+                if ( executed && _incompleteFrame )
+                {
+                    splashScenePresented = Attorney::KernelGFXDevice::AcceptIncompleteFrame( context().kernel() );
+                }
             }
 
             Memory::EndFrameRingSlot( to_U8( FrameCount() % Config::MAX_FRAMES_IN_FLIGHT ) );
@@ -2551,7 +2595,6 @@ namespace Divide
         {
             mat4<F32>::Multiply( frameData._previousProjectionMatrix, frameData._previousViewMatrix, frameData._previousViewProjectionMatrix );
         }
-        prevViewProjectionMatrix( frameData._previousViewProjectionMatrix );
     }
 
     bool GFXDevice::setViewport( const Rect<I32>& viewport )
@@ -2753,6 +2796,12 @@ namespace Divide
 
             switch ( cmd->type() )
             {
+                case GFX::CommandType::BEGIN_RENDER_PASS:
+                    _passBindFailure = cmd->As<GFX::BeginRenderPassCommand>()->_descriptor._bindFailure;
+                    break;
+                case GFX::CommandType::END_RENDER_PASS:
+                    _passBindFailure = nullptr;
+                    break;
                 case GFX::CommandType::READ_BUFFER_DATA:
                 {
                     PROFILE_SCOPE( "READ_BUFFER_DATA", Profiler::Category::Graphics );
@@ -2859,6 +2908,12 @@ namespace Divide
 
                     renderFromCamera( _cameraSnapshots.top() );
                     _cameraSnapshots.pop();
+                } break;
+                case GFX::CommandType::SET_PREVIOUS_VIEW_PROJECTION:
+                {
+                    PROFILE_SCOPE( "SET_PREVIOUS_VIEW_PROJECTION", Profiler::Category::Graphics );
+
+                    prevViewProjectionMatrix( cmd->As<GFX::SetPreviousViewProjectionCommand>()->_viewProjectionMatrix );
                 } break;
                 case GFX::CommandType::SET_CLIP_PLANES:
                 {

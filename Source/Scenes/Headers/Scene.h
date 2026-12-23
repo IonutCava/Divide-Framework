@@ -191,6 +191,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] static ResourcePath GetSceneDataPath( const Scene& scene, const ResourcePath& root );
         /// Return the full path to the location of Scenes folder in the project (e.g. ./Projects/Foo/Scenes/ for project "Foo")
         [[nodiscard]] static ResourcePath GetSceneRootFolder( const Project& project );
+        /// Made from the project and scene names, so that two machines can tell whether they run the same scene
+        [[nodiscard]] static U64 GetNetworkID( const Scene& scene );
 
     protected:
         static bool OnStartup(PlatformContext& context);

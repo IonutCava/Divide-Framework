@@ -1,7 +1,5 @@
 // Copyright (c) 2026 DIVIDE-Studio
-#include "UnitTests/unitTestCommon.h"
-
-#include "Platform/File/Headers/FileManagement.h"
+#include "TemporaryDirectory.h"
 
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>
@@ -35,16 +33,6 @@ TEST_CASE( "Path Existence Check", "[file_management]" )
 
 namespace
 {
-    [[nodiscard]] ResourcePath MakeUniqueTemporaryDirectory( const std::string_view prefix )
-    {
-        const ResourcePath tempRoot = getTemporaryDirectory();
-        REQUIRE_FALSE( tempRoot.empty() );
-        const ResourcePath directory = tempRoot / Util::StringFormat( "{}-{}", prefix, std::chrono::steady_clock::now().time_since_epoch().count() );
-        REQUIRE_FALSE( entryExists( directory ) );
-        REQUIRE( createDirectory( directory ) == FileError::NONE );
-        return directory;
-    }
-
     void WriteText( const ResourcePath& directory, const std::string_view fileName, const std::string_view text )
     {
         REQUIRE( writeFile( directory, fileName, text.data(), text.size(), FileType::TEXT ) == FileError::NONE );
@@ -103,11 +91,8 @@ namespace
 TEST_CASE( "Creating files preserves existing contents unless overwrite is requested", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
-    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-create-file" );
-    SCOPE_EXIT
-    {
-        CHECK( removeDirectory( directory ) == FileError::NONE );
-    };
+    const TemporaryDirectory temporary( "divide-create-file" );
+    const ResourcePath& directory = temporary._path;
 
     const ResourcePath nestedDirectory = directory / "nested";
     const ResourcePath filePath = nestedDirectory / "file.txt";
@@ -130,11 +115,8 @@ TEST_CASE( "Creating files preserves existing contents unless overwrite is reque
 TEST_CASE( "createNewFile claims a path only when nothing already exists", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
-    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-create-new-file" );
-    SCOPE_EXIT
-    {
-        CHECK( removeDirectory( directory ) == FileError::NONE );
-    };
+    const TemporaryDirectory temporary( "divide-create-new-file" );
+    const ResourcePath& directory = temporary._path;
 
     const ResourcePath filePath = directory / "exclusive.txt";
     REQUIRE( createNewFile( filePath ) );
@@ -150,11 +132,8 @@ TEST_CASE( "createNewFile claims a path only when nothing already exists", "[fil
 TEST_CASE( "Reading a complete native path preserves Unicode filenames and binary contents", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
-    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-read-path" );
-    SCOPE_EXIT
-    {
-        CHECK( removeDirectory( directory ) == FileError::NONE );
-    };
+    const TemporaryDirectory temporary( "divide-read-path" );
+    const ResourcePath& directory = temporary._path;
 
     const ResourcePath file{ directory.fileSystemPath() / u8"\u753b\u50cf 1.bin" };
     std::string bytes;
@@ -171,14 +150,58 @@ TEST_CASE( "Reading a complete native path preserves Unicode filenames and binar
     CHECK( bytes.empty() );
 }
 
+TEST_CASE( "writeNewFile never replaces a file or writes through a link", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const TemporaryDirectory temporary( "divide-write-new-file" );
+    const ResourcePath& directory = temporary._path;
+
+    const std::array<Byte, 3> content{ { Byte{ 'n' }, Byte{ 'e' }, Byte{ 'w' } } };
+    REQUIRE( writeNewFile( directory, "new.txt", content ) == FileError::NONE );
+    string contents;
+    REQUIRE( readFile( directory, "new.txt", FileType::BINARY, contents ) == FileError::NONE );
+    CHECK( contents == "new" );
+
+    WriteText( directory, "old.txt", "old" );
+    CHECK( writeNewFile( directory, "old.txt", content ) == FileError::FILE_CREATE_ERROR );
+    REQUIRE( readFile( directory, "old.txt", FileType::BINARY, contents ) == FileError::NONE );
+    CHECK( contents == "old" );
+
+    CHECK( writeNewFile( directory, "empty.txt", {} ) == FileError::FILE_NOT_FOUND );
+    CHECK( writeNewFile( directory / "missing", "new.txt", content ) == FileError::FILE_NOT_FOUND );
+    CHECK_FALSE( entryExists( directory / "missing" ) );
+
+    CHECK( createSymlink( directory / "missing.txt", directory / "link.txt" ) == FileError::FILE_NOT_FOUND );
+    WriteText( directory, "target.txt", "target" );
+    if ( createSymlink( directory / "target.txt", directory / "link.txt" ) != FileError::NONE )
+    {
+        SKIP( "This machine cannot create symbolic links" );
+    }
+    CHECK( pathsAreEquivalent( directory / "target.txt", directory / "link.txt" ) );
+
+    // A relative target means the same file wherever the link lies. No relative path leads to another drive.
+    const std::filesystem::path relative = ( directory / "target.txt" ).fileSystemPath().lexically_relative( getWorkingDirectory().fileSystemPath() );
+    if ( !relative.empty() )
+    {
+        REQUIRE( createDirectory( directory / "sub" ) == FileError::NONE );
+        REQUIRE( createSymlink( ResourcePath{ relative }, directory / "sub" / "relative.txt" ) == FileError::NONE );
+        CHECK( pathsAreEquivalent( directory / "target.txt", directory / "sub" / "relative.txt" ) );
+    }
+
+    CHECK( writeNewFile( directory, "link.txt", content ) == FileError::FILE_CREATE_ERROR );
+
+    // A link to nothing must not create its target either
+    REQUIRE( deleteFile( directory, "target.txt" ) == FileError::NONE );
+    CHECK( writeNewFile( directory, "link.txt", content ) == FileError::FILE_CREATE_ERROR );
+    CHECK_FALSE( createNewFile( directory / "link.txt" ) );
+    CHECK_FALSE( entryExists( directory / "target.txt" ) );
+}
+
 TEST_CASE( "Buffer reads report the bytes actually read", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
-    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-read-buffer" );
-    SCOPE_EXIT
-    {
-        CHECK( removeDirectory( directory ) == FileError::NONE );
-    };
+    const TemporaryDirectory temporary( "divide-read-buffer" );
+    const ResourcePath& directory = temporary._path;
 
     WriteText( directory, "data.bin", "abcdef" );
 
@@ -203,11 +226,8 @@ TEST_CASE( "Buffer reads report the bytes actually read", "[file_management]" )
 TEST_CASE( "Entry types, sizes, moves and deletes report error codes", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
-    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-entries" );
-    SCOPE_EXIT
-    {
-        CHECK( removeDirectory( directory ) == FileError::NONE );
-    };
+    const TemporaryDirectory temporary( "divide-file-entries" );
+    const ResourcePath& directory = temporary._path;
 
     REQUIRE( createDirectory( directory / "sub" ) == FileError::NONE );
     WriteText( directory, "a.txt", "hello" );
@@ -300,11 +320,8 @@ TEST_CASE( "Paths resolve against the working directory without losing native na
     CHECK( ( workingDirectory / unicode ).fileSystemPath() == workingDirectory.fileSystemPath() / nativeName );
     CHECK( ( unicode / "child" ).fileSystemPath() == nativeName / "child" );
 
-    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-unicode" );
-    SCOPE_EXIT
-    {
-        CHECK( removeDirectory( directory ) == FileError::NONE );
-    };
+    const TemporaryDirectory temporary( "divide-file-unicode" );
+    const ResourcePath& directory = temporary._path;
     REQUIRE( createDirectory( directory / unicode ) == FileError::NONE );
     CHECK( pathExists( directory / unicode ) );
     vector<DirectoryEntry> entries;
@@ -316,11 +333,8 @@ TEST_CASE( "Paths resolve against the working directory without losing native na
 TEST_CASE( "Directory listings report relative paths and never throw", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
-    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-listing" );
-    SCOPE_EXIT
-    {
-        CHECK( removeDirectory( directory ) == FileError::NONE );
-    };
+    const TemporaryDirectory temporary( "divide-file-listing" );
+    const ResourcePath& directory = temporary._path;
 
     REQUIRE( createDirectory( directory / "sub" ) == FileError::NONE );
     WriteText( directory / "sub", "inner.txt", "inner" );
@@ -375,11 +389,8 @@ TEST_CASE( "Directory listings report relative paths and never throw", "[file_ma
 TEST_CASE( "Extension filters compare non-ASCII names without undefined behaviour", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
-    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-extension" );
-    SCOPE_EXIT
-    {
-        CHECK( removeDirectory( directory ) == FileError::NONE );
-    };
+    const TemporaryDirectory temporary( "divide-file-extension" );
+    const ResourcePath& directory = temporary._path;
 
     // Both UTF-8 bytes of U+00E9 are negative as signed chars, and the extension has the filter's byte length
     REQUIRE( createFile( directory / ResourcePath{ std::filesystem::path{ u8"item.\u00e9\u00e9" } }, false ) );
@@ -397,11 +408,8 @@ TEST_CASE( "Extension filters compare non-ASCII names without undefined behaviou
 TEST_CASE( "Copying a directory refuses an existing destination unless overwriting", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
-    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-copy" );
-    SCOPE_EXIT
-    {
-        CHECK( removeDirectory( directory ) == FileError::NONE );
-    };
+    const TemporaryDirectory temporary( "divide-file-copy" );
+    const ResourcePath& directory = temporary._path;
 
     const ResourcePath source = directory / "source";
     const ResourcePath target = directory / "target";

@@ -169,7 +169,10 @@ namespace
             }
             {
                 F32 fogDensity = activeSceneState->renderState().fogDetails()._colourAndDensity.a;
-                if (ImGui::SliderFloat("Fog Density B", &fogDensity, 0.0001f, 0.25f, "%.6f"))
+                // Ctrl+click text entry accepts "nan". No clamp: the shader uses any density above epsilon,
+                // and AlwaysClamp's 0.0001 minimum would raise a typed 0, which turns height fog off.
+                if ( ImGui::SliderFloat( "Fog Density B", &fogDensity, 0.0001f, 0.25f, "%.6f" )
+                     && std::isfinite( fogDensity ) )
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
                     details._colourAndDensity.a = fogDensity;
@@ -178,12 +181,21 @@ namespace
                 }
             }
             {
+                constexpr ImGuiSliderFlags SCATTER_FLAGS = ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp;
+
                 F32 fogScatter = activeSceneState->renderState().fogDetails()._colourSunScatter.a;
-                if (ImGui::SliderFloat("Fog Density C", &fogScatter, 0.0001f, 0.25f, "%.6f"))
+                // Ctrl+click text entry accepts "nan", which AlwaysClamp passes through unchanged.
+                if ( ImGui::SliderFloat( "Fog Scatter",    //label
+                                         &fogScatter,      //v
+                                         0.f,              //v_min
+                                         1.f,              //v_max
+                                         "%.6f",           //format
+                                         SCATTER_FLAGS )   //flags
+                     && std::isfinite( fogScatter ) )
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
                     details._colourSunScatter.a = fogScatter;
-                    activeSceneState->renderState().fogDetails(details);
+                    activeSceneState->renderState().fogDetails( details );
                     sceneChanged = true;
                 }
             }
@@ -413,12 +425,12 @@ namespace
         {
             checkBox(FilterType::FILTER_VOLUMETRIC_SCATTERING);
             ImGui::TextDisabled("Directional Light or Spot Light > Volumetric Scattering");
+            ImGui::TextDisabled("Medium: the scene fog's density and scatter (Fog Settings)");
 
             auto& params = context().config().rendering.postFX.volumetricScattering;
 
             ImGui::PushID("VolumetricScattering");
             bool dirty = false;
-            dirty = ImGui::SliderFloat("Density", &params.density, 0.f, 0.2f, "%.4f") || dirty;
             dirty = ImGui::SliderFloat("Anisotropy (g)", &params.anisotropy, -VolumetricScattering::MAX_ANISOTROPY, VolumetricScattering::MAX_ANISOTROPY) || dirty;
             dirty = ImGui::SliderFloat("Intensity", &params.intensity, 0.f, 10.f) || dirty;
             dirty = ImGui::SliderFloat("Max Distance", &params.maxDistance, VolumetricScattering::MIN_MAX_DISTANCE, 2000.f) || dirty;
@@ -433,7 +445,6 @@ namespace
             }
 
             dirty = ImGui::Checkbox("Temporal accumulation", &params.temporal) || dirty;
-            dirty = ImGui::Checkbox("Use scene fog density", &params.useSceneFog) || dirty;
             ImGui::PopID();
 
             if (dirty)
