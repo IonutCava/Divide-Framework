@@ -528,16 +528,31 @@ exit $LASTEXITCODE
             {
                 if (-not $tracked.Process.WaitForExit(2000))
                 {
-                    $current = Get-Process -Id $tracked.Process.Id -ErrorAction Stop
-                    if ($current.StartTime.ToUniversalTime() -ne $tracked.Started -or
-                        -not [string]::Equals($current.Path, $tracked.Path, [StringComparison]::OrdinalIgnoreCase))
+                    # The open handle keeps the PID from being reused, so a PID that Get-Process no longer finds is our process closing
+                    $current = Get-Process -Id $tracked.Process.Id -ErrorAction SilentlyContinue
+                    $currentPath = if ($null -ne $current) { $current.Path }
+                    if ($null -ne $current -and
+                        ($current.StartTime.ToUniversalTime() -ne $tracked.Started -or
+                         (-not [string]::IsNullOrEmpty($currentPath) -and
+                          -not [string]::Equals($currentPath, $tracked.Path, [StringComparison]::OrdinalIgnoreCase))))
                     {
                         throw "Process identity changed for PID $($tracked.Process.Id); refusing to stop it."
                     }
-                    Stop-Process -Id $tracked.Process.Id -Force -ErrorAction Stop
-                    if (-not $tracked.Process.WaitForExit(5000))
+                    if ([string]::IsNullOrEmpty($currentPath))
                     {
-                        throw "Owned process $($tracked.Process.Id) did not terminate."
+                        # Windows reports no path for a closing process. Without a path the process is not stopped, only waited for
+                        if (-not $tracked.Process.WaitForExit(30000))
+                        {
+                            throw "Owned process $($tracked.Process.Id) is still closing."
+                        }
+                    }
+                    else
+                    {
+                        Stop-Process -Id $tracked.Process.Id -Force -ErrorAction Stop
+                        if (-not $tracked.Process.WaitForExit(5000))
+                        {
+                            throw "Owned process $($tracked.Process.Id) did not terminate."
+                        }
                     }
                 }
             }
