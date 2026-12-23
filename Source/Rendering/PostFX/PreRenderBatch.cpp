@@ -535,8 +535,6 @@ void PreRenderBatch::prePass(const PlayerIndex idx, const CameraSnapshot& camera
         }
     }
 
-    lineariseDepth( cameraSnapshot, bufferInOut );
-
     const RenderTargetHandle prevScreenHandle
     {
         _context.renderTargetPool().getRenderTarget(RenderTargetNames::SCREEN_PREV[idx]),
@@ -708,9 +706,11 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
 
     GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
 
-    if ( !showWorldAO && (filterStack & (1u << to_U32( FilterType::FILTER_DEPTH_OF_FIELD ))) != 0u )
+    // Only now does the scene depth hold alpha-tested geometry. With the pre-pass depth, leaves would take the blur of what is behind them.
+    const bool hasDepthOfField = !showWorldAO && (filterStack & (1u << to_U32( FilterType::FILTER_DEPTH_OF_FIELD ))) != 0u;
+    _hasLinearDepth = hasDepthOfField || _context.materialDebugFlag() == MaterialDebugFlag::DEPTH;
+    if ( _hasLinearDepth )
     {
-        // The pre-pass copy has no alpha-tested geometry, so leaves would take the blur of what is behind them
         lineariseDepth( cameraSnapshot, bufferInOut );
     }
 

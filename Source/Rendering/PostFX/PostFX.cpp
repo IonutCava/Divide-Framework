@@ -258,8 +258,9 @@ namespace Divide
             Set( binding._data, _preRenderBatch.ssrTexture( getFilterState( FilterType::FILTER_SS_REFLECTIONS ) ), ssrDataAtt->_descriptor._sampler );
         }
         {
+            // Only the depth debug view reads this. A view that did not write its linear depth binds its colour, which is always written.
             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT );
-            Set( binding._data, linDepthDataAtt->texture(), defaultSampler );
+            Set( binding._data, _preRenderBatch.hasLinearDepth() ? linDepthDataAtt->texture() : prbAtt->texture(), defaultSampler );
         }
         {
             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_3, ShaderStageVisibility::FRAGMENT );
