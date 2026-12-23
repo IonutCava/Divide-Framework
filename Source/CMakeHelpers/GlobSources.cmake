@@ -672,6 +672,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glFramebuffer.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glGenericVertexData.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glMemoryManager.h
+                             Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glRetiredBlocks.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glShaderBuffer.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glHardwareQuery.h
@@ -1086,6 +1087,7 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/EnumFlagsTests.cpp
                           UnitTests/Test-Platform/HashTests.cpp
                           UnitTests/Test-Platform/StringTests.cpp
+                          UnitTests/Test-Platform/TemporaryDirectory.h
                           UnitTests/Test-Platform/ThreadingTests.cpp
 )
 
