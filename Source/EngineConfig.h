@@ -758,10 +758,18 @@ namespace Sky {
     constexpr U32 CLOUD_SHADOW_RESOLUTION = 2048u;
     /// Rows redrawn per frame while the clouds or the sun change, so a full redraw takes 64 frames
     constexpr U32 CLOUD_SHADOW_ROWS_PER_FRAME = 32u;
-    /// Most rows redrawn per frame, for a light that races across the sky: a full redraw in 8 frames
+    /// Most rows redrawn per frame, unless the light races across the sky: a full redraw in 8 frames
     constexpr U32 CLOUD_SHADOW_MAX_ROWS_PER_FRAME = 256u;
     /// Metres the shadows in a row may shift after it was drawn before more rows are redrawn per frame
     constexpr F32 CLOUD_SHADOW_MAX_SHIFT = 100.f;
+    /// The same while the light races, when any number of rows may be redrawn: rows that lag behind in turns look like steps
+    /// that run across the landscape
+    constexpr F32 CLOUD_SHADOW_RACE_MAX_SHIFT = 10.f;
+    /// A light races if it turns by more than this at a time, several moves in a row. A day of 20 minutes takes 0.005 degrees at 60 Hz.
+    constexpr F32 CLOUD_SHADOW_RACE_STEP_DEGREES = 0.025f;
+    /// Frames from one move of a racing light to the next, at most: a light that moves at 60 Hz needs 4 at 240 frames per second.
+    /// A sun that jumps now and then does not race, however far it jumps.
+    constexpr U32 CLOUD_SHADOW_RACE_GAP_FRAMES = 8u;
     /// Samples along each ray through the cloud layer
     constexpr U32 CLOUD_SHADOW_STEPS = 32u;
     /// Workgroup width and height of cloudShadow.glsl

@@ -40,10 +40,26 @@ namespace
     }
 }
 
+bool CloudShadowSchedule::lightRaces( const float3& directionToLight ) noexcept
+{
+    ++_framesSinceTurn;
+    const bool inTime = _framesSinceTurn <= Config::Sky::CLOUD_SHADOW_RACE_GAP_FRAMES;
+    if ( _key._directionToLight == directionToLight )
+    {
+        _lightRaces = _lightRaces && inTime;
+        return _lightRaces;
+    }
+
+    // The distance between two unit vectors is their angle for so small a turn. Its cosine would round to 1.
+    static const F32 minTurn = Angle::to_RADIANS( Angle::DEGREES_F{ Config::Sky::CLOUD_SHADOW_RACE_STEP_DEGREES } ).value;
+    _lightRaces = inTime && (directionToLight - _key._directionToLight).lengthSquared() > SQUARED( minTurn );
+    _framesSinceTurn = 0u;
+    return _lightRaces;
+}
+
 CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key ) noexcept
 {
     constexpr U32 STRIP_ROWS = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
-    constexpr U32 MAX_STRIPS = Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME / STRIP_ROWS;
 
     if ( !_drawn )
     {
@@ -52,6 +68,10 @@ CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key ) noexcept
         _drawnWith.fill( key );
         return { ._first = 0u, ._count = Config::Sky::CLOUD_SHADOW_RESOLUTION };
     }
+
+    const bool races = lightRaces( key._directionToLight );
+    const U32 maxStrips = races ? STRIPS : Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME / STRIP_ROWS;
+    const F32 maxShift = races ? Config::Sky::CLOUD_SHADOW_RACE_MAX_SHIFT : Config::Sky::CLOUD_SHADOW_MAX_SHIFT;
 
     if ( _key != key )
     {
@@ -64,13 +84,13 @@ CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key ) noexcept
     }
 
     const U32 first = _nextStrip;
-    const U32 end = first + std::min( { MAX_STRIPS, _staleStrips, STRIPS - first } );
+    const U32 end = first + std::min( { maxStrips, _staleStrips, STRIPS - first } );
     U32 strip = first;
     do
     {
         _drawnWith[strip++] = key;
     }
-    while ( strip < end && ShadowShift( _drawnWith[strip], key ) > Config::Sky::CLOUD_SHADOW_MAX_SHIFT );
+    while ( strip < end && ShadowShift( _drawnWith[strip], key ) > maxShift );
 
     const U32 count = strip - first;
     _nextStrip = strip % STRIPS;
