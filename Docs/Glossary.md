@@ -51,6 +51,7 @@ For source locations, use the [component map](Architecture/index.md).
 | Skin palette | One skinning transform per skinned joint for the current pose; the only animation data skinning reads. |
 | Clip | An animation stored as parent-relative joint transforms on a uniform sample grid. |
 | Pose source | What produces a character's pose: *baked* from clips, times and weights, or *live* on the CPU with IK or ragdoll stages. |
+| Skinned vertex pool | GPU buffer of finished vertices, one block for each mesh in each pose; every pass that draws a character reads them there. |
 | Cull box | A joint-space box around every bind-pose vertex a palette entry influences. Posed cull boxes bound the skinned mesh. |
 | Hit box | A joint-space box around the vertices a palette entry influences most. A posed hit box is a hit volume. |
 | Hit volume tag | The game-defined label a model's import settings give a bone's hit volume, such as `head`. |

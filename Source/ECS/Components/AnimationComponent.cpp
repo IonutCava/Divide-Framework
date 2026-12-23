@@ -888,12 +888,22 @@ void AnimationComponent::writeSkinPalettes( Animation::SkinPaletteTable& tableIn
 
     if ( Animation::BlendedPose* const blend = activeBlend() )
     {
-        const auto [current, previous] = blend->write( tableInOut );
-        const bool wasBaked            = hasBakedFrame( _writtenClipIndex, _writtenFrameIndex );
+        const Animation::BlendedPose::Written written = blend->write( tableInOut );
 
-        _skinPaletteOffset         = current;
-        _previousSkinPaletteOffset = wasBaked ? addBakedFrame( _writtenClipIndex, _writtenFrameIndex, tableInOut )
-                                              : previous != Animation::SkinPaletteTable::INVALID_OFFSET ? previous : current;
+        _skinPaletteOffset         = written._current;
+        _previousSkinPaletteOffset = written._current;
+        _pose                      = written._currentPose;
+        _previousPose              = written._currentPose;
+        if ( hasBakedFrame( _writtenClipIndex, _writtenFrameIndex ) )
+        {
+            _previousSkinPaletteOffset = addBakedFrame( _writtenClipIndex, _writtenFrameIndex, tableInOut );
+            _previousPose              = bakedPose( _writtenClipIndex, _writtenFrameIndex );
+        }
+        else if ( written._previous != Animation::SkinPaletteTable::INVALID_OFFSET )
+        {
+            _previousSkinPaletteOffset = written._previous;
+            _previousPose              = written._previousPose;
+        }
         _writtenClipIndex          = U32_MAX;
         _writtenFrameIndex         = U32_MAX;
         return;
@@ -910,23 +920,36 @@ void AnimationComponent::writeSkinPalettes( Animation::SkinPaletteTable& tableIn
     {
         _skinPaletteOffset         = tableInOut.addBindPose( std::max<U32>( boneCount(), 1u ), _animator->useDualQuaternion() );
         _previousSkinPaletteOffset = _skinPaletteOffset;
+        _pose                      = {};
+        _previousPose              = {};
         _writtenClipIndex          = U32_MAX;
         _writtenFrameIndex         = U32_MAX;
         return;
     }
 
-    _skinPaletteOffset         = addBakedFrame( _animationIndex, frameIndex, tableInOut );
     // Most rendered frames fall between two baked ones, so the pose is usually the same as before
     const bool poseChanged     = _writtenClipIndex != _animationIndex || _writtenFrameIndex != frameIndex;
-    _previousSkinPaletteOffset = poseChanged && hasBakedFrame( _writtenClipIndex, _writtenFrameIndex )
-                                     ? addBakedFrame( _writtenClipIndex, _writtenFrameIndex, tableInOut )
-                                     : _skinPaletteOffset;
+    _skinPaletteOffset         = addBakedFrame( _animationIndex, frameIndex, tableInOut );
+    _previousSkinPaletteOffset = _skinPaletteOffset;
+    _pose                      = bakedPose( _animationIndex, frameIndex );
+    _previousPose              = _pose;
     if ( lastBlended != Animation::SkinPaletteTable::INVALID_OFFSET )
     {
         _previousSkinPaletteOffset = lastBlended;
+        _previousPose              = finishedBlend->lastDrawnPose();
+    }
+    else if ( poseChanged && hasBakedFrame( _writtenClipIndex, _writtenFrameIndex ) )
+    {
+        _previousSkinPaletteOffset = addBakedFrame( _writtenClipIndex, _writtenFrameIndex, tableInOut );
+        _previousPose              = bakedPose( _writtenClipIndex, _writtenFrameIndex );
     }
     _writtenClipIndex          = _animationIndex;
     _writtenFrameIndex         = frameIndex;
+}
+
+Animation::PoseKey AnimationComponent::bakedPose( const U32 clipIndex, const U32 frameIndex ) const noexcept
+{
+    return { ._source = _animator->poseSourceID(), ._pose = (to_U64( clipIndex ) << 32u) | frameIndex };
 }
 
 bool AnimationComponent::hasBakedFrame( const U32 clipIndex, const U32 frameIndex ) const noexcept

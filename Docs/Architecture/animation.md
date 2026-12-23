@@ -20,8 +20,9 @@ Each section says whether it describes implemented behaviour or planned work. [I
 | Greybox test character | `Source/Geometry/Animations/Headers/GreyboxCharacter.h` | Implemented |
 | Playback state | `AnimationComponent`, `AnimationSystem` in `Source/ECS/` | Implemented, to be reworked |
 | IK and ragdoll | `IKComponent`, `RagdollComponent` in `Source/ECS/Components/Headers/` | Stub systems |
-| Skinning in the vertex shader | `vbInputData.vert`, `boneTransforms.vert` in `Assets/Shaders/glsl/vertexatoms/` | Implemented, reads baked palettes |
-| Tests | `Source/UnitTests/Test-Engine/SkeletalAnimationTests.cpp` | Implemented for step 1 |
+| Skinning in the vertex shader | `vbInputData.vert`, `boneTransforms.vert` in `Assets/Shaders/glsl/vertexatoms/` | Implemented, reads the shared palettes. Fallback for characters without a place in the pool |
+| Skinning in a compute pass | `SkinnedVertexPool` in `Source/Rendering/`, `SkinnedVertexCache` in `Source/Geometry/Animations/`, `skinVertices.glsl` | Implemented |
+| Tests | `SkeletalAnimationTests.cpp`, `BlendedPoseTests.cpp`, `SkinnedVertexCacheTests.cpp` in `Source/UnitTests/Test-Engine/` | Implemented |
 
 ## The current system
 
@@ -262,7 +263,7 @@ These budgets are targets until step 3 measures the test scene.
 1. **Implemented.** Flat parent-first skeleton, sampled parent-relative clips, CPU pose evaluator with tests, per-joint bounds, hit volume tags and the greybox character.
 2. **Planned.** Culling bounds and hit volume ray queries for both sources.
 3. **Planned.** A per-character table with [layers and crossfade](#layers-and-crossfade), and a shared palette buffer skinned in the vertex shader, plus the test scene and baseline numbers.
-4. **Planned.** Compute skinning into a demand-sized vertex pool, with motion vectors from the previous frame's buffer.
+4. **Implemented.** Compute skinning into a demand-sized vertex pool, with motion vectors from the previous pose in the same pool.
 5. **Planned.** The GPU pose source for baked characters, with the same layers, masks and crossfades as the CPU.
 6. **Planned.** IK, then ragdoll, as live stages.
 7. **Planned.** [Morph targets](#morph-targets): import, weight tracks in clips, and a morph stage before skinning in the compute pass.
@@ -274,4 +275,4 @@ These budgets are targets until step 3 measures the test scene.
 - Clip samples are sample-major and cover every joint.
 - Pose functions allocate nothing and read nothing but their arguments.
 - Nothing downstream of the skin palette reads clip data.
-- Every skinning path skins normals and tangents for the display pre-pass, which writes the normals that main-pass lighting reads. Only shadow and other depth-only passes may skip them. `boneTransforms.vert` does this today; the step 3 vertex-shader path and the step 4 compute pass must keep it.
+- Every skinning path skins normals and tangents for the display pre-pass, which writes the normals that main-pass lighting reads. Only shadow and other depth-only passes may skip them. `boneTransforms.vert` does this for the vertex shader and the compute pass.

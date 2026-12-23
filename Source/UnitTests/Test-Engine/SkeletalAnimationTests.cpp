@@ -1256,6 +1256,9 @@ namespace Divide
         component.writeSkinPalettes( table );
         CHECK( holdsPose( table, component.skinPaletteOffset(), 0u, 0u ) );
         CHECK( component.previousSkinPaletteOffset() == component.skinPaletteOffset() );
+        const PoseKey firstPose = component.pose();
+        CHECK( firstPose.valid() );
+        CHECK( component.previousPose() == firstPose );
 
         REQUIRE( component.playAnimation( 1u ) );
         table.beginFrame();
@@ -1263,11 +1266,16 @@ namespace Divide
         CHECK( holdsPose( table, component.skinPaletteOffset(), 1u, 0u ) );
         // Motion vectors compare against the pose that was drawn, even if it belongs to another clip
         CHECK( holdsPose( table, component.previousSkinPaletteOffset(), 0u, 0u ) );
+        const PoseKey secondPose = component.pose();
+        CHECK_FALSE( secondPose == firstPose );
+        CHECK( component.previousPose() == firstPose );
 
         // The same pose twice in a row takes one palette
         table.beginFrame();
         component.writeSkinPalettes( table );
         CHECK( component.previousSkinPaletteOffset() == component.skinPaletteOffset() );
+        CHECK( component.pose() == secondPose );
+        CHECK( component.previousPose() == secondPose );
         CHECK( table.data().size() == animator.transformMatrices( 1u, 0u ).size() * 4u );
         CHECK( component.renderedFrameIndex() == 0u );
         CHECK( component.skeletonLines().size() == animator.skeletonLines( 1u, 0u ).size() );

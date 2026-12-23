@@ -344,8 +344,10 @@ namespace Divide
 
         SkinPaletteTable table;
         table.beginFrame();
-        const BlendedPose::Offsets first = pose.write( table );
+        const BlendedPose::Written first = pose.write( table );
         CHECK( first._previous == SkinPaletteTable::INVALID_OFFSET );
+        CHECK( first._currentPose.valid() );
+        CHECK_FALSE( first._previousPose.valid() );
         const vector<float4> drawn = stored( table, first._current );
 
         // Two updates before the next frame: the pose in between was never drawn
@@ -355,19 +357,25 @@ namespace Divide
             pose.evaluate();
         }
         table.beginFrame();
-        const BlendedPose::Offsets second = pose.write( table );
-        const BlendedPose::Offsets again  = pose.write( table );
+        const BlendedPose::Written second = pose.write( table );
+        const BlendedPose::Written again  = pose.write( table );
         CHECK( stored( table, second._previous ) == drawn );
         CHECK_FALSE( stored( table, second._current ) == drawn );
         CHECK( again._current == second._current );
         CHECK( again._previous == second._previous );
+        CHECK_FALSE( second._currentPose == first._currentPose );
+        CHECK( second._previousPose == first._currentPose );
+        CHECK( again._currentPose == second._currentPose );
         CHECK( table.data().size() == valueCount * 2u );
 
         // Nothing moved
         const vector<float4> held = stored( table, second._current );
         table.beginFrame();
-        const BlendedPose::Offsets third = pose.write( table );
+        const BlendedPose::Written third = pose.write( table );
         CHECK( third._current == third._previous );
+        CHECK( third._currentPose == second._currentPose );
+        CHECK( third._previousPose == second._currentPose );
+        CHECK_FALSE( fixture.makePose().write( table )._currentPose == third._currentPose );
         CHECK( stored( table, third._current ) == held );
     }
 
@@ -399,7 +407,9 @@ namespace Divide
         table.beginFrame();
         body.writeSkinPalettes( table );
         prop.writeSkinPalettes( table );
-        const Palette lastBaked = StoredPalette( table, body.skinPaletteOffset(), entryCount );
+        const Palette lastBaked     = StoredPalette( table, body.skinPaletteOffset(), entryCount );
+        const PoseKey lastBakedPose = body.pose();
+        CHECK( lastBakedPose.valid() );
 
         CHECK_FALSE( Access::Crossfade( parts, "no such clip", 0.2f ) );
         CHECK_FALSE( Access::Crossfade( parts, fixture.clipName( 0u ), 0.2f ) );
@@ -418,6 +428,9 @@ namespace Divide
         CHECK( body.skinPaletteOffset() == prop.skinPaletteOffset() );
         CHECK( SamePalette( StoredPalette( table, body.skinPaletteOffset(), entryCount ), fixture.palette( fixture.sample( 0u, 0.1 ) ) ) );
         CHECK( SamePalette( StoredPalette( table, body.previousSkinPaletteOffset(), entryCount ), lastBaked ) );
+        CHECK_FALSE( body.pose() == lastBakedPose );
+        CHECK( body.pose() == prop.pose() );
+        CHECK( body.previousPose() == lastBakedPose );
 
         fixture.step( 100.f );
         CHECK( body.frameTicked() );
@@ -429,6 +442,7 @@ namespace Divide
         prop.writeSkinPalettes( table );
         CHECK( body.skinPaletteOffset() == prop.skinPaletteOffset() );
         CHECK( SamePalette( StoredPalette( table, body.skinPaletteOffset(), entryCount ), halfPalette ) );
+        const PoseKey halfPose = body.pose();
         CHECK( body.skeletonLines().size() + 1u == fixture.skeleton().jointCount() );
 
         BoundingBox posed;
@@ -447,6 +461,8 @@ namespace Divide
             const BoneMatrices& baked = fixture._animator.transformMatrices( 1u, part->renderedFrameIndex() );
             CHECK( SamePalette( StoredPalette( table, part->skinPaletteOffset(), entryCount ), { baked.data(), entryCount } ) );
             CHECK( SamePalette( StoredPalette( table, part->previousSkinPaletteOffset(), entryCount ), halfPalette ) );
+            CHECK( part->previousPose() == halfPose );
+            CHECK( part->pose()._source == lastBakedPose._source );
         }
 
         SECTION( "Layers go through the same parts" )
