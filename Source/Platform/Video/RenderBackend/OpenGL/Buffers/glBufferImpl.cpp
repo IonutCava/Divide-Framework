@@ -81,7 +81,6 @@ namespace Divide
         if ( !Runtime::isMainThread() && _lockManager != nullptr )
         {
             auto sync = LockManager::CreateSyncObject( RenderAPI::OpenGL, LockManager::DEFAULT_SYNC_FLAG_SSBO );
-            gl46core::glFlush();
             DIVIDE_EXPECTED_CALL( lockRange( { 0u, _params._dataSize }, sync ) );
         }
 
@@ -91,8 +90,7 @@ namespace Divide
 
     glBufferImpl::~glBufferImpl()
     {
-        DIVIDE_EXPECTED_CALL( waitForLockedRange({0u, _memoryBlock._size}) );
-
+        // No wait: the allocator keeps the memory until the GPU is done with the frame.
         _context.getPerformanceMetrics()._bufferVRAMUsage -= _memoryBlock._size;
         _allocator->deallocate( _memoryBlock );
 
@@ -114,7 +112,7 @@ namespace Divide
 
         if ( !waitForLockedRange({offsetInBytes, rangeInBytes} ) ) [[unlikely]]
         {
-            Console::errorfn( LOCALE_STR( "ERROR_BUFFER_LOCK_MANAGER_WAIT" ) );
+            // The lock manager reported it
             return {};
         }
 
@@ -157,7 +155,7 @@ namespace Divide
 
         if ( !waitForLockedRange( {offsetInBytes, rangeInBytes} ) ) [[unlikely]]
         {
-            Console::errorfn( LOCALE_STR( "ERROR_BUFFER_LOCK_MANAGER_WAIT" ) );
+            // The lock manager reported it
             return;
         }
 
