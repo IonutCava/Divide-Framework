@@ -31,9 +31,9 @@ namespace Divide::Networking
         SCENE_CHANGED,
         /// The client asked from another scene, where the same name means another file
         OTHER_SCENE,
-        /// The request ends before its last number, so there is nothing to answer
+        /// The request ends early, so there is nothing to answer
         MALFORMED_REQUEST,
-        /// The reply does not hold as many bytes as it says
+        /// The reply ends early or does not hold as many bytes as it says
         MALFORMED_REPLY,
         TOO_MANY_REQUESTS,
         FILE_UNAVAILABLE,
@@ -75,6 +75,10 @@ namespace Divide::Networking
         /// answer to a newer request for the same name
         U32 _id = 0u;
     };
+
+    /// True if the data starts with that many whole strings. Reading one from a packet also ends at the end of the packet, which would
+    /// pass a name that was cut off as a whole one
+    [[nodiscard]] bool StartsWithStrings( std::span<const Byte> data, size_t count );
 
     /// Checks an untrusted folder and file name and joins them below the root. Never reads the disk and gives the same answer on
     /// every platform. A folder may use either slash; a file name may use neither. Only plain ASCII names pass, because how other

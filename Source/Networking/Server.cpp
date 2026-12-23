@@ -351,10 +351,17 @@ namespace Divide::Networking
             return;
         }
 
-        string folder;
-        string fileName;
         msg >> requestID;
         msg >> sceneID;
+        const ByteBuffer& body = msg.body();
+        if ( !StartsWithStrings( { body.contents() + body.rpos(), body.bufferSize() }, 2u ) )
+        {
+            logRefusedFile( client, FileTransferError::MALFORMED_REQUEST );
+            return;
+        }
+
+        string folder;
+        string fileName;
         msg >> folder;
         msg >> fileName;
 

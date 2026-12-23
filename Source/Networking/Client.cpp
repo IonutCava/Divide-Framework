@@ -254,13 +254,17 @@ namespace Divide::Networking
         // The flag takes one byte
         if ( msg.body().bufferSize() > sizeof( requestID ) )
         {
-            string folder;
-            string fileName;
             msg >> requestID;
             msg >> flag;
-            msg >> folder;
-            msg >> fileName;
-            requestError = _fileReceiver.takeRequest( requestID, folder, fileName, path );
+            const ByteBuffer& body = msg.body();
+            if ( StartsWithStrings( { body.contents() + body.rpos(), body.bufferSize() }, 2u ) )
+            {
+                string folder;
+                string fileName;
+                msg >> folder;
+                msg >> fileName;
+                requestError = _fileReceiver.takeRequest( requestID, folder, fileName, path );
+            }
         }
 
         // Everything in the packet is up to the server, so nothing below logs its text: only names that this client asked for
