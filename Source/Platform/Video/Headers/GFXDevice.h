@@ -543,6 +543,11 @@ public:
     /// When set together with queryPerformanceStats, pass timings are split into exclusive time per (normalised) debug scope.
     PROPERTY_RW(bool, queryGPUScopeTimings, false);
     PROPERTY_RW(bool, enableOcclusionCulling, true);
+    /// Frames that may be active at once, including the one being built. A new frame waits until the GPU is down to one fewer.
+    /// A lower limit means newer input on screen. The GPU can then run dry whenever the CPU is late.
+    PROPERTY_R(U8, framesInFlight, Config::MAX_FRAMES_IN_FLIGHT);
+    /// Clamped to [1, Config::MAX_FRAMES_IN_FLIGHT]. Applies from the next frame.
+    void framesInFlight( U8 count ) noexcept;
     /// Whether the last frameEnded() presented to the window. frameEnded()'s result reports frame success, not presentation.
     PROPERTY_R_IW(bool, lastFramePresented, false);
     void noteIncompleteFrame() noexcept;

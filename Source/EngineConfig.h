@@ -549,6 +549,10 @@ constexpr U16 TARGET_FRAME_RATE = 60;
 /// Maximum number of active frames until we start waiting on a fence/sync
 constexpr U8 MAX_FRAMES_IN_FLIGHT = 3u;
 
+/// The same limit for low-latency projects: the frame being built and at most one more that the GPU still has to finish
+constexpr U8 LOW_LATENCY_FRAMES_IN_FLIGHT = 2u;
+static_assert( LOW_LATENCY_FRAMES_IN_FLIGHT > 0u && LOW_LATENCY_FRAMES_IN_FLIGHT < MAX_FRAMES_IN_FLIGHT );
+
 /// Application update rate divisor: state updates per second = TARGET_FRAME_RATE / TICK_DIVISOR
 /// e.g. For TARGET_FRAME_RATE = 60, TICK_DIVISOR = 2 => update at 30Hz, render at 60Hz.
 constexpr U8 TICK_DIVISOR = 2u;

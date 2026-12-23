@@ -26,6 +26,12 @@ namespace Divide {
 
             return "OTHER";
         }
+
+        [[nodiscard]] VkResult WaitForFence( const VkDevice device, const VkFence fence )
+        {
+            PROFILE_SCOPE( "Wait for fences", Profiler::Category::Graphics );
+            return vkWaitForFences( device, 1u, &fence, VK_TRUE, U64_MAX );
+        }
     }
 
     VKSwapChain::VKSwapChain( VK_API& context, const VKDevice& device, const DisplayWindow& window, const bool smokeReadback )
@@ -348,18 +354,27 @@ namespace Divide {
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        return WaitForFrameSlot( { _frames.data(), _frames.size() }, frameNumber, _device.getVKDevice(),
-                                 []( const VkDevice device, const VkFence fence )
-        {
-            PROFILE_SCOPE( "Wait for fences", Profiler::Category::Graphics );
-            return vkWaitForFences( device, 1u, &fence, VK_TRUE, U64_MAX );
-        } );
+        return WaitForFrameSlot( { _frames.data(), _frames.size() }, frameNumber, _device.getVKDevice(), WaitForFence );
     }
 
-    bool VKSwapChain::frameSlotBusy( const U64 frameNumber ) const noexcept
+    VkResult VKSwapChain::waitForFrameStart( const U64 frameNumber, const U8 framesInFlight ) noexcept
     {
-        return FrameSlotBusy( { _frames.data(), _frames.size() }, frameNumber, _device.getVKDevice(),
-                              []( const VkDevice device, const VkFence fence )
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        return WaitForFrameStart( { _frames.data(), _frames.size() }, //frames
+                                  frameNumber,                        //frameNumber
+                                  framesInFlight,                     //framesInFlight
+                                  _device.getVKDevice(),              //device
+                                  WaitForFence );                     //waitForFence
+    }
+
+    bool VKSwapChain::frameStartBusy( const U64 frameNumber, const U8 framesInFlight ) const noexcept
+    {
+        return FrameStartBusy( { _frames.data(), _frames.size() }, //frames
+                               frameNumber,                        //frameNumber
+                               framesInFlight,                     //framesInFlight
+                               _device.getVKDevice(),              //device
+                               []( const VkDevice device, const VkFence fence ) //getFenceStatus
         {
             return vkGetFenceStatus( device, fence );
         } );

@@ -4,7 +4,7 @@
 
 namespace Divide::GLUtil
 {
-    /// True once an end-frame fence is old enough that its frame slot is needed again, so the CPU must wait for it.
+    /// True once an end-frame fence is old enough that the frame limit is reached, so the CPU must wait for it.
     [[nodiscard]] constexpr bool EndFrameFenceMustWait( const U64 fenceFrame, const U64 frameNumber, const U64 framesInFlight ) noexcept
     {
         return frameNumber >= framesInFlight && fenceFrame <= frameNumber - framesInFlight;

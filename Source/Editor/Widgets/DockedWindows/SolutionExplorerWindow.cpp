@@ -652,6 +652,16 @@ namespace Divide {
             {
                 ImGui::SetTooltip("Time from reading the input a frame uses until the GPU finishes that frame.");
             }
+            bool lowLatency = context().gfx().framesInFlight() <= Config::LOW_LATENCY_FRAMES_IN_FLIGHT;
+            if ( ImGui::Checkbox( "Low Latency", &lowLatency ) )
+            {
+                context().gfx().framesInFlight( lowLatency ? Config::LOW_LATENCY_FRAMES_IN_FLIGHT : Config::MAX_FRAMES_IN_FLIGHT );
+            }
+            if ( ImGui::IsItemHovered() )
+            {
+                ImGui::SetTooltip( "Lets at most one frame wait for the GPU, so input reaches the screen sooner. Can lower the frame rate.\n"
+                                   "Lasts until another project loads. The project's config.xml sets the default (lowLatency)." );
+            }
             ImGui::NewLine();
             bool pipelineStats = context().gfx().queryPipelineStatistics();
             if (!pipelineStats)

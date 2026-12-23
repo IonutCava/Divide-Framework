@@ -565,6 +565,10 @@ namespace Divide
         STATIC_CHECK_FALSE(GLUtil::EndFrameFenceMustWait(1u, 3u, 3u));
         STATIC_CHECK(GLUtil::EndFrameFenceMustWait(1u, 10u, 3u));
         STATIC_CHECK_FALSE(GLUtil::EndFrameFenceMustWait(8u, 10u, 3u));
+
+        // Low latency: only the frame just before this one may still be unfinished
+        STATIC_CHECK(GLUtil::EndFrameFenceMustWait(8u, 10u, Config::LOW_LATENCY_FRAMES_IN_FLIGHT));
+        STATIC_CHECK_FALSE(GLUtil::EndFrameFenceMustWait(9u, 10u, Config::LOW_LATENCY_FRAMES_IN_FLIGHT));
     }
 
     TEST_CASE("Freed OpenGL buffer memory is reused only once the next end-frame fence has signalled", "[renderer][opengl]")
@@ -730,6 +734,67 @@ namespace Divide
         frames[0]._renderFence._handle = VK_NULL_HANDLE;
         CHECK_FALSE(VKSwapChain::FrameSlotBusy(frames, 0u, device, getFenceStatus));
         CHECK(queried.size() == 4u);
+    }
+
+    TEST_CASE("Vulkan frames start once no more earlier frames than the limit allows are unfinished", "[renderer][vulkan]")
+    {
+        std::array<FrameData, VKSwapChain::FrameSlotCount()> frames{};
+        for (FrameData& frame : frames)
+        {
+            frame._renderFence._handle = reinterpret_cast<VkFence>(&frame);
+        }
+
+        const VkDevice device = reinterpret_cast<VkDevice>(&frames);
+        constexpr U64 frameNumber = 10u;
+        // The earlier frame that used this frame's slot, and the ones after it, oldest first
+        const auto fenceOf = [&frames](const U64 frame) { return frames[VKSwapChain::FrameSlotIndex(frame)]._renderFence._handle; };
+
+        const auto waitedFences = [&](const U8 framesInFlight)
+        {
+            for (FrameData& frame : frames)
+            {
+                frame._submissionPending = true;
+            }
+            vector<VkFence> waited;
+            const auto wait = [&waited](const VkDevice, const VkFence fence)
+            {
+                waited.push_back(fence);
+                return VK_SUCCESS;
+            };
+            CHECK(VKSwapChain::WaitForFrameStart(frames, frameNumber, framesInFlight, device, wait) == VK_SUCCESS);
+            return waited;
+        };
+
+        CHECK(waitedFences(Config::MAX_FRAMES_IN_FLIGHT) == vector<VkFence>{ fenceOf(7u) });
+        CHECK(waitedFences(Config::LOW_LATENCY_FRAMES_IN_FLIGHT) == vector<VkFence>{ fenceOf(7u), fenceOf(8u) });
+        CHECK(frames[VKSwapChain::FrameSlotIndex(9u)]._submissionPending);
+        CHECK(waitedFences(1u) == vector<VkFence>{ fenceOf(7u), fenceOf(8u), fenceOf(9u) });
+
+        // The slot being reused always has to be free, and there are only so many slots to wait for
+        CHECK(waitedFences(U8_MAX) == vector<VkFence>{ fenceOf(7u) });
+        CHECK(waitedFences(0u).size() == VKSwapChain::FrameSlotCount());
+
+        // The GPU finished every frame but the last two
+        for (FrameData& frame : frames)
+        {
+            frame._submissionPending = true;
+        }
+        const auto getFenceStatus = [&fenceOf](const VkDevice, const VkFence fence)
+        {
+            return fence == fenceOf(7u) ? VK_SUCCESS : VK_NOT_READY;
+        };
+        CHECK_FALSE(VKSwapChain::FrameStartBusy(frames, frameNumber, Config::MAX_FRAMES_IN_FLIGHT, device, getFenceStatus));
+        CHECK(VKSwapChain::FrameStartBusy(frames, frameNumber, Config::LOW_LATENCY_FRAMES_IN_FLIGHT, device, getFenceStatus));
+
+        // A failed wait stops there
+        U32 waitCount = 0u;
+        const auto lostWait = [&waitCount](const VkDevice, const VkFence)
+        {
+            ++waitCount;
+            return VK_ERROR_DEVICE_LOST;
+        };
+        CHECK(VKSwapChain::WaitForFrameStart(frames, frameNumber, 1u, device, lostWait) == VK_ERROR_DEVICE_LOST);
+        CHECK(waitCount == 1u);
     }
 
     TEST_CASE("Vulkan present mode preference matches the OpenGL swap interval policy", "[renderer][vulkan]")
