@@ -111,6 +111,29 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Terrain heights are read where the drawn surface has them", "[terrain]" )
+    {
+        // A linearly filtered texture gives sample i at the centre of texel i
+        constexpr U32 sampleCount = 8u;
+        for ( U32 i = 0u; i < sampleCount; ++i )
+        {
+            const TerrainHeightSample sample = TerrainHeightSampleAt( (to_F32( i ) + 0.5f) / sampleCount, sampleCount );
+            REQUIRE( sample._first + 1u < sampleCount );
+            CHECK( to_F32( sample._first ) + sample._blend == Catch::Approx( to_F32( i ) ).margin( 1.e-5f ) );
+        }
+        // Halfway between two centres both count the same
+        const TerrainHeightSample between = TerrainHeightSampleAt( 4.f / sampleCount, sampleCount );
+        CHECK( between._first == 3u );
+        CHECK( between._blend == Catch::Approx( 0.5f ) );
+        // Past the outer centres the edge's height holds
+        const TerrainHeightSample start = TerrainHeightSampleAt( 0.f, sampleCount );
+        CHECK( start._first == 0u );
+        CHECK( start._blend == 0.f );
+        const TerrainHeightSample end = TerrainHeightSampleAt( 1.f, sampleCount );
+        CHECK( end._first == sampleCount - 2u );
+        CHECK( end._blend == 1.f );
+    }
+
     TEST_CASE("Grass camera push settings round-trip and reject invalid values", "[vegetation][serialization]")
     {
         GrassCameraPushSettings settings{};
