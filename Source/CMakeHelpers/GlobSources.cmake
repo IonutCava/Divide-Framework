@@ -866,6 +866,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/PreRenderBatch.inl
                               Rendering/PostFX/Headers/PreRenderOperator.h
                               Rendering/PostFX/Headers/ToneMapSettings.h
+                              Rendering/PostFX/Headers/ViewEffects.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
                               Rendering/RenderPass/Headers/RenderBin.h
                               Rendering/RenderPass/Headers/RenderPass.h
@@ -893,6 +894,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/PreRenderBatch.cpp
                       Rendering/PostFX/PreRenderOperator.cpp
                       Rendering/PostFX/ToneMapSettings.cpp
+                      Rendering/PostFX/ViewEffects.cpp
                       Rendering/PostFX/CustomOperators/BloomPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/DoFPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/GodRaysPreRenderOperator.cpp
@@ -1070,6 +1072,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/TransformTestHelpers.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
+                        UnitTests/Test-Engine/ViewEffectsTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
                         UnitTests/Test-Engine/VulkanImmediateSubmitTests.cpp
                         UnitTests/Test-Engine/VulkanTextureStagingTests.cpp

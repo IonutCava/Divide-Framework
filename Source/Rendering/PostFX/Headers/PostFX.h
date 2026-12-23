@@ -34,8 +34,8 @@
 #define DVD_POST_EFFECTS_H_
 
 #include "PreRenderBatch.h"
+#include "ViewEffects.h"
 #include "Core/Headers/PlatformContextComponent.h"
-#include "Platform/Video/Headers/UniformDataSnapshots.h"
 
 namespace Divide {
 
@@ -68,7 +68,12 @@ public:
     ~PostFX() override;
 
     void prePass(PlayerIndex idx, const CameraSnapshot& cameraSnapshot,GFX::CommandBuffer& bufferInOut);
-    void apply(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, GFX::CommandBuffer& bufferInOut);
+    void apply(PlayerIndex idx,
+               const CameraSnapshot& cameraSnapshot,
+               const SceneToneMapSettings& sceneSettings,
+               const CameraViewEffects& cameraEffects,
+               const ViewEffects& viewEffects,
+               GFX::CommandBuffer& bufferInOut);
 
     void idle(const Configuration& config, U64 deltaTimeUSGame);
     void update(U64 deltaTimeUSFixed, U64 deltaTimeUSApp);
@@ -90,7 +95,6 @@ public:
 
         if (!wasEnabled)
         {
-            _filtersDirty = true;
             getFilterBatch().onFilterToggle(filter, true);
         }
     }
@@ -110,7 +114,6 @@ public:
 
         if (wasEnabled && !getFilterState(filter))
         {
-            _filtersDirty = true;
             getFilterBatch().onFilterToggle(filter, false);
         }
     }
@@ -118,6 +121,7 @@ public:
     /// Explicit user toggle (editor, menus): also writes the filter's enabled setting to the configuration so it persists.
     void setFilterState(FilterType filter, bool enabled, bool overrideScene = false);
 
+    /// The setting every view starts from. See ViewEffects for what a player's view may change.
     [[nodiscard]] bool getFilterState(const FilterType filter) const noexcept
     {
         return (activeFilterMask() & (1u << to_U32(filter))) != 0u;
@@ -128,10 +132,11 @@ public:
         return _preRenderBatch;
     }
 
-    /// Drives depth of field from a camera track: focal depth (x, metres) and aperture (y, f-number).
-    /// Contributes an independent camera bit to activeFilterMask() until cleared, so the scene and editor settings are left untouched.
-    void depthOfFieldOverride( float2 focalDepthAndAperture );
-    void clearDepthOfFieldOverride();
+    /// The effects of the view that apply() is recording. Outside apply() these are the values of whichever view came last.
+    [[nodiscard]] const ResolvedViewEffects& recordedViewEffects() const noexcept
+    {
+        return _recordedViewEffects;
+    }
 
     // fade the screen to the specified colour lerping over the specified time interval
     // set durationMS to instantly set fade colour
@@ -161,9 +166,11 @@ private:
 
     [[nodiscard]] U32 activeFilterMask() const noexcept
     {
-        const U32 cameraDepthOfField = _depthOfFieldOverridden ? (1u << to_U32(FilterType::FILTER_DEPTH_OF_FIELD)) : 0u;
-        return _filterStack | _overrideFilterStack | cameraDepthOfField;
+        return _filterStack | _overrideFilterStack;
     }
+
+    /// The operators to run for the view that apply() is recording
+    [[nodiscard]] U32 recordedFilterMask() const noexcept;
 
     PreRenderBatch _preRenderBatch;
 
@@ -181,6 +188,7 @@ private:
     D64 _currentFadeTimeMS = 0.0;
     D64 _targetFadeTimeMS = 0.0;
     D64 _fadeWaitDurationMS = 0.0;
+    FColour3 _fadeColour = VECTOR3_ZERO;
     std::optional<I64> _sceneFadeOwner;
     F32 _fadeStartStrength = 0.f;
     F32 _fadeStrength = 0.f;
@@ -192,14 +200,10 @@ private:
     U32 _filterStack = 0u;
     U32 _overrideFilterStack = 0u;
 
-    bool _filtersDirty = true;
-    bool _depthOfFieldOverridden = false;
+    ResolvedViewEffects _recordedViewEffects;
+    bool _isNoiseVisible = false;
 
     Pipeline* _drawPipeline = nullptr;
-    /// Values every view starts from
-    UniformData _uniformData;
-    /// All views are recorded before the first one is submitted, so each view's commands read their own copy
-    UniformDataSnapshots _viewUniforms{ Config::MAX_LOCAL_PLAYER_COUNT };
     GFX::SetCameraCommand _setCameraCmd;
 };
 

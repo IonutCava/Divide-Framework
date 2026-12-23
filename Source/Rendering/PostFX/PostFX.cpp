@@ -2,7 +2,6 @@
 
 #include "Headers/PostFX.h"
 #include "Headers/PreRenderOperator.h"
-#include "CustomOperators/Headers/DoFPreRenderOperator.h"
 #include "CustomOperators/Headers/PostAAPreRenderOperator.h"
 
 #include "Core/Headers/Configuration.h"
@@ -17,6 +16,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
 
 #include "Platform/File/Headers/FileManagement.h"
@@ -55,13 +55,6 @@ namespace Divide
         std::atomic_uint loadTasks = 0u;
 
         Console::printfn( LOCALE_STR( "START_POST_FX" ) );
-
-        _uniformData.set( _ID( "_noiseTile" ), PushConstantType::FLOAT, 0.1f );
-        _uniformData.set( _ID( "_noiseFactor" ), PushConstantType::FLOAT, 0.02f );
-        _uniformData.set( _ID( "_fadeActive" ), PushConstantType::BOOL, false );
-        _uniformData.set( _ID( "_fadeColour" ), PushConstantType::VEC4, Util::ToFloatColour( UColour3( 0 ) ) );
-        _uniformData.set( _ID( "_fadeStrength" ), PushConstantType::FLOAT, 0.f );
-        _uniformData.set( _ID( "_zPlanes" ), PushConstantType::VEC2, float2( 0.01f, 500.0f ) );
 
         TextureDescriptor texDescriptor{};
         texDescriptor._textureOptions._isNormalMap = true;
@@ -105,6 +98,16 @@ namespace Divide
         ShaderProgramDescriptor& postFXShaderDescriptor = postFXShader._propertyDescriptor;
         postFXShaderDescriptor._modules.push_back( vertModule );
         postFXShaderDescriptor._modules.push_back( fragModule );
+        postFXShaderDescriptor._globalDefines.emplace_back( "fadeColour PushData0[0].rgb" );
+        postFXShaderDescriptor._globalDefines.emplace_back( "fadeStrength PushData0[0].a" );
+        postFXShaderDescriptor._globalDefines.emplace_back( "farPlane PushData0[1].x" );
+        postFXShaderDescriptor._globalDefines.emplace_back( "underwaterStrength PushData0[1].y" );
+        postFXShaderDescriptor._globalDefines.emplace_back( "vignetteStrength PushData0[1].z" );
+        postFXShaderDescriptor._globalDefines.emplace_back( "lutCorrectionEnabled uint(PushData0[1].w)" );
+        postFXShaderDescriptor._globalDefines.emplace_back( "noiseStrength PushData0[2].x" );
+        postFXShaderDescriptor._globalDefines.emplace_back( "randomCoeffNoise PushData0[2].y" );
+        postFXShaderDescriptor._globalDefines.emplace_back( "randomCoeffFlash PushData0[2].z" );
+        postFXShaderDescriptor._globalDefines.emplace_back( "vignetteColour PushData0[3].rgb" );
         _postProcessingShader = CreateResource( postFXShader, loadTasks );
 
         PipelineDescriptor pipelineDescriptor;
@@ -151,13 +154,61 @@ namespace Divide
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
     }
 
-    void PostFX::apply( const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, GFX::CommandBuffer& bufferInOut )
+    U32 PostFX::recordedFilterMask() const noexcept
+    {
+        constexpr U32 DEPTH_OF_FIELD_BIT = 1u << to_U32( FilterType::FILTER_DEPTH_OF_FIELD );
+        constexpr U32 MOTION_BLUR_BIT    = 1u << to_U32( FilterType::FILTER_MOTION_BLUR );
+
+        U32 mask = activeFilterMask() & ~(DEPTH_OF_FIELD_BIT | MOTION_BLUR_BIT);
+        if ( _recordedViewEffects._depthOfField > 0.f )
+        {
+            mask |= DEPTH_OF_FIELD_BIT;
+        }
+        if ( _recordedViewEffects._motionBlur > 0.f )
+        {
+            mask |= MOTION_BLUR_BIT;
+        }
+
+        // A view may turn these on during play. Run them without effect behind the splash, so their pipelines exist by then.
+        // Motion blur draws into a different target after depth of field, so both orders need a frame.
+        if ( Warmup::GetRevealGate().armed() )
+        {
+            mask |= MOTION_BLUR_BIT;
+            if ( GFXDevice::FrameCount() % 2u == 0u )
+            {
+                mask |= DEPTH_OF_FIELD_BIT;
+            }
+        }
+        return mask;
+    }
+
+    void PostFX::apply( const PlayerIndex idx,
+                        const CameraSnapshot& cameraSnapshot,
+                        const SceneToneMapSettings& sceneSettings,
+                        const CameraViewEffects& cameraEffects,
+                        const ViewEffects& viewEffects,
+                        GFX::CommandBuffer& bufferInOut )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::POST_PROCESSING };
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "PostFX: Apply";
         GFX::EnqueueCommand( bufferInOut, _setCameraCmd );
 
-        _preRenderBatch.execute( idx, cameraSnapshot, sceneSettings, activeFilterMask(), bufferInOut );
+        const SharedViewEffects sharedEffects
+        {
+            ._depthOfField = getFilterState( FilterType::FILTER_DEPTH_OF_FIELD ),
+            ._motionBlur   = getFilterState( FilterType::FILTER_MOTION_BLUR ),
+            ._noise        = getFilterState( FilterType::FILTER_NOISE ),
+            ._vignette     = getFilterState( FilterType::FILTER_VIGNETTE ),
+            ._underwater   = getFilterState( FilterType::FILTER_UNDERWATER )
+        };
+        _recordedViewEffects = ResolveViewEffects( sharedEffects, cameraEffects, viewEffects );
+        if ( _context.config().rendering.postFX.motionBlur.velocityScale == 0.f )
+        {
+            _recordedViewEffects._motionBlur = 0.f;
+        }
+        _isNoiseVisible = _isNoiseVisible || _recordedViewEffects._noise > 0.f;
+
+        _preRenderBatch.execute( idx, cameraSnapshot, sceneSettings, recordedFilterMask(), bufferInOut );
 
         GFX::BeginRenderPassCommand beginRenderPassCmd{};
         beginRenderPassCmd._target = RenderTargetNames::SCREEN;
@@ -170,22 +221,19 @@ namespace Divide
         GFX::EnqueueCommand( bufferInOut, beginRenderPassCmd );
         GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _drawPipeline;
 
-        if ( _filtersDirty )
-        {
-            _uniformData.set( _ID( "vignetteEnabled" ), PushConstantType::BOOL, getFilterState( FilterType::FILTER_VIGNETTE ) );
-            _uniformData.set( _ID( "noiseEnabled" ), PushConstantType::BOOL, getFilterState( FilterType::FILTER_NOISE ) );
-            _uniformData.set( _ID( "underwaterEnabled" ), PushConstantType::BOOL, getFilterState( FilterType::FILTER_UNDERWATER ) );
-            _uniformData.set( _ID( "lutCorrectionEnabled" ), PushConstantType::BOOL, getFilterState( FilterType::FILTER_LUT_CORECTION ) );
-            _filtersDirty = false;
-        };
-
-        auto constantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut );
-        _viewUniforms.record( GFXDevice::FrameCount(), _uniformData, [&cameraSnapshot, constantsCmd]( UniformData& uniforms )
-        {
-            uniforms.set( _ID( "_zPlanes" ), PushConstantType::VEC2, cameraSnapshot._zPlanes );
-            uniforms.set( _ID( "_invProjectionMatrix" ), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix );
-            constantsCmd->_uniformData = &uniforms;
-        } );
+        // Every view is recorded before the first one is submitted, so each command needs its own copy of these values
+        const ScreenFade fade = CombineFades( { viewEffects._fadeColour, viewEffects._fadeStrength }, { _fadeColour, _fadeActive ? _fadeStrength : 0.f } );
+        PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
+        pushData.data[0]._vec[0].set( fade._colour, fade._strength );
+        pushData.data[0]._vec[1].set( cameraSnapshot._zPlanes.max,
+                                      _recordedViewEffects._underwater,
+                                      _recordedViewEffects._vignette,
+                                      getFilterState( FilterType::FILTER_LUT_CORECTION ) ? 1.f : 0.f );
+        pushData.data[0]._vec[2].set( _recordedViewEffects._noise,
+                                      _randomNoiseCoefficient,
+                                      _randomFlashCoefficient,
+                                      0.f );
+        pushData.data[0]._vec[3].set( _recordedViewEffects._vignetteColour, 0.f );
 
         const auto& rtPool = context().gfx().renderTargetPool();
         const auto& prbAtt = _preRenderBatch.getOutput( false )._rt->getAttachment( RTAttachmentType::COLOUR );
@@ -250,7 +298,6 @@ namespace Divide
             _overrideFilterStack &= ~filterMask;
             if ( wasEnabled && !getFilterState( filter ) )
             {
-                _filtersDirty = true;
                 getFilterBatch().onFilterToggle( filter, false );
             }
         }
@@ -306,51 +353,13 @@ namespace Divide
         }
     }
 
-    void PostFX::depthOfFieldOverride( const float2 focalDepthAndAperture )
-    {
-        PreRenderOperator* op = getFilterBatch().getOperator( FilterType::FILTER_DEPTH_OF_FIELD );
-        if ( op == nullptr )
-        {
-            return;
-        }
-
-        const bool wasEnabled = getFilterState( FilterType::FILTER_DEPTH_OF_FIELD );
-        _depthOfFieldOverridden = true;
-        if ( !wasEnabled )
-        {
-            _filtersDirty = true;
-            getFilterBatch().onFilterToggle( FilterType::FILTER_DEPTH_OF_FIELD, true );
-        }
-        static_cast<DoFPreRenderOperator*>(op)->cameraOverride( focalDepthAndAperture );
-    }
-
-    void PostFX::clearDepthOfFieldOverride()
-    {
-        if ( !_depthOfFieldOverridden )
-        {
-            return;
-        }
-
-        _depthOfFieldOverridden = false;
-        if ( !getFilterState( FilterType::FILTER_DEPTH_OF_FIELD ) )
-        {
-            _filtersDirty = true;
-            getFilterBatch().onFilterToggle( FilterType::FILTER_DEPTH_OF_FIELD, false );
-        }
-
-        PreRenderOperator* op = getFilterBatch().getOperator( FilterType::FILTER_DEPTH_OF_FIELD );
-        if ( op != nullptr )
-        {
-            static_cast<DoFPreRenderOperator*>(op)->clearCameraOverride();
-        }
-    }
-
     void PostFX::idle( [[maybe_unused]] const Configuration& config, [[maybe_unused]] const U64 deltaTimeUSGame )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        if ( getFilterState( FilterType::FILTER_NOISE ) )
+        if ( _isNoiseVisible )
         {
+            _isNoiseVisible = false;
             _noiseTimer += Time::MicrosecondsToMilliseconds<D64>( deltaTimeUSGame );
             if ( _noiseTimer > _tickInterval )
             {
@@ -358,9 +367,6 @@ namespace Divide
                 _randomNoiseCoefficient = Random( 1000 ) * 0.001f;
                 _randomFlashCoefficient = Random( 1000 ) * 0.001f;
             }
-
-            _uniformData.set( _ID( "randomCoeffNoise" ), PushConstantType::FLOAT, _randomNoiseCoefficient );
-            _uniformData.set( _ID( "randomCoeffFlash" ), PushConstantType::FLOAT, _randomFlashCoefficient );
         }
     }
 
@@ -391,13 +397,10 @@ namespace Divide
                 }
             }
 
-            _uniformData.set( _ID( "_fadeStrength" ), PushConstantType::FLOAT, _fadeStrength );
-
             _fadeActive = _fadeOut || _fadeStrength > 0.f;
             if ( !_fadeActive )
             {
                 _sceneFadeOwner.reset();
-                _uniformData.set( _ID( "_fadeActive" ), PushConstantType::BOOL, false );
                 if ( _fadeInComplete )
                 {
                     _fadeInComplete();
@@ -414,9 +417,8 @@ namespace Divide
         // A scene switch may begin while the outgoing scene is already black.
         _fadeStartStrength = _sceneFadeOwner ? _fadeStrength : 0.f;
         _sceneFadeOwner.reset();
-        _uniformData.set( _ID( "_fadeStrength" ), PushConstantType::FLOAT, _fadeStartStrength );
-        _uniformData.set( _ID( "_fadeColour" ), PushConstantType::VEC4, Util::ToFloatColour( targetColour ) );
-        _uniformData.set( _ID( "_fadeActive" ), PushConstantType::BOOL, true );
+        _fadeStrength = _fadeStartStrength;
+        _fadeColour = Util::ToFloatColour( targetColour );
         _targetFadeTimeMS = durationMS;
         _currentFadeTimeMS = 0.0;
         _fadeWaitDurationMS = waitDurationMS;
@@ -429,12 +431,11 @@ namespace Divide
     {
         _fadeStartStrength = _sceneFadeOwner ? _fadeStrength : 1.f;
         _sceneFadeOwner.reset();
-        _uniformData.set( _ID( "_fadeStrength" ), PushConstantType::FLOAT, _fadeStartStrength );
+        _fadeStrength = _fadeStartStrength;
         _targetFadeTimeMS = durationMS;
         _currentFadeTimeMS = 0.0;
         _fadeOut = false;
         _fadeActive = true;
-        _uniformData.set( _ID( "_fadeActive" ), PushConstantType::BOOL, true );
         _fadeInComplete = MOV( onComplete );
     }
 
@@ -464,7 +465,6 @@ namespace Divide
             _sceneFadeOwner.reset();
             _fadeActive = false;
             _fadeStrength = 0.f;
-            _uniformData.set( _ID( "_fadeActive" ), PushConstantType::BOOL, false );
         }
     }
 

@@ -36,6 +36,7 @@
 #include "Scenes/Headers/SceneComponent.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
 #include "Rendering/PostFX/Headers/ToneMapSettings.h"
+#include "Rendering/PostFX/Headers/ViewEffects.h"
 
 namespace Divide {
 
@@ -220,6 +221,8 @@ struct SceneStatePerPlayer {
     void resetMoveDirections() noexcept;
     void resetAll() noexcept;
 
+    /// Post effects of this player's view only. Change them on the main thread, which reads them while it records the view.
+    PROPERTY_RW(ViewEffects, viewEffects);
     PROPERTY_RW(bool, cameraUnderwater, false);
     PROPERTY_RW(bool, cameraUpdated, false);
 
