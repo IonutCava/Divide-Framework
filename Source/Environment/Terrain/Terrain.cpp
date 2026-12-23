@@ -559,7 +559,7 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, "DISABLE_SHADOW_MAPPING");
     }
 
-    terrainMaterial->computeShaderCBK([name, terrainConfig, useHeight](Material* material, const RenderStagePass stagePass) {
+    terrainMaterial->computeShaderCBK([name, terrainConfig, useHeight, &config = context.config()](Material* material, const RenderStagePass stagePass) {
         
         const Terrain::WireframeMode wMode = terrainConfig.wireframe 
                                                     ? Terrain::WireframeMode::EDGES 
@@ -650,6 +650,10 @@ bool Terrain::load( PlatformContext& context )
             }
             shaderDescriptor._name = ((storesMoments ? "Terrain_ShadowVSM-" : "Terrain_ShadowDepth-") + name + propName).c_str();
         } else if (stagePass._stage == RenderStage::DISPLAY) {
+            if ( useHeight && Material::ShadesReliefForward( config ) )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "RELIEF_FORWARD_ONLY", true );
+            }
             if (stagePass._passType == RenderPassType::PRE_PASS) {
                 for (ShaderModuleDescriptor& shaderModule : shaderDescriptor._modules) {
                     if (shaderModule._moduleType == ShaderType::FRAGMENT) {

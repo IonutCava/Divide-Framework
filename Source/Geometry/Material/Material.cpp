@@ -16,6 +16,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
 
 namespace Divide
@@ -311,6 +312,11 @@ namespace Divide
     void Material::RecomputeShaders()
     {
         s_shaderEpoch.fetch_add( 1u, std::memory_order_relaxed );
+    }
+
+    bool Material::ShadesReliefForward( const Configuration& config ) noexcept
+    {
+        return config.rendering.parallax.quality != 0u && !PostFX::ReadsSceneNormals( config );
     }
 
     Material::Material( const ResourceDescriptor<Material>& descriptor )
@@ -1226,6 +1232,7 @@ namespace Divide
         const bool isPrePass = renderStagePass._passType == RenderPassType::PRE_PASS;
         const bool isShadowPass = renderStagePass._stage == RenderStage::SHADOW;
         const bool isWorldAOPass = ShadowMap::IsWorldAOPass( renderStagePass );
+        const Configuration& config = _context->context().config();
 
         DIVIDE_ASSERT( properties().shadingMode() != ShadingMode::COUNT, "Material computeShader error: Invalid shading mode specified!" );
         std::array<ModuleDefines, to_base( ShaderType::COUNT )> moduleDefines = {};
@@ -1256,7 +1263,16 @@ namespace Divide
         if ( renderStagePass._stage == RenderStage::DISPLAY )
         {
             shaderDescriptor._globalDefines.emplace_back( "MAIN_DISPLAY_PASS", true );
-            if ( _context->context().config().rendering.MSAASamples > 0u )
+            // PostFX::persistFilterState and the editor's parallax menu recompute the shaders when these change
+            if ( !PostFX::ReadsSceneNormals( config ) )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "SCENE_NORMALS_FORWARD_ONLY", true );
+            }
+            if ( config.rendering.parallax.quality == 0u )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "PARALLAX_OFF", true );
+            }
+            if ( config.rendering.MSAASamples > 0u )
             {
                 shaderDescriptor._globalDefines.emplace_back( "SCENE_NORMALS_MSAA", true );
             }
@@ -1384,7 +1400,6 @@ namespace Divide
             }
         }
 
-        const Configuration& config = _context->context().config();
         if ( !config.rendering.shadowMapping.enabled )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "DISABLE_SHADOW_MAPPING", true );
@@ -1458,6 +1473,17 @@ namespace Divide
              UsesStandardMaterialStages( shaderDescriptor ) )
         {
             shaderDescriptor._globalDefines.emplace_back( "MESH_POM", true );
+            // A cutout's pre-pass still marches, because its coverage must match the colour pass at the shifted UV
+            const bool discards = hasTransparency() && ( isAlphaTested() || properties().overrides().useAlphaDiscard() );
+            if ( ShadesReliefForward( config ) && !discards )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "RELIEF_FORWARD_ONLY", true );
+                if ( properties().specularAntiAliasing() && !ComputesRoughness( renderStagePass, reliefPass ) )
+                {
+                    // The colour pass now owns the roughness that the pre-pass would have filtered
+                    shaderDescriptor._globalDefines.emplace_back( "USE_SPECULAR_AA", true );
+                }
+            }
             if ( reliefPass )
             {
                 if ( !isAlphaTested() )

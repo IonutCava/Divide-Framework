@@ -5,6 +5,16 @@
 
 #include "decalMath.cmn"
 
+#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
+#define USE_SCENE_NORMALS
+// With RELIEF_FORWARD_ONLY the pre-pass skips the relief march, so its normals and roughness lack the relief.
+#if defined( RELIEF_FORWARD_ONLY )
+#define SHADE_RELIEF_NORMALS
+#else
+#define SURFACE_NORMALS_FROM_PRE_PASS
+#endif
+#endif
+
 #if defined(SHADING_MODE_PBR_MR) || defined(SHADING_MODE_PBR_SG)
 #define SHADING_MODE_PBR
 #endif //SHADING_MODE_PBR_MR || SHADING_MODE_PBR_SG
@@ -319,6 +329,11 @@ float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVaria
     return applySpecularAA(roughness, normalDerivativesSq);
 }
 
+#if defined( SHADE_RELIEF_NORMALS )
+// Set by getNormalWV. The pre-pass applies the same variation when it owns the roughness.
+float g_reliefNormalVariation = 0.f;
+#endif
+
 // The decal pairs (decalMath.cmn) apply after the material's own values are read and before the BRDF inputs derive from them
 PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV, in float normalDerivativesSq,
                                    in DecalChannel1 decalRoughness, in DecalChannel1 decalMetalness,
@@ -333,14 +348,18 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     // glTF occlusionTexture.strength: 1 + strength * (occlusion - 1)
     material._occlusion = mix(1.f, OMR.r, dvd_OcclusionStrength(matData));
 
-#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
+#if defined( SURFACE_NORMALS_FROM_PRE_PASS )
     material._roughness = sampleTexSceneNormals().b;
 #else
 #if defined(SHADING_MODE_PBR_SG)
-    material._roughness = applySpecularAA(SpecularGlossinessRoughness(matData, material._specular), normalDerivativesSq);
+    float roughness = SpecularGlossinessRoughness( matData, material._specular );
 #else //SHADING_MODE_PBR_SG
-    material._roughness = applySpecularAA(OMR.b, normalDerivativesSq);
+    float roughness = OMR.b;
 #endif //SHADING_MODE_PBR_SG
+#if defined( SHADE_RELIEF_NORMALS )
+    roughness = mix( roughness, 1.f, g_reliefNormalVariation );
+#endif
+    material._roughness = applySpecularAA( roughness, normalDerivativesSq );
 #endif
 
     material._occlusion = Saturate(DecalApply1(decalOcclusion, material._occlusion));
@@ -497,7 +516,7 @@ vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) 
 
 vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation) {
     normalVariation = 0.f;
-#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
+#if defined( SURFACE_NORMALS_FROM_PRE_PASS )
     return normalize(unpackNormal(sampleTexSceneNormals().rg));
 #else
     vec3 normalWV = VAR._normalWV;
@@ -519,6 +538,10 @@ vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation
 
 vec3 getNormalWV(in NodeMaterialData data, in vec3 uv) {
     float variation = 0.f;
-    return getNormalWV(data, uv, variation);
+    const vec3 normalWV = getNormalWV( data, uv, variation );
+#if defined( SHADE_RELIEF_NORMALS )
+    g_reliefNormalVariation = variation;
+#endif
+    return normalWV;
 }
 #endif //_MATERIAL_DATA_FRAG_

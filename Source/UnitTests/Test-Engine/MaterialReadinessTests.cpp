@@ -577,6 +577,98 @@ namespace Divide
             return;
         }
 
+        SECTION( "Display passes specialise on screen-space normal readers and parallax quality" )
+        {
+            auto& rendering = context.config().rendering;
+            const bool ssr = rendering.postFX.ssr.enabled;
+            const bool ssao = rendering.postFX.ssao.enable;
+            const U8 parallax = rendering.parallax.quality;
+            SCOPE_EXIT
+            {
+                rendering.postFX.ssr.enabled = ssr;
+                rendering.postFX.ssao.enable = ssao;
+                rendering.parallax.quality = parallax;
+            };
+            const auto defines = [material, &hasGlobalDefine]( const RenderStagePass pass, const char* name )
+            {
+                ShaderProgramDescriptor descriptor = pass._passType == RenderPassType::PRE_PASS
+                                                   ? InputProgram( false, "depthPass.glsl", "PrePass" )
+                                                   : InputProgram( false, "material.glsl" );
+                MaterialTestAccess::ComputeShaderDefines( *material, descriptor, pass );
+                return hasGlobalDefine( descriptor, name );
+            };
+            const RenderStagePass displayPrePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+            const RenderStagePass reflectionPass{ RenderStage::REFLECTION, RenderPassType::MAIN_PASS };
+
+            rendering.postFX.ssr.enabled = false;
+            rendering.postFX.ssao.enable = false;
+            rendering.parallax.quality = 0u;
+            for ( const char* name : { "SCENE_NORMALS_FORWARD_ONLY", "PARALLAX_OFF" } )
+            {
+                CHECK( defines( colourPass, name ) );
+                CHECK( defines( displayPrePass, name ) );
+                CHECK_FALSE( defines( reflectionPass, name ) );
+            }
+
+            rendering.postFX.ssr.enabled = true;
+            CHECK_FALSE( defines( colourPass, "SCENE_NORMALS_FORWARD_ONLY" ) );
+            CHECK_FALSE( defines( displayPrePass, "SCENE_NORMALS_FORWARD_ONLY" ) );
+            rendering.postFX.ssr.enabled = false;
+            rendering.postFX.ssao.enable = true;
+            CHECK_FALSE( defines( colourPass, "SCENE_NORMALS_FORWARD_ONLY" ) );
+            CHECK_FALSE( defines( displayPrePass, "SCENE_NORMALS_FORWARD_ONLY" ) );
+
+            rendering.parallax.quality = 1u;
+            CHECK_FALSE( defines( colourPass, "PARALLAX_OFF" ) );
+            CHECK_FALSE( defines( displayPrePass, "PARALLAX_OFF" ) );
+
+            // Relief leaves the pre-pass only when it is on, SSR and SSAO are off and no cutout depends on it.
+            const BumpMethod bump     = material->properties().bumpMethod();
+            const bool       filtered = material->properties().specularAntiAliasing();
+            SCOPE_EXIT
+            {
+                material->properties().bumpMethod( bump );
+                material->properties().specularAntiAliasing( filtered );
+                MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, false );
+            };
+            const auto skipsPrePass = [&defines, &colourPass, &displayPrePass]()
+            {
+                const bool skips = defines( displayPrePass, "RELIEF_FORWARD_ONLY" );
+                CHECK( defines( colourPass, "RELIEF_FORWARD_ONLY" ) == skips );
+                return skips;
+            };
+            rendering.postFX.ssao.enable = false;
+            CHECK_FALSE( skipsPrePass() );
+            material->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
+            MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
+            CHECK( skipsPrePass() );
+            CHECK_FALSE( defines( reflectionPass, "RELIEF_FORWARD_ONLY" ) );
+            // The colour pass then owns the roughness, so it must filter it like the pre-pass did.
+            for ( const bool filter : { false, true } )
+            {
+                material->properties().specularAntiAliasing( filter );
+                CHECK( defines( colourPass, "USE_SPECULAR_AA" ) == filter );
+            }
+            rendering.postFX.ssao.enable = true;
+            CHECK_FALSE( skipsPrePass() );
+            CHECK_FALSE( defines( colourPass, "USE_SPECULAR_AA" ) );
+            rendering.postFX.ssao.enable = false;
+            rendering.postFX.ssr.enabled = true;
+            CHECK_FALSE( skipsPrePass() );
+            rendering.postFX.ssr.enabled = false;
+            rendering.parallax.quality   = 0u;
+            CHECK_FALSE( skipsPrePass() );
+            rendering.parallax.quality = 1u;
+            CHECK( skipsPrePass() );
+            material->properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+            material->properties().alphaTested( true );
+            const U32 updateResult = material->update( 0u );
+            DIVIDE_UNUSED( updateResult );
+            REQUIRE( material->isAlphaTested() );
+            CHECK_FALSE( skipsPrePass() );
+            return;
+        }
+
         SECTION( "Height alone enables opted-in display passes and never shadow or reflection passes" )
         {
             SCOPE_EXIT
