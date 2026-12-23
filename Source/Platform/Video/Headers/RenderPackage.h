@@ -38,6 +38,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide {
 
+class UniformDataSnapshots;
+
 struct RenderPackage
 {
     static constexpr U32 INVALID_CMD_OFFSET = U32_MAX;
@@ -62,6 +64,8 @@ struct RenderPackage
     PROPERTY_RW(const GenericDrawCommandContainer*, drawCommandsOverride, nullptr);
     // Opt in only when the boundary barriers cover all writes and other packages are independent.
     PROPERTY_RW(bool, independentCompute, false);
+    /// The node index the package's uniforms hold, or U32_MAX if they hold none.
+    PROPERTY_R_IW(U32, nodeIndirectionIndex, U32_MAX);
 
 private:
     friend Handle<GFX::CommandBuffer> GetCommandBuffer( RenderPackage& pkg );
@@ -72,6 +76,7 @@ private:
     friend void AppendOcclusionCommands( const RenderPackage& pkg, GFX::CommandBuffer& buffer );
     friend void AppendOcclusionCommands( std::span<RenderPackage* const> packages, GFX::CommandBuffer& buffer, BufferLocks& scratch );
     friend void Clear( RenderPackage& pkg ) noexcept;
+    friend void SetNodeIndirectionIndex( RenderPackage& package, bool uniformIndirection, U32 indirectionIndex ) noexcept;
 
     Handle<GFX::CommandBuffer> _additionalCommands =  INVALID_HANDLE<GFX::CommandBuffer>;
     Handle<GFX::CommandBuffer> _preparationCommands = INVALID_HANDLE<GFX::CommandBuffer>;
@@ -81,6 +86,9 @@ private:
 };
 
 void Clear(RenderPackage& pkg) noexcept;
+/// The push constants for one recorded draw of the package. They point to a copy of its uniforms: merging recorded commands
+/// empties the uniforms they point to, and the package may be prepared again before the draw is executed.
+[[nodiscard]] GFX::SendPushConstantsCommand RecordPushConstants(const RenderPackage& pkg, UniformDataSnapshots& uniformSnapshots, U64 frame);
 Handle<GFX::CommandBuffer> GetCommandBuffer(RenderPackage& pkg);
 Handle<GFX::CommandBuffer> GetPreparationCommandBuffer(RenderPackage& pkg);
 void AppendPreparationCommands(const RenderPackage& pkg, GFX::CommandBuffer& buffer);
