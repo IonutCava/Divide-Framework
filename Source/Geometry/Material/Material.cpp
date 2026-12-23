@@ -1426,6 +1426,13 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
         }
 
+        if ( renderStagePass._stage == RenderStage::DISPLAY &&
+             properties().bumpMethod() == BumpMethod::PARALLAX_OCCLUSION &&
+             _textures[to_base( TextureSlot::HEIGHTMAP )]._ptr != INVALID_HANDLE<Texture> &&
+             UsesStandardMaterialStages( shaderDescriptor ) )
+        {
+            shaderDescriptor._globalDefines.emplace_back( "MESH_POM", true );
+        }
         appendTextureShaderDefines( shaderDescriptor, isPrePass, isShadowPass );
     }
 

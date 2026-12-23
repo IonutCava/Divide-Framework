@@ -62,7 +62,7 @@ class SceneShaderData
         FColour4 _sunColour = DefaultColours::WHITE;
         // x,y,z - direction, w - speed
         float4 _windDetails = VECTOR4_ZERO;
-        // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - unused
+        // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - parallax quality
         float4 _appData = {0.f, 0.f, to_F32(MaterialDebugFlag::COUNT), 0.f};
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
@@ -75,7 +75,8 @@ class SceneShaderData
   public:
     explicit SceneShaderData(GFXDevice& context);
 
-    void appData(const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,const MaterialDebugFlag materialDebugFlag)
+    void appData( const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,
+                  const MaterialDebugFlag materialDebugFlag, const U8 parallaxQuality )
     {
         if (!COMPARE(_sceneBufferData._appData.x, to_F32(elapsedGameTimeMS)))
         {
@@ -85,6 +86,11 @@ class SceneShaderData
         if (!COMPARE(_sceneBufferData._appData.y, to_F32(elapsedAppTimeMS)))
         {
             _sceneBufferData._appData.y = to_F32(elapsedAppTimeMS);
+            _sceneDataDirty = true;
+        }
+        if ( !COMPARE( _sceneBufferData._appData.w, to_F32( parallaxQuality ) ) )
+        {
+            _sceneBufferData._appData.w = to_F32( parallaxQuality );
             _sceneDataDirty = true;
         }
         setMaterialDebugFlag( materialDebugFlag );

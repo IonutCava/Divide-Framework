@@ -8,14 +8,23 @@
 #endif //USE_ALPHA_DISCARD
 
 void main() {
+#if defined( MESH_POM )
+    prepareMeshParallax();
+#endif
     const float normalDerivativesSq = vertexNormalDerivativesSq();
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
+#if defined( MESH_POM )
+    // Resolve all slot gradients before alpha discard removes neighbouring lanes.
+    writeGBuffer( data, normalDerivativesSq );
+#endif
 #if defined(USE_ALPHA_DISCARD)
     if (getAlpha(data, vec3(VAR._texCoord, 0)) < dvd_AlphaCutoff(data)) {
         discard;
     }
 #endif //USE_ALPHA_DISCARD
-    writeGBuffer(data, normalDerivativesSq);
+#if !defined( MESH_POM )
+    writeGBuffer( data, normalDerivativesSq );
+#endif
 }
 
 -- Fragment.Shadow

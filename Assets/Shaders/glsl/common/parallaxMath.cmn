@@ -7,8 +7,8 @@
 // no swizzles, no in/out qualifiers and no brace or constructor initialisation of structs.
 //
 // Height 1 is the surface and 0 the deepest point. Depth is normalised: 0 at the surface, 1 at the deepest point.
-// viewTS is the unit direction from the surface to the eye in tangent space, with z along the normal. The helpers use
-// |viewTS.z|, so a back-facing direction behaves like its mirror image on the front.
+// viewTS.z is the normal component of the unit direction to the eye. The mesh path scales xy by relative
+// UV rates, so do not renormalise it. Using |viewTS.z| mirrors back-facing directions onto the front.
 
 // The facing clamp that bounds the UV shift at grazing angles.
 #define PARALLAX_MIN_FACING 0.05f
@@ -22,6 +22,34 @@ vec2 ParallaxShiftUV(const vec3 viewTS, const vec2 uvScale, const float heightSc
 {
     const float scale = heightScale / max(abs(viewTS.z), PARALLAX_MIN_FACING);
     return vec2(-viewTS.x * uvScale.x * scale, -viewTS.y * uvScale.y * scale);
+}
+
+// Project onto the two UV gradients in the triangle plane. The common screen-area
+// factor cancels when we scale both gradients by the larger UV rate.
+vec3 meshParallaxView( vec2 dx, vec2 dy, vec3 px, vec3 py, vec3 eye )
+{
+    const vec3 n = cross( px, py );
+    const float area = length( n );
+    if ( area <= 0.f )
+    {
+        return vec3( 0.f );
+    }
+    const vec3 normal = n / area;
+    const vec3 gx = cross( py, normal );
+    const vec3 gy = cross( normal, px );
+    const vec3 gu = gx * dx.x + gy * dy.x;
+    const vec3 gv = gx * dx.y + gy * dy.y;
+    const float rate = max( length( gu ), length( gv ) );
+    if ( rate <= 0.f )
+    {
+        return vec3( 0.f );
+    }
+    return vec3( dot( eye, gu ) / rate, dot( eye, gv ) / rate, abs( dot( eye, normal ) ) );
+}
+
+vec2 meshParallaxPixels( vec2 delta, vec2 dx, vec2 dy, float det )
+{
+    return vec2( delta.x * dy.y - delta.y * dy.x, dx.x * delta.y - dx.y * delta.x ) / det;
 }
 
 // 1 up to fadeStart, 0 from fadeEnd on.
