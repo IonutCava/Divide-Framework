@@ -56,6 +56,7 @@ namespace ParallaxMathFixture
     }
 
 #include "../../../Assets/Shaders/glsl/common/parallaxMath.cmn"
+#include "../../../Assets/Shaders/glsl/common/terrainHeightBlend.cmn"
 
 #define PARALLAX_MARCH_NAME FieldMarch
 #define PARALLAX_SHADOW_NAME FieldShadow
@@ -71,6 +72,17 @@ namespace ParallaxMathFixture
 namespace ParallaxMathTests
 {
 using namespace Divide;
+
+TEST_CASE( "Terrain raises the higher material without painting new coverage", "[terrain][parallax][render_smoke]" )
+{
+    using ParallaxMathFixture::terrainHeightCoverage;
+    CHECK( terrainHeightCoverage( 0.f, 1.f ) == 0.f );
+    CHECK( terrainHeightCoverage( 1.f, -1.f ) == 1.f );
+    CHECK( terrainHeightCoverage( 0.3f, 0.f ) == 0.3f );
+    CHECK( terrainHeightCoverage( 0.35f, 0.1f ) > 0.5f );
+    CHECK( terrainHeightCoverage( 0.65f, -0.1f ) < 0.5f );
+}
+
 using ParallaxMathFixture::ParallaxRay;
 using ParallaxMathFixture::ParallaxHit;
 using ParallaxMathFixture::HeightFunction;
@@ -284,6 +296,20 @@ namespace
     [[nodiscard]] bool BitEqual( const F32 a, const F32 b ) noexcept
     {
         return std::memcmp( &a, &b, sizeof( F32 ) ) == 0;
+    }
+}
+
+TEST_CASE( "Refining a coarse parallax hit narrows the bracket on either side of a wall", "[parallax][math]" )
+{
+    for ( const F32 start : { 0.f, 0.2f } )
+    {
+        const float2 uv{ start, 0.f };
+        const float2 shift{ 1.f, 0.f };
+        const ParallaxHit coarse  = March( &WallField, MakeRay( uv, shift, 2 ) );
+        const ParallaxHit refined = March( &WallField, MakeRay( uv, shift, 2, PARALLAX_FLAG_REFINE ) );
+        CHECK( std::abs( refined._uv.x - 0.35f ) < std::abs( coarse._uv.x - 0.35f ) );
+        CHECK( refined._uv.x == Catch::Approx( start + refined._t ) );
+        CHECK_FALSE( refined._clipped );
     }
 }
 

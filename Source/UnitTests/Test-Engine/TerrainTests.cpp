@@ -29,6 +29,22 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "The fine terrain radius fits both axes even just before a grid snap", "[terrain][parallax]" )
+    {
+        TerrainDescriptor descriptor{};
+        descriptor._dimensions = { 512u, 256u };
+        descriptor._ringTileCount[1] = 8u;
+        descriptor._startWidth = 0.25f;
+        descriptor._ringCount = 5u;
+        TessellationParams params{};
+        params.fromDescriptor( descriptor );
+        // The short axis spans 16 m from the centre. The eye can move 4 m before snapping.
+        CHECK( params.fineRingRadius() == Catch::Approx( 12.f ) );
+        descriptor._ringTileCount[1] = 2u;
+        params.fromDescriptor( descriptor );
+        CHECK( params.fineRingRadius() == 0.f );
+    }
+
     TEST_CASE("Tree wind keeps the trunk still and sways the canopy inside conservative culling bounds", "[vegetation][wind]")
     {
         using std::sin;

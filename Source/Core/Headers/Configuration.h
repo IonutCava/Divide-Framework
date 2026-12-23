@@ -147,6 +147,7 @@ struct Configuration final : XML::IXMLSerializable {
         U8 detailLevel = 0;
         U8 textureQuality = 0;
         U8 parallaxMode = 0;
+        bool heightBlend = true;
         bool wireframe = false;
         bool showNormals = false;
         bool showLoDs = false;

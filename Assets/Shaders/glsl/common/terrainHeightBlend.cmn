@@ -1,0 +1,14 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _TERRAIN_HEIGHT_BLEND_CMN_
+#define _TERRAIN_HEIGHT_BLEND_CMN_
+
+// The painted odds bias the height comparison. A flat pair keeps its paint,
+// and an absent layer cannot emerge even at maximum height contrast.
+float terrainHeightCoverage( const float painted, const float heightDelta )
+{
+    const float bias = clamp( 4.f * heightDelta, -1.f, 1.f );
+    return clamp( painted + bias * 4.f * painted * ( 1.f - painted ), 0.f, 1.f );
+}
+
+#endif //_TERRAIN_HEIGHT_BLEND_CMN_

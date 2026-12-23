@@ -71,12 +71,9 @@ vec4 textureNoTile(sampler2D samp, in vec2 uv) {
                b.y);
 }
 
-vec4 textureNoTile(sampler2DArray samp, in vec3 uvIn, in bool isNormalMap)
+vec4 textureNoTileGrad( sampler2DArray samp, in vec3 uvIn, in bool isNormalMap, in vec2 ddx, in vec2 ddy )
 {
     const vec2 uv = uvIn.xy;
-
-    vec2 ddx = dFdx(uv);
-    vec2 ddy = dFdy(uv);
 
     vec2 iuv = floor(uv);
     vec2 fuv = fract(uv);
@@ -115,6 +112,11 @@ vec4 textureNoTile(sampler2DArray samp, in vec3 uvIn, in bool isNormalMap)
     }
 
     return mix(mix(sampleA, sampleB, b.x), mix(sampleC, sampleD, b.x), b.y);
+}
+
+vec4 textureNoTile( sampler2DArray samp, in vec3 uvIn, in bool isNormalMap )
+{
+    return textureNoTileGrad( samp, uvIn, isNormalMap, dFdx( uvIn.xy ), dFdy( uvIn.xy ) );
 }
 
 vec4 textureNoTile(sampler2D samp, sampler2DArray noiseSampler, in vec2 uv) {
