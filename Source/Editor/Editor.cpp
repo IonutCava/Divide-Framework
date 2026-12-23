@@ -3180,16 +3180,8 @@ namespace Divide
         }
 
         // A launcher may have changed the shared theme since this editor opened.
-        std::optional<I32> savedTheme;
         const ResourcePath saved = Paths::g_userDataLocation / Paths::Editor::g_saveLocation / g_editorSaveFile;
-        XML::Document previous;
-        if ( !_themeEdited && fileExists( saved ) && previous.load( saved, XML::Whitespace::TRIM ) )
-        {
-            if ( const XML::Node node = previous.root().child( "editor" ).child( "theme" ) )
-            {
-                savedTheme = EditorTheme::FromName( node.text() );
-            }
-        }
+        const std::optional<I32> savedTheme = _themeEdited ? std::nullopt : EditorTheme::SavedPreference( saved, settings._defaults );
         const I32 theme = EditorTheme::ThemeToSave( _currentTheme, _themeEdited, savedTheme );
         settings.put( "theme", std::string_view{ EditorTheme::NAMES[theme] } );
         if ( !settings.write( Paths::g_userDataLocation / Paths::Editor::g_saveLocation, g_editorSaveFile.c_str() ) )

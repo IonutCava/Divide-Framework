@@ -148,6 +148,23 @@ namespace Divide
             }
             return true;
         }
+
+        std::optional<I32> SavedPreference( const ResourcePath& file, const XML::Node& sharedEditor )
+        {
+            XML::Document document;
+            if ( !fileExists( file ) || !document.load( file, XML::Whitespace::TRIM ) )
+            {
+                return std::nullopt;
+            }
+            const XML::Node editor = document.root().child( "editor" );
+            if ( !editor )
+            {
+                return std::nullopt;
+            }
+            const XML::Node saved = editor.child( "theme" );
+            const XML::Node theme = saved ? saved : sharedEditor.child( "theme" );
+            return theme ? std::optional<I32>{ FromName( theme.text() ) } : std::nullopt;
+        }
     }
 
     namespace Util

@@ -15,6 +15,11 @@ namespace Divide
 {
     struct ResourcePath;
 
+    namespace XML
+    {
+        class Node;
+    }
+
     namespace EditorFonts
     {
         constexpr const char* REGULAR = "Roboto-Medium.ttf";
@@ -45,6 +50,10 @@ namespace Divide
         [[nodiscard]] F32 SelectorWidth();
         [[nodiscard]] I32 DrawSelector( ImVec2 position, I32 selection );
         [[nodiscard]] bool SavePreference( const ResourcePath& directory, I32 theme, std::string& errorOut );
+        /// The theme a personal settings file selects. Settings equal to the shared defaults are left out of that
+        /// file, so a missing entry means the shared theme. Empty when that file is missing or holds no
+        /// readable editor settings.
+        [[nodiscard]] std::optional<I32> SavedPreference( const ResourcePath& file, const XML::Node& sharedEditor );
 
         [[nodiscard]] constexpr I32 FromName( const std::string_view name ) noexcept
         {
