@@ -545,7 +545,7 @@ void Sky::postLoad( SceneGraphNode* sgn )
 
     SceneGraphNodeDescriptor skyNodeDescriptor;
     skyNodeDescriptor._serialize = false;
-    skyNodeDescriptor._nodeHandle = FromHandle(_sky);
+    skyNodeDescriptor._nodeHandle = FromSharedHandle( _sky );
     skyNodeDescriptor._name = sgn->name() + "_geometry";
     skyNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
     skyNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
