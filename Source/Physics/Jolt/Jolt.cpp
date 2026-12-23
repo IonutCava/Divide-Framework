@@ -2896,6 +2896,13 @@ namespace Divide
 
     ErrorCode PhysicsJolt::initPhysicsAPI( [[maybe_unused]] const F32 simSpeed )
     {
+        if ( _physicsSystem != nullptr )
+        {
+            // Live ragdolls must let go of the old world before a new one replaces it
+            const bool closed = closePhysicsAPI();
+            DIVIDE_UNUSED( closed );
+        }
+
         JPH::Trace = TraceImpl;
         JPH_IF_ENABLE_ASSERTS(JPH::AssertFailed = AssertFailedImpl);
 
@@ -3572,8 +3579,9 @@ namespace Divide
         {
             if (!_capacityWarned)
             {
-                Console::warnfn("PhysicsJolt: body capacity [ {} ] reached; [ {} ] and further nodes get no collider until bodies are freed",
-                                _physicsSystem->GetMaxBodies(), ownerName);
+                Console::warnfn("PhysicsJolt: [ {} ] needs [ {} ] more bodies, but [ {} ] of at most [ {} ] are in use; "
+                                "whatever does not fit gets no physics until bodies are freed",
+                                ownerName, bodyCount, _physicsSystem->GetNumBodies(), _physicsSystem->GetMaxBodies());
                 _capacityWarned = true;
             }
             return false;
