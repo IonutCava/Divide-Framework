@@ -298,7 +298,7 @@ void RenderPassManager::render(const RenderParams& params)
             probes->publishProbeLayers( gfx );
             gfx.updateSceneDescriptorSet(*skyLightRenderBuffer, memCmd );
             Attorney::ProjectManagerRenderPass::decalPool( projectManager ).prepareFrame( *skyLightRenderBuffer, memCmd );
-            Sky::PrepareCloudShadows( scene.dayNightData()._skyInstance, scene.dayNightData()._sunLight, *skyLightRenderBuffer );
+            Sky::PrepareCloudShadows( scene.dayNightData()._skyInstance, scene.dayNightData()._sunLight, scene.sceneRuntimeUS(), *skyLightRenderBuffer );
             probes->redrawIfContentRevised();
             SceneEnvironmentProbePool::UpdateSkyLight( gfx, *skyLightRenderBuffer, memCmd );
             probes->prepareDebugData();
