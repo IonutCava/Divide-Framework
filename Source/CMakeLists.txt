@@ -179,6 +179,16 @@ target_link_libraries(${APP_LIB_DIVIDE} PUBLIC NRI
 
 if( WINDOWS_OS_BUILD )
     target_link_libraries(${APP_LIB_DIVIDE} PUBLIC Shcore.lib Winmm.lib Dbghelp.lib)
+
+    # NRI brings NVAPI for its Direct3D backends, except on arm64. The OpenGL backend uses the driver settings part of it.
+    if( NRI_ENABLE_NVAPI AND NVAPI_LIB )
+        cmake_path( GET NVAPI_LIB PARENT_PATH NVAPI_INCLUDE_DIR )
+        cmake_path( GET NVAPI_INCLUDE_DIR PARENT_PATH NVAPI_INCLUDE_DIR )
+        set_source_files_properties( Platform/Video/RenderBackend/OpenGL/glDriverProfile.cpp PROPERTIES
+                                     INCLUDE_DIRECTORIES "${NVAPI_INCLUDE_DIR}"
+                                     COMPILE_DEFINITIONS DVD_HAS_NVAPI )
+        target_link_libraries(${APP_LIB_DIVIDE} PRIVATE ${NVAPI_LIB})
+    endif()
 endif()
 
 target_compile_options(${APP_LIB_DIVIDE} PUBLIC ${DIVIDE_COMPILE_OPTIONS}

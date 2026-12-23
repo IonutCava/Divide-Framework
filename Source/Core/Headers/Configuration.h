@@ -102,6 +102,8 @@ struct Configuration final : XML::IXMLSerializable {
         bool adaptiveSync = false;
         bool usePipelineCache = true;
         bool useOpenGLProgramBinaries = false;
+        /// Turns NVIDIA's "Threaded optimization" off for this program. Windows and OpenGL only.
+        bool useNvidiaThreadingWorkaround = true;
         I16  frameRateLimit = -1;
         vec2<U16> splashScreenSize = { 400, 300 };
         vec2<U16> windowSize = { 1280, 720 };

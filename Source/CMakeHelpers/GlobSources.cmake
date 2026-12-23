@@ -681,6 +681,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glRetiredBlocks.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glShaderBuffer.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h
+                             Platform/Video/RenderBackend/OpenGL/Headers/glDriverProfile.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glHardwareQuery.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glLockManager.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glResources.h
@@ -785,6 +786,7 @@ set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/Video/GLIM/glimBatchData.cpp
                      Platform/Video/RenderBackend/None/NoneWrapper.cpp
                      Platform/Video/RenderBackend/NRI/NRIWrapper.cpp
+                     Platform/Video/RenderBackend/OpenGL/glDriverProfile.cpp
                      Platform/Video/RenderBackend/OpenGL/glHardwareQuery.cpp
                      Platform/Video/RenderBackend/OpenGL/glLockManager.cpp
                      Platform/Video/RenderBackend/OpenGL/glResources.cpp
@@ -1062,6 +1064,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
                         UnitTests/Test-Engine/OpenGLChunkPoolTests.cpp
+                        UnitTests/Test-Engine/OpenGLDriverProfileTests.cpp
                         UnitTests/Test-Engine/OpenGLSyncTests.cpp
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp

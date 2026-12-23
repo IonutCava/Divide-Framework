@@ -9,6 +9,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
+#include "Platform/Video/RenderBackend/OpenGL/Headers/glDriverProfile.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Utility/Headers/ImageTools.h"
 #include "Utility/Headers/Localization.h"
@@ -641,6 +642,9 @@ ErrorCode WindowManager::findAndApplyAPISettings(const PlatformContext& context,
     }
     else if (api == RenderAPI::OpenGL)
     {
+        // The test window below loads the driver
+        GLUtil::PrepareDriver( context.config() );
+
         bool windowCreationFailed = false;
         const auto applyCurrentSettings = [&]()
         {

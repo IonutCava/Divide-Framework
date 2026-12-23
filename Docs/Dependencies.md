@@ -64,6 +64,13 @@ mixing it ([SDL_mixer#869](https://github.com/libsdl-org/SDL_mixer/issues/869)).
 3.2.4 read a track's format and spatialisation without that lock while other
 threads changed them.
 
+## NVAPI
+
+[NVAPI](https://github.com/NVIDIA/nvapi) (MIT, `License.txt`) comes with NRI, which fetches it for its Direct3D 12 backend
+on Windows x64. The OpenGL backend uses the same copy to
+[change one driver setting](Decisions/0069-nvidia-threaded-optimization.md). Building NRI without `NRI_ENABLE_NVAPI` leaves
+that part out.
+
 ## Legacy character assets
 
 - [Bob](../Assets/Models/bob.source.txt) by Ken Beyer (kat), © 2009 KatsBits.
