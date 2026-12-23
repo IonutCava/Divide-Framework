@@ -509,21 +509,29 @@ namespace Divide
             DIVIDE_UNUSED( updated );
             REQUIRE( material->isAlphaTested() );
 
-            const auto checkDefines = [material, &hasGlobalDefine]( const RenderStage stage, const bool depthPass )
+            const auto hasFragmentDefine = []( const ShaderProgramDescriptor& descriptor, const std::string_view name )
+            {
+                return std::ranges::any_of( descriptor._modules, [name]( const ShaderModuleDescriptor& shaderModule )
+                {
+                    return shaderModule._moduleType == ShaderType::FRAGMENT &&
+                           std::ranges::any_of( shaderModule._defines, [name]( const ModuleDefine& define ) { return define._define == name; } );
+                } );
+            };
+            const auto checkDefines = [material, &hasFragmentDefine]( const RenderStage stage, const bool depthPass )
             {
                 CAPTURE( stage, depthPass );
                 ShaderProgramDescriptor colour = MaterialProgram( "baseVertexShaders.glsl", "material.glsl" );
                 MaterialTestAccess::ComputeShaderDefines( *material, colour, { stage, RenderPassType::MAIN_PASS } );
-                CHECK( hasGlobalDefine( colour, "ALPHA_TEST_PASS" ) );
-                CHECK( hasGlobalDefine( colour, "ALPHA_TEST_DEPTH_READY" ) == depthPass );
-                CHECK_FALSE( hasGlobalDefine( colour, "ALPHA_TEST_DEPTH_PASS" ) );
-                CHECK_FALSE( hasGlobalDefine( colour, "USE_ALPHA_DISCARD" ) );
+                CHECK( hasFragmentDefine( colour, "ALPHA_TEST_PASS" ) );
+                CHECK( hasFragmentDefine( colour, "ALPHA_TEST_DEPTH_READY" ) == depthPass );
+                CHECK_FALSE( hasFragmentDefine( colour, "ALPHA_TEST_DEPTH_PASS" ) );
+                CHECK_FALSE( hasFragmentDefine( colour, "USE_ALPHA_DISCARD" ) );
 
                 ShaderProgramDescriptor depth = MaterialProgram( "baseVertexShaders.glsl", "depthPass.glsl", "PrePass" );
                 MaterialTestAccess::ComputeShaderDefines( *material, depth, { stage, RenderPassType::PRE_PASS } );
-                CHECK( hasGlobalDefine( depth, "ALPHA_TEST_DEPTH_PASS" ) == depthPass );
-                CHECK_FALSE( hasGlobalDefine( depth, "ALPHA_TEST_DEPTH_READY" ) );
-                CHECK_FALSE( hasGlobalDefine( depth, "ALPHA_TEST_PASS" ) );
+                CHECK( hasFragmentDefine( depth, "ALPHA_TEST_DEPTH_PASS" ) == depthPass );
+                CHECK_FALSE( hasFragmentDefine( depth, "ALPHA_TEST_DEPTH_READY" ) );
+                CHECK_FALSE( hasFragmentDefine( depth, "ALPHA_TEST_PASS" ) );
             };
             checkDefines( RenderStage::DISPLAY, true );
             for ( const RenderStage stage : { RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
@@ -533,9 +541,9 @@ namespace Divide
 
             ShaderProgramDescriptor shadow = MaterialProgram( "baseVertexShaders.glsl", "depthPass.glsl", "Shadow.VSM" );
             MaterialTestAccess::ComputeShaderDefines( *material, shadow, { RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u, static_cast<RenderStagePass::VariantType>( ShadowType::CSM ) } );
-            CHECK( hasGlobalDefine( shadow, "USE_ALPHA_DISCARD" ) );
-            CHECK_FALSE( hasGlobalDefine( shadow, "ALPHA_TEST_DEPTH_PASS" ) );
-            CHECK_FALSE( hasGlobalDefine( shadow, "ALPHA_TEST_DEPTH_READY" ) );
+            CHECK( hasFragmentDefine( shadow, "USE_ALPHA_DISCARD" ) );
+            CHECK_FALSE( hasFragmentDefine( shadow, "ALPHA_TEST_DEPTH_PASS" ) );
+            CHECK_FALSE( hasFragmentDefine( shadow, "ALPHA_TEST_DEPTH_READY" ) );
             return;
         }
 
