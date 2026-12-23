@@ -27,6 +27,14 @@ namespace Divide::Networking::Wire
         {
             return value < 0.0 ? -1.0 : 1.0;
         }
+
+        /// Turns -0 into 0, so equal directions also have equal bits. Works on the bits because optimised
+        /// MSVC builds drop an added 0.
+        [[nodiscard]] inline F32 WithoutNegativeZero( const D64 value ) noexcept
+        {
+            const F32 result = static_cast<F32>( value );
+            return std::bit_cast<U32>( result ) == 0x80000000u ? 0.f : result;
+        }
     } // namespace Detail
 
     template<I32 Min, I32 Max, U32 StepsPerUnit>
@@ -188,8 +196,12 @@ namespace Divide::Networking::Wire
             z = ( 1.0 - std::abs( u ) ) * Detail::SignOf( v );
         }
         const D64 length = std::sqrt( x * x + y * y + z * z );
-        // Adding 0 turns -0 into 0, so equal directions also have equal bits
-        directionOut = float3{ static_cast<F32>( x / length + 0.0 ), static_cast<F32>( y / length + 0.0 ), static_cast<F32>( z / length + 0.0 ) };
+        directionOut = float3
+        {
+            Detail::WithoutNegativeZero( x / length ),
+            Detail::WithoutNegativeZero( y / length ),
+            Detail::WithoutNegativeZero( z / length )
+        };
         return true;
     }
 
