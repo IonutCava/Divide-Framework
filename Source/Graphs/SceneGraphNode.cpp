@@ -239,7 +239,7 @@ SceneGraphNode::~SceneGraphNode()
 
     if ( _sceneGraph != nullptr )
     {
-        Attorney::SceneGraphSGN::onNodeDestroy( _sceneGraph, this );
+        Attorney::SceneGraphSGN::onNodeDestroyed( _sceneGraph, this );
         // Bottom up
         {
             LockGuard<SharedMutex> w_lock( _children._lock );
@@ -958,8 +958,6 @@ void SceneGraphNode::sceneUpdate(const U64 deltaTimeUS, SceneState& sceneState)
             clearFlag( Flags::LOADING );
         }
     }
-
-    clearFlag(Flags::PARENT_POST_RENDERED);
 }
 
 void SceneGraphNode::processEvents()
