@@ -47,15 +47,27 @@ class TransformComponent;
 ///   setAnimationReverse(handle, reverse)    bool
 ///   setAnimationTimeOffset(handle, seconds) added to the clip time, so that copies of one
 ///                                              character need not move in step
+///   crossfadeAnimation(handle, name, seconds) -> like playAnimation, but blends into the new clip
+///   playAnimationLayer(handle, layer, name, joint, seconds, looping)
+///                                           -> true if the clip now plays over the current one.
+///                                              Layers go from 1 to 3 and higher ones win. joint
+///                                              limits the layer to that joint and everything
+///                                              below it; "" covers the whole character. The layer
+///                                              fades in over the seconds, and a clip that does not
+///                                              loop fades out at its end. false if the character
+///                                              lacks the clip or the joint
+///   stopAnimationLayer(handle, layer, seconds) fades the layer out
 ///
+/// Fades run on simulation time and hold while the character is paused. A zero fade switches at once.
 /// Animation calls act on the whole character that owns the node: its mesh root and every
-/// submesh under it, so parts such as a held prop stay in step. Speed and time offset must be
+/// submesh under it, so parts such as a held prop stay in step. Speeds, time offsets and fades must be
 /// finite, non-negative and in float range; for a live node anything else throws
-/// std::invalid_argument. Invalid handles do nothing, including for out-of-range numbers.
+/// std::invalid_argument, and so does a layer outside its range. Invalid handles do nothing,
+/// including for out-of-range numbers.
 ///
 /// Resolve handles once (for example when the script body runs) and reuse them
 /// every tick. findNode searches the scene graph. Animation controls walk the
-/// owning character without allocating and stop at nested meshes.
+/// owning character and stop at nested meshes. Only crossfades and layers allocate.
 /// Destroyed nodes invalidate their handles. For invalid
 /// handles or missing components or materials, getters return zero and setters
 /// do nothing. Retain the initial values before animating them.
@@ -89,6 +101,9 @@ public:
     void setAnimationSpeed( I32 handle, D64 speed );
     void setAnimationReverse( I32 handle, bool reverse );
     void setAnimationTimeOffset( I32 handle, D64 seconds );
+    [[nodiscard]] bool crossfadeAnimation( I32 handle, std::string_view name, D64 seconds );
+    [[nodiscard]] bool playAnimationLayer( I32 handle, I32 layer, std::string_view name, std::string_view joint, D64 seconds, bool looping );
+    void stopAnimationLayer( I32 handle, I32 layer, D64 seconds );
 
     /// Names of every call registerWith exposes to scripts
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;

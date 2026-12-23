@@ -5,6 +5,7 @@
 #include "Headers/Script.h"
 
 #include "Core/Headers/Console.h"
+#include "Geometry/Animations/Headers/BlendedPose.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Scenes/Headers/Scene.h"
 
@@ -54,6 +55,16 @@ namespace
         }
     }
 
+    static_assert( Animation::BlendedPose::MAX_LAYERS == 4u, "The script error messages name the highest layer" );
+    [[nodiscard]] U8 CheckedAnimationLayer( const I32 layer, const char* const error )
+    {
+        if ( layer < 1 || layer >= to_I32( Animation::BlendedPose::MAX_LAYERS ) )
+        {
+            throw std::invalid_argument( error );
+        }
+        return to_U8( layer );
+    }
+
     constexpr const char* CALL_NAMES[] =
     {
         "findNode",
@@ -75,7 +86,10 @@ namespace
         "setAnimationPlaying",
         "setAnimationSpeed",
         "setAnimationReverse",
-        "setAnimationTimeOffset"
+        "setAnimationTimeOffset",
+        "crossfadeAnimation",
+        "playAnimationLayer",
+        "stopAnimationLayer"
     };
 }
 
@@ -126,6 +140,23 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setAnimationTimeOffset", [this]( const I32 handle, const D64 seconds )
     {
         setAnimationTimeOffset( handle, seconds );
+    } ) && ret;
+    ret = script.registerFunction( "crossfadeAnimation", [this]( const I32 handle, const std::string_view name, const D64 seconds )
+    {
+        return crossfadeAnimation( handle, name, seconds );
+    } ) && ret;
+    ret = script.registerFunction( "playAnimationLayer", [this]( const I32 handle,
+                                                                 const I32 layer,
+                                                                 const std::string_view name,
+                                                                 const std::string_view joint,
+                                                                 const D64 seconds,
+                                                                 const bool looping )
+    {
+        return playAnimationLayer( handle, layer, name, joint, seconds, looping );
+    } ) && ret;
+    ret = script.registerFunction( "stopAnimationLayer", [this]( const I32 handle, const I32 layer, const D64 seconds )
+    {
+        stopAnimationLayer( handle, layer, seconds );
     } ) && ret;
     return ret;
 }
@@ -328,6 +359,53 @@ void SceneScriptBindings::setAnimationTimeOffset( const I32 handle, const D64 se
         CheckNonNegativeF32( seconds,
                              "setAnimationTimeOffset: the offset must be finite, non-negative and in float range" );
         AnimationComponent::SetCharacterTimeOffset( node->_node, to_F32( seconds ) );
+    }
+}
+
+bool SceneScriptBindings::crossfadeAnimation( const I32 handle, const std::string_view name, const D64 seconds )
+{
+    const NodeEntry* const node = entry( handle );
+    if ( node == nullptr )
+    {
+        return false;
+    }
+
+    CheckNonNegativeF32( seconds, "crossfadeAnimation: the fade must be finite, non-negative and in float range" );
+    return AnimationComponent::CrossfadeCharacterAnimation( node->_node, name, to_F32( seconds ) );
+}
+
+bool SceneScriptBindings::playAnimationLayer( const I32 handle,
+                                              const I32 layer,
+                                              const std::string_view name,
+                                              const std::string_view joint,
+                                              const D64 seconds,
+                                              const bool looping )
+{
+    const NodeEntry* const node = entry( handle );
+    if ( node == nullptr )
+    {
+        return false;
+    }
+
+    const U8 index = CheckedAnimationLayer( layer, "playAnimationLayer: the layer must be from 1 to 3" );
+    CheckNonNegativeF32( seconds, "playAnimationLayer: the fade must be finite, non-negative and in float range" );
+    return AnimationComponent::PlayCharacterLayer( node->_node,
+                                                   index,
+                                                   name,
+                                                   {
+                                                       ._joint       = joint,
+                                                       ._fadeSeconds = to_F32( seconds ),
+                                                       ._loop        = looping
+                                                   } );
+}
+
+void SceneScriptBindings::stopAnimationLayer( const I32 handle, const I32 layer, const D64 seconds )
+{
+    if ( const NodeEntry* const node = entry( handle ) )
+    {
+        const U8 index = CheckedAnimationLayer( layer, "stopAnimationLayer: the layer must be from 1 to 3" );
+        CheckNonNegativeF32( seconds, "stopAnimationLayer: the fade must be finite, non-negative and in float range" );
+        AnimationComponent::StopCharacterLayer( node->_node, index, to_F32( seconds ) );
     }
 }
 

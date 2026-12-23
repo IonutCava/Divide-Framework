@@ -15,16 +15,12 @@ namespace Divide::Animation
         return ret;
     }
 
-    void SampleClip( const AnimationClip& clip, const D64 timeSeconds, const bool loop, const std::span<JointTransform> poseOut ) noexcept
+    ClipCursor LocateTime( const AnimationClip& clip, const D64 timeSeconds, const bool loop ) noexcept
     {
-        DIVIDE_ASSERT( poseOut.size() == clip.jointCount() );
-
         const D64 duration = clip.duration();
         if ( duration <= 0.0 || clip.sampleCount() < 2u )
         {
-            const std::span<const JointTransform> first = clip.sample( 0u );
-            std::copy( first.begin(), first.end(), poseOut.begin() );
-            return;
+            return {};
         }
 
         D64 time = timeSeconds;
@@ -41,17 +37,32 @@ namespace Divide::Animation
             time = std::clamp( time, 0.0, duration );
         }
 
-        const U32 lastSpan = clip.sampleCount() - 2u;
-        const U32 index = std::min( to_U32( time * clip.sampleRate() ), lastSpan );
-        const D64 spanStart = SampleTime( clip, index );
+        const U32 lastSpan   = clip.sampleCount() - 2u;
+        const U32 index      = std::min( to_U32( time * clip.sampleRate() ), lastSpan );
+        const D64 spanStart  = SampleTime( clip, index );
         const D64 spanLength = SampleTime( clip, index + 1u ) - spanStart;
-        const F32 weight = spanLength > 0.0 ? to_F32( std::clamp( (time - spanStart) / spanLength, 0.0, 1.0 ) ) : 0.f;
+        return
+        {
+            ._from   = index,
+            ._to     = index + 1u,
+            ._weight = spanLength > 0.0 ? to_F32( std::clamp( (time - spanStart) / spanLength, 0.0, 1.0 ) ) : 0.f
+        };
+    }
 
-        const std::span<const JointTransform> from = clip.sample( index );
-        const std::span<const JointTransform> to = clip.sample( index + 1u );
+    JointTransform SampleJoint( const AnimationClip& clip, const ClipCursor& cursor, const size_t joint ) noexcept
+    {
+        const JointTransform& from = clip.sample( cursor._from )[joint];
+        return cursor._from == cursor._to ? from : Interpolate( from, clip.sample( cursor._to )[joint], cursor._weight );
+    }
+
+    void SampleClip( const AnimationClip& clip, const D64 timeSeconds, const bool loop, const std::span<JointTransform> poseOut ) noexcept
+    {
+        DIVIDE_ASSERT( poseOut.size() == clip.jointCount() );
+
+        const ClipCursor cursor = LocateTime( clip, timeSeconds, loop );
         for ( size_t j = 0u; j < poseOut.size(); ++j )
         {
-            poseOut[j] = Interpolate( from[j], to[j], weight );
+            poseOut[j] = SampleJoint( clip, cursor, j );
         }
     }
 

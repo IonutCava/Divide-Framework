@@ -719,6 +719,12 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setAnimationTimeOffset( handle, -1e300 )
             setAnimationSpeed( handle, -1e-100 )
             setAnimationTimeOffset( handle, 1e300 )
+            assert( crossfadeAnimation( handle, "walk", 0.5 ) == false )
+            assert( crossfadeAnimation( handle, "walk", -1 ) == false )
+            assert( playAnimationLayer( handle, 1, "wave", "spine", 0.25, false ) == false )
+            assert( playAnimationLayer( handle, 9, "wave", "", 0 / 0, true ) == false )
+            stopAnimationLayer( handle, 1, 0.25 )
+            stopAnimationLayer( handle, 0, -1 )
             report(position, getEmissive(handle), getLightIntensity(handle))
         end
     )" );

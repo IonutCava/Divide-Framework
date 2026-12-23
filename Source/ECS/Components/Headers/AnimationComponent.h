@@ -48,6 +48,7 @@ struct SGNRayResult;
 
 namespace Animation
 {
+    class BlendedPose;
     class SkinPaletteTable;
     struct SkinBounds;
 }
@@ -61,6 +62,15 @@ namespace Attorney
 BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     friend class Attorney::AnimationSystemTestAccess;
    public:
+    struct LayerSettings
+    {
+        /// The layer covers this joint and everything below it, or the whole skeleton if there is no name
+        std::string_view _joint{};
+        F32  _fadeSeconds{ 0.f };
+        /// A clip that does not loop fades its layer out at its end
+        bool _loop{ true };
+    };
+
     explicit AnimationComponent(SceneGraphNode* parentSGN, PlatformContext& context);
 
     void setAnimator(SceneAnimator* animator);
@@ -123,6 +133,13 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     static bool PlayCharacterAnimation( SceneGraphNode* node, std::string_view name );
     static void PlayCharacterNextAnimation( SceneGraphNode* node );
     static void PlayCharacterPreviousAnimation( SceneGraphNode* node );
+    /// Like PlayCharacterAnimation, but blends from the current clip into the new one over some seconds of simulation time.
+    /// All parts with the same animator follow the first of them.
+    static bool CrossfadeCharacterAnimation( SceneGraphNode* node, std::string_view name, F32 seconds );
+    /// Plays a clip over the character's current one, on a layer from 1 up to BlendedPose::MAX_LAYERS - 1. Higher layers cover lower ones.
+    /// Returns false if the character does not have the clip or the joint.
+    static bool PlayCharacterLayer( SceneGraphNode* node, U8 layer, std::string_view name, const LayerSettings& settings );
+    static void StopCharacterLayer( SceneGraphNode* node, U8 layer, F32 fadeSeconds );
 
     PROPERTY_R(bool, showSkeleton, false);
     /// Must be finite and non-negative. Zero holds the clip; XML keeps values outside the editor slider.
@@ -151,6 +168,16 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
    protected:
     /// The skin palette of the rendered frame, or an empty span if there is none
     [[nodiscard]] std::span<const mat4<F32>> renderedPalette() const noexcept;
+
+    using PartList = std::span<AnimationComponent* const>;
+    static bool CrossfadeParts( PartList parts, std::string_view name, F32 seconds );
+    static bool PlayLayerOnParts( PartList parts, U8 layer, std::string_view name, const LayerSettings& settings );
+    static void StopLayerOnParts( PartList parts, U8 layer, F32 fadeSeconds );
+    /// The pose that parts with the animator of the first one share from now on. Null if the animator's clips cannot be blended.
+    [[nodiscard]] static Animation::BlendedPose* ShareBlendedPose( PartList parts );
+    /// The pose to draw instead of the baked frame, or null while the character is not blending
+    [[nodiscard]] Animation::BlendedPose* activeBlend() const noexcept;
+    [[nodiscard]] D64 clipSeconds() const noexcept;
 
     [[nodiscard]] bool hasBakedFrame( U32 clipIndex, U32 frameIndex ) const noexcept;
     [[nodiscard]] U32 addBakedFrame( U32 clipIndex, U32 frameIndex, Animation::SkinPaletteTable& tableInOut ) const;
@@ -195,6 +222,10 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     AnimEvaluator::FrameIndex _frameIndex = {};
     const Animation::SkinBounds* _skinBounds = nullptr;
+    /// Shared by every part of the character that has the same animator. Kept for one frame after blending ends, for motion vectors.
+    std::shared_ptr<Animation::BlendedPose> _blendedPose;
+    /// Blended pose of the last pose bounds. Zero if they came from a baked frame.
+    U64 _boundsBlendRevision = 0u;
     U32 _lastObservedFrameIndex = 0u;
     /// Clip and frame of the last pose bounds
     U32 _boundsClipIndex  = U32_MAX;
