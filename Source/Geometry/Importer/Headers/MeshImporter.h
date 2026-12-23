@@ -103,7 +103,8 @@ namespace Divide {
             { 29u, "#328: give tangent-less submeshes the default tangent (master)" },
             { 30u, "#187: merge of master's #328 (default tangent)" },
             { 31u, "#191: glTF KHR_materials_transmission factor and blend fallback" },
-            { 32u, "Select occlusion mapping for displacement and separate relief depth from bump strength" },
+            { 33u, "Matrix skinning for bind poses that scale, shear or mirror (32 is the POM branch's)" },
+            { 34u, "Select occlusion mapping for displacement and separate relief depth from bump strength" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
