@@ -236,9 +236,10 @@ namespace Divide
     TEST_CASE( "A layer whose clip does not loop fades in, and fades out by its last frame", "[animation][blend]" )
     {
         const BlendFixture fixture{};
-        const D64 duration = fixture.clips()[1].duration();
+        const F32 speed    = GENERATE( 0.5f, 1.f, 4.f );
+        const D64 duration = fixture.clips()[1].duration() / speed;
         const F32 fade     = GENERATE( 0.f, 0.25f, 100.f );
-        CAPTURE( fade );
+        CAPTURE( fade, speed );
 
         BlendedPose pose = fixture.makePose();
         pose.playLayer( 2u, { ._clip = 1u, ._fadeSeconds = fade, ._loop = false }, {} );
@@ -249,14 +250,57 @@ namespace Divide
         D64 elapsed = 0.0;
         while ( pose.active() && elapsed < duration * 2.0 )
         {
-            pose.advance( { ._deltaSeconds = STEP, ._baseClip = 0u } );
+            pose.advance( { ._deltaSeconds = STEP, ._speed = speed, ._baseClip = 0u } );
             elapsed += STEP;
             pose.evaluate();
-            isFullySeen = isFullySeen || SamePalette( pose.palette(), fixture.palette( fixture.sample( 1u, elapsed ) ), 0.05f );
+            isFullySeen = isFullySeen || SamePalette( pose.palette(), fixture.palette( fixture.sample( 1u, elapsed * speed ) ), 0.05f );
         }
         CHECK( isFullySeen );
         CHECK( elapsed == Catch::Approx( duration ).margin( STEP * 2.0 ) );
         CHECK( SamePalette( pose.palette(), base ) );
+    }
+
+    TEST_CASE( "Changing a layer's clip, mask or end never makes the pose jump", "[animation][blend]" )
+    {
+        const BlendFixture fixture{};
+        const Skeleton& skeleton = fixture.skeleton();
+        vector<F32> mask;
+        REQUIRE( MaskFromJoint( skeleton, _ID( "head" ), mask ) );
+
+        const bool startMasked = GENERATE( true, false );
+        const std::span<const F32> headOnly{ mask.data(), mask.size() };
+        const std::span<const F32> firstMask  = startMasked ? headOnly : std::span<const F32>{};
+        const std::span<const F32> secondMask = startMasked ? std::span<const F32>{} : headOnly;
+
+        BlendedPose pose = fixture.makePose();
+        pose.playLayer( 1u, { ._clip = 1u, ._loop = false }, firstMask );
+        const D64 almostOver = fixture.clips()[1].duration() - 0.1;
+        pose.advance( { ._deltaSeconds = almostOver, ._baseClip = 0u } );
+        pose.evaluate();
+        const Palette before = Copy( pose.palette() );
+
+        SECTION( "A new clip with another mask" )
+        {
+            pose.playLayer( 1u, { ._clip = 0u, ._fadeSeconds = 0.5f }, secondMask );
+            pose.advance( { ._baseClip = 0u } );
+            pose.evaluate();
+            CHECK( SamePalette( pose.palette(), before ) );
+        }
+        SECTION( "Stopping for longer than the clip lasts" )
+        {
+            pose.stopLayer( 1u, 1.f );
+            pose.advance( { ._deltaSeconds = 0.2, ._baseClip = 0u } );
+            REQUIRE( pose.active() );
+            pose.evaluate();
+            const Pose base = fixture.sample( 0u, 0.0 );
+            const std::span<const JointTransform> last = fixture.clips()[1].sample( fixture.clips()[1].sampleCount() - 1u );
+            Pose expected = base;
+            for ( size_t joint = 0u; joint < base.size(); ++joint )
+            {
+                expected[joint] = Interpolate( base[joint], last[joint], firstMask.empty() ? 0.8f : 0.8f * mask[joint] );
+            }
+            CHECK( SamePalette( pose.palette(), fixture.palette( expected ) ) );
+        }
     }
 
     TEST_CASE( "Motion vectors compare blended poses with the one that was drawn", "[animation][blend]" )
