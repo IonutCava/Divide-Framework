@@ -228,19 +228,37 @@ namespace
             {
                 SceneRenderState& renderState = activeSceneState->renderState();
                 bool hasNightColour = renderState.nightFogColour().has_value();
-                if (ImGui::Checkbox("Own colour at night", &hasNightColour))
+                if ( ImGui::Checkbox( "Own colour at night", &hasNightColour ) )
                 {
-                    renderState.nightFogColour(hasNightColour ? std::optional<FColour3>{ renderState.fogDetails()._colourAndDensity.rgb } : std::nullopt);
+                    const FColour3 dayColour = renderState.fogDetails()._colourAndDensity.rgb;
+                    renderState.nightFogColour( hasNightColour ? std::optional<FColour3>{ dayColour } : std::nullopt );
                     sceneChanged = true;
                 }
-                if (hasNightColour)
+                if ( hasNightColour )
                 {
                     FColour3 nightColour = *renderState.nightFogColour();
-                    if (ImGui::ColorEdit3("[Night Fog Colour]", nightColour._v, ImGuiColorEditFlags_Float))
+                    EditorComponentField tempField = {};
+                    tempField._name = "[Night Fog Colour]";
+                    tempField._basicType = PushConstantType::FCOLOUR3;
+                    tempField._type = EditorComponentFieldType::PUSH_TYPE;
+                    tempField._readOnly = false;
+                    tempField._data = &nightColour;
+                    tempField._format = "%.6f";
+                    tempField._range = { 0.0f, 1.0f };
+                    tempField._undoOwnerGUID = activeScene->getGUID();
+                    // Undo outlives this stack frame here too
+                    tempField._dataGetter = [sceneState = activeSceneState.get()]( void* out, [[maybe_unused]] void* user_data ) noexcept
                     {
-                        renderState.nightFogColour(nightColour);
-                        sceneChanged = true;
-                    }
+                        const SceneRenderState& state = sceneState->renderState();
+                        *static_cast<FColour3*>( out ) = state.nightFogColour().value_or( state.fogDetails()._colourAndDensity.rgb );
+                    };
+                    tempField._dataSetter = [sceneState = activeSceneState.get()]( const void* colour, [[maybe_unused]] void* user_data ) noexcept
+                    {
+                        sceneState->renderState().nightFogColour( *static_cast<const FColour3*>( colour ) );
+                    };
+                    Util::PushNarrowLabelWidth();
+                    sceneChanged = Util::colourInput3( _parent, tempField ) || sceneChanged;
+                    Util::PopNarrowLabelWidth();
                 }
             }
 
