@@ -1150,6 +1150,14 @@ namespace Divide
         // incomplete if saveCache wrote it that way
         U32 missingCount = 0u;
         U32 changedCount = 0u;
+        vector<const SceneGraphNode*> changedNodes;
+        // What a node generates belongs to it: another model can have a part with the same path as one of the old model.
+        // Parents come first in the file, so the parent was already checked
+        const auto isPartOfChangedNode = [&changedNodes]( const SceneGraphNode* node )
+        {
+            return node->generated() && std::ranges::find( changedNodes, node->parent() ) != changedNodes.end();
+        };
+
         for ( U32 i = 0u; i < nodeCount; ++i )
         {
             U64 nodeID = 0u;
@@ -1170,8 +1178,9 @@ namespace Divide
             {
                 ++missingCount;
             }
-            else if ( !Attorney::SceneGraphNodeSceneGraph::loadCache( it->second, inputBuffer ) )
+            else if ( isPartOfChangedNode( it->second ) || !Attorney::SceneGraphNodeSceneGraph::loadCache( it->second, inputBuffer ) )
             {
+                changedNodes.push_back( it->second );
                 ++changedCount;
             }
             DIVIDE_UNUSED( inputBuffer.rpos( blockEnd ) );

@@ -145,6 +145,29 @@ namespace Divide
             body( context, project );
         }
 
+        /// Gives one node a version that no build writes, so that the node refuses its state. Parents come first in the state
+        [[nodiscard]] ByteBuffer WithUnreadableNode( ByteBuffer state, const U32 nodeIndex )
+        {
+            ByteBuffer reader = state;
+            U16 version   = 0u;
+            U32 nodeCount = 0u;
+            reader >> version >> nodeCount;
+            REQUIRE( nodeIndex < nodeCount );
+            for ( U32 i = 0u; ; ++i )
+            {
+                U64 nodeID = 0u;
+                size_t blockEnd = 0u;
+                reader >> nodeID;
+                REQUIRE( reader.readBlock( blockEnd ) );
+                if ( i == nodeIndex )
+                {
+                    state.put( reader.rpos(), U16_MAX );
+                    return state;
+                }
+                DIVIDE_UNUSED( reader.rpos( blockEnd ) );
+            }
+        }
+
         [[nodiscard]] TestNode MakeScene( const bool withState )
         {
             const auto state = [withState]( const I32 value )
@@ -225,6 +248,21 @@ namespace Divide
                 TestScene scene{ context, project, description };
                 scene.load( save );
                 CHECK( scene.state( { 0u, 3u } ) == 0 );
+            }
+
+            SECTION( "A node that no longer fits its state keeps it from the parts it generated" )
+            {
+                TestScene scene{ context, project, description };
+                scene.load( WithUnreadableNode( save, 1u ) );
+                CHECK( scene.state( {} ) == 1 );
+                CHECK( scene.state( { 0u } ) == 0 );
+                CHECK( scene.state( { 0u, 0u } ) == 0 );
+                CHECK( scene.state( { 0u, 0u, 0u } ) == 0 );
+                CHECK( scene.state( { 0u, 1u, 0u } ) == 0 );
+                // This child comes from the scene file
+                CHECK( scene.state( { 0u, 2u } ) == 15 );
+                CHECK( scene.state( { 1u, 0u, 0u } ) == 22 );
+                CHECK( scene.state( { 2u } ) == 30 );
             }
 
             SECTION( "Without one of two namesakes nothing tells which one is left" )
