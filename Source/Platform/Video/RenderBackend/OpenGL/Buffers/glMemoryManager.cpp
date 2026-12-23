@@ -63,6 +63,16 @@ Chunk::Chunk(const std::string_view chunkName,
     };
 
     _blocks.push_back(firstBlock);
+
+    if ( !Runtime::isMainThread() )
+    {
+        // Another context may use the storage as soon as a block is handed out. A block's first data is written through
+        // the mapped pointer, so handing out a block depends only on the creation of its chunk.
+        // If the wait fails, the error is logged and all contexts use the chunk anyway, because there is no other
+        // memory to give them.
+        const bool isComplete = GL_API::CompleteForOtherContexts();
+        DIVIDE_UNUSED( isComplete );
+    }
 }
 
 Chunk::~Chunk()
@@ -159,15 +169,23 @@ std::unique_ptr<Chunk> ChunkAllocator::allocate(const size_t alignedSize,
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-    static U32 g_bufferIndex = 0u;
+    static std::atomic<U32> s_chunkIndex{ 0u };
 
     const size_t overflowSize = to_size(1) << to_size(std::log2(alignedSize) + 1);
 
-    auto chunk = std::make_unique<Chunk>(Util::StringFormat("DVD_BUFFER_CHUNK_{}", g_bufferIndex++), (alignedSize > _size ? overflowSize : _size), storageMask, accessMask, flags );
+    auto chunk = std::make_unique<Chunk>( Util::StringFormat( "DVD_BUFFER_CHUNK_{}", s_chunkIndex.fetch_add( 1u ) ),
+                                          alignedSize > _size ? overflowSize : _size,
+                                          storageMask,
+                                          accessMask,
+                                          flags );
     if ( !chunk->isMapped() && overflowSize < _size ) [[unlikely]]
     {
         // There may still be room for a chunk that only holds this allocation
-        chunk = std::make_unique<Chunk>( Util::StringFormat( "DVD_BUFFER_CHUNK_{}", g_bufferIndex++ ), overflowSize, storageMask, accessMask, flags );
+        chunk = std::make_unique<Chunk>( Util::StringFormat( "DVD_BUFFER_CHUNK_{}", s_chunkIndex.fetch_add( 1u ) ),
+                                         overflowSize,
+                                         storageMask,
+                                         accessMask,
+                                         flags );
     }
     if ( !chunk->isMapped() ) [[unlikely]]
     {
@@ -185,9 +203,7 @@ void DeviceAllocator::init(const size_t size)
 {
     deallocate();
     _chunkAllocator = std::make_unique<ChunkAllocator>(size);
-
-    LockGuard<Mutex> w_lock(_chunkAllocatorLock);
-    _retiredBlocks.reserve(Config::OpenGL::RETIRED_BLOCK_RESERVE);
+    _chunkPool.reserveRetired(Config::OpenGL::RETIRED_BLOCK_RESERVE);
 }
 
 Block DeviceAllocator::allocate(const bool poolAllocations,
@@ -200,18 +216,26 @@ Block DeviceAllocator::allocate(const bool poolAllocations,
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+    DIVIDE_GPU_ASSERT( poolAllocations || Runtime::isMainThread(),
+                       "DeviceAllocator::allocate error: only pooled memory is complete before other contexts use it" );
+
     if ( poolAllocations )
     {
-        // The chunk lock must be free while waiting, because completed fences release retired blocks through it
         Block block{};
-        const auto tryAllocate = [this, alignedSize, storageMask, accessMask, flags, &initialData, &block]()
+        const auto take = [alignedSize, storageMask, accessMask, flags, &initialData, &block]( Chunk& chunk )
         {
-            return allocatePooled( alignedSize,  //alignedSize
-                                   storageMask,  //storageMask
-                                   accessMask,   //accessMask
-                                   flags,        //flags
-                                   initialData,  //initialData
-                                   block );      //blockOut
+            return chunk.storageMask() == storageMask &&
+                   chunk.accessMask() == accessMask &&
+                   chunk.flags() == flags &&
+                   chunk.allocate( alignedSize, initialData, block );
+        };
+        const auto create = [this, alignedSize, storageMask, accessMask, flags]()
+        {
+            return _chunkAllocator->allocate( alignedSize, storageMask, accessMask, flags );
+        };
+        const auto tryAllocate = [this, &take, &create]()
+        {
+            return _chunkPool.allocate( Runtime::isMainThread(), take, create );
         };
         if ( !AllocateOrReclaim( tryAllocate, GL_API::WaitForEndFrameFences ) ) [[unlikely]]
         {
@@ -245,35 +269,6 @@ Block DeviceAllocator::allocate(const bool poolAllocations,
     return block;
 }
 
-bool DeviceAllocator::allocatePooled( const size_t alignedSize,
-                                      const gl46core::BufferStorageMask storageMask,
-                                      const gl46core::MapBufferAccessMask accessMask,
-                                      const U32 flags,
-                                      const std::pair<bufferPtr, size_t> initialData,
-                                      Block& blockOut )
-{
-    LockGuard<Mutex> w_lock( _chunkAllocatorLock );
-
-    for ( auto& chunk : _chunks )
-    {
-        if ( chunk->storageMask() == storageMask &&
-             chunk->accessMask() == accessMask &&
-             chunk->flags() == flags &&
-             chunk->allocate( alignedSize, initialData, blockOut ) )
-        {
-            return true;
-        }
-    }
-
-    std::unique_ptr<Chunk> newChunk = _chunkAllocator->allocate( alignedSize, storageMask, accessMask, flags );
-    if ( newChunk == nullptr ) [[unlikely]]
-    {
-        return false;
-    }
-
-    return _chunks.emplace_back( MOV( newChunk ) )->allocate( alignedSize, initialData, blockOut );
-}
-
 void DeviceAllocator::deallocate(Block &block)
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -287,10 +282,10 @@ void DeviceAllocator::deallocate(Block &block)
 
     if ( block._pooled )
     {
-        LockGuard<Mutex> w_lock(_chunkAllocatorLock);
-
-        DIVIDE_GPU_ASSERT(!_chunks.empty(), "DeviceAllocator::deallocate error: the block outlived its memory");
-        _retiredBlocks.retire(block, GL_API::GetStateTracker()._endFrameFencesCreated.load(std::memory_order_relaxed) + 1u);
+        _chunkPool.retire( block, []()
+        {
+            return GL_API::GetStateTracker()._endFrameFencesCreated.load( std::memory_order_relaxed ) + 1u;
+        } );
     }
     else
     {
@@ -312,30 +307,14 @@ void DeviceAllocator::deallocate(Block &block)
 
 void DeviceAllocator::deallocate()
 {
-    LockGuard<Mutex> w_lock(_chunkAllocatorLock);
-    _retiredBlocks.clear();
-    _chunks.clear();
+    _chunkPool.clear();
 }
 
 void DeviceAllocator::releaseRetired(const U64 completedFence)
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-    LockGuard<Mutex> w_lock(_chunkAllocatorLock);
-    _retiredBlocks.releaseCompleted(completedFence, [this](const Block& block)
-    {
-        bool found = false;
-        for (auto& chunk : _chunks)
-        {
-            if (chunk->containsBlock(block))
-            {
-                chunk->deallocate(block);
-                found = true;
-                break;
-            }
-        }
-        DIVIDE_GPU_ASSERT(found, "DeviceAllocator::releaseRetired error: unable to release the block");
-    });
+    _chunkPool.releaseRetired( completedFence );
 }
 
 } // namespace GLMemory

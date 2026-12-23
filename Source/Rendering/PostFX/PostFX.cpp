@@ -179,10 +179,14 @@ namespace Divide
             _filtersDirty = false;
         };
 
-        _uniformData.set( _ID( "_zPlanes" ), PushConstantType::VEC2, cameraSnapshot._zPlanes );
-        _uniformData.set( _ID( "_invProjectionMatrix" ), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix );
+        auto constantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut );
+        _viewUniforms.record( GFXDevice::FrameCount(), _uniformData, [&cameraSnapshot, constantsCmd]( UniformData& uniforms )
+        {
+            uniforms.set( _ID( "_zPlanes" ), PushConstantType::VEC2, cameraSnapshot._zPlanes );
+            uniforms.set( _ID( "_invProjectionMatrix" ), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix );
+            constantsCmd->_uniformData = &uniforms;
+        } );
 
-        GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_uniformData = &_uniformData;
         const auto& rtPool = context().gfx().renderTargetPool();
         const auto& prbAtt = _preRenderBatch.getOutput( false )._rt->getAttachment( RTAttachmentType::COLOUR );
         const auto& linDepthDataAtt = _preRenderBatch.getLinearDepthRT()._rt->getAttachment( RTAttachmentType::COLOUR );
