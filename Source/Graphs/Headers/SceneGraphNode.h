@@ -147,11 +147,10 @@ namespace Divide
             SELECTED = toBit( 3 ),
             ACTIVE = toBit( 4 ),
             VISIBILITY_LOCKED = toBit( 5 ),
-            PARENT_POST_RENDERED = toBit( 6 ),
-            SELECTION_LOCKED = toBit( 7 ),
-            IS_CONTAINER = toBit( 8 ),
-            VEGETATION_TREE = toBit( 9 ),
-            COUNT = 10
+            SELECTION_LOCKED = toBit( 6 ),
+            IS_CONTAINER = toBit( 7 ),
+            VEGETATION_TREE = toBit( 8 ),
+            COUNT = 9
         };
 
         struct ChildContainer
@@ -368,6 +367,8 @@ namespace Divide
         PROPERTY_R( Str<64>, name, "" );
         PROPERTY_R( U64, nameHash, 0u );
         PROPERTY_R( I64, queuedNewParent, -1 );
+        /// GFXDevice::FrameCount() when a descendant's post-render walk last passed through this node
+        U64 _postRenderFrame{ U64_MAX };
         PROPERTY_R( U32, componentMask, 0u );
         PROPERTY_R( U32, nodeFlags, 0u );
         PROPERTY_R( U32, instanceCount, 1u );
@@ -444,6 +445,11 @@ namespace Divide
             static void prepareRender( SceneGraphNode* node, RenderingComponent& rComp, RenderPackage& pkg, GFX::MemoryBarrierCommand& postDrawMemCmd, const CameraSnapshot& cameraSnapshot, const RenderStagePass& renderStagePass, const bool refreshData )
             {
                 node->prepareRender( rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData );
+            }
+
+            static U64& postRenderFrame( SceneGraphNode* node ) noexcept
+            {
+                return node->_postRenderFrame;
             }
 
             friend class Divide::BoundsComponent;
