@@ -140,7 +140,7 @@ namespace Divide
             }
             CHECK( std::all_of( draws.cbegin(), draws.cend(), []( const U32 count ) { return count == 1u; } ) );
         }
-        SECTION( "A low light that races across the sky never leaves a row far behind" )
+        SECTION( "A low light that turns quickly never leaves a row far behind" )
         {
             // About 27 degrees above the horizon, where a small turn moves the shadows far
             F32 turned = 1.1f;
@@ -156,7 +156,7 @@ namespace Divide
             U32 mostRows = 0u;
             for ( U32 frame = 0u; frame < FRAMES; ++frame )
             {
-                turned += 0.0006f * std::sin( M_PI_f * to_F32( frame ) / to_F32( FRAMES ) );
+                turned += 0.0004f * std::sin( M_PI_f * to_F32( frame ) / to_F32( FRAMES ) );
                 key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
                 const CloudShadowRows rows = schedule.next( key );
                 REQUIRE( rows._first + rows._count <= ROWS );
@@ -172,6 +172,82 @@ namespace Divide
             // Once it stands still, the rows that are behind follow and the map rests
             run( ROWS / STRIP );
             CHECK( schedule.next( key )._count == 0u );
+        }
+        SECTION( "A light that races keeps all rows together, and an ordinary one takes one strip per frame again" )
+        {
+            const U32 framesPerSecond = GENERATE( 20u, 60u, 240u );
+            CAPTURE( framesPerSecond );
+
+            constexpr U32 TICKS_PER_SECOND = 60u;
+            constexpr F32 METRES_ABOVE_TEXELS = 2500.f - Config::Sky::CLOUD_SHADOW_REFERENCE_METRES;
+            F32 turned = -0.4f;
+            U32 frame = 0u;
+            U32 tick = 0u;
+            key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
+            key._layerHeights = { 1500.f, 4000.f };
+            run( ROWS / STRIP );
+
+            vector<F32> drawnAt( ROWS, std::tan( turned ) );
+            // The light moves with the simulation, not with the frames
+            const auto turn = [&]( const F32 degreesPerTick, const F32 seconds, const auto& onFrame )
+            {
+                const U32 last = frame + to_U32( seconds * to_F32( framesPerSecond ) );
+                for ( ; frame < last; ++frame )
+                {
+                    for ( ; tick < frame * TICKS_PER_SECOND / framesPerSecond; ++tick )
+                    {
+                        turned += Angle::to_RADIANS( Angle::DEGREES_F{ degreesPerTick } ).value;
+                    }
+                    key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
+                    const CloudShadowRows rows = schedule.next( key );
+                    REQUIRE( rows._first + rows._count <= ROWS );
+                    std::fill_n( drawnAt.begin() + rows._first, rows._count, std::tan( turned ) );
+                    onFrame( rows._count );
+                }
+            };
+
+            U32 mostRows = 0u;
+            const auto countRows = [&]( const U32 rows ) { mostRows = std::max( mostRows, rows ); };
+            // A day of 20 minutes
+            constexpr F32 ORDINARY = 0.005f;
+            turn( ORDINARY, 4.f, countRows );
+            CHECK( mostRows == STRIP );
+
+            // Half the sky in 12 seconds and more. It takes a few moves to tell a race from a jump.
+            constexpr F32 RACE = 0.19f;
+            turn( RACE, 0.2f, countRows );
+            F32 worst = 0.f;
+            F32 before = std::tan( turned );
+            F32 fastest = 0.f;
+            turn( RACE, 3.f, [&]( const U32 )
+            {
+                const F32 now = std::tan( turned );
+                fastest = std::max( fastest, now - before );
+                before = now;
+                worst = std::max( worst, now - *std::min_element( drawnAt.cbegin(), drawnAt.cend() ) );
+            } );
+            CHECK( worst * METRES_ABOVE_TEXELS < Config::Sky::CLOUD_SHADOW_RACE_MAX_SHIFT + 2.f * fastest * METRES_ABOVE_TEXELS );
+
+            // The last move of the race may still count as one
+            turn( ORDINARY, 0.2f, []( const U32 ) {} );
+            mostRows = 0u;
+            turn( ORDINARY, 4.f, countRows );
+            CHECK( mostRows == STRIP );
+        }
+        SECTION( "Neither one jump of the light nor clouds that change shape fast count as a race" )
+        {
+            key._directionToLight = { std::sin( 0.5f ), std::cos( 0.5f ), 0.f };
+            key._layerHeights = { 1500.f, 4000.f };
+            run( ROWS / STRIP );
+
+            U32 mostRows = 0u;
+            key._directionToLight = { std::sin( 0.6f ), std::cos( 0.6f ), 0.f };
+            for ( U32 frame = 0u; frame < 240u; ++frame )
+            {
+                key._shapeOffset += 20.f;
+                mostRows = std::max( mostRows, schedule.next( key )._count );
+            }
+            CHECK( mostRows == Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
         }
         SECTION( "An ordinary sun and slow clouds never take more than one strip per frame" )
         {

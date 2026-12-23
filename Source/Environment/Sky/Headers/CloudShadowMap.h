@@ -46,13 +46,18 @@ struct CloudShadowRows
 };
 
 /// Spreads the redraw of the map over frames, because the clouds of most scenes never stop changing. A frame redraws more rows
-/// while the shadows in them have shifted far since they were drawn: otherwise a whole landscape would jump each time.
+/// while the shadows in them have shifted far since they were drawn: otherwise a whole landscape would jump each time. While the
+/// light races across the sky, it redraws every row whose shadows have shifted at all noticeably.
 class CloudShadowSchedule
 {
   public:
     /// The rows to redraw this frame: all of them the first time, then one or more strips per frame until every row was drawn since
     /// the key last changed, then none.
     [[nodiscard]] CloudShadowRows next( const CloudShadowKey& key ) noexcept;
+
+  private:
+    /// Whether the light turns fast without a pause. Call it once per frame.
+    [[nodiscard]] bool lightRaces( const float3& directionToLight ) noexcept;
 
   private:
     static constexpr U32 STRIPS = Config::Sky::CLOUD_SHADOW_RESOLUTION / Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
@@ -62,7 +67,10 @@ class CloudShadowSchedule
     CloudShadowKey _key{};
     U32 _nextStrip = 0u;
     U32 _staleStrips = 0u;
+    /// Starts out late, so the first turn never counts as a race
+    U32 _framesSinceTurn = Config::Sky::CLOUD_SHADOW_RACE_GAP_FRAMES;
     bool _drawn = false;
+    bool _lightRaces = false;
 };
 
 /// The scene's strength, less the part the sky hides: it fades its clouds out towards the horizon, so a low sun behind them
