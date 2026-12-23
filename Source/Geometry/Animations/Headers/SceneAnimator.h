@@ -108,6 +108,8 @@ class SceneAnimator
     [[nodiscard]] AnimEvaluator& animationByIndex(const U32 animationIndex);
 
     [[nodiscard]] U32 frameCount(const U32 animationIndex) const;
+    /// The baked frame whose pose is nearest to this time of the clip. Never one that wrapped around to the clip's start.
+    [[nodiscard]] U32 bakedFrameNear( U32 animationIndex, D64 seconds ) const;
 
     [[nodiscard]] const vector<std::unique_ptr<AnimEvaluator>>& animations() const noexcept;
 

@@ -3,8 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
-#include "ECS/Components/Headers/AnimationComponent.h"
-#include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "UnitTests/Test-Engine/AnimationTestAccess.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/JointBounds.h"
@@ -16,21 +15,6 @@
 
 namespace Divide
 {
-    namespace Attorney
-    {
-        class SceneAnimatorTestAccess
-        {
-        public:
-            static void RegisterAnimations( SceneAnimator& animator, vector<std::unique_ptr<AnimEvaluator>>&& animations )
-            {
-                for ( std::unique_ptr<AnimEvaluator>& animation : animations )
-                {
-                    animator._animations.emplace_back( MOV( animation ) );
-                }
-            }
-        };
-    } // namespace Attorney
-
     using namespace Animation;
 
     namespace
@@ -982,6 +966,104 @@ namespace Divide
         CHECK( clipless.getBoneBuffer() == nullptr );
         CHECK( clipless.renderedFrameIndex() == 0u );
         CHECK( clipless.skeletonLines().empty() );
+    }
+
+    TEST_CASE( "A held clip shows the pose of its time without wrapping", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+        ECS::ECSEngine engine;
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._partialClips = true;
+        GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        AnimationComponent component{ nullptr, context };
+        component.setAnimator( &animator );
+        AnimationSystem system{ engine, context };
+        Attorney::AnimationSystemTestAccess::SetComponents( system, { &component } );
+
+        // Baked frame N shows the clip N + 1 steps after its start. The last one of a clip that takes whole steps is the start again.
+        constexpr F32 STEP_SECONDS = 1.f / ANIMATION_TICKS_PER_SECOND;
+        const auto secondsOf       = []( const AnimEvaluator& clip ) { return to_F32( clip.duration() / clip.ticksPerSecond() ); };
+        const F32 clipSeconds      = secondsOf( component.getCurrentAnimation() );
+        U32 endFrame               = component.getCurrentAnimation().frameCount() - 1u;
+        if ( (endFrame + 1u) * STEP_SECONDS > clipSeconds - 1e-4f )
+        {
+            --endFrame;
+        }
+        REQUIRE( endFrame > 2u );
+        const auto step = [&system]()
+        {
+            system.PreUpdate( 16.f );
+            system.Update( 16.f );
+        };
+
+        SECTION( "It shows the frame baked for that time, both ways" )
+        {
+            for ( const U32 frame : { 0u, 1u, 2u, endFrame, 2u, 1u, 0u } )
+            {
+                INFO( "frame " << frame );
+                component.holdAnimationAt( (frame + 1u) * STEP_SECONDS );
+                CHECK( component.renderedFrameIndex() == frame );
+                component.holdAnimationAt( (frame + 1.4f) * STEP_SECONDS );
+                CHECK( component.renderedFrameIndex() == frame );
+            }
+        }
+
+        SECTION( "Times outside the clip stop at its ends" )
+        {
+            component.holdAnimationAt( clipSeconds );
+            CHECK( component.renderedFrameIndex() == endFrame );
+            component.holdAnimationAt( clipSeconds * 1.5f );
+            CHECK( component.renderedFrameIndex() == endFrame );
+            component.holdAnimationAt( -1.f );
+            CHECK( component.renderedFrameIndex() == 0u );
+            component.holdAnimationAt( std::numeric_limits<F32>::quiet_NaN() );
+            CHECK( component.renderedFrameIndex() == 0u );
+        }
+
+        SECTION( "Updates keep the frame and report the change once" )
+        {
+            step();
+            component.holdAnimationAt( 3.f * STEP_SECONDS );
+            CHECK_FALSE( component.playAnimations() );
+            REQUIRE( component.renderedFrameIndex() == 2u );
+            step();
+            CHECK( component.frameTicked() );
+            CHECK( component.renderedFrameIndex() == 2u );
+            step();
+            CHECK_FALSE( component.frameTicked() );
+            CHECK( component.renderedFrameIndex() == 2u );
+        }
+
+        SECTION( "A clip chosen just before is held too" )
+        {
+            REQUIRE( component.playAnimation( 1u ) );
+            component.holdAnimationAt( 2.f * STEP_SECONDS );
+            CHECK( component.renderedFrameIndex() == 1u );
+            step();
+            CHECK( component.renderedFrameIndex() == 1u );
+        }
+
+        SECTION( "Nothing to hold is no error" )
+        {
+            AnimationComponent bare{ nullptr, context };
+            bare.holdAnimationAt( 1.f );
+            CHECK( bare.renderedFrameIndex() == 0u );
+
+            SceneAnimator empty{ false };
+            bare.setAnimator( &empty );
+            bare.holdAnimationAt( 1.f );
+            CHECK( bare.renderedFrameIndex() == 0u );
+        }
     }
 
 } // namespace Divide

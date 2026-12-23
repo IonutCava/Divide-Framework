@@ -204,6 +204,20 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
     return _skeletonDepthCache > 0;
 }
 
+U32 SceneAnimator::bakedFrameNear( const U32 animationIndex, const D64 seconds ) const
+{
+    const AnimEvaluator& clip = animationByIndex( animationIndex );
+    U32 lastFrame             = std::max( clip.frameCount(), 1u ) - 1u;
+    // Baked frames start one step into the clip, so the last one can lie past its end
+    while ( lastFrame > 0u && BakedFrameTime( lastFrame ) * clip.ticksPerSecond() >= clip.duration() )
+    {
+        --lastFrame;
+    }
+
+    const D64 step = std::round( seconds * ANIMATION_TICKS_PER_SECOND ) - 1.0;
+    return step > 0.0 ? to_U32( std::min( step, to_D64( lastFrame ) ) ) : 0u;
+}
+
 void SceneAnimator::buildFlatAnimationData()
 {
     _flatSkeleton.clear();

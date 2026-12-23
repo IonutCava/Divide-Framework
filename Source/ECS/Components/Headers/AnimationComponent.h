@@ -91,6 +91,10 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     void resetTimers(D64 parentTimeStamp) noexcept;
 
+    /// Stops playing and shows the baked pose nearest to this time of the current clip, from the next drawn frame on.
+    /// Never wraps: a time after the clip shows its end. Call it from the thread that updates the scene.
+    void holdAnimationAt( F32 seconds ) noexcept;
+
     [[nodiscard]] AnimEvaluator::FrameIndex frameIndex() const noexcept { return _frameIndex; }
     /// The baked frame skinning and skeleton lines draw. Pausing holds it; selecting a clip restarts it at 0.
     [[nodiscard]] U32 renderedFrameIndex() const noexcept { return to_U32(std::max(_frameIndex._curr, 0)); }
