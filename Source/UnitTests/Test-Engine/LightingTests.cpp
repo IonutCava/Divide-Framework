@@ -2493,8 +2493,8 @@ namespace Divide
             static_cast<void>(ShadowMap::FitCascadeCamera(camera, float4{VECTOR3_ZERO, radius}, float3{0.f, 0.f, -1.f},
                                                          -70.f, 2048u, &casters, coverage));
             const mat4<F32>& vp = camera.viewProjectionMatrix();
-            const F32 front = (vp * float4{casters._max, 1.f}).z;
-            const F32 back = (vp * float4{casters._min, 1.f}).z;
+            const F32 front = ToDeviceDepth((vp * float4{casters._max, 1.f}).z);
+            const F32 back = ToDeviceDepth((vp * float4{casters._min, 1.f}).z);
             CHECK(front >= 0.f);
             CHECK(front < back);
             CHECK(back <= 1.f);
