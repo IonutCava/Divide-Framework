@@ -559,6 +559,13 @@ constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
 
+/// Characters skinned in a compute pass ahead of the draws (SkinnedVertexPool.h)
+namespace SkinnedVertices
+{
+    /// Vertices per workgroup in skinVertices.glsl
+    constexpr U32 GROUP_SIZE = 64u;
+}
+
 /// Containers sized by the number of nodes in a frame start at INITIAL_NODE_CAPACITY and grow to the high-water mark of the demand
 /// they have seen (see Core/Headers/HighWaterCapacity.h). None of them limits how many nodes a frame can draw.
 namespace NodeCapacity

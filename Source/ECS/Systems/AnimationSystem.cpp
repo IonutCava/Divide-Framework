@@ -236,6 +236,12 @@ namespace Divide {
         }
     }
 
+    std::span<AnimationComponent* const> AnimationSystem::components()
+    {
+        refreshComponentCache();
+        return { _componentCache.data(), _componentCache.size() };
+    }
+
     bool AnimationSystem::saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer)
     {
         if (Parent::saveCache(sgn, outputBuffer))
