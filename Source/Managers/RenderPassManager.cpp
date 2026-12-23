@@ -413,7 +413,10 @@ void RenderPassManager::render(const RenderParams& params)
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            if ( !Attorney::KernelGFXDevice::splashPresenting( context.kernel() ) )
+            // The editor UI covers the whole window and shows every view, so it is drawn once, after the last view. Its vertex
+            // buffers have one slot per frame: drawing it once per view would overwrite slots the GPU is still reading.
+            const bool lastView = params._playerPass + 1u >= projectManager->activePlayerCount();
+            if ( lastView && !Attorney::KernelGFXDevice::splashPresenting( context.kernel() ) )
             {
                 const Memory::ScopedAllocationTag editorTag{ Memory::AllocationPhase::EDITOR_UI };
                 Attorney::EditorRenderPassExecutor::getCommandBuffer(context.editor(), *postRenderBuffer, flushMemCmd);
