@@ -1065,6 +1065,28 @@ namespace Divide
         CHECK(LOCAL_SHADOW_SCALE(0.4f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(1.f));
     }
 
+    TEST_CASE("A slope clears the depth its own shadow texel holds, however the light meets it", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        // Lit head-on, a receiver stays put, and rounding of the cosine changes nothing
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(1.f) == 0.f);
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(1.0001f) == 0.f);
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(-0.25f) == CSM_RECEIVER_OFFSET_TEXELS(0.25f));
+
+        for (F32 degrees = 1.f; degrees < 89.f; degrees += 1.f)
+        {
+            CAPTURE(degrees);
+            const F32 incidence = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+            const F32 texels = CSM_RECEIVER_OFFSET_TEXELS(std::cos(incidence));
+            // More would shrink the shadows of thin casters without need
+            CHECK(texels <= 1.f);
+            // Along the light, a step along the normal clears the slope by its length over the cosine
+            const F32 clearance = texels / std::cos(incidence);
+            const F32 slopeAcrossTexel = std::tan(incidence);
+            CHECK(clearance == Catch::Approx(slopeAcrossTexel).epsilon(1e-3));
+        }
+    }
+
     TEST_CASE("Caster depths bound visibility only behind a nearer surface", "[lighting][shadows][csm]")
     {
         using std::clamp;
@@ -1080,13 +1102,6 @@ namespace Divide
         CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f + 0.25f, tolerance) == 0.f);
         // Cascade 0 spans about 143 m of depth: a wall top 2.8 m in front fully occludes.
         CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 2.8f / 143.f, tolerance) == 1.f);
-
-        // Receivers facing the light stay put. Grazing ones step a full texel off their own silhouette.
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.f) == 0.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.f) == 1.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(-0.25f) == CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.0001f) == 0.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.5f) < CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
 
         // The lit half of each texel edge keeps the moments' visibility.
         for (const F32 occluded : { 0.f, 0.25f, 0.5f })
