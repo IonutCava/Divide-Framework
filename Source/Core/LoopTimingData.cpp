@@ -22,8 +22,8 @@ namespace Divide
         _appCurrentTimeUS += _appTimeDeltaUS;
         _appTimeDeltaUS = std::min( _appTimeDeltaUS, MAX_FRAME_TIME_US);
 
-        // Whole numbers at the normal rate, which must not depend on rounding
-        _accumulator += _tickRate == 1.f ? _appTimeDeltaUS : to_U64( std::llround( to_D64( _appTimeDeltaUS ) * _tickRate ) );
+        // Exact at the normal rate: MAX_FRAME_TIME_US is far below the largest whole number that a double holds
+        _accumulator += to_U64( std::llround( to_D64( _appTimeDeltaUS ) * _tickRate ) );
     }
 
     void LoopTimingData::tickRate( const F32 rate ) noexcept
