@@ -26,6 +26,12 @@ struct DecalBounds
     vec3 _max;
 };
 
+// Inclusive boundaries keep both adjacent subtiles eligible when the rectangle touches their edge.
+uint decalCandidateBit( const float low, const float high, const float index, const uint bit )
+{
+    return low <= index + 1.f && high >= index ? bit : 0u;
+}
+
 struct DecalTangentFrame
 {
     vec3 _tangent;
@@ -131,6 +137,18 @@ bool DecalOverlapsAABB(const vec3 boxMin, const vec3 boxMax, const DecalBounds d
     return abs(localCentre.x) <= DECAL_HALF_EXTENT + localExtent.x &&
            abs(localCentre.y) <= DECAL_HALF_EXTENT + localExtent.y &&
            abs(localCentre.z) <= DECAL_HALF_EXTENT + localExtent.z;
+}
+
+// The two display passes need the same projection angle, even after the first perturbs the normal.
+// Orient the geometric face towards the eye regardless of the framebuffer Y convention.
+vec3 decalReceiverNormal( const vec3 positionDx, const vec3 positionDy, const vec3 toViewer )
+{
+    const vec3 face = cross( positionDx, positionDy );
+    if ( dot( face, face ) <= 0.f )
+    {
+        return vec3( 0.f, 0.f, 0.f );
+    }
+    return normalize( dot( face, toViewer ) < 0.f ? -face : face );
 }
 
 // 1 while the receiver faces the projector within the start angle, 0 past the end angle. Both are cosines of the

@@ -2,6 +2,7 @@
 
 // Copyright (c) 2026 DIVIDE-Studio
 
+#define DECAL_RECEIVER
 #include "prePass.frag"
 #if defined(USE_ALPHA_DISCARD)
 #include "materialData.frag"
@@ -13,18 +14,13 @@ void main() {
 #endif
     const float normalDerivativesSq = vertexNormalDerivativesSq();
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
-#if defined( MESH_POM )
-    // Resolve all slot gradients before alpha discard removes neighbouring lanes.
+    // Resolve material and decal gradients before alpha discard removes neighbouring lanes.
     writeGBuffer( data, normalDerivativesSq );
-#endif
 #if defined(USE_ALPHA_DISCARD)
     if (getAlpha(data, vec3(VAR._texCoord, 0)) < dvd_AlphaCutoff(data)) {
         discard;
     }
 #endif //USE_ALPHA_DISCARD
-#if !defined( MESH_POM )
-    writeGBuffer( data, normalDerivativesSq );
-#endif
 }
 
 -- Fragment.Shadow
