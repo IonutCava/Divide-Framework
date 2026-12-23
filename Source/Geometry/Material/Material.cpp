@@ -255,7 +255,7 @@ namespace Divide
     static_assert( to_base( TextureSlot::COUNT ) <= 16u );
     static_assert( to_base( TextureSlot::COUNT ) <= MaterialExtensions::MAX_TRANSFORM_SLOTS );
 
-    bool Material::s_shadersDirty = false;
+    std::atomic<U32> Material::s_shaderEpoch{ 0u };
     std::atomic<MaterialDebugFlag> Material::s_debugView{ MaterialDebugFlag::COUNT };
     Material::DebugViewObserver Material::s_debugViewObserver = nullptr;
     MaterialExtensionPool Material::s_extensionPool;
@@ -268,7 +268,6 @@ namespace Divide
 
     void Material::OnShutdown()
     {
-        s_shadersDirty = false;
         s_debugViewObserver = nullptr;
         SelectDebugView( MaterialDebugFlag::COUNT );
         s_extensionPool.clear();
@@ -308,12 +307,7 @@ namespace Divide
 
     void Material::RecomputeShaders()
     {
-        s_shadersDirty = true;
-    }
-
-    void Material::Update( [[maybe_unused]] const U64 deltaTimeUS )
-    {
-        s_shadersDirty = false;
+        s_shaderEpoch.fetch_add( 1u, std::memory_order_relaxed );
     }
 
     Material::Material( const ResourceDescriptor<Material>& descriptor )
@@ -411,6 +405,8 @@ namespace Divide
         cloneMat->_baseMaterial = src;
 
         cloneMat->_properties = srcMat->_properties;
+        // The shader slots copied below may predate a global rebuild that the source has not applied yet
+        cloneMat->_shaderEpoch = srcMat->_shaderEpoch;
         cloneMat->_extensionsDirty.store( true, std::memory_order_release );
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
@@ -508,7 +504,7 @@ namespace Divide
         {
             updateExtensionBlock();
         }
-        if ( properties()._needsNewShader || s_shadersDirty )
+        if ( shadersOutdated() )
         {
             recomputeShaders();
             properties()._needsNewShader = false;
@@ -870,6 +866,8 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
 
+        _shaderEpoch = s_shaderEpoch.load( std::memory_order_relaxed );
+
         {
             LockGuard<SharedMutex> lock( _textureLock );
             invalidateDescriptorSets();
@@ -966,7 +964,8 @@ namespace Divide
     bool Material::canDraw( const RenderStagePass renderStagePass, bool& shaderJustFinishedLoading )
     {
         shaderJustFinishedLoading = false;
-        if ( properties().needsNewShader() || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
+        // Frames can outnumber simulation ticks, so a global rebuild may still be waiting for this material's update
+        if ( shadersOutdated() || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
         {
             // The debug program is requested only after the main one is ready, so a required view waits on both
             if ( requiredViewPending( renderStagePass ) )
@@ -1170,6 +1169,11 @@ namespace Divide
         return true;
     }
 
+    bool Material::shadersOutdated() const noexcept
+    {
+        return properties().needsNewShader() || _shaderEpoch != s_shaderEpoch.load( std::memory_order_relaxed );
+    }
+
     bool Material::shaderPending( const RenderStagePass renderStagePass ) const
     {
         const auto pending = []( const ShaderProgramInfo& info ) noexcept
@@ -1177,7 +1181,7 @@ namespace Divide
             const ShaderBuildStage stage = info._shaderCompStage.load( std::memory_order_acquire );
             return stage != ShaderBuildStage::READY && stage != ShaderBuildStage::FAILED;
         };
-        return properties().needsNewShader() ||
+        return shadersOutdated() ||
                pending( shaderInfo( renderStagePass ) ) ||
                ( s_debugViewObserver != nullptr && usesDebugProgram( renderStagePass ) &&
                  pending( debugShaderInfo( renderStagePass ) ) );
@@ -1287,6 +1291,10 @@ namespace Divide
         if ( renderStagePass._stage == RenderStage::DISPLAY )
         {
             shaderDescriptor._globalDefines.emplace_back( "MAIN_DISPLAY_PASS", true );
+            if ( _context->context().config().rendering.MSAASamples > 0u )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "SCENE_NORMALS_MSAA", true );
+            }
             if ( !properties().isStatic() )
             {
                 shaderDescriptor._globalDefines.emplace_back( "HAS_VELOCITY", true );
@@ -2590,12 +2598,8 @@ namespace Divide
                     op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
                     srgb = textureNode.child("srgb").value<bool>(srgb);
 
-                    Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
-                    if ( crtTex == INVALID_HANDLE<Texture> )
-                    {
-                        op = TextureOperation::NONE;
-                    }
-                    else if ( (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
+                    const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
+                    if ( crtTex != INVALID_HANDLE<Texture> && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
                     {
                         continue;
                     }
@@ -2614,7 +2618,10 @@ namespace Divide
                         texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;
                     }
 
-                    setTextureLocked( usage, texture, sampler, op, useInGeometryPasses );
+                    if ( !setTextureLocked( usage, texture, sampler, op, useInGeometryPasses ) && crtTex == INVALID_HANDLE<Texture> )
+                    {
+                        op = TextureOperation::NONE;
+                    }
                 }
             }
         }

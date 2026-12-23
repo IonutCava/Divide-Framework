@@ -279,6 +279,7 @@ namespace Divide
         , _lane( lane )
         , _laneCount( laneCount )
         , _occlusionSnapshots( TotalPassCountForStage( stage ) * Config::MAX_LOCAL_PLAYER_COUNT )
+        , _drawSnapshots( TotalPassCountForStage( stage ) * Config::MAX_LOCAL_PLAYER_COUNT )
     {
         if ( laneCount == 0u || lane >= laneCount )
         {
@@ -711,7 +712,8 @@ namespace Divide
 
         if ( node->HasComponents( ComponentType::ANIMATION ) )
         {
-            const AnimationComponent* animComp = node->get<AnimationComponent>();
+            AnimationComponent* animComp = node->get<AnimationComponent>();
+            transformOut._prevTransform._scale.w = to_F32(animComp->advanceDrawnPose(GFXDevice::FrameCount()));
             transformOut._data.x = to_F32(animComp->renderedFrameIndex());
             transformOut._data.y = to_F32(animComp->boneCount());
         }
@@ -1504,7 +1506,7 @@ namespace Divide
                     shaderScopeOpen = true;
                 }
             }
-            Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( rComp, pkg, bufferInOut );
+            Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( rComp, pkg, _drawSnapshots, bufferInOut );
         }
         if ( shaderScopeOpen )
         {
@@ -1655,6 +1657,14 @@ namespace Divide
 
             DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::SCENE_NORMALS, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
+
+            if ( params._target == RenderTargetNames::SCREEN && params._useMSAA )
+            {
+                // Opaque fragments on an edge read the sample they cover. The resolved value blends every surface in the pixel.
+                RTAttachment* samplesAtt = target.getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::NORMALS );
+                DescriptorSetBinding& samplesBinding = AddBinding( *cmd, PerPassSlot::SCENE_NORMALS_MS, ShaderStageVisibility::FRAGMENT );
+                Set( samplesBinding._data, samplesAtt->texture(), samplesAtt->_descriptor._sampler );
+            }
         }
         if ( hasHiZ )
         {

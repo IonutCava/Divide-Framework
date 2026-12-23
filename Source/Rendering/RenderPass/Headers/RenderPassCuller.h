@@ -67,6 +67,7 @@ enum class CullOptions : U16
     CULL_TERRAIN_NODES = toBit(11),
     CULL_TRANSLUCENT_NODES = toBit(12),
     CULL_TREE_NODES = toBit(13),
+    KEEP_ANY_SIZE_CASTERS = toBit(14), ///< Nodes flagged SHADOW_AT_ANY_SIZE pass the minimum size test
     DEFAULT_CULL_OPTIONS = CULL_AGAINST_CLIPPING_PLANES | CULL_AGAINST_FRUSTUM | CULL_AGAINST_LOD
 };
 DIVIDE_ENUM_FLAGS(CullOptions);
