@@ -271,6 +271,7 @@ namespace Divide::Networking
             msg._remote->onPacketTaken();
 
             receiveMessage(msg._remote, msg._msg);
+            msg._remote->onPacketHandled(msg._msg);
         }
 
         answerFileRequest();
@@ -368,7 +369,6 @@ namespace Divide::Networking
         msg >> fileName;
         if ( msg.isMalformed() )
         {
-            logRefusedFile( client, FileTransferError::MALFORMED_REQUEST );
             return;
         }
 
