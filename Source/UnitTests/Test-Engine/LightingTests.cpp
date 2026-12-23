@@ -2440,6 +2440,36 @@ namespace Divide
         CHECK(ShadowMap::CascadeMinCasterExtent(edges, 2u) == previousExtent);
     }
 
+    TEST_CASE("Marked casters are drawn at any size, except into the farthest cascades", "[lighting][shadows]")
+    {
+        const auto& bands = Config::Lighting::CSM_CASTER_SIZE_BANDS;
+        // Once a band stops drawing marked casters, no farther one draws them again.
+        bool drawsMarked = true;
+        for (const Config::Lighting::CSMCasterSizeBand& band : bands)
+        {
+            CHECK((drawsMarked || !band._drawsMarkedCasters));
+            drawsMarked = band._drawsMarkedCasters;
+        }
+        CHECK(bands[0]._drawsMarkedCasters);
+        CHECK_FALSE(drawsMarked);
+
+        F32 splitEnds[std::size(bands)]{};
+        for (size_t i = 1u; i < std::size(bands); ++i)
+        {
+            splitEnds[i - 1u] = bands[i]._fromDistance;
+        }
+        for (U8 cascade = 0u; cascade < std::size(bands); ++cascade)
+        {
+            const Config::Lighting::CSMCasterSizeBand& band = bands[cascade];
+            CHECK(&ShadowMap::CascadeCasterSizeBand(splitEnds, cascade) == &band);
+            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, false) == band._minExtent);
+            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, true) == (band._drawsMarkedCasters ? 0.f : band._minExtent));
+        }
+
+        // World AO holds the shape of the surroundings, so a small moving object must not make it redraw.
+        CHECK((ShadowMap::WorldAOCullFlags() & to_base(CullOptions::KEEP_ANY_SIZE_CASTERS)) == 0u);
+    }
+
     TEST_CASE("A signed near offset cannot reverse the light when the eye crosses the centre", "[lighting][shadows][cascade-cache]")
     {
         Camera camera{ "cascade-direction-test", Camera::Mode::STATIC };
