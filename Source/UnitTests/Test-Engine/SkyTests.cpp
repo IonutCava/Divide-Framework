@@ -16,6 +16,8 @@
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
+#include "../../../Assets/Shaders/glsl/common/skyGround.cmn"
+
 namespace Divide
 {
     namespace Attorney
@@ -54,6 +56,10 @@ namespace Divide
             UnitTests::PutXML( input.root(), "SKY.Moon__Colour@g", 0.9f );
             UnitTests::PutXML( input.root(), "SKY.Moon__Colour@b", 1.2f );
             UnitTests::PutXML( input.root(), "SKY.Moon__Colour@a", 1.f );
+            UnitTests::PutXML( input.root(), "SKY.Ground__Albedo@r", 0.5f );
+            UnitTests::PutXML( input.root(), "SKY.Ground__Albedo@g", 0.4f );
+            UnitTests::PutXML( input.root(), "SKY.Ground__Albedo@b", 0.3f );
+            UnitTests::PutXML( input.root(), "SKY.Ground__Albedo@a", 1.f );
             UnitTests::PutXML( input.root(), "SKY.Cloud__height__range____m__@x", 1000.f );
             UnitTests::PutXML( input.root(), "SKY.Cloud__height__range____m__@y", 2300.f );
             return input;
@@ -70,6 +76,9 @@ namespace Divide
             CHECK( sky.moonColour().r == Catch::Approx( 0.75f ) );
             CHECK( sky.moonColour().g == Catch::Approx( 0.9f ) );
             CHECK( sky.moonColour().b == Catch::Approx( 1.2f ) );
+            CHECK( sky.groundAlbedo().r == Catch::Approx( 0.5f ) );
+            CHECK( sky.groundAlbedo().g == Catch::Approx( 0.4f ) );
+            CHECK( sky.groundAlbedo().b == Catch::Approx( 0.3f ) );
             CHECK( sky.atmosphere()._cloudLayerMinMaxHeight.min == Catch::Approx( 1000.f ) );
             CHECK( sky.atmosphere()._cloudLayerMinMaxHeight.max == Catch::Approx( 2300.f ) );
         }
@@ -211,6 +220,29 @@ namespace Divide
         XML::Document resaved;
         reloaded.saveToXML( resaved.root() );
         CHECK( resaved.toString( XML::Indent::TAB ) == saved.toString( XML::Indent::TAB ) );
+    }
+
+    TEST_CASE( "The sky light's ground reflects no more light than it receives", "[sky][lighting]" )
+    {
+        using std::max;
+        const auto smoothstep = []( const F32 low, const F32 high, const F32 value )
+        {
+            const F32 t = std::clamp( (value - low) / (high - low), 0.f, 1.f );
+            return t * t * (3.f - 2.f * t);
+        };
+
+        // White ground under an even sky and no sun is as bright as that sky
+        CHECK_THAT( SKY_GROUND_RADIANCE( 1.f, 0.f, 1.f, 0.7f ), Catch::Matchers::WithinRel( 0.7f, 1e-5f ) );
+        // The light it sends up, pi times its radiance, is the sunlight that lands on it
+        CHECK_THAT( SKY_GROUND_RADIANCE( 1.f, 4.f, 0.5f, 0.f ) * M_PI_f, Catch::Matchers::WithinRel( 2.f, 1e-4f ) );
+        CHECK_THAT( SKY_GROUND_RADIANCE( 0.25f, 4.f, 0.5f, 0.f ) * M_PI_f, Catch::Matchers::WithinRel( 0.5f, 1e-4f ) );
+        // A sun below the horizon adds nothing and takes nothing away
+        CHECK( SKY_GROUND_RADIANCE( 1.f, 4.f, -0.5f, 0.2f ) == SKY_GROUND_RADIANCE( 1.f, 0.f, 0.f, 0.2f ) );
+
+        // The sky above the horizon stays untouched, and straight down is all ground
+        CHECK( SKY_GROUND_WEIGHT( 1.f ) == 0.f );
+        CHECK( SKY_GROUND_WEIGHT( 0.f ) == 0.f );
+        CHECK( SKY_GROUND_WEIGHT( -1.f ) == 1.f );
     }
 
 } //namespace Divide

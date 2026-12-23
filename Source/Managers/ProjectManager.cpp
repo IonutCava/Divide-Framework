@@ -30,6 +30,7 @@
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 
+#include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Scenes/Headers/ScenePool.h"
 #include "Scenes/Headers/SceneInput.h"
 #include "Scenes/Headers/SceneShaderData.h"
@@ -846,6 +847,11 @@ namespace Divide
         const Angle::DEGREES_F sunAzimuth     = Angle::to_DEGREES( activeScene->getCurrentSunDetails().azimuth );
 
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, (sunAltitude / sunAltitudeMax), sunAzimuth);
+        if ( sceneData->sunIntensity( activeScene->sunIntensity() ) )
+        {
+            // The ground in the sky light is lit by the sun
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
+        }
         sceneData->appData( _elapsedGameTimeMS, _elapsedAppTimeMS, gfx.materialDebugFlag() );
 
         FogDetails fog = activeScene->state()->renderState().fogDetails();
