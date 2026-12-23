@@ -57,6 +57,8 @@ class TransformComponent;
 ///                                              loop fades out at its end. Until every layer ends,
 ///                                              all submeshes follow the first one. false if the
 ///                                              character lacks the clip or the joint
+///                                              A looping clip that already plays on the layer
+///                                              plays on, so this is safe to call in every tick
 ///   stopAnimationLayer(handle, layer, seconds) fades the layer out
 ///
 /// Fades run on simulation time and hold while the character is paused. A zero fade switches at once.

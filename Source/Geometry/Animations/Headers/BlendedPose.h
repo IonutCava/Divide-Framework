@@ -58,6 +58,7 @@ namespace Divide::Animation
         /// A layer mixes two clips at most, so a third one drops the clip that contributes less, which can show as a small jump.
         [[nodiscard]] D64 crossfadeBase( const Playback& from, U32 targetClip, D64 startSeconds, F32 fadeSeconds ) noexcept;
         /// Plays a clip on a layer above 0, and fades it in or crosses over from the layer's current clip.
+        /// A looping clip that already plays there with the same mask plays on, so this can be called in every update.
         /// The mask holds one weight per joint; an empty one covers the whole skeleton. A clip without a length has to loop.
         void playLayer( U8 layer, const LayerClip& clip, std::span<const F32> jointWeights );
         void stopLayer( U8 layer, F32 fadeSeconds ) noexcept;

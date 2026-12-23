@@ -303,6 +303,30 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Asking for a looping layer in every update does not restart it", "[animation][blend]" )
+    {
+        const BlendFixture fixture{};
+        BlendedPose pose = fixture.makePose();
+
+        constexpr U32 UPDATE_COUNT = 40u;
+        constexpr D64 STEP = 0.02;
+        // Too short to divide by
+        const F32 fade = GENERATE( 0.2f, 1e-40f );
+        for ( U32 i = 0u; i < UPDATE_COUNT; ++i )
+        {
+            pose.playLayer( 1u, { ._clip = 1u, ._fadeSeconds = fade }, {} );
+            pose.advance( { ._deltaSeconds = STEP, ._baseClip = 0u } );
+        }
+        pose.evaluate();
+        CHECK( SamePalette( pose.palette(), fixture.palette( fixture.sample( 1u, UPDATE_COUNT * STEP ) ) ) );
+
+        // A clip that does not loop starts again, like a repeated attack
+        pose.playLayer( 1u, { ._clip = 1u, ._loop = false }, {} );
+        pose.advance( { ._baseClip = 0u } );
+        pose.evaluate();
+        CHECK( SamePalette( pose.palette(), fixture.palette( fixture.sample( 1u, 0.0 ) ) ) );
+    }
+
     TEST_CASE( "Motion vectors compare blended poses with the one that was drawn", "[animation][blend]" )
     {
         const BlendFixture fixture{ GENERATE( false, true ) };
