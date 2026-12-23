@@ -1087,6 +1087,48 @@ namespace Divide
         }
     }
 
+    TEST_CASE("The shadow lookup moves off its own surface, whichever way the triangle is wound", "[lighting][shadows][csm]")
+    {
+        using std::abs;
+        constexpr bool SOLID = false, CUTOUT = true;
+        // In a plane, by angle from straight up. The light falls straight down.
+        const auto direction = [](const F32 degrees)
+        {
+            const F32 angle = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+            return float2(std::sin(angle), std::cos(angle));
+        };
+        const float2 light = -direction(0.f);
+        const auto moved = [&light](const bool isCutout, const float2 face, const float2 shading)
+        {
+            return face * CSM_RECEIVER_SIDE(isCutout, Dot(face, shading), Dot(shading, light), Dot(face, light));
+        };
+
+        for (const F32 winding : { 1.f, -1.f })
+        {
+            CAPTURE(winding);
+            for (F32 slope = 0.f; slope < 90.f; slope += 5.f)
+            {
+                CAPTURE(slope);
+                const float2 outer = direction(slope);
+                // A lit surface moves towards the light, also without a shading normal
+                CHECK(Dot(moved(SOLID, outer * winding, outer), outer) > 0.f);
+                CHECK(Dot(moved(CUTOUT, outer * winding, outer), outer) > 0.f);
+                CHECK(Dot(moved(SOLID, outer * winding, float2(0.f)), outer) > 0.f);
+            }
+
+            // The face leans 20 degrees past the light while its smooth shading still faces it
+            const float2 leaning = direction(110.f);
+            const float2 smooth = direction(70.f);
+            // A solid surface moves out of itself, a leaf card towards the light
+            CHECK(Dot(moved(SOLID, leaning * winding, smooth), leaning) > 0.f);
+            CHECK(Dot(moved(CUTOUT, leaning * winding, smooth), light) < 0.f);
+
+            // Shading that also turned away from the light, or that has little to do with the face, changes nothing
+            CHECK(Dot(moved(SOLID, leaning * winding, direction(100.f)), light) < 0.f);
+            CHECK(Dot(moved(SOLID, leaning * winding, direction(30.f)), light) < 0.f);
+        }
+    }
+
     TEST_CASE("Caster depths bound visibility only behind a nearer surface", "[lighting][shadows][csm]")
     {
         using std::clamp;

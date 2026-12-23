@@ -189,18 +189,19 @@ float directionalPenumbraMetres(in vec4 softness, in vec3 coords, in vec2 uvDx, 
     return SOFT_SHADOW_PENUMBRA_METRES(softness.x, blockerMetres, maxPenumbraMetres);
 }
 
-// The receiver's face normal, on the side that keeps the lookup clear of the receiver's own depth: the light's side. Only a
-// steep triangle that leans away from a light its smooth shading still faces takes the outer side of its surface.
-// Foliage bends its normals away from its cards and lets light through from behind, so it always stays on the light's side.
+#if defined(HAS_TRANSPARENCY)
+#define SHADOW_RECEIVER_IS_CUTOUT true
+#else //HAS_TRANSPARENCY
+#define SHADOW_RECEIVER_IS_CUTOUT false
+#endif //HAS_TRANSPARENCY
+
+// The receiver's face normal, on the side that keeps the lookup clear of the receiver's own depth
 vec3 shadowReceiverNormal(in vec3 normalWV, in vec3 lightTravel, in vec3 positionDx, in vec3 positionDy)
 {
     const vec3 faceCross = cross(positionDx, positionDy);
     const vec3 face = faceCross * inversesqrt(max(dot(faceCross, faceCross), 1e-30f));
     const vec3 shading = mat3(dvd_InverseViewMatrix) * normalWV;
-    const float alignment = dot(face, shading);
-    const bool outward = abs(alignment) > CSM_SHADING_NORMAL_ALIGNMENT && dot(shading, lightTravel) < 0.f;
-    const float side = outward ? alignment : -dot(face, lightTravel);
-    return side < 0.f ? -face : face;
+    return face * CSM_RECEIVER_SIDE(SHADOW_RECEIVER_IS_CUTOUT, dot(face, shading), dot(shading, lightTravel), dot(face, lightTravel));
 }
 
 bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in float TanAcosNdotL,

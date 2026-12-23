@@ -17,6 +17,13 @@
 #define CSM_RECEIVER_OFFSET_TEXELS(N_DOT_L) sqrt(clamp(1.f - (N_DOT_L) * (N_DOT_L), 0.f, 1.f))
 // Cosine of the widest angle at which a shading normal still belongs to the face it shades
 #define CSM_SHADING_NORMAL_ALIGNMENT 0.5f
+// Which way the lookup moves: 1 along the receiver's face normal, -1 against it. LIGHT is the direction the light travels.
+// Normally that is the side towards the light. Only a steep triangle of a solid surface that leans away from a light its
+// smooth shading still faces takes its outer side, because the other one lies inside the surface. A cutout, such as a leaf
+// card, is a single sheet with bent normals and has no inside, so it always moves towards the light.
+#define CSM_RECEIVER_SIDE(IS_CUTOUT, FACE_DOT_SHADING, SHADING_DOT_LIGHT, FACE_DOT_LIGHT) \
+    ((!(IS_CUTOUT) && abs(FACE_DOT_SHADING) > CSM_SHADING_NORMAL_ALIGNMENT && (SHADING_DOT_LIGHT) < 0.f \
+          ? (FACE_DOT_SHADING) : -(FACE_DOT_LIGHT)) < 0.f ? -1.f : 1.f)
 
 // Allow a grazing surface to span the three-tap radius at an 8:1 depth slope.
 #define CSM_BLUR_DEPTH_WIDTH(RESOLUTION) (24.f / (RESOLUTION))
