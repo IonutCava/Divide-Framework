@@ -1391,6 +1391,7 @@ namespace Divide
     {
         constexpr const char* g_saveFile = "current_save.sav";
         constexpr const char* g_bakSaveFile = "save.bak";
+        constexpr const char* g_tempSaveFile = "current_save.sav.tmp";
     }
 
     bool LoadSave::loadScene( Scene* activeScene )
@@ -1459,7 +1460,18 @@ namespace Divide
             return false;
         }
 
-        return data.dumpToFile( path, g_saveFile );
+        // Renamed into place only once it is complete: the next save copies the current file over the backup
+        if ( data.dumpToFile( path, g_tempSaveFile ) && moveFile( path, g_tempSaveFile, path, g_saveFile ) == FileError::NONE )
+        {
+            return true;
+        }
+
+        if ( fileExists( path, g_tempSaveFile ) )
+        {
+            const FileError error = deleteFile( path, g_tempSaveFile );
+            DIVIDE_UNUSED( error );
+        }
+        return false;
     }
 
     bool LoadSave::snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut )

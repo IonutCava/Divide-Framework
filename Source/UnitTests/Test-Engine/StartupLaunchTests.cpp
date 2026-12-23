@@ -493,6 +493,40 @@ namespace Divide
         CHECK( value == 42u );
     }
 
+    TEST_CASE( "A scene save that cannot be written leaves the current save as it was", "[startup_launch][scene_save]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TempProject temp;
+        const ResourcePath folder = ResourcePath{ temp._root } / "Saves" / "Project" / "Scene";
+        const auto write = [&folder]( const U32 value )
+        {
+            ByteBuffer data;
+            data << value;
+            return LoadSave::writeSceneCache( folder, data );
+        };
+        const auto read = [&folder]( const std::string_view file )
+        {
+            ByteBuffer data;
+            REQUIRE( data.loadFromFile( folder, file ) );
+            U32 value = 0u;
+            data >> value;
+            return value;
+        };
+
+        REQUIRE( write( 17u ) );
+        CHECK_FALSE( fileExists( folder / "current_save.sav.tmp" ) );
+
+        // A folder in the place of the temporary file makes writing it fail
+        REQUIRE( createDirectory( folder / "current_save.sav.tmp" ) == FileError::NONE );
+        CHECK_FALSE( write( 42u ) );
+        CHECK( read( "current_save.sav" ) == 17u );
+
+        // The save after a failed one must not put a damaged file in the place of the backup
+        CHECK_FALSE( write( 43u ) );
+        CHECK( read( "current_save.sav" ) == 17u );
+        CHECK( read( "save.bak" ) == 17u );
+    }
+
     TEST_CASE( "A scene override applies to the initial selection and is strict", "[startup_launch]" )
     {
         const std::array<std::string_view, 3> scenes{ "Alpha", "Default", "TestPBR" };
