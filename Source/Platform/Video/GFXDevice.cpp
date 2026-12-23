@@ -3356,7 +3356,19 @@ namespace Divide
             SSAOPreview->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
             SSAOPreview->_shaderData.set( _ID( "multiplier" ), PushConstantType::FLOAT, 1.0f );  
             SSAOPreview->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
-            
+
+            // SSAO shares its target with the sun's screen-space visibility
+            DebugView_ptr SunShadowPreview = std::make_shared<DebugView>();
+            SunShadowPreview->_shader = _renderTargetDraw;
+            SunShadowPreview->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::SSAO_RESULT )->getAttachment( RTAttachmentType::COLOUR ) );
+            SunShadowPreview->_name = "SS Sun Shadows";
+            SunShadowPreview->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
+            SunShadowPreview->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
+            SunShadowPreview->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 1u );
+            SunShadowPreview->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
+            SunShadowPreview->_shaderData.set( _ID( "multiplier" ), PushConstantType::FLOAT, 1.0f );
+            SunShadowPreview->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
+
             DebugView_ptr BloomPreview = std::make_shared<DebugView>();
             BloomPreview->_shader = _renderTargetDraw;
             BloomPreview->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::BLOOM_RESULT )->getAttachment( RTAttachmentType::COLOUR ) );
@@ -3430,6 +3442,7 @@ namespace Divide
             addDebugView( NormalPreview );
             addDebugView( VelocityPreview );
             addDebugView( SSAOPreview );
+            addDebugView( SunShadowPreview );
             addDebugView( BloomPreview );
             addDebugView( AlphaAccumulationHigh );
             addDebugView( AlphaRevealageHigh );

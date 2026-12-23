@@ -1584,6 +1584,50 @@ namespace Divide
         CHECK(SceneAmbientColour(std::array{ &sun, &moon, &orange }) == FColour3{ 0.05f, 0.025f, 0.0125f });
     }
 
+    TEST_CASE("Screen-space shadows belong to the first directional light that casts visible shadows", "[lighting][lights][screen_space_shadows]")
+    {
+        struct TestLight
+        {
+            bool _enabled = true;
+            bool _castsShadows = true;
+            bool _visible = true;
+            F32 _intensity = 1.f;
+
+            [[nodiscard]] bool enabled() const noexcept { return _enabled; }
+            [[nodiscard]] bool castsShadows() const noexcept { return _castsShadows; }
+            [[nodiscard]] F32 range() const noexcept { return 1.f; }
+        };
+        struct Contribution
+        {
+            F32 _intensity = 0.f;
+            bool _visible = false;
+        };
+        const auto find = []( const vector<const TestLight*>& lights, const bool typeEnabled = true )
+        {
+            return FindScreenSpaceShadowLight( lights, typeEnabled, []( const TestLight& light )
+            {
+                return Contribution{ light._intensity, light._visible };
+            } );
+        };
+
+        const TestLight sun{};
+        const TestLight moon{};
+        CHECK( find( { &sun, &moon } ) == &sun );
+        CHECK( find( { &sun, &moon }, false ) == nullptr );
+        CHECK( find( {} ) == nullptr );
+
+        const TestLight disabled{ ._enabled = false };
+        const TestLight unshadowed{ ._castsShadows = false };
+        const TestLight hidden{ ._visible = false };
+        const TestLight dark{ ._intensity = 0.f };
+        for ( const TestLight* skipped : { &disabled, &unshadowed, &hidden, &dark } )
+        {
+            CAPTURE( skipped->_enabled, skipped->_castsShadows, skipped->_visible, skipped->_intensity );
+            CHECK( find( { skipped, &sun } ) == &sun );
+            CHECK( find( { skipped } ) == nullptr );
+        }
+    }
+
     TEST_CASE("Light uploads never reserve past the configured capacity", "[lighting][lights]")
     {
         std::uint32_t count = 4095u;

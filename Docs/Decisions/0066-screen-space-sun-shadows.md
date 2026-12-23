@@ -11,15 +11,15 @@ A cascade texel covers several centimetres of ground at best, and the cascades' 
 ## Decision
 
 - **March the depth buffer before lighting.** A [full-screen pass](../../Assets/Shaders/glsl/screenSpaceShadows.glsl) walks short rays from each visible surface towards the sun and stores the light that arrives. Lighting takes the darker of this mask and the cascades, so an occluder both of them see counts once. The mask dims only the sun's direct light, never the finished colour.
-- **Several rays per pixel.** They spread over a cone wider than the sun's disc. A shadow is then crisp at its caster and softens away from it, which hides the hard outline of foliage cards. The ray count is the main cost control.
+- **Several rays per pixel.** They spread over a cone wider than the sun's disc. A shadow is then sharpest near its caster and softens away from it, which hides the hard outline of foliage cards. The ray count is the main cost control.
 - **March after the [alpha-tested depth pass](0065-alpha-tested-depth-pass.md).** The depth buffer then holds foliage, which both casts and receives. Ambient occlusion and reflections run earlier and keep reading opaque depth alone.
-- **Cutout surfaces receive only a share.** Foliage cards stand in for finer, light-passing geometry, so cards that cross would otherwise shade each other in hard-edged patches. They still cast in full on the ground and on solid objects. A shader can raise its share where its surface stands in for the ground, such as the foot of a grass card.
+- **Cutout surfaces receive only a share.** Foliage cards stand in for finer, light-passing geometry, so cards that cross would otherwise shade each other in hard-edged patches. They still cast in full on the ground and on solid objects. A shader whose surface blends into the ground can set a larger share there, so that its foot matches the ground's shadow.
 - **Reuse the ambient occlusion target.** The mask is its second channel. That adds no descriptor slot, because the last per-frame slot belongs to cloud shadows. Either effect can run without the other, and each leaves the other's channel lit.
 - **One light, main view only.** The mask belongs to the first visible directional light that casts shadows. Without one, as at night, the pass does not run. Every split-screen view marches its own depth. Reflections, blended surfaces and previews use the cascades alone, because the mask describes a different view or a different surface.
 - **Scenes choose the look and the engine settings choose the cost.** A scene may override the strength and the reach. Ray and sample counts, thickness and fade distance stay [engine-wide](../../Source/Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h).
 
 ## Consequences
 
-The depth buffer knows only front faces, so every occluder gets one assumed thickness. An occluder outside the screen or hidden behind something casts no contact shadow. The effect fades out towards the screen edges, with distance and along the reach, so these gaps do not show as hard lines.
+The depth buffer knows only front faces, so every occluder gets one assumed thickness. An occluder outside the screen or hidden behind something casts no contact shadow. A ray must first pass in front of a surface before it can pass behind one, so that surfaces lit from behind do not shadow themselves. A shadow can therefore thin out within one sample step of its caster. The effect fades out towards the screen edges, with distance and along the reach, so these gaps do not show as hard lines.
 
 The ray march follows McGuire and Mara, "Efficient GPU Screen-Space Ray Tracing" (JCGT, 2014). Its jitter is interleaved gradient noise (Jimenez, SIGGRAPH 2014 course on real-time rendering).

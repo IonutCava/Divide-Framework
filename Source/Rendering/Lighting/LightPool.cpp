@@ -586,24 +586,10 @@ namespace Divide
 
     const Light* LightPool::screenSpaceShadowLight() const
     {
-        if ( !lightTypeEnabled( LightType::DIRECTIONAL ) )
-        {
-            return nullptr;
-        }
-
-        const Light* ret = nullptr;
-        forEachLight( LightType::DIRECTIONAL, [&]( const Light* light )
-        {
-            if ( ret == nullptr && light->enabled() && light->castsShadows() && light->range() > 0.f )
-            {
-                const LightContribution output = contribution( *light );
-                if ( output._visible && output._intensity > EPSILON_F32 )
-                {
-                    ret = light;
-                }
-            }
-        } );
-        return ret;
+        SharedLock<SharedMutex> r_lock( _lightLock );
+        return FindScreenSpaceShadowLight( _lights[to_U32( LightType::DIRECTIONAL )],
+                                           lightTypeEnabled( LightType::DIRECTIONAL ),
+                                           [this]( const Light& light ) { return contribution( light ); } );
     }
 
     bool LightPool::screenSpaceShadowDirection( float3& directionToLightOut ) const

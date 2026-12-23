@@ -264,6 +264,7 @@ class LightPool final : public FrameListener, public PlatformContextComponent
 
     [[nodiscard]] static ViewLightData& AcquireViewLightData(ViewLightDataList& views, size_t& usedCount);
     [[nodiscard]] static U32 LightBufferCapacity(size_t lightCount) noexcept;
+    [[nodiscard]] const Light* screenSpaceShadowLight() const;
     U32 uploadLightList(RenderStage stage, const LightList& lights, const mat4<F32>& viewMatrix, ViewLightData& view);
 
     std::array<LightCountPerType, to_base(RenderStage::COUNT)> _activeLightCount{};
@@ -276,8 +277,6 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     std::array<bool,              to_base(LightType::COUNT)>   _lightTypeState{};
     ShadowProperties _shadowBufferData;
     ShadowCameraState<mat4<F32>> _directionalShadowCamera;
-    [[nodiscard]] const Light* screenSpaceShadowLight() const;
-
     LightingFrame _lightingFrame{};
     std::array<F32, Config::MAX_LOCAL_PLAYER_COUNT> _shadowTessPixelScales{};
     std::array<F32, 3> _shadowRangeCameraEye{};

@@ -383,10 +383,13 @@ namespace
 
             Scene* scene = _context.kernel().projectManager()->activeProject()->getActiveScene();
             ImGui::SeparatorText("Scene overrides");
+            // The global sliders below share these labels
+            ImGui::PushID("Scene");
             if (DrawScreenSpaceShadowOverrides(context().config(), scene->state()->renderState().screenSpaceShadowSettings()))
             {
                 Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
             }
+            ImGui::PopID();
 
             ImGui::SeparatorText("Global settings");
             auto& params = context().config().rendering.postFX.screenSpaceShadows;
