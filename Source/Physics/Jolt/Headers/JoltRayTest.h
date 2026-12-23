@@ -7,11 +7,6 @@
 #include "Physics/Headers/PhysicsFluidSettings.h"
 #include "Physics/Headers/PhysicsCharacterSettings.h"
 
-namespace JPH
-{
-    class PhysicsSystem;
-}
-
 namespace Divide
 {
     class PhysicsJolt;
@@ -23,9 +18,6 @@ namespace Divide
     class PhysicsJoltRayTestAccess
     {
     public:
-        /// The simulated world, for tests that create Jolt bodies of their own
-        [[nodiscard]] static JPH::PhysicsSystem& world( PhysicsJolt& backend );
-
         struct ScratchStats
         {
             const void* _rayHitData = nullptr;
