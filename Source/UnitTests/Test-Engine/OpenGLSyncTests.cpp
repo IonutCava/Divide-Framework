@@ -423,9 +423,17 @@ namespace Divide
         params._dataSize = BUFFER_BYTES;
         GLUtil::GLMemory::DeviceAllocator& allocator = GL_API::GetMemoryAllocator( GL_API::GetMemoryTypeForUsage( params._target ) );
         allocator.init( COPY_BYTES );
+        SCOPE_EXIT
         {
+            allocator.deallocate();
+        };
+        {
+            // Takes the start of the shared memory, so the tested buffer has an offset in it
+            const glBufferImpl first{ platformContext.gfx(), params, { nullptr, 0u }, "OpenGL read-back test, first" };
             glBufferImpl buffer{ platformContext.gfx(), params, { written.data(), written.size() }, "OpenGL read-back test" };
             REQUIRE( buffer.hasPersistentMapping() );
+            REQUIRE( buffer.getBufferHandle() == first.getBufferHandle() );
+            REQUIRE( buffer.getDataOffset() > first.getDataOffset() );
 
             // The second read needs a larger copy buffer than the first
             for ( const BufferRange<>& range : { BufferRange<>{ 256u, 64u }, BufferRange<>{ 0u, BUFFER_BYTES }, BufferRange<>{ 1024u, 512u } } )
@@ -437,6 +445,5 @@ namespace Divide
                 CHECK( gl46core::glGetError() == gl46core::GL_NO_ERROR );
             }
         }
-        allocator.deallocate();
     }
 }
