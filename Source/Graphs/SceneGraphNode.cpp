@@ -1357,6 +1357,36 @@ FrustumCollision SceneGraphNode::clippingCullNode(const NodeCullParams& params) 
     return FrustumCollision::FRUSTUM_IN;
 }
 
+namespace
+{
+    /// A pass can drop nodes that are too small to matter to it. An animated submesh is one part of a character, and its
+    /// box is only as large as its current pose, so the whole character's size decides for all of its parts.
+    [[nodiscard]] bool IsBelowSizeLimit( const SceneGraphNode& node, const BoundingBox& bounds, const F32 minExtent ) noexcept
+    {
+        if ( bounds.getExtent().maxComponent() >= std::max( minExtent, 0.f ) )
+        {
+            return false;
+        }
+
+        // A model's transform nodes can hold animated parts, and dropping one drops everything below it
+        const SceneNodeType type = node.getNode().type();
+        const bool isAnimatedPart = type == SceneNodeType::TYPE_SUBMESH && node.HasComponents( ComponentType::ANIMATION );
+        if ( !isAnimatedPart && type != SceneNodeType::TYPE_TRANSFORM )
+        {
+            return true;
+        }
+
+        const SceneGraphNode* const model = AnimationComponent::CharacterRoot( node.parent() );
+        if ( model == nullptr || model->getNode().type() != SceneNodeType::TYPE_MESH )
+        {
+            return true;
+        }
+
+        const BoundsComponent* const modelBounds = model->get<BoundsComponent>();
+        return modelBounds == nullptr || modelBounds->getBoundingBox().getExtent().maxComponent() < minExtent;
+    }
+} // namespace
+
 FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
                                                  const U16 cullFlags,
                                                  F32& distanceToClosestPointSQ) const
@@ -1391,7 +1421,7 @@ FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
         return FrustumCollision::FRUSTUM_OUT;
     }
 
-    if (bounds.getExtent().maxComponent() < std::max(params._minExtents.maxComponent(), 0.f))
+    if ( IsBelowSizeLimit( *this, bounds, params._minExtents.maxComponent() ) )
     {
         // Node is too small for the current render pass
         return FrustumCollision::FRUSTUM_OUT;
