@@ -117,7 +117,7 @@ namespace Divide
     TEST_CASE( "Frustum classification checks later planes after intersections", "[camera][frustum][render_smoke]" )
     {
         Frustum frustum;
-        frustum.computePlanes( MAT4_IDENTITY );
+        frustum.computePlanes( MAT4_IDENTITY, false );
 
         for ( const I8 cached : std::array<I8, 6>{{ -1, to_I8( FrustumPlane::PLANE_LEFT ),
                                                     to_I8( FrustumPlane::PLANE_TOP ),

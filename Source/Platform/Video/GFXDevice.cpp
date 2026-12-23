@@ -1040,7 +1040,7 @@ namespace Divide
             environmentDescriptorPlanar._mipMappingState = MipMappingState::MANUAL;
 
             TextureDescriptor depthDescriptorPlanar{};
-            depthDescriptorPlanar._dataType = GFXDataFormat::UNSIGNED_INT;
+            depthDescriptorPlanar._dataType = GFXDataFormat::FLOAT_32;
             depthDescriptorPlanar._baseFormat = GFXImageFormat::RED;
             depthDescriptorPlanar._packing = GFXImagePacking::DEPTH;
             depthDescriptorPlanar._mipMappingState = MipMappingState::OFF;
@@ -1102,7 +1102,7 @@ namespace Divide
 
             TextureDescriptor depthDescriptorCube{};
             depthDescriptorCube._texType = TextureType::TEXTURE_CUBE_ARRAY;
-            depthDescriptorCube._dataType = GFXDataFormat::UNSIGNED_INT;
+            depthDescriptorCube._dataType = GFXDataFormat::FLOAT_32;
             depthDescriptorCube._baseFormat = GFXImageFormat::RED;
             depthDescriptorCube._packing = GFXImagePacking::DEPTH;
 

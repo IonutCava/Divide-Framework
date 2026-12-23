@@ -1632,7 +1632,7 @@ namespace Divide::RenderSmokeTest
         {
             std::snprintf( msaaText, sizeof( msaaText ), "%u", to_U32( state._options._msaaSamples ) );
         }
-        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s bestPractices=%u syncValidation=%u syncDebugOutput=%u",
+        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s bestPractices=%u syncValidation=%u syncDebugOutput=%u depth=%s",
               state._options._runID.c_str(), state._options._targetPresents,
               state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
               state._options._project.empty() ? "<default>" : state._options._project.c_str(),
@@ -1641,7 +1641,8 @@ namespace Divide::RenderSmokeTest
               msaaText,
               state._options._apiBestPractices ? 1u : 0u,
               state._options._apiSyncValidation ? 1u : 0u,
-              state._options._apiSyncDebugOutput ? 1u : 0u );
+              state._options._apiSyncDebugOutput ? 1u : 0u,
+              Config::Depth::REVERSE_Z ? "reversed" : "forward" );
         if ( state._options._fixedCaptureStep )
         {
             Emit( "FIXED_CAPTURE_STEP step_us=%" PRIu64, FIXED_UPDATE_RATE_US );

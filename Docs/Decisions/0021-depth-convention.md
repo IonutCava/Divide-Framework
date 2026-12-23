@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Adopted for the helper layer, with forward depth still compiled. Switching to reversed depth is planned.
+Adopted. Reversed depth is compiled.
 
 ## Context
 
@@ -15,7 +15,7 @@ The scene depth buffer is 32-bit float. Forward depth (near = 0, far = 1) spends
 - Shaders and depth textures hold device depth. Shader code reads and writes depth only through [depthConvention.cmn](../../Assets/Shaders/glsl/common/depthConvention.cmn), whose macros exist in forward and reversed forms selected by the `DEPTH_REVERSED` define that `ShaderProgram` emits from the same constant.
 - Shadow moments stay forward and linear: the shadow lookup matrix folds the flip in, so shadow readers do not depend on the convention.
 - The sky write and the sky test mirror each other exactly, Hi-Z stores the farthest depth, and the MSAA depth resolve uses sample zero, which has no direction.
-- Once reversed depth is on, perspective depth targets use 32-bit float depth, because reversed depth gains nothing with integer depth. Shadow depth stays 24-bit, and a device offering only 24-bit depth with stencil keeps stencil and loses the gain.
+- Perspective depth targets use 32-bit float depth, because reversed depth gains nothing with integer depth. Shadow depth stays 24-bit, and a device offering only 24-bit depth with stencil keeps stencil and loses the gain.
 
 ## Consequences
 

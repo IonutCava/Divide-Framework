@@ -21,6 +21,7 @@
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Graphs/Headers/SceneNodeRenderState.h"
 #include "Platform/Video/Headers/CubeFaces.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Platform/Video/Headers/Commands.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
@@ -807,7 +808,8 @@ namespace Divide
             REQUIRE( clip.w > 0.f );
             CHECK( result.x == Catch::Approx( 0.5f * ( clip.x + clip.w ) ).margin( 0.0001f ) );
             CHECK( result.y == Catch::Approx( 0.5f * ( clip.y + clip.w ) ).margin( 0.0001f ) );
-            CHECK( result.z == Catch::Approx( clip.z ).margin( 0.0001f ) );
+            // Shadow lookups stay in forward depth whichever way the projection stores it
+            CHECK( result.z == Catch::Approx( clip.w * ToDeviceDepth( clip.z / clip.w ) ).margin( 0.0001f ) );
             CHECK( result.w == Catch::Approx( clip.w ).margin( 0.0001f ) );
         }
 
@@ -2246,7 +2248,7 @@ namespace Divide
             const float4 clip = dynamicVP * point;
             CHECK(receiver.x == Catch::Approx(clip.x * 0.5f + 0.5f).margin(1e-5f));
             CHECK(receiver.y == Catch::Approx(clip.y * 0.5f + 0.5f).margin(1e-5f));
-            CHECK(receiver.z == clip.z);
+            CHECK(receiver.z == Catch::Approx(ToDeviceDepth(clip.z)).margin(1e-5f));
         }
         CHECK(farLayer.needsRefresh(fit(3400.f, 16.f), false));
         CHECK(farLayer.needsRefresh(fit(3400.f), true));
