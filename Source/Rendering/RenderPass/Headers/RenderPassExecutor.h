@@ -361,7 +361,7 @@ public:
     static void ResizeGPUBuffers(GFXDevice& context, size_t indirectionCount, size_t transformCount, size_t materialCount, U16 ringLength);
     static void FlushBuffersToGPU(GFX::MemoryBarrierCommand& memCmdInOut);
     static void PrepareGPUBuffers(GFXDevice& context, U8 playerCount);
-    /// Backs this frame's skin palettes with a GPU buffer. Call it once per frame, before any render worker of the frame starts.
+    /// Uploads this frame's skin palettes. Call it once per frame, before any render worker of the frame starts.
     static void PrepareSkinPalettes(GFXDevice& context);
     /// Filled between beginFrame and PrepareSkinPalettes, then read only until the next frame
     [[nodiscard]] static Animation::SkinPaletteTable& SkinPalettes() noexcept { return s_skinPalettes; }
@@ -532,7 +532,8 @@ private:
     static std::atomic<size_t>                   s_materialUsedSlotBound;
     static Animation::SkinPaletteTable           s_skinPalettes;
     static ShaderBuffer_uptr                     s_skinPaletteBuffer;
-    static bool                                  s_skinPalettesPending;
+    /// Protects this frame's palettes until the draws of every view that reads them have finished
+    static BufferLock                            s_skinPaletteLock;
 
     VisibleNodeList<> _visibleNodesCache;
 
