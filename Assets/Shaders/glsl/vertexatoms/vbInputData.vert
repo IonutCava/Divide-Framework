@@ -96,7 +96,9 @@ vec4 computeData(in NodeTransformData data)
 #endif //HAS_POSITION_ATTRIBUTE
 
 #if defined(USE_GPU_SKINNING)
-    inputVertex = applyBoneTransforms( inputVertex, dvd_PreviousAnimationOffset );
+    // A frame stores every pose once, so equal offsets mean that the pose has not changed
+    inputVertex = dvd_PreviousAnimationOffset == dvd_CurrentAnimationOffset ? dvd_Vertex
+                                                                            : applyBoneTransforms( inputVertex, dvd_PreviousAnimationOffset );
 #endif //USE_GPU_SKINNING
 
     VAR._prevVertexWVP = dvd_PrevViewProjectionMatrix * Transform(inputVertex, data._prevTransform);
