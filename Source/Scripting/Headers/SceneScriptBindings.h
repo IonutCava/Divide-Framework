@@ -54,8 +54,9 @@ class TransformComponent;
 ///                                              limits the layer to that joint and everything
 ///                                              below it; "" covers the whole character. The layer
 ///                                              fades in over the seconds, and a clip that does not
-///                                              loop fades out at its end. false if the character
-///                                              lacks the clip or the joint
+///                                              loop fades out at its end. Until every layer ends,
+///                                              all submeshes follow the first one. false if the
+///                                              character lacks the clip or the joint
 ///   stopAnimationLayer(handle, layer, seconds) fades the layer out
 ///
 /// Fades run on simulation time and hold while the character is paused. A zero fade switches at once.
@@ -67,7 +68,7 @@ class TransformComponent;
 ///
 /// Resolve handles once (for example when the script body runs) and reuse them
 /// every tick. findNode searches the scene graph. Animation controls walk the
-/// owning character and stop at nested meshes. Only crossfades and layers allocate.
+/// owning character and stop at nested meshes. Starting a blend allocates.
 /// Destroyed nodes invalidate their handles. For invalid
 /// handles or missing components or materials, getters return zero and setters
 /// do nothing. Retain the initial values before animating them.

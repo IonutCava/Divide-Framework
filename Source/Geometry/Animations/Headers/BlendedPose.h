@@ -40,7 +40,7 @@ namespace Divide::Animation
             U32  _clip{ NO_CLIP };
             /// Zero switches at once
             F32  _fadeSeconds{ 0.f };
-            /// A clip that does not loop fades its layer out so that both end together
+            /// A clip that does not loop fades its layer out so that both end together. Its fades take at most half of it each.
             bool _loop{ true };
         };
 
@@ -58,7 +58,7 @@ namespace Divide::Animation
         /// A layer mixes two clips at most, so a third one drops the clip that contributes less, which can show as a small jump.
         [[nodiscard]] D64 crossfadeBase( const Playback& from, U32 targetClip, D64 startSeconds, F32 fadeSeconds ) noexcept;
         /// Plays a clip on a layer above 0, and fades it in or crosses over from the layer's current clip.
-        /// The mask holds one weight per joint; an empty one covers the whole skeleton.
+        /// The mask holds one weight per joint; an empty one covers the whole skeleton. A clip without a length has to loop.
         void playLayer( U8 layer, const LayerClip& clip, std::span<const F32> jointWeights );
         void stopLayer( U8 layer, F32 fadeSeconds ) noexcept;
 
@@ -83,8 +83,10 @@ namespace Divide::Animation
         [[nodiscard]] U32 writeLastDrawn( SkinPaletteTable& tableInOut ) const;
 
     private:
-        struct ClipTime
+        struct LayerSource
         {
+            /// Empty covers every joint
+            vector<F32> _jointWeights;
             D64  _seconds{ 0.0 };
             U32  _clip{ NO_CLIP };
             bool _loop{ true };
@@ -92,17 +94,15 @@ namespace Divide::Animation
 
         struct Layer
         {
-            ClipTime _current{};
-            ClipTime _previous{};
-            vector<F32> _jointWeights;
+            LayerSource _current{};
+            LayerSource _previous{};
             /// Share of the current clip against the previous one
-            F32 _fade{ 1.f };
-            F32 _fadePerSecond{ 0.f };
-            /// Share of the layer against the ones below it. Layer 0 does not use these.
+            F32 _crossfade{ 1.f };
+            /// Share of the layer against the ones below it
             F32 _weight{ 0.f };
-            F32 _weightPerSecond{ 0.f };
-            /// How long the layer takes to fade out when a clip that does not loop ends
-            F32 _fadeOutSeconds{ 0.f };
+            /// Length of every fade of this layer
+            F32 _fadeSeconds{ 0.f };
+            bool _stopping{ false };
         };
 
         struct Palette
@@ -113,7 +113,8 @@ namespace Divide::Animation
 
         static constexpr U8 NOT_DRAWN = U8_MAX;
 
-        static void StartFade( Layer& layerInOut, const ClipTime& target, F32 fadeSeconds ) noexcept;
+        static void StartCrossfade( Layer& layerInOut, LayerSource&& target, F32 fadeSeconds ) noexcept;
+        void advanceUpperLayer( Layer& layerInOut, const Playback& playback ) const noexcept;
         /// Follows the character's own playback. A clip change that was not a crossfade ends the running one.
         void syncBase( const Playback& playback ) noexcept;
         [[nodiscard]] U32 addPalette( const Palette& palette, SkinPaletteTable& tableInOut ) const;
