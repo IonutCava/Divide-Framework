@@ -103,6 +103,15 @@ class ByteBuffer
     template<class T, size_t N>
     void readSkipToMarker(const T ( &pattern )[N]);
 
+    /// Starts a block that a reader can leave or skip without knowing its contents. Returns the position to pass to endBlock. Blocks can be nested
+    [[nodiscard]] size_t beginBlock();
+
+    /// Ends the block that beginBlock started
+    void endBlock(size_t blockPosition);
+
+    /// Enters a block. Move the read head to endPosOut to leave it, wherever reading stopped. Returns false if the buffer has no complete block here
+    [[nodiscard]] bool readBlock(size_t& endPosOut);
+
     /// Inserts 'value' at the specified position overriding any existing data at that location. Does not allocate storage!
     template <typename T>
     void put(size_t pos, const T& value);

@@ -416,6 +416,8 @@ namespace Divide::Networking
         const string temporaryName = Util::StringFormat( "{}.{:x}.part", path._fileName, std::chrono::steady_clock::now().time_since_epoch().count() );
         if ( writeNewFile( targetFolder, temporaryName, data ) != FileError::NONE )
         {
+            // Part of the file may still be there and take space, so measure the folder again before the next file
+            _folderBytes.reset();
             return FileTransferError::WRITE_FAILED;
         }
 
