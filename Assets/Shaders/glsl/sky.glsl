@@ -162,17 +162,20 @@ float henyey_greenstein( in float cos_theta, in float g )
 }
 
 // Simple Analytic sky. In a real project you should use a texture
-vec3 atmosphere( in vec3 eye_dir )
+// clearSky is the same light without the sun's disk
+vec3 atmosphere( in vec3 eye_dir, in vec3 sunDir, out vec3 clearSky )
 {
     const vec3 ground_color = dvd_GroundColour;
 
-    float zenith_angle = clamp( dot( UP_DIR, sunDirection ), -1.f, 1.f );
+    float zenith_angle = clamp( SKY_LIT_SUN_HEIGHT( sunDirection.y ), -1.f, 1.f );
 
-    float sun_energy = max( 0.f, 1.f - exp( -((M_PI * 0.5f) - acos( zenith_angle )) ) ) * SUN_ENERGY;
+    float sun_energy = (1.f - exp( -((M_PI * 0.5f) - acos( zenith_angle )) )) * SUN_ENERGY;
+    sun_energy *= SKY_AFTERGLOW( sunDirection.y );
     float sun_fade = 1.f - Saturate( 1.f - exp( sunDirection.y ) );
 
     // Rayleigh coefficients.
-    float rayleigh_coefficient = dvd_Rayleigh - (1.f * (1.f - sun_fade));
+    // A sky with few Rayleigh scatterers would run out of them after sunset
+    float rayleigh_coefficient = max( 0.0001f, dvd_Rayleigh - (1.f * (1.f - sun_fade)) );
     vec3 rayleigh_beta = rayleigh_coefficient * dvd_RayleighColour * 0.0001f;
     // mie coefficients from Preetham
     vec3 mie_beta = dvd_Turbidity * dvd_Mie * dvd_MieColour * 0.000434f;
@@ -187,7 +190,7 @@ vec3 atmosphere( in vec3 eye_dir )
     vec3 extinction = exp( -(rayleigh_beta * rayleigh_scatter + mie_beta * mie_scatter) );
 
     // in scattering
-    float cos_theta = dot( eye_dir, sunDirection );
+    float cos_theta = dot( eye_dir, sunDir );
 
     float rayleigh_phase = (3.0 / (16.0 * M_PI)) * (1.0 + pow( cos_theta * 0.5 + 0.5, 2.0 ));
     vec3 betaRTheta = rayleigh_beta * rayleigh_phase;
@@ -207,13 +210,24 @@ vec3 atmosphere( in vec3 eye_dir )
     float sunAngularDiameterCos = cos( SUN_SIZE * dvd_SunDiskSize );
     float sunAngularDiameterCos2 = cos( SUN_SIZE * dvd_SunDiskSize * 0.5 );
     float sundisk = smoothstep( sunAngularDiameterCos, sunAngularDiameterCos2, cos_theta );
-    vec3 L0 = (sun_energy * 1900.0 * extinction) * sundisk * dvd_sunColour.xyz;
-    // Note: Add nighttime here: L0 += night_sky * extinction
+    // The disk sets behind the horizon
+    sundisk *= mix( 1.f, smoothstep( -0.001f, 0.001f, eye_dir.y ), SKY_SUNSET_WEIGHT( sunDirection.y ) );
+    // The day and night cycle keeps the light white by day, turns it orange as the sun sets and then gives it the
+    // moon's colour. SKY_CLOUD_AFTERGLOW_TINT reddens the last sunlight already, so that light stays white.
+    const vec3 diskColour = mix( dvd_sunColour.xyz, vec3( 1.f ), SKY_SUNSET_WEIGHT( sunDirection.y ) );
+    vec3 L0 = (sun_energy * 1900.f * extinction) * sundisk * diskColour;
 
-    vec3 color = (Lin + L0) * 0.04;
-    color = pow( color, vec3( 1.f / (1.2 + (1.2 * sun_fade)) ) );
-    color *= dvd_Exposure;
-    return color;
+    const vec3 curve    = vec3( 1.f / (1.2f + (1.2f * sun_fade)) );
+    const float glow    = SKY_GLOW_WEIGHT( sunDirection.y, eye_dir.y, cos_theta );
+    const vec3 exposure = dvd_Exposure * mix( vec3( 1.f ), SKY_GLOW_TINT, glow );
+    clearSky = pow( Lin * 0.04f, curve ) * exposure;
+    return sundisk > 0.f ? pow( (Lin + L0) * 0.04f, curve ) * exposure : clearSky;
+}
+
+vec3 atmosphere( in vec3 eye_dir, in vec3 sunDir )
+{
+    vec3 clearSky;
+    return atmosphere( eye_dir, sunDir, clearSky );
 }
 
 #if !defined(NO_ATMOSPHERE)
@@ -309,9 +323,11 @@ vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
 
     // Precalculate sun and ambient colors
     // This should really come from a uniform or texture for performance reasons
-    vec3 atmosphere_ground = atmosphere( normalize( vec3( 1.0, -1.0, 0.0 ) ) );
-    vec3 atmosphere_sun = atmosphere( sunDirection ) * ss * 0.1;
-    vec3 atmosphere_ambient = atmosphere( normalize( vec3( 1.0, 1.0, 0.0 ) ) );
+    const vec3 litSun = normalize( vec3( sunDirection.x, SKY_LIT_SUN_HEIGHT( sunDirection.y ), sunDirection.z ) );
+    const vec3 sunsetTint = vec3( 1.f, vec2( SKY_CLOUD_AFTERGLOW_TINT( sunDirection.y ) ) );
+    vec3 atmosphere_ground = atmosphere( normalize( vec3( 1.f, -1.f, 0.f ) ), sunDirection );
+    vec3 atmosphere_sun = atmosphere( litSun, litSun ) * ss * 0.1f * SKY_CLOUD_AFTERGLOW( sunDirection.y ) * sunsetTint;
+    vec3 atmosphere_ambient = atmosphere( normalize( vec3( 1.f, 1.f, 0.f ) ), sunDirection );
 
     const float weather_scale = 0.00006;
     float time = TIME * 0.003 * _time_scale + 0.005 * _time_offset;
@@ -355,7 +371,9 @@ vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
             float beers2 = exp( -dvd_CloudDensity * cd * lss * 0.25 ) * 0.7;
             float beers_total = max( beers, beers2 );
 
-            vec3 ambient = mix( atmosphere_ground, vec3( 1.0 ), smoothstep( 0.0, 1.0, height_fraction ) ) * dvd_CloudDensity * mix( atmosphere_ambient, vec3( 1.0 ), 0.4 ) * (sunDirection.y);
+            vec3 ambient = mix( atmosphere_ground, vec3( 1.f ), smoothstep( 0.f, 1.f, height_fraction ) ) *
+                           mix( atmosphere_ambient, vec3( 1.f ), 0.4f ) *
+                           dvd_CloudDensity * max( 0.f, sunDirection.y );
             alpha += (1.0 - dt) * (1.0 - alpha);
             L += (ambient + beers_total * atmosphere_sun * phase * alpha) * T * t;
         }
@@ -453,28 +471,36 @@ vec3 drawMoon( in vec3 sky, in vec3 rayDirection )
     return sky + halo * horizon;
 }
 
+// The night sky is up to twice as bright near the horizon
+float nightHorizon( in vec3 rayDirection )
+{
+    return 2.f - smoothstep( -0.1f, 0.45f, rayDirection.y );
+}
+
 vec3 nightColour(in vec3 rayDirection, in float lerpValue)
 {
     vec3 skyColour = dvd_NightSkyColour;
-    const float pictureWeight = SKY_NIGHT_PICTURE_WEIGHT( lerpValue );
-    if ( dvd_UseNightSkybox && pictureWeight > 0.f )
+    const float starWeight = SKY_STAR_WEIGHT( sunDirection.y );
+    if ( dvd_UseNightSkybox && starWeight > 0.f )
     {
-        const vec3 sky = texture(texSky, vec4(rayDirection, 1.f)).rgb * pictureWeight;
+        const vec3 sky = texture( texSky, vec4( rayDirection, 1.f ) ).rgb * starWeight;
         skyColour = (skyColour + sky) - (skyColour * sky);
     }
 
-    const float star = SimplexPolkaDot3D(rayDirection * 100.f, 0.15f) + SimplexPolkaDot3D(rayDirection * 150.f, 0.25f) * 0.7f;
-
-    const vec3 ret = skyColour +
-                     max(0.f, (star - smoothstep(0.2f, 0.95f, 0.5f - 0.5f * rayDirection.y))) +
-                     skyColour * (1.f - smoothstep(-0.1f, 0.45f, rayDirection.y));
+    vec3 ret = skyColour * nightHorizon( rayDirection );
+    if ( starWeight > 0.f )
+    {
+        const float star = SimplexPolkaDot3D( rayDirection * 100.f, 0.15f ) +
+                           SimplexPolkaDot3D( rayDirection * 150.f, 0.25f ) * 0.7f;
+        ret += max( 0.f, star - smoothstep( 0.2f, 0.95f, 0.5f - 0.5f * rayDirection.y ) ) * starWeight;
+    }
 
     return U2Tone( lerpValue > 0.f && dvd_MoonScale > 0.f ? drawMoon( ret, rayDirection ) : ret );
 }
 
-vec3 dayColour(in vec3 rayDirection, in float lerpValue)
+vec3 dayColour( in vec3 rayDirection, in float lerpValue, out vec3 clearSky )
 {
-    const vec3 colour = atmosphere(rayDirection);
+    const vec3 colour = atmosphere( rayDirection, sunDirection, clearSky );
 
     const float pictureWeight = SKY_DAY_PICTURE_WEIGHT( lerpValue );
     if ( dvd_UseDaySkybox && pictureWeight > 0.f )
@@ -489,14 +515,22 @@ vec3 dayColour(in vec3 rayDirection, in float lerpValue)
     return colour;
 }
 
-vec3 getSkyColour(in vec3 rayDirection, in float lerpValue)
+// clearDay is the day sky's light without the sun's disk and the day picture
+vec3 getSkyColour( in vec3 rayDirection, in float lerpValue, out vec3 clearDay )
 {
-    return mix(dayColour(rayDirection, lerpValue), nightColour(rayDirection, lerpValue), lerpValue);
+    return mix( dayColour( rayDirection, lerpValue, clearDay ), nightColour( rayDirection, lerpValue ), lerpValue );
+}
+
+vec3 getSkyColour( in vec3 rayDirection, in float lerpValue )
+{
+    vec3 clearDay;
+    return getSkyColour( rayDirection, lerpValue, clearDay );
 }
 
 vec3 computeClouds(in vec3 rayDirection, in float lerpValue)
 {
-    vec3 background = getSkyColour( rayDirection, lerpValue );
+    vec3 clearDay;
+    vec3 background = getSkyColour( rayDirection, lerpValue, clearDay );
 #if !defined(NO_ATMOSPHERE)
     if (rayDirection.y > 0.f)
     {
@@ -515,7 +549,19 @@ vec3 computeClouds(in vec3 rayDirection, in float lerpValue)
         vec4 volume = march(start, end, raystep, int(steps));
 
         // Draw cloud shape
-        vec4 col = vec4( background * (1.f - volume.a) + volume.xyz, 1.f );
+        // The light added to a cloud is the clear sky's. It holds no sun, moon or stars, which show only through the
+        // cloud's thin parts.
+        const float nightLight = dvd_UseNightSkybox ? SKY_CLOUD_NIGHT_LIGHT( sunDirection.y ) : 1.f;
+        const vec3  nightRaw   = dvd_NightSkyColour * nightLight * nightHorizon( rayDirection );
+        const vec3  nightSky   = lerpValue > 0.f ? U2Tone( nightRaw ) : vec3( 0.f );
+        const vec3  clearSky   = mix( clearDay, nightSky, lerpValue );
+        const float clearLight = Luminance( clearSky );
+        const float cloudLight = Luminance( volume.rgb );
+        const float skyFill    = SKY_CLOUD_FILL( cloudLight, clearLight, volume.a * SKY_CLOUD_SHARE( sunDirection.y ) );
+        // It takes the colour of the sunlight in the cloud, as long as there is some
+        const vec3  sunlit     = volume.rgb * (clearLight / max( cloudLight, 0.00001f ));
+        const vec3  fillColour = mix( clearSky, sunlit, SKY_CLOUD_WARMTH( cloudLight, clearLight, sunDirection.y ) );
+        vec4 col = vec4( background * (1.f - volume.a) + volume.xyz + fillColour * skyFill, 1.f );
 
         // Blend distant clouds into the sky
         return mix( col.xyz, clamp( background, vec3( 0.0 ), vec3( 1.0 ) ), smoothstep( 0.6f, 1.f, 1.f - rayDirection.y ) );
