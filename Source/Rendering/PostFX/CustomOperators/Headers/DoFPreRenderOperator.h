@@ -52,7 +52,12 @@ class DoFPreRenderOperator final : public PreRenderOperator {
     [[nodiscard]] bool ready() const noexcept override;
 
    private:
-    void drawPass(const PushConstantsStruct& constants, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut) const;
+    /// `averagesTexels` lets the shader read the average of 2x2 input texels with one sample
+    void drawPass(const PushConstantsStruct& constants,
+                  const RenderTargetHandle& input,
+                  const RenderTargetHandle& output,
+                  bool averagesTexels,
+                  GFX::CommandBuffer& bufferInOut) const;
 
    private:
      Handle<ShaderProgram> _dofShader = INVALID_HANDLE<ShaderProgram>;

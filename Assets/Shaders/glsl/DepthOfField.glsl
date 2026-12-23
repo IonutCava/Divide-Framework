@@ -224,11 +224,19 @@ vec4 ownFocusGather()
     for (int i = 0; i < OWN_FOCUS_SAMPLES; ++i)
     {
         const float dist = sqrt((float(i) + 0.5f) / OWN_FOCUS_SAMPLES) * radius;
-        //the corner between 2x2 texels: a small highlight reaches four times as many samples, so its disc has no holes
-        const vec2 corner = clamp(floor(vec2(centre) + direction * dist) + 1.f, vec2(1.f), vec2(texels - 1)) / texels;
-        const vec4 radii = ownFocusRadii(textureGather(texLinearDepth, corner), texels.y);
-        const float weight = ownFocusWeight(min(min(radii.x, radii.y), min(radii.z, radii.w)), dist);
-        col += textureLod(texScreen, corner, 0.f).rgb * weight;
+        const vec2 position = vec2(centre) + direction * dist;
+        const ivec2 block = clamp(ivec2(floor(position)), ivec2(0), texels - 2);
+        const vec2 nearest = step(0.5f, position - vec2(block));
+        const vec4 radii = ownFocusRadii(textureGather(texLinearDepth, vec2(block + 1) / texels), texels.y);
+
+        //The average of 2x2 texels catches small highlights that single texels miss. If one of the four is too sharp to spread
+        //this far, only the nearest counts. Otherwise fine sharp objects would keep every sample out of the background between them.
+        const float smallest = min(min(radii.x, radii.y), min(radii.z, radii.w));
+        const bool useAverage = smallest >= dist;
+        const float spread = useAverage ? smallest : mix(mix(radii.w, radii.z, nearest.x), mix(radii.x, radii.y, nearest.x), nearest.y);
+        const vec2 uv = (vec2(block) + (useAverage ? vec2(1.f) : nearest + 0.5f)) / texels;
+        const float weight = ownFocusWeight(spread, dist);
+        col += textureLod(texScreen, uv, 0.f).rgb * weight;
         weights += weight;
         direction = goldenAngle * direction;
     }

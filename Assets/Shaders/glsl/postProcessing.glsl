@@ -66,7 +66,8 @@ vec3 ScreenSpaceDither( in vec2 vScreenPos )
 
 void main( void )
 {
-    if ( dvd_MaterialDebugFlag == DEBUG_DEPTH )
+    // The flag in the scene data can be a frame behind, when the texture is no longer written
+    if ( showLinearDepth != 0u )
     {
         _colourOut = vec4( vec3( texture(texLinearDepth, VAR._texCoord).r / farPlane ), 1.0f );
         return;

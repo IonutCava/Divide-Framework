@@ -107,6 +107,7 @@ namespace Divide
         postFXShaderDescriptor._globalDefines.emplace_back( "noiseStrength PushData0[2].x" );
         postFXShaderDescriptor._globalDefines.emplace_back( "randomCoeffNoise PushData0[2].y" );
         postFXShaderDescriptor._globalDefines.emplace_back( "randomCoeffFlash PushData0[2].z" );
+        postFXShaderDescriptor._globalDefines.emplace_back( "showLinearDepth uint(PushData0[2].w)" );
         postFXShaderDescriptor._globalDefines.emplace_back( "vignetteColour PushData0[3].rgb" );
         _postProcessingShader = CreateResource( postFXShader, loadTasks );
 
@@ -232,7 +233,7 @@ namespace Divide
         pushData.data[0]._vec[2].set( _recordedViewEffects._noise,
                                       _randomNoiseCoefficient,
                                       _randomFlashCoefficient,
-                                      0.f );
+                                      _context.gfx().materialDebugFlag() == MaterialDebugFlag::DEPTH ? 1.f : 0.f );
         pushData.data[0]._vec[3].set( _recordedViewEffects._vignetteColour, 0.f );
 
         const auto& rtPool = context().gfx().renderTargetPool();

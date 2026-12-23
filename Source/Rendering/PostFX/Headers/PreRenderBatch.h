@@ -101,9 +101,9 @@ class PreRenderBatch {
     [[nodiscard]] PreRenderOperator* getOperator(FilterType type) const;
 
     [[nodiscard]] F32 adaptiveExposureValue() const noexcept;
-    /// Holds the scene depth, in metres, of the last executed view, but only if `hasLinearDepth` is true
+    /// The scene depth, in metres, of the last view that wrote it
     [[nodiscard]] RenderTargetHandle getLinearDepthRT() const noexcept;
-    /// Only views with depth of field and the depth debug view write the linear depth target
+    /// Whether the last executed view wrote its linear depth. Only depth of field and the depth debug view need it.
     [[nodiscard]] bool hasLinearDepth() const noexcept;
 
     PROPERTY_RW(F32, edgeDetectionThreshold, 0.1f);

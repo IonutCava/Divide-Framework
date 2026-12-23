@@ -164,7 +164,7 @@ bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const
 
     if ( !view._focus )
     {
-        drawPass( constants, input, output, bufferInOut );
+        drawPass( constants, input, output, false, bufferInOut );
         return true;
     }
 
@@ -174,14 +174,18 @@ bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const
         _context.renderTargetPool().getRenderTarget( RenderTargetNames::UTILS.BLUR ),
         RenderTargetNames::UTILS.BLUR
     };
-    drawPass( constants, input, gathered, bufferInOut );
+    drawPass( constants, input, gathered, true, bufferInOut );
     constants.data[1]._vec[1].x = g_ownFocusSmooth;
-    drawPass( constants, gathered, output, bufferInOut );
+    drawPass( constants, gathered, output, false, bufferInOut );
 
     return true;
 }
 
-void DoFPreRenderOperator::drawPass(const PushConstantsStruct& constants, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut) const
+void DoFPreRenderOperator::drawPass(const PushConstantsStruct& constants,
+                                    const RenderTargetHandle& input,
+                                    const RenderTargetHandle& output,
+                                    const bool averagesTexels,
+                                    GFX::CommandBuffer& bufferInOut) const
 {
     const auto& screenAtt = input._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
     const auto& extraAtt = _parent.getLinearDepthRT()._rt->getAttachment(RTAttachmentType::COLOUR);
@@ -189,9 +193,8 @@ void DoFPreRenderOperator::drawPass(const PushConstantsStruct& constants, const 
     const auto& extraTex  = Get(extraAtt->texture())->getView();
 
     SamplerDescriptor screenSampler = screenAtt->_descriptor._sampler;
-    if ( constants.data[1]._vec[1].x == g_ownFocusGather )
+    if ( averagesTexels )
     {
-        // Every sample is the average of 2x2 texels
         screenSampler._minFilter = TextureFilter::LINEAR;
         screenSampler._magFilter = TextureFilter::LINEAR;
     }
