@@ -141,8 +141,6 @@ public:
     [[nodiscard]] static GLUtil::GLMemory::GLMemoryType GetMemoryTypeForUsage( gl46core::GLenum usage) noexcept;
     [[nodiscard]] static GLUtil::GLMemory::DeviceAllocator& GetMemoryAllocator(GLUtil::GLMemory::GLMemoryType memoryType) noexcept;
 
-    static void QueueFlush() noexcept;
-
     static void AddDebugMessage( const Configuration& config, const char* message, U32 id = U32_MAX );
     static void PushDebugMessage( const Configuration& config, const char* message, U32 id = U32_MAX );
     static void PopDebugMessage( const Configuration& config );
@@ -157,6 +155,12 @@ public:
     [[nodiscard]] static gl46core::GLuint GetSamplerHandle(SamplerDescriptor sampler, size_t& samplerHashInOut);
 
     [[nodiscard]] static glHardwareQueryPool* GetHardwareQueryPool() noexcept;
+
+    /// Protects every CPU write of the current command buffer. Each fence costs GPU time, so the writes share one that is placed
+    /// after the last command. Main thread only. The first call in a command buffer reserves the fence.
+    [[nodiscard]] static SyncObjectHandle PendingWriteFence();
+    /// Main thread only. Does nothing if the command buffer had no CPU write.
+    static void PlacePendingWriteFence();
 
     [[nodiscard]] static gl46core::GLsync CreateFenceSync();
     static void DestroyFenceSync( gl46core::GLsync& sync);
@@ -267,11 +271,11 @@ private:
 
 private:
 
-    static std::atomic_bool s_glFlushQueued;
-
     static SharedMutex s_samplerMapLock;
     static SamplerObjectMap s_samplerMap;
     static GLStateTracker s_stateTracker;
+    /// Main thread only. Invalid between command buffers. See `PendingWriteFence`.
+    static SyncObjectHandle s_pendingWriteFence;
 
     static std::array<GLUtil::GLMemory::DeviceAllocator, to_base(GLUtil::GLMemory::GLMemoryType::COUNT)> s_memoryAllocators;
     static std::array<size_t, to_base(GLUtil::GLMemory::GLMemoryType::COUNT)> s_memoryAllocatorSizes;
