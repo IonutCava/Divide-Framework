@@ -214,8 +214,10 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         [[nodiscard]] bool acceptsInput( const InputInterfacePair& consumer ) const noexcept;
 
-        /// Device input the gate does not track (gamepad, joystick, text) is dropped while a playback runs
+        /// Text input, which the gate does not track, is dropped while a playback runs
         [[nodiscard]] bool dropsDeviceInput() const noexcept;
+        /// False when the device input gate drops the event
+        [[nodiscard]] bool admitsJoystick( const Input::JoystickEvent& event ) noexcept;
         /// Consumes the editor-build recording hotkey, its repeats and its release. Sees device key events only, playback or not.
         [[nodiscard]] bool handleRecordingHotkey( const Input::KeyEvent& event );
         [[nodiscard]] bool beginInputRecording( const ResourcePath& targetPath, std::string_view fileName, bool midSession, const Input::RecordingHotkey* hotkey );

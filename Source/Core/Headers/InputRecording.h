@@ -5,6 +5,7 @@
 #define DVD_CORE_INPUT_RECORDING_H_
 
 #include "InputScript.h"
+#include "Platform/Input/Headers/GamepadSlots.h"
 
 namespace Divide
 {
@@ -16,6 +17,7 @@ namespace Divide::Input
     struct KeyEvent;
     struct MouseButtonEvent;
     struct MouseMoveEvent;
+    struct JoystickEvent;
     struct InputAggregatorInterface;
 
     /// Routes a recorded event to an input aggregator as the event the input handler would have built from the device
@@ -178,14 +180,15 @@ namespace Divide::Input
         InputPlaybackError _error{ InputPlaybackError::NONE };
     };
 
-    /// Keeps device keyboard and mouse input consistent for the input consumers around a playback, which owns input while it runs.
+    /// Keeps device keyboard, mouse and gamepad input consistent for the input consumers around a playback, which owns input while it runs.
     /// Device events are dropped during a playback. Keys and buttons held when it starts are released for the consumers, and the
     /// device releases that follow, like those of presses dropped during the playback, are swallowed. Consumers therefore never
     /// see a key stay down after a playback or a release without its press. A key still held when the playback ends comes back
     /// with its next automatic repeat, which reaches the consumers as a new press. A modifier key, which may not repeat, also
     /// comes back with the first key or button event whose modifier mask carries it. A mouse button has no repeats and must be
     /// pressed again. Keys without an engine key code and unknown buttons are not tracked: they are dropped during a playback,
-    /// but their later releases pass.
+    /// but their later releases pass. Gamepad sticks and triggers held off centre when a playback starts are centred, and come
+    /// back with their next motion event; gamepad buttons follow the rules of mouse buttons.
     class DeviceInputGate
     {
       public:
@@ -195,7 +198,12 @@ namespace Divide::Input
         [[nodiscard]] bool admitKey( KeyEvent& event, bool playbackRunning, InputAggregatorInterface& target, DisplayWindow* window );
         [[nodiscard]] bool admitMouseButton( const MouseButtonEvent& event, bool playbackRunning, InputAggregatorInterface& target, DisplayWindow* window );
         [[nodiscard]] bool admitMouseMove( const MouseMoveEvent& event, bool playbackRunning ) noexcept;
-        /// A playback starts: delivers a release for every device key and button the consumers hold and swallows their device releases
+        /// A joystick event without a gamepad slot is not tracked, only dropped while a playback runs
+        [[nodiscard]] bool admitJoystick( const JoystickEvent& event, bool playbackRunning ) noexcept;
+        /// The gamepad is gone, so nothing it held may be released or swallowed later
+        void forgetGamepad( U32 deviceIndex ) noexcept;
+        /// A playback starts: delivers a release for every device key and button the consumers hold and swallows their device
+        /// releases. Centres every gamepad axis they saw off centre.
         void releaseHeld( InputAggregatorInterface& target, DisplayWindow* window );
 
         /// Device keys and buttons the consumers saw pressed and not yet released
@@ -207,7 +215,22 @@ namespace Divide::Input
         /// May turn a repeat into a first press. With a target, delivers the swallowed modifier keys the event carries first.
         [[nodiscard]] bool admit( RecordedInputEvent& event, bool playbackRunning, InputAggregatorInterface* target, DisplayWindow* window );
         void restoreModifiers( const RecordedInputEvent& event, InputAggregatorInterface& target, DisplayWindow* window );
+        void releaseHeldGamepads( InputAggregatorInterface& target, DisplayWindow* window );
 
+        /// What one open gamepad last told the consumers. SDL numbers gamepad buttons below 32 and has six axes.
+        struct GamepadState
+        {
+            static constexpr size_t MAX_BUTTONS = 32u;
+            static constexpr size_t MAX_AXES = 6u;
+
+            std::array<I16, MAX_AXES> _axes{};
+            U32 _deviceIndex{ GamepadSlots::NO_DEVICE };
+            std::bitset<MAX_BUTTONS> _heldButtons;
+            /// Buttons whose next release is dropped
+            std::bitset<MAX_BUTTONS> _swallowedButtons;
+        };
+
+        std::array<GamepadState, GamepadSlots::CAPACITY> _gamepads{};
         HeldInputDevices _heldDevices;
         HeldInput _held;
         HeldInput _swallowed;

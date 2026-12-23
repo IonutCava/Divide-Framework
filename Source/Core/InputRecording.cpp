@@ -4,6 +4,7 @@
 
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
 
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 
 #include <algorithm>
@@ -751,6 +752,102 @@ namespace Divide::Input
         }
     }
 
+    bool DeviceInputGate::admitJoystick( const JoystickEvent& event, const bool playbackRunning ) noexcept
+    {
+        static_assert( SDL_GAMEPAD_BUTTON_COUNT <= GamepadState::MAX_BUTTONS && SDL_GAMEPAD_AXIS_COUNT <= GamepadState::MAX_AXES );
+
+        if ( event._joystick == Joystick::COUNT )
+        {
+            return !playbackRunning;
+        }
+
+        GamepadState& gamepad = _gamepads[to_base( event._joystick )];
+        if ( gamepad._deviceIndex != event._deviceIndex )
+        {
+            gamepad = {};
+            gamepad._deviceIndex = event._deviceIndex;
+        }
+
+        const size_t element = event._elementIndex;
+        if ( event._type == JoystickElementType::AXIS_MOVE && element < GamepadState::MAX_AXES && !playbackRunning )
+        {
+            gamepad._axes[element] = event._axisMovement[0];
+        }
+        else if ( event._type == JoystickElementType::BUTTON_PRESS && element < GamepadState::MAX_BUTTONS )
+        {
+            const bool pressed = event._state == InputState::PRESSED;
+            if ( playbackRunning )
+            {
+                // A press dropped now leaves a release to swallow later; a release ends that
+                gamepad._swallowedButtons.set( element, pressed );
+                return false;
+            }
+
+            const bool swallowed = gamepad._swallowedButtons.test( element );
+            gamepad._swallowedButtons.reset( element );
+            if ( swallowed && !pressed )
+            {
+                return false;
+            }
+            gamepad._heldButtons.set( element, pressed );
+        }
+
+        return !playbackRunning;
+    }
+
+    void DeviceInputGate::forgetGamepad( const U32 deviceIndex ) noexcept
+    {
+        for ( GamepadState& gamepad : _gamepads )
+        {
+            if ( gamepad._deviceIndex == deviceIndex )
+            {
+                gamepad = {};
+            }
+        }
+    }
+
+    void DeviceInputGate::releaseHeldGamepads( InputAggregatorInterface& target, DisplayWindow* window )
+    {
+        for ( size_t slot = 0u; slot < _gamepads.size(); ++slot )
+        {
+            // Update the state before delivering: a consumer may route more input while it handles the releases
+            GamepadState& gamepad = _gamepads[slot];
+            const GamepadState held = gamepad;
+            gamepad._swallowedButtons |= held._heldButtons;
+            gamepad._heldButtons.reset();
+            gamepad._axes.fill( 0 );
+
+            JoystickEvent event{ window, held._deviceIndex, false };
+            event._joystick = static_cast<Joystick>( slot );
+
+            event._type = JoystickElementType::BUTTON_PRESS;
+            event._state = InputState::RELEASED;
+            for ( size_t button = 0u; button < GamepadState::MAX_BUTTONS; ++button )
+            {
+                if ( held._heldButtons.test( button ) )
+                {
+                    JoystickEvent release = event;
+                    release._elementIndex = to_U8( button );
+                    target.onJoystickButton( release );
+                }
+            }
+
+            event._type = JoystickElementType::AXIS_MOVE;
+            event._state = InputState::COUNT;
+            event._axisMovement[0] = 0;
+            event._axisMovement[1] = 0;
+            for ( size_t axis = 0u; axis < GamepadState::MAX_AXES; ++axis )
+            {
+                if ( held._axes[axis] != 0 )
+                {
+                    JoystickEvent centre = event;
+                    centre._elementIndex = to_U8( axis );
+                    target.onJoystickAxisMoved( centre );
+                }
+            }
+        }
+    }
+
     void DeviceInputGate::releaseHeld( InputAggregatorInterface& target, DisplayWindow* window )
     {
         // Take the set first: a consumer may start or stop things while the releases are delivered
@@ -768,5 +865,7 @@ namespace Divide::Input
         {
             RecordedInputDelivery::Deliver( release, target, window );
         } );
+
+        releaseHeldGamepads( target, window );
     }
 } // namespace Divide::Input
