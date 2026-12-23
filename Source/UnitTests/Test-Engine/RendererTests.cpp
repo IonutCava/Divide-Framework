@@ -1123,6 +1123,44 @@ namespace Divide
         CHECK( nested._visits == 0 );
     }
 
+    TEST_CASE( "Submesh siblings post-render their mesh once every frame", "[renderer][scene_graph]" )
+    {
+        struct Node
+        {
+            Node* _parent = nullptr;
+            U64 _frame = U64_MAX;
+            bool _renders = false;
+        };
+
+        // Two submeshes under separate transform-only nodes that share a transform-only parent
+        Node mesh{ ._renders = true };
+        Node armature{ ._parent = &mesh };
+        Node leftBone{ ._parent = &armature };
+        Node rightBone{ ._parent = &armature };
+
+        const auto claim = []( Node& firstAncestor, const U64 frame )
+        {
+            return ClaimPostRenderAncestor( &firstAncestor,
+                                            frame,
+                                            []( const Node& node ) { return node._parent; },
+                                            []( Node& node ) -> U64& { return node._frame; },
+                                            []( const Node& node ) { return node._renders; } );
+        };
+
+        // Nothing but the frame number changes between frames: no simulation tick is needed to rearm the walk
+        for ( const U64 frame : { 0u, 1u, 2u } )
+        {
+            CAPTURE( frame );
+            CHECK( claim( leftBone, frame ) == &mesh );
+            CHECK( claim( leftBone, frame ) == nullptr );
+            CHECK( claim( rightBone, frame ) == nullptr );
+        }
+
+        // A hierarchy with no rendering ancestor has nothing to post-render
+        mesh._renders = false;
+        CHECK( claim( rightBone, 3u ) == nullptr );
+    }
+
     TEST_CASE( "LoD counter groups are found by name and capped", "[renderer][lod]" )
     {
         const U8 group = RenderingComponent::RegisterLoDCounterGroup( "unit-test-lod-group" );
@@ -2533,8 +2571,7 @@ namespace Divide
         const Pipeline baseline{ descriptor };
         VKRenderingSignature rendering{};
         rendering._sampleCount = 1u;
-        const VKPipelineCacheKey dynamicKey = VKPipelineCacheKey::From( baseline, rendering, true );
-        const VKPipelineCacheKey staticKey = VKPipelineCacheKey::From( baseline, rendering, false );
+        const VKPipelineCacheKey baseKey = VKPipelineCacheKey::From( baseline, rendering );
 
         std::array<PipelineDescriptor, 18u> dynamicStates;
         dynamicStates.fill( descriptor );
@@ -2561,23 +2598,20 @@ namespace Divide
             CAPTURE( i );
             const Pipeline changed{ dynamicStates[i] };
             CHECK( changed.stateHash() != baseline.stateHash() );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, true ) == dynamicKey );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, false ) == staticKey );
+            CHECK( VKPipelineCacheKey::From( changed, rendering ) == baseKey );
         }
 
         PipelineDescriptor changedColour = descriptor;
         changedColour._stateBlock._colourWrite.b[0] = false;
         const Pipeline colourPipeline{ changedColour };
         CHECK( colourPipeline.stateHash() != baseline.stateHash() );
-        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering, true ) == dynamicKey );
-        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering, false ) != staticKey );
+        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering ) != baseKey );
 
         PipelineDescriptor changedBlend = descriptor;
         changedBlend._blendStates._settings[0].enabled( true );
         const Pipeline blendPipeline{ changedBlend };
         CHECK( blendPipeline.stateHash() != baseline.stateHash() );
-        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering, true ) == dynamicKey );
-        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering, false ) != staticKey );
+        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering ) != baseKey );
 
         std::array<PipelineDescriptor, 7u> bakedStates;
         bakedStates.fill( descriptor );
@@ -2593,14 +2627,13 @@ namespace Divide
         {
             CAPTURE( i );
             const Pipeline changed{ bakedStates[i] };
-            CHECK( VKPipelineCacheKey::From( changed, rendering, true ) != dynamicKey );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, false ) != staticKey );
+            CHECK( VKPipelineCacheKey::From( changed, rendering ) != baseKey );
         }
         CHECK( descriptor != bakedStates[4] );
         CHECK_FALSE( descriptor == bakedStates[4] );
 
         rendering._depthFormat = VK_FORMAT_D32_SFLOAT;
-        CHECK( VKPipelineCacheKey::From( baseline, rendering, true ) != dynamicKey );
+        CHECK( VKPipelineCacheKey::From( baseline, rendering ) != baseKey );
     }
 
     TEST_CASE( "Vulkan stencil state is reissued across disable and enable transitions", "[render_smoke][pipeline]" )
@@ -6586,18 +6619,6 @@ namespace Divide
         rhs._fastData.computeFlags();
         CHECK( GFX::Merge( &lhs, &rhs ) );
         CHECK( lhs._fastData == before );
-    }
-
-    TEST_CASE( "Optional Vulkan dynamic state requires every consumed feature", "[vulkan_features]" )
-    {
-        for ( U8 mask = 0; mask < 8; ++mask )
-        {
-            VkPhysicalDeviceExtendedDynamicState3FeaturesEXT features{};
-            features.extendedDynamicState3ColorBlendEnable = (mask & 1u) != 0u;
-            features.extendedDynamicState3ColorBlendEquation = (mask & 2u) != 0u;
-            features.extendedDynamicState3ColorWriteMask = (mask & 4u) != 0u;
-            CHECK( VKDevice::HasRequiredDynamicState3Features( features ) == (mask == 7u) );
-        }
     }
 
     TEST_CASE( "Partial push constants preserve previously supplied slots", "[push_constants]" )

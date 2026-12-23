@@ -542,8 +542,12 @@ bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, cons
 {
     DIVIDE_ASSERT(_enabled);
 
-    UniformData& generateConstants = generationConstants();
-    generateConstants.set(_ID("_zPlanes"), PushConstantType::VEC2, cameraSnapshot._zPlanes);
+    UniformData* generateConstants = nullptr;
+    _viewUniforms.record( GFXDevice::FrameCount(), generationConstants(), [&cameraSnapshot, &generateConstants]( UniformData& uniforms )
+    {
+        uniforms.set( _ID( "_zPlanes" ), PushConstantType::VEC2, cameraSnapshot._zPlanes );
+        generateConstants = &uniforms;
+    } );
 
     const auto& depthAtt   = _parent.screenRT()._rt->getAttachment(RTAttachmentType::DEPTH);
     const RTAttachment* normalsAtt = _context.displayNormalsAttachment();
@@ -582,7 +586,7 @@ bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, cons
             GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _generateHalfResPipeline;
 
             GFX::SendPushConstantsCommand* sendPushConstantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut );
-            sendPushConstantsCmd->_uniformData = &generateConstants;
+            sendPushConstantsCmd->_uniformData = generateConstants;
             sendPushConstantsCmd->_fastData.data[0] = cameraSnapshot._projectionMatrix;
             sendPushConstantsCmd->_fastData.data[1] = cameraSnapshot._invProjectionMatrix;
 
@@ -671,7 +675,7 @@ bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, cons
             }
 
             GFX::SendPushConstantsCommand* sendPushConstantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut );
-            sendPushConstantsCmd->_uniformData = &generateConstants;
+            sendPushConstantsCmd->_uniformData = generateConstants;
             sendPushConstantsCmd->_fastData.data[0] = cameraSnapshot._projectionMatrix;
             sendPushConstantsCmd->_fastData.data[1] = cameraSnapshot._invProjectionMatrix;
 
@@ -684,8 +688,13 @@ bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, cons
 
         if (blurResults() && blurKernelSize() > 0)
         {
-            _ssaoBlurConstants.set(_ID("_zPlanes"), PushConstantType::VEC2, cameraSnapshot._zPlanes);
-            _ssaoBlurConstants.set(_ID("texelSize"), PushConstantType::VEC2, float2{ 1.f / Get(ssaoAtt->texture())->width(), 1.f / Get(ssaoAtt->texture())->height() });
+            UniformData* blurConstants = nullptr;
+            _viewUniforms.record( GFXDevice::FrameCount(), _ssaoBlurConstants, [&cameraSnapshot, &ssaoAtt, &blurConstants]( UniformData& uniforms )
+            {
+                uniforms.set( _ID( "_zPlanes" ), PushConstantType::VEC2, cameraSnapshot._zPlanes );
+                uniforms.set( _ID( "texelSize" ), PushConstantType::VEC2, float2{ 1.f / Get( ssaoAtt->texture() )->width(), 1.f / Get( ssaoAtt->texture() )->height() } );
+                blurConstants = &uniforms;
+            } );
 
             // Blur AO
             { //Horizontal
@@ -698,7 +707,7 @@ bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, cons
                 GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _blurHorizontalPipeline;
 
                 GFX::SendPushConstantsCommand* sendPushConstantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut );
-                sendPushConstantsCmd->_uniformData = &_ssaoBlurConstants;
+                sendPushConstantsCmd->_uniformData = blurConstants;
                 sendPushConstantsCmd->_fastData.data[0] = cameraSnapshot._invProjectionMatrix;
 
                 auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
@@ -728,7 +737,7 @@ bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, cons
                 GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _blurVerticalPipeline;
 
                 GFX::SendPushConstantsCommand* sendPushConstantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut );
-                sendPushConstantsCmd->_uniformData = &_ssaoBlurConstants;
+                sendPushConstantsCmd->_uniformData = blurConstants;
                 sendPushConstantsCmd->_fastData.data[0] = cameraSnapshot._invProjectionMatrix;
 
                 const auto& horizBlur = _ssaoBlurBuffer._rt->getAttachment(RTAttachmentType::COLOUR);

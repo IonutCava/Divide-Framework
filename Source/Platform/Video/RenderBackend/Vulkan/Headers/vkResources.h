@@ -287,7 +287,7 @@ struct VKPipelineCacheKey
     U32 _colourWrite{ 0u };
     VKRenderingSignature _rendering{};
 
-    [[nodiscard]] static VKPipelineCacheKey From( const Pipeline& pipeline, const VKRenderingSignature& rendering, bool dynamicBlendState ) noexcept;
+    [[nodiscard]] static VKPipelineCacheKey From( const Pipeline& pipeline, const VKRenderingSignature& rendering ) noexcept;
     bool operator==( const VKPipelineCacheKey& ) const noexcept = default;
 };
 
@@ -558,7 +558,6 @@ struct VKPerWindowState
     struct VKDynamicState
     {
         RenderStateBlock _block{};
-        RTBlendStates _blendStates{};
         bool _frontFaceInverted{ false };
         bool _isSet{ false };
 
