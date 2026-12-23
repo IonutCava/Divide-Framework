@@ -36,6 +36,8 @@
 #include "Utility/Headers/DDSCache.h"
 #include "Utility/Headers/XMLParser.h"
 
+#include <ctime>
+
 namespace Divide
 {
 
@@ -718,6 +720,8 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                     Attorney::MainThreadTaskPool::flushCallbackQueue(_platformContext.taskPool(static_cast<TaskPoolType>(i)));
                 }
 
+                updateInputPlayback();
+
                 {
                     PROFILE_SCOPE("Process input", Profiler::Category::IO );
                     for (U8 i = 0u; i < playerCount; ++i) {
@@ -740,6 +744,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
                 _timingData.updateLoops(_timingData.updateLoops() + 1u);
                 _timingData.accumulator(_timingData.accumulator() - FIXED_UPDATE_RATE_US);
+                ++_simulationTick;
                 cameraSimTicksThisFrame = _timingData.updateLoops();
 
                 const U8 loopCount = _timingData.updateLoops();
@@ -1429,6 +1434,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     _inputConsumers.emplace_back(&_platformContext.gui(), InputConsumerType::GUI);
     _inputConsumers.emplace_back(_projectManager.get(), InputConsumerType::Scene);
+    _recordingHotkey = Input::DefaultRecordingHotkey();
 
     // Add our needed app-wide render passes. RenderPassManager is responsible for deleting these!
     // Shadow maps only need to be submitted first: stages record in parallel with SHADOW and LightPool patches shadow indices afterwards.
@@ -1595,6 +1601,12 @@ void Kernel::shutdown()
 {
     Console::printfn(LOCALE_STR("STOP_KERNEL"));
 
+    if ( _inputRecorder.isRecording() )
+    {
+        Console::warnfn( "Input recording: the engine is shutting down, so the recording ends here." );
+        finishInputRecording( nullptr );
+    }
+
     if ( userDataEnabled() )
     {
         _platformContext.config().save();
@@ -1718,6 +1730,27 @@ bool Kernel::onResolutionChange(const SizeChangeParams& params)
 
 bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 {
+    if ( !_deliveringScriptedInput )
+    {
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            if ( handleRecordingHotkey( argInOut ) )
+            {
+                return true;
+            }
+        }
+        // The gate may deliver presses of modifier keys that come back after a playback; they must not pass through it again
+        _deliveringScriptedInput = true;
+        const bool admitted = _deviceInputGate.admitKey( argInOut, _inputPlayer.isRunning(), *this, &_platformContext.mainWindow() );
+        _deliveringScriptedInput = false;
+        if ( !admitted )
+        {
+            return true;
+        }
+    }
+    _inputRecorder.observeKey( argInOut, _simulationTick );
+    stopFullInputRecording();
+
     if constexpr ( Config::Build::ENABLE_EDITOR )
     {
         // A closed editor takes no input, but the release of a key it consumed before closing is still its own
@@ -1741,6 +1774,13 @@ bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 
 bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 {
+    if ( !_deliveringScriptedInput && !_deviceInputGate.admitMouseMove( argInOut, _inputPlayer.isRunning() ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeMouseMove( argInOut, _simulationTick );
+    stopFullInputRecording();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if ( _inputConsumerLock.isLockedOut( inputConsumer._type ) )
@@ -1763,6 +1803,20 @@ bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 
 bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 {
+    if ( !_deliveringScriptedInput )
+    {
+        // The gate may deliver presses of modifier keys that come back after a playback; they must not pass through it again
+        _deliveringScriptedInput = true;
+        const bool admitted = _deviceInputGate.admitMouseButton( argInOut, _inputPlayer.isRunning(), *this, &_platformContext.mainWindow() );
+        _deliveringScriptedInput = false;
+        if ( !admitted )
+        {
+            return true;
+        }
+    }
+    _inputRecorder.observeMouseButton( argInOut, _simulationTick );
+    stopFullInputRecording();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if ( _inputConsumerLock.isLockedOut( inputConsumer._type ) )
@@ -1785,6 +1839,12 @@ bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 
 bool Kernel::onJoystickButtonInternal(Input::JoystickEvent& argInOut)
 {
+    if ( !admitsJoystick( argInOut ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickButton(argInOut))
@@ -1798,6 +1858,12 @@ bool Kernel::onJoystickButtonInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut)
 {
+    if ( !admitsJoystick( argInOut ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickAxisMoved(argInOut))
@@ -1811,6 +1877,12 @@ bool Kernel::onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickPovMovedInternal(Input::JoystickEvent& argInOut)
 {
+    if ( !admitsJoystick( argInOut ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickPovMoved(argInOut))
@@ -1824,6 +1896,12 @@ bool Kernel::onJoystickPovMovedInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickBallMovedInternal(Input::JoystickEvent& argInOut)
 {
+    if ( !admitsJoystick( argInOut ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickBallMoved(argInOut))
@@ -1837,6 +1915,12 @@ bool Kernel::onJoystickBallMovedInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickRemapInternal(Input::JoystickEvent& argInOut)
 {
+    if ( !admitsJoystick( argInOut ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickRemap(argInOut))
@@ -1850,6 +1934,12 @@ bool Kernel::onJoystickRemapInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onTextInputInternal(Input::TextInputEvent& argInOut)
 {
+    if ( dropsDeviceInput() )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onTextInput(argInOut))
@@ -1863,6 +1953,12 @@ bool Kernel::onTextInputInternal(Input::TextInputEvent& argInOut)
 
 bool Kernel::onTextEditInternal(Input::TextEditEvent& argInOut)
 {
+    if ( dropsDeviceInput() )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onTextEdit(argInOut))
@@ -1876,6 +1972,11 @@ bool Kernel::onTextEditInternal(Input::TextEditEvent& argInOut)
 
 bool Kernel::onDeviceAddOrRemoveInternal(Input::InputEvent& argInOut)
 {
+    if ( argInOut._deviceType == Input::InputDeviceType::GAMEPAD && argInOut._eventType == Input::InputEventType::DEVICE_REMOVED )
+    {
+        _deviceInputGate.forgetGamepad( argInOut._deviceIndex );
+    }
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onDeviceAddOrRemove(argInOut))
@@ -1900,6 +2001,219 @@ void Kernel::lockInputToConsumer( const InputConsumerType type )
 void Kernel::unlockInputFromConsumer( const InputConsumerType type )
 {
     _inputConsumerLock.unlockFrom( type );
+}
+
+bool Kernel::dropsDeviceInput() const noexcept
+{
+    return _inputPlayer.isRunning() && !_deliveringScriptedInput;
+}
+
+bool Kernel::admitsJoystick( const Input::JoystickEvent& event ) noexcept
+{
+    return _deliveringScriptedInput || _deviceInputGate.admitJoystick( event, _inputPlayer.isRunning() );
+}
+
+bool Kernel::handleRecordingHotkey( const Input::KeyEvent& event )
+{
+    if ( event._key != _recordingHotkey._key || event._key == Input::KeyCode::KC_UNASSIGNED )
+    {
+        return false;
+    }
+    if ( _recordingHotkeyHeld )
+    {
+        _recordingHotkeyHeld = event._state != Input::InputState::RELEASED;
+        return true;
+    }
+    if ( !_recordingHotkey.matches( event ) )
+    {
+        return false;
+    }
+
+    _recordingHotkeyHeld = true;
+    if ( _inputRecorder.isRecording() )
+    {
+        finishInputRecording( &_recordingHotkey );
+    }
+    else
+    {
+        startHotkeyRecording();
+    }
+    return true;
+}
+
+void Kernel::startHotkeyRecording()
+{
+    if ( !userDataEnabled() )
+    {
+        Console::warnfn( "Input recording: this session does not write user data, so the hotkey cannot save a recording." );
+        return;
+    }
+
+    const Scene* scene = _projectManager->activeProject() != nullptr ? _projectManager->activeProject()->getActiveScene() : nullptr;
+    if ( scene == nullptr )
+    {
+        Console::warnfn( "Input recording: no active scene to record." );
+        return;
+    }
+
+    const ResourcePath directory = Scene::GetSceneDataPath( *scene, Paths::g_userDataLocation ) / "InputRecordings";
+    const std::time_t now = std::time( nullptr );
+    std::tm localTime{};
+#if defined(IS_WINDOWS_BUILD)
+    const bool hasLocalTime = localtime_s( &localTime, &now ) == 0;
+#else
+    const bool hasLocalTime = localtime_r( &now, &localTime ) != nullptr;
+#endif
+    std::array<char, 32> stamp{};
+    if ( !hasLocalTime || std::strftime( stamp.data(), stamp.size(), "%Y%m%d-%H%M%S", &localTime ) == 0u )
+    {
+        Console::errorfn( "Input recording: cannot read the local time to name the recording." );
+        return;
+    }
+
+    // A second recording within the same second gets a numbered name instead of replacing the first
+    constexpr U32 MAX_SUFFIX = Config::InputRecording::MAX_RECORDING_NAME_SUFFIX;
+    string fileName = Util::StringFormat( "{}.inputscript", stamp.data() );
+    for ( U32 suffix = 2u; fileExists( directory, fileName.c_str() ); ++suffix )
+    {
+        if ( suffix > MAX_SUFFIX )
+        {
+            Console::errorfn( "Input recording: {} already holds {} recordings named {}; not starting another.", directory, MAX_SUFFIX, stamp.data() );
+            return;
+        }
+        fileName = Util::StringFormat( "{}-{}.inputscript", stamp.data(), suffix );
+    }
+
+    if ( !beginInputRecording( directory, fileName, true, &_recordingHotkey ) )
+    {
+        Console::warnfn( "Input recording: cannot start while input is recording or playing back." );
+    }
+}
+
+bool Kernel::startInputRecording( const ResourcePath& targetPath, const std::string_view fileName, const bool midSession )
+{
+    return beginInputRecording( targetPath, fileName, midSession, nullptr );
+}
+
+bool Kernel::stopInputRecording()
+{
+    return finishInputRecording( nullptr );
+}
+
+bool Kernel::beginInputRecording( const ResourcePath& targetPath, const std::string_view fileName, const bool midSession, const Input::RecordingHotkey* hotkey )
+{
+    if ( _inputRecorder.isRecording() || _inputPlayer.isRunning() )
+    {
+        return false;
+    }
+
+    const vec2<U16> windowSize = _platformContext.mainWindow().getDimensions();
+    Input::InputRecorder::StartParams params{};
+    params._tick = _simulationTick;
+    params._hotkey = hotkey;
+    params._swallowed = &_deviceInputGate.swallowed();
+    params._windowWidth = windowSize.width;
+    params._windowHeight = windowSize.height;
+    params._midSession = midSession;
+    if ( !_inputRecorder.start( params ) )
+    {
+        return false;
+    }
+
+    _inputRecordingPath = targetPath;
+    _inputRecordingFile = string{ fileName };
+    Console::printfn( "Input recording started on tick {} ({}x{} window units).", _simulationTick, windowSize.width, windowSize.height );
+    return true;
+}
+
+bool Kernel::finishInputRecording( const Input::RecordingHotkey* hotkey )
+{
+    Input::InputScript script{};
+    Input::InputRecordingStats stats{};
+    if ( !_inputRecorder.stop( _simulationTick, hotkey, script, stats ) )
+    {
+        return false;
+    }
+
+    if ( stats._stoppedEarly )
+    {
+        Console::warnfn( "Input recording stopped early: its buffer of {} events is full.", Config::InputRecording::MAX_EVENTS );
+    }
+    if ( stats._skippedEvents > 0u )
+    {
+        Console::warnfn( "Input recording left out {} gamepad, joystick, text or unnamed key events.", stats._skippedEvents );
+    }
+
+    std::string error;
+    if ( !Input::SaveInputScript( script, _inputRecordingPath, _inputRecordingFile.c_str(), error ) )
+    {
+        Console::errorfn( "Input recording could not be saved to {}/{}: {}", _inputRecordingPath, _inputRecordingFile, error );
+        return false;
+    }
+
+    Console::printfn( "Input recording saved to {}/{} ({} events over {} ticks).", _inputRecordingPath, _inputRecordingFile, stats._eventCount, script._durationTicks );
+    return true;
+}
+
+void Kernel::stopFullInputRecording()
+{
+    if ( _inputRecorder.isFull() )
+    {
+        finishInputRecording( nullptr );
+    }
+}
+
+Input::InputPlaybackError Kernel::startInputPlayback( Input::InputScript script )
+{
+    if ( _inputRecorder.isRecording() )
+    {
+        return Input::InputPlaybackError::BUSY;
+    }
+
+    const vec2<U16> windowSize = _platformContext.mainWindow().getDimensions();
+    const Input::InputPlaybackError error = _inputPlayer.start( MOV( script ), _simulationTick, windowSize.width, windowSize.height );
+    if ( error == Input::InputPlaybackError::NONE )
+    {
+        Console::printfn( "Input playback started on tick {} ({} ops over {} ticks).", _simulationTick, _inputPlayer.script()._ops.size(), _inputPlayer.script()._durationTicks );
+
+        // The playback owns input now: device keys and buttons held from before must not stay down for the consumers
+        const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
+        _deviceInputGate.releaseHeld( *this, &_platformContext.mainWindow() );
+        _deliveringScriptedInput = wasDelivering;
+    }
+    return error;
+}
+
+void Kernel::stopInputPlayback()
+{
+    if ( !_inputPlayer.isRunning() )
+    {
+        return;
+    }
+
+    // May run from a callback of an event the player is delivering, so restore the flag instead of clearing it
+    const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
+    _inputPlayer.stop( *this, &_platformContext.mainWindow() );
+    _deliveringScriptedInput = wasDelivering;
+    Console::printfn( "Input playback stopped on tick {}.", _simulationTick );
+}
+
+void Kernel::updateInputPlayback()
+{
+    if ( !_inputPlayer.isRunning() )
+    {
+        return;
+    }
+
+    const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
+    _inputPlayer.update( _simulationTick, *this, &_platformContext.mainWindow() );
+    _deliveringScriptedInput = wasDelivering;
+
+    // A callback of a delivered event that stopped it early went through stopInputPlayback, which logged that
+    if ( _inputPlayer.state() == Input::InputPlaybackState::FINISHED )
+    {
+        Console::printfn( "Input playback finished on tick {}.", _simulationTick );
+    }
 }
 
 #pragma endregion

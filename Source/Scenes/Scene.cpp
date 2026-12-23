@@ -1762,7 +1762,6 @@ namespace Divide
     {
         DIVIDE_ASSERT( player != nullptr );
         state()->onPlayerAdd( player->index() );
-        input()->onPlayerAdd( player->index() );
         ++_playerCount;
     }
 
@@ -1776,7 +1775,6 @@ namespace Divide
         _physicsPlayTools->player( idx ).enable( false );
         _physicsPlayTools->endPlayer( idx );
 
-        input()->onPlayerRemove( idx );
         state()->onPlayerRemove( idx );
         if ( _cameraUpdateListeners[idx] != 0u )
         {

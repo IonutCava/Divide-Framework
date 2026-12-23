@@ -37,8 +37,6 @@
 #include "Platform/Input/Headers/GamepadSlots.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
 
-#include <EASTL/bonus/fixed_ring_buffer.h>
-
 namespace Divide
 {
     class Scene;
@@ -69,6 +67,10 @@ namespace Divide
         {
             fixed_vector<Input::KeyCode, to_base( PressReleaseActions::Modifier::COUNT ), true> _modifiers;
             std::array<vector<DELEGATE<void, InputParams>>, to_base( PressReleaseActions::Action::COUNT )> _actions;
+
+            /// Every modifier key the binding needs is in the event's KeyModifier bits. Bindings test the event, not the live
+            /// keyboard, so replayed input sees the modifiers it was recorded with.
+            [[nodiscard]] bool modifiersHeld( U16 modifierMask ) const noexcept;
         };
 
         vector<Entry> _entries;
@@ -124,31 +126,6 @@ namespace Divide
         using MouseMap = hashMap<Input::MouseButton, PressReleaseActions>;
         using JoystickMapEntry = ska::bytell_hash_map<JoystickMapKey, PressReleaseActions, JoystickMapKeyHash>;
         using JoystickMap = ska::bytell_hash_map<BaseType<Input::Joystick>, JoystickMapEntry>;
-
-        struct KeyLogState
-        {
-            Input::KeyCode _key{ Input::KeyCode::KC_SLEEP };
-            Input::InputState _state{ Input::InputState::COUNT };
-        };
-
-        struct MouseLogState
-        {
-            int2 _position{ VECTOR2_ZERO };
-            Input::MouseButton _button{ Input::MouseButton::COUNT };
-            Input::InputState _state{ Input::InputState::COUNT };
-        };
-
-        static constexpr size_t INPUT_LOG_CAPACITY = 128u;
-
-        /// Keeps the newest INPUT_LOG_CAPACITY events; older ones are overwritten
-        template<typename T>
-        struct InputLog
-        {
-            eastl::fixed_ring_buffer<T, INPUT_LOG_CAPACITY> _entries = eastl::fixed_ring_buffer<T, INPUT_LOG_CAPACITY>( INPUT_LOG_CAPACITY );
-        };
-
-        using KeyLog = InputLog<KeyLogState>;
-        using MouseBtnLog = InputLog<MouseLogState>;
 
         using PlayerIdMap = std::array<U32, Config::MAX_LOCAL_PLAYER_COUNT>;
 
@@ -206,15 +183,14 @@ namespace Divide
         /// Called from an input callback, running dispatches keep their callbacks and later lookups see the current mappings
         void flushCache();
 
-        void onPlayerAdd( U8 index );
-        void onPlayerRemove( U8 index );
-
         void onSetActive();
         void onRemoveActive();
 
         protected:
+        /// modifierMask holds the KeyModifier bits of the event; a binding entry fires only if all its modifier keys are in it
         bool handleCallbacks( const PressReleaseActionCbks* cbks,
                               const InputParams& params,
+                              U16 modifierMask,
                               bool onPress );
 
         void onInputEvent(const Input::InputEvent& event);
@@ -230,9 +206,6 @@ namespace Divide
         InputBindingCache _bindingCache;
 
         InputActionList _actionList;
-
-        std::array<KeyLog, Config::MAX_LOCAL_PLAYER_COUNT> _keyLog;
-        std::array<MouseBtnLog, Config::MAX_LOCAL_PLAYER_COUNT> _mouseBtnLog;
 
         using DeviceIdMap = std::array<PlayerIdMap, to_base(Input::InputDeviceType::COUNT)>;
         DeviceIdMap _playerDeviceMap;
