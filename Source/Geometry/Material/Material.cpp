@@ -258,7 +258,7 @@ namespace Divide
     static_assert( to_base( TextureSlot::COUNT ) <= 16u );
     static_assert( to_base( TextureSlot::COUNT ) <= MaterialExtensions::MAX_TRANSFORM_SLOTS );
 
-    bool Material::s_shadersDirty = false;
+    std::atomic<U32> Material::s_shaderEpoch{ 0u };
     std::atomic_bool Material::s_debugViewActive{ false };
     bool Material::s_debugViewRequired = false;
     MaterialExtensionPool Material::s_extensionPool;
@@ -272,7 +272,6 @@ namespace Divide
 
     void Material::OnShutdown()
     {
-        s_shadersDirty = false;
         s_debugViewRequired = false;
         s_debugViewActive.store( false, std::memory_order_relaxed );
         s_extensionPool.clear();
@@ -312,17 +311,12 @@ namespace Divide
 
     void Material::RecomputeShaders()
     {
-        s_shadersDirty = true;
+        s_shaderEpoch.fetch_add( 1u, std::memory_order_relaxed );
     }
 
     bool Material::ShadesReliefForward( const Configuration& config ) noexcept
     {
         return config.rendering.parallax.quality != 0u && !PostFX::ReadsSceneNormals( config );
-    }
-
-    void Material::Update( [[maybe_unused]] const U64 deltaTimeUS )
-    {
-        s_shadersDirty = false;
     }
 
     Material::Material( const ResourceDescriptor<Material>& descriptor )
@@ -420,6 +414,8 @@ namespace Divide
         cloneMat->_baseMaterial = src;
 
         cloneMat->_properties = srcMat->_properties;
+        // The shader slots copied below may predate a global rebuild that the source has not applied yet
+        cloneMat->_shaderEpoch = srcMat->_shaderEpoch;
         cloneMat->_extensionsDirty.store( true, std::memory_order_release );
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
@@ -522,7 +518,7 @@ namespace Divide
         }
         // Snapshot the route before queue preparation. The pass, shader and depth state
         // must change together when the global quality crosses Off.
-        if ( properties()._needsNewShader || s_shadersDirty )
+        if ( shadersOutdated() )
         {
             _reliefEligible = ( properties().parallaxDepthOffset() || properties().parallaxClipUV() || properties().parallaxCurvature() ) &&
                               properties().bumpMethod() == BumpMethod::PARALLAX_OCCLUSION &&
@@ -540,7 +536,7 @@ namespace Divide
             _lateRelief = lateRelief;
             properties()._needsNewShader = true;
         }
-        if ( properties()._needsNewShader || s_shadersDirty )
+        if ( shadersOutdated() )
         {
             recomputeShaders();
             properties()._needsNewShader = false;
@@ -901,6 +897,8 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
 
+        _shaderEpoch = s_shaderEpoch.load( std::memory_order_relaxed );
+
         {
             LockGuard<SharedMutex> lock( _textureLock );
             invalidateDescriptorSets();
@@ -995,7 +993,8 @@ namespace Divide
     bool Material::canDraw( const RenderStagePass renderStagePass, bool& shaderJustFinishedLoading )
     {
         shaderJustFinishedLoading = false;
-        if ( properties().needsNewShader() || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
+        // Frames can outnumber simulation ticks, so a global rebuild may still be waiting for this material's update
+        if ( shadersOutdated() || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
         {
             // The debug program is requested only after the main one is ready, so a required view waits on both
             if ( requiredViewPending( renderStagePass ) )
@@ -1142,6 +1141,11 @@ namespace Divide
         return true;
     }
 
+    bool Material::shadersOutdated() const noexcept
+    {
+        return properties().needsNewShader() || _shaderEpoch != s_shaderEpoch.load( std::memory_order_relaxed );
+    }
+
     bool Material::shaderPending( const RenderStagePass renderStagePass ) const
     {
         const auto pending = []( const ShaderProgramInfo& info ) noexcept
@@ -1149,7 +1153,7 @@ namespace Divide
             const ShaderBuildStage stage = info._shaderCompStage.load( std::memory_order_acquire );
             return stage != ShaderBuildStage::READY && stage != ShaderBuildStage::FAILED;
         };
-        return properties().needsNewShader() ||
+        return shadersOutdated() ||
                pending( shaderInfo( renderStagePass ) ) ||
                (s_debugViewRequired && usesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
     }
@@ -1267,6 +1271,10 @@ namespace Divide
             if ( config.rendering.parallax.quality == 0u )
             {
                 shaderDescriptor._globalDefines.emplace_back( "PARALLAX_OFF", true );
+            }
+            if ( config.rendering.MSAASamples > 0u )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "SCENE_NORMALS_MSAA", true );
             }
             if ( !properties().isStatic() )
             {
