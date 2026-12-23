@@ -32,6 +32,9 @@ namespace Divide::Warmup
             return _state.load( std::memory_order_acquire ) == State::ARMED;
         }
 
+        /// Reopen a settled gate without moving the splash-session deadline
+        void reopen() noexcept;
+
         /// This frame is incomplete: a draw was skipped, or a visible node waits for its shader program
         void noteUnsettled() noexcept
         {

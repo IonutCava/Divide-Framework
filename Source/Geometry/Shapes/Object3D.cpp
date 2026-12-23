@@ -253,7 +253,11 @@ bool Object3D::loadCache(ByteBuffer& inputBuffer)
         {
             string tempName = {};
             inputBuffer >> tempName;
-            DIVIDE_ASSERT(tempName == resourceName().c_str());
+            if (tempName != resourceName().c_str())
+            {
+                // The node uses another model since the state was saved
+                return false;
+            }
         }
 
         return true;

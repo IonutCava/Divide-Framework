@@ -178,29 +178,29 @@ void SceneNode::onNetworkReceive([[maybe_unused]] SceneGraphNode* sgn, [[maybe_u
 bool SceneNode::saveCache(ByteBuffer& outputBuffer) const
 {
     outputBuffer << BYTE_BUFFER_VERSION;
-    if ( _editorComponent != nullptr )
-    {
-        return Attorney::EditorComponentSceneGraphNode::saveCache( *_editorComponent, outputBuffer );
-    }
 
-    return true;
+    const size_t block = outputBuffer.beginBlock();
+    const bool ret = _editorComponent == nullptr ||
+                     Attorney::EditorComponentSceneGraphNode::saveCache( *_editorComponent, outputBuffer );
+    outputBuffer.endBlock( block );
+    return ret;
 }
 
 bool SceneNode::loadCache(ByteBuffer& inputBuffer)
 {
     auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
     inputBuffer >> tempVer;
-    if ( tempVer == BYTE_BUFFER_VERSION )
+    size_t blockEnd = 0u;
+    if ( tempVer != BYTE_BUFFER_VERSION || !inputBuffer.readBlock( blockEnd ) )
     {
-        if ( _editorComponent != nullptr )
-        {
-            return Attorney::EditorComponentSceneGraphNode::loadCache( *_editorComponent, inputBuffer );
-        }
-
-        return true;
+        return false;
     }
 
-    return false;
+    // Some nodes create their editor component late, so it can exist only when saving or only when loading
+    const bool ret = _editorComponent == nullptr || inputBuffer.rpos() == blockEnd ||
+                     Attorney::EditorComponentSceneGraphNode::loadCache( *_editorComponent, inputBuffer );
+    DIVIDE_UNUSED( inputBuffer.rpos( blockEnd ) );
+    return ret;
 }
 
 U8 SceneNode::dirtyFlushMask() const noexcept
