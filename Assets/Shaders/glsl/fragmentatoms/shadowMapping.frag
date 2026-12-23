@@ -189,10 +189,14 @@ float directionalPenumbraMetres(in vec4 softness, in vec3 coords, in vec2 uvDx, 
     return SOFT_SHADOW_PENUMBRA_METRES(softness.x, blockerMetres, maxPenumbraMetres);
 }
 
+// Whether the shadow map may hold this surface's own depth from behind
 #if defined(HAS_TRANSPARENCY)
-#define SHADOW_RECEIVER_IS_CUTOUT true
+// A card can be two one-sided sheets, back to back
+#define SHADOW_RECEIVER_IS_TWO_SIDED true
+#elif defined(_NODE_BUFFERED_INPUT_CMN_)
+#define SHADOW_RECEIVER_IS_TWO_SIDED dvd_IsDoubleSided(dvd_Materials[MATERIAL_IDX])
 #else //HAS_TRANSPARENCY
-#define SHADOW_RECEIVER_IS_CUTOUT false
+#define SHADOW_RECEIVER_IS_TWO_SIDED false
 #endif //HAS_TRANSPARENCY
 
 // The receiver's face normal, on the side that keeps the lookup clear of the receiver's own depth
@@ -201,7 +205,7 @@ vec3 shadowReceiverNormal(in vec3 normalWV, in vec3 lightTravel, in vec3 positio
     const vec3 faceCross = cross(positionDx, positionDy);
     const vec3 face = faceCross * inversesqrt(max(dot(faceCross, faceCross), 1e-30f));
     const vec3 shading = mat3(dvd_InverseViewMatrix) * normalWV;
-    return face * CSM_RECEIVER_SIDE(SHADOW_RECEIVER_IS_CUTOUT, dot(face, shading), dot(shading, lightTravel), dot(face, lightTravel));
+    return CSM_RECEIVER_NORMAL(SHADOW_RECEIVER_IS_TWO_SIDED, face, shading, lightTravel);
 }
 
 bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in float TanAcosNdotL,
@@ -230,6 +234,7 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         const vec3 lightU = vec3(lightVP[0].x, lightVP[1].x, lightVP[2].x);
         const vec3 lightV = vec3(lightVP[0].y, lightVP[1].y, lightVP[2].y);
         const float uvPerMetre = length(lightU);
+        // The caster depths are an attachment of the same render target, so their texels are the same size
         const float resolution = float(textureSize(layeredDepthMaps, 0).x);
         const vec3 offset = normal * CSM_RECEIVER_OFFSET_TEXELS(dot(normal, properties.dvd_shadowLightDirection.xyz)) / (uvPerMetre * resolution);
         const vec3 lookupOffset = vec3(dot(lightU, offset), dot(lightV, offset), dot(depthGradient, offset));
