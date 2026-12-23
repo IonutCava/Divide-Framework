@@ -23,6 +23,11 @@
 // The day picture is gone at 5 degrees above the horizon. The night picture comes out with the stars (SKY_STAR_WEIGHT).
 #define SKY_DAY_PICTURE_WEIGHT(NIGHT_WEIGHT) (1.f - SKY_SMOOTHSTEP(0.f, 0.2f, NIGHT_WEIGHT))
 
+// 1 while the sun is up. Falls slowly once it has set.
+#define SKY_SUN_FADE( SUN_HEIGHT ) ( 1.f - SKY_SATURATE( 1.f - SKY_EXP( SUN_HEIGHT ) ) )
+// The atmosphere's light is raised to this power, which is steepest where that light is close to 0
+#define SKY_LIGHT_POWER( SUN_HEIGHT ) ( 1.f / ( 1.2f + 1.2f * SKY_SUN_FADE( SUN_HEIGHT ) ) )
+
 // Afterglow. SUN_HEIGHT is the sine of the sun's altitude here too. A sun higher than SKY_TWILIGHT_HEIGHT lights the
 // sky as if there were no afterglow. Only two rules reach further up: neither stars nor the night picture show by
 // day, and thick clouds keep a least light (SKY_CLOUD_SHARE).
@@ -42,7 +47,7 @@
 // What is left of green and blue in that sunlight: the lower the sun, the redder
 #define SKY_CLOUD_AFTERGLOW_TINT( SUN_HEIGHT ) SKY_TWILIGHT_SHARE( SUN_HEIGHT, SKY_CLOUD_DUSK_HEIGHT )
 // The glow lasts longest low over the place where the sun has set. SUN_COSINE: cosine of the angle between the view and
-// the sun.
+// the sun. The tint is for shaders only: C++ includers have no vec3().
 #define SKY_GLOW_TINT vec3( 1.7f, 1.f, 0.65f )
 #define SKY_GLOW_WEIGHT( SUN_HEIGHT, VIEW_HEIGHT, SUN_COSINE ) \
     ( ( 1.f - SKY_TWILIGHT_SHARE( SUN_HEIGHT, SKY_NIGHT_HEIGHT ) ) * \

@@ -301,12 +301,12 @@ namespace Divide
         }
         SECTION( "Every step of the sun darkens it a little, through the horizon too" )
         {
-            // The atmosphere raises its light to a power that is steepest at 0. A step of the sun is 0.02 degrees.
+            // A step of the sun is 0.02 degrees
             constexpr F32 STEP = 0.02f;
             const auto cloudLight = [&heightAt]( const F32 altitude )
             {
                 const F32 height = heightAt( altitude );
-                return std::pow( SKY_AFTERGLOW( height ), 1.f / 2.4f ) * SKY_CLOUD_AFTERGLOW( height );
+                return std::pow( SKY_AFTERGLOW( height ), SKY_LIGHT_POWER( height ) ) * SKY_CLOUD_AFTERGLOW( height );
             };
 
             F32 largestCloudStep     = 0.f;
