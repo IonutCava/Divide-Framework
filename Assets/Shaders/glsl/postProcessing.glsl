@@ -12,24 +12,14 @@ DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_4 ) uniform sampler2D texLinearDepth;
 DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_5 ) uniform sampler2D texSSR;
 DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_6 ) uniform sampler2D texSceneVelocity;
 
-uniform vec4 _fadeColour;
-uniform mat4 _invProjectionMatrix;
-uniform vec2 _zPlanes;
-uniform float _noiseTile;
-uniform float _noiseFactor;
-uniform float randomCoeffNoise;
-uniform float randomCoeffFlash;
-uniform float _fadeStrength;
-uniform uint vignetteEnabled;
-uniform uint noiseEnabled;
-uniform uint underwaterEnabled;
-uniform uint lutCorrectionEnabled;
-uniform uint _fadeActive;
+#define UNDERWATER_NOISE_TILE 0.1f
+#define UNDERWATER_NOISE_FACTOR 0.02f
 
 vec4 Vignette( in vec4 colourIn )
 {
-    const vec4 colourOut = colourIn - (vec4( 1.f, 1.f, 1.f, 2.f ) - texture(texVignette, VAR._texCoord));
-    return vec4( Saturate( colourOut.rgb ), colourOut.a );
+    const vec4 border = texture(texVignette, VAR._texCoord);
+    const vec4 colourOut = colourIn - (vec4( 1.f, 1.f, 1.f, 2.f ) - border);
+    return vec4( Saturate( colourOut.rgb ) + vignetteColour * (1.f - border.rgb), colourOut.a );
 }
 
 vec4 LUTCorrect( in vec4 colourIn )
@@ -48,14 +38,14 @@ vec4 Underwater()
 {
     //ToDo: Move this code, and the one in water.glsl, to a common header (like utility.frag) in a function that both shaders can use
     const float time2 = MSToSeconds( dvd_GameTimeMS ) * 0.015f;
-    const vec2 uvNormal0 = (VAR._texCoord * _noiseTile) + vec2( time2, time2 );
-    const vec2 uvNormal1 = (VAR._texCoord * _noiseTile) + vec2( -time2, time2 );
+    const vec2 uvNormal0 = (VAR._texCoord * UNDERWATER_NOISE_TILE) + vec2( time2, time2 );
+    const vec2 uvNormal1 = (VAR._texCoord * UNDERWATER_NOISE_TILE) + vec2( -time2, time2 );
 
     const vec3 normal0 = 2.f * texture(texWaterNoiseNM, uvNormal0).rgb - 1.f;
     const vec3 normal1 = 2.f * texture(texWaterNoiseNM, uvNormal1).rgb - 1.f;
     const vec3 normal = normalize( (normal0 + normal1) * 0.5f );
 
-    const vec2 coords = VAR._texCoord + (normal.xy * _noiseFactor);
+    const vec2 coords = VAR._texCoord + (normal.xy * UNDERWATER_NOISE_FACTOR);
     return Saturate( texture(texScreen, coords) * vec4( 0.35f ) );
 }
 
@@ -78,7 +68,7 @@ void main( void )
 {
     if ( dvd_MaterialDebugFlag == DEBUG_DEPTH )
     {
-        _colourOut = vec4( vec3( texture(texLinearDepth, VAR._texCoord).r / _zPlanes.y ), 1.0f );
+        _colourOut = vec4( vec3( texture(texLinearDepth, VAR._texCoord).r / farPlane ), 1.0f );
         return;
     }
     else if ( dvd_MaterialDebugFlag == DEBUG_SSR )
@@ -131,24 +121,28 @@ void main( void )
         return;
     }
 
-    vec4 colour = underwaterEnabled != 0u ? Underwater() : texture(texScreen, VAR._texCoord);
+    vec4 colour = texture(texScreen, VAR._texCoord);
 
-    if ( noiseEnabled != 0u )
+    if ( underwaterStrength > 0.f )
     {
-        colour = Noise( colour );
+        colour = mix( colour, Underwater(), underwaterStrength );
     }
-    if ( vignetteEnabled != 0u )
+    if ( noiseStrength > 0.f )
     {
-        colour = Vignette( colour );
+        colour = mix( colour, Noise( colour ), noiseStrength );
+    }
+    if ( vignetteStrength > 0.f )
+    {
+        colour = mix( colour, Vignette( colour ), vignetteStrength );
     }
     if ( lutCorrectionEnabled != 0u )
     {
         colour = LUTCorrect( colour );
     }
 
-    if ( _fadeActive != 0u )
+    if ( fadeStrength > 0.f )
     {
-        colour = mix( colour, _fadeColour, _fadeStrength );
+        colour = mix( colour, vec4( fadeColour, 1.f ), fadeStrength );
     }
 
     colour.rgb += ScreenSpaceDither( gl_FragCoord.xy );

@@ -49,6 +49,7 @@ namespace Divide
     {
         resetMoveDirections();
 
+        _viewEffects = {};
         _cameraUnderwater = false;
         _cameraUpdated = false;
         _overrideCamera = nullptr;

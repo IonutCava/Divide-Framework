@@ -1616,15 +1616,6 @@ namespace Divide
                 editor.nodePreviewCamera()->updateLookAt();
             }
         }
-
-        if ( state()->playerState().cameraUnderwater() )
-        {
-            _context.gfx().getRenderer().postFX().pushFilter( FilterType::FILTER_UNDERWATER );
-        }
-        else
-        {
-            _context.gfx().getRenderer().postFX().popFilter( FilterType::FILTER_UNDERWATER );
-        }
     }
 
     void Scene::onSetActive()

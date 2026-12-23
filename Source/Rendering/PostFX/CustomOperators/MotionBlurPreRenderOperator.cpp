@@ -14,6 +14,7 @@
 
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/PostFX/Headers/PreRenderBatch.h"
 
 namespace Divide {
@@ -78,7 +79,7 @@ bool MotionBlurPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx
 
     const F32 fps = _context.context().app().timer().getFps();
     const F32 velocityScale = _context.context().config().rendering.postFX.motionBlur.velocityScale;
-    const F32 velocityFactor = fps / Config::TARGET_FRAME_RATE * velocityScale;
+    const F32 velocityFactor = fps / Config::TARGET_FRAME_RATE * velocityScale * _parent.parent().recordedViewEffects()._motionBlur;
 
     GFX::BeginRenderPassCommand* beginRenderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
     beginRenderPassCmd->_name = "DO_MOTION_BLUR_PASS";

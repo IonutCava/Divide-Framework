@@ -31,6 +31,7 @@
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
@@ -317,7 +318,21 @@ void RenderPassManager::render(const RenderParams& params)
             PROFILE_SCOPE("PostFX: CommandBuffer build", Profiler::Category::Scene);
             Time::ScopedTimer time(*_postFxRenderTimer);
             const auto& renderState = Attorney::ProjectManagerRenderPass::renderState( projectManager );
-            _context.getRenderer().postFX().apply( params._playerPass, cam->snapshot(), renderState.toneMapSettings(), *postFXCmdBuffer );
+            const SceneStatePerPlayer& playerState = Attorney::ProjectManagerRenderPass::playerState( projectManager );
+
+            CameraViewEffects cameraEffects{ ._isUnderwater = playerState.cameraUnderwater() };
+            float2 lens{};
+            if ( CameraAnimator::GetDepthOfField( *cam, lens ) )
+            {
+                cameraEffects._lens = lens;
+            }
+
+            _context.getRenderer().postFX().apply( params._playerPass,            //idx
+                                                   cam->snapshot(),               //cameraSnapshot
+                                                   renderState.toneMapSettings(), //sceneSettings
+                                                   cameraEffects,                 //cameraEffects
+                                                   playerState.viewEffects(),     //viewEffects
+                                                   *postFXCmdBuffer );            //bufferInOut
         }
         {
             PROFILE_SCOPE("In-game GUI overlays", Profiler::Category::Scene);
