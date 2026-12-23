@@ -42,6 +42,7 @@ namespace
 
 bool CloudShadowSchedule::lightRaces( const float3& directionToLight, const U64 sceneTimeUS ) noexcept
 {
+    const bool paused = std::exchange( _lastCallUS, sceneTimeUS ) == sceneTimeUS;
     const F32 seconds = Time::MicrosecondsToSeconds<F32>( sceneTimeUS - _lastTurnUS );
     const bool recent = seconds <= Config::Sky::CLOUD_SHADOW_RACE_PAUSE_SECONDS;
     if ( _key._directionToLight == directionToLight )
@@ -50,14 +51,12 @@ bool CloudShadowSchedule::lightRaces( const float3& directionToLight, const U64 
         return _lightRaces;
     }
 
-    // An edit while the scene is paused takes no time and says nothing about the speed
-    if ( sceneTimeUS != _lastTurnUS )
-    {
-        // The distance between two unit vectors is their angle for a small turn. Its cosine would round to 1.
-        static const F32 radiansPerSecond = Angle::to_RADIANS( Angle::DEGREES_F{ Config::Sky::CLOUD_SHADOW_RACE_DEGREES_PER_SECOND } ).value;
-        _lightRaces = recent && (directionToLight - _key._directionToLight).lengthSquared() > SQUARED( radiansPerSecond * seconds );
-        _lastTurnUS = sceneTimeUS;
-    }
+    // The distance between two unit vectors is their angle for a small turn. Its cosine would round to 1.
+    static const F32 radiansPerSecond = Angle::to_RADIANS( Angle::DEGREES_F{ Config::Sky::CLOUD_SHADOW_RACE_DEGREES_PER_SECOND } ).value;
+    const bool fast = (directionToLight - _key._directionToLight).lengthSquared() > SQUARED( radiansPerSecond * seconds );
+    // The scene moves its light only while its time runs, so a turn in a pause is an edit
+    _lightRaces = fast && recent && !paused;
+    _lastTurnUS = sceneTimeUS;
     return _lightRaces;
 }
 

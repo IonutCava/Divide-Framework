@@ -66,6 +66,7 @@ class CloudShadowSchedule
     std::array<CloudShadowKey, STRIPS> _drawnWith{};
     CloudShadowKey _key{};
     U64 _lastTurnUS = 0u;
+    U64 _lastCallUS = 0u;
     U32 _nextStrip = 0u;
     U32 _staleStrips = 0u;
     bool _drawn = false;
