@@ -211,7 +211,7 @@ namespace Divide
 
         CloudShadowSchedule schedule;
         CloudShadowKey key{ ._directionToLight = direction( -0.35f ), ._layerHeights = { 1500.f, 4000.f } };
-        U64 timeUS = Time::SecondsToMicroseconds( 5u );
+        U64 timeUS = Time::SecondsToMicroseconds<U64>( 5u );
         REQUIRE( schedule.next( key, timeUS )._count == ROWS );
 
         SECTION( "Whether it moves smoothly or in steps, at any frame rate, and an ordinary one takes one strip per frame" )
@@ -295,7 +295,7 @@ namespace Divide
             CHECK( mostRows() == Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
 
             // Nobody asks for rows while the light casts no shadows, at night for example
-            timeUS += Time::SecondsToMicroseconds( 60u );
+            timeUS += Time::SecondsToMicroseconds<U64>( 60u );
             key._directionToLight = direction( -1.f );
             CHECK( mostRows() == Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
         }
