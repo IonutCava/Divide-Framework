@@ -58,6 +58,7 @@ public:
     };
 
     using ReloadCallback = DELEGATE<void, Script&>;
+    using InterruptCallback = DELEGATE<void>;
 
     // A string ending in ".luau" (any letter case) is loaded from that file; anything else is Luau source code.
     explicit Script( std::string_view scriptPathOrCode );
@@ -93,6 +94,9 @@ public:
     bool call( FunctionHandle handle, Args... args );
 
     void onReload( ReloadCallback&& callback );
+    // For state the script holds in the engine, which must not outlive the code that set it. Runs after a call that
+    // failed, when a new body takes over (before the reload callbacks) and when the script is destroyed.
+    void onInterrupted( InterruptCallback&& callback );
 
     [[nodiscard]] size_t memoryBytes() const noexcept { return _memoryBytes; }
     [[nodiscard]] U64 allocationCount() const noexcept { return _allocationCount; }
@@ -112,6 +116,7 @@ protected:
     bool finishCall( I32 argCount );
     void reload();
     void releaseFunctionRefs();
+    void interrupt();
     void reportError( lua_State* thread );
     void reportError( std::string_view message );
 
@@ -126,6 +131,7 @@ protected:
     };
 
     vector<ReloadCallback> _reloadCallbacks;
+    vector<InterruptCallback> _interruptCallbacks;
     vector<FunctionRef> _functionRefs;
     vector<U64> _loggedErrors;
     FileNameAndPath _scriptFile;
