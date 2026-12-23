@@ -43,7 +43,8 @@ namespace
         return flag == SceneGraphNode::Flags::SELECTED || 
                flag == SceneGraphNode::Flags::HOVERED ||
                flag == SceneGraphNode::Flags::ACTIVE ||
-               flag == SceneGraphNode::Flags::VISIBILITY_LOCKED;
+               flag == SceneGraphNode::Flags::VISIBILITY_LOCKED ||
+               flag == SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE;
     }
 };
 
@@ -239,7 +240,7 @@ SceneGraphNode::~SceneGraphNode()
 
     if ( _sceneGraph != nullptr )
     {
-        Attorney::SceneGraphSGN::onNodeDestroy( _sceneGraph, this );
+        Attorney::SceneGraphSGN::onNodeDestroyed( _sceneGraph, this );
         // Bottom up
         {
             LockGuard<SharedMutex> w_lock( _children._lock );
@@ -378,7 +379,8 @@ void SceneGraphNode::setParentInternal()
         _parent->invalidateRelationshipCache();
     }
     {// Carry over new parent's flags and settings
-        constexpr Flags flags[] = { Flags::SELECTED, Flags::HOVERED, Flags::ACTIVE, Flags::VISIBILITY_LOCKED };
+        constexpr Flags flags[] = { Flags::SELECTED, Flags::HOVERED, Flags::ACTIVE, Flags::VISIBILITY_LOCKED,
+                                    Flags::SHADOW_AT_ANY_SIZE };
         for (const Flags flag : flags)
         {
             if (_parent->hasFlag(flag))
@@ -902,8 +904,6 @@ void SceneGraphNode::sceneUpdate(const U64 deltaTimeUS, SceneState& sceneState)
             clearFlag( Flags::LOADING );
         }
     }
-
-    clearFlag(Flags::PARENT_POST_RENDERED);
 }
 
 void SceneGraphNode::processEvents()
@@ -937,6 +937,14 @@ void SceneGraphNode::processEvents()
                           static_cast<Flags>(evt._flag) == Flags::LOADING )
                 {
                     sceneGraph()->invalidateWorldAO();
+                }
+                else if ( static_cast<Flags>(evt._flag) == Flags::SHADOW_AT_ANY_SIZE )
+                {
+                    if ( const BoundsComponent* bounds = get<BoundsComponent>(); bounds != nullptr )
+                    {
+                        const bool isStatic = usageContext() == NodeUsageContext::NODE_STATIC;
+                        sceneGraph()->invalidateShadowBounds( *this, bounds->getBoundingSphere(), isStatic );
+                    }
                 }
                 if (static_cast<Flags>(evt._flag) == Flags::SELECTED)
                 {
@@ -1337,7 +1345,10 @@ FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
         return FrustumCollision::FRUSTUM_OUT;
     }
 
-    if (bounds.getExtent().maxComponent() < std::max(params._minExtents.maxComponent(), 0.f))
+    const bool keepAnySize = ( cullFlags & to_base( CullOptions::KEEP_ANY_SIZE_CASTERS ) ) != 0u &&
+                             hasFlag( Flags::SHADOW_AT_ANY_SIZE );
+    if ( !keepAnySize &&
+         bounds.getExtent().maxComponent() < std::max( params._minExtents.maxComponent(), 0.f ) )
     {
         // Node is too small for the current render pass
         return FrustumCollision::FRUSTUM_OUT;
@@ -1409,8 +1420,11 @@ bool SceneGraphNode::saveCache(ByteBuffer& outputBuffer) const
 {
     outputBuffer << BYTE_BUFFER_VERSION;
 
-    return getNode().saveCache(outputBuffer) &&
-           _sceneGraph->GetECSManager().saveCache(this, outputBuffer);
+    const size_t block = outputBuffer.beginBlock();
+    const bool nodeSaved = getNode().saveCache(outputBuffer);
+    outputBuffer.endBlock(block);
+
+    return nodeSaved && _sceneGraph->GetECSManager().saveCache(this, outputBuffer);
 }
 
 bool SceneGraphNode::loadCache(ByteBuffer& inputBuffer)
@@ -1418,9 +1432,14 @@ bool SceneGraphNode::loadCache(ByteBuffer& inputBuffer)
     auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
     inputBuffer >> tempVer;
 
-    return tempVer == BYTE_BUFFER_VERSION &&
-           getNode().loadCache(inputBuffer) &&
-           _sceneGraph->GetECSManager().loadCache(this, inputBuffer);
+    size_t blockEnd = 0u;
+    if (tempVer != BYTE_BUFFER_VERSION || !inputBuffer.readBlock(blockEnd) || !getNode().loadCache(inputBuffer))
+    {
+        return false;
+    }
+    DIVIDE_UNUSED(inputBuffer.rpos(blockEnd));
+
+    return _sceneGraph->GetECSManager().loadCache(this, inputBuffer);
 }
 
 void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut) const

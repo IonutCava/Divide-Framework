@@ -147,16 +147,18 @@ bool SSRPreRenderOperator::execute( const PlayerIndex idx, const CameraSnapshot&
 
     GFX::EnqueueCommand(bufferInOut, _pipelineCmd);
 
-    _uniforms.set( _ID( "invProjectionMatrix" ), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix );
-    _uniforms.set( _ID( "invViewMatrix" ), PushConstantType::MAT4, cameraSnapshot._invViewMatrix );
-    _uniforms.set( _ID( "previousProjectionMatrix" ), PushConstantType::MAT4, prevFrameData._previousProjectionMatrix );
-    _uniforms.set( _ID( "previousViewProjectionMatrix" ), PushConstantType::MAT4, prevFrameData._previousViewProjectionMatrix );
-    _uniforms.set( _ID( "screenDimensions" ), PushConstantType::VEC2, float2( Get( screenTex )->width(), Get( screenTex )->height() ) );
-    _uniforms.set( _ID( "maxScreenMips" ), PushConstantType::UINT, screenMipCount );
-    _uniforms.set( _ID( "_zPlanes" ), PushConstantType::VEC2, cameraSnapshot._zPlanes );
-
     auto sendPushConstantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut );
-    sendPushConstantsCmd->_uniformData = &_uniforms;
+    _viewUniforms.record( GFXDevice::FrameCount(), _uniforms, [&cameraSnapshot, &prevFrameData, screenTex, screenMipCount, sendPushConstantsCmd]( UniformData& uniforms )
+    {
+        uniforms.set( _ID( "invProjectionMatrix" ), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix );
+        uniforms.set( _ID( "invViewMatrix" ), PushConstantType::MAT4, cameraSnapshot._invViewMatrix );
+        uniforms.set( _ID( "previousProjectionMatrix" ), PushConstantType::MAT4, prevFrameData._previousProjectionMatrix );
+        uniforms.set( _ID( "previousViewProjectionMatrix" ), PushConstantType::MAT4, prevFrameData._previousViewProjectionMatrix );
+        uniforms.set( _ID( "screenDimensions" ), PushConstantType::VEC2, float2( Get( screenTex )->width(), Get( screenTex )->height() ) );
+        uniforms.set( _ID( "maxScreenMips" ), PushConstantType::UINT, screenMipCount );
+        uniforms.set( _ID( "_zPlanes" ), PushConstantType::VEC2, cameraSnapshot._zPlanes );
+        sendPushConstantsCmd->_uniformData = &uniforms;
+    } );
     sendPushConstantsCmd->_fastData.data[0] = (cameraSnapshot._projectionMatrix * _projToPixelBasis);
     sendPushConstantsCmd->_fastData.data[1] = cameraSnapshot._projectionMatrix;
     GFX::EnqueueCommand<GFX::DrawCommand>(bufferInOut)->_drawCommands.emplace_back();

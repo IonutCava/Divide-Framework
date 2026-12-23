@@ -325,7 +325,6 @@ class Material final : public CachedResource {
     static void SelectDebugView(MaterialDebugFlag flag) noexcept;
     /// True for the views that the material shaders draw. The others are drawn by post-processing.
     [[nodiscard]] static bool DrawnByMaterialShaders(MaterialDebugFlag flag) noexcept;
-    static void Update(U64 deltaTimeUS);
     [[nodiscard]] U64 coverageRevision() const noexcept { return _coverageRevision.load(std::memory_order_relaxed); }
     static bool Clone(Handle<Material> src, Handle<Material>& dst, std::string_view nameSuffix, bool allowXMLOverrides = false);
 
@@ -483,6 +482,8 @@ class Material final : public CachedResource {
                                                DescriptorSet& descriptorOut );
 
     void recomputeShaders();
+    /// True until update() requests shaders for the latest change or global rebuild
+    [[nodiscard]] bool shadersOutdated() const noexcept;
 
     void setShaderProgramInternal(RenderStagePass stagePass, bool debugProgram);
     void reportShaderFailure(ShaderProgramInfo& info, RenderStagePass stagePass, ResourceState state);
@@ -580,9 +581,12 @@ class Material final : public CachedResource {
     std::atomic<U64> _coverageRevision{1u};
     /// Offset of the material's block in ExtensionPool(), 0 when it has none
     std::atomic<U32> _extensionOffset{ 0u };
+    /// Value of s_shaderEpoch that this material's shaders were requested for
+    U32 _shaderEpoch{ s_shaderEpoch.load( std::memory_order_relaxed ) };
     std::atomic_bool _extensionsDirty{ false };
 
-    static bool s_shadersDirty;
+    /// Counts global shader rebuilds. A material that is behind neither draws nor counts as up to date until it recomputes its shaders.
+    static std::atomic<U32> s_shaderEpoch;
     static std::atomic<MaterialDebugFlag> s_debugView;
     static DebugViewObserver s_debugViewObserver;
     static MaterialExtensionPool s_extensionPool;
