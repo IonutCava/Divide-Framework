@@ -192,9 +192,11 @@ NOINITVTABLE_CLASS(ShadowMap)
                                                  F32 nearOffset, U32 resolution, const BoundingBox* casters, F32& coverageRadius,
                                                  F32 minLightReach = 0.f );
 
-    // Smallest caster extent drawn into a cascade (see Config::Lighting::CSM_CASTER_SIZE_BANDS). splitEnds holds each cascade's
+    // The entry of Config::Lighting::CSM_CASTER_SIZE_BANDS that applies to a cascade. splitEnds holds each cascade's
     // far distance from the camera in metres; a cascade starts where the previous one ends.
-    [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds, U8 cascade ) noexcept;
+    [[nodiscard]] static const Config::Lighting::CSMCasterSizeBand& CascadeCasterSizeBand( std::span<const F32> splitEnds, U8 cascade ) noexcept;
+    // Smallest caster extent drawn into a cascade. shadowAtAnySize: the caster has SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE.
+    [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds, U8 cascade, bool shadowAtAnySize = false ) noexcept;
 
     // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
     // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.
@@ -268,13 +270,6 @@ NOINITVTABLE_CLASS(ShadowMap)
     {
         return stagePass._stage == RenderStage::SHADOW &&
                stagePass._variant == WORLD_AO_VARIANT;
-    }
-
-    /// Whether a pass draws a caster that is below its size limit. World AO keeps the limit: it holds the shape of the
-    /// surroundings, and a small moving object would only make it redraw.
-    [[nodiscard]] static constexpr bool DrawsSmallCaster( const RenderStagePass& stagePass, const bool shadowAtAnySize ) noexcept
-    {
-        return shadowAtAnySize && stagePass._stage == RenderStage::SHADOW && !IsWorldAOPass( stagePass );
     }
 
     [[nodiscard]] static U16 WorldAOCullFlags() noexcept;

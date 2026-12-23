@@ -16,7 +16,6 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Headers/PlatformRuntime.h"
-#include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Scenes/Headers/SceneState.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -1346,7 +1345,9 @@ FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
         return FrustumCollision::FRUSTUM_OUT;
     }
 
-    if ( !ShadowMap::DrawsSmallCaster( params._stagePass, hasFlag( Flags::SHADOW_AT_ANY_SIZE ) ) &&
+    const bool keepAnySize = ( cullFlags & to_base( CullOptions::KEEP_ANY_SIZE_CASTERS ) ) != 0u &&
+                             hasFlag( Flags::SHADOW_AT_ANY_SIZE );
+    if ( !keepAnySize &&
          bounds.getExtent().maxComponent() < std::max( params._minExtents.maxComponent(), 0.f ) )
     {
         // Node is too small for the current render pass
