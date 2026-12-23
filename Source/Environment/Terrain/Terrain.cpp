@@ -26,6 +26,7 @@
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 
 #include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Material/Headers/SurfaceHeight.h"
 #include "Platform/Headers/PlatformDefines.h"
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
@@ -411,11 +412,7 @@ bool Terrain::load( PlatformContext& context )
     normalDescriptor._textureOptions._alphaChannelTransparency = false; //not really needed
     normalDescriptor._textureOptions._isNormalMap = true;
 
-    TextureDescriptor& extraDescriptor = textureExtraMaps._propertyDescriptor;
-    extraDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-    extraDescriptor._layerCount = extraMapCount;
-    extraDescriptor._textureOptions._alphaChannelTransparency = false; //who knows what we pack here?
-    extraDescriptor._textureOptions._isNormalMap = false;
+    textureExtraMaps._propertyDescriptor = SurfaceHeightDescriptor( extraMapCount );
 
     ResourceDescriptor<Material> terrainMaterialDescriptor("terrainMaterial_" + name);
     Handle<Material> terrainMaterialHandle = CreateResource(terrainMaterialDescriptor);

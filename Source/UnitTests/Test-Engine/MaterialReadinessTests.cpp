@@ -1110,6 +1110,38 @@ namespace Divide
             CHECK( output.child( "texture" ).child( "UNIT0" ).child( "usage" ).text() == "REPLACE" );
         }
 
+        // Changing only the bump method must re-evaluate the profile of an already bound file.
+        {
+            XML::Document input;
+            const XML::Node node = input.root().appendChild( "Material" );
+            node.appendChild( "version" ).setValue( 1u );
+            const XML::Node method = node.appendChild( "bumpMethod" );
+            const XML::Node height = node.appendChild( "texture" ).appendChild( "HEIGHTMAP" );
+            height.appendChild( "path" ).setText( directory.fileSystemPath().string() );
+            height.appendChild( "name" ).setText( "large.pgm" );
+            height.appendChild( "srgb" ).setValue( true );
+            for ( const auto mode : { BumpMethod::PARALLAX, BumpMethod::PARALLAX_OCCLUSION } )
+            {
+                Material loaded{ ResourceDescriptor<Material>{ "height-profile-xml" } };
+                constexpr TextureSlot slot = TextureSlot::HEIGHTMAP;
+                SCOPE_EXIT { loaded.setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ); };
+                method.setText( "NONE" );
+                loaded.loadFromXML( node );
+                REQUIRE( loaded.getTexture( slot ) != INVALID_HANDLE<Texture> );
+                CHECK( Get( loaded.getTexture( slot ) )->descriptor()._textureOptions._outputFormat == ImageTools::ImageOutputFormat::AUTO );
+                method.setText( TypeUtil::BumpMethodToString( mode ) );
+                loaded.loadFromXML( node );
+                REQUIRE( loaded.getTexture( slot ) != INVALID_HANDLE<Texture> );
+                const TextureDescriptor& desc = Get( loaded.getTexture( slot ) )->descriptor();
+                CHECK( desc._packing == GFXImagePacking::NORMALIZED );
+                CHECK( desc._textureOptions._outputFormat == ImageTools::ImageOutputFormat::BC4 );
+                method.setText( "NONE" );
+                loaded.loadFromXML( node );
+                REQUIRE( loaded.getTexture( slot ) != INVALID_HANDLE<Texture> );
+                CHECK( Get( loaded.getTexture( slot ) )->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB );
+            }
+        }
+
         ResourceDescriptor<Texture> descriptor{ "terrain-helpers" };
         descriptor.assetLocation( directory );
         const bool incompatible = GENERATE( false, true );

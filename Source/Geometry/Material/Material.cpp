@@ -3,6 +3,7 @@
 #include "Headers/Material.h"
 #include "Headers/LegacyMaterialConversion.h"
 #include "Headers/ShaderComputeQueue.h"
+#include "Headers/SurfaceHeight.h"
 
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -2543,12 +2544,21 @@ namespace Divide
                     bool& srgb = _textures[to_base(usage)]._srgb;
 
                     op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
-                    srgb = textureNode.child("srgb").value<bool>(srgb);
+                    const BumpMethod bump = properties().bumpMethod();
+                    const bool surfaceHeight = usage == TextureSlot::HEIGHTMAP &&
+                                               ( bump == BumpMethod::PARALLAX || bump == BumpMethod::PARALLAX_OCCLUSION );
+                    srgb = !surfaceHeight && textureNode.child( "srgb" ).value<bool>( srgb );
 
                     const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
-                    if ( crtTex != INVALID_HANDLE<Texture> && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
+                    if ( crtTex != INVALID_HANDLE<Texture> )
                     {
-                        continue;
+                        const Texture* current = Get( crtTex );
+                        const bool cookedHeight = current->descriptor()._textureOptions._outputFormat == ImageTools::ImageOutputFormat::BC4;
+                        if ( ( usage != TextureSlot::HEIGHTMAP || surfaceHeight == cookedHeight ) &&
+                             ( current->assetLocation() / current->assetName() ) == ( texPath / texName ) )
+                        {
+                            continue;
+                        }
                     }
 
                     _textures[to_base( usage )]._useInGeometryPasses = useInGeometryPasses;
@@ -2560,7 +2570,11 @@ namespace Divide
 
                     TextureDescriptor& texDesc = texture._propertyDescriptor;
                     texDesc._texType = TextureType::TEXTURE_2D_ARRAY;
-                    if ( srgb )
+                    if ( surfaceHeight )
+                    {
+                        texDesc = SurfaceHeightDescriptor();
+                    }
+                    else if ( srgb )
                     {
                         texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;
                     }
