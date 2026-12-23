@@ -11,6 +11,7 @@
 #include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glMemoryManager.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/GLWrapper.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glLockManager.h"
+#include "Platform/Video/RenderBackend/OpenGL/Headers/glStateTracker.h"
 
 #include <SDL3/SDL.h>
 #include <glbinding/Binding.h>
@@ -24,6 +25,37 @@ namespace Divide
         sync.reset();
         CHECK( sync._frameNumber == SyncObject::INVALID_FRAME_NUMBER );
         CHECK( sync._syncObject == nullptr );
+    }
+
+    // Every request matches the caller's own state, so none may reach the driver.
+    // Without a context such a call crashes.
+    TEST_CASE( "Every thread tracks the pixel store state of its own OpenGL context", "[gl_state_tracker]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const PixelAlignment mainAlignment{ ._alignment = 1u, ._rowLength = 512u, ._skipPixels = 3u, ._skipRows = 5u };
+
+        GLStateTracker tracker{};
+        tracker.unpackAlignment() = mainAlignment;
+        tracker.packAlignment()   = mainAlignment;
+
+        bool workerStartsWithDefaults = false;
+        bool workerKeepsItsOwnState   = false;
+        std::thread worker( [&tracker, &workerStartsWithDefaults, &workerKeepsItsOwnState]
+        {
+            workerStartsWithDefaults = tracker.unpackAlignment()._rowLength == 0u && tracker.packAlignment()._rowLength == 0u &&
+                                       !tracker.setPixelUnpackAlignment( {} ) && !tracker.setPixelPackAlignment( {} );
+
+            const PixelAlignment workerAlignment{ ._alignment = 1u, ._rowLength = 64u };
+            tracker.unpackAlignment() = workerAlignment;
+            tracker.packAlignment()   = workerAlignment;
+            workerKeepsItsOwnState    = !tracker.setPixelUnpackAlignment( workerAlignment ) && !tracker.setPixelPackAlignment( workerAlignment );
+        } );
+        worker.join();
+
+        CHECK( workerStartsWithDefaults );
+        CHECK( workerKeepsItsOwnState );
+        CHECK_FALSE( tracker.setPixelUnpackAlignment( mainAlignment ) );
+        CHECK_FALSE( tracker.setPixelPackAlignment( mainAlignment ) );
     }
 
     namespace
@@ -385,6 +417,48 @@ namespace Divide
             allocator.deallocate();
         }
 
+        CHECK( gl46core::glGetError() == gl46core::GL_NO_ERROR );
+    }
+
+    // Hidden: it uses the GPU, so only a run that asks for the window tests may start it.
+    TEST_CASE( "A worker upload leaves the pixel store state of the main OpenGL context alone", "[.window_context][gl_state_tracker]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const GLTestContext context;
+        if ( !context.error().empty() )
+        {
+            SKIP( "No OpenGL context on this machine. " << context.error() );
+        }
+
+        const auto unpackRowLength = []
+        {
+            gl46core::GLint rowLength = -1;
+            gl46core::glGetIntegerv( gl46core::GL_UNPACK_ROW_LENGTH, &rowLength );
+            return rowLength;
+        };
+
+        GLStateTracker tracker{};
+        CHECK( tracker.setPixelUnpackAlignment( { ._alignment = 1u, ._rowLength = 512u } ) );
+
+        // A loader thread uploads a texture before the main thread resets its own state.
+        gl46core::GLint workerRowLength = -1;
+        std::thread worker( [&context, &tracker, &unpackRowLength, &workerRowLength]
+        {
+            if ( context.bindWorker() )
+            {
+                tracker.setPixelUnpackAlignment( { ._alignment = 1u, ._rowLength = 64u } );
+                workerRowLength = unpackRowLength();
+                tracker.setPixelUnpackAlignment( {} );
+                context.releaseWorker();
+            }
+        } );
+        worker.join();
+
+        CHECK( workerRowLength == 64 );
+        CHECK( unpackRowLength() == 512 );
+        tracker.setPixelUnpackAlignment( {} );
+        CHECK( unpackRowLength() == 0 );
         CHECK( gl46core::glGetError() == gl46core::GL_NO_ERROR );
     }
 }

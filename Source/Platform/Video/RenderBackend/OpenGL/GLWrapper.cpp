@@ -252,7 +252,7 @@ namespace Divide
             gl46core::GLint previousPackBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
             GLStateTracker& stateTracker = GL_API::GetStateTracker();
-            const PixelAlignment previousPackAlignment = stateTracker._packAlignment;
+            const PixelAlignment previousPackAlignment = stateTracker.packAlignment();
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
             const ImageReadbackData data = texture->readData( 0u, {} );
             stateTracker.setPixelPackAlignment( previousPackAlignment );
