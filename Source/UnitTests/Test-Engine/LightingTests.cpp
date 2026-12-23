@@ -231,6 +231,98 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Retired probe captures are not sampled until they are captured again", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+        // Still queued when the captures are retired
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+
+        filters.retireFiltered();
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        filters.advance();
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        CHECK( filters.ownedLayer( 10 ) == 0u );
+        CHECK( filters.ownedLayer( 11 ) == 1u );
+
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+        CHECK( filters.sampleLayer( 11 ) == 1u );
+        filters.advance();
+        CHECK( filters.sampleLayer( 11 ) == 1u );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+    }
+
+    TEST_CASE( "A retired capture whose filter partly fails is not repaired", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.retireFiltered();
+        filters.advance();
+        result._expected = 2u;
+        result._issued   = 1u;
+        filters.finishFilter( 0u, result );
+        // The probe is drawn again anyway, so the retired capture is neither repaired nor shown
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        result._expected = 2u;
+        result._issued   = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "A probe whose retired capture is still queued captures again once it is filtered", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY     = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        constexpr U16 INVALID = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        // The revised sky light is queued first, and a probe captured in the same frame waits behind it
+        filters.enqueue( SKY );
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        REQUIRE( filters.filtering( SKY ) );
+        filters.retireFiltered();
+
+        // The dirty probe cannot capture over a source that is still queued, so it stays dirty until that entry drains
+        for ( U8 step = 0u; step < 3u; ++step )
+        {
+            filters.beginPass();
+            CHECK( filters.pending( 0u ) );
+            CHECK( filters.allocateSlice( false, 0u, 10 ) == INVALID );
+            CHECK( filters.sampleLayer( 10 ) == SKY );
+            filters.advance();
+        }
+        REQUIRE( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
     TEST_CASE( "Recovery accounts for disabled probes that retain their reservation", "[lighting][ibl]" )
     {
         SceneEnvironmentProbePool::FilterQueue filters;
@@ -973,6 +1065,73 @@ namespace Divide
         CHECK(LOCAL_SHADOW_SCALE(0.4f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(1.f));
     }
 
+    TEST_CASE("A slope clears the depth its own shadow texel holds, however the light meets it", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        // Lit head-on, a receiver stays put, and rounding of the cosine changes nothing
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(1.f) == 0.f);
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(1.0001f) == 0.f);
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(-0.25f) == CSM_RECEIVER_OFFSET_TEXELS(0.25f));
+
+        for (F32 degrees = 1.f; degrees < 89.f; degrees += 1.f)
+        {
+            CAPTURE(degrees);
+            const F32 incidence = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+            const F32 texels = CSM_RECEIVER_OFFSET_TEXELS(std::cos(incidence));
+            // More would shrink the shadows of thin casters without need
+            CHECK(texels <= 1.f);
+            // Along the light, a step along the normal clears the slope by its length over the cosine
+            const F32 clearance = texels / std::cos(incidence);
+            const F32 slopeAcrossTexel = std::tan(incidence);
+            CHECK(clearance == Catch::Approx(slopeAcrossTexel).epsilon(1e-3));
+            // The moments still clear the half texel between a texel's centre and its edge, with room for their blur
+            CHECK(clearance * CSM_MOMENTS_OFFSET_SCALE > 0.5f * slopeAcrossTexel);
+        }
+    }
+
+    TEST_CASE("The shadow lookup moves off its own surface, whichever way the triangle is wound", "[lighting][shadows][csm]")
+    {
+        using std::abs;
+        constexpr bool ONE_SIDED = false, TWO_SIDED = true;
+        const auto dot = [](const float2 a, const float2 b) { return Dot(a, b); };
+        // In a plane, by angle from straight up. The light falls straight down.
+        const auto direction = [](const F32 degrees)
+        {
+            const F32 angle = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+            return float2(std::sin(angle), std::cos(angle));
+        };
+        const float2 light = -direction(0.f);
+        const auto moved = [&light, &dot](const bool isTwoSided, const float2 face, const float2 shading)
+        {
+            return CSM_RECEIVER_NORMAL(isTwoSided, face, shading, light);
+        };
+
+        for (const F32 winding : { 1.f, -1.f })
+        {
+            CAPTURE(winding);
+            for (F32 slope = 0.f; slope < 90.f; slope += 5.f)
+            {
+                CAPTURE(slope);
+                const float2 outer = direction(slope);
+                // A lit surface moves towards the light, also without a shading normal
+                CHECK(Dot(moved(ONE_SIDED, outer * winding, outer), outer) > 0.f);
+                CHECK(Dot(moved(TWO_SIDED, outer * winding, outer), outer) > 0.f);
+                CHECK(Dot(moved(ONE_SIDED, outer * winding, float2(0.f)), outer) > 0.f);
+            }
+
+            // The face leans 20 degrees past the light while its smooth shading still faces it
+            const float2 leaning = direction(110.f);
+            const float2 smooth = direction(70.f);
+            // A one-sided surface moves out of itself, a two-sided one towards the light
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, smooth), leaning) > 0.f);
+            CHECK(Dot(moved(TWO_SIDED, leaning * winding, smooth), light) < 0.f);
+
+            // Shading that also turned away from the light, or that has little to do with the face, changes nothing
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, direction(100.f)), light) < 0.f);
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, direction(30.f)), light) < 0.f);
+        }
+    }
+
     TEST_CASE("Caster depths bound visibility only behind a nearer surface", "[lighting][shadows][csm]")
     {
         using std::clamp;
@@ -988,13 +1147,6 @@ namespace Divide
         CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f + 0.25f, tolerance) == 0.f);
         // Cascade 0 spans about 143 m of depth: a wall top 2.8 m in front fully occludes.
         CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 2.8f / 143.f, tolerance) == 1.f);
-
-        // Receivers facing the light stay put. Grazing ones step a full texel off their own silhouette.
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.f) == 0.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.f) == 1.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(-0.25f) == CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.0001f) == 0.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.5f) < CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
 
         // The lit half of each texel edge keeps the moments' visibility.
         for (const F32 occluded : { 0.f, 0.25f, 0.5f })

@@ -82,6 +82,28 @@ namespace Attorney
     class RenderingCompOITTestAccess;
 }
 
+/// Returns the nearest ancestor for which renders() is true, or nullptr if there is none or this frame's walk already passed through here.
+/// Every node on the way is stamped with the frame, so siblings share one walk however many frames pass between simulation ticks.
+template<typename Node, typename GetParent, typename GetFrameStamp, typename Renders>
+[[nodiscard]] Node* ClaimPostRenderAncestor( Node* ancestor, const U64 frame, const GetParent& getParent, const GetFrameStamp& getFrameStamp, const Renders& renders )
+{
+    for ( ; ancestor != nullptr; ancestor = getParent( *ancestor ) )
+    {
+        U64& stamp = getFrameStamp( *ancestor );
+        if ( stamp == frame )
+        {
+            return nullptr;
+        }
+        stamp = frame;
+        if ( renders( *ancestor ) )
+        {
+            return ancestor;
+        }
+    }
+
+    return nullptr;
+}
+
 struct RenderParams
 {
     GenericDrawCommand _cmd;
