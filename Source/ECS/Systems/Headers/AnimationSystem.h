@@ -64,7 +64,6 @@ namespace Divide {
 
         /// Valid only during updateBlendedPoses. Kept to reuse its memory.
         vector<Animation::BlendedPose*> _blendedPoses;
-        U64 _updateIndex = 0u;
     };
 }
 

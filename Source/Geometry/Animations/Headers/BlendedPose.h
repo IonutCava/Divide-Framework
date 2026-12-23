@@ -37,6 +37,8 @@ namespace Divide::Animation
 
         struct LayerClip
         {
+            /// Names the mask for playsRequest. Zero is the whole skeleton.
+            U64  _maskID{ 0u };
             U32  _clip{ NO_CLIP };
             /// Zero switches at once
             F32  _fadeSeconds{ 0.f };
@@ -62,6 +64,8 @@ namespace Divide::Animation
         /// The mask holds one weight per joint; an empty one covers the whole skeleton. A clip without a length has to loop.
         void playLayer( U8 layer, const LayerClip& clip, std::span<const F32> jointWeights );
         void stopLayer( U8 layer, F32 fadeSeconds ) noexcept;
+        /// True if playing this looping clip again would change nothing. Cheap enough to ask in every update.
+        [[nodiscard]] bool playsRequest( U8 layer, const LayerClip& clip ) const noexcept;
 
         void advance( const Playback& playback ) noexcept;
         /// Builds the pose from the current clips, times and weights
@@ -76,12 +80,13 @@ namespace Divide::Animation
         /// Lines from every joint to its parent, in mesh space
         [[nodiscard]] const vector<Line>& skeletonLines();
 
-        /// Returns true for the first caller with this number, so that parts that share the pose move it only once per update
-        [[nodiscard]] bool claimUpdate( U64 updateIndex ) noexcept;
         /// Adds the current pose, and the one that was drawn in the previous frame, to this frame's table. Every part can call it.
         [[nodiscard]] Offsets write( SkinPaletteTable& tableInOut );
         /// Adds only the pose that was drawn last, for a character that has stopped blending
         [[nodiscard]] U32 writeLastDrawn( SkinPaletteTable& tableInOut ) const;
+
+        /// Identifies the part whose playback drives layer 0. Only compared, never read. Null if that part is gone.
+        PROPERTY_RW( const void*, leader, nullptr );
 
     private:
         struct LayerSource
@@ -97,6 +102,7 @@ namespace Divide::Animation
         {
             LayerSource _current{};
             LayerSource _previous{};
+            U64 _maskID{ 0u };
             /// Share of the current clip against the previous one
             F32 _crossfade{ 1.f };
             /// Share of the layer against the ones below it
@@ -130,7 +136,6 @@ namespace Divide::Animation
         const Skeleton& _skeleton;
         U64 _revision{ 0u };
         U64 _linesRevision{ 0u };
-        U64 _updateIndex{ U64_MAX };
         U64 _writtenFrame{ 0u };
         Offsets _written{};
         U8 _currentPalette{ 0u };

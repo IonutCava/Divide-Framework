@@ -72,6 +72,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     };
 
     explicit AnimationComponent(SceneGraphNode* parentSGN, PlatformContext& context);
+    ~AnimationComponent() override;
 
     void setAnimator(SceneAnimator* animator);
 
@@ -137,7 +138,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     /// All parts with the same animator follow the first of them.
     static bool CrossfadeCharacterAnimation( SceneGraphNode* node, std::string_view name, F32 seconds );
     /// Plays a clip over the character's current one, on a layer from 1 up to BlendedPose::MAX_LAYERS - 1. Higher layers cover lower ones.
-    /// All parts with the same animator follow the first of them until no layer plays. Returns false if the character does not have the
+    /// All parts with the same animator follow the first of them, in scene graph order, until no layer plays. Returns false if the character does not have the
     /// clip or the joint, or if the clip has no length and does not loop.
     static bool PlayCharacterLayer( SceneGraphNode* node, U8 layer, std::string_view name, const LayerSettings& settings );
     static void StopCharacterLayer( SceneGraphNode* node, U8 layer, F32 fadeSeconds );
@@ -176,6 +177,8 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     static void StopLayerOnParts( PartList parts, U8 layer, F32 fadeSeconds );
     /// The pose that parts with the animator of the first one share from now on. Null if the animator's clips cannot be blended.
     [[nodiscard]] static Animation::BlendedPose* ShareBlendedPose( PartList parts );
+    /// Another part leads the pose if this one did
+    void leaveBlendedPose() noexcept;
     /// The pose to draw instead of the baked frame, or null while the character is not blending
     [[nodiscard]] Animation::BlendedPose* activeBlend() const noexcept;
     [[nodiscard]] D64 clipSeconds() const noexcept;

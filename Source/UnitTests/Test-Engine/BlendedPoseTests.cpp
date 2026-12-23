@@ -467,4 +467,80 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Asking parts for a layer that already plays builds nothing", "[animation][blend]" )
+    {
+        BlendFixture fixture{};
+        AnimationComponent body{ nullptr, fixture._context };
+        AnimationComponent prop{ nullptr, fixture._context };
+        body.setAnimator( &fixture._animator );
+        prop.setAnimator( &fixture._animator );
+        const std::array<AnimationComponent*, 2u> parts{ &body, &prop };
+        Access::SetComponents( fixture._system, { &body, &prop } );
+
+        const AnimationComponent::LayerSettings settings{ ._joint = "head", ._fadeSeconds = 0.2f };
+        REQUIRE( Access::PlayLayer( parts, 1u, fixture.clipName( 1u ), settings ) );
+        fixture.step( 50.f );
+        const U64 revision = Access::BlendRevision( body );
+        REQUIRE( revision != 0u );
+
+        CHECK( Access::PlayLayer( parts, 1u, fixture.clipName( 1u ), settings ) );
+        CHECK( Access::BlendRevision( body ) == revision );
+
+        // Anything else about the request has to go through
+        CHECK( Access::PlayLayer( parts, 1u, fixture.clipName( 1u ), { ._fadeSeconds = 0.2f } ) );
+        CHECK( Access::BlendRevision( body ) != revision );
+        const U64 changedRevision = Access::BlendRevision( body );
+        Access::StopLayer( parts, 1u, 0.2f );
+        CHECK( Access::PlayLayer( parts, 1u, fixture.clipName( 1u ), { ._fadeSeconds = 0.2f } ) );
+        CHECK( Access::BlendRevision( body ) != changedRevision );
+    }
+
+    TEST_CASE( "Blending parts on different clips keep following the same part", "[animation][blend]" )
+    {
+        BlendFixture fixture{};
+        const Skeleton& skeleton = fixture.skeleton();
+        const size_t entryCount  = skeleton.paletteSize();
+        vector<F32> mask;
+        REQUIRE( MaskFromJoint( skeleton, _ID( "head" ), mask ) );
+
+        const auto expected = [&fixture, &mask]( const U32 baseClip, const D64 seconds )
+        {
+            Pose ret         = fixture.sample( baseClip, seconds );
+            const Pose layer = fixture.sample( 0u, seconds );
+            for ( size_t joint = 0u; joint < ret.size(); ++joint )
+            {
+                ret[joint] = mask[joint] > 0.f ? layer[joint] : ret[joint];
+            }
+            return fixture.palette( ret );
+        };
+        SkinPaletteTable table;
+        const auto drawn = [entryCount, &table]( AnimationComponent& part )
+        {
+            table.beginFrame();
+            part.writeSkinPalettes( table );
+            return StoredPalette( table, part.skinPaletteOffset(), entryCount );
+        };
+
+        AnimationComponent prop{ nullptr, fixture._context };
+        prop.setAnimator( &fixture._animator );
+        {
+            AnimationComponent body{ nullptr, fixture._context };
+            body.setAnimator( &fixture._animator );
+            REQUIRE( body.playAnimation( 1u ) );
+            const std::array<AnimationComponent*, 2u> parts{ &body, &prop };
+            // The system visits the parts in another order than the scene graph
+            Access::SetComponents( fixture._system, { &prop, &body } );
+
+            REQUIRE( Access::PlayLayer( parts, 1u, fixture.clipName( 0u ), { ._joint = "head" } ) );
+            CHECK( SamePalette( drawn( prop ), expected( 1u, 0.0 ) ) );
+            fixture.step( 100.f );
+            CHECK( SamePalette( drawn( prop ), expected( 1u, 0.1 ) ) );
+        }
+
+        // Without that part, another one takes over
+        Access::SetComponents( fixture._system, { &prop } );
+        fixture.step( 100.f );
+        CHECK( SamePalette( drawn( prop ), expected( 0u, 0.2 ) ) );
+    }
+
 } // namespace Divide

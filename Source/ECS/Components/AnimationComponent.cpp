@@ -238,13 +238,27 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     enabled(false);
 }
 
+AnimationComponent::~AnimationComponent()
+{
+    leaveBlendedPose();
+}
+
+void AnimationComponent::leaveBlendedPose() noexcept
+{
+    if ( _blendedPose != nullptr && _blendedPose->leader() == this )
+    {
+        _blendedPose->leader( nullptr );
+    }
+    _blendedPose.reset();
+}
+
 void AnimationComponent::setAnimator(SceneAnimator* animator)
 {
     if ( _animator != animator )
     {
         _writtenClipIndex  = U32_MAX;
         _writtenFrameIndex = U32_MAX;
-        _blendedPose.reset();
+        leaveBlendedPose();
     }
 
     _animator = animator;
@@ -613,11 +627,32 @@ bool AnimationComponent::PlayLayerOnParts( const PartList parts,
     {
         AnimationComponent& first = *group.front();
         const U32 clip            = first._animator->animationID( name );
+        if ( clip == U32_MAX )
+        {
+            return false;
+        }
+
+        const Animation::BlendedPose::LayerClip request
+        {
+            ._maskID      = settings._joint.empty() ? 0u : _ID( settings._joint ),
+            ._clip        = clip,
+            ._fadeSeconds = settings._fadeSeconds,
+            ._loop        = settings._loop
+        };
+        // Scripts can ask for the same layer in every update
+        const bool playsAlready = std::all_of( group.begin(), group.end(), [&first]( const AnimationComponent* const part )
+        {
+            return part->_blendedPose != nullptr && part->_blendedPose == first._blendedPose;
+        } ) && first._blendedPose->playsRequest( layer, request );
+        if ( playsAlready )
+        {
+            return true;
+        }
+
         vector<F32> jointWeights;
-        if ( clip == U32_MAX ||
-             (!settings._loop && (clip >= first._animator->clips().size() || first._animator->clips()[clip].duration() <= 0.0)) ||
+        if ( (!settings._loop && (clip >= first._animator->clips().size() || first._animator->clips()[clip].duration() <= 0.0)) ||
              (!settings._joint.empty() &&
-              !Animation::MaskFromJoint( first._animator->skeleton(), _ID( settings._joint ), jointWeights )) )
+              !Animation::MaskFromJoint( first._animator->skeleton(), request._maskID, jointWeights )) )
         {
             return false;
         }
@@ -628,13 +663,7 @@ bool AnimationComponent::PlayLayerOnParts( const PartList parts,
             return false;
         }
 
-        pose->playLayer( layer,
-                         {
-                             ._clip        = clip,
-                             ._fadeSeconds = settings._fadeSeconds,
-                             ._loop        = settings._loop
-                         },
-                         { jointWeights.data(), jointWeights.size() } );
+        pose->playLayer( layer, request, { jointWeights.data(), jointWeights.size() } );
         pose->advance
         ( {
             ._baseSeconds = first.clipSeconds(),
@@ -679,10 +708,12 @@ Animation::BlendedPose* AnimationComponent::ShareBlendedPose( const PartList par
     {
         if ( part->_blendedPose != pose )
         {
+            part->leaveBlendedPose();
             part->_blendedPose = pose;
             part->resetPoseBounds();
         }
     }
+    pose->leader( parts.front() );
     return pose.get();
 }
 
@@ -869,7 +900,8 @@ void AnimationComponent::writeSkinPalettes( Animation::SkinPaletteTable& tableIn
     }
 
     // The first baked frame after blending moves from the last blended pose
-    const std::shared_ptr<Animation::BlendedPose> finishedBlend = MOV( _blendedPose );
+    const std::shared_ptr<Animation::BlendedPose> finishedBlend = _blendedPose;
+    leaveBlendedPose();
     const U32 lastBlended = finishedBlend != nullptr && _writtenClipIndex == U32_MAX ? finishedBlend->writeLastDrawn( tableInOut )
                                                                                     : Animation::SkinPaletteTable::INVALID_OFFSET;
 
