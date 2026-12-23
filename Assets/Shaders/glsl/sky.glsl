@@ -171,7 +171,7 @@ vec3 atmosphere( in vec3 eye_dir, in vec3 sunDir, out vec3 clearSky )
 
     float sun_energy = (1.f - exp( -((M_PI * 0.5f) - acos( zenith_angle )) )) * SUN_ENERGY;
     sun_energy *= SKY_AFTERGLOW( sunDirection.y );
-    float sun_fade = 1.f - Saturate( 1.f - exp( sunDirection.y ) );
+    float sun_fade = SKY_SUN_FADE( sunDirection.y );
 
     // Rayleigh coefficients.
     // A sky with few Rayleigh scatterers would run out of them after sunset
@@ -217,7 +217,7 @@ vec3 atmosphere( in vec3 eye_dir, in vec3 sunDir, out vec3 clearSky )
     const vec3 diskColour = mix( dvd_sunColour.xyz, vec3( 1.f ), SKY_SUNSET_WEIGHT( sunDirection.y ) );
     vec3 L0 = (sun_energy * 1900.f * extinction) * sundisk * diskColour;
 
-    const vec3 curve    = vec3( 1.f / (1.2f + (1.2f * sun_fade)) );
+    const vec3 curve    = vec3( SKY_LIGHT_POWER( sunDirection.y ) );
     const float glow    = SKY_GLOW_WEIGHT( sunDirection.y, eye_dir.y, cos_theta );
     const vec3 exposure = dvd_Exposure * mix( vec3( 1.f ), SKY_GLOW_TINT, glow );
     clearSky = pow( Lin * 0.04f, curve ) * exposure;
