@@ -115,6 +115,7 @@ inline GrassGroundBlendSettings ReadGrassGroundBlend( const XML::Node& vegetatio
     settings._rootHeight    = read( "rootHeight", settings._rootHeight, GrassGroundBlendSettings::MIN_ROOT_HEIGHT, 1.f );
     settings._rootStrength  = read( "rootStrength", settings._rootStrength, 0.f, 1.f );
     settings._rootOcclusion = read( "rootOcclusion", settings._rootOcclusion, 0.f, 1.f );
+    settings._footLift      = read( "footLift", settings._footLift, 0.f, 1.f );
     settings._tintColour.r  = read( "tintRed", settings._tintColour.r, 0.f, 1.f );
     settings._tintColour.g  = read( "tintGreen", settings._tintColour.g, 0.f, 1.f );
     settings._tintColour.b  = read( "tintBlue", settings._tintColour.b, 0.f, 1.f );
@@ -266,6 +267,7 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassGroundBlend._rootHeight,
                         descriptor.grassGroundBlend._rootStrength,
                         descriptor.grassGroundBlend._rootOcclusion,
+                        descriptor.grassGroundBlend._footLift,
                         descriptor.grassGroundBlend._tintStrength,
                         descriptor.grassGroundBlend._tintStart,
                         descriptor.grassGroundBlend._tintEnd,

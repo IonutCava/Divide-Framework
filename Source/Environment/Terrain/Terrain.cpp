@@ -1306,6 +1306,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.grassGroundBlend._rootHeight = GetVariableF( _descriptor, "grassRootBlendHeight" );
     vegDetails.grassGroundBlend._rootStrength = GetVariableF( _descriptor, "grassRootBlendStrength" );
     vegDetails.grassGroundBlend._rootOcclusion = GetVariableF( _descriptor, "grassRootOcclusion" );
+    vegDetails.grassGroundBlend._footLift = GetVariableF( _descriptor, "grassFootLift" );
     vegDetails.grassGroundBlend._tintColour.set( GetVariableF( _descriptor, "grassTintRed" ),
                                                  GetVariableF( _descriptor, "grassTintGreen" ),
                                                  GetVariableF( _descriptor, "grassTintBlue" ) );

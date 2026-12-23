@@ -143,6 +143,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "grassRootBlendHeight", groundBlend._rootHeight );
         AddVariableF( descriptor, "grassRootBlendStrength", groundBlend._rootStrength );
         AddVariableF( descriptor, "grassRootOcclusion", groundBlend._rootOcclusion );
+        AddVariableF( descriptor, "grassFootLift", groundBlend._footLift );
         AddVariableF( descriptor, "grassTintRed", groundBlend._tintColour.r );
         AddVariableF( descriptor, "grassTintGreen", groundBlend._tintColour.g );
         AddVariableF( descriptor, "grassTintBlue", groundBlend._tintColour.b );

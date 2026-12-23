@@ -929,7 +929,14 @@ namespace Divide
             grassTexDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
             grassTexDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
             Handle<Texture> grassBillboardArray = CreateResource( vegetationBillboards, loadTasks );
-            matPtr->setTexture( TextureSlot::UNIT0, grassBillboardArray, grassSampler, TextureOperation::REPLACE, true );
+            SamplerDescriptor grassPictureSampler = grassSampler;
+            if ( _descriptor.grassGroundBlend._footLift > 0.f )
+            {
+                // A lifted picture leaves nothing to draw below it
+                grassPictureSampler._wrapV = TextureWrap::CLAMP_TO_BORDER;
+                grassPictureSampler._borderColour = TextureBorderColour::TRANSPARENT_BLACK_F32;
+            }
+            matPtr->setTexture( TextureSlot::UNIT0, grassBillboardArray, grassPictureSampler, TextureOperation::REPLACE, true );
 
             // The surface maps share the albedo array's layers. grass.glsl reads them itself, so the material's bump method stays off.
             const auto bindSurfaceMaps = [&]( const TextureSlot slot, const char* name, const string& maps, const bool isNormalMap )
@@ -1593,7 +1600,7 @@ namespace Divide
             uniforms->set( _ID( "dvd_grassGroundUV" ), PushConstantType::VEC4,
                            float4{ terrainBounds._min.x, terrainBounds._min.z, 1.f / terrainSize.x, 1.f / terrainSize.z } );
             uniforms->set( _ID( "dvd_grassRootBlend" ), PushConstantType::VEC4,
-                           float4{ groundBlend._rootHeight, groundBlend._rootStrength, groundBlend._rootOcclusion, 0.f } );
+                           float4{ groundBlend._rootHeight, groundBlend._rootStrength, groundBlend._rootOcclusion, groundBlend._footLift } );
             uniforms->set( _ID( "dvd_grassRootFade" ), PushConstantType::VEC2, float2{ rootFadeStart, rootFadeEnd } );
             uniforms->set( _ID( "dvd_grassSlope" ), PushConstantType::VEC2, float2{ _descriptor.grassPlacement._upright, _descriptor.grassPlacement._tuft } );
             uniforms->set( _ID( "dvd_groundVariation" ), PushConstantType::VEC4, _descriptor.parentTerrain->descriptor()._groundVariation.shaderValue() );
