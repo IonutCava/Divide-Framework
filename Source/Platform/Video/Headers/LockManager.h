@@ -41,7 +41,11 @@ namespace Divide {
 
     enum class RenderAPI : U8;
 
-    constexpr U8 g_MaxLockWaitRetries = 5u;
+    /// Fence waits last one second each. A driver that compiles shaders at their first draw can keep a frame busy for
+    /// several seconds, so only a wait far beyond that counts as a failure.
+    constexpr U8 g_MaxLockWaitRetries = 60u;
+    /// A wait that reaches this many retries is logged once and goes on.
+    constexpr U8 g_LockWaitWarnRetries = 5u;
 
     struct SyncObject
     {
@@ -63,6 +67,8 @@ namespace Divide {
 
         size_t _id{ INVALID_SYNC_ID };
         size_t _generation{ 0u };
+
+        bool operator==( const SyncObjectHandle& ) const = default;
     };
 
     struct BufferLockInstance
@@ -90,35 +96,63 @@ namespace Divide {
         {
             SyncObject_uptr _ptr{ nullptr };
             size_t _generation{ 0u };
+            /// Threads waiting on `_ptr` without holding the pool lock. The sync object is not reset while there are any.
+            U32 _waiters{ 0u };
+            /// A wait on `_ptr` ran into the time limit. Later waits only check it once.
+            bool _waitFailed{ false };
+            /// The fence does not exist yet. See `ReserveSyncObject`. Only the thread that acquired the entry changes it then.
+            bool _reserved{ false };
+
+            void reset();
         };
 
         using BufferLockPool = fixed_vector<BufferLockPoolEntry, 1024, true>;
 
         static void CleanExpiredSyncObjects( RenderAPI api, U64 frameNumber );
+        /// Releases threads that wait for a reserved fence and lets every wait end before the sync objects go away.
         static void Clear();
 
     public:
         virtual ~LockManager() override = default;
 
-        /// Returns false if we encountered an error
+        /// Holds no lock during the wait, so other threads can use this buffer and the sync object pool.
+        /// Returns false if we encountered an error. The range then stays locked for a later attempt.
         bool waitForLockedRange(size_t lockBeginBytes, size_t lockLength);
         /// Returns false if we encountered an error
         bool lockRange(size_t lockBeginBytes, size_t lockLength, SyncObjectHandle syncObj);
 
         [[nodiscard]] static SyncObjectHandle CreateSyncObject(RenderAPI api, U8 flag = DEFAULT_SYNC_FLAG_INTERNAL);
+        /// Ranges can be locked with the returned object right away. Its fence covers all commands issued before
+        /// `PlaceReservedSyncObject`. Other threads that wait for such a range wait for that call first. The main thread cannot,
+        /// so it waits for the commands issued so far and the range stays locked. Main thread only.
+        [[nodiscard]] static SyncObjectHandle ReserveSyncObject( RenderAPI api, U8 flag = DEFAULT_SYNC_FLAG_INTERNAL );
+        static void PlaceReservedSyncObject( RenderAPI api, const SyncObjectHandle& handle );
 
     protected:
+        /// The returned object is reserved until `PlaceFence`.
+        [[nodiscard]] static SyncObjectHandle AcquireSyncObject( RenderAPI api, U8 flag );
+        /// Other threads see the fence only once it is flushed.
+        static void PlaceFence( RenderAPI api, const SyncObjectHandle& handle );
         [[nodiscard]] static bool InitLockPoolEntry( RenderAPI api, BufferLockPoolEntry& entry, U8 flag, U64 frameIdx );
 
-        virtual bool waitForLockedRangeLocked(const SyncObject_uptr& sync, const BufferRange<>& testRange, const BufferLockInstance& lock);
+        /// Called without any lock. `failedBefore`: check the object once instead of waiting for it again.
+        /// Returns false if the wait failed.
+        virtual bool waitForSyncObject( SyncObject& sync, const BufferRange<>& testRange, bool failedBefore );
+        /// Waits until the main thread has placed the fence. Called without any lock. `failedBefore`: check once instead of waiting
+        /// again. Returns false if the fence was not placed in time.
+        virtual bool waitForReservation( const SyncObjectHandle& handle, bool failedBefore );
+        /// Main thread only. Waits until the GPU has finished every command issued so far. Called without any lock.
+        virtual bool waitForIssuedCommands( const BufferRange<>& testRange );
+        [[nodiscard]] virtual std::chrono::milliseconds reservationWaitLimit() const noexcept;
 
     protected:
         mutable Mutex _bufferLockslock;
         fixed_vector<BufferLockInstance, 64, true> _bufferLocks;
-        fixed_vector<BufferLockInstance, 64, true> _swapLocks;
 
         static Mutex s_bufferLockLock;
         static BufferLockPool s_bufferLockPool;
+        /// A fence was placed or a wait has ended.
+        static std::condition_variable s_syncObjectChanged;
     };
 
     FWD_DECLARE_MANAGED_CLASS( LockManager );

@@ -487,7 +487,28 @@ namespace Divide
 
     void SceneGraph::onNodeDestroy( SceneGraphNode* oldNode )
     {
-        invalidateWorldAO(*oldNode);
+        invalidateWorldAO( *oldNode );
+        if ( oldNode == _root )
+        {
+            return;
+        }
+
+        if ( !_unloading )
+        {
+            const BoundsComponent* bounds = oldNode->get<BoundsComponent>();
+            if ( bounds != nullptr && IsShadowCaster( *oldNode ) )
+            {
+                LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
+                pool->onVolumeMoved( bounds->getBoundingSphere(),
+                                     oldNode->usageContext() == NodeUsageContext::NODE_STATIC );
+            }
+        }
+
+        Attorney::SceneGraph::onNodeDestroy( &parentScene(), oldNode );
+    }
+
+    void SceneGraph::onNodeDestroyed( SceneGraphNode* oldNode )
+    {
         invalidateStructure();
         const I64 guid = oldNode->getGUID();
         const bool isRoot = oldNode == _root;
@@ -506,16 +527,6 @@ namespace Divide
         if ( !isRoot )
         {
             invalidateStaticGeometryBounds( *oldNode );
-            if ( !_unloading )
-            {
-                const BoundsComponent* bounds = oldNode->get<BoundsComponent>();
-                if ( bounds != nullptr && IsShadowCaster(*oldNode) )
-                {
-                    LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
-                    pool->onVolumeMoved( bounds->getBoundingSphere(),
-                                         oldNode->usageContext() == NodeUsageContext::NODE_STATIC );
-                }
-            }
         }
         {
             LockGuard<RecursiveMutex> lifetimeLock( _nodeEventLifetimeLock );
@@ -538,8 +549,6 @@ namespace Divide
                           return node && node->getGUID() == guid;
                       } );
         }
-
-        Attorney::SceneGraph::onNodeDestroy( &parentScene(), oldNode );
 
         _nodeListChanged = true;
     }
@@ -946,6 +955,9 @@ namespace Divide
                 return;
             }
 
+            // The components go before the node's destructor runs
+            onNodeDestroy( node );
+
             if ( inPlace )
             {
                 GetEntityManager()->DestroyAndRemoveEntity( node->GetEntityID() );
@@ -1161,6 +1173,16 @@ namespace Divide
         // incomplete if saveCache wrote it that way
         U32 missingCount = 0u;
         U32 changedCount = 0u;
+        std::unordered_set<const SceneGraphNode*> changedNodes;
+        // What a node generates belongs to it: another model can have a part with the same path as one of the old model.
+        // Submeshes always come from a model, and their resource names can repeat between models as well.
+        // Parents come first in the file, so the parent was already checked
+        const auto isPartOfChangedNode = [&changedNodes]( const SceneGraphNode* node )
+        {
+            const bool isPart = node->generated() || node->getNode().type() == SceneNodeType::TYPE_SUBMESH;
+            return isPart && changedNodes.contains( node->parent() );
+        };
+
         for ( U32 i = 0u; i < nodeCount; ++i )
         {
             U64 nodeID = 0u;
@@ -1181,8 +1203,9 @@ namespace Divide
             {
                 ++missingCount;
             }
-            else if ( !Attorney::SceneGraphNodeSceneGraph::loadCache( it->second, inputBuffer ) )
+            else if ( isPartOfChangedNode( it->second ) || !Attorney::SceneGraphNodeSceneGraph::loadCache( it->second, inputBuffer ) )
             {
+                changedNodes.insert( it->second );
                 ++changedCount;
             }
             DIVIDE_UNUSED( inputBuffer.rpos( blockEnd ) );

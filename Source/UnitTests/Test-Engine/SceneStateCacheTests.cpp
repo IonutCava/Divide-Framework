@@ -8,6 +8,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneStateCache.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -34,6 +35,8 @@ namespace Divide
             I32                   _state     = 0;
             bool                  _generated = false;
             std::vector<TestNode> _children{};
+            /// Models create their submeshes without marking them as generated
+            bool                  _subMesh   = false;
         };
 
         /// A scene without content, whose graph holds the given nodes
@@ -112,7 +115,14 @@ namespace Divide
                 {
                     SceneGraphNodeDescriptor descriptor{};
                     descriptor._name = child._name;
-                    descriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ child._name } ) );
+                    if ( child._subMesh )
+                    {
+                        descriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ child._name } ) );
+                    }
+                    else
+                    {
+                        descriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ child._name } ) );
+                    }
                     descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
                     descriptor._generated = child._generated;
                     apply( child, *node.addChildNode( descriptor ) );
@@ -257,6 +267,29 @@ namespace Divide
             ResourcePath    _folder;
         };
 
+        /// Gives one node a version that no build writes, so that the node refuses its state. Parents come first in the state
+        [[nodiscard]] ByteBuffer WithUnreadableNode( ByteBuffer state, const U32 nodeIndex )
+        {
+            ByteBuffer reader = state;
+            U16 version   = 0u;
+            U32 nodeCount = 0u;
+            reader >> version >> nodeCount;
+            REQUIRE( nodeIndex < nodeCount );
+            for ( U32 i = 0u; ; ++i )
+            {
+                U64 nodeID = 0u;
+                size_t blockEnd = 0u;
+                reader >> nodeID;
+                REQUIRE( reader.readBlock( blockEnd ) );
+                if ( i == nodeIndex )
+                {
+                    state.put( reader.rpos(), U16_MAX );
+                    return state;
+                }
+                DIVIDE_UNUSED( reader.rpos( blockEnd ) );
+            }
+        }
+
         [[nodiscard]] TestNode MakeScene( const bool withState )
         {
             const auto state = [withState]( const I32 value )
@@ -268,7 +301,8 @@ namespace Divide
                 return TestNode{ name, state( base ), false, {
                     { "Arm", state( base + 1 ), true, { { "Hand", state( base + 2 ), true } } },
                     { "Arm", state( base + 3 ), true, { { "Hand", state( base + 4 ), true } } },
-                    { "Arm", state( base + 5 ) }
+                    { "Arm", state( base + 5 ) },
+                    { "Body", state( base + 6 ), false, {}, true }
                 } };
             };
             return TestNode{ "ROOT", state( 1 ), false, { robot( "Robot1", 10 ), robot( "Robot2", 20 ), { "Lamp", state( 30 ) } } };
@@ -296,6 +330,7 @@ namespace Divide
                     CHECK( scene.state( { robot, 1u } ) == base + 3 );
                     CHECK( scene.state( { robot, 1u, 0u } ) == base + 4 );
                     CHECK( scene.state( { robot, 2u } ) == base + 5 );
+                    CHECK( scene.state( { robot, 3u } ) == base + 6 );
                 }
                 CHECK( scene.state( { 2u } ) == 30 );
 
@@ -344,7 +379,23 @@ namespace Divide
                 description._children.pop_back();
                 TestScene scene{ context, project, description };
                 scene.load( save );
+                CHECK( scene.state( { 0u, 4u } ) == 0 );
+            }
+
+            SECTION( "A node that no longer fits its state keeps it from the parts it generated" )
+            {
+                TestScene scene{ context, project, description };
+                scene.load( WithUnreadableNode( save, 1u ) );
+                CHECK( scene.state( {} ) == 1 );
+                CHECK( scene.state( { 0u } ) == 0 );
+                CHECK( scene.state( { 0u, 0u } ) == 0 );
+                CHECK( scene.state( { 0u, 0u, 0u } ) == 0 );
+                CHECK( scene.state( { 0u, 1u, 0u } ) == 0 );
                 CHECK( scene.state( { 0u, 3u } ) == 0 );
+                // This child comes from the scene file
+                CHECK( scene.state( { 0u, 2u } ) == 15 );
+                CHECK( scene.state( { 1u, 0u, 0u } ) == 22 );
+                CHECK( scene.state( { 2u } ) == 30 );
             }
 
             SECTION( "Without one of two namesakes nothing tells which one is left" )

@@ -438,6 +438,7 @@ namespace Divide
             DIVIDE_UNUSED( LoadSave::loadScene( scene ) );
         }
 
+        parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ), Scene::GetNetworkID( *scene ) );
         parent().platformContext().gui().onChangeScene( scene );
         parent().platformContext().editor().onChangeScene( scene );
     }
@@ -593,6 +594,9 @@ namespace Divide
             Console::warnfn( LOCALE_STR( "WARN_PROJECT_CHANGE" ), _activeProject->id()._name, project._name );
             // A loader task still reads and writes the Project that is about to be destroyed
             _activeProject->drainSceneLoad();
+            // The next scene may take a while to load or fail to, and until it is active nobody may ask for files of the old project.
+            // Draining can still activate a scene, so this comes after it
+            parent().platformContext().networking().onChangeScene( {}, 0u );
         }
 
         _activeProject = std::make_unique<Project>( *this, project );

@@ -62,6 +62,7 @@ namespace Attorney
     class SceneGraphSGN;
     class SceneGraphBoundsComponent;
     class SceneGraphRigidBodyComponent;
+    class SceneGraphTestAccess;
 };
 
 struct SceneGraphNodeDescriptor;
@@ -89,6 +90,7 @@ class SceneGraph final : NonCopyable,
     friend class Attorney::SceneGraphSGN;
     friend class Attorney::SceneGraphBoundsComponent;
     friend class Attorney::SceneGraphRigidBodyComponent;
+    friend class Attorney::SceneGraphTestAccess;
 
    public:
     explicit SceneGraph(Scene& parentScene);
@@ -192,7 +194,10 @@ class SceneGraph final : NonCopyable,
 
    protected:
     void onNodeMoved(const SceneGraphNode& node);
+    /// The node still has its components
     void onNodeDestroy(SceneGraphNode* oldNode);
+    /// The components are gone. Runs last, because anything before it can still queue an event for the node.
+    void onNodeDestroyed(SceneGraphNode* oldNode);
     void onNodeAdd(SceneGraphNode* newNode, bool reparented = false);
     void onNodeUpdated(const SceneGraphNode& node);
     /// A shader finished compiling: probes, world AO and shadow maps may need to redraw the node. Nothing moved, so no collision or spatial work.
@@ -273,9 +278,9 @@ class SceneGraphSGN
         sceneGraph->onNodeAdd(newNode, reparented);
     }
 
-    static void onNodeDestroy(Divide::SceneGraph* sceneGraph, SceneGraphNode* oldNode)
+    static void onNodeDestroyed(Divide::SceneGraph* sceneGraph, SceneGraphNode* oldNode)
     {
-        sceneGraph->onNodeDestroy(oldNode);
+        sceneGraph->onNodeDestroyed(oldNode);
     }
 
     static void onNodeMoved(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node)
