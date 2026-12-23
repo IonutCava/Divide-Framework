@@ -70,10 +70,11 @@ namespace
     {
         ScriptTestScope _scope{};
         std::array<SceneStatePerPlayer, 2u> _players;
+        size_t _playerCount = _players.size();
         SceneScriptBindings _bindings
         {
             nullptr,
-            [this]( const PlayerIndex idx ) { return idx < _players.size() ? &_players[idx].viewEffects() : nullptr; }
+            [this]( const PlayerIndex idx ) { return idx < _playerCount ? &_players[idx].viewEffects() : nullptr; }
         };
 
         [[nodiscard]] ViewEffects& effects( const PlayerIndex idx ) { return _players[idx].viewEffects(); }
@@ -91,6 +92,7 @@ namespace
         local names = {"DepthOfField", "MotionBlur", "Noise", "Vignette", "Underwater", "Fade"}
         function clearOne(player, index) assert(clearPlayerEffect(player, names[index])) end
         function clearAll(player) assert(clearPlayerEffects(player)) end
+        function trySetNoise(player) setPlayerNoise(player, 0.25) end
         function fail(player) setAll(player) error("broken") end
     )";
 
@@ -937,6 +939,26 @@ TEST_CASE( "A script's player effects end with the code that set them", "[script
         REQUIRE( input.call( input.findFunction( "setAll" ), 0 ) );
         fixture._players[0].resetAll();
         CHECK( fixture.effects( 0u ) == unset );
+    }
+
+    SECTION( "A new player keeps values that match those set for the previous one" )
+    {
+        ViewEffects sameNoise{};
+        sameNoise._noise = 0.25f;
+        {
+            Script input( g_setEveryEffect );
+            REQUIRE( fixture._bindings.registerWith( input ) );
+            REQUIRE( input.eval() );
+            REQUIRE( input.call( input.findFunction( "setAll" ), 1 ) );
+
+            fixture._playerCount = 1u;
+            fixture._players[1].resetAll();
+            REQUIRE( input.call( input.findFunction( "trySetNoise" ), 1 ) );
+
+            fixture._playerCount = 2u;
+            fixture.effects( 1u ) = sameNoise;
+        }
+        CHECK( fixture.effects( 1u ) == sameNoise );
     }
 }
 

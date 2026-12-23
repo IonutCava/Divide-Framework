@@ -199,7 +199,7 @@ bool SceneScriptBindings::fade( const Script& script, const bool toBlack, const 
     return _sceneGraph != nullptr && _sceneGraph->parentScene().setScreenFade( toBlack, durationMS );
 }
 
-ViewEffects* SceneScriptBindings::playerEffects( const Script& script, const I32 player ) const
+ViewEffects* SceneScriptBindings::playerEffects( const Script& script, const I32 player )
 {
     if ( player < 0 || player >= to_I32( Config::MAX_LOCAL_PLAYER_COUNT ) )
     {
@@ -210,7 +210,14 @@ ViewEffects* SceneScriptBindings::playerEffects( const Script& script, const I32
     {
         return nullptr;
     }
-    return findPlayerEffects( to_U8( player ) );
+
+    ViewEffects* effects = findPlayerEffects( to_U8( player ) );
+    if ( effects == nullptr )
+    {
+        // The next player with this index must not lose values that happen to match
+        _writtenEffects[to_size( player )] = {};
+    }
+    return effects;
 }
 
 ViewEffects* SceneScriptBindings::findPlayerEffects( const PlayerIndex idx ) const

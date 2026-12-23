@@ -104,7 +104,7 @@ private:
     [[nodiscard]] bool fade( const Script& script, bool toBlack, D64 seconds ) const;
     [[nodiscard]] ViewEffects* findPlayerEffects( PlayerIndex idx ) const;
     /// nullptr if that player's view cannot change now
-    [[nodiscard]] ViewEffects* playerEffects( const Script& script, I32 player ) const;
+    [[nodiscard]] ViewEffects* playerEffects( const Script& script, I32 player );
     template<typename Change>
     [[nodiscard]] bool changePlayerEffects( const Script& script, I32 player, Change&& change );
     [[nodiscard]] bool clearPlayerEffects( const Script& script, I32 player, std::string_view name );
