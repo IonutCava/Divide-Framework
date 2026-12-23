@@ -1288,6 +1288,13 @@ namespace Divide
         CHECK( holdsPose( table, component.skinPaletteOffset(), 0u, 2u ) );
         CHECK( holdsPose( table, component.previousSkinPaletteOffset(), 1u, 0u ) );
 
+        // The usual case: the clip plays on
+        Attorney::AnimationSystemTestAccess::SetFrame( component, { ._curr = 3, ._prev = 2, ._next = 4 } );
+        table.beginFrame();
+        component.writeSkinPalettes( table );
+        CHECK( holdsPose( table, component.skinPaletteOffset(), 0u, 3u ) );
+        CHECK( holdsPose( table, component.previousSkinPaletteOffset(), 0u, 2u ) );
+
         SceneAnimator empty{ false };
         AnimationComponent clipless{ nullptr, context };
         clipless.setAnimator( &empty );
