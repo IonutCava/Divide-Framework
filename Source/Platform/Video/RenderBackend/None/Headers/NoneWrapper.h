@@ -43,6 +43,8 @@ class NONE_API final : public RenderAPIWrapper {
   public:
     NONE_API(GFXDevice& context) noexcept;
 
+    [[nodiscard]] bool canRender() const noexcept override { return false; }
+
   protected:
       void idle(bool fast) noexcept override;
       [[nodiscard]] bool queueBufferReadback( BufferReadbackRequest&& request ) noexcept override;
@@ -75,6 +77,8 @@ private:
     SDL_Renderer* _renderer{ nullptr };
     SDL_Surface* _background{ nullptr };
     SDL_Texture* _texture{ nullptr };
+    U64 _lastLogoMoveNS{ 0u };
+    U32 _logoMoves{ 0u };
 };
 
 };  // namespace Divide

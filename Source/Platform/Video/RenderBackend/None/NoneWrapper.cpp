@@ -33,48 +33,42 @@ namespace Divide
 
     bool NONE_API::prepareFlushWindow( [[maybe_unused]] DisplayWindow& window )
     {
-        SDL_RenderClear( _renderer );
         return true;
     }
 
     bool NONE_API::flushWindow( DisplayWindow& window )
     {
-        constexpr U32 ChangeTimerInSeconds = 3;
+        constexpr U64 LOGO_MOVE_INTERVAL_NS = Time::SecondsToNanoseconds<U64>( 3u );
 
-        thread_local auto beginTimer = std::chrono::high_resolution_clock::now();
-
-        static I32 w = -1.f, offsetX = 5;
-        static I32 h = -1.f, offsetY = 5;
-
-        if ( w == -1.f )
+        // The logo only shows that the program runs. Drawing it every frame would cost more than the simulation of a small scene
+        const U64 nowNS = SDL_GetTicksNS();
+        if ( _renderer == nullptr || (_lastLogoMoveNS != 0u && nowNS - _lastLogoMoveNS < LOGO_MOVE_INTERVAL_NS) )
         {
-            F32 width = 0.f, height = 0.f;
-            SDL_GetTextureSize(_texture, &width, &height );
-            w = to_I32(std::floor(width));
-            h = to_I32(std::floor(height));
+            return true;
         }
+        _lastLogoMoveNS = nowNS;
 
-        const I32 windowW = to_I32( window.getDimensions().width ), windowH = window.getDimensions().height;
-        if ( windowW < w || windowH < h )
+        const F32 windowW = to_F32( window.getDimensions().width );
+        const F32 windowH = to_F32( window.getDimensions().height );
+        const F32 logoW = to_F32( _background->w );
+        const F32 logoH = to_F32( _background->h );
+
+        SDL_RenderClear( _renderer );
+        if ( windowW <= logoW || windowH <= logoH )
         {
-            SDL_RenderTexture( _renderer, _texture, NULL, NULL );
+            SDL_RenderTexture( _renderer, _texture, nullptr, nullptr );
         }
         else
         {
-            const auto currentTimer = std::chrono::high_resolution_clock::now();
-
-            if ( std::chrono::duration_cast<std::chrono::seconds>(currentTimer - beginTimer).count() >= ChangeTimerInSeconds )
-            {
-                beginTimer = currentTimer;
-
-                offsetX = Random( 5, windowW - w );
-                offsetY = Random( 5, windowH - h );
-            }
-
-            SDL_FRect dstrect = { to_F32(offsetX), to_F32(offsetY), to_F32(w), to_F32(h) };
-            SDL_RenderTexture( _renderer, _texture, NULL, &dstrect );
+            // Steps that scatter well without repeating. Random() would take numbers from a stream the simulation may use
+            const D64 move = to_D64( _logoMoves++ );
+            const F32 x = to_F32( std::fmod( move * 0.7548776662466927, 1.0 ) );
+            const F32 y = to_F32( std::fmod( move * 0.5698402909980532, 1.0 ) );
+            const SDL_FRect target{ x * (windowW - logoW), y * (windowH - logoH), logoW, logoH };
+            SDL_RenderTexture( _renderer, _texture, nullptr, &target );
         }
-        return SDL_RenderPresent( _renderer );
+        SDL_RenderPresent( _renderer );
+        return true;
     }
 
     bool NONE_API::frameStarted()
@@ -92,23 +86,17 @@ namespace Divide
         DIVIDE_GPU_ASSERT( _renderer == nullptr );
 
         const DisplayWindow& window = *_context.context().app().windowManager().mainWindow();
-        _renderer = SDL_CreateRenderer( window.getRawWindow(), nullptr );
-        if ( _renderer == nullptr )
-        {
-            return ErrorCode::SDL_WINDOW_INIT_ERROR;
-        }
-
         const string logoPath = (Paths::g_imagesLocation / "divideSplash.bmp").string();
-        _background = SDL_LoadBMP( logoPath.c_str() );
-        if ( _background == nullptr )
-        {
-            return ErrorCode::PLATFORM_INIT_ERROR;
-        }
-
-        _texture = SDL_CreateTextureFromSurface( _renderer, _background );
+        // SDL's own renderer, because the others would load a graphics driver
+        _renderer = SDL_CreateRenderer( window.getRawWindow(), SDL_SOFTWARE_RENDERER );
+        _background = _renderer != nullptr ? SDL_LoadBMP( logoPath.c_str() ) : nullptr;
+        _texture = _background != nullptr ? SDL_CreateTextureFromSurface( _renderer, _background ) : nullptr;
         if ( _texture == nullptr )
         {
-            return ErrorCode::PLATFORM_INIT_ERROR;
+            // A host does not need the logo
+            Console::printfn( LOCALE_STR( "NO_LOGO_WITHOUT_RENDERING" ), SDL_GetError() );
+            closeRenderingAPI();
+            return ErrorCode::NO_ERR;
         }
 
         SDL_SetRenderDrawColor( _renderer,
@@ -116,8 +104,6 @@ namespace Divide
                                 DefaultColours::DIVIDE_BLUE_U8.g,
                                 DefaultColours::DIVIDE_BLUE_U8.b,
                                 DefaultColours::DIVIDE_BLUE_U8.a );
-
-        SDL_RenderTexture( _renderer, _texture, NULL, NULL );
 
         return ErrorCode::NO_ERR;
     }
@@ -188,6 +174,21 @@ namespace Divide
     ShaderBuffer_uptr NONE_API::newShaderBuffer( const ShaderBufferDescriptor& descriptor ) const
     {
         return std::make_unique<noUniformBuffer>( _context, descriptor );
+    }
+
+    bool noTexture::loadInternal()
+    {
+        // Without a started backend this class stands in for a real texture, for example in tests of image loading
+        if ( _context.canRender() )
+        {
+            return Texture::loadInternal();
+        }
+
+        if ( _loadedFromFile )
+        {
+            DIVIDE_UNUSED( prepareTextureData( vec3<U16>( 1u ), _descriptor._layerCount, true ) );
+        }
+        return true;
     }
 
 } //namespace Divide

@@ -627,6 +627,14 @@ void Kernel::onLoop()
         Memory::OnFrameEnd();
     }
 
+    if ( !_platformContext.gfx().canRender() )
+    {
+        // frameRateLimit is about pictures. Without them a lower limit could only make ticks late, and no limit would keep a core busy
+        const U64 elapsedUS = Time::NanosecondsToMicroseconds<U64>( SDL_GetTicksNS() - frameStartNS );
+        SDL_DelayNS( Time::MicrosecondsToNanoseconds<U64>( _timingData.waitForNextTickUS( elapsedUS ) ) );
+        return;
+    }
+
     const I16 frameLimit = _platformContext.config().runtime.frameRateLimit;
     if ( frameLimit > 0 )
     {
@@ -657,7 +665,8 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         Camera::Update( evt._time._app._deltaTimeUS );
     }
 
-    if (_platformContext.mainWindow().minimized())
+    // A minimised window stops the game, but a host has to keep running for the others
+    if (_platformContext.mainWindow().minimized() && _platformContext.gfx().canRender())
     {
 #if DVD_ALLOCATION_TRACKING
         Attorney::AllocationTrackerKernel::MarkMinimizedWhileArmed();
@@ -945,6 +954,7 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
 
         renderParams._targetViewport = _targetViewports[i];
 
+        if ( _platformContext.gfx().canRender() )
         {
             Time::ProfileTimer& timer = GetTimer(_flushToScreenTimer, _renderTimer, i, "Render Timer");
             renderParams._parentTimer = &timer;
@@ -1022,19 +1032,29 @@ void Kernel::warmup()
 {
     Console::printfn(LOCALE_STR("START_RENDER_LOOP"));
 
-    _timingData.freezeGameTime(true);
-
-    // Hide the window while it grows to its final geometry, then warm the scene until a settled scene frame is
-    // presented; that frame reveals the window, so the resize and the scaled splash are never seen.
-    hideMainWindowForHandoff();
-    restoreMainWindowGeometry();
-    warmupSplashUntilSceneReady();
-
-    updateLoopTiming();
-
-    if ( _splashScenePresented )
+    if ( _platformContext.gfx().canRender() )
     {
-        stopSplashScreen();
+        _timingData.freezeGameTime(true);
+
+        // Hide the window while it grows to its final geometry, then warm the scene until a settled scene frame is
+        // presented; that frame reveals the window, so the resize and the scaled splash are never seen.
+        hideMainWindowForHandoff();
+        restoreMainWindowGeometry();
+        warmupSplashUntilSceneReady();
+
+        updateLoopTiming();
+
+        if ( _splashScenePresented )
+        {
+            stopSplashScreen();
+        }
+    }
+    else
+    {
+        // No splash is waiting for a first picture, so the simulation starts at once
+        _platformContext.mainWindow().hidden(false);
+        _timingData.freezeGameTime(false);
+        updateLoopTiming();
     }
 
     if ( _startupAssetLoad )
@@ -1156,14 +1176,18 @@ bool Kernel::presentLoadingFrame()
 
     bool presented = false;
     DisplayWindow& window = _platformContext.mainWindow();
-    if ( _splashScreen != nullptr && !window.minimized() )
+    GFXDevice& gfx = _platformContext.gfx();
+    // Without pictures there is no splash, but a long load still needs frames to delete resources and to free frame memory
+    if ( !gfx.canRender() || (_splashScreen != nullptr && !window.minimized()) )
     {
         ResourceCache::OnFrameStart();
         const FrameEvent evt{};
-        GFXDevice& gfx = _platformContext.gfx();
         if ( gfx.frameStarted( evt ) )
         {
-            renderSplash( window.getDrawableSize() );
+            if ( _splashScreen != nullptr )
+            {
+                renderSplash( window.getDrawableSize() );
+            }
             presented = gfx.frameEnded( evt ) && gfx.lastFramePresented();
         }
         ResourceCache::OnFrameEnd();
@@ -1470,7 +1494,16 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         return initError;
     }
 
-    startSplashScreen();
+    if ( _platformContext.gfx().canRender() )
+    {
+        startSplashScreen();
+    }
+    else if ( _openEditorAtStartup )
+    {
+        // Edit mode pauses the simulation, and nobody could see the editor to leave it
+        Console::printfn( LOCALE_STR( "EDITOR_CLOSED_WITHOUT_RENDERING" ) );
+        _openEditorAtStartup = false;
+    }
 
     Console::printfn(LOCALE_STR("START_SOUND_INTERFACE"));
     initError = _platformContext.sfx().initAudioAPI();

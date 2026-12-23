@@ -1875,7 +1875,7 @@ namespace Divide
             splashScenePresented = splashPresenting &&
                                    Attorney::KernelGFXDevice::scenePresentationPending( context().kernel() );
             // Present the scene only for the selected handoff frame; otherwise keep the splash.
-            if ( splashScenePresented || (!editorRunning && !splashPresenting) )
+            if ( canRender() && (splashScenePresented || (!editorRunning && !splashPresenting)) )
             {
                 PROFILE_SCOPE("Blit Backbuffer", Profiler::Category::Graphics);
 
