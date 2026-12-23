@@ -15,6 +15,9 @@
 // change with every step of the light. The lookup moves off the surface along its normal, by the sine of the light's
 // incidence in texels: always as much closer to the light as the slope covers in one texel.
 #define CSM_RECEIVER_OFFSET_TEXELS(N_DOT_L) sqrt(clamp(1.f - (N_DOT_L) * (N_DOT_L), 0.f, 1.f))
+// The blurred moments take only this share of it. A texel's depth lies at most half a texel's slope from its centre, so this
+// still clears it, and a low sun keeps more of the shadows of small casters in the far cascades.
+#define CSM_MOMENTS_OFFSET_SCALE 0.75f
 // Cosine of the widest angle at which a shading normal still belongs to the face it shades
 #define CSM_SHADING_NORMAL_ALIGNMENT 0.5f
 // Which way the lookup moves: 1 along the receiver's face normal, -1 against it. LIGHT is the direction the light travels.

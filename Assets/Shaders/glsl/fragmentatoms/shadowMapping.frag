@@ -232,8 +232,9 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         const float uvPerMetre = length(lightU);
         const float resolution = float(textureSize(layeredDepthMaps, 0).x);
         const vec3 offset = normal * CSM_RECEIVER_OFFSET_TEXELS(dot(normal, properties.dvd_shadowLightDirection.xyz)) / (uvPerMetre * resolution);
-        const vec3 coords = vec3(shadowCoord.xy + vec2(dot(lightU, offset), dot(lightV, offset)), crtDetails.y + split);
-        const float receiverDepth = currentDepth + dot(depthGradient, offset);
+        const vec3 lookupOffset = vec3(dot(lightU, offset), dot(lightV, offset), dot(depthGradient, offset));
+        const vec3 coords = vec3(shadowCoord.xy + lookupOffset.xy * CSM_MOMENTS_OFFSET_SCALE, crtDetails.y + split);
+        const float receiverDepth = currentDepth + lookupOffset.z * CSM_MOMENTS_OFFSET_SCALE;
         const float minVariance = CSM_MIN_VARIANCE_FOR_SCALE(dvd_MinVariance, scaleSq);
         const vec4 softness = properties.dvd_shadowLightSoftness;
         // The moments' filter width along its major axis, which the caster depths must cover.
@@ -255,7 +256,7 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         // softness.w = 1 once the blur has written the caster depths. Uniform per light.
         if (softness.w > 0.f)
         {
-            visibility = min(visibility, casterDepthBound(coords, receiverDepth, lightU, lightV, depthGradient, normal, filterUV * resolution));
+            visibility = min(visibility, casterDepthBound(vec3(shadowCoord.xy + lookupOffset.xy, coords.z), currentDepth + lookupOffset.z, lightU, lightV, depthGradient, normal, filterUV * resolution));
         }
         return true;
     }

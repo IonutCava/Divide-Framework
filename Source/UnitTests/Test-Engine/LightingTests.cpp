@@ -1084,6 +1084,8 @@ namespace Divide
             const F32 clearance = texels / std::cos(incidence);
             const F32 slopeAcrossTexel = std::tan(incidence);
             CHECK(clearance == Catch::Approx(slopeAcrossTexel).epsilon(1e-3));
+            // The moments still clear the half texel between a texel's centre and its edge, with room for their blur
+            CHECK(clearance * CSM_MOMENTS_OFFSET_SCALE > 0.5f * slopeAcrossTexel);
         }
     }
 
