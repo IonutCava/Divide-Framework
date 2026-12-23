@@ -78,6 +78,8 @@ class Quad3D;
 class Texture;
 class Object3D;
 class GFXRTPool;
+class PlanarTargets;
+struct PlanarTargetDemand;
 class IMPrimitive;
 class WindowManager;
 class ResourceCache;
@@ -491,6 +493,9 @@ public:  // Accessors and Mutators
     /// Planar reflection and refraction targets are sampled at screen coordinates, so they keep the render aspect ratio. Their short
     /// side is 'planeResolution', clamped to [16, 4096] and never longer than the render resolution's.
     [[nodiscard]] static vec2<U16> PlanarTargetResolution(vec2<U16> renderResolution, U16 planeResolution) noexcept;
+    /// Holds planar targets for this many surfaces at the current resolution. Returns true if textures were replaced or released:
+    /// drop every handle taken from a planar target then. Main thread only, before a frame's commands are recorded.
+    [[nodiscard]] bool updatePlanarTargets(const PlanarTargetDemand& demand);
 
     [[nodiscard]] static bool IsSubmitCommand(GFX::CommandType type) noexcept;
 
@@ -651,6 +656,7 @@ private:
     CameraSnapshot  _activeCameraSnapshot;
 
     std::unique_ptr<GFXRTPool> _rtPool;
+    std::unique_ptr<PlanarTargets> _planarTargets;
 
     static constexpr U8 s_invalidQueueSampleCount = 255u;
     U8 _queuedScreenSampleChange = s_invalidQueueSampleCount;

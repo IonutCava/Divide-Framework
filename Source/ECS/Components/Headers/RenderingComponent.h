@@ -52,6 +52,7 @@ class Sky;
 class SubMesh;
 class Material;
 class GFXDevice;
+struct PlanarTargetDemand;
 class RenderBin;
 class RenderPass;
 class WaterPlane;
@@ -226,8 +227,14 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     [[nodiscard]] inline DrawCommands& drawCommands() noexcept { return _drawCommands; }
 
-    inline void setReflectionCallback(const RenderCallback& cbk) { _reflectionCallback = cbk; }
-    inline void setRefractionCallback(const RenderCallback& cbk) { _refractionCallback = cbk; }
+    void setReflectionCallback(const RenderCallback& cbk);
+    void setRefractionCallback(const RenderCallback& cbk);
+
+    /// Loaded components, visible or not, that can ask for a planar reflection or refraction. Any thread.
+    [[nodiscard]] static PlanarTargetDemand GetPlanarTargetDemand() noexcept;
+    /// Makes every such component forget the planar textures it draws with. Call after GFXDevice::updatePlanarTargets replaced
+    /// some, on the main thread and while nothing prepares draws.
+    static void DropPlanarTextures();
 
     [[nodiscard]] bool canDraw(const RenderStagePass& renderStagePass);
     [[nodiscard]] bool shaderPending(const RenderStagePass& renderStagePass) const;
@@ -303,6 +310,11 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void onParentUsageChanged(NodeUsageContext context) const;
     void OnData(const ECS::CustomEvent& data) override;
 
+   private:
+    /// Keeps the shared list of planar target users in step with this component's callbacks
+    void updatePlanarUser(bool reflects, bool refracts);
+    void dropPlanarTextures();
+
    protected:
     GFXDevice& _gfxContext;
     const Configuration& _config;
@@ -352,6 +364,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     bool _selectionGizmoDirty{ true };
     bool _updateReflection{ false };
     bool _updateRefraction{ false };
+    bool _planarReflector{ false };
+    bool _planarRefractor{ false };
     U32 _materialUpdateMask{ to_base(MaterialUpdateResult::OK) };
     U64 _materialCoverageRevision{0u};
     U64 _nodeCoverageRevision{0u};

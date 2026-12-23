@@ -111,7 +111,7 @@ struct ExternalRTAttachmentDescriptor final : public RTAttachmentDescriptor
 
 struct InternalRTAttachmentDescriptor final : public RTAttachmentDescriptor
 {
-    explicit InternalRTAttachmentDescriptor(TextureDescriptor& descriptor,
+    explicit InternalRTAttachmentDescriptor(const TextureDescriptor& descriptor,
                                             const SamplerDescriptor sampler,
                                             const RTAttachmentType type,
                                             const RTColourAttachmentSlot slot,
