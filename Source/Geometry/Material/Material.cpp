@@ -1433,6 +1433,10 @@ namespace Divide
              UsesStandardMaterialStages( shaderDescriptor ) )
         {
             shaderDescriptor._globalDefines.emplace_back( "MESH_POM", true );
+            if ( !isPrePass && properties().parallaxSelfShadow() )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "SURFACE_RELIEF_SHADOW", true );
+            }
         }
         appendTextureShaderDefines( shaderDescriptor, isPrePass, isShadowPass );
     }
