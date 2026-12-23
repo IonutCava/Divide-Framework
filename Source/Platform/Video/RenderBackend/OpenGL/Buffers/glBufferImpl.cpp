@@ -171,7 +171,7 @@ namespace Divide
             {
                 GLUtil::createAndAllocateBuffer(_copyBufferTarget,
                                                 Util::StringFormat("COPY_BUFFER_{}", _memoryBlock._bufferHandle).c_str(),
-                                                gl46core::GL_DYNAMIC_STORAGE_BIT,
+                                                gl46core::GL_DYNAMIC_STORAGE_BIT | gl46core::GL_MAP_READ_BIT,
                                                 rangeInBytes,
                                                 {nullptr, 0u},
                                                 false);
