@@ -867,7 +867,8 @@ namespace Import
         return ret;
     }
 
-    void MeshImporter::buildSkinBounds( const SceneAnimator& animator,
+    void MeshImporter::buildSkinBounds( PlatformContext& context,
+                                        const SceneAnimator& animator,
                                         const std::span<const VertexBuffer::Vertex> vertices,
                                         const Import::SubMeshData& subMeshData,
                                         SubMesh& subMeshInOut )
@@ -895,6 +896,33 @@ namespace Import
         Animation::SkinBounds bounds;
         const vector<U64>& hitTags = animator.jointBounds()._hitTags;
         builder.finish( animator.skinBoundsPadding(), { hitTags.data(), hitTags.size() }, bounds );
+
+        const vector<Animation::AnimationClip>& clips = animator.clips();
+        // Without sampled clips, characters show the baked frames
+        const bool hasSampledClips = clips.size() == animator.animations().size();
+        bounds._clipBounds.resize( animator.animations().size() );
+        Parallel_For( context.taskPool( TaskPoolType::ASSET_LOADER ),
+                      ParallelForDescriptor{ ._iterCount = to_U32( bounds._clipBounds.size() ), ._partitionSize = 1u },
+                      [&bounds, &animator, &skeleton, &clips, hasSampledClips]( const U32 start, const U32 end )
+                      {
+                          for ( U32 i = start; i < end; ++i )
+                          {
+                              BoundingBox& clipBounds = bounds._clipBounds[i];
+                              if ( hasSampledClips )
+                              {
+                                  clipBounds = Animation::ClipSkinBounds( bounds, skeleton, clips[i] );
+                                  continue;
+                              }
+
+                              clipBounds.reset();
+                              for ( U32 frame = 0u; frame < animator.frameCount( i ); ++frame )
+                              {
+                                  const BoneMatrices& palette = animator.transformMatrices( i, frame );
+                                  clipBounds.add( Animation::PoseSkinBounds( bounds, { palette.data(), palette.size() } ) );
+                              }
+                          }
+                      } );
+        bounds._blendBounds = Animation::BlendSkinBounds( bounds, skeleton, { clips.data(), clips.size() } );
         Attorney::SubMeshMeshImporter::setSkinBounds( subMeshInOut, MOV( bounds ) );
     }
 
@@ -1121,7 +1149,7 @@ namespace Import
             buildJointBounds( *animator, *mesh->geometryBuffer(), tempMeshData );
             for ( const auto& [subMesh, subMeshData] : skinnedSubMeshes )
             {
-                buildSkinBounds( *animator, vertices, *subMeshData, *subMesh );
+                buildSkinBounds( context, *animator, vertices, *subMeshData, *subMesh );
             }
         }
 

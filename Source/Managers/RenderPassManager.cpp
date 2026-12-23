@@ -33,6 +33,7 @@
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
+#include "Rendering/Headers/SkinPalettePass.h"
 #include "Rendering/Headers/SkinnedVertexPool.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
@@ -136,6 +137,7 @@ void RenderPassManager::postInit()
         _gbufferResolveShader = CreateResource(shaderResolveDesc);
     }
 
+    _skinPalettes    = std::make_unique<SkinPalettePass>( _context );
     _skinnedVertices = std::make_unique<SkinnedVertexPool>( _context );
 
     RenderPassExecutor::PostInit( _context, _oitCompositionShaders, _gbufferResolveShader );
@@ -261,16 +263,20 @@ void RenderPassManager::render(const RenderParams& params)
     const U64 frame = GFXDevice::FrameCount();
     if ( std::exchange( _skinPaletteFrame, frame ) != frame )
     {
-        // Local players share the poses, so only the first view of a frame writes them
-        Animation::SkinPaletteTable& skinPalettes = RenderPassExecutor::SkinPalettes();
-        skinPalettes.beginFrame();
-        SceneGraph& sceneGraph = *projectManager->activeProject()->getActiveScene()->sceneGraph();
-        if ( AnimationSystem* const animations = sceneGraph.GetECSEngine().GetSystemManager()->GetSystem<AnimationSystem>() )
+        // Local players share the poses, so only the first view of a frame prepares them
+        _skinPaletteTable.beginFrame();
+        SceneGraph& sceneGraph            = *projectManager->activeProject()->getActiveScene()->sceneGraph();
+        AnimationSystem* const animations = sceneGraph.GetECSEngine().GetSystemManager()->GetSystem<AnimationSystem>();
+        if ( animations != nullptr )
         {
-            animations->writeSkinPalettes( skinPalettes );
+            animations->requestSkinPalettes( _skinPaletteTable );
+        }
+        _skinPalettes->prepare( _skinPaletteTable );
+        if ( animations != nullptr )
+        {
+            animations->placeSkinPalettes( _skinPalettes->currentBase(), _skinPalettes->previousBase() );
             _skinnedVertices->prepare( animations->components(), size_t{ context.config().rendering.maxSkinnedVertexPoolMB } * 1024u * 1024u );
         }
-        RenderPassExecutor::PrepareSkinPalettes( gfx );
     }
     RenderPassExecutor::PrepareGPUBuffers( gfx, projectManager->activePlayerCount() );
     for ( const auto& executor : _executors )
@@ -316,7 +322,8 @@ void RenderPassManager::render(const RenderParams& params)
         Time::ScopedTimer timeCommandsBuild(*_buildCommandBufferTimer);
         GFX::MemoryBarrierCommand memCmd{};
         // This buffer is submitted before every draw of the frame
-        _skinnedVertices->record( *RenderPassExecutor::SkinPaletteBuffer(), *skyLightRenderBuffer, memCmd );
+        _skinPalettes->record( *skyLightRenderBuffer, memCmd );
+        _skinnedVertices->record( *_skinPalettes->buffer(), *skyLightRenderBuffer, memCmd );
         {
             PROFILE_SCOPE("RenderPassManager::update sky light", Profiler::Category::Scene );
             SceneEnvironmentProbePool* const probes = projectManager->getEnvProbes();

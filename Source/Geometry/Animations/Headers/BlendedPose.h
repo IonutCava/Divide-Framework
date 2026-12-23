@@ -4,15 +4,11 @@
 #ifndef DVD_ANIMATION_BLENDED_POSE_H_
 #define DVD_ANIMATION_BLENDED_POSE_H_
 
-#include "AnimationClip.h"
-#include "AnimationEvaluator.h"
+#include "PoseEvaluation.h"
 #include "SkinnedVertexCache.h"
-#include "Core/Math/Headers/Line.h"
 
 namespace Divide::Animation
 {
-    class SkinPaletteTable;
-
     /// One character's stack of animation layers and the pose it produces (decision 0012, D9). Layer 0 is the clip the character
     /// is playing, and covers the whole skeleton. Each higher layer replaces the pose below it, on part of the skeleton if it has
     /// a mask. Every layer can crossfade between two clips. All parts of a character share one object.
@@ -47,17 +43,7 @@ namespace Divide::Animation
             bool _loop{ true };
         };
 
-        /// Where the poses are in this frame's table, and what they hold
-        struct Written
-        {
-            PoseKey _currentPose{};
-            PoseKey _previousPose{};
-            U32 _current{ U32_MAX };
-            /// SkinPaletteTable::INVALID_OFFSET if this object was not drawn before
-            U32 _previous{ U32_MAX };
-        };
-
-        BlendedPose( const Skeleton& skeleton, std::span<const AnimationClip> clips, bool useDualQuaternions );
+        BlendedPose( const Skeleton& skeleton, std::span<const AnimationClip> clips );
 
         /// Starts fading layer 0 from one clip to another. Returns the time at which the target clip has to start: startSeconds, or
         /// where it already is if it was still fading out, which then turns the fade around.
@@ -72,23 +58,14 @@ namespace Divide::Animation
         [[nodiscard]] bool playsRequest( U8 layer, const LayerClip& clip ) const noexcept;
 
         void advance( const Playback& playback ) noexcept;
-        /// Builds the pose from the current clips, times and weights
-        void evaluate() noexcept;
+        /// Writes the layers of the current pose, the lowest one first, and returns how many there are. They refer to the masks in
+        /// this object, so they are valid until its next change.
+        [[nodiscard]] size_t describe( std::span<PoseLayer, MAX_LAYERS> layersOut ) const noexcept;
 
         /// False once no layer adds anything to the clip the character is playing
         [[nodiscard]] bool active() const noexcept;
-        /// Changes with every evaluation. Zero before the first one.
-        [[nodiscard]] U64 revision() const noexcept { return _revision; }
-        /// Empty before the first evaluation
-        [[nodiscard]] std::span<const mat4<F32>> palette() const noexcept;
-        /// Lines from every joint to its parent, in mesh space
-        [[nodiscard]] const vector<Line>& skeletonLines();
-
-        /// Adds the current pose, and the one that was drawn in the previous frame, to this frame's table. Every part can call it.
-        [[nodiscard]] Written write( SkinPaletteTable& tableInOut );
-        /// Adds only the pose that was drawn last, for a character that has stopped blending
-        [[nodiscard]] U32 writeLastDrawn( SkinPaletteTable& tableInOut ) const;
-        [[nodiscard]] PoseKey lastDrawnPose() const noexcept;
+        /// Changes whenever the pose can have moved, and stays the same during a pause
+        [[nodiscard]] PoseKey key() const noexcept { return { ._source = _id, ._pose = _revision }; }
 
         /// Identifies the part whose playback drives layer 0. Only compared, never read. Null if that part is gone.
         PROPERTY_RW( const void*, leader, nullptr );
@@ -117,38 +94,16 @@ namespace Divide::Animation
             bool _stopping{ false };
         };
 
-        struct Palette
-        {
-            vector<mat4<F32>>      _matrices;
-            vector<DualQuaternion> _dualQuaternions;
-        };
-
-        static constexpr U8 NOT_DRAWN = U8_MAX;
-
         static void StartCrossfade( Layer& layerInOut, LayerSource&& target, F32 fadeSeconds ) noexcept;
         void advanceUpperLayer( Layer& layerInOut, const Playback& playback ) const noexcept;
         /// Follows the character's own playback. A clip change that was not a crossfade ends the running one.
         void syncBase( const Playback& playback ) noexcept;
-        [[nodiscard]] U32 addPalette( const Palette& palette, SkinPaletteTable& tableInOut ) const;
 
         std::array<Layer, MAX_LAYERS> _layers{};
-        /// The pose drawn last stays intact in one while the next one is built in the other
-        std::array<Palette, 2u> _palettes{};
-        vector<JointTransform> _local;
-        vector<mat4<F32>> _model;
-        vector<Line> _lines;
         std::span<const AnimationClip> _clips;
         const Skeleton& _skeleton;
-        U64 _revision{ 0u };
-        U64 _linesRevision{ 0u };
-        U64 _writtenFrame{ 0u };
-        /// Revision of the pose that was drawn last
-        U64 _drawnRevision{ 0u };
         const U64 _id;
-        Written _written{};
-        U8 _currentPalette{ 0u };
-        U8 _drawnPalette{ NOT_DRAWN };
-        bool _useDualQuaternions{ false };
+        U64 _revision{ 0u };
         bool _reverse{ false };
     };
 

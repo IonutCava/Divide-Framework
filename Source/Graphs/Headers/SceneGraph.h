@@ -201,6 +201,8 @@ class SceneGraph final : NonCopyable,
     void onNodeUpdated(const SceneGraphNode& node);
     /// A shader finished compiling: probes, world AO and shadow maps may need to redraw the node. Nothing moved, so no collision or spatial work.
     void onNodeShaderReady(const SceneGraphNode& node);
+    /// An animated node shows another pose. Its bounds hold every pose, so only what draws its shape again has to know.
+    void onNodePosed(const SceneGraphNode& node);
     /// poseInterpolates: the change moves the rendered pose on every frame until the next simulation tick
     void onNodeSpatialChange(const SceneGraphNode& node, bool poseInterpolates = false);
 
@@ -210,6 +212,8 @@ class SceneGraph final : NonCopyable,
     void checkCollisions(BoundsComponent* bComp);
     [[nodiscard]] U32 updateCollisions(const SceneGraphNode& node, BoundsComponent& boundsA);
     void updateCollisionRegistration(const SceneGraphNode& node);
+    /// For a shadow caster that looks different but stays where it is
+    void refreshShadowsOf(const SceneGraphNode& node);
     void unregisterCollisionNode(I64 guid);
     void unregisterCollisionSubtree(const SceneGraphNode& node);
     void updateCollisionUsageContext(I64 guid, bool isStatic);
@@ -285,6 +289,11 @@ class SceneGraphSGN
     static void onNodeShaderReady(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node)
     {
         sceneGraph->onNodeShaderReady(node);
+    }
+
+    static void onNodePosed(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node)
+    {
+        sceneGraph->onNodePosed(node);
     }
 
     static void onNodeSpatialChange(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node, const bool poseInterpolates = false)

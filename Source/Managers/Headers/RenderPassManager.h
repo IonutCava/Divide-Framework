@@ -37,6 +37,7 @@
 
 #include "RenderStageSchedule.h"
 #include "RenderViewSchedule.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
 #include "Rendering/RenderPass/Headers/RenderPass.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 
@@ -55,6 +56,7 @@ namespace Divide
     class SceneGraph;
     class RenderTarget;
     class SceneEnvironmentProbePool;
+    class SkinPalettePass;
     class SkinnedVertexPool;
 
     enum class RenderStage : U8;
@@ -139,6 +141,7 @@ namespace Divide
         void finishViewBatch( RenderStage stage, GFX::MemoryBarrierCommand& memCmdInOut );
         void postInit();
 
+        [[nodiscard]] const SkinPalettePass& skinPalettes() const noexcept { return *_skinPalettes; }
         [[nodiscard]] const SkinnedVertexPool& skinnedVertices() const noexcept { return *_skinnedVertices; }
 
         private:
@@ -183,6 +186,8 @@ namespace Divide
         std::array<RenderPassData, to_base(RenderStage::COUNT)> _renderPassData{};
         RenderStageSchedule _stageSchedule;
         std::array<U8, to_base( RenderStage::COUNT )> _submissionOrder{};
+        Animation::SkinPaletteTable _skinPaletteTable;
+        std::unique_ptr<SkinPalettePass> _skinPalettes;
         std::unique_ptr<SkinnedVertexPool> _skinnedVertices;
         /// The frame whose skin palettes were written last
         U64 _skinPaletteFrame = U64_MAX;

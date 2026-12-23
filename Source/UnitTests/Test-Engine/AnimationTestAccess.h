@@ -44,11 +44,9 @@ namespace Divide::Attorney
             return AnimationComponent::PlayLayerOnParts( parts, layer, name, settings );
         }
 
-        /// Changes when the blended pose is built again. Zero without one.
-        [[nodiscard]] static U64 BlendRevision( const AnimationComponent& component ) noexcept
+        [[nodiscard]] static Animation::PoseKey RenderedPose( const AnimationComponent& component ) noexcept
         {
-            const Animation::BlendedPose* const blend = component.activeBlend();
-            return blend != nullptr ? blend->revision() : 0u;
+            return component.renderedPose();
         }
 
         static void StopLayer( const std::span<AnimationComponent* const> parts, const U8 layer, const F32 fadeSeconds )
@@ -79,11 +77,6 @@ namespace Divide::Attorney
         static void SetCurrentTimeStamp( AnimationComponent& componentInOut, const D64 value ) noexcept
         {
             componentInOut._currentTimeStamp = value;
-        }
-
-        static void SetFrame( AnimationComponent& componentInOut, const AnimEvaluator::FrameIndex frame ) noexcept
-        {
-            componentInOut._frameIndex = frame;
         }
     };
 } // namespace Divide::Attorney

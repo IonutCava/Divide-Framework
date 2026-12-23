@@ -37,7 +37,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "SGNComponent.h"
 #include "Core/Math/Headers/Line.h"
 #include "Geometry/Animations/Headers/AnimationEvaluator.h"
-#include "Geometry/Animations/Headers/SkinnedVertexCache.h"
+#include "Geometry/Animations/Headers/BlendedPose.h"
 
 namespace Divide {
 
@@ -88,17 +88,22 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] U8 boneCount() const;
     [[nodiscard]] bool frameTicked() const noexcept;
 
-    [[nodiscard]] const vector<Line>& skeletonLines() const;
-    /// Adds the rendered pose, and the one rendered in the previous frame, to this frame's table. Needs an animator.
+    /// Replaces the lines with one from each joint of the rendered pose to its parent
+    void skeletonLines( vector<Line>& linesOut ) const;
+    /// Adds the rendered pose to this frame's table and looks up the one that was rendered in the previous frame. Needs an animator.
     /// Call it once per frame: a second call would take the pose of this frame for the previous one.
-    void writeSkinPalettes( Animation::SkinPaletteTable& tableInOut );
+    void requestSkinPalette( Animation::SkinPaletteTable& tableInOut );
+    /// Turns the offsets that requestSkinPalette found into places in the GPU buffer. The second base is
+    /// SkinPaletteTable::INVALID_OFFSET if the buffer does not hold the previous frame.
+    void placeSkinPalettes( U32 currentBase, U32 previousBase ) noexcept;
 
     [[nodiscard]] AnimEvaluator& getAnimationByIndex(U32 animationID) const;
 
     void resetTimers(D64 parentTimeStamp) noexcept;
 
     [[nodiscard]] AnimEvaluator::FrameIndex frameIndex() const noexcept { return _frameIndex; }
-    /// The baked frame skinning and skeleton lines draw. Pausing holds it; selecting a clip restarts it at 0.
+    /// The baked frame at the current clip time. Pausing holds it; selecting a clip restarts it at 0.
+    /// It is drawn only if the model has no sampled clips.
     [[nodiscard]] U32 renderedFrameIndex() const noexcept { return to_U32(std::max(_frameIndex._curr, 0)); }
 
     [[nodiscard]] I32 frameCount() const { return frameCount( animationIndex() ); }
@@ -107,14 +112,15 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     /// The boxes that bound this node's geometry in any pose. Owned by the scene node; null leaves the node's bounds alone.
     void setSkinBounds( const Animation::SkinBounds* bounds ) noexcept;
-    /// Writes the local-space bounds of the rendered frame. Returns false if they have not changed since the last call.
+    /// Writes local-space bounds that hold the rendered pose. They stay the same while one clip plays, and while clips blend.
+    /// Returns false if they have not changed since the last call.
     [[nodiscard]] bool takePoseBounds( BoundingBox& boundsOut ) noexcept;
-    /// Makes the next takePoseBounds call write the bounds even if the frame has not changed
+    /// Makes the next takePoseBounds call write the bounds even if they have not changed
     void resetPoseBounds() noexcept;
     /// True if ray queries can test the rendered pose instead of this node's bounds
     [[nodiscard]] bool hasHitVolumes() const noexcept;
     /// Tests a world-space ray against the hit volumes of the rendered pose. Fills everything but the node's identity.
-    [[nodiscard]] bool intersectHitVolumes( const IntersectionRay& ray, const mat4<F32>& worldMatrix, float2 range, SGNRayResult& hitOut ) const noexcept;
+    [[nodiscard]] bool intersectHitVolumes( const IntersectionRay& ray, const mat4<F32>& worldMatrix, float2 range, SGNRayResult& hitOut ) const;
 
     /// Seconds added to the clip time, so that copies of one character need not move in step.
     /// Must be finite and non-negative.
@@ -153,7 +159,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     /// Pointer to the mesh's animator. Owned by the mesh!
     POINTER_R(SceneAnimator, animator, nullptr);
-    /// Where the skinning shader finds the rendered pose in this frame's SkinPaletteTable. U32_MAX until the first writeSkinPalettes call.
+    /// Where the skinning shaders find the rendered pose in the GPU buffer. U32_MAX until the first requestSkinPalette call.
     PROPERTY_R(U32, skinPaletteOffset, U32_MAX);
     /// The same for the pose of the previous frame, which motion vectors compare against
     PROPERTY_R(U32, previousSkinPaletteOffset, U32_MAX);
@@ -178,8 +184,14 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] static bool GlobalAnimationState() noexcept { return s_globalAnimationState; }
 
    protected:
-    /// The skin palette of the rendered frame, or an empty span if there is none
-    [[nodiscard]] std::span<const mat4<F32>> renderedPalette() const noexcept;
+    /// Everything that decides the rendered pose. Never invalid with an animator.
+    [[nodiscard]] Animation::PoseKey renderedPose() const noexcept;
+    /// Returns the number of layers in the rendered pose, or zero if it does not come from sampled clips
+    [[nodiscard]] size_t describePose( std::span<Animation::PoseLayer, Animation::BlendedPose::MAX_LAYERS> layersOut ) const noexcept;
+    /// The rendered pose, or null if it does not come from sampled clips. Valid until this thread asks for the next one.
+    [[nodiscard]] const Animation::PoseEvaluator* evaluatePose() const;
+    /// The skin palette of the rendered pose, or an empty span if there is none. Valid as long as the result of evaluatePose.
+    [[nodiscard]] std::span<const mat4<F32>> renderedPalette() const;
 
     using PartList = std::span<AnimationComponent* const>;
     static bool CrossfadeParts( PartList parts, std::string_view name, F32 seconds );
@@ -189,13 +201,15 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] static Animation::BlendedPose* ShareBlendedPose( PartList parts );
     /// Another part leads the pose if this one did
     void leaveBlendedPose() noexcept;
-    /// The pose to draw instead of the baked frame, or null while the character is not blending
+    /// The pose to draw instead of the current clip, or null while the character is not blending
     [[nodiscard]] Animation::BlendedPose* activeBlend() const noexcept;
     [[nodiscard]] D64 clipSeconds() const noexcept;
 
-    [[nodiscard]] Animation::PoseKey bakedPose( U32 clipIndex, U32 frameIndex ) const noexcept;
-    [[nodiscard]] bool hasBakedFrame( U32 clipIndex, U32 frameIndex ) const noexcept;
-    [[nodiscard]] U32 addBakedFrame( U32 clipIndex, U32 frameIndex, Animation::SkinPaletteTable& tableInOut ) const;
+    /// The sampled form of the current clip. Null if there is no clip, or if the animator could not sample its clips.
+    [[nodiscard]] const Animation::AnimationClip* sampledClip() const noexcept;
+    /// Where the playback is in that clip
+    [[nodiscard]] F32 secondsInClip( const Animation::AnimationClip& clip ) const noexcept;
+    [[nodiscard]] bool hasBakedFrame() const noexcept;
 
     /// Takes the time offset, speed, playing and reverse state from an animator-less component on the character's root node
     void applyCharacterRootSettings();
@@ -219,6 +233,15 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     template<typename Emit>
     void emitAnimationEvents( const Emit& emit )
     {
+        // Once per drawn frame, however many updates there were before it
+        if ( _frameTicked && !std::exchange( _poseReported, true ) )
+        {
+            emit( ECS::CustomEvent
+            {
+                ._type      = ECS::CustomEvent::Type::AnimationUpdated,
+                ._sourceCmp = this
+            } );
+        }
         if ( std::optional<ECS::CustomEvent> change = takeAnimationChange() )
         {
             emit( MOV( *change ) );
@@ -239,15 +262,12 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     const Animation::SkinBounds* _skinBounds = nullptr;
     /// Shared by every part of the character that has the same animator. Kept for one frame after blending ends, for motion vectors.
     std::shared_ptr<Animation::BlendedPose> _blendedPose;
-    /// Blended pose of the last pose bounds. Zero if they came from a baked frame.
-    U64 _boundsBlendRevision = 0u;
-    U32 _lastObservedFrameIndex = 0u;
-    /// Clip and frame of the last pose bounds
-    U32 _boundsClipIndex  = U32_MAX;
-    U32 _boundsFrameIndex = U32_MAX;
-    /// Clip and frame last written to a SkinPaletteTable
-    U32 _writtenClipIndex  = U32_MAX;
-    U32 _writtenFrameIndex = U32_MAX;
+    /// The pose in the last update, to find out if it moved
+    Animation::PoseKey _observedPose{};
+    static constexpr U32 NO_BOUNDS      = U32_MAX;
+    static constexpr U32 BLENDED_BOUNDS = U32_MAX - 1u;
+    /// The clip of the last pose bounds, or one of the two values above
+    U32 _boundsSource = NO_BOUNDS;
     /// Current animation timestamp for the current SGN
     D64 _currentTimeStamp = -1.0;
     /// Parent time stamp (e.g. Mesh). 
@@ -257,6 +277,8 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     bool _sampledReverse    = false;
     bool _playAnimations    = true;
     bool _frameTicked       = false;
+    /// The scene knows that the pose changed since it was last drawn
+    bool _poseReported      = false;
     bool _clipChanged       = false;
     bool _localPoseChanged  = false;
     bool _resyncAllSiblings = false;

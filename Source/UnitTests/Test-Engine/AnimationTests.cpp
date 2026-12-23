@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/SkinPaletteTable.h"
 #include "UnitTests/Test-Engine/AnimationTestAccess.h"
 
@@ -67,28 +68,32 @@ namespace Divide
 
         // The skinning shader still reads a palette, so the character stays in its bind pose
         Animation::SkinPaletteTable table;
-        component.writeSkinPalettes(table);
+        component.requestSkinPalette(table);
+        component.placeSkinPalettes(0u, Animation::SkinPaletteTable::INVALID_OFFSET);
         CHECK(component.skinPaletteOffset() == 0u);
         CHECK(component.previousSkinPaletteOffset() == 0u);
-        REQUIRE(table.data().size() == 4u);
-        CHECK(table.data()[0] == float4(1.f, 0.f, 0.f, 0.f));
+        const std::span<const float4> palette = table.buildAll();
+        REQUIRE(palette.size() == 4u);
+        CHECK(palette[0] == float4(1.f, 0.f, 0.f, 0.f));
     }
 
-    TEST_CASE("Animation updates report changes to the rendered frame", "[animation][render_smoke]")
+    TEST_CASE("Animation updates report changes to the rendered pose", "[animation][render_smoke]")
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
 
         Application app;
         PlatformContext context{ app };
         ECS::ECSEngine engine;
+        Animation::GreyboxCharacter character = Animation::BuildGreyboxCharacter({});
         SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations(animator, MOV(character._clips));
+        REQUIRE(animator.init(context, MOV(character._root)));
+
         AnimationComponent component{ nullptr, context };
         AnimationSystem system{ engine, context };
         CHECK( component.frameCount() == 0 );
         component.setAnimator(&animator);
-        CHECK( component.frameCount() == 0 );
-        component.resetTimers(100.0);
-        Attorney::AnimationSystemTestAccess::SetCurrentTimeStamp(component, 100.0);
         Attorney::AnimationSystemTestAccess::SetComponents(system, { &component });
 
         const bool previousGlobalState = system.getAnimationState();
@@ -98,55 +103,83 @@ namespace Divide
         };
         system.toggleAnimationState(true);
 
-        Attorney::AnimationSystemTestAccess::SetFrame(component, { ._curr = 0, ._prev = 9, ._next = 1 });
-        system.Update(0.f);
-        CHECK_FALSE(component.frameTicked());
+        const auto step = [&system](const F32 milliseconds)
+        {
+            system.PreUpdate(milliseconds);
+            system.Update(milliseconds);
+        };
 
-        Attorney::AnimationSystemTestAccess::SetFrame(component, { ._curr = 3, ._prev = 2, ._next = 4 });
-        system.Update(0.f);
+        // Nothing was drawn before the first update
+        step(16.f);
+        CHECK_FALSE(component.frameTicked());
+        // Shorter than the time between two baked frames
+        step(5.f);
         CHECK(component.frameTicked());
-        system.Update(0.f);
+        step(0.f);
         CHECK_FALSE(component.frameTicked());
 
-        SECTION("Wrapping in either direction is a change")
+        SECTION("Pausing holds the pose, and resuming moves it")
         {
-            Attorney::AnimationSystemTestAccess::SetFrame(component, { ._curr = 0, ._prev = 9, ._next = 1 });
-            system.Update(0.f);
+            const bool isGlobal = GENERATE(false, true);
+            const auto play = [&](const bool state)
+            {
+                isGlobal ? system.toggleAnimationState(state) : component.playAnimations(state);
+            };
+            play(false);
+            step(16.f);
+            CHECK_FALSE(component.frameTicked());
+            play(true);
+            step(16.f);
             CHECK(component.frameTicked());
-            Attorney::AnimationSystemTestAccess::SetFrame(component, { ._curr = 9, ._prev = 0, ._next = 8 });
-            system.Update(0.f);
+        }
+
+        SECTION("A moving pose is reported once per drawn frame")
+        {
+            U32 reports = 0u;
+            const auto tick = [&]
+            {
+                step(16.f);
+                REQUIRE(component.frameTicked());
+                Attorney::AnimationSystemTestAccess::EmitEvents(component, [&reports](const ECS::CustomEvent& event)
+                {
+                    reports += event._type == ECS::CustomEvent::Type::AnimationUpdated ? 1u : 0u;
+                });
+            };
+
+            Animation::SkinPaletteTable table;
+            const auto draw = [&]
+            {
+                table.beginFrame();
+                component.requestSkinPalette(table);
+            };
+
+            tick();
+            tick();
+            CHECK(reports == 1u);
+            draw();
+            CHECK(reports == 1u);
+            tick();
+            tick();
+            CHECK(reports == 2u);
+        }
+
+        SECTION("A clip change and a timer reset are changes")
+        {
+            REQUIRE(component.playAnimation(1u));
+            step(0.f);
             CHECK(component.frameTicked());
-        }
-
-        SECTION("Component pause and resume hold the rendered frame")
-        {
-            component.playAnimations(false);
-            system.Update(0.f);
-            CHECK_FALSE(component.frameTicked());
-            CHECK(component.renderedFrameIndex() == 3u);
-            component.playAnimations(true);
-            system.Update(0.f);
-            CHECK_FALSE(component.frameTicked());
-            CHECK(component.renderedFrameIndex() == 3u);
-        }
-
-        SECTION("Global pause and resume hold the rendered frame")
-        {
-            system.toggleAnimationState(false);
-            system.Update(0.f);
-            CHECK_FALSE(component.frameTicked());
-            CHECK(component.renderedFrameIndex() == 3u);
-            system.toggleAnimationState(true);
-            system.Update(0.f);
-            CHECK_FALSE(component.frameTicked());
-        }
-
-        SECTION("Timer reset preserves the previous observed frame")
-        {
             component.resetTimers(100.0);
-            Attorney::AnimationSystemTestAccess::SetCurrentTimeStamp(component, 100.0);
-            system.Update(0.f);
+            step(0.f);
             CHECK(component.frameTicked());
+        }
+
+        SECTION("Playing whole loops is no change")
+        {
+            component.resetTimers(0.0);
+            step(0.f);
+            component.resetTimers(animator.clips()[0].duration() * 3000.0);
+            step(0.f);
+            CHECK_FALSE(component.frameTicked());
         }
     }
 }

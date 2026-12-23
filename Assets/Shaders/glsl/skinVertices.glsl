@@ -14,7 +14,7 @@
 #define SKINNED_VERTEX_ACCESS ACCESS_W
 #include "skinnedVertices.cmn"
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, SKIN_SOURCE_VERTICES, std430) COMP_ONLY_R buffer dvd_SkinSourceBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, SKIN_SOURCE_DATA, std430) COMP_ONLY_R buffer dvd_SkinSourceBlock
 {
     uint dvd_SkinSource[];
 };

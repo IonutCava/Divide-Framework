@@ -1,7 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/SkinPaletteTable.h"
-#include "Headers/AnimationEvaluator.h"
+#include "Headers/SceneAnimator.h"
 
 namespace Divide::Animation
 {
@@ -11,100 +11,157 @@ namespace Divide::Animation
 
         static_assert( sizeof( mat4<F32> )      == 4u * sizeof( float4 ) );
         static_assert( sizeof( DualQuaternion ) == 2u * sizeof( float4 ) );
-        // Offsets reach the shader as floats, which hold every whole number up to this one
-        constexpr size_t MAX_OFFSET = size_t{ 1u } << 24u;
+
+        [[nodiscard]] U32 PaletteValueCount( const SceneAnimator& animator ) noexcept
+        {
+            const size_t entryCount = animator.skeleton().empty() ? size_t{ animator.boneCount() } : animator.skeleton().paletteSize();
+            // Draws read at least one entry, even from a model without bones
+            return to_U32( std::max( entryCount, size_t{ 1u } ) ) * (animator.useDualQuaternion() ? 2u : 4u);
+        }
+
+        void WritePalette( const std::span<const mat4<F32>> palette, const bool useDualQuaternions, const std::span<float4> valuesOut )
+        {
+            const size_t valuesPerEntry = useDualQuaternions ? 2u : 4u;
+            const size_t entryCount     = std::min( palette.size(), valuesOut.size() / valuesPerEntry );
+            if ( !useDualQuaternions )
+            {
+                std::memcpy( valuesOut.data(), palette.data(), entryCount * sizeof( mat4<F32> ) );
+                return;
+            }
+
+            for ( size_t i = 0u; i < entryCount; ++i )
+            {
+                DualQuaternion entry{};
+                Util::ToDualQuaternion( palette[i], entry.a, entry.b );
+                valuesOut[i * 2u]      = entry.a._elements;
+                valuesOut[i * 2u + 1u] = entry.b._elements;
+            }
+        }
     } // namespace
 
     void SkinPaletteTable::beginFrame() noexcept
     {
-        _data.clear();
-        _entryCount = 0u;
-        ++_frame;
+        std::swap( _current, _previous );
+        _current._count = 0u;
+        _current._frame = ++_frame;
+        _jobs.clear();
+        _layers.clear();
+        _values.clear();
+        _valueCount = 0u;
     }
 
-    U32 SkinPaletteTable::add( const std::span<const mat4<F32>> palette )
+    U32 SkinPaletteTable::add( const PoseKey& pose, const SceneAnimator& animator, const std::span<const PoseLayer> layers )
     {
-        return add( palette.data(), palette.size_bytes() );
+        DIVIDE_ASSERT( !layers.empty() && !animator.skeleton().empty() );
+
+        Job& job        = addJob( pose, animator );
+        job._firstLayer = to_U32( _layers.size() );
+        job._layerCount = to_U32( layers.size() );
+        _layers.insert( _layers.end(), layers.data(), layers.data() + layers.size() );
+        return job._offset;
     }
 
-    U32 SkinPaletteTable::add( const std::span<const DualQuaternion> palette )
+    U32 SkinPaletteTable::add( const PoseKey& pose, const SceneAnimator& animator, const std::span<const mat4<F32>> palette )
     {
-        return add( palette.data(), palette.size_bytes() );
+        const U32 ret  = addBindPose( pose, animator );
+        const Job& job = _jobs.back();
+        WritePalette( palette, animator.useDualQuaternion(), { _values.data() + job._firstValue, job._valueCount } );
+        return ret;
     }
 
-    U32 SkinPaletteTable::add( const void* const source, const size_t byteSize )
+    U32 SkinPaletteTable::addBindPose( const PoseKey& pose, const SceneAnimator& animator )
     {
-        DIVIDE_ASSERT( source != nullptr && byteSize > 0u, "SkinPaletteTable: a palette needs at least one entry" );
+        Job& job        = addJob( pose, animator );
+        job._firstValue = to_U32( _values.size() );
+        _values.resize( _values.size() + job._valueCount );
+
+        const std::span<float4> values{ _values.data() + job._firstValue, job._valueCount };
+        const size_t valuesPerEntry = animator.useDualQuaternion() ? 2u : 4u;
+        for ( size_t i = 0u; i < values.size(); i += valuesPerEntry )
+        {
+            WritePalette( { &MAT4_IDENTITY, 1u }, animator.useDualQuaternion(), values.subspan( i, valuesPerEntry ) );
+        }
+        return job._offset;
+    }
+
+    void SkinPaletteTable::build( const Job& job, const std::span<float4> paletteOut )
+    {
+        DIVIDE_ASSERT( paletteOut.size() == job._valueCount );
+
+        if ( job._layerCount == 0u )
+        {
+            std::copy_n( _values.data() + job._firstValue, job._valueCount, paletteOut.data() );
+            return;
+        }
+
+        _evaluator.evaluate( job._animator->skeleton(), layers().subspan( job._firstLayer, job._layerCount ) );
+        WritePalette( _evaluator.palette(), job._animator->useDualQuaternion(), paletteOut );
+    }
+
+    std::span<const float4> SkinPaletteTable::buildAll()
+    {
+        _built.resize( _valueCount );
+        for ( const Job& job : _jobs )
+        {
+            build( job, { _built.data() + job._offset, job._valueCount } );
+        }
+        return { _built.data(), _built.size() };
+    }
+
+    SkinPaletteTable::Job& SkinPaletteTable::addJob( const PoseKey& pose, const SceneAnimator& animator )
+    {
+        DIVIDE_ASSERT( pose.valid() && find( pose ) == INVALID_OFFSET, "SkinPaletteTable: a pose can be added only once per frame" );
 
         // Half full at most, which keeps searches short
-        if ( (_entryCount + 1u) * 2u > _entries.size() )
+        if ( (_current._count + 1u) * 2u > _current._entries.size() )
         {
-            growEntries();
+            growLookup();
         }
 
-        Entry& entry = find( source );
-        if ( entry._frame == _frame )
-        {
-            return entry._offset;
-        }
-
-        const size_t offset = _data.size();
-        DIVIDE_ASSERT( offset < MAX_OFFSET, "SkinPaletteTable: too many palettes in one frame" );
-
-        const float4* const values = static_cast<const float4*>( source );
-        _data.insert( _data.end(), values, values + byteSize / sizeof( float4 ) );
-
-        entry = { ._source = source, ._frame = _frame, ._offset = to_U32( offset ) };
-        ++_entryCount;
-        return entry._offset;
+        Job& ret = _jobs.emplace_back( Job{ ._animator = &animator, ._offset = _valueCount, ._valueCount = PaletteValueCount( animator ) } );
+        _current._entries[SlotOf( _current, pose )] = { ._pose = pose, ._frame = _current._frame, ._offset = ret._offset };
+        ++_current._count;
+        _valueCount += ret._valueCount;
+        DIVIDE_ASSERT( _valueCount <= MAX_VALUE_COUNT, "SkinPaletteTable: too many palettes in one frame" );
+        return ret;
     }
 
-    U32 SkinPaletteTable::addBindPose( const U32 entryCount, const bool useDualQuaternions )
+    size_t SkinPaletteTable::SlotOf( const Lookup& lookup, const PoseKey& pose ) noexcept
     {
-        const U32 offset = to_U32( _data.size() );
-        for ( U32 i = 0u; i < entryCount; ++i )
-        {
-            if ( useDualQuaternions )
-            {
-                _data.emplace_back( 0.f, 0.f, 0.f, 1.f );
-                _data.emplace_back( 0.f, 0.f, 0.f, 0.f );
-            }
-            else
-            {
-                for ( U8 row = 0u; row < 4u; ++row )
-                {
-                    _data.push_back( MAT4_IDENTITY.getRow( row ) );
-                }
-            }
-        }
-        return offset;
-    }
-
-    SkinPaletteTable::Entry& SkinPaletteTable::find( const void* const source ) noexcept
-    {
-        // Fibonacci hashing: the multiplier spreads the few varying address bits, and the top half holds the best mixed ones
+        // Fibonacci hashing: the multiplier spreads the few bits that differ, and the top half holds the best mixed ones
         constexpr U64 MULTIPLIER = 0x9E3779B97F4A7C15ull;
 
-        const size_t mask = _entries.size() - 1u;
-        size_t index = to_size( (reinterpret_cast<uintptr_t>( source ) * MULTIPLIER) >> 32u ) & mask;
-        while ( _entries[index]._frame == _frame && _entries[index]._source != source )
+        const size_t mask = lookup._entries.size() - 1u;
+        size_t index = to_size( ((pose._source * MULTIPLIER ^ pose._pose) * MULTIPLIER) >> 32u ) & mask;
+        while ( lookup._entries[index]._frame == lookup._frame && !(lookup._entries[index]._pose == pose) )
         {
             index = (index + 1u) & mask;
         }
-        return _entries[index];
+        return index;
     }
 
-    void SkinPaletteTable::growEntries()
+    U32 SkinPaletteTable::Find( const Lookup& lookup, const PoseKey& pose ) noexcept
     {
-        const vector<Entry> previous = MOV( _entries );
+        if ( lookup._count == 0u )
+        {
+            return INVALID_OFFSET;
+        }
 
-        _entries = {};
-        _entries.resize( std::max( INITIAL_ENTRY_COUNT, previous.size() * 2u ) );
+        const Entry& entry = lookup._entries[SlotOf( lookup, pose )];
+        return entry._frame == lookup._frame ? entry._offset : INVALID_OFFSET;
+    }
+
+    void SkinPaletteTable::growLookup()
+    {
+        const vector<Entry> previous = MOV( _current._entries );
+
+        _current._entries = {};
+        _current._entries.resize( std::max( INITIAL_ENTRY_COUNT, previous.size() * 2u ) );
         for ( const Entry& entry : previous )
         {
-            if ( entry._frame == _frame )
+            if ( entry._frame == _current._frame )
             {
-                find( entry._source ) = entry;
+                _current._entries[SlotOf( _current, entry._pose )] = entry;
             }
         }
     }
