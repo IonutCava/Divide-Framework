@@ -1,6 +1,9 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/Sun.h"
 
+#define SKY_SATURATE( X ) CLAMPED_01( X )
+#include "../Assets/Shaders/glsl/common/skyTwilight.cmn"
+
 #include <ctime>
 
 namespace Divide {
@@ -279,8 +282,7 @@ F32 Sun::LightVisibility( const Angle::RADIANS_F altitude, const float3& travelD
 
 F32 Sun::Darkness( const Angle::RADIANS_F altitude ) noexcept
 {
-    // Keep in step with the night blend in sky.glsl
-    return CLAMPED_01( 2.95f * ( 0.15f - std::sin( altitude.value ) ) );
+    return SKY_NIGHT_WEIGHT( std::sin( altitude.value ) );
 }
 
 SimpleTime Sun::GetTimeOfDay() const noexcept
