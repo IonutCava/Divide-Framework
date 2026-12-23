@@ -151,6 +151,8 @@ namespace OpenGL
     constexpr U64 EARLY_COMPILE_BUDGET_US = 2'000u;
     /// Fixed queue capacity for loaded programs waiting for early shader submission
     constexpr size_t EARLY_COMPILE_QUEUE_CAPACITY = 2048u;
+    /// Freed buffer blocks each OpenGL allocator can hold for the GPU before the list that tracks them has to grow
+    constexpr size_t RETIRED_BLOCK_RESERVE = 256u;
 } // namespace OpenGL
 
 namespace Shaders
@@ -482,7 +484,9 @@ namespace Startup
 
     /// Consecutive scene frames with no skipped draw, no pipeline build in flight and no material waiting for its
     /// shader program before the splash is dropped. They also give content cached across frames time to draw again.
-    constexpr U32 SPLASH_REVEAL_SETTLE_FRAMES = 4u;
+    /// When no other capture waits to be filtered, the sky light is captured on the second, filtered on the third while
+    /// the first probe is captured, and that probe is filtered on the fifth.
+    constexpr U32 SPLASH_REVEAL_SETTLE_FRAMES = 5u;
 
     /// The reveal stops waiting for shader and pipeline work this long after the splash appeared.
     /// Whatever is still missing is then built on the render thread.
@@ -697,11 +701,12 @@ namespace Lighting {
     {
         F32 _fromDistance{ 0.f };
         F32 _minExtent{ 0.f };
+        bool _drawsMarkedCasters{ false }; ///< Casters flagged SHADOW_AT_ANY_SIZE are drawn even if they are smaller
     };
     inline constexpr CSMCasterSizeBand CSM_CASTER_SIZE_BANDS[] = {
-        { ._fromDistance = 0.f,  ._minExtent = 0.025f },
-        { ._fromDistance = 15.f, ._minExtent = 1.75f },
-        { ._fromDistance = 90.f, ._minExtent = 75.f },
+        { ._fromDistance = 0.f,  ._minExtent = 0.025f, ._drawsMarkedCasters = true },
+        { ._fromDistance = 15.f, ._minExtent = 1.75f,  ._drawsMarkedCasters = true },
+        { ._fromDistance = 90.f, ._minExtent = 75.f,   ._drawsMarkedCasters = false },
     };
 
     /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra
@@ -758,6 +763,28 @@ namespace Networking {
 
     /// How many times should we try to send an update to the server before giving up?
     constexpr U16 NETWORK_SEND_RETRY_COUNT = 3;
+
+    /// File types that clients and servers exchange. Data only: never add programs, libraries or scripts, Luau included.
+    inline constexpr std::string_view FILE_EXTENSIONS[] = { "csv", "dds", "hdr", "jpeg", "jpg", "json", "ogg", "png", "raw", "tga", "txt", "wav", "xml" };
+    /// Where a client keeps received files, inside the scene folder and apart from the project's own files
+    inline constexpr std::string_view RECEIVED_FOLDER_NAME = "Received";
+    /// Folders of a scene that a server never sends from, in any letter case: node saves and files it received itself
+    inline constexpr std::string_view PRIVATE_FOLDERS[] = { "nodes", RECEIVED_FOLDER_NAME };
+    constexpr size_t MAX_FILE_NAME_LENGTH = 128u;
+    /// Folder and file name together, relative to the scene folder
+    constexpr size_t MAX_FILE_PATH_LENGTH = 200u;
+    constexpr size_t MAX_FILE_BYTES = 16u * 1024u * 1024u;
+    /// Total a client accepts over one connection, a scene's received files may take on its disk, and a server sends to one client
+    /// network for as long as it runs. A client network is one IPv4 address or one IPv6 /64 prefix, which a single machine can own
+    constexpr U64 MAX_SESSION_FILE_BYTES = 128u * 1024u * 1024u;
+    /// Total a server sends to all clients for as long as it runs
+    constexpr U64 MAX_SERVER_FILE_BYTES = 2048u * 1024u * 1024ull;
+    /// Client networks a server sends files to for as long as it runs
+    constexpr size_t MAX_FILE_CLIENT_NETWORKS = 256u;
+    /// Files a client may be waiting for at once, and requests a server keeps per connection
+    constexpr size_t MAX_OPEN_FILE_REQUESTS = 64u;
+    /// A server refuses further connections until one closes
+    constexpr size_t MAX_SERVER_CONNECTIONS = 16u;
 } // namespace Networking
 
 namespace Scripting {

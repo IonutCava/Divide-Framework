@@ -89,8 +89,6 @@ namespace Divide
 
         Parent::Update( dt );
 
-        const U64 microSec = Time::MillisecondsToMicroseconds( dt );
-
         for ( RenderingComponent* comp : _componentCache )
         {
             if ( comp->_materialUpdateMask == to_base( MaterialUpdateResult::OK ) )
@@ -119,8 +117,6 @@ namespace Divide
             comp->updateReflectRefractDescriptors( comp->_materialUpdateMask & to_base(MaterialUpdateResult::NEW_REFLECTION ),
                                                    comp->_materialUpdateMask & to_base(MaterialUpdateResult::NEW_REFRACTION ) );
         }
-
-        Material::Update( microSec );
     }
 
     void RenderingSystem::PostUpdate( const F32 dt )
