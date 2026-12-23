@@ -491,6 +491,40 @@ void PreRenderBatch::onFilterToggle(const FilterType filter, const bool state)
     }
 }
 
+void PreRenderBatch::lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut)
+{
+    GFX::BeginRenderPassCommand beginRenderPassCmd{};
+    beginRenderPassCmd._name = "LINEARISE_DEPTH_BUFFER";
+    beginRenderPassCmd._target = _linearDepthRT._targetID;
+    beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
+    beginRenderPassCmd._descriptor._drawMask[to_base(RTColourAttachmentSlot::SLOT_0)] = true;
+
+    PipelineDescriptor pipelineDescriptor = {};
+    pipelineDescriptor._stateBlock = _context.get2DStateBlock();
+    pipelineDescriptor._shaderProgramHandle = _lineariseDepthBuffer;
+    pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+
+    GFX::BindPipelineCommand bindPipelineCmd{};
+    bindPipelineCmd._pipeline = _context.newPipeline(pipelineDescriptor);
+
+    GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "PostFX: Linearise depth buffer";
+    GFX::EnqueueCommand(bufferInOut, beginRenderPassCmd);
+    GFX::EnqueueCommand(bufferInOut, bindPipelineCmd);
+
+    RTAttachment* depthAtt = screenRT()._rt->getAttachment(RTAttachmentType::DEPTH);
+
+    auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
+    DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
+    Set( binding._data, depthAtt->texture(), depthAtt->_descriptor._sampler );
+
+    PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
+    pushData.data[0]._vec[0].xy = cameraSnapshot._zPlanes;
+
+    GFX::EnqueueCommand<GFX::DrawCommand>(bufferInOut)->_drawCommands.emplace_back();
+    GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
+    GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
+}
+
 void PreRenderBatch::prePass(const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const U32 filterStack, GFX::CommandBuffer& bufferInOut)
 {
     for (OperatorBatch& batch : _operators)
@@ -501,38 +535,7 @@ void PreRenderBatch::prePass(const PlayerIndex idx, const CameraSnapshot& camera
         }
     }
 
-    { //Linearise depth buffer
-        GFX::BeginRenderPassCommand beginRenderPassCmd{};
-        beginRenderPassCmd._name = "LINEARISE_DEPTH_BUFFER";
-        beginRenderPassCmd._target = _linearDepthRT._targetID;
-        beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
-        beginRenderPassCmd._descriptor._drawMask[to_base(RTColourAttachmentSlot::SLOT_0)] = true;
-
-        PipelineDescriptor pipelineDescriptor = {};
-        pipelineDescriptor._stateBlock = _context.get2DStateBlock();
-        pipelineDescriptor._shaderProgramHandle = _lineariseDepthBuffer;
-        pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
-
-        GFX::BindPipelineCommand bindPipelineCmd{};
-        bindPipelineCmd._pipeline = _context.newPipeline(pipelineDescriptor);
-
-        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "PostFX: Linearise depth buffer";
-        GFX::EnqueueCommand(bufferInOut, beginRenderPassCmd);
-        GFX::EnqueueCommand(bufferInOut, bindPipelineCmd);
-
-        RTAttachment* depthAtt = screenRT()._rt->getAttachment(RTAttachmentType::DEPTH);
-
-        auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-        Set( binding._data, depthAtt->texture(), depthAtt->_descriptor._sampler );
-
-        PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
-        pushData.data[0]._vec[0].xy = cameraSnapshot._zPlanes;
-
-        GFX::EnqueueCommand<GFX::DrawCommand>(bufferInOut)->_drawCommands.emplace_back();
-        GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
-        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
-    }
+    lineariseDepth( cameraSnapshot, bufferInOut );
 
     const RenderTargetHandle prevScreenHandle
     {
@@ -704,6 +707,12 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
     }
 
     GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
+
+    if ( !showWorldAO && (filterStack & (1u << to_U32( FilterType::FILTER_DEPTH_OF_FIELD ))) != 0u )
+    {
+        // The pre-pass copy has no alpha-tested geometry, so leaves would take the blur of what is behind them
+        lineariseDepth( cameraSnapshot, bufferInOut );
+    }
 
     GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "PostFX: Execute HDR operators";
     for (auto& op : _operators[to_base(FilterSpace::FILTER_SPACE_HDR)])

@@ -1715,7 +1715,7 @@ namespace Divide
 
         if ( writeVelocity && params._useMSAA )
         {
-            // The pre-pass already resolved velocity. Resolve it again so post effects see alpha-tested motion.
+            // The pre-pass already resolved velocity and depth. Resolve both again so post effects see alpha-tested geometry.
             GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Alpha Tested Velocity Resolve";
             GFX::BeginRenderPassCommand resolveCmd{};
             resolveCmd._name = "RESOLVE_ALPHA_TESTED_VELOCITY";

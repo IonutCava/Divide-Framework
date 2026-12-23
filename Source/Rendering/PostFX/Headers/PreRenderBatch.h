@@ -146,6 +146,9 @@ class PreRenderBatch {
 
     [[nodiscard]] bool operatorsReady() const noexcept;
 
+    /// Writes the current scene depth, in metres, to the linear depth target
+    void lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut);
+
     [[nodiscard]] RenderTargetHandle getTarget(bool hdr, bool swapped) const noexcept;
 
   private:
