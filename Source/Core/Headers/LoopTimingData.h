@@ -39,6 +39,8 @@ namespace Divide
 constexpr U32 TICKS_PER_SECOND = Config::TARGET_FRAME_RATE / Config::TICK_DIVISOR;
 constexpr U64 FIXED_UPDATE_RATE_US = Time::SecondsToMicroseconds<U64>( 1 ) / TICKS_PER_SECOND;
 constexpr U64 MAX_FRAME_TIME_US = Time::MillisecondsToMicroseconds<U64>( 250 );
+/// How far LoopTimingData::tickRate may be from 1. Nobody sees or hears a simulation that runs this much faster or slower.
+constexpr F32 MAX_TICK_RATE_CHANGE = 0.05f;
 
 struct LoopTimingData
 {
@@ -52,8 +54,16 @@ struct LoopTimingData
 
     PROPERTY_RW( U64, accumulator, 0ULL );
 
+    /// Fixed ticks per FIXED_UPDATE_RATE_US of real time. With 1.01 they come 1% faster, so that a simulation can fall in step with
+    /// one on another machine. Each of them still simulates FIXED_UPDATE_RATE_US, and frame deltas stay as they are. Fixed-step
+    /// captures and editor steps count ticks themselves and ignore the rate.
+    PROPERTY_R( F32, tickRate, 1.f );
+
     PROPERTY_RW( U8, updateLoops, 0u );
     PROPERTY_RW( bool, freezeGameTime, true );  //Pause scene processing
+
+    /// Kept within MAX_TICK_RATE_CHANGE of 1. Holds until the next call.
+    void tickRate( F32 rate ) noexcept;
 
     [[nodiscard]] F32 alpha() const noexcept;
 
