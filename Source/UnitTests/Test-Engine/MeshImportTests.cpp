@@ -12,6 +12,7 @@
 #include "Geometry/Animations/Headers/Bone.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Animations/Headers/Skeleton.h"
 #include "Geometry/Importer/Headers/DVDConverter.h"
 #include "Geometry/Importer/Headers/MeshImporter.h"
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
@@ -1537,6 +1538,43 @@ namespace Divide
         CHECK( RegisterBoneBinding( excessBone, offset, lastIndex ) == BoneBindingStatus::LIMIT_EXCEEDED );
         CHECK( excessBone._boneID == Bone::INVALID_BONE_IDX );
         CHECK( lastIndex == Config::MAX_BONE_COUNT_PER_NODE );
+    }
+
+    TEST_CASE( "A bind pose that scales its vertices skins with matrices", "[mesh_import][animation]" )
+    {
+        using namespace Animation;
+        using namespace DVDConverter::detail;
+
+        // Bones own the children they are constructed with
+        Bone root{ "root", nullptr };
+        Bone* const joint = new Bone{ "joint", &root };
+
+        JointTransform local;
+        local._translation.set( 3.f, 45.f, -5.f );
+        local._rotation.fromEuler( Angle::DEGREES_F( 20.f ), Angle::DEGREES_F( 70.f ), Angle::DEGREES_F( -35.f ) );
+        joint->_localTransform = ToMatrix( local );
+        joint->_offsetMatrix = joint->_localTransform.getInverse();
+        joint->_boneID = 0u;
+        CHECK_FALSE( BindPoseNeedsMatrixSkinning( root ) );
+
+        // A scale above the joint that the inverse bind matrix does not undo, as when an exporter resizes the whole model
+        JointTransform rootLocal;
+        rootLocal._scale.set( 1.85f );
+        root._localTransform = ToMatrix( rootLocal );
+        CHECK( BindPoseNeedsMatrixSkinning( root ) );
+
+        // The same scale, undone by the inverse bind matrix
+        joint->_offsetMatrix = ( joint->_localTransform * root._localTransform ).getInverse();
+        CHECK_FALSE( BindPoseNeedsMatrixSkinning( root ) );
+
+        rootLocal._scale.set( -1.f, 1.f, 1.f );
+        root._localTransform = ToMatrix( rootLocal );
+        joint->_offsetMatrix = joint->_localTransform.getInverse();
+        CHECK( BindPoseNeedsMatrixSkinning( root ) );
+
+        // Only bones that move vertices count
+        joint->_boneID = Bone::INVALID_BONE_IDX;
+        CHECK_FALSE( BindPoseNeedsMatrixSkinning( root ) );
     }
 
     namespace
