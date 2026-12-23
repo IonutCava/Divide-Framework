@@ -55,20 +55,30 @@ namespace
         }
     }
 
-    [[nodiscard]] vector<AnimationComponent*> CharacterParts( SceneGraphNode* const node )
+    /// Scripts can ask for a clip in every update, so most characters should need no allocation
+    using PartVector = fixed_vector<AnimationComponent*, 32, true>;
+
+    /// Parts with the same animator are next to each other, otherwise in the order of the scene graph
+    [[nodiscard]] PartVector CharacterParts( SceneGraphNode* const node )
     {
-        vector<AnimationComponent*> ret;
+        PartVector ret;
         ForEachCharacterComponent( node, [&ret]( AnimationComponent& part )
         {
-            if ( part.animator() != nullptr )
+            if ( part.animator() == nullptr )
             {
-                ret.push_back( &part );
+                return;
             }
-        } );
-        // Parts with the same animator next to each other, otherwise in the order of the scene graph
-        std::stable_sort( ret.begin(), ret.end(), []( const AnimationComponent* const a, const AnimationComponent* const b )
-        {
-            return std::less<const SceneAnimator*>{}( a->animator(), b->animator() );
+
+            size_t position = ret.size();
+            for ( size_t i = ret.size(); i > 0u; --i )
+            {
+                if ( ret[i - 1u]->animator() == part.animator() )
+                {
+                    position = i;
+                    break;
+                }
+            }
+            ret.insert( ret.begin() + position, &part );
         } );
         return ret;
     }
@@ -532,7 +542,8 @@ void AnimationComponent::PlayCharacterPreviousAnimation( SceneGraphNode* const n
 
 bool AnimationComponent::CrossfadeCharacterAnimation( SceneGraphNode* const node, const std::string_view name, const F32 seconds )
 {
-    return CrossfadeParts( CharacterParts( node ), name, seconds );
+    const PartVector parts = CharacterParts( node );
+    return CrossfadeParts( { parts.data(), parts.size() }, name, seconds );
 }
 
 bool AnimationComponent::PlayCharacterLayer( SceneGraphNode* const node,
@@ -540,12 +551,14 @@ bool AnimationComponent::PlayCharacterLayer( SceneGraphNode* const node,
                                              const std::string_view name,
                                              const LayerSettings& settings )
 {
-    return PlayLayerOnParts( CharacterParts( node ), layer, name, settings );
+    const PartVector parts = CharacterParts( node );
+    return PlayLayerOnParts( { parts.data(), parts.size() }, layer, name, settings );
 }
 
 void AnimationComponent::StopCharacterLayer( SceneGraphNode* const node, const U8 layer, const F32 fadeSeconds )
 {
-    StopLayerOnParts( CharacterParts( node ), layer, fadeSeconds );
+    const PartVector parts = CharacterParts( node );
+    StopLayerOnParts( { parts.data(), parts.size() }, layer, fadeSeconds );
 }
 
 bool AnimationComponent::CrossfadeParts( const PartList parts, const std::string_view name, const F32 seconds )
@@ -602,6 +615,7 @@ bool AnimationComponent::PlayLayerOnParts( const PartList parts,
         const U32 clip            = first._animator->animationID( name );
         vector<F32> jointWeights;
         if ( clip == U32_MAX ||
+             (!settings._loop && (clip >= first._animator->clips().size() || first._animator->clips()[clip].duration() <= 0.0)) ||
              (!settings._joint.empty() &&
               !Animation::MaskFromJoint( first._animator->skeleton(), _ID( settings._joint ), jointWeights )) )
         {
@@ -624,6 +638,7 @@ bool AnimationComponent::PlayLayerOnParts( const PartList parts,
         pose->advance
         ( {
             ._baseSeconds = first.clipSeconds(),
+            ._speed       = first._animationSpeed,
             ._baseClip    = first._animationIndex,
             ._reverse     = first._playInReverse
         } );
