@@ -47,9 +47,12 @@ namespace Divide
             } break;
             case RenderBinType::ALPHA_TESTED:
             {
-                // Alpha-tested items have no pre-pass depth to reject hidden fragments. Grouping by state keeps draws batched
-                // while still drawing near items first within each group.
-                sortOrder = RenderingOrder::BY_STATE;
+                // Only materials with an alpha-tested depth pass have rejected hidden fragments by now. Grouping by state keeps
+                // draws batched, and the others still draw near items first within each group.
+                // That depth pass itself draws near items first, so that they hide as much as possible of what follows.
+                sortOrder = HasAlphaTestedDepthPass( stagePass._stage ) && stagePass._passType == RenderPassType::PRE_PASS
+                                ? RenderingOrder::FRONT_TO_BACK
+                                : RenderingOrder::BY_STATE;
             } break;
             case RenderBinType::TRANSLUCENT:
             {

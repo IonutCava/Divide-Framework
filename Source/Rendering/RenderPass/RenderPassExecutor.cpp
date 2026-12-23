@@ -46,6 +46,19 @@ namespace Divide
 {
     namespace
     {
+        [[nodiscard]] bool DrawsDepthFirst( const RenderingComponent& rComp, const RenderStage stage )
+        {
+            const Handle<Material> material = rComp.getMaterialInstance();
+            return material != INVALID_HANDLE<Material> && Get( material )->hasAlphaTestedDepthPass( stage );
+        }
+
+        [[nodiscard]] bool SkipsPrePass( const RenderingComponent& rComp, const RenderBinType binType, const RenderStagePass stagePass )
+        {
+            // Only the bin it applies to needs its material
+            return binType == RenderBinType::ALPHA_TESTED &&
+                   RenderQueue::PopulateQueueParams::SkipsPrePass( stagePass, binType, DrawsDepthFirst( rComp, stagePass._stage ) );
+        }
+
         // Use to partition parallel jobs
         constexpr U32 g_nodesPerPrepareDrawPartition = 16u;
         U64 g_nodePreparationEpoch = 0u;
@@ -1431,7 +1444,7 @@ namespace Divide
                 }
                 const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
                 DIVIDE_ASSERT( binType != RenderBinType::COUNT );
-                if ( !queueParams.includes( binType ) )
+                if ( !queueParams.includes( binType ) || SkipsPrePass( *rComp, binType, stagePass ) )
                 {
                     continue;
                 }
@@ -1672,6 +1685,28 @@ namespace Divide
         }
     }
 
+    void RenderPassExecutor::alphaTestedDepthPass( const RenderPassParams& params, const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        DIVIDE_ASSERT( params._stagePass._passType == RenderPassType::PRE_PASS && HasAlphaTestedDepthPass( params._stagePass._stage ) );
+
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = " - Alpha Tested Depth Pass";
+
+        GFX::BeginRenderPassCommand renderPassCmd{};
+        renderPassCmd._name = "DO_ALPHA_TESTED_DEPTH_PASS";
+        renderPassCmd._target = params._target;
+        // Depth only. Resolved again, so that later readers see the cutout geometry
+        renderPassCmd._descriptor._autoResolveMSAA = true;
+        renderPassCmd._descriptor._keepMSAADataAfterResolve = true;
+        GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+
+        prepareRenderQueues( params, cameraSnapshot, RenderBinContent::ALPHA_TESTED, RenderingOrder::COUNT, bufferInOut, memCmdInOut );
+        GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
+
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+
     void RenderPassExecutor::alphaTestedPass( const RenderPassParams& params, const CameraSnapshot& cameraSnapshot, RenderTarget& target, const bool prePassExecuted, const bool hasHiZ, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -1850,7 +1885,7 @@ namespace Divide
                     const RenderBinType binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance() );
                     DIVIDE_ASSERT( binType != RenderBinType::COUNT );
                     if ( !RenderQueue::PopulateQueueParams::RequiresMaterialForPreparation(
-                             stagePass, binType, rComp->drawState( stagePass ) ) )
+                             stagePass, binType, rComp->drawState( stagePass ) && !SkipsPrePass( *rComp, binType, stagePass ) ) )
                     {
                         continue;
                     }
@@ -2101,11 +2136,18 @@ namespace Divide
                 _context.storePreviousDepthHistory( playerIdx, params._target, bufferInOut );
             }
         }
+        if ( hasAlphaTestedNodes && doPrePass && HasAlphaTestedDepthPass( _stage ) )
+        {
+            RenderPassParams depthParams = params;
+            depthParams._stagePass._passType = RenderPassType::PRE_PASS;
+            alphaTestedDepthPass( depthParams, camSnapshot, bufferInOut, memCmdInOut );
+        }
         if ( doMainPass ) [[likely]]
         {
             // Shadow main passes already draw every bin, alpha-tested casters included.
             if ( hasAlphaTestedNodes && _stage != RenderStage::SHADOW && params._target != INVALID_RENDER_TARGET_ID )
             {
+                DIVIDE_ASSERT( doPrePass || !HasAlphaTestedDepthPass( _stage ) );
                 // Drawn first so its depth stops the opaque main pass's EQUAL test from shading what it covers.
                 alphaTestedPass( params, camSnapshot, *target, doPrePass, doOcclusionPass, bufferInOut, memCmdInOut );
                 for ( U8 i = 0u; i < to_base( RTColourAttachmentSlot::COUNT ); ++i )

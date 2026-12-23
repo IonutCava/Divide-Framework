@@ -1401,19 +1401,17 @@ namespace Divide
         CHECK( distancesInOrder( RenderBinItemStateAlphaLastLess ) == std::array<F32, 5u>{ 2.f, 4.f, 1.f, 3.f, 0.f } );
     }
 
-    TEST_CASE( "Depth passes group opaque and alpha-tested draws by state", "[renderer][render-bin]" )
+    TEST_CASE( "Depth passes group draws by state except for the alpha-tested depth pass", "[renderer][render-bin]" )
     {
-        const std::array<RenderStagePass, 2u> depthPasses
-        {
-            RenderStagePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS },
-            RenderStagePass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS }
-        };
+        constexpr RenderStagePass displayPrePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        constexpr RenderStagePass displayColourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        constexpr RenderStagePass shadowPass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS };
 
-        for ( const RenderStagePass& stagePass : depthPasses )
-        {
-            CHECK( RenderQueue::GetSortOrder( stagePass, RenderBinType::OPAQUE )       == RenderingOrder::BY_STATE_ALPHA_LAST );
-            CHECK( RenderQueue::GetSortOrder( stagePass, RenderBinType::ALPHA_TESTED ) == RenderingOrder::BY_STATE );
-        }
+        CHECK( RenderQueue::GetSortOrder( displayPrePass, RenderBinType::OPAQUE )          == RenderingOrder::BY_STATE_ALPHA_LAST );
+        CHECK( RenderQueue::GetSortOrder( shadowPass, RenderBinType::OPAQUE )              == RenderingOrder::BY_STATE_ALPHA_LAST );
+        CHECK( RenderQueue::GetSortOrder( shadowPass, RenderBinType::ALPHA_TESTED )        == RenderingOrder::BY_STATE );
+        CHECK( RenderQueue::GetSortOrder( displayColourPass, RenderBinType::ALPHA_TESTED ) == RenderingOrder::BY_STATE );
+        CHECK( RenderQueue::GetSortOrder( displayPrePass, RenderBinType::ALPHA_TESTED )    == RenderingOrder::FRONT_TO_BACK );
     }
 
     TEST_CASE("Shadow invalidation selects layers without hiding full cache changes", "[renderer][shadow]")
@@ -2436,11 +2434,16 @@ namespace Divide
             {
                 CAPTURE( stage, bin );
                 const bool translucent = bin == RenderBinType::TRANSLUCENT;
-                const bool inPrePass = !translucent && bin != RenderBinType::ALPHA_TESTED;
+                // Alpha-tested geometry joins the depth buffer in its own pass, where the stage has one.
+                const bool inPrePass = !translucent && ( bin != RenderBinType::ALPHA_TESTED || HasAlphaTestedDepthPass( stage ) );
                 // The alpha-tested pass draws main pass packages, so every bin needs its main pass material.
                 CHECK( Params::RequiresMaterialForPreparation( { stage, RenderPassType::MAIN_PASS }, bin, false ) );
                 CHECK( Params::RequiresMaterialForPreparation( { stage, RenderPassType::PRE_PASS }, bin, true ) == inPrePass );
                 CHECK_FALSE( Params::RequiresMaterialForPreparation( { stage, RenderPassType::PRE_PASS }, bin, false ) );
+                // Only alpha-tested geometry without a depth pass stays out of it
+                CHECK( Params::SkipsPrePass( { stage, RenderPassType::PRE_PASS }, bin, false ) == ( bin == RenderBinType::ALPHA_TESTED ) );
+                CHECK_FALSE( Params::SkipsPrePass( { stage, RenderPassType::PRE_PASS }, bin, true ) );
+                CHECK_FALSE( Params::SkipsPrePass( { stage, RenderPassType::MAIN_PASS }, bin, false ) );
                 for ( const RenderPassType pass : { RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
                 {
                     CHECK( Params::RequiresMaterialForPreparation( { stage, pass }, bin, true ) == translucent );
