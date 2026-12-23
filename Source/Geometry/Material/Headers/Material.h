@@ -187,7 +187,7 @@ class Material final : public CachedResource {
         PROPERTY_RW(F32, metallic, 0.f);
         PROPERTY_RW(F32, roughness, 0.5f);
         PROPERTY_RW(F32, occlusion, 1.0f);
-        PROPERTY_RW(F32, parallaxFactor, 1.0f);
+        PROPERTY_RW(F32, parallaxFactor, 0.05f);
         PROPERTY_R( bool, parallaxSelfShadow, false );
         PROPERTY_R( bool, parallaxDepthOffset, false );
         PROPERTY_R( bool, parallaxClipUV, false );
