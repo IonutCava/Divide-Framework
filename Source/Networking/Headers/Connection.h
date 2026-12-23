@@ -95,6 +95,9 @@ namespace Networking
             void onPacketTaken();
             [[nodiscard]] bool hasWaitingPackets() const;
 
+            /// Call it after handling a packet. Logs only this connection's first malformed one, so a peer cannot fill the log with them
+            void onPacketHandled(const NetworkPacket& packet);
+
             /// True from sending a SMSG_SEND_FILE packet until its last byte is on its way or the connection fails
             [[nodiscard]] bool hasUnsentFile() const noexcept;
 
@@ -153,6 +156,9 @@ namespace Networking
 
         // Packets in the incoming queue that came from this connection
         std::atomic<U32> _waitingPackets{ 0u };
+
+        // Only for the thread that handles the packets
+        bool _isMalformedPacketLogged{ false };
 
         // The "owner" decides how some of the connection behaves
         Owner _ownerType{ Owner::SERVER };
