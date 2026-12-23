@@ -1,6 +1,7 @@
 
 
 #include "Headers/WarScene.h"
+#include "Rendering/Decals/Headers/DecalPool.h"
 #include "Headers/WarSceneAIProcessor.h"
 
 #include "Scenes/Headers/SceneInput.h"
@@ -113,7 +114,19 @@ namespace {
 }
 
 namespace{
+    constexpr std::string_view SELECTION_MARKER = "greybox_checker";
     SceneGraphNode* g_terrain = nullptr;
+}
+
+void WarScene::collectRuntimeDecalDefinitions( vector<Str<64>>& namesInOut ) const
+{
+    if ( std::none_of( namesInOut.begin(), namesInOut.end(), []( const Str<64>& name )
+         {
+             return std::string_view{ name } == SELECTION_MARKER;
+         } ) )
+    {
+        namesInOut.emplace_back( SELECTION_MARKER.data() );
+    }
 }
 
 void WarScene::updateSceneStateInternal(const U64 deltaTimeUS) {
@@ -121,6 +134,26 @@ void WarScene::updateSceneStateInternal(const U64 deltaTimeUS) {
 
     if (!_sceneReady) {
         return;
+    }
+
+    if ( _pendingSelectionMark != -1 )
+    {
+        const SceneGraphNode* unit = sceneGraph()->findNodeByGUID( _pendingSelectionMark );
+        _pendingSelectionMark = -1;
+        if ( unit != nullptr )
+        {
+            Decals::Placement marker{};
+            marker._definition = decalPool()->findDefinition( SELECTION_MARKER );
+            marker._position   = unit->get<TransformComponent>()->getWorldPosition();
+            marker._axisY      = WORLD_Z_NEG_AXIS;
+            marker._axisZ      = WORLD_Y_AXIS;
+            marker._size       = { 3.f, 3.f, 4.f };
+            marker._tint       = { 0.15f, 1.f, 0.4f };
+            marker._lifetimeMS = 1200.f;
+            marker._fadeOutMS  = 500.f;
+            const auto queued = decalPool()->spawnDecal( 1u, marker );
+            DIVIDE_UNUSED( queued );
+        }
     }
 
     if (_terrainMode) {
@@ -223,16 +256,23 @@ bool WarScene::load() {
 
 void WarScene::onSelectionGestureComplete(const PlayerIndex idx, const bool simulationPaused)
 {
-    if (simulationPaused || _selectionSound == INVALID_HANDLE<AudioDescriptor>) {
+    if ( simulationPaused )
+    {
         return;
     }
 
     const Selections& selections = _currentSelection[idx];
-    for (U8 i = 0u; i < selections._selectionCount; ++i) {
-        SceneGraphNode* node = sceneGraph()->findNode(selections._selections[i]);
-        if (node != nullptr && findAI(node) != nullptr) {
-            _context.sfx().playSound(_selectionSound);
-            return;
+    _pendingSelectionMark = selections._selectionCount > 0u ? selections._selections[0] : -1;
+    if ( _selectionSound != INVALID_HANDLE<AudioDescriptor> )
+    {
+        for ( U8 i = 0u; i < selections._selectionCount; ++i )
+        {
+            SceneGraphNode* node = sceneGraph()->findNode( selections._selections[i] );
+            if ( node != nullptr && findAI( node ) != nullptr )
+            {
+                _context.sfx().playSound( _selectionSound );
+                return;
+            }
         }
     }
 }
@@ -523,6 +563,7 @@ void WarScene::postLoadMainThread() {
 
 void WarScene::onSetActive() {
     Scene::onSetActive();
+    _pendingSelectionMark = -1;
     if (_selectionSound != INVALID_HANDLE<AudioDescriptor>) {
         _context.sfx().preloadSound(_selectionSound);
     }

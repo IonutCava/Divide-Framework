@@ -287,6 +287,8 @@ namespace Decals
     constexpr U32 MAX_ACTIVE_DECALS = 4096u;
     /// Slots at the end of the record buffer reserved for the runtime-spawned ring
     constexpr U32 MAX_TRANSIENT_DECALS = 1024u;
+    constexpr U32 MAX_SPAWN_REQUESTERS = 16u;
+    constexpr U32 MAX_SPAWNS_PER_REQUESTER = 64u;
     /// Visible-list capacity of one view
     constexpr U32 MAX_VISIBLE_DECALS_PER_VIEW = 1024u;
     /// Upper bound of the per-cluster decal slice

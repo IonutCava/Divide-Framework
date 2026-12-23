@@ -3,6 +3,7 @@
 #include "EditorComponentTestAccess.h"
 
 #include "Rendering/Decals/Headers/DecalPool.h"
+#include "Rendering/Decals/Headers/DecalSpawnQueue.h"
 #include "Rendering/Decals/Headers/DecalStore.h"
 #include "Rendering/Decals/Headers/DecalDefinitionAsset.h"
 #include "Core/Headers/Application.h"
@@ -107,7 +108,7 @@ TEST_CASE( "Decal records pack the world-to-decal rows and the packed word", "[d
     Placement placement = PlacementAt( float3( 1.f, 2.f, 3.f ), 7u );
     placement._size.set( 2.f, 4.f, 0.5f );
     placement._flags = 0x5u;
-    placement._spawnTimeMS = 1234.f;
+    placement._spawnTimeMS = 1234u;
     placement._lifetimeMS = 5000.f;
     placement._fadeOutMS = 250.f;
 
@@ -122,7 +123,7 @@ TEST_CASE( "Decal records pack the world-to-decal rows and the packed word", "[d
     CHECK( ( record._packed.z & 0xFFFFu ) == 7u );
     CHECK( ( ( record._packed.z >> 16u ) & 0xFFu ) == 0x5u );
     CHECK( ( record._packed.z >> 24u ) == 0x3u );
-    CHECK( std::bit_cast<F32>( record._packed.x ) == 1234.f );
+    CHECK( record._packed.x == 1234u );
     CHECK( std::bit_cast<F32>( record._packed.y ) == 5000.f );
     CHECK( std::bit_cast<F32>( record._packed.w ) == 250.f );
 }
@@ -155,6 +156,204 @@ TEST_CASE( "Decal definitions pack strengths, blend modes and layers", "[decals]
     CHECK( ( entry._layers >> 24u ) == DefinitionFlags::HAS_HEIGHT );
 
     CHECK( entry._fades.x == Catch::Approx( std::cos( Angle::to_RADIANS( definition._angleFadeStart ).value ) ) );
+}
+
+TEST_CASE( "Attachment dimensions follow rotated axes and reflected depth", "[decals]" )
+{
+    Placement world{};
+    REQUIRE( ResolveAttachmentAxes( WORLD_Z_NEG_AXIS, WORLD_Y_AXIS, WORLD_X_NEG_AXIS * 2.f, world ) );
+    CHECK( world._axisZ == WORLD_X_NEG_AXIS );
+    CHECK( world._size == float3( 1.f, 1.f, 2.f ) );
+    CHECK_FALSE( ResolveAttachmentAxes( WORLD_X_AXIS, VECTOR3_ZERO, WORLD_Z_AXIS, world ) );
+}
+
+TEST_CASE( "Evicting an attachment releases its owner without deleting the replacement", "[decals]" )
+{
+    const auto store = std::make_unique<DecalStore>();
+    const auto queue = std::make_unique<SpawnQueue>();
+    REQUIRE( store->addDefinition( {} ) == 0u );
+    const auto resolve = []( const I64, Placement& )
+    {
+        return true;
+    };
+    REQUIRE( queue->push( 0u, {}, 1 ) );
+    queue->apply( *store, 0u, resolve );
+    for ( U32 i = 0u; i < Config::Decals::MAX_TRANSIENT_DECALS; ++i )
+    {
+        REQUIRE( queue->push( 0u, {}, -1 ) );
+        queue->apply( *store, i, resolve );
+    }
+    queue->apply( *store, 2000u, []( const I64, Placement& )
+    {
+        return false;
+    } );
+    CHECK( store->evictedCount() == 1u );
+    CHECK( store->transientCount() == Config::Decals::MAX_TRANSIENT_DECALS );
+}
+
+TEST_CASE( "Requester order survives worker completion and owner ID changes", "[decals]" )
+{
+    for ( const bool reverse : { false, true } )
+    {
+        const auto store = std::make_unique<DecalStore>();
+        const auto queue = std::make_unique<SpawnQueue>();
+        REQUIRE( store->addDefinition( {} ) == 0u );
+        const auto submit = [&queue, reverse]( const U32 key )
+        {
+            const I64 owner = reverse ? 3 - key : key;
+            REQUIRE( queue->push( key, PlacementAt( WORLD_X_AXIS * to_F32( key ) ), owner ) );
+            REQUIRE( queue->push( key, PlacementAt( WORLD_Y_AXIS * to_F32( key ) ), owner ) );
+        };
+        submit( reverse ? 2u : 1u );
+        submit( reverse ? 1u : 2u );
+        float3 translation = WORLD_Z_AXIS;
+        const auto resolve = [&translation]( const I64, Placement& placementInOut )
+        {
+            placementInOut._position += translation;
+            return true;
+        };
+        queue->apply( *store, 10u, resolve );
+        constexpr U32 FIRST = DecalStore::AUTHORED_SLOT_COUNT;
+        REQUIRE( store->transientCount() == 4u );
+        CHECK( store->placement( FIRST )._position == WORLD_X_AXIS + translation );
+        CHECK( store->placement( FIRST + 1u )._position == WORLD_Y_AXIS + translation );
+        CHECK( store->placement( FIRST + 2u )._position == WORLD_X_AXIS * 2.f + translation );
+        translation *= 3.f;
+        queue->apply( *store, 20u, resolve );
+        CHECK( store->placement( FIRST )._position == WORLD_X_AXIS + translation );
+        CHECK( store->placement( FIRST )._spawnTimeMS == 10u );
+        queue->apply( *store, 30u, []( const I64, Placement& )
+        {
+            return false;
+        } );
+        CHECK( store->liveCount() == 0u );
+    }
+}
+
+TEST_CASE( "Spawn buffers bound each producer and reset discards pending work", "[decals]" )
+{
+    const auto store = std::make_unique<DecalStore>();
+    const auto queue = std::make_unique<SpawnQueue>();
+    REQUIRE( store->addDefinition( {} ) == 0u );
+    for ( U32 i = 0u; i < Config::Decals::MAX_SPAWNS_PER_REQUESTER; ++i )
+    {
+        REQUIRE( queue->push( 0u, {}, -1 ) );
+    }
+    CHECK_FALSE( queue->push( 0u, {}, -1 ) );
+    CHECK_FALSE( queue->push( Config::Decals::MAX_SPAWN_REQUESTERS, {}, -1 ) );
+    CHECK( queue->push( 1u, {}, -1 ) );
+    queue->clear();
+    queue->apply( *store, 0u, []( const I64, Placement& )
+    {
+        return false;
+    } );
+    CHECK( store->liveCount() == 0u );
+}
+
+TEST_CASE( "Transient decals reuse holes before evicting the oldest survivor", "[decals]" )
+{
+    const auto store = std::make_unique<DecalStore>();
+    Placement placement = PlacementAt( VECTOR3_ZERO );
+    REQUIRE( store->addTransient( placement, 0u ) == INVALID_SLOT );
+    REQUIRE( store->addDefinition( {} ) == 0u );
+    const U32 authored = store->addAuthored( placement );
+    REQUIRE( authored != INVALID_SLOT );
+
+    std::array<U32, Config::Decals::MAX_TRANSIENT_DECALS> slots{};
+    for ( U32& slot : slots )
+    {
+        slot = store->addTransient( placement, 42u );
+        REQUIRE( slot != INVALID_SLOT );
+        REQUIRE( slot >= DecalStore::AUTHORED_SLOT_COUNT );
+    }
+    placement._size.x = 0.f;
+    CHECK( store->addTransient( placement, 45u ) == INVALID_SLOT );
+    CHECK( store->evictedCount() == 0u );
+    placement._size.x = 1.f;
+    REQUIRE( store->remove( slots[1] ) );
+    CHECK( store->addTransient( placement, 46u ) == slots[1] );
+    CHECK( store->evictedCount() == 0u );
+    CHECK( store->addTransient( placement, 47u ) == slots[0] );
+    CHECK( store->addTransient( placement, 48u ) == slots[2] );
+    CHECK( store->evictedCount() == 2u );
+    CHECK( store->spawnedCount() == slots.size() + 3u );
+    CHECK( store->transientCount() == slots.size() );
+    CHECK( store->placement( slots[0] )._spawnTimeMS == 47u );
+    CHECK( store->freeAuthoredCount() == DecalStore::AUTHORED_SLOT_COUNT - 1u );
+
+    store->clearTransients();
+    CHECK( store->liveCount() == 1u );
+    CHECK( store->isLive( authored ) );
+    CHECK( store->transientCount() == 0u );
+    CHECK( store->addTransient( placement, 0u ) != INVALID_SLOT );
+}
+
+TEST_CASE( "Fixed steps expire transients identically across presentation schedules", "[decals]" )
+{
+    for ( const U32 stepsPerFrame : { 1u, 3u } )
+    {
+        const auto store = std::make_unique<DecalStore>();
+        const auto queue = std::make_unique<SpawnQueue>();
+        REQUIRE( store->addDefinition( {} ) == 0u );
+        CullBuffers buffers;
+        U32 now = U32_MAX - 20u;
+        for ( U32 frame = 0u; frame < 6u / stepsPerFrame; ++frame )
+        {
+            for ( U32 step = 0u; step < stepsPerFrame; ++step )
+            {
+                store->expireTransients( now );
+                Placement impact{};
+                impact._lifetimeMS = 30.f;
+                REQUIRE( queue->push( 0u, impact, -1 ) );
+                queue->apply( *store, now, []( const I64, Placement& )
+                {
+                    return false;
+                } );
+                CHECK( store->transientCount() == std::min( 3u, frame * stepsPerFrame + step + 1u ) );
+                now += 10u;
+            }
+            const ViewCullResult view = store->cullView( BoxCamera( 50.f ), 3u, buffers._scratch, buffers._visible );
+            REQUIRE( view._visible == store->transientCount() );
+            for ( U32 i = 0u; i < view._visible; ++i )
+            {
+                CHECK( store->placement( buffers._visible[i] )._spawnTimeMS == now - ( view._visible - i ) * 10u );
+            }
+        }
+    }
+}
+
+TEST_CASE( "Transient expiry follows game time independently of insertion order", "[decals]" )
+{
+    const auto store = std::make_unique<DecalStore>();
+    REQUIRE( store->addDefinition( {} ) == 0u );
+    Placement placement = PlacementAt( VECTOR3_ZERO );
+    placement._lifetimeMS = 5'000'000'000.f;
+    CHECK( store->addTransient( placement, 0u ) == INVALID_SLOT );
+    placement._lifetimeMS = 20.f;
+    const U32 first = store->addTransient( placement, 100u );
+    placement._lifetimeMS = 0.f;
+    const U32 permanent = store->addTransient( placement, 101u );
+    placement._lifetimeMS = 5.f;
+    const U32 last = store->addTransient( placement, 102u );
+    REQUIRE( store->update( last, PlacementAt( WORLD_X_AXIS ) ) );
+    CHECK( store->placement( last )._spawnTimeMS == 102u );
+    store->expireTransients( 106u );
+    store->expireTransients( 106u );
+    CHECK( store->transientCount() == 3u );
+    store->expireTransients( 107u );
+    CHECK_FALSE( store->isLive( last ) );
+    CHECK( store->isLive( first ) );
+    CHECK( store->addTransient( placement, 115u ) == last );
+    store->expireTransients( 120u );
+    CHECK( store->transientCount() == 1u );
+    CHECK( store->isLive( permanent ) );
+    CHECK( store->evictedCount() == 0u );
+
+    placement._lifetimeMS = 1.f;
+    const U32 brief = store->addTransient( placement, 1u << 25u );
+    REQUIRE( store->isLive( brief ) );
+    store->expireTransients( ( 1u << 25u ) + 1u );
+    CHECK_FALSE( store->isLive( brief ) );
 }
 
 TEST_CASE( "Decal store rejects unknown definitions and reuses freed slots", "[decals]" )

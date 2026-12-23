@@ -26,11 +26,13 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
     vec4 dvd_appData;
     FogDetails dvd_fogDetails;
     WaterBodyData dvd_waterEntities[GLOBAL_WATER_BODIES_COUNT];
-    vec4 _padding[16];
+    uvec4 dvd_gameClockMS;
+    vec4 _padding[15];
 };
 
 #define GetSunFWDDirection() normalize(dvd_sunDirection.xyz)
 #define dvd_GameTimeMS int(dvd_appData.x)
+#define dvd_GameClockMS dvd_gameClockMS.x
 #define dvd_GlobalTimeMS int(dvd_appData.y)
 #define dvd_MaterialDebugFlag int(dvd_appData.z)
 // -1 to 1. -1 = night, 1 = noon
