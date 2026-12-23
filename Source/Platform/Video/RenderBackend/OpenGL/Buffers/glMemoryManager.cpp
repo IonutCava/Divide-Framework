@@ -16,11 +16,6 @@ namespace
     std::atomic_uint g_bufferCount{0u};
 }
 
-void OnFrameEnd([[maybe_unused]] const U64 frameCount )
-{
-    NOP();
-}
-
 U32 TotalBufferCount()
 {
     return g_bufferCount.load();
@@ -78,7 +73,7 @@ void Chunk::deallocate(const Block &block)
     crt._free = true;
     
     it = it.next();
-    while (it->_free && it != cend(_blocks))
+    while (it != cend(_blocks) && it->_free)
     {
         crt._size += it->_size;
 
@@ -162,6 +157,9 @@ void DeviceAllocator::init(const size_t size)
 {
     deallocate();
     _chunkAllocator = std::make_unique<ChunkAllocator>(size);
+
+    LockGuard<Mutex> w_lock(_chunkAllocatorLock);
+    _retiredBlocks.reserve(Config::OpenGL::RETIRED_BLOCK_RESERVE);
 }
 
 Block DeviceAllocator::allocate(const bool poolAllocations,
@@ -228,17 +226,8 @@ void DeviceAllocator::deallocate(Block &block)
     {
         LockGuard<Mutex> w_lock(_chunkAllocatorLock);
 
-        bool found = false;
-        for (auto& chunk : _chunks)
-        {
-            if (chunk->containsBlock(block))
-            {
-                chunk->deallocate(block);
-                found = true;
-                break;
-            }
-        }
-        DIVIDE_GPU_ASSERT(found, "DeviceAllocator::deallocate error: unable to deallocate the block");
+        DIVIDE_GPU_ASSERT(!_chunks.empty(), "DeviceAllocator::deallocate error: the block outlived its memory");
+        _retiredBlocks.retire(block, GL_API::GetStateTracker()._endFrameFencesCreated.load(std::memory_order_relaxed) + 1u);
     }
     else
     {
@@ -264,7 +253,29 @@ void DeviceAllocator::deallocate(Block &block)
 void DeviceAllocator::deallocate()
 {
     LockGuard<Mutex> w_lock(_chunkAllocatorLock);
+    _retiredBlocks.clear();
     _chunks.clear();
+}
+
+void DeviceAllocator::releaseRetired(const U64 completedFence)
+{
+    PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+    LockGuard<Mutex> w_lock(_chunkAllocatorLock);
+    _retiredBlocks.releaseCompleted(completedFence, [this](const Block& block)
+    {
+        bool found = false;
+        for (auto& chunk : _chunks)
+        {
+            if (chunk->containsBlock(block))
+            {
+                chunk->deallocate(block);
+                found = true;
+                break;
+            }
+        }
+        DIVIDE_GPU_ASSERT(found, "DeviceAllocator::releaseRetired error: unable to release the block");
+    });
 }
 
 } // namespace GLMemory
