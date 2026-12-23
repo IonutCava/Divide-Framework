@@ -3,7 +3,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 // Marches short rays from every visible surface towards the sun and looks for closer surfaces in the depth buffer. The rays
-// spread over a small cone, so a shadow is crisp where it touches its caster and softens away from it.
+// spread over a small cone, so a shadow is sharpest near its caster and softens away from it.
 // The pixel-space traversal follows McGuire and Mara, Efficient GPU Screen-Space Ray Tracing, JCGT 2014
 // (http://jcgt.org/published/0003/04/04/). The jitter is interleaved gradient noise (Jimenez 2014).
 
@@ -42,7 +42,7 @@ float sceneDistance(in vec2 uv, in vec2 resolution)
     return ViewDistanceFromDepth(texelFetch(texDepth, ivec2(uv * resolution), 0).r, projectionMatrix);
 }
 
-float InterleavedGradientNoise(in vec2 pixel)
+float interleavedGradientNoise(in vec2 pixel)
 {
     return fract(52.9829189f * fract(dot(pixel, vec2(0.06711056f, 0.00583715f))));
 }
@@ -101,14 +101,14 @@ float marchRay(in vec3 direction, in float jitter, in vec2 uv, in float viewDist
 
 float marchToSun(in vec2 uv, in float viewDistance, in vec2 resolution)
 {
-    const float jitter = InterleavedGradientNoise(gl_FragCoord.xy);
+    const float jitter = interleavedGradientNoise(gl_FragCoord.xy);
     if (rayCount < 2.f)
     {
         return marchRay(directionToSun, jitter, uv, viewDistance, resolution);
     }
 
     // Rays sit on a golden angle spiral that every pixel turns differently
-    const float turn = TWO_M_PI * InterleavedGradientNoise(gl_FragCoord.yx + 47.f);
+    const float turn = TWO_M_PI * interleavedGradientNoise(gl_FragCoord.yx + 47.f);
     const vec3 side = normalize(cross(directionToSun, abs(directionToSun.y) < 0.9f ? vec3(0.f, 1.f, 0.f) : vec3(1.f, 0.f, 0.f)));
     const vec3 up = cross(side, directionToSun);
     float blocked = 0.f;
