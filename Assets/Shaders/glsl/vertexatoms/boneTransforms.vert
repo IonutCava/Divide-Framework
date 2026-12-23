@@ -40,8 +40,8 @@ transform_t fetchBoneTransform(in uint paletteOffset, in uint boneIndex)
 
 #endif //USE_DUAL_QUAT_SKINNING
 
-#define GET_BONE_TRANSFORMS(OFFSET)                 \
-    transform_t[](                                  \
+#define GET_BONE_TRANSFORMS(OFFSET)                    \
+    transform_t[](                                     \
         fetchBoneTransform(OFFSET, dvd_BoneIndices.x), \
         fetchBoneTransform(OFFSET, dvd_BoneIndices.y), \
         fetchBoneTransform(OFFSET, dvd_BoneIndices.z), \

@@ -221,7 +221,7 @@ namespace Divide
     std::atomic<size_t>                                       RenderPassExecutor::s_materialUsedSlotBound{ 0u };
     Animation::SkinPaletteTable                               RenderPassExecutor::s_skinPalettes;
     ShaderBuffer_uptr                                         RenderPassExecutor::s_skinPaletteBuffer;
-    bool                                                      RenderPassExecutor::s_skinPalettesPending = false;
+    BufferLock                                                RenderPassExecutor::s_skinPaletteLock;
     
     std::array<Pipeline*, to_base( RenderPassExecutor::OITCompositionVariant::COUNT )> RenderPassExecutor::s_OITCompositionPipelines{};
     Pipeline* RenderPassExecutor::s_ResolveGBufferPipeline = nullptr;
@@ -396,7 +396,7 @@ namespace Divide
         std::ranges::fill( s_materialExtensionBuffer._slotUpdateRanges, BufferUpdateRange{} );
         s_skinPaletteBuffer.reset();
         s_skinPalettes = {};
-        s_skinPalettesPending = false;
+        s_skinPaletteLock = {};
 
         Material::OnShutdown();
     }
@@ -447,8 +447,12 @@ namespace Divide
 
     void RenderPassExecutor::PrepareSkinPalettes( GFXDevice& context )
     {
-        const size_t demand = s_skinPalettes.data().size();
-        const size_t current = s_skinPaletteBuffer != nullptr ? s_skinPaletteBuffer->getPrimitiveCount() : 0u;
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        const std::span<const float4> palettes = s_skinPalettes.data();
+
+        const size_t demand   = palettes.size();
+        const size_t current  = s_skinPaletteBuffer != nullptr ? s_skinPaletteBuffer->getPrimitiveCount() : 0u;
         // Draws bind the buffer even when nothing is animated, so there is always one
         const size_t capacity = HighWaterCapacity( current, std::max( demand, size_t{ 1u } ) );
         if ( capacity != current )
@@ -464,10 +468,12 @@ namespace Divide
             s_skinPaletteBuffer = context.newShaderBuffer( bufferDescriptor );
         }
 
+        s_skinPaletteLock = {};
         if ( demand > 0u )
         {
             s_skinPaletteBuffer->incQueue();
-            s_skinPalettesPending = true;
+            // Written before any draw that reads the slot is issued. writeData takes a mutable pointer but only reads from it.
+            s_skinPaletteLock = s_skinPaletteBuffer->writeData( { 0u, demand }, const_cast<float4*>( palettes.data() ) );
         }
     }
 
@@ -523,11 +529,10 @@ namespace Divide
             PROFILE_SCOPE("buildDrawCommands - update indirection buffer", Profiler::Category::Graphics);
             WriteToGPUBuffer(s_indirectionBuffer, memCmdInOut);
         }
-        if ( std::exchange( s_skinPalettesPending, false ) )
+        if ( s_skinPaletteLock._buffer != nullptr )
         {
-            PROFILE_SCOPE("buildDrawCommands - update skin palettes", Profiler::Category::Graphics);
-            const std::span<const float4> palettes = s_skinPalettes.data();
-            memCmdInOut._bufferLocks.push_back( s_skinPaletteBuffer->writeData( { 0u, palettes.size() }, const_cast<float4*>( palettes.data() ) ) );
+            // Every view draws from the same poses, so each one has to keep them from being overwritten
+            memCmdInOut._bufferLocks.push_back( s_skinPaletteLock );
         }
         {
             PROFILE_SCOPE("Increment Lifetime", Profiler::Category::Scene);
