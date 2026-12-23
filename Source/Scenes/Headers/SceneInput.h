@@ -34,6 +34,7 @@
 #define DVD_SCENE_INPUT_H_
 
 #include "SceneInputActions.h"
+#include "Platform/Input/Headers/DeviceBindings.h"
 #include "Platform/Input/Headers/GamepadSlots.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
 
@@ -127,13 +128,6 @@ namespace Divide
         using JoystickMapEntry = ska::bytell_hash_map<JoystickMapKey, PressReleaseActions, JoystickMapKeyHash>;
         using JoystickMap = ska::bytell_hash_map<BaseType<Input::Joystick>, JoystickMapEntry>;
 
-        using PlayerIdMap = std::array<U32, Config::MAX_LOCAL_PLAYER_COUNT>;
-
-        /// Gives the device the first free player entry unless it already has one. Returns true if it took an entry.
-        static bool AssignDeviceToPlayer( PlayerIdMap& idMap, U32 deviceIndex ) noexcept;
-        /// Frees the entries of devices that are not open gamepads and returns their players, one bit each
-        static U32 ReleaseClosedGamepads( PlayerIdMap& idMap, const Input::GamepadSlots& gamepads ) noexcept;
-
         explicit SceneInput( Scene& parentScene );
 
         [[nodiscard]] bool onKeyInternal(Input::KeyEvent& argInOut) override;
@@ -178,10 +172,21 @@ namespace Divide
 
         InputActionList& actionList() noexcept;
 
-        U8 getPlayerIndexForDevice( Input::InputDeviceType deviceType, U32 deviceIndex ) const;
+        /// The player the device drives. Scene callbacks only see devices that drive a player; any other device gets player 0.
+        [[nodiscard]] PlayerIndex getPlayerIndexForDevice( Input::InputDeviceType deviceType, U32 deviceIndex ) const;
+
+        /// Binds a device to a local player. Keyboard and mouse start with the first player to join. See Input::DeviceBindings.
+        bool bindDevice( PlayerIndex player, Input::InputDeviceType deviceType, U32 deviceIndex );
+        void unbindDevice( Input::InputDeviceType deviceType, U32 deviceIndex );
+        /// Binds the lowest-slot open gamepad that drives nobody. Returns its device ID, or GamepadSlots::NO_DEVICE if every open pad is bound.
+        U32 bindFirstFreeGamepad( PlayerIndex player );
+        [[nodiscard]] const Input::DeviceBindings& deviceBindings() const noexcept { return _deviceBindings; }
 
         /// Called from an input callback, running dispatches keep their callbacks and later lookups see the current mappings
         void flushCache();
+
+        void onPlayerAdd( U8 index );
+        void onPlayerRemove( U8 index );
 
         void onSetActive();
         void onRemoveActive();
@@ -193,8 +198,13 @@ namespace Divide
                               U16 modifierMask,
                               bool onPress );
 
-        void onInputEvent(const Input::InputEvent& event);
-        bool onDeviceAddOrRemoveInternal(const Input::InputEvent& argInOut, bool force);
+        /// False for a device that drives no player; its events are dropped.
+        [[nodiscard]] bool drivesPlayer( const Input::InputEvent& event ) const noexcept;
+        /// Call when a device changes player: its release events no longer reach the player it was moving.
+        /// This also stops movement the player holds on another device, because devices share one movement state.
+        void releaseHeldMovement( PlayerIndex player ) noexcept;
+        /// The same for every player, for when any device may have changed player
+        void releaseHeldMovement() noexcept;
 
       private:
         Scene& _parentScene;
@@ -207,8 +217,7 @@ namespace Divide
 
         InputActionList _actionList;
 
-        using DeviceIdMap = std::array<PlayerIdMap, to_base(Input::InputDeviceType::COUNT)>;
-        DeviceIdMap _playerDeviceMap;
+        Input::DeviceBindings _deviceBindings;
 
     };  // SceneInput
 
