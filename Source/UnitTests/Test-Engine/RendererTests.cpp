@@ -1366,6 +1366,54 @@ namespace Divide
         CHECK_FALSE(RenderBinGeometrySortKeyLess(laterVertex, first));
     }
 
+    TEST_CASE( "Render bin state order groups shaders and keeps transparency last on request", "[renderer][render-bin]" )
+    {
+        const auto makeItem = []( const I64 shaderKey, const F32 distanceSq, const bool hasTransparency )
+        {
+            RenderBinItem item{};
+            item._shaderKey          = shaderKey;
+            item._distanceToCameraSq = distanceSq;
+            item._hasTransparency    = hasTransparency;
+            return item;
+        };
+
+        // Two shaders alternate by distance. The lower shader key also has a transparent item.
+        const std::array<RenderBinItem, 5u> items
+        {
+            makeItem( 2, 1.f, false ),
+            makeItem( 1, 2.f, false ),
+            makeItem( 1, 0.f, true ),
+            makeItem( 2, 3.f, false ),
+            makeItem( 1, 4.f, false )
+        };
+
+        const auto distancesInOrder = [&items]( const auto& isLess )
+        {
+            std::array<RenderBinItem, 5u> sorted = items;
+            std::stable_sort( sorted.begin(), sorted.end(), isLess );
+
+            std::array<F32, 5u> distances{};
+            std::ranges::transform( sorted, distances.begin(), &RenderBinItem::_distanceToCameraSq );
+            return distances;
+        };
+
+        CHECK( distancesInOrder( RenderBinItemStateLess )          == std::array<F32, 5u>{ 0.f, 2.f, 4.f, 1.f, 3.f } );
+        CHECK( distancesInOrder( RenderBinItemStateAlphaLastLess ) == std::array<F32, 5u>{ 2.f, 4.f, 1.f, 3.f, 0.f } );
+    }
+
+    TEST_CASE( "Depth passes group draws by state except for the alpha-tested depth pass", "[renderer][render-bin]" )
+    {
+        constexpr RenderStagePass displayPrePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        constexpr RenderStagePass displayColourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        constexpr RenderStagePass shadowPass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS };
+
+        CHECK( RenderQueue::GetSortOrder( displayPrePass, RenderBinType::OPAQUE )          == RenderingOrder::BY_STATE_ALPHA_LAST );
+        CHECK( RenderQueue::GetSortOrder( shadowPass, RenderBinType::OPAQUE )              == RenderingOrder::BY_STATE_ALPHA_LAST );
+        CHECK( RenderQueue::GetSortOrder( shadowPass, RenderBinType::ALPHA_TESTED )        == RenderingOrder::BY_STATE );
+        CHECK( RenderQueue::GetSortOrder( displayColourPass, RenderBinType::ALPHA_TESTED ) == RenderingOrder::BY_STATE );
+        CHECK( RenderQueue::GetSortOrder( displayPrePass, RenderBinType::ALPHA_TESTED )    == RenderingOrder::FRONT_TO_BACK );
+    }
+
     TEST_CASE("Shadow invalidation selects layers without hiding full cache changes", "[renderer][shadow]")
     {
         CHECK(ShadowLayerUpdateMask(4u, 1u, true, false) == 1u);
@@ -2540,8 +2588,7 @@ namespace Divide
         const Pipeline baseline{ descriptor };
         VKRenderingSignature rendering{};
         rendering._sampleCount = 1u;
-        const VKPipelineCacheKey dynamicKey = VKPipelineCacheKey::From( baseline, rendering, true );
-        const VKPipelineCacheKey staticKey = VKPipelineCacheKey::From( baseline, rendering, false );
+        const VKPipelineCacheKey baseKey = VKPipelineCacheKey::From( baseline, rendering );
 
         std::array<PipelineDescriptor, 18u> dynamicStates;
         dynamicStates.fill( descriptor );
@@ -2568,23 +2615,20 @@ namespace Divide
             CAPTURE( i );
             const Pipeline changed{ dynamicStates[i] };
             CHECK( changed.stateHash() != baseline.stateHash() );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, true ) == dynamicKey );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, false ) == staticKey );
+            CHECK( VKPipelineCacheKey::From( changed, rendering ) == baseKey );
         }
 
         PipelineDescriptor changedColour = descriptor;
         changedColour._stateBlock._colourWrite.b[0] = false;
         const Pipeline colourPipeline{ changedColour };
         CHECK( colourPipeline.stateHash() != baseline.stateHash() );
-        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering, true ) == dynamicKey );
-        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering, false ) != staticKey );
+        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering ) != baseKey );
 
         PipelineDescriptor changedBlend = descriptor;
         changedBlend._blendStates._settings[0].enabled( true );
         const Pipeline blendPipeline{ changedBlend };
         CHECK( blendPipeline.stateHash() != baseline.stateHash() );
-        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering, true ) == dynamicKey );
-        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering, false ) != staticKey );
+        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering ) != baseKey );
 
         std::array<PipelineDescriptor, 7u> bakedStates;
         bakedStates.fill( descriptor );
@@ -2600,14 +2644,13 @@ namespace Divide
         {
             CAPTURE( i );
             const Pipeline changed{ bakedStates[i] };
-            CHECK( VKPipelineCacheKey::From( changed, rendering, true ) != dynamicKey );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, false ) != staticKey );
+            CHECK( VKPipelineCacheKey::From( changed, rendering ) != baseKey );
         }
         CHECK( descriptor != bakedStates[4] );
         CHECK_FALSE( descriptor == bakedStates[4] );
 
         rendering._depthFormat = VK_FORMAT_D32_SFLOAT;
-        CHECK( VKPipelineCacheKey::From( baseline, rendering, true ) != dynamicKey );
+        CHECK( VKPipelineCacheKey::From( baseline, rendering ) != baseKey );
     }
 
     TEST_CASE( "Vulkan stencil state is reissued across disable and enable transitions", "[render_smoke][pipeline]" )
@@ -6593,18 +6636,6 @@ namespace Divide
         rhs._fastData.computeFlags();
         CHECK( GFX::Merge( &lhs, &rhs ) );
         CHECK( lhs._fastData == before );
-    }
-
-    TEST_CASE( "Optional Vulkan dynamic state requires every consumed feature", "[vulkan_features]" )
-    {
-        for ( U8 mask = 0; mask < 8; ++mask )
-        {
-            VkPhysicalDeviceExtendedDynamicState3FeaturesEXT features{};
-            features.extendedDynamicState3ColorBlendEnable = (mask & 1u) != 0u;
-            features.extendedDynamicState3ColorBlendEquation = (mask & 2u) != 0u;
-            features.extendedDynamicState3ColorWriteMask = (mask & 4u) != 0u;
-            CHECK( VKDevice::HasRequiredDynamicState3Features( features ) == (mask == 7u) );
-        }
     }
 
     TEST_CASE( "Partial push constants preserve previously supplied slots", "[push_constants]" )
