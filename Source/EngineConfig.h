@@ -778,6 +778,12 @@ namespace DayNight {
     constexpr U8 DEFAULT_SUN_MONTH = 6u;
     /// Year for every scene sun date. It is not authored; a non-leap year keeps 29 February out of scene data
     constexpr I32 SUN_YEAR = 2025;
+
+    /// Default scene weather: cloud coverage drifts between these bounds, one way in about a minute. They sit around the default
+    /// sky's coverage. A scene with a cloudier or clearer sky has to set its own in `<dayNight><clouds>`
+    constexpr F32 CLOUD_DRIFT_COVERAGE_PER_SECOND = 0.0015f;
+    constexpr F32 CLOUD_DRIFT_MIN_COVERAGE = 0.1f;
+    constexpr F32 CLOUD_DRIFT_MAX_COVERAGE = 0.2f;
 } // namespace DayNight
 
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!

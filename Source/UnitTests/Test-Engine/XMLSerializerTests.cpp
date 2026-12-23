@@ -266,18 +266,20 @@ namespace Divide
         global.mappingFunction = "ACES";
         global.manualExposureFactor = 3.f;
         global.adaptive = false;
+        // A scene that authors no grading takes the global one, whatever look the defaults hold
+        const ColourGrading look = ResolveToneMap( config, {} )._grading;
         XML::Document scene;
         REQUIRE( scene.parse( "<postFX><toneMap><mappingFunction>\n  GT  \n</mappingFunction>"
                               "<manualExposureFactor>1.85</manualExposureFactor><adaptive>true</adaptive>"
                               "</toneMap></postFX>", XML::Whitespace::KEEP, "authored scene" ) );
         SceneToneMapSettings authored = LoadSceneToneMapSettings( scene.root() );
-        const ToneMapParams expected{ {}, 1.85f, ToneMapFunction::GT, true };
+        const ToneMapParams expected{ look, 1.85f, ToneMapFunction::GT, true };
         CHECK( ResolveToneMap( config, authored ) == expected );
 
         XML::Document legacy;
         REQUIRE( legacy.parse( "<assets>assets.xml</assets>", XML::Whitespace::KEEP, "legacy scene" ) );
         const SceneToneMapSettings inherited = LoadSceneToneMapSettings( legacy.root() );
-        CHECK( ResolveToneMap( config, inherited ) == ToneMapParams{ {}, 3.f, ToneMapFunction::ACES, false } );
+        CHECK( ResolveToneMap( config, inherited ) == ToneMapParams{ look, 3.f, ToneMapFunction::ACES, false } );
         CHECK( ResolveToneMap( config, authored ) == expected );
         CHECK_FALSE( config.changed() );
 
@@ -287,10 +289,10 @@ namespace Divide
         global.mappingFunction = "REINHARD";
         global.manualExposureFactor = 2.f;
         global.adaptive = true;
-        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ {}, 2.f, ToneMapFunction::REINHARD, false } );
+        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ look, 2.f, ToneMapFunction::REINHARD, false } );
         authored._adaptive.reset();
-        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ {}, 2.f, ToneMapFunction::REINHARD, true } );
-        CHECK( ResolveToneMap( config, { {}, 1.f, ToneMapFunction::NONE, true } ) == ToneMapParams{ {}, 1.f, ToneMapFunction::NONE, false } );
+        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ look, 2.f, ToneMapFunction::REINHARD, true } );
+        CHECK( ResolveToneMap( config, { {}, 1.f, ToneMapFunction::NONE, true } ) == ToneMapParams{ look, 1.f, ToneMapFunction::NONE, false } );
     }
 
     TEST_CASE( "Malformed tone mapping fields inherit without dropping valid siblings", "[xml][postfx]" )
@@ -346,7 +348,7 @@ namespace Divide
                                 XML::Whitespace::KEEP, "partial grading" ) );
         const SceneToneMapSettings authored = LoadSceneToneMapSettings( partial.root() );
         CHECK( authored == SceneToneMapSettings{ { ._saturation = 0.5f } } );
-        ColourGrading inherited{};
+        ColourGrading inherited = ResolveToneMap( Configuration{}, {} )._grading;
         inherited._gain = { 1.f, 0.9f, 0.8f };
         inherited._contrast = 1.25f;
         inherited._saturation = 0.5f;
@@ -387,7 +389,19 @@ namespace Divide
 
     TEST_CASE( "Identity colour grading asks the shader for no work", "[postfx]" )
     {
-        CHECK( IsIdentity( ResolveToneMap( Configuration{}, {} )._grading ) );
+        // A scene that authors every control as neutral takes nothing from the default look
+        XML::Document neutral;
+        REQUIRE( neutral.parse( "<postFX><toneMap><grading><lift r=\"0\" g=\"0\" b=\"0\"/><gamma r=\"1\" g=\"1\" b=\"1\"/><gain r=\"1\" g=\"1\" b=\"1\"/>"
+                                "<temperature>0</temperature><tint>0</tint><exposureOffset>0</exposureOffset><contrast>1</contrast>"
+                                "<saturation>1</saturation><vibrance>0</vibrance></grading></toneMap></postFX>",
+                                XML::Whitespace::KEEP, "neutral grading" ) );
+        Configuration config{};
+        auto& look = config.rendering.postFX.toneMap.grading;
+        look.lift = look.gamma = look.gain = float3{ 0.05f, 1.1f, 1.2f };
+        look.temperature = look.tint = look.exposureOffset = look.contrast = look.saturation = look.vibrance = 0.5f;
+        CHECK_FALSE( IsIdentity( ResolveToneMap( config, {} )._grading ) );
+        CHECK( IsIdentity( ResolveToneMap( config, LoadSceneToneMapSettings( neutral.root() ) )._grading ) );
+
         const ColourGradingShaderData identity = ComputeColourGradingShaderData( {} );
         CHECK_FALSE( identity._hasSceneGrade );
         CHECK_FALSE( identity._hasDisplayGrade );
