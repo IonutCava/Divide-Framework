@@ -110,6 +110,29 @@ float ParallaxDepthOffsetView(const float t, const float depthW, const vec3 view
     return t * depthW / max(abs(viewTS.z), PARALLAX_MIN_FACING);
 }
 
+// Pull the second fundamental form back to height UVs. Preserve the mixed
+// term so rotating a cylinder's UVs leaves its straight axis flat.
+vec3 parallaxSurfaceCurvature( vec2 dx, vec2 dy, vec3 px, vec3 py, vec3 nx, vec3 ny, float det, float depth )
+{
+    const vec3 pu = ( px * dy.y - py * dx.y ) / det;
+    const vec3 pv = ( py * dx.x - px * dy.x ) / det;
+    const vec3 nu = ( nx * dy.y - ny * dx.y ) / det;
+    const vec3 nv = ( ny * dx.x - nx * dy.x ) / det;
+    return vec3( dot( pu, nu ), dot( pv, nv ), dot( pu, nv ) + dot( pv, nu ) ) * ( 0.5f / max( depth, 1e-6f ) );
+}
+
+float parallaxDirectionalDrop( vec3 curvature, vec2 shift )
+{
+    return curvature.x * shift.x * shift.x + curvature.y * shift.y * shift.y + curvature.z * shift.x * shift.y;
+}
+
+// At k = 1/4 the deepest relief just touches the ray. Keep the full
+// silhouette there, but restore the grazing fade along a flat axis.
+float parallaxGrazingScale( float planarFade, float k )
+{
+    return mix( planarFade, 1.f, clamp( 4.f * k, 0.f, 1.f ) );
+}
+
 // Principal curvatures in 1/m to depth-per-UV^2 units: the world drop of a quadric surface, curvature * d^2 / 2 for a
 // world distance d = worldPerUV * dUV, divided by the world relief depth.
 vec2 ParallaxCurvatureToRay(const vec2 curvatureW, const vec2 worldPerUV, const float depthW)

@@ -81,7 +81,7 @@ vec3 slotUV(in vec3 uv, in uint slot) {
 void prepareMeshParallax()
 {
     const vec2 heightUV = SLOT_UV( vec3( VAR._texCoord, 0.f ), TEXTURE_SLOT_HEIGHTMAP ).xy;
-    g_meshHitPixels = meshHitPixels( heightUV, VAR._vertexWV.xyz, dvd_ParallaxFactor( MATERIAL_IDX ) );
+    g_meshHitPixels = meshHitPixels( heightUV, VAR._vertexWV.xyz, VAR._normalWV, dvd_ParallaxFactor( MATERIAL_IDX ) );
 }
 #define SAMPLE_MATERIAL_SLOT sampleMeshSlot
 #else

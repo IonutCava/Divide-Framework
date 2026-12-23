@@ -25,7 +25,7 @@ struct ParallaxRay
     vec2 _dUVdx;
     vec2 _dUVdy;
     vec2 _shift;
-    vec2 _curvature;
+    vec3 _curvature;
     int _steps;
     uint _flags;
 };
@@ -38,10 +38,10 @@ struct ParallaxHit
     bool _clipped;
 };
 
-// How far the quadric z = cu * du^2 + cv * dv^2 lies below the tangent plane at a UV offset from the ray start.
+// How far the quadric z = cu * du^2 + cv * dv^2 + cuv * du * dv lies below the tangent plane at a UV offset from the ray start.
 float ParallaxSurfaceDropAtOffset(const ParallaxRay ray, const vec2 uvOffset)
 {
-    return ray._curvature.x * uvOffset.x * uvOffset.x + ray._curvature.y * uvOffset.y * uvOffset.y;
+    return parallaxDirectionalDrop( ray._curvature, uvOffset );
 }
 
 float ParallaxSurfaceDrop(const ParallaxRay ray, const float depth)
@@ -87,7 +87,15 @@ ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
 
     const bool clipUV = (ray._flags & PARALLAX_FLAG_CLIP_UV) != 0u;
     const bool curved = (ray._flags & PARALLAX_FLAG_CURVED) != 0u;
-    const float layerStep = 1.f / float(ray._steps);
+    // Along the view ray the surface drops by k*t*t. Reach even black texels
+    // at the first root of t = 1 + k*t*t. Otherwise search to the surface
+    // exit at 1/k (less than four depths) to catch the far wall of a groove.
+    const float k = curved ? ParallaxSurfaceDrop( ray, 1.f ) : 0.f;
+    const float limit = k > 0.25f ? 1.f / k : 2.f / ( 1.f + sqrt( max( 0.f, 1.f - 4.f * k ) ) );
+    const float layerStep = limit / float( ray._steps );
+    // A sparse march can step over both intersections. Sample the deepest
+    // penetration even with a single step at the end of the distance fade.
+    const float peak = k > 0.25f ? 0.5f / k : limit;
 
     // The surface depth is where the relief starts: its carved depth, plus the curved surface's drop when curved.
     float currentLayer = 0.f;
@@ -100,11 +108,17 @@ ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
         previousLayer = currentLayer;
         previousSurface = currentSurface;
 
-        // A curved march decides a miss at the last layer, so that layer must be exactly 1. Flat marches accumulate as
-        // ParallaxOcclusionUV did.
-        currentLayer = curved && i + 1 == ray._steps ? 1.f : currentLayer + layerStep;
+        currentLayer += layerStep;
+        if ( curved )
+        {
+            currentLayer = i + 1 == ray._steps ? limit : float( i + 1 ) * layerStep;
+            if ( previousLayer < peak && currentLayer > peak )
+            {
+                currentLayer = peak;
+            }
+        }
         const vec2 currentUV = ParallaxReconstructUV(ray._uv, ray._shift, currentLayer);
-        const float drop = curved ? ParallaxSurfaceDrop(ray, currentLayer) : 0.f;
+        const float drop = k * currentLayer * currentLayer;
         const bool leftBounds = clipUV && !ParallaxInsideUVBounds(currentUV, ray._uvBounds);
         if (leftBounds || (curved && currentLayer < drop))
         {
@@ -114,7 +128,7 @@ ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
             if (exitLayer > previousLayer)
             {
                 const vec2 exitUV = ParallaxReconstructUV(ray._uv, ray._shift, exitLayer);
-                const float exitDrop = curved ? ParallaxSurfaceDrop(ray, exitLayer) : 0.f;
+                const float exitDrop = k * exitLayer * exitLayer;
                 const float exitSurface = 1.f - PARALLAX_SAMPLE_HEIGHT(exitUV, ray._dUVdx, ray._dUVdy) + exitDrop;
                 if (exitLayer >= exitSurface && !(curved && exitLayer < exitDrop))
                 {
@@ -129,6 +143,11 @@ ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
             return hit;
         }
         currentSurface = 1.f - PARALLAX_SAMPLE_HEIGHT(currentUV, ray._dUVdx, ray._dUVdy) + drop;
+        if ( curved && i + 1 == ray._steps && k <= 0.25f )
+        {
+            // Roundoff at the deepest intersection must not open a hole.
+            currentSurface = min( currentSurface, limit );
+        }
     }
 
     // Only a curved surface can lie below the deepest layer: that ray leaves the relief without a hit. A flat march always
@@ -145,7 +164,7 @@ ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
     {
         const float midLayer   = 0.5f * ( previousLayer + currentLayer );
         const vec2  midUV      = ParallaxReconstructUV( ray._uv, ray._shift, midLayer );
-        const float drop       = curved ? ParallaxSurfaceDrop( ray, midLayer ) : 0.f;
+        const float drop       = k * midLayer * midLayer;
         const float midSurface = 1.f - PARALLAX_SAMPLE_HEIGHT( midUV, ray._dUVdx, ray._dUVdy ) + drop;
         if ( midLayer < midSurface )
         {
