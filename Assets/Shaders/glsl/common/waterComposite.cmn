@@ -11,11 +11,10 @@
 #define WATER_COMPOSITE(REFRACTION, REFLECTION, FRESNEL) \
     ((REFRACTION) * (1.f - (FRESNEL)) + (REFLECTION) * (FRESNEL))
 
-// Match sky.glsl's twilight blend. The sunless scene fallback puts the sun overhead.
 #ifndef WATER_SATURATE
 #define WATER_SATURATE(X) clamp((X), 0.f, 1.f)
 #endif
-#define WATER_NIGHT_WEIGHT(SUN_HEIGHT) WATER_SATURATE(2.95f * (0.15f - (SUN_HEIGHT)))
+// NIGHT_WEIGHT is SKY_NIGHT_WEIGHT from skyTwilight.cmn. The sunless scene fallback puts the sun overhead.
 #define WATER_DAYLIGHT(NIGHT_WEIGHT) (1.f - (NIGHT_WEIGHT))
 #define WATER_NIGHT_FLOOR 0.01f
 #define WATER_MOONLIGHT(NIGHT_WEIGHT) (WATER_NIGHT_FLOOR * (NIGHT_WEIGHT))
