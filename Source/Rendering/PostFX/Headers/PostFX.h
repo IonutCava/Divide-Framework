@@ -132,7 +132,7 @@ public:
         return _preRenderBatch;
     }
 
-    /// The effects of the view that apply() is recording
+    /// The effects of the view that apply() is recording. Outside apply() these are the values of whichever view came last.
     [[nodiscard]] const ResolvedViewEffects& recordedViewEffects() const noexcept
     {
         return _recordedViewEffects;
