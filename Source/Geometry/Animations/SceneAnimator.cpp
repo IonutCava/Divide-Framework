@@ -206,16 +206,26 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
 
 U32 SceneAnimator::bakedFrameNear( const U32 animationIndex, const D64 seconds ) const
 {
+    // Of a step. Far below any visible movement and far above rounding errors.
+    constexpr D64 SAME_POSE = 1e-3;
+
     const AnimEvaluator& clip = animationByIndex( animationIndex );
     U32 lastFrame             = std::max( clip.frameCount(), 1u ) - 1u;
-    // Baked frames start one step into the clip, so the last one can lie past its end
+    U32 startFrame            = 0u;
+    // Baked frames start one step into the clip, so the last one can lie past its end. In a clip of whole steps that is its start again,
+    // which no other frame shows.
     while ( lastFrame > 0u && BakedFrameTime( lastFrame ) * clip.ticksPerSecond() >= clip.duration() )
     {
+        const D64 past = BakedFrameTime( lastFrame ) - clip.duration() / clip.ticksPerSecond();
+        if ( past * ANIMATION_TICKS_PER_SECOND < SAME_POSE )
+        {
+            startFrame = lastFrame;
+        }
         --lastFrame;
     }
 
-    const D64 step = std::round( seconds * ANIMATION_TICKS_PER_SECOND ) - 1.0;
-    return step > 0.0 ? to_U32( std::min( step, to_D64( lastFrame ) ) ) : 0u;
+    const D64 step = std::round( seconds * ANIMATION_TICKS_PER_SECOND );
+    return step >= 1.0 ? to_U32( std::min( step - 1.0, to_D64( lastFrame ) ) ) : startFrame;
 }
 
 void SceneAnimator::buildFlatAnimationData()

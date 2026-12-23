@@ -21,6 +21,29 @@ namespace Divide
                     animator._animations.emplace_back( MOV( animation ) );
                 }
             }
+
+            /// The skinning matrices of that moment, without the bake
+            [[nodiscard]] static BoneMatrices PoseAt( SceneAnimator& animator, const U32 clip, const D64 seconds )
+            {
+                animator.calculate( clip, seconds );
+                BoneMatrices pose( animator._skeletonDepthCache, MAT4_IDENTITY );
+                Collect( *animator._skeleton, MAT4_IDENTITY, pose );
+                return pose;
+            }
+
+        private:
+            static void Collect( const Bone& bone, const mat4<F32>& parent, BoneMatrices& poseOut )
+            {
+                const mat4<F32> global = bone._localTransform * parent;
+                if ( bone._boneID != Bone::INVALID_BONE_IDX )
+                {
+                    poseOut[bone._boneID] = bone._offsetMatrix * global;
+                }
+                for ( const Bone_uptr& child : bone.children() )
+                {
+                    Collect( *child, global, poseOut );
+                }
+            }
         };
 
         class AnimationSystemTestAccess
