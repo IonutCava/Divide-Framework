@@ -89,6 +89,14 @@ enum class PhysicsDragMode : U8
     COUNT
 };
 
+/// Which bodies a query can hit
+enum class PhysicsQueryScope : U8
+{
+    /// Everything except debris
+    DEFAULT = 0,
+    WITH_DEBRIS
+};
+
 /// Sphere collider radius for local bounds scaled by a (possibly mirrored) world scale.
 [[nodiscard]] inline F32 ScaledSphereRadius(const float3& localHalfExtent, const float3& worldScale) noexcept
 {
@@ -224,7 +232,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     /// Impulse (N*s) at a world point on the node's dynamic body. False when the node has no dynamic body in the world.
     [[nodiscard]] virtual bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint);
     /// Pushes every dynamic body and character within radius of centre away from it, with peakImpulse (N*s) at the
-    /// centre falling off linearly to 0 at the radius, and at most maxSpeedChange (m/s) per body. Returns how many it pushed.
+    /// centre falling off linearly to 0 at the radius, and at most maxSpeedChange (m/s) per body. Leaves debris alone.
+    /// Returns how many it pushed.
     virtual U32 applyRadialImpulse(const float3& centre, F32 radius, F32 peakImpulse, F32 maxSpeedChange);
     /// False when the node has no dynamic body in the world
     [[nodiscard]] virtual bool setLinearVelocity(const SceneGraphNode& node, const float3& velocity);
@@ -268,7 +277,11 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 
     /// Replaces intersectionsOut, including when the query is unavailable or has no hits.
     /// scratch is caller-owned temporary storage: cleared by every query, capacity retained, one per concurrent query.
-    virtual PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const = 0;
+    virtual PhysicsQueryStatus intersect( const Ray& intersectionRay,
+                                          float2 range,
+                                          vector<SGNRayResult>& intersectionsOut,
+                                          PhysicsRayQueryScratch& scratch,
+                                          PhysicsQueryScope scope = PhysicsQueryScope::DEFAULT ) const = 0;
 
     /// Returns the scratch's storage as StorageType, creating it when empty or created by another storage type.
     template<typename StorageType>
