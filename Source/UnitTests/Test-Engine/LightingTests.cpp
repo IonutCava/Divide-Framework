@@ -1507,10 +1507,10 @@ namespace Divide
             moved.beginFill( CASTER_COUNT );
             CHECK( moved.casters().empty() );
             {
-                std::array<std::jthread, THREAD_COUNT> threads;
+                std::array<std::thread, THREAD_COUNT> threads;
                 for ( U32 thread = 0u; thread < THREAD_COUNT; ++thread )
                 {
-                    threads[thread] = std::jthread( [&moved, thread]()
+                    threads[thread] = std::thread( [&moved, thread]()
                     {
                         for ( U32 i = 0u; i < CASTERS_PER_THREAD; ++i )
                         {
@@ -1523,6 +1523,10 @@ namespace Divide
                             } );
                         }
                     } );
+                }
+                for ( std::thread& thread : threads )
+                {
+                    thread.join();
                 }
             }
 
