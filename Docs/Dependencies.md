@@ -82,3 +82,27 @@ threads changed them.
   [CC0](https://polyhaven.com/license)): its 1k diffuse, dry diffuse and alpha maps. Blades were cut out,
   narrowed, tinted, arranged into 2:1 clumps and darkened towards the root, and their colour was spread
   into transparent texels.
+
+## Terrain ground textures
+
+The `std_*` layers in `Assets/Terrain/climates_{05k,1k,4k}` are made from scans released under CC0
+by [Poly Haven](https://polyhaven.com/license) and [ambientCG](https://docs.ambientcg.com/license/).
+
+| Layer | Source |
+|---|---|
+| `std_grass_steep` | [Forest Ground 01](https://polyhaven.com/a/forrest_ground_01) by Rob Tuytel (Poly Haven) |
+| `std_grass` | [Ground037](https://ambientcg.com/view?id=Ground037) (ambientCG) |
+| `std_grass_lush` | [Grass004](https://ambientcg.com/view?id=Grass004) (ambientCG) |
+| `std_cliffs` | [Rock051](https://ambientcg.com/view?id=Rock051) (ambientCG) |
+| `std_cliffs_steep` | [Marble Cliff 05](https://polyhaven.com/a/marble_cliff_05) by Amal Kumar (Poly Haven) |
+| `std_cliffs_grey` | [Rock058](https://ambientcg.com/view?id=Rock058) (ambientCG) |
+| `std_pebbles` | [Ganges River Pebbles](https://polyhaven.com/a/ganges_river_pebbles) by Amal Kumar (Poly Haven) |
+| `std_sand_yellow` | [Ground080](https://ambientcg.com/view?id=Ground080) (ambientCG) |
+| `std_mud` | [Brown Mud Dry](https://polyhaven.com/a/brown_mud_dry) by Rob Tuytel (Poly Haven) |
+| `std_default` | Generated: flat, neutral grey |
+
+Changes from the scans: colours are toned and desaturated, broad light and dark patches are evened out, part of
+the ambient occlusion is multiplied into the colour, and roughness is remapped and stored in its alpha channel.
+Heights are rescaled around a shared middle, with rock slightly lower, ready for the height blending planned in
+[decision 0009](Decisions/0009-parallax-occlusion-mapping.md). The normals of `std_cliffs_grey` are strengthened.
+The 512 and 1024 pixel sets come from the 1K scans and the 4096 pixel set from the 4K scans.

@@ -222,7 +222,10 @@ namespace Divide
         }
 
         [[nodiscard]] ImageReadbackData readData(U16 mipLevel, const PixelAlignment& pixelPackAlignment) const noexcept override;
-        [[nodiscard]] ImageReadbackData readData( VkCommandBuffer cmdBuffer, U16 mipLevel, const PixelAlignment& pixelPackAlignment) const noexcept;
+        /// Records a copy of one mip level into a host-visible buffer and describes it in layoutOut. Pass both to ResolveReadback
+        /// once the command buffer has completed on the GPU.
+        [[nodiscard]] VMABuffer_uptr recordReadback( VkCommandBuffer cmdBuffer, U16 mipLevel, ImageReadbackData& layoutOut ) const;
+        static void ResolveReadback( const VMABuffer& staging, ImageReadbackData& dataInOut );
         [[nodiscard]] ImageReadbackData readDataForSmoke() const noexcept;
         /// Reads the colour image into dataInOut, creating readback's objects on first use and reusing them while the size is unchanged
         void readDataForSmoke( VKSmokeReadback& readback, ImageReadbackData& dataInOut ) const noexcept;
@@ -256,6 +259,26 @@ namespace Divide
 
         /// Staging offset alignment for vkCmdCopyBufferToImage: a multiple of both the texel size and 4 bytes.
         [[nodiscard]] static size_t StagingOffsetAlignment( size_t bytesPerTexel ) noexcept;
+
+        /// Narrows `layers` to the one mip level a barrier transitions. With maintenance9 the layers of a 3D image
+        /// created 2D-array compatible are its depth slices (`barriersNameDepthSlices`), and a mip level has fewer of
+        /// them than the base level. Those barriers name the level's own slice count instead of
+        /// VK_REMAINING_ARRAY_LAYERS: synchronisation validation sizes the remaining layers by the base depth, so the
+        /// range it tracks for a smaller level would run past the image into the next one.
+        [[nodiscard]] static constexpr VkImageSubresourceRange MipBarrierRange( VkImageSubresourceRange layers,
+                                                                                const U32 mipLevel,
+                                                                                const bool barriersNameDepthSlices,
+                                                                                const U32 baseDepth ) noexcept
+        {
+            layers.baseMipLevel = mipLevel;
+            layers.levelCount   = 1u;
+            if ( barriersNameDepthSlices )
+            {
+                layers.baseArrayLayer = 0u;
+                layers.layerCount     = std::max( 1u, baseDepth >> mipLevel );
+            }
+            return layers;
+        }
 
         struct NamedVKImage
         {
