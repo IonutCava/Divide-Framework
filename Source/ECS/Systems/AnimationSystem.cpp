@@ -131,7 +131,6 @@ namespace Divide {
 
     void AnimationSystem::updateBlendedPoses( const F32 dt )
     {
-        ++_updateIndex;
         for ( AnimationComponent* const comp : _componentCache )
         {
             Animation::BlendedPose* const pose = comp->activeBlend();
@@ -142,8 +141,13 @@ namespace Divide {
 
             // Fades change the pose in every update, not only when the baked frame does
             comp->_frameTicked = true;
-            if ( !pose->claimUpdate( _updateIndex ) )
+            if ( pose->leader() == nullptr )
             {
+                pose->leader( comp );
+            }
+            if ( pose->leader() != comp )
+            {
+                // The parts share the pose, so only one of them may move it
                 continue;
             }
 
