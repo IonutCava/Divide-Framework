@@ -200,7 +200,6 @@ bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::Me
 
     dirty( false );
     _queueRefresh = false;
-    SceneEnvironmentProbePool::ProbesDirty( true );
 
     auto cmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut);
     Util::StringFormatTo( cmd->_scopeName, "EnvironmentProbePass Id: [ {} ]", rtLayerIndex() ),
@@ -225,6 +224,7 @@ bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::Me
     params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLUE, true };
     params._drawMask &= ~(1u << to_base( RenderPassParams::Flags::DRAW_TRANSLUCENT_NODES ));
 
+    SceneEnvironmentProbePool::TrackCapture( params, getGUID() );
     _context.gfx().generateCubeMap(params,
                                    rtLayerIndex(),
                                    _aabb.getCenter(),
