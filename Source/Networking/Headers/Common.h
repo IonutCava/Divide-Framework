@@ -140,7 +140,7 @@ namespace Networking
         }
 
         // Adds an item to back of Queue
-        void push_back(const T& item)
+        void push_back(T item)
         {
             {
                 ScopedLock<Mutex> lock(muxQueue);
@@ -150,7 +150,7 @@ namespace Networking
         }
 
         // Adds an item to front of Queue
-        void push_front(const T& item)
+        void push_front(T item)
         {
             {
                 ScopedLock<Mutex> lock(muxQueue);
