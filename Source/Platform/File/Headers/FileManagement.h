@@ -218,9 +218,11 @@ struct DirectoryEntry
 
 [[nodiscard]] FileError createDirectory(const ResourcePath& path);
 [[nodiscard]] FileError removeDirectory( const ResourcePath& path );
+/// Creates a symbolic link to an existing file or directory, stored as an absolute path. Windows needs administrator rights or developer mode for this
+[[nodiscard]] FileError createSymlink(const ResourcePath& target, const ResourcePath& link);
 
 [[nodiscard]] bool createFile(const ResourcePath& filePathAndName, bool overwriteExisting);
-/// Creates a new empty file only when nothing exists at the path (`noreplace`). False if the path already exists or creation fails.
+/// Creates a new empty file only when nothing exists at the path, not even a link to a missing file. False if the path already exists or creation fails.
 [[nodiscard]] bool createNewFile(const ResourcePath& filePathAndName);
 
 [[nodiscard]] bool deleteAllFiles(const ResourcePath& filePath, const char* extensionNoDot = nullptr, const char* extensionToSkip = nullptr);
@@ -263,6 +265,10 @@ struct DirectoryEntry
 [[nodiscard]] FileError writeFile(const ResourcePath& filePath, std::string_view fileName, const char* content, size_t length, FileType fileType);
 /// Writes the parts, in order, to a temporary sibling and renames it over the target, so a reader never sees a partial file
 [[nodiscard]] FileError writeFileReplacing(const ResourcePath& filePath, std::string_view fileName, std::span<const std::span<const Byte>> parts);
+
+/// Writes a file only when nothing exists at the path; never writes through a link there. The folder must exist.
+/// If writing fails, it tries to delete the partial file. A crash or missing delete rights can still leave one behind.
+[[nodiscard]] FileError writeNewFile(const ResourcePath& filePath, std::string_view fileName, std::span<const Byte> content);
 
 [[nodiscard]] FileError deleteFile(const ResourcePath& filePathAndName);
 [[nodiscard]] FileError deleteFile(const ResourcePath& filePath, std::string_view fileName);
