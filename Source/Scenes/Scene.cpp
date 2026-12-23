@@ -159,6 +159,23 @@ namespace Divide
         return Paths::g_projectsLocation / project.id()._name / Paths::g_scenesLocation;
     }
 
+    U64 Scene::GetNetworkID( const Scene& scene )
+    {
+        // _ID gives a name outside ASCII another value where char is unsigned
+        U64 hash = val_64_const;
+        const auto add = [&hash]( const char* text )
+        {
+            for ( ; *text != '\0'; ++text )
+            {
+                hash = (hash ^ static_cast<U8>( *text )) * prime_64_const;
+            }
+        };
+        add( scene.parent().id()._name.c_str() );
+        add( "/" );
+        add( scene.resourceName().c_str() );
+        return hash;
+    }
+
     bool Scene::frameStarted()
     {
         if constexpr ( Config::Build::ENABLE_EDITOR )
