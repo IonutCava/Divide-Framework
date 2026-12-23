@@ -52,6 +52,9 @@ class DoFPreRenderOperator final : public PreRenderOperator {
     [[nodiscard]] bool ready() const noexcept override;
 
    private:
+    void drawPass(const PushConstantsStruct& constants, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut) const;
+
+   private:
      Handle<ShaderProgram> _dofShader = INVALID_HANDLE<ShaderProgram>;
      Pipeline* _pipeline = nullptr;
      PushConstantsStruct _constants{};

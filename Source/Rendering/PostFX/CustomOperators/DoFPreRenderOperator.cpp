@@ -5,6 +5,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Headers/GFXRTPool.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
@@ -17,6 +18,10 @@ namespace Divide {
 namespace {
     constexpr U8 g_samplesOnFirstRing = 3;
     constexpr U8 g_ringCount = 4;
+
+    // Values of ownFocus in DepthOfField.glsl. Zero is the lens look.
+    constexpr F32 g_ownFocusGather = 1.f;
+    constexpr F32 g_ownFocusSmooth = 2.f;
 }
 
 DoFPreRenderOperator::DoFPreRenderOperator(GFXDevice& context, PreRenderBatch& parent, std::atomic_uint& taskCounter)
@@ -137,7 +142,7 @@ bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const
 
     const ResolvedViewEffects& view = _parent.parent().recordedViewEffects();
     constants.data[1]._vec[0].w = view._depthOfField;
-    constants.data[1]._vec[1].x = view._focus ? 1.f : 0.f;
+    constants.data[1]._vec[1].x = view._focus ? g_ownFocusGather : 0.f;
     if ( view._focus )
     {
         constants.data[0]._vec[1].z = view._focus->_focalDepth;
@@ -157,6 +162,27 @@ bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const
         constants.data[1]._vec[0].z = 0.f;
     }
 
+    if ( !view._focus )
+    {
+        drawPass( constants, input, output, bufferInOut );
+        return true;
+    }
+
+    // The first pass takes few samples in a pattern that turns from pixel to pixel. The second averages neighbouring patterns.
+    const RenderTargetHandle gathered
+    {
+        _context.renderTargetPool().getRenderTarget( RenderTargetNames::UTILS.BLUR ),
+        RenderTargetNames::UTILS.BLUR
+    };
+    drawPass( constants, input, gathered, bufferInOut );
+    constants.data[1]._vec[1].x = g_ownFocusSmooth;
+    drawPass( constants, gathered, output, bufferInOut );
+
+    return true;
+}
+
+void DoFPreRenderOperator::drawPass(const PushConstantsStruct& constants, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut) const
+{
     const auto& screenAtt = input._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
     const auto& extraAtt = _parent.getLinearDepthRT()._rt->getAttachment(RTAttachmentType::COLOUR);
     const auto& screenTex = Get(screenAtt->texture())->getView();
@@ -184,7 +210,5 @@ bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const
 
     GFX::EnqueueCommand<GFX::DrawCommand>(bufferInOut)->_drawCommands.emplace_back();
     GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
-
-    return true;
 }
 }
