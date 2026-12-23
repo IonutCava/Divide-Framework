@@ -280,9 +280,9 @@ F32 Sun::LightVisibility( const Angle::RADIANS_F altitude, const float3& travelD
     return std::clamp( std::min( std::sin( altitude.value ), -travelDirection.y ) / fadeHeight, 0.f, 1.f );
 }
 
-F32 Sun::Darkness( const Angle::RADIANS_F altitude ) noexcept
+F32 Sun::HazeDarkness( const Angle::RADIANS_F altitude ) noexcept
 {
-    return SKY_NIGHT_WEIGHT( std::sin( altitude.value ) );
+    return 1.f - SKY_HAZE_LIGHT( std::sin( altitude.value ) );
 }
 
 SimpleTime Sun::GetTimeOfDay() const noexcept
