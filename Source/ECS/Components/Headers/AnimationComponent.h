@@ -89,6 +89,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     [[nodiscard]] const vector<Line>& skeletonLines() const;
     /// Adds the rendered pose, and the one rendered in the previous frame, to this frame's table. Needs an animator.
+    /// Call it once per frame: a second call would take the pose of this frame for the previous one.
     void writeSkinPalettes( Animation::SkinPaletteTable& tableInOut );
 
     [[nodiscard]] AnimEvaluator& getAnimationByIndex(U32 animationID) const;
