@@ -29,6 +29,8 @@ namespace Divide::Animation
         /// A palette that leaves every vertex in its bind pose
         [[nodiscard]] U32 addBindPose( U32 entryCount, bool useDualQuaternions );
 
+        /// Changes with every beginFrame call and is never zero
+        [[nodiscard]] U64 frame() const noexcept { return _frame; }
         [[nodiscard]] std::span<const float4> data() const noexcept { return { _data.data(), _data.size() }; }
 
     private:

@@ -5,6 +5,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Geometry/Animations/Headers/BlendedPose.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 
 namespace Divide {
@@ -93,6 +94,8 @@ namespace Divide {
             comp->_lastObservedFrameIndex = currentFrame;
         }
 
+        updateBlendedPoses( dt );
+
         // Each component only reads its own clip and writes its own node's bounds, so crowds can be spread across workers.
         // The bounds system runs after this one, so the box and the drawn frame change in the same update.
         constexpr U32 PARALLEL_POSE_THRESHOLD = 128u;
@@ -124,6 +127,71 @@ namespace Divide {
                 UpdatePoseBounds( *comp );
             }
         }
+    }
+
+    void AnimationSystem::updateBlendedPoses( const F32 dt )
+    {
+        ++_updateIndex;
+        for ( AnimationComponent* const comp : _componentCache )
+        {
+            Animation::BlendedPose* const pose = comp->activeBlend();
+            if ( pose == nullptr )
+            {
+                continue;
+            }
+
+            // Fades change the pose in every update, not only when the baked frame does
+            comp->_frameTicked = true;
+            if ( !pose->claimUpdate( _updateIndex ) )
+            {
+                continue;
+            }
+
+            pose->advance
+            ( {
+                ._baseSeconds  = comp->clipSeconds(),
+                ._deltaSeconds = comp->playAnimations() ? Time::MillisecondsToSeconds<D64>( dt ) : 0.0,
+                ._speed        = comp->animationSpeed(),
+                ._baseClip     = comp->animationIndex(),
+                ._reverse      = comp->playInReverse()
+            } );
+            if ( pose->active() )
+            {
+                _blendedPoses.push_back( pose );
+            }
+        }
+
+        // Each pose only reads shared clips and writes its own palette
+        constexpr U32 PARALLEL_BLEND_THRESHOLD = 16u;
+        constexpr U32 POSES_PER_PARTITION      = 8u;
+        const U32 poseCount = to_U32( _blendedPoses.size() );
+        if ( poseCount >= PARALLEL_BLEND_THRESHOLD )
+        {
+            Parallel_For
+            (
+                context().taskPool( TaskPoolType::HIGH_PRIORITY ),
+                ParallelForDescriptor
+                {
+                    ._iterCount = poseCount,
+                    ._partitionSize = POSES_PER_PARTITION
+                },
+                [this]( const U32 start, const U32 end )
+                {
+                    for ( U32 i = start; i < end; ++i )
+                    {
+                        _blendedPoses[i]->evaluate();
+                    }
+                }
+            );
+        }
+        else
+        {
+            for ( Animation::BlendedPose* const pose : _blendedPoses )
+            {
+                pose->evaluate();
+            }
+        }
+        _blendedPoses.clear();
     }
 
     void AnimationSystem::PostUpdate(const F32 dt)
