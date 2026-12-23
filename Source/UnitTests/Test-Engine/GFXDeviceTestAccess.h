@@ -23,6 +23,17 @@ namespace Divide::Attorney
             return device.createAPIInstance( RenderAPI::None );
         }
 
+        /// Scenes ask for these shaders when they are created. Needs a running ResourceCache; release them before it stops
+        static void CreateImShaders( GFXDevice& device, std::atomic_uint& loadTasksOut )
+        {
+            device._imShaders = std::make_unique<ImShaders>( loadTasksOut );
+        }
+
+        static void DestroyImShaders( GFXDevice& device )
+        {
+            device._imShaders.reset();
+        }
+
         /// Drop a createAPIInstance-only None backend before terminate; full closeRenderingAPI assumes initRenderingAPI ran.
         static void DestroyNoneAPIIfUninitialized( GFXDevice& device )
         {
