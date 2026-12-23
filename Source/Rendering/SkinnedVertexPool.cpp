@@ -314,6 +314,7 @@ namespace Divide
             beforeSkinning->_bufferLocks.emplace_back( BufferLock{ ._range = { 0u, U32_MAX }, ._type = usage, ._buffer = _vertexBuffer->getBufferImpl() } );
         }
 
+        const size_t maxJobCount = std::max( to_size( GFXDevice::GetDeviceInformation()._maxWorkgroupCount[1] ), size_t{ 1u } );
         for ( size_t first = 0u; first < _pendingJobs.size(); )
         {
             const PendingJob& job = _pendingJobs[first];
@@ -321,7 +322,7 @@ namespace Divide
             {
                 return other._mesh != job._mesh || other._useDualQuaternions != job._useDualQuaternions;
             } );
-            const size_t jobCount = std::min( to_size( last - _pendingJobs.begin() ) - first, to_size( GFXDevice::GetDeviceInformation()._maxWorkgroupCount[1] ) );
+            const size_t jobCount = std::min( to_size( last - _pendingJobs.begin() ) - first, maxJobCount );
             const U32 vertexCount = to_U32( job._mesh->getVertexCount() );
 
             GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _pipelines[job._useDualQuaternions ? 1u : 0u];
