@@ -229,6 +229,11 @@ namespace Divide
             return Material::ComputesRoughness( pass, alphaTested );
         }
 
+        [[nodiscard]] static bool ShadersOutdated( const Material& material )
+        {
+            return material.shadersOutdated();
+        }
+
         [[nodiscard]] static DescriptorSet& CachedMainDescriptor( Material& material )
         {
             return material._descriptorSetMainPass;
@@ -548,6 +553,16 @@ namespace Divide
         MaterialTestAccess::ComputeShaderDefines( *material, sharedProgram, colourPass );
         CHECK( hasGlobalDefine( sharedProgram, "COMPUTE_TBN" ) );
         CHECK( declaresNormalMap( sharedProgram ) );
+
+        const U8 configuredSamples = context.config().rendering.MSAASamples;
+        for ( const U8 samples : { to_U8( 0u ), to_U8( 4u ) } )
+        {
+            context.config().rendering.MSAASamples = samples;
+            ShaderProgramDescriptor sceneNormals = MaterialProgram( "customVertex.glsl", "material.glsl" );
+            MaterialTestAccess::ComputeShaderDefines( *material, sceneNormals, colourPass );
+            CHECK( hasGlobalDefine( sceneNormals, "SCENE_NORMALS_MSAA" ) == ( samples > 0u ) );
+        }
+        context.config().rendering.MSAASamples = configuredSamples;
 
         ShaderProgramDescriptor prePass = MaterialProgram( "customVertex.glsl", "depthPass.glsl", "PrePass" );
         MaterialTestAccess::ComputeShaderDefines( *material,
@@ -1344,6 +1359,61 @@ namespace Divide
         ret = instanceMaterial->update( 0u );
         // The pool shares identical blocks, so the clone holds its own reference to the source's block
         CHECK( MaterialTestAccess::ExtensionOffset( *instanceMaterial ) == MaterialTestAccess::ExtensionOffset( *sourceMaterial ) );
+    }
+
+    TEST_CASE( "A material cloned before its source applies a global shader rebuild still applies it", "[materials][startup]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto directory = getTemporaryDirectory().fileSystemPath() / ("divide-material-fixture-" + std::to_string( suffix ));
+        const auto editorDirectory = directory / "Editor";
+        REQUIRE( createDirectory( ResourcePath{ editorDirectory } ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = ResourcePath{ directory.string() };
+        SCOPE_EXIT
+        {
+            Paths::g_xmlDataLocation = previousXML;
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
+        };
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        Handle<Material> source = CreateResource( ResourceDescriptor<Material>{ "clone-epoch-template-test" } );
+        Handle<Material> instance = INVALID_HANDLE<Material>;
+        SCOPE_EXIT
+        {
+            DestroyResource( instance );
+            DestroyResource( source );
+        };
+        REQUIRE( source != INVALID_HANDLE<Material> );
+        Material* sourceMaterial = Get( source );
+        auto ret = sourceMaterial->update( 0u );
+        DIVIDE_UNUSED( ret );
+        REQUIRE_FALSE( MaterialTestAccess::ShadersOutdated( *sourceMaterial ) );
+
+        Material::RecomputeShaders();
+        REQUIRE( Material::Clone( source, instance, "_outdated-instance", false ) );
+        Material* instanceMaterial = Get( instance );
+        CHECK( MaterialTestAccess::ShadersOutdated( *instanceMaterial ) );
+        CHECK( ( instanceMaterial->update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u );
+        CHECK_FALSE( MaterialTestAccess::ShadersOutdated( *instanceMaterial ) );
+        // Updating the clone does not apply the rebuild to its source
+        CHECK( MaterialTestAccess::ShadersOutdated( *sourceMaterial ) );
     }
 
     TEST_CASE( "Material alpha selection honours active texture operations", "[materials][transparency][render_smoke]" )
@@ -2299,6 +2369,45 @@ namespace Divide
         CHECK( justFinished );
         CHECK( material.canDraw( pass, justFinished ) );
         CHECK_FALSE( justFinished );
+    }
+
+    TEST_CASE( "A global shader rebuild stops every material drawing its old program until its own update", "[materials][startup]" )
+    {
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        Material first{ ResourceDescriptor<Material>{ "epoch-first-test" } };
+        Material second{ ResourceDescriptor<Material>{ "epoch-second-test" } };
+        for ( Material* material : { &first, &second } )
+        {
+            auto ret = material->update( 0u );
+            DIVIDE_UNUSED( ret );
+            ShaderProgramInfo& info = MaterialTestAccess::Slot( *material, pass );
+            info._shaderRef = Handle<ShaderProgram>{ ._generation = 0u, ._index = 0u };
+            info._shaderCompStage = ShaderBuildStage::READY;
+        }
+        SCOPE_EXIT
+        {
+            MaterialTestAccess::Slot( first, pass )._shaderRef = INVALID_HANDLE<ShaderProgram>;
+            MaterialTestAccess::Slot( second, pass )._shaderRef = INVALID_HANDLE<ShaderProgram>;
+        };
+
+        bool justFinished = false;
+        REQUIRE( first.canDraw( pass, justFinished ) );
+        REQUIRE( second.canDraw( pass, justFinished ) );
+        REQUIRE_FALSE( first.shaderPending( pass ) );
+        REQUIRE_FALSE( second.shaderPending( pass ) );
+
+        Material::RecomputeShaders();
+        CHECK_FALSE( first.canDraw( pass, justFinished ) );
+        CHECK_FALSE( second.canDraw( pass, justFinished ) );
+        // Cached passes wait for materials that report pending shaders
+        CHECK( first.shaderPending( pass ) );
+        CHECK( second.shaderPending( pass ) );
+
+        // One material's update does not clear the request for another that updates later
+        CHECK( ( first.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u );
+        CHECK( MaterialTestAccess::Slot( first, pass )._shaderCompStage.load() == ShaderBuildStage::REQUESTED );
+        CHECK( ( second.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u );
+        CHECK( ( first.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) == 0u );
     }
 
     TEST_CASE( "Material debug views draw with a dedicated program once it is ready", "[materials][startup]" )
