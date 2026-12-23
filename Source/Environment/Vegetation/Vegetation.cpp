@@ -50,17 +50,31 @@ namespace Divide
         constexpr U16 TREE_CACHE_VERSION = 10u;
         /// Rows from root to tip of each grass card. grass.glsl traces the bent blade one row at a time (GRASS_CARD_SEGMENTS).
         constexpr U8 g_grassCardSegments = 6u;
-        /// Columns across each grass card in the nearest LoD. grass.glsl sways the inner columns as blade groups of their own
-        /// (GRASS_CARD_COLUMNS); the other LoDs draw the two edges only. Every column past the second costs the colour pass
-        /// as much again as the whole wind does, so the card only parts down its middle.
-        constexpr U8 g_grassCardColumns = 2u;
+        /// Columns across each grass card. They curve its foot, and grass.glsl sways the inner ones as blade groups of their own
+        /// near the camera (GRASS_CARD_COLUMNS). Three is the least that follows a foot curving both ways. The colour pass
+        /// pays for every vertex.
+        constexpr U8 g_grassCardColumns = 3u;
         /// A flat clutter card draws only the clump mesh's first card, which grass.glsl tells apart by its tangent: the only
         /// one whose x reaches this (GRASS_FLAT_CARD_MIN_TANGENT_X). The other cards turn far enough off the x axis.
         constexpr F32 g_grassFlatCardMinTangentX = 0.99f;
         /// Shares of the grass draw distance between which the blade groups inside a card settle into the card's own motion.
-        /// The fade ends where the cull shader hands the clump to the LoD without inner columns (instanceCullVegetation.glsl).
+        /// The fade ends where the cull shader hands the clump to the next LoD (instanceCullVegetation.glsl).
         constexpr F32 g_grassBladeFadeStart = 0.09f;
         constexpr F32 g_grassBladeFadeEnd = 0.15f;
+
+        /// How far a grass card's foot leaves the straight line between its ends, in metres before the clump's scale
+        struct GrassCardCurve
+        {
+            F32 _bow{ 0.f };  ///< One arc across the whole card
+            F32 _wave{ 0.f }; ///< Opposite arcs on the card's two halves
+        };
+
+        /// Distance the card moves out of its plane at `side`, which runs from -1 to 1 across it
+        [[nodiscard]] F32 GrassCardOffset( const GrassCardCurve& curve, const F32 side ) noexcept
+        {
+            // The arc is centred a third of the bow off the plane, so its middle and its ends move opposite ways
+            return curve._bow * (2.f / 3.f - side * side) + curve._wave * std::sin( M_PI_f * side );
+        }
 
         U8 TreeLoDCounterGroup()
         {
@@ -716,17 +730,27 @@ namespace Divide
             }
         };
 
+        // Straight feet cross in sharp zigzags when seen from above, so every card's foot wanders its own way
+        constexpr std::array<GrassCardCurve, std::size( transform )> cardCurves
+        {
+            GrassCardCurve{  0.16f,  0.24f },
+            GrassCardCurve{ -0.22f, -0.22f },
+            GrassCardCurve{  0.12f,  0.26f },
+            GrassCardCurve{ -0.20f,  0.22f },
+            GrassCardCurve{  0.24f, -0.26f },
+            GrassCardCurve{ -0.14f,  0.24f }
+        };
+
         // Each card is a grid of rows and columns, so the wind can bend it from a still root and move the blades across it
         // apart. The texture's V is the row's fraction up the card, which grass.glsl bends by.
         constexpr U8 cardSegments = g_grassCardSegments;
         constexpr U8 cardColumns = g_grassCardColumns;
         constexpr U8 rowVertices = cardColumns + 1u;
-        // Rows each LoD partition steps over. The nearest chunks draw every row so the wind and the camera push curve the cards
-        // smoothly. The last partition is drawn past the range where grass sways, so it keeps only the root and the tip.
-        constexpr std::array<U8, 3> partitionRowSteps{ 1u, 2u, cardSegments };
-        // Columns each LoD partition steps over. Only the nearest chunks draw the inner columns.
-        constexpr std::array<U8, 3> partitionColumnSteps{ 1u, cardColumns, cardColumns };
-        static_assert( cardSegments % partitionRowSteps[1] == 0u, "Every partition must end on the card's top row" );
+        // Rows and columns each LoD partition steps over. The first two draw their cards alike, so a card that stays keeps its
+        // shape when the LoD changes. The last partition is drawn past the range where grass sways, so its cards are flat.
+        constexpr std::array<U8, 3> partitionRowSteps{ 2u, 2u, cardSegments };
+        constexpr std::array<U8, 3> partitionColumnSteps{ 1u, 1u, cardColumns };
+        static_assert( cardSegments % partitionRowSteps[0] == 0u && cardSegments % partitionRowSteps[1] == 0u, "Every partition must end on the card's top row" );
         constexpr U16 cardVertices = (cardSegments + 1u) * rowVertices;
         constexpr U8 billboardsPlaneCount = to_U8( std::size( transform ) );
 
@@ -741,6 +765,7 @@ namespace Divide
             // Every card's normal faces up. Its tangent runs along the card, which grass.glsl rounds and tilts the normal towards.
             const float3 cardTangent = Normalized( float3( transform[i] * float4( 1.f, 0.f, 0.f, 0.f ) ) );
             DIVIDE_ASSERT( (i == 0u) == (cardTangent.x >= g_grassFlatCardMinTangentX), "Only the first grass card may run along the clump's x axis" );
+            const float3 curveDirection = Normalized( float3( -cardTangent.z, 0.f, cardTangent.x ) );
             for ( U8 row = 0u; row <= cardSegments; ++row )
             {
                 const F32 cardFraction = to_F32( row ) / cardSegments;
@@ -748,7 +773,9 @@ namespace Divide
                 {
                     const F32 across = to_F32( column ) / cardColumns;
                     tangents.push_back( cardTangent );
-                    vertices.push_back( transform[i] * float4( 2.f * across - 1.f, cardFraction, 0.f, 1.f ) );
+                    const F32 side = 2.f * across - 1.f;
+                    const float3 flatPosition( transform[i] * float4( side, cardFraction, 0.f, 1.f ) );
+                    vertices.push_back( flatPosition + curveDirection * GrassCardOffset( cardCurves[i], side ) );
                     texCoords.emplace_back( across, cardFraction );
                 }
             }
