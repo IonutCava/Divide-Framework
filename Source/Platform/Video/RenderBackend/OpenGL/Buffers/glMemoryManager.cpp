@@ -50,6 +50,15 @@ Chunk::Chunk(const std::string_view chunkName,
     };
 
     _blocks.push_back(firstBlock);
+
+    if ( !Runtime::isMainThread() )
+    {
+        // Another context may use the storage as soon as a block is handed out. Buffers write their data through the mapped pointer,
+        // so creating the chunk is the only work to complete here, however many buffers it will hold. On failure the error is logged
+        // and the memory stays usable from this context.
+        const bool isComplete = GL_API::CompleteForOtherContexts();
+        DIVIDE_UNUSED( isComplete );
+    }
 }
 
 Chunk::~Chunk()

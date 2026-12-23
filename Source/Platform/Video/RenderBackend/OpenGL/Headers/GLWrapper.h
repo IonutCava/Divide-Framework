@@ -164,6 +164,9 @@ public:
 
     [[nodiscard]] static gl46core::GLsync CreateFenceSync();
     static void DestroyFenceSync( gl46core::GLsync& sync);
+    /// Waits until every command of the calling context is complete, so other contexts can use the objects it created or changed.
+    /// Expensive: a worker calls it once for a batch of work. Returns false if the GPU did not finish in time.
+    [[nodiscard]] static bool CompleteForOtherContexts();
 
 protected:
     static ShaderResult BindPipeline(GFXDevice& context, const Pipeline& pipeline);
