@@ -568,6 +568,10 @@ constexpr size_t TASK_COMPLETION_INLINE_BYTES = 32u;
 /// Smallest run a ParallelStableSort partition sorts before its merge passes. Smaller runs cost more in task overhead than they save.
 constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
 
+/// How many nodes a view updates the transforms and materials of in one piece. Only the first view to reach a node in a frame updates it,
+/// so most views have little to do, and handing over a smaller piece and waiting for it takes longer than doing it.
+constexpr U32 NODE_DATA_PARTITION_SIZE = 256u;
+
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
 
