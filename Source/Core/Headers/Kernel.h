@@ -38,6 +38,7 @@
 #include "LoopTimingData.h"
 #include "Managers/Headers/FrameListenerManager.h"
 #include "InputConsumerLock.h"
+#include "InputRecording.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
 
 namespace Divide {
@@ -128,6 +129,21 @@ class Kernel final : public Input::InputAggregatorInterface,
         /// InputConsumerType::COUNT unlocks all input consumers
         void unlockInputFromConsumer(InputConsumerType type);
 
+        /// Index of the next fixed simulation tick. Input arriving now is first seen by this tick.
+        [[nodiscard]] U64 simulationTick() const noexcept { return _simulationTick; }
+        /// Records keyboard and mouse input from the next tick until stopInputRecording saves it to targetPath/fileName.
+        /// False while recording or playing back.
+        [[nodiscard]] bool startInputRecording( const ResourcePath& targetPath, std::string_view fileName, bool midSession );
+        /// Saves the recording. False if nothing was recording or the file could not be written.
+        bool stopInputRecording();
+        [[nodiscard]] bool isRecordingInput() const noexcept { return _inputRecorder.isRecording(); }
+        /// Plays the script from the next tick through the Kernel's input entry. Real keyboard, mouse, gamepad and text
+        /// input is dropped until the script ends or stopInputPlayback is called.
+        [[nodiscard]] Input::InputPlaybackError startInputPlayback( Input::InputScript script );
+        /// Ends a running playback, releasing everything it holds
+        void stopInputPlayback();
+        [[nodiscard]] const Input::InputPlayer& inputPlayer() const noexcept { return _inputPlayer; }
+
         PROPERTY_RW(LoopTimingData, timingData);
         PROPERTY_RW(bool, keepAlive, true);
         /// Startup selects whether this session can read and write personal settings, saves and screenshots.
@@ -198,8 +214,31 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         [[nodiscard]] bool acceptsInput( const InputInterfacePair& consumer ) const noexcept;
 
+        /// Text input, which the gate does not track, is dropped while a playback runs
+        [[nodiscard]] bool dropsDeviceInput() const noexcept;
+        /// False when the device input gate drops the event
+        [[nodiscard]] bool admitsJoystick( const Input::JoystickEvent& event ) noexcept;
+        /// Consumes the editor-build recording hotkey, its repeats and its release. Sees device key events only, playback or not.
+        [[nodiscard]] bool handleRecordingHotkey( const Input::KeyEvent& event );
+        [[nodiscard]] bool beginInputRecording( const ResourcePath& targetPath, std::string_view fileName, bool midSession, const Input::RecordingHotkey* hotkey );
+        bool finishInputRecording( const Input::RecordingHotkey* hotkey );
+        void startHotkeyRecording();
+        void stopFullInputRecording();
+        void updateInputPlayback();
+
         fixed_vector<InputInterfacePair, to_base(InputConsumerType::COUNT), true> _inputConsumers{};
         InputConsumerLock _inputConsumerLock{};
+
+        Input::InputRecorder _inputRecorder{};
+        Input::InputPlayer _inputPlayer{};
+        Input::DeviceInputGate _deviceInputGate{};
+        ResourcePath _inputRecordingPath{};
+        string _inputRecordingFile{};
+        U64 _simulationTick{ 0u };
+        Input::RecordingHotkey _recordingHotkey{};
+        /// Input routed now comes from the player or the gate, not a device: it skips the hotkey and the gate
+        bool _deliveringScriptedInput{ false };
+        bool _recordingHotkeyHeld{ false };
 
         vector<Rect<I32>> _targetViewports{};
 

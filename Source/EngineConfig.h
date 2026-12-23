@@ -437,6 +437,38 @@ namespace SmokeCapture
     constexpr U32 SCENE_GRAPH_STATS_INTERVAL_PRESENTS = 8u;
 } // namespace SmokeCapture
 
+namespace InputRecording
+{
+    /// Events one recording holds. The buffer is allocated when recording starts: 65536 events of 48 bytes, 3 MiB.
+    constexpr size_t MAX_EVENTS = 65536u;
+    /// Events a stopped recording may append past MAX_EVENTS: one release per key code and mouse button
+    constexpr size_t MAX_RELEASE_EVENTS = 256u + 8u;
+    /// The longest text the writer emits for one event: its line (about 160 bytes with every option at its widest) plus
+    /// the wait line before it
+    constexpr size_t MAX_EVENT_TEXT_BYTES = 192u;
+    /// Scripts larger than this do not load. A full recording, every event at its widest, stays below it.
+    constexpr size_t MAX_SCRIPT_BYTES = ( MAX_EVENTS + MAX_RELEASE_EVENTS + 64u ) * MAX_EVENT_TEXT_BYTES;
+    /// Events, and ops, a parsed script may expand to after repeat blocks and look moves
+    constexpr size_t MAX_SCRIPT_OPS = 262144u;
+    /// Steps a parse may take beyond one pass over the file: every line a repeat block visits again and every tick a
+    /// 'look ... over' spreads its motion across. Bounds expansion that adds no ops (empty repeat bodies, 'wait 0', merged waits).
+    constexpr size_t MAX_EXPANSION_STEPS = 4u * MAX_SCRIPT_OPS;
+    constexpr size_t MAX_REPEAT_DEPTH = 8u;
+    constexpr U32 MAX_REPEAT_COUNT = 10000u;
+    constexpr U32 MAX_WAIT_SECONDS = 3600u;
+    /// Whole scroll ticks one 'wheel' line may carry, so its amount in thousandths fits an I32
+    constexpr I32 MAX_WHEEL_TICKS = 2147483;
+    /// Mouse counts one 'look' line may move along each axis
+    constexpr I64 MAX_LOOK_COUNTS = 1'000'000;
+    /// Recordings started in the same second are numbered from 2 up to this; past it the hotkey refuses to start another
+    constexpr U32 MAX_RECORDING_NAME_SUFFIX = 99u;
+    /// Editor builds toggle recording with this key (an SDL key name, as in .inputscript files) while the modifiers below are held
+    constexpr const char* HOTKEY_KEY_NAME = "F9";
+    constexpr bool HOTKEY_NEEDS_CTRL = true;
+    constexpr bool HOTKEY_NEEDS_SHIFT = true;
+    constexpr bool HOTKEY_NEEDS_ALT = false;
+} // namespace InputRecording
+
 namespace Startup
 {
     /// Consecutive frames the main window's drawable size must stay unchanged while the
