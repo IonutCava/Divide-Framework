@@ -33,6 +33,7 @@
 #ifndef DVD_PHYSICS_API_WRAPPER_H_
 #define DVD_PHYSICS_API_WRAPPER_H_
 
+#include "PhysicsRagdoll.h"
 #include "PhysicsRayQueryScratch.h"
 #include "PhysicsSceneSettings.h"
 #include "Core/Headers/PlatformContextComponent.h"
@@ -243,6 +244,9 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     /// The target the grab point is pulled toward from the next tick on
     virtual void dragTarget(U8 slot, const float3& target, PhysicsDragMode mode);
     virtual void endDrag(U8 slot);
+    /// Null when the backend has no ragdolls, the description has an error or the world has no room for its parts.
+    /// A parked ragdoll still holds one body per part. One that outlives the physics world does nothing any more.
+    [[nodiscard]] virtual PhysicsRagdoll_uptr createRagdoll( const PhysicsRagdollDescription& description );
     /// World position of the slot's grab point. False when the slot has no drag, including after its body left the world.
     [[nodiscard]] virtual bool dragGrabPoint(U8 slot, float3& pointOut) const;
 

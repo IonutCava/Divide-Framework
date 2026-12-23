@@ -152,6 +152,11 @@ namespace Divide
         return _api->createCharacter( node, parentComp );
     }
 
+    PhysicsRagdoll_uptr PXDevice::createRagdoll( const PhysicsRagdollDescription& description )
+    {
+        return _api != nullptr ? _api->createRagdoll( description ) : nullptr;
+    }
+
     bool PXDevice::applyImpulse( const SceneGraphNode& node, const float3& impulse, const float3& worldPoint )
     {
         return _api != nullptr && _api->applyImpulse( node, impulse, worldPoint );

@@ -222,6 +222,15 @@ namespace Physics
     /// Vertical speed relative to the ground above which a grounded character counts as moving away from it (m/s)
     constexpr F32 CHARACTER_LEAVE_GROUND_SPEED = 0.1f;
 
+    /// Jointed part sets (PhysicsRagdoll); lengths in metres, torque in N*m
+    constexpr U32 MAX_RAGDOLL_PARTS = 64u;
+    constexpr F32 MIN_RAGDOLL_HALF_EXTENT = 0.005f;
+    /// More than the scene default, so joints close again within a few ticks of a hard hit
+    constexpr U32 RAGDOLL_POSITION_STEPS = 5u;
+    constexpr F32 DEFAULT_RAGDOLL_JOINT_FRICTION = 2.f;
+    constexpr F32 DEFAULT_RAGDOLL_LINEAR_DAMPING = 0.05f;
+    constexpr F32 DEFAULT_RAGDOLL_ANGULAR_DAMPING = 0.2f;
+
     /// Play-mode physics tools (editor builds): one drag slot per local player
     constexpr U8 PLAY_TOOL_MAX_DRAGS = 4u;
     constexpr F32 PLAY_TOOL_SPRING_FREQUENCY_HZ = 4.f;
