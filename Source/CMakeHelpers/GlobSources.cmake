@@ -388,6 +388,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Animations/Headers/AnimationEvaluator.h
                              Geometry/Animations/Headers/AnimationEvaluator.inl
                              Geometry/Animations/Headers/AnimationUtils.h
+                             Geometry/Animations/Headers/BlendedPose.h
                              Geometry/Animations/Headers/Bone.h
                              Geometry/Animations/Headers/GreyboxCharacter.h
                              Geometry/Animations/Headers/JointBounds.h
@@ -420,6 +421,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Animations/AnimationClip.cpp
                      Geometry/Animations/AnimationEvaluator.cpp
                      Geometry/Animations/AnimationUtils.cpp
+                     Geometry/Animations/BlendedPose.cpp
                      Geometry/Animations/GreyboxCharacter.cpp
                      Geometry/Animations/JointBounds.cpp
                      Geometry/Animations/PoseEvaluation.cpp
@@ -996,6 +998,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AITeamTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
+                        UnitTests/Test-Engine/BlendedPoseTests.cpp
                         UnitTests/Test-Engine/SkeletalAnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
                         UnitTests/Test-Engine/BoundsTests.cpp

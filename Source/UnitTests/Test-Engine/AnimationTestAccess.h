@@ -30,6 +30,24 @@ namespace Divide::Attorney
             componentInOut.emitAnimationEvents( emit );
         }
 
+        static bool Crossfade( const std::span<AnimationComponent* const> parts, const std::string_view name, const F32 seconds )
+        {
+            return AnimationComponent::CrossfadeParts( parts, name, seconds );
+        }
+
+        static bool PlayLayer( const std::span<AnimationComponent* const> parts,
+                               const U8 layer,
+                               const std::string_view name,
+                               const AnimationComponent::LayerSettings& settings )
+        {
+            return AnimationComponent::PlayLayerOnParts( parts, layer, name, settings );
+        }
+
+        static void StopLayer( const std::span<AnimationComponent* const> parts, const U8 layer, const F32 fadeSeconds )
+        {
+            AnimationComponent::StopLayerOnParts( parts, layer, fadeSeconds );
+        }
+
         static void SetDirection( AnimationComponent& componentInOut, const bool reverse )
         {
             componentInOut.setPlaybackDirection( reverse );
