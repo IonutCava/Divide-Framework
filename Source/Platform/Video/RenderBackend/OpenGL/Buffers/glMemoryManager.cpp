@@ -53,8 +53,8 @@ Chunk::Chunk(const std::string_view chunkName,
 
     if ( !Runtime::isMainThread() )
     {
-        // Another context may use the storage as soon as a block is handed out. Buffers write their data through the
-        // mapped pointer, so creating the chunk is the only work to complete here, however many buffers it will hold.
+        // Another context may use the storage as soon as a block is handed out. A block's first data is written through
+        // the mapped pointer, so handing out a block depends only on the creation of its chunk.
         // If the wait fails, the error is logged and all contexts use the chunk anyway, because there is no other
         // memory to give them.
         const bool isComplete = GL_API::CompleteForOtherContexts();
@@ -155,7 +155,11 @@ std::unique_ptr<Chunk> ChunkAllocator::allocate(const size_t alignedSize,
 
     const size_t overflowSize = to_size(1) << to_size(std::log2(alignedSize) + 1);
 
-    return std::make_unique<Chunk>(Util::StringFormat("DVD_BUFFER_CHUNK_{}", s_chunkIndex.fetch_add(1u)), (alignedSize > _size ? overflowSize : _size), storageMask, accessMask, flags );
+    return std::make_unique<Chunk>( Util::StringFormat( "DVD_BUFFER_CHUNK_{}", s_chunkIndex.fetch_add( 1u ) ),
+                                    alignedSize > _size ? overflowSize : _size,
+                                    storageMask,
+                                    accessMask,
+                                    flags );
 }
 
 DeviceAllocator::DeviceAllocator(const GLMemoryType memoryType) noexcept
@@ -179,6 +183,9 @@ Block DeviceAllocator::allocate(const bool poolAllocations,
                                 const bool zeroRemainingData)
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+    DIVIDE_GPU_ASSERT( poolAllocations || Runtime::isMainThread(),
+                       "DeviceAllocator::allocate error: only pooled memory is complete before other contexts use it" );
 
     if ( poolAllocations )
     {

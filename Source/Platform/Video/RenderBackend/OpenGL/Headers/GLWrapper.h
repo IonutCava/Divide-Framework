@@ -165,8 +165,9 @@ public:
     [[nodiscard]] static gl46core::GLsync CreateFenceSync();
     static void DestroyFenceSync( gl46core::GLsync& sync);
     /// Waits until every command of the calling context is complete, so other contexts can use the objects it created
-    /// or changed. Expensive: a worker calls it once for a batch of work, and never while it holds a lock that the main
-    /// thread takes. Returns false if the GPU did not finish in time.
+    /// or changed. Expensive: a worker calls it once per new buffer chunk and once per texture upload. Never call it
+    /// while holding a lock that the main thread takes. Returns false if the fence could not be created or the wait
+    /// failed.
     [[nodiscard]] static bool CompleteForOtherContexts();
 
 protected:

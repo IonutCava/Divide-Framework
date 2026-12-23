@@ -122,13 +122,11 @@ namespace GLMemory{
         [[nodiscard]] FORCE_INLINE GLMemoryType glMemoryType() const noexcept { return _memoryType; }
 
     private:
-        mutable Mutex _blockAllocatorLock;
-
-        const GLMemoryType _memoryType{ GLMemoryType::COUNT };
-        ChunkAllocator_uptr _chunkAllocator{ nullptr };
         ChunkPool<Chunk, Block> _chunkPool;
-
+        mutable Mutex _blockAllocatorLock;
         vector<Block> _blocks;
+        ChunkAllocator_uptr _chunkAllocator{ nullptr };
+        const GLMemoryType _memoryType{ GLMemoryType::COUNT };
     };
 } // namespace GLMemory
 
