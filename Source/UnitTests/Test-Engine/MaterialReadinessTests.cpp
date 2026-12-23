@@ -618,11 +618,12 @@ namespace Divide
             CHECK_FALSE( defines( displayPrePass, "PARALLAX_OFF" ) );
 
             // Relief leaves the pre-pass only when it is on, nothing reads the normals and no cutout depends on it.
-            const BumpMethod bump = material->properties().bumpMethod();
+            const BumpMethod bump     = material->properties().bumpMethod();
+            const bool       filtered = material->properties().specularAntiAliasing();
             SCOPE_EXIT
             {
                 material->properties().bumpMethod( bump );
-                material->properties().alphaTested( false );
+                material->properties().specularAntiAliasing( filtered );
                 MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, false );
             };
             const auto skipsPrePass = [&defines, &colourPass, &displayPrePass]()
@@ -637,8 +638,15 @@ namespace Divide
             MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
             CHECK( skipsPrePass() );
             CHECK_FALSE( defines( reflectionPass, "RELIEF_FORWARD_ONLY" ) );
+            // The colour pass then owns the roughness, so it must filter it like the pre-pass did.
+            for ( const bool filter : { false, true } )
+            {
+                material->properties().specularAntiAliasing( filter );
+                CHECK( defines( colourPass, "USE_SPECULAR_AA" ) == filter );
+            }
             rendering.postFX.ssao.enable = true;
             CHECK_FALSE( skipsPrePass() );
+            CHECK_FALSE( defines( colourPass, "USE_SPECULAR_AA" ) );
             rendering.postFX.ssao.enable = false;
             rendering.postFX.ssr.enabled = true;
             CHECK_FALSE( skipsPrePass() );
@@ -646,7 +654,11 @@ namespace Divide
             rendering.parallax.quality   = 0u;
             CHECK_FALSE( skipsPrePass() );
             rendering.parallax.quality = 1u;
+            CHECK( skipsPrePass() );
+            material->properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
             material->properties().alphaTested( true );
+            static_cast<void>( material->update( 0u ) );
+            REQUIRE( material->isAlphaTested() );
             CHECK_FALSE( skipsPrePass() );
             return;
         }

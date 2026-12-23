@@ -1466,9 +1466,15 @@ namespace Divide
         {
             shaderDescriptor._globalDefines.emplace_back( "MESH_POM", true );
             // A cutout's pre-pass still marches, because its coverage must match the colour pass at the shifted UV
-            if ( ShadesReliefForward( config ) && !isAlphaTested() && !properties().overrides().useAlphaDiscard() )
+            const bool discards = hasTransparency() && ( isAlphaTested() || properties().overrides().useAlphaDiscard() );
+            if ( ShadesReliefForward( config ) && !discards )
             {
                 shaderDescriptor._globalDefines.emplace_back( "RELIEF_FORWARD_ONLY", true );
+                if ( properties().specularAntiAliasing() && !ComputesRoughness( renderStagePass, reliefPass ) )
+                {
+                    // The colour pass now owns the roughness that the pre-pass would have filtered
+                    shaderDescriptor._globalDefines.emplace_back( "USE_SPECULAR_AA", true );
+                }
             }
             if ( reliefPass )
             {
