@@ -2,9 +2,18 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Core/Headers/Application.h"
+#include "Core/Headers/Configuration.h"
+#include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "Environment/Sky/Headers/Sky.h"
+#include "Geometry/Shapes/Predefined/Headers/Sphere3D.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Managers/Headers/ProjectManager.h"
+#include "Scenes/Headers/Scene.h"
+#include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
 #define SKY_SATURATE(X) std::clamp((X), 0.f, 1.f)
@@ -25,6 +34,13 @@ namespace Divide
             {
                 sky.registerEditorFields( context );
                 sky.finishPostLoad();
+            }
+
+            // Adds the node that shows the geometry
+            static void PostLoad( Sky& sky, const Handle<Sphere3D> geometry, SceneGraphNode& node )
+            {
+                sky._sky = geometry;
+                sky.postLoad( &node );
             }
         };
     }
@@ -98,6 +114,79 @@ namespace Divide
         sky.loadFromXML( MakeTunedSkyXML().root() );
 
         CheckTunedSky( sky );
+    }
+
+    TEST_CASE( "Scenes that share a sky each keep its geometry", "[sky][scene_loading][resources]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
+            context.terminate();
+        };
+        context.config().rendering.decals.enabled = false;
+        REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT
+        {
+            loader.shutdown();
+        };
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT
+        {
+            ResourceCache::Stop();
+        };
+
+        std::atomic_uint loadTasks{ 0u };
+        Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
+        WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+        SCOPE_EXIT
+        {
+            Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
+            ResourceCache::OnFrameStart();
+        };
+
+        ResourceDescriptor<Sphere3D> descriptor{ "shared_sky_geometry_test" };
+        descriptor.flag( true ); // No default material
+        descriptor.ID( 4u );     // Resolution
+        Handle<Sphere3D> geometry          = CreateResource( descriptor );
+        const Handle<Sphere3D> geometryKey = geometry;
+        REQUIRE( Get( geometryKey ) != nullptr );
+        {
+            Sky sky{ ResourceDescriptor<Sky>{ "shared_sky_test" } };
+            Project project{ *kernel.projectManager(), ProjectID{ ._name = "SharedSkyTest" } };
+            Scene leaving{ context, project, SceneEntry{ ._name = "Leaving" } };
+            Scene next{ context, project, SceneEntry{ ._name = "Next" } };
+            for ( Scene* scene : { &leaving, &next } )
+            {
+                scene->sceneGraph()->load();
+                SceneGraphNodeDescriptor node{};
+                node._name          = "Sky";
+                node._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Sky" } ) );
+                node._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                Attorney::SkyTestAccess::PostLoad( sky, geometry, *scene->sceneGraph()->getRoot()->addChildNode( node ) );
+            }
+
+            leaving.sceneGraph()->unload();
+            ResourceCache::OnFrameStart();
+            CHECK( Get( geometryKey ) != nullptr );
+            CHECK( next.sceneGraph()->findNode( "Sky_geometry" ) != nullptr );
+            next.sceneGraph()->unload();
+
+            // The sky still has its own
+            ResourceCache::OnFrameStart();
+            CHECK( Get( geometryKey ) != nullptr );
+        }
+        DestroyResource( geometry );
+        ResourceCache::OnFrameStart();
+        CHECK( Get( geometryKey ) == nullptr );
     }
 
     TEST_CASE( "Sky XML saved by the editor loads back unchanged", "[sky][scene_loading]" )
