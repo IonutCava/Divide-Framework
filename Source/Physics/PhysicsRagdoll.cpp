@@ -5,9 +5,10 @@ namespace Divide
 {
     namespace
     {
-        [[nodiscard]] bool IsFinite( const float3& value ) noexcept
+        /// False for NaN too
+        [[nodiscard]] bool IsWithin( const float3& value, const F32 limit ) noexcept
         {
-            return std::isfinite( value.x ) && std::isfinite( value.y ) && std::isfinite( value.z );
+            return std::abs( value.x ) <= limit && std::abs( value.y ) <= limit && std::abs( value.z ) <= limit;
         }
 
         [[nodiscard]] bool IsRotation( const quatf& value ) noexcept
@@ -19,11 +20,6 @@ namespace Divide
         [[nodiscard]] bool IsInRange( const F32 value, const F32 min, const F32 max ) noexcept
         {
             return value >= min && value <= max;
-        }
-
-        [[nodiscard]] bool IsNotNegative( const F32 value ) noexcept
-        {
-            return std::isfinite( value ) && value >= 0.f;
         }
 
         [[nodiscard]] const char* FindPartError( const PhysicsRagdollPart& part, const size_t index ) noexcept
@@ -39,23 +35,23 @@ namespace Divide
             }
             const float3& halfExtents = part._halfExtents;
             const bool usesDepth = part._shape == PhysicsRagdollShape::BOX;
-            if ( !IsFinite( halfExtents ) ||
+            if ( !IsWithin( halfExtents, Config::Physics::MAX_RAGDOLL_LENGTH ) ||
                  std::min( halfExtents.x, halfExtents.y ) < Config::Physics::MIN_RAGDOLL_HALF_EXTENT ||
                  ( usesDepth && halfExtents.z < Config::Physics::MIN_RAGDOLL_HALF_EXTENT ) )
             {
-                return "a part is too small or its size is not finite";
+                return "a part is too small or too large";
             }
             if ( part._shape == PhysicsRagdollShape::CAPSULE && halfExtents.y < halfExtents.x )
             {
                 return "a capsule is shorter than it is wide";
             }
-            if ( !std::isfinite( part._mass ) || part._mass <= 0.f )
+            if ( !IsInRange( part._mass, Config::Physics::MIN_RAGDOLL_PART_MASS, Config::Physics::MAX_RAGDOLL_PART_MASS ) )
             {
-                return "a part needs a mass above zero";
+                return "the mass of a part is out of range";
             }
-            if ( !IsFinite( part._shapeOffset ) ||
-                 !IsFinite( part._joint ) ||
-                 !IsFinite( part._jointInParent ) ||
+            if ( !IsWithin( part._shapeOffset, Config::Physics::MAX_RAGDOLL_LENGTH ) ||
+                 !IsWithin( part._joint, Config::Physics::MAX_RAGDOLL_LENGTH ) ||
+                 !IsWithin( part._jointInParent, Config::Physics::MAX_RAGDOLL_LENGTH ) ||
                  !IsRotation( part._restRotation ) )
             {
                 return "a part has an offset or a rest rotation that is not valid";
@@ -77,11 +73,11 @@ namespace Divide
         {
             return "it has no parts or too many";
         }
-        if ( !IsNotNegative( description._jointFriction ) ||
-             !IsNotNegative( description._linearDamping ) ||
-             !IsNotNegative( description._angularDamping ) )
+        if ( !IsInRange( description._jointFriction, 0.f, Config::Physics::MAX_RAGDOLL_JOINT_FRICTION ) ||
+             !IsInRange( description._linearDamping, 0.f, Config::Physics::MAX_RAGDOLL_DAMPING ) ||
+             !IsInRange( description._angularDamping, 0.f, Config::Physics::MAX_RAGDOLL_DAMPING ) )
         {
-            return "its friction or damping is not valid";
+            return "its friction or damping is out of range";
         }
         for ( size_t i = 0u; i < description._parts.size(); ++i )
         {
@@ -95,16 +91,20 @@ namespace Divide
 
     bool IsValidRagdollStart( const PhysicsRagdollStart& start, const size_t partCount ) noexcept
     {
+        constexpr F32 limit = Config::Physics::MAX_RAGDOLL_START_VALUE;
         return start._pose.size() == partCount &&
                ( start._partVelocities.empty() || start._partVelocities.size() == partCount ) &&
                start._impulsePart < partCount &&
-               IsFinite( start._velocity ) &&
-               IsFinite( start._impulse ) &&
-               IsFinite( start._impulsePoint ) &&
-               std::ranges::all_of( start._partVelocities, IsFinite ) &&
+               IsWithin( start._velocity, limit ) &&
+               IsWithin( start._impulse, limit ) &&
+               IsWithin( start._impulsePoint, limit ) &&
+               std::ranges::all_of( start._partVelocities, []( const float3& velocity ) noexcept
+               {
+                   return IsWithin( velocity, limit );
+               } ) &&
                std::ranges::all_of( start._pose, []( const PhysicsRagdollPose& pose ) noexcept
                {
-                   return IsFinite( pose._position ) && IsRotation( pose._orientation );
+                   return IsWithin( pose._position, limit ) && IsRotation( pose._orientation );
                } );
     }
 } // namespace Divide

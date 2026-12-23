@@ -6,8 +6,6 @@
 
 #include "Core/Math/Headers/Quaternion.h"
 
-#include <span>
-
 namespace Divide
 {
 
