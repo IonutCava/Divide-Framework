@@ -62,6 +62,11 @@ void main()
 
     const uvec2 job = dvd_SkinningJobs[FIRST_JOB + gl_WorkGroupID.y];
     applyBoneTransforms(job.x);
+    // A vertex without bone weights ends up with no normal, which cannot be packed
+    if (!(dot(dvd_Normal, dvd_Normal) > 0.f))
+    {
+        dvd_Normal = WORLD_Y_AXIS;
+    }
 
     const uint target = job.y + vertexIndex;
     const uint firstPositionWord = SKINNED_POSITION_WORD(target);
