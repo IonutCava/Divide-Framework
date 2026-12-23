@@ -1543,7 +1543,9 @@ namespace Divide
 
         void physicsCollisionGroup( const PhysicsGroup group ) override
         {
-            const bool changesDebris = isValid() && _inWorld && ( _group == PhysicsGroup::GROUP_DEBRIS ) != ( group == PhysicsGroup::GROUP_DEBRIS );
+            const bool changesDebris = acceptsCollisionGroup( group ) &&
+                                       _inWorld &&
+                                       ( _group == PhysicsGroup::GROUP_DEBRIS ) != ( group == PhysicsGroup::GROUP_DEBRIS );
             if ( !changesDebris )
             {
                 assignCollisionGroup( group );
@@ -1561,10 +1563,15 @@ namespace Divide
             }
         }
 
+        [[nodiscard]] bool acceptsCollisionGroup( const PhysicsGroup group ) const
+        {
+            return isValid() && ( !_terrainCollider || group == PhysicsGroup::GROUP_STATIC );
+        }
+
         /// Leaves neighbours asleep, so on its own it suits only a body that is being created
         void assignCollisionGroup( const PhysicsGroup group )
         {
-            if (!isValid() || (_terrainCollider && group != PhysicsGroup::GROUP_STATIC))
+            if ( !acceptsCollisionGroup( group ) )
             {
                 return;
             }
@@ -3665,11 +3672,6 @@ namespace Divide
     }
 
 #if defined(ENABLE_UNIT_TESTING)
-    JPH::PhysicsSystem& PhysicsJoltRayTestAccess::world( PhysicsJolt& backend )
-    {
-        return *backend._physicsSystem;
-    }
-
     bool PhysicsJoltRayTestAccess::intersectSpheres(PhysicsJolt& backend, const vector<float3>& centers, const F32 radius,
                                                     const Ray& ray, const float2 range, PhysicsRayQueryScratch& scratch,
                                                     vector<SGNRayResult>& hitsOut)

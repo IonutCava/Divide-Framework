@@ -7,11 +7,8 @@
 #include "Core/Math/Headers/Ray.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Physics/Headers/PhysicsRagdoll.h"
+#include "Physics/Jolt/Headers/JoltRayTest.h"
 
-#include <Jolt/Physics/Body/BodyLock.h>
-#include <Jolt/Physics/Collision/CastResult.h>
-#include <Jolt/Physics/Collision/RayCast.h>
-#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
 namespace Divide
 {
@@ -282,21 +279,20 @@ namespace Divide
             constexpr U32 cells = 40u;
             const auto at = [&corner, &u, &v]( const U32 i, const U32 j )
             {
-                const float3 point = corner + u * ( to_F32( i ) / cells ) + v * ( to_F32( j ) / cells );
-                return JPH::Float3( point.x, point.y, point.z );
+                return corner + u * ( to_F32( i ) / cells ) + v * ( to_F32( j ) / cells );
             };
-            JPH::TriangleList triangles;
+            vector<float3> triangles;
             for ( U32 i = 0u; i < cells; ++i )
             {
                 for ( U32 j = 0u; j < cells; ++j )
                 {
-                    triangles.emplace_back( at( i, j ), at( i, j + 1u ), at( i + 1u, j + 1u ) );
-                    triangles.emplace_back( at( i, j ), at( i + 1u, j + 1u ), at( i + 1u, j ) );
+                    for ( const float3& point : { at( i, j ), at( i, j + 1u ), at( i + 1u, j + 1u ), at( i, j ), at( i + 1u, j + 1u ), at( i + 1u, j ) } )
+                    {
+                        triangles.push_back( point );
+                    }
                 }
             }
-            const JPH::ShapeSettings::ShapeResult shape = JPH::MeshShapeSettings( triangles ).Create();
-            REQUIRE( shape.IsValid() );
-            world.addStatic( shape.Get(), float3{ 0.f } );
+            REQUIRE( world.bodies().addMesh( triangles ) != JoltTestBodies::INVALID_BODY );
         }
 
         void AddMeshFloor( JoltTestWorld& world )
@@ -684,18 +680,10 @@ namespace Divide
             described += part._mass;
         }
 
-        JPH::BodyIDVector ids;
-        world.system().GetBodies( ids );
-        REQUIRE( ids.size() == BONE_COUNT );
-        F32 built = 0.f;
-        for ( const JPH::BodyID id : ids )
-        {
-            const JPH::BodyLockRead lock( world.system().GetBodyLockInterface(), id );
-            REQUIRE( lock.Succeeded() );
-            CHECK( lock.GetBody().GetObjectLayer() == Layers::DEBRIS );
-            built += 1.f / lock.GetBody().GetMotionProperties()->GetInverseMass();
-        }
-        CHECK( built == Catch::Approx( described ).epsilon( 0.001f ) );
+        const JoltTestBodies::DebrisTotals built = world.bodies().debrisTotals();
+        CHECK( built._count == BONE_COUNT );
+        CHECK( world.jolt().bodyCounts()._bodies == BONE_COUNT );
+        CHECK( built._mass == Catch::Approx( described ).epsilon( 0.001f ) );
     }
 
     TEST_CASE( "A ragdoll parks, restarts clean and stands still while paused", "[physics][jolt][ragdoll]" )
@@ -834,7 +822,7 @@ namespace Divide
 
         world.addGround();
         REQUIRE( ragdoll->start( { ._pose = Standing( parts, { 0.f, 0.02f, 0.f } ) } ) );
-        const JPH::BodyID box = world.addBox( Layers::MOVING, { 0.f, 3.f, 0.f }, float3{ 0.5f } );
+        const U32 box = world.addBox( JoltTestBodyKind::MOVING, { 0.f, 3.f, 0.f }, float3{ 0.5f } );
         world.tick( MAX_SETTLE_TICKS );
         CHECK( world.position( box ).x == Catch::Approx( 0.f ).margin( 0.01f ) );
         CHECK( world.position( box ).y == Catch::Approx( 0.5f ).margin( 0.03f ) );
@@ -842,9 +830,7 @@ namespace Divide
         const Pose resting = Read( *ragdoll );
         const float3& hips = resting[0]._position;
         // The ray really crosses a part, on the debris layer
-        const JPH::RRayCast cast{ JPH::RVec3( hips.x, 10.f, hips.z ), JPH::Vec3( 0.f, -9.99f, 0.f ) };
-        JPH::RayCastResult part;
-        REQUIRE( world.system().GetNarrowPhaseQuery().CastRay( cast, part, {}, JPH::SpecifiedObjectLayerFilter( Layers::DEBRIS ) ) );
+        REQUIRE( world.bodies().crossesDebris( { hips.x, 10.f, hips.z }, { hips.x, 0.01f, hips.z } ) );
 
         Ray ray{};
         ray._origin    = float4{ hips.x, 10.f, hips.z, 1.f };
@@ -858,7 +844,7 @@ namespace Divide
         }
         // The blast reaches the box and every part, but counts and pushes only the box
         CHECK( world.jolt().applyRadialImpulse( hips, 2.f, 10000.f, 10.f ) == 1u );
-        CHECK( world.bodies().GetLinearVelocity( box ).Length() > 0.5f );
+        CHECK( world.bodies().speed( box ) > 0.5f );
         world.tick( 1u );
         CHECK( ragdoll->isAtRest() );
     }

@@ -134,7 +134,8 @@ namespace Divide {
             return;
         }
 
-        // Applied to the body by RigidBodySystem::OnFrameStart, before the next physics step
+        // Applied to the body by RigidBodySystem::OnFrameStart, before the next physics step. Until then isPickedByBounds() and
+        // filterCollision() already follow the new group while the body still has the old one.
         _physicsCollisionGroup = group;
     }
 

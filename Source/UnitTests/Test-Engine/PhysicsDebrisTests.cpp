@@ -7,29 +7,17 @@
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneNode.h"
+#include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "Physics/Jolt/Headers/JoltWaterVolumes.h"
 
 #include <ECS/Engine.h>
 #include <ECS/EntityManager.h>
-
-#include <Jolt/Physics/Collision/ContactListener.h>
 
 namespace Divide
 {
     namespace
     {
         constexpr U32 SETTLED_TICKS = 180u;
-
-        class ContactCounter final : public JPH::ContactListener
-        {
-        public:
-            void OnContactAdded( const JPH::Body&, const JPH::Body&, const JPH::ContactManifold&, JPH::ContactSettings& ) override
-            {
-                _contacts.fetch_add( 1u, std::memory_order_relaxed );
-            }
-
-            std::atomic_uint _contacts{ 0u };
-        };
 
         class BoxSceneNode final : public SceneNode
         {
@@ -87,20 +75,20 @@ namespace Divide
         SECTION( "It rests on static ground" )
         {
             world.addGround();
-            const JPH::BodyID debris = world.addBox( Layers::DEBRIS, { 0.f, 2.f, 0.f }, float3{ 0.5f } );
+            const U32 debris = world.addBox( JoltTestBodyKind::DEBRIS, { 0.f, 2.f, 0.f }, float3{ 0.5f } );
             world.tick( SETTLED_TICKS );
             CHECK( world.position( debris ).y == Catch::Approx( 0.5f ).margin( 0.03f ) );
-            CHECK_FALSE( world.bodies().IsActive( debris ) );
+            CHECK_FALSE( world.bodies().isActive( debris ) );
         }
 
         SECTION( "Moving bodies and other debris pass through it" )
         {
             world.addGround();
-            const JPH::BodyID resting = world.addBox( Layers::DEBRIS, { 0.f, 0.5f, 0.f }, float3{ 0.5f } );
-            const JPH::BodyID moving  = world.addBox( Layers::MOVING, { 0.f, 3.f, 0.f }, float3{ 0.5f } );
-            const JPH::BodyID falling = world.addBox( Layers::DEBRIS, { 0.f, 5.f, 0.f }, float3{ 0.5f } );
+            const U32 resting = world.addBox( JoltTestBodyKind::DEBRIS, { 0.f, 0.5f, 0.f }, float3{ 0.5f } );
+            const U32 moving  = world.addBox( JoltTestBodyKind::MOVING, { 0.f, 3.f, 0.f }, float3{ 0.5f } );
+            const U32 falling = world.addBox( JoltTestBodyKind::DEBRIS, { 0.f, 5.f, 0.f }, float3{ 0.5f } );
             world.tick( SETTLED_TICKS );
-            for ( const JPH::BodyID id : { resting, moving, falling } )
+            for ( const U32 id : { resting, moving, falling } )
             {
                 CHECK( world.position( id ).x == Catch::Approx( 0.f ).margin( 0.01f ) );
                 CHECK( world.position( id ).y == Catch::Approx( 0.5f ).margin( 0.03f ) );
@@ -109,18 +97,12 @@ namespace Divide
 
         SECTION( "A sensor reports a moving body but no debris" )
         {
-            ContactCounter counter;
-            world.system().SetContactListener( &counter );
-            SCOPE_EXIT { world.system().SetContactListener( nullptr ); };
+            world.addBox( JoltTestBodyKind::SENSOR, { 0.f, 0.f, 0.f }, float3{ 1.f } );
+            world.addBox( JoltTestBodyKind::DEBRIS, { 0.f, 0.f, 0.f }, float3{ 0.5f } );
+            CHECK( world.bodies().tickCountingContacts( 5u ) == 0u );
 
-            world.addBox( Layers::MOVING, { 0.f, 0.f, 0.f }, float3{ 1.f }, true );
-            world.addBox( Layers::DEBRIS, { 0.f, 0.f, 0.f }, float3{ 0.5f } );
-            world.tick( 5u );
-            CHECK( counter._contacts.load() == 0u );
-
-            world.addBox( Layers::MOVING, { 0.f, 0.f, 0.f }, float3{ 0.5f } );
-            world.tick( 5u );
-            CHECK( counter._contacts.load() > 0u );
+            world.addBox( JoltTestBodyKind::MOVING, { 0.f, 0.f, 0.f }, float3{ 0.5f } );
+            CHECK( world.bodies().tickCountingContacts( 5u ) > 0u );
         }
     }
 
@@ -129,8 +111,8 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         JoltTestWorld world;
-        world.addBox( Layers::NON_MOVING, { 0.f, -10.5f, 0.f }, { 50.f, 0.5f, 50.f } );
-        const JPH::BodyID debris = world.addBox( Layers::DEBRIS, { 0.f, -2.f, 0.f }, float3{ 0.5f } );
+        world.addBox( JoltTestBodyKind::FIXED, { 0.f, -10.5f, 0.f }, { 50.f, 0.5f, 50.f } );
+        const U32 debris = world.addBox( JoltTestBodyKind::DEBRIS, { 0.f, -2.f, 0.f }, float3{ 0.5f } );
 
         JoltWaterVolumes volumes;
         const U32 slot = volumes.acquire();
@@ -138,26 +120,12 @@ namespace Divide
         fluid._linearDrag = Config::Physics::MAX_FLUID_DRAG;
         REQUIRE( volumes.update( slot, BoundingBox( float3{ -5.f, -10.f, -5.f }, float3{ 5.f, 0.f, 5.f } ), fluid ) );
 
-        const auto tickWithWater = [&world, &volumes]( const U32 count )
-        {
-            U32 pushes = 0u;
-            for ( U32 i = 0u; i < count; ++i )
-            {
-                pushes += volumes.applyBuoyancy( world.system(),
-                                                 world.system().GetDefaultBroadPhaseLayerFilter( Layers::NON_MOVING ),
-                                                 world.system().GetDefaultLayerFilter( Layers::NON_MOVING ),
-                                                 Time::MicrosecondsToSeconds<F32>( JoltTestWorld::TICK_US ) );
-                world.tick( 1u );
-            }
-            return pushes;
-        };
-
-        CHECK( tickWithWater( 1200u ) > 0u );
+        CHECK( world.bodies().tickInWater( volumes, 1200u ) > 0u );
         CHECK( world.position( debris ).y == Catch::Approx( 0.5f - 1.f / 1.1f ).margin( 0.05f ) );
-        CHECK_FALSE( world.bodies().IsActive( debris ) );
+        CHECK_FALSE( world.bodies().isActive( debris ) );
 
         volumes.setActive( slot, false );
-        CHECK( tickWithWater( 300u ) == 0u );
+        CHECK( world.bodies().tickInWater( volumes, 300u ) == 0u );
         CHECK( world.position( debris ).y == Catch::Approx( -9.5f ).margin( 0.05f ) );
     }
 
@@ -235,7 +203,7 @@ namespace Divide
         const platformInitRunListener::LocalizationScope localization{};
         JoltTestWorld world;
         // The node's unit box stands on this at the origin
-        world.addBox( Layers::NON_MOVING, { 0.f, -1.f, 0.f }, { 50.f, 0.5f, 50.f } );
+        world.addBox( JoltTestBodyKind::FIXED, { 0.f, -1.f, 0.f }, { 50.f, 0.5f, 50.f } );
         const BoxNode node{ world.context() };
 
         const auto create = [&world, &node]( const PhysicsGroup group )
@@ -249,42 +217,42 @@ namespace Divide
         SECTION( "A box falls when the one below it turns into debris" )
         {
             const std::unique_ptr<PhysicsAsset> lower = create( PhysicsGroup::GROUP_DYNAMIC );
-            const JPH::BodyID upper = world.addBox( Layers::MOVING, { 0.f, 1.f, 0.f }, float3{ 0.5f } );
+            const U32 upper = world.addBox( JoltTestBodyKind::MOVING, { 0.f, 1.f, 0.f }, float3{ 0.5f } );
             world.tick( SETTLED_TICKS );
-            REQUIRE_FALSE( world.bodies().IsActive( upper ) );
+            REQUIRE_FALSE( world.bodies().isActive( upper ) );
             REQUIRE( world.position( upper ).y == Catch::Approx( 1.f ).margin( 0.05f ) );
 
             lower->physicsCollisionGroup( PhysicsGroup::GROUP_DEBRIS );
-            CHECK( world.bodies().IsActive( upper ) );
+            CHECK( world.bodies().isActive( upper ) );
             world.tick( SETTLED_TICKS );
             CHECK( world.position( upper ).y == Catch::Approx( 0.f ).margin( 0.03f ) );
         }
 
         SECTION( "A box beside debris sleeps on while the debris appears and disappears" )
         {
-            const JPH::BodyID box = world.addBox( Layers::MOVING, { 0.6f, 0.f, 0.f }, float3{ 0.5f } );
+            const U32 box = world.addBox( JoltTestBodyKind::MOVING, { 0.6f, 0.f, 0.f }, float3{ 0.5f } );
             world.tick( SETTLED_TICKS );
-            REQUIRE_FALSE( world.bodies().IsActive( box ) );
+            REQUIRE_FALSE( world.bodies().isActive( box ) );
 
             std::unique_ptr<PhysicsAsset> debris = create( PhysicsGroup::GROUP_DEBRIS );
-            CHECK_FALSE( world.bodies().IsActive( box ) );
+            CHECK_FALSE( world.bodies().isActive( box ) );
             world.tick( SETTLED_TICKS );
             debris.reset();
-            CHECK_FALSE( world.bodies().IsActive( box ) );
+            CHECK_FALSE( world.bodies().isActive( box ) );
         }
 
         SECTION( "Debris that turns solid wakes and pushes out a sleeping box it overlaps" )
         {
             const std::unique_ptr<PhysicsAsset> debris = create( PhysicsGroup::GROUP_DEBRIS );
-            const JPH::BodyID box = world.addBox( Layers::MOVING, { 0.6f, 0.f, 0.f }, float3{ 0.5f } );
+            const U32 box = world.addBox( JoltTestBodyKind::MOVING, { 0.6f, 0.f, 0.f }, float3{ 0.5f } );
             world.tick( SETTLED_TICKS );
-            REQUIRE_FALSE( world.bodies().IsActive( box ) );
+            REQUIRE_FALSE( world.bodies().isActive( box ) );
 
             const PhysicsGroup solidGroup = GENERATE( PhysicsGroup::GROUP_STATIC, PhysicsGroup::GROUP_DYNAMIC );
             CAPTURE( to_base( solidGroup ) );
             debris->physicsCollisionGroup( solidGroup );
             // Before any tick, so that only the switch itself can have woken it
-            CHECK( world.bodies().IsActive( box ) );
+            CHECK( world.bodies().isActive( box ) );
             world.tick( SETTLED_TICKS );
             // Two moving bodies share the way out
             CHECK( world.position( box ).x > ( solidGroup == PhysicsGroup::GROUP_STATIC ? 0.9f : 0.65f ) );
