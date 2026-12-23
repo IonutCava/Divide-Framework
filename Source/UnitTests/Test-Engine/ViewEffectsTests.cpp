@@ -53,6 +53,17 @@ namespace Divide
         CHECK( other._motionBlur == 1.f );
     }
 
+    TEST_CASE( "A view's vignette colour applies only while the view sets the vignette", "[post-fx][view-effects]" )
+    {
+        const SharedViewEffects shared{ ._vignette = true };
+        ViewEffects view{};
+        view._vignetteColour = { 1.f, 0.f, 0.f };
+        CHECK( ResolveViewEffects( shared, {}, view )._vignetteColour == VECTOR3_ZERO );
+
+        view._vignette = 0.5f;
+        CHECK( ResolveViewEffects( shared, {}, view )._vignetteColour == view._vignetteColour );
+    }
+
     TEST_CASE( "Effect strengths outside 0 to 1 are clamped and NaN turns the effect off", "[post-fx][view-effects]" )
     {
         ViewEffects view{};

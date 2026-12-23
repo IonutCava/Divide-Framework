@@ -39,6 +39,11 @@ namespace Divide
         ret._motionBlur = Strength( view._motionBlur, shared._motionBlur );
         ret._noise      = Strength( view._noise, shared._noise );
         ret._vignette   = Strength( view._vignette, shared._vignette );
+        // A colour left over from an effect that is no longer set must not tint the shared vignette
+        if ( view._vignette )
+        {
+            ret._vignetteColour = view._vignetteColour;
+        }
         ret._underwater = Strength( view._underwater, shared._underwater || camera._isUnderwater );
         return ret;
     }

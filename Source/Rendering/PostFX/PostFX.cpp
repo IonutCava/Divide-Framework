@@ -233,7 +233,7 @@ namespace Divide
                                       _randomNoiseCoefficient,
                                       _randomFlashCoefficient,
                                       0.f );
-        pushData.data[0]._vec[3].set( viewEffects._vignetteColour, 0.f );
+        pushData.data[0]._vec[3].set( _recordedViewEffects._vignetteColour, 0.f );
 
         const auto& rtPool = context().gfx().renderTargetPool();
         const auto& prbAtt = _preRenderBatch.getOutput( false )._rt->getAttachment( RTAttachmentType::COLOUR );

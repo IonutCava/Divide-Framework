@@ -72,6 +72,8 @@ namespace Divide
         std::optional<ViewDepthOfField> _focus;
         /// Set when a camera track drives the lens. Never set together with `_focus`.
         std::optional<float2> _lens;
+        /// The shared vignette is black
+        FColour3 _vignetteColour = VECTOR3_ZERO;
         F32 _depthOfField = 0.f;
         F32 _motionBlur   = 0.f;
         F32 _noise        = 0.f;

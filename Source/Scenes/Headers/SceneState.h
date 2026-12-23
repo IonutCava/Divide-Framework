@@ -221,7 +221,7 @@ struct SceneStatePerPlayer {
     void resetMoveDirections() noexcept;
     void resetAll() noexcept;
 
-    /// Post effects of this player's view only
+    /// Post effects of this player's view only. Change them on the main thread, which reads them while it records the view.
     PROPERTY_RW(ViewEffects, viewEffects);
     PROPERTY_RW(bool, cameraUnderwater, false);
     PROPERTY_RW(bool, cameraUpdated, false);
