@@ -36,6 +36,7 @@ namespace Divide
         {
           public:
             vector<DeliveredInput> _delivered;
+            vector<JoystickEvent> _joystickEvents;
             /// Runs after each delivery, like a consumer callback reacting to the event
             std::function<void( const DeliveredInput& )> _onDelivered;
             InputRecorder* _recorder{ nullptr };
@@ -102,8 +103,8 @@ namespace Divide
                 return true;
             }
 
-            bool onJoystickButtonInternal( [[maybe_unused]] JoystickEvent& argInOut ) override { return false; }
-            bool onJoystickAxisMovedInternal( [[maybe_unused]] JoystickEvent& argInOut ) override { return false; }
+            bool onJoystickButtonInternal( JoystickEvent& argInOut ) override { _joystickEvents.push_back( argInOut ); return true; }
+            bool onJoystickAxisMovedInternal( JoystickEvent& argInOut ) override { _joystickEvents.push_back( argInOut ); return true; }
             bool onJoystickPovMovedInternal( [[maybe_unused]] JoystickEvent& argInOut ) override { return false; }
             bool onJoystickBallMovedInternal( [[maybe_unused]] JoystickEvent& argInOut ) override { return false; }
             bool onJoystickRemapInternal( [[maybe_unused]] JoystickEvent& argInOut ) override { return false; }
@@ -121,6 +122,27 @@ namespace Divide
             INFO( error );
             REQUIRE( parsed );
             return script;
+        }
+
+        [[nodiscard]] JoystickEvent PadButton( const Joystick slot, const U32 device, const U8 button, const InputState state )
+        {
+            JoystickEvent event{ nullptr, device, false };
+            event._type = JoystickElementType::BUTTON_PRESS;
+            event._joystick = slot;
+            event._elementIndex = button;
+            event._state = state;
+            return event;
+        }
+
+        [[nodiscard]] JoystickEvent PadAxis( const Joystick slot, const U32 device, const U8 axis, const I16 value )
+        {
+            JoystickEvent event{ nullptr, device, false };
+            event._type = JoystickElementType::AXIS_MOVE;
+            event._joystick = slot;
+            event._elementIndex = axis;
+            event._axisMovement[0] = value;
+            event._axisMovement[1] = 8000;
+            return event;
         }
 
         [[nodiscard]] KeyEvent Key( const KeyCode key, const InputState state, const U16 modMask = 0u, const bool isRepeat = false, const U32 device = 0u )
@@ -928,6 +950,79 @@ namespace Divide
         CHECK( AdmitKey( gate, Key( KeyCode::KC_D, InputState::PRESSED ), false ) );
         CHECK( AdmitKey( gate, Key( KeyCode::KC_D, InputState::RELEASED ), false ) );
         CHECK_FALSE( gate.held().any() );
+    }
+
+    TEST_CASE( "The device input gate releases and centres gamepads for a playback", "[input][input_playback]" )
+    {
+        constexpr Joystick SLOT = Joystick::JOYSTICK_2;
+        constexpr U32 PAD = 7u;
+        constexpr U8 HELD = 3u, PRESSED_DURING = 4u, RELEASED_DURING = 5u;
+        CaptureTarget target{};
+        DeviceInputGate gate{};
+
+        CHECK( gate.admitJoystick( PadAxis( SLOT, PAD, 0u, -20000 ), false ) );
+        CHECK( gate.admitJoystick( PadAxis( SLOT, PAD, 1u, 20000 ), false ) );
+        CHECK( gate.admitJoystick( PadAxis( SLOT, PAD, 1u, 0 ), false ) );
+        CHECK( gate.admitJoystick( PadButton( SLOT, PAD, HELD, InputState::PRESSED ), false ) );
+        CHECK( gate.admitJoystick( PadButton( SLOT, PAD, RELEASED_DURING, InputState::PRESSED ), false ) );
+
+        // The playback starts: held buttons are released and only the axis left off centre is centred, all for the same pad
+        gate.releaseHeld( target, nullptr );
+        CHECK( target._delivered.empty() );
+        REQUIRE( target._joystickEvents.size() == 3u );
+        for ( const JoystickEvent& event : target._joystickEvents )
+        {
+            CHECK( event._joystick == SLOT );
+            CHECK( event._deviceIndex == PAD );
+            CHECK( event._deviceType == InputDeviceType::GAMEPAD );
+        }
+        CHECK( target._joystickEvents[0]._elementIndex == HELD );
+        CHECK( target._joystickEvents[0]._state == InputState::RELEASED );
+        CHECK( target._joystickEvents[1]._elementIndex == RELEASED_DURING );
+        CHECK( target._joystickEvents[1]._state == InputState::RELEASED );
+        CHECK( target._joystickEvents[2]._type == JoystickElementType::AXIS_MOVE );
+        CHECK( target._joystickEvents[2]._elementIndex == 0u );
+        CHECK( target._joystickEvents[2]._axisMovement[0] == 0 );
+
+        CHECK_FALSE( gate.admitJoystick( PadAxis( SLOT, PAD, 0u, -30000 ), true ) );
+        CHECK_FALSE( gate.admitJoystick( PadButton( SLOT, PAD, PRESSED_DURING, InputState::PRESSED ), true ) );
+        CHECK_FALSE( gate.admitJoystick( PadButton( SLOT, PAD, RELEASED_DURING, InputState::RELEASED ), true ) );
+
+        // A second playback has nothing to release: the consumers saw none of that
+        target._joystickEvents.clear();
+        gate.releaseHeld( target, nullptr );
+        CHECK( target._joystickEvents.empty() );
+
+        // Afterwards the releases the consumers must not see are swallowed once, and the stick acts from its next movement
+        CHECK_FALSE( gate.admitJoystick( PadButton( SLOT, PAD, HELD, InputState::RELEASED ), false ) );
+        CHECK_FALSE( gate.admitJoystick( PadButton( SLOT, PAD, PRESSED_DURING, InputState::RELEASED ), false ) );
+        CHECK( gate.admitJoystick( PadButton( SLOT, PAD, RELEASED_DURING, InputState::PRESSED ), false ) );
+        CHECK( gate.admitJoystick( PadButton( SLOT, PAD, RELEASED_DURING, InputState::RELEASED ), false ) );
+        CHECK( gate.admitJoystick( PadAxis( SLOT, PAD, 0u, -10000 ), false ) );
+    }
+
+    TEST_CASE( "The device input gate forgets a gamepad that is gone", "[input][input_playback]" )
+    {
+        constexpr Joystick SLOT = Joystick::JOYSTICK_1;
+        CaptureTarget target{};
+        DeviceInputGate gate{};
+
+        // A release for a pad that is gone would give the dead device a player again
+        CHECK( gate.admitJoystick( PadAxis( SLOT, 7u, 0u, 20000 ), false ) );
+        CHECK( gate.admitJoystick( PadButton( SLOT, 7u, 0u, InputState::PRESSED ), false ) );
+        gate.forgetGamepad( 7u );
+        gate.releaseHeld( target, nullptr );
+        CHECK( target._joystickEvents.empty() );
+
+        // Another pad in the same slot does not inherit swallowed releases
+        CHECK_FALSE( gate.admitJoystick( PadButton( SLOT, 7u, 0u, InputState::PRESSED ), true ) );
+        CHECK( gate.admitJoystick( PadButton( SLOT, 8u, 0u, InputState::RELEASED ), false ) );
+
+        // Joysticks without a slot are only dropped during a playback
+        CHECK( gate.admitJoystick( PadButton( Joystick::COUNT, 9u, 0u, InputState::PRESSED ), false ) );
+        CHECK_FALSE( gate.admitJoystick( PadButton( Joystick::COUNT, 9u, 0u, InputState::RELEASED ), true ) );
+        gate.releaseHeld( target, nullptr );
+        CHECK( target._joystickEvents.empty() );
     }
 
     TEST_CASE( "The device input gate passes a new press whose release went missing", "[input][input_playback]" )

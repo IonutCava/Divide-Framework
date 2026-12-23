@@ -1839,7 +1839,7 @@ bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 
 bool Kernel::onJoystickButtonInternal(Input::JoystickEvent& argInOut)
 {
-    if ( dropsDeviceInput() )
+    if ( !admitsJoystick( argInOut ) )
     {
         return true;
     }
@@ -1858,7 +1858,7 @@ bool Kernel::onJoystickButtonInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut)
 {
-    if ( dropsDeviceInput() )
+    if ( !admitsJoystick( argInOut ) )
     {
         return true;
     }
@@ -1877,7 +1877,7 @@ bool Kernel::onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickPovMovedInternal(Input::JoystickEvent& argInOut)
 {
-    if ( dropsDeviceInput() )
+    if ( !admitsJoystick( argInOut ) )
     {
         return true;
     }
@@ -1896,7 +1896,7 @@ bool Kernel::onJoystickPovMovedInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickBallMovedInternal(Input::JoystickEvent& argInOut)
 {
-    if ( dropsDeviceInput() )
+    if ( !admitsJoystick( argInOut ) )
     {
         return true;
     }
@@ -1915,7 +1915,7 @@ bool Kernel::onJoystickBallMovedInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickRemapInternal(Input::JoystickEvent& argInOut)
 {
-    if ( dropsDeviceInput() )
+    if ( !admitsJoystick( argInOut ) )
     {
         return true;
     }
@@ -1972,6 +1972,11 @@ bool Kernel::onTextEditInternal(Input::TextEditEvent& argInOut)
 
 bool Kernel::onDeviceAddOrRemoveInternal(Input::InputEvent& argInOut)
 {
+    if ( argInOut._deviceType == Input::InputDeviceType::GAMEPAD && argInOut._eventType == Input::InputEventType::DEVICE_REMOVED )
+    {
+        _deviceInputGate.forgetGamepad( argInOut._deviceIndex );
+    }
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onDeviceAddOrRemove(argInOut))
@@ -2001,6 +2006,11 @@ void Kernel::unlockInputFromConsumer( const InputConsumerType type )
 bool Kernel::dropsDeviceInput() const noexcept
 {
     return _inputPlayer.isRunning() && !_deliveringScriptedInput;
+}
+
+bool Kernel::admitsJoystick( const Input::JoystickEvent& event ) noexcept
+{
+    return _deliveringScriptedInput || _deviceInputGate.admitJoystick( event, _inputPlayer.isRunning() );
 }
 
 bool Kernel::handleRecordingHotkey( const Input::KeyEvent& event )
