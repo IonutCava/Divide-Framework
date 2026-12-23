@@ -76,14 +76,15 @@ Surface rebuildSurface(in vec2 uv, in float viewDistance, in vec2 resolution)
     const vec3 toLower  = position - viewPosition(vec2(uv.x, lower.y), sceneDistance(vec2(uv.x, lower.y), resolution));
     const vec3 toUpper  = viewPosition(vec2(uv.x, upper.y), sceneDistance(vec2(uv.x, upper.y), resolution)) - position;
 
-    // On each axis the neighbour closer in depth more likely belongs to the same surface. A texel at the edge of the screen
-    // is its own neighbour, which may leave no normal.
+    // On each axis the neighbour closer in depth more likely belongs to the same surface. A texel in the outermost row or
+    // column is its own neighbour on one side. It wins that test unless the other side is exactly level, so it gets no normal.
     const vec3 horizontal = abs(toLeft.z) < abs(toRight.z) ? toLeft : toRight;
     const vec3 vertical = abs(toLower.z) < abs(toUpper.z) ? toLower : toUpper;
     const vec3 normal = cross(horizontal, vertical);
     const float towardsCamera = dot(normal, position) > 0.f ? -1.f : 1.f;
 
     Surface surface;
+    // max() may return either argument for a NaN. Nothing relies on which: a NaN normal faces no ray and does not face the sun.
     surface.normal = normal * towardsCamera * inversesqrt(max(dot(normal, normal), 1e-30f));
     surface.viewDistance = viewDistance;
     surface.uv = uv;
