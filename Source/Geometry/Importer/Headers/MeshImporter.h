@@ -400,7 +400,7 @@ namespace Divide {
                                                       std::span<const VertexBuffer::Vertex> vertices );
             /// The padding that dual-quaternion skinning needs around posed joint boxes in any baked frame. The animation cache keeps it.
             [[nodiscard]] static F32 measureSkinBoundsPadding( PlatformContext& context, const SceneAnimator& animator, std::span<const VertexBuffer::Vertex> vertices );
-            static void buildSkinBounds( const SceneAnimator& animator, std::span<const VertexBuffer::Vertex> vertices, const Import::SubMeshData& subMeshData, SubMesh& subMeshInOut );
+            static void buildSkinBounds( PlatformContext& context, const SceneAnimator& animator, std::span<const VertexBuffer::Vertex> vertices, const Import::SubMeshData& subMeshData, SubMesh& subMeshInOut );
             static void buildJointBounds(SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData);
             static Handle<Material> loadSubMeshMaterial(const Mesh& mesh, const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };

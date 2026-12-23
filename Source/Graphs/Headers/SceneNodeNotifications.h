@@ -12,14 +12,16 @@ namespace Divide
     enum class NodeNotification : U8
     {
         NONE = 0u,
-        /// Bounds, active state or animation pose changed: shadow volumes, collisions, dirty-flush and the editor gizmo care
+        /// Bounds, active state or animation clip changed: shadow volumes, collisions, dirty-flush and the editor gizmo care
         SPATIAL_CHANGED = toBit( 0u ),
         /// The change moves the rendered pose on every frame until the next simulation tick
         POSE_INTERPOLATES = toBit( 1u ),
         /// The world transform changed: static bounds, probes and scene dirty-flush care
         MOVED = toBit( 2u ),
         /// A shader finished compiling: the node can now draw, which probes and shadow maps need to know. Nothing moved.
-        SHADER_READY = toBit( 3u )
+        SHADER_READY = toBit( 3u ),
+        /// An animated node shows another pose inside the same bounds: shadow maps and world AO care
+        POSED = toBit( 4u )
     };
 
     [[nodiscard]] constexpr U8 MaskOf( const NodeNotification first, const NodeNotification second, const NodeNotification third = NodeNotification::NONE ) noexcept
@@ -35,6 +37,7 @@ namespace Divide
             case ECS::CustomEvent::Type::TransformUpdated:
                 return MaskOf( NodeNotification::MOVED, NodeNotification::SPATIAL_CHANGED, NodeNotification::POSE_INTERPOLATES );
             case ECS::CustomEvent::Type::AnimationUpdated:
+                return to_base( NodeNotification::POSED );
             case ECS::CustomEvent::Type::BoundsUpdated:
             case ECS::CustomEvent::Type::AnimationChanged:
             case ECS::CustomEvent::Type::AnimationReSync:

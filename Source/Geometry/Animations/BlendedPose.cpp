@@ -1,8 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/BlendedPose.h"
-#include "Headers/PoseEvaluation.h"
-#include "Headers/SkinPaletteTable.h"
 
 namespace Divide::Animation
 {
@@ -17,22 +15,11 @@ namespace Divide::Animation
         }
     } // namespace
 
-    BlendedPose::BlendedPose( const Skeleton& skeleton, const std::span<const AnimationClip> clips, const bool useDualQuaternions )
-        : _local( skeleton.jointCount() )
-        , _model( skeleton.jointCount(), MAT4_IDENTITY )
-        , _clips( clips )
+    BlendedPose::BlendedPose( const Skeleton& skeleton, const std::span<const AnimationClip> clips )
+        : _clips( clips )
         , _skeleton( skeleton )
         , _id( to_U64( GUIDWrapper::generateGUID() ) )
-        , _useDualQuaternions( useDualQuaternions )
     {
-        for ( Palette& palette : _palettes )
-        {
-            palette._matrices.resize( skeleton.paletteSize(), MAT4_IDENTITY );
-            if ( useDualQuaternions )
-            {
-                palette._dualQuaternions.resize( skeleton.paletteSize() );
-            }
-        }
     }
 
     void BlendedPose::StartCrossfade( Layer& layerInOut, LayerSource&& target, const F32 fadeSeconds ) noexcept
@@ -57,7 +44,14 @@ namespace Divide::Animation
 
     void BlendedPose::syncBase( const Playback& playback ) noexcept
     {
-        Layer& base = _layers[0];
+        Layer& base      = _layers[0];
+        const bool moved = base._current._clip != playback._baseClip ||
+                           base._current._seconds != playback._baseSeconds ||
+                           _reverse != playback._reverse;
+        if ( moved )
+        {
+            ++_revision;
+        }
         if ( base._current._clip != playback._baseClip )
         {
             base._previous  = {};
@@ -74,6 +68,7 @@ namespace Divide::Animation
         DIVIDE_ASSERT( targetClip < _clips.size() );
 
         syncBase( from );
+        ++_revision;
 
         const F32 usableFade = UsableFade( fadeSeconds );
         Layer& base          = _layers[0];
@@ -112,6 +107,7 @@ namespace Divide::Animation
             entry._crossfade = 1.f;
         }
 
+        ++_revision;
         entry._maskID      = clip._maskID;
         entry._fadeSeconds = fadeSeconds;
         entry._stopping    = false;
@@ -138,6 +134,7 @@ namespace Divide::Animation
     {
         DIVIDE_ASSERT( layer > 0u && layer < MAX_LAYERS );
 
+        ++_revision;
         const F32 usableFade = UsableFade( fadeSeconds );
         Layer& entry         = _layers[layer];
         if ( usableFade > 0.f && entry._weight > 0.f )
@@ -154,6 +151,11 @@ namespace Divide::Animation
     void BlendedPose::advance( const Playback& playback ) noexcept
     {
         syncBase( playback );
+        if ( playback._deltaSeconds == 0.0 )
+        {
+            return;
+        }
+        ++_revision;
 
         const D64 clipStep = playback._deltaSeconds * playback._speed;
         for ( size_t i = 0u; i < _layers.size(); ++i )
@@ -226,28 +228,9 @@ namespace Divide::Animation
         }
     }
 
-    void BlendedPose::evaluate() noexcept
+    size_t BlendedPose::describe( const std::span<PoseLayer, MAX_LAYERS> layersOut ) const noexcept
     {
-        struct Sampler
-        {
-            const AnimationClip* _clip{ nullptr };
-            const F32* _jointWeights{ nullptr };
-            ClipCursor _cursor{};
-            /// Share of this clip in every joint that its mask covers
-            F32 _weight{ 0.f };
-
-            [[nodiscard]] F32 weight( const size_t joint ) const noexcept
-            {
-                return _jointWeights != nullptr ? _weight * _jointWeights[joint] : _weight;
-            }
-        };
-        struct ActiveLayer
-        {
-            Sampler _current{};
-            Sampler _previous{};
-        };
-
-        const auto locate = [this]( const LayerSource& source, const F32 weight ) -> Sampler
+        const auto locate = [this]( const LayerSource& source, const F32 weight ) -> PoseSource
         {
             if ( source._clip == NO_CLIP )
             {
@@ -258,145 +241,31 @@ namespace Divide::Animation
             return
             {
                 ._clip         = &clip,
-                ._jointWeights = source._jointWeights.empty() ? nullptr : source._jointWeights.data(),
+                ._jointWeights = { source._jointWeights.data(), source._jointWeights.size() },
                 ._cursor       = LocateTime( clip, _reverse ? clip.duration() - source._seconds : source._seconds, source._loop ),
                 ._weight       = weight
             };
         };
 
-        std::array<ActiveLayer, MAX_LAYERS> active{};
-        size_t activeCount = 0u;
+        size_t ret = 0u;
         for ( const Layer& layer : _layers )
         {
             if ( layer._current._clip != NO_CLIP )
             {
-                active[activeCount++] =
+                layersOut[ret++] =
                 {
                     ._current  = locate( layer._current, layer._weight * layer._crossfade ),
                     ._previous = locate( layer._previous, layer._weight * (1.f - layer._crossfade) )
                 };
             }
         }
-
-        const std::span<const JointTransform> bindPose = _skeleton.bindPose();
-        for ( size_t joint = 0u; joint < _local.size(); ++joint )
-        {
-            JointTransform pose = bindPose[joint];
-            for ( size_t i = 0u; i < activeCount; ++i )
-            {
-                const Sampler& current   = active[i]._current;
-                const Sampler& previous  = active[i]._previous;
-                const F32 currentWeight  = current.weight( joint );
-                const F32 previousWeight = previous.weight( joint );
-                const F32 weight         = currentWeight + previousWeight;
-                if ( weight <= 0.f )
-                {
-                    continue;
-                }
-
-                JointTransform sample{};
-                if ( previousWeight <= 0.f )
-                {
-                    sample = SampleJoint( *current._clip, current._cursor, joint );
-                }
-                else
-                {
-                    sample = SampleJoint( *previous._clip, previous._cursor, joint );
-                    if ( currentWeight > 0.f )
-                    {
-                        sample = Interpolate( sample, SampleJoint( *current._clip, current._cursor, joint ), currentWeight / weight );
-                    }
-                }
-                // The two shares of a full layer can add up to slightly less than one
-                pose = weight >= 1.f - EPSILON_F32 ? sample : Interpolate( pose, sample, weight );
-            }
-            _local[joint] = pose;
-        }
-
-        _currentPalette  = _drawnPalette == 0u ? 1u : 0u;
-        Palette& palette = _palettes[_currentPalette];
-        LocalToModel( _skeleton, _local, _model );
-        BuildSkinPalette( _skeleton, _model, palette._matrices );
-        for ( size_t i = 0u; i < palette._dualQuaternions.size(); ++i )
-        {
-            Util::ToDualQuaternion( palette._matrices[i], palette._dualQuaternions[i].a, palette._dualQuaternions[i].b );
-        }
-        ++_revision;
+        return ret;
     }
 
     bool BlendedPose::active() const noexcept
     {
         return _layers[0]._previous._clip != NO_CLIP ||
                std::any_of( _layers.begin() + 1u, _layers.end(), []( const Layer& layer ) { return layer._current._clip != NO_CLIP; } );
-    }
-
-    std::span<const mat4<F32>> BlendedPose::palette() const noexcept
-    {
-        if ( _revision == 0u )
-        {
-            return {};
-        }
-
-        const vector<mat4<F32>>& matrices = _palettes[_currentPalette]._matrices;
-        return { matrices.data(), matrices.size() };
-    }
-
-    const vector<Line>& BlendedPose::skeletonLines()
-    {
-        if ( std::exchange( _linesRevision, _revision ) != _revision )
-        {
-            _lines.clear();
-            const std::span<const JointIndex> parents = _skeleton.parents();
-            for ( size_t joint = 0u; joint < parents.size(); ++joint )
-            {
-                if ( parents[joint] != INVALID_JOINT )
-                {
-                    _lines.push_back
-                    ( {
-                        ._positionStart = _model[parents[joint]].getRow( 3 ).xyz,
-                        ._positionEnd   = _model[joint].getRow( 3 ).xyz,
-                        ._colourStart   = DefaultColours::RED_U8,
-                        ._colourEnd     = DefaultColours::RED_U8,
-                        ._widthStart    = 2.f,
-                        ._widthEnd      = 2.f
-                    } );
-                }
-            }
-        }
-        return _lines;
-    }
-
-    BlendedPose::Written BlendedPose::write( SkinPaletteTable& tableInOut )
-    {
-        if ( std::exchange( _writtenFrame, tableInOut.frame() ) != tableInOut.frame() )
-        {
-            _written._current      = addPalette( _palettes[_currentPalette], tableInOut );
-            _written._currentPose  = { ._source = _id, ._pose = _revision };
-            _written._previous     = writeLastDrawn( tableInOut );
-            _written._previousPose = lastDrawnPose();
-            _drawnPalette          = _currentPalette;
-            _drawnRevision         = _revision;
-        }
-        return _written;
-    }
-
-    U32 BlendedPose::writeLastDrawn( SkinPaletteTable& tableInOut ) const
-    {
-        return _drawnPalette == NOT_DRAWN ? SkinPaletteTable::INVALID_OFFSET : addPalette( _palettes[_drawnPalette], tableInOut );
-    }
-
-    PoseKey BlendedPose::lastDrawnPose() const noexcept
-    {
-        return _drawnPalette == NOT_DRAWN ? PoseKey{} : PoseKey{ ._source = _id, ._pose = _drawnRevision };
-    }
-
-    U32 BlendedPose::addPalette( const Palette& palette, SkinPaletteTable& tableInOut ) const
-    {
-        if ( _useDualQuaternions )
-        {
-            return tableInOut.add( std::span<const DualQuaternion>{ palette._dualQuaternions.data(), palette._dualQuaternions.size() } );
-        }
-        return tableInOut.add( std::span<const mat4<F32>>{ palette._matrices.data(), palette._matrices.size() } );
     }
 
     bool MaskFromJoint( const Skeleton& skeleton, const U64 jointNameHash, vector<F32>& jointWeightsOut )

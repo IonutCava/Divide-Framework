@@ -571,6 +571,16 @@ constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
 
+/// Poses that a compute pass turns into skin palettes (SkinPalettePass.h)
+namespace SkinPalettes
+{
+    /// Invocations that share one pose in buildSkinPalettes.glsl
+    constexpr U32 GROUP_SIZE = 64u;
+    /// Skeletons with more joints are evaluated on the CPU. The shader holds a whole pose in shared memory, 48 bytes per joint,
+    /// and devices have to offer only 16 KiB of it.
+    constexpr U32 MAX_JOINTS = 256u;
+}
+
 /// Characters skinned in a compute pass ahead of the draws (SkinnedVertexPool.h)
 namespace SkinnedVertices
 {

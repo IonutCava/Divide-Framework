@@ -39,14 +39,6 @@ namespace Divide
         };
         static_assert( sizeof( SourceVertex ) == 7u * sizeof( U32 ) );
 
-        /// Smallest element count that is at least `count` and that every device accepts as the size of a storage buffer
-        [[nodiscard]] size_t PaddedElementCount( const size_t count, const size_t elementSize )
-        {
-            // Both sizes are powers of two
-            const size_t alignment = ShaderBuffer::AlignmentRequirement( BufferUsageType::UNBOUND_BUFFER );
-            return Util::GetAlignmentCorrected( count, std::max( alignment, elementSize ) / elementSize );
-        }
-
         [[nodiscard]] constexpr size_t GroupCount( const size_t vertexCount ) noexcept
         {
             return (vertexCount + Config::SkinnedVertices::GROUP_SIZE - 1u) / Config::SkinnedVertices::GROUP_SIZE;
@@ -209,7 +201,7 @@ namespace Divide
         bufferDescriptor._usageType        = BufferUsageType::UNBOUND_BUFFER;
         bufferDescriptor._ringBufferLength = 1u;
         // Whole vertices, because the shaders derive the start of the second stream from the length of the buffer
-        bufferDescriptor._elementCount     = to_U32( PaddedElementCount( std::max( vertexCapacity, 1u ), BYTES_PER_VERTEX ) * WORDS_PER_VERTEX );
+        bufferDescriptor._elementCount     = to_U32( ShaderBuffer::PaddedStorageCount( std::max( vertexCapacity, 1u ), BYTES_PER_VERTEX ) * WORDS_PER_VERTEX );
         bufferDescriptor._elementSize      = sizeof( U32 );
         bufferDescriptor._name             = "SKINNED_VERTICES";
         _vertexBuffer = _context.newShaderBuffer( bufferDescriptor );
@@ -276,7 +268,7 @@ namespace Divide
         bufferDescriptor._updateFrequency  = BufferUpdateFrequency::ONCE;
         bufferDescriptor._usageType        = BufferUsageType::UNBOUND_BUFFER;
         bufferDescriptor._ringBufferLength = 1u;
-        bufferDescriptor._elementCount     = to_U32( PaddedElementCount( vertices.size() * (sizeof( SourceVertex ) / sizeof( U32 )), sizeof( U32 ) ) );
+        bufferDescriptor._elementCount     = to_U32( ShaderBuffer::PaddedStorageCount( vertices.size() * (sizeof( SourceVertex ) / sizeof( U32 )), sizeof( U32 ) ) );
         bufferDescriptor._elementSize      = sizeof( U32 );
         bufferDescriptor._initialData      = { vertices.data(), vertices.size() * sizeof( SourceVertex ) };
         bufferDescriptor._name             = Util::StringFormat( "SKIN_SOURCE_{}", mesh.getGUID() );
@@ -330,7 +322,7 @@ namespace Divide
                 auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
                 Set( AddBinding( *cmd, PerBatchSlot::SKIN_PALETTES, ShaderStageVisibility::COMPUTE_AND_GEOMETRY )._data, &skinPalettes );
                 Set( AddBinding( *cmd, PerBatchSlot::SKINNED_VERTICES, ShaderStageVisibility::COMPUTE_AND_GEOMETRY )._data, _vertexBuffer.get() );
-                Set( AddBinding( *cmd, PerBatchSlot::SKIN_SOURCE_VERTICES, ShaderStageVisibility::COMPUTE )._data, _meshSources[job._mesh->getGUID()]._buffer.get() );
+                Set( AddBinding( *cmd, PerBatchSlot::SKIN_SOURCE_DATA, ShaderStageVisibility::COMPUTE )._data, _meshSources[job._mesh->getGUID()]._buffer.get() );
             }
             {
                 auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );

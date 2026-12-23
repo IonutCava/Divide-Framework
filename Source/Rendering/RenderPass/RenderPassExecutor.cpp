@@ -28,6 +28,7 @@
 #include "Platform/Video/Headers/RenderStateBlock.h"
 
 #include "Rendering/Headers/Renderer.h"
+#include "Rendering/Headers/SkinPalettePass.h"
 #include "Rendering/Headers/SkinnedVertexPool.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
@@ -227,9 +228,6 @@ namespace Divide
     ExecutorBuffer<RenderPassExecutor::BufferIndirectionData> RenderPassExecutor::s_indirectionBuffer;
     ExecutorBuffer<RenderPassExecutor::BufferMaterialExtensionData> RenderPassExecutor::s_materialExtensionBuffer;
     std::atomic<size_t>                                       RenderPassExecutor::s_materialUsedSlotBound{ 0u };
-    Animation::SkinPaletteTable                               RenderPassExecutor::s_skinPalettes;
-    ShaderBuffer_uptr                                         RenderPassExecutor::s_skinPaletteBuffer;
-    BufferLock                                                RenderPassExecutor::s_skinPaletteLock;
     
     std::array<Pipeline*, to_base( RenderPassExecutor::OITCompositionVariant::COUNT )> RenderPassExecutor::s_OITCompositionPipelines{};
     Pipeline* RenderPassExecutor::s_ResolveGBufferPipeline = nullptr;
@@ -385,7 +383,6 @@ namespace Divide
         s_materialUsedSlotBound.store( 0u, std::memory_order_release );
         ResizeGPUBuffers(gfx, initialSlotCount, initialSlotCount, Config::MAX_CONCURRENT_MATERIALS,
                          BufferQueueLengthForPlayers( 1u ));
-        PrepareSkinPalettes( gfx );
     }
 
     void RenderPassExecutor::OnShutdown( [[maybe_unused]] GFXDevice& gfx )
@@ -402,9 +399,6 @@ namespace Divide
         s_materialExtensionBuffer._data._gpuData.clear();
         s_materialExtensionBuffer._pendingUpdateRange.store( EMPTY_PACKED_UPDATE_RANGE, std::memory_order_release );
         std::ranges::fill( s_materialExtensionBuffer._slotUpdateRanges, BufferUpdateRange{} );
-        s_skinPaletteBuffer.reset();
-        s_skinPalettes = {};
-        s_skinPaletteLock = {};
 
         Material::OnShutdown();
     }
@@ -451,38 +445,6 @@ namespace Divide
         s_materialExtensionBuffer._gpuBuffer->incQueue();
         s_transformBuffer._gpuBuffer->incQueue();
         s_indirectionBuffer._gpuBuffer->incQueue();
-    }
-
-    void RenderPassExecutor::PrepareSkinPalettes( GFXDevice& context )
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
-
-        const std::span<const float4> palettes = s_skinPalettes.data();
-
-        const size_t demand   = palettes.size();
-        const size_t current  = s_skinPaletteBuffer != nullptr ? s_skinPaletteBuffer->getPrimitiveCount() : 0u;
-        // Draws bind the buffer even when nothing is animated, so there is always one
-        const size_t capacity = HighWaterCapacity( current, std::max( demand, size_t{ 1u } ) );
-        if ( capacity != current )
-        {
-            ShaderBufferDescriptor bufferDescriptor = {};
-            bufferDescriptor._updateFrequency = BufferUpdateFrequency::OFTEN;
-            bufferDescriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
-            // All local players draw from the same slot, because poses are written once per frame and not once per view
-            bufferDescriptor._ringBufferLength = Config::MAX_FRAMES_IN_FLIGHT + 1u;
-            bufferDescriptor._elementCount = to_U32( capacity );
-            bufferDescriptor._elementSize = sizeof( float4 );
-            bufferDescriptor._name = "SKIN_PALETTES";
-            s_skinPaletteBuffer = context.newShaderBuffer( bufferDescriptor );
-        }
-
-        s_skinPaletteLock = {};
-        if ( demand > 0u )
-        {
-            s_skinPaletteBuffer->incQueue();
-            // Written before any draw that reads the slot is issued. writeData takes a mutable pointer but only reads from it.
-            s_skinPaletteLock = s_skinPaletteBuffer->writeData( { 0u, demand }, const_cast<float4*>( palettes.data() ) );
-        }
     }
 
     void RenderPassExecutor::SyncMaterialExtensionBuffer( GFXDevice& context, const U16 ringLength )
@@ -536,11 +498,6 @@ namespace Divide
         {
             PROFILE_SCOPE("buildDrawCommands - update indirection buffer", Profiler::Category::Graphics);
             WriteToGPUBuffer(s_indirectionBuffer, memCmdInOut);
-        }
-        if ( s_skinPaletteLock._buffer != nullptr )
-        {
-            // Every view draws from the same poses, so each one has to keep them from being overwritten
-            memCmdInOut._bufferLocks.push_back( s_skinPaletteLock );
         }
         {
             PROFILE_SCOPE("Increment Lifetime", Profiler::Category::Scene);
@@ -1238,7 +1195,7 @@ namespace Divide
         }
         {
             DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::SKIN_PALETTES, ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
-            Set( binding._data, s_skinPaletteBuffer.get() );
+            Set( binding._data, _parent.skinPalettes().buffer() );
         }
         {
             DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::SKINNED_VERTICES, ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
