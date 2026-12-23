@@ -23,8 +23,8 @@
 // Which way the lookup moves: 1 along the receiver's face normal, -1 against it. LIGHT is the direction the light travels.
 // Normally that is the side towards the light. Only a steep triangle of a one-sided surface that leans away from a light its
 // smooth shading still faces takes its outer side. The shadow map culls such a triangle, and the other side lies inside the
-// surface. A two-sided surface, such as a leaf card, is drawn into the map from behind as well. Its outer side would lie
-// behind its own depth, so it always moves towards the light.
+// surface. The map can hold the depth of a two-sided surface from behind as well: it is drawn without culling, or it is a card
+// made of two sheets back to back. Its outer side would lie behind that depth, so it always moves towards the light.
 #define CSM_RECEIVER_SIDE(IS_TWO_SIDED, FACE_DOT_SHADING, SHADING_DOT_LIGHT, FACE_DOT_LIGHT) \
     ((!(IS_TWO_SIDED) && abs(FACE_DOT_SHADING) > CSM_SHADING_NORMAL_ALIGNMENT && (SHADING_DOT_LIGHT) < 0.f \
           ? (FACE_DOT_SHADING) : -(FACE_DOT_LIGHT)) < 0.f ? -1.f : 1.f)
