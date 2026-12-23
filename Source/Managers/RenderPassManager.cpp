@@ -543,9 +543,9 @@ void RenderPassManager::logPerfMetrics()
         const Time::MainThreadTimings::Summary& phase = mainThread._phases[i];
         mainThreadPhases.append( Util::StringFormat( " {}={:.2f}/{:.2f}", Time::Names::mainThreadPhase[i], phase._medianMS, phase._p99MS ) );
     }
-    Console::printfn( "[PerfMetrics] mainThreadMS median/p99 frames={} frame={:.2f}/{:.2f}{} inputAge={:.2f}/{:.2f} inputAgeFrames={}",
+    Console::printfn( "[PerfMetrics] mainThreadMS median/p99 frames={} frame={:.2f}/{:.2f}{} inputAge={:.2f}/{:.2f} inputAgeFrames={} framesInFlight={}",
                       mainThread._frameCount, mainThread._frame._medianMS, mainThread._frame._p99MS, mainThreadPhases,
-                      mainThread._inputAge._medianMS, mainThread._inputAge._p99MS, mainThread._inputAgeCount );
+                      mainThread._inputAge._medianMS, mainThread._inputAge._p99MS, mainThread._inputAgeCount, _context.framesInFlight() );
 
     FrameSlotIdleStats& slotIdles = _context.frameSlotIdleStats();
     const U64 pacingFrame = GFXDevice::FrameCount();

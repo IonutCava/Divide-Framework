@@ -1661,7 +1661,7 @@ namespace Divide
         for ( const auto& entry : _perWindowState )
         {
             const VKPerWindowState& windowState = entry.second;
-            if ( windowState._swapChain != nullptr && windowState._swapChain->frameSlotBusy( frameNumber ) )
+            if ( windowState._swapChain != nullptr && windowState._swapChain->frameStartBusy( frameNumber, _context.framesInFlight() ) )
             {
                 return true;
             }
@@ -1687,15 +1687,15 @@ namespace Divide
                 continue;
             }
 
-            const VkResult result = windowState._swapChain->waitForFrameSlot( frameNumber );
+            const VkResult result = windowState._swapChain->waitForFrameStart( frameNumber, _context.framesInFlight() );
             if ( result != VK_SUCCESS )
             {
                 if ( result == VK_ERROR_DEVICE_LOST && RenderSmokeTest::Enabled() )
                 {
                     ReportVulkanDeviceLost( "Vulkan frame-slot reuse", _device.get() );
                 }
-                Console::errorfn( "Vulkan frame-slot reuse failed [window={}, requestedSlot={}]: {} ({})",
-                                  windowGUID, VKSwapChain::FrameSlotIndex( frameNumber ),
+                Console::errorfn( "Waiting for an earlier Vulkan frame failed [window={}, frameSlot={}, framesInFlight={}]: {} ({})",
+                                  windowGUID, VKSwapChain::FrameSlotIndex( frameNumber ), _context.framesInFlight(),
                                   VKErrorString( result ).c_str(), to_I32( result ) );
                 return false;
             }

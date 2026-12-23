@@ -1773,6 +1773,11 @@ namespace Divide
         return executed && _api->flushWindow( window );
     }
 
+    void GFXDevice::framesInFlight( const U8 count ) noexcept
+    {
+        _framesInFlight = std::clamp( count, U8_ONE, Config::MAX_FRAMES_IN_FLIGHT );
+    }
+
     void GFXDevice::queueMaterialDebugFlag( const MaterialDebugFlag flag ) noexcept
     {
         _queuedMaterialDebugFlag = flag;

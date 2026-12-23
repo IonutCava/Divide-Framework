@@ -198,6 +198,9 @@ namespace Divide
 
         PROPERTY_R(ScenePool, scenePool);
 
+        /// Trades some frame rate for newer input on screen: `<lowLatency>true</lowLatency>` in the project's config.xml.
+        PROPERTY_R_IW( bool, lowLatency, false );
+
       protected:
         [[nodiscard]] bool switchSceneInternal();
         [[nodiscard]] Scene* loadScene( const SceneEntry& sceneEntry );
