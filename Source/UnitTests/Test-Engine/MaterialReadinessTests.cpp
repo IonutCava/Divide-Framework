@@ -617,7 +617,7 @@ namespace Divide
             CHECK_FALSE( defines( colourPass, "PARALLAX_OFF" ) );
             CHECK_FALSE( defines( displayPrePass, "PARALLAX_OFF" ) );
 
-            // Relief leaves the pre-pass only when it is on, nothing reads the normals and no cutout depends on it.
+            // Relief leaves the pre-pass only when it is on, SSR and SSAO are off and no cutout depends on it.
             const BumpMethod bump     = material->properties().bumpMethod();
             const bool       filtered = material->properties().specularAntiAliasing();
             SCOPE_EXIT
