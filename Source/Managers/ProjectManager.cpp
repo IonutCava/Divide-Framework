@@ -853,7 +853,7 @@ namespace Divide
 
         FogDetails fog = activeScene->state()->renderState().fogDetails();
         fog._colourSunScatter.rgb = sunColour;
-        fog._colourAndDensity.rgb = FogColourInDarkness( fog._colourAndDensity.rgb, activeScene->state()->renderState().nightFogColour(), activeScene->getDarkness() );
+        fog._colourAndDensity.rgb = FogColourInDarkness( fog._colourAndDensity.rgb, activeScene->state()->renderState().nightFogColour(), activeScene->getHazeDarkness() );
 
         if ( !platformContext().config().rendering.enableFog )
         {

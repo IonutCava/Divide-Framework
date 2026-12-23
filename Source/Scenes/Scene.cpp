@@ -2900,9 +2900,9 @@ namespace Divide
         return {};
     }
 
-    F32 Scene::getDarkness() const noexcept
+    F32 Scene::getHazeDarkness() const noexcept
     {
-        return _dayNightData._skyInstance != nullptr ? Sun::Darkness( getCurrentSunDetails().altitude ) : 0.f;
+        return _dayNightData._skyInstance != nullptr ? Sun::HazeDarkness( getCurrentSunDetails().altitude ) : 0.f;
     }
 
     Atmosphere Scene::getCurrentAtmosphere() const noexcept
