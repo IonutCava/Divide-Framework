@@ -1183,6 +1183,32 @@ namespace Divide::Networking
         CHECK( peer.receiveFile( server ).ends_with( "new" ) );
     }
 
+    TEST_CASE( "A server without a scene shares nothing, not even for requests that already wait", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-transfer-no-scene" );
+        WriteBinary( directory._path, "file.txt", "file" );
+        FileServer server;
+        server.sceneFolder( directory._path, SCENE_ID );
+        REQUIRE( server.start() );
+
+        RawPeer peer( server.port() );
+        peer.requestFile( "", "file.txt" );
+        peer.requestFile( "", "file.txt" );
+        REQUIRE( WaitForPackets( server, 2u ) );
+        server.update();
+        // What a project change does until its first scene is active
+        server.sceneFolder( {}, 0u );
+
+        constexpr std::string_view REFUSED{ "\0\0file.txt\0", 11u };
+        CHECK( peer.receiveFile( server ).ends_with( "file" ) );
+        CHECK( peer.receiveFile( server ) == REFUSED );
+        peer.requestFile( "", "file.txt" );
+        CHECK( peer.receiveFile( server ) == REFUSED );
+    }
+
     TEST_CASE( "A client in another scene gets no files", "[networking_tests][file_transfer]" )
     {
         platformInitRunListener::PlatformInit();
@@ -1232,9 +1258,21 @@ namespace Divide::Networking
             }
             peer.send( request );
         }
+        // Both numbers are whole, but the file name lacks its terminator
+        NetworkPacket cutOff{ OPCodes::CMSG_REQUEST_FILE };
+        cutOff << RawPeer::REQUEST_ID;
+        cutOff << SCENE_ID;
+        cutOff << string{};
+        for ( const char c : std::string_view{ "file.txt" } )
+        {
+            cutOff << c;
+        }
+        peer.send( cutOff );
         peer.requestFile( "", "file.txt" );
-        // The only reply is the one to the whole request
+        peer.requestFile( "", "missing.txt" );
+        // Replies arrive in order, and only the whole requests get one
         CHECK( peer.receiveFile( server ).ends_with( "file" ) );
+        CHECK( peer.receiveFile( server ) == std::string_view{ "\0\0missing.txt\0", 14u } );
     }
 
     TEST_CASE( "A client drops a file reply that is too short", "[networking_tests][file_transfer]" )
@@ -1264,6 +1302,43 @@ namespace Divide::Networking
         // Packets arrive in order, so the short ones were processed before this file is here
         REQUIRE( client.requestFile( ResourcePath{}, "file.txt" ) );
         REQUIRE( UpdateUntil( server, client, [&]() { return fileExists( received, "file.txt" ); } ) );
+
+        client.disconnect();
+        server.stop();
+    }
+
+    TEST_CASE( "A file reply with a cut-off name leaves the request open", "[networking_tests][file_transfer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-transfer-cut-off-reply" );
+        const ResourcePath received = directory._path / "client" / Config::Networking::RECEIVED_FOLDER_NAME;
+        NetworkPacket cutOff{ OPCodes::SMSG_SEND_FILE };
+        cutOff << FIRST_REQUEST_ID;
+        cutOff << false;
+        cutOff << string{};
+        for ( const char c : std::string_view{ "file.txt" } )
+        {
+            cutOff << c;
+        }
+        FileServer server;
+        server._injected.push_back( cutOff );
+        server._injected.push_back( MakeFilePacket( "", "file.txt", "whole" ) );
+        REQUIRE( createDirectory( directory._path / "client" ) == FileError::NONE );
+        REQUIRE( server.start() );
+
+        FileClient client;
+        client.sceneFolder( directory._path / "client", SCENE_ID );
+        REQUIRE( client.connect( LocalHostAddress, server.port() ) );
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+        while ( client.pendingPackets() == 0u && std::chrono::steady_clock::now() < deadline )
+        {
+            std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+        }
+        REQUIRE( client.requestFile( ResourcePath{}, "file.txt" ) );
+        REQUIRE( UpdateUntil( server, client, [&]() { return fileExists( received, "file.txt" ); } ) );
+        CHECK( ReadBinary( received, "file.txt" ) == "whole" );
 
         client.disconnect();
         server.stop();

@@ -31,9 +31,9 @@ namespace Divide::Networking
         SCENE_CHANGED,
         /// The client asked from another scene, where the same name means another file
         OTHER_SCENE,
-        /// The request ends before its last number, so there is nothing to answer
+        /// The request ends early, so there is nothing to answer
         MALFORMED_REQUEST,
-        /// The reply does not hold as many bytes as it says
+        /// The reply ends early or does not hold as many bytes as it says
         MALFORMED_REPLY,
         TOO_MANY_REQUESTS,
         FILE_UNAVAILABLE,

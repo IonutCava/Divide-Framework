@@ -1,0 +1,21 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _SKY_TWILIGHT_CMN_
+#define _SKY_TWILIGHT_CMN_
+
+#ifndef SKY_SATURATE
+#define SKY_SATURATE(X) clamp((X), 0.f, 1.f)
+#endif
+#ifndef SKY_SMOOTHSTEP
+#define SKY_SMOOTHSTEP(LO, HI, X) smoothstep((LO), (HI), (X))
+#endif
+
+// Share of the night sky: 0 while the sun stands higher than about 9 degrees, 1 once it is about 11 degrees below the
+// horizon. SUN_HEIGHT is the sine of its altitude. Guess work based on what "looks right".
+#define SKY_NIGHT_WEIGHT(SUN_HEIGHT) SKY_SATURATE(2.95f * (0.15f - (SUN_HEIGHT)))
+// The skybox pictures have a fixed brightness, so each fades with the sun instead of appearing or vanishing at once.
+// The day picture is gone at 5 degrees above the horizon. The night picture starts at 4 degrees and is complete just below it.
+#define SKY_DAY_PICTURE_WEIGHT(NIGHT_WEIGHT) (1.f - SKY_SMOOTHSTEP(0.f, 0.2f, NIGHT_WEIGHT))
+#define SKY_NIGHT_PICTURE_WEIGHT(NIGHT_WEIGHT) SKY_SMOOTHSTEP(0.25f, 0.5f, NIGHT_WEIGHT)
+
+#endif //_SKY_TWILIGHT_CMN_

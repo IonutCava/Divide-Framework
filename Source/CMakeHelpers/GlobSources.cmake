@@ -449,6 +449,7 @@ set( GRAPHS_SOURCE_HEADERS Graphs/Headers/IntersectionRecord.h
                            Graphs/Headers/SceneNodeRemovalQueue.h
                            Graphs/Headers/SceneNodeFwd.h
                            Graphs/Headers/SceneNodeRenderState.h
+                           Graphs/Headers/SceneStateCache.h
                            Graphs/Headers/SGNRelationshipCache.h
 )
 
@@ -457,6 +458,7 @@ set( GRAPHS_SOURCE Graphs/IntersectionRecord.cpp
                    Graphs/SceneGraphNode.cpp
                    Graphs/SceneNode.cpp
                    Graphs/SceneNodeRenderState.cpp
+                   Graphs/SceneStateCache.cpp
                    Graphs/SGNRelationshipCache.cpp
 )
 
@@ -470,6 +472,7 @@ set( GUI_SOURCE_HEADERS GUI/CEGUIAddons/Headers/CEGUIFormattedListBox.h
                         GUI/CEGUIAddons/Renderer/Headers/DVDTexture.inl
                         GUI/CEGUIAddons/Renderer/Headers/DVDTextureTarget.h
                         GUI/CEGUIAddons/Renderer/Headers/DVDTextureTarget.inl
+                        GUI/CEGUIAddons/Renderer/Headers/GeometryUploadState.h
                         GUI/Headers/FontVertexFormat.h
                         GUI/Headers/GUI.h
                         GUI/Headers/GUIButton.h
@@ -679,6 +682,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/RenderBackend/NRI/Headers/NRIPlaceholderObjects.h
                              Platform/Video/RenderBackend/NRI/Headers/NRIWrapper.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glBufferImpl.h
+                             Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glChunkPool.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glFramebuffer.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glGenericVertexData.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glMemoryManager.h
@@ -1032,6 +1036,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/GOAPPlannerTests.cpp
                         UnitTests/Test-Engine/GamepadSlotsTests.cpp
                         UnitTests/Test-Engine/GeometryShapeTests.cpp
+                        UnitTests/Test-Engine/GeometryUploadStateTests.cpp
                         UnitTests/Test-Engine/GizmoTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
                         UnitTests/Test-Engine/ImageToolsTests.cpp
@@ -1062,9 +1067,11 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ResourcePoolTests.cpp
                         UnitTests/Test-Engine/SceneLoadStateTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
+                        UnitTests/Test-Engine/SceneStateCacheTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
+                        UnitTests/Test-Engine/OpenGLChunkPoolTests.cpp
                         UnitTests/Test-Engine/OpenGLSyncTests.cpp
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
