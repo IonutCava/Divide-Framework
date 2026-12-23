@@ -1939,6 +1939,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             #define dvd_ParallaxQuality 2
             #define dvd_ParallaxSelfShadow true
             #define MESH_POM
+            #define POM_CLIP_UV
+            #define POM_DEPTH_OFFSET
             #define SURFACE_RELIEF_SHADOW
             #include "meshParallax.frag"
 

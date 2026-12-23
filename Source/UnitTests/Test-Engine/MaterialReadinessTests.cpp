@@ -506,6 +506,71 @@ namespace Divide
         };
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
 
+        SECTION( "Only active display relief changes the cached depth state" )
+        {
+            SCOPE_EXIT
+            {
+                MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, false );
+            };
+            material->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
+            MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
+            for ( const bool offset : { false, true } )
+            {
+                for ( const bool clip : { false, true } )
+                {
+                    material->properties().parallaxDepthOffset( offset );
+                    material->properties().parallaxClipUV( clip );
+                    for ( const U8 quality : std::array<U8, 4>{ 0u, 1u, 2u, 0u } )
+                    {
+                        context.config().rendering.parallax.quality = quality;
+                        static_cast<void>( material->update( 0u ) );
+                        const bool active = quality != 0u && ( offset || clip );
+                        CHECK( material->writesReliefDepth( RenderStage::DISPLAY ) == active );
+                        CHECK_FALSE( material->writesReliefDepth( RenderStage::REFLECTION ) );
+                        const RenderStateBlock state = material->pipelineRenderState( colourPass );
+                        CHECK_FALSE( material->getOrCreateRenderStateBlock( colourPass )._depthWriteEnabled );
+                        CHECK( state._depthWriteEnabled == active );
+                        CHECK( state._zFunc == ( active ? ComparisonFunction::LEQUAL : ComparisonFunction::EQUAL ) );
+                        CHECK( state._cullMode == CullMode::BACK );
+                        auto descriptor = InputProgram( false, "material.glsl", "" );
+                        MaterialTestAccess::ComputeShaderDefines( *material, descriptor, colourPass );
+                        CHECK( hasGlobalDefine( descriptor, "ALPHA_TEST_PASS" ) == active );
+                        CHECK( hasGlobalDefine( descriptor, "POM_DEPTH_OFFSET" ) == ( active && offset ) );
+                        CHECK( hasGlobalDefine( descriptor, "POM_CLIP_UV" ) == ( active && clip ) );
+                    }
+                }
+            }
+            context.config().rendering.parallax.quality = 2u;
+            auto stages = material->baseShaderData();
+            stages._colourShaderVertSource = "customVertex";
+            material->baseShaderData( stages );
+            material->addShaderDefine( ShaderType::VERTEX, "SHARE_NORMAL_MAP_SLOT" );
+            material->properties().parallaxDepthOffset( false );
+            static_cast<void>( material->update( 0u ) );
+            CHECK( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            material->properties().parallaxDepthOffset( true );
+            material->properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+            material->properties().alphaTested( false );
+            static_cast<void>( material->update( 0u ) );
+            REQUIRE( material->hasTransparency() );
+            CHECK_FALSE( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            material->properties().alphaTested( true );
+            static_cast<void>( material->update( 0u ) );
+            CHECK( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, false );
+            material->properties().parallaxClipUV( false );
+            static_cast<void>( material->update( 0u ) );
+            CHECK_FALSE( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
+            material->properties().parallaxClipUV( true );
+            static_cast<void>( material->update( 0u ) );
+            REQUIRE( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            material->computeShaderCBK( []( Material*, RenderStagePass ) { return ShaderProgramDescriptor{}; } );
+            static_cast<void>( material->update( 0u ) );
+            CHECK_FALSE( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            return;
+        }
+
         SECTION( "Height alone enables opted-in display passes and never shadow or reflection passes" )
         {
             SCOPE_EXIT
@@ -1122,6 +1187,8 @@ namespace Divide
             node.appendChild( "version" ).setValue( 1u );
             const XML::Node method = node.appendChild( "bumpMethod" );
             node.appendChild( "parallaxSelfShadow" ).setValue( true );
+            node.appendChild( "parallaxDepthOffset" ).setValue( true );
+            node.appendChild( "parallaxClipUV" ).setValue( true );
             const XML::Node height = node.appendChild( "texture" ).appendChild( "HEIGHTMAP" );
             height.appendChild( "path" ).setText( directory.fileSystemPath().string() );
             height.appendChild( "name" ).setText( "large.pgm" );
@@ -1143,6 +1210,8 @@ namespace Divide
                 const XML::Node output = saved.root().appendChild( "Material" );
                 loaded.saveToXML( output );
                 CHECK( output.child( "parallaxSelfShadow" ).value<bool>( false ) );
+                CHECK( output.child( "parallaxDepthOffset" ).value<bool>( false ) );
+                CHECK( output.child( "parallaxClipUV" ).value<bool>( false ) );
                 const TextureDescriptor& desc = Get( loaded.getTexture( slot ) )->descriptor();
                 CHECK( desc._packing == GFXImagePacking::NORMALIZED );
                 CHECK( desc._textureOptions._outputFormat == ImageTools::ImageOutputFormat::BC4 );

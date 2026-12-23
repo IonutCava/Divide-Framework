@@ -1430,7 +1430,7 @@ namespace Divide
                 {
                     continue;
                 }
-                const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
+                const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance(), stagePass._stage );
                 DIVIDE_ASSERT( binType != RenderBinType::COUNT );
                 if ( !queueParams.includes( binType ) )
                 {
@@ -1856,7 +1856,7 @@ namespace Divide
                 const RenderingComponent* rComp = node._node->get<RenderingComponent>();
                 if ( rComp != nullptr )
                 {
-                    const RenderBinType binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance() );
+                    const RenderBinType binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance(), stagePass._stage );
                     DIVIDE_ASSERT( binType != RenderBinType::COUNT );
                     if ( !RenderQueue::PopulateQueueParams::RequiresMaterialForPreparation(
                              stagePass, binType, rComp->drawState( stagePass ) ) )

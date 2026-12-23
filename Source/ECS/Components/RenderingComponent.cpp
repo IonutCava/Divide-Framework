@@ -824,7 +824,7 @@ namespace Divide
                         return false;
                     }
 
-                    pipelineDescriptor._stateBlock = material->getOrCreateRenderStateBlock( renderStagePass );
+                    pipelineDescriptor._stateBlock = material->pipelineRenderState( renderStagePass );
                     pipelineDescriptor._shaderProgramHandle = material->getProgramHandle( renderStagePass );
                     if ( pipelineDescriptor._shaderProgramHandle == INVALID_HANDLE<ShaderProgram> )
                     {
