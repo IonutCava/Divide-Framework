@@ -47,11 +47,57 @@ float interleavedGradientNoise(in vec2 pixel)
     return fract(52.9829189f * fract(dot(pixel, vec2(0.06711056f, 0.00583715f))));
 }
 
-// How much of the light along one ray is blocked
-float marchRay(in vec3 direction, in float jitter, in vec2 uv, in float viewDistance, in vec2 resolution)
+vec3 viewPosition(in vec2 uv, in float viewDistance)
 {
     const vec2 focal = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
-    const vec3 origin = vec3((2.f * uv - 1.f + projectionMatrix[2].xy) * viewDistance / focal, -viewDistance);
+    return vec3((2.f * uv - 1.f + projectionMatrix[2].xy) * viewDistance / focal, -viewDistance);
+}
+
+// The visible surface under one texel, rebuilt from the depth of the texels around it
+struct Surface
+{
+    // Points to the camera's side. Zero where the depth gives none.
+    vec3 normal;
+    float viewDistance;
+    vec2 uv;
+    // How much the view distance changes from this texel to the next, both axes together
+    float texelDepth;
+};
+
+Surface rebuildSurface(in vec2 uv, in float viewDistance, in vec2 resolution)
+{
+    const vec2 texel = 1.f / resolution;
+    const vec2 lower = max(uv - texel, 0.5f * texel);
+    const vec2 upper = min(uv + texel, 1.f - 0.5f * texel);
+
+    const vec3 position = viewPosition(uv, viewDistance);
+    const vec3 toLeft   = position - viewPosition(vec2(lower.x, uv.y), sceneDistance(vec2(lower.x, uv.y), resolution));
+    const vec3 toRight  = viewPosition(vec2(upper.x, uv.y), sceneDistance(vec2(upper.x, uv.y), resolution)) - position;
+    const vec3 toLower  = position - viewPosition(vec2(uv.x, lower.y), sceneDistance(vec2(uv.x, lower.y), resolution));
+    const vec3 toUpper  = viewPosition(vec2(uv.x, upper.y), sceneDistance(vec2(uv.x, upper.y), resolution)) - position;
+
+    // On each axis the neighbour closer in depth more likely belongs to the same surface. A texel at the edge of the screen
+    // is its own neighbour, which may leave no normal.
+    const vec3 horizontal = abs(toLeft.z) < abs(toRight.z) ? toLeft : toRight;
+    const vec3 vertical = abs(toLower.z) < abs(toUpper.z) ? toLower : toUpper;
+    const vec3 normal = cross(horizontal, vertical);
+    const float towardsCamera = dot(normal, position) > 0.f ? -1.f : 1.f;
+
+    Surface surface;
+    surface.normal = normal * towardsCamera * inversesqrt(max(dot(normal, normal), 1e-30f));
+    surface.viewDistance = viewDistance;
+    surface.uv = uv;
+    surface.texelDepth = abs(horizontal.z) + abs(vertical.z);
+    return surface;
+}
+
+// How much of the light along one ray is blocked
+float marchRay(in Surface surface, in vec3 direction, in float jitter, in vec2 resolution)
+{
+    const vec2 uv = surface.uv;
+    const float viewDistance = surface.viewDistance;
+    const vec2 focal = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+    const vec3 origin = viewPosition(uv, viewDistance);
     // Stop short of the near plane when the sun is behind the camera
     const float reach = direction.z > 0.f ? min(shadowReach, 0.95f * (viewDistance - nearPlane) / direction.z) : shadowReach;
     const vec3 end = origin + direction * reach;
@@ -72,11 +118,16 @@ float marchRay(in vec3 direction, in float jitter, in vec2 uv, in float viewDist
     }
 
     const float samples = min(maxSampleCount, ceil(pixels));
-    const float bias = SURFACE_BIAS_BASE + SURFACE_BIAS_SLOPE * viewDistance;
 
-    // A surface that faces away from the sun starts its ray behind itself. Only a ray that has been in front of the
-    // scene can pass behind an occluder, so thin cards lit from behind do not shadow themselves.
-    bool wasInFront = false;
+    // Only a ray that has been in front of the scene can pass behind an occluder. A ray that leaves its surface on the far side
+    // starts behind that surface, so thin cards lit from behind mostly do not shadow themselves.
+    bool wasInFront = dot(surface.normal, direction) > MIN_FACING_COSINE;
+    // A texel holds the depth at its centre, up to half a texel from the ray. A surface turned towards the sun allows for that
+    // on all its rays, or open ground would shade itself: under a low sun the lower rays of the cone pass below it. Surfaces
+    // turned away do without, because the depth between thin blades would hide their shadows.
+    const bool facesSun = dot(surface.normal, directionToSun) > MIN_FACING_COSINE;
+    const float texelBias = wasInFront || facesSun ? 0.5f * surface.texelDepth : 0.f;
+    const float bias = SURFACE_BIAS_BASE + SURFACE_BIAS_SLOPE * viewDistance + texelBias;
     float previousDistance = viewDistance;
     for (float i = 0.f; i < samples; ++i)
     {
@@ -101,10 +152,11 @@ float marchRay(in vec3 direction, in float jitter, in vec2 uv, in float viewDist
 
 float marchToSun(in vec2 uv, in float viewDistance, in vec2 resolution)
 {
+    const Surface surface = rebuildSurface(uv, viewDistance, resolution);
     const float jitter = interleavedGradientNoise(gl_FragCoord.xy);
     if (rayCount < 2.f)
     {
-        return marchRay(directionToSun, jitter, uv, viewDistance, resolution);
+        return marchRay(surface, directionToSun, jitter, resolution);
     }
 
     // Rays sit on a golden angle spiral that every pixel turns differently
@@ -117,7 +169,7 @@ float marchToSun(in vec2 uv, in float viewDistance, in vec2 resolution)
         const float radius = RAY_SPREAD * sqrt((ray + 0.5f) / rayCount);
         const float angle = turn + ray * GOLDEN_ANGLE;
         const vec3 direction = normalize(directionToSun + radius * (cos(angle) * side + sin(angle) * up));
-        blocked += marchRay(direction, fract(jitter + ray * GOLDEN_RATIO_FRACTION), uv, viewDistance, resolution);
+        blocked += marchRay(surface, direction, fract(jitter + ray * GOLDEN_RATIO_FRACTION), resolution);
     }
     return blocked / rayCount;
 }

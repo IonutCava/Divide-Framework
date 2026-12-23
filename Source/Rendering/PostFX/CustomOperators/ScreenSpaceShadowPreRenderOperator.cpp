@@ -50,18 +50,22 @@ namespace Divide
         marchDescriptor._resolution = parent.screenRT()._rt->getResolution();
         _marchTarget = _context.renderTargetPool().allocateRT( marchDescriptor );
 
-        const auto loadShader = [&taskCounter]( const char* name, const char* variant )
+        const auto loadShader = [&taskCounter]( const char* name, const ShaderModuleDescriptor& fragmentModule )
         {
             ShaderProgramDescriptor shaderDescriptor{};
             shaderDescriptor._modules.push_back( ShaderModuleDescriptor{ ShaderType::VERTEX, "baseVertexShaders.glsl", "FullScreenQuad" } );
-            shaderDescriptor._modules.push_back( ShaderModuleDescriptor{ ShaderType::FRAGMENT, "screenSpaceShadows.glsl", variant } );
+            shaderDescriptor._modules.push_back( fragmentModule );
 
             ResourceDescriptor<ShaderProgram> shader( name, shaderDescriptor );
             shader.waitForReady( false );
             return CreateResource( shader, taskCounter );
         };
-        _marchShader = loadShader( "screenSpaceShadowMarch", "March" );
-        _filterShader = loadShader( "screenSpaceShadowFilter", "Filter" );
+        ShaderModuleDescriptor marchModule{ ShaderType::FRAGMENT, "screenSpaceShadows.glsl", "March" };
+        marchModule._defines.emplace_back( Util::StringFormat( "MIN_FACING_COSINE {:.3f}f", Config::Lighting::SCREEN_SPACE_SHADOW_MIN_FACING_COSINE ) );
+        const ShaderModuleDescriptor filterModule{ ShaderType::FRAGMENT, "screenSpaceShadows.glsl", "Filter" };
+
+        _marchShader  = loadShader( "screenSpaceShadowMarch", marchModule );
+        _filterShader = loadShader( "screenSpaceShadowFilter", filterModule );
 
         PipelineDescriptor pipelineDescriptor{};
         pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
