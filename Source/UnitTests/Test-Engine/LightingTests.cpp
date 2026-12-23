@@ -2380,6 +2380,18 @@ namespace Divide
         CHECK(ShadowMap::CascadeMinCasterExtent(edges, 2u) == previousExtent);
     }
 
+    TEST_CASE("Only shadow maps draw casters below their size limit, and only marked ones", "[lighting][shadows]")
+    {
+        const RenderStagePass shadowPass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS };
+        CHECK(ShadowMap::DrawsSmallCaster(shadowPass, true));
+        CHECK_FALSE(ShadowMap::DrawsSmallCaster(shadowPass, false));
+        CHECK_FALSE(ShadowMap::DrawsSmallCaster(ShadowMap::WorldAOStagePass(), true));
+        for (const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION })
+        {
+            CHECK_FALSE(ShadowMap::DrawsSmallCaster(RenderStagePass{ stage, RenderPassType::MAIN_PASS }, true));
+        }
+    }
+
     TEST_CASE("A signed near offset cannot reverse the light when the eye crosses the centre", "[lighting][shadows][cascade-cache]")
     {
         Camera camera{ "cascade-direction-test", Camera::Mode::STATIC };

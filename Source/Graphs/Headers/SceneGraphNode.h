@@ -150,7 +150,11 @@ namespace Divide
             SELECTION_LOCKED = toBit( 6 ),
             IS_CONTAINER = toBit( 7 ),
             VEGETATION_TREE = toBit( 8 ),
-            COUNT = 9
+            /// Shadow maps draw the node and its children however small they are. Distant shadow maps then redraw when
+            /// the node moves, so keep it for objects whose shadow must not vanish in the distance. Set it on an object's top
+            /// node, after attaching it: a culled parent hides its children, and a node takes this flag from its new parent.
+            SHADOW_AT_ANY_SIZE = toBit( 9 ),
+            COUNT = 10
         };
 
         struct ChildContainer

@@ -270,6 +270,13 @@ NOINITVTABLE_CLASS(ShadowMap)
                stagePass._variant == WORLD_AO_VARIANT;
     }
 
+    /// Whether a pass draws a caster that is below its size limit. World AO keeps the limit: it holds the shape of the
+    /// surroundings, and a small moving object would only make it redraw.
+    [[nodiscard]] static constexpr bool DrawsSmallCaster( const RenderStagePass& stagePass, const bool shadowAtAnySize ) noexcept
+    {
+        return shadowAtAnySize && stagePass._stage == RenderStage::SHADOW && !IsWorldAOPass( stagePass );
+    }
+
     [[nodiscard]] static U16 WorldAOCullFlags() noexcept;
 
     /// Renders at most one stale world AO level and returns what shaders need to read all of them.
