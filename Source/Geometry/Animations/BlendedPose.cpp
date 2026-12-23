@@ -111,12 +111,26 @@ namespace Divide::Animation
             entry._crossfade = 1.f;
         }
 
+        entry._maskID      = clip._maskID;
         entry._fadeSeconds = fadeSeconds;
         entry._stopping    = false;
         if ( fadeSeconds <= 0.f )
         {
             entry._weight = 1.f;
         }
+    }
+
+    bool BlendedPose::playsRequest( const U8 layer, const LayerClip& clip ) const noexcept
+    {
+        DIVIDE_ASSERT( layer > 0u && layer < MAX_LAYERS && clip._clip < _clips.size() );
+
+        const Layer& entry = _layers[layer];
+        return clip._loop &&
+               entry._current._loop &&
+               entry._current._clip == clip._clip &&
+               entry._maskID == clip._maskID &&
+               entry._fadeSeconds == UsableFade( clip._fadeSeconds ) &&
+               !entry._stopping;
     }
 
     void BlendedPose::stopLayer( const U8 layer, const F32 fadeSeconds ) noexcept
@@ -349,11 +363,6 @@ namespace Divide::Animation
             }
         }
         return _lines;
-    }
-
-    bool BlendedPose::claimUpdate( const U64 updateIndex ) noexcept
-    {
-        return std::exchange( _updateIndex, updateIndex ) != updateIndex;
     }
 
     BlendedPose::Offsets BlendedPose::write( SkinPaletteTable& tableInOut )
