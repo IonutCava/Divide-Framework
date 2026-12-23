@@ -107,4 +107,54 @@ namespace Divide
             _velocity.z = value.z;
         }
     }
+
+    bool CharacterControllerComponent::step(const U64 simulatedStepUS)
+    {
+        if (_character == nullptr || _stepMode != CharacterStepMode::ON_DEMAND || simulatedStepUS == 0u)
+        {
+            return false;
+        }
+
+        _character->step(simulatedStepUS);
+        return true;
+    }
+
+    bool CharacterControllerComponent::applySettings()
+    {
+        if (_character == nullptr)
+        {
+            return false;
+        }
+
+        _character->syncSettings();
+        return !_shapeChangeRejected;
+    }
+
+    bool CharacterControllerComponent::saveState(PhysicsCharacterState& stateOut) const
+    {
+        if (_character == nullptr)
+        {
+            return false;
+        }
+
+        _character->saveState(stateOut);
+        return true;
+    }
+
+    bool CharacterControllerComponent::restoreState(const PhysicsCharacterState& state)
+    {
+        return _character != nullptr && _character->restoreState(state);
+    }
+
+    bool CharacterControllerComponent::ignoredNodes(const std::span<const I64> nodeGUIDs) noexcept
+    {
+        if (nodeGUIDs.size() > _ignoredNodes.size())
+        {
+            return false;
+        }
+
+        std::copy(nodeGUIDs.begin(), nodeGUIDs.end(), _ignoredNodes.begin());
+        _ignoredNodeCount = to_U8(nodeGUIDs.size());
+        return true;
+    }
 }

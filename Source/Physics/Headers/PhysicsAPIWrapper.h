@@ -247,6 +247,12 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     void noteWriteBackReparentFail() noexcept { ++_perfWriteBackReparentFail; }
     void noteBuoyantBodies(const U32 count) noexcept { _perfBuoyantBodies += count; }
     void noteSyncUS(const U64 syncUS) noexcept;
+    /// Simulation work done outside fixedUpdate, counted into the same step time
+    void noteStepUS(U64 stepUS) noexcept;
+    void noteCharacterContactOverflow() noexcept { ++_perfCharacterContactOverflow; }
+    void noteCharacterContactReject() noexcept { ++_perfCharacterContactReject; }
+    /// True from the start of a physics step until its results are written back. Read it on the game thread.
+    [[nodiscard]] bool isStepping() const noexcept { return _isStepping; }
 
    protected:
     friend class PXDevice;
@@ -316,6 +322,11 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        U32 _perfWriteBackReparentFail = 0u;
        /// Bodies that received a buoyancy impulse, summed over ticks
        U32 _perfBuoyantBodies = 0u;
+       /// Character states saved without contacts because they did not fit
+       U32 _perfCharacterContactOverflow = 0u;
+       /// Character states restored without their contacts because those were damaged or from another physics world
+       U32 _perfCharacterContactReject = 0u;
+       bool _isStepping = false;
 };
 
 FWD_DECLARE_MANAGED_CLASS(PhysicsAPIWrapper);

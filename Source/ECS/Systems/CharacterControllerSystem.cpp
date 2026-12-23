@@ -26,9 +26,16 @@ namespace Divide
         PXDevice& pfx = context().pfx();
         for (CharacterControllerComponent* comp : _componentCache)
         {
-            if (PhysicsCharacter* character = CharacterControllerComponent::Attorney::character(*comp))
+            PhysicsCharacter* character = CharacterControllerComponent::Attorney::character(*comp);
+            if (character != nullptr && character->hasInnerBody() != comp->innerBody())
             {
-                character->syncSettings();
+                CharacterControllerComponent::Attorney::character(*comp, nullptr);
+                character = nullptr;
+            }
+
+            if (character != nullptr)
+            {
+                character->onFrameStart();
             }
             else if (comp->parentSGN()->get<TransformComponent>() != nullptr)
             {
