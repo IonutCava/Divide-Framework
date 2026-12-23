@@ -372,6 +372,52 @@ TEST_CASE( "ByteBuffer Wrong Marker", "[byte_buffer]" )
 }
 
 
+TEST_CASE( "ByteBuffer blocks can be skipped, nested and left early", "[byte_buffer]" )
+{
+    ByteBuffer buffer;
+    const size_t outer = buffer.beginBlock();
+    buffer << U8{ 1u };
+    const size_t inner = buffer.beginBlock();
+    buffer << U64{ 2u };
+    buffer.endBlock( inner );
+    buffer.endBlock( outer );
+    const size_t empty = buffer.beginBlock();
+    buffer.endBlock( empty );
+    buffer << U8{ 3u };
+
+    size_t outerEnd = 0u;
+    size_t innerEnd = 0u;
+    size_t emptyEnd = 0u;
+    U8 value = 0u;
+    REQUIRE( buffer.readBlock( outerEnd ) );
+    buffer >> value;
+    CHECK( value == 1u );
+    REQUIRE( buffer.readBlock( innerEnd ) );
+    CHECK( innerEnd == outerEnd );
+    CHECK( innerEnd - buffer.rpos() == sizeof( U64 ) );
+    CHECK( buffer.rpos( outerEnd ) == outerEnd );
+    REQUIRE( buffer.readBlock( emptyEnd ) );
+    CHECK( emptyEnd == buffer.rpos() );
+    buffer >> value;
+    CHECK( value == 3u );
+}
+
+TEST_CASE( "ByteBuffer refuses an incomplete block without moving the read head", "[byte_buffer]" )
+{
+    ByteBuffer buffer;
+    size_t end = 0u;
+    CHECK_FALSE( buffer.readBlock( end ) );
+
+    buffer << U16{ 0u };
+    CHECK_FALSE( buffer.readBlock( end ) );
+    CHECK( buffer.rpos() == 0u );
+
+    buffer.clear();
+    buffer << U32{ 5u } << U32{ 0u };
+    CHECK_FALSE( buffer.readBlock( end ) );
+    CHECK( buffer.rpos() == 0u );
+}
+
 TEST_CASE( "ByteBuffer RW String", "[byte_buffer]" )
 {
     const string input = "StringTest Whatever";
